@@ -51,7 +51,11 @@ import type { ReactNode } from "react";
 
 import { connectionErrorMessage } from "../connection-errors.ts";
 import { AddConnector } from "../connections/add-connector.tsx";
-import { ConnectedToast, returnedOf } from "../connections/connected-toast.tsx";
+import {
+  ConnectedToast,
+  returnedOf,
+  startedWithReads,
+} from "../connections/connected-toast.tsx";
 import {
   ConnectorRow,
   ConnectorRows,
@@ -75,6 +79,10 @@ import { RequestAppDialog } from "../connections/request-app-dialog.tsx";
 import { RequestedApps } from "../connections/requested-apps.tsx";
 import { RevocationsByHand } from "../connections/revocations-by-hand.tsx";
 import { SupportDetails, supportOf } from "../connections/support-details.tsx";
+import {
+  usePageChoices,
+  useReadsAllowed,
+} from "../connections/tool-choice-reads.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
@@ -375,8 +383,8 @@ const Kinds = ({
 };
 
 /**
- * Every app nobody connected yet: every kind, a few of each; one kind
- * whole; or, while someone searches, what the search finds.
+ * Every app nobody connected yet: every kind, a few of each; one kind's
+ * rest; or, while someone searches, what else the search finds.
  */
 const Others = ({
   others,
@@ -399,8 +407,8 @@ const Others = ({
   const title =
     group === undefined
       ? t({
-          message: "Add an app",
-          context: "apps that can still be connected",
+          message: "Search results",
+          context: "apps a search found that can still be connected",
         })
       : i18n._(groupLabel[group]);
   return (
@@ -436,11 +444,19 @@ const Returned = ({
         );
   // Only one that works, and "again" where it took a stopped one's place.
   const returned = returnedOf(connectedTo?.connections ?? [], connection);
+  const pageChoices = usePageChoices();
+  const reads = useReadsAllowed(
+    pageChoices,
+    startedWithReads(returned.connection, returned.again)
+      ? returned.connection.id
+      : undefined
+  );
   return (
     <ConnectedToast
       again={returned.again}
       app={connectedTo?.name ?? ""}
       connection={returned.connection}
+      reads={reads}
       onShown={() => {
         void navigate({
           replace: true,
@@ -507,15 +523,28 @@ const Notices = ({
   );
 };
 
-/** A search that finds nothing: say so, and offer to ask for the app. */
-const NothingFound = ({ onRequest }: { onRequest: () => void }) => {
+/**
+ * A search that finds nothing: say so, and offer to ask for the app, which
+ * an admin adds, or for an admin, which Grasp looks into.
+ */
+const NothingFound = ({
+  admin,
+  onRequest,
+}: {
+  admin: boolean;
+  onRequest: () => void;
+}) => {
   const { t } = useLingui();
   return (
     <Empty style={styles.nothingFound}>
       <EmptyHeader>
         <EmptyMedia illustration="search" />
         <EmptyTitle>{t`No apps match your search`}</EmptyTitle>
-        <EmptyDescription>{t`Ask for the app you need, and an admin can add it.`}</EmptyDescription>
+        <EmptyDescription>
+          {admin
+            ? t`Ask for the app you need, and Grasp checks what it takes to connect it.`
+            : t`Ask for the app you need, and an admin can add it.`}
+        </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <Button onClick={onRequest} variant="outline">
@@ -527,20 +556,70 @@ const NothingFound = ({ onRequest }: { onRequest: () => void }) => {
   );
 };
 
+/** Connected, with nothing connected yet and nothing searched: say so, and lead to every app. */
+const NothingConnected = ({ onAll }: { onAll: () => void }) => {
+  const { t } = useLingui();
+  return (
+    <Empty style={styles.nothingFound}>
+      <EmptyHeader>
+        <EmptyMedia illustration="nothing" />
+        <EmptyTitle>{t`Nothing connected yet`}</EmptyTitle>
+        <EmptyDescription>{t`Apps connected for you or your company show here.`}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button onClick={onAll} variant="outline">
+          {t`See all connectors`}
+        </Button>
+      </EmptyContent>
+    </Empty>
+  );
+};
+
+/**
+ * Where the page shows no app: on Connected with nothing searched, that
+ * nothing is connected yet; else that nothing matches.
+ */
+const NothingShown = ({
+  connectedTab,
+  searched,
+  onRequest,
+}: {
+  connectedTab: boolean;
+  /** A search or a kind narrows the page. */
+  searched: boolean;
+  onRequest: () => void;
+}) => {
+  const { identity } = Route.useRouteContext();
+  const navigate = useNavigate({ from: "/connectors/" });
+  if (connectedTab && !searched) {
+    return (
+      <NothingConnected
+        onAll={() => {
+          void navigate({
+            replace: true,
+            resetScroll: false,
+            search: (last) => ({ ...last, show: undefined }),
+          });
+        }}
+      />
+    );
+  }
+  return <NothingFound admin={isAdmin(identity.role)} onRequest={onRequest} />;
+};
+
+/** Whether `integration` is on the page: every app, or one kind's. */
+const inKind = (
+  group: CatalogGroup | undefined,
+  integration: Integration
+): boolean => group === undefined || integration.group === group;
+
 /**
  * What the page shows for a kind or a search: the apps nobody connected
- * that it keeps, and how many apps show in all.
+ * that it keeps, and how many apps show in all, the connected ones too.
  */
 const shownOf = (
-  first: IntegrationSections,
-  group: CatalogGroup | undefined
+  first: IntegrationSections
 ): { others: Integration[]; shown: number } => {
-  if (group !== undefined) {
-    const others = first.others.filter(
-      (integration) => integration.group === group
-    );
-    return { others, shown: others.length };
-  }
   const connected =
     first.lapsed.length + first.connected.length + first.unused.length;
   return {
@@ -608,32 +687,30 @@ const Lists = ({
   uses: Promise<Loaded<ConnectionWorkflows[]>>;
   nothing: ReactNode;
 }) => {
-  const narrowed = integrations.filter((integration) =>
-    showing(show, integration)
+  const narrowed = integrations.filter(
+    (integration) => showing(show, integration) && inKind(group, integration)
   );
   const first = sectionsOf(narrowed, { show: "all" }, q);
-  const { others } = shownOf(first, group);
+  const { others } = shownOf(first);
   const recommendedKeys = new Set(
     recommended.map(({ integration }) => integration.key)
   );
   return (
     <div {...stylex.props(styles.lists)}>
-      {group === undefined ? (
-        <Await
-          fallback={<Connected sections={first} uses={undefined} />}
-          promise={uses}
-        >
-          {(read) => {
-            const used = read.state === "ready" ? read.data : undefined;
-            return (
-              <Connected
-                sections={sectionsOf(narrowed, { show: "all" }, q, used)}
-                uses={used}
-              />
-            );
-          }}
-        </Await>
-      ) : null}
+      <Await
+        fallback={<Connected sections={first} uses={undefined} />}
+        promise={uses}
+      >
+        {(read) => {
+          const used = read.state === "ready" ? read.data : undefined;
+          return (
+            <Connected
+              sections={sectionsOf(narrowed, { show: "all" }, q, used)}
+              uses={used}
+            />
+          );
+        }}
+      </Await>
       {show === undefined ? (
         <RecommendedApps
           divided={others.some(({ key }) => !recommendedKeys.has(key))}
@@ -735,14 +812,20 @@ const Integrations = () => {
     listed ?? []
   );
   const tabs = useTabs(integrations);
+  // The pills, and what they narrow the list to, are the overview's: a
+  // kind's page shows the kind whole.
+  const narrowedTo = group === undefined ? show : undefined;
   // Before it is known which workflows use what: the sections as they
   // stand then; the count of what shows doesn't change after.
   const first = sectionsOf(
-    integrations.filter((integration) => showing(show, integration)),
+    integrations.filter(
+      (integration) =>
+        showing(narrowedTo, integration) && inKind(group, integration)
+    ),
     { show: "all" },
     q
   );
-  const { shown } = shownOf(first, group);
+  const { shown } = shownOf(first);
   const [requesting, setRequesting] = useState(false);
   const navigate = useNavigate({ from: "/connectors/" });
   // The overview itself: no kind chosen and nothing searched.
@@ -764,16 +847,18 @@ const Integrations = () => {
       integrations={integrations}
       nothing={
         loaded && shown === 0 ? (
-          <NothingFound
+          <NothingShown
+            connectedTab={show === "connected"}
             onRequest={() => {
               setRequesting(true);
             }}
+            searched={!overview}
           />
         ) : null
       }
       q={q}
       recommended={recommended}
-      show={group === undefined ? show : undefined}
+      show={narrowedTo}
       uses={uses}
     />
   );

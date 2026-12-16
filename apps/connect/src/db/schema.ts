@@ -337,7 +337,7 @@ export const clientConnectors = sqliteTable("client_connectors", {
  * endpoints as its own metadata gave them, and the client connect
  * registered there or the admin entered, bound to that issuer:
  * `client_secret` sealed for this connector and issuer, and null for a
- * public client. One that takes a fixed key (`auth = 'header'`) has the
+ * public client and for Grasp's app, whose secret is the deployment's. One that takes a fixed key (`auth = 'header'`) has the
  * header it goes in; each connection keeps its own key.
  *
  * A built-in of the release that serves its vendor's MCP server (its
@@ -376,8 +376,12 @@ export const connectors = sqliteTable(
     scopes: text(),
     /** Whether the issuer said its answers carry `iss` (RFC 9207). */
     issParameter: integer("iss_parameter", { mode: "boolean" }),
+    /**
+     * How it got its client: `grasp`, Grasp's own app at a built-in's
+     * vendor, whose secret is never kept here (`client_secret` null).
+     */
     registration: text({
-      enum: ["dynamic", "metadata_document", "preregistered"],
+      enum: ["dynamic", "metadata_document", "preregistered", "grasp"],
     }),
     clientId: text("client_id"),
     clientSecret: text("client_secret"),
@@ -435,8 +439,11 @@ export const suiteBlockedTools = sqliteTable(
  * 365) may do when the chat's agent calls it (GRA-2383): `never`, `read`
  * (only for a tool that only reads) or `write` (held for its person as a
  * change). One row per connection and tool, set by an admin for a shared
- * connection and by its owner for a personal one (src/tool-choices.ts). A
- * tool with no row is refused, as one set to `never` is. A connector's
+ * connection and by its owner for a personal one (src/tool-choices.ts),
+ * and, for a new connection to a native suite or app, by connecting: Read
+ * for each tool that only reads and whose class is on, in the batch that
+ * stores it (src/oauth.ts `storeConnection`). A tool with no row is
+ * refused, as one set to `never` is. A connector's
  * tool's row goes with the first read of its list kept that doesn't hold
  * it (src/mcp-connectors.ts `currentList`).
  */

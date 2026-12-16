@@ -149,6 +149,11 @@ msgstr "{account} · Für die Firma"
 msgid "{account} · Only you"
 msgstr "{account} · Nur Sie"
 
+#. {account} is one account of an app (an email address) whose sign-in ran out. “Signed out” is the word its row in the app's settings shows.
+#: src/connections/app/words.ts
+msgid "{account} is signed out."
+msgstr "{account} ist abgemeldet."
+
 #: src/apps/resource-bindings.tsx
 msgid "{account} on {name}"
 msgstr "{account} bei {name}"
@@ -156,6 +161,11 @@ msgstr "{account} bei {name}"
 #: src/apps/resource-bindings.tsx
 msgid "{account} on {name}, {resource}"
 msgstr "{account} bei {name}, {resource}"
+
+#. {account} is one account of an app (an email address) that has to be connected anew. “Stopped working” is the word its row in the app's settings shows.
+#: src/connections/app/words.ts
+msgid "{account} stopped working."
+msgstr "{account} funktioniert nicht mehr."
 
 #: src/frame/ui-words.tsx
 msgid "{action} {count} {unit}?"
@@ -1511,6 +1521,10 @@ msgstr "{quiet, plural, one {# stilles Team} other {# stille Teams}}"
 msgid "{reads, plural, one {Allow the # tool that only reads} other {Allow the # tools that only read}}"
 msgstr "{reads, plural, one {Das # Tool erlauben, das nur liest} other {Die # Tools erlauben, die nur lesen}}"
 
+#: src/connections/connection-audience.tsx
+msgid "{reads, plural, one {Everyone you open it to can use its # tool that only reads.} other {Everyone you open it to can use its # tools that only read.}}"
+msgstr "{reads, plural, one {Alle, für die Sie sie öffnen, können ihr # Tool nutzen, das nur liest.} other {Alle, für die Sie sie öffnen, können ihre # Tools nutzen, die nur lesen.}}"
+
 #. How many of an app's tools only read, and how many change something.
 #: src/connections/app/words.ts
 msgid "{reads} read · {writes} change"
@@ -2719,11 +2733,6 @@ msgstr "Adresse hinzufügen"
 #: src/brain/interview-links.tsx
 msgid "Add an address"
 msgstr "Adresse hinzufügen"
-
-#: src/routes/_shell.connectors.index.tsx
-msgctxt "apps that can still be connected"
-msgid "Add an app"
-msgstr "App hinzufügen"
 
 #: src/apps/indexes-view.tsx
 msgid "Add an index"
@@ -4001,6 +4010,10 @@ msgstr "Apps lassen sich in diesem Browser nicht öffnen"
 msgid "Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company."
 msgstr "Apps lassen sich noch nicht öffnen, weil ihre Adresse nicht eingerichtet ist. Fragen Sie die Person, die Grasp für Ihr Unternehmen eingerichtet hat."
 
+#: src/routes/_shell.connectors.index.tsx
+msgid "Apps connected for you or your company show here."
+msgstr "Hier erscheinen Apps, die für Sie oder Ihr Unternehmen verbunden sind."
+
 #: src/workflows/files-and-apps.tsx
 msgid "Apps it works in"
 msgstr "Apps, in denen er arbeitet"
@@ -4195,6 +4208,10 @@ msgstr "Zugriff für diese App anfragen"
 #: src/routes/_shell.connectors.index.tsx
 msgid "Ask for the app you need, and an admin can add it."
 msgstr "Fragen Sie nach der App, die Sie brauchen, und ein Admin kann sie hinzufügen."
+
+#: src/routes/_shell.connectors.index.tsx
+msgid "Ask for the app you need, and Grasp checks what it takes to connect it."
+msgstr "Fragen Sie nach der App, die Sie brauchen, und Grasp prüft, was es braucht, um sie zu verbinden."
 
 #: src/chat/global-chat.tsx
 #: src/settings/chat-look-settings.tsx
@@ -10555,6 +10572,10 @@ msgstr "Grasp lässt es noch einmal senden, genau wie zuvor, und eine Ausführun
 msgid "Grasp looks for these first."
 msgstr "Grasp sucht zuerst danach."
 
+#: src/connections/connected-toast.tsx
+msgid "Grasp may read with it in your chats; changes stay off until you allow them."
+msgstr "Grasp darf damit in Ihren Chats lesen; Änderungen bleiben aus, bis Sie sie erlauben."
+
 #: src/error-words.ts
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
 msgstr "Grasp löscht, teilt und leitet nie etwas weiter, ändert nie Regeln oder Einstellungen und tätigt nie Zahlungen, deshalb wurde das nicht ausgeführt."
@@ -12142,6 +12163,10 @@ msgstr "Seine Tools erscheinen hier, sobald Grasp sie geladen hat."
 #: src/connections/connection-tools.tsx
 msgid "Its tools show here once someone connects it."
 msgstr "Die Werkzeuge erscheinen hier, sobald jemand die App verbindet."
+
+#: src/connections/connected-toast.tsx
+msgid "Its tools that only read are allowed; choose who may use it."
+msgstr "Seine Tools, die nur lesen, sind erlaubt; wählen Sie, wer es nutzen darf."
 
 #: src/workflows/trigger-block.ts
 msgid "Its trigger can't start it"
@@ -14972,6 +14997,7 @@ msgid "Nothing changed."
 msgstr "Nichts geändert."
 
 #: src/agents/new-agent-steps.tsx
+#: src/routes/_shell.connectors.index.tsx
 msgid "Nothing connected yet"
 msgstr "Noch nichts verbunden"
 
@@ -16079,8 +16105,8 @@ msgid "Outlook & calendar"
 msgstr "Outlook und Kalender"
 
 #: src/connections/descriptions.ts
-msgid "Outlook email, calendar, and OneDrive files"
-msgstr "Outlook-E-Mails, Kalender und OneDrive-Dateien"
+msgid "Outlook email and calendar, OneDrive and SharePoint files"
+msgstr "Outlook-E-Mails und -Kalender, OneDrive- und SharePoint-Dateien"
 
 #: src/apps/resource-bindings.tsx
 msgid "Output"
@@ -16487,6 +16513,10 @@ msgstr "Persönlich — funktioniert nur für dich"
 msgid "Personal agents"
 msgstr "Persönliche Agenten"
 
+#: src/connections/connector-information.tsx
+msgid "Personal and company-wide"
+msgstr "Persönlich und unternehmensweit"
+
 #: src/apps/resource-bindings.tsx
 msgid "Personal connection — works only for you."
 msgstr "Persönliche Verbindung — funktioniert nur für dich."
@@ -16506,6 +16536,10 @@ msgstr "Persönliches Wissen und Erinnerungen"
 #: src/connections/connector-information.tsx
 msgid "Personal or company-wide"
 msgstr "Persönlich oder unternehmensweit"
+
+#: src/connections/connector-information.tsx
+msgid "Personal, connected by you"
+msgstr "Persönlich, von Ihnen verbunden"
 
 #: src/apps/preview-controls.tsx
 msgid "Phone"
@@ -19058,6 +19092,11 @@ msgstr "Personen, Teams und Rollen suchen"
 msgid "Search providers"
 msgstr "Anbieter suchen"
 
+#: src/routes/_shell.connectors.index.tsx
+msgctxt "apps a search found that can still be connected"
+msgid "Search results"
+msgstr "Suchergebnisse"
+
 #: src/brain/skills-page.tsx
 msgid "Search skills"
 msgstr "Skills durchsuchen"
@@ -19171,6 +19210,10 @@ msgstr "{list} ansehen"
 #: src/apps/app-settings.tsx
 msgid "See all"
 msgstr "Alle ansehen"
+
+#: src/routes/_shell.connectors.index.tsx
+msgid "See all connectors"
+msgstr "Alle Konnektoren ansehen"
 
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx

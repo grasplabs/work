@@ -160,6 +160,7 @@ const longest = syncItemLimits.idLength;
 const crmConnected = async () => {
   const person = someone("admin");
   const { connectionId } = await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person,
     provider: "sample-deals",
     scope: "shared",

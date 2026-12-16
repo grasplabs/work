@@ -240,6 +240,35 @@ const ownReaderSchema = z.enum(["address", "subject"]);
 export type OwnReaderInput = z.infer<typeof ownReaderSchema>;
 
 /**
+ * The host of issuer `value`, if it is an HTTPS URL on a DNS name, with no
+ * query or fragment, as written but for the closing slash of a URL with
+ * no path, which the URL parser adds.
+ */
+const issuerUrlHost = (value: string): string | undefined => {
+  const url = urlOf(value);
+  const plain =
+    url !== undefined &&
+    url.protocol === "https:" &&
+    url.username === "" &&
+    url.password === "" &&
+    url.port === "" &&
+    url.search === "" &&
+    url.hash === "" &&
+    hostPattern.test(url.hostname) &&
+    (url.href === value || url.href === `${value}/`);
+  return plain ? url.hostname : undefined;
+};
+
+/** An issuer that is an HTTPS URL (`issuerUrlHost`), compared exactly. */
+export const issuerUrlSchema = z
+  .string()
+  .max(512)
+  .refine(
+    (value) => issuerUrlHost(value) !== undefined,
+    "Not an issuer: an HTTPS URL on a DNS name"
+  );
+
+/**
  * An OpenID issuer: an HTTPS URL on a DNS name, with no query or fragment,
  * or a bare DNS name (as some issuers also name themselves), compared
  * exactly.
@@ -248,21 +277,7 @@ export type OwnReaderInput = z.infer<typeof ownReaderSchema>;
 const isIssuer = (value: string): boolean => {
   const hosts = checkedTenants.map((tenant) => {
     const filled = withTenant(value, tenant);
-    if (hostPattern.test(filled)) {
-      return filled;
-    }
-    const url = urlOf(filled);
-    const plain =
-      url !== undefined &&
-      url.protocol === "https:" &&
-      url.username === "" &&
-      url.password === "" &&
-      url.port === "" &&
-      url.search === "" &&
-      url.hash === "" &&
-      hostPattern.test(url.hostname) &&
-      (url.href === filled || url.href === `${filled}/`);
-    return plain ? url.hostname : undefined;
+    return hostPattern.test(filled) ? filled : issuerUrlHost(filled);
   });
   return hosts[0] !== undefined && hosts[0] === hosts[1];
 };

@@ -35,6 +35,7 @@ describe("the catalog", () => {
       ...vendorServers.map(({ name, title }) => ["connector", name, title]),
       ["connector", "sample-tracker", "Sample tracker"],
       ["connector", "sample-chat", "Sample chat"],
+      ["connector", "sample-notes", "Sample notes"],
     ]);
     // The suites, as their connectors say they are: no other entry.
     expect(
@@ -86,6 +87,7 @@ describe("the catalog", () => {
       // The tests' built-in that says nothing of how the catalog shows it.
       ["sample-tracker", undefined, "Other"],
       ["sample-chat", [], "Chat"],
+      ["sample-notes", [], "Files and documents"],
     ]);
   });
 

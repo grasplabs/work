@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import bundled from "#connectors";
 
-import { connections } from "../src/db/schema.ts";
+import { connectionToolChoices, connections } from "../src/db/schema.ts";
 import type { EgressProps } from "../src/egress.ts";
 import { connectApp, fakeApps } from "./app-provider.ts";
 import type { AppName } from "./app-provider.ts";
@@ -16,7 +16,7 @@ import {
   fakeCompanyApp,
 } from "./company-app.ts";
 import { companyNetworkKey } from "./company-network-fake.ts";
-import { connectAccount, ownAccount, someone } from "./connect.ts";
+import { connectAccount, ownAccount, someone, classesNow } from "./connect.ts";
 import type { Call } from "./connect.ts";
 import { sampleHost } from "./fixtures/sample-connector.ts";
 import { fakeProviders } from "./oauth-provider.ts";
@@ -39,7 +39,11 @@ export const api = fakeSampleApi();
 export const tenantApp = fakeTenantApp();
 export const companyApp = fakeCompanyApp();
 
-/** A person's own Microsoft account, connected to `server`. */
+/**
+ * A person's own Microsoft account, connected to `server`, with nothing
+ * chosen for its tools: connecting started Microsoft's reads allowed,
+ * whose names aren't `server`'s tools, so they go with the swap.
+ */
 export const connectionTo = async (
   server: string,
   provider: ProviderName = "microsoft",
@@ -50,10 +54,15 @@ export const connectionTo = async (
     person,
     ownAccount(person, provider)
   );
-  await drizzle(env.DB)
-    .update(connections)
-    .set({ server })
-    .where(eq(connections.id, id));
+  await drizzle(env.DB).batch([
+    drizzle(env.DB)
+      .update(connections)
+      .set({ server })
+      .where(eq(connections.id, id)),
+    drizzle(env.DB)
+      .delete(connectionToolChoices)
+      .where(eq(connectionToolChoices.connectionId, id)),
+  ]);
   return { id, person };
 };
 
@@ -81,6 +90,7 @@ export const connectionOf = async (
     // connected for everyone by an admin.
     const person = someone("admin");
     const { connectionId } = await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider,
       scope: "shared",
@@ -112,6 +122,7 @@ export const connectionOf = async (
   if (provider === "sample-host") {
     const person = someone("admin");
     const { connectionId } = await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider,
       scope: "shared",
@@ -127,6 +138,7 @@ export const connectionOf = async (
   if (provider === "sample-deals") {
     const person = someone("admin");
     const { connectionId } = await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider,
       scope: "shared",
@@ -146,6 +158,7 @@ export const connectionOf = async (
     const person = someone("admin");
     const user = `user-${crypto.randomUUID()}`;
     const { connectionId } = await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider,
       scope: "shared",

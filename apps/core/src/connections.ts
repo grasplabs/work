@@ -41,6 +41,7 @@ import type {
   AppRequest,
   AppRequestInput,
   CatalogEntry,
+  Connected,
   CatalogSource,
   ConnectionScope,
   CatalogTool,
@@ -152,11 +153,14 @@ import {
 import { pickSyncPlaces, readSyncPlaces } from "./sync-picks.ts";
 import {
   allowReadToolsAs,
+  anyMailboxPointed,
+  classesOnIn,
   consentAsked,
   readToolClasses,
   setToolChoicesAs,
   setToolClass,
   withClassesOff,
+  withdrawReadsChangedSince,
 } from "./tool-classes.ts";
 
 // Connecting accounts, as core's part in it: the signed-in person's API
@@ -809,14 +813,21 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       });
       throw connectionErrors.create("connection.host_invalid");
     }
-    const { connectionId } = await this.#env.CONNECT.connectWithKey({
+    // The classes on for anyone: which of a new native connection's
+    // reads it starts allowed (connect's tool-choices.ts), taken back for
+    // a class that changed meanwhile.
+    const before = await readToolClasses(this.#env);
+    const classes = classesOnIn(before);
+    const connected = await this.#env.CONNECT.connectWithKey({
       person,
       provider,
       scope,
       ...(fields === undefined ? { key } : { fields }),
       ...(hosts === undefined ? {} : { hosts }),
+      classes,
     });
-    back.searchParams.set("connection", connectionId);
+    await withdrawReadsChangedSince(this.#env, connected, before, classes);
+    back.searchParams.set("connection", connected.connectionId);
     return { url: back.href };
   }
 
@@ -1612,13 +1623,18 @@ export const handleConnectionCallback = async (
     await env.CONNECT.abandonFlow(state);
     return failed(authErrors.create("auth.unauthenticated").code);
   }
-  let finished: { connectionId: string; returnTo: string };
+  let finished: Connected & { returnTo: string };
   let askedAgain: boolean;
   try {
     const person = await personOf(env, identity);
     // What a suite's grant must hold to be kept: the classes on now, as
-    // the consent comes back, not as it started.
-    const asked = await consentAsked(env);
+    // the consent comes back, not as it started. From the settings they
+    // are compared with once it is stored.
+    const [before, sharedMailbox] = await Promise.all([
+      readToolClasses(env),
+      anyMailboxPointed(env),
+    ]);
+    const asked = { classes: classesOnIn(before), sharedMailbox };
     // Read before finishing, which spends the flow: where to go back to if it fails.
     startedFrom = await env.CONNECT.flowReturn({ person, state });
     finished = await env.CONNECT.finishConnection({
@@ -1632,6 +1648,7 @@ export const handleConnectionCallback = async (
       iss: params.get("iss") ?? undefined,
       ...asked,
     });
+    await withdrawReadsChangedSince(env, finished, before, asked.classes);
     askedAgain = await askedAgainSince(
       env,
       person,

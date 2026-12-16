@@ -149,6 +149,11 @@ msgstr "{account} · For the company"
 msgid "{account} · Only you"
 msgstr "{account} · Only you"
 
+#. {account} is one account of an app (an email address) whose sign-in ran out. “Signed out” is the word its row in the app's settings shows.
+#: src/connections/app/words.ts
+msgid "{account} is signed out."
+msgstr "{account} is signed out."
+
 #: src/apps/resource-bindings.tsx
 msgid "{account} on {name}"
 msgstr "{account} on {name}"
@@ -156,6 +161,11 @@ msgstr "{account} on {name}"
 #: src/apps/resource-bindings.tsx
 msgid "{account} on {name}, {resource}"
 msgstr "{account} on {name}, {resource}"
+
+#. {account} is one account of an app (an email address) that has to be connected anew. “Stopped working” is the word its row in the app's settings shows.
+#: src/connections/app/words.ts
+msgid "{account} stopped working."
+msgstr "{account} stopped working."
 
 #: src/frame/ui-words.tsx
 msgid "{action} {count} {unit}?"
@@ -1511,6 +1521,10 @@ msgstr "{quiet, plural, one {# quiet team} other {# quiet teams}}"
 msgid "{reads, plural, one {Allow the # tool that only reads} other {Allow the # tools that only read}}"
 msgstr "{reads, plural, one {Allow the # tool that only reads} other {Allow the # tools that only read}}"
 
+#: src/connections/connection-audience.tsx
+msgid "{reads, plural, one {Everyone you open it to can use its # tool that only reads.} other {Everyone you open it to can use its # tools that only read.}}"
+msgstr "{reads, plural, one {Everyone you open it to can use its # tool that only reads.} other {Everyone you open it to can use its # tools that only read.}}"
+
 #. How many of an app's tools only read, and how many change something.
 #: src/connections/app/words.ts
 msgid "{reads} read · {writes} change"
@@ -2719,11 +2733,6 @@ msgstr "Add address"
 #: src/brain/interview-links.tsx
 msgid "Add an address"
 msgstr "Add an address"
-
-#: src/routes/_shell.connectors.index.tsx
-msgctxt "apps that can still be connected"
-msgid "Add an app"
-msgstr "Add an app"
 
 #: src/apps/indexes-view.tsx
 msgid "Add an index"
@@ -4001,6 +4010,10 @@ msgstr "Apps can't open in this browser"
 msgid "Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company."
 msgstr "Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company."
 
+#: src/routes/_shell.connectors.index.tsx
+msgid "Apps connected for you or your company show here."
+msgstr "Apps connected for you or your company show here."
+
 #: src/workflows/files-and-apps.tsx
 msgid "Apps it works in"
 msgstr "Apps it works in"
@@ -4195,6 +4208,10 @@ msgstr "Ask for access for this App"
 #: src/routes/_shell.connectors.index.tsx
 msgid "Ask for the app you need, and an admin can add it."
 msgstr "Ask for the app you need, and an admin can add it."
+
+#: src/routes/_shell.connectors.index.tsx
+msgid "Ask for the app you need, and Grasp checks what it takes to connect it."
+msgstr "Ask for the app you need, and Grasp checks what it takes to connect it."
 
 #: src/chat/global-chat.tsx
 #: src/settings/chat-look-settings.tsx
@@ -10555,6 +10572,10 @@ msgstr "Grasp lets it be sent once more, exactly as before, and a run waiting on
 msgid "Grasp looks for these first."
 msgstr "Grasp looks for these first."
 
+#: src/connections/connected-toast.tsx
+msgid "Grasp may read with it in your chats; changes stay off until you allow them."
+msgstr "Grasp may read with it in your chats; changes stay off until you allow them."
+
 #: src/error-words.ts
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
 msgstr "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
@@ -12142,6 +12163,10 @@ msgstr "Its tools show here once Grasp has loaded them."
 #: src/connections/connection-tools.tsx
 msgid "Its tools show here once someone connects it."
 msgstr "Its tools show here once someone connects it."
+
+#: src/connections/connected-toast.tsx
+msgid "Its tools that only read are allowed; choose who may use it."
+msgstr "Its tools that only read are allowed; choose who may use it."
 
 #: src/workflows/trigger-block.ts
 msgid "Its trigger can't start it"
@@ -14972,6 +14997,7 @@ msgid "Nothing changed."
 msgstr "Nothing changed."
 
 #: src/agents/new-agent-steps.tsx
+#: src/routes/_shell.connectors.index.tsx
 msgid "Nothing connected yet"
 msgstr "Nothing connected yet"
 
@@ -16079,8 +16105,8 @@ msgid "Outlook & calendar"
 msgstr "Outlook & calendar"
 
 #: src/connections/descriptions.ts
-msgid "Outlook email, calendar, and OneDrive files"
-msgstr "Outlook email, calendar, and OneDrive files"
+msgid "Outlook email and calendar, OneDrive and SharePoint files"
+msgstr "Outlook email and calendar, OneDrive and SharePoint files"
 
 #: src/apps/resource-bindings.tsx
 msgid "Output"
@@ -16487,6 +16513,10 @@ msgstr "Personal — works only for you"
 msgid "Personal agents"
 msgstr "Personal agents"
 
+#: src/connections/connector-information.tsx
+msgid "Personal and company-wide"
+msgstr "Personal and company-wide"
+
 #: src/apps/resource-bindings.tsx
 msgid "Personal connection — works only for you."
 msgstr "Personal connection — works only for you."
@@ -16506,6 +16536,10 @@ msgstr "Personal Knowledge and memories"
 #: src/connections/connector-information.tsx
 msgid "Personal or company-wide"
 msgstr "Personal or company-wide"
+
+#: src/connections/connector-information.tsx
+msgid "Personal, connected by you"
+msgstr "Personal, connected by you"
 
 #: src/apps/preview-controls.tsx
 msgid "Phone"
@@ -19058,6 +19092,11 @@ msgstr "Search people, teams and roles"
 msgid "Search providers"
 msgstr "Search providers"
 
+#: src/routes/_shell.connectors.index.tsx
+msgctxt "apps a search found that can still be connected"
+msgid "Search results"
+msgstr "Search results"
+
 #: src/brain/skills-page.tsx
 msgid "Search skills"
 msgstr "Search skills"
@@ -19171,6 +19210,10 @@ msgstr "See {list}"
 #: src/apps/app-settings.tsx
 msgid "See all"
 msgstr "See all"
+
+#: src/routes/_shell.connectors.index.tsx
+msgid "See all connectors"
+msgstr "See all connectors"
 
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx

@@ -11,6 +11,7 @@ import {
   outcome,
   someone,
   whilePaused,
+  classesNow,
 } from "./connect.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
@@ -76,6 +77,7 @@ const connectHibob = async (
   scope: "shared" | "personal" = "shared"
 ): Promise<string> => {
   const { connectionId } = await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person: admin,
     provider: "hibob-hr",
     scope,

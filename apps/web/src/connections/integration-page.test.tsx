@@ -99,6 +99,19 @@ const microsoft: OfferedCatalog["entries"][number] = {
   offered: true,
 };
 
+/** A built-in serving its vendor's own MCP server: a connector, under its release's ID. */
+const canva: OfferedCatalog["entries"][number] = {
+  source: "connector",
+  id: "canva",
+  name: "Canva",
+  categories: [],
+  toolCount: null,
+  logo: null,
+  group: "Design and media",
+  auth: "managed",
+  offered: true,
+};
+
 /** A connector made from a URL whose server signs people in at its own host. */
 const linear: OfferedCatalog["entries"][number] = {
   source: "connector",
@@ -643,6 +656,12 @@ const rows = (): string[] =>
     (each) => each.textContent
   );
 
+/** Under how many shared connections the page says opening it gives its one read. */
+const readsGiven = (): number =>
+  document.body.textContent.split(
+    "Everyone you open it to can use its 1 tool that only reads."
+  ).length - 1;
+
 const notice =
   "A connection that works has taken its place, so this one can be disconnected now.";
 
@@ -711,11 +730,17 @@ const cardHead = (): string | undefined => {
   return `${head.querySelector("h3")?.textContent ?? ""}${head.children[1]?.textContent ?? ""}`;
 };
 
+/** The facts under a connector's name, each term with what it says. */
+const factsShown = (): Record<string, string | undefined> =>
+  Object.fromEntries(
+    [...document.querySelectorAll("dl dt")].map((term) => [
+      term.textContent,
+      term.nextElementSibling?.textContent,
+    ])
+  );
+
 /** What a connector's page says among its facts of how Grasp may use it. */
-const permissionsFact = (): string | undefined =>
-  [...document.querySelectorAll("dl dt")].find(
-    (term) => term.textContent === "Permissions"
-  )?.nextElementSibling?.textContent;
+const permissionsFact = (): string | undefined => factsShown().Permissions;
 
 /** The quiet line under the section's title: how its tools stand, where it has one. */
 const cardLine = (): string | undefined =>
@@ -875,6 +900,22 @@ const appsIn = (label: string): string[] =>
     (each) => each.textContent.split(",")[0] ?? ""
   );
 
+/** Whether the run of connectors named `label` holds each app of `names`. */
+const holds = (label: string, names: readonly string[]): boolean[] =>
+  // Each row's words begin with its mark's letter, then its name.
+  names.map((name) => appsIn(label).some((each) => each.includes(name)));
+
+/** The line under Linear's name and its Access fact, with `connections` listed, then gone. */
+const linearSeen = async (connections: ListedConnection[]) => {
+  await shown(`/connectors/connector:${linear.id}`, connections);
+  const said = {
+    head: document.querySelector("header p")?.textContent,
+    access: factsShown().Access,
+  };
+  unmounted();
+  return said;
+};
+
 /** What the page shows of itself, as a reader goes through it. */
 const view = () => ({
   headings: [...document.querySelectorAll("h1")].map(
@@ -920,6 +961,14 @@ const adminConnectsSaid = async (
   unmounted();
   return said;
 };
+
+/** What the page says where it shows no app: its title, its line and its button. */
+const empty = (): string[] =>
+  [
+    ...document.querySelectorAll(
+      '[data-slot="empty-title"], [data-slot="empty-description"], [data-slot="empty"] button'
+    ),
+  ].map((each) => wordsOf(each));
 
 describe("the Connectors pages, back from a sign-in", () => {
   afterEach(unmounted);
@@ -1045,6 +1094,49 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
+  it("says on Connected that nothing is connected yet and leads to every app, apart from a search that finds nothing, which asks an admin only of a member", async () => {
+    await shown("/connectors?show=connected", [], person(), kindsCatalog);
+    const nothingYet = empty();
+    await press(button("See all connectors"));
+    const all = document
+      .querySelector('[role="tab"][aria-selected="true"]')
+      ?.textContent.trim();
+    unmounted();
+    await shown(
+      "/connectors?show=connected&q=nowhere",
+      [],
+      person(),
+      kindsCatalog
+    );
+    const admin = empty();
+    unmounted();
+    await shown(
+      "/connectors?show=connected&q=nowhere",
+      [],
+      person({ role: "user" }),
+      kindsCatalog
+    );
+
+    expect({ nothingYet, all, admin, member: empty() }).toStrictEqual({
+      nothingYet: [
+        "Nothing connected yet",
+        "Apps connected for you or your company show here.",
+        "See all connectors",
+      ],
+      all: "All",
+      admin: [
+        "No apps match your search",
+        "Ask for the app you need, and Grasp checks what it takes to connect it.",
+        "Request app",
+      ],
+      member: [
+        "No apps match your search",
+        "Ask for the app you need, and an admin can add it.",
+        "Request app",
+      ],
+    });
+  });
+
   it("stands kinds of one app together under one title, and gives an admin one Add menu where anyone else asks for an app", async () => {
     await shown("/connectors", [], person(), kindsCatalog);
     const kinds = {
@@ -1071,6 +1163,45 @@ describe("the Connectors pages, back from a sign-in", () => {
       kinds: { sections: ["Chat", "More connectors"], chat: 2, more: 2 },
       admin: { asks: false, menu: ["Add custom MCP", "Request an app"] },
       member: { asks: true, adds: false },
+    });
+  });
+
+  it("opens a kind whole, what of it is connected first, and heads what a search finds as its results", async () => {
+    const slack: ListedConnection = {
+      ...made,
+      id: "c-slack",
+      provider: "slack",
+      name: "slack",
+    };
+    await shown("/connectors?group=Chat", [slack], person(), kindsCatalog);
+    const kind = {
+      sections: sections(),
+      connected: holds("Connected", ["Slack", "Teams"]),
+      rest: holds("Chat", ["Slack", "Teams"]),
+    };
+    unmounted();
+    // The pills are the overview's: a kind's page shows the kind whole.
+    await shown(
+      "/connectors?group=Chat&show=connected",
+      [],
+      person(),
+      kindsCatalog
+    );
+    const pillsLeft = {
+      sections: sections(),
+      nothing: document.body.textContent.includes("No apps match your search"),
+    };
+    unmounted();
+    await shown("/connectors?q=pipe", [], person(), kindsCatalog);
+
+    expect({ kind, pillsLeft, searched: sections() }).toStrictEqual({
+      kind: {
+        sections: ["Connected", "Chat"],
+        connected: [true, false],
+        rest: [false, true],
+      },
+      pillsLeft: { sections: ["Chat"], nothing: false },
+      searched: ["Search results"],
     });
   });
 
@@ -1356,6 +1487,50 @@ describe("the Connectors pages, back from a sign-in", () => {
       notice: false,
       disconnectIt: undefined,
       signInAgain: true,
+    });
+  });
+
+  it("says a new shared connection's reads are allowed, in the toast it ends on and under who may use it, and stands it at Read only", async () => {
+    // What connecting allowed: the one read it could.
+    choiceAsks.choices.set("list_issues", "read");
+    const fresh = mailbox("sales@example.com", "active");
+    await shown(
+      `/connectors/native:microsoft?connection=${fresh.id}&tab=settings`,
+      [fresh]
+    );
+    const postures = [
+      ...document.querySelectorAll<HTMLInputElement>(
+        '[data-slot="postures"] input[type="radio"]'
+      ),
+    ].flatMap((each) =>
+      each.checked
+        ? [
+            each
+              .closest("label")
+              ?.querySelector("span span:nth-child(2)")
+              ?.textContent.trim(),
+          ]
+        : []
+    );
+
+    expect({
+      toast:
+        /Microsoft 365 is connected.*Its tools that only read are allowed; choose who may use it\./u.test(
+          document.querySelector('[data-slot="toast"]:not([inert])')
+            ?.textContent ?? ""
+        ),
+      audience: document.body.textContent.includes(
+        "Everyone you open it to can use its 1 tool that only reads."
+      ),
+      nothingYet: notes().some((each) =>
+        each.startsWith("Nothing here can be used in chats yet")
+      ),
+      postures,
+    }).toStrictEqual({
+      toast: true,
+      audience: true,
+      nothingYet: false,
+      postures: ["Read only"],
     });
   });
 
@@ -1861,6 +2036,33 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
+  it("says under each shared connection how many reads opening it gives, as they stand once one is turned off on it or blocked over all of them", async () => {
+    choiceAsks.only = ["create_issue", "list_issues"];
+    choiceAsks.apart.set("c-shared", new Map([["list_issues", "read"]]));
+    choiceAsks.apart.set("c-second", new Map([["list_issues", "read"]]));
+    await shown(`/connectors/connector:${linear.id}?tab=settings`, [
+      sharedLinear,
+      { ...sharedLinear, id: "c-second", accountName: "second@example.com" },
+    ]);
+    const before = readsGiven();
+    await pick("Connection shown", "Block tools");
+    await press(control("Allow List issues"));
+    const blocked = readsGiven();
+    await press(control("Allow List issues"));
+    const unblocked = readsGiven();
+    // Core holds it off on one of them now, as a press there leaves it.
+    choiceAsks.apart.set("c-second", new Map());
+    await pick("Connection shown", "second@example.com");
+    await press(control("Allow Create issue"));
+
+    expect({ before, blocked, unblocked, off: readsGiven() }).toStrictEqual({
+      before: 2,
+      blocked: 0,
+      unblocked: 2,
+      off: 1,
+    });
+  });
+
   it("tells an admin a shared connection open to nobody can't be used in chats, once something is allowed, and not once it's open to a team", async () => {
     choiceAsks.choices.set("list_issues", "read");
     await shown(`/connectors/connector:${linear.id}?tab=settings`, [
@@ -2191,7 +2393,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     expect({ overview, settings, back }).toStrictEqual({
       overview: {
         headings: ["HubSpot"],
-        under: "Custom MCP server·Other",
+        under: "Built-in·Other",
         accounts: 0,
         tools: false,
         hero: true,
@@ -2206,7 +2408,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       },
       back: {
         headings: ["HubSpot"],
-        under: "Custom MCP server·Other",
+        under: "Built-in·Other",
         accounts: 0,
         tools: false,
         hero: true,
@@ -2225,7 +2427,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     ).toBeTruthy();
   });
 
-  it("says among a connector's facts how Grasp may use it, who connects it and what the Brain keeps of it, and three questions to ask of it", async () => {
+  it("says among a connector's facts how Grasp may use it, how this person is connected to it and what the Brain keeps of it, and three questions to ask of it", async () => {
     brainKept.sources = [
       {
         connectionId: "c-support@example.com",
@@ -2246,12 +2448,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     await shown("/connectors/native:microsoft", [
       mailbox("support@example.com", "active"),
     ]);
-    const facts = Object.fromEntries(
-      [...document.querySelectorAll("dl dt")].map((term) => [
-        term.textContent,
-        term.nextElementSibling?.textContent,
-      ])
-    );
+    const facts = factsShown();
     const questions = [
       ...document.querySelectorAll(
         '[aria-label="Ask Grasp with Microsoft 365"] li'
@@ -2281,11 +2478,11 @@ describe("the Connectors pages, back from a sign-in", () => {
       member: permissionsFact(),
       questions: questions.map((each) => each.slice(0, 40)),
     }).toStrictEqual({
-      head: "Built-in·Outlook, OneDrive, and SharePoint",
+      head: "Built-in·Other",
       // As the connection's Settings stand: nothing allowed yet.
       facts: {
         Permissions: "Off · nothing is allowed yetManage in Settings",
-        Access: "Personal or company-wide",
+        Access: "Company-wide, connected by an admin",
         "Brain sync": "1,240 records · Apr 2",
       },
       reads: "Reads only, and they run on their ownManage in Settings",
@@ -2295,6 +2492,41 @@ describe("the Connectors pages, back from a sign-in", () => {
         "Microsoft 365Find the latest documents o",
         "Microsoft 365Brief me on my next meeting",
       ],
+    });
+  });
+
+  it("names a connector made from a URL a custom one and a vendor's MCP server Grasp builds in a built-in, and says who a person's connections to it are for", async () => {
+    await shown("/connectors/connector:canva", [], person(), async () => {
+      await Promise.resolve();
+      return { entries: [canva, linear] };
+    });
+    const builtIn = document.querySelector("header p")?.textContent;
+    unmounted();
+    const none = await linearSeen([]);
+    const own = await linearSeen([ownLinear]);
+    const someoneElses = await linearSeen([
+      linearConnection({ ownerUserId: "u2" }),
+    ]);
+    const ownAndShared = await linearSeen([ownLinear, sharedLinear]);
+
+    expect({ builtIn, none, own, someoneElses, ownAndShared }).toStrictEqual({
+      builtIn: "Built-in·Design and media",
+      none: {
+        head: "Custom MCP server·Other",
+        access: "Personal or company-wide",
+      },
+      own: {
+        head: "Custom MCP server·Other",
+        access: "Personal, connected by you",
+      },
+      someoneElses: {
+        head: "Custom MCP server·Other",
+        access: "Personal or company-wide",
+      },
+      ownAndShared: {
+        head: "Custom MCP server·Other",
+        access: "Personal and company-wide",
+      },
     });
   });
 });

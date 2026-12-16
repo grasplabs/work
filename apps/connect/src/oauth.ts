@@ -20,6 +20,8 @@ import {
   startConnectionSchema,
 } from "@grasp-os/shared/connect";
 import type {
+  CompanyToolClass,
+  Connected,
   ConnectionPerson,
   ConnectionScope,
   ConnectionSummary,
@@ -40,12 +42,11 @@ import {
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, desc, eq, isNull, like, lt, lte, ne, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 
 import { accountAddressesOf } from "./account-addresses.ts";
 import type { AccountAddresses } from "./account-addresses.ts";
-import { recordEventIf, recordEvents } from "./audit.ts";
+import { recordEventIf, recordEventWith } from "./audit.ts";
 import { suiteRecord } from "./bundled-connectors.ts";
 import { companyAddressOf, companyRoute, outbound } from "./company-network.ts";
 import type { Outbound } from "./company-network.ts";
@@ -54,6 +55,7 @@ import { pastAddressesAfter } from "./connections.ts";
 import { manifestFor } from "./connector-lookup.ts";
 import {
   builtIn,
+  connectorRow,
   isConnectorId,
   prepareBuiltIn,
   providerConfigFor,
@@ -100,6 +102,7 @@ import {
   firstTokens,
   grantedScopesOf,
 } from "./tokens.ts";
+import { readsAllowedAtFirst } from "./tool-choices.ts";
 import { resealBatchSize, vaultFor } from "./vault.ts";
 import type { Vault } from "./vault.ts";
 
@@ -359,9 +362,9 @@ export const startConnection = async (
   // offers them all; the one it is for comes with its tokens.
   const open = tenant === anyTenant ? provider.openTenant : undefined;
   const at = open === undefined ? tenant : open.at;
-  // An MCP server's client is the deployment's own, registered with its
-  // own callback (mcp-discovery.ts): never through a relay.
-  const relay = isConnectorId(provider.id) ? undefined : callbackOrigin;
+  // A client registered with this deployment's own callback (an MCP
+  // server's, but Grasp's app at its vendor) never goes through a relay.
+  const relay = provider.ownCallback === true ? undefined : callbackOrigin;
   if (
     !(provider.isTenant(tenant) || open !== undefined) ||
     // Only a stage's relay, for a client hosted in that same stage.
@@ -648,7 +651,15 @@ const hostsDetail = ({ hosts = {} }: Kept): Record<string, string> =>
     ])
   );
 
-/** Stores a new connection with its tokens and its event, all or nothing. */
+/**
+ * Stores a new connection with its tokens, the reads it starts allowed
+ * and its event, all or nothing: a native one starts Read only, each of
+ * its tools that only reads allowed but those whose class is off for
+ * everyone (`classes`: tool-choices.ts `readsAllowedAtFirst`), and its one
+ * `connection.connect` says how many (`readsAllowed`), counted in the
+ * batch. Only here: signing in again, reconnecting, renewing in place and
+ * a new key leave a connection's choices as they are.
+ */
 const storeConnection = async (
   env: Env,
   { provider, vault }: Keeping,
@@ -656,60 +667,85 @@ const storeConnection = async (
   person: ConnectionPerson,
   account: ProviderAccount,
   tokens: Kept,
-  addresses: AccountAddresses | undefined
-): Promise<string> => {
+  addresses: AccountAddresses | undefined,
+  classes: readonly CompanyToolClass[]
+): Promise<Connected> => {
   const connectionId = crypto.randomUUID();
   const now = new Date();
   const db = drizzle(env.DB);
-  const writes: BatchItem<"sqlite">[] = [
-    db.insert(connections).values({
-      // NULL, which fails the batch, for a person whose erasure began, or
-      // once its flow is gone: a flow of theirs still under way, or one
-      // whose connector's sign-in moved, connects nothing after it.
-      id: sql`(SELECT ${connectionId} WHERE ${flowStands(flow)}${
-        flow.scope === "personal"
-          ? sql` AND NOT ${erasureBegan(person.userId)}`
-          : sql``
-      })`,
-      provider: provider.id,
-      scope: flow.scope,
-      ownerUserId: flow.scope === "personal" ? person.userId : null,
-      status: "active",
-      serverKind: isConnectorId(provider.id) ? "connector" : "native",
-      server: provider.server,
-      companyNetwork: companyNetworkOf(tokens),
-      tenant: tenantOf(flow),
-      accountId: account.id,
-      accountName: account.name,
-      accountEmail: account.email?.toLowerCase() ?? null,
-      verifiedEmail: confirmedAddressOf(provider, account),
-      verifiedEmailAt:
-        confirmedAddressOf(provider, account) === null ? null : new Date(),
-      accountAddresses: addresses?.receives ?? null,
-      accountSenders: addresses?.sends ?? null,
-      connectedBy: person.userId,
-      createdAt: now,
-      updatedAt: now,
-    }),
-    db
-      .insert(connectionTokens)
-      .values(await firstTokens(vault, connectionId, tokens, now)),
-  ];
-  await recordEvents(
+  const stored = {
+    id: connectionId,
+    scope: flow.scope,
+    ownerUserId: flow.scope === "personal" ? person.userId : null,
+    serverKind: isConnectorId(provider.id) ? "connector" : "native",
+    server: provider.server,
+    provider: provider.id,
+  } as const;
+  const reads = await readsAllowedAtFirst(
+    env,
+    stored,
+    classes,
+    person.userId,
+    now
+  );
+  const { written } = await recordEventWith(
     env,
     [
-      connectionEvent(person, "connection.connect", connectionId, {
-        provider: provider.id,
-        scope: flow.scope,
-        ...companyNetworkDetail(tokens, null),
-        outcome: "ok",
-        ...hostsDetail(tokens),
-        ...versionDetail(flow),
+      db.insert(connections).values({
+        ...stored,
+        // NULL, which fails the batch, for a person whose erasure began, or
+        // once its flow is gone: a flow of theirs still under way, or one
+        // whose connector's sign-in moved, connects nothing after it.
+        id: sql`(SELECT ${connectionId} WHERE ${flowStands(flow)}${
+          flow.scope === "personal"
+            ? sql` AND NOT ${erasureBegan(person.userId)}`
+            : sql``
+        })`,
+        status: "active",
+        companyNetwork: companyNetworkOf(tokens),
+        tenant: tenantOf(flow),
+        accountId: account.id,
+        accountName: account.name,
+        accountEmail: account.email?.toLowerCase() ?? null,
+        verifiedEmail: confirmedAddressOf(provider, account),
+        verifiedEmailAt:
+          confirmedAddressOf(provider, account) === null ? null : new Date(),
+        accountAddresses: addresses?.receives ?? null,
+        accountSenders: addresses?.sends ?? null,
+        connectedBy: person.userId,
+        createdAt: now,
+        updatedAt: now,
       }),
+      db
+        .insert(connectionTokens)
+        .values(await firstTokens(vault, connectionId, tokens, now)),
+      ...reads,
     ],
-    writes
+    connectionEvent(person, "connection.connect", connectionId, {
+      provider: provider.id,
+      scope: flow.scope,
+      ...companyNetworkDetail(tokens, null),
+      outcome: "ok",
+      ...hostsDetail(tokens),
+      ...versionDetail(flow),
+    }),
+    {
+      from: connections,
+      where: eq(connections.id, connectionId),
+      ...(stored.serverKind === "native" && {
+        counted: {
+          readsAllowed: sql`SELECT count(*) FROM ${connectionToolChoices} WHERE ${connectionToolChoices.connectionId} = ${connectionId}`,
+        },
+      }),
+    }
   );
-  return connectionId;
+  // The Reads' insert comes last, after the connection's and its tokens'.
+  // As written: a block may have left every one of them out.
+  const started = reads.length > 0 ? written.at(-1) : undefined;
+  return {
+    connectionId,
+    startedReads: Array.isArray(started) && started.length > 0,
+  };
 };
 
 /** What a connection signed in to again takes of the sign-in. */
@@ -953,10 +989,15 @@ const keepAccount = async (
   kept: Kept,
   /** What a consent's grant must hold; none for a key. */
   asked: ConsentAsked | undefined,
+  /**
+   * The classes on for anyone, as core sent them: which reads a new
+   * native connection starts allowed (`storeConnection`).
+   */
+  classes: readonly CompanyToolClass[],
   /** Drops what was minted for the sign-in; none for a key. */
   drop: ((accountId: string | undefined) => Promise<void>) | undefined,
   refuse: Refuse
-): Promise<string> => {
+): Promise<Connected> => {
   const { provider } = setUp;
   const held = await connectionHolding(env, provider.id, account.id);
   const refusal = async (reason: RefusalReason): Promise<never> => {
@@ -1004,7 +1045,7 @@ const keepAccount = async (
     // Stored as new when there is nothing to reconnect, or no longer:
     // disconnected at the same moment, the account connects as new;
     // reconnected by another flow, it is a duplicate.
-    return (
+    const again =
       (await reconnect(
         env,
         setUp,
@@ -1024,17 +1065,19 @@ const keepAccount = async (
         account,
         kept,
         addresses
-      )) ??
-      (await storeConnection(
-        env,
-        setUp,
-        flow,
-        person,
-        account,
-        kept,
-        addresses
-      ))
-    );
+      ));
+    return again === undefined
+      ? await storeConnection(
+          env,
+          setUp,
+          flow,
+          person,
+          account,
+          kept,
+          addresses,
+          classes
+        )
+      : { connectionId: again, startedReads: false };
   } catch (storeError) {
     // Their erasure began as the flow finished, or its connector's sign-in
     // moved: nothing is made of it, and the tokens minted for it are
@@ -1071,7 +1114,7 @@ const keepTokens = async (
   tokens: TokenSet,
   asked: ConsentAsked,
   refuse: Refuse
-): Promise<string> => {
+): Promise<Connected> => {
   const { provider, client } = setUp;
   const account = await provider.account(
     tokens,
@@ -1132,6 +1175,7 @@ const keepTokens = async (
       ...(tokens.hosts === undefined ? {} : { hosts: tokens.hosts }),
     },
     asked,
+    asked.classes,
     drop,
     refuse
   );
@@ -1426,18 +1470,26 @@ const clientRefusals = new Set([
  * What the provider's OAuth `error` turns a sign-in down as: one a
  * built-in's vendor gives for the client the company registered (RFC 6749
  * §4.1.2.1, §5.2: a client it doesn't know or allow, or scopes the app it
- * registered lacks) says an admin enters it again; any other, that it
- * didn't finish.
+ * registered lacks) says an admin enters it again; any other, Grasp's
+ * app's refusal among them, that it didn't finish.
  */
-const signInRefusal = (
+const signInRefusal = async (
+  env: Env,
   providerId: string,
   error: string | undefined
-): "connection.client_refused" | "connection.provider_refused" =>
-  builtIn(providerId)?.mcp.registration === "client" &&
-  error !== undefined &&
-  clientRefusals.has(error)
+): Promise<"connection.client_refused" | "connection.provider_refused"> => {
+  if (
+    error === undefined ||
+    !clientRefusals.has(error) ||
+    builtIn(providerId) === undefined
+  ) {
+    return "connection.provider_refused";
+  }
+  const row = await connectorRow(env.DB, providerId);
+  return row?.registration === "preregistered"
     ? "connection.client_refused"
     : "connection.provider_refused";
+};
 
 /** Finishes `flow`, taken, as `finishConnection` says. */
 const finishFlow = async (
@@ -1454,7 +1506,7 @@ const finishFlow = async (
     FinishConnection,
     "code" | "error" | "iss" | "classes" | "sharedMailbox"
   >
-): Promise<{ connectionId: string; returnTo: string }> => {
+): Promise<Connected & { returnTo: string }> => {
   const refuse: Refuse = async (
     reason,
     {
@@ -1489,7 +1541,7 @@ const finishFlow = async (
     throw roleErrors.create("role.forbidden");
   }
   if (code === undefined || error !== undefined) {
-    const refused = signInRefusal(flow.provider, error);
+    const refused = await signInRefusal(env, flow.provider, error);
     await refuse(refused, { outcome: "failed" });
     throw connectionErrors.create(refused);
   }
@@ -1535,7 +1587,8 @@ const finishFlow = async (
       provider: provider.id,
       ...errorFields(exchangeError),
     });
-    const refused = signInRefusal(
+    const refused = await signInRefusal(
+      env,
       provider.id,
       exchangeError instanceof OAuthResponseError
         ? exchangeError.oauthError
@@ -1551,7 +1604,7 @@ const finishFlow = async (
   const before = directory
     ? await liveConnectionIds(env, provider.id)
     : new Set<string>();
-  const connectionId = await keepTokens(
+  const { connectionId, startedReads } = await keepTokens(
     env,
     setUp,
     heldTo(open, flow, tokens),
@@ -1563,7 +1616,7 @@ const finishFlow = async (
   if (directory && !before.has(connectionId)) {
     await replaceEarlierDirectories(env, person, connectionId, refuse);
   }
-  return { connectionId, returnTo: flow.returnTo };
+  return { connectionId, returnTo: flow.returnTo, startedReads };
 };
 
 /**
@@ -1576,7 +1629,7 @@ const finishFlow = async (
 export const finishConnection = async (
   env: Env,
   request: unknown
-): Promise<{ connectionId: string; returnTo: string }> => {
+): Promise<Connected & { returnTo: string }> => {
   const parsed = finishConnectionSchema.safeParse(request);
   if (!parsed.success) {
     const given: unknown =
@@ -1902,7 +1955,7 @@ const hostsGiven = async (
 export const connectWithKey = async (
   env: Env,
   request: unknown
-): Promise<{ connectionId: string }> => {
+): Promise<Connected> => {
   const {
     person,
     provider: providerId,
@@ -1911,6 +1964,7 @@ export const connectWithKey = async (
     fields,
     companyNetwork: asked,
     hosts: given = {},
+    classes,
   } = connectionErrors.parse(
     "connection.invalid",
     connectWithKeySchema,
@@ -2004,9 +2058,9 @@ export const connectWithKey = async (
     refuse
   );
   if (replaced !== undefined) {
-    return { connectionId: replaced };
+    return { connectionId: replaced, startedReads: false };
   }
-  const connectionId = await keepAccount(
+  return await keepAccount(
     env,
     { provider, vault } satisfies {
       provider: TypedProviderConfig;
@@ -2017,10 +2071,10 @@ export const connectWithKey = async (
     account,
     kept,
     undefined,
+    classes,
     undefined,
     refuse
   );
-  return { connectionId };
 };
 
 /** The person's own connections and the shared ones, never disconnected ones. */

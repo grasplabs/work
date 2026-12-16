@@ -33,6 +33,7 @@ import type { ReactNode } from "react";
 import { formatList, formatNumber } from "../format.ts";
 import { useAppOf } from "./app-of.tsx";
 import type { AppState } from "./app/model.ts";
+import { needingLine } from "./app/parts.tsx";
 import { useAppIntegrationWords } from "./app/words.ts";
 import { ConnectDialog, waitsForAdmin } from "./connect-dialog.tsx";
 import { fixOf } from "./fix.ts";
@@ -45,9 +46,9 @@ import type { Integration } from "./integrations.ts";
 import { ProviderMark } from "./provider-mark.tsx";
 
 // A connector on the Connectors page as one calm row, the skills library's (brain/skill-row.tsx):
-// its mark, its name and one line of what it is for (or why it is recommended), and at its end one
-// quiet control where it isn't connected yet. Clicking anywhere on the row opens the connector's own
-// page. At its end: nothing for a connected one; for one this person can connect, +, which opens the
+// its mark, its name and one line of what it is for (or why it is recommended, or which of its
+// accounts needs someone beside one that works), and at its end one quiet control where it isn't
+// connected yet. Clicking anywhere on the row opens the connector's own page. At its end: nothing for a connected one; for one this person can connect, +, which opens the
 // connect dialog; for one an admin connects, a lock that says so. A word beside the name asks for
 // attention only where something needs someone, in amber; one not offered is muted instead and says
 // why on hover or focus. Rows stand one or two to a line by the page's width, edgeless until the
@@ -386,6 +387,7 @@ export const ConnectorRow = ({
 }) => {
   const appOf = useAppOf(identity);
   const noteOf = useNoteOf(identity);
+  const words = useAppIntegrationWords();
   const notOfferedTip = useNotOfferedTip(identity);
   const app = appOf(integration, { size: "default", uses });
   const note = noteOf(integration, app.connection?.state);
@@ -396,6 +398,7 @@ export const ConnectorRow = ({
     (canConnect(integration, identity) || waitsForAdmin(integration, identity));
   const line =
     fact ??
+    needingLine(app, words) ??
     aboutOf(integration) ??
     (integration.products === undefined
       ? undefined
