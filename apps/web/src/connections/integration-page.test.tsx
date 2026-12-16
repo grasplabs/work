@@ -1257,8 +1257,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       all: "All",
       admin: [
         "No apps match your search",
-        "Ask for the app you need, and Grasp checks what it takes to connect it.",
-        "Request app",
+        "Enter the website you use the app on, and Grasp looks for its server there.",
       ],
       member: [
         "No apps match your search",

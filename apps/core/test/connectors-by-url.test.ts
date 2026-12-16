@@ -25,7 +25,11 @@ import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { connectionRequestsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
-import { linearConsentUrl, linearToolErrorUrl } from "./linear-service.ts";
+import {
+  linearConsentUrl,
+  linearFoundOrigin,
+  linearToolErrorUrl,
+} from "./linear-service.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
@@ -517,6 +521,58 @@ describe("a connector made from a URL", slow, () => {
         reason: "role.forbidden",
       },
       { outcome: "refused", reason: "connection.invalid" },
+    ]);
+  });
+
+  it("is found by its app's website by an admin, never a member, and what core refuses core records", async () => {
+    const member = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+
+    expect({
+      member: await outcome(member.api.connections.findServer("example.com")),
+      path: await outcome(
+        admin.api.connections.findServer("https://me:secret@example.com/a")
+      ),
+      shared: await outcome(
+        admin.api.connections.findServer("example.vercel.app")
+      ),
+      found: await admin.api.connections.findServer("www.example.com"),
+    }).toStrictEqual({
+      member: "role.forbidden",
+      path: "connection.website_refused",
+      shared: "connection.website_refused",
+      found: {
+        domain: "example.com",
+        found: {
+          url: `${linearFoundOrigin}/mcp`,
+          name: "Example",
+          signIn: "registers",
+          tokenHost: "mcp.example.com",
+          authorizationHost: "mcp.example.com",
+        },
+      },
+    });
+    await expect(
+      admin.api.connections.findServer("linear.app")
+    ).rejects.toMatchObject({
+      code: "connection.connector_exists",
+      details: { connector: "linear", name: "Linear" },
+    });
+    const events = await allEvents();
+    expect(
+      events
+        .filter(
+          ({ action, actor, source }) =>
+            action === "connector.looked_up" &&
+            source === "core" &&
+            actor?.type === "person" &&
+            [member.userId, admin.userId].includes(actor.userId)
+        )
+        .map(({ detail }) => detail)
+    ).toStrictEqual([
+      { host: "example.com", outcome: "refused", reason: "role.forbidden" },
+      // Nothing of a text that may hold a password.
+      { outcome: "refused", reason: "connection.website_refused" },
     ]);
   });
 

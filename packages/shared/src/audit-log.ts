@@ -77,6 +77,9 @@ const typeRules: readonly {
   // An admin asking what adding a server needs, which connect asks of the
   // host the event names. Nothing changes.
   { action: "connector.checked", type: "read" },
+  // An admin having Grasp look for an app's server by its website: the
+  // event names its domain and the address found under it. Nothing changes.
+  { action: "connector.looked_up", type: "read" },
   // An admin entering the client their company registered for a built-in
   // that signs in with one (`registration: "client"` or `"grasp"`).
   { action: "connector.client_entered", type: "config" },

@@ -372,7 +372,9 @@ describe(ConnectorProposalCard, () => {
     });
     await settled();
 
-    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    expect(
+      document.querySelector('[data-variant="destructive"]')
+    ).not.toBeNull();
     expect(sent).toHaveLength(1);
 
     await act(async () => {

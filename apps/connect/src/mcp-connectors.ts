@@ -198,12 +198,13 @@ const generatedFields = (
 };
 
 /**
- * Refuses `server` when the catalog has an entry for it already, a
- * built-in of this release or a connector made from a URL, with which one:
- * its ID and title as the catalog names it, and never its URL.
+ * Refuses a server the catalog has an entry for already, `held` if it has
+ * one, a built-in of this release or a connector made from a URL, with which
+ * one: its ID and title as the catalog names it, and never its URL.
  */
-const refuseHeld = async (db: D1Database, server: URL): Promise<void> => {
-  const held = await connectorAt(db, server.href);
+export const refuseHeld = (
+  held: Awaited<ReturnType<typeof connectorAt>>
+): void => {
   if (held === undefined) {
     return;
   }
@@ -239,7 +240,7 @@ export const checkServer = async (
     if (!isAdmin(person.role)) {
       throw roleErrors.create("role.forbidden");
     }
-    await refuseHeld(env.DB, server);
+    refuseHeld(await connectorAt(env.DB, server.href));
     if (!(await isPublicName(server))) {
       throw connectionErrors.create("connection.server_refused");
     }
@@ -430,7 +431,7 @@ export const addConnector = async (
   // One catalog entry per server, before anything is asked of it or
   // registered there. Two adds at once may both pass: the insert's unique
   // index refuses the second.
-  await refuseHeld(env.DB, server);
+  refuseHeld(await connectorAt(env.DB, server.href));
   await checkReach(env, server, address);
   const vault = await vaultFor(env);
   if (vault === undefined) {
@@ -505,7 +506,7 @@ export const addConnector = async (
       );
     }
     if (isDuplicate(error)) {
-      await refuseHeld(env.DB, server);
+      refuseHeld(await connectorAt(env.DB, server.href));
       throw connectionErrors.create("connection.connector_exists");
     }
     throw error;

@@ -250,6 +250,9 @@ const hostAt = (label: string): string | null | undefined =>
 /** Where the form says a client goes. */
 const goesTo = () => hostAt("The client ID and secret go to");
 
+/** What the form says first of every server it is about to add. */
+const unreviewed = "Not reviewed by Grasp";
+
 const url = "https://mcp.granola.ai/mcp";
 const redirectUrl = new URL(connectionCallbackPath, window.location.origin)
   .href;
@@ -285,7 +288,7 @@ describe("adding a custom MCP", () => {
       labels: ["Server URL", "Name"],
       sent: [],
     });
-    expect(notes()).toStrictEqual(["This server is ready to add"]);
+    expect(notes()).toStrictEqual([unreviewed, "This server is ready to add"]);
     expect(field("Name").value).toBe("Granola");
 
     await type(field("Name"), "Meeting notes");
@@ -359,7 +362,7 @@ describe("adding a custom MCP", () => {
     await type(field("Server URL"), url, "insertFromPaste");
     expect({ asked, notes: notes() }).toStrictEqual({
       asked: [url],
-      notes: ["This server is ready to add"],
+      notes: [unreviewed, "This server is ready to add"],
     });
   });
 
@@ -373,6 +376,7 @@ describe("adding a custom MCP", () => {
       name: "",
       sent: [],
       notes: [
+        unreviewed,
         "This server is ready to add",
         "Give it a name of at most 80 characters.",
       ],
@@ -394,7 +398,7 @@ describe("adding a custom MCP", () => {
       goesTo: goesTo(),
       signInAt: hostAt("People sign in at"),
     }).toStrictEqual({
-      notes: ["This service needs an app registered for Grasp"],
+      notes: [unreviewed, "This service needs an app registered for Grasp"],
       labels: [
         "Server URL",
         "Name",
@@ -498,7 +502,7 @@ describe("adding a custom MCP", () => {
       goesTo: goesTo(),
       labels: labels(),
     }).toStrictEqual({
-      notes: ["This server is ready to add"],
+      notes: [unreviewed, "This server is ready to add"],
       goesTo: undefined,
       labels: ["Server URL", "Name"],
     });
@@ -556,6 +560,7 @@ describe("adding a custom MCP", () => {
     );
     await type(field("Client ID"), "grasp-2");
     expect(notes()).toStrictEqual([
+      unreviewed,
       "This service needs an app registered for Grasp",
     ]);
   });
@@ -580,7 +585,7 @@ describe("adding a custom MCP", () => {
         goesTo: goesTo(),
       }).toStrictEqual({
         asked: [url, url],
-        notes: ["This service needs an app registered for Grasp"],
+        notes: [unreviewed, "This service needs an app registered for Grasp"],
         name: "Granola",
         id: "",
         goesTo: "login.granola.ai",
@@ -618,7 +623,7 @@ describe("adding a custom MCP", () => {
       });
       await type(field("Server URL"), url, "insertFromPaste");
       expect({ notes: notes(), labels: labels() }).toStrictEqual({
-        notes: [note],
+        notes: [unreviewed, note],
         labels: ["Server URL", "Name", "Header name"],
       });
       await type(field("Header name"), "X-API-Key");
@@ -777,7 +782,7 @@ describe("adding a custom MCP", () => {
     );
 
     await type(field("Name"), "Linear");
-    expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
+    expect(dialog()?.querySelector('[data-variant="destructive"]')).toBeNull();
   });
 
   it("refuses plain HTTP for a server on the public internet, asking nothing, until the address or how it is reached changes", async () => {
@@ -790,7 +795,7 @@ describe("adding a custom MCP", () => {
     );
 
     await type(field("Server URL"), "http://mcp.example.com/v2/mcp");
-    expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
+    expect(dialog()?.querySelector('[data-variant="destructive"]')).toBeNull();
 
     await press(button("Continue"));
     expect(dialog()?.textContent).toContain(
@@ -798,6 +803,6 @@ describe("adding a custom MCP", () => {
     );
     await press(button("Advanced options"));
     await press(dialog()?.querySelector('[role="checkbox"]'));
-    expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
+    expect(dialog()?.querySelector('[data-variant="destructive"]')).toBeNull();
   });
 });

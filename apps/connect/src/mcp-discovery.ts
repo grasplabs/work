@@ -1016,6 +1016,37 @@ const refusalOf = (
 };
 
 /**
+ * The first of `servers` that is an MCP server people sign in to with an
+ * account: one that answers 401 and whose metadata names that exact address
+ * as its resource and a sign-in Grasp can use, checked as adding it would
+ * (`signInCheck`). Asked in turn, all within one deadline; one whose name
+ * isn't public is asked nothing. Why the others aren't one is never told.
+ */
+export const firstSignIn = async (
+  servers: readonly URL[]
+): Promise<(ServerCheck & { url: string }) | undefined> => {
+  const signal = AbortSignal.timeout(discoveryTimeoutMs);
+  const deadline: Deadline = () => signal;
+  for (const server of servers) {
+    // oxlint-disable no-await-in-loop -- one at a time, until one is found
+    if (!(await isPublicName(server, deadline))) {
+      continue;
+    }
+    const response = await probe(server, deadline);
+    await response?.body?.cancel();
+    if (response?.status !== 401) {
+      continue;
+    }
+    const check = await signInCheck(server, challengeOf(response), deadline);
+    // oxlint-enable no-await-in-loop
+    if (check.tokenHost !== null) {
+      return { ...check, url: server.href };
+    }
+  }
+  return undefined;
+};
+
+/**
  * What adding the MCP server at `server`, an address connect may ask,
  * needs (`ServerCheck`), by the discovery adding it starts with, all of it
  * within one deadline. Throws `connection.server_unreachable` when nothing

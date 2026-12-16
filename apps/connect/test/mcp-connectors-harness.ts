@@ -120,6 +120,8 @@ export const mcpInternet = (): void => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const request = new Request(input, init);
       const url = new URL(request.url);
+      // As `fetch` does: nothing leaves once its deadline passed.
+      request.signal.throwIfAborted();
       if (url.hostname === "cloudflare-dns.com") {
         return resolve(url);
       }
@@ -369,4 +371,55 @@ export const refusalOf = async (
     };
   }
   throw new Error("Expected a refusal");
+};
+
+/**
+ * A server at `origin` that signs people in, at `path`, whose issuer
+ * registers no clients unless its metadata is changed to (`issuer`).
+ */
+export const signInServer = (
+  origin: string,
+  {
+    path = "/mcp",
+    resource = {},
+    issuer = {},
+  }: {
+    path?: "/mcp" | "/";
+    resource?: Record<string, unknown>;
+    issuer?: Record<string, unknown>;
+  } = {}
+): string => {
+  const url = `${origin}${path}`;
+  dns.set(new URL(origin).hostname, ["34.120.10.4"]);
+  servers.set(origin, (request) => {
+    const { pathname } = new URL(request.url);
+    if (pathname === path) {
+      return new Response(null, {
+        status: 401,
+        headers: { "www-authenticate": "Bearer" },
+      });
+    }
+    if (
+      pathname ===
+      `/.well-known/oauth-protected-resource${path === "/" ? "" : path}`
+    ) {
+      return Response.json({
+        resource: url,
+        authorization_servers: [origin],
+        ...resource,
+      });
+    }
+    if (pathname === "/.well-known/oauth-authorization-server") {
+      return Response.json({
+        issuer: origin,
+        authorization_endpoint: `${origin}/authorize`,
+        token_endpoint: `${origin}/token`,
+        code_challenge_methods_supported: ["S256"],
+        token_endpoint_auth_methods_supported: ["client_secret_post", "none"],
+        ...issuer,
+      });
+    }
+    return new Response("Not Found", { status: 404 });
+  });
+  return url;
 };
