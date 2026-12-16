@@ -1726,7 +1726,7 @@ const meetingsOf = async (
 interface MailRead {
   /** Those that may wait for the person's answer, latest first. */
   threads: FingerprintedThread[];
-  /** Every thread listed, by key, those a machine wrote last in too. */
+  /** Every thread with a human message listed, by key. */
   seen: ReadonlySet<string>;
   /** Those the person answered last, even when a card was cached. */
   answered: ReadonlySet<string>;
@@ -1760,9 +1760,8 @@ const focused = (about: ListedMessage["about"], rules: readonly string[]) => {
 
 /**
  * Lists `connection`'s threads until it holds `candidatesMax` that aren't
- * `settled`, or the window is read. By its latest message, one the person
- * sent (the sync's flag, or one of their own addresses as its sender) or a
- * machine sent doesn't wait for them.
+ * `settled`, or the window is read. The latest human message decides
+ * whether a thread waits for the person, even after an automatic reply.
  */
 const threadsOf = async (
   reader: OwnSyncedReader,
@@ -1788,7 +1787,8 @@ const threadsOf = async (
       messages += page.length;
       for (const source of page) {
         const { about } = source;
-        if (isMail(about)) {
+        // Automatic replies neither decide a thread nor establish a relationship.
+        if (isMail(about) && !about.automated) {
           const key =
             about.thread === ""
               ? `mail:${itemOf(source.source)}`
@@ -1805,8 +1805,6 @@ const threadsOf = async (
               known.cites.push(citeKeyOf(source));
             }
           } else if (!seen.has(key)) {
-            // Listed latest first: a thread's first message read is its
-            // latest, and says whether it may wait for them.
             seen.add(key);
             // The sync's own flag where it gives one (Gmail), so a forged
             // From hides nothing; an address of theirs only where it
@@ -1814,11 +1812,6 @@ const threadsOf = async (
             const from = addressOf(about.from);
             const theirs =
               about.sent ?? (from !== null && connection.own.has(from));
-            // A machine acknowledgement is neither an answer nor evidence
-            // that a card already waiting on this thread is gone.
-            if (about.automated) {
-              continue;
-            }
             if (theirs) {
               answered.add(key);
             } else {

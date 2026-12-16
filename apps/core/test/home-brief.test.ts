@@ -1147,6 +1147,22 @@ describe("a person's Home brief", slow, () => {
         sent: true,
       })
     );
+    // A vacation responder sent this before the new pitch. The person
+    // has never written to the sender or participated in the thread.
+    await synced(
+      me.userId,
+      gmail,
+      "Out of office",
+      message({
+        from: mine,
+        to: ["unknown@shop.test"],
+        subject: "Out of office",
+        thread: "Pitch",
+        at: new Date("2027-03-09T15:00:00Z"),
+        sent: true,
+        headers: [{ name: "Auto-Submitted", value: "auto-replied" }],
+      })
+    );
     const messages = [
       { from: team, subject: "Contract", inInbox: false, category: null },
       { from: guest, subject: "Renewal", inInbox: false, category: "primary" },
@@ -1263,6 +1279,7 @@ describe("a person's Home brief", slow, () => {
           participatedInThread: false,
           calendarAttendee: false,
           priorSentToSender: 0,
+          priorSentToDomain: 0,
         },
       },
     ]);

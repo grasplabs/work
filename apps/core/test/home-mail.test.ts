@@ -1212,6 +1212,49 @@ describe("a mail card on Home", slow, () => {
     });
   });
 
+  it("closes a request when the person's reply is followed by an out-of-office response", async () => {
+    const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
+    const { person, gmail, cards } = await someoneWith([contract]);
+    expect(cards).toHaveLength(1);
+    await gmail.receive({
+      ...contract,
+      from: String(person.person.email).toLowerCase(),
+      to: "bob@customer.test",
+      body: "Here's the signed contract.",
+      ago: 2,
+    });
+    await gmail.receive({
+      ...contract,
+      body: "I'm away until Monday.",
+      autoSubmitted: "auto-replied",
+      ago: 1,
+    });
+    await person.api.home.makeBrief();
+
+    await expect(cardsOf(person)).resolves.toHaveLength(0);
+    expect(model.triages()).toHaveLength(1);
+  });
+
+  it("shows a new customer request even when an automatic acknowledgement arrives before the first brief", async () => {
+    const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
+    const { cards } = await someoneWith([
+      contract,
+      {
+        ...contract,
+        from: "tickets@customer.test",
+        subject: "Ticket received",
+        body: "This ticket has been logged.",
+        autoSubmitted: "auto-replied",
+        ago: 4,
+      },
+    ]);
+
+    expect(cards.map(({ entry }) => entry)).toMatchObject([
+      { subject: contract.subject, people: ["bob@customer.test"], messages: 1 },
+    ]);
+    expect(model.triages()[0]).toContain(contract.body);
+  });
+
   it("clears the old deadline when the customer removes it in a follow-up", async () => {
     let details: Record<string, unknown> = {
       expiresAt: "2099-03-01T10:00:00Z",
