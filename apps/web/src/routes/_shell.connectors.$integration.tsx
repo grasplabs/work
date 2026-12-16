@@ -127,7 +127,7 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
   const { t } = useLingui();
   const read = useSettled(integration.listed ? tools : undefined);
   const used = useSettled(uses);
-  const previews = useSettled(skills);
+  const previews = useSettled(integration.listed ? skills : undefined);
   const blockable = useSettled(connectorTools);
   // What the Brain keeps of it, said among its facts once read; a read that
   // fails leaves the fact out, saying nothing.
@@ -258,14 +258,6 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
   }),
   loader: async ({ context: { core, identity }, params }) => {
     const parsed = parseIntegrationKey(params.integration);
-    // The preview and tool reads can settle after the page opens.
-    const skills =
-      parsed === undefined
-        ? undefined
-        : loadFromCore(
-            core,
-            async (session) => await session.skills.forConnector(parsed.id)
-          );
     const tools =
       parsed === undefined
         ? undefined
@@ -298,19 +290,23 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
       async (session) => await session.brainSources.connections()
     );
     const read = await loadIntegrations(core, identity, { held: true });
-    // A native app's are shown only for a suite, which is what the catalog
-    // marks as one (`CatalogEntry.suite`).
-    const suite =
-      parsed?.source === "native" &&
-      read.catalog.state === "ready" &&
-      read.catalog.data.entries.some(
-        (entry) =>
-          entry.source === "native" &&
-          entry.id === parsed.id &&
-          entry.suite === true
-      );
+    // Admin connections such as the directory have a page but no catalog
+    // entry. Their reserved provider IDs aren't valid skill providers.
+    const entry =
+      parsed !== undefined && read.catalog.state === "ready"
+        ? read.catalog.data.entries.find(
+            (each) => each.source === parsed.source && each.id === parsed.id
+          )
+        : undefined;
+    const skills =
+      entry === undefined
+        ? undefined
+        : loadFromCore(
+            core,
+            async (session) => await session.skills.forConnector(entry.id)
+          );
     const connectorTools =
-      parsed?.source === "native" && !suite ? undefined : blockable;
+      parsed?.source === "native" && !entry?.suite ? undefined : blockable;
     return { ...read, tools, connectorTools, brain, skills };
   },
   // No `shouldReload`: a tab, or a notice dropped (the search), keeps what

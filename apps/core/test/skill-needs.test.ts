@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { readListedSkillsAs } from "../src/brain-next.ts";
 import {
   homeSkillsFor,
   readHomeSkillFor,
@@ -17,6 +18,7 @@ import {
   returnedText,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
+import { breakOwnStore } from "./brain-next-own-store.ts";
 import { actingFor } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -26,7 +28,7 @@ import {
   toolsChosen,
 } from "./mail-connection.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
-import { holding, holdsNothing } from "./stored-skills.ts";
+import { holding, holdsNothing, storeSkill } from "./stored-skills.ts";
 import { conversationTurn } from "./teams-door.ts";
 import { leaveTeam, newTeam } from "./teams.ts";
 import { connectDb } from "./test-env.ts";
@@ -222,6 +224,28 @@ describe("what a skill needs", setUpTime, () => {
         text: skillText(name, "Company instructions", needs),
       },
     ]);
+  });
+
+  it("keeps the shared preview when the personal store goes away after listing", async () => {
+    const { api, userId } = await signedInApi(idp, "user");
+    const needs = "requires:\n  connections: [linear]\n";
+    const own = skillText("draft-issue", "Draft an issue", needs);
+    const shared = skillText("triage-issue", "Triage an issue", needs);
+    const saved = await api.skills.save(own);
+    const version = await storeSkill("company", "triage-issue", shared);
+    const read = async () =>
+      await readListedSkillsAs(env, userId, [
+        { scope: "person", name: saved.name, version: saved.version },
+        { scope: "company", name: "triage-issue", version },
+      ]);
+
+    const broken = await breakOwnStore(userId);
+    try {
+      await expect(read()).resolves.toStrictEqual([null, shared]);
+    } finally {
+      await broken.heal();
+    }
+    await expect(read()).resolves.toStrictEqual([own, shared]);
   });
 
   it("refuses a skill whose declaration of what it needs isn't the format's, when it is saved", async () => {

@@ -3955,19 +3955,18 @@ export const readListedSkillsAs = async (
     const sources = skill.scope === "person" ? own : shared;
     sources.push(skillKeyOf(skill));
   }
+  const sharedTexts = await readEachCurrent(brain(env), reader, shared);
+  const ownTexts =
+    own.length === 0
+      ? []
+      : await ownOr(
+          async () =>
+            await readEachCurrent(ownBrain(env, personId), reader, own),
+          []
+        );
   const texts = new Map<string, string>();
-  const read = async (store: Brain, sources: SourceId[]) => {
-    for (const { source, version, text } of await readEachCurrent(
-      store,
-      reader,
-      sources
-    )) {
-      texts.set(cardKeyOf(source, version), text);
-    }
-  };
-  await read(brain(env), shared);
-  if (own.length > 0) {
-    await read(ownBrain(env, personId), own);
+  for (const { source, version, text } of [...sharedTexts, ...ownTexts]) {
+    texts.set(cardKeyOf(source, version), text);
   }
   return pins.map(
     (skill) => texts.get(cardKeyOf(skillKeyOf(skill), skill.version)) ?? null

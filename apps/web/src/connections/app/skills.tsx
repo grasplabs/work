@@ -50,6 +50,16 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
     textOverflow: "ellipsis",
   },
+  // Touch readers can't hover for the full description. Keep room for
+  // the instructions even for the longest skill descriptions.
+  description: {
+    display: "block",
+    overflowX: "hidden",
+    overflowY: { default: "hidden", [media.maxSmOrCoarse]: "auto" },
+    maxHeight: "min(6lh, 24dvh)",
+    whiteSpace: { default: "nowrap", [media.maxSmOrCoarse]: "normal" },
+    textOverflow: "ellipsis",
+  },
   panel: {
     width: {
       default: `min(40rem, 100% - 2 * ${size.dialogGutter})`,
@@ -156,7 +166,10 @@ const SkillRow = ({
                 <span {...stylex.props(styles.title)}>{title}</span>
               </DialogTitle>
               <DialogDescription>
-                <span title={skill.description} {...stylex.props(styles.line)}>
+                <span
+                  title={skill.description}
+                  {...stylex.props(styles.description)}
+                >
                   {skill.description}
                 </span>
               </DialogDescription>

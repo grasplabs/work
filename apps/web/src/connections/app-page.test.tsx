@@ -7,11 +7,13 @@ import type {
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectorSkill } from "@grasp-os/shared/skills";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
+import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -23,6 +25,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { formatDate } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { messages as dutch } from "../locales/nl/messages.po";
+import { Route } from "../routes/_shell.connectors.$integration.tsx";
 import { IntegrationAppPage } from "./app-page.tsx";
 import type { Integration } from "./integrations.ts";
 import { integrationsOf } from "./integrations.ts";
@@ -257,6 +260,93 @@ describe("a connected app's page", () => {
     disconnected = [];
     document.body.innerHTML = "";
     i18n.loadAndActivate({ locale: "en", messages: {} });
+  });
+
+  it("loads skills only for catalog entries when moving from a connector to an admin connection", async () => {
+    const directory: ListedConnection = {
+      ...connection,
+      id: "directory",
+      source: "native",
+      provider: "google-directory",
+      name: "Google Directory",
+    };
+    const asked: string[] = [];
+    const session = {
+      connections: {
+        catalog: async () => await Promise.resolve({ entries: [entry] }),
+        list: async () => await Promise.resolve([connection, directory]),
+        catalogTools: async () => await Promise.resolve(tools),
+        audiences: async () => await Promise.resolve([]),
+      },
+      skills: {
+        forConnector: async (id: string) => {
+          asked.push(id);
+          return await Promise.resolve([]);
+        },
+      },
+      apps: { list: async () => await Promise.resolve([]) },
+      permissions: { list: async () => await Promise.resolve([]) },
+      organization: { teams: async () => await Promise.resolve([]) },
+      workflows: { byConnection: async () => await Promise.resolve([]) },
+      brainSources: { connections: async () => await Promise.resolve([]) },
+    };
+    const core = {
+      withSession: async <T,>(read: (given: typeof session) => Promise<T>) =>
+        await read(session),
+    };
+    await Route.options.component?.preload?.();
+    const top = createRootRoute();
+    const shell = createRoute({
+      getParentRoute: () => top,
+      id: "_shell",
+      beforeLoad: () => ({ identity: person() }),
+    });
+    const pageAt = {
+      ...Route.options,
+      id: "/connectors/$integration",
+      path: "/connectors/$integration",
+      getParentRoute: () => shell,
+    };
+    const page = Route.update(pageAt);
+    const router = createRouter({
+      routeTree: top.addChildren([shell.addChildren([page])]),
+      history: createMemoryHistory({
+        initialEntries: ["/connectors/connector:hubspot"],
+      }),
+      context: { core },
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    await act(async () => {
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <SidebarProvider>
+            <RouterProvider router={router} />
+          </SidebarProvider>
+        </I18nProvider>
+      );
+      await router.load();
+    });
+    await settled();
+    expect(document.querySelector("h1")?.textContent).toBe("HubSpot");
+    await act(async () => {
+      await router.navigate({ href: "/connectors/native:google-directory" });
+    });
+    await settled();
+    expect({
+      title: document.querySelector("h1")?.textContent,
+      skills: asked,
+      notices: [...document.querySelectorAll('[data-slot="alert-title"]')].map(
+        wordsOf
+      ),
+    }).toStrictEqual({
+      title: "Google Directory",
+      skills: ["hubspot"],
+      notices: [
+        "The catalog doesn't list Google Directory, so its tools can't be shown.",
+      ],
+    });
   });
 
   it("expands the connector's skills and opens the selected instructions as Markdown", async () => {
