@@ -645,6 +645,13 @@ export interface TurnContext {
    * (agent-docs.ts) and has the APIs and tools to build with.
    */
   builds?: boolean;
+  /** Whether the chat worked on an App or a workflow before (chat-work.ts). */
+  worked?: boolean;
+  /**
+   * The docs' guides the turn's prompt holds whole, by their sections'
+   * names (chat-guides.ts): only in a chat that builds.
+   */
+  guides?: ReadonlyMap<string, string>;
   /**
    * Whether the person is an admin of this organization, in their own chat:
    * only then does the assistant know they can add custom MCP servers,
@@ -709,12 +716,19 @@ export interface PromptTurn {
 export const offersPlans = (context: TurnContext) =>
   context.builds === true && context.channel === undefined;
 
+/** The section named `name` of a guide the turn's prompt may hold whole. */
+const guideIn = (name: string) => ({
+  name,
+  text: ({ context }: PromptTurn) => context.guides?.get(name) ?? null,
+});
+
 /**
  * The sections of the system prompt, in the order they come, each with
  * what it says for a turn, or `null` where it doesn't apply: the one place
  * that decides what a turn is told. What every chat of a kind shares comes
- * first, up to the docs, where the gateway caches it apart
- * (prompt-cache.ts); what differs between chats comes after.
+ * first, up to the code section, then the guides in a chat that builds,
+ * where the gateway caches it apart (prompt-cache.ts); what differs
+ * between chats comes after.
  */
 const promptSections: readonly {
   name: string;
@@ -729,10 +743,9 @@ const promptSections: readonly {
     name: "docs",
     text: ({ context }) => (context.builds === true ? docsSection : null),
   },
-  // After the docs, so their cached part is the same whether or not the
-  // turn may propose a plan.
   { name: "making", text: ({ plans }) => (plans ? making : null) },
   { name: "code", text: () => codeSection },
+  ...["guides", "connector-guide"].map(guideIn),
   {
     name: "charts",
     text: ({ context }) => (context.channel === undefined ? charts : null),
@@ -755,11 +768,25 @@ const promptSections: readonly {
   { name: "channel", text: ({ context }) => channelSection(context.channel) },
 ];
 
-/** The sections of a turn's system prompt, in order, `null` for one it leaves out. */
-export const sectionsOf = (
-  turn: PromptTurn
-): { name: string; text: string | null }[] =>
-  promptSections.map(({ name, text }) => ({ name, text: text(turn) }));
+/**
+ * The sections a chat came to need after its first turn: after every
+ * other, pi's own included, so what it was told before stays as it was,
+ * and cached (chat-guides.ts).
+ */
+const joinedSections: typeof promptSections = [
+  "guides-joined",
+  "connector-guide-joined",
+].map(guideIn);
+
+/**
+ * The sections of a turn's system prompt, in order, `null` for one it
+ * leaves out: those before pi's own (code mode's), and those after.
+ */
+export const sectionsOf = (turn: PromptTurn) => {
+  const told = (sections: typeof promptSections) =>
+    sections.map(({ name, text }) => ({ name, text: text(turn) }));
+  return { before: told(promptSections), after: told(joinedSections) };
+};
 
 /**
  * The code tool's input as the model reads it: pi's own, its one string

@@ -2,8 +2,10 @@
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import type { Question } from "../src/chat-turn.ts";
 import {
   askIn,
+  codeStep,
   model,
   personalChatsOf,
   says,
@@ -11,7 +13,9 @@ import {
   toolStep,
 } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
-import { signedInApi } from "./sign-in.ts";
+import { fakeProviderFor } from "./model-provider.ts";
+import { signedInApi, unique } from "./sign-in.ts";
+import { startedChat } from "./started-chats.ts";
 
 // What the chat's agent builds from: the SDK docs of the release its
 // deployment runs, never the SDK's sources or a blueprint's files. The
@@ -21,8 +25,12 @@ import { signedInApi } from "./sign-in.ts";
 // than this deployment's own docs (a newer version elsewhere, another of
 // core's static files by a path it made up, or the frontend's page in
 // place of one the release lacks); the guides reach the model past what
-// differs between chats, so no chat's cache serves another; or everyone
-// pays for thousands of tokens of docs, builder or not.
+// differs between chats, so no chat's cache serves another; everyone, or
+// every chat of a builder, waits on tens of thousands of tokens of docs,
+// building or not; a chat that builds goes without them, or loses them
+// again; a chat without them has nothing cached for other chats, or
+// doesn't know to read them once it comes to build; or one that comes to
+// build later has its whole conversation read anew.
 //
 // The docs tools read core's static files, where the tests' stand-in of
 // the docs' build is (fixtures/assets/docs), whose own output the docs'
@@ -41,6 +49,29 @@ const guideFiles = import.meta.glob<string>("../../docs/content/guides/*.md", {
 const bodyOf = (page: string): string =>
   page.slice(page.indexOf("\n---\n", 3) + "\n---\n".length).trim();
 
+/** The guides, by whether a chat that builds an App needs them. */
+const guides = {
+  building: Object.entries(guideFiles)
+    .filter(([file]) => !file.endsWith("/connectors.md"))
+    .map(([, page]) => bodyOf(page)),
+  connector: Object.entries(guideFiles)
+    .filter(([file]) => file.endsWith("/connectors.md"))
+    .map(([, page]) => bodyOf(page)),
+};
+
+/** Which guides `text` holds, each kind all of them or none. */
+const guidesIn = (text: string): Record<keyof typeof guides, boolean> => {
+  const holds = (kind: readonly string[]): boolean => {
+    const held = kind.filter((guide) => text.includes(guide));
+    expect([0, kind.length]).toContain(held.length);
+    return held.length > 0;
+  };
+  return {
+    building: holds(guides.building),
+    connector: holds(guides.connector),
+  };
+};
+
 const requestSchema = z.object({
   system: z.array(
     z.object({
@@ -58,6 +89,10 @@ const sent = (body: unknown) => {
     blocks: system,
     system: system.map(({ text }) => text).join("\n"),
     tools: tools.map(({ name }) => name),
+    /** Whether each block has a cache breakpoint at its end. */
+    cached: system.map(
+      ({ cache_control: breakpoint }) => breakpoint !== undefined
+    ),
   };
 };
 
@@ -66,49 +101,236 @@ const hitsSchema = z.array(
 );
 
 describe("the docs the chat's agent builds from", () => {
-  it("carries every guide of the docs, as written, in a system block of its own that every builder's chat shares and caches", async () => {
+  it("leaves the guides out of a builder's plain chats, which are told to read them, and caches what those chats share", async () => {
     const builder = await signedInApi(idp, "builder");
     const { provider, newChat } = await personalChatsOf(
       builder.userId,
       says("Hello."),
-      says("Hello again.")
+      says("Two are new.")
     );
     const first = await newChat();
     const second = await newChat();
 
-    await first.ask("Hi");
-    await second.ask("Hi");
+    await first.ask("hi");
+    await second.ask("check my emails");
 
     const [one, two] = provider.requests.map(({ body }) => sent(body));
     if (one === undefined || two === undefined) {
       throw new Error("Each chat asked the model once.");
     }
-    const guides = Object.values(guideFiles).map(bodyOf);
-    const [shared, rest] = one.blocks;
+    const [shared, own] = one.blocks;
     expect({
-      guides: guides.length > 0,
-      everyGuide: guides.every(
-        (guide) => shared?.text.includes(guide) === true
+      guides: [one, two].map(({ system }) => guidesIn(system)),
+      // Every guide by its path, which `readDocs` reads.
+      unlisted: Object.keys(guideFiles).filter(
+        (file) =>
+          shared?.text.includes(
+            `\`/guides/${file.replaceAll(/^.*\/|\.md$/gu, "")}\`: `
+          ) !== true
       ),
-      // The instructions and the docs, cached on their own; the chat's
-      // APIs (pi's code mode section: the tools its scripts call), memory
-      // and skills after them.
-      sharedEnds: shared?.text.endsWith("</docs>"),
-      sharedCached: shared?.cache_control !== undefined,
-      restHasApis: rest?.text.includes("Tools scripts can call"),
-      samePrefix: two.blocks[0]?.text === shared?.text,
       tools: ["searchDocs", "readDocs"].every((name) =>
         one.tools.includes(name)
       ),
+      // The instructions, cached on their own; the chat's APIs (pi's code
+      // mode section: the tools its scripts call), memory and skills after
+      // them, cached for the chat.
+      cached: one.cached,
+      sharedEnds: shared?.text.endsWith("</code>"),
+      ownHasApis: own?.text.includes("Tools scripts can call"),
+      samePrefix: two.blocks[0]?.text === shared?.text,
     }).toStrictEqual({
-      guides: true,
-      everyGuide: true,
+      guides: [
+        { building: false, connector: false },
+        { building: false, connector: false },
+      ],
+      unlisted: [],
+      tools: true,
+      cached: [true, true],
       sharedEnds: true,
-      sharedCached: true,
-      restHasApis: true,
+      ownHasApis: true,
       samePrefix: true,
+    });
+  });
+
+  it("carries the guides, as written, from the first question of a chat that builds, cached for every other that does", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { provider, newChat } = await personalChatsOf(
+      builder.userId,
+      says("Hello."),
+      says("What should it track?"),
+      says("What should it send?"),
+      says("Which API?")
+    );
+    const asked = async (text: string) => {
+      const { ask } = await newChat();
+      await ask(text);
+      return sent(provider.requests.at(-1)?.body);
+    };
+
+    const plain = await asked("hi");
+    const app = await asked("Build me an app to track our invoices.");
+    const workflow = await asked("Maak een workflow die me elke week mailt.");
+    const connector = await asked("Create a connector for Acme's API.");
+
+    const [told, guide] = app.blocks;
+    expect({
+      app: guidesIn(app.system),
+      workflow: guidesIn(workflow.system),
+      connector: guidesIn(connector.system),
+      // What every chat is told, then the guides, each a block of its own
+      // that others cached, with the breakpoint on the last.
+      told: [app, workflow, connector].every(
+        ({ blocks }) => blocks[0]?.text === plain.blocks[0]?.text
+      ),
+      toldEnds: told?.text.endsWith("</code>"),
+      guidesAlone:
+        guide?.text.startsWith("<guides>") === true &&
+        guide.text.endsWith("</guides>"),
+      sameGuides: [workflow, connector].every(
+        ({ blocks }) => blocks[1]?.text === guide?.text
+      ),
+      cached: [app.cached, workflow.cached, connector.cached],
+      tools: [app, workflow, connector].every(
+        ({ tools }) => tools.join(",") === plain.tools.join(",")
+      ),
+    }).toStrictEqual({
+      app: { building: true, connector: false },
+      workflow: { building: true, connector: false },
+      connector: { building: true, connector: true },
+      told: true,
+      toldEnds: true,
+      guidesAlone: true,
+      sameGuides: true,
+      cached: [
+        [false, true, true],
+        [false, true, true],
+        [false, false, true, true],
+      ],
       tools: true,
     });
+  });
+
+  it("carries the guides whatever is asked where the chat is there to build: on an App, in Plan mode, started to make one, once Build it made one", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await builder.api.apps.create({ name: `Board ${unique()}` });
+    const { stub, provider } = await personalChatsOf(
+      builder.userId,
+      ...Array.from({ length: 4 }, () => says("Sure."))
+    );
+    const about = { id: app.id, name: app.name };
+    const asked = async (
+      question: Partial<Question>,
+      make?: { kind: "app" }
+    ) => {
+      const chat = await startedChat(builder, "Board", { make });
+      await askIn(stub, chat.id, { text: "Go on.", model, ...question });
+      return guidesIn(sent(provider.requests.at(-1)?.body).system).building;
+    };
+
+    expect({
+      subject: await asked({ subject: { kind: "app", ...about } }),
+      plan: await asked({
+        subject: { kind: "app", ...about },
+        planMode: true,
+      }),
+      make: await asked({}, { kind: "app" }),
+      built: await asked({ built: { plan: "call_plan", app: about } }),
+    }).toStrictEqual({ subject: true, plan: true, make: true, built: true });
+  });
+
+  it("gives a plain chat that comes to build the guides from its next turn on, after all it was told before, and keeps them", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await builder.api.apps.create({ name: `Board ${unique()}` });
+    const { provider, newChat } = await personalChatsOf(
+      builder.userId,
+      says("Hello."),
+      // It comes to build within a turn whose question didn't say so.
+      toolStep("readDocs", { path: "/guides/pages" }),
+      toolStep("writeFile", {
+        app: app.id,
+        files: {
+          "src/routes/index.tsx": [
+            'import { createFileRoute } from "@tanstack/react-router";',
+            "",
+            "const Board = () => <main>Note</main>;",
+            "",
+            'export const Route = createFileRoute("/")({ component: Board });',
+            "",
+          ].join("\n"),
+        },
+      }),
+      says("Written."),
+      says("You're welcome."),
+      codeStep('return await tools.connectorBuildCreate({ title: "Acme" });'),
+      says("Made."),
+      says("Bye.")
+    );
+    const { ask } = await newChat();
+    const turn = async (text: string) => {
+      const before = provider.requests.length;
+      await ask(text);
+      const first = provider.requests[before];
+      const { blocks, system, cached } = sent(first?.body);
+      return { blocks, system, cached, guides: guidesIn(system) };
+    };
+
+    const plain = await turn("hi");
+    const pivots = await turn("The board needs a note, put one in.");
+    const building = await turn("Thanks!");
+    const connects = await turn("Now Acme, so we can reach it.");
+    const later = await turn("That was all.");
+
+    expect({
+      guides: [plain, pivots, building, connects, later].map(
+        (each) => each.guides
+      ),
+      // What it was told before comes first, unchanged: still cached.
+      keeps: [building, later].map(({ system }) =>
+        system.startsWith(plain.system)
+      ),
+      keepsGuides: later.system.startsWith(building.system),
+      cached: later.cached,
+    }).toStrictEqual({
+      guides: [
+        { building: false, connector: false },
+        { building: false, connector: false },
+        { building: true, connector: false },
+        { building: true, connector: false },
+        { building: true, connector: true },
+      ],
+      keeps: [true, true],
+      keepsGuides: true,
+      cached: [true, true],
+    });
+  });
+
+  it("gives them to a model that takes instructions within a conversation there, its first ones as they were", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const taking = "anthropic/claude-opus-4-8";
+    const { stub, newChat } = await personalChatsOf(builder.userId);
+    const provider = await fakeProviderFor(
+      [taking],
+      says("Hello."),
+      says("What should it track?")
+    );
+    const { chat } = await newChat();
+
+    await askIn(stub, chat.id, { text: "hi", model: taking });
+    await askIn(stub, chat.id, {
+      text: "Build me an app to track our invoices.",
+      model: taking,
+    });
+
+    const [plain, building] = provider.requests.map(({ body }) => ({
+      system: sent(body).blocks,
+      messages: JSON.stringify(
+        z.object({ messages: z.array(z.unknown()) }).parse(body).messages
+      ),
+    }));
+    expect({
+      system: building?.system,
+      given: building?.messages.includes("<guides>"),
+    }).toStrictEqual({ system: plain?.system, given: true });
   });
 
   it("gives no docs to someone who doesn't build", async () => {

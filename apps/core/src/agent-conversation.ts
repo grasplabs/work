@@ -3313,7 +3313,8 @@ export class AgentConversation {
           shared,
           audience,
           personal,
-          context,
+          // What its prompt holds of the docs goes by it (chat-guides.ts).
+          context: { ...context, worked: this.#worked.list().length > 0 },
         },
         started
       );
