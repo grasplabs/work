@@ -463,7 +463,7 @@ describe("Research voice recording", () => {
     const { conversation, batch, connected } = await setup();
     const read = statusShown();
     configureRecording(async () => {
-      await Promise.reject(new ClipRefusedError(429));
+      await Promise.reject(new ClipRefusedError(422));
     }, true);
     const recording = recordVoice(conversation, "pass", false);
     await connected;

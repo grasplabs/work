@@ -558,7 +558,10 @@ export const recordVoice = (
     if (discarded) {
       return;
     }
-    if (error instanceof ClipRefusedError && error.status === 429) {
+    if (
+      error instanceof ClipRefusedError &&
+      ClipRefusedError.isFull(error.status)
+    ) {
       if (owner === consent) {
         full(owner);
         failedNow?.();

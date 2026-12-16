@@ -101,6 +101,7 @@ const render = async (
       consent: boolean;
       /** Being recorded is a condition of taking part. */
       required?: boolean;
+      full?: boolean;
       /** The stage keeps recordings; true unless said. */
       available?: boolean;
     };
@@ -134,6 +135,7 @@ const render = async (
               }
               recordingRequired={recording?.required}
               recordingConsent={recording?.consent}
+              recordingFull={recording?.full}
             />
           </LabVoiceConsent>
           <RecorderProbe />
@@ -1093,6 +1095,27 @@ describe("research that needs recording", () => {
     expect(document.body.textContent).toContain("Test microphone");
     expect(document.body.textContent).not.toContain("You stopped taking part");
   });
+
+  it.each([
+    { consent: false, full: false, message: "Reload" },
+    { consent: true, full: true, message: "Recording limit reached" },
+  ])(
+    "holds a returning call at $message before the microphone opens",
+    async ({ consent, full, message }) => {
+      noNetwork();
+      const { api } = fakeInterview({
+        open: async () => await Promise.resolve(underWay),
+      });
+      await render(api, {
+        participating: consent,
+        recording: { host: recordingHost(), consent, required: true, full },
+      });
+      expect(document.body.textContent).toContain(message);
+      expect(document.body.textContent).not.toContain("Continue");
+      await openDelete();
+      expect(document.body.textContent).toContain("Keep my interview");
+    }
+  );
 
   it("pauses and resumes with recording intact, then confirms deletion of the entire interview", async () => {
     noNetwork();

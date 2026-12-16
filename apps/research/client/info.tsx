@@ -99,7 +99,7 @@ const Privacy = () => {
             {t`Pause to stop the conversation and recording together. Your saved audio and transcript stay with the interview. Open your private link in the same browser to continue. To remove both, delete the interview.`}
           </Text>
           <Text>
-            {t`If you previously agreed to an interview without recording, that choice still applies.`}
+            {t`If you previously agreed to an interview without recording, that choice still applies. If your original agreement allowed you to delete only the audio, you can still request this at info@joingrasp.com.`}
           </Text>
         </Prose>
       </Section>

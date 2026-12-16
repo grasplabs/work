@@ -56,6 +56,7 @@ export interface ResearchInvite {
   trainingAllowed?: boolean | undefined;
   /** Audio of this interview is kept already, from an earlier visit. */
   recorded?: boolean | undefined;
+  recordingFull?: boolean | undefined;
 }
 
 /**
@@ -515,19 +516,30 @@ export const PauseInterview = ({ onPause }: { onPause: () => void }) => {
   );
 };
 
-export type RecordingHold = "failed" | "unavailable" | "full";
+export type RecordingHold = "failed" | "unavailable" | "full" | "stale";
 
 export const recordingHold = (
-  recording: ResearchRecording | undefined,
-  status: ReturnType<typeof useRecordingStatus>
+  research: Research | null,
+  status: ReturnType<typeof useRecordingStatus>,
+  told: boolean
 ): RecordingHold | null => {
+  const recording = research?.recording;
+  // Another tab can consent between this tab claiming the link and opening progress.
+  if (
+    told &&
+    research?.recordingRequired === true &&
+    recording?.chosen !== true &&
+    recording?.ended !== true
+  ) {
+    return "stale";
+  }
   if (recording?.chosen !== true || recording.ended) {
     return null;
   }
   if (!recording.available) {
     return "unavailable";
   }
-  if (status === "full") {
+  if (research?.recordingFull === true || status === "full") {
     return "full";
   }
   return !recording.on || status === "failed" ? "failed" : null;
@@ -543,6 +555,24 @@ export const RecordingHeld = ({
   onRetry: () => void;
 }) => {
   const { t } = useLingui();
+  if (hold === "stale") {
+    return (
+      <Page>
+        <Words
+          live
+          title={t`This interview can't be opened`}
+          line={t`Your interview has changed. Reload the page to continue.`}
+        />
+        <Actions>
+          <Button
+            onClick={() => {
+              window.location.reload();
+            }}
+          >{t`Reload`}</Button>
+        </Actions>
+      </Page>
+    );
+  }
   if (hold === "full") {
     return (
       <Page>

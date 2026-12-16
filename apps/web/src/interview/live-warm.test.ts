@@ -324,6 +324,29 @@ describe("a conversation's opening asked ahead", () => {
     });
   });
 
+  it("closes a pass received after a pause without contacting the agent", async () => {
+    const opening = Promise.withResolvers<null>();
+    core({ "open 1": opening.promise });
+    const sides = agentSockets();
+    let current = true;
+    const joining = joinLive(request, on, true, {
+      line: null,
+      note: null,
+      stillCurrent: () => current,
+    });
+    await settled();
+    current = false;
+    opening.resolve(null);
+    await expect(joining).resolves.toBeNull();
+    expect({ connections: sides.length, posted }).toStrictEqual({
+      connections: 0,
+      posted: [
+        { action: "open", locale: request.locale },
+        { action: "close", pass: "pass-1" },
+      ],
+    });
+  });
+
   it("is let go of when the loop stops, and a conversation opened right after waits until core was told", async () => {
     const telling = Promise.withResolvers<null>();
     core({ "close 1": telling.promise });

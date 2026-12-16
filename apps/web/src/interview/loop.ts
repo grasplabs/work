@@ -1766,6 +1766,7 @@ const converse = async (): Promise<void> => {
     before.length > 0,
     standing.minutes
   );
+  const stillCurrent = () => on && liveCount === count;
   const join = async (): Promise<Live | Refused | null> =>
     await joinLive(
       {
@@ -1776,9 +1777,9 @@ const converse = async (): Promise<void> => {
       },
       handlersFor(count, now.lines.length),
       liveTextOnly,
-      opening
+      { ...opening, stillCurrent }
     );
-  const joined = await joinQuietly(join, () => on && liveCount === count);
+  const joined = await joinQuietly(join, stillCurrent);
   if (!on || liveCount !== count) {
     if (joined !== null && !isRefused(joined)) {
       await joined.close();

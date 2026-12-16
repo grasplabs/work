@@ -444,6 +444,7 @@ export const LabInterview = ({
   recordingConsent = false,
   trainingAllowed = false,
   recorded = false,
+  recordingFull = false,
   recordingHost,
 }: ResearchInvite & {
   api: InterviewApi;
@@ -493,6 +494,7 @@ export const LabInterview = ({
         recordingAvailable,
         recordingRequired,
         recordingConsent,
+        recordingFull,
         recording,
       }}
     >

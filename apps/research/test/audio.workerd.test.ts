@@ -801,7 +801,17 @@ describe("Research recordings", () => {
           duration
         );
       });
-      await expect(upload(browser, wave(2, 160_000))).resolves.toBe(429);
+      await expect(upload(browser, wave(2, 160_000))).resolves.toBe(422);
+      const renewal = await post(browser, "interview", {
+        action: "renewVoice",
+        input: browser.pass,
+      });
+      await expect(renewal.json()).resolves.toMatchObject({
+        code: "interview.voice_not_started",
+      });
+      await expect(
+        success(await post(browser, "session", {}))
+      ).resolves.toMatchObject({ recordingFull: true });
       await success(
         await post(browser, "interview", {
           action: "closeVoice",

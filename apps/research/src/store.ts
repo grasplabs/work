@@ -1206,6 +1206,7 @@ export class InterviewLab extends DurableObject<Settings> {
       recordingConsent:
         participating(record) && record.recordingConsent !== undefined,
       recorded: (record.recordedMs ?? 0) > 0,
+      ...(this.#recordingFull(record) && { recordingFull: true }),
       trainingAllowed: record.configuration?.trainingAllowed === true,
       expiresAt:
         record.state.consentAt === null
@@ -1280,6 +1281,12 @@ export class InterviewLab extends DurableObject<Settings> {
     return record;
   }
 
+  #recordingFull(record: StudyInterview) {
+    return (
+      record.recordingConsent !== undefined && !this.#audio.hasRoom(record.id)
+    );
+  }
+
   #availableVoice(who: Participant) {
     const record = this.#voiceSession(who);
     const now = Date.now();
@@ -1293,10 +1300,7 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     // Up to eight starts for a participant, including resumes and language
     // switches. Each agent must also cap its own conversation duration.
-    if (
-      record.voiceStarts >= 8 ||
-      (record.recordingConsent !== undefined && !this.#audio.hasRoom(record.id))
-    ) {
+    if (record.voiceStarts >= 8 || this.#recordingFull(record)) {
       throw interviewErrors.create("interview.limited");
     }
     return record;
@@ -1373,6 +1377,7 @@ export class InterviewLab extends DurableObject<Settings> {
     if (
       profileErased(record, now) ||
       !this.#canUseVoice(record) ||
+      this.#recordingFull(record) ||
       !renewVoice(record, pass, now)
     ) {
       throw interviewErrors.create("interview.voice_not_started");

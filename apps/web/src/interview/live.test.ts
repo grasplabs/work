@@ -1074,7 +1074,7 @@ describe("the live interview with the ElevenLabs agent", () => {
     const { joining, started, ends, hungUp } = spokenWith(connection);
     await vi.advanceTimersByTimeAsync(200);
     started.options?.onMessage?.(lineOf("agent", "Welkom terug."));
-    previous.reject(new ClipRefusedError(429));
+    previous.reject(new ClipRefusedError(422));
     await vi.advanceTimersByTimeAsync(0);
     await expect(joining).resolves.toBeNull();
     expect(started.sound).toStrictEqual(["muted", "volume 0"]);

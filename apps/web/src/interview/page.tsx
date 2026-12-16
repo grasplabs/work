@@ -1123,12 +1123,13 @@ const useHeldForRecording = (
   deleting: boolean,
   inTalkUnheld: boolean
 ): { held: ReactNode; talking: boolean } => {
-  const recording = useResearch()?.recording;
+  const research = useResearch();
+  const recording = research?.recording;
   const status = useRecordingStatus();
   const hold =
     deleting || progress.person === "completed"
       ? null
-      : recordingHold(recording, status);
+      : recordingHold(research, status, progress.told);
   useEffect(() => {
     if (hold !== null && inTalkUnheld) {
       pauseNow();

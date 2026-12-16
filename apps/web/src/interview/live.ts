@@ -306,6 +306,8 @@ export const warmAgent = (): void => {
  * core's context.
  */
 export interface AgentOpening {
+  /** A pause, deletion or a newer call invalidates a pending connection. */
+  stillCurrent?: () => boolean;
   line: string | null;
   note: string | null;
 }
@@ -483,8 +485,15 @@ export const joinAgent = async (
   };
   /** His turn ends once the agent has been quiet this long, not at each breath. */
   let listeningSoon: number | undefined;
+  const canJoin = () =>
+    !closed &&
+    opening.stillCurrent?.() !== false &&
+    (!recorded || capture.current());
   try {
     const startSession = start ?? (await loadAgentSdk());
+    if (!canJoin()) {
+      return null;
+    }
     const conversation = await startSession({
       // Spoken, over WebRTC with a token; typed, over a WebSocket with a signed address, which
       // ElevenLabs's text-only conversations need: over WebRTC, without a microphone published,
@@ -796,12 +805,11 @@ export const joinAgent = async (
       // same hang-up before telling core to settle this conversation.
       await closing;
     };
+    if (!canJoin()) {
+      await close();
+      return null;
+    }
     if (recorded) {
-      // Dropped as it started: nothing to record.
-      if (closed || !capture.current()) {
-        await close();
-        return null;
-      }
       // Nothing is heard, either way, until recording starts.
       conversation.setMicMuted(true);
       conversation.setVolume({ volume: 0 });
@@ -811,7 +819,7 @@ export const joinAgent = async (
         }
       });
       const started = await recording?.started;
-      if (closed || !capture.canUnmute(started)) {
+      if (!canJoin() || !capture.canUnmute(started)) {
         await close();
         return null;
       }
@@ -1159,9 +1167,11 @@ export const joinLive = async (
     return null;
   }
   // Asked ahead as the guide ended, it is there already; else core is asked now.
-  const opened =
-    (await takeWarm(request, textOnly)) ??
-    (await openVoice({ ...request, textOnly }));
+  const prepared = await takeWarm(request, textOnly);
+  if (!prepared && opening.stillCurrent?.() === false) {
+    return null;
+  }
+  const opened = prepared ?? (await openVoice({ ...request, textOnly }));
   if (isRefused(opened)) {
     return opened;
   }
@@ -1175,7 +1185,10 @@ export const joinLive = async (
     // Not told, core holds nothing open for it: nothing is lost.
     await closeVoice(pass);
   };
-  const live = await joinAgent(opened, on, textOnly, undefined, opening);
+  const live =
+    opening.stillCurrent?.() === false
+      ? null
+      : await joinAgent(opened, on, textOnly, undefined, opening);
   if (live === null) {
     await tellClosed();
     return null;

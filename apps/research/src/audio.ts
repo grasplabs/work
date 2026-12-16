@@ -218,7 +218,8 @@ export class ResearchAudio {
         : 409;
     }
     if (!this.hasRoom(interview, clip.durationMs)) {
-      return 429;
+      // Older interview tabs treat 429 as permission to continue without audio.
+      return 422;
     }
     const key = crypto.randomUUID();
     this.#db

@@ -11456,8 +11456,8 @@ msgid "If you lose access to your link, or want your interview deleted, write to
 msgstr "Si pierdes el acceso a tu enlace o quieres que se elimine tu entrevista, escribe a info@joingrasp.com."
 
 #: ../research/client/info.tsx
-msgid "If you previously agreed to an interview without recording, that choice still applies."
-msgstr "Si antes aceptaste una entrevista sin grabación, se mantiene esa decisión."
+msgid "If you previously agreed to an interview without recording, that choice still applies. If your original agreement allowed you to delete only the audio, you can still request this at info@joingrasp.com."
+msgstr "Si antes aceptaste una entrevista sin grabación, se mantiene esa decisión. Si el acuerdo original te permitía eliminar solo el audio, puedes seguir solicitándolo en info@joingrasp.com."
 
 #: ../research/client/info.tsx
 msgid "If you talk about your own work, you’ll see what the interviewer captured. For a fictional role, you’ll see which facts the interviewer found or missed. The raw score counts each fact once. Most fictional roles also have a weighted score that counts surface facts 1×, how the work runs 2× and hidden know-how 3×. Both scores measure the interviewer’s performance out of 100."
@@ -17760,6 +17760,7 @@ msgstr "Liberó el nombre de un flujo de trabajo"
 #: src/apps/app-page.tsx
 #: src/apps/app-workspace.tsx
 #: src/apps/preview-controls.tsx
+#: src/interview/research.tsx
 msgid "Reload"
 msgstr "Recargar"
 
@@ -23578,6 +23579,7 @@ msgid "This interview can no longer continue: its details were deleted after 30 
 msgstr "Esta entrevista ya no puede continuar: sus datos se eliminaron a los 30 días. Todavía puedes leerla, retirarte o eliminarla."
 
 #: src/interview/lab.tsx
+#: src/interview/research.tsx
 #: src/interview/route.tsx
 msgid "This interview can't be opened"
 msgstr "Esta entrevista no se puede abrir"
@@ -27920,6 +27922,10 @@ msgstr "Se han eliminado tu entrevista y las grabaciones que hubiera."
 #: src/interview/lab.tsx
 msgid "Your interview couldn’t be opened. Check your connection and try again."
 msgstr "No se pudo abrir tu entrevista. Comprueba tu conexión y vuelve a intentarlo."
+
+#: src/interview/research.tsx
+msgid "Your interview has changed. Reload the page to continue."
+msgstr "Tu entrevista ha cambiado. Vuelve a cargar la página para continuar."
 
 #: src/error-words.ts
 msgid "Your interview is already open in another window. Close it there, then try again."
