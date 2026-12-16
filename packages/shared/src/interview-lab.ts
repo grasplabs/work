@@ -23,7 +23,10 @@ const labNotices = {
   recorded: [8, 9],
   // Same statistics and retention, before explicit US voice disclosure.
   previousBenchmarked: [10, 11],
-  benchmarked: [12, 13],
+  // US voice processing disclosed, before optional Grasp audio training.
+  usVoice: [12, 13],
+  optionalTraining: [14, 15],
+  benchmarked: [16, 17],
 } as const;
 export type LabTerms = keyof typeof labNotices;
 // Compare interviewer versions over several years. Invites without consent
@@ -345,6 +348,35 @@ export const labRecordingClipFrames =
 export const labRecordingMaxBytes =
   labRecording.headerBytes + labRecordingClipFrames * labRecordingFrameBytes;
 
+export const interviewChoiceSchema = z.discriminatedUnion("role", [
+  z.strictObject({
+    locale: interviewLocaleSchema,
+    role: z.literal("assigned"),
+  }),
+  z.strictObject({
+    locale: interviewLocaleSchema,
+    role: z.literal("self"),
+    ...z
+      .strictObject(profile)
+      .partial({ company: true, team: true, title: true }).shape,
+  }),
+  z.strictObject({
+    locale: interviewLocaleSchema,
+    role: z.literal("persona"),
+    personaId: id,
+  }),
+  z.strictObject({ locale: interviewLocaleSchema, role: z.literal("random") }),
+]);
+export type InterviewChoice = z.infer<typeof interviewChoiceSchema>;
+
+export const staffInviteSchema = z.strictObject({
+  name: profile.name.optional(),
+  persona: personaRefSchema.optional(),
+  version: label,
+  retentionDays,
+});
+export type StaffInvite = z.infer<typeof staffInviteSchema>;
+
 export const labInviteSchema = z.strictObject({
   ...profile,
   persona: personaRefSchema.optional(),
@@ -391,13 +423,13 @@ export const labCommandSchema = z.discriminatedUnion("action", [
   }),
   z.strictObject({
     action: z.literal("email"),
-    invite: labInviteSchema,
+    invite: staffInviteSchema,
     emails: z.array(email).min(1).max(20),
     message: z.string().trim().max(2000),
   }),
   z.strictObject({ action: z.literal("resend"), id }),
   z.strictObject({ action: z.literal("list"), before: z.int().optional() }),
-  z.strictObject({ action: z.literal("create"), invite: labInviteSchema }),
+  z.strictObject({ action: z.literal("create"), invite: staffInviteSchema }),
   z.strictObject({ action: z.literal("read"), id }),
   z.strictObject({ action: z.literal("audio"), id, clip: z.uuid() }),
   z.strictObject({ action: z.literal("revoke"), id }),
@@ -445,13 +477,20 @@ export interface RoleReview {
   uncertain: number;
 }
 export interface LabRow extends LabInvite {
+  /** Until chosen, locale is the mail language and an unassigned kind is a placeholder. */
+  awaitingChoice?: true;
   weightedScore?: number;
   roleReview?: RoleReview;
   recordedMs?: number;
   recordingRequired?: boolean;
   metrics?: ResearchMetrics;
   email?: string;
-  delivery?: "pending" | "sent" | "failed";
+  /**
+   * Its invitation email: `sent` when the mail service acknowledged it,
+   * `failed` when it never left, `unconfirmed` when the service's answer
+   * was lost or named no message, so it may still arrive.
+   */
+  delivery?: "pending" | "sent" | "failed" | "unconfirmed";
   returning?: boolean;
   personaName?: string;
   score?: number;
@@ -504,7 +543,8 @@ export interface LabDetail extends LabRow {
     activeVersions: string[];
     assignmentMode: "manual" | "random" | "unspecified";
     recordingEnabled: boolean;
-    trainingAllowed: false;
+    // Grasp may use this audio to improve the current interviewer. Never providers.
+    trainingAllowed: boolean;
   };
   personaVersion?: PersonaVersion;
   assessment?: Assessment;
@@ -532,6 +572,13 @@ export type LabResult =
       versions: InterviewerVersion[];
       /** Whether this environment has what public enrollment needs. */
       enrollmentConfigured: boolean;
+      /** Which services are configured for invitations and public sign-ups. */
+      invitationSetup: {
+        voice: boolean;
+        audio: boolean;
+        email: boolean;
+        verification: boolean;
+      };
     }
   | {
       type: "agents";
@@ -539,7 +586,19 @@ export type LabResult =
       nextCursor?: string;
     }
   | { type: "agent"; agent: AgentPrivacy }
-  | { type: "delivery"; sent: number; failed: number }
+  | {
+      type: "delivery";
+      sent: number;
+      failed: number;
+      failedAddresses: string[];
+      /**
+       * Interviews created whose email the mail service may or may not
+       * have accepted: in neither `sent` nor `failed`.
+       */
+      unconfirmedAddresses: string[];
+      cooldown: string[];
+      limited: string[];
+    }
   | {
       type: "list";
       rows: LabRow[];
@@ -548,6 +607,8 @@ export type LabResult =
   | { type: "created"; id: string; url: string }
   | { type: "detail"; interview: LabDetail }
   | { type: "done" }
+  /** Carried out, but whether its email went out is unknown. */
+  | { type: "unconfirmed" }
   | { type: "error"; message: string; code?: "label_taken" };
 
 /**

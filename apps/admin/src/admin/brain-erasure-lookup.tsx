@@ -5,7 +5,9 @@
  * read yes or no, with when the ledger recorded it. Nothing else: no
  * list, no search, no content, and "not erased" alike for something that
  * never existed. Core writes every lookup to the company's audit log, by
- * the staff member, before it answers; nothing of it is kept here.
+ * the staff member, before it answers; nothing of it is kept here: what
+ * is typed stays in the field (never in the address, the browser's own
+ * suggestions or storage) until staff clear it or leave the page.
  */
 
 import type { BrainErasureLookup } from "@grasp-os/shared/brain-report";
@@ -17,10 +19,6 @@ import {
   FieldLabel,
 } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -28,18 +26,19 @@ import { useState } from "react";
 import { brainErasureFn } from "../clients/brain-functions.ts";
 import type { BrainErasureResult } from "../clients/brain.ts";
 import { notThroughWords } from "../use-action.ts";
+import { Choice } from "./choice.tsx";
 import { answerKept, answerShown } from "./erasure-answer.ts";
 import type { LookupAnswer } from "./erasure-answer.ts";
 import { PagePart } from "./page-part.tsx";
 
 const styles = stylex.create({
   form: { display: "flex", flexDirection: "column", gap: space["4"] },
-  kind: { width: "14rem", maxWidth: "100%" },
+  buttons: { display: "flex", flexWrap: "wrap", gap: space["2"] },
 });
 
 const kinds = [
-  { value: "source", label: "A source, by its key" },
-  { value: "person", label: "A person, by their id" },
+  { value: "source", label: "Source (by key)" },
+  { value: "person", label: "Person (by user ID)" },
 ] as const;
 
 type Kind = BrainErasureLookup["kind"];
@@ -49,12 +48,12 @@ const answerWords: Readonly<
   Record<Exclude<BrainErasureResult["state"], "erased" | "not_erased">, string>
 > = {
   erasing:
-    "Not finished: the erasure is recorded, and still being written to the ledger or deleted.",
+    "In progress. The erasure is recorded and still being written to the ledger or deleted.",
   skipped:
-    "Not done, and not tried again: the erasure of this person from the Brain was recorded as skipped. Raise it with engineering.",
+    "Not completed and will not retry. Erasure of this person from the Brain was recorded as skipped. Escalate to engineering.",
   unavailable:
-    "The Brain can't read its erasure ledger right now, or is applying it after a restore: try again shortly.",
-  not_answered: "The company's Grasp didn't answer: try again.",
+    "The Brain cannot read its erasure ledger right now or is replaying it after a restore. Try again shortly.",
+  not_answered: "The organization's workspace did not respond. Try again.",
 };
 
 /** The answers that say something is wrong: not a yes, a no, or not finished yet. */
@@ -67,8 +66,8 @@ const wrongStates = new Set<BrainErasureResult["state"]>([
 /** What staff read when no erasure is recorded: a source may have gone with a person. */
 const notErasedWords: Readonly<Record<Kind, string>> = {
   source:
-    "No erasure of this source itself is in the ledger staff can read; erasing a person, or the chat or connection it came through, may have covered it.",
-  person: "No: the ledger holds no erasure of this person.",
+    "No erasure for this source key was found in the staff-readable ledger. It may still have been erased via a person, chat, or connection erasure.",
+  person: "No erasure for this person was found in the ledger.",
 };
 
 /** When the ledger recorded an erasure, in UTC and named so: staff pass it on to clients. */
@@ -82,7 +81,7 @@ const saidOf = (
 ): { text: string; wrong: boolean } => {
   if (result.state === "erased") {
     return {
-      text: `Yes: hidden for good and recorded in the Brain's ledger on ${ledgerTimeOf(result.at)}. Nothing can read it, and a restore can't bring it back; what the Brain kept of it is deleted in the background, its files after a 15-minute grace.`,
+      text: `Erased. Permanently hidden and recorded in the Brain's ledger on ${ledgerTimeOf(result.at)}. It cannot be read or brought back by a restore. Stored data is deleted in the background, and associated files after a 15-minute grace period.`,
       wrong: false,
     };
   }
@@ -142,8 +141,8 @@ export const BrainErasureLookupSection = ({
   };
   return (
     <PagePart
-      description="Answer a company's question whether something was erased. Type its key or id as the company gave it. Each lookup is in the company's audit log, with your name."
-      title="Was it erased?"
+      description="Verify whether a source or person was erased from the Brain using the key or ID provided by the organization. Every lookup is recorded in the organization's audit log under your name. Nothing you enter is stored here."
+      title="Erasure lookup"
     >
       <form
         onSubmit={(event) => {
@@ -153,30 +152,23 @@ export const BrainErasureLookupSection = ({
         {...stylex.props(styles.form)}
       >
         <Field>
-          <FieldLabel>What to look up</FieldLabel>
-          <NativeSelect
-            onChange={(event) => {
-              const chosen = kinds.find(
-                (each) => each.value === event.target.value
-              )?.value;
+          <FieldLabel>Lookup type</FieldLabel>
+          <Choice
+            items={kinds}
+            label="Lookup type"
+            onValueChange={(value) => {
+              const chosen = kinds.find((each) => each.value === value)?.value;
               if (chosen !== undefined) {
                 setKind(chosen);
                 setAnswer(null);
               }
             }}
-            style={styles.kind}
             value={kind}
-          >
-            {kinds.map((each) => (
-              <NativeSelectOption key={each.value} value={each.value}>
-                {each.label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+          />
         </Field>
         <Field>
           <FieldLabel>
-            {kind === "source" ? "Source key" : "Person's id"}
+            {kind === "source" ? "Source key" : "User ID"}
           </FieldLabel>
           <Input
             autoComplete="off"
@@ -191,14 +183,26 @@ export const BrainErasureLookupSection = ({
           />
           <FieldDescription>
             {kind === "source"
-              ? "Its producer and the producer's id, as upload:…"
-              : "Their user id in the company's Grasp."}
+              ? "Format: producer and ID, for example upload:…"
+              : "The person's user ID in this organization's workspace."}
           </FieldDescription>
         </Field>
-        <div>
+        <div {...stylex.props(styles.buttons)}>
           <Button disabled={busy || typed.trim() === ""} type="submit">
-            Look up
+            {busy ? "Looking up…" : "Look up"}
           </Button>
+          {typed === "" ? null : (
+            <Button
+              onClick={() => {
+                setTyped("");
+                setAnswer(null);
+              }}
+              type="button"
+              variant="ghost"
+            >
+              Clear
+            </Button>
+          )}
         </div>
         {said === null ? null : (
           <Alert

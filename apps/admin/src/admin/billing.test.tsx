@@ -19,9 +19,12 @@ import { formatDate } from "./words.ts";
 // (test/admin-billing.test.ts: what the Worker reads of Stripe, and that
 // nothing of the key or the customer beyond it reaches the browser).
 
-/** The day `days` from now. */
+/** The day these tests count their dates from: 2 December 2026, 12:00 UTC. */
+const today = Date.UTC(2026, 11, 2, 12, 0);
+
+/** The day `days` from `today`. */
 const day = (days: number): string =>
-  new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  new Date(today + days * 86_400_000).toISOString().slice(0, 10);
 
 const euros = (amount: number) => ({ amount, currency: "eur" });
 
@@ -71,9 +74,9 @@ const late: BillingAccount = {
 
 /** Billing's figure labelled `label`: its value, then what it says under it. */
 const figureOf = (root: Element, label: string): string[] => {
-  const name = [...root.querySelectorAll('[aria-label="Its billing"] p')].find(
-    (element) => element.textContent === label
-  );
+  const name = [
+    ...root.querySelectorAll('[aria-label="Billing summary"] p'),
+  ].find((element) => element.textContent === label);
   const figures = name?.parentElement?.nextElementSibling;
   return [...(figures?.children ?? [])].map((part) => part.textContent ?? "");
 };
@@ -98,7 +101,7 @@ const opened = async (
     'section[aria-labelledby="contract-invoices"]'
   );
   const lines = Object.fromEntries(
-    ["Customer in Stripe", "How it pays"].map((label) => [
+    ["Stripe customer", "Payment method"].map((label) => [
       label,
       billingPart === null ? undefined : lineOf(billingPart, label),
     ])
@@ -137,34 +140,37 @@ describe("an organization's billing, as Stripe's answer reads", () => {
       });
 
     expect({
-      line: contract.includes("Everything billed is paid."),
+      line: contract.includes("All invoices paid."),
       lines,
       figures,
       opens,
       invoices: ["NK-0002", "NK-0001"].map((number) =>
         invoices?.includes(number)
       ),
-      inStripe: invoices?.includes("From Stripe, the latest 2. All are paid."),
-      notConnected: contract.includes("Once Stripe is connected"),
+      inStripe: invoices?.includes("Latest 2 from Stripe. All paid."),
+      notConnected: contract.includes("Stripe is not connected"),
       needs: overview.includes("overdue"),
+      // Its account at a glance, on its overview.
+      atAGlance: overview.includes("All invoices paid."),
     }).toStrictEqual({
       line: true,
       lines: {
         // The link says it opens a new tab, as Damsko's Link to another site does.
-        "Customer in Stripe": "Noordkade B.V. (opens in a new tab)",
-        "How it pays": "Stripe charges it each time",
+        "Stripe customer": "Noordkade B.V. (opens in a new tab)",
+        "Payment method": "Automatic charge via Stripe",
       },
       figures: {
-        Open: ["Nothing", "Nothing to pay"],
-        Overdue: ["Nothing", "None"],
+        Open: ["None", "No open invoices"],
+        Overdue: ["None", "No overdue invoices"],
         "Last paid": ["€1,815.00", formatDate(day(-9))],
-        "Next invoice": ["€1,500.00", `On ${formatDate(day(20))}, before tax`],
+        "Next invoice": ["€1,500.00", `${formatDate(day(20))}, before tax`],
       },
       opens: true,
       invoices: [true, true],
       inStripe: true,
       notConnected: false,
       needs: false,
+      atAGlance: true,
     });
   });
 
@@ -220,16 +226,18 @@ describe("an organization's billing, as Stripe's answer reads", () => {
     expect({
       inbox: {
         note: sidebar.includes(
-          "Stripe can’t be read now, so overdue invoices may be missing."
+          "Stripe couldn’t be reached, so overdue invoices may be missing."
         ),
         nothing: sidebar.includes("Nothing needs Grasp"),
       },
       home: {
-        unread: home.includes("Stripe can’t be read now"),
-        missing: home.includes("Overdue invoices may be missing"),
-        nothing: ["Nothing needs Grasp", "Nothing waits on Grasp"].filter(
-          (claim) => home.includes(claim)
-        ),
+        unread: home.includes("Stripe couldn’t be reached"),
+        missing: home.includes("overdue invoices may be missing"),
+        nothing: [
+          "Nothing needs attention",
+          "Nothing needs Grasp",
+          "No action needed",
+        ].filter((claim) => home.includes(claim)),
       },
     }).toStrictEqual({
       inbox: { note: true, nothing: false },
@@ -245,17 +253,17 @@ describe("an organization's billing, as Stripe's answer reads", () => {
     });
 
     expect({
-      line: contract.includes("1 invoice is overdue, €1,815.00 in all."),
-      pays: lines["How it pays"],
+      line: contract.includes("1 invoice overdue (€1,815.00 total)."),
+      pays: lines["Payment method"],
       open: figures.Open,
       overdue: figures.Overdue,
       invoice: /NK-0003.*?Overdue/su.test(invoices ?? ""),
       need: overview.includes(
-        `An invoice of €1,815.00 is overdue: it was due on ${formatDate(day(-10))}.`
+        `1 invoice overdue (€1,815.00), due ${formatDate(day(-10))}.`
       ),
     }).toStrictEqual({
       line: true,
-      pays: "It is sent each invoice, to pay within 14 days",
+      pays: "Invoice, due within 14 days",
       open: ["€1,815.00", "1 invoice"],
       overdue: ["€1,815.00", `Due since ${formatDate(day(-10))}`],
       invoice: true,
@@ -268,7 +276,7 @@ describe("an organization's billing, as Stripe's answer reads", () => {
 
     expect({
       line: contract.includes(
-        "Not linked to its customer in Stripe yet. Link it by the customer’s id, and this fills in by itself."
+        "Not linked to a Stripe customer yet. Enter the customer ID below to load billing details."
       ),
       form: field,
       invoices,
@@ -283,7 +291,7 @@ describe("an organization's billing, as Stripe's answer reads", () => {
 
     expect({
       line: contract.includes(
-        "Once Stripe is connected, this fills in by itself. Add STRIPE_RESTRICTED_KEY to the stage’s 1Password Environment, then run Deploy platform."
+        "Stripe is not connected yet. Add STRIPE_RESTRICTED_KEY to the stage’s 1Password Environment, then run Deploy platform."
       ),
       linkedTo: field,
       overdue: overview.includes("overdue"),

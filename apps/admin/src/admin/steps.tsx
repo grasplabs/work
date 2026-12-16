@@ -3,7 +3,8 @@
  * composes a page: the steps from the first conversation until Grasp
  * opens as a row of tabs, each saying where it stands, and the chosen one
  * opened under them, its content on the page. It opens on the step the
- * organization is at.
+ * organization is at, and leads with what needs Grasp in these steps, the
+ * most pressing first (onboarding-needs.tsx), and how many are done.
  *
  * Staff steer the onboarding from here, each change a command to the
  * company's Grasp (commands.tsx): pausing the interviews, the share at
@@ -78,6 +79,7 @@ import { GateControls } from "./commands.tsx";
 import type { GateState } from "./commands.tsx";
 import { elsewhereOf, stageShown, stagesIn } from "./flow-stages.ts";
 import { Kickoff } from "./kickoff.tsx";
+import { NeedsHere, stepNeeds } from "./onboarding-needs.tsx";
 import { OpportunityDeck } from "./opportunity-deck.tsx";
 import { sectionTo } from "./sections.ts";
 import { formatDate, stageWords } from "./words.ts";
@@ -86,6 +88,14 @@ const styles = stylex.create({
   // The steps' tabs, then the open step's parts, a step further apart than the lines within each.
   parts: { display: "flex", flexDirection: "column", gap: space["8"] },
   part: { display: "flex", flexDirection: "column", gap: space["4"] },
+  // How many steps are done, then the next: one line that wraps on a phone.
+  milestones: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    columnGap: space["3"],
+    rowGap: space["1"],
+  },
   // The share that is known and the go beside it, the go under it on a phone.
   opens: {
     display: "flex",
@@ -140,9 +150,9 @@ const dayDate = (view: OrgView, day: number): string =>
 /** Where in the steps' list a step stands, said to a screen reader. */
 const statusWords: Record<StageStatus, string> = {
   done: "Done",
-  now: "Now",
+  now: "In progress",
   waits: "Waiting",
-  later: "Later",
+  later: "Upcoming",
 };
 
 /**
@@ -193,7 +203,7 @@ const StageTabs = ({
   shown: readonly Stage[];
   clientId: string;
 }) => (
-  <TabsNav aria-label="The steps of this onboarding">
+  <TabsNav aria-label="Onboarding steps">
     {shown.map((each) => {
       const status = view.stages[each];
       const elsewhere = elsewhereOf(each);
@@ -227,6 +237,35 @@ const StageTabs = ({
   </TabsNav>
 );
 
+/**
+ * How far the onboarding is, in one line over its steps: how many of the
+ * steps this company's flow has are done, and the first that isn't.
+ */
+const Milestones = ({
+  view,
+  shown,
+}: {
+  view: OrgView;
+  shown: readonly Stage[];
+}) => {
+  const done = shown.filter((each) => view.stages[each] === "done").length;
+  const next = shown.find((each) => view.stages[each] !== "done");
+  return (
+    <span {...stylex.props(styles.milestones)}>
+      <Text size="sm" weight="medium">
+        {`${done} of ${counted(shown.length, "step", "steps")} done`}
+      </Text>
+      {next === undefined ? null : (
+        <Text color="muted" size="sm">
+          {view.stages[next] === "waits"
+            ? `Next: ${stageWords[next]} (waiting on the organization)`
+            : `Next: ${stageWords[next]}`}
+        </Text>
+      )}
+    </span>
+  );
+};
+
 // ---- The first conversation ---------------------------------------------
 
 /**
@@ -236,9 +275,9 @@ const StageTabs = ({
  */
 const Brought = ({ view }: { view: OrgView }) => {
   const words: Record<OrgView["state"]["conversation"], string> = {
-    none: "Once the transcript is in, Stephen reads it.",
-    in: "Stephen has not read this transcript yet.",
-    read: "Stephen has read it. What it brought stays in the company’s own Grasp.",
+    none: "Once the transcript is added, Stephen will read it.",
+    in: "Stephen hasn’t read this transcript yet.",
+    read: "Stephen has read the transcript. Its contents stay in the organization’s Grasp.",
   };
   return (
     <Text color="muted" size="sm">
@@ -261,9 +300,9 @@ const Conversation = ({
 }) => (
   <Part aria-labelledby="conversation">
     <SectionHeader
-      description="Stephen reads it for the ten things he needs before his first interview."
+      description="Stephen extracts the ten things he needs before running his first interview."
       id="conversation"
-      title="The first conversation"
+      title="First conversation"
       variant="group"
     />
     {/* Keyed by the company: another's drafts and answers never carry over. */}
@@ -290,37 +329,36 @@ const sourceIcons: Record<ResearchSource, IconData> = {
 const sourceWords: Record<ResearchSource, { label: string; gives: string }> = {
   register: {
     label: "Company register",
-    gives: "Legal form, offices, line of business and how many people.",
+    gives: "Legal form, offices, industry and headcount.",
   },
   website: {
     label: "Website",
-    gives: "What the company sells, to whom, and through which channels.",
+    gives: "What the company sells, who it serves and which channels it uses.",
   },
   news: {
     label: "Annual report and news",
     gives: "Strategy, growth, mergers and recent changes.",
   },
   jobs: {
-    label: "Job ads",
-    gives: "The tools in use, the names of teams, and what each role does.",
+    label: "Job postings",
+    gives: "Tools in use, team names and what each role does.",
   },
   regulator: {
-    label: "Regulator registers",
-    gives: "Licences and supervisors: they say where the law sets the steps.",
+    label: "Regulatory registers",
+    gives: "Licences and regulators that define required steps.",
   },
   reviews: {
     label: "Customer reviews",
-    gives:
-      "Complaints that keep coming back, which often point at work that stalls.",
+    gives: "Recurring complaints that often point to bottlenecks.",
   },
 };
 
 /** Whether a place was looked up, as a Badge. */
 const LookedUp = ({ looked }: { looked: boolean }) =>
   looked ? (
-    <Badge variant="success">Looked up</Badge>
+    <Badge variant="success">Checked</Badge>
   ) : (
-    <Badge>Not looked up yet</Badge>
+    <Badge>Not checked yet</Badge>
   );
 
 /**
@@ -333,16 +371,22 @@ const LookedUp = ({ looked }: { looked: boolean }) =>
 const Research = ({ view }: { view: OrgView }) => {
   const { org, state } = view;
   const done = state.research === "done";
+  const looked = done
+    ? RESEARCH_SOURCES.filter((source) =>
+        org.research.some((each) => each.source === source)
+      ).length + (org.library === "" ? 0 : 1)
+    : 0;
+  const places = RESEARCH_SOURCES.length + 1;
   return (
     <Part aria-labelledby="research">
       <SectionHeader
         description={
           state.conversation === "read" || done
-            ? "Public places only, and never its people."
-            : "It starts once Stephen has read the first conversation: that tells him what to look for."
+            ? `${looked} of ${places} sources checked. Public sources only, never individuals.`
+            : "Starts once Stephen has read the first conversation so he knows what to look for."
         }
         id="research"
-        title="The research"
+        title="Research"
         variant="group"
       />
       <ItemGroup aria-labelledby="research" separated>
@@ -360,14 +404,14 @@ const Research = ({ view }: { view: OrgView }) => {
                   {disagrees
                     ? `${sourceWords[source].gives} ${
                         state.passed.includes(source)
-                          ? "It disagrees with the company’s own account: passed on to its admin."
-                          : "It disagrees with the company’s own account. Its admin says which is right."
+                          ? "Conflicts with the organization’s account. Shared with the organization’s admin."
+                          : "Conflicts with the organization’s account. Their admin needs to confirm which is right."
                       }`
                     : sourceWords[source].gives}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
-                {disagrees ? <Badge variant="warning">Disagrees</Badge> : null}
+                {disagrees ? <Badge variant="warning">Conflict</Badge> : null}
                 <LookedUp looked={done && finding !== undefined} />
               </ItemActions>
             </Item>
@@ -378,9 +422,10 @@ const Research = ({ view }: { view: OrgView }) => {
             <Icon icon={FolderIcon} />
           </ItemMedia>
           <ItemContent>
-            <ItemTitle>What companies like this usually do</ItemTitle>
+            <ItemTitle>Similar companies</ItemTitle>
             <ItemDescription>
-              The work such a company usually does, and where it usually stalls.
+              Work companies like this typically do, and where it usually
+              stalls.
             </ItemDescription>
           </ItemContent>
           <ItemActions>
@@ -389,8 +434,8 @@ const Research = ({ view }: { view: OrgView }) => {
         </Item>
       </ItemGroup>
       <Text color="muted" size="xs">
-        Starting the research and passing a disagreement on to the company’s
-        admin aren’t in the admin yet.
+        Starting research and sending conflicts to the organization’s admin
+        aren’t available in the admin yet.
       </Text>
     </Part>
   );
@@ -400,18 +445,18 @@ const Research = ({ view }: { view: OrgView }) => {
 
 /** Each screen of the company's own onboarding, as staff read where its admin is. */
 const adminStepWords: Readonly<Record<string, string>> = {
-  welcome: "The welcome",
-  ai: "Choosing its AI",
-  about: "How this works",
+  welcome: "Welcome",
+  ai: "Choosing AI",
+  about: "How Grasp works",
   company: "Who’s who",
-  sources: "Where the work is written down",
-  documents: "Its documents",
-  leads: "The team leads",
-  team: "Telling the team",
-  listening: "Waiting while Stephen talks to the team",
-  review: "What needs its admin",
-  open: "The last screen, before Grasp opens",
-  done: "Finished every screen",
+  sources: "Document sources",
+  documents: "Documents",
+  leads: "Team leads",
+  team: "Notifying the team",
+  listening: "Waiting while Stephen interviews the team",
+  review: "Reviewing open items",
+  open: "Final step before Grasp opens",
+  done: "Completed all steps",
 };
 
 /** Something still to come, as a quiet Badge. */
@@ -432,14 +477,14 @@ const Company = ({ view }: { view: OrgView }) => {
   if (view.told) {
     told = `On ${dayDate(view, 0)}`;
   } else if (!mayInvite(state.agreed)) {
-    told = <Badge variant="warning">Waits until everything is agreed</Badge>;
+    told = <Badge variant="warning">Waiting for agreements</Badge>;
   }
   return (
     <Part aria-labelledby="company">
       <SectionHeader
-        description="Grasp waits on each of these, in the company’s own onboarding."
+        description="Completed by the organization’s admin during their onboarding."
         id="company"
-        title="What the company does itself"
+        title="Organization onboarding"
         variant="group"
       />
       <KeyValueList
@@ -447,7 +492,7 @@ const Company = ({ view }: { view: OrgView }) => {
         items={[
           {
             id: "admin",
-            label: "Where its admin is",
+            label: "Current admin step",
             value:
               view.org.adminStep === undefined
                 ? "Not started"
@@ -455,17 +500,17 @@ const Company = ({ view }: { view: OrgView }) => {
           },
           {
             id: "connected",
-            label: "The sign-in is connected",
+            label: "Sign-in connected",
             value: connected
               ? `${people} people in ${counted(teams, "team", "teams")}`
               : notYet,
           },
           {
             id: "leads",
-            label: "The team leads are named",
+            label: "Team leads assigned",
             value: named ? counted(teams, "team lead", "team leads") : notYet,
           },
-          { id: "told", label: "The team is told", value: told },
+          { id: "told", label: "Team notified", value: told },
         ]}
         orientation="horizontal"
       />
@@ -519,19 +564,19 @@ const knowledgeWords: Record<
   OrgView["knowledge"]["sources"][number]["source"],
   string
 > = {
-  vision: "The first conversation and the research",
-  directory: "Who works where, from the sign-in",
-  sources: "Where the documents live, connected",
-  documents: "Documents dropped in",
-  leadsKnown: "Team leads, from the HR platform",
+  vision: "First conversation and research",
+  directory: "Staff directory from sign-in",
+  sources: "Connected document sources",
+  documents: "Uploaded documents",
+  leadsKnown: "Team leads from HR platform",
   leadsHeard: "Team leads interviewed",
-  everyoneHeard: "Everyone else interviewed",
-  review: "Workflows known",
+  everyoneHeard: "Team members interviewed",
+  review: "Completed workflow maps",
 };
 
 /** While the company has paused its interviews: core lets nobody open or save one. */
 const pausedLine =
-  "The company has paused its interviews: nobody can open or go on with one until it resumes them.";
+  "Interviews are paused by the organization. Nobody can open or continue an interview until they resume.";
 
 /** Where Grasp's go stands, in a line under the share that is known. */
 const GoLine = ({ view }: { view: OrgView }) => {
@@ -541,7 +586,7 @@ const GoLine = ({ view }: { view: OrgView }) => {
     return (
       <Alert live="off" variant="success">
         <AlertDescription>
-          {`Open since ${dayDate(view, knowledge.opened)}. ${org.name} is in, and Stephen keeps learning from here.`}
+          {`Open since ${dayDate(view, knowledge.opened)}. ${org.name} has access, and Stephen keeps learning from here.`}
         </AlertDescription>
       </Alert>
     );
@@ -551,15 +596,15 @@ const GoLine = ({ view }: { view: OrgView }) => {
       <Alert live="off" variant="warning">
         <AlertDescription>
           {knowledge.ready
-            ? `Enough is known: it is past ${threshold}%. ${org.name} comes in the moment Grasp gives its go.`
-            : `The interviews are over and it stayed below ${threshold}%. Grasp can open it anyway, with what is not known shown as still open.`}
+            ? `Ready to open: knowledge is past the ${threshold}% target. ${org.name} gets access as soon as Grasp opens it.`
+            : `Interviews have ended below the ${threshold}% target. Grasp can still open access, and any remaining gaps will show as open.`}
         </AlertDescription>
       </Alert>
     );
   }
   return (
     <Text color="muted" size="sm">
-      {`Not enough is known yet: it is ready to open once it is past ${threshold}%. Grasp can give its go before then.`}
+      {`Not ready yet: opens once knowledge passes ${threshold}%. Grasp staff can open it earlier if needed.`}
     </Text>
   );
 };
@@ -593,7 +638,7 @@ const Opens = ({
     <>
       <Part aria-labelledby="opens">
         <SectionHeader
-          description="What is not known by then shows to the company as still open."
+          description="Any remaining gaps will show to the organization as still open."
           id="opens"
           title="Grasp opens"
           variant="group"
@@ -604,17 +649,17 @@ const Opens = ({
               <Stat
                 change={
                   knowledge.ready
-                    ? `Past the ${knowledge.threshold}% it opens at`
+                    ? `Past the ${knowledge.threshold}% threshold`
                     : `Opens at ${knowledge.threshold}%`
                 }
-                label="Known"
+                label="Knowledge"
                 unstyled
                 value={`${knowledge.percent}%`}
                 variant={knowledge.ready ? "success" : "default"}
               />
               <KnowledgeDots
                 knowledge={knowledge}
-                label={`${knowledge.percent}% of what Grasp needs is known.`}
+                label={`${knowledge.percent}% of required knowledge gathered.`}
               />
             </div>
             <GateControls clientId={clientId} gate={gate} paused={paused} />
@@ -632,16 +677,16 @@ const Opens = ({
       {knowledge.sources.length > 0 ? (
         <Part aria-labelledby="fills">
           <SectionHeader
-            description="The points each place gives, of the most it can."
+            description="Points earned from each source out of its maximum."
             id="fills"
-            title="How the brain fills"
+            title="Knowledge breakdown"
             variant="group"
           />
           <ChartBarList
-            aria-label="How the brain fills"
+            aria-label="Knowledge breakdown"
             config={{
               points: { label: "Points" },
-              weight: { label: "Most it can give" },
+              weight: { label: "Maximum" },
             }}
             data={knowledge.sources.map((each) => ({
               place: knowledgeWords[each.source],
@@ -650,12 +695,12 @@ const Opens = ({
             }))}
             nameKey="place"
             sortOrder="none"
-            summary={`${knowledge.percent}% of what Grasp needs is known, from ${counted(knowledge.sources.length, "place", "places")}.`}
+            summary={`${knowledge.percent}% of required knowledge gathered across ${counted(knowledge.sources.length, "source", "sources")}.`}
           />
         </Part>
       ) : null}
       {view.told && notKnown > 0 ? (
-        <ItemGroup aria-label="Workflows not known yet">
+        <ItemGroup aria-label="Workflows still in progress">
           <Item asChild variant="outline">
             <Link params={{ clientId }} to={sectionTo.workflows}>
               <ItemMedia variant="icon">
@@ -663,11 +708,11 @@ const Opens = ({
               </ItemMedia>
               <ItemContent>
                 <ItemTitle>
-                  {`${counted(notKnown, "workflow is", "workflows are")} not known yet`}
+                  {`${counted(notKnown, "workflow is", "workflows are")} not fully mapped yet`}
                 </ItemTitle>
                 <ItemDescription>
-                  They show to the company as still open. See them all under
-                  Workflows.
+                  These will show to the organization as still open. View all
+                  under Workflows.
                 </ItemDescription>
               </ItemContent>
             </Link>
@@ -704,7 +749,21 @@ export const OrgSteps = ({
   const stage = stageShown(shown, asked, view.stages);
   return (
     <div {...stylex.props(styles.parts)}>
-      <StageTabs clientId={clientId} shown={shown} stage={stage} view={view} />
+      <NeedsHere
+        clientId={clientId}
+        id="steps-needs"
+        kinds={stepNeeds}
+        view={view}
+      />
+      <div {...stylex.props(styles.part)}>
+        <Milestones shown={shown} view={view} />
+        <StageTabs
+          clientId={clientId}
+          shown={shown}
+          stage={stage}
+          view={view}
+        />
+      </div>
       {stage === "conversation" ? (
         <Conversation clientId={clientId} view={view} />
       ) : null}

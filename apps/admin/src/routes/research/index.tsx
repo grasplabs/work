@@ -8,7 +8,7 @@ const Page = () => <ResultsPage loaded={Route.useLoaderData()} />;
 
 export const Route = createFileRoute("/research/")({
   loader: loadResearch,
-  head: () => ({ meta: [{ title: "Research" }] }),
+  head: () => ({ meta: [{ title: "Interviews" }] }),
   component: Page,
   pendingComponent: PageLoading,
 });

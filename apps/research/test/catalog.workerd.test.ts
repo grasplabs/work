@@ -98,11 +98,6 @@ describe("Research catalog", () => {
     ).toBeFalsy();
     const invite = {
       name: "Alex",
-      title: "",
-      company: "",
-      team: "",
-      locale: "en",
-      kind: "own",
       version: "Test",
       retentionDays: 7,
     };
@@ -116,6 +111,18 @@ describe("Research catalog", () => {
       ),
     };
     expect(labCommandSchema.parse(command)).toStrictEqual(command);
+    for (const extra of [
+      { locale: "nl" },
+      { kind: "lead" },
+      { persona: { id: crypto.randomUUID(), version: 1 } },
+    ]) {
+      expect(
+        labCommandSchema.safeParse({
+          ...command,
+          invite: { ...invite, ...extra },
+        }).success
+      ).toBeFalsy();
+    }
     expect(
       labCommandSchema.safeParse({
         ...command,

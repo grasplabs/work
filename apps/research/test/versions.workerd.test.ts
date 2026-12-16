@@ -1,7 +1,7 @@
 import { productionInterviewAgent } from "@grasp-os/shared/interview-context";
 import type {
   InterviewerVersionInput,
-  LabInvite,
+  StaffInvite,
 } from "@grasp-os/shared/interview-lab";
 import {
   agentPrivacyProblem,
@@ -16,13 +16,8 @@ import { ZodError } from "zod";
 
 import { InterviewerVersions } from "../src/versions.ts";
 
-const invite: LabInvite = {
+const invite: StaffInvite = {
   name: "Sam",
-  team: "Support",
-  company: "Example",
-  title: "Specialist",
-  locale: "en",
-  kind: "own",
   version: "Pilot",
   retentionDays: 7,
 };

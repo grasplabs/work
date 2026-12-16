@@ -627,21 +627,49 @@ export const auth = Object.freeze({
  * The vendor's own MCP server, which a connector serves: every tool its
  * `tools/list` names, classed by the rules. `registration` says how
  * Grasp gets a client there: `"dcr"`, the server registers it;
- * `"client"`, an admin enters the one its vendor issued; `{ header }`,
- * each person types a key that goes in that header.
+ * `"client"`, an admin enters the one its vendor issued; `"grasp"`,
+ * Grasp's own app at the vendor, where the deployment has it, else one an
+ * admin enters as for `"client"`, and it names the vendor's sign-in in
+ * `oauth`; `{ header }`, each person types a key that goes in that header.
  */
-export interface McpDeclaration {
+export type McpDeclaration = McpServerDeclaration &
+  (GraspAppDeclaration | OwnClientDeclaration);
+
+interface McpServerDeclaration {
   /**
    * The server's URL, without credentials, query or fragment: https, or
    * plain http with `network: "company"`.
    */
   url: string;
-  registration: "dcr" | "client" | { header: string };
   /**
    * `company`: the server sits inside the company's own network, reached
    * through the deployment's company network; it takes a key in a header.
    */
   network?: "company";
+}
+
+/** A server signed in to with Grasp's own app at its vendor. */
+interface GraspAppDeclaration {
+  registration: "grasp";
+  /**
+   * The vendor's sign-in as Grasp registered its app there, each URL
+   * exactly as the vendor's metadata names it. Grasp's secret goes nowhere
+   * else: a server whose metadata names another issuer or endpoint is
+   * refused before anything is sent with it. `revocationEndpoint` only
+   * where the vendor has one.
+   */
+  oauth: {
+    issuer: string;
+    authorizationEndpoint: string;
+    tokenEndpoint: string;
+    revocationEndpoint?: string;
+  };
+}
+
+/** A server signed in to in any other way, which pins no sign-in. */
+interface OwnClientDeclaration {
+  registration: "dcr" | "client" | { header: string };
+  oauth?: never;
 }
 
 interface DeclarationBase {

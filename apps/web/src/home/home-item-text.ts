@@ -4,7 +4,9 @@ import type {
   SkillShareItem,
   StoppedEventsItem,
 } from "@grasp-os/shared/waiting";
-import { t } from "@lingui/core/macro";
+import { i18n } from "@lingui/core";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 
 import { requestAsker, requestQuestion } from "../activity/pending.tsx";
 import { draftOf } from "../chat/held-drafts.ts";
@@ -91,6 +93,35 @@ const stoppedTitle = (heard: Heard, name: string | undefined): string => {
   return heard === "files"
     ? t`Your triggers stopped hearing new files at ${name}`
     : t`Your triggers stopped hearing new changes at ${name}`;
+};
+
+/** The title of a source the Brain syncs that connect stopped reading, at whose account when the feed named it. */
+const brainStoppedTitle = (name: string | undefined): string =>
+  name === undefined
+    ? t`The Brain stopped syncing a connection`
+    : t`The Brain stopped syncing ${name}`;
+
+/**
+ * What each sync the Brain takes reads one source of, by its type
+ * (core's brain-sync.ts `brainSyncsTaken`). Its part is the provider's own
+ * ID of a library or a folder, which says nothing to a person and is
+ * never shown.
+ */
+const brainSourceNames: Readonly<Partial<Record<string, MessageDescriptor>>> = {
+  "microsoft-365/libraries": msg`One document library`,
+  "microsoft-365/mail": msg`One mail folder`,
+  "microsoft-365/calendar": msg`Calendar`,
+  "google-workspace/calendar": msg`Calendar`,
+  "google-workspace/drive": msg`Files`,
+  "google-workspace/gmail": msg`Mail`,
+};
+
+/** What of its account a stopped source of the Brain's is, if Home knows its sync. */
+export const brainSourceOf = (event: string): string | undefined => {
+  const name = Object.hasOwn(brainSourceNames, event)
+    ? brainSourceNames[event]
+    : undefined;
+  return name === undefined ? undefined : i18n._(name);
 };
 
 /** What a stopped source is about, where no account names it. */
@@ -207,7 +238,10 @@ const noticeText = (subject: NoticeSubject): ItemText => {
       const heard = heardOf(subject.notification.event);
       const name = subject.account?.name ?? undefined;
       return {
-        title: stoppedTitle(heard, name),
+        title:
+          subject.notification.readFor === "brain"
+            ? brainStoppedTitle(name)
+            : stoppedTitle(heard, name),
         context: name ?? heardContext(heard),
         // Opened where something there can help, never where it can't.
         target: notOnTheConnection.has(subject.notification.reason)

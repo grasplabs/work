@@ -143,6 +143,9 @@ export default defineConfig(({ command }) => ({
               worker: e2eWorker,
               exportName: "LabAdmin",
             }),
+            RESEARCH_AUDIO: bindings.r2({ name: "research-audio-e2e" }),
+            // Miniflare stores outgoing invitations in its local mailbox.
+            RESEARCH_MAIL: bindings.sendEmail({}),
             LAB: bindings.durableObject({
               worker: e2eWorker,
               exportName: "InterviewLab",

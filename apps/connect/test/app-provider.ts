@@ -331,6 +331,7 @@ export const connectApp = async (
 ): Promise<string> => {
   if (account.provider === "sample-key") {
     const { connectionId } = await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider: account.provider,
       scope,

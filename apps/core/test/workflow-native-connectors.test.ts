@@ -16,6 +16,7 @@ import { approveBinding } from "../src/binding-approvals.ts";
 import { personOf } from "../src/connections.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
+import { classesOn } from "../src/tool-classes.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
@@ -760,6 +761,7 @@ describe("a workflow binding a native connector's operation", () => {
     const builder = identityOf(builderPerson.userId, "builder");
     const apiKey = `key-${unique()}`;
     const { connectionId } = await env.CONNECT.connectWithKey({
+      classes: await classesOn(env),
       person: await personOf(env, await adminPerson.api.whoami()),
       provider: "sample-key",
       scope: "shared",

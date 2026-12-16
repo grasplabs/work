@@ -28,12 +28,12 @@ export type Standing =
 export const standingWords: Readonly<Record<Standing, string>> = {
   setting_up: "Setting up",
   interviews: "Interviews",
-  waiting: "Waiting for the go",
+  waiting: "Waiting to open",
   live: "Live",
   at_risk: "At risk",
-  older: "Update to see counts",
-  not_deployed: "Being set up",
-  unreachable: "Not answering",
+  older: "Update required",
+  not_deployed: "Provisioning",
+  unreachable: "Unreachable",
 };
 
 /** Its Badge: amber for what waits on someone, red for what goes wrong. */
@@ -189,14 +189,14 @@ export const whereWords = (summary: AdminSummary): string => {
   switch (phase) {
     case "live": {
       if (onboarding.openedAt === null) {
-        return "Open, without interviews";
+        return "Opened without interviews";
       }
       const since = daysBetween(onboarding.openedAt, now);
-      return since === 0 ? "Since today" : `For ${dayCount(since)}`;
+      return since === 0 ? "Opened today" : `For ${dayCount(since)}`;
     }
     case "waiting": {
       return known >= threshold
-        ? "Enough is known"
+        ? "Threshold reached"
         : `Closed at ${known}% of ${threshold}%`;
     }
     case "interviews": {
@@ -204,11 +204,11 @@ export const whereWords = (summary: AdminSummary): string => {
         return "Interviews paused";
       }
       return day === null || days === null
-        ? "Interviews running"
+        ? "Interviews in progress"
         : `Day ${day} of ${days}`;
     }
     case "setting_up": {
-      return onboarding.told ? "The team is told" : "The team isn’t told yet";
+      return onboarding.told ? "Team notified" : "Team not notified yet";
     }
     default: {
       return phase satisfies never;

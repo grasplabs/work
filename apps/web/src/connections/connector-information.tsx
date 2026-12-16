@@ -1,4 +1,5 @@
 import type { BrainConnectedSource } from "@grasp-os/shared/brain-sources";
+import { urlConnectorIdSchema } from "@grasp-os/shared/connect";
 import {
   BrainIcon,
   Icon,
@@ -22,11 +23,12 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { formatDayMonth, formatList } from "../format.ts";
+import { formatDayMonth } from "../format.ts";
 import type { AppTool } from "./app/model.ts";
 import { standingOf } from "./app/permissions-model.ts";
 import { allowsReads } from "./app/tools.ts";
 import { useAppIntegrationWords } from "./app/words.ts";
+import type { ChosenTools } from "./connection-tools.tsx";
 import { groupLabel } from "./groups.ts";
 import { connectsPersonally } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
@@ -34,8 +36,8 @@ import type { Integration } from "./integrations.ts";
 // What a connector's page says of it under what it is for: a quiet strip of the few facts that
 // earn their place, each a muted icon, a small label and one line. How Grasp may use it (once it
 // is connected, as its connection's choices stand), who connects it, what the Brain keeps of it
-// and where it signs people in. What the head already says (where it comes from, what it reaches)
-// stays there, and what can be changed is in Settings.
+// and where it signs people in. What the head already says (where it comes from, its kind, what it
+// is for) stays there, and what can be changed is in Settings.
 
 const styles = stylex.create({
   // A crisp bordered grid with 1px internal hairlines: 2×2 for four facts, 3-across for three,
@@ -150,32 +152,65 @@ const useBrainSync = () => {
   };
 };
 
-/** Where it comes from: Grasp's own, or a server an admin added by its address. */
+/**
+ * Where it comes from: a server an admin added by its address (its ID is
+ * one no release takes), or else Grasp's own, a suite or a built-in serving
+ * its vendor's MCP server.
+ */
 const useSourceWord = () => {
   const { t } = useLingui();
   return (integration: Integration): string => {
-    if (integration.source === "native") {
+    if (
+      integration.source === "connector" &&
+      urlConnectorIdSchema.safeParse(integration.id).success
+    ) {
       return t({
-        message: "Built-in",
+        message: "Custom MCP server",
         context: "where a connector comes from",
       });
     }
     return t({
-      message: "Custom MCP server",
+      message: "Built-in",
       context: "where a connector comes from",
     });
   };
 };
 
-/** The facts the quiet line under a connector's name gives: where it comes from, and what it reaches or its kind. */
+/**
+ * Who its connections are for: how `userId` is connected where they are
+ * (their own, the company's, or both), else how it can be connected.
+ */
+const useAccessWords = () => {
+  const { t } = useLingui();
+  return (integration: Integration, userId: string): string => {
+    const own = integration.connections.some(
+      ({ scope, ownerUserId }) => scope === "personal" && ownerUserId === userId
+    );
+    const shared = integration.connections.some(
+      ({ scope }) => scope === "shared"
+    );
+    if (own) {
+      return shared
+        ? t`Personal and company-wide`
+        : t`Personal, connected by you`;
+    }
+    if (shared || !connectsPersonally(integration)) {
+      return t`Company-wide, connected by an admin`;
+    }
+    return t`Personal or company-wide`;
+  };
+};
+
+/**
+ * The facts the quiet line under a connector's name gives: where it comes
+ * from, and its kind. What it reaches is said once, in what it is for.
+ */
 export const useConnectorMeta = () => {
   const { i18n } = useLingui();
   const sourceOf = useSourceWord();
   return (integration: Integration): string[] => [
     sourceOf(integration),
-    integration.products === undefined
-      ? i18n._(groupLabel[integration.group])
-      : formatList(integration.products),
+    i18n._(groupLabel[integration.group]),
   ];
 };
 
@@ -187,6 +222,7 @@ export const ConnectorFacts = ({
   chosen,
   brain,
   settingsLink,
+  userId,
 }: {
   integration: Integration;
   /** Its tools, once read: what they do, before it is connected. */
@@ -194,29 +230,37 @@ export const ConnectorFacts = ({
   connected: boolean;
   /**
    * Once it is connected, the tools whose choices are the app's (its only
-   * connection's): none while they are read, null where each connection
+   * connection's), and how its list stands: none while they are read, null where each connection
    * has its own, or they aren't shown here.
    */
-  chosen: readonly AppTool[] | null | undefined;
+  chosen: ChosenTools | null | undefined;
   /** What the Brain keeps of the shared connections this person may read; none until read, or if it can't be. */
   brain: readonly BrainConnectedSource[] | undefined;
   /** A link to its settings, around the words given; none where this person has none to open. */
   settingsLink: ((words: ReactNode) => ReactNode) | undefined;
+  /** Who reads it: their own connection is told from anyone else's. */
+  userId: string;
 }) => {
   const { t } = useLingui();
   const words = useAppIntegrationWords();
   const syncOf = useBrainSync();
+  const accessOf = useAccessWords();
   const readsOnly =
     tools !== undefined &&
     tools.length > 0 &&
     tools.every(({ kind }) => kind === "read");
   // A connection's tools as they stand: none can be chosen where every one
-  // is blocked for the company or of a kind turned off, as its Settings say.
-  const permissionsOf = (stand: readonly AppTool[]): string => {
-    if (
-      stand.length > 0 &&
-      stand.every((tool) => tool.unavailable !== undefined)
-    ) {
+  // is blocked for the company or of a kind turned off, as its Settings say,
+  // and there is nothing to choose while its list isn't read, or holds
+  // none Grasp runs.
+  const permissionsOf = ({ list, tools: stand }: ChosenTools): string => {
+    if (list !== "read") {
+      return t`Tools not loaded yet`;
+    }
+    if (stand.length === 0) {
+      return t`No tools Grasp can use`;
+    }
+    if (stand.every((tool) => tool.unavailable !== undefined)) {
       return stand.every((tool) => tool.unavailable === "blocked")
         ? words.blockedWord
         : words.unavailableWord;
@@ -264,9 +308,7 @@ export const ConnectorFacts = ({
     {
       term: t({ message: "Access", context: "who an app's connection is for" }),
       icon: UsersIcon,
-      value: connectsPersonally(integration)
-        ? t`Personal or company-wide`
-        : t`Company-wide, connected by an admin`,
+      value: accessOf(integration, userId),
     },
     ...(brain === undefined
       ? []

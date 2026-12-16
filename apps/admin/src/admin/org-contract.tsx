@@ -46,13 +46,12 @@ import type {
   Billing,
   BillingAccount,
   BillingInvoice,
-  Money,
 } from "../billing/billing.ts";
-import type { StripeReadError } from "../billing/stripe.ts";
 import { AgreementsAction } from "./agreements.tsx";
+import { moneyOf, stripeUnreadWords } from "./org-glance.ts";
 import { useOrganization } from "./organization.tsx";
 import { StripeLink } from "./stripe-link.tsx";
-import { addSecretStep, formatDate, formatList, money } from "./words.ts";
+import { addSecretStep, formatDate, money } from "./words.ts";
 
 const styles = stylex.create({
   parts: { display: "flex", flexDirection: "column", gap: space["10"] },
@@ -63,27 +62,38 @@ const styles = stylex.create({
 const plural = (count: number, one: string, other: string): string =>
   count === 1 ? one : other;
 
-/** What an outside system hasn't brought yet: one line, as the prototype says it for every source. */
+/** Setup note when an outside source is not connected yet. */
 const notConnected = (name: string, secret: string): string =>
-  `Once ${name} is connected, this fills in by itself. ${addSecretStep(secret)}`;
+  `${name} is not connected yet. ${addSecretStep(secret)}`;
 
 /** Each agreement by name. */
 const agreementWords: Record<keyof Agreed, string> = {
-  processing: "Agreement on handling data",
-  assessment: "The company’s look at the risks to its people",
+  processing: "Data processing agreement",
+  assessment: "Risk assessment",
   council: "Works council",
 };
 
-/** Who else handles the company's data for Grasp, and what for. */
-const others = [
-  { name: "Anthropic", what: "The model that reads, talks and writes." },
-  { name: "Mistral", what: "Stephen’s voice." },
-  { name: "OpenAI", what: "Writing out what people say, and reading PDFs." },
-  { name: "Cloudflare", what: "Where Grasp runs." },
+/**
+ * Examples only. Chat and small tasks use shared/ai-providers.ts (graspAi) and core/src/ai-model-choice.ts,
+ * voice and mapping from core/src/platform-ai.ts. Hosting and billing
+ * use Cloudflare and Stripe respectively. No tenant-specific list is loaded.
+ */
+const providerExamples = [
+  { name: "Anthropic", what: "Chat, drafting, and analysis when selected." },
+  {
+    name: "ElevenLabs",
+    what: "Live interviews with Stephen and voice synthesis.",
+  },
+  { name: "Mistral", what: "Live transcription." },
+  {
+    name: "OpenAI",
+    what: "Chat when selected, audio transcription, and opportunity mapping. Grasp may also use OpenAI for chat titles and Home summaries even when another chat model is selected.",
+  },
+  { name: "Cloudflare", what: "Hosting and runtime infrastructure." },
   { name: "Stripe", what: "Invoices and payments." },
 ] as const;
 
-/** How one agreement stands, in a line, and as a mark: green once in place, amber while open. */
+/** Status line and badge for one agreement: green once in place, amber while open. */
 const standsOf = (
   agreement: AgreementView
 ): { line: string; mark: string; tone: BadgeVariant } => {
@@ -91,25 +101,24 @@ const standsOf = (
   const by = agreement.by ?? "";
   if (agreement.state === "signed") {
     const council = agreement.what === "council";
-    let line = council ? "Said yes" : "In place";
+    let line = council ? "Approved" : "In place";
     if (on !== "" && by === "") {
-      line = council ? `Said yes on ${on}` : `In place since ${on}`;
+      line = council ? `Approved on ${on}` : `In place since ${on}`;
     } else if (on !== "") {
       line = council
-        ? `Said yes on ${on}, through ${by}`
-        : `Signed on ${on}, by ${by}`;
+        ? `Approved on ${on}, via ${by}`
+        : `Signed on ${on} by ${by}`;
     }
-    return { line, mark: council ? "Said yes" : "In place", tone: "success" };
+    return { line, mark: council ? "Approved" : "In place", tone: "success" };
   }
   if (agreement.state === "none") {
     return { line: "No works council", mark: "None", tone: "default" };
   }
-  const line =
-    agreement.state === "waiting" ? "Still deciding" : "Not signed yet";
+  const line = agreement.state === "waiting" ? "Pending" : "Not signed";
   return { line, mark: line, tone: "warning" };
 };
 
-/** The agreements that have to be in place before anyone is invited, and who else handles the data. */
+/** Pre-interview agreements required before inviting the team, plus subprocessors. */
 const Agreements = ({
   view,
   recorded,
@@ -123,14 +132,14 @@ const Agreements = ({
   const open = view.agreements.filter(
     (agreement) => agreement.state === "open" || agreement.state === "waiting"
   ).length;
-  let description = "All three are in place.";
+  let description = "All three agreements are in place.";
   if (!recorded) {
     description =
-      "Nothing is recorded of them yet. Without all three, nobody is invited.";
+      "No agreements recorded in the workspace yet. All three are required before sending interview invitations.";
   } else if (view.told) {
-    description = "The team is told, so these stay as they were agreed.";
+    description = "Locked because the team has already been notified.";
   } else if (open > 0) {
-    description = `Without all three, nobody is invited. ${open} ${plural(open, "is", "are")} still open.`;
+    description = `All three are required before inviting the team. ${open} still open.`;
   }
   return (
     <Part aria-labelledby="contract-agreements">
@@ -139,7 +148,7 @@ const Agreements = ({
         description={description}
         id="contract-agreements"
         size="sm"
-        title="Agreed before the first interview"
+        title="Pre-interview agreements"
         variant="group"
       />
       <div {...stylex.props(styles.part)}>
@@ -148,15 +157,15 @@ const Agreements = ({
             const stands = recorded
               ? standsOf(agreement)
               : {
-                  line: "Not recorded yet",
-                  mark: "Not recorded yet",
+                  line: "Not recorded",
+                  mark: "Not recorded",
                   tone: "warning" as const,
                 };
             const paper = [
               // Said once: in the mark alone when the line says no more.
               stands.line === stands.mark ? "" : stands.line,
               present(agreement.version)
-                ? `Version ${agreement.version} of Grasp’s own text`
+                ? `Grasp standard text v${agreement.version}`
                 : "",
               agreement.file ?? "",
             ].filter((part) => part !== "");
@@ -176,17 +185,22 @@ const Agreements = ({
           })}
         </ItemGroup>
         <Collapsible fitContent>
-          <CollapsibleTrigger>Who else handles the data</CollapsibleTrigger>
+          <CollapsibleTrigger>Provider examples by feature</CollapsibleTrigger>
           <CollapsibleContent asChild>
-            <div>
+            <div {...stylex.props(styles.part)}>
+              <p>
+                Providers depend on enabled features and model settings. Check
+                the organization’s signed data processing agreement for the list
+                that applies.
+              </p>
               <KeyValueList
                 divided
-                items={others.map((other) => ({
+                items={providerExamples.map((other) => ({
                   id: other.name,
                   label: other.name,
                   value: other.what,
                 }))}
-                orientation="horizontal"
+                orientation="vertical"
               />
             </div>
           </CollapsibleContent>
@@ -196,20 +210,6 @@ const Agreements = ({
   );
 };
 
-/** Amounts in one or more currencies, in a phrase. */
-const moneyOf = (amounts: readonly Money[]): string =>
-  formatList(amounts.map(({ amount, currency }) => money(amount, currency)));
-
-/** Why Stripe wasn't read now, as the rest of a sentence. */
-const unreadWords: Record<StripeReadError, string> = {
-  refused: "Stripe turned the admin’s key away",
-  not_found: "Stripe has no such customer",
-  invalid_answer: "what Stripe answered can’t be read",
-  too_many: "Stripe has more open invoices than the admin reads at once",
-  timeout: "Stripe didn’t answer in time",
-  no_answer: "the request to Stripe failed",
-};
-
 /** What Billing says in a line under its title. */
 const billingLine = (billing: Billing): string => {
   switch (billing.state) {
@@ -217,20 +217,20 @@ const billingLine = (billing: Billing): string => {
       return notConnected("Stripe", "STRIPE_RESTRICTED_KEY");
     }
     case "not_linked": {
-      return "Not linked to its customer in Stripe yet. Link it by the customer’s id, and this fills in by itself.";
+      return "Not linked to a Stripe customer yet. Enter the customer ID below to load billing details.";
     }
     case "unread": {
-      return `Stripe can’t be read for it now: ${unreadWords[billing.error]}.`;
+      return `Could not read Stripe: ${stripeUnreadWords[billing.error]}.`;
     }
     case "read": {
       const { open, overdue } = billing.account;
       if (overdue.count > 0) {
-        return `${overdue.count} ${plural(overdue.count, "invoice is", "invoices are")} overdue, ${moneyOf(overdue.amount)} in all.`;
+        return `${overdue.count} ${plural(overdue.count, "invoice", "invoices")} overdue (${moneyOf(overdue.amount)} total).`;
       }
       if (open.count > 0) {
-        return `${moneyOf(open.amount)} is still to be paid, none of it overdue.`;
+        return `${moneyOf(open.amount)} open, none overdue.`;
       }
-      return "Everything billed is paid.";
+      return "All invoices paid.";
     }
     default: {
       return billing satisfies never;
@@ -238,17 +238,17 @@ const billingLine = (billing: Billing): string => {
   }
 };
 
-/** How the company pays, in a few words. */
+/** Payment method summary from Stripe. */
 const paysWords = (pays: BillingAccount["pays"]): string => {
   if (pays === null) {
-    return "Not known yet";
+    return "Not set";
   }
   if (pays.by === "charge") {
-    return "Stripe charges it each time";
+    return "Automatic charge via Stripe";
   }
   return pays.daysToPay === null
-    ? "It is sent each invoice to pay"
-    : `It is sent each invoice, to pay within ${pays.daysToPay} ${plural(pays.daysToPay, "day", "days")}`;
+    ? "Manual invoice"
+    : `Invoice, due within ${pays.daysToPay} ${plural(pays.daysToPay, "day", "days")}`;
 };
 
 /** The next invoice as a figure: what it comes to and when, or that none comes, and why. */
@@ -256,56 +256,56 @@ const nextFigure = (
   subscription: BillingAccount["subscription"]
 ): { value: string; change: string } => {
   if (subscription === null) {
-    return { value: "None", change: "No subscription runs" };
+    return { value: "None", change: "No active subscription" };
   }
   if (subscription.next !== null) {
     const { on, amount } = subscription.next;
     return amount === null
-      ? { value: formatDate(on), change: "Its amount isn’t known yet" }
+      ? { value: formatDate(on), change: "Amount pending" }
       : {
           value: money(amount.amount, amount.currency),
-          change: `On ${formatDate(on)}, before tax`,
+          change: `${formatDate(on)}, before tax`,
         };
   }
   return {
     value: "None",
     change:
       subscription.ends === null
-        ? `The subscription is ${subscription.status.replaceAll("_", " ")}`
-        : `The subscription ends on ${formatDate(subscription.ends)}`,
+        ? `Subscription ${subscription.status.replaceAll("_", " ")}`
+        : `Ends ${formatDate(subscription.ends)}`,
   };
 };
 
-/** What Stripe says the company owes, paid and is billed next, as figures. */
+/** What Stripe says the organization owes, paid, and is billed next, as figures. */
 const BillingFigures = ({ account }: { account: BillingAccount }) => {
   const { open, overdue, lastPaid, subscription } = account;
   return (
-    <StatGroup aria-label="Its billing" columns={4}>
+    <StatGroup aria-label="Billing summary" columns={4}>
       <Stat
         change={
           open.count === 0
-            ? "Nothing to pay"
+            ? "No open invoices"
             : `${open.count} ${plural(open.count, "invoice", "invoices")}`
         }
         label="Open"
-        value={open.count === 0 ? "Nothing" : moneyOf(open.amount)}
+        value={open.count === 0 ? "None" : moneyOf(open.amount)}
       />
       <Stat
         change={
           overdue.count === 0 || overdue.since === null
-            ? "None"
+            ? "No overdue invoices"
             : `Due since ${formatDate(overdue.since)}`
         }
         label="Overdue"
-        value={overdue.count === 0 ? "Nothing" : moneyOf(overdue.amount)}
+        value={overdue.count === 0 ? "None" : moneyOf(overdue.amount)}
         variant={overdue.count === 0 ? "default" : "warning"}
       />
       <Stat
-        change={lastPaid === null ? "Nothing yet" : formatDate(lastPaid.on)}
+        change={lastPaid === null ? "No payments yet" : formatDate(lastPaid.on)}
         label="Last paid"
         value={
           lastPaid === null
-            ? "Nothing"
+            ? "None"
             : money(lastPaid.amount.amount, lastPaid.amount.currency)
         }
       />
@@ -315,8 +315,8 @@ const BillingFigures = ({ account }: { account: BillingAccount }) => {
 };
 
 /**
- * Billing: what Stripe says the company pays and whether it is paid, and
- * the customer it is linked to there, which staff link or change here.
+ * Billing: what Stripe reports for this organization, and the Stripe
+ * customer link managed by staff.
  */
 const BillingPart = ({
   billing,
@@ -329,6 +329,7 @@ const BillingPart = ({
   return (
     <Part aria-labelledby="contract-billing">
       <SectionHeader
+        badge={<Badge variant="outline">Stripe</Badge>}
         description={billingLine(billing)}
         id="contract-billing"
         size="sm"
@@ -344,7 +345,7 @@ const BillingPart = ({
               items={[
                 {
                   id: "customer",
-                  label: "Customer in Stripe",
+                  label: "Stripe customer",
                   value: (
                     <Link external href={billing.account.url}>
                       {billing.account.name ?? billing.customerId}
@@ -353,7 +354,7 @@ const BillingPart = ({
                 },
                 {
                   id: "pays",
-                  label: "How it pays",
+                  label: "Payment method",
                   value: paysWords(billing.account.pays),
                 },
               ]}
@@ -390,16 +391,17 @@ const invoiceTones: Record<BillingInvoice["status"], BadgeVariant> = {
 /** The invoices as Stripe has them, the newest first. */
 const StripeInvoices = ({ account }: { account: BillingAccount }) => {
   const { invoices, open } = account;
-  let description = "None yet in Stripe.";
+  let description = "No invoices in Stripe yet.";
   if (invoices.length > 0) {
     description =
       open.count > 0
-        ? `From Stripe, the latest ${invoices.length}. ${open.count} ${plural(open.count, "is", "are")} still to be paid.`
-        : `From Stripe, the latest ${invoices.length}. All are paid.`;
+        ? `Latest ${invoices.length} from Stripe. ${open.count} open.`
+        : `Latest ${invoices.length} from Stripe. All paid.`;
   }
   return (
     <Part aria-labelledby="contract-invoices">
       <SectionHeader
+        badge={<Badge variant="outline">Stripe</Badge>}
         description={description}
         id="contract-invoices"
         size="sm"

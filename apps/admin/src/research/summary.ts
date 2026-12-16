@@ -54,14 +54,18 @@ export const archivedOutcome = ({
   };
 };
 
-/** Every interview the results count: the current ones, then what expired ones left. */
+// Invitations awaiting a choice count in Overview. Their placeholder
+// profile and mail language are not the participant’s role or language.
 export const outcomesOf = ({
   rows,
   benchmarks,
 }: {
   rows: readonly LabRow[];
   benchmarks: readonly AnonymousBenchmark[];
-}): Outcome[] => [...rows, ...benchmarks.map(archivedOutcome)];
+}): Outcome[] => [
+  ...rows.filter((row) => !row.awaitingChoice),
+  ...benchmarks.map(archivedOutcome),
+];
 
 /**
  * What the role-play reviews of a group of interviews estimate, summed.
@@ -149,14 +153,20 @@ export interface Summary {
   /** Average weighted score, 0 to 100: deeper facts count more. Only revisions with fact depths have one. */
   weighted: number | null;
   weightedScored: number;
+  /** The participants' own average rating, 1 to 5, of completed interviews only. */
   rating: number | null;
+  /** Completed interviews the participant rated: never more than `finished`. */
   rated: number;
+  /** Interviews the AI review graded: its counts are of these. */
   reviewed: number;
   well: number;
   /** How many reviews graded each dimension good. */
   good: { coverage: number; flow: number; understanding: number };
+  /** Average read-back notes of completed interviews. */
   facts: number | null;
+  /** Average active time of the completed interviews that were timed. */
   durationMs: number | null;
+  timed: number;
   /** Review problems, the most frequent first. */
   problems: [ReviewProblem, number][];
   roles: RoleSummary;
@@ -175,7 +185,9 @@ export const summarize = (rows: readonly Outcome[]): Summary => {
   const weighted = rows.flatMap((row) =>
     row.weightedScore === undefined ? [] : [row.weightedScore]
   );
-  const ratings = rows.flatMap((row) =>
+  // An interview left before its end can still hold a rating: like every
+  // other average here, ratings count completed interviews only.
+  const ratings = completed.flatMap((row) =>
     row.rating === null ? [] : [row.rating]
   );
   const timed = completed.filter((row) => row.durationMs > 0);
@@ -206,6 +218,7 @@ export const summarize = (rows: readonly Outcome[]): Summary => {
     },
     facts: average(completed.map((row) => row.facts)),
     durationMs: average(timed.map((row) => row.durationMs)),
+    timed: timed.length,
     problems: [...problems].toSorted((a, b) => b[1] - a[1]),
     roles: summarizeRoles(rows),
   };
@@ -213,23 +226,34 @@ export const summarize = (rows: readonly Outcome[]): Summary => {
 
 /**
  * Where interviews stand, across every invite: the operational picture.
- * An invite was emailed when it has a delivery: the address itself is
- * erased after the contact retention period, its delivery never.
+ * The stages are the invites' statuses, as the interview list filters them,
+ * so they add up to all invites; `revokedCompleted` says how many revoked
+ * ones were completed first. An invite was emailed when it has a delivery:
+ * the address itself is erased after the contact retention period, its
+ * delivery never. `returning` counts emailed invites whose address already
+ * had an invite on record (not yet deleted) when this one was made: repeat
+ * invitations, each counted, not people.
  */
 export const statusCounts = (rows: readonly LabRow[]) => {
   const count = (status: LabRow["status"]) =>
     rows.filter((row) => row.status === status).length;
   const emailed = rows.filter((row) => row.delivery !== undefined);
+  const delivered = (delivery: NonNullable<LabRow["delivery"]>) =>
+    emailed.filter((row) => row.delivery === delivery).length;
   return {
     invited: count("invited"),
     opened: count("opened"),
     started: count("started"),
     completed: count("completed"),
     revoked: count("revoked"),
+    revokedCompleted: rows.filter(
+      (row) => row.status === "revoked" && row.completedAt !== null
+    ).length,
     emailed: emailed.length,
-    sent: emailed.filter((row) => row.delivery === "sent").length,
-    failed: emailed.filter((row) => row.delivery === "failed").length,
-    pending: emailed.filter((row) => row.delivery === "pending").length,
-    returning: rows.filter((row) => row.returning === true).length,
+    sent: delivered("sent"),
+    pending: delivered("pending"),
+    unconfirmed: delivered("unconfirmed"),
+    failed: delivered("failed"),
+    returning: emailed.filter((row) => row.returning === true).length,
   };
 };

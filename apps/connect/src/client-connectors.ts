@@ -190,6 +190,7 @@ const issues = {
     "manifest.catalog: A connector built in Grasp has no catalog entry: leave it out.",
   syncs: "manifest.syncs: A connector built in Grasp can't sync yet.",
   events: "manifest.events: A connector built in Grasp can't take events yet.",
+  mail: "manifest.actions: A connector built in Grasp can't declare a tool as reading, changing or sending email: Grasp holds only its own connectors' mail tools to its mail rules. Leave mail out.",
   accountEmail:
     "manifest.signIn.account.email: A connector built in Grasp can't read the account's email address: Grasp doesn't go by an address its lookup answers. Leave it out.",
   hashClash:
@@ -542,8 +543,9 @@ const isRetry = (
  * proposes: core built `code` from its draft. Connect checks the person
  * first, then the code before it loads it (no import as it runs, within a
  * D1 row), then reads its manifest in an isolate that reaches nothing and
- * holds it to v1's rules (`rulesBroken`), refusing each problem with an
- * issue that says what to change. Its hash is computed here. The
+ * holds it to v1's rules (`rulesBroken`), and to declaring no mail tool
+ * (Grasp's mail rules hold a release's alone), refusing each problem with
+ * an issue that says what to change. Its hash is computed here. The
  * connector is written with its first version, and the version as
  * proposed, numbered one above its connector's highest in the same
  * statement, with its event. The version, its number, its hash and its
@@ -601,6 +603,16 @@ export const proposeConnectorVersion = async (
   const read = manifestOrIssues(await manifestIn(env.LOADER, code), id);
   if ("issues" in read) {
     return await invalid(read.issues);
+  }
+  // Asked of a proposal alone, not of a version as it is read: one approved
+  // before this was refused keeps running, its `mail` only narrowing it: an
+  // agent's call reaches only the connection's own mailbox or a pointed one
+  // (mailboxes.ts), and no class is lowered for it (tool-choices.ts
+  // `readsOfClasses`).
+  if (
+    Object.values(read.manifest.actions).some(({ mail }) => mail !== undefined)
+  ) {
+    return await invalid([issues.mail]);
   }
   const codeSha256 = await sha256Hex(code);
   const version = releaseNamed(id, codeSha256);

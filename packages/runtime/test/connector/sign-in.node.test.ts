@@ -73,12 +73,13 @@ const manifest = (fields: Record<string, unknown>) => ({
 const refusedEndpoints = [
   // Plain HTTP: the secret and the code in the clear.
   "http://auth.example.test/oauth/token",
-  // An address, a port, credentials, a fragment.
+  // An address, a port, credentials, a fragment, also an empty one.
   "https://10.0.0.1/oauth/token",
   "https://[::1]/oauth/token",
   "https://auth.example.test:8443/oauth/token",
   "https://someone@auth.example.test/oauth/token",
   "https://auth.example.test/oauth/token#x",
+  "https://auth.example.test/oauth/token#",
   // What the parser would change: case, dot segments.
   "https://Auth.Example.test/oauth/token",
   "https://auth.example.test/a/../oauth/token",

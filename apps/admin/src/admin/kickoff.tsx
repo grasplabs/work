@@ -33,10 +33,6 @@ import {
   FieldLabel,
 } from "@grasp-os/ui/components/field";
 import { FileUpload } from "@grasp-os/ui/components/file-upload";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
 import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
@@ -51,6 +47,7 @@ import { kickoffFn } from "../clients/kickoff-functions.ts";
 import type { KickoffAnswer, KickoffRefusal } from "../clients/kickoff.ts";
 import { wordsOf } from "../shared-words.ts";
 import { InvalidFieldError, useAction } from "../use-action.ts";
+import { Choice } from "./choice.tsx";
 import { formatDate } from "./words.ts";
 
 const styles = stylex.create({
@@ -64,7 +61,7 @@ const styles = stylex.create({
   },
   field: { width: "100%", maxWidth: "36rem" },
   transcript: { maxHeight: "20rem" },
-  language: { maxWidth: "12rem" },
+  language: { width: "100%", maxWidth: "16rem" },
   row: {
     display: "flex",
     flexWrap: "wrap",
@@ -111,16 +108,16 @@ const styles = stylex.create({
 
 /** The ten things Stephen needs from the first conversation, by name. */
 export const visionWords: Record<VisionField, string> = {
-  business: "The business in one sentence",
-  teams: "The teams, and what each does",
-  goals: "Goals for the next two years, and why AI now",
-  success: "What success is, in hours or workflows",
-  stakeholders: "Who decides, who can block, who hears first",
-  pain: "The work the sponsor already suspects",
-  limits: "What Stephen must not touch",
-  sensitivities: "What is sensitive right now",
-  systems: "The main tools",
-  languages: "The languages the teams work in",
+  business: "Business overview in one sentence",
+  teams: "Teams and what each does",
+  goals: "Two-year goals and why AI now",
+  success: "How success is measured (hours or workflows)",
+  stakeholders: "Decision-makers, blockers and first contacts",
+  pain: "Pain points the sponsor already suspects",
+  limits: "Topics Stephen must avoid",
+  sensitivities: "Current sensitivities",
+  systems: "Main tools and systems",
+  languages: "Languages teams work in",
 };
 
 /** Core's English for a kickoff code. */
@@ -129,12 +126,12 @@ const kickoffWords = wordsOf(kickoffErrors);
 /** What staff read when the company's core didn't take it, by why. */
 const refusals: Readonly<Record<KickoffRefusal, string>> = {
   not_deployed:
-    "This organization has no Grasp to bring it to yet: it isn’t deployed, or the admin can’t reach it.",
+    "This organization’s Grasp isn’t deployed yet or can’t be reached.",
   shut_out:
-    "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.",
+    "Grasp staff access is turned off for this organization. An organization admin can re-enable it in settings.",
   older_release:
-    "This organization runs an older release, which lets Grasp’s staff in only while a staff window is open. Deploy a current release to it first.",
-  refused: "This organization’s Grasp turned the request away.",
+    "This organization is on an older release that only allows Grasp staff during an open support window. Deploy a current release first.",
+  refused: "This organization’s Grasp rejected the request.",
   // Core's own, in its English (@grasp-os/shared/kickoff): one wording.
   "kickoff.too_short": kickoffWords("kickoff.too_short"),
   "kickoff.too_long": kickoffWords("kickoff.too_long"),
@@ -143,7 +140,7 @@ const refusals: Readonly<Record<KickoffRefusal, string>> = {
   "kickoff.invalid": kickoffWords("kickoff.invalid"),
   "kickoff.purged": kickoffWords("kickoff.purged"),
   not_answered:
-    "This organization’s Grasp didn’t answer. Try again in a moment.",
+    "This organization’s Grasp didn’t respond. Try again in a moment.",
 };
 
 /** The languages the reading can be written in, as staff pick one. */
@@ -198,7 +195,7 @@ const fileTranscript = async (file: File): Promise<AdminTranscript> => {
 };
 
 /** What a chosen file waits for, on its row: it goes with the reading, not before. */
-const chosenStatus = () => ({ message: "Not read yet" });
+const chosenStatus = () => ({ message: "Ready to read" });
 
 /** Brings the transcript in, pasted or as a file, and has Stephen read it. */
 const BringIn = ({
@@ -238,46 +235,41 @@ const BringIn = ({
       {...stylex.props(styles.form)}
     >
       <Field disabled={busy || file !== undefined} style={styles.field}>
-        <FieldLabel>The transcript</FieldLabel>
+        <FieldLabel>Transcript</FieldLabel>
         <Textarea
           maxLength={transcriptMaxLength}
           onValueChange={setText}
-          placeholder="Paste the transcript of the first conversation with the sponsor"
+          placeholder="Paste the transcript from the kickoff conversation with the sponsor"
           style={styles.transcript}
           value={text}
         />
       </Field>
       <Field disabled={busy} style={styles.field}>
-        <FieldLabel>Or a file</FieldLabel>
+        <FieldLabel>Or upload a file</FieldLabel>
         <FileUpload
           accept={accept}
-          description="A .txt, .vtt, .srt or .docx file of at most 5 MB."
+          description="Accepts .txt, .vtt, .srt or .docx files up to 5 MB."
           getFileStatus={chosenStatus}
           maxFileSize={transcriptFileMaxBytes}
           onValueChange={setFiles}
           value={files}
         />
       </Field>
-      <Field disabled={busy} style={styles.field}>
-        <FieldLabel>Read it in</FieldLabel>
-        <NativeSelect
-          onChange={(event) => {
-            const picked = interviewLocales.find(
-              (each) => each === event.target.value
-            );
-            setLocale(picked ?? "en");
+      <Field disabled={busy} style={styles.language}>
+        <FieldLabel>Summary language</FieldLabel>
+        <Choice
+          items={interviewLocales.map((each) => ({
+            value: each,
+            label: languageWords[each],
+          }))}
+          label="Summary language"
+          onValueChange={(value) => {
+            setLocale(interviewLocales.find((each) => each === value) ?? "en");
           }}
-          style={styles.language}
           value={locale}
-        >
-          {interviewLocales.map((each) => (
-            <NativeSelectOption key={each} value={each}>
-              {languageWords[each]}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+        />
         <FieldDescription>
-          The language Stephen writes down what it brought in.
+          Language Stephen uses for the extracted summary.
         </FieldDescription>
       </Field>
       <Failure failure={failure} />
@@ -286,13 +278,13 @@ const BringIn = ({
           disabled={busy || (file === undefined && text.trim() === "")}
           type="submit"
         >
-          {replacing ? "Read it again" : "Read it"}
+          {replacing ? "Replace and read" : "Read transcript"}
         </Button>
         {busy ? (
           <span {...stylex.props(styles.row)}>
             <Spinner />
             <Text color="muted" size="sm">
-              Stephen is reading it. This takes a minute.
+              Stephen is reading the transcript. This takes about a minute.
             </Text>
           </span>
         ) : null}
@@ -332,15 +324,15 @@ const Answer = ({
     >
       <Field disabled={busy}>
         <Textarea
-          aria-label={`The sponsor’s answer: ${visionWords[field.field]}`}
+          aria-label={`Sponsor’s answer: ${visionWords[field.field]}`}
           maxLength={answerMaxLength}
           onValueChange={setText}
-          placeholder="The sponsor’s answer"
+          placeholder="Enter the sponsor’s answer"
           value={text}
         />
         {shared ? (
           <FieldDescription>
-            Part of the company’s vision: every member will see this answer.
+            Part of the company vision: every member will see this answer.
           </FieldDescription>
         ) : null}
       </Field>
@@ -352,7 +344,7 @@ const Answer = ({
           type="submit"
           variant="outline"
         >
-          Keep the answer
+          Save answer
         </Button>
       </div>
     </form>
@@ -386,7 +378,7 @@ const FieldRow = ({
           {field.state === "said" ? null : (
             <Text color="muted" size="sm">
               {field.ask === ""
-                ? "Ask the sponsor about it."
+                ? "Follow up with the sponsor."
                 : `Ask the sponsor: ${field.ask}`}
             </Text>
           )}
@@ -402,15 +394,36 @@ const FieldRow = ({
   );
 };
 
+/**
+ * How many of the ten are known, said or answered, and how many are still
+ * open: what staff have left to ask the sponsor, in one line.
+ */
+const TenSummary = ({ fields }: { fields: readonly AdminKickoffField[] }) => {
+  const unanswered = fields.filter((field) => field.state === "open").length;
+  const known = fields.length - unanswered;
+  return (
+    <span {...stylex.props(styles.row)}>
+      <Text size="sm" weight="medium">
+        {`${known} of ${fields.length} known`}
+      </Text>
+      {unanswered === 0 ? (
+        <Badge variant="success">Nothing left to ask</Badge>
+      ) : (
+        <Badge variant="warning">{`${unanswered} left to ask the sponsor`}</Badge>
+      )}
+    </span>
+  );
+};
+
 /** When the transcript came in, and from where. */
 const broughtWords = (transcript: AdminKickoffView["transcript"]): string => {
   if (transcript === null) {
-    return "Not brought in yet.";
+    return "No transcript added yet.";
   }
   const at = `${formatDate(transcript.at)}, ${transcript.at.slice(11, 16)}`;
   return transcript.fileName === null
-    ? `Pasted on ${at} (UTC).`
-    : `${transcript.fileName}, brought in on ${at} (UTC).`;
+    ? `Pasted on ${at} UTC.`
+    : `${transcript.fileName}, uploaded on ${at} UTC.`;
 };
 
 /** Client `clientId`'s kickoff as its core answers it, or why it isn't read. Never throws. */
@@ -466,7 +479,7 @@ export const Kickoff = ({
       <div {...stylex.props(styles.stands)}>
         <Text color="muted" size="sm">
           {kickoff === null
-            ? (unread ?? "Reading where it stands in the company’s Grasp…")
+            ? (unread ?? "Loading kickoff status…")
             : broughtWords(kickoff.transcript)}
         </Text>
         {broughtIn && !replacing ? (
@@ -477,7 +490,7 @@ export const Kickoff = ({
             size="sm"
             variant="outline"
           >
-            Replace
+            Replace transcript
           </Button>
         ) : null}
       </div>
@@ -492,19 +505,22 @@ export const Kickoff = ({
         />
       )}
       {kickoff?.read === true ? (
-        <ol
-          aria-label="What it brought, and what it left open"
-          {...stylex.props(styles.fields)}
-        >
-          {kickoff.fields.map((field) => (
-            <FieldRow
-              clientId={clientId}
-              field={field}
-              keep={setKickoff}
-              key={field.field}
-            />
-          ))}
-        </ol>
+        <>
+          <TenSummary fields={kickoff.fields} />
+          <ol
+            aria-label="Extracted kickoff topics"
+            {...stylex.props(styles.fields)}
+          >
+            {kickoff.fields.map((field) => (
+              <FieldRow
+                clientId={clientId}
+                field={field}
+                keep={setKickoff}
+                key={field.field}
+              />
+            ))}
+          </ol>
+        </>
       ) : (
         brought
       )}

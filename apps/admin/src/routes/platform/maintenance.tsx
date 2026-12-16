@@ -1,12 +1,15 @@
 import type { StaffEvent } from "@grasp-os/shared/deployer/platform";
+import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Item,
+  ItemActions,
   ItemContent,
   ItemDescription,
   ItemGroup,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 
 import { AlertChannels } from "../../admin/alert-parts.tsx";
 import {
@@ -22,7 +25,67 @@ import { eventWords } from "../../admin/platform-parts.tsx";
 import { SharedSecrets } from "../../admin/secrets-parts.tsx";
 import { partValue } from "../../admin/settled.tsx";
 
-/** What someone at Grasp did, the latest first, as the admin's audit log keeps it. */
+/** What a thing staff did touched, in a word: a channel's release, an organization, or the alerts. */
+const eventKind = ({ action }: StaffEvent): string => {
+  if (action.startsWith("channel.")) {
+    return "Release";
+  }
+  return action.startsWith("alerts.") ? "Alerts" : "Organization";
+};
+
+/**
+ * One thing staff did, as a row: a row to what it touched when that
+ * still has a page here (the release a channel was set to, the
+ * organization the grid still lists), a plain row otherwise.
+ */
+const EventRow = ({
+  event,
+  names,
+}: {
+  event: StaffEvent;
+  names: ReadonlyMap<string, string>;
+}) => {
+  const words: ReactNode = (
+    <>
+      <ItemContent>
+        <ItemTitle>{eventWords(event, (id) => names.get(id) ?? id)}</ItemTitle>
+        <ItemDescription>{`${formatTime(event.at)} UTC`}</ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <Badge size="sm" variant="secondary">
+          {eventKind(event)}
+        </Badge>
+      </ItemActions>
+    </>
+  );
+  if (event.action === "channel.promote" && event.target !== null) {
+    return (
+      <Item asChild size="sm">
+        <Link
+          params={{ releaseId: event.target }}
+          to="/platform/releases/$releaseId"
+        >
+          {words}
+        </Link>
+      </Item>
+    );
+  }
+  if (event.clientId !== null && names.has(event.clientId)) {
+    return (
+      <Item asChild size="sm">
+        <Link
+          params={{ clientId: event.clientId }}
+          to="/organizations/$clientId/setup"
+        >
+          {words}
+        </Link>
+      </Item>
+    );
+  }
+  return <Item size="sm">{words}</Item>;
+};
+
+/** What someone at Grasp did, the latest first, as the admin's audit log keeps it, each a row to what it touched. */
 const DoneHere = ({
   events,
   names,
@@ -31,23 +94,16 @@ const DoneHere = ({
   names: ReadonlyMap<string, string>;
 }) => (
   <PagePart
-    description="What someone at Grasp did to the platform by hand, the latest first."
+    description="Recent manual staff actions on the platform, newest first. Select an entry to open the related release or organization."
     id="done-here"
-    title="Done here"
+    title="Staff activity"
   >
     {events.length === 0 ? (
-      <EmptyPart>Nobody at Grasp did anything here yet.</EmptyPart>
+      <EmptyPart>No manual staff actions recorded yet.</EmptyPart>
     ) : (
       <ItemGroup aria-labelledby="done-here" separated>
         {events.map((event) => (
-          <Item key={event.id} size="sm">
-            <ItemContent>
-              <ItemTitle>
-                {eventWords(event, (id) => names.get(id) ?? id)}
-              </ItemTitle>
-              <ItemDescription>{`${formatTime(event.at)} UTC`}</ItemDescription>
-            </ItemContent>
-          </Item>
+          <EventRow event={event} key={event.id} names={names} />
         ))}
       </ItemGroup>
     )}
@@ -68,7 +124,11 @@ const MaintenancePage = () => {
     (partValue(rows) ?? []).map(({ id, name }) => [id, name])
   );
   return (
-    <PlatformPage parents={[platformCrumb]} title="Maintenance">
+    <PlatformPage
+      description="Alert channels, shared secret rotation checks, and recent staff activity."
+      parents={[platformCrumb]}
+      title="Maintenance"
+    >
       {channels === undefined ? (
         <UnreadSection id="alerts" title="Alerts" />
       ) : (
@@ -76,7 +136,7 @@ const MaintenancePage = () => {
       )}
       <SharedSecrets />
       {events === undefined ? (
-        <UnreadSection id="done-here" title="Done here" />
+        <UnreadSection id="done-here" title="Staff activity" />
       ) : (
         <DoneHere events={events} names={names} />
       )}

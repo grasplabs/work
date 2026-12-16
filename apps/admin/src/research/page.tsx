@@ -1,7 +1,7 @@
 /**
  * Research's places, as tabs under each page's title: the results, the
  * interviews, the personas and the settings. Every page says when
- * Research is paused, and offers a retry when the service can't be
+ * interviews are paused, and offers a retry when the service can't be
  * reached.
  */
 import {
@@ -11,7 +11,7 @@ import {
 } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import { TabsLink, TabsNav } from "@grasp-os/ui/components/tabs";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useMatchRoute } from "@tanstack/react-router";
 import type { ReactElement, ReactNode } from "react";
@@ -22,15 +22,19 @@ import { useRefresh } from "./load.ts";
 import type { Loaded } from "./load.ts";
 
 const styles = stylex.create({
-  page: { display: "flex", flexDirection: "column", gap: space["8"] },
+  page: {
+    display: "flex",
+    flexDirection: "column",
+    gap: { default: space["8"], [media.maxSm]: space["4"] },
+  },
   parts: { display: "flex", flexDirection: "column", gap: space["10"] },
 });
 
-export const researchCrumb: Crumb = { label: "Research", to: "/research" };
+export const researchCrumb: Crumb = { label: "Interviews", to: "/research" };
 
 const places = [
   { to: "/research", label: "Results" },
-  { to: "/research/interviews", label: "Interviews" },
+  { to: "/research/interviews", label: "All interviews" },
   { to: "/research/personas", label: "Personas" },
   { to: "/research/settings", label: "Settings" },
 ] as const;
@@ -42,7 +46,7 @@ const ResearchNav = () => {
       ({ to }) => matchRoute({ to, fuzzy: to !== "/research" }) !== false
     )?.to ?? "/research";
   return (
-    <TabsNav aria-label="Research" variant="line">
+    <TabsNav aria-label="Interviews" variant="line">
       {places.map(({ to, label }) => (
         <TabsLink asChild current={to === shown} key={to}>
           <Link activeOptions={{ exact: to === "/research" }} to={to}>
@@ -80,10 +84,11 @@ export const ResearchPage = ({
       <ResearchNav />
       {paused ? (
         <Alert variant="warning">
-          <AlertTitle>Research is paused</AlertTitle>
+          <AlertTitle>Interviews are paused</AlertTitle>
           <AlertDescription>
-            No one can join, enroll or receive an invitation until you resume it
-            in Settings. Finished interviews and results stay available.
+            Participants can’t join, sign up, or receive invitations right now.
+            Completed interviews and results remain available. Resume interviews
+            in <Link to="/research/settings">Settings</Link>.
           </AlertDescription>
         </Alert>
       ) : null}

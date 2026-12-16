@@ -68,9 +68,9 @@ const standings: Record<
   },
   todo: {
     icon: ClockIcon,
-    badge: <Badge variant="warning">For Grasp to do</Badge>,
+    badge: <Badge variant="warning">Needs Grasp</Badge>,
   },
-  waits: { icon: HourglassIcon, badge: <Badge>Waits</Badge> },
+  waits: { icon: HourglassIcon, badge: <Badge>Waiting</Badge> },
 };
 
 /** What Grasp does about an item that is its own to do, right here. */
@@ -89,7 +89,7 @@ const ActionOf = ({
     return null;
   }
   if (item.id === "admin") {
-    return <ToSettings clientId={clientId}>Name its admin</ToSettings>;
+    return <ToSettings clientId={clientId}>Assign admin</ToSettings>;
   }
   if (item.id === "closed") {
     return (
@@ -97,13 +97,13 @@ const ActionOf = ({
         clientId={clientId}
         command={{ type: "onboarding.gate.close", payload: {} }}
         confirm={{
-          title: "Close the company’s Grasp?",
+          title: "Restrict workspace access?",
           description:
-            "Everyone but its admins and Grasp’s staff is signed out, and nobody else comes in until Grasp gives its go.",
-          action: "Close it",
+            "This signs everyone out except organization admins and Grasp staff. Only they can sign in until the workspace reopens.",
+          action: "Restrict access",
         }}
       >
-        Close it
+        Restrict access
       </CommandButton>
     );
   }
@@ -133,7 +133,7 @@ export const GettingStarted = ({
   return (
     <Part aria-labelledby="getting-started">
       <SectionHeader
-        description="What has to be in place before its admins get in and its people get their interview links, in order. What is Grasp’s to do can be done from here."
+        description="Complete the steps marked Needs Grasp. The organization’s admin handles the staff list and interview schedule."
         id="getting-started"
         title="Getting started"
         variant="group"

@@ -55,6 +55,9 @@ interface Consent {
   required: boolean;
   /** A clip of this interview is kept: one of an earlier visit, or one sent since. */
   saved: boolean;
+  /** A 429 was received while this consent was active. This remains true
+   * after release so a call that already started stays started. */
+  reachedLimit: boolean;
   /** Clips waiting to be sent, the one being sent first: sent one at a time, in order. */
   queue: Clip[];
   sending: boolean;
@@ -98,6 +101,7 @@ const fresh = (upload: Upload, required: boolean, saved: boolean): Consent => ({
   upload,
   required,
   saved,
+  reachedLimit: false,
   queue: [],
   sending: false,
   uploads: new AbortController(),
@@ -170,6 +174,22 @@ const fail = (owner: Consent) => {
  */
 export const recordingRequired = (): boolean =>
   consent?.required === true && status !== "full";
+
+/** A previous clip may fill the recording while a call connects. Only
+ * that same consent reaching the limit can release the startup gate. */
+export const requiredCapture = () => {
+  const owner = consent;
+  if (!owner || !recordingRequired()) {
+    return null;
+  }
+  return {
+    current: () => owner === consent,
+    canUnmute: (started: boolean | undefined) =>
+      owner === consent &&
+      (status === "full" || (started === true && status !== "failed")),
+    reachedLimit: () => owner.reachedLimit,
+  };
+};
 
 /**
  * On their press to try again after the recording failed: a fresh start
@@ -466,6 +486,7 @@ const saveClip = (owner: Consent, clip: Clip) => {
 const full = (owner: Consent) => {
   if (owner === consent && status !== "full") {
     // Full of audio the server kept.
+    owner.reachedLimit = true;
     owner.saved = true;
     release(owner);
     publish("full");
@@ -498,6 +519,21 @@ const agentTrack = async (conversation: object) => {
     }
     return null;
   };
+};
+
+// Require 5 ms above threshold within a 20 ms batch. Allow speech to
+// cross zero without counting an isolated click as the opening line.
+const hasAgentSignal = (samples: Float32Array): boolean => {
+  let audible = 0;
+  for (const sample of samples) {
+    if (Math.abs(sample) > 0.01) {
+      audible += 1;
+      if (audible >= samples.length / 4) {
+        return true;
+      }
+    }
+  }
+  return false;
 };
 
 /**
@@ -552,6 +588,10 @@ export const recordVoice = (
   let muted = initiallyMuted;
   let clips: ReturnType<typeof stereoClips> | undefined;
   let flowing = false;
+  let captureStart = 0;
+  let capturedFrames = 0;
+  let unmutedFrame = 0;
+  let heardAgent: (() => void) | undefined;
   const lifetime = new AbortController();
   let micWatch: AbortController | undefined;
   let waiting: number | undefined;
@@ -654,6 +694,7 @@ export const recordVoice = (
           }
           const agent = audio.createMediaStreamSource(new MediaStream([track]));
           remote = agent;
+          captureStart = audio.currentTime;
           const node = new AudioWorkletNode(audio, "research-audio", {
             numberOfInputs: 2,
             channelCount: 1,
@@ -687,6 +728,17 @@ export const recordVoice = (
             ({ data }: MessageEvent<[Float32Array, Float32Array]>) => {
               if (active()) {
                 heartbeat();
+                // The worklet can have queued batches while playback was muted.
+                // Count only whole batches after unmute, on the capture clock.
+                if (
+                  heardAgent &&
+                  capturedFrames >= unmutedFrame &&
+                  hasAgentSignal(data[1])
+                ) {
+                  heardAgent();
+                  heardAgent = undefined;
+                }
+                capturedFrames += data[1].length;
                 clips?.append(data[0], data[1]);
                 // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a MessagePort takes no origin
                 node.port.postMessage(null);
@@ -716,6 +768,14 @@ export const recordVoice = (
   return {
     mute,
     started: started.promise,
+    onFirstAgentAudio(heard: () => void) {
+      if (context && active()) {
+        unmutedFrame = Math.round(
+          (context.currentTime - captureStart) * context.sampleRate
+        );
+        heardAgent = heard;
+      }
+    },
     discard() {
       discarded = true;
       // Drop queued clips from this call and abort any in-flight upload for it.

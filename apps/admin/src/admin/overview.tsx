@@ -1,10 +1,13 @@
 /**
  * An organization's overview, composed as the product composes a page:
  * what comes next first (who it waits on, for how long, and the one
- * thing to do about it), then the few figures that say how it is doing,
- * how it ran over the last weeks, what else needs Grasp, what staff and
- * the admin did lately, and a way into each section with how that
- * section stands in a line. Counts and organization-level facts only:
+ * thing to do about it), then everything else that waits, each a way to
+ * where it is settled, where it is on its way to Grasp, the few figures
+ * that say how it is doing, how it ran over the last weeks, its account
+ * at a glance (contract, billing, members and its company in the CRM,
+ * each naming the system it comes from), what staff and the admin did
+ * lately, and a way into each section with how that section stands in a
+ * line. Counts and organization-level facts only:
  * no interview's words, and no person but the staff in its history. How
  * it is used comes from its summary (counts only, src/clients/summary.ts),
  * which the frame reads.
@@ -18,6 +21,7 @@ import { listenDays } from "@grasp-os/shared/admin/onboarding-admin";
 import type { Need } from "@grasp-os/shared/admin/onboarding-admin";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
 import type { ClientSetup } from "@grasp-os/shared/deployer/organizations";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   ChartBar,
@@ -35,8 +39,10 @@ import {
 } from "@grasp-os/ui/components/empty";
 import {
   Item,
+  ItemActions,
   ItemContent,
   ItemDescription,
+  ItemDetail,
   ItemGrid,
   ItemGroup,
   ItemMedia,
@@ -48,27 +54,40 @@ import {
 } from "@grasp-os/ui/components/section-header";
 import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
 import type { StatVariant } from "@grasp-os/ui/components/stat";
+import { Stepper } from "@grasp-os/ui/components/stepper";
 import {
   ArrowRightIcon,
   ArrowUpRightIcon,
+  BuildingIcon,
   CircleCheckIcon,
   ClockIcon,
+  FileDocIcon,
+  FileInvoiceIcon,
   Icon,
   UsersIcon,
 } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import type { IconData } from "@grasp-os/ui/lib/icons";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { getRouteApi, Link } from "@tanstack/react-router";
-import { Suspense, use } from "react";
+import { getRouteApi, Link, useLocation } from "@tanstack/react-router";
+import { Suspense, use, useEffect, useRef } from "react";
 
 import type { ClientSummary } from "../clients/summary.ts";
 import { LoadingLines } from "./failure.tsx";
 import { LoadingFigure, MissingFigure } from "./figures.tsx";
 import { NextRow, WaitsOn } from "./next-row.tsx";
+import {
+  billingGlance,
+  contractGlance,
+  crmGlance,
+  membersGlance,
+} from "./org-glance.ts";
+import type { Glance } from "./org-glance.ts";
 import { needAction, needSince, partyOf, partyWords } from "./org-status.ts";
 import type { Party } from "./org-status.ts";
 import type { AnsweredOrganization } from "./organization.tsx";
 import { useOrganization } from "./organization.tsx";
+import { RunCharts, RunPeriod } from "./run-charts.tsx";
 import { needWhere, sectionTo, sectionWords } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";
 import { Ago, useSettled } from "./settled.tsx";
@@ -77,7 +96,9 @@ import {
   dayCount,
   daysBetween,
   interviewDay,
+  phases,
   standingOfView,
+  standingWords,
 } from "./standing.ts";
 import type { Standing } from "./standing.ts";
 import { rolloutNeedLine, rolloutNeeds } from "./views.ts";
@@ -89,7 +110,6 @@ import {
   plural,
   stageLines,
   stageWords,
-  talkedWords,
   whole,
 } from "./words.ts";
 
@@ -100,6 +120,7 @@ const styles = stylex.create({
   parts: { display: "flex", flexDirection: "column", gap: space["10"] },
   // Runs and people side by side once there is room for both.
   charts: {
+    scrollMarginBlockStart: `calc(${size.appShellBar} + ${space["4"]})`,
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
@@ -110,6 +131,7 @@ const styles = stylex.create({
 });
 
 const root = getRouteApi("__root__");
+const overviewRoute = getRouteApi("/organizations/$clientId/");
 
 type Activity = NonNullable<AdminSummary["activity"]>;
 
@@ -118,7 +140,7 @@ type Use = { activity: Activity } | { missing: string };
 
 const useOf = (entry: ClientSummary | undefined): Use => {
   if (entry === undefined) {
-    return { missing: "Not read now" };
+    return { missing: "Unavailable" };
   }
   switch (entry.state) {
     case "answered": {
@@ -135,11 +157,11 @@ const useOf = (entry: ClientSummary | undefined): Use => {
       };
     }
     case "older": {
-      return { missing: "Update to see" };
+      return { missing: "Update required" };
     }
     case "not_deployed":
     case "unreachable": {
-      return { missing: "Not read now" };
+      return { missing: "Unavailable" };
     }
     default: {
       return entry satisfies never;
@@ -154,7 +176,7 @@ const useUse = (clientId: string): Use => {
   return useOf(read?.find(({ client }) => client.id === clientId));
 };
 
-/** Grasp AI this month against its limit, in dollars, from the AI status its core reported. */
+/** AI budget used (USD) against its limit, in dollars, from the AI status its core reported. */
 const graspAiOf = (
   report: AiStatusReport | null
 ): { spent: number; limit: number; reached: boolean } | null => {
@@ -219,7 +241,7 @@ const waitingOf = (
     party: "grasp" as const,
     section: "setup" as const,
     search: undefined,
-    action: "Open its Setup",
+    action: "Open Setup",
     since: null,
   })),
   ...view.needs
@@ -237,10 +259,10 @@ const waitingOf = (
     })),
 ];
 
-/** How long something has waited, in a few words: "for 3 days", "since today". */
+/** How long something has waited, in a few words: "for 3 days", "today". */
 const waitedWords = (since: string, now: string): string => {
   const days = daysBetween(since, now);
-  return days === 0 ? "since today" : `for ${dayCount(days)}`;
+  return days === 0 ? "today" : `for ${dayCount(days)}`;
 };
 
 /**
@@ -270,7 +292,7 @@ const NextStep = ({
                 rel="noopener noreferrer"
                 target="_blank"
               >
-                Open its Grasp
+                Open Grasp
                 <Icon icon={ArrowUpRightIcon} />
               </a>
             </Button>
@@ -278,15 +300,15 @@ const NextStep = ({
         }
         description={
           standing === "live"
-            ? "How it is used is below."
-            : "Its next step starts on its own."
+            ? "Usage and activity are below."
+            : "The next step starts automatically."
         }
         icon={CircleCheckIcon}
-        title="Nothing waits on Grasp or the company"
+        title="Nothing needs attention"
       />
     );
   }
-  const where = `Settled in ${sectionWords[next.section].title}`;
+  const sectionTitle = sectionWords[next.section].title;
   return (
     <NextRow
       action={
@@ -304,8 +326,8 @@ const NextStep = ({
       description={
         <WaitsOn grasp={next.party === "grasp"} words={partyWords[next.party]}>
           {next.since === null
-            ? where
-            : `${capitalized(waitedWords(next.since, admin.snapshot.now))} · ${where.toLowerCase()}`}
+            ? `In ${sectionTitle}`
+            : `${capitalized(waitedWords(next.since, admin.snapshot.now))} · in ${sectionTitle}`}
         </WaitsOn>
       }
       icon={next.party === "grasp" ? ClockIcon : UsersIcon}
@@ -316,7 +338,7 @@ const NextStep = ({
 
 // ---- Figures ------------------------------------------------------------
 
-/** Grasp AI this month as a figure, once its core's AI status is in. */
+/** AI budget used (USD) as a figure, once its core's AI status is in. */
 const GraspAiStat = ({
   status,
 }: {
@@ -327,16 +349,16 @@ const GraspAiStat = ({
   if (ai === null) {
     return report === null ? (
       <Stat
-        change="Its core didn’t answer"
-        label="Grasp AI this month"
-        value="Not read"
+        change="Workspace unreachable"
+        label="AI budget used (USD)"
+        value="Unavailable"
       />
     ) : (
       // Absent on its own key, and from a release before it was reported:
       // which isn't said.
       <Stat
-        change="On its own key, or its release doesn’t report it"
-        label="Grasp AI this month"
+        change="Own key or budget data unavailable"
+        label="AI budget used (USD)"
         value="Not reported"
       />
     );
@@ -352,10 +374,10 @@ const GraspAiStat = ({
     <Stat
       change={
         ai.reached
-          ? "Its limit is reached"
-          : `${Math.round(share * 100)}% of its ${dollars(ai.limit)} limit`
+          ? "Limit reached"
+          : `${Math.round(share * 100)}% of ${dollars(ai.limit)} limit`
       }
-      label="Grasp AI this month"
+      label="AI budget used (USD)"
       value={dollars(ai.spent)}
       variant={variant}
     />
@@ -363,7 +385,7 @@ const GraspAiStat = ({
 };
 
 const AiStat = ({ status }: { status: Promise<AiStatusReport | null> }) => (
-  <Suspense fallback={<LoadingFigure label="Grasp AI this month" />}>
+  <Suspense fallback={<LoadingFigure label="AI budget used (USD)" />}>
     <GraspAiStat status={status} />
   </Suspense>
 );
@@ -371,10 +393,10 @@ const AiStat = ({ status }: { status: Promise<AiStatusReport | null> }) => (
 /** The days a week has, for the runs of the last one. */
 const week = 7;
 
-/** A week's active people in words: "Nobody", "1–4" as core sends a few, or how many. */
+/** A week's active people in words: "0", "1–4" as core sends a few, or how many. */
 const peopleWords = (people: number | typeof fewPeople): string => {
   if (people === 0) {
-    return "Nobody";
+    return "0";
   }
   return people === fewPeople ? fewPeople : whole(people);
 };
@@ -396,11 +418,14 @@ const peopleStat = (
   }
   const moved = last - before;
   if (moved === 0) {
-    return { value: peopleWords(last), change: `${of}, as the week before` };
+    return {
+      value: peopleWords(last),
+      change: `${of}, unchanged from prior week`,
+    };
   }
   return {
     value: peopleWords(last),
-    change: `${of}, ${moved > 0 ? "+" : "−"}${Math.abs(moved)} on the week before`,
+    change: `${of}, ${moved > 0 ? "+" : "−"}${Math.abs(moved)} vs prior week`,
     variant: moved > 0 ? "success" : "warning",
   };
 };
@@ -417,8 +442,8 @@ const connectorTrouble = ({
 }): string => {
   const parts = [
     stopped > 0 ? `${stopped} stopped` : null,
-    again > 0 ? `${again} to sign in again` : null,
-    unread > 0 ? `${unread} not checked now` : null,
+    again > 0 ? `${again} ${plural(again, "needs", "need")} sign-in` : null,
+    unread > 0 ? `${unread} not checked` : null,
   ].filter((part) => part !== null);
   return parts.length === 0 ? "All working" : capitalized(parts.join(", "));
 };
@@ -465,10 +490,10 @@ const LiveFigures = ({
   const connectorsStat = (
     <Stat
       change={connectorsChange}
-      label="Connectors working"
+      label="Working connectors"
       value={
         connectors === null
-          ? "Not read"
+          ? "Unavailable"
           : `${connectors.works} of ${connectors.all}`
       }
       variant={
@@ -480,27 +505,27 @@ const LiveFigures = ({
   );
   if ("missing" in used) {
     return (
-      <StatGroup aria-label="How it is doing" columns={3}>
+      <StatGroup aria-label="Organization metrics" columns={3}>
         <MissingFigure
-          label="People active last week"
+          label="Active people last week"
           missing={used.missing}
-          why="From its summary"
+          why="From summary"
         />
         <MissingFigure
-          label="Runs, last 7 days"
+          label="Finished runs (7 days)"
           missing={used.missing}
-          why="From its summary"
+          why="From summary"
         />
         <AiStat status={aiStatus} />
         <MissingFigure
-          label="Workflows live"
+          label="Live workflows"
           missing={used.missing}
-          why="From its summary"
+          why="From summary"
         />
         <MissingFigure
-          label="Apps live"
+          label="Live apps"
           missing={used.missing}
-          why="From its summary"
+          why="From summary"
         />
         {connectorsStat}
       </StatGroup>
@@ -511,26 +536,26 @@ const LiveFigures = ({
   const done = sum(runs.map((day) => day.done));
   const failed = sum(runs.map((day) => day.failed));
   return (
-    <StatGroup aria-label="How it is doing" columns={3}>
+    <StatGroup aria-label="Organization metrics" columns={3}>
       <Stat
-        label="People active last week"
+        label="Active people last week"
         {...peopleStat(activity, organization.admin.snapshot.members.length)}
       />
       <Stat
         change={failed > 0 ? `${whole(failed)} failed` : "None failed"}
-        label="Runs, last 7 days"
+        label="Finished runs (7 days)"
         value={whole(done + failed)}
         variant={failed > 0 ? "destructive" : "default"}
       />
       <AiStat status={aiStatus} />
       <Stat
-        change={`${activity.agentsOn} ${plural(activity.agentsOn, "agent", "agents")} on`}
-        label="Workflows live"
+        change={`${activity.agentsOn} ${plural(activity.agentsOn, "agent", "agents")} active`}
+        label="Live workflows"
         value={whole(activity.workflowsLive)}
       />
       <Stat
-        change="Published, in use"
-        label="Apps live"
+        change="Published and in use"
+        label="Live apps"
         value={whole(activity.appsLive)}
       />
       {connectorsStat}
@@ -549,22 +574,24 @@ const OnboardingFigures = ({
   const days = listenDays(view.org);
   const day = interviewDay(view) ?? days;
   const left = Math.max(0, days - day);
-  let interviews = { value: "Not started", change: "The team isn’t told yet" };
+  let interviews = { value: "Not started", change: "Team not notified yet" };
   if (view.told) {
     interviews = view.closed
       ? { value: `${days} of ${days}`, change: "Closed" }
       : {
           value: `Day ${day} of ${days}`,
-          change: `${dayCount(left)} left`,
+          change: left === 0 ? "Ends today" : `${dayCount(left)} left`,
         };
   }
   return (
-    <StatGroup aria-label="How its onboarding is doing" columns={4}>
+    <StatGroup aria-label="Onboarding metrics" columns={4}>
       <Stat
         change={
-          ready ? `Enough to open at ${threshold}%` : `Opens at ${threshold}%`
+          ready
+            ? `Ready to open (${threshold}% target)`
+            : `Opens at ${threshold}%`
         }
-        label="Known"
+        label="Knowledge"
         value={`${percent}%`}
         variant={ready ? "success" : "default"}
       />
@@ -572,14 +599,12 @@ const OnboardingFigures = ({
       <Stat
         change={
           view.asked === 0
-            ? "Nobody asked yet"
-            : `${view.asked - view.counts.completed} still to talk`
+            ? "No invitations sent"
+            : `${view.asked - view.counts.completed} remaining`
         }
-        label="Talked"
+        label="Interviewed"
         value={
-          view.asked === 0
-            ? "Nobody yet"
-            : `${view.counts.completed} of ${view.asked}`
+          view.asked === 0 ? "0" : `${view.counts.completed} of ${view.asked}`
         }
       />
       <AiStat status={aiStatus} />
@@ -590,18 +615,40 @@ const OnboardingFigures = ({
 // ---- Charts -------------------------------------------------------------
 
 /**
- * Runs per day over 30 days, and people active per week over 8, side by
+ * Runs per day over the requested period, and people active per week over 8, side by
  * side. A week of 1 to 4 people, as its summary sends it, is a bar of its
  * own up to 4, named as such: never one number.
  */
-const Charts = ({ activity }: { activity: Activity }) => {
-  const runs = activity.runs.map((day) => ({
+const Charts = ({
+  activity,
+  runDays,
+}: {
+  activity: Activity;
+  runDays: 7 | 30;
+}) => {
+  // A direct link from Home can arrive before the activity summary does.
+  const navigate = overviewRoute.useNavigate();
+  const charts = useRef<HTMLDivElement>(null);
+  const hash = useLocation({ select: (location) => location.hash });
+  useEffect(() => {
+    if (hash !== "runs") {
+      return;
+    }
+    const group = charts.current;
+    const heading = group?.querySelector<HTMLElement>("#runs");
+    if (group && heading) {
+      heading.tabIndex = -1;
+      group.scrollIntoView({ block: "start" });
+      heading.focus({ preventScroll: true });
+    }
+  }, [hash]);
+  const runs = activity.runs.slice(-runDays).map((day) => ({
     day: formatDay(day.day),
     done: day.done,
     failed: day.failed,
   }));
-  const done = sum(activity.runs.map((day) => day.done));
-  const failed = sum(activity.runs.map((day) => day.failed));
+  const done = sum(runs.map((day) => day.done));
+  const failed = sum(runs.map((day) => day.failed));
   const weeks = activity.activePeople.map(({ week: monday, people }) => ({
     week: formatDay(monday),
     // A week of a few: its people said as core sends them, "1–4", in the
@@ -617,60 +664,63 @@ const Charts = ({ activity }: { activity: Activity }) => {
     ({ people }) => people === fewPeople
   ).length;
   return (
-    <div {...stylex.props(styles.charts)}>
+    <div ref={charts} {...stylex.props(styles.charts)}>
       <Part aria-labelledby="runs">
         <SectionHeader
-          description={`Last 30 days: ${whole(done)} done, ${whole(failed)} failed`}
+          actions={
+            <RunPeriod
+              days={runDays}
+              onChange={(days) => {
+                void navigate({
+                  to: ".",
+                  search: days === 7 ? { runDays: 7 } : {},
+                  hash: "runs",
+                  replace: true,
+                  resetScroll: false,
+                  hashScrollIntoView: false,
+                });
+              }}
+            />
+          }
+          description={`${whole(done)} completed, ${whole(failed)} failed. Last ${runDays} days by UTC start date.`}
           id="runs"
           size="sm"
           title="Runs per day"
           variant="group"
         />
-        <ChartContainer
-          aria-label="Runs per day, last 30 days"
-          config={{ done: { label: "Done" }, failed: { label: "Failed" } }}
-          data={runs}
-          summary={`${whole(done)} runs done and ${whole(failed)} failed in the last 30 days.`}
-          xKey="day"
-        >
-          <ChartGrid />
-          <ChartXAxis />
-          <ChartYAxis />
-          <ChartBar dataKey="done" pattern="dither-pixels" />
-          <ChartBar dataKey="failed" />
-          <ChartTooltip />
-          <ChartLegend />
-        </ChartContainer>
+        <RunCharts data={runs} />
       </Part>
       <Part aria-labelledby="people">
         <SectionHeader
-          description="Each week, the last 8"
+          description={
+            weeks.length === 0
+              ? undefined
+              : `${weeks.length} ${plural(weeks.length, "week", "weeks")} including this week`
+          }
           id="people"
           size="sm"
-          title="People active"
+          title="Active people"
           variant="group"
         />
         {weeks.length === 0 ? (
           <Empty align="start" size="sm">
             <EmptyHeader>
-              <EmptyDescription>Not counted yet.</EmptyDescription>
+              <EmptyDescription>No data yet.</EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (
           <ChartContainer
-            aria-label="People active each week, the last 8"
+            aria-label="Weekly active people"
             config={{
               people: { label: "People" },
-              few: { label: "1 to 4 people, drawn to 4" },
+              few: { label: "1–4 people (shown as 4)" },
             }}
             data={weeks}
             summary={[
-              most === 0
-                ? null
-                : `At most ${most} people were active in a week.`,
+              most === 0 ? null : `At most ${most} people active in a week.`,
               fewWeeks === 0
                 ? null
-                : `In ${fewWeeks} ${plural(fewWeeks, "week", "weeks")}, 1 to 4.`,
+                : `${fewWeeks} ${plural(fewWeeks, "week", "weeks")} with 1–4 people.`,
             ]
               .filter((part) => part !== null)
               .join(" ")}
@@ -701,31 +751,53 @@ const Charts = ({ activity }: { activity: Activity }) => {
 };
 
 /** Its charts, once the frame's summaries are in: only while it shares how it is used. */
-const UseCharts = () => {
+const UseCharts = ({ runDays, live }: { runDays: 7 | 30; live: boolean }) => {
   const { admin } = useOrganization();
   const used = useUse(admin.client.id);
-  return "activity" in used ? <Charts activity={used.activity} /> : null;
+  return "activity" in used &&
+    (live ||
+      used.activity.runs.some(({ done, failed }) => done + failed > 0)) ? (
+    <Charts activity={used.activity} runDays={runDays} />
+  ) : null;
 };
 
 // ---- What needs Grasp ---------------------------------------------------
 
-/** Everything else that waits, past the one in Next, each a row to the section it is settled in. */
+/** How many wait on Grasp and how many on the company, in a line: "2 on Grasp, 1 on the company". */
+const waitCounts = (waiting: readonly Waiting[]): string => {
+  const grasp = waiting.filter((each) => each.party === "grasp").length;
+  const company = waiting.length - grasp;
+  return [
+    grasp === 0 ? null : `${grasp} on Grasp`,
+    company === 0 ? null : `${company} on the company`,
+  ]
+    .filter((part) => part !== null)
+    .join(", ");
+};
+
+/**
+ * Everything else that waits, past the one in Next, the most pressing
+ * first: each a row to the section it is settled in, with who it waits
+ * on and, where that is known, for how long.
+ */
 const MoreNeeds = ({ waiting }: { waiting: readonly Waiting[] }) => {
   const { admin } = useOrganization();
   if (waiting.length === 0) {
     return null;
   }
+  const { now } = admin.snapshot;
   return (
     <Part aria-labelledby="needs">
       <SectionHeader
+        description={`Waiting: ${waitCounts(waiting)}.`}
         id="needs"
         size="sm"
-        title="What else needs Grasp"
+        title="Other open items"
         variant="group"
       />
       <ItemGroup aria-labelledby="needs" separated>
         {waiting.map((each) => (
-          <Item asChild key={each.key}>
+          <Item asChild key={each.key} size="sm">
             <Link
               params={{ clientId: admin.client.id }}
               search={each.search}
@@ -734,13 +806,150 @@ const MoreNeeds = ({ waiting }: { waiting: readonly Waiting[] }) => {
               <ItemContent>
                 <ItemTitle>{each.title}</ItemTitle>
                 <ItemDescription>
-                  {`${partyWords[each.party]} · ${sectionWords[each.section].title}`}
+                  <WaitsOn
+                    grasp={each.party === "grasp"}
+                    words={partyWords[each.party]}
+                  >
+                    {each.since === null
+                      ? `In ${sectionWords[each.section].title}`
+                      : `${capitalized(waitedWords(each.since, now))} · in ${sectionWords[each.section].title}`}
+                  </WaitsOn>
                 </ItemDescription>
               </ItemContent>
             </Link>
           </Item>
         ))}
       </ItemGroup>
+    </Part>
+  );
+};
+
+// ---- Where it stands ----------------------------------------------------
+
+/**
+ * Where it is on its way to Grasp: setting up, its interviews, waiting
+ * for the go, live. At risk is still its interviews; the Badge over the
+ * page says the risk.
+ */
+const Lifecycle = ({ standing }: { standing: Standing }) => {
+  const at = phases.findIndex(
+    (phase) =>
+      phase === standing || (phase === "interviews" && standing === "at_risk")
+  );
+  if (at === -1) {
+    return null;
+  }
+  return (
+    <Part aria-labelledby="lifecycle">
+      <SectionHeader
+        id="lifecycle"
+        size="sm"
+        title="Lifecycle stage"
+        variant="group"
+      />
+      <Stepper
+        aria-label="Organization lifecycle stage"
+        steps={phases.map((phase) => ({ label: standingWords[phase] }))}
+        value={at}
+      />
+    </Part>
+  );
+};
+
+// ---- Its account ----------------------------------------------------------
+
+/** One tile of its account: what it is, the system it comes from, how it stands, and where to see it all. */
+const AccountTile = ({
+  title,
+  source,
+  icon,
+  glance,
+  tab,
+}: {
+  title: string;
+  /** The system that has the last word on it. */
+  source: string;
+  icon: IconData;
+  glance: Glance;
+  /** The tab of its Details it opens; none for the first. */
+  tab: "contract" | "members" | undefined;
+}) => {
+  const { admin } = useOrganization();
+  return (
+    <Item asChild variant="outline">
+      <Link
+        params={{ clientId: admin.client.id }}
+        search={tab === undefined ? {} : { tab }}
+        to={sectionTo.details}
+      >
+        <ItemMedia variant="icon">
+          <Icon icon={icon} />
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle>
+            {title} <ItemDetail>{source}</ItemDetail>
+          </ItemTitle>
+          <ItemDescription>{glance.line}</ItemDescription>
+        </ItemContent>
+        {glance.tone === "default" ? null : (
+          <ItemActions>
+            <Badge dot variant={glance.tone}>
+              {glance.mark}
+            </Badge>
+          </ItemActions>
+        )}
+      </Link>
+    </Item>
+  );
+};
+
+/**
+ * Its account at a glance, each tile from the system that has the last
+ * word on it, and each opening its tab of Details. The admin reads them
+ * here; it changes only what was agreed and which Stripe customer and
+ * Attio company it is linked to, there.
+ */
+const Account = () => {
+  const { admin, view } = useOrganization();
+  return (
+    <Part aria-labelledby="account">
+      <SectionHeader
+        description="Read-only summary. Manage agreements and Stripe or Attio links in Details."
+        id="account"
+        size="sm"
+        title="Account"
+        variant="group"
+      />
+      <ItemGrid aria-labelledby="account" columns={2}>
+        <AccountTile
+          glance={contractGlance(view)}
+          icon={FileDocIcon}
+          source="Workspace"
+          tab="contract"
+          title="Contract"
+        />
+        <AccountTile
+          glance={billingGlance(admin.billing)}
+          icon={FileInvoiceIcon}
+          source="Stripe"
+          tab="contract"
+          title="Billing"
+        />
+        <AccountTile
+          glance={membersGlance(view)}
+          icon={UsersIcon}
+          source="Workspace"
+          tab="members"
+          title="Members"
+        />
+        <AccountTile
+          glance={crmGlance(admin.crm)}
+          icon={BuildingIcon}
+          source="Attio"
+          tab={undefined}
+          title="CRM"
+        />
+      </ItemGrid>
     </Part>
   );
 };
@@ -771,7 +980,7 @@ const RecentEntries = ({ setup }: { setup: Promise<ClientSetup | null> }) => {
       <Empty align="start" size="sm">
         <EmptyHeader>
           <EmptyDescription>
-            Its history couldn’t be read just now.
+            Activity history couldn’t be loaded.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -784,7 +993,7 @@ const RecentEntries = ({ setup }: { setup: Promise<ClientSetup | null> }) => {
     return (
       <Empty align="start" size="sm">
         <EmptyHeader>
-          <EmptyDescription>Nothing yet.</EmptyDescription>
+          <EmptyDescription>No recent activity.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );
@@ -819,7 +1028,7 @@ const Recent = ({ setup }: { setup: Promise<ClientSetup | null> }) => {
               search={{ tab: "history" }}
               to="/organizations/$clientId/setup"
             >
-              All of it
+              View all
             </Link>
           </Button>
         }
@@ -858,13 +1067,13 @@ const setupLine = (organization: AnsweredOrganization): string => {
   const [need] = rolloutNeeds(client);
   let standing = "Healthy";
   if (need?.kind === "channel_stopped") {
-    standing = "Nothing deploys on its channel";
+    standing = "Channel rollouts paused";
   } else if (need?.kind === "deploy_failed") {
-    standing = "Its deploy failed";
+    standing = "Last deploy failed";
   } else if (need?.kind === "behind") {
-    standing = `${need.releases} releases behind`;
+    standing = `${need.releases} ${plural(need.releases, "release", "releases")} behind`;
   } else if (client.setup !== null) {
-    standing = "Being set up";
+    standing = "Provisioning";
   }
   return client.release === null ? standing : `${standing} · ${client.release}`;
 };
@@ -876,7 +1085,7 @@ const connectorsLine = (organization: AnsweredOrganization): string => {
     return "Not reported";
   }
   if (counts.all === 0) {
-    return "Nothing connected yet";
+    return "No connectors yet";
   }
   const trouble = connectorTrouble(counts);
   return trouble === "All working"
@@ -892,20 +1101,20 @@ const WorkflowsLine = ({ view, live }: { view: AdminView; live: boolean }) => {
   }
   const signal = healthOf(view).find(({ area }) => area === "workflows");
   if (signal?.area !== "workflows" || signal.of === 0) {
-    return "Nothing heard yet";
+    return "No workflows mapped yet";
   }
-  return `${signal.known} of ${signal.of} known`;
+  return `${signal.known} of ${signal.of} complete`;
 };
 
 /** Hours freed once workflows run, else the hours in the work that is known. */
 const hoursLine = (view: AdminView): string => {
   const { freed, hours } = view.value;
   if (freed > 0) {
-    return `${whole(freed)} hours a week freed`;
+    return `${whole(freed)} hours a week saved`;
   }
   return hours > 0
-    ? `${whole(hours)} hours a week in known work`
-    : "Not counted yet";
+    ? `${whole(hours)} hours a week estimated`
+    : "No estimates yet";
 };
 
 /** Where the steps stand: open since its go, or the step it is at. */
@@ -915,7 +1124,7 @@ const stepsLine = (view: AdminView, live: boolean): string => {
   }
   // Open from the start: no go was ever given.
   return view.knowledge.opened === null
-    ? "Open, without Grasp’s go"
+    ? "Opened without onboarding"
     : stageLines(view).open;
 };
 
@@ -931,7 +1140,7 @@ const AiUseLine = ({ status }: { status: Promise<AiStatusReport | null> }) => {
   const report = use(status);
   const ai = graspAiOf(report);
   if (ai === null) {
-    return report === null ? "Not read now" : "Not reported";
+    return report === null ? "Unavailable" : "Not reported";
   }
   return `${dollars(ai.spent)} this month`;
 };
@@ -956,12 +1165,12 @@ const SectionLine = ({
     }
     case "interviews": {
       return view.told
-        ? talkedWords(view.counts.completed, view.asked)
+        ? `${view.counts.completed} of ${view.asked} interviewed`
         : "Not started";
     }
     case "workflows": {
       return (
-        <Suspense fallback="Reading…">
+        <Suspense fallback="Loading…">
           <WorkflowsLine live={live} view={view} />
         </Suspense>
       );
@@ -971,14 +1180,14 @@ const SectionLine = ({
     }
     case "monitoring": {
       // Cloudflare is read only once the page opens: nothing to say before.
-      return "Requests, speed, storage and cost, from Cloudflare";
+      return "Requests, latency, storage, and Cloudflare costs";
     }
     case "integrations": {
       return connectorsLine(organization);
     }
     case "usage": {
       return (
-        <Suspense fallback="Reading…">
+        <Suspense fallback="Loading…">
           <AiUseLine status={aiStatus} />
         </Suspense>
       );
@@ -989,7 +1198,7 @@ const SectionLine = ({
     case "brain": {
       const brain = brainOf(view);
       if (brain.interviews === 0) {
-        return "Nothing heard yet";
+        return "No interviews yet";
       }
       return `${whole(brain.facts)} facts from ${brain.interviews} ${plural(brain.interviews, "interview", "interviews")}`;
     }
@@ -1045,9 +1254,11 @@ const Sections = ({
  * is used) come in after, each into its own place.
  */
 export const Overview = ({
+  runDays,
   setup,
   aiStatus,
 }: {
+  runDays: 7 | 30;
   setup: Promise<ClientSetup | null>;
   aiStatus: Promise<AiStatusReport | null>;
 }) => {
@@ -1058,15 +1269,19 @@ export const Overview = ({
   return (
     <div {...stylex.props(styles.parts)}>
       <NextStep next={next} standing={standing} />
+      <MoreNeeds waiting={more} />
+      <Lifecycle standing={standing} />
       {standing === "live" ? (
         <Suspense fallback={<LoadingLines lines={4} />}>
           <LiveFigures aiStatus={aiStatus} />
-          <UseCharts />
         </Suspense>
       ) : (
         <OnboardingFigures aiStatus={aiStatus} />
       )}
-      <MoreNeeds waiting={more} />
+      <Suspense fallback={<LoadingLines lines={2} />}>
+        <UseCharts runDays={runDays} live={standing === "live"} />
+      </Suspense>
+      <Account />
       <Recent setup={setup} />
       <Sections aiStatus={aiStatus} />
     </div>

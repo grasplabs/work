@@ -1,4 +1,7 @@
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type {
+  CompanyToolClass,
+  ConnectionPerson,
+} from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -17,6 +20,7 @@ import {
   connectWith,
   outcome,
   someone,
+  classesNow,
 } from "./connect.ts";
 import type { Call } from "./connect.ts";
 import { connectorCodeContract } from "./connector-code-contract.ts";
@@ -361,11 +365,13 @@ const live = async (id: string, title?: string) => {
  */
 const connectTo = async (
   id: string,
-  via: Connect = hosted
+  via: Connect = hosted,
+  classes: readonly CompanyToolClass[] = classesNow.classes
 ): Promise<{ connection: Connection; secret: string }> => {
   const person = someone("admin");
   const secret = `key-${crypto.randomUUID()}`;
   const { connectionId } = await via.connectWithKey({
+    classes: [...classes],
     person,
     provider: id,
     scope: "shared",
@@ -503,6 +509,34 @@ const changeKept = async (
     change,
     env.DB.prepare(trigger.sql),
   ]);
+};
+
+/** Changes the tools the kept manifest of `version` declares, by `change`. */
+const changeKeptTools = async (
+  version: string,
+  change: (
+    actions: Record<string, Record<string, unknown>>
+  ) => Record<string, Record<string, unknown>>
+): Promise<void> => {
+  const kept = await env.DB.prepare(
+    "SELECT manifest FROM connector_versions WHERE id = ?"
+  )
+    .bind(version)
+    .first<{ manifest: string }>();
+  const manifest = z
+    .looseObject({
+      actions: z.record(z.string(), z.record(z.string(), z.unknown())),
+    })
+    .parse(JSON.parse(kept?.manifest ?? ""));
+  await changeKept(
+    version,
+    env.DB.prepare(
+      "UPDATE connector_versions SET manifest = ? WHERE id = ?"
+    ).bind(
+      JSON.stringify({ ...manifest, actions: change(manifest.actions) }),
+      version
+    )
+  );
 };
 
 /** The build that claimed each call `connection` stored. */
@@ -857,6 +891,78 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
   });
 
+  it("keeps running a version approved with a mail tool, which counts as its own class and never as in a person's own mailbox", async () => {
+    const id = clientConnectorId();
+    const { id: version } = await live(id);
+    // As one approved before a proposal declaring `mail` was refused.
+    await changeKeptTools(version, (actions) => ({
+      ...actions,
+      "items.list": { ...actions["items.list"], reach: "company", mail: true },
+    }));
+    const byDefault = await connectTo(id);
+    const withCompany = await connectTo(id, hosted, [
+      ...classesNow.classes,
+      "read-company",
+    ]);
+    const started = {
+      byDefault: await chosenOn(byDefault.connection.id),
+      withCompany: await chosenOn(withCompany.connection.id),
+    };
+
+    const { connection } = byDefault;
+    const mailbox = "invoices@acme.test";
+    await choose(connection.id, "items.list", "read");
+    // An agent's call of a mail tool reaches only the connection's own
+    // mailbox or one pointed at.
+    const listed = await outcome(
+      callAs(
+        agentFor(connection.person.userId),
+        {
+          connectionId: connection.id,
+          action: "items.list",
+          input: { mailbox },
+        },
+        { mailboxes: [mailbox] },
+        hosted
+      )
+    );
+
+    expect({
+      others: started.byDefault.length > 0,
+      added: started.withCompany.filter(
+        (tool) => !started.byDefault.includes(tool)
+      ),
+      listed,
+    }).toStrictEqual({ others: true, added: ["items.list"], listed: "ok" });
+  });
+
+  it("takes back every Read a connection started with, of a connector with more tools than one statement takes parameters", async () => {
+    const id = clientConnectorId();
+    const { id: version } = await live(id);
+    await changeKeptTools(version, (actions) => ({
+      ...actions,
+      ...Object.fromEntries(
+        Array.from({ length: 120 }, (_, index) => [
+          `items.list${index}`,
+          { ...actions["items.list"] },
+        ])
+      ),
+    }));
+    const { connection } = await connectTo(id);
+    const started = await chosenOn(connection.id);
+
+    const { withdrawn } = await hosted.withdrawStartedReads({
+      connectionId: connection.id,
+      classes: ["read-own"],
+    });
+
+    expect({
+      many: started.length > 120,
+      withdrawn,
+      left: await chosenOn(connection.id),
+    }).toStrictEqual({ many: true, withdrawn: started.length, left: [] });
+  });
+
   it("refuses an approved version whose kept manifest reaches a host off the internet, sending nothing, and audits why", async () => {
     const id = clientConnectorId();
     const { id: version } = await live(id);
@@ -909,10 +1015,17 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     api.sent.length = 0;
 
     const personal = await outcome(
-      hosted.connectWithKey({ person, provider: id, scope: "personal", key })
+      hosted.connectWithKey({
+        classes: classesNow.classes,
+        person,
+        provider: id,
+        scope: "personal",
+        key,
+      })
     );
     const throughCompany = await outcome(
       hosted.connectWithKey({
+        classes: classesNow.classes,
         person,
         provider: id,
         scope: "shared",
@@ -1137,6 +1250,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       api.holdingLookups = 1;
       const made = outcome(
         hosted.connectWithKey({
+          classes: classesNow.classes,
           person: admin,
           provider: id,
           scope: "shared",
@@ -1206,6 +1320,8 @@ describe("a client's connector", { timeout: 60_000 }, () => {
           scope: "shared",
           outcome: "ok",
           connectorVersion: first.id,
+          // The first version's reads, which connecting started allowed.
+          readsAllowed: 6,
         },
         refused,
         refused,
@@ -1220,6 +1336,8 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     const id = clientConnectorId();
     const first = await live(id);
     const { connection } = await connectTo(id);
+    // What connecting started allowed: the first version's reads.
+    const started = await chosenOn(connection.id);
     await choose(connection.id, "items.list", "read");
     await choose(connection.id, "probe.cache", "read");
     await withdraw(admin, id, first);
@@ -1238,6 +1356,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     const events = await audit.events();
 
     expect({
+      cacheStarted: started.includes("probe.cache"),
       whileNone,
       afterSecond,
       afterFirstAgain,
@@ -1245,9 +1364,12 @@ describe("a client's connector", { timeout: 60_000 }, () => {
         action === "connector.version.approved" ? [detail?.choicesCleared] : []
       ),
     }).toStrictEqual({
-      whileNone: ["items.list", "probe.cache"],
-      afterSecond: ["items.list"],
-      afterFirstAgain: ["items.list"],
+      // Connecting started the first version's reads allowed, the cache's
+      // among them.
+      cacheStarted: true,
+      whileNone: started,
+      afterSecond: started.filter((tool) => tool !== "probe.cache"),
+      afterFirstAgain: started.filter((tool) => tool !== "probe.cache"),
       cleared: [0, 1, 0],
     });
   });
@@ -1257,6 +1379,8 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     const id = clientConnectorId();
     await live(id);
     const { connection } = await connectTo(id);
+    // What connecting started allowed: the first version's reads.
+    const started = await chosenOn(connection.id);
     const second = await hosted.proposeConnectorVersion({
       person: someone("builder"),
       id,
@@ -1289,7 +1413,8 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       liveNow: await liveOf(id),
     }).toStrictEqual({
       chosen: "connection.tools_changed",
-      choices: [],
+      // The approval cleared the cache's, and the write brought none back.
+      choices: started.filter((tool) => tool !== "probe.cache"),
       liveNow: second.id,
     });
   });
@@ -1299,6 +1424,8 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     const id = clientConnectorId();
     const first = await live(id);
     const { connection } = await connectTo(id);
+    // What connecting started allowed: the first version's reads.
+    const started = await chosenOn(connection.id);
     // A version with a tool the first doesn't declare.
     const second = await hosted.proposeConnectorVersion({
       person: someone("builder"),
@@ -1332,7 +1459,8 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       liveNow: await liveOf(id),
     }).toStrictEqual({
       chosen: "connection.tools_changed",
-      choices: [],
+      // The approval cleared the cache's, and the write brought none back.
+      choices: started.filter((tool) => tool !== "probe.cache"),
       liveNow: first.id,
     });
   });

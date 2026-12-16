@@ -115,7 +115,8 @@ const isEndpoint = (value: string, templates = false): boolean => {
     url.username === "" &&
     url.password === "" &&
     url.port === "" &&
-    url.hash === "" &&
+    // Not even an empty fragment, which the parser gives as no `hash`.
+    !value.includes("#") &&
     (hostPattern.test(url.hostname) ||
       (templates && hostTemplateOf(url.hostname) !== undefined)) &&
     // As written: no case, escapes or dot segments the parser would change.
@@ -144,19 +145,29 @@ const endpointTemplateSchema = z
   .refine(isEndpointTemplate, "Not an HTTPS endpoint on a DNS name");
 
 /**
+ * Whether `value` is its origin and path alone, as the URL parser writes
+ * them: no query or fragment, not even an empty one, which the parser
+ * keeps in `href` but gives as no `search` or `hash`.
+ */
+const isOriginAndPath = (value: string): boolean => {
+  const url = urlOf(value);
+  return url !== undefined && value === `${url.origin}${url.pathname}`;
+};
+
+/**
  * An endpoint without a query string: one connect posts a secret to, with
  * nothing to mix it into, or the authorization endpoint, whose parameters
  * are connect's and the record's `authorizationParams`, every one checked.
  */
 export const plainEndpointSchema = endpointSchema.refine(
-  (value) => urlOf(value)?.search === "",
-  "An endpoint without a query string"
+  isOriginAndPath,
+  "An endpoint without a query string or fragment"
 );
 
 /** A plain endpoint that may hold `{tenant}` (`isEndpointTemplate`). */
 const plainEndpointTemplateSchema = endpointTemplateSchema.refine(
-  (value) => urlOf(withTenant(value, checkedTenants[0]))?.search === "",
-  "An endpoint without a query string"
+  (value) => isOriginAndPath(withTenant(value, checkedTenants[0])),
+  "An endpoint without a query string or fragment"
 );
 
 /**
@@ -240,6 +251,33 @@ const ownReaderSchema = z.enum(["address", "subject"]);
 export type OwnReaderInput = z.infer<typeof ownReaderSchema>;
 
 /**
+ * The host of issuer `value`, if it is an HTTPS URL on a DNS name, with no
+ * query or fragment, as written but for the closing slash of a URL with
+ * no path, which the URL parser adds.
+ */
+const issuerUrlHost = (value: string): string | undefined => {
+  const url = urlOf(value);
+  const plain =
+    url !== undefined &&
+    url.protocol === "https:" &&
+    url.username === "" &&
+    url.password === "" &&
+    url.port === "" &&
+    hostPattern.test(url.hostname) &&
+    (isOriginAndPath(value) || (url.pathname === "/" && value === url.origin));
+  return plain ? url.hostname : undefined;
+};
+
+/** An issuer that is an HTTPS URL (`issuerUrlHost`), compared exactly. */
+export const issuerUrlSchema = z
+  .string()
+  .max(512)
+  .refine(
+    (value) => issuerUrlHost(value) !== undefined,
+    "Not an issuer: an HTTPS URL on a DNS name"
+  );
+
+/**
  * An OpenID issuer: an HTTPS URL on a DNS name, with no query or fragment,
  * or a bare DNS name (as some issuers also name themselves), compared
  * exactly.
@@ -248,21 +286,7 @@ export type OwnReaderInput = z.infer<typeof ownReaderSchema>;
 const isIssuer = (value: string): boolean => {
   const hosts = checkedTenants.map((tenant) => {
     const filled = withTenant(value, tenant);
-    if (hostPattern.test(filled)) {
-      return filled;
-    }
-    const url = urlOf(filled);
-    const plain =
-      url !== undefined &&
-      url.protocol === "https:" &&
-      url.username === "" &&
-      url.password === "" &&
-      url.port === "" &&
-      url.search === "" &&
-      url.hash === "" &&
-      hostPattern.test(url.hostname) &&
-      (url.href === filled || url.href === `${filled}/`);
-    return plain ? url.hostname : undefined;
+    return hostPattern.test(filled) ? filled : issuerUrlHost(filled);
   });
   return hosts[0] !== undefined && hosts[0] === hosts[1];
 };
@@ -834,8 +858,8 @@ const loginSignInSchema = z
           .string()
           .max(512)
           .refine(
-            (value) => isEndpoint(value, true) && urlOf(value)?.search === "",
-            "Not an HTTPS endpoint on a DNS name or a host template, without a query string"
+            (value) => isEndpoint(value, true) && isOriginAndPath(value),
+            "Not an HTTPS endpoint on a DNS name or a host template, without a query string or fragment"
           ),
         json: z
           .record(

@@ -41,6 +41,7 @@ import type {
   AppRequest,
   AppRequestInput,
   CatalogEntry,
+  Connected,
   CatalogSource,
   ConnectionScope,
   CatalogTool,
@@ -49,8 +50,8 @@ import type {
   ConnectionPerson,
   ConnectionSummary,
   ConnectionsApi,
-  ConnectionToolChoice,
-  ConnectorToolView,
+  ConnectionToolChoices,
+  ConnectorTools,
   ListedConnection,
   RevocationToDo,
   OfferedCatalog,
@@ -152,11 +153,14 @@ import {
 import { pickSyncPlaces, readSyncPlaces } from "./sync-picks.ts";
 import {
   allowReadToolsAs,
+  anyMailboxPointed,
+  classesOnIn,
   consentAsked,
   readToolClasses,
   setToolChoicesAs,
   setToolClass,
   withClassesOff,
+  withdrawReadsChangedSince,
 } from "./tool-classes.ts";
 
 // Connecting accounts, as core's part in it: the signed-in person's API
@@ -809,14 +813,21 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       });
       throw connectionErrors.create("connection.host_invalid");
     }
-    const { connectionId } = await this.#env.CONNECT.connectWithKey({
+    // The classes on for anyone: which of a new native connection's
+    // reads it starts allowed (connect's tool-choices.ts), taken back for
+    // a class that changed meanwhile.
+    const before = await readToolClasses(this.#env);
+    const classes = classesOnIn(before);
+    const connected = await this.#env.CONNECT.connectWithKey({
       person,
       provider,
       scope,
       ...(fields === undefined ? { key } : { fields }),
       ...(hosts === undefined ? {} : { hosts }),
+      classes,
     });
-    back.searchParams.set("connection", connectionId);
+    await withdrawReadsChangedSince(this.#env, connected, before, classes);
+    back.searchParams.set("connection", connected.connectionId);
     return { url: back.href };
   }
 
@@ -864,11 +875,10 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     // What its manifest will hold, refused here as the manifest refuses it
     // (plain HTTP only inside the company's network, with a key in a
     // header there) rather than as a build that failed.
-    const mcp = mcpManifestSchema.safeParse(fields.mcp);
-    if (!mcp.success) {
+    if (!mcpManifestSchema.safeParse(fields.mcp).success) {
       return await refuse(connectionErrors.create("connection.invalid"));
     }
-    const source = mcpConnectorSource({ ...fields, mcp: mcp.data });
+    const source = mcpConnectorSource(fields);
     let built: z.infer<typeof connectorBuildSchema> | undefined;
     try {
       built = connectorBuildSchema.safeParse(
@@ -915,11 +925,14 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
    * A connector's tools for an admin, with their classes and the names
    * blocked, as the signed-in person: connect checks the role.
    */
-  async connectorTools(connector: unknown): Promise<ConnectorToolView[]> {
+  async connectorTools(
+    connector: unknown,
+    load?: unknown
+  ): Promise<ConnectorTools> {
     const person = await this.#person();
     const parsed = connectorToolsRequestSchema
       .omit({ person: true })
-      .safeParse({ connector });
+      .safeParse({ connector, load });
     if (!parsed.success) {
       throw connectionErrors.create("connection.invalid");
     }
@@ -948,20 +961,28 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
    * answers its admin for a shared one, its owner for a personal one.
    */
   async connectionToolChoices(
-    connectionId: unknown
-  ): Promise<ConnectionToolChoice[]> {
+    connectionId: unknown,
+    load?: unknown
+  ): Promise<ConnectionToolChoices> {
     const person = await this.#person();
     const parsed = connectionToolChoicesRequestSchema
       .omit({ person: true })
-      .safeParse({ connectionId });
+      .safeParse({ connectionId, load });
     if (!parsed.success) {
       throw connectionErrors.create("connection.invalid");
     }
-    const tools = await this.#env.CONNECT.connectionToolChoices({
+    const choices = await this.#env.CONNECT.connectionToolChoices({
       ...parsed.data,
       person,
     });
-    return await withClassesOff(this.#env, parsed.data.connectionId, tools);
+    return {
+      ...choices,
+      tools: await withClassesOff(
+        this.#env,
+        parsed.data.connectionId,
+        choices.tools
+      ),
+    };
   }
 
   /**
@@ -988,7 +1009,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
    * A suite's tools for an admin, with their classes and the names
    * blocked, as the signed-in person: connect checks the role.
    */
-  async suiteTools(provider: unknown): Promise<ConnectorToolView[]> {
+  async suiteTools(provider: unknown): Promise<ConnectorTools> {
     const person = await this.#person();
     const parsed = suiteToolsRequestSchema
       .omit({ person: true })
@@ -1612,13 +1633,18 @@ export const handleConnectionCallback = async (
     await env.CONNECT.abandonFlow(state);
     return failed(authErrors.create("auth.unauthenticated").code);
   }
-  let finished: { connectionId: string; returnTo: string };
+  let finished: Connected & { returnTo: string };
   let askedAgain: boolean;
   try {
     const person = await personOf(env, identity);
     // What a suite's grant must hold to be kept: the classes on now, as
-    // the consent comes back, not as it started.
-    const asked = await consentAsked(env);
+    // the consent comes back, not as it started. From the settings they
+    // are compared with once it is stored.
+    const [before, sharedMailbox] = await Promise.all([
+      readToolClasses(env),
+      anyMailboxPointed(env),
+    ]);
+    const asked = { classes: classesOnIn(before), sharedMailbox };
     // Read before finishing, which spends the flow: where to go back to if it fails.
     startedFrom = await env.CONNECT.flowReturn({ person, state });
     finished = await env.CONNECT.finishConnection({
@@ -1632,6 +1658,7 @@ export const handleConnectionCallback = async (
       iss: params.get("iss") ?? undefined,
       ...asked,
     });
+    await withdrawReadsChangedSince(env, finished, before, asked.classes);
     askedAgain = await askedAgainSince(
       env,
       person,

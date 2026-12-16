@@ -10,6 +10,7 @@ import { retryAccessRevocations } from "./access-revocations.ts";
 import { cancelArchivedRuns } from "./app-status.ts";
 import { sweepTestFixtures } from "./app-tests.ts";
 import { drainWebhookDeliveries } from "./app-webhooks.ts";
+import { drainAuditOutboxes } from "./audit-drains.ts";
 import { expireEvents, workBrain } from "./brain-next.ts";
 import { removeLostRunSources } from "./brain-run-sources.ts";
 import { producersOf, relayHandOvers } from "./brain-sources.ts";
@@ -21,7 +22,6 @@ import { sweepChannelSignals } from "./channels/signals.ts";
 import { sweepStephenRequests } from "./channels/stephen-requests.ts";
 import { cleanup } from "./cleanup.ts";
 import { report } from "./clock-start.ts";
-import { drainAuditOutboxesNoticing } from "./connector-source-notices.ts";
 import { readDirectories } from "./directory-people.ts";
 import { readReaderGroups } from "./directory-reader-groups.ts";
 import { pausedUserIds } from "./directory-suspensions.ts";
@@ -59,7 +59,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   // Connect's events also tell people of the mailboxes and drives it
   // stopped hearing, and of the sources whose records it began leaving
   // out (src/connector-source-notices.ts).
-  { name: "audit.drain", period: "minute", run: drainAuditOutboxesNoticing },
+  { name: "audit.drain", period: "minute", run: drainAuditOutboxes },
   // The new Brain's work queue: what is due, a few at a time
   // (src/brain-next.ts, @grasp-os/brain-next's work.ts), its hand-overs
   // read from core's producers (src/brain-sources.ts).

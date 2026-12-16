@@ -47,6 +47,7 @@ import {
 } from "@grasp-os/ui/components/dialog";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
@@ -57,9 +58,10 @@ import {
   FieldLabel,
 } from "@grasp-os/ui/components/field";
 import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@grasp-os/ui/components/input-group";
 import { NumberField } from "@grasp-os/ui/components/number-field";
 import { Progress } from "@grasp-os/ui/components/progress";
 import {
@@ -72,13 +74,18 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@grasp-os/ui/components/toggle-group";
-import { Icon, SlidersHorizontalIcon } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  Icon,
+  SearchIcon,
+  SlidersHorizontalIcon,
+} from "@grasp-os/ui/lib/icons";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { ActionRows } from "./action-rows.tsx";
 import type { ActionColumn } from "./action-rows.tsx";
+import { Choice } from "./choice.tsx";
 import { CommandMenu } from "./command-menu.tsx";
 import { CommandFailure, useCommand } from "./commands.tsx";
 
@@ -93,7 +100,17 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
-  team: { width: "12rem" },
+  // The search takes the row on a phone, and a field's width beside the filters on a wider screen.
+  search: { width: { default: "100%", [media.sm]: "14rem" } },
+  team: { width: { default: "100%", [media.sm]: "12rem" } },
+  // How many it shows, and the way back to all of them.
+  shown: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["2"],
+  },
   // So many of so many: the figure, then a thin bar.
   meter: {
     display: "flex",
@@ -113,20 +130,20 @@ const styles = stylex.create({
     flexGrow: 1,
     minHeight: 0,
   },
-  settles: { width: "18rem" },
+  settles: { width: "100%", maxWidth: "18rem" },
 });
 
 const all = "all";
 
-/** With more workflows than this, the list can be narrowed by standing and team. */
-const FILTER_FROM = 8;
+/** With more workflows than this, the list can be searched and narrowed by standing and team. */
+const FILTER_FROM = 5;
 
 /** Each standing in words, as the figures, the list and its filter say it. */
 const standingWords: Record<Standing, string> = {
-  known: "Known",
-  nearly: "Nearly there",
-  mapping: "Being mapped",
-  blocked: "Waits on a difference",
+  known: "Complete",
+  nearly: "Nearly complete",
+  mapping: "Still mapping",
+  blocked: "Conflicts",
 };
 
 /** Each standing as a Badge: green once known, amber while it waits on a difference. */
@@ -139,10 +156,10 @@ const standingTones: Record<Standing, BadgeVariant> = {
 
 /** What each standing's figure says under it. */
 const standingLines: Record<Standing, string> = {
-  known: "Enough people described every step",
-  nearly: "Close to known",
-  mapping: "Still being described",
-  blocked: "People describe it differently",
+  known: "Mapping finished",
+  nearly: "New details taper off",
+  mapping: "Gathering details",
+  blocked: "Descriptions disagree",
 };
 
 const percent = new Intl.NumberFormat("en", {
@@ -151,9 +168,9 @@ const percent = new Intl.NumberFormat("en", {
 });
 
 const settlerWords: Record<Settler, string> = {
-  owner: "The owner of the workflow",
-  lead: "The team lead",
-  sponsor: "The sponsor",
+  owner: "Workflow owner",
+  lead: "Team lead",
+  sponsor: "Sponsor",
 };
 
 /** So many of so many. */
@@ -171,7 +188,7 @@ const plural = (count: number, one: string, other: string): string =>
 const lackingWords = ({ missing }: WorkflowRow): string =>
   missing === 0
     ? "Nothing missing"
-    : `${missing} ${plural(missing, "thing", "things")} missing`;
+    : `${missing} ${plural(missing, "item", "items")} missing`;
 
 /** So many of so many, as a number and a thin bar; nothing to count says so. */
 const Meter = ({
@@ -273,10 +290,10 @@ const Rules = ({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>When a workflow is known</DialogTitle>
+          <DialogTitle>Workflow completion rules</DialogTitle>
           <DialogDescription>
-            For this organization only. Every organization starts with the same
-            values.
+            Applies to this organization only. Every organization starts with
+            the same defaults.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -291,7 +308,7 @@ const Rules = ({
           <DialogBody>
             <div {...stylex.props(styles.form)}>
               <RuleField
-                description={`People who do the work themselves, or ${fewer} and a document, a log or an example. The lead’s own account is a guess, never one of them.`}
+                description={`People who do the work themselves, or ${fewer} plus a document, log or example. A team lead’s estimate doesn’t count.`}
                 label="People per step"
                 max={10}
                 min={1}
@@ -301,8 +318,8 @@ const Rules = ({
                 value={draft.people}
               />
               <RuleField
-                description="Approved interviews before it is checked. Fewer, and the workflow is still being mapped."
-                label="Before it is checked"
+                description="Approved interviews required before evaluating completion. Below this, the workflow stays in mapping."
+                label="Minimum interviews before checking"
                 max={30}
                 min={1}
                 onChange={(minInterviews) => {
@@ -311,8 +328,8 @@ const Rules = ({
                 value={draft.minInterviews}
               />
               <RuleField
-                description="How many of the last interviews are looked at for new facts."
-                label="Interviews looked at"
+                description="How many recent interviews are checked for new facts."
+                label="Recent interviews reviewed"
                 max={10}
                 min={1}
                 onChange={(run) => {
@@ -321,8 +338,8 @@ const Rules = ({
                 value={draft.run}
               />
               <RuleField
-                description={`It stops once those added less than this share of new facts, in percent: then more interviews would only repeat what is known. Now ${percent.format(draft.stopShare)}.`}
-                label="When it stops"
+                description={`Mapping stops once recent interviews add less than this share of new facts, since further interviews mostly repeat what’s known. Currently ${percent.format(draft.stopShare)}.`}
+                label="Saturation threshold (%)"
                 max={100}
                 min={0}
                 onChange={(share) => {
@@ -332,8 +349,8 @@ const Rules = ({
                 value={Math.round(draft.stopShare * 1000) / 10}
               />
               <RuleField
-                description="After this many interviews, Stephen asks the lead to split it: probably two workflows in one, or teams that work differently."
-                label="When it does not settle"
+                description="After this many interviews without settling, Stephen asks the team lead to split it into separate workflows."
+                label="Max interviews before splitting"
                 max={50}
                 min={1}
                 onChange={(maxInterviews) => {
@@ -341,36 +358,31 @@ const Rules = ({
                 }}
                 value={draft.maxInterviews}
               />
-              <Field>
-                <FieldLabel>When people say different things</FieldLabel>
-                <NativeSelect
-                  style={styles.settles}
-                  onChange={(event) => {
-                    const settles = SETTLERS.find(
-                      (each) => each === event.target.value
-                    );
+              <Field style={styles.settles}>
+                <FieldLabel>Who resolves conflicts</FieldLabel>
+                <Choice
+                  items={SETTLERS.map((each) => ({
+                    value: each,
+                    label: settlerWords[each],
+                  }))}
+                  label="Resolved by"
+                  onValueChange={(value) => {
+                    const settles = SETTLERS.find((each) => each === value);
                     if (settles !== undefined) {
                       set({ settles });
                     }
                   }}
                   value={draft.settles}
-                >
-                  {SETTLERS.map((each) => (
-                    <NativeSelectOption key={each} value={each}>
-                      {settlerWords[each]}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                />
                 <FieldDescription>
-                  Most differences are findings: it depends on the case, the
-                  office or the date. Only one nobody can explain needs someone
-                  to settle it.
+                  Most differences are valid variations by case, office or date.
+                  Only unexplained conflicts need someone to resolve them.
                 </FieldDescription>
               </Field>
               {parsed.success ? null : (
                 <Alert live="polite" variant="warning">
                   <AlertDescription>
-                    One of these is out of its bounds.
+                    One or more values are out of range.
                   </AlertDescription>
                 </Alert>
               )}
@@ -387,7 +399,7 @@ const Rules = ({
                 type="button"
                 variant="outline"
               >
-                Back to where every organization starts
+                Reset to defaults
               </Button>
             )}
             <Button disabled={busy || !parsed.success} type="submit">
@@ -412,7 +424,7 @@ const StageBadge = ({ line }: { line: WorkLine }) => {
   const { work, standing } = line.row;
   return (
     <Badge variant={work.byHand ? "success" : standingTones[standing]}>
-      {work.byHand ? "Counted as known by Grasp" : standingWords[standing]}
+      {work.byHand ? "Marked complete by Grasp" : standingWords[standing]}
     </Badge>
   );
 };
@@ -421,15 +433,15 @@ const workColumns: readonly ActionColumn<WorkLine>[] = [
   { id: "team", head: "Team", cell: ({ team }) => team },
   {
     id: "stage",
-    head: "Stage",
+    head: "Status",
     cell: (line) => <StageBadge line={line} />,
   },
   {
     id: "talked",
-    head: "Talked",
+    head: "Interviewed",
     cell: ({ row }) => (
       <Meter
-        label={`${row.work.work.name}: who talked`}
+        label={`${row.work.work.name}: people interviewed`}
         total={row.work.doers}
         value={row.work.approved}
       />
@@ -452,7 +464,7 @@ const workColumns: readonly ActionColumn<WorkLine>[] = [
   },
   {
     id: "missing",
-    head: "Missing",
+    head: "Open items",
     cell: ({ row }) => lackingWords(row),
   },
 ];
@@ -465,18 +477,18 @@ const workActions = ({ row, clientId }: WorkLine) => {
       clientId={clientId}
       items={[
         {
-          words: byHand ? "Stop counting as known" : "Count as known",
+          words: byHand ? "Remove manual completion" : "Mark as complete",
           command: {
             type: "onboarding.count_as_known",
             payload: { work: id, counted: !byHand },
           },
         },
         {
-          words: "Draw again",
+          words: "Redraw workflow",
           command: { type: "onboarding.draw_again", payload: { work: id } },
         },
       ]}
-      label={`What Grasp can do for ${work.name}`}
+      label={`Actions for ${work.name}`}
     />
   );
 };
@@ -489,7 +501,7 @@ const Figures = ({
   counts: Record<Standing, number>;
   total: number;
 }) => (
-  <StatGroup aria-label="How far the work is known" columns={4}>
+  <StatGroup aria-label={`Status across all ${total} workflows`} columns={4}>
     {STANDINGS.toReversed().map((standing) => (
       <Stat
         change={standingLines[standing]}
@@ -504,10 +516,18 @@ const Figures = ({
   </StatGroup>
 );
 
+/** The rows that hold work up first: by standing (`STANDINGS`), then the most still missing. */
+const byPriority = (a: WorkflowRow, b: WorkflowRow): number =>
+  STANDINGS.indexOf(a.standing) - STANDINGS.indexOf(b.standing) ||
+  b.missing - a.missing;
+
 /**
  * The section for `view`. Until the company's core draws the work from
  * its interviews at all (`view.unknown.works`), there is no work to list,
  * and the section says it isn't known yet rather than that none was found.
+ * Once there is: the figures over all of it, then the list, what holds
+ * work up first. A list longer than a glance is searched by name and
+ * narrowed by standing and team; what it shows is counted against all.
  */
 export const OrgWorkflows = ({
   view,
@@ -518,16 +538,17 @@ export const OrgWorkflows = ({
 }) => {
   const [team, setTeam] = useState<string>(all);
   const [standing, setStanding] = useState<Standing | typeof all>(all);
+  const [query, setQuery] = useState("");
   const [rulesOpen, setRulesOpen] = useState(false);
 
   if (view.works.length === 0) {
-    let none =
-      "None yet. A team’s work shows up here once its lead has named it.";
+    let none = "A team’s workflows appear here once its team lead names them.";
     if (view.unknown.works) {
       none =
-        "Not known yet: the company’s own Grasp doesn’t draw the work from its interviews yet.";
+        "Not available yet: this organization’s Grasp doesn’t extract workflows from interviews yet.";
     } else if (view.told) {
-      none = "None found yet. They show up here as the interviews come in.";
+      none =
+        "No workflows found yet. Workflows appear here as interviews come in.";
     }
     return (
       <Empty align="start" size="sm">
@@ -540,32 +561,42 @@ export const OrgWorkflows = ({
   }
 
   const list = workflowListOf(view);
+  const rows = list.rows.toSorted(byPriority);
   // A short list is read whole: its filters come once it is long.
-  const filtered = list.rows.length > FILTER_FROM;
+  const filtered = rows.length > FILTER_FROM;
   const teamNames = new Map(
     view.teams.map((each) => [each.team.id, each.team.name])
   );
   const teams = [
     { value: all, label: "All teams" },
     ...view.teams
-      .filter((each) => list.rows.some((row) => row.work.team === each.team.id))
+      .filter((each) => rows.some((row) => row.work.team === each.team.id))
       .map((each) => ({ value: each.team.id, label: each.team.name })),
   ];
-  const shown = list.rows.filter(
+  const wanted = query.trim().toLowerCase();
+  const shown = rows.filter(
     (row) =>
       (team === all || row.work.team === team) &&
-      (standing === all || row.standing === standing)
+      (standing === all || row.standing === standing) &&
+      (wanted === "" || row.work.work.name.toLowerCase().includes(wanted))
   );
   const filters = [
-    { value: all, label: "All" },
-    ...STANDINGS.toReversed()
-      .filter((each) => list.counts[each] > 0)
-      .map((each) => ({ value: each, label: standingWords[each] })),
+    { value: all, label: `All ${rows.length}` },
+    ...STANDINGS.filter((each) => list.counts[each] > 0).map((each) => ({
+      value: each,
+      label: `${standingWords[each]} ${list.counts[each]}`,
+    })),
   ];
+  const narrowed = team !== all || standing !== all || wanted !== "";
+  const clear = () => {
+    setTeam(all);
+    setStanding(all);
+    setQuery("");
+  };
 
   return (
     <div {...stylex.props(styles.parts)}>
-      <Figures counts={list.counts} total={list.rows.length} />
+      <Figures counts={list.counts} total={rows.length} />
       <Part aria-labelledby="work">
         <SectionHeader
           actions={
@@ -577,19 +608,33 @@ export const OrgWorkflows = ({
               variant="outline"
             >
               <Icon icon={SlidersHorizontalIcon} />
-              When one counts as known
+              Completion rules
             </Button>
           }
-          description="Each piece of work as its team's lead named it, and how far its people described it."
+          description="Workflows named by team leads, with items needing attention first."
           id="work"
-          title="The work"
+          title="Workflows"
           variant="group"
         />
         <div {...stylex.props(styles.part)}>
           {filtered ? (
             <div {...stylex.props(styles.filters)}>
+              <InputGroup style={styles.search}>
+                <InputGroupInput
+                  aria-label="Search workflows"
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                  }}
+                  placeholder="Search by name"
+                  type="search"
+                  value={query}
+                />
+                <InputGroupAddon>
+                  <Icon icon={SearchIcon} />
+                </InputGroupAddon>
+              </InputGroup>
               <ToggleGroup
-                aria-label="How far it is"
+                aria-label="Filter by status"
                 onValueChange={(value) => {
                   const [next] = value;
                   setStanding(STANDINGS.find((each) => each === next) ?? all);
@@ -604,35 +649,51 @@ export const OrgWorkflows = ({
                 ))}
               </ToggleGroup>
               {teams.length > 2 ? (
-                <NativeSelect
-                  aria-label="Team"
-                  onChange={(event) => {
-                    setTeam(event.target.value);
-                  }}
-                  size="sm"
-                  style={styles.team}
-                  value={team}
-                >
-                  {teams.map((each) => (
-                    <NativeSelectOption key={each.value} value={each.value}>
-                      {each.label}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                <span {...stylex.props(styles.team)}>
+                  <Choice
+                    items={teams}
+                    label="Team"
+                    onValueChange={setTeam}
+                    size="sm"
+                    value={team}
+                  />
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+          {filtered ? (
+            <div {...stylex.props(styles.shown)}>
+              <span aria-live="polite">
+                <Text color="muted" size="sm">
+                  {`Showing ${of(shown.length, rows.length)} workflows`}
+                </Text>
+              </span>
+              {narrowed && shown.length > 0 ? (
+                <Button onClick={clear} size="sm" variant="ghost">
+                  Clear filters
+                </Button>
               ) : null}
             </div>
           ) : null}
           {shown.length === 0 ? (
             <Empty align="start" size="sm">
               <EmptyHeader>
-                <EmptyDescription>No workflow matches.</EmptyDescription>
+                <EmptyTitle>No matching workflows</EmptyTitle>
+                <EmptyDescription>
+                  Try a different name, status or team.
+                </EmptyDescription>
               </EmptyHeader>
+              <EmptyContent>
+                <Button onClick={clear} size="sm" variant="outline">
+                  Clear filters
+                </Button>
+              </EmptyContent>
             </Empty>
           ) : (
             // A piece of work opens nothing of its own yet: each row holds what Grasp can do for it.
             <ActionRows
               actions={workActions}
-              actionsHead="What Grasp can do"
+              actionsHead="Actions"
               columns={workColumns}
               label="Workflows"
               name={({ row }) => row.work.work.name}

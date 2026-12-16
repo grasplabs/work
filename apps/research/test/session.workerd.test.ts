@@ -19,6 +19,7 @@ import {
   post,
   success,
   claim,
+  selfChoice,
   providerResponse,
   resetLab,
   storedInterview,
@@ -26,6 +27,10 @@ import {
 } from "./interview.ts";
 import type { Browser } from "./interview.ts";
 
+const assignedChoice = {
+  action: "chooseInterview",
+  input: { role: "assigned", locale: "nl" },
+};
 const voiceAgreement = { action: "agreeVoiceProcessing", input: 1 };
 const labNotice = labNoticeFor(undefined, "benchmarked");
 const closeCall = async (browser: Browser) => {
@@ -74,20 +79,28 @@ const research = async () => {
   return result;
 };
 
-const mailbox = async (messageId = "test-message", audioAvailable = true) => {
+const mailbox = async (
+  messageId = "test-message",
+  missing?: "voice" | "audio" | "email"
+) => {
   const messages: string[] = [];
   await runInDurableObject(env.LAB.getByName("research"), (instance) => {
     Reflect.set(instance, "env", {
       ...env,
-      RESEARCH_AUDIO: audioAvailable ? env.RESEARCH_AUDIO : undefined,
+      RESEARCH_AUDIO: missing === "audio" ? undefined : env.RESEARCH_AUDIO,
+      LAB_ELEVENLABS_KEY:
+        missing === "voice" ? undefined : env.LAB_ELEVENLABS_KEY,
       LAB_TURNSTILE_SECRET: "test-secret",
       LAB_TURNSTILE_SITE_KEY: "test-site",
-      RESEARCH_MAIL: {
-        send: ({ text }: { text: string }) => {
-          messages.push(text);
-          return { messageId };
-        },
-      },
+      RESEARCH_MAIL:
+        missing === "email"
+          ? undefined
+          : {
+              send: ({ text }: { text: string }) => {
+                messages.push(text);
+                return { messageId };
+              },
+            },
     });
   });
   return messages;
@@ -142,11 +155,13 @@ const startRole = async (retentionDays = invite.retentionDays) => {
   }
   const browser = fromMessage(result.url);
   await success(await post(browser, "session", { token: browser.token }));
+  await success(await post(browser, "interview", assignedChoice));
   await success(
     await post(browser, "interview", {
       action: "participate",
       record: true,
       input: labNoticeFor(role, "benchmarked"),
+      training: true,
     })
   );
   return { role, browser };
@@ -242,11 +257,18 @@ const storedRecord = async ({ id }: Browser) =>
     storedInterview(ctx, id)
   );
 
-const setPreviousNotice = async ({ id }: Browser, notice: number) => {
+const setPreviousNotice = async (
+  { id }: Browser,
+  notice: number,
+  trainingAllowed = notice >= labNotice
+) => {
   await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
     const record = storedInterview(ctx, id);
     if (!record) {
       throw new Error("Missing interview");
+    }
+    if (record.configuration) {
+      record.configuration.trainingAllowed = trainingAllowed;
     }
     storeInterview(ctx, { ...record, notice });
   });
@@ -262,6 +284,7 @@ const agreed = async (notice = labNotice) => {
         action: "participate",
         record: true,
         input: labNotice,
+        training: true,
       })
     );
   }
@@ -287,11 +310,13 @@ const emailed = async (retentionDays: number) => {
   });
   const own = fromMessage(messages.at(-1));
   const claimed = await post(own, "session", { token: own.token });
+  await success(await post(own, "interview", selfChoice));
   await success(
     await post(own, "interview", {
       action: "participate",
       record: true,
       input: labNotice,
+      training: true,
     })
   );
   return { own, cookie: claimed.headers.get("set-cookie") ?? "" };
@@ -325,6 +350,226 @@ const enroll = async (input: unknown) =>
 
 describe("Grasp Research sessions", () => {
   beforeEach(resetLab);
+
+  it("keeps an existing unclaimed link's language and profile through consent", async () => {
+    const browser = await create();
+    await runInDurableObject(env.LAB.getByName("research"), (_, state) => {
+      const record = storedInterview(state, browser.id);
+      if (!record) {
+        throw new Error("Missing invitation");
+      }
+      record.awaitingChoice = undefined;
+      record.participantName = undefined;
+      record.invite = {
+        ...record.invite,
+        name: "Chris Lee",
+        locale: "es",
+        kind: "lead",
+      };
+      storeInterview(state, record);
+    });
+    const session = await success(
+      await post(browser, "session", { token: browser.token })
+    );
+    expect(session).toMatchObject({ locale: "es", participating: false });
+    expect(session).not.toHaveProperty("choice");
+    await refused(await post(browser, "interview", selfChoice));
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+        training: true,
+        record: true,
+      })
+    );
+    await expect(
+      success(await post(browser, "interview", { action: "open" }))
+    ).resolves.toMatchObject({ name: "Chris", kind: "lead" });
+  });
+
+  it("requires a claimed link and a valid choice before opening or agreeing", async () => {
+    const browser = await create();
+    await refused(await post(browser, "interview", selfChoice));
+    const session = await success(
+      await post(browser, "session", { token: browser.token })
+    );
+    expect(JSON.stringify(session)).not.toContain(invite.name);
+    await expect(manage({ action: "list" })).resolves.toMatchObject({
+      rows: [{ awaitingChoice: true, name: invite.name }],
+    });
+    await Promise.all(
+      [
+        { action: "open" },
+        {
+          action: "participate",
+          input: labNotice,
+          record: true,
+          training: true,
+        },
+        assignedChoice,
+        {
+          action: "chooseInterview",
+          input: { role: "self", locale: "fr", name: "Sam" },
+        },
+        {
+          action: "chooseInterview",
+          input: { role: "random", locale: "nl", name: "Injected" },
+        },
+      ].map(async (command) => {
+        await refused(await post(browser, "interview", command));
+      })
+    );
+    await success(await post(browser, "interview", { action: "delete" }));
+    await refused(await post(browser, "session", {}));
+  });
+
+  it("remembers a participant’s language choice when the private link reopens", async () => {
+    const browser = await create();
+    await success(await post(browser, "session", { token: browser.token }));
+    await success(await post(browser, "interview", selfChoice));
+    const reopened = await success(await post(browser, "session", {}));
+    expect(reopened).toMatchObject({
+      locale: selfChoice.input.locale,
+      languageChosen: true,
+    });
+    expect(reopened).not.toHaveProperty("choice");
+  });
+
+  it("uses the participant's own name and kind while keeping the staff label private", async () => {
+    const browser = await create();
+    await success(await post(browser, "session", { token: browser.token }));
+    const choose = {
+      action: "chooseInterview",
+      input: {
+        role: "self",
+        name: "Sam Lee",
+        kind: "lead",
+        team: "Service",
+        locale: "fr",
+      },
+    };
+    const chosen = await success(await post(browser, "interview", choose));
+    expect(chosen).toMatchObject({
+      locale: "fr",
+      participating: false,
+      recordingRequired: true,
+    });
+    expect(chosen).not.toHaveProperty("choice");
+    await expect(
+      success(await post(browser, "interview", { action: "open" }))
+    ).resolves.toMatchObject({
+      name: "Sam",
+      kind: "lead",
+      team: "Service",
+      company: "",
+    });
+    const detail = await readInterview(browser.id);
+    expect(detail).toMatchObject({
+      name: invite.name,
+      locale: "fr",
+      kind: "lead",
+      consentAt: null,
+    });
+    expect(detail).not.toHaveProperty("awaitingChoice");
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+        training: true,
+        record: true,
+      })
+    );
+    await refused(await post(browser, "interview", selfChoice));
+  });
+
+  it("offers current roles on private links while registration is closed and pins the selection", async () => {
+    const {
+      personas: [first, second],
+    } = await research();
+    if (!first || !second) {
+      throw new Error("Missing roles");
+    }
+    await expect(catalog()).resolves.toMatchObject({
+      registrationOpen: false,
+      personas: [],
+    });
+    const browser = await create();
+    const pending = await success(
+      await post(browser, "session", { token: browser.token })
+    );
+    const options = z
+      .object({
+        choice: z.object({ personas: z.array(z.object({ id: z.string() })) }),
+      })
+      .parse(pending);
+    expect(options.choice.personas).toContainEqual({ id: first.id });
+    const select = async (personaId: string) =>
+      await post(browser, "interview", {
+        action: "chooseInterview",
+        input: { role: "persona", locale: "de", personaId },
+      });
+    await manage({
+      action: "archivePersona",
+      id: first.id,
+      version: first.version,
+    });
+    await refused(await select(first.id));
+    const chosen = await success(await select(second.id));
+    expect(chosen).toMatchObject({
+      locale: "de",
+      persona: { id: second.id, version: second.version },
+    });
+    await manage({
+      action: "archivePersona",
+      id: second.id,
+      version: second.version,
+    });
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toStrictEqual(chosen);
+    await expect(readInterview(browser.id)).resolves.toMatchObject({
+      personaVersion: second,
+      configuration: { rubricRevision: "research-3", assignmentMode: "manual" },
+    });
+    await refused(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+        training: true,
+        record: true,
+      }),
+      "interview.notice_changed"
+    );
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNoticeFor(second, "benchmarked"),
+        training: true,
+        record: true,
+      })
+    );
+  });
+
+  it("commits exactly one random role and language across simultaneous tabs", async () => {
+    const browser = await create();
+    await success(await post(browser, "session", { token: browser.token }));
+    const random = async (locale: string) =>
+      await post(browser, "interview", {
+        action: "chooseInterview",
+        input: { role: "random", locale },
+      });
+    const [left, right] = await Promise.all([random("fr"), random("nl")]);
+    const chosen = await success(left.ok ? left : right);
+    expect(chosen).toHaveProperty("persona.variant");
+    await refused(left.ok ? right : left);
+    expect(chosen).toMatchObject({
+      locale: left.ok ? "fr" : "nl",
+    });
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toStrictEqual(chosen);
+    await refused(await post(browser, "interview", selfChoice));
+  });
 
   it("pins a private role across revisions and only discloses it to the claiming browser", async () => {
     const { personas } = await research();
@@ -366,15 +611,21 @@ describe("Grasp Research sessions", () => {
     await expect(
       success(await post(browser, "session", { token: browser.token }))
     ).resolves.toMatchObject({
+      choice: { personas: [] },
       persona: {
         ...original,
         factGuides: original.factGuides?.map(({ topic }) => ({ topic })),
         variant: "reserved",
       },
     });
-    await expect(post(browser, "results", {})).resolves.toMatchObject({
-      status: 409,
+    await refused(await post(browser, "interview", selfChoice));
+    await expect(
+      success(await post(browser, "interview", assignedChoice))
+    ).resolves.toMatchObject({
+      locale: "nl",
+      persona: { id, version, variant: "reserved", name: original.name },
     });
+    await refused(await post(browser, "results", {}));
   });
 
   it("requires the role review disclosure on new guided invitations", async () => {
@@ -399,6 +650,7 @@ describe("Grasp Research sessions", () => {
       await post(browser, "session", { token: browser.token })
     );
     expect(claimed).not.toHaveProperty("persona.factGuides.0.depth");
+    await success(await post(browser, "interview", assignedChoice));
     await expect(
       manage({ action: "read", id: issued.id })
     ).resolves.toMatchObject({
@@ -409,6 +661,7 @@ describe("Grasp Research sessions", () => {
         action: "participate",
         record: true,
         input: labNotice,
+        training: true,
       }),
       "interview.notice_changed"
     );
@@ -421,6 +674,7 @@ describe("Grasp Research sessions", () => {
         action: "participate",
         record: true,
         input: labNoticeFor(role, "benchmarked"),
+        training: true,
       })
     );
     await expect(
@@ -437,6 +691,7 @@ describe("Grasp Research sessions", () => {
       await post(browser, "interview", {
         action: "participate",
         input: labNotice,
+        training: true,
         record: true,
       })
     );
@@ -507,6 +762,7 @@ describe("Grasp Research sessions", () => {
         action: "participate",
         record: true,
         input: labNotice,
+        training: true,
       })
     );
     const finalClip = await closeCall(browser);
@@ -540,10 +796,28 @@ describe("Grasp Research sessions", () => {
   it("reports whether enrollment is configured without returning verification keys", async () => {
     await expect(research()).resolves.toMatchObject({
       enrollmentConfigured: false,
+      invitationSetup: { voice: true, audio: true, email: false },
+    });
+    await runInDurableObject(env.LAB.getByName("research"), (instance) => {
+      Reflect.set(instance, "env", {
+        ...env,
+        LAB_ELEVENLABS_KEY: undefined,
+        RESEARCH_MAIL: { send: () => ({ messageId: "test-message" }) },
+      });
+    });
+    await expect(research()).resolves.toMatchObject({
+      enrollmentConfigured: false,
+      invitationSetup: { voice: false, audio: true, email: true },
     });
     await mailbox();
     await expect(research()).resolves.toMatchObject({
       enrollmentConfigured: true,
+      invitationSetup: {
+        voice: true,
+        audio: true,
+        email: true,
+        verification: true,
+      },
     });
     expect(JSON.stringify(await research())).not.toContain("test-secret");
   });
@@ -597,7 +871,7 @@ describe("Grasp Research sessions", () => {
   });
 
   it("closes registration without recording storage even when verification and mail are configured", async () => {
-    await mailbox(undefined, false);
+    await mailbox(undefined, "audio");
     const { settings } = await research();
     await manage({
       action: "settings",
@@ -616,6 +890,7 @@ describe("Grasp Research sessions", () => {
     };
     await expect(research()).resolves.toMatchObject({
       enrollmentConfigured: false,
+      invitationSetup: { voice: true, audio: false, email: true },
     });
     await expect(catalog()).resolves.toMatchObject({
       registrationOpen: false,
@@ -722,6 +997,8 @@ describe("Grasp Research sessions", () => {
       await expect(
         success(await post(browser, "session", { token: browser.token }))
       ).resolves.toMatchObject({
+        languageChosen: true,
+        locale: request.locale,
         persona: {
           ...role,
           factGuides: role.factGuides?.map(({ topic }) => ({ topic })),
@@ -732,6 +1009,7 @@ describe("Grasp Research sessions", () => {
       ).resolves.toMatchObject({
         interview: { delivery: "sent", returning: false, email: request.email },
       });
+      await refused(await post(browser, "interview", assignedChoice));
     } finally {
       verify.mockRestore();
     }
@@ -786,7 +1064,7 @@ describe("Grasp Research sessions", () => {
     }
   });
 
-  it("keeps a failed delivery private and counts repeats toward the daily limit", async () => {
+  it("keeps an unconfirmed delivery private and counts repeats toward the daily limit", async () => {
     const messages = await mailbox("");
     const { settings } = await research();
     await manage({
@@ -821,11 +1099,23 @@ describe("Grasp Research sessions", () => {
       ]);
       expect(messages).toHaveLength(1);
       await expect(manage({ action: "list" })).resolves.toMatchObject({
-        rows: [{ delivery: "failed" }],
+        rows: [{ delivery: "unconfirmed" }],
       });
     } finally {
       verify.mockRestore();
     }
+  });
+
+  it("sends staff invitations in English without the private label", async () => {
+    const messages = await mailbox();
+    await manage({
+      action: "email",
+      invite,
+      emails: ["test@example.com"],
+      message: "",
+    });
+    expect(messages[0]).toContain("Use your personal link");
+    expect(messages[0]).not.toContain(invite.name);
   });
 
   it("rotates mailed links before claim and counts returning addresses only while retained", async () => {
@@ -840,6 +1130,7 @@ describe("Grasp Research sessions", () => {
         message: "Welcome",
       };
       await manage(command);
+
       const first = fromMessage(messages[0]);
       const resend = { action: "resend" as const, id: first.id };
       await expect(manage(resend)).resolves.toMatchObject({ type: "error" });
@@ -865,6 +1156,204 @@ describe("Grasp Research sessions", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("keeps only the new link usable when a resend's acknowledgement is lost", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const messages: string[] = [];
+      await runInDurableObject(env.LAB.getByName("research"), (instance) => {
+        Reflect.set(instance, "env", {
+          ...env,
+          RESEARCH_MAIL: {
+            send: ({ text }: { text: string }) => {
+              messages.push(text);
+              if (messages.length > 1) {
+                throw new Error("connection reset");
+              }
+              return { messageId: "accepted" };
+            },
+          },
+        });
+      });
+      await manage({
+        action: "email",
+        invite,
+        emails: ["one@example.com"],
+        message: "",
+      });
+      const first = fromMessage(messages[0]);
+      vi.setSystemTime(Date.now() + 900_000);
+      await expect(
+        manage({ action: "resend", id: first.id })
+      ).resolves.toStrictEqual({ type: "unconfirmed" });
+      await expect(manage({ action: "list" })).resolves.toMatchObject({
+        rows: [{ id: first.id, delivery: "unconfirmed", status: "invited" }],
+      });
+      await refused(await post(first, "session", { token: first.token }));
+      const second = fromMessage(messages[1]);
+      await success(await post(second, "session", { token: second.token }));
+      await refused(await post(first, "session", { token: first.token }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a staff revocation final when an unconfirmed delivery returns", async () => {
+    const messages: string[] = [];
+    const underWay: unknown[] = [];
+    await runInDurableObject(env.LAB.getByName("research"), (instance) => {
+      Reflect.set(instance, "env", {
+        ...env,
+        RESEARCH_MAIL: {
+          send: async ({ text }: { text: string }) => {
+            messages.push(text);
+            const { id } = fromMessage(text);
+            const staff = "researcher@grasp.test";
+            underWay.push(
+              await instance.manage(staff, { action: "list" }),
+              await instance.manage(staff, { action: "read", id })
+            );
+            await instance.manage(staff, { action: "revoke", id });
+            throw new Error("connection reset");
+          },
+        },
+      });
+    });
+    await expect(
+      manage({
+        action: "email",
+        invite,
+        emails: ["one@example.com"],
+        message: "",
+      })
+    ).resolves.toStrictEqual({
+      type: "delivery",
+      sent: 0,
+      failed: 0,
+      failedAddresses: [],
+      unconfirmedAddresses: ["one@example.com"],
+      limited: [],
+      cooldown: [],
+    });
+    const browser = fromMessage(messages[0]);
+    expect(underWay).toMatchObject([
+      { rows: [{ id: browser.id, status: "invited", delivery: "pending" }] },
+      { interview: { status: "invited", delivery: "pending" } },
+    ]);
+    await refused(await post(browser, "session", { token: browser.token }));
+    await expect(
+      Promise.all([
+        manage({ action: "list" }),
+        manage({ action: "read", id: browser.id }),
+      ])
+    ).resolves.toMatchObject([
+      {
+        rows: [{ id: browser.id, status: "revoked", delivery: "unconfirmed" }],
+      },
+      { interview: { status: "revoked", delivery: "unconfirmed" } },
+    ]);
+    await expect(
+      manage({ action: "resend", id: browser.id })
+    ).resolves.toMatchObject({ type: "error" });
+    expect(messages).toHaveLength(1);
+  });
+
+  it.each(["revoke", "delete"] as const)(
+    "reports a resend as unavailable when staff %s the interview while it is under way",
+    async (action) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const messages = await mailbox();
+        await manage({
+          action: "email",
+          invite,
+          emails: ["one@example.com"],
+          message: "",
+        });
+        const first = fromMessage(messages[0]);
+        vi.setSystemTime(Date.now() + 900_000);
+        await runInDurableObject(env.LAB.getByName("research"), (instance) => {
+          Reflect.set(instance, "env", {
+            ...env,
+            RESEARCH_MAIL: {
+              send: async ({ text }: { text: string }) => {
+                messages.push(text);
+                await instance.manage("researcher@grasp.test", {
+                  action,
+                  id: first.id,
+                });
+                return { messageId: "accepted" };
+              },
+            },
+          });
+        });
+        await expect(
+          manage({ action: "resend", id: first.id })
+        ).resolves.toStrictEqual({
+          type: "error",
+          message: "This interview is no longer available.",
+        });
+        expect(messages).toHaveLength(2);
+        const second = fromMessage(messages[1]);
+        await refused(await post(second, "session", { token: second.token }));
+        await expect(manage({ action: "list" })).resolves.toMatchObject({
+          rows:
+            action === "revoke"
+              ? [{ id: first.id, status: "revoked", delivery: "unconfirmed" }]
+              : [],
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it("shows an invitation as unconfirmed once no running send can answer for it", async () => {
+    const messages: string[] = [];
+    await runInDurableObject(
+      env.LAB.getByName("research"),
+      (instance, state) => {
+        Reflect.set(instance, "env", {
+          ...env,
+          RESEARCH_MAIL: {
+            send: async ({ text }: { text: string }) => {
+              messages.push(text);
+              // Past the interview's write, as a real send would be.
+              await scheduler.wait(1);
+              state.abort("Simulated interruption while sending");
+            },
+          },
+        });
+      }
+    );
+    await expect(
+      manage({
+        action: "email",
+        invite,
+        emails: ["one@example.com"],
+        message: "",
+      })
+    ).rejects.toThrow("Simulated interruption while sending");
+    const { id } = fromMessage(messages[0]);
+    const unconfirmed = async () => {
+      await expect(manage({ action: "list" })).resolves.toMatchObject({
+        rows: [{ id, delivery: "unconfirmed" }],
+      });
+      await expect(manage({ action: "read", id })).resolves.toMatchObject({
+        interview: { delivery: "unconfirmed" },
+      });
+    };
+    await unconfirmed();
+    // As an older version stored a send under way, list row included.
+    await runInDurableObject(env.LAB.getByName("research"), (_, state) => {
+      const record = storedInterview(state, id);
+      if (!record) {
+        throw new Error("Missing interview");
+      }
+      storeInterview(state, { ...record, delivery: "pending" });
+    });
+    await unconfirmed();
   });
 
   it("keeps a staff deletion final when delivery completes later", async () => {
@@ -897,6 +1386,123 @@ describe("Grasp Research sessions", () => {
     await refused(await post(browser, "session", { token: browser.token }));
     await expect(manage({ action: "list" })).resolves.toMatchObject({
       rows: [],
+    });
+  });
+
+  it.each(["voice", "audio", "email"] as const)(
+    "preserves links and the last send when %s is unavailable",
+    async (missing) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const messages = await mailbox();
+        const { settings } = await research();
+        await manage({
+          action: "settings",
+          expected: settings,
+          settings: { ...settings, dailyLimit: 2 },
+        });
+        const batch = {
+          action: "email" as const,
+          invite,
+          emails: ["one@example.com"],
+          message: "",
+        };
+        await manage(batch);
+        const first = fromMessage(messages[0]);
+        vi.setSystemTime(Date.now() + 900_000);
+        const blocked = await mailbox(undefined, missing);
+        const next = { ...batch, emails: ["two@example.com"] };
+        expect([
+          await manage({ action: "resend", id: first.id }),
+          await manage(next),
+        ]).toMatchObject([{ type: "error" }, { type: "error" }]);
+        await expect(manage({ action: "list" })).resolves.toMatchObject({
+          rows: [{ id: first.id, delivery: "sent" }],
+        });
+        await expect(
+          manage({ action: "create", invite })
+        ).resolves.toMatchObject({
+          type: missing === "email" ? "created" : "error",
+        });
+        expect(blocked).toHaveLength(0);
+        await mailbox();
+        await success(await post(first, "session", { token: first.token }));
+        await expect(manage(next)).resolves.toMatchObject({ sent: 1 });
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it("sends a single staff invitation per address even when casing differs", async () => {
+    const messages = await mailbox();
+    await expect(
+      manage({
+        action: "email",
+        invite,
+        emails: ["One@example.com", "one@example.com"],
+        message: "",
+      })
+    ).resolves.toMatchObject({
+      type: "delivery",
+      sent: 1,
+      cooldown: [],
+      limited: [],
+    });
+    expect(messages).toHaveLength(1);
+  });
+
+  it("distinguishes unconfirmed mail from addresses skipped without an invitation", async () => {
+    await runInDurableObject(env.LAB.getByName("research"), (instance) => {
+      Reflect.set(instance, "env", {
+        ...env,
+        RESEARCH_MAIL: {
+          send: ({ to }: { to: string }) => {
+            if (to === "one@example.com") {
+              throw new Error("connection reset");
+            }
+            return to === "two@example.com"
+              ? { messageId: "" }
+              : { messageId: "accepted" };
+          },
+        },
+      });
+    });
+    const attempt = {
+      action: "email" as const,
+      invite,
+      emails: ["one@example.com", "two@example.com", "three@example.com"],
+      message: "",
+    };
+    await expect(manage(attempt)).resolves.toStrictEqual({
+      type: "delivery",
+      sent: 1,
+      failed: 0,
+      failedAddresses: [],
+      unconfirmedAddresses: ["one@example.com", "two@example.com"],
+      limited: [],
+      cooldown: [],
+    });
+    await expect(manage(attempt)).resolves.toStrictEqual({
+      type: "delivery",
+      sent: 0,
+      failed: 0,
+      failedAddresses: [],
+      unconfirmedAddresses: [],
+      limited: [],
+      cooldown: attempt.emails,
+    });
+    const { rows } = z
+      .object({
+        rows: z.array(z.object({ email: z.string(), delivery: z.string() })),
+      })
+      .parse(await manage({ action: "list" }));
+    expect(
+      Object.fromEntries(rows.map(({ email, delivery }) => [email, delivery]))
+    ).toStrictEqual({
+      "one@example.com": "unconfirmed",
+      "two@example.com": "unconfirmed",
+      "three@example.com": "sent",
     });
   });
 
@@ -948,7 +1554,11 @@ describe("Grasp Research sessions", () => {
     await expect(manage({ ...next, invite })).resolves.toStrictEqual({
       type: "delivery",
       sent: 1,
-      failed: 1,
+      failed: 0,
+      failedAddresses: [],
+      unconfirmedAddresses: [],
+      limited: ["three@example.com"],
+      cooldown: [],
     });
     expect(messages).toHaveLength(2);
   });
@@ -979,7 +1589,11 @@ describe("Grasp Research sessions", () => {
     await expect(manage(batch)).resolves.toStrictEqual({
       type: "delivery",
       sent: 1,
-      failed: 1,
+      failed: 0,
+      failedAddresses: [],
+      unconfirmedAddresses: [],
+      limited: ["two@example.com"],
+      cooldown: [],
     });
     expect(messages).toHaveLength(1);
     await expect(manage({ action: "list" })).resolves.toMatchObject({
@@ -1249,6 +1863,7 @@ describe("Grasp Research sessions", () => {
         action: "participate",
         record: true,
         input: labNotice,
+        training: true,
       })
     );
     const { settings } = await research();
@@ -1327,15 +1942,29 @@ describe("Grasp Research sessions", () => {
     const metadata = z
       .strictObject({
         locale: z.string(),
+        choice: z.strictObject({
+          personas: z
+            .array(
+              z.strictObject({
+                id: z.uuid(),
+                version: z.number(),
+                title: z.string(),
+                name: z.string(),
+                company: z.string(),
+              })
+            )
+            .min(1),
+        }),
         expiresAt: z.number(),
         participating: z.literal(false),
         recordingAvailable: z.literal(true),
         recordingRequired: z.literal(true),
         recordingConsent: z.literal(false),
+        trainingAllowed: z.literal(false),
         recorded: z.literal(false),
       })
       .parse(session);
-    expect(metadata.locale).toBe(invite.locale);
+    expect(metadata.locale).toBe("en");
     await refused(left.ok ? right : left);
     await expect(
       success(await post(winner, "session", {}))
@@ -1377,6 +2006,7 @@ describe("Grasp Research sessions", () => {
         manage({ action: "read", id: browser.id })
       ).resolves.toMatchObject({ interview: { status: "invited" } });
       await success(await post(browser, "session", credentials));
+      await success(await post(browser, "interview", selfChoice));
       await refused(
         await post(browser, "interview", { action: "withdraw" }, source)
       );
@@ -1446,6 +2076,7 @@ describe("Grasp Research sessions", () => {
           action: "participate",
           record: true,
           input: labNotice,
+          training: true,
         })
       )
     ).resolves.toMatchObject({ notice: labNotice });
@@ -1472,6 +2103,239 @@ describe("Grasp Research sessions", () => {
     });
   });
 
+  it("expires even an opened invitation at its shorter retention deadline", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const deadline = Date.now() + 7 * day;
+      const browser = await claim();
+      await expect(
+        success(await post(browser, "session", {}))
+      ).resolves.toMatchObject({ expiresAt: deadline });
+      vi.setSystemTime(deadline);
+      await refused(
+        await post(browser, "interview", {
+          action: "participate",
+          input: labNotice,
+          training: true,
+          record: true,
+        })
+      );
+      await refused(await post(browser, "session", {}));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    { record: true },
+    { record: true, training: false },
+    { record: false, training: true },
+    { record: true, training: true, input: 14 },
+  ])(
+    "requires the current recording and training agreement before joining: %j",
+    async (permissions) => {
+      const browser = await claim();
+      const before = await storedRecord(browser);
+      await refused(
+        await post(browser, "interview", {
+          action: "participate",
+          input: labNotice,
+          ...permissions,
+        }),
+        "interview.notice_changed"
+      );
+      await expect(storedRecord(browser)).resolves.toStrictEqual(before);
+      await success(
+        await post(browser, "interview", {
+          action: "participate",
+          input: labNotice,
+          record: true,
+          training: true,
+        })
+      );
+    }
+  );
+
+  it.each([14, 15])(
+    "keeps an explicit training opt-in under notice %i until withdrawn",
+    async (notice) => {
+      const browser = await agreed(notice);
+      await setPreviousNotice(browser, notice, true);
+      await expect(
+        success(await post(browser, "session", {}))
+      ).resolves.toMatchObject({
+        participating: true,
+        trainingAllowed: true,
+      });
+      await success(
+        await post(browser, "interview", { action: "withdrawTraining" })
+      );
+      await expect(
+        success(await post(browser, "session", {}))
+      ).resolves.toMatchObject({
+        participating: true,
+        trainingAllowed: false,
+        recordingConsent: true,
+      });
+    }
+  );
+
+  it("stores an explicit training choice on a guided interview", async () => {
+    const { browser } = await startRole(1825);
+    await expect(storedRecord(browser)).resolves.toMatchObject({
+      notice: 17,
+      configuration: { trainingAllowed: true },
+    });
+  });
+
+  it("preserves an earlier agreement's actual deadline on resume", async () => {
+    const browser = await agreed(12);
+    const expiresAt = Date.now() + 2 * day;
+    await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
+      const record = storedInterview(ctx, browser.id);
+      if (!record) {
+        throw new Error("Missing interview");
+      }
+      storeInterview(ctx, { ...record, expiresAt });
+    });
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: 12,
+        record: true,
+      })
+    );
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({
+      expiresAt,
+      trainingAllowed: false,
+    });
+  });
+
+  it("keeps a call and its recording when training permission is withdrawn", async () => {
+    const browser = await claim();
+    const optIn = {
+      action: "participate",
+      input: labNotice,
+      record: true,
+      training: true,
+    };
+    const withdraw = { action: "withdrawTraining" };
+    await refused(
+      await post(browser, "interview", withdraw),
+      "interview.not_participating"
+    );
+    await refused(
+      await post(browser, "interview", { ...optIn, record: false }),
+      "interview.notice_changed"
+    );
+    await refused(
+      await post(browser, "interview", { ...optIn, training: "yes" }),
+      "interview.invalid"
+    );
+    await success(await post(browser, "interview", optIn));
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({ trainingAllowed: true });
+    await refused(
+      await post(browser, "interview", { ...optIn, training: false }),
+      "interview.notice_changed"
+    );
+    await refused(
+      await post({ ...browser, cookie: "" }, "interview", withdraw)
+    );
+    const pass = await join(browser);
+    await expect(
+      upload({ ...browser, pass, at: Date.now(), clip: crypto.randomUUID() })
+    ).resolves.toBe(204);
+    expect([
+      await success(await post(browser, "interview", withdraw)),
+      await success(await post(browser, "interview", withdraw)),
+    ]).toStrictEqual([null, null]);
+    await refused(
+      await post(browser, "interview", optIn),
+      "interview.notice_changed"
+    );
+    await success(
+      await post(browser, "interview", { action: "renewVoice", input: pass })
+    );
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({
+      participating: true,
+      recordingConsent: true,
+      recorded: true,
+      trainingAllowed: false,
+    });
+    await expect(
+      manage({ action: "read", id: browser.id })
+    ).resolves.toMatchObject({
+      interview: {
+        configuration: { trainingAllowed: false },
+        recording: { clips: [{}] },
+      },
+    });
+  });
+
+  it("never adds training permission from another tab after agreement", async () => {
+    const browser = await agreed(14);
+    await refused(
+      await post(browser, "interview", {
+        action: "participate",
+        input: 14,
+        record: true,
+        training: true,
+      }),
+      "interview.notice_changed"
+    );
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({ trainingAllowed: false });
+  });
+
+  it.each(["removeRecording", "revoke", "withdraw", "delete"])(
+    "ends training permission on %s",
+    async (action) => {
+      const browser = await claim();
+      const optIn = {
+        action: "participate",
+        input: labNotice,
+        record: true,
+        training: true,
+      };
+      await success(await post(browser, "interview", optIn));
+      await (action === "revoke"
+        ? manage({ action, id: browser.id })
+        : success(await post(browser, "interview", { action })));
+      await refused(await post(browser, "interview", optIn));
+      const record = await storedRecord(browser);
+      expect(record?.configuration?.trainingAllowed).toBe(
+        action === "withdraw" || action === "delete" ? undefined : false
+      );
+    }
+  );
+
+  it.each([12, 13, 14, 15])(
+    "keeps notice %i valid for US voice without a new agreement",
+    async (notice) => {
+      const browser = await agreed(notice);
+      await expect(
+        success(await post(browser, "session", {}))
+      ).resolves.not.toHaveProperty("needsVoiceConsent");
+      await closeCall(browser);
+      await refused(
+        await post(browser, "interview", {
+          action: "participate",
+          input: notice + 2,
+          record: true,
+          training: true,
+        }),
+        "interview.notice_changed"
+      );
+    }
+  );
+
   it("retains a consented interview for up to five years and drops unused invites after 30 days", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
@@ -1484,19 +2348,21 @@ describe("Grasp Research sessions", () => {
       const claimed = await post(browser, "session", { token: browser.token });
       expect(claimed.headers.get("set-cookie")).toContain("Max-Age=34560000");
       const unconsented: unknown = await success(claimed);
+      await success(await post(browser, "interview", selfChoice));
       await success(
         await post(browser, "interview", {
           action: "participate",
           record: true,
           input: labNotice,
+          training: true,
         })
       );
       const consented: unknown = await success(
         await post(browser, "session", {})
       );
-      // Until the participant agrees, the interview ends with its invitation.
+      // The agreement shows the same deadline before and after acceptance.
       expect([unconsented, consented]).toMatchObject([
-        { expiresAt: now + 30 * day },
+        { expiresAt: now + 1825 * day },
         { expiresAt: now + 1825 * day },
       ]);
       vi.setSystemTime(now + 30 * day);
@@ -1506,6 +2372,7 @@ describe("Grasp Research sessions", () => {
           action: "participate",
           record: true,
           input: labNotice,
+          training: true,
         })
       );
       await expect(
@@ -1557,11 +2424,13 @@ describe("Grasp Research sessions", () => {
       });
       const own = fromMessage(messages[0]);
       await success(await post(own, "session", { token: own.token }));
+      await success(await post(own, "interview", selfChoice));
       await success(
         await post(own, "interview", {
           action: "participate",
           record: true,
           input: labNotice,
+          training: true,
         })
       );
       await recordCall(own);
@@ -1772,7 +2641,7 @@ describe("Grasp Research sessions", () => {
     expect(benchmarks).toStrictEqual([
       {
         version: invite.version,
-        locale: invite.locale,
+        locale: selfChoice.input.locale,
         kind: "own",
         persona: interview.persona,
         personaName: "Robin Day",
@@ -1866,7 +2735,7 @@ describe("Grasp Research sessions", () => {
       await refused(
         await post(browser, "interview", {
           ...participation,
-          input: notice % 2 === 1 ? 13 : 12,
+          input: notice % 2 === 1 ? 17 : 16,
         }),
         "interview.notice_changed"
       );
@@ -1902,10 +2771,26 @@ describe("Grasp Research sessions", () => {
     }
   );
 
-  it.each([6, 7, 8, 9, 10, 11])(
+  it.each([6, 7, 8, 9, 10, 11, 12, 13, 14, 15])(
     "preserves recording and statistics terms on completion under notice %i",
     async (notice) => {
       const browser = await agreed(notice);
+      await success(await post(browser, "interview", voiceAgreement));
+      await refused(
+        await post(browser, "interview", {
+          action: "participate",
+          input: notice,
+          record: true,
+          training: true,
+        }),
+        "interview.notice_changed"
+      );
+      await expect(
+        success(await post(browser, "session", {}))
+      ).resolves.toMatchObject({
+        participating: true,
+        trainingAllowed: false,
+      });
       await complete(browser);
       await expect(readInterview(browser.id)).resolves.toMatchObject({
         status: "completed",
@@ -2003,7 +2888,8 @@ describe("Grasp Research sessions", () => {
     await success(
       await post(browser, "interview", {
         action: "participate",
-        input: 12,
+        input: labNotice,
+        training: true,
         record: true,
       })
     );
@@ -2024,6 +2910,7 @@ describe("Grasp Research sessions", () => {
           action: "participate",
           record: true,
           input: labNotice,
+          training: true,
         })
       );
       await recordCall(browser);
@@ -2065,6 +2952,7 @@ describe("Grasp Research sessions", () => {
         action: "participate",
         record: true,
         input: labNotice,
+        training: true,
       })
     );
     await expect(
@@ -2118,6 +3006,7 @@ describe("Grasp Research sessions", () => {
           action: "participate",
           record: true,
           input: labNotice,
+          training: true,
         })
       );
       await recordCall(browser);
@@ -2168,6 +3057,7 @@ describe("Grasp Research sessions", () => {
         action: "participate",
         record: true,
         input: labNotice,
+        training: true,
       })
     );
     const cancel = vi.fn<() => void>();
@@ -2201,6 +3091,7 @@ describe("Grasp Research sessions", () => {
         action: "participate",
         record: true,
         input: labNotice,
+        training: true,
       })
     );
     await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
@@ -2229,6 +3120,7 @@ describe("Grasp Research sessions", () => {
         action: "participate",
         record: true,
         input: labNotice,
+        training: true,
       })
     );
     const speech = await post(browser, "speech", line);
@@ -2258,6 +3150,7 @@ describe("Grasp Research sessions", () => {
         action: "participate",
         record: true,
         input: labNotice,
+        training: true,
       })
     );
     await success(
@@ -2320,7 +3213,7 @@ describe("Grasp Research sessions", () => {
     const browser = await claim();
     const { id, token } = browser;
     await manage({ action: "revoke", id });
-    const closed = { locale: invite.locale, revoked: true };
+    const closed = { locale: selfChoice.input.locale, revoked: true };
     await expect(
       success(await post(browser, "session", { token }))
     ).resolves.toStrictEqual(closed);
@@ -2391,6 +3284,7 @@ describe("Grasp Research sessions", () => {
           action: "participate",
           record: true,
           input: labNotice,
+          training: true,
         })
       );
       await success(
@@ -2428,7 +3322,10 @@ describe("Grasp Research sessions", () => {
       // nothing more; another browser, even with the token, gets nothing.
       await expect(
         success(await post(browser, "session", {}))
-      ).resolves.toStrictEqual({ locale: invite.locale, revoked: true });
+      ).resolves.toStrictEqual({
+        locale: selfChoice.input.locale,
+        revoked: true,
+      });
       await refused(
         await post(
           { ...browser, cookie: `__Host-lab=${randomToken()}` },

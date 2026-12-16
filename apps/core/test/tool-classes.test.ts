@@ -9,6 +9,7 @@ import {
   expect,
   it,
   onTestFinished,
+  vi,
 } from "vite-plus/test";
 import { z } from "zod";
 
@@ -55,9 +56,14 @@ type Admin = Awaited<ReturnType<typeof signedInApi>>;
 
 /**
  * A shared Microsoft 365 mailbox, as an admin connects it: granted
- * `granted`, if given, or what the consent asked for.
+ * `granted`, if given, or what the consent asked for, its callback
+ * answered by core with `coreEnv`.
  */
-const connectShared = async (admin: Admin, granted?: string) => {
+const connectShared = async (
+  admin: Admin,
+  granted?: string,
+  coreEnv: Env = env
+) => {
   const subject = `team-${crypto.randomUUID()}`;
   const { url } = await admin.api.connections.start({
     provider: "microsoft",
@@ -68,9 +74,11 @@ const connectShared = async (admin: Admin, granted?: string) => {
     code: consentCode(authorization, acmeTenant, subject, granted),
     state: authorization.searchParams.get("state") ?? "",
   });
-  await routed(`/api/connections/callback?${query.toString()}`, {
-    headers: { cookie: admin.session },
-  });
+  await routed(
+    `/api/connections/callback?${query.toString()}`,
+    { headers: { cookie: admin.session } },
+    coreEnv
+  );
   const mailbox = `${subject}@acme.test`;
   const listed = await admin.api.connections.list();
   const connection = listed.find(({ accountName }) => accountName === mailbox);
@@ -82,6 +90,28 @@ const connectShared = async (admin: Admin, granted?: string) => {
   await chooseAudience(admin.api, connection.id, { kind: "everyone" });
   return { id: connection.id, mailbox };
 };
+
+/**
+ * Core's env, with `act` run as core asks connect to finish a connection:
+ * once core read the classes it sends, before connect stores it.
+ */
+const whileConnecting = (act: () => Promise<void>): Env => ({
+  ...env,
+  CONNECT: new Proxy(env.CONNECT, {
+    get: (target, name): unknown => {
+      const value: unknown = Reflect.get(target, name);
+      if (name === "finishConnection" && typeof value === "function") {
+        return async (...args: unknown[]): Promise<unknown> => {
+          await act();
+          return await Reflect.apply(value, target, args);
+        };
+      }
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  }),
+});
 
 /**
  * A grant that holds the defaults' rights (a consent short of them isn't
@@ -573,11 +603,16 @@ describe("the classes a company turned on", setUpTime, () => {
     });
     const readOfSend = await choose(admin, id, "users.sendMail", "read");
     const byMember = await choose(member, id, "users.messages.list", "read");
-    const tools = await admin.api.connections.connectionToolChoices(id);
+    const { list, never, tools } =
+      await admin.api.connections.connectionToolChoices(id);
 
     expect({
       readOfSend,
       member: byMember,
+      // As connect answers them: a suite's list comes with its release,
+      // and Microsoft 365's declares no tool Grasp never runs.
+      list,
+      never,
       shown: tools
         .filter(({ name }) =>
           ["users.messages.list", "users.sendMail"].includes(name)
@@ -586,8 +621,11 @@ describe("the classes a company turned on", setUpTime, () => {
     }).toStrictEqual({
       readOfSend: "connection.tool_not_read_only",
       member: "role.forbidden",
+      list: "read",
+      never: 0,
+      // Connecting started its own mailbox's list allowed (Read own's).
       shown: [
-        { name: "users.messages.list", readOnly: true, choice: null },
+        { name: "users.messages.list", readOnly: true, choice: "read" },
         { name: "users.sendMail", readOnly: false, choice: null },
       ],
     });
@@ -657,7 +695,7 @@ describe("the classes a company turned on", setUpTime, () => {
     );
     await chat.ask("What's in my inbox?");
     const [result] = await codeResults(chat.stub, chat.chat.id);
-    const listed = await admin.api.connections.suiteTools("google");
+    const { tools: listed } = await admin.api.connections.suiteTools("google");
 
     expect({
       chosen,
@@ -681,42 +719,161 @@ describe("the classes a company turned on", setUpTime, () => {
     );
   });
 
-  it("allow a suite connection's reads in one go, but those whose class is off for everyone", async () => {
+  it("start a shared suite connection with its reads allowed but those whose class is off for everyone, write none when a class is turned on later, and allow those in one go then", async () => {
     const admin = await signedInApi(idp, "admin");
     const { id } = await connectShared(admin, everyRightGrant);
-
+    const toolsNow = async () => {
+      const { tools } = await admin.api.connections.connectionToolChoices(id);
+      const toolOf = (name: string) => tools.find((tool) => tool.name === name);
+      return {
+        list: toolOf("users.messages.list")?.choice,
+        drive: toolOf("drives.items.children.list")?.choice,
+        driveOff: toolOf("drives.items.children.list")?.classOff,
+        teams: toolOf("me.chats.list")?.choice,
+        send: toolOf("users.sendMail")?.choice,
+      };
+    };
+    const connected = await toolsNow();
+    await admin.api.connections.setToolClass("read-company", {
+      who: "everyone",
+    });
+    const turnedOn = await toolsNow();
     const { allowed } = await admin.api.connections.allowReadTools(id);
-    const tools = await admin.api.connections.connectionToolChoices(id);
-    const toolOf = (name: string) => tools.find((tool) => tool.name === name);
-    const choiceOf = (name: string) => toolOf(name)?.choice;
 
     expect({
+      connected,
+      turnedOn,
       some: allowed > 0,
-      // What it leaves out is said, by the class that is off.
-      off: {
-        list: toolOf("users.messages.list")?.classOff,
-        drive: toolOf("drives.items.children.list")?.classOff,
-        teams: toolOf("me.chats.list")?.classOff,
-      },
-      // Its own mailbox's list is Read own's, on by default.
-      list: choiceOf("users.messages.list"),
-      // Read the company's and Read others' words are off: never asked.
-      drive: choiceOf("drives.items.children.list"),
-      teams: choiceOf("me.chats.list"),
-      // A change is never allowed this way.
-      send: choiceOf("users.sendMail"),
+      allowedThen: await toolsNow(),
     }).toStrictEqual({
-      some: true,
-      off: {
-        list: undefined,
-        drive: "read-company",
-        teams: "read-others",
+      // Its own mailbox's list is Read own's, on by default; Read the
+      // company's and Read others' words are off: never started allowed,
+      // and a change never is.
+      connected: {
+        list: "read",
+        drive: null,
+        driveOff: "read-company",
+        teams: null,
+        send: null,
       },
-      list: "read",
-      drive: null,
-      teams: null,
-      send: null,
+      // Turned on, it can be allowed, and nothing allowed it.
+      turnedOn: {
+        list: "read",
+        drive: null,
+        driveOff: undefined,
+        teams: null,
+        send: null,
+      },
+      some: true,
+      allowedThen: {
+        list: "read",
+        drive: "read",
+        driveOff: undefined,
+        teams: null,
+        send: null,
+      },
     });
+  });
+
+  it("take back the reads a connection started with of a class turned off while connect stored it, keeping the other classes' reads and an earlier connection's, so turning it on again allows none", async () => {
+    const admin = await signedInApi(idp, "admin");
+    await admin.api.connections.setToolClass("read-company", {
+      who: "everyone",
+    });
+    const earlier = await connectShared(admin, everyRightGrant);
+    const after = await logHead();
+    const made = await connectShared(
+      admin,
+      everyRightGrant,
+      whileConnecting(async () => {
+        await admin.api.connections.setToolClass("read-company", {
+          who: "nobody",
+        });
+      })
+    );
+    await admin.api.connections.setToolClass("read-company", {
+      who: "everyone",
+    });
+    const readsOf = async (id: string) => {
+      const { tools } = await admin.api.connections.connectionToolChoices(id);
+      return tools
+        .filter(({ choice }) => choice === "read")
+        .map(({ name }) => name);
+    };
+    const reads = {
+      made: await readsOf(made.id),
+      earlier: await readsOf(earlier.id),
+    };
+    const events = await eventsAfter(after);
+    const counted = (action: string, key: string) =>
+      events
+        .filter(
+          ({ action: each, target, detail }) =>
+            each === action &&
+            target?.id === made.id &&
+            detail.outcome === "ok" &&
+            detail[key] !== undefined
+        )
+        .map(({ actor, detail }) => ({
+          actor: actor.type,
+          [key]: detail[key],
+        }));
+    const withdrawn = reads.earlier.filter(
+      (tool) => !reads.made.includes(tool)
+    );
+
+    expect({
+      list: reads.made.includes("users.messages.list"),
+      drive: {
+        made: reads.made.includes("drives.items.children.list"),
+        earlier: reads.earlier.includes("drives.items.children.list"),
+      },
+      // Exactly Read the company's: what the earlier one has and it hasn't.
+      withdrawnClasses: [
+        ...new Set(withdrawn.map((tool) => checkedClassOf("microsoft", tool))),
+      ],
+      connected: counted("connection.connect", "readsAllowed"),
+      tookBack: counted("connection.tool.chosen", "withdrawn"),
+    }).toStrictEqual({
+      // Read own's, unchanged, stays.
+      list: true,
+      drive: { made: false, earlier: true },
+      withdrawnClasses: ["read-company"],
+      // The connect event counts what it wrote; the system's event what it
+      // took back: what is left is the one less the other.
+      connected: [
+        { actor: "person", readsAllowed: reads.made.length + withdrawn.length },
+      ],
+      tookBack: [{ actor: "system", withdrawn: withdrawn.length }],
+    });
+  });
+
+  it("take back a class's reads when it was turned off and on again while connect stored the connection, all within one millisecond", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const turn = async (who: "everyone" | "nobody"): Promise<void> => {
+      await admin.api.connections.setToolClass("read-company", { who });
+    };
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    await turn("everyone");
+    const { id } = await connectShared(
+      admin,
+      everyRightGrant,
+      whileConnecting(async () => {
+        await turn("nobody");
+        await turn("everyone");
+      })
+    );
+    const { tools } = await admin.api.connections.connectionToolChoices(id);
+    const choiceOf = (name: string) =>
+      tools.find((tool) => tool.name === name)?.choice;
+
+    expect({
+      list: choiceOf("users.messages.list"),
+      drive: choiceOf("drives.items.children.list"),
+    }).toStrictEqual({ list: "read", drive: null });
   });
 
   it("keep Read others' words off by default, so the agent's read of Teams chats can't be allowed and is refused in core", async () => {

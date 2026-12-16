@@ -27,16 +27,16 @@ export const topicWords: Record<LogTopic, string> = {
 
 /** Who did it, as the log's filter and its chart name them. */
 export const actorWords: Record<LogActor, string> = {
-  grasp: "Grasp, by hand",
-  company: "The company",
-  person: "Someone in their interview",
-  itself: "Grasp, by itself",
+  grasp: "Grasp staff",
+  company: "Organization",
+  person: "Interview participant",
+  itself: "Grasp automation",
 };
 
 /** Each agreement by its name. */
 const paperWords: Record<keyof Agreed, string> = {
-  processing: "Agreement on handling data",
-  assessment: "The company’s look at the risks to its people",
+  processing: "Data processing agreement",
+  assessment: "Risk assessment",
   council: "Works council",
 };
 
@@ -86,11 +86,10 @@ const happenedIn = (event: LogEvent): string => {
       return "The first conversation with the sponsor.";
     }
     case "told": {
-      return `The company told its team. ${counted(event.leads, "team lead", "team leads")} got a link.`;
+      return `The organization notified its team. ${counted(event.leads, "team lead", "team leads")} got a link.`;
     }
     case "lead": {
-      const links = event.links === 1 ? "link" : "links";
-      return `${event.lead} talked, and ${event.team.name} got its ${links}: ${counted(event.links, "colleague", "colleagues")}.`;
+      return `${event.lead} completed the team lead interview. ${event.team.name} received ${counted(event.links, "invitation", "invitations")}.`;
     }
     case "reminded": {
       const people = `${counted(event.count, "person", "people")} got the one reminder`;
@@ -107,7 +106,7 @@ const happenedIn = (event: LogEvent): string => {
         .join(" ");
     }
     case "go": {
-      return "Grasp gave its go: the company can come in.";
+      return "Grasp approved workspace access.";
     }
     case "closed": {
       return `The link closed. ${event.talked} of ${event.people} talked.`;

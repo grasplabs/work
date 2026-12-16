@@ -11,7 +11,7 @@ import {
   rolloutNeeds,
 } from "./views.ts";
 import type { Organization } from "./views.ts";
-import { needKindLines, needLine, olderLine } from "./words.ts";
+import { needKindLines, needLine, olderLine, plural } from "./words.ts";
 
 /**
  * Something that needs Grasp at one organization, how many of it there
@@ -20,17 +20,38 @@ import { needKindLines, needLine, olderLine } from "./words.ts";
  */
 export interface OrgNeed {
   text: string;
+  sidebar?: string;
   count: number;
   section: OrgSection;
   search: { tab: "contract" } | undefined;
 }
 
+/** Short destinations for the narrow Inbox rail. Full instructions stay on the page. */
+const sidebarNames: Partial<Record<Need["kind"], string>> = {
+  transcript: "Kickoff transcript",
+  ask: "Kickoff questions",
+  conflict: "Conflicting details",
+  agreement: "Agreements due",
+  quiet: "Low response",
+  blocked: "Workflow conflicts",
+  split: "Review scope",
+  few: "Few interviews",
+  short: "Below threshold",
+  ending: "Renewal due",
+  signin: "Sign-in needed",
+  budget: "Over contract limit",
+};
 const setupSection: OrgSection = "setup";
 
 /** What its own platform needs, settled in its Setup: the first of what needs Grasp. */
 const rolloutOf = (client: ClientSummary["client"]): OrgNeed[] =>
   rolloutNeeds(client).map((need) => ({
     text: rolloutNeedLine(need),
+    sidebar: {
+      channel_stopped: "Rollout stopped",
+      deploy_failed: "Deploy failed",
+      behind: "Release overdue",
+    }[need.kind],
     count: 1,
     section: setupSection,
     search: undefined,
@@ -66,6 +87,7 @@ export const summaryNeedsOf = (entry: ClientSummary): OrgNeed[] => {
     return [
       {
         text: olderLine,
+        sidebar: "Update required",
         count: 1,
         section: setupSection,
         search: undefined,
@@ -89,6 +111,7 @@ export const summaryNeedsOf = (entry: ClientSummary): OrgNeed[] => {
       )
       .map(({ kind, count }) => ({
         text: needKindLines[kind],
+        sidebar: sidebarNames[kind],
         count,
         ...needWhere({ kind }),
       })),
@@ -97,7 +120,7 @@ export const summaryNeedsOf = (entry: ClientSummary): OrgNeed[] => {
 
 /** What a list of what needs Grasp says while Stripe can't be read: it may be missing overdue invoices. */
 export const billingUnreadLine =
-  "Stripe can’t be read now, so overdue invoices may be missing.";
+  "Stripe couldn’t be reached, so overdue invoices may be missing.";
 
 /**
  * Whether Stripe couldn't be read for `entry` now: what needs Grasp there
@@ -108,6 +131,23 @@ export const billingUnread = (entry: ClientSummary): boolean => {
     return entry.billing.state === "unread";
   }
   return entry.state === "older" && entry.admin.billing.state === "unread";
+};
+
+/** Coverage for the same open items on Home, in the sidebar and in the Inbox. */
+export const needsCoverage = (summaries: readonly ClientSummary[]) => {
+  const missing = summaries.filter(
+    (entry) => entry.state === "unreachable"
+  ).length;
+  const billingMissing = summaries.some(billingUnread);
+  const note = [
+    missing > 0
+      ? `${missing} ${plural(missing, "organization", "organizations")} couldn’t be reached.`
+      : "",
+    billingMissing ? billingUnreadLine : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return { partial: missing > 0 || billingMissing, note };
 };
 
 /** How many things need Grasp in `needs`, each counted as many times as there are of it. */

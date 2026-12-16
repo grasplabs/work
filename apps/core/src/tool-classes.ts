@@ -7,12 +7,14 @@ import {
   connectionOwnersMax,
   defaultToolClassAudiences,
   allowReadToolsSchema,
+  switchedClassOf,
   setToolChoicesSchema,
   toolClassAudienceSchema,
   toolClasses,
 } from "@grasp-os/shared/connect";
 import type {
   CompanyToolClass,
+  Connected,
   ConnectionPerson,
   ConnectionOwner,
   ConnectionToolChoice,
@@ -165,15 +167,64 @@ export const readToolClasses = async (
   });
 };
 
+/** The classes on for anyone among `settings` (`readToolClasses`). */
+export const classesOnIn = (
+  settings: readonly ToolClassSetting[]
+): CompanyToolClass[] =>
+  settings
+    .filter(({ audience }) => audience.who !== "nobody")
+    .map(({ toolClass }) => toolClass);
+
+/** `toolClass`'s setting among `settings`, as stored, to compare. */
+const storedSetting = (
+  settings: readonly ToolClassSetting[],
+  toolClass: CompanyToolClass
+): string =>
+  JSON.stringify(settings.find((each) => each.toolClass === toolClass));
+
 /**
  * The classes on for anyone in the company now: what a suite's consent
  * asks the rights of (connect's provider-rights.ts).
  */
-export const classesOn = async (env: Env): Promise<CompanyToolClass[]> => {
-  const settings = await readToolClasses(env);
-  return settings
-    .filter(({ audience }) => audience.who !== "nobody")
-    .map(({ toolClass }) => toolClass);
+export const classesOn = async (env: Env): Promise<CompanyToolClass[]> =>
+  classesOnIn(await readToolClasses(env));
+
+/**
+ * Takes back the Reads connecting started `connected` with (connect's
+ * tool-choices.ts `readsAllowedAtFirst`) of each class among `sent`, the
+ * classes on that core sent connect, whose setting changed since `before`
+ * (`readToolClasses`, read before the classes were): connect stores the
+ * connection after outside calls, and an admin may turn a class off
+ * meanwhile, whose reads would then start allowed, and run once it is on
+ * again; or off and on again, which allows nothing. Read again once
+ * connect stored it, a class unchanged since `before` was as sent when it
+ * did; one changed after this read changed after the Reads were written,
+ * as a class does for any connection. A setting is compared as stored, by
+ * its audience and when it was changed, which every change moves on
+ * (`setToolClass`), never by a clock. Nothing for a
+ * connection that started with no Read: signed in to again, reconnected,
+ * renewed in place or given a new key, whose choices stay as they were.
+ */
+export const withdrawReadsChangedSince = async (
+  env: Env,
+  connected: Connected,
+  before: readonly ToolClassSetting[],
+  sent: readonly CompanyToolClass[]
+): Promise<void> => {
+  if (!connected.startedReads) {
+    return;
+  }
+  const after = await readToolClasses(env);
+  const changed = sent.filter(
+    (toolClass) =>
+      storedSetting(before, toolClass) !== storedSetting(after, toolClass)
+  );
+  if (changed.length > 0) {
+    await env.CONNECT.withdrawStartedReads({
+      connectionId: connected.connectionId,
+      classes: changed,
+    });
+  }
 };
 
 /** `audience` as stored: its `who`, and its teams sorted, each once. */
@@ -268,7 +319,10 @@ export const setToolClass = async (
         set: {
           ...stored,
           changedBy: identity.userId,
-          changedAt: new Date(),
+          // Later than the change before, even in the same millisecond, so
+          // that a setting compared as stored shows every change made of it
+          // (`withdrawReadsChangedSince`).
+          changedAt: sql`max(${toolClassSettings.changedAt} + 1, excluded."changed_at")`,
         },
         // Only a different audience is a change: the same one again leaves
         // the row, and so the log, as it was.
@@ -362,40 +416,22 @@ export const classOff = (): Error => {
   return error;
 };
 
-/**
- * Each native mail tool whose resource is its mailbox (`nativeMailTools`),
- * by its provider, then its name.
- */
-const mailboxTools: ReadonlyMap<string, ReadonlySet<string>> = new Map(
-  Object.entries(nativeMailTools).map(([provider, tools]) => [
-    provider,
-    new Set(
-      Object.entries(tools).flatMap(([tool, { mailbox }]) =>
-        mailbox === null ? [] : [tool]
-      )
-    ),
-  ])
-);
-
-/** A mail tool's class in its person's own mailbox. */
-const inOwnMailbox: Readonly<Record<CompanyToolClass, CompanyToolClass>> = {
-  "read-own": "read-own",
-  "read-company": "read-own",
-  "change-own": "change-own",
-  "change-company": "change-own",
-  "reach-others": "reach-others",
-  "read-others": "read-others",
-};
-
 /** `toolClass`, as core checks it for the native tool `action` (`checkedClassOf`). */
 const inMailbox = (
   provider: string,
   action: string,
   toolClass: CompanyToolClass
-): CompanyToolClass =>
-  mailboxTools.get(provider)?.has(action) === true
-    ? inOwnMailbox[toolClass]
-    : toolClass;
+): CompanyToolClass => {
+  const tools = Object.hasOwn(nativeMailTools, provider)
+    ? nativeMailTools[provider]
+    : undefined;
+  return switchedClassOf(
+    toolClass,
+    tools !== undefined && Object.hasOwn(tools, action)
+      ? tools[action]?.mailbox
+      : undefined
+  );
+};
 
 /**
  * The class core checks a call of the chat's agent of the native tool

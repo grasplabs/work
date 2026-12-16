@@ -78,6 +78,7 @@ interface CoreReach {
 /** The research lab: its own interview API, its consent's version, and its erasure of one call. */
 interface LabReach {
   lab: InterviewApi;
+  inviteId: string;
   notice: number;
   discardVoice: ((pass: string) => Promise<unknown>) | undefined;
 }
@@ -86,7 +87,10 @@ type Reach = CoreReach | LabReach;
 
 let reach: Reach | null = null;
 
-export const inLab = (): boolean => reach !== null && "lab" in reach;
+export const labInviteId = (): string | null =>
+  reach !== null && "lab" in reach ? reach.inviteId : null;
+
+export const inLab = (): boolean => labInviteId() !== null;
 
 /** Lets go of the interview `opened` holds, once it came. */
 const release = async (opened: Opened | undefined): Promise<void> => {
@@ -118,11 +122,12 @@ export const reachInterview = (core: CoreConnection): void => {
  */
 export const reachLab = (
   lab: InterviewApi,
+  inviteId: string,
   notice: number,
   discardVoice?: LabReach["discardVoice"]
 ): void => {
   leaveInterview();
-  reach = { lab, notice, discardVoice };
+  reach = { lab, inviteId, notice, discardVoice };
 };
 
 /**

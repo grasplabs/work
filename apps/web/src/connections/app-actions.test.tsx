@@ -21,6 +21,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { IntegrationAppPage } from "./app-page.tsx";
 import { integrationsOf } from "./integrations.ts";
+import { usePageChoices } from "./tool-choice-reads.ts";
 
 // Connecting an app from its page, against core's connections as the page
 // reaches them over RPC, faked: Microsoft 365 connects in the connect
@@ -167,8 +168,9 @@ const opened = async (
   if (integration === undefined) {
     throw new Error(`No ${id}`);
   }
-  const rootRoute = createRootRoute({
-    component: () => (
+  const Page = () => {
+    const pageChoices = usePageChoices("page");
+    return (
       <IntegrationAppPage
         audiences={{
           read: { state: "loading" },
@@ -179,12 +181,14 @@ const opened = async (
         blockable={undefined}
         identity={identity}
         integration={integration}
+        pageChoices={pageChoices}
         tools={{ state: "ready", data: loadedTools }}
         uses={{ state: "ready", data: given.uses ?? [] }}
         view="overview"
       />
-    ),
-  });
+    );
+  };
+  const rootRoute = createRootRoute({ component: Page });
   const router = createRouter({
     routeTree: rootRoute,
     history: createMemoryHistory(),
@@ -352,6 +356,46 @@ describe("connecting an app from its page", () => {
         },
       ],
     });
+  });
+
+  it("signs in again to the account whose access ran out, beside one that works, from Manage", async () => {
+    const works: ListedConnection = {
+      id: "c1",
+      source: "native",
+      provider: "microsoft",
+      suite: true,
+      name: "Microsoft 365",
+      scope: "shared",
+      status: "active",
+      ownerUserId: null,
+      connectedBy: "u1",
+      connectedByName: "Ada",
+      accountName: "ops@example.com",
+      createdAt: "2026-10-01T00:00:00.000Z",
+    };
+    const sent = await opened("microsoft", [
+      works,
+      {
+        ...works,
+        id: "c2",
+        scope: "personal",
+        status: "needs_reauth",
+        ownerUserId: "u1",
+        accountName: "ada@example.com",
+      },
+    ]);
+    await press(buttons("Manage")[0]);
+    await press(buttons("Sign in again")[0]);
+    await press(dialogAction("Sign in"));
+
+    // The lapsed account's own sign-in: just for the person, as it was.
+    expect(sent).toStrictEqual([
+      {
+        provider: "microsoft",
+        scope: "personal",
+        returnTo: "/connectors/native:microsoft?again=1",
+      },
+    ]);
   });
 
   it.each([

@@ -1,4 +1,10 @@
-/** Interviewer versions keep the configuration recorded when staff added them. */
+/**
+ * Interviewer versions: the ElevenLabs agents participants talk to, each
+ * kept with the configuration recorded when staff added it, so results
+ * stay comparable. Adding one happens in one progressive dialog: choose the
+ * agent, let Grasp verify its privacy settings with ElevenLabs, then give
+ * it a public label. Nothing is stored until the check passes.
+ */
 import {
   agentPrivacyProblem,
   agentRetentionDays,
@@ -18,6 +24,7 @@ import {
 } from "@grasp-os/ui/components/accordion";
 import {
   Alert,
+  AlertAction,
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
@@ -32,6 +39,12 @@ import {
   CardTitle,
 } from "@grasp-os/ui/components/card";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@grasp-os/ui/components/collapsible";
+import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
+import {
   Dialog,
   DialogBody,
   DialogContent,
@@ -42,6 +55,14 @@ import {
   DialogTrigger,
 } from "@grasp-os/ui/components/dialog";
 import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@grasp-os/ui/components/empty";
+import {
   Field,
   FieldDescription,
   FieldError,
@@ -49,14 +70,17 @@ import {
 } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
+import { Text } from "@grasp-os/ui/components/text";
 import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
-import { ArchiveIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
+  ArchiveIcon,
+  AudioWaveformIcon,
+  Icon,
+  LockIcon,
+  PlusIcon,
+} from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { PagePart } from "../admin/page-part.tsx";
 import { formatDate, plural } from "../admin/words.ts";
@@ -67,16 +91,22 @@ const styles = stylex.create({
   list: { display: "grid", gap: space["3"] },
   card: { display: "grid", gap: space["3"] },
   form: { display: "grid", gap: space["5"] },
-  badges: { display: "flex", flexWrap: "wrap", gap: space["1"] },
+  badges: { display: "flex", flexWrap: "wrap", gap: space["2"] },
+  details: { paddingBlockStart: space["2"] },
+  picker: { width: "100%" },
+  start: { justifySelf: "start" },
 });
 
-/** Recording and retention as stored for this version. */
+/** Where Settings' readiness leads to add a version: this part of the page. */
+export const versionsPart = "interviewer-versions";
+
+/** ElevenLabs retention as verified for this version, separate from Grasp's own recording and retention. */
 const privacyOf = ({
   providerRetentionDays: days,
 }: Pick<InterviewerVersion, "providerRetentionDays">): string =>
   days === 0
-    ? "Provider recording off · 0-day retention setting"
-    : `Provider recording off · ≤ ${days}d retention`;
+    ? "ElevenLabs keeps no transcripts or audio"
+    : `ElevenLabs keeps transcripts up to ${days} ${plural(days, "day", "days")}, without audio`;
 
 const dateOf = (at: number) => formatDate(new Date(at).toISOString());
 
@@ -85,7 +115,7 @@ const dateOf = (at: number) => formatDate(new Date(at).toISOString());
 const addedWords = ({ createdAt, createdBy }: InterviewerVersion) =>
   createdBy.includes("@")
     ? `Added ${dateOf(createdAt)} by ${createdBy}`
-    : `Imported ${dateOf(createdAt)} from the earlier configuration`;
+    : `Imported ${dateOf(createdAt)} from earlier configuration`;
 
 const ArchiveVersion = ({
   version,
@@ -102,7 +132,7 @@ const ArchiveVersion = ({
       </Button>
     }
     title={`Archive ${version.label}?`}
-    description="It can no longer be used for new invites or public sign-ups, and public sign-ups stop giving it out (closing sign-ups if it was the last enabled version). Invites already sent with it still work, and every interview and result it has stays. A label is never reused."
+    description="This version will stop being offered for new invitations and public sign-ups (closing public sign-ups if it’s the last active version selected). Existing invitations still work, and all interviews and results stay intact. Version labels can’t be reused."
     confirm="Archive version"
     command={{ action: "archiveVersion", label: version.label }}
     done={archived}
@@ -141,6 +171,7 @@ const AgentDetails = ({
   />
 );
 
+/** One version: its label, who added it, its state and privacy, its configuration on request. */
 const VersionCard = ({
   version,
   changed,
@@ -171,9 +202,16 @@ const VersionCard = ({
               <Badge dot variant={archivedAt === null ? "success" : "default"}>
                 {archivedAt === null ? "Active" : "Archived"}
               </Badge>
-              <Badge variant="outline">{privacyOf(version)}</Badge>
+              <Badge icon={LockIcon}>{privacyOf(version)}</Badge>
             </div>
-            <AgentDetails agent={version} />
+            <Collapsible variant="plain" fitContent>
+              <CollapsibleTrigger>Agent details</CollapsibleTrigger>
+              <CollapsibleContent>
+                <div {...stylex.props(styles.details)}>
+                  <AgentDetails agent={version} />
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
           </div>
         </CardContent>
       </section>
@@ -201,6 +239,16 @@ const suggestedLabel = (taken: readonly InterviewerVersion[]) => {
   return `Stephen v${index}`;
 };
 
+const verificationLine = (agent: AgentPrivacy, days: number): string => {
+  if (agent.zeroRetentionMode) {
+    return "ElevenLabs zero retention mode is on, so it keeps no transcripts or audio. Grasp still records and keeps both voices.";
+  }
+  if (days === 0) {
+    return "ElevenLabs keeps no transcripts or audio (0-day retention). Grasp still records and keeps both voices.";
+  }
+  return `ElevenLabs keeps transcripts up to ${days} ${plural(days, "day", "days")}, without audio. Grasp still records and keeps both voices.`;
+};
+
 const AgentSummary = ({ agent }: { agent: AgentPrivacy }) => {
   const days = agentRetentionDays(agent);
   if (days === null) {
@@ -209,23 +257,37 @@ const AgentSummary = ({ agent }: { agent: AgentPrivacy }) => {
   return (
     <div {...stylex.props(styles.list)}>
       <Alert variant="success">
-        <AlertTitle>Privacy settings verified</AlertTitle>
-        <AlertDescription>
-          {agent.zeroRetentionMode
-            ? "Zero retention mode is on."
-            : `Voice recording is off. Retention is set to ${days} ${plural(days, "day", "days")}.`}
-        </AlertDescription>
+        <AlertTitle>ElevenLabs privacy verified</AlertTitle>
+        <AlertDescription>{verificationLine(agent, days)}</AlertDescription>
       </Alert>
-      <Accordion>
-        <AccordionItem value="details">
-          <AccordionTrigger>Agent details</AccordionTrigger>
-          <AccordionContent>
+      <Collapsible variant="plain" fitContent>
+        <CollapsibleTrigger>Agent details</CollapsibleTrigger>
+        <CollapsibleContent>
+          <div {...stylex.props(styles.details)}>
             <AgentDetails agent={agent} />
-          </AccordionContent>
-        </AccordionItem>
-      </Accordion>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   );
+};
+
+const agentOptions = (agents: Directory["agents"]) => {
+  const names = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const agent of agents) {
+    if (names.has(agent.name)) {
+      duplicates.add(agent.name);
+    }
+    names.add(agent.name);
+  }
+  return agents.map((agent) => ({
+    value: agent.agentId,
+    label: duplicates.has(agent.name)
+      ? `${agent.name} (${agent.agentId})`
+      : agent.name,
+    keywords: [agent.agentId],
+  }));
 };
 
 const AgentPicker = ({
@@ -242,14 +304,11 @@ const AgentPicker = ({
   loadMore: () => void;
 }) => {
   const { agents } = directory;
-  const names = new Set<string>();
-  const duplicates = new Set<string>();
-  for (const agent of agents) {
-    if (names.has(agent.name)) {
-      duplicates.add(agent.name);
-    }
-    names.add(agent.name);
-  }
+  const selected =
+    selection !== null &&
+    agents.some((agent) => agent.agentId === selection.agentId)
+      ? selection.agentId
+      : null;
   const empty =
     !directory.loading &&
     agents.length === 0 &&
@@ -257,37 +316,50 @@ const AgentPicker = ({
   const error =
     directory.error ??
     (empty
-      ? "No Research agents found. Create a dedicated agent in ElevenLabs, then try again."
+      ? "No eligible agents found. Create a dedicated Research agent in ElevenLabs, then try again."
       : null);
   return (
     <>
       {agents.length > 0 && (
         <Field>
           <FieldLabel>ElevenLabs agent</FieldLabel>
-          <NativeSelect
+          <Combobox
             name="agentId"
-            value={selection?.agentId ?? ""}
+            items={agentOptions(agents)}
+            value={selected}
             disabled={busy}
-            onChange={(event) => {
-              choose(event.target.value);
+            placeholder="Choose an agent"
+            triggerLabel="Show ElevenLabs agents"
+            style={styles.picker}
+            onValueChange={(agentId) => {
+              choose(agentId ?? "");
             }}
           >
-            <NativeSelectOption value="">Choose an agent</NativeSelectOption>
-            {agents.map((agent) => (
-              <NativeSelectOption key={agent.agentId} value={agent.agentId}>
-                {duplicates.has(agent.name)
-                  ? `${agent.name} (${agent.agentId})`
-                  : agent.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+            <ComboboxEmpty>
+              {directory.nextCursor === undefined
+                ? "No matching agents"
+                : "No matching agents loaded yet. Load more agents below."}
+            </ComboboxEmpty>
+          </Combobox>
+          {selection === null && (
+            <FieldDescription>
+              Grasp checks the agent’s ElevenLabs privacy settings before you
+              can add it. To change settings later, add a new version.
+            </FieldDescription>
+          )}
         </Field>
       )}
-      {directory.loading && <output>Loading ElevenLabs agents…</output>}
+      {directory.loading && (
+        <Text as="span" size="sm" color="muted">
+          <output>Loading ElevenLabs agents…</output>
+        </Text>
+      )}
       {!directory.loading && agents.length === 0 && error === null && (
-        <output>
-          No eligible agents on this page. Load more to keep looking.
-        </output>
+        <Text as="span" size="sm" color="muted">
+          <output>
+            No eligible agents on this page. Load more to keep looking.
+          </output>
+        </Text>
       )}
       {error !== null && (
         <Alert variant="destructive">
@@ -299,8 +371,10 @@ const AgentPicker = ({
           <Button
             type="button"
             variant="outline"
+            size="sm"
             disabled={busy}
             onClick={loadMore}
+            style={styles.start}
           >
             {error === null ? "Load more agents" : "Retry loading agents"}
           </Button>
@@ -312,9 +386,12 @@ const AgentPicker = ({
 const AddVersion = ({
   taken,
   added,
+  prominent = false,
 }: {
   taken: readonly InterviewerVersion[];
   added: () => void;
+  /** The page's first step: the full-size button, where nothing else is there yet. */
+  prominent?: boolean;
 }) => {
   const [directory, setDirectory] = useState<Directory | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -322,6 +399,9 @@ const AddVersion = ({
   const [takenLabel, setTakenLabel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
+  // The form sits in the dialog's scrolling body; its submit button stays
+  // in the footer, which never scrolls away on a phone or a short window.
+  const formId = useId();
 
   const load = async (page?: Directory) => {
     const pending = {
@@ -411,12 +491,13 @@ const AddVersion = ({
       : null;
   let labelProblem = null;
   if (takenLabel === name || taken.some((item) => item.label === name)) {
-    labelProblem = "This label is already in use or archived. Choose another.";
+    labelProblem =
+      "This label is already used or archived. Choose a different one.";
   } else if (
     version &&
     !interviewerVersionInputSchema.shape.label.safeParse(name).success
   ) {
-    labelProblem = "Enter a public label of up to 64 characters.";
+    labelProblem = "Enter a label of up to 64 characters.";
   }
   const submit = async () => {
     if (saving.current || !version || labelProblem !== null) {
@@ -459,106 +540,110 @@ const AddVersion = ({
       onOpenChange={openDialog}
     >
       <DialogTrigger asChild>
-        <Button size="sm">
+        <Button size={prominent ? "default" : "sm"}>
           <Icon icon={PlusIcon} />
           Add version
         </Button>
       </DialogTrigger>
       <DialogContent showCloseButton={!busy}>
         <DialogHeader>
-          <DialogTitle>Add an interviewer version</DialogTitle>
+          <DialogTitle>Add interviewer version</DialogTitle>
           <DialogDescription>
-            Choose an ElevenLabs agent. Grasp checks its privacy settings. To
-            use different settings later, add a new version.
+            Choose an ElevenLabs agent dedicated to interviews.
           </DialogDescription>
         </DialogHeader>
-        <form
-          autoComplete="off"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <DialogBody>
-            <div {...stylex.props(styles.form)}>
-              {directory && (
-                <AgentPicker
-                  directory={directory}
-                  selection={selection}
-                  busy={busy}
-                  choose={(id) => {
-                    void inspect(id);
-                  }}
-                  loadMore={() => {
-                    void load(directory);
-                  }}
-                />
-              )}
-              {selection?.status === "reading" && (
-                <output>Checking privacy settings…</output>
-              )}
-              {selection?.status === "failed" && (
-                <>
-                  <Alert variant="destructive">
-                    <AlertTitle>{selection.message}</AlertTitle>
-                  </Alert>
+        <DialogBody>
+          <form
+            id={formId}
+            autoComplete="off"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit();
+            }}
+            {...stylex.props(styles.form)}
+          >
+            {directory && (
+              <AgentPicker
+                directory={directory}
+                selection={selection}
+                busy={busy}
+                choose={(id) => {
+                  void inspect(id);
+                }}
+                loadMore={() => {
+                  void load(directory);
+                }}
+              />
+            )}
+            {selection?.status === "reading" && (
+              <Text as="span" size="sm" color="muted">
+                <output>Checking ElevenLabs privacy settings…</output>
+              </Text>
+            )}
+            {selection?.status === "failed" && (
+              <Alert variant="destructive">
+                <AlertTitle>This agent can’t be added yet</AlertTitle>
+                <AlertDescription>{selection.message}</AlertDescription>
+                <AlertAction>
                   <Button
                     type="button"
                     variant="outline"
+                    size="xs"
                     onClick={() => {
                       void inspect(selection.agentId);
                     }}
                   >
                     Check again
                   </Button>
-                </>
-              )}
-              {selection?.status === "ready" && (
-                <>
-                  <AgentSummary agent={selection.agent} />
-                  <Field data-invalid={labelProblem !== null}>
-                    <FieldLabel>Public label</FieldLabel>
-                    <Input
-                      name="label"
-                      maxLength={64}
-                      disabled={busy}
-                      value={label}
-                      onChange={(event) => {
-                        setLabel(event.currentTarget.value);
-                      }}
-                    />
-                    {labelProblem === null ? (
-                      <FieldDescription>
-                        Shown on invites and results. Choose a unique label
-                        without private details.
-                      </FieldDescription>
-                    ) : (
-                      <FieldError>{labelProblem}</FieldError>
-                    )}
-                  </Field>
-                </>
-              )}
-            </div>
-          </DialogBody>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => {
-                openDialog(false);
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={busy || !version || labelProblem !== null}
-            >
-              {busy ? "Adding…" : "Add version"}
-            </Button>
-          </DialogFooter>
-        </form>
+                </AlertAction>
+              </Alert>
+            )}
+            {selection?.status === "ready" && (
+              <>
+                <AgentSummary agent={selection.agent} />
+                <Field data-invalid={labelProblem !== null}>
+                  <FieldLabel>Public label</FieldLabel>
+                  <Input
+                    name="label"
+                    maxLength={64}
+                    disabled={busy}
+                    value={label}
+                    onChange={(event) => {
+                      setLabel(event.currentTarget.value);
+                    }}
+                  />
+                  {labelProblem === null ? (
+                    <FieldDescription>
+                      Shown in invitations and results. Pick a unique label with
+                      no private details (for example, “Stephen v1”).
+                    </FieldDescription>
+                  ) : (
+                    <FieldError>{labelProblem}</FieldError>
+                  )}
+                </Field>
+              </>
+            )}
+          </form>
+        </DialogBody>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              openDialog(false);
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            disabled={busy || !version || labelProblem !== null}
+          >
+            {busy ? "Adding…" : "Add version"}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -578,17 +663,29 @@ export const InterviewerVersions = ({
   const archived = versions.filter(({ archivedAt }) => archivedAt !== null);
   return (
     <PagePart
+      id={versionsPart}
       title="Interviewer versions"
-      description="The ElevenLabs agents participants talk to. Invites and public sign-ups use only active versions."
-      action={<AddVersion taken={versions} added={changed} />}
+      description="Verified ElevenLabs agents for new invitations and sign-ups. Adding or archiving takes effect immediately."
+      action={
+        active.length === 0 ? null : (
+          <AddVersion taken={versions} added={changed} />
+        )
+      }
     >
       {active.length === 0 ? (
-        <Alert variant="warning">
-          <AlertTitle>No active interviewer version</AlertTitle>
-          <AlertDescription>
-            Add one before inviting participants or opening public sign-ups.
-          </AlertDescription>
-        </Alert>
+        <Empty align="start" size="sm">
+          <EmptyHeader>
+            <EmptyMedia icon={AudioWaveformIcon} />
+            <EmptyTitle>No active interviewer version</EmptyTitle>
+            <EmptyDescription>
+              Add a verified ElevenLabs agent before inviting participants or
+              opening public sign-ups.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <AddVersion taken={versions} added={changed} prominent />
+          </EmptyContent>
+        </Empty>
       ) : (
         <div {...stylex.props(styles.list)}>
           {active.map((version) => (

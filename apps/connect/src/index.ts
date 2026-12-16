@@ -23,6 +23,7 @@ import {
 import type {
   BrainDeltaResult,
   BrainSourcesHeld,
+  BrainSyncState,
   ActionShape,
   Catalog,
   CatalogLogo,
@@ -34,8 +35,8 @@ import type {
   ConnectCall,
   ProposedConnectorVersion,
   ConnectionOwner,
-  ConnectorToolView,
-  ConnectionToolChoice,
+  ConnectorTools,
+  ConnectionToolChoices,
   ToolChoice,
   PersonalAccount,
   ConnectionPerson,
@@ -57,6 +58,7 @@ import type {
   ConnectionEvent,
   PendingAction,
   StartConnection,
+  Connected,
   ConnectWithKey,
   ToolClass,
   UnknownOutcome,
@@ -155,6 +157,7 @@ import {
 import {
   ackBrainPages,
   ackConnectorEvents,
+  brainSyncStates,
   connectionEvents,
   listensOn,
   syncBrainDelta,
@@ -234,6 +237,7 @@ import {
   suiteTools,
   toolChoicesFor,
   toolChoicesView,
+  withdrawStartedReads,
 } from "./tool-choices.ts";
 import { webhookPost } from "./webhooks.ts";
 
@@ -453,6 +457,10 @@ export default class Connect
     return await syncBrainDelta(this.env, request);
   }
 
+  async brainSyncStates(): Promise<BrainSyncState[]> {
+    return await brainSyncStates(this.env);
+  }
+
   async takeBrainPages(): Promise<OutboxedConnectorEvent[]> {
     return await takeBrainPages(this.env);
   }
@@ -484,15 +492,13 @@ export default class Connect
 
   async finishConnection(
     request: FinishConnection
-  ): Promise<{ connectionId: string; returnTo: string }> {
+  ): Promise<Connected & { returnTo: string }> {
     const finished = await finishConnection(this.env, request);
     await keepToolList(this.env, finished.connectionId);
     return finished;
   }
 
-  async connectWithKey(
-    request: ConnectWithKey
-  ): Promise<{ connectionId: string }> {
+  async connectWithKey(request: ConnectWithKey): Promise<Connected> {
     const connected = await connectWithKey(this.env, request);
     await keepToolList(this.env, connected.connectionId);
     return connected;
@@ -538,8 +544,10 @@ export default class Connect
       : { id: held.id, name: held.name ?? held.id };
   }
 
-  async connectorTools(request: unknown): Promise<ConnectorToolView[]> {
-    return await connectorTools(this.env, request);
+  async connectorTools(request: unknown): Promise<ConnectorTools> {
+    return await connectorTools(this.env, request, (work) => {
+      this.ctx.waitUntil(work);
+    });
   }
 
   async blockConnectorTools(request: unknown): Promise<void> {
@@ -554,8 +562,10 @@ export default class Connect
 
   async connectionToolChoices(
     request: unknown
-  ): Promise<ConnectionToolChoice[]> {
-    return await toolChoicesView(this.env, request);
+  ): Promise<ConnectionToolChoices> {
+    return await toolChoicesView(this.env, request, (work) => {
+      this.ctx.waitUntil(work);
+    });
   }
 
   async setToolChoices(request: unknown): Promise<void> {
@@ -566,7 +576,11 @@ export default class Connect
     return await allowReadTools(this.env, request);
   }
 
-  async suiteTools(request: unknown): Promise<ConnectorToolView[]> {
+  async withdrawStartedReads(request: unknown): Promise<{ withdrawn: number }> {
+    return await withdrawStartedReads(this.env, request);
+  }
+
+  async suiteTools(request: unknown): Promise<ConnectorTools> {
     return await suiteTools(this.env, request);
   }
 

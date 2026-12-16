@@ -14,7 +14,12 @@ import {
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 import { interviews } from "./db/schema.ts";
-import { contactExpiresAt, rowOf, rowRevision } from "./record.ts";
+import {
+  contactExpiresAt,
+  rowOf,
+  rowRevision,
+  shownDelivery,
+} from "./record.ts";
 import type { StudyInterview } from "./record.ts";
 
 /**
@@ -135,9 +140,15 @@ export class InterviewStore {
 
   /**
    * A page of the list, newest first, before `before` in the order
-   * issued. A row an older `rowOf` made is made again and kept.
+   * issued. A row an older `rowOf` made is made again and kept. Its
+   * delivery shows as `shownDelivery` says, by whether it is `sending`.
    */
-  page(before: number | undefined, now: number, size: number) {
+  page(
+    before: number | undefined,
+    now: number,
+    size: number,
+    sending: ReadonlySet<string>
+  ) {
     const page = this.#db
       .select({
         id: interviews.id,
@@ -169,11 +180,14 @@ export class InterviewStore {
             .where(eq(interviews.id, id))
             .run();
         }
+        // SAFETY: `write` and this refresh store rows, each a LabRow
+        // without its recorded time, as JSON.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        const row = JSON.parse(json) as Omit<LabRow, "recordedMs">;
+        const delivery = shownDelivery(row.delivery, sending.has(id));
         return {
-          // SAFETY: `write` and this refresh store rows, each a LabRow
-          // without its recorded time, as JSON.
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-          ...(JSON.parse(json) as Omit<LabRow, "recordedMs">),
+          ...row,
+          ...(delivery !== undefined && { delivery }),
           recordedMs: recordedMs ?? undefined,
         };
       });

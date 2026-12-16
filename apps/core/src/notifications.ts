@@ -38,6 +38,7 @@ import {
   apps,
   brainGapStates,
   brainRecords,
+  brainSyncDisconnects,
   homeItemState,
   notifications,
   triggerResources,
@@ -59,7 +60,9 @@ import type { SessionCheck } from "./session-check.ts";
 // trigger-resources.ts), or that connect stopped hearing a mailbox or
 // drive their triggers listen to (`events_stopped`), or began leaving out
 // records of a source their triggers listen to that don't fit its event
-// (`events_dropped`), both written by connector-source-notices.ts as
+// (`events_dropped`), or stopped reading a source the Brain syncs on a
+// connection they own (`brain_sync_stopped`) or a company one they
+// administer (`company_brain_sync_stopped`), all written by connector-source-notices.ts as
 // connect's audit events reach core, or
 // that the clock found the approved packages of an App they build
 // reported as malware, and revoked them (`package_revoked`), or a new
@@ -69,7 +72,8 @@ import type { SessionCheck } from "./session-check.ts";
 // A question is listed while it is open: once anyone answers or closes
 // it, it goes from the list by itself; a stopped trigger, or a workflow
 // changed under one, while the trigger is still theirs and not deleted; a package notice or an App's message
-// while they can still open the App.
+// while they can still open the App; a company connection's sync that
+// stopped, while they are an admin.
 //
 // A person lists only notifications of Apps they can still open
 // (`appsFoundBy`), so one of an App taken from them tells them nothing
@@ -79,6 +83,13 @@ import type { SessionCheck } from "./session-check.ts";
 const keptReadMs = 30 * 24 * 60 * 60 * 1000;
 
 type NotificationRow = typeof notifications.$inferSelect;
+
+/** The notifications that connect stopped hearing a source. */
+const stopTypes = [
+  "events_stopped",
+  "brain_sync_stopped",
+  "company_brain_sync_stopped",
+] as const;
 
 /**
  * The statement that inserts the notification `fields` say while
@@ -192,28 +203,53 @@ export interface EventsStopNotice {
 }
 
 /**
- * The statement that tells `personId` connect stopped hearing a source
- * their triggers listen to, once (by its ID), only while they are a
- * member of the organization.
+ * What a stopped source tells a person as: one their triggers listen to
+ * (`events_stopped`), one the Brain syncs on a connection of their own
+ * (`brain_sync_stopped`), or on a company connection, as an admin
+ * (`company_brain_sync_stopped`).
+ */
+export type StopToldAs = (typeof stopTypes)[number];
+
+/**
+ * The statement that tells `personId` connect stopped hearing a source,
+ * as `as` says, once (by its ID), only while they are a member of the
+ * organization, an admin for a company connection's sync, and never of a
+ * sync whose connection a disconnect closed meanwhile (brain-sync.ts
+ * `closeSyncOfDisconnect`, which took those written before it).
  */
 export const eventsStopNoticed = (
   env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
-  notice: EventsStopNotice
+  notice: EventsStopNotice,
+  as: StopToldAs
 ) =>
   notificationWhere(
     db,
     {
       id: notice.id,
       personId: notice.personId,
-      type: "events_stopped",
+      type: as,
       createdAt: notice.at,
       connectionId: notice.connection,
       eventType: notice.type,
       eventResource: notice.resource,
       stopReason: notice.reason,
     },
-    activeMember(env, notice.personId)
+    and(
+      activeMember(
+        env,
+        notice.personId,
+        as === "company_brain_sync_stopped" ? ["admin"] : undefined
+      ),
+      as === "events_stopped"
+        ? undefined
+        : notExists(
+            db
+              .select({ id: brainSyncDisconnects.connectionId })
+              .from(brainSyncDisconnects)
+              .where(eq(brainSyncDisconnects.connectionId, notice.connection))
+          )
+    ) ?? sql`0`
   ).onConflictDoNothing({ target: notifications.id });
 
 /** A source whose records connect began to leave out, and whom it tells. */
@@ -267,8 +303,11 @@ export const eventsDropNoticeStatements = (
       ),
   ] as const;
 
-/** The notifications about a source connect reads for the person's triggers. */
-const sourceTypes = ["events_stopped", "events_dropped"] as const;
+/**
+ * The notifications about a source connect reads for the person's
+ * triggers, or for the Brain on a connection they own or administer.
+ */
+const sourceTypes = [...stopTypes, "events_dropped"] as const;
 
 /** The notifications about one of the person's triggers. */
 const triggerTypes = ["trigger_stopped", "trigger_workflow_changed"] as const;
@@ -320,15 +359,28 @@ export const packageNoticed = (
 };
 
 /**
+ * That a notification isn't one kept from its person since their role
+ * changed, as a SQL condition on its row: a company connection's stopped
+ * sync is an admin's alone. Part of every statement that lists, counts,
+ * marks read or sets aside one, so each goes by the role they hold as it
+ * runs. The person is the row's own, looked up by index, and only for such
+ * a row.
+ */
+export const withinRole = (env: Pick<Env, "SIGN_IN">): SQL =>
+  sql`(${notifications.type} <> 'company_brain_sync_stopped' OR ${activeMember(env, notifications.personId, ["admin"])})`;
+
+/**
  * `person`'s notifications: of Apps they can still open, of gaps still
  * open, of triggers still theirs, of the sources connect stopped hearing
- * or began leaving out for them, and of package notices of Apps they can still open. Read with
+ * or began leaving out for them, a company connection's stopped sync only
+ * while they are an admin, and of package notices of Apps they can still open. Read with
  * `apps`, `brain_records` and `brain_gap_states` joined on the row
  * (`appOn`, `gapOn`, `gapStateOn`).
  */
 const visibleTo = (env: Env, person: Identity): SQL | undefined =>
   and(
     eq(notifications.personId, person.userId),
+    withinRole(env),
     or(
       and(
         eq(notifications.type, "app_message"),
@@ -478,7 +530,11 @@ const notificationOf = (row: ListedRow): Notification[] => {
           },
         ];
   }
-  if (row.type === "events_stopped") {
+  if (
+    row.type === "events_stopped" ||
+    row.type === "brain_sync_stopped" ||
+    row.type === "company_brain_sync_stopped"
+  ) {
     const { connection, eventType, eventResource, stopReason } = row;
     return connection === null || eventType === null || stopReason === null
       ? []
@@ -486,6 +542,7 @@ const notificationOf = (row: ListedRow): Notification[] => {
           {
             id: row.id,
             type: "events_stopped",
+            readFor: row.type === "events_stopped" ? "triggers" : "brain",
             connection,
             event: eventType,
             resource: eventResource,
@@ -665,7 +722,7 @@ const shownSchema = z.object({
 
 /**
  * Marks read the person's notifications `ids` whose latest failure is no
- * later than `upTo`, and drops those they read over {@link keptReadMs}
+ * later than `upTo`, but none kept from them (`withinRole`), and drops those they read over {@link keptReadMs}
  * ago, but for a question still open that they were asked: that row is
  * how `brain.openGaps` knows it was asked of them.
  */
@@ -690,6 +747,7 @@ export const markNotificationsRead = async (
           eq(notifications.personId, person.userId),
           isNull(notifications.readAt),
           inList(notifications.id, shown.data.ids),
+          withinRole(env),
           lte(notifications.updatedAt, new Date(shown.data.upTo))
         )
       ),

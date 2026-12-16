@@ -15,13 +15,17 @@ import {
   eraseCapturesOfDisconnects,
   stoppedConnectionOf,
 } from "./capture-erasures.ts";
+import { noticeSources } from "./connector-source-notices.ts";
 import { deleteKeptOfConnections } from "./workflows/event-waits.ts";
 
 // The drains that reach connect's outbox (audit-outbox.ts), each with
 // what must be done with connect's events before they leave it: the
 // captures of every connection a disconnect stopped erased
-// (capture-erasures.ts, GRA-1827), and the events it reported that waits
-// may take deleted (workflows/event-waits.ts). Apart from audit-outbox.ts, which
+// (capture-erasures.ts, GRA-1827), the events it reported that waits
+// may take deleted (workflows/event-waits.ts), and whoever a source it
+// stopped reading concerns told (connector-source-notices.ts). It is done
+// by every drain of connect's outbox, as connect says each once: a drain
+// without it would lose what it passed over. Apart from audit-outbox.ts, which
 // core's Brain module depends on through its own imports, so that module
 // never imports the Brain's.
 
@@ -58,24 +62,24 @@ const keptOfDisconnectsDeleted = async (
 /**
  * Connect's outbox, with what must be done before its events leave it,
  * and besides: its calls kept as the Brain's events (brain-events.ts),
- * which never fails, then `besides`.
+ * which never fails.
  */
-const connectOf = (env: Env, besides?: Outbox["appended"]): Outbox =>
+const connectOf = (env: Env): Outbox =>
   connectOutbox(
     env,
     async (events) => {
-      const [captures, kept] = await Promise.all([
+      const held = await Promise.all([
         eraseCapturesOfDisconnects(env, events),
         keptOfDisconnectsDeleted(env, events),
+        noticeSources(env, events),
       ]);
       return {
-        ids: [...new Set([...captures.ids, ...kept.ids])],
-        errors: [...new Set([...captures.errors, ...kept.errors])],
+        ids: [...new Set(held.flatMap(({ ids }) => ids))],
+        errors: [...new Set(held.flatMap(({ errors }) => errors))],
       };
     },
     async (events) => {
       await recordCallEvents(env, events);
-      await besides?.(events);
     }
   );
 
@@ -83,19 +87,14 @@ const connectOf = (env: Env, besides?: Outbox["appended"]): Outbox =>
  * Drains every outbox: core's database's and connect's,
  * each on its own, so one that fails (connect unreachable, say) is logged
  * and leaves the others to drain. Returns how many events it appended.
- * The clock calls it, with what connect's events are to tell people
- * (connector-source-notices.ts).
+ * The clock calls it.
  */
-export const drainAuditOutboxes = async (
-  env: Env,
-  /** What is done with connect's events besides (`Outbox.appended`). */
-  connectAppended?: Outbox["appended"]
-): Promise<number> => {
+export const drainAuditOutboxes = async (env: Env): Promise<number> => {
   const counts = await Promise.all(
     [
       // The one drain of its invocation that tries notes alone.
       coreOutbox(env, loneNotesPerDrain),
-      connectOf(env, connectAppended),
+      connectOf(env),
     ].map(async (outbox) => await drainLogged(env, outbox, drainMaxBatches))
   );
   return counts.reduce((total, count) => total + count, 0);

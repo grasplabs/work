@@ -73,6 +73,9 @@ const recordingHost = () => ({
     async (notice) =>
       await Promise.resolve({ notice, at: "2026-12-13T10:00:00Z" })
   ),
+  withdrawTraining: vi.fn<LabRecordingHost["withdrawTraining"]>(
+    async () => await Promise.resolve(null)
+  ),
   upload: vi.fn<LabRecordingHost["upload"]>(async () => {
     await Promise.resolve();
   }),
@@ -84,6 +87,8 @@ const recordingHost = () => ({
   ),
 });
 
+const inviteId = "92bd154f-635d-49b0-845f-9543f09d3496";
+
 const render = async (
   api: InterviewApi,
   extra: {
@@ -91,7 +96,9 @@ const render = async (
     results?: string;
     agree?: () => Promise<null>;
     agreeToAdd?: () => Promise<null>;
+    languageChosen?: boolean;
     participating?: boolean;
+    trainingAllowed?: boolean;
     recording?: {
       host: LabRecordingHost;
       consent: boolean;
@@ -112,8 +119,10 @@ const render = async (
         <UiWords>
           <LabVoiceConsent api={api} agree={extra.agree}>
             <LabInterview
+              inviteId={inviteId}
               api={api}
               agreeToAdd={extra.agreeToAdd}
+              languageChosen={extra.languageChosen === true}
               locale="en"
               expiresAt={expiresAt}
               persona={extra.persona}
@@ -121,6 +130,7 @@ const render = async (
                 results === undefined ? undefined : () => <p>{results}</p>
               }
               participating={extra.participating}
+              trainingAllowed={extra.trainingAllowed}
               recordingHost={recording?.host}
               recordingAvailable={
                 recording !== undefined && recording.available !== false
@@ -232,7 +242,6 @@ const openRole = async (role = persona) => {
     async () => await Promise.resolve(new Response(null, { status: 503 }))
   );
   vi.stubGlobal("fetch", fetchRequest);
-  history.replaceState(null, "", "/?i=invite-one");
   const mic = browserMic({ given: true });
   const { api, asked } = fakeInterview({
     open: async () => await Promise.resolve(session),
@@ -263,6 +272,7 @@ const noNetwork = () => {
 
 const showRole = async () => {
   const visit = await openRole();
+  expect(visit.fetchRequest).not.toHaveBeenCalled();
   await press("I’m 18 or older and agree to take part");
   return visit;
 };
@@ -278,13 +288,34 @@ describe("lab participation", () => {
     history.replaceState(null, "", "/");
   });
 
+  it("goes straight from choosing a language and role to the agreement", async () => {
+    const { api, asked } = fakeInterview({
+      open: async () => await Promise.resolve(session),
+    });
+    const mic = browserMic({ given: true });
+    await render(api, { persona, languageChosen: true });
+    expect(document.body.textContent).toContain(
+      "I’m 18 or older and agree to take part"
+    );
+    expect(asked.map(({ method }) => method)).toStrictEqual(["open"]);
+    expect(mic).not.toHaveBeenCalled();
+  });
+
+  it("links to the full privacy notice without sharing the interview address", async () => {
+    await openRole();
+    const privacy = document.querySelector('a[href="/privacy"]');
+    expect(privacy?.getAttribute("target")).toBe("_blank");
+    expect(privacy?.getAttribute("rel")).toContain("noreferrer");
+    expect(privacy?.parentElement?.parentElement?.children).toHaveLength(3);
+  });
+
   it("discloses staff estimates and records the guided role notice only for guided roles", async () => {
     const { asked } = await openRole({
       ...persona,
       factGuides: [{ topic: "workflow" }],
     });
     expect(document.body.textContent).toContain(
-      "Only Grasp researchers see these estimates"
+      "only Grasp staff see AI estimates of how you played it"
     );
     await press("I’m 18 or older and agree to take part");
     expect(asked[1]).toStrictEqual({
@@ -300,10 +331,10 @@ describe("lab participation", () => {
     });
     // Adults only, by their own statement: the agreement says so and no birth date is asked.
     expect(document.body.textContent).toMatch(
-      /18 or older.*never to train AI models.*ElevenLabs processes your voice in real time in the United States.*Mistral reviews the transcript.*Grasp keeps no audio.*measurements contain no audio.*at most five years.*contact details — your email address and invite details — are deleted within 30 days.*by you or Stephen, including your first name, job title, team or company, stays in the transcript.*only anonymous statistics that can’t be linked to you: scores, your rating, review grades.*device type, language and the month you were invited.*info@joingrasp\.com, and nothing is kept, not even these statistics.*30 days after deletion/su
+      /voluntary .*18\+.*employer.*ElevenLabs.*US.*Mistral.*EU.*30 days.*keeps no audio.*never trains AI.*up to 5 years.*anonymous statistics.*private link.*delete your interview.*no statistics/su
     );
     expect(document.body.textContent).not.toContain(
-      "Only Grasp researchers see these estimates"
+      "only Grasp staff see AI estimates of how you played it"
     );
     expect(document.querySelector("input")).toBeNull();
     expect(asked).toStrictEqual([{ method: "open", args: [] }]);
@@ -327,7 +358,13 @@ describe("lab participation", () => {
     expect(fetchRequest).not.toHaveBeenCalled();
   });
 
-  it("tests the microphone and speaker locally before the interview", async () => {
+  it.each([
+    `/interviews/${inviteId}`,
+    `/?i=${inviteId}`,
+    `/interviews/${inviteId}?i=${"a".repeat(43)}`,
+  ])("tests sound locally before requesting the guide for %s", async (path) => {
+    history.replaceState(null, "", path);
+    audio.notes = 0;
     const { mic, fetchRequest } = await showRole();
     await press("Continue");
     await press("Test microphone");
@@ -337,13 +374,14 @@ describe("lab participation", () => {
     expect(document.querySelector('[role="meter"]')).not.toBeNull();
     await press("Play test sound");
     expect(audio.notes).toBe(2);
+    expect(fetchRequest).not.toHaveBeenCalled();
     await press("Start interview");
     await vi.waitFor(() => {
       const speech = fetchRequest.mock.calls.find(
         ([url]) => url === "/api/speech"
       );
       expect(new Headers(speech?.[1]?.headers).get("x-interview-id")).toBe(
-        "invite-one"
+        inviteId
       );
     });
     // The microphone the check held is the one the interview uses: asked for once.
@@ -557,7 +595,7 @@ describe("lab participation", () => {
     await render(api, { recording: { host, consent: false } });
     await press("English");
     expect(document.body.textContent).toContain(
-      "ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Both providers may keep transcript data for up to 30 days. If you choose to be recorded below, Grasp stores the recordings in the EU with Cloudflare."
+      "ElevenLabs processes your live voice in the US with your first name, role, team and company. Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days."
     );
     const box = document.querySelector('[role="checkbox"]');
     expect({
@@ -569,7 +607,9 @@ describe("lab participation", () => {
       await Promise.resolve();
     });
     await press("I’m 18 or older and agree to take part");
-    expect(host.participate.mock.calls).toStrictEqual([[labNotice, true]]);
+    expect(host.participate.mock.calls).toStrictEqual([
+      [labNotice, true, false],
+    ]);
     expect(asked.map(({ method }) => method)).not.toContain("participate");
     expect(document.body.textContent).toContain("recorder:ready");
   });
@@ -886,7 +926,7 @@ describe("research that needs recording", () => {
     history.replaceState(null, "", "/");
   });
 
-  it("takes part only after its own unticked yes to recording, on the recorded notice", async () => {
+  it("requires explicit agreement to both recording and training before joining", async () => {
     noNetwork();
     browserMic({ given: true });
     const host = recordingHost();
@@ -896,13 +936,13 @@ describe("research that needs recording", () => {
     await render(api, { recording: { host, consent: false, required: true } });
     await press("English");
     expect(document.body.textContent).toContain(
-      "ElevenLabs processes your voice in real time in the United States."
+      "ElevenLabs processes your live voice in the US"
     );
     expect(document.body.textContent).toContain(
-      "Grasp stores recordings in the EU with Cloudflare."
+      "Grasp stores recordings in the EU."
     );
     expect(document.body.textContent).toContain(
-      "This research records every interview, so you can only take part if you agree."
+      "record both voices and use my interview audio to train and improve Stephen (required)"
     );
     const box = document.querySelector('[role="checkbox"]');
     expect({
@@ -921,10 +961,109 @@ describe("research that needs recording", () => {
       recorder: document.body.textContent.includes("recorder:ready"),
       soundCheck: document.body.textContent.includes("Check your sound"),
     }).toStrictEqual({
-      participate: [[labNoticeFor(undefined, "benchmarked"), true]],
+      participate: [[labNoticeFor(undefined, "benchmarked"), true, true]],
       asked: ["open"],
       recorder: true,
       soundCheck: true,
+    });
+  });
+
+  it("uses one unchecked agreement for a guided role and supports later training withdrawal", async () => {
+    noNetwork();
+    const host = recordingHost();
+    const { api } = fakeInterview({
+      open: async () => await Promise.resolve(session),
+    });
+    const guided: PersonaBrief = {
+      ...persona,
+      factGuides: [{ topic: "workflow" }],
+    };
+    await render(api, {
+      persona: guided,
+      recording: { host, consent: false, required: true },
+    });
+    await press("English");
+    const boxes = [...document.querySelectorAll('[role="checkbox"]')];
+    expect({
+      choices: boxes.map((box) => box.getAttribute("aria-checked")),
+      date: document.body.textContent.includes(formatDate(expiresAt)),
+      withdrawal: document.body.textContent.includes(
+        "stop future training without ending your interview"
+      ),
+    }).toStrictEqual({
+      choices: ["false"],
+      date: true,
+      withdrawal: true,
+    });
+    const toggle = async () => {
+      await act(async () => {
+        boxes[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await Promise.resolve();
+      });
+    };
+    await toggle();
+    await toggle();
+    expect(agreeButton()?.disabled).toBeTruthy();
+    await toggle();
+    await press("I’m 18 or older and agree to take part");
+    expect(host.participate.mock.calls).toStrictEqual([
+      [labNoticeFor(guided, "benchmarked"), true, true],
+    ]);
+    await press("Stop audio training");
+    expect({
+      withdrawn: host.withdrawTraining.mock.calls.length,
+      removed: host.remove.mock.calls.length,
+      ready: document.body.textContent.includes("recorder:ready"),
+      role: document.body.textContent.includes("Answer as Mara Visser would"),
+    }).toStrictEqual({ withdrawn: 1, removed: 0, ready: true, role: true });
+    expect(document.body.textContent).toContain(
+      "Audio excluded from future training"
+    );
+  });
+
+  it("retries training withdrawal on a completed revisit without deleting or ending anything", async () => {
+    noNetwork();
+    const host = recordingHost();
+    host.withdrawTraining.mockRejectedValueOnce(new Error("offline"));
+    const { api, asked } = fakeInterview({
+      open: async () =>
+        await Promise.resolve({
+          ...session,
+          progress: {
+            ...freshProgress,
+            person: "completed" as const,
+            told: true,
+          },
+        }),
+    });
+    await render(api, {
+      participating: true,
+      trainingAllowed: true,
+      recording: { host, consent: true, required: true },
+    });
+    await press("Stop audio training");
+    expect(document.body.textContent).toContain(
+      "We couldn’t confirm your choice"
+    );
+    await press("Stop audio training");
+    expect(document.body.textContent).toContain(
+      "Audio excluded from future training"
+    );
+    expect(
+      document.querySelector('[data-slot="top-error"]')?.hasAttribute("inert")
+    ).toBeTruthy();
+    expect({
+      retries: host.withdrawTraining.mock.calls.length,
+      participation: host.participate.mock.calls,
+      removal: host.remove.mock.calls,
+      calls: asked.map(({ method }) => method),
+      ready: document.body.textContent.includes("recorder:ready"),
+    }).toStrictEqual({
+      retries: 2,
+      participation: [],
+      removal: [],
+      calls: ["open"],
+      ready: true,
     });
   });
 

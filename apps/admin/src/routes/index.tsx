@@ -1,9 +1,12 @@
+import { Button } from "@grasp-os/ui/components/button";
+import { Icon, SearchIcon } from "@grasp-os/ui/lib/icons";
+import { media } from "@grasp-os/ui/lib/tokens.stylex";
+import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
 import { Suspense } from "react";
 
 import { AdminsUnread } from "../admin/admins.tsx";
-import { LoadingLines } from "../admin/failure.tsx";
-import { HomeBody, NewOrganization } from "../admin/home.tsx";
+import { HomeBody, HomeLoading, NewOrganization } from "../admin/home.tsx";
 import { freshMs } from "../admin/org-reads.ts";
 import { AdminPage } from "../admin/page.tsx";
 import type { PlatformSpend } from "../admin/platform-spend-sums.ts";
@@ -39,17 +42,53 @@ const Settled = ({
   );
 };
 
+const styles = stylex.create({
+  findLabel: { display: { default: "inline", [media.maxSm]: "none" } },
+});
+
+const FindOrganization = ({
+  summaries,
+}: {
+  summaries: Deferred<ClientSummary[] | null>;
+}) => {
+  const read = useSettled(summaries);
+  return read === null || read.length === 0 ? null : (
+    <Button
+      aria-label="Find organization"
+      size="sm"
+      variant="outline"
+      onClick={() => {
+        const search =
+          document.querySelector<HTMLInputElement>("#directory-search");
+        search?.focus({ preventScroll: true });
+        search?.closest("section")?.scrollIntoView?.({ block: "start" });
+      }}
+    >
+      <Icon icon={SearchIcon} />
+      <span>
+        Find<span {...stylex.props(styles.findLabel)}> organization</span>
+      </span>
+    </Button>
+  );
+};
+
 const Home = () => {
   const { summaries } = root.useLoaderData();
   const { spend } = Route.useLoaderData();
   return (
     <AdminPage
-      action={<NewOrganization />}
-      description="What needs Grasp today, and how every organization is doing."
+      action={
+        <>
+          <Suspense fallback={null}>
+            <FindOrganization summaries={summaries} />
+          </Suspense>
+          <NewOrganization />
+        </>
+      }
       overview
       title="Home"
     >
-      <Suspense fallback={<LoadingLines lines={8} />}>
+      <Suspense fallback={<HomeLoading />}>
         <Settled spend={spend} summaries={summaries} />
       </Suspense>
     </AdminPage>

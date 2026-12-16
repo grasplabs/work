@@ -120,13 +120,13 @@ export const unreadWhy = (
 ): string => {
   if (admin.error === "not_deployed") {
     return admin.client.state.setup === "returning"
-      ? "Its Grasp is being taken back, so there is nothing of it to read yet."
-      : "Its Grasp isn’t deployed yet, so there is nothing of it to read.";
+      ? "Workspace data will be available once the restore finishes."
+      : "Workspace data will be available after deployment.";
   }
   if (admin.error === "staff_access_off") {
     return "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.";
   }
-  return `Its Grasp can’t be read now: ${whyWords[admin.error]}.`;
+  return `Workspace data unavailable · ${whyWords[admin.error]}.`;
 };
 
 /**
@@ -174,11 +174,10 @@ export const rolloutNeeds = (client: GridRow): RolloutNeed[] => {
 /** A rollout need, said in a sentence. */
 export const rolloutNeedLine = (need: RolloutNeed): string => {
   if (need.kind === "behind") {
-    return `It runs ${need.releases} releases behind the one it should. Look at its Setup.`;
+    return `${need.releases} releases behind. Review the rollout in Setup.`;
   }
   if (need.kind === "channel_stopped") {
-    return `Nothing new deploys on its channel, ${channelWords[need.channel]}: its rollout stopped (${need.error}). Look at it on Platform.`;
+    return `${channelWords[need.channel]} rollout stopped. Check Platform before resuming.`;
   }
-  const why = need.error === null ? "" : ` (${need.error})`;
-  return `Its deploy of ${need.releaseId} failed${why}. Retry it on its Setup once what stopped it is fixed.`;
+  return `Deployment of ${need.releaseId} failed. Check Setup before retrying.`;
 };

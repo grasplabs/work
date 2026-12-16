@@ -67,13 +67,13 @@ export const aiStatusLine = (
   now: number = Date.now()
 ): string => {
   if (report === null) {
-    return "couldn’t be read just now.";
+    return "Unavailable";
   }
   const [first, ...others] = report.providers.filter(
     ({ kind }) => kind === "organization"
   );
   if (first === undefined) {
-    return "not connected yet";
+    return "Not connected yet";
   }
   const more =
     others.length === 0 ? "" : ` (and ${String(others.length)} more)`;

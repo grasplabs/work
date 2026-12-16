@@ -140,7 +140,7 @@ describe("the sidebar's kinds of app", () => {
     document.body.replaceChildren();
   });
 
-  it("shows a kind with an app nobody connected yet, without a count", async () => {
+  it("names a kind once, without a count, its connected apps and the rest alike", async () => {
     await shown(
       [
         entry("gmail", "Email and calendar"),
@@ -155,13 +155,16 @@ describe("the sidebar's kinds of app", () => {
     });
   });
 
-  it("leaves out a kind whose apps are all connected: they stand under Connected", async () => {
+  it("keeps a kind whose apps are all connected, and leaves out a kind with none", async () => {
     await shown(
       [entry("gmail", "Email and calendar"), entry("slack", "Chat")],
-      [connected("gmail")]
+      [connected("gmail"), connected("slack")]
     );
     await vi.waitFor(() => {
-      expect(kinds()).toStrictEqual({ Chat: "Chat" });
+      expect(kinds()).toStrictEqual({
+        "Email and calendar": "Email and calendar",
+        Chat: "Chat",
+      });
     });
   });
 });
