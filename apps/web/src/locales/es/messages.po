@@ -4992,6 +4992,10 @@ msgid "Build email campaigns and analyze their results"
 msgstr "Crea campañas de correo y analiza sus resultados"
 
 #: src/connections/descriptions.ts
+msgid "Build forms and analyze their submissions"
+msgstr "Crea formularios y analiza los envíos"
+
+#: src/connections/descriptions.ts
 msgid "Build interactive demos and see how they perform"
 msgstr "Crea demos interactivas y analiza su rendimiento"
 
@@ -7171,6 +7175,10 @@ msgid "Couldn't upload"
 msgstr "No se pudo subir"
 
 #: src/connections/descriptions.ts
+msgid "Create and edit forms and analyze responses"
+msgstr "Crea y edita formularios y analiza las respuestas"
+
+#: src/connections/descriptions.ts
 msgid "Create and manage business proposals"
 msgstr "Crea y gestiona propuestas comerciales"
 
@@ -7191,6 +7199,10 @@ msgid "Create issue"
 msgstr "Crear incidencia"
 
 #: src/connections/descriptions.ts
+msgid "Create presentations from a prompt and refine them"
+msgstr "Crea presentaciones a partir de un prompt y perfecciónalas"
+
+#: src/connections/descriptions.ts
 msgid "Create sales proposals and see how buyers respond"
 msgstr "Crea propuestas de venta y mira cómo responden los compradores"
 
@@ -7205,6 +7217,10 @@ msgstr "Crear tabla"
 #: src/settings/teams.tsx
 msgid "Create team"
 msgstr "Crear equipo"
+
+#: src/connections/descriptions.ts
+msgid "Create videos with AI avatars from a script"
+msgstr "Crea vídeos con avatares de IA a partir de un guion"
 
 #: src/connections/descriptions.ts
 msgid "Create, review, and update team designs"
@@ -7806,10 +7822,18 @@ msgctxt "what the Brain remembers about something"
 msgid "Description"
 msgstr "Descripción"
 
+#: src/connections/descriptions.ts
+msgid "Design and edit app screens and components"
+msgstr "Diseña y edita pantallas y componentes de aplicaciones"
+
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Design and media"
 msgstr "Diseño y medios"
+
+#: src/connections/descriptions.ts
+msgid "Design, edit, and publish website pages"
+msgstr "Diseña, edita y publica páginas web"
 
 #: src/brain/brain.ts
 msgctxt "workflow status"
@@ -9858,6 +9882,10 @@ msgid "Find and update projects and actions"
 msgstr "Encuentra y actualiza proyectos y acciones"
 
 #: src/connections/descriptions.ts
+msgid "Find brand guidelines, assets, and templates"
+msgstr "Encuentra guías de marca, recursos y plantillas"
+
+#: src/connections/descriptions.ts
 msgid "Find business contacts and buying signals"
 msgstr "Encuentra contactos profesionales y señales de compra"
 
@@ -9872,6 +9900,10 @@ msgstr "Encuentra candidatos y gestiona secuencias de contacto con créditos del
 #: src/connections/descriptions.ts
 msgid "Find courses, lectures, and learning paths"
 msgstr "Encuentra cursos, clases y rutas de aprendizaje"
+
+#: src/connections/descriptions.ts
+msgid "Find design inspiration in real app and website screens"
+msgstr "Encuentra inspiración de diseño en pantallas de apps y webs reales"
 
 #: src/connections/descriptions.ts
 msgid "Find free time and schedule across time zones"
@@ -9964,6 +9996,14 @@ msgstr "Busca dónde abandona más gente y sugiere una cosa que probar"
 #: src/connections/descriptions.ts
 msgid "Find work emails and phone numbers"
 msgstr "Encuentra correos de trabajo y teléfonos"
+
+#: src/connections/descriptions.ts
+msgid "Find, create, and update diagrams"
+msgstr "Encuentra, crea y actualiza diagramas"
+
+#: src/connections/descriptions.ts
+msgid "Find, edit, and publish content for websites and apps"
+msgstr "Encuentra, edita y publica contenido para webs y aplicaciones"
 
 #: src/activity/audit-words.ts
 msgid "Finished deleting the records a deletion reached"
@@ -10342,6 +10382,10 @@ msgstr "General"
 msgctxt "an app's workspace view"
 msgid "General"
 msgstr "General"
+
+#: src/connections/descriptions.ts
+msgid "Generate images, video, and audio"
+msgstr "Genera imágenes, vídeo y audio"
 
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
@@ -11947,6 +11991,10 @@ msgstr "Importar o exportar"
 msgid "Import your staff"
 msgstr "Importa a tu personal"
 
+#: src/connections/descriptions.ts
+msgid "Import, transcribe, and edit video and audio"
+msgstr "Importa, transcribe y edita vídeo y audio"
+
 #: src/frame/ui-words.tsx
 msgctxt "an alert in an answer"
 msgid "Important"
@@ -13505,6 +13553,10 @@ msgid "Look up and update accounts and opportunities"
 msgstr "Consulta y actualiza cuentas y oportunidades"
 
 #: src/connections/descriptions.ts
+msgid "Look up any company's logos, colors, and fonts"
+msgstr "Consulta los logotipos, colores y fuentes de cualquier empresa"
+
+#: src/connections/descriptions.ts
 msgid "Look up calls, voicemail, and faxes, and send texts"
 msgstr "Consulta llamadas, buzón de voz y faxes, y envía SMS"
 
@@ -13819,6 +13871,10 @@ msgstr "Gestiona tareas, documentos y registro de tiempo"
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
 msgstr "Gestionar la conexión con {tool}"
+
+#: src/connections/descriptions.ts
+msgid "Manage videos and playlists and analyze their performance"
+msgstr "Gestiona vídeos y listas de reproducción y analiza su rendimiento"
 
 #: src/settings/ai-providers.tsx
 msgid "Managed by Grasp. No provider keys needed."
@@ -19811,6 +19867,10 @@ msgid "Schedule for {workflow}"
 msgstr "Programación de {workflow}"
 
 #: src/connections/descriptions.ts
+msgid "Schedule livestreams and analyze viewers and chat"
+msgstr "Programa directos y analiza la audiencia y el chat"
+
+#: src/connections/descriptions.ts
 msgid "Schedule social posts and compare their results"
 msgstr "Programa publicaciones en redes y compara sus resultados"
 
@@ -20079,12 +20139,20 @@ msgid "Search tools"
 msgstr "Buscar herramientas"
 
 #: src/connections/descriptions.ts
+msgid "Search transcripts, edit recordings, and create clips"
+msgstr "Busca en transcripciones, edita grabaciones y crea clips"
+
+#: src/connections/descriptions.ts
 msgid "Search, create, and update pages of the team's wiki"
 msgstr "Busca, crea y actualiza páginas de la wiki del equipo"
 
 #: src/connections/descriptions.ts
 msgid "Search, draft, and send email, and plan meetings"
 msgstr "Busca, redacta y envía correos, y planifica reuniones"
+
+#: src/connections/descriptions.ts
+msgid "Search, edit, and publish structured content"
+msgstr "Busca, edita y publica contenido estructurado"
 
 #: src/connections/descriptions.ts
 msgid "Search, read, and browse websites with credits"

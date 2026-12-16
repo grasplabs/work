@@ -426,6 +426,74 @@ export const ownDescriptions: Readonly<
       msg`Search, summarize, and create diagrams`,
       "Search, summarize, and create diagrams"
     ),
+    brandfetch: tagline(
+      msg`Look up any company's logos, colors, and fonts`,
+      "Look up any company's logos, colors, and fonts"
+    ),
+    brightcove: tagline(
+      msg`Manage videos and playlists and analyze their performance`,
+      "Manage videos and playlists and analyze their performance"
+    ),
+    contentful: tagline(
+      msg`Find, edit, and publish content for websites and apps`,
+      "Find, edit, and publish content for websites and apps"
+    ),
+    descript: tagline(
+      msg`Import, transcribe, and edit video and audio`,
+      "Import, transcribe, and edit video and audio"
+    ),
+    framer: tagline(
+      msg`Design, edit, and publish website pages`,
+      "Design, edit, and publish website pages"
+    ),
+    frontify: tagline(
+      msg`Find brand guidelines, assets, and templates`,
+      "Find brand guidelines, assets, and templates"
+    ),
+    jotform: tagline(
+      msg`Build forms and analyze their submissions`,
+      "Build forms and analyze their submissions"
+    ),
+    mermaid: tagline(
+      msg`Find, create, and update diagrams`,
+      "Find, create, and update diagrams"
+    ),
+    mobbin: tagline(
+      msg`Find design inspiration in real app and website screens`,
+      "Find design inspiration in real app and website screens"
+    ),
+    "plus-ai": tagline(
+      msg`Create presentations from a prompt and refine them`,
+      "Create presentations from a prompt and refine them"
+    ),
+    restream: tagline(
+      msg`Schedule livestreams and analyze viewers and chat`,
+      "Schedule livestreams and analyze viewers and chat"
+    ),
+    riverside: tagline(
+      msg`Search transcripts, edit recordings, and create clips`,
+      "Search transcripts, edit recordings, and create clips"
+    ),
+    runway: tagline(
+      msg`Generate images, video, and audio`,
+      "Generate images, video, and audio"
+    ),
+    sanity: tagline(
+      msg`Search, edit, and publish structured content`,
+      "Search, edit, and publish structured content"
+    ),
+    subframe: tagline(
+      msg`Design and edit app screens and components`,
+      "Design and edit app screens and components"
+    ),
+    synthesia: tagline(
+      msg`Create videos with AI avatars from a script`,
+      "Create videos with AI avatars from a script"
+    ),
+    tally: tagline(
+      msg`Create and edit forms and analyze responses`,
+      "Create and edit forms and analyze responses"
+    ),
     "superhuman-docs": tagline(
       msg`Read and update docs and tables, formerly Coda`,
       "Read and update docs and tables, formerly Coda"

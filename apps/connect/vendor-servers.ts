@@ -233,6 +233,19 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://api.blitz-api.ai/mcp", registration: "dcr" },
   },
   {
+    // Lookups draw on the company's Brand API quota, billed beyond it (its
+    // limits and billing page). Only the tool named makes no API call, by its
+    // MCP page.
+    name: "brandfetch",
+    title: "Brandfetch",
+    catalog: { group: "Design and media", categories: ["Brand assets"] },
+    mcp: {
+      url: "https://mcp.brandfetch.io/mcp",
+      registration: "dcr",
+      paid: { except: ["build_logo_urls"] },
+    },
+  },
+  {
     // Requests past the free monthly allowance and collected records are billed,
     // on Bright Data's pricing page. Its docs don't say which tools are always
     // free, so none is named as such.
@@ -244,6 +257,13 @@ export const vendorServers: readonly VendorServer[] = [
       registration: "dcr",
       paid: true,
     },
+  },
+  {
+    // The company asks its Brightcove account team to turn MCP on first.
+    name: "brightcove",
+    title: "Brightcove",
+    catalog: { group: "Design and media", categories: ["Video"] },
+    mcp: { url: "https://mcp.brightcove.com/mcp", registration: "dcr" },
   },
   {
     name: "buffer",
@@ -397,6 +417,21 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.commonroom.io/mcp", registration: "dcr" },
   },
   {
+    // The company installs the Contentful MCP app in each space and environment
+    // first. The vendor's default address; its EU data residency has another.
+    // AI actions use AI Consumption Units, billed beyond the plan's (its usage
+    // limits page). Its docs don't say which tools are free, so none is named
+    // as such.
+    name: "contentful",
+    title: "Contentful",
+    catalog: { group: "Design and media", categories: ["Content management"] },
+    mcp: {
+      url: "https://mcp.contentful.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     // A Contentsquare Customer Admin sets it up first, under Connected apps in
     // the account settings. Calls that answer analytics use an allowance the
     // whole account shares, and more can be bought, by its help pages. They
@@ -441,6 +476,18 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Decodo",
     catalog: { group: "Data and analytics", categories: ["Web data"] },
     mcp: { url: "https://mcp.decodo.com/mcp", registration: "dcr", paid: true },
+  },
+  {
+    // Imports use media minutes and AI edits use AI credits (its MCP page). It
+    // publishes no full list of tools, so none is named as free.
+    name: "descript",
+    title: "Descript",
+    catalog: { group: "Design and media", categories: ["Video", "Audio"] },
+    mcp: {
+      url: "https://api.descript.com/v2/mcp",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     // It pays no bill and sends no invoice. Every Digits plan includes it, by
@@ -555,6 +602,12 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.folk.app/mcp", registration: "dcr" },
   },
   {
+    name: "framer",
+    title: "Framer",
+    catalog: { group: "Design and media", categories: ["Website builder"] },
+    mcp: { url: "https://mcp.framer.com/mcp", registration: "dcr" },
+  },
+  {
     // Heavy operations use the plan's monthly budget (its pricing page);
     // routine reads are free, but its pages don't say which tools are which.
     name: "frase",
@@ -564,6 +617,18 @@ export const vendorServers: readonly VendorServer[] = [
       url: "https://next.frase.io/api/mcp",
       registration: "dcr",
       paid: true,
+    },
+  },
+  {
+    // An account admin turns MCP on first, and picks which tools it serves:
+    // only reads by default. Only starting a brand review, which an admin adds,
+    // is metered: its checks come from an allowance.
+    name: "frontify",
+    title: "Frontify",
+    catalog: { group: "Design and media", categories: ["Brand assets"] },
+    mcp: {
+      url: "https://mcp.frontify-integrations.com/mcp",
+      registration: "dcr",
     },
   },
   {
@@ -759,6 +824,12 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Jortt",
     catalog: { group: "Finance and accounting", categories: ["Accounting"] },
     mcp: { url: "https://mcp.jortt.nl/mcp", registration: "dcr" },
+  },
+  {
+    name: "jotform",
+    title: "Jotform",
+    catalog: { group: "Forms and surveys", categories: ["Forms"] },
+    mcp: { url: "https://mcp.jotform.com/", registration: "dcr" },
   },
   {
     // Needs a paid Juicebox plan. Leads its agents find, full profiles and
@@ -1004,6 +1075,15 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // Its AI features use AI credits (its account page), and its MCP page
+    // doesn't say whether titles and summaries of diagrams do, so no tool is
+    // named as free.
+    name: "mermaid",
+    title: "Mermaid",
+    catalog: { group: "Design and media", categories: ["Diagrams"] },
+    mcp: { url: "https://mcp.mermaid.ai/mcp", registration: "dcr", paid: true },
+  },
+  {
     // On every plan. Its AI credits are for the assistant and alt texts in its
     // app (its pricing page), neither of them a tool of the server's.
     name: "metricool",
@@ -1017,6 +1097,13 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Miro",
     catalog: { group: "Design and media", categories: ["Whiteboard"] },
     mcp: { url: "https://mcp.miro.com/", registration: "dcr" },
+  },
+  {
+    // Needs a paid Mobbin plan.
+    name: "mobbin",
+    title: "Mobbin",
+    catalog: { group: "Design and media", categories: ["Design inspiration"] },
+    mcp: { url: "https://api.mobbin.com/mcp", registration: "dcr" },
   },
   {
     name: "morgen",
@@ -1180,6 +1267,15 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // Needs a Pro, Team, or Max plan. Creating and revising a deck uses the
+    // company's AI credits. Its MCP page doesn't say which tools are free, so
+    // none is named as such.
+    name: "plus-ai",
+    title: "Plus AI",
+    catalog: { group: "Design and media", categories: ["Presentations"] },
+    mcp: { url: "https://mcp.plusai.com/", registration: "dcr", paid: true },
+  },
+  {
     name: "process-street",
     title: "Process Street",
     catalog: {
@@ -1257,6 +1353,14 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://api.ref.tools/mcp", registration: "dcr", paid: true },
   },
   {
+    // Only creating a clips project, a change, uses something metered: the
+    // Clips add-on's monthly allowance (its help center).
+    name: "restream",
+    title: "Restream",
+    catalog: { group: "Design and media", categories: ["Live streaming"] },
+    mcp: { url: "https://mcp.restream.io/mcp", registration: "dcr" },
+  },
+  {
     name: "richpanel",
     title: "Richpanel",
     catalog: { group: "Support", categories: ["Help desk"] },
@@ -1287,6 +1391,67 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: {
       url: "https://mcp.labs.ringcentral.com/ringex/phone",
       registration: "dcr",
+    },
+  },
+  {
+    // Needs Riverside's Grow plan or higher, at no extra cost.
+    name: "riverside",
+    title: "Riverside",
+    catalog: { group: "Design and media", categories: ["Video", "Audio"] },
+    mcp: { url: "https://mcp.riverside.com/mcp", registration: "dcr" },
+  },
+  {
+    // What it generates uses the plan's credits (its MCP page). It publishes no
+    // list of tools, so none is named as free.
+    name: "runway",
+    title: "Runway",
+    catalog: {
+      group: "Design and media",
+      categories: ["Image generation", "Video generation"],
+    },
+    mcp: {
+      url: "https://mcp.runwayml.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    // Generating and transforming an image use AI credits, and no other tool
+    // does, by its MCP page. Those named are its tools that only read. Those
+    // Grasp never runs, by their names, aren't listed.
+    name: "sanity",
+    title: "Sanity",
+    catalog: { group: "Design and media", categories: ["Content management"] },
+    mcp: {
+      url: "https://mcp.sanity.io/",
+      registration: "dcr",
+      paid: {
+        except: [
+          "assets_upload_status",
+          "cors_origins_list",
+          "documents_validate",
+          "get_document",
+          "get_project_studios",
+          "get_schema",
+          "list_datasets",
+          "list_embeddings_indices",
+          "list_organizations",
+          "list_projects",
+          "list_releases",
+          "list_workspace_schemas",
+          "media_library_get_document",
+          "media_library_get_schema",
+          "media_library_list",
+          "media_library_list_asset_references",
+          "media_library_query_documents",
+          "query_documents",
+          "read_docs",
+          "schema_type_get",
+          "search_docs",
+          "usage_history_get",
+          "usage_snapshot_get",
+        ],
+      },
     },
   },
   {
@@ -1552,6 +1717,26 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://api.streak.com/mcp", registration: "dcr" },
   },
   {
+    // Changing designs needs an editor seat. Tools that generate designs or
+    // images use Subframe Agent credits (its plans page). Those named only list
+    // what is there.
+    name: "subframe",
+    title: "Subframe",
+    catalog: { group: "Design and media", categories: ["Interface design"] },
+    mcp: {
+      url: "https://mcp.subframe.com/mcp",
+      registration: "dcr",
+      paid: {
+        except: [
+          "list_canvases",
+          "list_components",
+          "list_pages",
+          "list_snippets",
+        ],
+      },
+    },
+  },
+  {
     // Needs a paid plan or the trial. An Enterprise admin can turn it off.
     name: "sunsama",
     title: "Sunsama",
@@ -1682,11 +1867,48 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.sybill.ai/mcp", registration: "dcr" },
   },
   {
+    // Rendering a draft, and creating or editing a Syren video, use credits;
+    // its MCP page marks each tool that does. Those named are its tools that
+    // only read.
+    name: "synthesia",
+    title: "Synthesia",
+    catalog: { group: "Design and media", categories: ["Video generation"] },
+    mcp: {
+      url: "https://mcp.synthesia.io/mcp",
+      registration: "dcr",
+      paid: {
+        except: [
+          "get_brand_context",
+          "get_video",
+          "get_video_draft_status",
+          "get_video_generation_status",
+          "list_brand_kits",
+          "list_styles",
+          "list_templates",
+          "search_videos",
+          "syren_get_export_status",
+          "syren_get_frame",
+          "syren_get_publish_status",
+          "syren_get_status",
+          "syren_list_videos",
+          "syren_show_video",
+          "whoami",
+        ],
+      },
+    },
+  },
+  {
     // Without Tactiq's Team plan it only lists and searches meetings.
     name: "tactiq",
     title: "Tactiq",
     catalog: { group: "Files and documents", categories: ["Meeting notes"] },
     mcp: { url: "https://mcp.tactiq.io/", registration: "dcr" },
+  },
+  {
+    name: "tally",
+    title: "Tally",
+    catalog: { group: "Forms and surveys", categories: ["Forms"] },
+    mcp: { url: "https://api.tally.so/mcp", registration: "dcr" },
   },
   {
     name: "tana",
