@@ -72,7 +72,7 @@ const styles = stylex.create({
     lineHeight: font.textXsLine,
     fontWeight: font.weightMedium,
   },
-  squircle: { borderRadius: radius.md, cornerShape: radius.shape },
+  squircle: { borderRadius: radius.sm, cornerShape: radius.shape },
   person: { borderRadius: radius.full, paddingInlineStart: space["1"] },
   app: {
     backgroundColor: colors.infoSubtle,
@@ -111,6 +111,7 @@ const styles = stylex.create({
     height: size.avatarXs,
     [iconVars.size]: size.iconDefault,
   },
+  menuOrb: { [iconVars.size]: size.iconSm },
   logo: { width: size.iconSm, height: size.iconSm, objectFit: "contain" },
   words: { display: "grid", minWidth: 0 },
   line: {
@@ -208,7 +209,8 @@ const MenuMark = ({ mention }: { mention: ShownMention }) => {
       aria-hidden="true"
       {...stylex.props(
         styles.mark,
-        mention.kind !== "agent" && styles.menuMark
+        styles.menuMark,
+        mention.kind === "agent" && styles.menuOrb
       )}
     >
       <Icon icon={iconOf(mention, id)} />

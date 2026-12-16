@@ -32,7 +32,7 @@ export const orbIcon: IconData = [
 ];
 
 /** The card's Orb at token size. Damsko scopes each gradient to its SVG. */
-export const miniOrbIcon = (palette: AgentPalette): IconData => {
+const makeMiniOrb = (palette: AgentPalette): IconData => {
   const colour = orbColours[palette];
   return filledMark([
     [
@@ -80,3 +80,18 @@ export const miniOrbIcon = (palette: AgentPalette): IconData => {
     ],
   ]);
 };
+
+const miniOrbs: Record<AgentPalette, IconData> = {
+  evergreen: makeMiniOrb("evergreen"),
+  meadow: makeMiniOrb("meadow"),
+  ember: makeMiniOrb("ember"),
+  amber: makeMiniOrb("amber"),
+  ocean: makeMiniOrb("ocean"),
+  moon: makeMiniOrb("moon"),
+  dusk: makeMiniOrb("dusk"),
+  sage: makeMiniOrb("sage"),
+  clay: makeMiniOrb("clay"),
+};
+
+export const miniOrbIcon = (palette: AgentPalette): IconData =>
+  miniOrbs[palette];
