@@ -563,10 +563,10 @@ const firstOf = async <T>(
  * RFC 9728 puts it: undefined when it named none and none is there. Its
  * `resource` must be `nameable` for the server.
  *
- * The challenge may name any path, as the specification lets it, but no
- * query: no address RFC 9728 gives a server has one. A document that isn't
- * the origin's own is believed only of the server itself: where it names a
- * parent, the origin's own is read instead, and must name the same one.
+ * The challenge may name any path, with a query too, as some servers do. A
+ * document that isn't the origin's own, at exactly its well-known address,
+ * is believed only of the server itself: where it names a parent, the
+ * origin's own is read instead, and must name the same one.
  */
 const resourceOf = async (
   server: URL,
@@ -579,8 +579,7 @@ const resourceOf = async (
     pointed !== undefined &&
     (pointed === null ||
       pointed.origin !== server.origin ||
-      !isPlainUrl(pointed) ||
-      pointed.href.includes("?"))
+      !isPlainUrl(pointed))
   ) {
     throw unsupported();
   }

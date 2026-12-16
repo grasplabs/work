@@ -609,12 +609,14 @@ describe("a connector's server", () => {
       `${originsMetadata}s/acme`,
       "/acme/oauth-protected-resource",
     ].map((at) => ({ at, names: { [at]: host }, taken: false })),
-    // A query is no part of where metadata is, whatever is there.
-    ...[`${originsMetadata}?for=acme`, `${originsMetadata}?`].map((at) => ({
-      at,
-      names: { [at]: host, [originsMetadata]: host },
-      taken: false,
-    })),
+    // With a query it isn't the host's own document, which is read instead.
+    ...[`${originsMetadata}?for=acme`, `${originsMetadata}?`].flatMap(
+      (at): Naming[] => [
+        { at, names: { [at]: host }, taken: false },
+        { at, names: { [at]: host, [originsMetadata]: host }, taken: true },
+        { at, names: { [at]: `${host}/acme/mcp` }, taken: true },
+      ]
+    ),
     // Of itself alone a server may say so anywhere on its origin.
     {
       at: "/acme/oauth-protected-resource",
