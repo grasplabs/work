@@ -74,7 +74,7 @@ const agreementWords: Record<keyof Agreed, string> = {
 };
 
 /**
- * Examples only. Chat options come from shared/ai-providers.ts (graspAi),
+ * Examples only. Chat and small tasks use shared/ai-providers.ts (graspAi) and core/src/ai-model-choice.ts,
  * voice and mapping from core/src/platform-ai.ts. Hosting and billing
  * use Cloudflare and Stripe respectively. No tenant-specific list is loaded.
  */
@@ -87,7 +87,7 @@ const providerExamples = [
   { name: "Mistral", what: "Live transcription." },
   {
     name: "OpenAI",
-    what: "Chat when selected, audio transcription, and opportunity mapping.",
+    what: "Chat when selected, audio transcription, and opportunity mapping. Grasp may also use OpenAI for chat titles and Home summaries even when another chat model is selected.",
   },
   { name: "Cloudflare", what: "Hosting and runtime infrastructure." },
   { name: "Stripe", what: "Invoices and payments." },

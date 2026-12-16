@@ -382,28 +382,32 @@ const columnsOf = (spend: SpendRead): DataColumn<Row>[] => [
     head: "Next",
     cell: (row) => <Next row={row} />,
     wrap: true,
-    fact: nextWords,
+    fact: (row) =>
+      row.summary === null && row.needs.length === 0 ? null : nextWords(row),
   },
   {
     id: "health",
     wrap: true,
     head: "Health",
     cell: (row) => <Health row={row} />,
-    fact: (row) => row.health.words,
+    fact: (row) =>
+      row.health.words === standingWords[row.standing]
+        ? null
+        : row.health.words,
   },
   {
     id: "progress",
     wrap: true,
     head: "Progress",
     cell: (row) => <Progressed row={row} />,
-    fact: progressWords,
+    fact: (row) => (row.summary === null ? null : progressWords(row)),
   },
   {
     id: "use",
     wrap: true,
-    head: "Use, 7 days",
+    head: "Activity",
     cell: (row) => <Use row={row} />,
-    fact: usageWords,
+    fact: (row) => (row.summary === null ? null : usageWords(row)),
   },
   {
     id: "ai",
@@ -483,7 +487,7 @@ export const Directory = ({
         id="home-organizations"
         size="sm"
         title="Organizations"
-        description="Runs count completed and failed workflows by start date. AI spend covers all Grasp keys this month in USD. Only organization requests count toward the limit."
+        description="Activity shows finished runs started in the last 7 days and active people last week. AI spend includes all Grasp keys this month. Only organization requests count toward the limit."
         variant="group"
       />
       <div {...stylex.props(styles.controls)}>

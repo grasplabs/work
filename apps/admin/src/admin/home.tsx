@@ -223,14 +223,13 @@ const Figures = ({
   return (
     <StatGroup aria-label="Organization summary" columns={4}>
       <Stat
-        change={[
-          `of ${organizationCount(rows.length)}`,
-          unread > 0 ? `${unread} unavailable` : null,
-        ]
-          .filter((part) => part !== null)
-          .join(" · ")}
+        change={
+          unread > 0
+            ? `${unread} unavailable`
+            : plural(rows.length, "organization", "organizations")
+        }
         label="Live"
-        value={String(live)}
+        value={`${live} of ${rows.length}`}
       />
       <Stat
         change={risky === 0 ? "None at risk" : `${risky} at risk`}
@@ -241,10 +240,10 @@ const Figures = ({
       <Stat
         change={
           partial
-            ? `Partial count · ${organizationCount(needing.length)} affected`
+            ? `Partial count · ${organizationCount(needing.length)}`
             : scope
         }
-        label="Needs attention"
+        label="Open items"
         value={String(needs)}
         {...(needs > 0 ? { variant: "warning" as const } : {})}
       />
@@ -416,12 +415,12 @@ const runsLine = ({
   if (sharing === 0) {
     return "No organizations share run data.";
   }
-  const counted = `Based on ${sharing} of ${organizationCount(total)} sharing run data.`;
+  const counted = `${sharing} of ${organizationCount(total)} reporting.`;
   if (done + failed === 0) {
     return `No completed or failed runs started in the last ${days} days. ${counted}`;
   }
   const share = Math.round((failed / (done + failed)) * 1000) / 10;
-  return `${whole(done)} completed, ${whole(failed)} failed (${share}% of finished runs). Grouped by start date in the last ${days} days. ${counted}`;
+  return `${whole(done)} completed, ${whole(failed)} failed (${share}% of finished runs). Started in the last ${days} days (UTC). ${counted}`;
 };
 
 /** The organizations whose runs failed most over the period, each opening its page. */
@@ -542,7 +541,7 @@ export const HomeLoading = () => (
       {[
         "Live",
         "Onboarding",
-        "Needs attention",
+        "Open items",
         "AI spend (USD, month to date)",
       ].map((label) => (
         <LoadingFigure key={label} label={label} />

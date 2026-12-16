@@ -16,6 +16,7 @@ import {
   lineOf,
   openAdmin,
   settle,
+  until,
 } from "../../test/app.tsx";
 import type { Answers } from "../../test/app.tsx";
 import type { ClientSummary } from "../clients/summary.ts";
@@ -366,7 +367,7 @@ describe("an organization's page", () => {
     );
     expect(agreed?.textContent).toContain("MistralLive transcription.");
     expect(agreed?.textContent).toContain(
-      "OpenAIChat when selected, audio transcription, and opportunity mapping."
+      "OpenAIChat when selected, audio transcription, and opportunity mapping. Grasp may also use OpenAI for chat titles and Home summaries even when another chat model is selected."
     );
     expect(agreed?.textContent).toContain("signed data processing agreement");
     const agreementOf = (name: string): string =>
@@ -470,6 +471,28 @@ describe("an organization's overview", () => {
       lines: [true, true],
       contract: false,
     });
+  });
+
+  it("keeps the next step and account visible while workflow summaries load", async () => {
+    const held = Promise.withResolvers<ClientSummary[]>();
+    const { container } = await openAdmin(
+      "/organizations/acme",
+      {
+        fetchClientGrid: [acme],
+        fetchClientAdmin: answeredAdmin({
+          client: acme,
+          snapshot: readySnapshot("Acme"),
+        }),
+        fetchClientSummaries: async () => await held.promise,
+        ...setupAnswers,
+      },
+      { rest: false }
+    );
+    await until(() => container.querySelector("main #account") !== null);
+    expect(container.querySelector("main #lifecycle")).not.toBeNull();
+    expect(container.querySelector("main #runs")).toBeNull();
+    held.resolve([]);
+    await settle();
   });
 
   it("says how a live company uses Grasp from its summary: people active last week, a few as 1–4, and its runs", async () => {

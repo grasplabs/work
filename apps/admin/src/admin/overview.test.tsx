@@ -566,7 +566,7 @@ describe("Home", () => {
       older: [true],
       figures: {
         // Down and Older aren't read; Waiting is still being set up.
-        live: "Live1of 5 organizations · 2 unavailable",
+        live: "Live1 of 52 unavailable",
         onboarding: "Onboarding2None at risk",
         ai: "AI spend (USD, month to date)UnavailableCouldn’t load spend data",
       },
@@ -643,7 +643,7 @@ describe("Home", () => {
       cards: [
         cards.includes("12 runs · 9 active last week"),
         cards.includes("Progress 3 workflows live, 2 Apps, 1 agent on"),
-        cards.includes("Use, 7 days Staff access off"),
+        cards.includes("Activity Staff access off"),
       ],
       sharing: ["3 workflows live", "12 runs", "9 active last week"].map(
         (text) => rowText(container, "sharing").includes(text)
@@ -779,7 +779,7 @@ describe("Home", () => {
       inbox: container.querySelector(
         '[aria-labelledby="home-needs"] a[href="/inbox"]'
       )?.textContent,
-      needs: figureOf(container, "Needs attention"),
+      needs: figureOf(container, "Open items"),
     }).toStrictEqual({
       first: [
         expect.stringContaining("Deployment of 2026.11.20-1 failed"),
@@ -796,7 +796,7 @@ describe("Home", () => {
       shown: 6,
       more: true,
       inbox: "Open inbox",
-      needs: "Needs attention13across 3 of 3 organizations",
+      needs: "Open items13across 3 of 3 organizations",
     });
   });
 
@@ -907,7 +907,7 @@ describe("Home", () => {
         ?.textContent?.endsWith("AI spend (USD, month to date)"),
     }).toStrictEqual({
       row: true,
-      live: "Live1of 1 organization",
+      live: "Live1 of 1organization",
       ai: true,
     });
   });
@@ -921,7 +921,7 @@ describe("Home", () => {
       fetchClientSummaries: [{ client: down, state: "unreachable" }],
       fetchPlatformSpend: null,
     });
-    expect(figureOf(unavailable.container, "Needs attention")).toContain(
+    expect(figureOf(unavailable.container, "Open items")).toContain(
       "Partial count"
     );
     expect(unavailable.main()).toContain("No items in the available summaries");
@@ -1238,7 +1238,7 @@ describe("Home's priorities and directory", () => {
       ]);
     const thirty = {
       line: part()?.textContent?.includes(
-        "35 completed, 7 failed (16.7% of finished runs). Grouped by start date in the last 30 days. Based on 2 of 3 organizations sharing run data."
+        "35 completed, 7 failed (16.7% of finished runs). Started in the last 30 days (UTC). 2 of 3 organizations reporting."
       ),
       failing: failing(),
     };
@@ -1248,7 +1248,7 @@ describe("Home's priorities and directory", () => {
       thirty,
       seven: {
         line: part()?.textContent?.includes(
-          "15 completed, 3 failed (16.7% of finished runs). Grouped by start date in the last 7 days."
+          "15 completed, 3 failed (16.7% of finished runs). Started in the last 7 days (UTC)."
         ),
         failing: failing(),
       },

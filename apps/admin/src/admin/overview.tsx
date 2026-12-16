@@ -1274,7 +1274,9 @@ export const Overview = ({
       ) : (
         <OnboardingFigures aiStatus={aiStatus} />
       )}
-      <UseCharts runDays={runDays} live={standing === "live"} />
+      <Suspense fallback={<LoadingLines lines={2} />}>
+        <UseCharts runDays={runDays} live={standing === "live"} />
+      </Suspense>
       <Account />
       <Recent setup={setup} />
       <Sections aiStatus={aiStatus} />
