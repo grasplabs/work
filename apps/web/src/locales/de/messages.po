@@ -9710,8 +9710,8 @@ msgid "Find call summaries, transcripts, and action items"
 msgstr "Gesprächszusammenfassungen, Transkripte und Aufgaben finden"
 
 #: src/connections/descriptions.ts
-msgid "Find candidates and run outreach sequences"
-msgstr "Kandidaten finden und Ansprachesequenzen steuern"
+msgid "Find candidates and run outreach sequences with plan credits"
+msgstr "Kandidaten finden und Outreach-Sequenzen steuern, mit Credits des Tarifs"
 
 #: src/agents/agent-templates.ts
 msgid "Find invoices that are overdue, and draft a friendly reminder for each one for me to check."
@@ -13286,7 +13286,7 @@ msgstr "Ziele, Beurteilungen, Feedback und Abwesenheiten nachschlagen"
 
 #: src/connections/descriptions.ts
 msgid "Look up meeting notes, action items, and agendas"
-msgstr "Besprechungsnotizen, Aufgaben und Agenden nachschlagen"
+msgstr "Besprechungsnotizen, Aufgaben und Tagesordnungen nachschlagen"
 
 #: src/connections/descriptions.ts
 msgid "Look up meetings and group them into projects"

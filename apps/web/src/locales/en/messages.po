@@ -9710,8 +9710,8 @@ msgid "Find call summaries, transcripts, and action items"
 msgstr "Find call summaries, transcripts, and action items"
 
 #: src/connections/descriptions.ts
-msgid "Find candidates and run outreach sequences"
-msgstr "Find candidates and run outreach sequences"
+msgid "Find candidates and run outreach sequences with plan credits"
+msgstr "Find candidates and run outreach sequences with plan credits"
 
 #: src/agents/agent-templates.ts
 msgid "Find invoices that are overdue, and draft a friendly reminder for each one for me to check."

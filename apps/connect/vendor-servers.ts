@@ -73,11 +73,70 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
-    // Needs a paid Chatbase plan; a message to one of its agents spends credits.
+    // Needs a paid Chatbase plan. Of the tools in its MCP server's reference,
+    // only `chatbase_chat`, a message to one of the company's agents, uses its
+    // message credits. Those Grasp never runs, such as its deletes, aren't named.
     name: "chatbase",
     title: "Chatbase",
     catalog: { group: "Support", categories: ["AI support agents"] },
-    mcp: { url: "https://mcp.chatbase.co/api/mcp", registration: "dcr" },
+    mcp: {
+      url: "https://mcp.chatbase.co/api/mcp",
+      registration: "dcr",
+      paid: {
+        except: [
+          "chatbase_clone_agent",
+          "chatbase_create_action",
+          "chatbase_create_agent",
+          "chatbase_create_procedure",
+          "chatbase_create_source",
+          "chatbase_create_ticket",
+          "chatbase_create_ticket_message",
+          "chatbase_create_widget",
+          "chatbase_export_conversations",
+          "chatbase_get_action",
+          "chatbase_get_agent",
+          "chatbase_get_agent_analytics",
+          "chatbase_get_deployment",
+          "chatbase_get_onboarding",
+          "chatbase_get_procedure",
+          "chatbase_get_product_report",
+          "chatbase_get_source",
+          "chatbase_get_sources_summary",
+          "chatbase_get_ticket",
+          "chatbase_get_widget",
+          "chatbase_get_widget_reference",
+          "chatbase_list_actions",
+          "chatbase_list_activity_segments",
+          "chatbase_list_agents",
+          "chatbase_list_analytics",
+          "chatbase_list_attendance_rows",
+          "chatbase_list_collected_data",
+          "chatbase_list_deployments",
+          "chatbase_list_helpdesk_teams",
+          "chatbase_list_integrations",
+          "chatbase_list_procedures",
+          "chatbase_list_sources",
+          "chatbase_list_ticket_messages",
+          "chatbase_list_ticket_statuses",
+          "chatbase_list_tickets",
+          "chatbase_list_widgets",
+          "chatbase_search_conversations",
+          "chatbase_search_tickets",
+          "chatbase_test_action_endpoint",
+          "chatbase_update_action",
+          "chatbase_update_agent",
+          "chatbase_update_agent_auto_retrain",
+          "chatbase_update_agent_styles",
+          "chatbase_update_conversation",
+          "chatbase_update_procedure",
+          "chatbase_update_product_finding",
+          "chatbase_update_source",
+          "chatbase_update_ticket",
+          "chatbase_update_widget",
+          "chatbase_whoami",
+        ],
+      },
+    },
   },
   {
     name: "enterpret",
@@ -89,11 +148,16 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
-    // A question its tools hand to Factorial One spends the company's credits.
+    // A question handed to Factorial One, its AI assistant, spends the company's
+    // credits. Its other tools cost nothing, but Factorial publishes no names.
     name: "factorial",
     title: "Factorial",
     catalog: { group: "HR", categories: ["HR"] },
-    mcp: { url: "https://mcp.factorialhr.com/", registration: "dcr" },
+    mcp: {
+      url: "https://mcp.factorialhr.com/",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     name: "fathom",
@@ -160,11 +224,30 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.meetjamie.ai/mcp", registration: "dcr" },
   },
   {
-    // Needs a paid plan, whose monthly export limit full profiles count toward.
+    // Needs a paid Juicebox plan. Leads its agents find, full profiles and
+    // contact details each use up that plan's credits. Named as free are the
+    // tools that return none of them and start nothing.
     name: "juicebox",
     title: "Juicebox",
     catalog: { group: "HR", categories: ["Recruiting"] },
-    mcp: { url: "https://mcp.juicebox.ai/v1", registration: "dcr" },
+    mcp: {
+      url: "https://mcp.juicebox.ai/v1",
+      registration: "dcr",
+      paid: {
+        except: [
+          "get_agent_schema",
+          "get_network",
+          "get_project",
+          "get_schema",
+          "get_sequence",
+          "list_candidate_labels",
+          "list_sequence_runs",
+          "list_sequences",
+          "preview_enrollment_cost",
+          "resolve",
+        ],
+      },
+    },
   },
   {
     // A Leapsome admin turns MCP (beta) on first, and says who may connect.

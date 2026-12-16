@@ -116,9 +116,11 @@ export const ownDescriptions: Readonly<
       msg`Search meeting notes, transcripts, and tasks`,
       "Search meeting notes, transcripts, and tasks"
     ),
+    // What it finds uses up the credits of the company's Juicebox plan: said
+    // where it is picked, as Blitz's is.
     juicebox: tagline(
-      msg`Find candidates and run outreach sequences`,
-      "Find candidates and run outreach sequences"
+      msg`Find candidates and run outreach sequences with plan credits`,
+      "Find candidates and run outreach sequences with plan credits"
     ),
     leapsome: tagline(
       msg`Look up goals, reviews, feedback, and absences`,

@@ -9710,8 +9710,8 @@ msgid "Find call summaries, transcripts, and action items"
 msgstr "Encuentra resúmenes, transcripciones y tareas de llamadas"
 
 #: src/connections/descriptions.ts
-msgid "Find candidates and run outreach sequences"
-msgstr "Encuentra candidatos y gestiona secuencias de contacto"
+msgid "Find candidates and run outreach sequences with plan credits"
+msgstr "Encuentra candidatos y gestiona secuencias de contacto con créditos del plan"
 
 #: src/agents/agent-templates.ts
 msgid "Find invoices that are overdue, and draft a friendly reminder for each one for me to check."
@@ -13517,7 +13517,7 @@ msgstr "Gestionar archivos subidos compartidos…"
 
 #: src/connections/descriptions.ts
 msgid "Manage support issues, accounts, and help articles"
-msgstr "Gestiona incidencias, cuentas y artículos de ayuda"
+msgstr "Gestiona incidencias de soporte, cuentas y artículos de ayuda"
 
 #: src/brain/brain-lists.tsx
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
