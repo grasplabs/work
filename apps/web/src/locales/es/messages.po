@@ -4968,6 +4968,10 @@ msgid "Build an App to onboard new hires: each person's start date, their checkl
 msgstr "Crea una App para incorporar a nuevos empleados con la fecha de inicio de cada persona, su lista de tareas y quién se encarga de cada una."
 
 #: src/connections/descriptions.ts
+msgid "Build business apps and update their data"
+msgstr "Crea apps de empresa y actualiza sus datos"
+
+#: src/connections/descriptions.ts
 msgid "Build deal rooms, track proposals, and chase signatures"
 msgstr "Crea salas de ventas, sigue propuestas y haz seguimiento de las firmas"
 
@@ -5264,6 +5268,10 @@ msgstr "Ponme al día"
 #: src/chat/home-starters.ts
 msgid "Catch me up on what happened this week and what needs my attention."
 msgstr "Ponme al día de lo que ha pasado esta semana y de lo que necesita mi atención."
+
+#: src/connections/descriptions.ts
+msgid "Catch up on projects and add to-dos"
+msgstr "Ponte al día con los proyectos y añade tareas pendientes"
 
 #: src/workflows/step-inspector.tsx
 msgid "Catches"
@@ -9794,6 +9802,10 @@ msgid "Find and enrich business contacts and companies"
 msgstr "Encuentra y enriquece contactos profesionales y empresas"
 
 #: src/connections/descriptions.ts
+msgid "Find and update projects and actions"
+msgstr "Encuentra y actualiza proyectos y acciones"
+
+#: src/connections/descriptions.ts
 msgid "Find business contacts and buying signals"
 msgstr "Encuentra contactos profesionales y señales de compra"
 
@@ -13386,9 +13398,17 @@ msgctxt "what the Brain remembers about something"
 msgid "Location"
 msgstr "Ubicación"
 
+#: src/connections/descriptions.ts
+msgid "Log hours, run timers, and view reports"
+msgstr "Registra horas, usa temporizadores y consulta informes"
+
 #: src/frame/sign-in/sign-in.tsx
 msgid "Log in to Grasp"
 msgstr "Inicia sesión en Grasp"
+
+#: src/connections/descriptions.ts
+msgid "Log time and check project budgets"
+msgstr "Registra horas y consulta presupuestos de proyectos"
 
 #: src/activity/audit-event.tsx
 msgid "Logged, in UTC"
@@ -13429,12 +13449,20 @@ msgid "Look for overdue invoices and say which."
 msgstr "Busca facturas vencidas y di cuáles."
 
 #: src/connections/descriptions.ts
+msgid "Look into bug reports and website feedback"
+msgstr "Investiga informes de errores y comentarios del sitio web"
+
+#: src/connections/descriptions.ts
 msgid "Look up and update accounts and opportunities"
 msgstr "Consulta y actualiza cuentas y oportunidades"
 
 #: src/connections/descriptions.ts
 msgid "Look up calls, voicemail, and faxes, and send texts"
 msgstr "Consulta llamadas, buzón de voz y faxes, y envía SMS"
+
+#: src/connections/descriptions.ts
+msgid "Look up clients, projects, and hours"
+msgstr "Consulta clientes, proyectos y horas"
 
 #: src/connections/descriptions.ts
 msgid "Look up companies and contacts, billed per record"
@@ -13684,6 +13712,10 @@ msgid "Manage employee records, time off, and documents"
 msgstr "Gestiona fichas de empleados, ausencias y documentos"
 
 #: src/connections/descriptions.ts
+msgid "Manage features, specs, and customer feedback"
+msgstr "Gestiona funciones, especificaciones y comentarios de clientes"
+
+#: src/connections/descriptions.ts
 msgid "Manage feedback, support conversations, and help articles"
 msgstr "Gestiona comentarios, conversaciones de soporte y artículos de ayuda"
 
@@ -13704,6 +13736,10 @@ msgid "Manage products, stock, and promotions"
 msgstr "Gestiona productos, existencias y promociones"
 
 #: src/connections/descriptions.ts
+msgid "Manage projects, tasks, and timesheets"
+msgstr "Gestiona proyectos, tareas y hojas de horas"
+
+#: src/connections/descriptions.ts
 msgid "Manage roadmaps, product plans, and customer feedback"
 msgstr "Gestiona hojas de ruta, planes de producto y opiniones de clientes"
 
@@ -13714,6 +13750,14 @@ msgstr "Gestionar archivos subidos compartidos…"
 #: src/connections/descriptions.ts
 msgid "Manage support issues, accounts, and help articles"
 msgstr "Gestiona incidencias de soporte, cuentas y artículos de ayuda"
+
+#: src/connections/descriptions.ts
+msgid "Manage tasks and calendar events"
+msgstr "Gestiona tareas y eventos del calendario"
+
+#: src/connections/descriptions.ts
+msgid "Manage tasks, docs, and time tracking"
+msgstr "Gestiona tareas, documentos y registro de tiempo"
 
 #: src/brain/brain-lists.tsx
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
@@ -16578,6 +16622,10 @@ msgstr "Organizar"
 msgid "Organize Brain spaces"
 msgstr "Organizar espacios del Brain"
 
+#: src/connections/descriptions.ts
+msgid "Organize tasks, subtasks, and project documents"
+msgstr "Organiza tareas, subtareas y documentos de proyecto"
+
 #: src/home/home-meeting-body.tsx
 msgid "Organized by {organizerName}"
 msgstr "Organizado por {organizerName}"
@@ -17256,6 +17304,10 @@ msgctxt "what Grasp will build, before it builds it"
 msgid "Plan"
 msgstr "Plan"
 
+#: src/connections/descriptions.ts
+msgid "Plan tasks, events, and time slots"
+msgstr "Planifica tareas, eventos y bloques de tiempo"
+
 #: src/agents/agent-templates.ts
 msgid "Plan the day"
 msgstr "Planificar el día"
@@ -17263,6 +17315,14 @@ msgstr "Planificar el día"
 #: src/connections/descriptions.ts
 msgid "Plan the day across calendars and task lists"
 msgstr "Planifica el día con tus calendarios y listas de tareas"
+
+#: src/connections/descriptions.ts
+msgid "Plan your day around tasks and calendar"
+msgstr "Planifica tu día con tareas y calendario"
+
+#: src/connections/descriptions.ts
+msgid "Plan, add, and complete tasks"
+msgstr "Planifica, añade y completa tareas"
 
 #: src/chat/app-plan-card.tsx
 msgid "Plan: {title}"
@@ -19735,6 +19795,10 @@ msgstr "Busca y resume llamadas y reuniones grabadas"
 #: src/connections/descriptions.ts
 msgid "Search and summarize the company's files"
 msgstr "Busca y resume los archivos de la empresa"
+
+#: src/connections/descriptions.ts
+msgid "Search and update databases and dashboards"
+msgstr "Busca y actualiza bases de datos y paneles"
 
 #: src/connections/descriptions.ts
 msgid "Search and update pages, wikis, and databases"
@@ -25476,6 +25540,10 @@ msgid "Total: {total}. Largest: {largest}. Smallest: {smallest}."
 msgstr "Total: {total}. Mayor: {largest}. Menor: {smallest}."
 
 #: src/connections/descriptions.ts
+msgid "Track client projects, tasks, and workload"
+msgstr "Sigue proyectos de clientes, tareas y carga de trabajo"
+
+#: src/connections/descriptions.ts
 msgid "Track deals, leads, and sales activities"
 msgstr "Sigue negocios, leads y actividades de ventas"
 
@@ -25504,8 +25572,16 @@ msgid "Track shipments and handle returns"
 msgstr "Sigue envíos y tramita devoluciones"
 
 #: src/connections/descriptions.ts
+msgid "Track stories, epics, and docs"
+msgstr "Sigue historias, épicas y documentos"
+
+#: src/connections/descriptions.ts
 msgid "Track support tickets from Slack and Teams"
 msgstr "Sigue tickets de soporte de Slack y Teams"
+
+#: src/connections/descriptions.ts
+msgid "Track time, tasks, and timesheets"
+msgstr "Registra tiempo, tareas y hojas de horas"
 
 #: src/interview/page.tsx
 #: src/interview/transcript.tsx
@@ -27890,6 +27966,10 @@ msgstr "Trabajo del equipo"
 #: src/connections/descriptions.ts
 msgid "Work through customer support threads"
 msgstr "Atiende hilos de soporte de clientes"
+
+#: src/connections/descriptions.ts
+msgid "Work with records, tables, and automations"
+msgstr "Trabaja con registros, tablas y automatizaciones"
 
 #: src/workflows/step-inspector.tsx
 msgid "Worked out from the run"
