@@ -2,7 +2,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatMessage, ChatUpdate } from "@grasp-os/shared/chat";
+import type { ChatMessage, ChatsApi, ChatUpdate } from "@grasp-os/shared/chat";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -17,11 +17,9 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { starting, startTried } from "./chat-starts.ts";
 import { readOlder, readWhole, useFollowedChat } from "./chat-watch.ts";
 import type { ChatView } from "./follow-chat.ts";
-import { useNewLine } from "./unread.ts";
+import { useMarkRead } from "./unread.ts";
 
-// One chat shown twice from the tab's one watch of it, as its page and the
-// dock beside another page are: what the person read in the first is read
-// in the second, which draws no New line over it.
+// The page and the dock follow one watch of a chat in the same tab.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -40,20 +38,13 @@ const messages: ChatMessage[] = [
   },
 ];
 
-/** The lines each view of the chat drew, by view. */
-const lines: Record<string, ReturnType<typeof useNewLine>[]> = {};
-
-const drew = (name: string, line: ReturnType<typeof useNewLine>): void => {
-  lines[name] = [...(lines[name] ?? []), line];
-};
-
 /** The chat the views show. */
 let shownChat = "chat-1";
 
-const View = ({ name }: { name: string }) => {
+const View = () => {
   const { view } = useFollowedChat(shownChat);
-  drew(name, useNewLine(shownChat, view, true));
-  return null;
+  useMarkRead(shownChat, view, true);
+  return view.messages.at(-1)?.text ?? null;
 };
 
 /** Which views show the chat now. */
@@ -70,7 +61,7 @@ const Page = () => {
     },
     () => views
   );
-  return shown.map((name) => <View key={name} name={name} />);
+  return shown.map((name) => <View key={name} />);
 };
 
 /** Shows `next` views of the chat. */
@@ -141,132 +132,34 @@ describe("a chat shown twice from one watch", () => {
       root?.unmount();
     });
     root = undefined;
+    document.body.replaceChildren();
   });
 
-  it("draws no New line in a second view over what the person read in the first", async () => {
-    const markRead = vi.fn<(chatId: string, upTo?: number) => Promise<number>>(
-      async () => await Promise.resolve(0)
-    );
-    const chats = {
-      watch: async (
-        _chatId: string,
-        _after: number | null,
-        onUpdate: (update: ChatUpdate) => void
-      ) => {
-        onUpdate({
-          messages,
-          partial: null,
-          running: false,
-          stopped: null,
-          cutOff: false,
-          worked: [],
-          seenUpTo: 0,
-        });
+  it("marks the messages from one watch read as the page and then the dock open", async () => {
+    const markRead = vi.fn<ChatsApi["markRead"]>().mockResolvedValue(0);
+    const watch = vi.fn<ChatsApi["watch"]>(
+      async (_chatId, _after, onUpdate) => {
+        onUpdate(pageUpdate([7, 8], true));
         return await Promise.withResolvers<never>().promise;
-      },
-      markRead,
-    };
-    const core = {
-      withSession: async <T,>(
-        run: (session: { chats: typeof chats }) => Promise<T>
-      ): Promise<T> => await run({ chats }),
-    };
-    views = ["page"];
-    const router = createRouter({
-      routeTree: createRootRoute({ component: Page }),
-      history: createMemoryHistory(),
-      context: { core },
-    });
-    const host = document.createElement("div");
-    document.body.append(host);
-    await act(async () => {
-      root = createRoot(host);
-      root.render(<RouterProvider router={router} />);
-      await router.load();
-    });
-    await vi.waitFor(() => {
-      expect(markRead).toHaveBeenCalledWith("chat-1", 2);
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
-    // The dock opens on it beside another page, from the same watch.
-    views = ["dock"];
-    await act(async () => {
-      for (const listener of listeners) {
-        listener();
       }
-      await Promise.resolve();
-    });
-
-    expect({
-      page: lines.page?.at(-1),
-      dock: lines.dock?.find(({ decided }) => decided),
-    }).toStrictEqual({
-      page: { decided: true, before: 2 },
-      dock: { decided: true, before: undefined },
-    });
-  });
-
-  it("draws no New line in a second view over a chat opened all new once the person read it in the first", async () => {
-    const markRead = vi.fn<(chatId: string, upTo?: number) => Promise<number>>(
-      async () => await Promise.resolve(2)
     );
-    const chats = {
-      watch: async (
-        _chatId: string,
-        _after: number | null,
-        onUpdate: (update: ChatUpdate) => void
-      ) => {
-        // More unread than core sends at once: its newest page, all new.
-        onUpdate({
-          messages: [message(7), message(8)],
-          partial: null,
-          running: false,
-          stopped: null,
-          cutOff: false,
-          worked: [],
-          seenUpTo: 2,
-          unreadBefore: true,
-          older: true,
-        });
-        return await Promise.withResolvers<never>().promise;
-      },
-      markRead,
-    };
-    shownChat = crypto.randomUUID();
-    lines.page = [];
-    lines.dock = [];
     views = ["page"];
-    await opened(chats);
+    await opened({ watch, markRead });
     await vi.waitFor(() => {
       expect(markRead).toHaveBeenCalledWith(shownChat, 8);
     });
-    await act(async () => {
-      await Promise.resolve();
-    });
-    // The dock opens on it beside another page, from the same watch.
     await showViews(["dock"]);
-
-    expect({
-      page: lines.page?.at(-1),
-      dock: lines.dock?.find(({ decided }) => decided),
-    }).toStrictEqual({
-      page: { decided: true, before: 7 },
-      dock: { decided: true, before: undefined },
-    });
+    expect(watch).toHaveBeenCalledOnce();
+    expect(markRead.mock.calls).toStrictEqual([
+      [shownChat, 8],
+      [shownChat, 8],
+    ]);
   });
 
-  it("draws the New line over an answer that ended while the chat wasn't shown, coming back to the view the tab kept of it", async () => {
+  it("marks an answer read on returning to a chat once its watch has caught up", async () => {
     shownChat = "chat-2";
     let watches = 0;
-    let readUpTo = 0;
-    const markRead = vi.fn<(chatId: string) => Promise<number>>(async () => {
-      const before = readUpTo;
-      // Core marks the latest it has: the question, then the answer.
-      readUpTo = watches === 1 ? 1 : 2;
-      return await Promise.resolve(before);
-    });
+    const markRead = vi.fn<ChatsApi["markRead"]>().mockResolvedValue(0);
     const chats = {
       watch: async (
         _chatId: string,
@@ -282,7 +175,6 @@ describe("a chat shown twice from one watch", () => {
           stopped: null,
           cutOff: false,
           worked: [],
-          seenUpTo: readUpTo,
         });
         return await Promise.withResolvers<never>().promise;
       },
@@ -300,7 +192,10 @@ describe("a chat shown twice from one watch", () => {
     });
     await showViews(["back"]);
     await vi.waitFor(() => {
-      expect(lines.back?.at(-1)).toStrictEqual({ decided: true, before: 2 });
+      expect(markRead.mock.calls).toStrictEqual([
+        [shownChat, 1],
+        [shownChat, 2],
+      ]);
     });
   });
 
@@ -349,7 +244,7 @@ describe("a chat shown twice from one watch", () => {
     });
 
     expect({
-      shown: lines.again?.length !== undefined,
+      shown: document.body.textContent.includes("Answer 2"),
       marks: markRead.mock.calls.length,
     }).toStrictEqual({ shown: true, marks: 1 });
   });
@@ -493,14 +388,12 @@ describe("a chat shown twice from one watch", () => {
     expect({
       opened: {
         ids: first?.messages.map(({ id }) => id),
-        seenUpTo: first?.seenUpTo,
-        unreadBefore: first?.unreadBefore,
         older: first?.older,
       },
       asked,
       back: { ids: back?.messages.map(({ id }) => id), older: back?.older },
     }).toStrictEqual({
-      opened: { ids: [7, 8], seenUpTo: 2, unreadBefore: true, older: true },
+      opened: { ids: [7, 8], older: true },
       asked: [7],
       back: { ids: [3, 4, 5, 6, 7, 8], older: true },
     });

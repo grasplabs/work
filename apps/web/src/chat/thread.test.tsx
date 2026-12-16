@@ -8,6 +8,7 @@ import type {
   ChatToolEvent,
 } from "@grasp-os/shared/chat";
 import type { ModelWait } from "@grasp-os/shared/models";
+import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -26,7 +27,6 @@ import type { HeldStatus } from "./chat-states.ts";
 import type { PendingQuestion } from "./pending-question.ts";
 import { ChatSources } from "./sources.tsx";
 import { ChatThread } from "./thread.tsx";
-import { newLineRow } from "./unread.ts";
 
 // All of an answer's work as one line in the thread: "Thinking" while the
 // model thinks, the step at work while one runs, and once the answer is
@@ -76,8 +76,6 @@ const thread = async (
   ground?: ThinkingGround,
   /** Whether the turn runs on past its answer, checking its drafts. */
   checking?: boolean,
-  /** The answer the New line goes over, the first the person hadn't seen. */
-  newLineBefore?: number,
   /** What the chat read, as the page passes it. */
   sources?: ReactNode,
   /** What the turn's model request waits on, as core says. */
@@ -148,7 +146,6 @@ const thread = async (
           sentNow.push("now");
         }}
         tools={tools}
-        newLineBefore={newLineBefore}
         sources={sources}
         pending={pending}
         sourceNames={sourceNames ?? new Map()}
@@ -275,16 +272,7 @@ const lineFor = async (
   messages: readonly ChatMessage[],
   modelWait: ModelWait
 ) => {
-  await thread(
-    messages,
-    null,
-    [],
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    modelWait
-  );
+  await thread(messages, null, [], undefined, undefined, undefined, modelWait);
   const line = workingLine();
   act(() => {
     root?.unmount();
@@ -321,7 +309,6 @@ const shownWith = async (
     messages,
     partial,
     [],
-    undefined,
     undefined,
     undefined,
     undefined,
@@ -377,7 +364,6 @@ describe(ChatThread, () => {
         undefined,
         undefined,
         undefined,
-        undefined,
         thinkingControl
       );
 
@@ -400,7 +386,6 @@ describe(ChatThread, () => {
         tools: [],
       },
       [],
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -1042,7 +1027,6 @@ describe(ChatThread, () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       {
         text: "And 3 + 3?",
         mentions: [],
@@ -1167,7 +1151,6 @@ describe(ChatThread, () => {
       ],
       null,
       [],
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -1324,7 +1307,6 @@ describe(ChatThread, () => {
       ],
       null,
       [],
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -1578,7 +1560,6 @@ describe(ChatThread, () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       <p>2 things wait for your OK</p>
     );
 
@@ -1645,7 +1626,6 @@ describe(ChatThread, () => {
       ],
       null,
       [],
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -1851,7 +1831,6 @@ describe(ChatThread, () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       [{ id: "8", text: "And 4 + 4?" }]
     );
     const rows = [...document.querySelectorAll('[data-slot="message"]')];
@@ -1890,7 +1869,6 @@ describe(ChatThread, () => {
       ],
       null,
       [],
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -1967,7 +1945,6 @@ describe(ChatThread, () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       <p data-testid="stop">Grasp stopped.</p>
     );
     const stop = document.querySelector('[data-testid="stop"]');
@@ -2030,7 +2007,6 @@ describe(ChatThread, () => {
       [],
       undefined,
       undefined,
-      undefined,
       read
     );
     const writing = sourcesByAnswer();
@@ -2042,7 +2018,6 @@ describe(ChatThread, () => {
       [asked, four, again, six],
       null,
       [],
-      undefined,
       undefined,
       undefined,
       read
@@ -2186,13 +2161,7 @@ const questionOf = (id: number, text: string): ChatMessage => ({
   at: "2026-10-27T09:00:00.000Z",
 });
 
-/** The words of the thread's day lines, in order. */
-const dayLines = (): string[] =>
-  [...document.querySelectorAll("[role='log'] [role='separator']")]
-    .map((line) => line.textContent)
-    .filter((words, at, all) => words !== "" && all.indexOf(words) === at);
-
-describe("a thread's day lines", () => {
+describe("message times", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -2202,216 +2171,95 @@ describe("a thread's day lines", () => {
     vi.useRealTimers();
   });
 
-  it("opens a thread from an earlier day with its day, and draws a line where the day changes, none over today's", async () => {
-    vi.useFakeTimers({ now: new Date(2026, 9, 28, 12), toFake: ["Date"] });
-    await thread([
-      {
-        ...questionOf(1, "Before"),
-        at: new Date(2026, 9, 26, 9).toISOString(),
-      },
-      { ...answerBy(2, "Then"), at: new Date(2026, 9, 26, 9, 1).toISOString() },
-      {
-        ...questionOf(3, "And now?"),
-        at: new Date(2026, 9, 27, 9).toISOString(),
-      },
-      { ...answerBy(4, "Yes"), at: new Date(2026, 9, 28, 9).toISOString() },
-    ]);
-    const earlier = dayLines();
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
-    await thread([
-      { ...questionOf(1, "Hi"), at: new Date(2026, 9, 28, 9).toISOString() },
-      {
-        ...answerBy(2, "Hello"),
-        at: new Date(2026, 9, 28, 9, 1).toISOString(),
-      },
-    ]);
-
-    expect({ earlier, today: dayLines() }).toStrictEqual({
-      earlier: ["Monday, October 26", "Yesterday", "Today"],
-      today: [],
-    });
-  });
-});
-
-/** The thread's New line: the separator named New, if there is one. */
-const newLine = () =>
-  document.querySelector<HTMLElement>(
-    "[role='log'] [role='separator'][aria-label='New']"
-  );
-
-/** Whether `first` stands before `second` in the thread. */
-const before = (first: Element | null, second: Element | null): boolean => {
-  const all = [...document.querySelectorAll("[role='log'] *")];
-  const at = first === null ? -1 : all.indexOf(first);
-  return at !== -1 && second !== null && all.indexOf(second) > at;
-};
-
-/** The element holding exactly `words`. */
-const said = (words: string): HTMLElement | null =>
-  [...document.querySelectorAll<HTMLElement>("[role='log'] *")].findLast(
-    (element) => element.textContent.trim() === words
-  ) ?? null;
-
-/** A chat answered while the person was away: their question, and the answer they hadn't seen. */
-const cameBack = [
-  questionOf(1, "What do we owe?"),
-  answerBy(2, "About 4,000."),
-  questionOf(3, "And next month?"),
-  answerBy(4, "About 3,500."),
-];
-
-/** Whether `element` is the log that scrolls. */
-const isLog = (element: Element): boolean =>
-  element instanceof HTMLElement &&
-  element.dataset.slot === "message-scroller-viewport";
-
-// Where the thread opens with a New line, as the browser lays it out:
-// happy-dom lays nothing out, so the rows' sizes, which rows the browser
-// has drawn (the rest skipped while out of view) and the size changes
-// that place the line are given here. The view is 600px tall and the
-// line 900px down the rows.
-const laidOut = ({
-  height,
-  drawnRows,
-}: {
-  height: number;
-  drawnRows: readonly string[];
-}) => {
-  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
-    function scrollHeight(this: HTMLElement) {
-      return isLog(this) ? height : 0;
-    }
-  );
-  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
-    function clientHeight(this: HTMLElement) {
-      return isLog(this) ? 600 : 0;
-    }
-  );
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    function rect(this: HTMLElement) {
-      const top = this.dataset.messageId === newLineRow ? 900 : 0;
-      return DOMRect.fromRect({ x: 0, y: top, width: 600, height: 40 });
-    }
-  );
-  vi.spyOn(Element.prototype, "checkVisibility").mockImplementation(
-    function checkVisibility(this: Element) {
-      const row = this.parentElement?.dataset.messageId;
-      return row !== undefined && drawnRows.includes(row);
-    }
-  );
-  // Each size watch hears the sizes once, as the browser's first does.
-  vi.stubGlobal(
-    "ResizeObserver",
-    class implements ResizeObserver {
-      readonly #heard: ResizeObserverCallback;
-      #watching = false;
-      constructor(heard: ResizeObserverCallback) {
-        this.#heard = heard;
-      }
-      observe() {
-        this.#watching = true;
-        queueMicrotask(() => {
-          if (this.#watching) {
-            this.#heard([], this);
-          }
-        });
-      }
-      unobserve() {
-        this.#watching = false;
-      }
-      disconnect() {
-        this.#watching = false;
-      }
-    }
-  );
-  return vi.spyOn(HTMLElement.prototype, "scrollTo");
-};
-
-describe("a thread's New line", () => {
-  afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-  });
-
-  it("stands over the first answer the person hadn't seen, after their own question, as a separator named New that takes no focus", async () => {
-    await thread(cameBack, null, [], undefined, undefined, 4);
-    const line = newLine();
-
-    expect({
-      after: before(said("And next month?"), line),
-      over: before(line, said("About 3,500.")),
-      words: line?.textContent,
-      focusable: line?.querySelector("[tabindex], a, button") ?? null,
-      focused: document.activeElement === document.body,
-    }).toStrictEqual({
-      after: true,
-      over: true,
-      words: "New",
-      focusable: null,
-      focused: true,
-    });
-  });
-
-  it("stands over the person's own question when everything the chat opened with was new", async () => {
-    await thread(cameBack, null, [], undefined, undefined, 1);
-    const line = newLine();
-
-    expect({
-      over: before(line, said("What do we owe?")),
-      first: before(line, said("About 4,000.")),
-    }).toStrictEqual({ over: true, first: true });
-  });
-
-  it("is not drawn when nothing was unread", async () => {
-    await thread(cameBack);
-    expect(newLine()).toBeNull();
-  });
-
-  /** The thread's rows' ids, in order: the line, and the answer under it. */
-  // Each answer's row is named after the question it answers.
-  const cameBackRows = ["q1", "q1a1", "q3", newLineRow, "q3a1"];
-
-  it("goes to the New line when it lies further from the view than the browser draws: the end not drawn, as after scrolling back before the dock closed", async () => {
-    const scrolled = laidOut({ height: 2000, drawnRows: ["q1", "q1a1"] });
-    await thread(cameBack, null, [], undefined, undefined, 4);
-    await act(async () => {
-      await Promise.resolve();
-    });
-    // At once, never animated.
-    expect(scrolled).toHaveBeenCalledWith(
-      expect.objectContaining({ behavior: "auto" })
+  it("keeps a continuous conversation across days with the age beside each message", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 10, 25, 12), toFake: ["Date"] });
+    const dates = [
+      new Date(2024, 10, 25),
+      new Date(2026, 8, 25),
+      new Date(2026, 9, 28),
+      new Date(2026, 10, 18),
+      new Date(2026, 10, 20, 10, 38),
+      new Date(2026, 10, 24, 23, 59),
+      new Date(2026, 10, 25, 10, 38),
+      new Date(2026, 10, 25, 11),
+    ];
+    await thread(
+      dates.map((date, index) => ({
+        ...(index % 2 === 0
+          ? questionOf(index + 1, `Question ${index}`)
+          : answerBy(index + 1, `Answer ${index}`)),
+        at: date.toISOString(),
+      }))
     );
+    const log = document.querySelector('[role="log"]');
+    const rows = [
+      ...document.querySelectorAll('[role="log"] [data-message-id]'),
+    ];
+    expect(
+      rows.map(
+        (row) =>
+          row.querySelector('[data-slot="message-footer"] time')?.textContent
+      )
+    ).toStrictEqual([
+      "2 years ago",
+      "2 months ago",
+      "4 weeks ago",
+      "1 week ago",
+      "5 days ago",
+      "yesterday",
+      "10:38 AM",
+      "11:00 AM",
+    ]);
+    expect(log?.querySelectorAll('[role="separator"]')).toHaveLength(0);
   });
 
-  it("waits, going nowhere, while the browser has drawn no row yet, and stays at the end when what is unread fits", async () => {
-    const waiting = laidOut({ height: 2000, drawnRows: [] });
-    await thread(cameBack, null, [], undefined, undefined, 4);
-    await act(async () => {
-      await Promise.resolve();
-    });
-    const whileNoneDrawn = waiting.mock.calls.length;
+  it("updates today's clock time to yesterday when the tab returns after midnight", async () => {
+    const at = new Date(2026, 11, 31, 23, 59);
+    vi.useFakeTimers({ now: at, toFake: ["Date"] });
+    await thread([{ ...questionOf(1, "Still there?"), at: at.toISOString() }]);
+    const time = document.querySelector("time");
+    expect(time?.textContent).toBe("11:59 PM");
+    vi.setSystemTime(new Date(2027, 0, 1, 0, 1));
     act(() => {
-      root?.unmount();
+      document.dispatchEvent(new Event("visibilitychange"));
     });
-    document.body.replaceChildren();
-    vi.restoreAllMocks();
-    const fitting = laidOut({ height: 1400, drawnRows: cameBackRows });
-    await thread(cameBack, null, [], undefined, undefined, 4);
+    expect(time?.textContent).toBe("yesterday");
+  });
+
+  it("shows the exact local date and time when the timestamp receives keyboard focus", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 10, 25, 12), toFake: ["Date"] });
+    const at = new Date(2026, 10, 20, 10, 38).toISOString();
+    await thread([{ ...questionOf(1, "When?"), at }]);
+    const time = document.querySelector("time");
+    expect(time?.getAttribute("datetime")).toBe(at);
+    expect(time?.tabIndex).toBe(0);
     await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+      );
+      time?.focus();
       await Promise.resolve();
     });
+    const tooltip = document.querySelector('[role="tooltip"][data-open]');
+    expect(tooltip?.textContent).toBe("Nov 20, 2026, 10:38 AM");
+    expect(time?.getAttribute("aria-describedby")).toContain(tooltip?.id);
+  });
 
-    expect({ whileNoneDrawn, fits: fitting.mock.calls.length }).toStrictEqual({
-      whileNoneDrawn: 0,
-      fits: 0,
+  it("shows the exact date on hover beside the answer actions", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 10, 25, 12), toFake: ["Date"] });
+    const at = new Date(2026, 10, 20, 10, 38).toISOString();
+    await thread([questionOf(1, "When?"), { ...answerBy(2, "Friday."), at }]);
+    const time = [...document.querySelectorAll("time")].at(-1);
+    vi.useFakeTimers();
+    await act(async () => {
+      time?.dispatchEvent(
+        new PointerEvent("pointerenter", { pointerType: "mouse" })
+      );
+      vi.advanceTimersByTime(durations.tooltipDelay + 50);
+      await Promise.resolve();
     });
+    expect(
+      document.querySelector('[role="tooltip"][data-open]')?.textContent
+    ).toBe("Nov 20, 2026, 10:38 AM");
   });
 });

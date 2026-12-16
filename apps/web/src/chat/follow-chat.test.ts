@@ -107,13 +107,12 @@ describe("a chat as the page shows it", () => {
     ]);
   });
 
-  it("takes a window in place of every message it had, back after a long absence, keeping where the person had read to", () => {
+  it("takes a window in place of every message it had, back after a long absence", () => {
     const opened = applyUpdate(
       emptyView,
       update({
         messages: [question(1, "One"), question(2, "Two")],
         older: false,
-        seenUpTo: 2,
       })
     );
     // Back after more than one update carries: the newest page.
@@ -132,11 +131,9 @@ describe("a chat as the page shows it", () => {
     expect({
       ids: later.messages.map(({ id }) => id),
       older: later.older,
-      seenUpTo: later.seenUpTo,
     }).toStrictEqual({
       ids: [9, 10, 11],
       older: true,
-      seenUpTo: 2,
     });
   });
 

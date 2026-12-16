@@ -295,7 +295,7 @@ export const modelScripts = {
   },
   /**
    * A long answer, given while the person was away: taller than the
-   * window, so the chat opens at its New line, never at its end.
+   * window, so the reader has to scroll back to its start.
    */
   answersAtLength: {
     opener: "Walk me through the month-end close, step by step.",

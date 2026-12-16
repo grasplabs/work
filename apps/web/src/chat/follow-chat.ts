@@ -66,16 +66,6 @@ export interface ChatView {
    */
   older: boolean;
   /**
-   * Where the person had read the chat to as the tab began to follow it
-   * (`ChatUpdate.seenUpTo`), from the first update; none before it.
-   */
-  seenUpTo?: number | null;
-  /**
-   * Whether the person hadn't read messages before the first it showed
-   * either (`ChatUpdate.unreadBefore`): everything it opened with is new.
-   */
-  unreadBefore?: boolean;
-  /**
    * Whether it is the tab's last view of the chat (chat-watch.ts), shown
    * until its watch's first update replaces it.
    */
@@ -157,11 +147,6 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
     checking: update.checking ?? false,
     waiting: update.waiting ?? null,
     loaded: true,
-    // From the first update: a watch started again later says it again.
-    seenUpTo: view.loaded ? view.seenUpTo : update.seenUpTo,
-    unreadBefore: view.loaded
-      ? view.unreadBefore
-      : update.unreadBefore === true,
     // With each window; a watch taken up again with only what came since
     // leaves them as they were.
     older: update.older ?? view.older,

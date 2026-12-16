@@ -150,7 +150,11 @@ const opened = async (
   const rename = vi.fn<(id: string, title: string) => Promise<void>>();
   /** Core's push of the person's list, once the page follows it. */
   let pushList: ((update: ChatListUpdate) => void) | undefined;
+  const markRead = vi
+    .fn<(id: string, upTo?: number) => Promise<number>>()
+    .mockResolvedValue(0);
   const chats = {
+    markRead,
     rename,
     offered: async () =>
       await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
@@ -260,7 +264,7 @@ const opened = async (
       });
     });
   };
-  return { asked, attachedWith, named, rename, router, listChanged };
+  return { asked, attachedWith, named, rename, router, listChanged, markRead };
 };
 
 /** The box to ask in, if the page has one. */
@@ -932,7 +936,7 @@ describe("a chat's own page", () => {
     // until the test lets it go, then sends four; any after, nothing.
     let opens = 0;
     const later = Promise.withResolvers<boolean>();
-    const { router } = await opened(
+    const { router, markRead } = await opened(
       "chat-a",
       undefined,
       async (chatId, _after, onUpdate) => {
@@ -979,6 +983,13 @@ describe("a chat's own page", () => {
     });
     await settled();
     const now = shows();
+    expect(markRead.mock.calls).toStrictEqual([
+      ["chat-a", 2],
+      ["chat-a", 4],
+    ]);
+    expect(
+      document.querySelectorAll('[role="log"] [role="separator"]')
+    ).toHaveLength(0);
     await go("chat-b");
     act(() => {
       forgetActiveChats();

@@ -33,18 +33,17 @@ import {
 } from "@grasp-os/ui/components/message-scroller";
 import { Text } from "@grasp-os/ui/components/text";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
+import {
   CircleAlertIcon,
   Icon,
   InfoIcon,
   RefreshCwIcon,
 } from "@grasp-os/ui/lib/icons";
-import {
-  colors,
-  font,
-  media,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -61,8 +60,9 @@ import {
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 
 import type { ThinkingOf } from "../brain/thinking/play.ts";
-import { formatDuration, formatList, formatTime } from "../format.ts";
+import { formatDateTime, formatDuration, formatList } from "../format.ts";
 import { useAdmin } from "../use-admin.ts";
+import { useToday } from "../use-minute.ts";
 import { AnswerSteps, stepAtWork, workWaits } from "./answer-steps.tsx";
 import type { AnswerStep, AnswerWork, StepKind } from "./answer-steps.tsx";
 import {
@@ -81,6 +81,7 @@ import { ThreadPlan } from "./build-progress.tsx";
 import type { ThreadBuild } from "./build-progress.tsx";
 import { FileCards } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
+import { messageTime } from "./chat-history.ts";
 import { answerStatusOf, stepFinished, stepStatusOf } from "./chat-states.ts";
 import type { HeldStatus, StepStatus } from "./chat-states.ts";
 import { modelName } from "./composer.tsx";
@@ -104,7 +105,6 @@ import { readingFileOf, signOf } from "./sign.ts";
 import type { WorkState } from "./sign.ts";
 import type { SourceName } from "./sources.tsx";
 import { turnsOf, workedFor } from "./turns.ts";
-import { newLineRow, OpenAtNewLine } from "./unread.ts";
 import { Working } from "./working-words.tsx";
 
 /**
@@ -170,28 +170,9 @@ const styles = stylex.create({
     gap: space["1"],
   },
   flat: { margin: 0 },
-  // The day stands alone. Hairlines flank the first unread message's label.
-  moment: {
-    display: "flex",
-    justifyContent: "center",
-    alignItems: "center",
-    gap: space["3"],
-    paddingBlock: space["1"],
-  },
-  rule: {
-    flexGrow: 1,
-    height: size.hairline,
-    backgroundColor: {
-      default: `color-mix(in oklab, ${colors.primary} 24%, ${colors.border})`,
-      [media.forcedColors]: "CanvasText",
-    },
-  },
-  new: {
-    color: `color-mix(in oklab, ${colors.primary} 25%, ${colors.bodyForeground})`,
-    fontFamily: font.sans,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    fontWeight: font.weightMedium,
+  // Keep longer relative times inside the message column in a narrow dock.
+  question: {
+    maxWidth: `min(${size.messageBubbleWidth}, 100% - ${space["24"]} - ${space["3"]})`,
   },
   // When a question was sent: beside its bubble, level with its middle.
   sentAt: {
@@ -199,6 +180,7 @@ const styles = stylex.create({
     insetInlineEnd: `calc(100% + ${space["3"]})`,
     insetBlockEnd: `calc((${size.messageTextLine} + ${space["5"]} - ${font.textXsLine}) / 2)`,
     width: "max-content",
+    maxWidth: space["24"],
   },
   // Leave one space unit on each side of a join inside the queue. Each
   // scroller item gives its message four, and keeps its own scroll target.
@@ -710,7 +692,6 @@ const useAskedWords = (): ((asked: ChatAsked) => string) => {
 interface AnswerTurn {
   kind: "answer";
   id: string;
-  at: string | undefined;
   /** Its stored replies, oldest first. */
   replies: Answer[];
   /** The reply being written, once it shows something. */
@@ -735,7 +716,6 @@ type Row =
   | {
       kind: "question";
       id: string;
-      at: string;
       message: Asked;
       asked: Answer["asked"];
       /** Asked after the step whose change waits: answered once it is decided. */
@@ -744,7 +724,6 @@ type Row =
   | {
       kind: "pending";
       id: string;
-      at?: undefined;
       question: PendingQuestion;
       /** The questions it answers, so it reads as core's copy of it will. */
       asked: Answer["asked"];
@@ -754,147 +733,22 @@ type Row =
       /**
        * The questions a stop withdrew before they were asked,
        * oldest first: part of that stop, so one block under it, never
-       * split by a day line nor taken for a question of a turn.
+       * taken for a question of a turn.
        */
       kind: "unanswered";
       id: string;
-      at?: undefined;
       messages: Unanswered[];
     }
-  | { kind: "after"; id: string; at?: undefined; children: ReactNode }
+  | { kind: "after"; id: string; children: ReactNode }
   | {
       kind: "queued";
       id: string;
-      at?: undefined;
       text: string;
       /** Only on the newest: has Grasp take them all now. */
       onSendNow: (() => void) | undefined;
       /** A change waits for the person: it is answered once they decide. */
       waits: boolean;
-    }
-  | { kind: "new"; id: string; at?: undefined }
-  | {
-      kind: "day";
-      id: string;
-      at?: undefined;
-      /** When the day began, where the reader is. */
-      day: number;
-      /** How many days before today it is: 0 today, 1 yesterday. */
-      ago: number;
-      sameYear: boolean;
     };
-
-/** When the day `date` falls on began, where the reader is. */
-const dayOf = (date: Date): Date =>
-  new Date(date.getFullYear(), date.getMonth(), date.getDate());
-
-const msPerDay = 24 * 60 * 60 * 1000;
-
-/**
- * The rows with a day line where the day changes, as #2503's thread draws
- * them: none over a thread that starts today, so its first line stands
- * only for an earlier day.
- */
-const withDayLines = (rows: readonly Row[], now = new Date()): Row[] => {
-  const today = dayOf(now).getTime();
-  const lined: Row[] = [];
-  let last: number | undefined;
-  for (const row of rows) {
-    const time =
-      row.at === undefined ? Number.NaN : dayOf(new Date(row.at)).getTime();
-    if (!Number.isNaN(time) && time !== last) {
-      if (last !== undefined || time !== today) {
-        lined.push({
-          kind: "day",
-          id: `day-${time}`,
-          day: time,
-          ago: Math.round((today - time) / msPerDay),
-          sameYear: new Date(time).getFullYear() === now.getFullYear(),
-        });
-      }
-      last = time;
-    }
-    lined.push(row);
-  }
-  return lined;
-};
-
-const ThreadSeparator = ({
-  words,
-  children,
-}: {
-  words: string;
-  children: ReactNode;
-}) => (
-  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an hr holds no words, and this one is named and seen by its own
-  <div aria-label={words} role="separator" {...stylex.props(styles.moment)}>
-    {children}
-  </div>
-);
-
-/** The day a part of the conversation is from, in the middle: today, yesterday, or the day as the page's language writes it. */
-const DayLine = ({
-  day,
-  ago,
-  sameYear,
-}: Pick<Extract<Row, { kind: "day" }>, "day" | "ago" | "sameYear">) => {
-  const { t, i18n } = useLingui();
-  let words = new Intl.DateTimeFormat(
-    i18n.locale,
-    sameYear
-      ? { weekday: "long", day: "numeric", month: "long" }
-      : { day: "numeric", month: "long", year: "numeric" }
-  ).format(day);
-  if (ago === 0) {
-    words = t({ message: "Today", context: "a day line in a chat" });
-  } else if (ago === 1) {
-    words = t({ message: "Yesterday", context: "a day line in a chat" });
-  }
-  return (
-    <ThreadSeparator words={words}>
-      <Text as="span" color="muted" size="xs" weight="medium">
-        {words}
-      </Text>
-    </ThreadSeparator>
-  );
-};
-
-/**
- * The rows with the New line over the row that holds message `before`
- * (unread.ts): the answer with the first reply the person hadn't seen as
- * the chat opened, or the first row when all it opened with was new; as
- * they are where there is none.
- */
-const withNewLine = (rows: readonly Row[], before: number | undefined) => {
-  const at = rows.findIndex(
-    (row) =>
-      (row.kind === "answer" && row.replies.some(({ id }) => id === before)) ||
-      (row.kind === "question" && row.message.id === before)
-  );
-  return at === -1
-    ? [...rows]
-    : [
-        ...rows.slice(0, at),
-        { kind: "new" as const, id: newLineRow },
-        ...rows.slice(at),
-      ];
-};
-
-/** The thread opens at this named separator without moving focus. */
-const NewLine = () => {
-  const { t } = useLingui();
-  const words = t({
-    message: "New",
-    context: "the line in a chat over the answers the person hasn't read",
-  });
-  return (
-    <ThreadSeparator words={words}>
-      <span aria-hidden="true" {...stylex.props(styles.rule)} />
-      <span {...stylex.props(styles.new)}>{words}</span>
-      <span aria-hidden="true" {...stylex.props(styles.rule)} />
-    </ThreadSeparator>
-  );
-};
 
 /**
  * A question's row ID: the key the page sent it with, where it has one,
@@ -972,10 +826,8 @@ const asksAgain = (
       .slice(at + 1)
       .every(
         (row) =>
-          row.kind === "day" ||
-          row.kind === "new" ||
-          (row.kind === "answer" &&
-            ["cancelled", "failed"].includes(row.replies.at(-1)?.end ?? ""))
+          row.kind === "answer" &&
+          ["cancelled", "failed"].includes(row.replies.at(-1)?.end ?? "")
       )
   );
 };
@@ -986,7 +838,6 @@ const asksAgain = (
  */
 const answerRow = (
   id: string,
-  at: string | undefined,
   replies: Answer[],
   partial: ChatPartial | null,
   again: boolean,
@@ -994,7 +845,6 @@ const answerRow = (
 ): AnswerTurn => ({
   kind: "answer",
   id,
-  at,
   replies,
   partial,
   live,
@@ -1041,7 +891,6 @@ const addReply = (rows: Row[], reply: Answer, again: boolean): void => {
     rows.push(
       answerRow(
         answerRowId(question.id, question.answers),
-        reply.at,
         [reply],
         null,
         again
@@ -1079,7 +928,6 @@ const rowsOf = (
       rows.push({
         kind: "question",
         id: questionRowId(message.key, message.id, keys),
-        at: message.at,
         message,
         asked:
           before?.kind === "answer" ? before.replies.at(-1)?.asked : undefined,
@@ -1107,14 +955,7 @@ const rowsOf = (
   } else {
     const asked = lastAsked(rows);
     rows.push(
-      answerRow(
-        answerRowId(asked.id, asked.answers),
-        last?.at,
-        [],
-        partial,
-        again,
-        true
-      )
+      answerRow(answerRowId(asked.id, asked.answers), [], partial, again, true)
     );
   }
   rows.push(...withdrawn);
@@ -1216,12 +1057,21 @@ const withCutOff = (
     </>
   );
 
-/** When a message was sent: the time of day, beside it while it is pointed at. */
-const SentAt = ({ at, style }: { at: string; style: LayoutStyle }) => (
-  <MessageFooter style={style}>
-    <time dateTime={at}>{formatTime(at)}</time>
-  </MessageFooter>
-);
+/** The exact local date and time are available on hover and keyboard focus. */
+const SentAt = ({ at, style }: { at: string; style: LayoutStyle }) => {
+  const { i18n } = useLingui();
+  const today = useToday();
+  return (
+    <MessageFooter style={style}>
+      <Tooltip>
+        <TooltipTrigger asChild tabIndex={0}>
+          <time dateTime={at}>{messageTime(at, i18n.locale, today)}</time>
+        </TooltipTrigger>
+        <TooltipContent>{formatDateTime(at)}</TooltipContent>
+      </Tooltip>
+    </MessageFooter>
+  );
+};
 
 /**
  * What a question asked or queued while a change waits for the person
@@ -1263,7 +1113,7 @@ const Question = ({
           </div>
         )}
         {quote === undefined ? null : <QuotedOver quote={quote} />}
-        <Bubble align="end" variant="tinted">
+        <Bubble align="end" variant="tinted" style={styles.question}>
           <BubbleContent>
             {answered === undefined ? (
               words
@@ -2031,7 +1881,7 @@ const withLast = (
     : answerRowId(pendingRowId(pending), 0);
   const answering: Row[] =
     live.running || again
-      ? [answerRow(answerId, undefined, [], live.partial, again, true)]
+      ? [answerRow(answerId, [], live.partial, again, true)]
       : [];
   return [...rows, ...asked, ...answering, ...queuedRows, ...ending];
 };
@@ -2204,7 +2054,6 @@ export const ChatThread = ({
   compact = false,
   build,
   appPlan,
-  newLineBefore,
   sources,
   pending,
   sourceNames,
@@ -2267,13 +2116,6 @@ export const ChatThread = ({
   build?: ThreadBuild;
   /** What an App's plan cards do, in its chat: without it, they only show. */
   appPlan?: ThreadAppPlan;
-  /**
-   * The answer the New line goes over, the first the person hadn't seen
-   * as the chat opened: the thread opens with it near the top, or at its
-   * end when all it has unread fits (MessageScroller's `last-anchor`).
-   * None, and it opens at its end.
-   */
-  newLineBefore?: number;
   /**
    * What the chat read (its provenance, kept for the chat as a whole):
    * under the last answer's words once it is done (sources.tsx).
@@ -2432,10 +2274,7 @@ export const ChatThread = ({
   });
   const items = withForYou(
     withLast(
-      withNewLine(
-        withDayLines(waitsOnDecision(rows, changeWaits === true, running)),
-        newLineBefore
-      ),
+      waitsOnDecision(rows, changeWaits === true, running),
       pending,
       { running, partial: shown },
       waitingRows,
@@ -2453,15 +2292,9 @@ export const ChatThread = ({
     <div {...stylex.props(styles.room)}>
       <AnswerLinks>
         <MessageScrollerProvider autoScroll loading={!loaded}>
-          {/* It opens at its end, as ever, or at the New line (unread.ts). */}
-          <OpenAtNewLine
-            line={loaded ? newLineBefore : undefined}
-            logId={logId}
-          />
           <KeepReadingPlace
             chatId={chatId}
             logId={logId}
-            line={newLineBefore}
             loaded={loaded}
             read={allRead}
           />
@@ -2485,12 +2318,6 @@ export const ChatThread = ({
                       <MessageScrollerItem
                         key={row.id}
                         messageId={row.id}
-                        // A day line stands beside what is read: an earlier
-                        // page of its day comes in under it (its key stays,
-                        // so React keeps it first and draws the new rows
-                        // after it), and held, it held the log where it was
-                        // while the message being read dropped by the page.
-                        aside={row.kind === "day"}
                         scrollAnchor={
                           row.kind === "question" ||
                           row.kind === "pending" ||
@@ -2531,14 +2358,6 @@ export const ChatThread = ({
                           />
                         ) : null}
                         {row.kind === "after" ? row.children : null}
-                        {row.kind === "new" ? <NewLine /> : null}
-                        {row.kind === "day" ? (
-                          <DayLine
-                            ago={row.ago}
-                            day={row.day}
-                            sameYear={row.sameYear}
-                          />
-                        ) : null}
                       </MessageScrollerItem>
                     ))
                   : loadingPairs.map((key) => (

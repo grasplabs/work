@@ -4,8 +4,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 // Where the person was reading in each chat, kept for the tab, as T3 Code
 // keeps it: gone to another chat or page and back, they find the same row
 // at the same height, not the chat's end. A chat left at its end opens at
-// its end, with what came since. One with something unread opens as ever,
-// at its New line (unread.ts): that is what they come for.
+// its end, as does a chat with unread answers.
 
 /** A row of the thread, and how far its top stood under the view's (over it, below zero). */
 interface Place {
@@ -52,7 +51,7 @@ const placeIn = (log: HTMLElement): Place | undefined => {
 /**
  * Keeps where the person reads in chat `chatId`, shown in the log
  * `logId`, and goes back there as the chat opens, its rows there
- * (`loaded`) and nothing of it unread (`read`, and no New line): before
+ * (`loaded`) and nothing of it unread (`read`): before
  * the page is painted, so the end never shows first. Inside the thread's
  * MessageScrollerProvider.
  */
@@ -61,16 +60,12 @@ export const KeepReadingPlace = ({
   logId,
   loaded,
   read: allRead,
-  line,
 }: {
   chatId: string;
   logId: string;
   loaded: boolean;
   read: boolean | undefined;
-  /** The answer the New line goes over, if there is one. */
-  line: number | undefined;
 }): null => {
-  const opens = loaded && allRead === true && line === undefined;
   const { scrollToMessage } = useMessageScroller();
   // Once it stands where it opens, it is where the person has it.
   const opened = useRef(false);
@@ -83,7 +78,13 @@ export const KeepReadingPlace = ({
     const none = () => {
       // Nothing to go back to.
     };
-    if (!opens || opened.current || log === null) {
+    if (!loaded || opened.current || log === null) {
+      return none;
+    }
+    // Clearing the sidebar dot after opening must not pull the log back.
+    if (allRead !== true) {
+      places.delete(chatId);
+      opened.current = true;
       return none;
     }
     const place = places.get(chatId);
@@ -120,7 +121,7 @@ export const KeepReadingPlace = ({
       laidOut.disconnect();
       row.style.contentVisibility = "";
     };
-  }, [chatId, logId, opens]);
+  }, [chatId, logId, loaded, allRead]);
   useEffect(() => {
     const log = document.querySelector<HTMLElement>(`#${CSS.escape(logId)}`);
     let frame = 0;
