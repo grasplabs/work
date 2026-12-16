@@ -207,6 +207,21 @@ const paused = {
   type: "error",
   message: "Resume the interview experiment first.",
 } satisfies LabResult;
+// A pre-upgrade optional recorder shuts itself off before requesting erasure.
+// That client cannot keep talking or committing answers if the request fails.
+const recordingProtocol = z.literal(2).optional();
+const staleRecorder = (record: StudyInterview, protocol: 2 | undefined) =>
+  protocol !== 2 &&
+  record.recordingConsent !== undefined &&
+  !requiresRecording(record);
+const requireCurrentRecorder = (
+  record: StudyInterview,
+  protocol: 2 | undefined
+) => {
+  if (staleRecorder(record, protocol)) {
+    throw interviewErrors.create("interview.notice_changed");
+  }
+};
 const instruction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("open") }),
   z.strictObject({
@@ -230,22 +245,29 @@ const instruction = z.discriminatedUnion("action", [
   }),
   z.strictObject({
     action: z.literal("save"),
+    recordingProtocol,
     metrics: researchMetricsSchema.optional(),
     input: interviewSaveSchema.refine(
       ({ progress }) => progress.mode !== "type"
     ),
   }),
-  z.strictObject({ action: z.literal("approve"), input: approvedFactsSchema }),
+  z.strictObject({
+    action: z.literal("approve"),
+    recordingProtocol,
+    input: approvedFactsSchema,
+  }),
   z.strictObject({
     action: z.literal("giveFeedback"),
     input: interviewFeedbackSchema,
   }),
   z.strictObject({
     action: z.literal("openVoice"),
+    recordingProtocol,
     input: voiceOpenSchema.refine(({ textOnly }) => !textOnly),
   }),
   z.strictObject({
     action: z.enum(["closeVoice", "discardVoice", "renewVoice"]),
+    recordingProtocol,
     input: z.string().max(128),
   }),
   z.strictObject({ action: z.literal("withdraw") }),
@@ -1308,8 +1330,9 @@ export class InterviewLab extends DurableObject<Settings> {
     );
   }
 
-  #availableVoice(who: Participant) {
+  #availableVoice(who: Participant, protocol: 2 | undefined) {
     const record = this.#voiceSession(who);
+    requireCurrentRecorder(record, protocol);
     const now = Date.now();
     if (activeVoice(record, now)) {
       throw interviewErrors.create("interview.voice_elsewhere");
@@ -1327,9 +1350,15 @@ export class InterviewLab extends DurableObject<Settings> {
     return record;
   }
 
-  async #join(who: Participant, input: z.output<typeof voiceOpenSchema>) {
+  async #join(
+    who: Participant,
+    {
+      input,
+      recordingProtocol: protocol,
+    }: Extract<Instruction, { action: "openVoice" }>
+  ) {
     const config = await voiceConfig(this.env);
-    const { agent } = this.#availableVoice(who);
+    const { agent } = this.#availableVoice(who, protocol);
     // A saved attestation may predate a provider settings or region change.
     const read = await readElevenLabsAgents(config, {
       action: "inspectAgent",
@@ -1344,7 +1373,7 @@ export class InterviewLab extends DurableObject<Settings> {
       throw interviewErrors.create("interview.voice_not_started");
     }
     // Consent, the pin or the active call may have changed during inspection.
-    const record = this.#availableVoice(who);
+    const record = this.#availableVoice(who, protocol);
     if (record.agent !== agent) {
       throw interviewErrors.create("interview.voice_not_started");
     }
@@ -1394,8 +1423,14 @@ export class InterviewLab extends DurableObject<Settings> {
     }
   }
 
-  #renewVoice(record: StudyInterview, pass: string, now: number) {
+  #renewVoice(
+    record: StudyInterview,
+    pass: string,
+    now: number,
+    protocol: 2 | undefined
+  ) {
     if (
+      staleRecorder(record, protocol) ||
       profileErased(record, now) ||
       !this.#canUseVoice(record) ||
       this.#recordingFull(record) ||
@@ -1414,6 +1449,9 @@ export class InterviewLab extends DurableObject<Settings> {
       !requiresRecording(record) &&
       endInterview !== true
     ) {
+      record.voice = null;
+      record.finalUpload = undefined;
+      this.#write(record);
       throw interviewErrors.create("interview.notice_changed");
     }
     if (!allowsAudioDeletion(record)) {
@@ -1557,6 +1595,21 @@ export class InterviewLab extends DurableObject<Settings> {
     if (!this.#canUseVoice(record)) {
       return false;
     }
+    const canStart =
+      !this.#recordingFull(record) &&
+      (record.voiceStarts < voiceStartLimit ||
+        activeVoice(record, now) !== null);
+    // An earlier optional opt-in could complete without any audio. Keep
+    // that result intact until this addition has a durable first clip.
+    if (
+      record.recordingConsent !== undefined &&
+      this.#audio.recordedMs(record.id) === 0
+    ) {
+      if (canStart || (record.finalUpload?.until ?? 0) > now) {
+        throw interviewErrors.create("interview.voice_closing");
+      }
+      return false;
+    }
     // A real addition may arrive after the last call closes if its first
     // save needed a retry. Preserve those answers alongside the saved audio.
     if (
@@ -1565,11 +1618,7 @@ export class InterviewLab extends DurableObject<Settings> {
     ) {
       return true;
     }
-    return (
-      !this.#recordingFull(record) &&
-      (record.voiceStarts < voiceStartLimit ||
-        activeVoice(record, now) !== null)
-    );
+    return canStart;
   }
 
   async #save(
@@ -1759,7 +1808,7 @@ export class InterviewLab extends DurableObject<Settings> {
       }
       this.#joining.add(who.id);
       try {
-        return await this.#join(who, call.input);
+        return await this.#join(who, call);
       } finally {
         this.#joining.delete(who.id);
       }
@@ -1804,9 +1853,11 @@ export class InterviewLab extends DurableObject<Settings> {
               : { withdrawn: true, at: new Date(now).toISOString() };
           }
           case "save": {
+            requireCurrentRecorder(record, call.recordingProtocol);
             return await this.#save(who, state, call, now);
           }
           case "approve": {
+            requireCurrentRecorder(record, call.recordingProtocol);
             refuseWithdrawn(record);
             return await this.#approve(who, state, call.input, now);
           }
@@ -1817,7 +1868,7 @@ export class InterviewLab extends DurableObject<Settings> {
             return { feedback: state.feedback };
           }
           case "renewVoice": {
-            this.#renewVoice(record, call.input, now);
+            this.#renewVoice(record, call.input, now, call.recordingProtocol);
             return null;
           }
           case "discardVoice": {

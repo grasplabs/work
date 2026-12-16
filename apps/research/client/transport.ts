@@ -182,7 +182,11 @@ export const labTransport = (
     }
     renewal.busy = true;
     try {
-      await post<null>("/api/interview", { action: "renewVoice", input: pass });
+      await post<null>("/api/interview", {
+        action: "renewVoice",
+        input: pass,
+        recordingProtocol: 2,
+      });
     } catch (error) {
       // Offline or busy for a moment passes; an answer after the call was closed tells nothing.
       if (
@@ -200,9 +204,14 @@ export const labTransport = (
     await post<T>(
       "/api/interview",
       // Only a save carries the measurements: a snapshot that replaces the last.
-      action === "save"
-        ? { action, input, metrics: readResearchMetrics() }
-        : { action, input },
+      {
+        action,
+        input,
+        ...((action === "save" ||
+          action === "approve" ||
+          action === "openVoice") && { recordingProtocol: 2 }),
+        ...(action === "save" && { metrics: readResearchMetrics() }),
+      },
       action
     );
 

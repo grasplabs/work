@@ -43,7 +43,7 @@ const bodiesOf = (request: ReturnType<typeof setup>["request"]) =>
   request.mock.calls.map(([, options]) => options?.body);
 
 const renewal = (pass: string) =>
-  JSON.stringify({ action: "renewVoice", input: pass });
+  JSON.stringify({ action: "renewVoice", input: pass, recordingProtocol: 2 });
 
 describe("Interview lab transport", () => {
   afterEach(() => {
@@ -97,10 +97,11 @@ describe("Interview lab transport", () => {
     expect(
       request.mock.calls.map(([, options]) => options?.body)
     ).toStrictEqual([
-      JSON.stringify({ action: "save", input: "before" }),
+      JSON.stringify({ action: "save", input: "before", recordingProtocol: 2 }),
       JSON.stringify({
         action: "save",
         input: "after",
+        recordingProtocol: 2,
         metrics: {
           device: "phone",
           participantMs: 0,
@@ -325,7 +326,11 @@ describe("Interview lab transport", () => {
     await closeVoice("p1");
     await vi.advanceTimersByTimeAsync(4 * voiceRenewMs);
     expect(bodiesOf(request)).toStrictEqual([
-      JSON.stringify({ action: "openVoice", input: voiceOpen }),
+      JSON.stringify({
+        action: "openVoice",
+        input: voiceOpen,
+        recordingProtocol: 2,
+      }),
       ...Array.from({ length: 4 }, () => renewal("p1")),
       JSON.stringify({ action: "closeVoice", input: "p1" }),
     ]);
@@ -380,7 +385,11 @@ describe("Interview lab transport", () => {
     expect(bodiesOf(request).slice(1)).toStrictEqual([
       renewal("p1"),
       renewal("p1"),
-      JSON.stringify({ action: "openVoice", input: voiceOpen }),
+      JSON.stringify({
+        action: "openVoice",
+        input: voiceOpen,
+        recordingProtocol: 2,
+      }),
     ]);
     expect(lost).not.toHaveBeenCalled();
   });

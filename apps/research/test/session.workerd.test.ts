@@ -280,6 +280,7 @@ const complete = async (browser: Browser) =>
   await success(
     await post(browser, "interview", {
       action: "save",
+      recordingProtocol: 2,
       input: { ...save, progress: { ...save.progress, person: "completed" } },
     })
   );

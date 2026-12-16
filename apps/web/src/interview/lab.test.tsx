@@ -1324,10 +1324,12 @@ describe("research that needs recording", () => {
     });
     await render(api, {
       participating: true,
+      trainingAllowed: true,
       recording: { host, consent: true, required: true },
     });
     expect(document.body.textContent).toContain("Interview paused");
     await press("Continue");
+    await press("Withdraw training permission");
     await press("Pause interview");
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain(
@@ -1338,10 +1340,16 @@ describe("research that needs recording", () => {
       recorder: document.body.textContent.includes("recorder:ready"),
       deleted: asked.some(({ method }) => method === "delete"),
       discarded: host.discardVoice.mock.calls.length,
+      withdrawals: host.withdrawTraining.mock.calls.length,
+      excluded: document.body.textContent.includes(
+        "Audio excluded from future training"
+      ),
     }).toStrictEqual({
       recorder: true,
       deleted: false,
       discarded: 0,
+      withdrawals: 1,
+      excluded: true,
     });
     await openDelete();
     expect(document.body.textContent).toContain(

@@ -418,8 +418,28 @@ describe("Research recordings", () => {
       if (!previous) {
         throw new Error("Missing interview");
       }
-      storeInterview(ctx, { ...previous, notice: optionalNotice });
+      storeInterview(ctx, {
+        ...previous,
+        notice: optionalNotice,
+        voiceProcessingConsentAt: Date.now(),
+      });
     });
+    // Even when the removal request never arrives, the old tab cannot continue.
+    const rejected = await Promise.all(
+      [
+        { action: "renewVoice", input: browser.pass },
+        openVoice,
+        { action: "save", input: { version: 0, progress } },
+      ].map(async (command) => {
+        const response = await post(browser, "interview", command);
+        return await response.json();
+      })
+    );
+    expect(rejected).toMatchObject([
+      { code: "interview.voice_not_started" },
+      { code: "interview.notice_changed" },
+      { code: "interview.notice_changed" },
+    ]);
     const answer = await post(browser, "interview", {
       action: "removeRecording",
     });
@@ -432,6 +452,11 @@ describe("Research recordings", () => {
       recordingConsent: true,
       recordingRequired: false,
     });
+    await expect(
+      success(
+        await post(browser, "interview", { ...openVoice, recordingProtocol: 2 })
+      )
+    ).resolves.toHaveProperty("pass");
   });
 
   it("preserves earlier optional consent and recordings on resume", async () => {
@@ -895,7 +920,8 @@ describe("Research recordings", () => {
     ).resolves.toMatchObject({ type: "audio" });
   });
 
-  it("allows rating a completed optional recording that never saved a clip", async () => {
+  it("keeps a completed optional interview until the first clip of an addition is saved", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     const browser = await begin(false);
     await success(
       await post(browser, "interview", {
@@ -909,12 +935,47 @@ describe("Research recordings", () => {
       if (!record) {
         throw new Error("Missing interview");
       }
-      storeInterview(ctx, { ...record, recordingConsent: Date.now() });
+      storeInterview(ctx, {
+        ...record,
+        recordingConsent: Date.now(),
+        voiceStarts: 7,
+        voice: null,
+      });
     });
+    const pass = await join(browser);
+    const add = async () =>
+      await post(browser, "interview", {
+        action: "save",
+        recordingProtocol: 2,
+        input: {
+          version: 1,
+          progress: {
+            ...progress,
+            person: "progress",
+            adding: true,
+            wants: "answer",
+          },
+        },
+      });
+    const pending = await add();
+    await expect(pending.json()).resolves.toMatchObject({
+      code: "interview.voice_closing",
+    });
+    await success(
+      await post(browser, "interview", { action: "closeVoice", input: pass })
+    );
+    vi.setSystemTime(Date.now() + 61_000);
+    await expect(success(await add())).resolves.toMatchObject({
+      saved: false,
+      version: 1,
+      progress: { person: "completed" },
+    });
+    // The original result is still available to rate.
     await expect(
       success(
         await post(browser, "interview", {
           action: "save",
+          recordingProtocol: 2,
           input: { version: 1, progress: { ...progress, rating: 4 } },
         })
       )

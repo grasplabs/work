@@ -1294,13 +1294,9 @@ const InterviewActions = ({
         <TalkActions onTranscript={onTranscript} transcript={transcript} />
       ) : null}
       {active ? <PauseInterview onPause={onPause} /> : null}
-      {!active && canDelete ? (
-        <>
-          <TrainingWithdrawal />
-          {paused ? null : (
-            <DeleteInterview onDelete={onDelete} onWithdraw={onWithdraw} />
-          )}
-        </>
+      {canDelete ? <TrainingWithdrawal /> : null}
+      {!active && canDelete && !paused ? (
+        <DeleteInterview onDelete={onDelete} onWithdraw={onWithdraw} />
       ) : null}
     </>
   );
