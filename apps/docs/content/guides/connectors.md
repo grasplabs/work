@@ -630,6 +630,14 @@ export default defineConnector({
 
 `network: "company"` says the server sits inside the company's own network: Grasp reaches it through the deployment's company network at the URL's origin alone, never over the internet, and its connections are shared ones only. Such a server may take plain `http`, and takes a key in a header (`registration: { header }`), as its sign-in can't be learned from outside. Only a connector made from a server's URL in Connectors takes it.
 
+Before adding one to Grasp's release, check what the server says of itself, in Grasp's repository, from its root:
+
+```sh
+node scripts/connector-entry-check.ts https://mcp.tracker.example/mcp
+```
+
+It reports how the server signs in and which `registration` that comes to, without registering a client or signing in. With the server's credential in the environment (`MCP_CHECK_TOKEN`, or `MCP_CHECK_HEADER` as `Name: value`), it also lists each tool with the class Grasp's rules give it.
+
 An MCP server an admin adds by its URL in Connectors becomes this same one-line connector, without `catalog`: Grasp generates it from the URL and the name the admin typed, builds it, and keeps that as the connector's version. The catalog lists it by its name alone.
 
 ## Tools from an OpenAPI spec
