@@ -7,6 +7,8 @@
 
 export {
   htmlNamespace,
+  isMessageId,
+  mimeMessage,
   readHtml,
   readXml,
   unzip,

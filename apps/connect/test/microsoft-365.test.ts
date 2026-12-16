@@ -1466,13 +1466,14 @@ describe("the Microsoft 365 connector's reply drafts", () => {
     ).resolves.toMatchObject({ error: { code: "invalid" } });
     expect(writes()).toStrictEqual([]);
 
-    await sendReply(sent, "run-8:sent");
+    await expect(sendReply(sent, "run-8:sent")).resolves.toBe("ok");
     // Pressed twice: the same call, under its key, goes out once.
-    await sendReply(sent, "run-8:sent");
+    await expect(sendReply(sent, "run-8:sent")).resolves.toBe("ok");
 
     expect(writes()).toMatchObject([
       {
         path: `${replyPath}/reply`,
+        headers: { "content-type": "application/json" },
         body: {
           message: {
             body: { contentType: "text", content: sent.body },
@@ -1487,13 +1488,22 @@ describe("the Microsoft 365 connector's reply drafts", () => {
 
   it("validates every file before sending a single threaded reply with its attachments", async () => {
     const connection = await connected();
-    const file = await attach("notes.txt", "text/plain", "Paid");
+    const files = [
+      await attach('Résumé "mars".txt', "text/plain", "Payé"),
+      await attach(
+        "invoice.pdf",
+        "application/pdf",
+        Uint8Array.from({ length: 256 }, (_, index) => index)
+      ),
+    ];
     const input = {
       mailbox: invoices,
       message: messageId(invoices, 1),
       body: "Attached.",
       toRecipients: recipientsOf(sender),
-      attachments: [file.entry],
+      replyAll: true,
+      ccRecipients: recipientsOf(invoices),
+      attachments: files.map(({ entry }) => entry),
     };
     await expect(
       outcome(
@@ -1504,28 +1514,72 @@ describe("the Microsoft 365 connector's reply drafts", () => {
       )
     ).resolves.toBe("connect.invalid");
     expect(writes()).toStrictEqual([]);
-    await call(connection, "users.messages.reply", input, {
-      resource: invoices,
-      idempotencyKey: "reply-file",
-      attachments: bytesOf([file]),
-    });
+    await outputOf(
+      call(connection, "users.messages.reply", input, {
+        resource: invoices,
+        idempotencyKey: "reply-file",
+        attachments: bytesOf(files),
+      })
+    );
     expect(writes()).toMatchObject([
-      {
-        path: `${replyPath}/reply`,
-        body: {
-          message: {
-            attachments: [
-              {
-                "@odata.type": "#microsoft.graph.fileAttachment",
-                name: "notes.txt",
-                contentType: "text/plain",
-                contentBytes: "UGFpZA==",
-              },
-            ],
-          },
-        },
-      },
+      { path: `${replyPath}/reply`, headers: { "content-type": "text/plain" } },
     ]);
+    const [mail] = graph.mimeReplies;
+    expect({ ...mail, text: mail?.text?.trimEnd() }).toMatchObject({
+      text: input.body,
+      from: { address: invoices },
+      to: [{ address: sender }],
+      cc: [{ address: invoices }],
+      subject: `Re: ${invoiceSubject}`,
+      inReplyTo: "<AM0PR07MB4411@eurprd07.prod.outlook.com>",
+    });
+    expect(
+      mail?.attachments.map(({ filename, mimeType, content }) => ({
+        filename,
+        mimeType,
+        content,
+      }))
+    ).toStrictEqual(
+      files.map(({ entry, bytes }) => ({
+        filename: entry.name,
+        mimeType: entry.type,
+        content: bytes.buffer,
+      }))
+    );
+  });
+
+  it("keeps a Unicode subject in one header and refuses an unsafe parent ID or unconfirmed sender", async () => {
+    const connection = await connected();
+    const file = await attach("notes.txt", "text/plain", "Paid");
+    const send = async (n: number, to = sender) =>
+      await call(
+        connection,
+        "users.messages.reply",
+        {
+          mailbox: invoices,
+          message: messageId(invoices, n),
+          body: "Attached.",
+          toRecipients: recipientsOf(to),
+          attachments: [file.entry],
+        },
+        {
+          resource: invoices,
+          idempotencyKey: `mime-${n}`,
+          attachments: bytesOf([file]),
+        }
+      );
+    await expect(toolError(send(8))).resolves.toMatchObject({
+      error: { code: "invalid" },
+    });
+    await expect(
+      toolError(send(2, "accounts@northwind.example.org"))
+    ).resolves.toMatchObject({ error: { code: "invalid" } });
+    await outputOf(send(7));
+    expect(writes()).toHaveLength(1);
+    expect(graph.mimeReplies[0]?.subject).toBe(
+      "RE: Résumé Bcc: other@example.org"
+    );
+    expect(graph.mimeReplies[0]?.bcc).toBeUndefined();
   });
 
   it("find a reply draft whose answer was lost, and never make it twice", async () => {

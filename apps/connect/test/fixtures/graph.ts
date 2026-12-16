@@ -107,7 +107,10 @@ export const flaggedMessage = 3;
 export const messageSummary = (mailbox: string, n: number) => ({
   "@odata.etag": 'W/"CQAAABYAAABmtXf2uSv0SqAGJ5k6N7QDAAAm7mc9"',
   id: messageId(mailbox, n),
-  subject: `Invoice 2026-004${n} from Northwind Supplies`,
+  subject:
+    n === 7
+      ? "RE: Résumé\r\nBcc: other@example.org"
+      : `Invoice 2026-004${n} from Northwind Supplies`,
   bodyPreview: `Dear customer, please find attached invoice 2026-004${n} for EUR 1,250.00, due in 30 days.`,
   from: address("Northwind Billing", "billing@northwind.example.org"),
   toRecipients: [address("Invoices", mailbox)],
@@ -122,7 +125,10 @@ export const messageSummary = (mailbox: string, n: number) => ({
   parentFolderId:
     "AQMkAGE1M2IyNGNmLTI5MTktNDUyZi1iOTVjLTc2ZjI5ZmNmZmQ2MwAuAAADZ2zAAAA=",
   conversationId: `AAQkAGE1M2IyNGNmLTI5MTktNDUyZi1iOTVjLTc2ZjI5ZmNmZmQ2MwAQAC${n}Ym9A=`,
-  internetMessageId: `<AM0PR07MB44${n}1.eurprd07.prod.outlook.com>`,
+  internetMessageId:
+    n === 8
+      ? "<mail@example.org>\r\nBcc: other@example.org"
+      : `<AM0PR07MB44${n}1@eurprd07.prod.outlook.com>`,
   webLink: `https://outlook.office365.com/owa/?ItemID=${encodeURIComponent(messageId(mailbox, n))}&exvsurl=1&viewmodel=ReadMessageItem`,
 });
 

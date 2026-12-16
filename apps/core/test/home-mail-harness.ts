@@ -3,6 +3,7 @@ import { fromBase64Url } from "@grasp-os/shared/encoding";
 import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import type { BriefItem } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";
+import PostalMime from "postal-mime";
 import { z } from "zod";
 
 import { addSource } from "../src/brain-next.ts";
@@ -382,9 +383,11 @@ export const ownOutlook = async (person: Person, mail: Mail) => {
   return async () => {
     const response = await mailboxWorld(stephenGraphUrl);
     const { writes } = sentSchema.parse(await response.json());
-    return writes
-      .filter(({ path }) => path.endsWith(`/messages/${id}/reply`))
-      .map(({ body }) => z.json().parse(JSON.parse(body)));
+    return await Promise.all(
+      writes
+        .filter(({ path }) => path.endsWith(`/messages/${id}/reply`))
+        .map(async ({ body }) => await PostalMime.parse(atob(body)))
+    );
   };
 };
 

@@ -37,6 +37,7 @@
     "drizzle-kit": "catalog:",
     "fflate": "catalog:",
     "miniflare": "catalog:",
+    "postal-mime": "catalog:",
     "vite-plus": "catalog:",
     "wrangler": "catalog:"
   }

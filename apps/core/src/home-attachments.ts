@@ -161,7 +161,10 @@ export const readAttachments = (
     }
     return file;
   });
-  const entries = attachmentsSchema.parse(files.map((file) => file.entry));
+  const entries = attachmentsSchema.safeParse(files.map((file) => file.entry));
+  if (!entries.success) {
+    throw missing();
+  }
   const bytes: AttachmentBytes = {};
   for (const file of files) {
     const data = new Uint8Array(file.entry.size);
@@ -174,5 +177,5 @@ export const readAttachments = (
     }
     bytes[file.entry.sha256] = data;
   }
-  return { entries, bytes };
+  return { entries: entries.data, bytes };
 };

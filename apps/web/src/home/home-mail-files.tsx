@@ -1,6 +1,9 @@
 import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
 import { hasDraft } from "@grasp-os/shared/home-preferences";
-import { runFileTypes } from "@grasp-os/shared/run-files";
+import {
+  runFileSaveExtensions,
+  runFileTypes,
+} from "@grasp-os/shared/run-files";
 import {
   Attachment,
   AttachmentAction,
@@ -21,6 +24,7 @@ import {
 import { useLingui } from "@lingui/react/macro";
 import { useRef } from "react";
 
+import { fileMediaType } from "../chat/chat-files.tsx";
 import { codeText } from "../error-words.ts";
 import { formatBytes } from "../format.ts";
 import type { MailReply } from "./home-mail-stack.ts";
@@ -47,6 +51,13 @@ interface FileTools {
   disabled: boolean;
 }
 
+const acceptedFiles = [
+  ...runFileTypes,
+  ...Object.values(runFileSaveExtensions)
+    .flat()
+    .map((extension) => `.${extension}`),
+].join(",");
+
 export const AttachFiles = ({
   reply,
   disabled,
@@ -64,7 +75,7 @@ export const AttachFiles = ({
         ref={picker}
         type="file"
         multiple
-        accept={runFileTypes.join(",")}
+        accept={acceptedFiles}
         aria-label={t`Attach files`}
         disabled={disabled}
         onChange={(event) => {
@@ -107,7 +118,7 @@ export const MailFiles = ({ reply, disabled }: FileTools) => {
         }
         return (
           <Attachment key={item.key} size="sm" state={status.state}>
-            <AttachmentMedia type={file.type} />
+            <AttachmentMedia type={fileMediaType(file.name) ?? file.type} />
             <AttachmentContent>
               <AttachmentTitle>{name}</AttachmentTitle>
               <AttachmentDescription>

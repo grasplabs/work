@@ -18,6 +18,8 @@ import {
  * meetings are graph-teams-fake.ts's.
  */
 import { egressHeader } from "@grasp-os/runtime/connector";
+import PostalMime from "postal-mime";
+import type { Email } from "postal-mime";
 import { beforeEach } from "vite-plus/test";
 import { z } from "zod";
 
@@ -87,6 +89,45 @@ import {
 import { fakeProvider, json, route as routeOn } from "./internet.ts";
 import type { ProviderRoute } from "./internet.ts";
 import type { fakeProviders } from "./oauth-provider.ts";
+
+const invalidReply = () =>
+  json({ error: { code: "ErrorInvalidRequest" } }, 400);
+const mimeReplies: Email[] = [];
+
+/** Graph takes a whole message in standard base64, without a JSON envelope. */
+const readReply = async (body: string, parent: string) => {
+  const raw = atob(body);
+  const mail = await PostalMime.parse(raw);
+  if (
+    btoa(raw) !== body ||
+    /(?<!\r)\n|\r(?!\n)/u.test(raw) ||
+    !mail.headers.some(
+      ({ key, value }) =>
+        key === "content-type" && value.startsWith("multipart/mixed;")
+    ) ||
+    !mail.headers.some(
+      ({ key, value }) => key === "mime-version" && value === "1.0"
+    ) ||
+    mail.date === undefined ||
+    mail.inReplyTo !== parent ||
+    mail.references !== parent ||
+    (mail.to?.length ?? 0) === 0 ||
+    (mail.subject ?? "") === "" ||
+    (mail.text ?? "") === "" ||
+    mail.attachments.length === 0 ||
+    mail.attachments.some(
+      (file) =>
+        (file.filename ?? "") === "" ||
+        !file.mimeType ||
+        file.disposition !== "attachment" ||
+        !(file.content instanceof ArrayBuffer)
+    )
+  ) {
+    return false;
+  }
+  mimeReplies.push(mail);
+  return true;
+};
 
 const users = String.raw`^/v1\.0/users/(?<mailbox>[^/]+)`;
 const drives = String.raw`^/v1\.0/drives/(?<drive>[^/]+)`;
@@ -827,11 +868,21 @@ const graphRoutes: ProviderRoute<Part>[] = [
   ),
   route(
     "POST",
-    `${users}/messages/[^/]+/reply`,
-    async ({ mailbox, request }) => {
+    `${users}/messages/(?<id>[^/]+)/reply`,
+    async ({ mailbox, id, request }) => {
+      if (request.headers.get("content-type") === "text/plain") {
+        const parent = message(mailbox, numberOf(id), "text").internetMessageId;
+        const valid = await readReply(await request.text(), parent).catch(
+          () => false
+        );
+        return valid ? new Response(null, { status: 202 }) : invalidReply();
+      }
       const sent = z
-        .object({ message: z.unknown() })
+        .object({ message: z.record(z.string(), z.unknown()) })
         .parse(await request.json());
+      if ("attachments" in sent.message) {
+        return invalidReply();
+      }
       keepTag(mailbox, `sent-${crypto.randomUUID()}`, sent.message);
       return new Response(null, { status: 202 });
     }
@@ -1223,6 +1274,7 @@ const sharePointAnswer = (url: URL): Response => {
  */
 export const fakeGraph = (providers?: ReturnType<typeof fakeProviders>) => {
   beforeEach(() => {
+    mimeReplies.length = 0;
     tagged.clear();
     todoTasks.clear();
     sharedSince.clear();
@@ -1270,6 +1322,7 @@ export const fakeGraph = (providers?: ReturnType<typeof fakeProviders>) => {
   });
   return {
     ...appControls,
+    mimeReplies,
     sent,
     /** The writes Graph carried out. */
     writesDone,

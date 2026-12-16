@@ -527,6 +527,14 @@ describe("a mail card on Home", slow, () => {
           anyway: false,
         })
       );
+    const long = await home.uploadAttachment({
+      ...upload,
+      name: "a".repeat(200),
+    });
+    await home.removeAttachment({
+      ...draft(first),
+      attachmentId: long.attachmentId,
+    });
     const { attachmentId, name } = await home.uploadAttachment(upload);
     const refused = {
       upload: await outcome(other.api.home.uploadAttachment(upload)),
@@ -540,6 +548,7 @@ describe("a mail card on Home", slow, () => {
     await home.removeAttachment({ ...draft(first), attachmentId });
     expect({
       ...refused,
+      longName: long.name,
       deleted: await send(first, attachmentId),
       sent: await gmail.sent(),
       name,
@@ -552,6 +561,7 @@ describe("a mail card on Home", slow, () => {
       deleted: "home.attachment_missing",
       sent: [],
       name: "notesBcc: other.txt",
+      longName: `${"a".repeat(196)}.txt`,
     });
     const file = await home.uploadAttachment(upload);
     await other.api.home.removeAttachment({
@@ -615,16 +625,14 @@ describe("a mail card on Home", slow, () => {
     await send(uploaded.attachmentId);
     await expect(replies()).resolves.toMatchObject([
       {
-        message: {
-          toRecipients: [{ emailAddress: { address: "bob@customer.test" } }],
-          attachments: [
-            {
-              name: file.name,
-              contentType: file.type,
-              contentBytes: "UGFpZA==",
-            },
-          ],
-        },
+        to: [{ address: "bob@customer.test" }],
+        attachments: [
+          {
+            filename: file.name,
+            mimeType: file.type,
+            content: file.bytes.buffer,
+          },
+        ],
       },
     ]);
   });

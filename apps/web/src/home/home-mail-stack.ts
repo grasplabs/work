@@ -491,16 +491,19 @@ export const useMailStack = ({
         return;
       }
       const kept = files
-        .filter((each) => each !== retry)
+        .filter((each) => each !== retry && each.status.state !== "error")
         .map((each) => each.file);
       const added = picked.map((file): MailFile => {
-        kept.push(file);
+        const fits = fitsReply([...kept, file]);
+        if (fits) {
+          kept.push(file);
+        }
         return {
           key: crypto.randomUUID(),
           file,
           revision,
           controller: new AbortController(),
-          status: fitsReply(kept)
+          status: fits
             ? { state: "uploading" }
             : { state: "error", reason: codeText("home.attachment_limit", "") },
         };

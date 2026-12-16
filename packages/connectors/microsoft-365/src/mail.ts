@@ -361,9 +361,8 @@ export const stampOf = (stamp: string | null) =>
     ? {}
     : { internetMessageHeaders: [{ name: stampHeader, value: stamp }] };
 
-/** Attach checked bytes in the message itself, including on a threaded reply.
- * Connect permits one provider write, so no partial draft can be left behind. */
-export const graphAttachments = (
+/** Graph accepts inline JSON attachments on drafts and sendMail. */
+const graphAttachments = (
   named: ToolArgs<typeof draftArgs>["attachments"],
   call: ToolCall
 ) => {

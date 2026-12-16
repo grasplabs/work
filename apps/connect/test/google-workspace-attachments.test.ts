@@ -187,8 +187,8 @@ describe("a Gmail write that attaches files", () => {
     const [sent] = writes();
     const [, file] = partsOf(rawOf(sent?.body)).parts;
     expect(file?.headers).toStrictEqual([
-      "Content-Type: text/plain",
-      `Content-Disposition: attachment; filename="Q4 _final__ x__y_ _.txt"; filename*=UTF-8''Q4%20%22final%22%3B%20x%3D%22y%22%20%C3%A9.txt`,
+      'Content-Type: text/plain; name="Q4 _final__ x__y_ _.txt"',
+      `Content-Disposition: attachment; filename*=UTF-8''Q4%20%22final%22%3B%20x%3D%22y%22%20%C3%A9.txt`,
       "Content-Transfer-Encoding: base64",
     ]);
   });

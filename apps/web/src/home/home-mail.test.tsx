@@ -934,18 +934,36 @@ describe("Home's mail", () => {
     });
   });
 
-  it("refuses a single oversized file before it leaves the browser", async () => {
+  it("uploads smaller files picked alongside and after an oversized file", async () => {
     const [first] = pair();
     const { asked } = await openHome({ items: [first], brief: canMake });
     await pickFiles(
       shown(),
-      new File([new Uint8Array(attachmentLimits.fileBytes + 1)], "large.txt")
+      new File([new Uint8Array(attachmentLimits.fileBytes + 1)], "large.pdf"),
+      notes("small.txt")
     );
+    await pickFiles(shown(), notes("more.md"));
     expect(whyHeld()).toContain("2.75 MiB");
-    expect(asked.uploads).toHaveLength(0);
+    expect(asked.uploads).toMatchObject([
+      { name: "small.txt", type: "text/plain" },
+      { name: "more.md", type: "text/markdown" },
+    ]);
     expect(isOff(buttonIn(shown(), "Send"))).toBeTruthy();
-    await press(buttonIn(shown(), "Remove large.txt"));
+    await press(buttonIn(shown(), "Remove large.pdf"));
     expect(isOff(buttonIn(shown(), "Send"))).toBeFalsy();
+  });
+
+  it("keeps attached files removable in Preview after clearing the reply", async () => {
+    const [first] = pair();
+    const { asked } = await openHome({ items: [first], brief: canMake });
+    await pickFiles(shown(), notes("notes.txt"));
+    await press(buttonIn(shown(), "Edit"));
+    await write("");
+    await press(buttonIn(shown(), "Preview"));
+    await press(buttonIn(shown(), "Remove notes.txt"));
+    expect(asked.removed).toStrictEqual([
+      { itemId: first.id, revision: "one", attachmentId: "file-1" },
+    ]);
   });
 
   it("removes a late upload without adding it back to the draft", async () => {

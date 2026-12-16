@@ -1,11 +1,22 @@
-import { attachments, tool, ToolError, v } from "@grasp-os/sdk/connector";
-import type { Api } from "@grasp-os/sdk/connector";
+import {
+  attachedFiles,
+  attachments,
+  toBase64,
+  tool,
+  ToolError,
+  v,
+} from "@grasp-os/sdk/connector";
+import type { Api, Infer } from "@grasp-os/sdk/connector";
+import {
+  addressesOf as mailboxesOf,
+  isMessageId,
+  mimeMessage,
+} from "@grasp-os/sdk/connector/formats";
 
 import { effectTag, graphId, mailbox, mailboxNamed } from "./graph.ts";
 import {
   Draft,
   findByEffect,
-  graphAttachments,
   messageRoute,
   messagesRoute,
   recipients,
@@ -37,6 +48,8 @@ const Recipient = v.object({
 
 /** The people on the message replied to. */
 const Original = v.object({
+  internetMessageId: v.string().nullable().optional(),
+  subject: v.string().nullable().optional(),
   from: Recipient.nullable().optional(),
   replyTo: v.array(Recipient).nullable().optional(),
   toRecipients: v.array(Recipient).nullable().optional(),
@@ -77,11 +90,16 @@ const checkRecipients = async (
     toRecipients,
     ccRecipients = [],
     bccRecipients = [],
-  }: ReplyTo
-): Promise<void> => {
+  }: ReplyTo,
+  withFiles = false
+): Promise<Infer<typeof Original>> => {
   const original = await api.get(messageRoute, {
     path: { mailbox: mailboxId, message },
-    query: { $select: "from,replyTo,toRecipients,ccRecipients" },
+    query: {
+      $select: withFiles
+        ? "from,replyTo,toRecipients,ccRecipients,internetMessageId,subject"
+        : "from,replyTo,toRecipients,ccRecipients",
+    },
     returns: Original,
   });
   const sender = addressesOf([original.from, ...(original.replyTo ?? [])]);
@@ -107,7 +125,24 @@ const checkRecipients = async (
       { code: "invalid" }
     );
   }
+  // Graph documents the original sender as a recipient of MIME replies.
+  // Never send files to that address unless it was explicitly confirmed.
+  if (
+    withFiles &&
+    !addressesOf(toRecipients).has(
+      original.from?.emailAddress?.address?.toLowerCase() ?? ""
+    )
+  ) {
+    throw new ToolError(
+      "A reply with files must include the original sender in To",
+      { code: "invalid" }
+    );
+  }
+  return original;
 };
+
+const recipientAddresses = (values: ReplyTo["ccRecipients"] = []) =>
+  values.map(({ emailAddress }) => emailAddress.address);
 
 /** A mailbox's replies, by name, each named from its route. */
 export const mailReplyTools = {
@@ -175,7 +210,7 @@ export const mailReplyTools = {
       await findByEffect(api, mailboxId, call.key),
   }),
   "users.messages.reply": tool({
-    description: `Sends a reply to one message of a mailbox, in its conversation, keeping a copy in its Sent Items. toRecipients is the message's sender (or its reply-to address); with replyAll, the recipients may also be the message's other recipients. The body is plain text. Files can be attached. ${mailboxNamed}`,
+    description: `Sends a reply to one message of a mailbox, in its conversation, keeping a copy in its Sent Items. toRecipients is the message's sender (or its reply-to address); with replyAll, the recipients may also be the message's other recipients. The body is plain text. To attach files, include the original sender in toRecipients. ${mailboxNamed}`,
     readOnly: false,
     reach: "others",
     takesFiles: true,
@@ -219,9 +254,51 @@ export const mailReplyTools = {
     // Graph answers 202, with nothing.
     returns: v.object({}),
     handler: async (args, api, call) => {
-      await checkRecipients(api, args);
+      const files = attachedFiles(args.attachments, call);
+      const original = await checkRecipients(api, args, files.length > 0);
+      const path = { mailbox: args.mailbox, message: args.message };
+      // Only MIME can carry files in the one write allowed for a reply.
+      if (files.length > 0) {
+        const id = original.internetMessageId ?? "";
+        if (id.length > 998 - "In-Reply-To: ".length || !isMessageId(id)) {
+          throw new ToolError(
+            "The original email has no valid Message-ID for a reply with files",
+            { code: "invalid" }
+          );
+        }
+        if (mailboxesOf(args.mailbox)[0]?.address !== args.mailbox) {
+          throw new ToolError(
+            "Use the mailbox email address to reply with files",
+            { code: "invalid" }
+          );
+        }
+        const subject = (original.subject ?? "")
+          .replaceAll(/[\r\n]+/gu, " ")
+          .trim();
+        await api.post(replyRoute, {
+          path,
+          contentType: "text/plain",
+          body: toBase64(
+            mimeMessage({
+              date: new Date(),
+              from: args.mailbox,
+              to: recipientAddresses(args.toRecipients),
+              cc: recipientAddresses(args.ccRecipients),
+              bcc: recipientAddresses(args.bccRecipients),
+              replyTo: [],
+              subject: /^re:/iu.test(subject) ? subject : `Re: ${subject}`,
+              inReplyTo: id,
+              body: args.body,
+              bodyType: "text",
+              stamp: call.stamp,
+              attachments: files,
+            })
+          ),
+        });
+        return {};
+      }
       await api.post(replyRoute, {
-        path: { mailbox: args.mailbox, message: args.message },
+        path,
         body: {
           message: {
             // The body rather than Graph's `comment`, which it puts in the
@@ -230,7 +307,6 @@ export const mailReplyTools = {
             toRecipients: args.toRecipients,
             ccRecipients: args.ccRecipients ?? [],
             bccRecipients: args.bccRecipients ?? [],
-            ...graphAttachments(args.attachments, call),
             ...stampOf(call.stamp),
             ...effectTag(call.key),
           },

@@ -31,7 +31,7 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
-  runFileDownloadName,
+  runFileAttachmentName,
   runFileTextTypes,
 } from "@grasp-os/shared/run-files";
 import { waitingErrors } from "@grasp-os/shared/waiting";
@@ -522,7 +522,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         throw homePreferencesErrors.create("home.invalid_attachment");
       }
       const entry = attachmentEntrySchema.safeParse({
-        name: runFileDownloadName(name, shown),
+        name: runFileAttachmentName(name, shown),
         type: shown,
         size: bytes.byteLength,
         sha256: await sha256HexOfBytes(bytes),

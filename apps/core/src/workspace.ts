@@ -2873,16 +2873,18 @@ export class Workspace extends CoreObject {
   /** Drops what was prepared for a card, so it is prepared again: what it said is no longer so. */
   dropHomeCard(personId: string, key: string): void {
     this.#ownPersonal(personId);
-    pruneAttachments(
-      this.ctx.storage.kv,
-      Date.now(),
-      (cardKey) => cardKey !== key
-    );
-    this.#db
-      .update(homeCards)
-      .set({ prepared: null })
-      .where(eq(homeCards.cardKey, key))
-      .run();
+    this.ctx.storage.transactionSync(() => {
+      pruneAttachments(
+        this.ctx.storage.kv,
+        Date.now(),
+        (cardKey) => cardKey !== key
+      );
+      this.#db
+        .update(homeCards)
+        .set({ prepared: null })
+        .where(eq(homeCards.cardKey, key))
+        .run();
+    });
   }
 
   /** Counts a send of a card that surely failed, so the next is a new one. */

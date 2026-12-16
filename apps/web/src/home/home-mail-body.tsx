@@ -56,6 +56,8 @@ const styles = stylex.create({
   standalone: { paddingInline: space["5"], paddingBlock: space["4"] },
   fields: { paddingBlockEnd: space["3"] },
   signature: { display: "flex", paddingBlockStart: space["2"] },
+  signatureToggle: { maxWidth: "100%" },
+  signatureText: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
   followUp: {
     display: "flex",
     flexWrap: "wrap",
@@ -201,6 +203,9 @@ const useHeld = ({
     : undefined;
 };
 
+const showPreview = (reply: MailReply, text: string) =>
+  text !== "" || reply.work.editing || reply.files.length > 0;
+
 /** Why the mail matters, its answers to pick from, and the one picked, to read or change. */
 const AnswerPart = ({
   act,
@@ -217,6 +222,8 @@ const AnswerPart = ({
 }) => {
   const { t } = useLingui();
   const { work, onWork, includeSignature } = reply;
+  const signatureLabel =
+    includeSignature === true ? t`Signature added` : t`Signature removed`;
   const choices = answersOf(prepared);
   const { choice, text } = pickedOf(prepared, work);
   const preview = (
@@ -255,6 +262,9 @@ const AnswerPart = ({
         <div {...stylex.props(cardStyles.under, styles.signature)}>
           <Toggle
             size="xs"
+            style={styles.signatureToggle}
+            aria-label={signatureLabel}
+            tooltip={signatureLabel}
             pressed={includeSignature}
             disabled={act.busy}
             onPressedChange={(next) => {
@@ -262,7 +272,9 @@ const AnswerPart = ({
             }}
           >
             <Icon icon={includeSignature ? PencilIcon : PencilOffIcon} />
-            {includeSignature ? t`Signature added` : t`Signature removed`}
+            <span {...stylex.props(styles.signatureText)}>
+              {signatureLabel}
+            </span>
           </Toggle>
         </div>
       )}
@@ -298,7 +310,7 @@ const AnswerPart = ({
           ))}
         </fieldset>
       )}
-      {choices.length === 0 || (text === "" && !work.editing) ? null : preview}
+      {choices.length > 0 && showPreview(reply, text) ? preview : null}
       {choices.length > 0 &&
       Object.keys(work.texts).length > 0 &&
       work.revision !== prepared.revision ? (
