@@ -3651,6 +3651,10 @@ msgid "Analyze errors, logs, alerts, and performance"
 msgstr "Analyze errors, logs, alerts, and performance"
 
 #: src/connections/descriptions.ts
+msgid "Analyze product usage, funnels, and retention"
+msgstr "Analyze product usage, funnels, and retention"
+
+#: src/connections/descriptions.ts
 msgid "Analyze recurring revenue, retention, and customers"
 msgstr "Analyze recurring revenue, retention, and customers"
 
@@ -4984,6 +4988,10 @@ msgid "Build an App to onboard new hires: each person's start date, their checkl
 msgstr "Build an App to onboard new hires: each person's start date, their checklist, and who owns each item on it."
 
 #: src/connections/descriptions.ts
+msgid "Build and edit web apps by describing them"
+msgstr "Build and edit web apps by describing them"
+
+#: src/connections/descriptions.ts
 msgid "Build business apps and update their data"
 msgstr "Build business apps and update their data"
 
@@ -5011,6 +5019,10 @@ msgstr "Build it"
 #: src/connections/descriptions.ts
 msgid "Build landing pages and review their leads"
 msgstr "Build landing pages and review their leads"
+
+#: src/connections/descriptions.ts
+msgid "Build voice assistants and review their calls"
+msgstr "Build voice assistants and review their calls"
 
 #: src/chat/home-starters.ts
 msgid "Build your first App"
@@ -5783,13 +5795,25 @@ msgstr "Check again"
 msgid "Check builds, logs, and test failures"
 msgstr "Check builds, logs, and test failures"
 
+#: src/connections/descriptions.ts
+msgid "Check data alerts, tables, and lineage"
+msgstr "Check data alerts, tables, and lineage"
+
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Check now"
 
+#: src/connections/descriptions.ts
+msgid "Check open source packages for security risks"
+msgstr "Check open source packages for security risks"
+
 #: src/frame/ai-key-banner.tsx
 msgid "Check or replace it in Settings › AI and spend."
 msgstr "Check or replace it in Settings › AI and spend."
+
+#: src/connections/descriptions.ts
+msgid "Check pipeline runs, logs, and data assets"
+msgstr "Check pipeline runs, logs, and data assets"
 
 #: src/connections/descriptions.ts
 msgid "Check search results, rankings, and analytics"
@@ -5818,6 +5842,10 @@ msgstr "Check the file name and format, then try again."
 #: src/agents/agent-page.tsx
 msgid "Check the instructions."
 msgstr "Check the instructions."
+
+#: src/connections/descriptions.ts
+msgid "Check uptime, incidents, and response times"
+msgstr "Check uptime, incidents, and response times"
 
 #: ../research/client/enroll.tsx
 msgid "Check your email address and the fields above, then try again."
@@ -9556,6 +9584,10 @@ msgstr "Expires tomorrow at {time}"
 msgid "Explore customer feedback from every channel"
 msgstr "Explore customer feedback from every channel"
 
+#: src/connections/descriptions.ts
+msgid "Explore product usage and draft user surveys"
+msgstr "Explore product usage and draft user surveys"
+
 #: src/chat/home-starters.ts
 msgid "Explore the Brain"
 msgstr "Explore the Brain"
@@ -9954,12 +9986,20 @@ msgid "Find people"
 msgstr "Find people"
 
 #: src/connections/descriptions.ts
+msgid "Find places, directions, and travel times"
+msgstr "Find places, directions, and travel times"
+
+#: src/connections/descriptions.ts
 msgid "Find prospects and run sales sequences"
 msgstr "Find prospects and run sales sequences"
 
 #: src/activity/audit-event.tsx
 msgid "Find similar"
 msgstr "Find similar"
+
+#: src/connections/descriptions.ts
+msgid "Find slow queries, errors, and schema improvements"
+msgstr "Find slow queries, errors, and schema improvements"
 
 #: src/connections/connector-prompts.ts
 msgid "Find the answers that point to a problem we should fix soon"
@@ -13577,6 +13617,14 @@ msgid "Look up API collections, requests, and environments"
 msgstr "Look up API collections, requests, and environments"
 
 #: src/connections/descriptions.ts
+msgid "Look up app errors, outages, and events"
+msgstr "Look up app errors, outages, and events"
+
+#: src/connections/descriptions.ts
+msgid "Look up business metrics across your data sources"
+msgstr "Look up business metrics across your data sources"
+
+#: src/connections/descriptions.ts
 msgid "Look up calls, voicemail, and faxes, and send texts"
 msgstr "Look up calls, voicemail, and faxes, and send texts"
 
@@ -13611,6 +13659,10 @@ msgstr "Look up meetings and group them into projects"
 #: src/connections/descriptions.ts
 msgid "Look up meetings, notes, and call insights"
 msgstr "Look up meetings, notes, and call insights"
+
+#: src/connections/descriptions.ts
+msgid "Look up research studies, results, and transcripts"
+msgstr "Look up research studies, results, and transcripts"
 
 #: src/connections/descriptions.ts
 msgid "Look up text and email campaign results"
@@ -18040,6 +18092,10 @@ msgstr "Read and send email and manage calendars across providers"
 msgid "Read and update docs and tables, formerly Coda"
 msgstr "Read and update docs and tables, formerly Coda"
 
+#: src/connections/descriptions.ts
+msgid "Read bug recordings, console logs, and network requests"
+msgstr "Read bug recordings, console logs, and network requests"
+
 #: src/apps/draft-changes.tsx
 msgid "Read by <0/>"
 msgstr "Read by <0/>"
@@ -19254,6 +19310,10 @@ msgid "Review in Inbox"
 msgstr "Review in Inbox"
 
 #: src/connections/descriptions.ts
+msgid "Review marketing performance and build reports"
+msgstr "Review marketing performance and build reports"
+
+#: src/connections/descriptions.ts
 msgid "Review recorded meetings and their summaries"
 msgstr "Review recorded meetings and their summaries"
 
@@ -20187,6 +20247,10 @@ msgid "Search transcripts, edit recordings, and create clips"
 msgstr "Search transcripts, edit recordings, and create clips"
 
 #: src/connections/descriptions.ts
+msgid "Search user research and draft new studies"
+msgstr "Search user research and draft new studies"
+
+#: src/connections/descriptions.ts
 msgid "Search, create, and update pages of the team's wiki"
 msgstr "Search, create, and update pages of the team's wiki"
 
@@ -20641,6 +20705,10 @@ msgstr "Set the link"
 #: src/activity/audit-words.ts
 msgid "Set up a schedule for an agent"
 msgstr "Set up a schedule for an agent"
+
+#: src/connections/descriptions.ts
+msgid "Set up A/B tests and read their results"
+msgstr "Set up A/B tests and read their results"
 
 #: src/home/first-account.tsx
 msgid "Set up Home"

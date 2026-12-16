@@ -140,6 +140,14 @@ export const ownDescriptions: Readonly<
       msg`Look up current docs for code libraries`,
       "Look up current docs for code libraries"
     ),
+    dagster: tagline(
+      msg`Check pipeline runs, logs, and data assets`,
+      "Check pipeline runs, logs, and data assets"
+    ),
+    databox: tagline(
+      msg`Look up business metrics across your data sources`,
+      "Look up business metrics across your data sources"
+    ),
     dub: tagline(
       msg`Create short links and track clicks`,
       "Create short links and track clicks"
@@ -208,6 +216,10 @@ export const ownDescriptions: Readonly<
       msg`Search support conversations, customers, and reports`,
       "Search support conversations, customers, and reports"
     ),
+    honeybadger: tagline(
+      msg`Look up app errors, outages, and events`,
+      "Look up app errors, outages, and events"
+    ),
     honeycomb: tagline(
       msg`Query production data and review SLOs`,
       "Query production data and review SLOs"
@@ -219,6 +231,10 @@ export const ownDescriptions: Readonly<
     humaans: tagline(
       msg`Manage employee records, time off, and documents`,
       "Manage employee records, time off, and documents"
+    ),
+    jam: tagline(
+      msg`Read bug recordings, console logs, and network requests`,
+      "Read bug recordings, console logs, and network requests"
     ),
     jamie: tagline(
       msg`Search meeting notes, transcripts, and tasks`,
@@ -233,6 +249,10 @@ export const ownDescriptions: Readonly<
     juicebox: tagline(
       msg`Find candidates and run outreach sequences with plan credits`,
       "Find candidates and run outreach sequences with plan credits"
+    ),
+    kameleoon: tagline(
+      msg`Set up A/B tests and read their results`,
+      "Set up A/B tests and read their results"
     ),
     kit: tagline(
       msg`Draft email broadcasts and manage subscribers`,
@@ -282,6 +302,18 @@ export const ownDescriptions: Readonly<
       msg`Find business contacts and buying signals`,
       "Find business contacts and buying signals"
     ),
+    lyssna: tagline(
+      msg`Search user research and draft new studies`,
+      "Search user research and draft new studies"
+    ),
+    mapbox: tagline(
+      msg`Find places, directions, and travel times`,
+      "Find places, directions, and travel times"
+    ),
+    maze: tagline(
+      msg`Look up research studies, results, and transcripts`,
+      "Look up research studies, results, and transcripts"
+    ),
     meetgeek: tagline(
       msg`Read meeting summaries, highlights, and analytics`,
       "Read meeting summaries, highlights, and analytics"
@@ -293,6 +325,14 @@ export const ownDescriptions: Readonly<
     metricool: tagline(
       msg`Schedule social posts and compare their results`,
       "Schedule social posts and compare their results"
+    ),
+    mixpanel: tagline(
+      msg`Analyze product usage, funnels, and retention`,
+      "Analyze product usage, funnels, and retention"
+    ),
+    "monte-carlo": tagline(
+      msg`Check data alerts, tables, and lineage`,
+      "Check data alerts, tables, and lineage"
     ),
     navattic: tagline(
       msg`Build interactive demos and see how they perform`,
@@ -329,6 +369,10 @@ export const ownDescriptions: Readonly<
     planable: tagline(
       msg`Draft social posts for team review`,
       "Draft social posts for team review"
+    ),
+    planetscale: tagline(
+      msg`Find slow queries, errors, and schema improvements`,
+      "Find slow queries, errors, and schema improvements"
     ),
     postman: tagline(
       msg`Look up API collections, requests, and environments`,
@@ -378,6 +422,10 @@ export const ownDescriptions: Readonly<
       msg`Review AI assets, policies, and security issues`,
       "Review AI assets, policies, and security issues"
     ),
+    socket: tagline(
+      msg`Check open source packages for security risks`,
+      "Check open source packages for security risks"
+    ),
     storylane: tagline(
       msg`Create, share, and analyze product demos`,
       "Create, share, and analyze product demos"
@@ -417,6 +465,26 @@ export const ownDescriptions: Readonly<
     unthread: tagline(
       msg`Track support tickets from Slack and Teams`,
       "Track support tickets from Slack and Teams"
+    ),
+    uptimerobot: tagline(
+      msg`Check uptime, incidents, and response times`,
+      "Check uptime, incidents, and response times"
+    ),
+    userpilot: tagline(
+      msg`Explore product usage and draft user surveys`,
+      "Explore product usage and draft user surveys"
+    ),
+    v0: tagline(
+      msg`Build and edit web apps by describing them`,
+      "Build and edit web apps by describing them"
+    ),
+    vapi: tagline(
+      msg`Build voice assistants and review their calls`,
+      "Build voice assistants and review their calls"
+    ),
+    whatagraph: tagline(
+      msg`Review marketing performance and build reports`,
+      "Review marketing performance and build reports"
     ),
     workable: tagline(
       msg`Manage jobs, candidates, and employee records`,
