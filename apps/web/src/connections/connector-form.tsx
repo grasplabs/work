@@ -30,6 +30,7 @@ import {
 } from "@grasp-os/ui/components/field";
 import { Form } from "@grasp-os/ui/components/form";
 import { Input, SecretInput } from "@grasp-os/ui/components/input";
+import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import {
   Select,
   SelectContent,
@@ -41,8 +42,9 @@ import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
+import type { Repeat } from "../core-connection.ts";
 import type { Session } from "../core.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { RedirectAddress } from "./redirect-address.tsx";
@@ -53,7 +55,9 @@ import { RedirectAddress } from "./redirect-address.tsx";
 // (`chat/connector-proposal-card.tsx`). It starts from the server's URL
 // alone: core asks the server how it signs in (`ServerCheck`), and the form
 // asks only for what that leaves open, an app registered at the service or
-// the header a key goes in, and shows the name it found. A server inside
+// the header a key goes in, and shows the name it found. A client goes to
+// the sign-in the server names, so it is never sent before the form showed
+// whose that is. A server inside
 // the company network, which few have, is folded away under Advanced
 // options: nothing asks it before it is added. A server that is in the
 // catalog already is one press away instead.
@@ -139,10 +143,22 @@ const asksForClient = (
   (signIn === "client" || signIn === "proposed");
 
 /**
+ * Whether adding `typed` sends a client: one the server needs goes even
+ * when it is empty, and a secret without its ID, to be refused rather than
+ * dropped.
+ */
+const sendsClient = (
+  typed: TypedConnector,
+  signIn: SignIn | undefined
+): boolean =>
+  asksForClient(typed, signIn) &&
+  (signIn === "client" ||
+    typed.clientId.trim() !== "" ||
+    typed.clientSecret !== "");
+
+/**
  * What was typed, as core takes it, of the fields the form shows for
- * `signIn` alone: a client typed for another server never goes along. One
- * the server needs goes even when it is empty, and a secret without its ID,
- * to be refused rather than dropped.
+ * `signIn` alone: a client typed for another server never goes along.
  */
 const inputOf = (
   typed: TypedConnector,
@@ -158,14 +174,11 @@ const inputOf = (
   }
   const id = typed.clientId.trim();
   const { clientSecret } = typed;
-  const withClient =
-    asksForClient(typed, signIn) &&
-    (signIn === "client" || id !== "" || clientSecret !== "");
   return {
     ...server,
     auth: {
       kind: "oauth",
-      ...(withClient && {
+      ...(sendsClient(typed, signIn) && {
         client: {
           id,
           ...(clientSecret === "" ? {} : { secret: clientSecret }),
@@ -229,20 +242,27 @@ export const useConnectorForm = (
   const [typed, setTyped] = useState(start);
   // Of the server at the typed address alone: another address, another one.
   const [signIn, setSignIn] = useState(proposedSignIn(start));
+  /** Whose sign-in gets the client, as the server named it. */
+  const [issuerHost, setIssuerHost] = useState<string | null>(null);
   // The name the server was found with, which goes with its address.
   const [found, setFound] = useState("");
   const [advanced, setAdvanced] = useState(start.companyNetwork);
+  /** Counts the servers the form was about: an answer is of one alone. */
+  const server = useRef(0);
 
   // Why the last try failed stands for what was tried: any edit is a new
   // try, so it goes, whichever field it was about. That the server is added
   // already stays true until its address changes.
   const change = (changed: Partial<Omit<TypedConnector, "url">>): void => {
+    if (changed.companyNetwork !== undefined) {
+      server.current += 1;
+    }
     setTyped((before) => ({ ...before, ...changed }));
     setProblem(undefined);
-    action.clear();
   };
 
   const changeUrl = (url: string): TypedConnector => {
+    server.current += 1;
     const next = {
       ...typed,
       url,
@@ -251,27 +271,47 @@ export const useConnectorForm = (
     setTyped(next);
     setFound("");
     setSignIn(undefined);
+    setIssuerHost(null);
     setExisting(undefined);
     setProblem(undefined);
-    action.clear();
     return next;
   };
 
-  /** Runs `work` as the new try, saying which connector holds the server. */
-  const attempt = (work: (session: Session) => Promise<void>): void => {
+  /**
+   * Runs `work` as the new try, saying why it failed or which connector
+   * holds the server. Its answer, unless it failed or the form is about
+   * another server by then.
+   */
+  const attempt = async <T,>(
+    work: (session: Session) => Promise<T>,
+    repeat?: Repeat
+  ): Promise<T | undefined> => {
     setProblem(undefined);
     setExisting(undefined);
-    void action.run(async (session) => {
-      try {
-        await work(session);
-      } catch (error) {
-        const held = existingOf(error);
-        if (held === undefined) {
+    const about = server.current;
+    let held: ConnectorExists | undefined;
+    const answer = await action.run(
+      async (session) => {
+        try {
+          return await work(session);
+        } catch (error) {
+          held = existingOf(error);
           throw error;
         }
-        setExisting(held);
-      }
-    });
+      },
+      (reason) => {
+        if (about !== server.current) {
+          return;
+        }
+        if (held === undefined) {
+          setProblem(reason);
+        } else {
+          setExisting(held);
+        }
+      },
+      repeat
+    );
+    return about === server.current ? answer : undefined;
   };
 
   const add = async (
@@ -325,30 +365,47 @@ export const useConnectorForm = (
    * what is left to enter; with nothing left and a name it had already, it
    * is added at once where the button asked (`adding`).
    */
-  const check = (connector: TypedConnector, adding: boolean): void => {
+  const check = async (
+    connector: TypedConnector,
+    adding: boolean
+  ): Promise<void> => {
     const url = connector.url.trim();
     if (!publicServerUrlSchema.safeParse(url).success) {
       setProblem(i18n._(problemTexts.url));
       return;
     }
-    attempt(async (session) => {
-      const answer = await session.connections.checkServer(url);
-      const named = connector.name.trim() !== "";
-      const next: TypedConnector = {
-        ...connector,
-        name: named ? connector.name : (answer.name ?? ""),
-        kind:
-          answer.signIn === "key" || answer.signIn === "unsupported"
-            ? "header"
-            : "oauth",
-      };
-      setTyped(next);
-      setFound(named ? "" : next.name);
-      setSignIn(answer.signIn);
-      if (adding && named && answer.signIn === "registers") {
-        await add(session, next, answer.signIn);
-      }
-    });
+    const answer = await attempt(
+      async (session) => await session.connections.checkServer(url),
+      // A question, safe to ask again when its connection drops.
+      { repeatable: true }
+    );
+    if (answer === undefined) {
+      return;
+    }
+    const named = connector.name.trim() !== "";
+    const next: TypedConnector = {
+      ...connector,
+      name: named ? connector.name : (answer.name ?? ""),
+      kind:
+        answer.signIn === "key" || answer.signIn === "unsupported"
+          ? "header"
+          : "oauth",
+    };
+    // A client proposed for a server that would take Grasp without one is
+    // still the one to add it with.
+    const known =
+      answer.signIn === "registers" && sendsClient(connector, signIn)
+        ? "proposed"
+        : answer.signIn;
+    setTyped(next);
+    setFound(named ? found : next.name);
+    setSignIn(known);
+    setIssuerHost(answer.issuerHost);
+    if (adding && named && known === "registers") {
+      await attempt(async (session) => {
+        await add(session, next, known);
+      });
+    }
   };
 
   const checked = typed.companyNetwork || signIn !== undefined;
@@ -365,19 +422,20 @@ export const useConnectorForm = (
         !next.companyNetwork &&
         publicServerUrlSchema.safeParse(url.trim()).success
       ) {
-        check(next, false);
+        void check(next, false);
       }
     },
     submit: (): void => {
       if (action.busy) {
         return;
       }
-      if (checked) {
-        attempt(async (session) => {
+      // A client is sent only once the form showed whose sign-in gets it.
+      if (checked && (issuerHost !== null || !sendsClient(typed, signIn))) {
+        void attempt(async (session) => {
           await add(session, typed, signIn);
         });
       } else {
-        check(typed, true);
+        void check(typed, true);
       }
     },
     /** Whether the button adds the server, rather than asks it first. */
@@ -385,11 +443,12 @@ export const useConnectorForm = (
     /** Whether a name was given from the start, so its field always shows. */
     named: start.name !== "",
     signIn: typed.companyNetwork ? undefined : signIn,
+    issuerHost,
     advanced,
     setAdvanced,
     existing,
     busy: action.busy,
-    said: problem ?? action.failure,
+    said: problem,
   };
 };
 
@@ -471,6 +530,7 @@ export const ConnectorForm = ({
     checked,
     named,
     signIn,
+    issuerHost,
     advanced,
     setAdvanced,
     existing,
@@ -560,6 +620,7 @@ export const ConnectorForm = ({
             onValueChange={(value) => {
               change({ kind: value === "header" ? "header" : "oauth" });
             }}
+            disabled={busy}
             value={typed.kind}
           >
             <SelectTrigger size="sm">
@@ -585,6 +646,7 @@ export const ConnectorForm = ({
               change({ header });
             }}
             placeholder="X-API-Key"
+            readOnly={busy}
             spellCheck={false}
             value={typed.header}
           />
@@ -596,6 +658,23 @@ export const ConnectorForm = ({
       {asksForClient(typed, signIn) ? (
         <>
           <RedirectAddress size="sm" />
+          {issuerHost === null ? null : (
+            <Field>
+              <KeyValueList
+                items={[
+                  {
+                    id: "issuer",
+                    label: t`Sign-in service`,
+                    value: issuerHost,
+                    mono: true,
+                  },
+                ]}
+              />
+              <FieldDescription>
+                {t`The client ID and secret go to this service. Add the server only if you trust it with them.`}
+              </FieldDescription>
+            </Field>
+          )}
           <Field>
             <FieldLabel>{t`Client ID`}</FieldLabel>
             <Input
@@ -604,6 +683,7 @@ export const ConnectorForm = ({
               onValueChange={(clientId) => {
                 change({ clientId });
               }}
+              readOnly={busy}
               spellCheck={false}
               value={typed.clientId}
             />
@@ -615,6 +695,7 @@ export const ConnectorForm = ({
               onValueChange={(clientSecret) => {
                 change({ clientSecret });
               }}
+              readOnly={busy}
               spellCheck={false}
               value={typed.clientSecret}
             />
@@ -635,6 +716,7 @@ export const ConnectorForm = ({
           <Field orientation="horizontal">
             <Checkbox
               checked={companyNetwork}
+              disabled={busy}
               onCheckedChange={(inside) => {
                 change({ companyNetwork: inside === true });
               }}

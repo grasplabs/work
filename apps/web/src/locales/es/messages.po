@@ -4283,6 +4283,10 @@ msgctxt "what a decision asks"
 msgid "Asked"
 msgstr "Pregunta"
 
+#: src/activity/audit-words.ts
+msgid "Asked a server what adding it as a connector needs"
+msgstr "Preguntó a un servidor qué hace falta para añadirlo como conector"
+
 #: src/connections/requested-apps.tsx
 msgid "Asked by {asker}"
 msgstr "Solicitado por {asker}"
@@ -20025,6 +20029,10 @@ msgstr "Inicio de sesión"
 msgid "Sign-in isn’t set up for this workspace yet, so nobody can sign in. Grasp sets it up."
 msgstr "El inicio de sesión aún no está configurado para este espacio de trabajo, así que nadie puede iniciar sesión. Grasp lo configura."
 
+#: src/connections/connector-form.tsx
+msgid "Sign-in service"
+msgstr "Servicio de inicio de sesión"
+
 #: src/sign-in-errors.ts
 msgid "Sign-in took too long or was started in another browser. Sign in again."
 msgstr "El inicio de sesión tardó demasiado o se empezó en otro navegador. Vuelve a iniciar sesión."
@@ -22023,6 +22031,10 @@ msgstr "Los controles, revisiones y registros que el regulador espera de usted."
 #: src/connections/connect-dialog.tsx
 msgid "The client ID {app} shows for the app you registered."
 msgstr "El ID de cliente que {app} muestra para la aplicación que registraste."
+
+#: src/connections/connector-form.tsx
+msgid "The client ID and secret go to this service. Add the server only if you trust it with them."
+msgstr "El ID y el secreto de cliente se envían a este servicio. Añade el servidor solo si confías en él para dárselos."
 
 #: src/error-words.ts
 msgid "The code package library can't be reached right now. Try again in a minute."

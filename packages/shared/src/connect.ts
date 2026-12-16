@@ -392,6 +392,12 @@ export interface ServerCheck {
    * - `unknown`: its answer doesn't say.
    */
   signIn: "registers" | "client" | "key" | "unsupported" | "unknown";
+  /**
+   * The host people sign in at (its issuer's), for `registers` and
+   * `client`: whose sign-in gets the client an admin enters, so they see
+   * it first. `null` for the others, which name none Grasp can use.
+   */
+  issuerHost: string | null;
 }
 
 /**
@@ -1273,7 +1279,7 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * through the same checks of the address as adding it: nothing is
    * registered there or kept. Refused as adding it would be where the
    * server is in the catalog already (`connection.connector_exists`).
-   * Admins only.
+   * Admins only; audited.
    */
   checkServer: (url: string) => Promise<ServerCheck>;
   /**
@@ -3089,7 +3095,8 @@ export interface ConnectApi
   ) => Promise<Record<string, string[]>>;
   /**
    * What adding the MCP server at `url` needs, for an admin, as it answers
-   * now: its address checked as adding it checks it, and nothing kept.
+   * now: its address checked as adding it checks it, and nothing kept but
+   * the event.
    */
   checkServer: (request: CheckServer) => Promise<ServerCheck>;
   /**

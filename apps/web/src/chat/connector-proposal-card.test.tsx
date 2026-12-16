@@ -97,7 +97,14 @@ const renderCard = async (
   const connections = {
     checkServer: async (url: string): Promise<ServerCheck> => {
       asked.push(url);
-      return await Promise.resolve({ name: "Its own name", signIn });
+      return await Promise.resolve({
+        name: "Its own name",
+        signIn,
+        issuerHost:
+          signIn === "registers" || signIn === "client"
+            ? "auth.granola.ai"
+            : null,
+      });
     },
     addConnector: async (request: unknown): Promise<{ id: string }> => {
       sent.push(request);
@@ -229,7 +236,7 @@ describe(ConnectorProposalCard, () => {
     ]);
   });
 
-  it("shows the client ID a proposal fills in, with the redirect URL to register, and sends it as it stands", async () => {
+  it("shows the client ID a proposal fills in, with the redirect URL to register, and sends it as it stands once the admin saw whose sign-in gets it", async () => {
     const { asked, sent } = await renderCard({
       kind: "add_mcp",
       name: "Granola",
@@ -243,9 +250,19 @@ describe(ConnectorProposalCard, () => {
       await Promise.resolve();
     });
     await settled();
+    expect({
+      sent: [...sent],
+      named: document.body.textContent?.includes("auth.granola.ai"),
+      id: field("Client ID").value,
+    }).toStrictEqual({ sent: [], named: true, id: "grasp-client" });
+    await act(async () => {
+      button("Add MCP")?.click();
+      await Promise.resolve();
+    });
+    await settled();
 
     expect({ asked, sent }).toStrictEqual({
-      asked: [],
+      asked: ["https://mcp.granola.ai/mcp"],
       sent: [
         {
           name: "Granola",

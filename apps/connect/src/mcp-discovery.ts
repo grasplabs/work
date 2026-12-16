@@ -42,18 +42,33 @@ import { readCapped } from "./oauth-client.ts";
 //   asked: nothing goes out over that route before it is added.
 // - A redirect leads the check elsewhere: none is followed, and one at the
 //   server's address is no MCP server there.
-// - A huge or slow answer: each is read up to its cap, within its deadline.
+// - A huge or slow answer: each is read up to its cap, and everything the
+//   check asks of the server and its sign-in shares one deadline. What
+//   can't be an MCP server's answer by its status is never read.
 // - Connect as a probe of the internet: the caller learns no status, body
 //   or header, only one of `ServerCheck`'s words for what it found. The
 //   check asks nothing adding the server wouldn't, but for what the server
-//   calls itself, at the same address.
+//   calls itself, at the same address. Each check, and each one refused,
+//   is in the audit log with who asked and the host.
+// - A server that names a sign-in of someone else's choosing, to collect
+//   the client an admin registered: the check names the sign-in's host,
+//   and the page shows it before the client goes there. The issuer's own
+//   metadata, read from that host, says where the client is sent.
 // - A name that is hostile text: it is kept only if it could be a
 //   connector's title (one line of at most 80 characters that all show),
 //   nothing else the server says is passed on, and the page shows it as
 //   text, in a field the admin corrects.
 
-/** How long each request of the discovery may take. */
+/** How long each request of the discovery may take, or a whole check. */
 const discoveryTimeoutMs = 10_000;
+
+/**
+ * What ends a request of the discovery: each gets its own time when a
+ * server is added, and a check's share one (`serverCheck`).
+ */
+type Deadline = () => AbortSignal;
+
+const ownTime: Deadline = () => AbortSignal.timeout(discoveryTimeoutMs);
 
 /** What connect learned of a server's sign-in, all checked. */
 export interface SignIn {
@@ -93,14 +108,15 @@ const jsonOf = async (
 
 /** GETs a metadata document; undefined unless it answers 200 with JSON. */
 const metadata = async (
-  url: string
+  url: string,
+  deadline: Deadline
 ): Promise<Record<string, unknown> | undefined> => {
   let response: Response;
   try {
     response = await fetch(url, {
       headers: { accept: "application/json" },
       redirect: "manual",
-      signal: AbortSignal.timeout(discoveryTimeoutMs),
+      signal: deadline(),
     });
   } catch {
     return undefined;
@@ -200,13 +216,16 @@ const probeId = 1;
  * specification requires, before it says how to sign in. Undefined when
  * it gives no answer.
  */
-const probe = async (server: URL): Promise<Response | undefined> => {
+const probe = async (
+  server: URL,
+  deadline: Deadline
+): Promise<Response | undefined> => {
   try {
     return await fetch(
       modernRequest(
         server.href,
         { id: probeId, method: "tools/list", params: {} },
-        AbortSignal.timeout(discoveryTimeoutMs)
+        deadline()
       )
     );
   } catch {
@@ -277,7 +296,8 @@ const isPrivateAddress = (address: string): boolean => {
  */
 const addressesOf = async (
   host: string,
-  type: keyof typeof addressTypes
+  type: keyof typeof addressTypes,
+  deadline: Deadline
 ): Promise<string[] | undefined> => {
   let response: Response;
   try {
@@ -286,7 +306,10 @@ const addressesOf = async (
       {
         headers: { accept: "application/dns-json" },
         redirect: "manual",
-        signal: AbortSignal.timeout(dnsTimeoutMs),
+        signal: AbortSignal.any([
+          AbortSignal.timeout(dnsTimeoutMs),
+          deadline(),
+        ]),
       }
     );
   } catch {
@@ -338,10 +361,13 @@ const addressesOf = async (
  * the resolver couldn't answer for its IPv4 addresses. A failed IPv6
  * lookup beside a good IPv4 one counts as none.
  */
-const resolvesPublic = async (host: string): Promise<boolean> => {
+const resolvesPublic = async (
+  host: string,
+  deadline: Deadline
+): Promise<boolean> => {
   const [v4, v6] = await Promise.all([
-    addressesOf(host, "A"),
-    addressesOf(host, "AAAA"),
+    addressesOf(host, "A", deadline),
+    addressesOf(host, "AAAA", deadline),
   ]);
   if (v4 === undefined) {
     return false;
@@ -360,10 +386,13 @@ const resolvesPublic = async (host: string): Promise<boolean> => {
  * The URL parser writes IPv4 in any spelling as dotted decimal, and IPv6
  * in brackets.
  */
-export const isPublicName = async (url: URL): Promise<boolean> =>
+export const isPublicName = async (
+  url: URL,
+  deadline: Deadline = ownTime
+): Promise<boolean> =>
   !/^[\d.]+$/u.test(url.hostname) &&
   !url.hostname.startsWith("[") &&
-  (await resolvesPublic(url.hostname));
+  (await resolvesPublic(url.hostname, deadline));
 
 /** Where the protected-resource metadata of `server` may be (RFC 9728 §3). */
 const resourceMetadataUrls = (server: URL): string[] => {
@@ -414,11 +443,12 @@ const issuerMetadataSchema = z.object({
 /** The first of `urls` that answers metadata `schema` reads. */
 const firstOf = async <T>(
   urls: readonly string[],
-  schema: z.ZodType<T>
+  schema: z.ZodType<T>,
+  deadline: Deadline
 ): Promise<T | undefined> => {
   for (const url of urls) {
     // oxlint-disable-next-line no-await-in-loop -- in the specification's order
-    const found = schema.safeParse(await metadata(url));
+    const found = schema.safeParse(await metadata(url, deadline));
     if (found.success) {
       return found.data;
     }
@@ -435,7 +465,8 @@ const firstOf = async <T>(
  */
 const resourceOf = async (
   server: URL,
-  named: string | undefined
+  named: string | undefined,
+  deadline: Deadline
 ): Promise<z.infer<typeof resourceMetadataSchema> | undefined> => {
   const pointed = named === undefined ? undefined : URL.parse(named);
   if (
@@ -446,7 +477,8 @@ const resourceOf = async (
   }
   const resource = await firstOf(
     pointed === undefined ? resourceMetadataUrls(server) : [pointed.href],
-    resourceMetadataSchema
+    resourceMetadataSchema,
+    deadline
   );
   if (resource === undefined && pointed === undefined) {
     return undefined;
@@ -460,6 +492,17 @@ const resourceOf = async (
   return resource;
 };
 
+/** How connect authenticates at a token endpoint. */
+const clientAuthenticationSchema = z.enum([
+  "none",
+  "client_secret_post",
+  "client_secret_basic",
+]);
+export type ClientAuthentication = z.infer<typeof clientAuthenticationSchema>;
+
+const isClientAuthentication = (method: string): boolean =>
+  clientAuthenticationSchema.safeParse(method).success;
+
 /**
  * The sign-in `resource`, a server's metadata, names, its issuer's
  * metadata checked as above, asking for the scopes of the server's
@@ -468,16 +511,21 @@ const resourceOf = async (
  */
 const signInOf = async (
   challenge: Record<string, string>,
-  resource: z.infer<typeof resourceMetadataSchema>
+  resource: z.infer<typeof resourceMetadataSchema>,
+  deadline: Deadline
 ): Promise<SignIn> => {
   const [issuer] = resource.authorization_servers;
   const issuerUrl = issuer === undefined ? null : URL.parse(issuer);
   const found =
     issuer === undefined ||
     issuerUrl === null ||
-    !(await isPublicName(issuerUrl))
+    !(await isPublicName(issuerUrl, deadline))
       ? undefined
-      : await firstOf(issuerMetadataUrls(issuerUrl), issuerMetadataSchema);
+      : await firstOf(
+          issuerMetadataUrls(issuerUrl),
+          issuerMetadataSchema,
+          deadline
+        );
   if (
     issuer === undefined ||
     found === undefined ||
@@ -492,8 +540,18 @@ const signInOf = async (
     found.revocation_endpoint,
     found.registration_endpoint,
   ].flatMap((each) => (each === undefined ? [] : [new URL(each)]));
-  const reaches = await Promise.all(endpoints.map(isPublicName));
+  const reaches = await Promise.all(
+    endpoints.map(async (url) => await isPublicName(url, deadline))
+  );
   if (reaches.includes(false)) {
+    throw unsupported();
+  }
+  // RFC 8414's default when it says nothing.
+  const authMethods = found.token_endpoint_auth_methods_supported ?? [
+    "client_secret_basic",
+  ];
+  // No client of Grasp's, whoever registered it, could sign in there.
+  if (!authMethods.some((method) => isClientAuthentication(method))) {
     throw unsupported();
   }
   const scopes =
@@ -508,10 +566,7 @@ const signInOf = async (
     scopes: scopes === "" ? null : scopes,
     issParameter: found.authorization_response_iss_parameter_supported === true,
     metadataDocuments: found.client_id_metadata_document_supported === true,
-    // RFC 8414's default when it says nothing.
-    authMethods: found.token_endpoint_auth_methods_supported ?? [
-      "client_secret_basic",
-    ],
+    authMethods,
   };
 };
 
@@ -520,24 +575,22 @@ const signInOf = async (
  * `connection.sign_in_unsupported` for anything else.
  */
 export const discoverSignIn = async (server: URL): Promise<SignIn> => {
-  const response = await probe(server);
+  const response = await probe(server, ownTime);
   await response?.body?.cancel();
   if (response?.status !== 401) {
     throw unsupported();
   }
   const challenge = challengeOf(response);
-  const resource = await resourceOf(server, challenge.resource_metadata);
+  const resource = await resourceOf(
+    server,
+    challenge.resource_metadata,
+    ownTime
+  );
   if (resource === undefined) {
     throw unsupported();
   }
-  return await signInOf(challenge, resource);
+  return await signInOf(challenge, resource, ownTime);
 };
-
-/** How connect authenticates at a token endpoint. */
-export type ClientAuthentication =
-  | "none"
-  | "client_secret_post"
-  | "client_secret_basic";
 
 /**
  * The client connect signs in to a server's issuer as: `grasp` is Grasp's
@@ -603,9 +656,7 @@ export const enteredClient = (
 const registrationAnswerSchema = z.object({
   client_id: z.string().min(1).max(512),
   client_secret: z.string().min(1).max(4096).optional(),
-  token_endpoint_auth_method: z
-    .enum(["none", "client_secret_post", "client_secret_basic"])
-    .optional(),
+  token_endpoint_auth_method: clientAuthenticationSchema.optional(),
 });
 
 /**
@@ -781,12 +832,22 @@ const nameOf = (server: URL, said: readonly unknown[]): string | null => {
 
 /**
  * What an MCP server that answers without sign-in calls itself, asked as
- * `modernMcpServer` asks, or undefined when it doesn't answer as one.
+ * `modernMcpServer` asks until `deadline`, or undefined when it doesn't
+ * answer as one by then.
  */
-const introduction = async (server: URL): Promise<ServerInfo | undefined> => {
+const introduction = async (
+  server: URL,
+  deadline: AbortSignal
+): Promise<ServerInfo | undefined> => {
   const client = modernMcpServer(
     server.href,
-    async (request) => await fetch(request)
+    async (request) =>
+      // Ending a session, which holds nothing up, has a limit of its own.
+      await (request.method === "DELETE"
+        ? fetch(request)
+        : fetch(request, {
+            signal: AbortSignal.any([request.signal, deadline]),
+          }))
   );
   try {
     return (await client.about()) ?? {};
@@ -800,49 +861,43 @@ const introduction = async (server: URL): Promise<ServerInfo | undefined> => {
 /** What a server that answered 401 needs, by its sign-in's metadata. */
 const signInCheck = async (
   server: URL,
-  challenge: Record<string, string>
+  challenge: Record<string, string>,
+  deadline: Deadline
 ): Promise<ServerCheck> => {
   let name = nameOf(server, []);
   try {
-    const resource = await resourceOf(server, challenge.resource_metadata);
+    const resource = await resourceOf(
+      server,
+      challenge.resource_metadata,
+      deadline
+    );
     if (resource === undefined) {
-      return { name, signIn: "key" };
+      return { name, signIn: "key", issuerHost: null };
     }
     name = nameOf(server, [resource.resource_name]);
-    const own = ownRegistration(await signInOf(challenge, resource));
-    return { name, signIn: own === undefined ? "client" : "registers" };
+    const signIn = await signInOf(challenge, resource, deadline);
+    return {
+      name,
+      signIn: ownRegistration(signIn) === undefined ? "client" : "registers",
+      issuerHost: new URL(signIn.issuer).host,
+    };
   } catch (error) {
     if (connectionErrors.codeOf(error) !== "connection.sign_in_unsupported") {
       throw error;
     }
-    return { name, signIn: "unsupported" };
+    return { name, signIn: "unsupported", issuerHost: null };
   }
 };
 
-/** An answer of a proxy whose server is down: a 502 to 504, or Cloudflare's. */
-const isOutage = (status: number): boolean =>
-  (status >= 502 && status <= 504) || (status >= 520 && status <= 530);
-
-/** An answer that may be a server's refusing a caller without its key. */
-const mayWantKey = (status: number): boolean =>
-  status >= 400 && status !== 404 && status !== 405 && status !== 410;
-
 /**
- * What adding the MCP server at `server`, an address connect may ask,
- * needs (`ServerCheck`), by the discovery adding it starts with. Throws
- * `connection.server_unreachable` when nothing answers there, and
- * `connection.server_not_mcp` when what does is no MCP server.
+ * What a server that answered without asking for a sign-in needs, by its
+ * `response` and what it calls itself.
  */
-export const serverCheck = async (server: URL): Promise<ServerCheck> => {
-  const response = await probe(server);
-  if (response === undefined || isOutage(response.status)) {
-    await response?.body?.cancel();
-    throw connectionErrors.create("connection.server_unreachable");
-  }
-  if (response.status === 401) {
-    await response.body?.cancel();
-    return await signInCheck(server, challengeOf(response));
-  }
+const openCheck = async (
+  server: URL,
+  response: Response,
+  deadline: AbortSignal
+): Promise<ServerCheck> => {
   let answer: unknown;
   try {
     answer = await readResponse(response, probeId);
@@ -853,13 +908,75 @@ export const serverCheck = async (server: URL): Promise<ServerCheck> => {
   // handshake tells it from any other.
   const info =
     answer !== undefined || response.status === 400
-      ? await introduction(server)
+      ? await introduction(server, deadline)
       : undefined;
-  if (answer === undefined && info === undefined) {
-    if (!mayWantKey(response.status)) {
-      throw connectionErrors.create("connection.server_not_mcp");
-    }
-    return { name: nameOf(server, []), signIn: "unknown" };
+  if (answer !== undefined || info !== undefined) {
+    return {
+      name: nameOf(server, [info?.title, info?.name]),
+      signIn: "key",
+      issuerHost: null,
+    };
   }
-  return { name: nameOf(server, [info?.title, info?.name]), signIn: "key" };
+  if (deadline.aborted) {
+    throw connectionErrors.create("connection.server_unreachable");
+  }
+  if (response.ok) {
+    throw connectionErrors.create("connection.server_not_mcp");
+  }
+  // Any other refusal may be of a caller without the server's key.
+  return { name: nameOf(server, []), signIn: "unknown", issuerHost: null };
+};
+
+/**
+ * Why an answer's status alone says no MCP server can be added
+ * there: a redirect, which is never followed, no such page or method, or a
+ * server that failed.
+ */
+const refusalOf = (
+  status: number
+):
+  | "connection.server_not_mcp"
+  | "connection.server_unreachable"
+  | undefined => {
+  if (
+    (status >= 300 && status < 400) ||
+    [404, 405, 410, 501].includes(status)
+  ) {
+    return "connection.server_not_mcp";
+  }
+  return status >= 500 ? "connection.server_unreachable" : undefined;
+};
+
+/**
+ * What adding the MCP server at `server`, an address connect may ask,
+ * needs (`ServerCheck`), by the discovery adding it starts with, all of it
+ * within one deadline. Throws `connection.server_unreachable` when nothing
+ * answers there in time, and `connection.server_not_mcp` when what does is
+ * no MCP server.
+ */
+export const serverCheck = async (server: URL): Promise<ServerCheck> => {
+  const deadline = AbortSignal.timeout(discoveryTimeoutMs);
+  const response = await probe(server, () => deadline);
+  if (response === undefined) {
+    throw connectionErrors.create("connection.server_unreachable");
+  }
+  const refusal = refusalOf(response.status);
+  if (refusal !== undefined) {
+    await response.body?.cancel();
+    throw connectionErrors.create(refusal);
+  }
+  if (response.status !== 401) {
+    return await openCheck(server, response, deadline);
+  }
+  await response.body?.cancel();
+  const found = await signInCheck(
+    server,
+    challengeOf(response),
+    () => deadline
+  );
+  // Metadata cut off says nothing of how it signs in.
+  if (deadline.aborted) {
+    throw connectionErrors.create("connection.server_unreachable");
+  }
+  return found;
 };

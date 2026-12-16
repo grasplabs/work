@@ -426,6 +426,28 @@ describe("a connector made from a URL", slow, () => {
       code: "connection.connector_exists",
       details: { connector, name: "Linear" },
     });
+    // What core refuses, core records: connect records the rest.
+    const refused = await allEvents();
+    expect(
+      refused
+        .filter(
+          ({ action, actor, detail }) =>
+            action === "connector.checked" &&
+            actor?.type === "person" &&
+            [member.userId, admin.userId].includes(actor.userId) &&
+            ["role.forbidden", "connection.invalid"].includes(
+              String(detail?.reason)
+            )
+        )
+        .map(({ detail }) => detail)
+    ).toStrictEqual([
+      {
+        host: "mcp.linear-copy.example",
+        outcome: "refused",
+        reason: "role.forbidden",
+      },
+      { outcome: "refused", reason: "connection.invalid" },
+    ]);
   });
 
   it("is named to an admin who adds its server again, so the page can open it", async () => {

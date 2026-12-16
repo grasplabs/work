@@ -436,6 +436,11 @@ export interface McpServer {
 /** An MCP server that also takes a native connector's own methods. */
 export interface NativeMcpServer extends McpServer {
   /**
+   * Does the handshake alone, in which the server says what it is
+   * (`Handshake.take`). Throws {@link McpError} if it doesn't complete.
+   */
+  open: () => Promise<void>;
+  /**
    * Sends one request of any method, after the handshake: a native
    * connector's own (a sync page, `syncMethod`), or MCP's for a server
    * that speaks only older revisions (`modernMcpServer`). Its result,
@@ -746,6 +751,7 @@ export const mcpServer = (
   };
 
   return {
+    open: started,
     call: async (name, input, meta) => {
       await started();
       return resultOf(
@@ -1101,6 +1107,12 @@ export const modernMcpServer = (
       endsAt - Date.now(),
       handshake
     );
+    if (method === discoverMethod) {
+      // An older server said what it is in the handshake, and knows no
+      // method asking it: nothing more is sent.
+      await older.open();
+      return {};
+    }
     return completed(method, await older.send(method, params));
   };
 
@@ -1165,12 +1177,7 @@ export const modernMcpServer = (
     }
     if (onlyOlder) {
       // A 400 refused the request unrun; it goes again, as the handshake's.
-      // An older server said what it is in the handshake, and knows no
-      // method asking it: a `ping` begins the session all the same.
-      return await throughHandshake(
-        method === discoverMethod ? "ping" : method,
-        params
-      );
+      return await throughHandshake(method, params);
     }
     if (message === undefined) {
       throw new McpError(`No readable answer to ${method}`);

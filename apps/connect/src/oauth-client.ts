@@ -336,13 +336,14 @@ const clientErrors: ReadonlySet<string | undefined> = new Set([
  * Whether the token endpoint at `url` turns `client` itself down, asked to
  * redeem a code nobody was given: a provider checks who asks before the
  * code (RFC 6749 §4.1.3), so one it knows is refused for the code alone.
+ * Asked for `resource`, as redeeming a code at a connector's server is.
  * Any other answer, or none, says nothing of the client.
  */
 export const refusesClient = async (
   url: string,
   authentication: OAuthProviderConfig["clientAuthentication"],
   client: OAuthClientCredentials,
-  redirectUri: string
+  { redirectUri, resource }: { redirectUri: string; resource: string }
 ): Promise<boolean> => {
   try {
     await post(url, { clientAuthentication: authentication }, client, {
@@ -350,6 +351,7 @@ export const refusesClient = async (
       code: randomToken(),
       redirect_uri: redirectUri,
       code_verifier: randomToken(),
+      resource,
     });
     return false;
   } catch (error) {

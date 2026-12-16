@@ -1,3 +1,4 @@
+import { connectionErrors } from "@grasp-os/shared/connect";
 import type { ServerCheck } from "@grasp-os/shared/connect";
 import { exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -85,9 +86,6 @@ const signInServer = (
         ...issuer,
       });
     }
-    if (pathname === "/token") {
-      return Response.json({ error: "invalid_client" }, { status: 401 });
-    }
     return new Response("Not Found", { status: 404 });
   });
   return `${origin}/mcp`;
@@ -108,21 +106,52 @@ describe("a server an admin is about to add", () => {
       resource: { resource_name: "Notes for teams" },
     });
 
-    expect({
+    const found = {
       registers: await check(linear.url),
       documents: await check(documents),
       client: await check(registered),
       registrations: linear.registrations.length,
       // Still there to add: nothing holds its address.
       again: await outcome(check(linear.url)),
-      recorded: await events(),
+    };
+    const recorded = await events();
+
+    expect({
+      ...found,
+      recorded: recorded.map(({ action, actor, detail }) => ({
+        action,
+        by: actor?.type,
+        detail,
+      })),
     }).toStrictEqual({
-      registers: { name: "Linear copy", signIn: "registers" },
-      documents: { name: "Documents", signIn: "registers" },
-      client: { name: "Notes for teams", signIn: "client" },
+      registers: {
+        name: "Linear copy",
+        signIn: "registers",
+        issuerHost: new URL(linear.url).host,
+      },
+      documents: {
+        name: "Documents",
+        signIn: "registers",
+        issuerHost: "mcp.documents.example",
+      },
+      client: {
+        name: "Notes for teams",
+        signIn: "client",
+        issuerHost: "mcp.notes-app.example",
+      },
       registrations: 0,
       again: "ok",
-      recorded: [],
+      // Each check, with who asked and the host: nothing else happened.
+      recorded: [
+        ["mcp.linear-copy.example", "registers"],
+        ["mcp.documents.example", "registers"],
+        ["mcp.notes-app.example", "client"],
+        ["mcp.linear-copy.example", "registers"],
+      ].map(([host, signIn]) => ({
+        action: "connector.checked",
+        by: "person",
+        detail: { host, signIn, outcome: "ok" },
+      })),
     });
   });
 
@@ -130,6 +159,13 @@ describe("a server an admin is about to add", () => {
     const key = keyServer("https://mcp.ledger.example", "a-key");
     const unsafe = signInServer("https://mcp.unsafe.example", {
       issuer: { code_challenge_methods_supported: ["plain"] },
+    });
+    // Only ways to authenticate a client that Grasp has none of.
+    const foreign = signInServer("https://mcp.foreign.example", {
+      issuer: {
+        registration_endpoint: "https://mcp.foreign.example/register",
+        token_endpoint_auth_methods_supported: ["private_key_jwt"],
+      },
     });
     const refusing = serverAt(
       "https://mcp.refusing.example",
@@ -139,11 +175,13 @@ describe("a server an admin is about to add", () => {
     expect({
       key: await check(key),
       unsafe: await check(unsafe),
+      foreign: await check(foreign),
       refusing: await check(refusing),
     }).toStrictEqual({
-      key: { name: "Ledger", signIn: "key" },
-      unsafe: { name: "Unsafe", signIn: "unsupported" },
-      refusing: { name: "Refusing", signIn: "unknown" },
+      key: { name: "Ledger", signIn: "key", issuerHost: null },
+      unsafe: { name: "Unsafe", signIn: "unsupported", issuerHost: null },
+      foreign: { name: "Foreign", signIn: "unsupported", issuerHost: null },
+      refusing: { name: "Refusing", signIn: "unknown", issuerHost: null },
     });
   });
 
@@ -173,16 +211,14 @@ describe("a server an admin is about to add", () => {
       if (method === "notifications/initialized") {
         return new Response(null, { status: 202 });
       }
-      return await result(
-        request,
-        method === "initialize"
-          ? {
-              protocolVersion: "2025-06-18",
-              capabilities: {},
-              serverInfo: { name: "Older docs", version: "1" },
-            }
-          : {}
-      );
+      // Nothing but its handshake is needed of it.
+      return method === "initialize"
+        ? await result(request, {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            serverInfo: { name: "Older docs", version: "1" },
+          })
+        : new Response("No", { status: 500 });
     });
     // Answers, but knows no method that asks what it is.
     const silent = serverAt("https://mcp.silent.example", async (request) => {
@@ -201,9 +237,9 @@ describe("a server an admin is about to add", () => {
       older: await check(older),
       silent: await check(silent),
     }).toStrictEqual({
-      newest: { name: "Product docs", signIn: "key" },
-      older: { name: "Older docs", signIn: "key" },
-      silent: { name: "Silent", signIn: "key" },
+      newest: { name: "Product docs", signIn: "key", issuerHost: null },
+      older: { name: "Older docs", signIn: "key", issuerHost: null },
+      silent: { name: "Silent", signIn: "key", issuerHost: null },
     });
   });
 
@@ -211,10 +247,6 @@ describe("a server an admin is about to add", () => {
     const gone = serverAt("https://mcp.gone.example", () => {
       throw new TypeError("Network connection lost.");
     });
-    const down = serverAt(
-      "https://mcp.down-now.example",
-      () => new Response("Bad gateway", { status: 502 })
-    );
     const page = serverAt(
       "https://www.page.example",
       () =>
@@ -222,21 +254,37 @@ describe("a server an admin is about to add", () => {
           headers: { "content-type": "text/html" },
         })
     );
-    const missing = serverAt(
-      "https://www.missing.example",
-      () => new Response("Not Found", { status: 404 })
-    );
+    // Told by their status alone: what they say, an MCP answer even, is
+    // never read.
+    const byStatus = async (status: number): Promise<unknown> => {
+      const url = serverAt(`https://mcp.status-${status}.example`, () =>
+        Response.json({ jsonrpc: "2.0", id: 1, result: {} }, { status })
+      );
+      return await outcome(check(url));
+    };
 
     expect({
       gone: await outcome(check(gone)),
-      down: await outcome(check(down)),
       page: await outcome(check(page)),
-      missing: await outcome(check(missing)),
+      500: await byStatus(500),
+      502: await byStatus(502),
+      521: await byStatus(521),
+      302: await byStatus(302),
+      404: await byStatus(404),
+      405: await byStatus(405),
+      410: await byStatus(410),
+      501: await byStatus(501),
     }).toStrictEqual({
       gone: "connection.server_unreachable",
-      down: "connection.server_unreachable",
       page: "connection.server_not_mcp",
-      missing: "connection.server_not_mcp",
+      500: "connection.server_unreachable",
+      502: "connection.server_unreachable",
+      521: "connection.server_unreachable",
+      302: "connection.server_not_mcp",
+      404: "connection.server_not_mcp",
+      405: "connection.server_not_mcp",
+      410: "connection.server_not_mcp",
+      501: "connection.server_not_mcp",
     });
   });
 
@@ -287,6 +335,27 @@ describe("a server an admin is about to add", () => {
       unknown: "connection.server_refused",
       asked: [],
     });
+    const recorded = await events();
+    expect(
+      recorded.slice(0, 2).map(({ action, detail }) => ({ action, detail }))
+    ).toStrictEqual([
+      {
+        action: "connector.checked",
+        detail: {
+          host: "mcp.linear-copy.example",
+          outcome: "refused",
+          reason: "role.forbidden",
+        },
+      },
+      {
+        action: "connector.checked",
+        detail: {
+          host: "10.0.0.8",
+          outcome: "refused",
+          reason: "connection.server_refused",
+        },
+      },
+    ]);
   });
 
   it("leads nowhere else: no redirect is followed, and no issuer inside a network is asked", async () => {
@@ -313,8 +382,8 @@ describe("a server an admin is about to add", () => {
       inside: asked().filter((url) => url.includes("inside.example")),
     }).toStrictEqual({
       moved: "connection.server_not_mcp",
-      issuer: { name: "Issuer", signIn: "unsupported" },
-      token: { name: "Token", signIn: "unsupported" },
+      issuer: { name: "Issuer", signIn: "unsupported", issuerHost: null },
+      token: { name: "Token", signIn: "unsupported", issuerHost: null },
       inside: [],
     });
   });
@@ -343,33 +412,65 @@ describe("a server an admin is about to add", () => {
     expect(chunks).toBeLessThan(24);
   });
 
-  it("that never answers is given up on at the deadline", async () => {
-    const deadlines: AbortController[] = [];
-    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
-      const deadline = new AbortController();
-      deadlines.push(deadline);
-      return deadline.signal;
-    });
-    const { promise: reached, resolve: reach } = Promise.withResolvers<null>();
-    const slow = serverAt("https://mcp.slow.example", async (request) => {
-      const { promise, reject } = Promise.withResolvers<Response>();
-      request.signal.addEventListener("abort", () => {
-        reject(new Error("Aborted"));
+  it.each([
+    { hangs: "/mcp", tells: "connection.server_unreachable" },
+    {
+      hangs: "/.well-known/oauth-protected-resource/mcp",
+      tells: "connection.server_unreachable",
+    },
+    // It answered as an MCP server: only its own name is still missing.
+    {
+      hangs: "server/discover",
+      tells: { name: "Slow", signIn: "key", issuerHost: null },
+    },
+  ])(
+    "is asked everything within one deadline, and given up on then: $hangs",
+    async ({ hangs, tells }) => {
+      const deadlines: { ms: number; deadline: AbortController }[] = [];
+      vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+        const deadline = new AbortController();
+        deadlines.push({ ms, deadline });
+        return deadline.signal;
       });
-      reach(null);
-      return await promise;
-    });
-    // In this test's own context, where its deadlines are the ones above.
-    const checked = outcome(
-      connectWith({}).checkServer({ person: admin(), url: slow })
-    );
-    await reached;
-    for (const deadline of deadlines) {
-      deadline.abort();
-    }
+      const { promise: reached, resolve: reach } =
+        Promise.withResolvers<null>();
+      const origin = "https://mcp.slow.example";
+      const url = signInServer(origin);
+      const signsIn = servers.get(origin);
+      // The one the check's first request to the server was given, which
+      // ends whatever it asks later.
+      let own: AbortController | undefined;
+      servers.set(origin, async (request) => {
+        own ??= deadlines.findLast(({ ms }) => ms === 10_000)?.deadline;
+        const { pathname } = new URL(request.url);
+        const { method } =
+          pathname === "/mcp" ? await rpcOf(request) : { method: "" };
+        if (pathname === hangs || method === hangs) {
+          const { promise, reject } = Promise.withResolvers<Response>();
+          request.signal.addEventListener("abort", () => {
+            reject(new Error("Aborted"));
+          });
+          reach(null);
+          return await promise;
+        }
+        return hangs === "server/discover"
+          ? await result(request, { resultType: "complete", tools: [] })
+          : ((await signsIn?.(request)) ?? new Response(null, { status: 404 }));
+      });
+      // In this test's own context, where its deadlines are the ones above.
+      const checked = (async () => {
+        try {
+          return await connectWith({}).checkServer({ person: admin(), url });
+        } catch (error) {
+          return connectionErrors.codeOf(error);
+        }
+      })();
+      await reached;
+      own?.abort();
 
-    await expect(checked).resolves.toBe("connection.server_unreachable");
-  });
+      await expect(checked).resolves.toStrictEqual(tells);
+    }
+  );
 
   it("gives its name only in one short line of characters that show, else its site's is taken", async () => {
     const named = async (name: unknown, index: number): Promise<unknown> => {
@@ -420,28 +521,48 @@ const addWith = async (url: string) =>
 
 describe("the client an admin enters for a server", () => {
   it("is refused as the connector is added when its service doesn't know it, and the server can be added again", async () => {
-    const url = signInServer("https://mcp.notes-app.example");
+    const url = signInServer("https://mcp.notes-app.example", {
+      issuer: { token_endpoint: "https://auth.notes-app.example/token" },
+    });
+    dns.set("auth.notes-app.example", ["34.120.10.4"]);
+    servers.set("https://auth.notes-app.example", () =>
+      Response.json({ error: "invalid_client" }, { status: 401 })
+    );
     const refused = await addWith(url);
     const { body = "" } =
       sent.find((each) => each.url.endsWith("/token")) ?? {};
     const form = new URLSearchParams(body);
+    const recorded = await events();
+    const connector: unknown = expect.any(String);
     // The service knows it now, and turns down only the code.
-    const serve = servers.get("https://mcp.notes-app.example");
-    servers.set("https://mcp.notes-app.example", async (request) =>
-      request.url.endsWith("/token")
-        ? Response.json({ error: "invalid_grant" }, { status: 400 })
-        : ((await serve?.(request)) ?? new Response(null, { status: 404 }))
+    servers.set("https://auth.notes-app.example", () =>
+      Response.json({ error: "invalid_grant" }, { status: 400 })
     );
 
     expect({
       refused,
       client: form.get("client_id"),
       grant: form.get("grant_type"),
+      resource: form.get("resource"),
+      recorded: recorded.map(({ action, detail }) => ({ action, ...detail })),
       added: await addWith(url),
     }).toStrictEqual({
       refused: "connection.client_refused",
       client: "grasp",
       grant: "authorization_code",
+      resource: url,
+      // Its secret went out, so the log says where.
+      recorded: [
+        {
+          action: "connector.added",
+          host: "mcp.notes-app.example",
+          auth: "oauth",
+          connector,
+          tokenHost: "auth.notes-app.example",
+          outcome: "refused",
+          reason: "connection.client_refused",
+        },
+      ],
       added: "ok",
     });
   });

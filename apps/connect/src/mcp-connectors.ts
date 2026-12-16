@@ -228,7 +228,9 @@ const refuseHeld = async (db: D1Database, server: URL): Promise<void> => {
  * What adding the server at a URL needs, for an admin about to
  * (`ConnectApi.checkServer`): refused as `addConnector` refuses it where
  * the catalog has the server or its address isn't a public name, before
- * anything is asked of it. Nothing is registered, kept or recorded.
+ * anything is asked of it. Nothing is registered or kept, but each check is
+ * recorded, as connect asks a host its admin chose: who asked, the host,
+ * and what came of it.
  */
 export const checkServer = async (
   env: Env,
@@ -239,28 +241,52 @@ export const checkServer = async (
     checkServerSchema,
     request
   );
-  if (!isAdmin(person.role)) {
-    throw roleErrors.create("role.forbidden");
-  }
   const server = new URL(url);
-  await refuseHeld(env.DB, server);
-  if (!(await isPublicName(server))) {
-    throw connectionErrors.create("connection.server_refused");
+  const { host } = server;
+  let found: ServerCheck;
+  try {
+    if (!isAdmin(person.role)) {
+      throw roleErrors.create("role.forbidden");
+    }
+    await refuseHeld(env.DB, server);
+    if (!(await isPublicName(server))) {
+      throw connectionErrors.create("connection.server_refused");
+    }
+    found = await serverCheck(server);
+  } catch (error) {
+    await auditRefusal(env, person, "connector.checked", {
+      host,
+      outcome: "refused",
+      reason:
+        roleErrors.codeOf(error) ??
+        connectionErrors.codeOf(error) ??
+        "internal",
+    });
+    throw error;
   }
-  return await serverCheck(server);
+  await recordEvents(env, [
+    connectionEvent(person, "connector.checked", undefined, {
+      host,
+      signIn: found.signIn,
+      outcome: "ok",
+    }),
+  ]);
+  return found;
 };
 
 /**
  * What a new connector keeps of its server's sign-in (`signInRow`), with
  * the `client` the admin entered, if any: refused when the service turns
  * that client down, as nothing replaces it once the connector is there.
+ * `refused` records that, with the host the client was sent to.
  */
 const signInWith = async (
   client: Parameters<typeof enteredClient>[0],
   vault: Vault,
   id: string,
   server: URL,
-  origin: string
+  origin: string,
+  refused: (tokenHost: string) => Promise<void>
 ) => {
   const row = await signInRow(vault, id, server, origin, enteredClient(client));
   if (
@@ -269,9 +295,13 @@ const signInWith = async (
       row.tokenEndpoint,
       row.clientAuthentication,
       { id: client.id, secret: client.secret ?? "" },
-      new URL(connectionCallbackPath, origin).href
+      {
+        redirectUri: new URL(connectionCallbackPath, origin).href,
+        resource: row.resource,
+      }
     ))
   ) {
+    await refused(new URL(row.tokenEndpoint).host);
     throw connectionErrors.create("connection.client_refused");
   }
   return row;
@@ -371,7 +401,22 @@ export const addConnector = async (
     ...serverColumns(server.href),
     version,
     ...(header === null
-      ? await signInWith(client, vault, id, server, new URL(origin).origin)
+      ? await signInWith(
+          client,
+          vault,
+          id,
+          server,
+          new URL(origin).origin,
+          async (tokenHost) => {
+            await auditRefusal(env, person, "connector.added", {
+              ...detail,
+              connector: id,
+              tokenHost,
+              outcome: "refused",
+              reason: "connection.client_refused",
+            });
+          }
+        )
       : keyRow(header)),
     createdBy: person.userId,
     createdAt: now,
