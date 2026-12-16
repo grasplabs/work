@@ -1,4 +1,3 @@
-import { connectionErrors } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isRecord } from "@grasp-os/shared/json";
 import { env, exports } from "cloudflare:workers";
@@ -29,6 +28,7 @@ import {
   keyServer,
   linear,
   mcpInternet,
+  refusalOf,
   rpcOf,
   sent,
   servers,
@@ -123,21 +123,6 @@ const addServer = async (url: string, person = admin()) =>
       auth: { kind: "oauth" },
     })
   );
-
-/** The code and details connect refused with, as core gets them. */
-const refusalOf = async (
-  promise: Promise<unknown>
-): Promise<{ code: string | undefined; details: unknown }> => {
-  try {
-    await promise;
-  } catch (error) {
-    return {
-      code: connectionErrors.codeOf(error),
-      details: error instanceof Error ? Reflect.get(error, "details") : null,
-    };
-  }
-  throw new Error("Expected a refusal");
-};
 
 /**
  * Adds the server at `url` as a connector named `title` that signs in

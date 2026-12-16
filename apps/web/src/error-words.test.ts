@@ -124,7 +124,6 @@ const areaCodes: [string, string][] = [
     "connection.client_refused": true,
     "connection.connector_exists": true,
     "connection.company_network_unavailable": true,
-    "connection.connector_built_in": true,
     // Only core's calls of a client connector's versions get these, and
     // no page shows those yet (GRA-1378's later issues give them words).
     "connection.connector_version_exists": false,

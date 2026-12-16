@@ -43,6 +43,7 @@ import {
   linearItself,
   keyServer,
   mcpInternet,
+  refusalOf,
   sent,
   servers,
   startLinear,
@@ -366,51 +367,38 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     });
   });
 
-  it("is refused when an admin adds its server by hand, before anything is asked of the server", async () => {
-    expect({
-      added: await outcome(
-        exports.default.addConnector(
-          generatedConnector(admin(), {
-            name: "Linear",
-            url: linearItself.url,
-            auth: { kind: "oauth" },
-          })
-        )
-      ),
-      asked: linearItself.metadataRequests.length,
-      rows: await rowsOf("linear"),
-    }).toStrictEqual({
-      added: "connection.connector_built_in",
-      asked: 0,
-      rows: [],
+  it("is named by its ID and title when an admin adds its server by hand, for every built-in and however its URL is spelled, and nothing is sent", async () => {
+    const spelled = builtIns().flatMap(({ name, title, mcp }) => {
+      const { host, pathname } = new URL(mcp.url);
+      return [
+        mcp.url,
+        mcp.url.endsWith("/") ? mcp.url.slice(0, -1) : `${mcp.url}/`,
+        `HTTPS://${host.toUpperCase()}:443/x/..${pathname}`,
+      ].map((url) => ({ url, details: { connector: name, name: title } }));
     });
-  });
-
-  it("is refused at every built-in's server, its URL with or without a closing slash, and nothing is sent", async () => {
-    const urls = builtIns().flatMap(({ mcp }) => [
-      mcp.url,
-      mcp.url.endsWith("/") ? mcp.url.slice(0, -1) : `${mcp.url}/`,
-    ]);
     const added = await Promise.all(
-      urls.map(
-        async (url) =>
-          await outcome(
-            exports.default.addConnector(
-              generatedConnector(admin(), {
-                name: "Again",
-                url,
-                auth: { kind: "oauth" },
-              })
-            )
+      spelled.map(async ({ url }) => ({
+        url,
+        ...(await refusalOf(
+          exports.default.addConnector(
+            generatedConnector(admin(), {
+              name: "Again",
+              url,
+              auth: { kind: "oauth" },
+            })
           )
-      )
+        )),
+      }))
     );
     const { results } = await env.DB.prepare("SELECT id FROM connectors").all();
     const { results: versions } = await env.DB.prepare(
       "SELECT id FROM connector_versions"
     ).all();
     expect({ added, sent, rows: results, versions }).toStrictEqual({
-      added: urls.map(() => "connection.connector_built_in"),
+      added: spelled.map((each) => ({
+        ...each,
+        code: "connection.connector_exists",
+      })),
       sent: [],
       rows: [],
       versions: [],

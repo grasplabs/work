@@ -265,19 +265,27 @@ describe("adding a custom MCP", () => {
 
   it.each([
     {
+      connector: `mcp_${"0".repeat(32)}`,
       name: "Granola",
-      said: "This MCP server is already added as Granola.",
+      said: "This MCP server is already in Grasp as Granola.",
       open: "Open Granola",
     },
     {
+      // A built-in, which nobody added.
+      connector: "linear",
+      name: "Linear",
+      said: "This MCP server is already in Grasp as Linear.",
+      open: "Open Linear",
+    },
+    {
+      connector: `mcp_${"0".repeat(32)}`,
       name: undefined,
       said: "This MCP server is already added.",
       open: "Open connector",
     },
   ])(
     "leads to the connector that holds the server already: $open",
-    async ({ name, said, open }) => {
-      const connector = `mcp_${"0".repeat(32)}`;
+    async ({ connector, name, said, open }) => {
       const { at } = await opened(
         connectionErrors.create("connection.connector_exists", {
           connector,

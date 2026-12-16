@@ -376,7 +376,6 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connection.client_refused": msg`The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page.`,
   "connection.connector_exists": msg`This MCP server is already added.`,
   "connection.company_network_unavailable": msg`Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.`,
-  "connection.connector_built_in": msg`Grasp already has a connector for this server. Connect it from Connectors.`,
   "connect.connection_not_found": msg`This connection no longer exists, or it can't be used here.`,
   "connect.connection_inactive": msg`This connection stopped working and needs to be connected again.`,
   "connect.outcome_not_kept": msg`What was sent is no longer kept, so you can only confirm that it happened.`,

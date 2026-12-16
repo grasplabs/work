@@ -166,7 +166,7 @@ const AlreadyAdded = ({
       <AlertTitle>
         {name === undefined
           ? t`This MCP server is already added.`
-          : t`This MCP server is already added as ${name}.`}
+          : t`This MCP server is already in Grasp as ${name}.`}
       </AlertTitle>
       <AlertAction style={styles.underWords}>
         <Button onClick={onOpen} size="xs" type="button" variant="outline">

@@ -3639,8 +3639,6 @@ export const connectionErrors = defineErrorFamily({
   "connection.connector_exists": "This MCP server is already added.",
   "connection.company_network_unavailable":
     "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.",
-  "connection.connector_built_in":
-    "Grasp already has a connector for this server. Connect it from Connectors.",
   /**
    * Someone else already proposed the same code for this connector: that
    * version's number is in the details (`number`).
@@ -3664,8 +3662,8 @@ export const connectionErrors = defineErrorFamily({
 
 /**
  * The details of `connection.connector_exists` when a connector is added
- * by URL, as the catalog shows the one in the way already: its ID and its
- * title, never its server's URL.
+ * by URL, as the catalog shows the one in the way already, a built-in or
+ * one made from a URL: its ID and its title, never its server's URL.
  */
 export const connectorExistsSchema = z.object({
   connector: z.string(),

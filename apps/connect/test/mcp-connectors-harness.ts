@@ -360,3 +360,18 @@ export const keyServer = (origin: string, key: string): string => {
   });
   return `${origin}/mcp`;
 };
+
+/** The code and details connect refused with, as core gets them. */
+export const refusalOf = async (
+  promise: Promise<unknown>
+): Promise<{ code: string | undefined; details: unknown }> => {
+  try {
+    await promise;
+  } catch (error) {
+    return {
+      code: connectionErrors.codeOf(error),
+      details: error instanceof Error ? Reflect.get(error, "details") : null,
+    };
+  }
+  throw new Error("Expected a refusal");
+};

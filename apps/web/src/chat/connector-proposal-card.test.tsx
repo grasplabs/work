@@ -265,7 +265,7 @@ describe(ConnectorProposalCard, () => {
     });
     await settled();
     expect(document.body.textContent).toContain(
-      "This MCP server is already added as Granola."
+      "This MCP server is already in Grasp as Granola."
     );
 
     await act(async () => {

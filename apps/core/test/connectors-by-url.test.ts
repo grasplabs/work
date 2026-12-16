@@ -837,7 +837,7 @@ describe("a connector made from a URL", slow, () => {
 });
 
 describe("the built-in Linear", slow, () => {
-  it("is in everyone's catalog by its name, offered, and its server's URL can't be added again by hand", async () => {
+  it("is in everyone's catalog by its name, offered, and named to an admin who adds its server's URL by hand, so the page can open it", async () => {
     const admin = await signedInApi(idp, "admin");
     const { entries } = await admin.api.connections.catalog();
     expect(entries.find((entry) => entry.id === "linear")).toStrictEqual({
@@ -853,14 +853,15 @@ describe("the built-in Linear", slow, () => {
       offered: true,
     });
     await expect(
-      outcome(
-        admin.api.connections.addConnector({
-          name: "Linear",
-          url: linearMcpUrl,
-          auth: { kind: "oauth" },
-        })
-      )
-    ).resolves.toBe("connection.connector_built_in");
+      admin.api.connections.addConnector({
+        name: "Linear again",
+        url: linearMcpUrl,
+        auth: { kind: "oauth" },
+      })
+    ).rejects.toMatchObject({
+      code: "connection.connector_exists",
+      details: { connector: "linear", name: "Linear" },
+    });
   });
 
   it("is connected through start by its name, and its person's chat reads through it once granted, named by its title", async () => {
