@@ -129,7 +129,6 @@ const areaCodes: [string, string][] = [
     "connection.sign_in_changed": true,
     "connection.connector_exists": true,
     "connection.company_network_unavailable": true,
-    "connection.connector_built_in": true,
     // Only core's calls of a client connector's versions get these, and
     // no page shows those yet (GRA-1378's later issues give them words).
     "connection.connector_version_exists": false,
@@ -561,6 +560,16 @@ describe("a refusal's text", () => {
     ).toBe(
       "Deze run is gestopt door een Grasp-update. Start de workflow opnieuw. Reference: r-1"
     );
+  });
+
+  it("tells the person how to fix an edit refused in their chat", () => {
+    expect([
+      codeText("connect.invalid", "", "own"),
+      codeText("connect.input_too_large", "", "own"),
+    ]).toStrictEqual([
+      "Grasp couldn't use that input. Check your changes and try again.",
+      "That text is too long to send. Shorten it and try again.",
+    ]);
   });
 
   it("is core's own message for a code the page has no words for, or none", () => {

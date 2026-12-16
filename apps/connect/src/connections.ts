@@ -13,7 +13,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { nativeConnector } from "./bundled-connectors.ts";
+import { releaseManifest } from "./bundled-connectors.ts";
 import { connections } from "./db/schema.ts";
 import { keptToolClasses } from "./tool-rules.ts";
 
@@ -65,7 +65,7 @@ const paidToolsOf = (
   server: string,
   listed: Record<string, unknown> | undefined
 ): string[] => {
-  const manifest = nativeConnector(server)?.manifest;
+  const manifest = releaseManifest(server);
   return manifest === undefined
     ? []
     : Object.keys(listed ?? manifest.actions).filter((tool) =>

@@ -1,5 +1,9 @@
 import { unmetNeeds } from "@grasp-os/shared/chat";
-import type { ChatBuilt, ChatPlanned } from "@grasp-os/shared/chat";
+import type {
+  ChatBuilt,
+  ChatPlanned,
+  ChatPlanNeed,
+} from "@grasp-os/shared/chat";
 import type { ModelEffort } from "@grasp-os/shared/models";
 import { useLingui } from "@lingui/react/macro";
 import { useNavigate } from "@tanstack/react-router";
@@ -7,6 +11,7 @@ import { useEffect, useState } from "react";
 
 import { markMade } from "../apps/made-tip.ts";
 import { useCoreRead } from "../apps/use-core-read.ts";
+import { formatList } from "../format.ts";
 import { setActiveChat } from "./active-chat.ts";
 import { slotOf } from "./chat-subject.ts";
 import { MakeActions } from "./make-card.tsx";
@@ -50,14 +55,17 @@ const PlanActions = ({
   plan,
   build,
   ready,
+  unmet,
 }: {
   chatId: string;
   plan: ChatPlanned;
   build: ThreadBuild;
   ready: boolean;
+  unmet: readonly ChatPlanNeed[];
 }) => {
   const { t } = useLingui();
   const navigate = useNavigate();
+  const missing = formatList(unmet.map(({ name }) => name));
   const land = (built: ChatBuilt): void => {
     const { app, workflow } = built;
     if (app !== undefined) {
@@ -82,6 +90,7 @@ const PlanActions = ({
       press={async (session, asked) =>
         await session.chats.build(chatId, { plan: plan.callId, ...asked })
       }
+      notReady={unmet.length === 0 ? undefined : t`Connect ${missing} first`}
       ready={ready}
     />
   );
@@ -121,6 +130,7 @@ export const ThreadPlan = ({
             chatId={chatId}
             plan={plan}
             ready={unmet?.length === 0}
+            unmet={unmet ?? []}
           />
         ) : undefined
       }

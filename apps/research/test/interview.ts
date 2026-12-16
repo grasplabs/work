@@ -5,7 +5,7 @@ import type {
   LabCommand,
   StaffInvite,
 } from "@grasp-os/shared/interview-lab";
-import { reset } from "cloudflare:test";
+import { reset, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { expect } from "vite-plus/test";
@@ -146,4 +146,21 @@ export const storeInterview = (
   record: StudyInterview
 ) => {
   new InterviewStore(drizzle(state.storage)).write(record);
+};
+
+export const setPreviousNotice = async (
+  { id }: Browser,
+  notice: number,
+  trainingAllowed = notice >= 16
+) => {
+  await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
+    const record = storedInterview(ctx, id);
+    if (!record) {
+      throw new Error("Missing interview");
+    }
+    if (record.configuration) {
+      record.configuration.trainingAllowed = trainingAllowed;
+    }
+    storeInterview(ctx, { ...record, notice });
+  });
 };

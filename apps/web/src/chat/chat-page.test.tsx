@@ -846,10 +846,7 @@ describe("a chat's own page", () => {
         },
         box: "And which are late?\n\nOnly this month",
         thread: 1,
-        notes: [
-          "Could not send. Your message is kept.",
-          agentErrors.create(code).message,
-        ],
+        notes: [agentErrors.create(code).message],
       });
     }
   );
@@ -1603,7 +1600,9 @@ describe("a chat's own page", () => {
       const said = lines.map((alert) => wordsOf(alert));
       // The way on beside the stop's line, not another failure's on the page.
       const tryAgain = [
-        ...(lines[0]?.parentElement?.querySelectorAll("button") ?? []),
+        ...(lines[0]
+          ?.closest('[data-slot="chat-note"]')
+          ?.parentElement?.querySelectorAll("button") ?? []),
       ].find((button) => wordsOf(button) === "Try again");
       // The answer's own Ask again, offered on the last answer.
       const askAgain =
@@ -1674,9 +1673,7 @@ describe("a chat's own page", () => {
     expect({ stopped, rateLimited }).toStrictEqual({
       stopped: { said: [], ways: ["Ask again"] },
       rateLimited: {
-        said: [
-          "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening.",
-        ],
+        said: ["The AI model is busy. Try again in a few minutes."],
         ways: ["Try again"],
       },
     });

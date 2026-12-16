@@ -40,7 +40,7 @@ const Methodology = () => {
             {t`Grasp researchers compare interviewer versions using results, feedback, transcripts and recordings. If the review can’t give a score, we leave it blank.`}
           </Text>
           <Text>
-            {t`Joining a new interview requires agreeing to audio recording and to Grasp using the audio to train and improve Stephen, our AI interviewer. You can stop future training from your private link anytime and still take part.`}
+            {t`To take part, you must agree that Grasp records both voices and may later use the audio to train and improve Stephen, our AI interviewer. You can stop future training from your private link anytime and still take part.`}
           </Text>
         </Prose>
       </Section>
@@ -84,7 +84,7 @@ const Privacy = () => {
       <Section title={t`Recordings`}>
         <Prose>
           <Text>
-            {t`Joining a new interview requires agreeing, with a required tick box before you start, that Grasp may record both voices and use the audio to train and improve Stephen. Muting stops recording your microphone, not Stephen’s voice. The sound check, guide and pauses are excluded. A sign shows while recording is on.`}
+            {t`Before you start a new interview, you must check a box to agree that Grasp records both voices and may later use the audio to train and improve Stephen. Muting stops recording your microphone, not Stephen’s voice. The sound check, guide and pauses are excluded. A sign shows while recording is on.`}
           </Text>
           <Text>
             {t`Grasp stores recordings privately in the EU with Cloudflare. Only Grasp may use them for research, quality review and training Stephen.`}
@@ -93,13 +93,13 @@ const Privacy = () => {
             {t`Earlier agreements don’t grant training permission unless you explicitly chose it.`}
           </Text>
           <Text>
-            {t`You can withdraw training consent at any time from your private link. This stops future use for training without ending your interview or changing research and quality review. Removing your recordings or deleting your interview also stops future use for training.`}
+            {t`You can withdraw permission for future training without ending your interview. Recording continues for research and quality review.`}
           </Text>
           <Text>
-            {t`You can stop recording at any time from your private link, or by writing to info@joingrasp.com. That withdraws you from the interview: it ends, Grasp deletes every recording of it, and no statistics are kept of it. Your transcript is kept until you delete your interview, at most until the date you saw when you agreed. Deleting your interview deletes its recordings too.`}
+            {t`Pause to stop the conversation and recording together. Your saved audio and transcript stay with the interview. Open your private link in the same browser to continue. To remove both, delete the interview.`}
           </Text>
           <Text>
-            {t`If you agreed to your interview before recording became part of taking part, your choice stands: Grasp records only if you turned recording on, and stopping it deletes the recordings while your interview goes on.`}
+            {t`If you previously agreed to an interview without recording, that choice still applies. If your earlier agreement lets you delete only the audio, that option is under “Delete my interview”. It ends the interview and keeps the transcript until deletion or expiry.`}
           </Text>
         </Prose>
       </Section>

@@ -11,7 +11,9 @@ import { shownVisibly, waitingOf } from "@grasp-os/shared/chat";
 import { visitedHosts } from "@grasp-os/shared/connect";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { expectedMessageOf } from "@grasp-os/shared/errors";
+import { editedInput } from "@grasp-os/shared/held-edits";
 import type { HeldStart } from "@grasp-os/shared/held-starts";
+import { isRecord } from "@grasp-os/shared/json";
 import {
   Alert,
   AlertDescription,
@@ -25,6 +27,7 @@ import type { ReactNode } from "react";
 
 import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
+import type { Makes } from "../connections/products.ts";
 import { toolWords } from "../connections/tool-choices.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
@@ -52,9 +55,12 @@ import type { SourceName } from "./sources.tsx";
 // request) shows only while the last read returned it: a call a read no
 // longer returns, or one whose read was refused (core's erasure check, say),
 // drops it at once. A call that still waits then says it can't be shown and
-// can only be declined; one the person decided here, or whose decision
-// didn't go through, keeps its place as one line in the page's own words
-// (its tool's name, how it stands); any other App write goes.
+// can only be declined; one whose decision didn't go through, or that was
+// decided elsewhere, keeps its place as one line in the page's own words
+// (its tool's name, how it stands); any other App write goes. One the
+// person decided here keeps what they decided, their changes in it, so
+// the card still opens on what was sent: in this page's memory alone,
+// until the next question, a reload, or a read that is refused.
 //
 // How a step's call stands is connect's record of it, which core sends
 // with the step (`ChatHeldStep`): being sent, done, declined, of unknown
@@ -106,7 +112,7 @@ const decided = async <T,>(
 
 /** Why connect refused a decision, in the page's words for its code. */
 const reasonText = (code: string): string =>
-  codeText(code, expectedMessageOf(code) ?? code);
+  codeText(code, expectedMessageOf(code) ?? code, "own");
 
 /**
  * What the page keeps of a step's call once connect gave it, to say how
@@ -118,17 +124,24 @@ interface Kept {
   action: string;
   /** The tool's own title, the same for every call of it. */
   title?: string;
+  /** What the tool makes, the same for every call of it. */
+  makes?: Makes;
   visit: boolean;
   connectionId: string;
   connectionName: string | null;
   endsAt?: string;
 }
 
+/** What a held call makes, as its tool says, in a spread. */
+const makesOf = (makes: Makes | undefined): { makes?: Makes } =>
+  makes === undefined ? {} : { makes };
+
 const keptOf = (action: PendingAction): Kept => ({
   action: action.action,
   ...(action.description === undefined
     ? {}
     : { title: action.description.title }),
+  ...makesOf(action.description?.shows?.kind),
   visit: action.visits !== undefined,
   connectionId: action.connectionId,
   connectionName: action.connectionName,
@@ -143,11 +156,13 @@ const keptOf = (action: PendingAction): Kept => ({
 const keptOfRecord = ({
   action,
   title,
+  makes,
   connectionId,
   connectionName,
 }: HeldCallNamed): Kept => ({
   action,
   ...(title === undefined ? {} : { title }),
+  ...makesOf(makes),
   visit: false,
   connectionId,
   connectionName,
@@ -173,8 +188,8 @@ const useWords = () => {
   const { t } = useLingui();
   return {
     unnamed: t`A connection`,
-    removedApp: t`An App that was removed`,
-    someApp: t({ message: "An App", context: "a held write's App, unnamed" }),
+    removedApp: t`An app that was removed`,
+    someApp: t({ message: "An app", context: "a held write's App, unnamed" }),
     unknown: t`Do something outside Grasp`,
     aVisit: t`Open a web page`,
     visit: (hosts: readonly string[]) => {
@@ -187,8 +202,8 @@ const useWords = () => {
     },
     app: (kind: string) =>
       kind === "mutation"
-        ? t`Make a change in this App`
-        : t`Run an action in this App`,
+        ? t`Make a change in this app`
+        : t`Run an action in this app`,
     start: (name: string) => t`Start ${name}?`,
   };
 };
@@ -223,6 +238,8 @@ const connectCall = (
     id: action.id,
     where,
     what,
+    ...makesOf(draft?.kind),
+    editable: visits === undefined,
     ...(visits === undefined ? {} : { addresses: visits.map(shownVisibly) }),
     ...(action.paid === true ? { paid: true as const } : {}),
     ...(action.warning === undefined ? {} : { warning: action.warning }),
@@ -263,6 +280,7 @@ const keptCall = (
     id,
     where,
     what,
+    ...makesOf(kept?.makes),
     technical: "",
     ...(state.is === "waiting"
       ? { withheld: unread ? "unchecked" : "revoked" }
@@ -578,7 +596,7 @@ const CallsRefused = ({ reason }: { reason: string }) => {
   const { t } = useLingui();
   return (
     <Alert variant="warning">
-      <AlertTitle>{t`The App changes waiting for you can't be shown right now.`}</AlertTitle>
+      <AlertTitle>{t`The app changes waiting for you can't be shown right now.`}</AlertTitle>
       <AlertDescription>{reason}</AlertDescription>
     </Alert>
   );
@@ -784,18 +802,98 @@ const usePresses = () => {
   };
 };
 
-/** The step's decisions, as `chats.decide` takes them: each yes for the input shown. */
+/**
+ * The step's decisions, as `chats.decide` takes them: each yes for the
+ * input shown, with the texts the person changed in it.
+ */
 const decisionsOf = (
   decisions: readonly CallDecision[],
   calls: readonly StepCall[]
 ): ChatHeldDecision[] =>
-  decisions.map(({ id, approve }) => {
+  decisions.map(({ id, approve, edits }) => {
     const inputHash =
       calls.find((call) => call.id === id)?.action?.inputHash ?? "";
     return approve
-      ? { id, decision: "approve", inputHash }
+      ? {
+          id,
+          decision: "approve",
+          inputHash,
+          ...(edits === undefined ? {} : { edits }),
+        }
       : { id, decision: "decline" };
   });
+
+/** A value as a tool's description has it (connect's `shownValue`), for one its person changed. */
+const describedValue = (value: unknown): string =>
+  typeof value === "string" ? value : JSON.stringify(value, null, 2);
+
+/**
+ * `action` as its person decided it, for its card to show it once it waits
+ * no more: the texts they changed in its input and in how its tool
+ * describes it, and nothing of what only a waiting one says (when it ends,
+ * what to check first).
+ */
+const decidedAction = (
+  { endsAt: _ends, warning: _warning, ...action }: PendingAction,
+  { edits }: CallDecision
+): PendingAction => {
+  if (edits === undefined) {
+    return action;
+  }
+  const text = editedInput(action.input, edits) ?? action.input;
+  const input: unknown = JSON.parse(text);
+  const changed = new Set(edits.map(({ path: [first] }) => first));
+  const { description } = action;
+  return {
+    ...action,
+    input: text,
+    ...(description === undefined
+      ? {}
+      : {
+          description: {
+            ...description,
+            fields: description.fields.map((field) =>
+              changed.has(field.input) && isRecord(input)
+                ? { ...field, value: describedValue(input[field.input]) }
+                : field
+            ),
+          },
+        }),
+  };
+};
+
+/**
+ * What the person decided here, as they decided it, by call: the step's
+ * writes, the writes to Apps and the starts (`decidedAction`).
+ */
+interface DecidedHere {
+  actions: ReadonlyMap<string, PendingAction>;
+  apps: ReadonlyMap<string, HeldAppCall>;
+  starts: ReadonlyMap<string, HeldStart>;
+}
+
+/** Nothing decided here yet. */
+const noneDecided: DecidedHere = {
+  actions: new Map(),
+  apps: new Map(),
+  starts: new Map(),
+};
+
+/** `was` with each of `decisions`' items as `item` finds it, where it does. */
+const withDecided = <T,>(
+  was: ReadonlyMap<string, T>,
+  decisions: readonly CallDecision[],
+  item: (decision: CallDecision) => T | undefined
+): ReadonlyMap<string, T> => {
+  const now = new Map(was);
+  for (const decision of decisions) {
+    const found = item(decision);
+    if (found !== undefined) {
+      now.set(decision.id, found);
+    }
+  }
+  return now;
+};
 
 /** What the person pressed and why a press didn't go through, by call (`usePresses`). */
 type Pressed = Pick<Presses, "choices" | "failures" | "dismissed">;
@@ -804,6 +902,7 @@ type Pressed = Pick<Presses, "choices" | "failures" | "dismissed">;
 const stepCardOf = (
   group: Group,
   { choices, failures, dismissed }: Pressed,
+  decidedHere: DecidedHere["actions"],
   sourceNames: ReadonlyMap<string, SourceName>,
   words: Words
 ): CardCall[] => {
@@ -837,7 +936,16 @@ const stepCardOf = (
       (call.step === group.step && !dismissed.has(call.id)
         ? recordedReason(call)
         : undefined);
-    return call.action === undefined
+    // One decided here shows as it was decided; nothing shows while what
+    // the chat holds can't be read.
+    const action =
+      state.is === "waiting" ||
+      group.unread ||
+      failures.has(call.id) ||
+      choices.get(call.id)?.choice === "elsewhere"
+        ? call.action
+        : (decidedHere.get(call.id) ?? call.action);
+    return action === undefined
       ? keptCall(
           call.id,
           call.kept,
@@ -847,7 +955,7 @@ const stepCardOf = (
           sourceNames,
           words
         )
-      : connectCall(call.action, state, failure, sourceNames, words);
+      : connectCall(action, state, failure, sourceNames, words);
   });
 };
 
@@ -861,6 +969,7 @@ const stepCardOf = (
 const seenCardOf = <T,>(
   seen: readonly Listed<T>[],
   { choices, failures }: Pressed,
+  decidedHere: ReadonlyMap<string, T>,
   carrying: ReadonlySet<string>,
   unread: boolean,
   call: (seen: Listed<T>, state: CallState, failure?: string) => CardCall
@@ -874,9 +983,12 @@ const seenCardOf = <T,>(
         carrying.has(id) ||
         isPast(expiresAt)
     )
-    .map((each) =>
-      call(
-        each,
+    .map((each) => {
+      const item =
+        each.item ??
+        (failures.has(each.id) ? undefined : decidedHere.get(each.id));
+      return call(
+        item === undefined || unread ? each : { ...each, item },
         seenState(
           each,
           choices.get(each.id)?.choice,
@@ -884,8 +996,8 @@ const seenCardOf = <T,>(
           unread
         ),
         failures.get(each.id)?.reason
-      )
-    );
+      );
+    });
 
 /** What of a card's calls changes its shape: how each stands and what it shows. */
 const shapeOf = (calls: readonly CardCall[]): string =>
@@ -1124,6 +1236,7 @@ export const useApprovals = ({
     apps: [],
     starts: [],
   });
+  const [decidedHere, setDecidedHere] = useState(noneDecided);
   // App writes and starts whose confirmation core is still carrying out.
   const [carrying, setCarrying] = useState<ReadonlySet<string>>(new Set());
   // Whether the turn ran when last drawn: once it no longer does and
@@ -1163,6 +1276,13 @@ export const useApprovals = ({
       return;
     }
     presses.choose(decisions);
+    setDecidedHere((was) => ({
+      ...was,
+      actions: withDecided(was.actions, decisions, (decision) => {
+        const action = group.calls.find(({ id }) => id === decision.id)?.action;
+        return action && decidedAction(action, decision);
+      }),
+    }));
     const answer = await decided(
       core,
       async (session): Promise<ChatHeldAnswer> =>
@@ -1238,6 +1358,14 @@ export const useApprovals = ({
     return answers.some(({ approve, answer }) => approve && "done" in answer);
   };
   const decideApps = async (decisions: CallDecision[]): Promise<void> => {
+    setDecidedHere((was) => ({
+      ...was,
+      apps: withDecided(
+        was.apps,
+        decisions,
+        ({ id }) => apps.find((each) => each.id === id)?.item
+      ),
+    }));
     const confirmed = await decideEach(
       decisions,
       async (session, id, approve) => {
@@ -1254,6 +1382,14 @@ export const useApprovals = ({
     }
   };
   const decideStarts = async (decisions: CallDecision[]): Promise<void> => {
+    setDecidedHere((was) => ({
+      ...was,
+      starts: withDecided(
+        was.starts,
+        decisions,
+        ({ id }) => starts.find((each) => each.id === id)?.item
+      ),
+    }));
     await decideEach(decisions, async (session, id, approve) => {
       const start = starts.find((each) => each.id === id)?.item;
       await (approve
@@ -1262,10 +1398,13 @@ export const useApprovals = ({
     });
   };
   const stepCalls =
-    group === undefined ? [] : stepCardOf(group, presses, sourceNames, words);
+    group === undefined
+      ? []
+      : stepCardOf(group, presses, decidedHere.actions, sourceNames, words);
   const appCalls = seenCardOf(
     apps,
     presses,
+    decidedHere.apps,
     carrying,
     appsRefused !== undefined,
     (seen, state, failure) => appCall(seen, state, failure, words)
@@ -1273,6 +1412,7 @@ export const useApprovals = ({
   const startCalls = seenCardOf(
     starts,
     presses,
+    decidedHere.starts,
     carrying,
     startsRefused !== undefined,
     (seen, state, failure) => startCall(seen, state, failure, words)

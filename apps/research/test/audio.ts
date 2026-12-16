@@ -27,7 +27,11 @@ export const wave = (channels = 2, samples = 1600) => {
 export const join = async (browser: Browser) =>
   z
     .object({ pass: z.string() })
-    .parse(await success(await post(browser, "interview", openVoice))).pass;
+    .parse(
+      await success(
+        await post(browser, "interview", { ...openVoice, recordingProtocol: 2 })
+      )
+    ).pass;
 export const upload = async (
   {
     id,

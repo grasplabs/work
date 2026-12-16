@@ -19,7 +19,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { nativeConnectors } from "./bundled-connectors.ts";
+import { releaseManifests } from "./bundled-connectors.ts";
 import type { Connection } from "./connections.ts";
 import { manifestFor } from "./connector-lookup.ts";
 import { connections } from "./db/schema.ts";
@@ -375,7 +375,7 @@ export const nativeOperation = (request: unknown): NativeOperation => {
   const input = canonicalOf(parsed.data.input);
   const output = canonicalOf(parsed.data.output);
   if (input !== undefined && output !== undefined) {
-    for (const { manifest } of nativeConnectors()) {
+    for (const manifest of releaseManifests()) {
       for (const [contract, served] of generatedContracts(manifest)) {
         for (const action of served.values()) {
           if (

@@ -55,7 +55,11 @@ import {
   withSpoken,
   withoutStranger,
 } from "./progress.ts";
-import { primeRecording, recordingSaved } from "./research-audio.ts";
+import {
+  primeRecording,
+  recordingSaved,
+  stopCapture,
+} from "./research-audio.ts";
 import {
   beginResearchMetrics,
   clearResearchMetrics,
@@ -1148,6 +1152,10 @@ const left = async (): Promise<void> => {
   live = null;
   keepResting();
   liveCount += 1;
+  if (!session) {
+    // Capture can begin before joinLive returns the session. Release it before the microphone.
+    stopCapture();
+  }
   liveMuting?.();
   liveMuting = null;
   paceLive(false);
@@ -1766,6 +1774,7 @@ const converse = async (): Promise<void> => {
     before.length > 0,
     standing.minutes
   );
+  const stillCurrent = () => on && liveCount === count;
   const join = async (): Promise<Live | Refused | null> =>
     await joinLive(
       {
@@ -1776,9 +1785,9 @@ const converse = async (): Promise<void> => {
       },
       handlersFor(count, now.lines.length),
       liveTextOnly,
-      opening
+      { ...opening, stillCurrent }
     );
-  const joined = await joinQuietly(join, () => on && liveCount === count);
+  const joined = await joinQuietly(join, stillCurrent);
   if (!on || liveCount !== count) {
     if (joined !== null && !isRefused(joined)) {
       await joined.close();

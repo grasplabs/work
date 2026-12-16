@@ -30,8 +30,18 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/components/attachment.tsx",
+    "reason": "An attachment group can align with the end of a sent message while its files fit, and scroll from the start when they overflow.",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/components/bubble.tsx",
     "reason": "A link in a filled Bubble is underlined in the Bubble's own ink (45%) rather than the page's link-underline, which nearly vanishes on the action's fill; and a tinted Bubble takes colors.bubbleTinted for a whisper-soft emerald wash in evergreen while pine and paper keep colors.accent.",
+    "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/bubble.tsx",
+    "reason": "A single line forms a pill. Longer messages keep the same round corners.",
     "since": "2026-12-15"
   },
   {
@@ -130,6 +140,11 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/components/markdown/markdown.tsx",
+    "reason": "Reveal streaming words in place, keep code and tables together, and place table actions on the frame.",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/components/marker.tsx",
     "reason": "Marker color=\"primary\" uses colors.progressBg so it keeps AA text contrast on dark grounds when a theme's primary action fill is a solid colour (the default theme's emerald) rather than near-white, while leaving pine and paper unchanged.",
     "since": "2026-12-14"
@@ -147,6 +162,21 @@
   {
     "path": "src/components/message-scroller.tsx",
     "reason": "The fade at an edge with more rows past it is space-6 (24px) tall, not space-16 (64px), and clear only at the edge itself, not for its last space-1: the tall fade washed out two or more lines under the docked chat's head, which read as blank space. The peek above a sent turn stays space-16, and its comment says it is more than the fade.",
+    "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/message-scroller.tsx",
+    "reason": "Keep a reading position through history loads, support jumping to a question and offer a compact return to the latest message.",
+    "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/message.stylex.ts",
+    "reason": "A stopped message is announced to screen readers without reserving a visible status row.",
+    "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/message.tsx",
+    "reason": "Pace streamed answers and show their accompanying cards after the last word. Announce stopped answers to screen readers.",
     "since": "2026-12-15"
   },
   {
@@ -185,6 +215,11 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/components/prompt-input.tsx",
+    "reason": "Place trays behind the composer and keep attached files, quoted text and note actions with the input.",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/components/questionnaire.tsx",
     "reason": "A chosen answer has no second tick at its end: its tinted card and filled key say it. The key takes a firm edge (progress-bg) and, in forced colours, the system's Highlight, so the choice still never rests on a faint fill alone.",
     "since": "2026-12-15"
@@ -192,6 +227,11 @@
   {
     "path": "src/components/questionnaire.tsx",
     "reason": "A chosen answer's card, and the own-words card while it holds words, take colors.bubbleTinted, the action's own wash, so they follow the theme's action and a person's accent; pine and paper look as before, where that is colors.accent.",
+    "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/questionnaire.tsx",
+    "reason": "Show choices as round rows with a check mark and support stepping through questions in the chat.",
     "since": "2026-12-15"
   },
   {
@@ -223,6 +263,16 @@
     "path": "src/components/slider.tsx",
     "reason": "Slider's filled indicator uses colors.progressBg so it keeps >= 3:1 contrast against dark tracks when a theme's primary action fill is a solid colour (the default theme's emerald) rather than near-white, while leaving pine and paper unchanged.",
     "since": "2026-12-14"
+  },
+  {
+    "path": "src/components/sources.tsx",
+    "reason": "Fit the source list on one line with room for its count.",
+    "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/table.tsx",
+    "reason": "Provide a soft frame and white rows for tables in a chat answer.",
+    "since": "2026-12-15"
   },
   {
     "path": "src/components/tabs.tsx",
@@ -265,14 +315,29 @@
     "since": "2026-11-26"
   },
   {
+    "path": "src/lib/i18n.tsx",
+    "reason": "Document that the stopped message is announced by screen readers.",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/lib/icons.ts",
     "reason": "Export CubeIcon, PinIcon, and PinOffIcon (Hugeicons) for Apps and pinned chats in the product sidebar, and PinFilledIcon (PinIcon's filled form) for a pinned row's pin.",
     "since": "2026-12-09"
   },
   {
+    "path": "src/lib/icons.ts",
+    "reason": "Add the directional corner arrow for quoted text.",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/lib/menu.tsx",
     "reason": "A radio item in a menu takes an icon before its words (a model's maker's mark), its words then flush where an icon's row's words start rather than behind an empty gutter, and its chosen one carries a check, as a checked item does, not a dot. A submenu's trigger can be a choice too (onSelect: a click with a mouse or pen chooses it, hovering, a tap and the keys open its submenu), carry the chosen check (checked) and say what it holds now, quiet at its end (detail): a model whose submenu holds its thinking levels.",
     "since": "2026-12-11"
+  },
+  {
+    "path": "src/lib/stick-to-bottom.ts",
+    "reason": "Support navigating to a specific question while keeping the reader in control of following new messages.",
+    "since": "2026-12-15"
   },
   {
     "path": "src/lib/styles.ts",
@@ -300,6 +365,11 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/lib/word-beat.ts",
+    "reason": "Pace words from uneven streaming chunks for Message and Markdown.",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/styles/themes.css",
     "reason": "Each theme's sidebar-hover is clearly visible in the light (6% black, not 3.5%) and quieter in the dark (3.5% white, not 5%), and sidebar-accent, the row of the page you are on, is a raised card (the page's card in the light, a step above it in the dark), so a row under the pointer never outshines the page you are on. Keep input focus crisp and subtle across every field: the hover hairline is lighter, input-focus drops the outer 3px mint halo (removing the unused input-focus-halo token while keeping input-focus-halo-invalid for wrong fields), and ordinary fields use the theme's ink at the lowest opacity that keeps 3:1 contrast against the fill and its ground because selects and read-only fields show keyboard focus by the edge alone; prompt-input-border-focus stays lighter (under 3:1: about 1.7:1 in light and 2.2:1 in dark) as the owner's recorded choice for the chat box alone.",
     "since": "2026-12-12"
@@ -320,6 +390,11 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/styles/themes.css",
+    "reason": "Use the base text size for chat across all themes.",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/styles/tokens.css",
     "reason": "sidebar-row-leave (70ms): how long a sidebar row's hover fill and its action take to go, no duration token being near it; sidebar-hover as in themes.css; and sidebar-accent, unused till now, is the row of the page you are on, a raised card above the hover fill in both schemes. Keep input focus crisp and subtle across every field: the hover hairline is lighter, input-focus drops the outer 3px mint halo (removing the unused input-focus-halo token while keeping input-focus-halo-invalid for wrong fields), and ordinary fields use the theme's ink at the lowest opacity that keeps 3:1 contrast against the fill and its ground because selects and read-only fields show keyboard focus by the edge alone; prompt-input-border-focus stays lighter (under 3:1: about 1.7:1 in light and 2.2:1 in dark) as the owner's recorded choice for the chat box alone.",
     "since": "2026-12-12"
@@ -337,6 +412,11 @@
   {
     "path": "src/styles/tokens.css",
     "reason": "sidebar-row-radius is one notch rounder (a 16px squircle, a round 9px where a browser draws none), so the sidebar's rows, group labels, Back and rename field sit softer beside the capsule controls; still far from a full round.",
+    "since": "2026-12-15"
+  },
+  {
+    "path": "src/styles/tokens.css",
+    "reason": "Use the base text size and line height for reading longer chat answers.",
     "since": "2026-12-15"
   }
 ]

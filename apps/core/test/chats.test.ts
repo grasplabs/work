@@ -889,6 +889,26 @@ describe("chats", () => {
       calls: 1,
     },
     {
+      ended: "confirmed, with a text its person changed first",
+      plan: [],
+      decide: async (decide: Decide, held: PendingAction) => {
+        await decide([
+          {
+            ...approve(held),
+            edits: [{ path: ["subject"], text: "Invoice INV-7" }],
+          },
+        ]);
+      },
+      told: {
+        action: "mail.send",
+        output: anAnswer,
+        // Told that it differs, never what they wrote.
+        edited:
+          "the person changed its text before they approved it, so what went out differs from what you wrote: don't quote your own text as sent",
+      },
+      calls: 1,
+    },
+    {
       ended: "declined",
       plan: [],
       decide: async (decide: Decide, held: PendingAction) => {

@@ -24,7 +24,7 @@ export interface AgentSide {
 }
 
 /** Answers every WebSocket the page opens as the agent: the conversations, in order. */
-export const agentSockets = (): AgentSide[] => {
+export const agentSockets = (onOpening?: () => void): AgentSide[] => {
   const opened: AgentSide[] = [];
   class AgentSocket extends EventTarget {
     static readonly CONNECTING = 0;
@@ -57,6 +57,7 @@ export const agentSockets = (): AgentSide[] => {
         },
       };
       opened.push(this.#side);
+      onOpening?.();
       queueMicrotask(() => {
         this.readyState = AgentSocket.OPEN;
         this.dispatchEvent(new Event("open"));

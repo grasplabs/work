@@ -1,7 +1,12 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { readSkillFor, skillsFor } from "../src/brain-skills.ts";
+import {
+  homeSkillsFor,
+  readHomeSkillFor,
+  readSkillFor,
+  skillsFor,
+} from "../src/brain-skills.ts";
 import releaseSkills from "../src/release-skills.ts";
 import {
   chatOf,
@@ -98,6 +103,70 @@ const inPhases = (...listed: boolean[]): boolean[] =>
   listed.flatMap((each) => [each, each]);
 
 describe("what a skill needs", setUpTime, () => {
+  it("keeps chat skills out of Home and Home-only skills out of chat", async () => {
+    const author = await signedInApi(idp, "user");
+    const chatNames = ["chat-research", "chat-meeting", "chat-messages"];
+    await author.api.skills.save(
+      skillText("home-private", "Home only", "home:\n  only: true\n")
+    );
+    const chatSkills = chatNames.map((name) => {
+      const skill = releaseSkills.find((candidate) => candidate.name === name);
+      if (skill === undefined) {
+        throw new Error(`Missing shipped skill: ${name}`);
+      }
+      return skill;
+    });
+    await Promise.all(
+      chatSkills.map(async ({ text }) => {
+        await author.api.skills.save(text);
+      })
+    );
+    const agent = agentOf(author.userId);
+    const listed = await skillsFor(env, agent, "person", holdsNothing);
+    const names = new Set(listed.map(({ name }) => name));
+    const reads = await Promise.all(
+      chatNames.map(async (name) => {
+        const skill = listed.find((candidate) => candidate.name === name);
+        if (skill === undefined) {
+          return false;
+        }
+        const result = await readSkillFor(env, agent, "person", holdsNothing, {
+          skill,
+        });
+        return result.name === name;
+      })
+    );
+    const home = await homeSkillsFor(env, agent, holdsNothing);
+    const homeNames = new Set(home.map(({ card }) => card.name));
+    const excludedHomeRead = await outcome(
+      readHomeSkillFor(env, agent, holdsNothing, {
+        skill: { scope: "person", name: "chat-research", version: 1 },
+      })
+    );
+    const homeOnlyRead = await outcome(
+      readSkillFor(env, agent, "person", holdsNothing, {
+        skill: { scope: "person", name: "home-private", version: 1 },
+      })
+    );
+    expect({
+      listed: chatNames.every((name) => names.has(name)),
+      homeOnly: names.has("home-private"),
+      reads,
+      homeExcluded: chatNames.every((name) => !homeNames.has(name)),
+      homePrivateListed: homeNames.has("home-private"),
+      excludedHomeRead,
+      homeOnlyRead,
+    }).toStrictEqual({
+      listed: true,
+      homeOnly: false,
+      reads: [true, true, true],
+      homeExcluded: true,
+      homePrivateListed: true,
+      excludedHomeRead: "skills.not_found",
+      homeOnlyRead: "skills.not_found",
+    });
+  });
+
   it("refuses a skill whose declaration of what it needs isn't the format's, when it is saved", async () => {
     const author = await signedInApi(idp, "user");
     const name = `send-it-${unique()}`;

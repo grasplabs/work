@@ -6,14 +6,8 @@ import type {
 import { packageKey } from "@grasp-os/shared/dependencies";
 import { lockedTarget } from "@grasp-os/shared/packages";
 import { Badge } from "@grasp-os/ui/components/badge";
-import {
-  Confirmation,
-  ConfirmationActions,
-  ConfirmationRequest,
-  ConfirmationTitle,
-} from "@grasp-os/ui/components/confirmation";
-import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import { Text } from "@grasp-os/ui/components/text";
+import { CubeIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
@@ -27,18 +21,12 @@ import type { AnswersPause } from "../answer-pause.tsx";
 import { failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
+import { Facts } from "./approval-parts.tsx";
+import { CardDisc, CardFoot, CardHead, ChatCard } from "./chat-card.tsx";
 import { DecisionButton } from "./decision-button.tsx";
 import { FailureLine } from "./failure-line.tsx";
 
 const styles = stylex.create({
-  details: {
-    display: "grid",
-    justifyItems: "start",
-    gap: space["2"],
-    // A line of its own in the confirmation, under its title.
-    flexBasis: "100%",
-    minWidth: 0,
-  },
   findings: {
     display: "grid",
     gap: space["1"],
@@ -148,58 +136,61 @@ const PackageRequest = ({
   const count = Object.keys(request.lock.packages).length;
   const removed = formatList(request.removed);
   return (
-    <Confirmation approval={{ id: request.id }} state="approval-requested">
+    <ChatCard narrow label={t`The agent asks for npm packages for ${subject}`}>
       {pause.held ? <PauseNote id={pauseId} /> : null}
-      <ConfirmationTitle>
-        <ConfirmationRequest>
-          <Trans>The agent asks for npm packages for {subject}</Trans>
-        </ConfirmationRequest>
-      </ConfirmationTitle>
-      <div {...stylex.props(styles.details)}>
-        <Text size="sm" wrap="anywhere">
-          {request.purpose}
-        </Text>
-        <KeyValueList
-          items={[
-            { id: "packages", label: t`Packages`, value: direct, mono: true },
-            ...(request.removed.length === 0
-              ? []
-              : [
-                  {
-                    id: "removed",
-                    label: t`Takes out`,
-                    value: removed,
-                    mono: true,
-                  },
-                ]),
-            {
-              id: "count",
-              label: t`With what they bring`,
-              value: plural(count, { one: "# package", other: "# packages" }),
-            },
-          ]}
-        />
-        <Findings findings={request.findings} />
-        <Text color="muted" size="sm">
-          <Trans>
-            Nothing uses them until you approve. Known malware is always
-            refused.
-          </Trans>
-        </Text>
-        <FailureLine>{failure}</FailureLine>
-      </div>
-      <ConfirmationActions>
-        <DecisionButton
-          disabled={busy}
-          label={t`Deny the packages for ${subject}`}
-          onPress={async () => {
-            await decide(false);
-          }}
-          pausedBy={pausedBy}
-          variant="outline"
-        >
-          <Trans>Deny</Trans>
-        </DecisionButton>
+      <CardHead
+        mark={
+          <CardDisc>
+            <Icon icon={CubeIcon} />
+          </CardDisc>
+        }
+      >
+        <Trans>The agent asks for npm packages for {subject}</Trans>
+      </CardHead>
+      <Text size="sm" wrap="anywhere">
+        {request.purpose}
+      </Text>
+      <Facts
+        items={[
+          { id: "packages", label: t`Packages`, value: direct },
+          ...(request.removed.length === 0
+            ? []
+            : [
+                {
+                  id: "removed",
+                  label: t`Takes out`,
+                  value: removed,
+                },
+              ]),
+          {
+            id: "count",
+            label: t`With what they bring`,
+            value: plural(count, { one: "# package", other: "# packages" }),
+          },
+        ]}
+      />
+      <Findings findings={request.findings} />
+      <Text color="muted" size="sm">
+        <Trans>
+          Nothing uses them until you approve. Known malware is always refused.
+        </Trans>
+      </Text>
+      <FailureLine>{failure}</FailureLine>
+      <CardFoot
+        end={
+          <DecisionButton
+            disabled={busy}
+            label={t`Deny the packages for ${subject}`}
+            onPress={async () => {
+              await decide(false);
+            }}
+            pausedBy={pausedBy}
+            variant="ghost"
+          >
+            <Trans>Deny</Trans>
+          </DecisionButton>
+        }
+      >
         <DecisionButton
           disabled={busy}
           label={t`Approve the packages for ${subject}`}
@@ -210,8 +201,8 @@ const PackageRequest = ({
         >
           <Trans>Approve</Trans>
         </DecisionButton>
-      </ConfirmationActions>
-    </Confirmation>
+      </CardFoot>
+    </ChatCard>
   );
 };
 

@@ -3,6 +3,7 @@ import type { ModelErrorCode } from "@grasp-os/shared/models";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
+import type { Reader } from "../error-words.ts";
 import { codeText } from "../error-words.ts";
 
 // Why an answer failed, in people's words (grasplabs/prototype
@@ -42,9 +43,12 @@ const isModelCode = (failure: unknown): failure is ModelErrorCode =>
   modelErrors.codeOf({ code: failure }) !== undefined;
 
 /** Why an answer failed, in people's words, from core's code for it. */
-export const failureMessage = (failure: unknown): string => {
+export const failureMessage = (
+  failure: unknown,
+  reader: Reader = "any"
+): string => {
   const unknown = codeText("model.failed", "");
-  return isModelCode(failure) ? codeText(failure, unknown) : unknown;
+  return isModelCode(failure) ? codeText(failure, unknown, reader) : unknown;
 };
 
 /** Whether an answer that failed with `failure` reads as cut off, a code this page doesn't know too. */
@@ -53,7 +57,7 @@ export const endsCutOff = (failure: unknown): boolean =>
 
 /** Why an answer failed, as the chat says it: cut off (`endsCutOff`), or why in people's words. */
 export const answerFailureMessage = (failure: unknown, i18n: I18n): string =>
-  endsCutOff(failure) ? i18n._(cutOff) : failureMessage(failure);
+  endsCutOff(failure) ? i18n._(cutOff) : failureMessage(failure, "own");
 
 /** Whether asking the same again may mend an answer that failed with `failure`. */
 export const retryMends = (failure: unknown): boolean =>

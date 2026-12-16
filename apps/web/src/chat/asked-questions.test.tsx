@@ -184,7 +184,9 @@ const settle = async (): Promise<void> => {
 const button = (name: string): HTMLButtonElement => {
   const found = [...document.querySelectorAll("button")].find(
     (each) =>
-      each.textContent.trim() === name && each.closest("[hidden]") === null
+      (each.textContent.trim() === name ||
+        each.getAttribute("aria-label") === name) &&
+      each.closest("[hidden]") === null
   );
   if (found === undefined) {
     throw new Error(`No button ${name}`);
@@ -273,8 +275,11 @@ describe("questions in place of the box", () => {
   it("goes one question at a time, sends nothing on a pick, and sends each answer after its question once the last has one", async () => {
     const { sent } = await placed();
     const shownFirst = {
-      topic: says("Rhythm"),
-      progress: says("1 of 2"),
+      question: says("How often?"),
+      progress:
+        document.querySelector(
+          '[role="progressbar"][aria-valuenow="1"][aria-valuemax="2"]'
+        ) !== null,
       recommended: (choice("Weekly").getAttribute("aria-labelledby") ?? "")
         .split(" ")
         .map((id) => document.querySelector(`#${id}`)?.textContent)
@@ -297,7 +302,7 @@ describe("questions in place of the box", () => {
       sent,
     }).toStrictEqual({
       shownFirst: {
-        topic: true,
+        question: true,
         progress: true,
         recommended: true,
         described: true,
@@ -456,7 +461,7 @@ describe("questions in place of the box", () => {
       expect({ before, ...shown, kept: picked("Weekly") }).toStrictEqual({
         before: false,
         after: true,
-        offered: offered === undefined ? null : `${offered}Add to draft`,
+        offered: offered === undefined ? null : `Also ask: ${offered}`,
         said:
           offered === undefined
             ? ""
@@ -479,7 +484,7 @@ describe("questions in place of the box", () => {
 
       expect({
         off: says("Off until an AI provider is connected"),
-        focused: document.activeElement?.textContent.trim(),
+        focused: document.activeElement?.getAttribute("aria-label"),
       }).toStrictEqual({ off: true, focused: "Back to the 2 questions" });
     }
   );
@@ -495,7 +500,7 @@ describe("questions in place of the box", () => {
     expect({
       sendDisabled,
       sent,
-      connect: says("Connect an AI provider"),
+      connect: says("Ask your IT team to connect an AI provider."),
     }).toStrictEqual({ sendDisabled: true, sent: [], connect: true });
   });
 });

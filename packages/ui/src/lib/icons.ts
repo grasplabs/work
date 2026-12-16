@@ -35,6 +35,7 @@ import {
   ArrowLeft01Icon,
   ArrowLeft02Icon,
   ArrowLeftRightIcon as HugeArrowLeftRightIcon,
+  ArrowMoveDownRightIcon,
   ArrowRight01Icon,
   ArrowRight02Icon,
   ArrowShrink01Icon,
@@ -416,6 +417,10 @@ export const CodeIcon: IconData = SourceCodeIcon;
 export const CoinsIcon: IconData = Coins01Icon;
 /** Light and dark: the theme. ContrastIcon. */
 export const ContrastIcon: IconData = HugeContrastIcon;
+/** What follows belongs to what stands before it: words quoted from above. ArrowMoveDownRightIcon. */
+export const CornerDownRightIcon: IconData =
+  /* @__PURE__ */
+  directional(ArrowMoveDownRightIcon);
 /** Copy to the clipboard. Copy01Icon. */
 export const CopyIcon: IconData = Copy01Icon;
 /** An app or modular building block. CubeIcon. */

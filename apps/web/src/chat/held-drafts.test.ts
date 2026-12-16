@@ -142,6 +142,7 @@ describe(draftOf, () => {
         bcc: [],
         subject: "Invoice\\u{200B}",
         body: "Hi Ben,\n\nAttached.",
+        places: { body: ["body"] },
         shown: ["to", "cc", "subject", "body"],
       },
       {
@@ -151,6 +152,10 @@ describe(draftOf, () => {
         bcc: [],
         subject: "Invoice",
         body: "Hi Ben,\n\nAttached.",
+        places: {
+          subject: ["message", "subject"],
+          body: ["message", "body", "content"],
+        },
         // Not its recipients' names: the message is listed beside it.
         shown: [],
       },
@@ -195,6 +200,7 @@ describe(draftOf, () => {
       attendees: [],
       location: "Room 4",
       notes: undefined,
+      places: { title: ["subject"], location: ["location", "displayName"] },
       shown: ["subject", "start", "end", "location"],
     };
     expect([
@@ -275,6 +281,7 @@ describe(draftOf, () => {
       {
         kind: "task",
         title: "Chase Kestrel",
+        places: { title: ["title"] },
         due: { day: "2026-12-07", time: undefined },
         notes: undefined,
         shown: ["title", "due", "note"],
@@ -282,6 +289,7 @@ describe(draftOf, () => {
       {
         kind: "task",
         title: "Chase Kestrel",
+        places: { title: ["title"] },
         due: { day: "2026-12-07", time: "00:00:00" },
         notes: undefined,
         // Its zone isn't shown: the property is listed beside the draft.
@@ -290,6 +298,7 @@ describe(draftOf, () => {
       {
         kind: "task",
         title: "Chase Kestrel",
+        places: { title: ["title"] },
         // The time it names, as written: never left out.
         due: { day: "2026-12-07", time: "14:30:00+01:00" },
         notes: undefined,
@@ -365,6 +374,7 @@ describe(draftOf, () => {
       days: {
         kind: "event",
         title: "Offsite",
+        places: { title: ["summary"] },
         start: eventTime("2027-01-08T00:00:00Z"),
         end: eventTime("2027-01-09T00:00:00Z"),
         allDay: true,
@@ -419,6 +429,7 @@ describe(draftOf, () => {
       bcc: [],
       subject: "S",
       body: "B",
+      places: { subject: ["subject"], body: ["body"] },
       shown: ["to", "cc", "subject", "body"],
     });
   });
@@ -459,6 +470,10 @@ describe(draftOf, () => {
         bcc: [],
         subject: "S",
         body: "S",
+        places: {
+          subject: ["message", "subject"],
+          body: ["message", "subject"],
+        },
         shown: ["message"],
       },
       wider: undefined,

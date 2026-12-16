@@ -10,7 +10,6 @@ import {
   QuestionnaireChoice,
   QuestionnaireChoiceDescription,
   QuestionnaireChoices,
-  QuestionnaireDescription,
   QuestionnaireError,
   QuestionnaireInput,
   QuestionnaireItem,
@@ -21,7 +20,6 @@ import {
   QuestionnaireTitle,
 } from "@grasp-os/ui/components/questionnaire";
 import type { QuestionnaireAnswer } from "@grasp-os/ui/components/questionnaire";
-import { CircleHelpIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -30,10 +28,11 @@ import { useEffect, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { formatList } from "../format.ts";
-import { AskOfferLine, AskOfferSaid } from "./ask-offer.tsx";
+import { AskOfferSaid } from "./ask-offer.tsx";
 import type { AskOffer } from "./ask-offer.tsx";
 import { boxOff, Composer, lacksModel, NoModelNotice } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
+import { ModelsUnavailableNotice } from "./models-unavailable.tsx";
 
 const styles = stylex.create({
   asked: { display: "grid", gap: space["2"] },
@@ -41,6 +40,11 @@ const styles = stylex.create({
   away: { display: "none" },
   // Only a hold for where focus goes: no box of its own in the layout.
   room: { display: "contents" },
+  // At the row's start, its words under the choices' marks.
+  typeInstead: {
+    marginInlineStart: `calc(-1 * ${space["3"]})`,
+    marginInlineEnd: "auto",
+  },
 });
 
 /** Where focus goes as the questions and the box change places. */
@@ -56,7 +60,7 @@ const focusIn = (room: HTMLElement, to: FocusTo): void => {
     (
       room.querySelector<HTMLElement>('[role="textbox"]') ??
       room.querySelector<HTMLElement>('a[data-slot="no-provider-box"]') ??
-      room.querySelector<HTMLElement>('[data-slot="back-to-questions"] button')
+      room.querySelector<HTMLElement>('[data-slot="back-to-questions"]')
     )?.focus();
     return;
   }
@@ -270,9 +274,6 @@ export const AskedQuestions = ({
             required
           >
             <QuestionnaireTitle>{item.question}</QuestionnaireTitle>
-            {item.header === undefined ? null : (
-              <QuestionnaireDescription>{item.header}</QuestionnaireDescription>
-            )}
             {/* No choices: the person's own words alone, on lines of their own. */}
             {item.options.length === 0 ? null : (
               <QuestionnaireChoices>
@@ -298,7 +299,12 @@ export const AskedQuestions = ({
         ))}
         <QuestionnaireActions>
           {onType === undefined ? null : (
-            <Button onClick={onType} size="sm" variant="ghost">
+            <Button
+              onClick={onType}
+              size="sm"
+              style={styles.typeInstead}
+              variant="ghost"
+            >
               <Trans>Type instead</Trans>
             </Button>
           )}
@@ -314,7 +320,7 @@ export const AskedQuestions = ({
   );
 };
 
-/** The way back to the questions, over the box, once the person chose to type instead. */
+/** The way back to the questions, in the box at its end, once the person chose to type instead. */
 const BackToQuestions = ({
   asked,
   onBack,
@@ -325,20 +331,58 @@ const BackToQuestions = ({
   const { t } = useLingui();
   const count = asked.questions.length;
   return (
-    <div data-slot="back-to-questions">
-      <Button onClick={onBack} size="sm" variant="outline">
-        <Icon icon={CircleHelpIcon} />
-        {t`${plural(count, { one: "Back to the question", other: "Back to the # questions" })}`}
-      </Button>
-    </div>
+    <Button
+      aria-label={t`${plural(count, { one: "Back to the question", other: "Back to the # questions" })}`}
+      data-slot="back-to-questions"
+      onClick={onBack}
+      size="sm"
+      type="button"
+      variant="secondary"
+    >
+      {t({
+        message: plural(count, { one: "# question", other: "# questions" }),
+        comment:
+          "The small button in the chat's box that goes back to the questions Grasp asked, once the person chose to type instead.",
+      })}
+    </Button>
   );
+};
+
+/** How long the person has written nothing before questions take the box's place, as in T3 Code. */
+const writtenMs = 1500;
+
+/**
+ * Whether the person is writing in the box now, typed or dictated: from
+ * its words changing until they stand still for `writtenMs`, or are sent
+ * or cleared. `wrote` hears each change.
+ */
+const useWriting = (): { writing: boolean; wrote: (text: string) => void } => {
+  const [writing, setWriting] = useState(false);
+  const idle = useRef(0);
+  useEffect(
+    () => () => {
+      window.clearTimeout(idle.current);
+    },
+    []
+  );
+  return {
+    writing,
+    wrote: (text) => {
+      window.clearTimeout(idle.current);
+      setWriting(text.trim() !== "");
+      idle.current = window.setTimeout(() => {
+        setWriting(false);
+      }, writtenMs);
+    },
+  };
 };
 
 /**
  * The box to ask in, or, while questions wait for the person (`asking`:
  * the agent's, or a page's own opening), those questions in its place,
  * until they answer or choose to type instead; then a way back to them
- * above it.
+ * in it. Questions that come while the person is writing wait until
+ * they pause: the box never goes from under their hands.
  */
 export const AskOrCompose = ({
   asking,
@@ -367,7 +411,9 @@ export const AskOrCompose = ({
   }
   // No AI provider: the box says so, and nothing is offered over it.
   const noProvider = boxOff(composer.models, composer.model);
-  const asked = asking !== undefined && typing !== asking.callId;
+  const { onRetry } = composer;
+  const { writing, wrote } = useWriting();
+  const asked = asking !== undefined && typing !== asking.callId && !writing;
   // Type instead (or Escape) takes focus to the box; Back to the question,
   // to the question; once each is drawn.
   const room = useRef<HTMLDivElement>(null);
@@ -385,8 +431,39 @@ export const AskOrCompose = ({
     focusTo.current = null;
     focusIn(room.current, to);
   }, [asked]);
+  // The questions take the box's place where the person had the cursor in
+  // it: the cursor goes to them, not to nothing.
+  const inBox = useRef(false);
+  useEffect(() => {
+    if (asked && inBox.current && room.current !== null) {
+      focusIn(room.current, "questions");
+    }
+    inBox.current = false;
+  }, [asked]);
+  // Once the offer is gone: the cursor at the end of the box's text, after
+  // the question `added`; else in the box as it was.
+  const onOfferDone = (added: boolean) => {
+    requestAnimationFrame(() => {
+      if (room.current !== null) {
+        if (added) {
+          focusEnd(room.current);
+        } else {
+          focusIn(room.current, "box");
+        }
+      }
+    });
+  };
   return (
-    <div ref={room} {...stylex.props(styles.room)}>
+    <div
+      onBlur={() => {
+        inBox.current = false;
+      }}
+      onFocus={() => {
+        inBox.current = !asked;
+      }}
+      ref={room}
+      {...stylex.props(styles.room)}
+    >
       <AskOfferSaid offer={asked || noProvider ? undefined : offer} />
       {asking === undefined ? null : (
         <AskedQuestions
@@ -406,35 +483,45 @@ export const AskOrCompose = ({
           {asked ? composer.children : null}
         </AskedQuestions>
       )}
-      {asked ? null : (
-        <>
-          {asking === undefined ? null : (
-            <BackToQuestions
-              asked={asking}
-              onBack={() => {
-                setTyping(undefined);
-                focusTo.current = "questions";
-              }}
-            />
-          )}
-          <AskOfferLine
-            offer={noProvider ? undefined : offer}
-            onDone={(added) => {
-              // Once the line is gone: the cursor at the end of the box's
-              // text, after the question added; else in the box as it was.
-              requestAnimationFrame(() => {
-                if (room.current !== null) {
-                  if (added) {
-                    focusEnd(room.current);
-                  } else {
-                    focusIn(room.current, "box");
-                  }
-                }
-              });
-            }}
-          />
-          <Composer {...composer} />
-        </>
+      {asked ? (
+        <ModelsUnavailableNotice
+          onRetry={onRetry}
+          text={composer.unavailable}
+        />
+      ) : (
+        <Composer
+          {...composer}
+          {...(offer === undefined || noProvider
+            ? {}
+            : {
+                offer: {
+                  ...offer,
+                  onAdd: () => {
+                    offer.onAdd();
+                    onOfferDone(true);
+                  },
+                  onDismiss: () => {
+                    offer.onDismiss();
+                    onOfferDone(false);
+                  },
+                },
+              })}
+          before={
+            asking === undefined || typing !== asking.callId ? undefined : (
+              <BackToQuestions
+                asked={asking}
+                onBack={() => {
+                  setTyping(undefined);
+                  focusTo.current = "questions";
+                }}
+              />
+            )
+          }
+          onText={(text) => {
+            wrote(text);
+            composer.onText(text);
+          }}
+        />
       )}
     </div>
   );

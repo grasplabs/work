@@ -26,7 +26,9 @@ const labNotices = {
   // US voice processing disclosed, before optional Grasp audio training.
   usVoice: [12, 13],
   optionalTraining: [14, 15],
-  benchmarked: [16, 17],
+  // Earlier terms also allowed audio-only erasure while keeping the transcript.
+  separateAudioDeletion: [16, 17],
+  benchmarked: [18, 19],
 } as const;
 export type LabTerms = keyof typeof labNotices;
 // Compare interviewer versions over several years. Invites without consent

@@ -942,10 +942,10 @@
   /* Message: message. */
   /* The widest a person's message grows across the conversation, so it reads as theirs. */
   --damsko-message-bubble-width: 80%;
-  /* Every word the chat reads in: a message, an answer's Markdown, a source's passage, the prompt input's text. 14px, as the sidebar's rows. */
-  --damsko-message-text: var(--damsko-text-sm);
-  /* The line height of chat-text: a little more room than text-sm's, for reading at length. */
-  --damsko-message-text-line: 1.375rem;
+  /* Every word the chat reads in: a message, an answer's Markdown, a source's passage, the prompt input's text. The base text size. */
+  --damsko-message-text: var(--damsko-text-base);
+  /* The line height of chat text. */
+  --damsko-message-text-line: var(--damsko-text-base-line);
   /* A tinted message bubble: a whisper-soft wash of emerald in evergreen, and the theme's accent elsewhere. */
   --damsko-bubble-tinted: light-dark(oklch(0.955 0.032 160), oklch(0.24 0.048 160));
   /* Audio player: audio player. */

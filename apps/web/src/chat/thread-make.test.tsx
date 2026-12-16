@@ -284,7 +284,7 @@ describe("making something in a chat's thread", () => {
           ?.querySelector<HTMLAnchorElement>('a[href^="/connectors"]')
           ?.getAttribute("href") ?? ""
       ),
-      off: button("Build it")?.disabled,
+      off: button("Build it")?.getAttribute("aria-disabled") === "true",
     };
     connected.current = true;
     await act(async () => {
@@ -292,7 +292,7 @@ describe("making something in a chat's thread", () => {
       await Promise.resolve();
     });
     await settle();
-    const on = button("Build it")?.disabled === false;
+    const on = button("Build it")?.getAttribute("aria-disabled") !== "true";
     await act(async () => {
       button("Build it")?.click();
       await Promise.resolve();
@@ -309,9 +309,9 @@ describe("making something in a chat's thread", () => {
     }).toStrictEqual({
       shown: {
         parts: [
-          "A page your team opensMonth-end closeEvery close task.",
-          "Runs on its ownLate reminderMails whoever is late.Needs Outlook connectedConnect",
-          "Who gets itFinance teamOnly you see it while you try it. You share it when it's right.",
+          "Month-end closeA page your team opensEvery close task.",
+          "Late reminderRuns on its ownMails whoever is late.Needs Outlook connectedConnect",
+          "Finance teamWho gets itOnly you see it while you try it. You share it when it's right.",
         ],
         connect: "/connectors/native:microsoft",
         off: true,

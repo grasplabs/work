@@ -1,20 +1,14 @@
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@grasp-os/ui/components/card";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { Text } from "@grasp-os/ui/components/text";
+import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 import type { Session } from "../core.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import type { ThreadBuild } from "./build-progress.tsx";
+import { ChatCard } from "./chat-card.tsx";
 import { FailureLine } from "./failure-line.tsx";
 
 // What making something in a chat looks like: an App or a workflow (a
@@ -25,6 +19,14 @@ import { FailureLine } from "./failure-line.tsx";
 
 const styles = stylex.create({
   actions: { display: "grid", gap: space["2"] },
+  head: { display: "grid", gap: space["1"] },
+  title: {
+    margin: 0,
+    fontFamily: font.sans,
+    fontSize: font.textBase,
+    lineHeight: font.textBaseLine,
+    fontWeight: font.weightMedium,
+  },
   presses: { display: "flex", flexWrap: "wrap", gap: space["2"] },
 });
 
@@ -45,7 +47,10 @@ export const pendingCard = (
     : { kind: "planned", callId: last.planned.callId };
 };
 
-/** A card the chat proposes: its title, the line that nothing is made yet, what it holds, and the press while it waits. */
+/**
+ * A card the chat proposes: its title, the line that nothing is made yet
+ * and the press while it waits, and what it holds.
+ */
 export const MakeCard = ({
   label,
   title,
@@ -61,16 +66,22 @@ export const MakeCard = ({
   children: ReactNode;
   actions?: ReactNode;
 }) => (
-  <Card asChild>
-    <section aria-label={label}>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent>{children}</CardContent>
-      {actions === undefined ? null : <CardFooter>{actions}</CardFooter>}
-    </section>
-  </Card>
+  <ChatCard
+    label={label}
+    region
+    shows={actions === undefined ? "made" : "waits"}
+  >
+    <div {...stylex.props(styles.head)}>
+      <p {...stylex.props(styles.title)}>{title}</p>
+      {actions === undefined ? null : (
+        <Text as="p" color="muted" size="sm">
+          {description}
+        </Text>
+      )}
+    </div>
+    {children}
+    {actions}
+  </ChatCard>
 );
 
 /** What a press asks with: the person's words, and the model and effort the box names. */
@@ -93,6 +104,7 @@ export const MakeActions = <T,>({
   press,
   onDone,
   ready = true,
+  notReady,
 }: {
   /** Build it, Make it, Change it. */
   label: string;
@@ -102,16 +114,21 @@ export const MakeActions = <T,>({
   press: (session: Session, asked: Asked) => Promise<T>;
   onDone: (made: T) => void;
   ready?: boolean;
+  /** Why it isn't, said where the press is pointed at. */
+  notReady?: string | undefined;
 }) => {
   const { busy, failure, run } = useCoreAction();
   const { model, effort } = build;
+  const why = ready ? undefined : notReady;
   return (
     <div {...stylex.props(styles.actions)}>
       <div {...stylex.props(styles.presses)}>
         <Button
           disabled={!ready || busy || model === undefined}
+          focusableWhenDisabled={why !== undefined}
+          {...(why === undefined ? {} : { tooltip: why })}
           onClick={async () => {
-            if (model === undefined) {
+            if (!ready || model === undefined) {
               return;
             }
             const made = await run(
@@ -133,7 +150,7 @@ export const MakeActions = <T,>({
           onClick={() => {
             build.onChangePlan();
           }}
-          variant="outline"
+          variant="ghost"
         >
           {changeLabel}
         </Button>

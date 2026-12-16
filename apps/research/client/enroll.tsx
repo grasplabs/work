@@ -400,10 +400,10 @@ const SignUp = ({
         <Trans>
           Grasp Research uses your address to send your link through Cloudflare
           and deletes it within 30 days. When you open the link, you decide
-          whether to take part. Taking part requires agreeing to audio recording
-          and to Grasp using the audio to train and improve Stephen, our AI
-          interviewer. You can stop future training later from your private
-          link. Read more about{" "}
+          whether to take part. To take part, you must agree that Grasp records
+          both voices and may later use the audio to train and improve Stephen,
+          our AI interviewer. You can stop future training later from your
+          private link. Read more about{" "}
           <Link
             href="/privacy"
             rel="noopener noreferrer"

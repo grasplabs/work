@@ -26,12 +26,14 @@ import { useEffect, useRef, useState } from "react";
 
 import { failureText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
+import { TopError } from "../frame/top-error.tsx";
 import { SaveTrouble } from "./composer.tsx";
 import { tool } from "./frame.tsx";
 import { sayingMs } from "./loop.ts";
 import { StephenOrb } from "./orb.tsx";
 import { Rating } from "./rating.tsx";
-import { useResearch } from "./research.tsx";
+import { useRecordingStatus } from "./research-audio.ts";
+import { recordingHold, useNextCall, useResearch } from "./research.tsx";
 import { SpokenText, useSaid } from "./spoken.tsx";
 
 // The end of an interview (prototype `interview-view.tsx`, `Closed`,
@@ -153,10 +155,18 @@ const moodOf = (
 // is saved gives the browser a fresh gesture for the microphone.
 const AddToInterview = ({ onAdd }: { onAdd: () => void }) => {
   const { t } = useLingui();
-  const agree = useResearch()?.agreeToAdd;
+  const research = useResearch();
+  const agree = research?.agreeToAdd;
+  const hold = recordingHold(research, useRecordingStatus(), true);
   const [state, setState] = useState<"idle" | "saving" | { error: string }>(
     "idle"
   );
+  const next = useNextCall();
+  if (hold !== null || next !== "ready") {
+    return hold === "full" ? (
+      <Text color="muted">{t`Recording limit reached`}</Text>
+    ) : null;
+  }
   if (!agree) {
     return (
       <Button
@@ -326,6 +336,12 @@ export const Closed = ({
 /** How long "Delete my interview" is held before it asks. */
 const holdMs = 4000;
 
+const earlierAudioChoice = (research: ReturnType<typeof useResearch>) =>
+  research?.separateAudioDeletion === true &&
+  research.recording?.chosen === true
+    ? research.recording.removeLegacyAudio
+    : undefined;
+
 /**
  * The way to delete the interview, top right and quiet on purpose: theirs
  * to do, never something to be invited to. Held for four seconds, filling
@@ -336,92 +352,138 @@ const holdMs = 4000;
 export const DeleteInterview = ({
   onDelete,
   onWithdraw,
-  onRemoveRecording,
+  inline = false,
+  privacy,
 }: {
+  /** Before the voice agreement or on a revoked link there is no mounted interview. */
+  privacy?: {
+    busy: boolean;
+    removeLegacyAudio?: (() => Promise<void>) | undefined;
+  };
   onDelete: () => void;
-  /** Withdrawing instead, while they still take part. */
   onWithdraw?: () => void;
-  /**
-   * A research interview they agreed to record: deleting only the recordings instead. Where the
-   * interview needs recording, that ends their taking part.
-   */
-  onRemoveRecording?: (() => void) | undefined;
+  /** A visible action below Continue when a research interview is paused. */
+  inline?: boolean;
 }) => {
   const { t } = useLingui();
   const research = useResearch();
-  const recordingRequired = research?.recordingRequired === true;
   const [asking, setAsking] = useState(false);
+  const employee = research === null && privacy === undefined;
+  const legacy = privacy?.removeLegacyAudio ?? earlierAudioChoice(research);
+  const [removal, setRemoval] = useState<"idle" | "saving" | "failed">("idle");
+  const removing = removal === "saving";
+  const removeAudio = async () => {
+    if (!legacy) {
+      return;
+    }
+    setRemoval("saving");
+    try {
+      await legacy();
+      setRemoval("idle");
+      setAsking(false);
+    } catch {
+      setRemoval("failed");
+    }
+  };
   return (
     <>
-      {/* One of the header's tools, as quiet as the rest: an icon, named on a pause. */}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          {research === null ? (
-            <HoldButton
-              aria-label={t`Delete my interview`}
-              duration={holdMs}
-              onConfirm={() => {
-                setAsking(true);
-              }}
-              size={tool.button}
-              variant="ghost"
-            >
-              <Icon icon={TrashIcon} />
-            </HoldButton>
-          ) : (
-            <Button
-              aria-label={t`Delete my interview`}
-              size={tool.button}
-              variant="ghost"
-              onClick={() => {
-                setAsking(true);
-              }}
-            >
-              <Icon icon={TrashIcon} />
-            </Button>
-          )}
-        </TooltipTrigger>
-        <TooltipContent>{t`Delete my interview`}</TooltipContent>
-      </Tooltip>
-      <AlertDialog onOpenChange={setAsking} open={asking}>
+      {inline ? (
+        <Button
+          variant="ghost"
+          disabled={privacy?.busy}
+          aria-label={t`Delete my interview`}
+          onClick={() => {
+            setAsking(true);
+          }}
+        >
+          <Icon icon={TrashIcon} />
+          {t`Delete my interview`}
+        </Button>
+      ) : (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            {employee ? (
+              <HoldButton
+                aria-label={t`Delete my interview`}
+                duration={holdMs}
+                onConfirm={() => {
+                  setAsking(true);
+                }}
+                size={tool.button}
+                variant="ghost"
+              >
+                <Icon icon={TrashIcon} />
+              </HoldButton>
+            ) : (
+              <Button
+                aria-label={t`Delete my interview`}
+                size={tool.button}
+                variant="ghost"
+                onClick={() => {
+                  setAsking(true);
+                }}
+              >
+                <Icon icon={TrashIcon} />
+              </Button>
+            )}
+          </TooltipTrigger>
+          <TooltipContent>{t`Delete my interview`}</TooltipContent>
+        </Tooltip>
+      )}
+      <AlertDialog
+        onOpenChange={(open) => {
+          if (!removing) {
+            setAsking(open);
+            setRemoval("idle");
+          }
+        }}
+        open={asking}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t`Delete your interview?`}</AlertDialogTitle>
             <AlertDialogDescription>
-              {research === null
+              {employee
                 ? t`Everything you told me is removed for good and cannot be brought back. Is only something wrong? Then put it right with “Add it” instead.`
-                : t`Deleting your interview withdraws your consent and deletes your interview, feedback, measurements and any recordings. Backups may keep a copy for up to 30 days.`}
+                : t`This permanently deletes your interview, including the audio, transcript, feedback and measurements. Your consent is withdrawn and your link stops working. Backups may keep a copy for up to 30 days.`}
             </AlertDialogDescription>
-            {onRemoveRecording === undefined ? null : (
-              <AlertDialogDescription>
-                {recordingRequired
-                  ? t`Or stop taking part: the conversation and recording stop, and Grasp deletes every recording. Your transcript stays until the interview expires or you delete it sooner.`
-                  : t`Or delete only the recordings: recording stops, and your interview stays.`}
-              </AlertDialogDescription>
-            )}
-            {research !== null || onWithdraw === undefined ? null : (
+            {legacy ? (
+              <AlertDialogDescription>{t`Under your earlier agreement, you can also delete just the audio. This ends your interview permanently and keeps your transcript until deletion or expiry.`}</AlertDialogDescription>
+            ) : null}
+            {removal === "failed" ? (
+              <TopError>{t`We couldn’t confirm your choice. Please try again.`}</TopError>
+            ) : null}
+            {!employee || onWithdraw === undefined ? null : (
               <AlertDialogDescription>
                 {t`Or withdraw: nothing you said is used from now on, and you can still read it here.`}
               </AlertDialogDescription>
             )}
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>{t`Keep my interview`}</AlertDialogCancel>
-            {research !== null || onWithdraw === undefined ? null : (
+            <AlertDialogCancel
+              disabled={removing}
+            >{t`Keep my interview`}</AlertDialogCancel>
+            {legacy ? (
+              <Button
+                variant="outline"
+                disabled={removing}
+                onClick={() => {
+                  void removeAudio();
+                }}
+              >{t`End interview and delete audio only`}</Button>
+            ) : null}
+            {!employee || onWithdraw === undefined ? null : (
               <AlertDialogAction onClick={onWithdraw} variant="outline">
                 {t`Withdraw instead`}
               </AlertDialogAction>
             )}
-            {onRemoveRecording === undefined ? null : (
-              <AlertDialogAction onClick={onRemoveRecording} variant="outline">
-                {recordingRequired
-                  ? t`Stop taking part instead`
-                  : t`Delete recordings only`}
-              </AlertDialogAction>
-            )}
-            <AlertDialogAction onClick={onDelete} variant="destructive">
+            <AlertDialogAction
+              disabled={removing}
+              onClick={onDelete}
+              variant="destructive"
+            >
               <Icon icon={TrashIcon} />
-              {t`Delete it`}
+              {legacy ? t`Delete my interview` : t`Delete it`}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

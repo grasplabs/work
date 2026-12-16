@@ -11,7 +11,7 @@ import {
 import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { PendingQuestion } from "./pending-question.ts";
 import { ChatThread } from "./thread.tsx";
@@ -172,6 +172,9 @@ describe("the thread's rows as a question is sent and answered", () => {
       running: false,
     });
     const [keptQuestion, keptAnswer] = rows().slice(2);
+    await vi.waitFor(() => {
+      expect(keptAnswer?.textContent).toContain("Answer 4");
+    });
 
     expect({
       rows: rows().length,

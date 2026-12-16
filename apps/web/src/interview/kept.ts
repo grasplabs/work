@@ -368,8 +368,11 @@ const save = async (mine: Kept): Promise<void> => {
 };
 
 /** What is not kept yet goes now: they stop, agree, or the page goes. */
-export const keepNow = (): void => {
+export const keepNow = (showSaving = false): void => {
   if (kept !== null && kept.dirty) {
+    if (showSaving && saveState.state === "saved" && mayGoOn(kept, kept.stay)) {
+      setSaveState({ state: "saving" });
+    }
     void save(kept);
   }
 };

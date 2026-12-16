@@ -18,11 +18,7 @@ type Upload = (
   signal: AbortSignal
 ) => Promise<void>;
 
-/**
- * `full`: the server keeps no more audio of this interview (its hour is
- * recorded), so the conversation goes on unrecorded rather than pause on
- * a recording that can never be made.
- */
+/** `full`: no room for more audio. Hold the interview and keep existing clips. */
 type Status = "off" | "ready" | "recording" | "saving" | "failed" | "full";
 const listeners = new Set<() => void>();
 let status: Status = "off";
@@ -55,9 +51,6 @@ interface Consent {
   required: boolean;
   /** A clip of this interview is kept: one of an earlier visit, or one sent since. */
   saved: boolean;
-  /** A 429 was received while this consent was active. This remains true
-   * after release so a call that already started stays started. */
-  reachedLimit: boolean;
   /** Clips waiting to be sent, the one being sent first: sent one at a time, in order. */
   queue: Clip[];
   sending: boolean;
@@ -101,7 +94,6 @@ const fresh = (upload: Upload, required: boolean, saved: boolean): Consent => ({
   upload,
   required,
   saved,
-  reachedLimit: false,
   queue: [],
   sending: false,
   uploads: new AbortController(),
@@ -168,15 +160,9 @@ const fail = (owner: Consent) => {
   }
 };
 
-/**
- * Whether the yes to recording holds that the interview isn't held
- * without it: no longer once the interview's audio is full.
- */
-export const recordingRequired = (): boolean =>
-  consent?.required === true && status !== "full";
+/** Reaching the upload limit never turns a recorded interview into an unrecorded one. */
+export const recordingRequired = (): boolean => consent?.required === true;
 
-/** A previous clip may fill the recording while a call connects. Only
- * that same consent reaching the limit can release the startup gate. */
 export const requiredCapture = () => {
   const owner = consent;
   if (!owner || !recordingRequired()) {
@@ -186,8 +172,9 @@ export const requiredCapture = () => {
     current: () => owner === consent,
     canUnmute: (started: boolean | undefined) =>
       owner === consent &&
-      (status === "full" || (started === true && status !== "failed")),
-    reachedLimit: () => owner.reachedLimit,
+      started === true &&
+      status !== "failed" &&
+      status !== "full",
   };
 };
 
@@ -206,6 +193,11 @@ export const retryRecording = (): void => {
   }
 };
 
+/** Pause can arrive while a connected recorder still awaits its first frames. */
+export const stopCapture = (): void => {
+  consent?.finish?.();
+};
+
 /**
  * Before the interview counts as complete, once its capture stopped (a
  * running one is stopped here): whether every clip was saved. Waits for
@@ -218,7 +210,7 @@ export const recordingSaved = async (): Promise<boolean> => {
   if (!owner || !recordingRequired()) {
     return true;
   }
-  owner.finish?.();
+  stopCapture();
   const done = () =>
     owner !== consent ||
     status === "failed" ||
@@ -238,10 +230,7 @@ export const recordingSaved = async (): Promise<boolean> => {
       settled.delete(waiter);
     }
   }
-  if (owner === consent && status === "full") {
-    return true;
-  }
-  if (owner !== consent || status === "failed") {
+  if (owner !== consent || status === "failed" || status === "full") {
     return false;
   }
   // Nothing of it was ever kept: the interview can't be complete, and the page pauses on it.
@@ -328,7 +317,7 @@ export const readyToRecord = (): boolean => {
     return true;
   }
   if (status === "full") {
-    return true;
+    return false;
   }
   if (status !== "failed" && micStream()?.active === true && canCapture()) {
     return true;
@@ -485,9 +474,6 @@ const saveClip = (owner: Consent, clip: Clip) => {
 /** The interview's audio is full: what is kept stays, and nothing more is recorded. */
 const full = (owner: Consent) => {
   if (owner === consent && status !== "full") {
-    // Full of audio the server kept.
-    owner.reachedLimit = true;
-    owner.saved = true;
     release(owner);
     publish("full");
     tellSettled();
@@ -577,8 +563,14 @@ export const recordVoice = (
     if (discarded) {
       return;
     }
-    if (error instanceof ClipRefusedError && error.status === 429) {
-      full(owner);
+    if (
+      error instanceof ClipRefusedError &&
+      ClipRefusedError.isFull(error.status)
+    ) {
+      if (owner === consent) {
+        full(owner);
+        failedNow?.();
+      }
     } else {
       lost();
     }

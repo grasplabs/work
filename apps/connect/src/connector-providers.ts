@@ -23,9 +23,9 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { oneRow, recordEventIf } from "./audit.ts";
-import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
+import { releaseManifest, releaseManifests } from "./bundled-connectors.ts";
+import { liveClientManifest } from "./client-connectors.ts";
 import type { Outbound } from "./company-network.ts";
-import { manifestFor } from "./connector-lookup.ts";
 import { headerCredential } from "./credential.ts";
 import {
   connectionTokens,
@@ -99,7 +99,7 @@ export interface BuiltIn {
 
 /** The built-in named `name`, if this release has one. */
 export const builtIn = (name: string): BuiltIn | undefined => {
-  const manifest = nativeConnector(name)?.manifest;
+  const manifest = releaseManifest(name);
   return manifest?.mcp === undefined
     ? undefined
     : {
@@ -116,14 +116,14 @@ export const builtIn = (name: string): BuiltIn | undefined => {
  * connector made from a URL: nothing declares any.
  */
 export const isPaidConnectorTool = (id: string, tool: string): boolean => {
-  const manifest = nativeConnector(id)?.manifest;
+  const manifest = releaseManifest(id);
   return manifest?.mcp !== undefined && isPaid(manifest, tool);
 };
 
 /** Every built-in of this release that serves an MCP server. */
 export const builtIns = (): BuiltIn[] =>
-  nativeConnectors().flatMap(({ manifest }) => {
-    const each = builtIn(manifest.name);
+  releaseManifests().flatMap(({ name }) => {
+    const each = builtIn(name);
     return each === undefined ? [] : [each];
   });
 
@@ -167,7 +167,7 @@ export const manifestOf = async (
   id: string
 ): Promise<ConnectorManifest | undefined> => {
   if (builtIn(id) !== undefined) {
-    return nativeConnector(id)?.manifest;
+    return releaseManifest(id);
   }
   if (!urlConnectorIdSchema.safeParse(id).success) {
     return undefined;
@@ -1006,7 +1006,7 @@ export const clientProviderOf = (
 /**
  * The provider `id` names: a suite, an admin connection's, an app of this
  * release (`providerFor`), a client's connector by the sign-in its live
- * version declares (`manifestFor`), or a connector made from a URL.
+ * version declares (`liveClientManifest`), or a connector made from a URL.
  */
 export const providerConfigFor = async (
   env: Env,
@@ -1021,10 +1021,12 @@ export const providerConfigFor = async (
   // none, as for an app a release no longer has. It names the version
   // whose sign-in it is, which a key it checks is kept only while live.
   if (clientConnectorIdSchema.safeParse(id).success) {
-    const live = await manifestFor(env, id);
-    const provider =
-      live === undefined ? undefined : clientProviderOf(id, live.manifest);
-    return live === undefined || provider === undefined
+    const live = await liveClientManifest(env, id);
+    if (live === undefined || "refused" in live) {
+      return undefined;
+    }
+    const provider = clientProviderOf(id, live.manifest);
+    return provider === undefined
       ? undefined
       : { ...provider, liveVersion: live.release };
   }
