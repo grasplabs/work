@@ -60,10 +60,10 @@ const styles = stylex.create({
     justifyContent: "space-between",
     gap: space["3"],
     height: size.appShellBar,
-    paddingInline: size.appShellPageInline,
+    paddingInline: space["4"],
   },
   headerWithTrigger: {
-    paddingInlineStart: `calc(${size.appShellPageInline} + ${size.sidebarIconButton} + ${space["2"]})`,
+    paddingInlineStart: `calc(${size.appShellPageInline} + (${size.sidebarIcon} + ${size.sidebarIconButton}) / 2 + ${space["3"]})`,
   },
   title: {
     display: "flex",

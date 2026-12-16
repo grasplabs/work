@@ -10017,6 +10017,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Frequency"
 msgstr "Frecuencia"
 
+#: src/chat/call-body.tsx
 #: src/home/home-draft-bundle.tsx
 msgctxt "an email's field"
 msgid "From"

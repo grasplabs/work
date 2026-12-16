@@ -66,13 +66,23 @@ const styles = stylex.create({
     cornerShape: radius.shape,
     backgroundColor: {
       default: "transparent",
-      ":hover": { default: null, [media.hover]: colors.accent },
+      ":hover:not(:focus)": { default: null, [media.hover]: colors.accent },
       ":focus": colors.accent,
     },
     transitionProperty: "background-color",
     transitionDuration: {
       default: duration.hover,
       [media.reducedMotion]: "0s",
+    },
+  },
+  subtle: {
+    backgroundColor: {
+      default: "transparent",
+      ":hover:not(:focus)": {
+        default: null,
+        [media.hover]: `color-mix(in oklch, ${colors.accent} 30%, transparent)`,
+      },
+      ":focus": colors.card,
     },
   },
 });
@@ -105,6 +115,7 @@ export const HeldText = ({
   place,
   editing,
   lines = false,
+  subtle = false,
   size: textSize = "sm",
 }: {
   name: string;
@@ -112,6 +123,7 @@ export const HeldText = ({
   place: Place | undefined;
   editing: Editing;
   lines?: boolean;
+  subtle?: boolean;
   size?: "xs" | "sm" | "base";
 }) => {
   const { change, now } = editing;
@@ -140,6 +152,7 @@ export const HeldText = ({
           styles.text,
           styles.typed,
           styles.field,
+          subtle && styles.subtle,
           focusField.default
         )}
       />
