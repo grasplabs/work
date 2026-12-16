@@ -1539,9 +1539,24 @@ export class InterviewLab extends DurableObject<Settings> {
     this.#write(record);
   }
 
-  #canReopen(record: StudyInterview, now: number) {
+  #canReopen(
+    record: StudyInterview,
+    now: number,
+    addition: StudyInterview["state"]["progress"],
+    previousLines: number
+  ) {
+    if (!this.#canUseVoice(record)) {
+      return false;
+    }
+    // A real addition may arrive after the last call closes if its first
+    // save needed a retry. Preserve those answers alongside the saved audio.
+    if (
+      addition?.adding === true &&
+      addition.lines.slice(previousLines).some(({ from }) => from === "person")
+    ) {
+      return true;
+    }
     return (
-      this.#canUseVoice(record) &&
       !this.#recordingFull(record) &&
       (record.voiceStarts < voiceStartLimit ||
         activeVoice(record, now) !== null)
@@ -1580,7 +1595,9 @@ export class InterviewLab extends DurableObject<Settings> {
       if (needsVoiceConsent(record)) {
         throw interviewErrors.create("interview.notice_changed");
       }
-      if (!this.#canReopen(record, now)) {
+      if (
+        !this.#canReopen(record, now, state.progress, previous.lines.length)
+      ) {
         // Another tab can use the last start without changing the version.
         // Restore the completed copy instead of retrying an impossible edit.
         return { saved: false, version, progress: previous };

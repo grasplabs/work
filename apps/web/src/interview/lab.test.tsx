@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { formatDate } from "../format.ts";
 import { UiWords } from "../frame/ui-words.tsx";
-import { progressNow } from "./kept.ts";
+import { progressNow, update } from "./kept.ts";
 import {
   LabInterview,
   LabRevoked,
@@ -1183,16 +1183,29 @@ describe("research that needs recording", () => {
     }
   );
 
-  it.each([false, true])(
-    "can finish a paused addition at the last start or clip (full: %s)",
-    async (full) => {
+  it.each([
+    { full: false, adding: true },
+    { full: true, adding: true },
+    { full: true, adding: false },
+  ])(
+    "can finish a saved readback or addition at the last start or clip %j",
+    async ({ full, adding }) => {
       const { api, asked } = fakeInterview({
         open: async () =>
           await Promise.resolve({
             ...underWay,
             progress: {
               ...underWay.progress,
-              adding: true,
+              adding,
+              phase: "readback" as const,
+              facts: [
+                {
+                  id: "f1",
+                  tag: "step" as const,
+                  text: "You check orders.",
+                  record: "Check orders.",
+                },
+              ],
               person: "incomplete" as const,
             },
           }),
@@ -1216,6 +1229,52 @@ describe("research that needs recording", () => {
       expect(asked.some(({ method }) => method === "openVoice")).toBeFalsy();
     }
   );
+
+  it("can finish after pausing during the last call’s readback without reloading", async () => {
+    noNetwork();
+    browserMic({ given: true });
+    const { api } = fakeInterview({
+      open: async () => await Promise.resolve(underWay),
+      save: async () => await Promise.resolve({ saved: true, version: 2 }),
+    });
+    await render(api, {
+      participating: true,
+      results: "Saved results",
+      canResume: vi
+        .fn<() => Promise<boolean>>()
+        .mockResolvedValueOnce(true)
+        .mockResolvedValue(false),
+      recording: {
+        host: recordingHost(),
+        consent: true,
+        required: true,
+        recorded: true,
+      },
+    });
+    await press("Continue");
+    act(() => {
+      update((progress) => ({
+        ...progress,
+        phase: "readback",
+        facts: [
+          {
+            id: "f1",
+            tag: "step",
+            text: "You check orders.",
+            record: "Check orders.",
+          },
+        ],
+      }));
+    });
+    await press("Pause interview");
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain(
+        "This interview can’t be resumed"
+      );
+    });
+    await press("I’m done");
+    expect(document.body.textContent).toContain("Saved results");
+  });
 
   it("restores results if a paused addition loses the last call to another tab", async () => {
     noNetwork();

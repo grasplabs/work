@@ -1132,12 +1132,12 @@ const useHeldForRecording = (
   const research = useResearch();
   const recording = research?.recording;
   // A full store on return can still hold every clip. Allow finishing the
-  // paused addition without another call. A rejected upload stays blocked.
+  // readback or addition without another call. A rejected upload stays blocked.
   const finishOnly =
-    stopped &&
-    progress.adding &&
     pendingHold === "full" &&
-    research?.recordingFull === true;
+    research?.recordingFull === true &&
+    ((stopped && progress.adding) ||
+      (atEnd(progress) && progress.facts.some(({ out }) => out !== true)));
   const hold =
     finishOnly || deleting || progress.person === "completed"
       ? null
@@ -1148,7 +1148,7 @@ const useHeldForRecording = (
     }
   }, [hold, inTalkUnheld]);
   if (hold === null || recording === undefined) {
-    return { held: null, talking: inTalkUnheld };
+    return { held: null, talking: !finishOnly && inTalkUnheld };
   }
   const held = (
     <RecordingHeld
@@ -1183,10 +1183,11 @@ const ResearchPause = ({
   const progress = useProgress();
   const { t } = useLingui();
   const next = useNextCall();
-  // They may have paused while opening their last call to add something.
+  // A manual pause during the last readback must offer the same finish as a reload.
   const canFinish =
     (next === "ended" && progress.adding) ||
-    (stoppedByVoice && progress.facts.some(({ out }) => out !== true));
+    ((stoppedByVoice || (next === "ended" && atEnd(progress))) &&
+      progress.facts.some(({ out }) => out !== true));
   const save = useSaveState();
   const saving =
     next === "waiting" || save.state === "saving" || save.state === "retrying";

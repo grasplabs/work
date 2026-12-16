@@ -865,6 +865,56 @@ describe("Research recordings", () => {
     ).resolves.toMatchObject({ saved: true, version: 2 });
   });
 
+  it("keeps a delayed first addition save after the last call has already closed", async () => {
+    const browser = await begin();
+    await upload(browser);
+    await success(
+      await post(browser, "interview", {
+        action: "save",
+        input: { version: 0, progress },
+      })
+    );
+    await runInDurableObject(store(), (_, ctx) => {
+      const record = storedInterview(ctx, browser.id);
+      if (!record) {
+        throw new Error("Missing interview");
+      }
+      storeInterview(ctx, { ...record, voice: null, voiceStarts: 7 });
+    });
+    const pass = await join(browser);
+    await expect(
+      upload({ ...browser, pass, clip: crypto.randomUUID() })
+    ).resolves.toBe(204);
+    await success(
+      await post(browser, "interview", { action: "closeVoice", input: pass })
+    );
+    const lines = [
+      ...progress.lines,
+      { from: "person", text: "And I check the totals." },
+    ];
+    await expect(
+      success(
+        await post(browser, "interview", {
+          action: "save",
+          input: {
+            version: 1,
+            progress: {
+              ...progress,
+              person: "incomplete",
+              adding: true,
+              addedAt: progress.lines.length,
+              wants: "answer",
+              lines,
+            },
+          },
+        })
+      )
+    ).resolves.toMatchObject({ saved: true, version: 2 });
+    await expect(
+      success(await post(browser, "interview", { action: "open" }))
+    ).resolves.toMatchObject({ progress: { lines } });
+  });
+
   it.each(["recording", "starts"])(
     "keeps a completed result available for rating at the %s limit",
     async (limit) => {
