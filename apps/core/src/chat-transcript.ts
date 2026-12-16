@@ -865,12 +865,20 @@ export class ChatTranscript {
     return card?.accepted === true ? card.id : undefined;
   }
 
-  secretCards(): Map<number, boolean> {
+  secretCards(): Map<number, string> {
+    // One assistant message can contain both accepted and refused calls.
+    // Keep an empty entry too, so followers remove a revoked card.
+    const calls = new Map<number, string[]>();
+    for (const [key, value] of this.#kv.list({ prefix: secretPrefix })) {
+      const { id, accepted } = cardRecord.parse(value);
+      const ids = calls.get(id) ?? [];
+      if (accepted) {
+        ids.push(key.slice(secretPrefix.length));
+      }
+      calls.set(id, ids);
+    }
     return new Map(
-      [...this.#kv.list({ prefix: secretPrefix })].map(([, value]) => {
-        const { id, accepted } = cardRecord.parse(value);
-        return [id, accepted];
-      })
+      [...calls].map(([id, ids]) => [id, ids.toSorted().join("\n")])
     );
   }
 

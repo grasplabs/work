@@ -84,6 +84,11 @@ describe("chat credentials", () => {
     await expect(redeemChatSecret(env, { ...saved, target })).rejects.toThrow(
       /credentials/u
     );
+    await expect(
+      env.DB.prepare("SELECT sealed, status FROM chat_secrets WHERE id = ?")
+        .bind(saved.secretRef)
+        .first()
+    ).resolves.toStrictEqual({ sealed: "", status: "redeemed" });
   });
 
   it.each([

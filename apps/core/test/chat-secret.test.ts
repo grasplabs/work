@@ -7,6 +7,8 @@ import {
   chatObjectOf,
   conversationIn,
   refusingCallsOf,
+  setObjectEnv,
+  steeredObjects,
   chatOf,
   says,
   toolStep,
@@ -54,10 +56,17 @@ const sampleAccount = async () => {
   return { api, userId };
 };
 type Owner = Awaited<ReturnType<typeof sampleAccount>>;
-const setup = async (owner: Owner) => {
-  const step = toolStep("requestSecret", request);
+const setup = async (
+  owner: Owner,
+  step = toolStep("requestSecret", request)
+) => {
   const callId = step.toolCalls?.[0]?.id ?? "";
-  const chat = await chatOf(owner.userId, step, says("Thanks."));
+  const chat = await chatOf(
+    owner.userId,
+    step,
+    says("Thanks."),
+    says("Boards found.")
+  );
   const { id } = chat.chat;
   const object = chatObjectOf(chat.stub, id);
   await chat.ask("Connect sample");
@@ -74,7 +83,17 @@ const setup = async (owner: Owner) => {
       { timeout: 20_000 }
     );
   };
-  return { owner, id, object, callId, messages, idle, provider: chat.provider };
+  return {
+    owner,
+    id,
+    object,
+    callId,
+    messages,
+    idle,
+    provider: chat.provider,
+    ask: chat.ask,
+    workspace: chat.stub,
+  };
 };
 
 const redeem = async (
@@ -202,6 +221,99 @@ describe("private credential requests", () => {
     ).resolves.toBeNull();
   }, 60_000);
 
+  it("releases a request when neither sealing nor receipt lookup reaches Connect", async () => {
+    const person = await signedInApi(idp, "user");
+    const { id, callId, idle } = await setup(person);
+    const unavailable = vi
+      .fn<() => Promise<never>>()
+      .mockRejectedValue(new Error("Connect unavailable"));
+    const coreEnv = withSignIn({});
+    Object.assign(coreEnv, {
+      CONNECT: { sealChatSecret: unavailable, sealedChatSecret: unavailable },
+    });
+    const { core } = await openRpc(person.session, { coreEnv });
+    await expect(
+      outcome(
+        core
+          .authenticate()
+          .chats.submitSecret(id, callId, request.target, { key: canary })
+      )
+    ).resolves.toBe("agent.secret_failed");
+    expect(unavailable).toHaveBeenCalledTimes(2);
+    await expect(
+      person.api.chats.submitSecret(id, callId, request.target, { key: canary })
+    ).resolves.toStrictEqual({ key: "…9999" });
+    await idle();
+  }, 60_000);
+
+  it.each(["missing", "expired"])(
+    "recovers a reservation with a %s receipt after restart",
+    async (receipt) => {
+      const person = await signedInApi(idp, "user");
+      const { id, object, callId, idle } = await setup(person);
+      await object.takeSecretRequest(
+        person.userId,
+        callId,
+        request.target,
+        "saved"
+      );
+      if (receipt === "expired") {
+        const sealed = await env.CONNECT.sealChatSecret({
+          userId: person.userId,
+          chatId: id,
+          callId,
+          target: request.target,
+          staff: false,
+          fields: request.fields,
+          values: { key: "previous-key-1234" },
+        });
+        await connectDb()
+          .prepare("UPDATE chat_secrets SET expires_at = 0 WHERE id = ?")
+          .bind(sealed.secretRef)
+          .run();
+      }
+      await evictDurableObject(object);
+      await expect(
+        person.api.chats.submitSecret(id, callId, request.target, {
+          key: canary,
+        })
+      ).resolves.toStrictEqual({ key: "…9999" });
+      await idle();
+    },
+    60_000
+  );
+
+  it("accepts a continuation once when Workspace loses the session acknowledgement", async () => {
+    const person = await signedInApi(idp, "user");
+    const { id, object, callId, idle, workspace, provider } =
+      await setup(person);
+    const restore = await setObjectEnv(workspace, {
+      CHAT_SESSIONS: steeredObjects(env.CHAT_SESSIONS, {
+        send:
+          (send) =>
+          async (...args) => {
+            await send(...args);
+            throw new Error("Lost acknowledgement");
+          },
+      }),
+    });
+    const submit = async () =>
+      await person.api.chats.submitSecret(id, callId, request.target, {
+        key: canary,
+      });
+    try {
+      await expect(submit()).rejects.toThrow(/.+/u);
+      await idle();
+      expect(provider.requests).toHaveLength(2);
+    } finally {
+      await restore();
+    }
+    await evictDurableObject(object);
+    await expect(submit()).resolves.toStrictEqual({ key: "…9999" });
+    await idle();
+    expect(provider.requests).toHaveLength(2);
+  }, 60_000);
+
   it.each(["send", "stageSecret", "settleSecret", "decline"])(
     "resumes the original decision after losing %s and restarting",
     async (failure) => {
@@ -274,6 +386,21 @@ describe("private credential requests", () => {
     },
     60_000
   );
+
+  it("keeps receipts out of recall analysis on the next ordinary turn", async () => {
+    const { owner, id, callId, idle, ask, provider } = await setup(
+      await signedInApi(idp, "user")
+    );
+    await owner.api.chats.submitSecret(id, callId, request.target, {
+      key: canary,
+    });
+    await idle();
+    await ask("Which boards can I open?");
+    const analysis = JSON.stringify(provider.analyses.at(-1)?.body);
+    expect(analysis).toContain("Connect sample");
+    expect(analysis).toContain("Which boards can I open?");
+    expect(analysis).not.toMatch(/secretRef|masks|9999/u);
+  }, 60_000);
 
   it("indexes and captures only the person’s words after a credential continuation", async () => {
     const { owner, id, callId, object, idle, messages } = await setup(
@@ -390,62 +517,95 @@ describe("private credential requests", () => {
     ).not.toContain(canary);
   }, 60_000);
 
-  it("hides help after outside reads and settles a decline without a credential", async () => {
-    const { owner, id, object, callId, messages, idle } = await setup(
-      await signedInApi(idp, "user")
-    );
-    const card = async () => {
-      const shown = await messages();
-      return shown.find(
-        (message) =>
-          message.role === "assistant" && message.secretRequest !== undefined
+  it.each(["live", "restarted"])(
+    "hides help after outside reads for a %s follower and settles a decline",
+    async (mode) => {
+      const { owner, id, object, callId, messages, idle } = await setup(
+        await signedInApi(idp, "user"),
+        {
+          ...says(""),
+          toolCalls: [
+            { id: "call_1", name: "requestSecret", arguments: request },
+            {
+              id: "call_2",
+              name: "requestSecret",
+              arguments: { ...request, target: "unknown-provider" },
+            },
+          ],
+        }
       );
-    };
-    await expect(card()).resolves.toMatchObject({
-      secretRequest: { helpUrl: request.helpUrl, readOutside: false },
-    });
-    const follower = await followedChat(object, owner.userId);
-    await vi.waitFor(() => {
-      expect(JSON.stringify(follower.messages())).toContain(request.helpUrl);
-    });
-    await evictDurableObject(object);
-    const run = await object.openCodeRun(
-      owner.userId,
-      crypto.randomUUID(),
-      testRunOpening
-    );
-    await object.noteOutsideText(owner.userId, run, [
-      { connectionId: "outside", told: "account" },
-    ]);
-    await object.endTurnRun(owner.userId, run, "completed");
-    await vi.waitFor(
-      () => {
-        const replaced = follower.frames
-          .flatMap((frame) => frame.replaced ?? [])
-          .findLast(
-            (m) =>
-              m.role === "assistant" && m.secretRequest?.readOutside === true
-          );
-        expect(replaced).toBeDefined();
-        expect(JSON.stringify(replaced)).not.toContain(request.helpUrl);
-      },
-      { timeout: 10_000 }
-    );
-    await expect(card()).resolves.toMatchObject({
-      secretRequest: { readOutside: true },
-    });
-    expect(JSON.stringify(await card())).not.toContain(request.helpUrl);
-    await owner.api.chats.declineSecret(id, callId, request.target);
-    await idle();
-    await expect(card()).resolves.toMatchObject({
-      secretRequest: { state: "declined" },
-    });
-    await expect(
-      outcome(
-        owner.api.chats.submitSecret(id, callId, request.target, {
-          key: canary,
+      await expect(messages()).resolves.toContainEqual(
+        expect.objectContaining({
+          role: "result",
+          callId: "call_2",
+          failed: true,
         })
-      )
-    ).resolves.toBe("agent.secret_not_found");
-  }, 60_000);
+      );
+      const card = async () => {
+        const shown = await messages();
+        return shown.find(
+          (message) =>
+            message.role === "assistant" && message.secretRequest !== undefined
+        );
+      };
+      const follower = await followedChat(object, owner.userId);
+      await vi.waitFor(() => {
+        expect(
+          follower
+            .messages()
+            .find(
+              (m) => m.role === "assistant" && m.secretRequest !== undefined
+            )
+        ).toMatchObject({
+          secretRequest: {
+            callId: "call_1",
+            helpUrl: request.helpUrl,
+            readOutside: false,
+          },
+        });
+      });
+      if (mode === "restarted") {
+        await evictDurableObject(object);
+      }
+      const run = await object.openCodeRun(
+        owner.userId,
+        crypto.randomUUID(),
+        testRunOpening
+      );
+      await object.noteOutsideText(owner.userId, run, [
+        { connectionId: "outside", told: "account" },
+      ]);
+      await object.endTurnRun(owner.userId, run, "completed");
+      await vi.waitFor(
+        () => {
+          const replaced = follower.frames
+            .flatMap((frame) => frame.replaced ?? [])
+            .findLast(
+              (m) =>
+                m.role === "assistant" && m.secretRequest?.readOutside === true
+            );
+          expect(replaced).toBeDefined();
+          expect(JSON.stringify(replaced)).not.toContain(request.helpUrl);
+        },
+        { timeout: 10_000 }
+      );
+      await expect(card()).resolves.toMatchObject({
+        secretRequest: { readOutside: true },
+      });
+      expect(JSON.stringify(await card())).not.toContain(request.helpUrl);
+      await owner.api.chats.declineSecret(id, callId, request.target);
+      await idle();
+      await expect(card()).resolves.toMatchObject({
+        secretRequest: { state: "declined" },
+      });
+      await expect(
+        outcome(
+          owner.api.chats.submitSecret(id, callId, request.target, {
+            key: canary,
+          })
+        )
+      ).resolves.toBe("agent.secret_not_found");
+    },
+    60_000
+  );
 });

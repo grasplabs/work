@@ -2370,6 +2370,17 @@ export class ChatHarness {
     return newest === undefined ? { settled } : { settled, newest };
   }
 
+  /** A question pi already accepted, even if its caller lost the reply. */
+  async submissionFor(
+    requestId: string
+  ): Promise<SubmissionRecord | undefined> {
+    return await this.#conversation.commit(
+      async (tx) =>
+        await tx.submissionByRequest(this.#conversation.id, requestId),
+      context
+    );
+  }
+
   /**
    * Turn `request`'s question in pi: submitted once (`#submit`), and found
    * by the turn's ID when it is asked again. A turn refused before its
@@ -2379,11 +2390,7 @@ export class ChatHarness {
     request: TurnRequest,
     admitted?: AdmittedSession
   ): Promise<Submission> {
-    const placed = await this.#conversation.commit(
-      async (tx) =>
-        await tx.submissionByRequest(this.#conversation.id, request.turnId),
-      context
-    );
+    const placed = await this.submissionFor(request.turnId);
     try {
       const submission =
         placed === undefined
@@ -2810,7 +2817,8 @@ export class ChatHarness {
     const { withheld } = await this.#setUpGuard(request.scope);
     await this.#withholdNow(withheld);
     const turn = this.#codeTurn(request);
-    const { messages } = await this.#conversation.context(context);
+    const { messages, entries, contributions } =
+      await this.#conversation.context(context);
     const settingUp = this.#setUp(request, turn, messages, admitted);
     this.#answering = lastWordsOf(messages);
     // At least once: should the object reset before the submit below, the
@@ -2822,7 +2830,17 @@ export class ChatHarness {
       settingUp,
       continues || isSecretAnswer(request.question.key)
         ? undefined
-        : this.#recall(turn, request, messages),
+        : this.#recall(
+            turn,
+            request,
+            // Only pi's main conversation needs the credential receipt.
+            // Filter while the entry keys still accompany the edited context.
+            entries.flatMap(({ kind, data }, index) =>
+              kind === questionKind && isSecretAnswer(questionDataOf(data).key)
+                ? []
+                : (contributions[index] ?? [])
+            )
+          ),
     ]);
     try {
       // A continue is pi's own: a run on the context as it is, answering
@@ -3218,11 +3236,7 @@ export class ChatHarness {
   ): Promise<boolean> {
     const requestId = `${queuedRequestPrefix(turnId)}${question.id}`;
     // Sent again, as a call that broke on its way back is: taken once.
-    const known = await this.#conversation.commit(
-      async (tx) =>
-        await tx.submissionByRequest(this.#conversation.id, requestId),
-      context
-    );
+    const known = await this.submissionFor(requestId);
     if (known !== undefined) {
       return true;
     }

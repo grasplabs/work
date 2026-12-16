@@ -336,7 +336,7 @@ export class ChatSession extends ConversationObject {
 
   readonly #replaced = new Map<number, number>();
   #cardsThrough: number | undefined;
-  #cards = new Map<number, boolean>();
+  #cards = new Map<number, string>();
   #warned = false;
 
   /** How many times a message read otherwise in this object's life (`#replaced`). */
@@ -628,14 +628,25 @@ export class ChatSession extends ConversationObject {
       if (action !== "saved") {
         throw missingSecret();
       }
-      const saved = await this.ownEnv.CONNECT.sealedChatSecret({
-        userId: personId,
-        chatId: this.conversation.ref().chatId,
-        callId,
-        target,
-      });
+      let saved;
+      try {
+        saved = await this.ownEnv.CONNECT.sealedChatSecret({
+          userId: personId,
+          chatId: this.conversation.ref().chatId,
+          callId,
+          target,
+        });
+      } catch {
+        throw agentErrors.create("agent.secret_failed");
+      }
       if (!saved) {
-        throw missingSecret();
+        // A crash before sealing or an expired receipt leaves just the
+        // reservation. Retry under it. Connect serializes competing seals.
+        this.#requireReservation(callId, id);
+        if (this.#pending(callId)) {
+          throw missingSecret();
+        }
+        return { id, fields: parsed.data.fields };
       }
       return {
         pending: this.#stage(callId, id, {
@@ -657,18 +668,22 @@ export class ChatSession extends ConversationObject {
     return value === undefined ? undefined : continuation.parse(value);
   }
 
-  #stage(
-    callId: string,
-    id: number,
-    answer: Continuation["answer"]
-  ): Continuation {
+  #requireReservation(callId: string, id: number): void {
     if (
       this.conversation.transcript.secretMessageId(callId) !== id ||
       !this.#taken.taken("requestSecret", callId) ||
       this.ctx.storage.kv.get(answeredSecret(callId)) !== undefined
     ) {
-      throw agentErrors.create("agent.secret_not_found");
+      throw missingSecret();
     }
+  }
+
+  #stage(
+    callId: string,
+    id: number,
+    answer: Continuation["answer"]
+  ): Continuation {
+    this.#requireReservation(callId, id);
     const prior = this.#pending(callId);
     if (prior) {
       return prior;
@@ -739,6 +754,13 @@ export class ChatSession extends ConversationObject {
     callId: string
   ): Promise<void> {
     await this.conversation.ownChat(personId);
+    if (
+      tool === "requestSecret" &&
+      (this.#pending(callId) ||
+        this.ctx.storage.kv.get(answeredSecret(callId)) !== undefined)
+    ) {
+      return;
+    }
     this.#taken.release(tool, callId);
   }
 
@@ -1091,10 +1113,10 @@ export class ChatSession extends ConversationObject {
     }
     this.#cardsThrough = through;
     const cards = this.conversation.transcript.secretCards();
-    for (const [id, accepted] of cards) {
+    for (const [id, state] of cards) {
       if (
-        this.#cards.get(id) !== accepted ||
-        (accepted && this.#warned !== outside)
+        this.#cards.get(id) !== state ||
+        (state !== "" && this.#warned !== outside)
       ) {
         this.#replacedSeq += 1;
         this.#replaced.set(id, this.#replacedSeq);

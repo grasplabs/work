@@ -96,6 +96,17 @@ export const sealChatSecret = async (
         },
       ],
       [
+        // An expired receipt must not block a retry until the next purge.
+        drizzle(env.DB)
+          .delete(chatSecrets)
+          .where(
+            and(
+              eq(chatSecrets.userId, userId),
+              eq(chatSecrets.chatId, chatId),
+              eq(chatSecrets.callId, callId),
+              lte(chatSecrets.expiresAt, createdAt)
+            )
+          ),
         drizzle(env.DB)
           .insert(chatSecrets)
           .values({
@@ -147,18 +158,21 @@ export const redeemChatSecret = async (
     if (!row) {
       throw invalid();
     }
-    const opened = await vault.open(row.sealed, aad(binding));
-    // Keep the unique call reservation until expiry, without its ciphertext.
-    await drizzle(env.DB)
-      .update(chatSecrets)
-      .set({ sealed: "" })
-      .where(
-        and(
-          eq(chatSecrets.id, binding.secretRef),
-          eq(chatSecrets.status, "redeemed")
-        )
-      );
-    return sealChatSecretSchema.shape.values.parse(JSON.parse(opened));
+    try {
+      const opened = await vault.open(row.sealed, aad(binding));
+      return sealChatSecretSchema.shape.values.parse(JSON.parse(opened));
+    } finally {
+      // Keep the unique call reservation until expiry, without its ciphertext.
+      await drizzle(env.DB)
+        .update(chatSecrets)
+        .set({ sealed: "" })
+        .where(
+          and(
+            eq(chatSecrets.id, binding.secretRef),
+            eq(chatSecrets.status, "redeemed")
+          )
+        );
+    }
   } catch {
     throw invalid();
   }

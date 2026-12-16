@@ -1039,7 +1039,13 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             values,
           });
         } catch {
-          saved = await this.#env.CONNECT.sealedChatSecret(binding);
+          try {
+            saved = await this.#env.CONNECT.sealedChatSecret(binding);
+          } catch {
+            // A lost seal reply is safe to retry. Connect admits one seal per call.
+            await session.releaseCall(person.userId, "requestSecret", callId);
+            throw agentErrors.create("agent.secret_failed");
+          }
           if (!saved) {
             await session.releaseCall(person.userId, "requestSecret", callId);
             if (!sealChatSecretSchema.shape.values.safeParse(values).success) {

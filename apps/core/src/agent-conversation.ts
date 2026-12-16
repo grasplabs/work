@@ -53,7 +53,11 @@ import { audienceOf } from "./chat-audiences.ts";
 import { ChatCodeRuns } from "./chat-code-runs.ts";
 import type { CodeRunOpening, MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
-import { piTablePrefix } from "./chat-entries.ts";
+import {
+  isSecretAnswer,
+  piTablePrefix,
+  secretAnswerPrefix,
+} from "./chat-entries.ts";
 import { isBareGreeting, isBareGreetingTurn } from "./chat-greetings.ts";
 import type {
   ChatHarness,
@@ -2764,6 +2768,27 @@ export class AgentConversation {
     ended: TurnEnded
   ): Promise<void> {
     const started = Promise.withResolvers<boolean>();
+    if (as.key !== undefined && isSecretAnswer(as.key)) {
+      // Workspace may have lost the acknowledgement. Give this decision
+      // its own stable pi request ID, even across a restart. Never queue
+      // a replay into a live turn under a different request ID.
+      const turnId = as.key.slice(secretAnswerPrefix.length);
+      const accepted = await this.work(
+        async (harness) => (await harness.submissionFor(turnId)) !== undefined
+      );
+      if (!accepted) {
+        this.#begin(
+          chat,
+          listed,
+          question,
+          { turnId, key: as.key },
+          started,
+          ended
+        );
+        await started.promise;
+      }
+      return;
+    }
     const queued = await this.takeQuestion(chat, as, question, () => {
       this.#begin(
         chat,

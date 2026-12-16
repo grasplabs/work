@@ -45,9 +45,11 @@ const verified = async (
 export const noteCall: CallHook = (call, run) => {
   const verifiers = new Set<() => Promise<void>>();
   // No credential field (even one named clientId) may enter audit
-  // provenance or its repeat-view hash. Only run receives the arguments.
+  // provenance or its repeat-view hash. Only the chat and call IDs distinguish views.
   const recorded =
-    call.method === "submitSecret" ? { ...call, args: [] } : call;
+    call.method === "submitSecret"
+      ? { ...call, args: call.args.slice(0, 2) }
+      : call;
   return calls.run({ call: recorded, verifiers }, () => {
     const answer = run();
     // A call that read no session (signed out, `ping`) answers as it is.
