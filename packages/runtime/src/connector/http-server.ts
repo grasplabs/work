@@ -46,7 +46,6 @@ const readTool = (
     ...(action.resource === null ? {} : { resource: action.resource }),
     ...(plan.idField === undefined ? {} : { idField: plan.idField }),
     ...(action.answersItem ? { answersItem: true } : {}),
-    ...(action.answersFile ? { answersFile: true } : {}),
     ...(action.mail === undefined ? {} : { mail: true }),
     ...(action.paid ? { paid: true } : {}),
     handler: getFromPlan(route.host + route.path, plan),

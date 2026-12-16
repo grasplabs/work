@@ -107,7 +107,6 @@ export default defineConnector({
       url: `https://${host}/v1/me`,
       id: "/account/id",
       name: "/account/name",
-      email: "/account/email",
     },
   }),
   tools: [list, get],
@@ -180,13 +179,7 @@ Keep the registered names when editing a published connector. Existing grants, w
 | Event `poll({ args, cursor }, api)` | `handler({ api, cursor }, args)` |
 | Sync `read({ args, checkpoint, mode }, api)` | `handler({ api, checkpoint, mode }, args)` |
 
-For release connectors, save the previous release's `apps/connect/dist/connectors.js` outside the build directory. From the repository root, compare the new build against that file before publishing:
-
-```sh
-node apps/connect/build.ts --against /path/to/previous/connectors.js
-```
-
-The check flags removed connectors and native tools, changes to provider identity, MCP configuration, sign-in (including address lookups), hosts or existing event and sync definitions, and differences in tool schemas, routes, reach, resource binding or recovery. It allows new tools and ignores tool descriptions and executor changes. Review per-tool OAuth scopes separately. The manifest records connector scopes only. Review flagged differences with the Apps and workflows that use the tool. A schema difference can be compatible, and a matching schema cannot prove that a handler still behaves the same way.
+Before publishing, check the operations that existing Apps and workflows use. Keep the same argument and result shapes, routes, resource bindings and access requirements. Review OAuth scopes and vendor behavior separately. Matching schemas alone cannot establish compatibility.
 
 [Regenerate OpenAPI tools](#generating-tools-from-openapi) from the pinned spec with the same options. For a client draft, replace only `tools.gen.ts` with that output and check the draft again. Creating another connector from the spec assigns a new ID. The generator uses `http.get` for direct reads it can express without changing validation or response handling. It keeps function handlers for other operations. Keep the existing signatures for write recovery (`find`), sign-in, place listings and content reads.
 
@@ -215,7 +208,7 @@ For direct `GET` reads with no custom logic, pass `http.get(...)` as `handler` a
 - **Exact output:** `handler: http.get("/contacts/{id}")` with `returns: Contact` fetches the route (binding `{id}` from `args`), drops unknown vendor fields, and validates the response against `returns`.
 - **Paged list:** `handler: http.get("/customers/{customer}/contacts", { query: ["cursor"], items: "data", next: "next_cursor" })` with `returns: page(Contact)` forwards the named query args and maps the vendor's envelope fields into `{ items, next }` (requires `page(...)` with distinct `items` and `next` field names).
 
-Declarative handlers support direct `GET` reads only — no writes, no redirects, no custom headers, no multi-request orchestration, and no arbitrary response transforms. Bind every argument to a path parameter or a query field. A resource identifier must match the value authorized for the call exactly. Avoid transformations such as `trim()` on that argument. Path parameters take required strings or numbers. Use `v.string().segment()` for a path segment. Query fields take strings, numbers, booleans or arrays of those types. For enum or literal arguments, use a function handler.
+Use a function handler for file responses (`answersFile`). Declarative handlers support direct `GET` reads only — no writes, no redirects, no custom headers, no multi-request orchestration, and no arbitrary response transforms. Bind every argument to a path parameter or a query field. A resource identifier must match the value authorized for the call exactly. Avoid transformations such as `trim()` on that argument. Path parameters take required strings or numbers. Use `v.string().segment()` for a path segment. Query fields take strings, numbers, booleans or arrays of those types. For enum or literal arguments, use a function handler.
 
 ### Function handlers
 

@@ -9,11 +9,7 @@ import type { Api, QueryValue } from "./api.ts";
 import type { ActionManifest } from "./manifest.ts";
 import { pageIn } from "./names.ts";
 import { pathParameters } from "./protocol.ts";
-import {
-  answersFileShape,
-  isResourceField,
-  toolContractOf,
-} from "./tool-contract.ts";
+import { isResourceField, toolContractOf } from "./tool-contract.ts";
 
 type Options = { query?: readonly string[] } & (
   | { items: string; next: string }
@@ -241,8 +237,8 @@ export const httpProblem = (action: ActionManifest): string | undefined => {
     if (!validResource(action)) {
       return "A GET resource must be a string argument";
     }
-    if (action.answersFile && !answersFileShape(input.fields.as, output)) {
-      return "A GET returning a file needs the SDK file arguments and result";
+    if (action.answersFile) {
+      return "File responses require a function handler";
     }
     if (
       !httpRead(

@@ -328,8 +328,13 @@ export type ToolDeclaration<
   | HandledTool<Args, Returns, Routes>
   | (Omit<
       ReadTool<Args, Returns, Routes>,
-      "handler" | "routes" | "redirects"
-    > & { handler: HttpGet; routes?: never; redirects?: never });
+      "handler" | "routes" | "redirects" | "answersFile"
+    > & {
+      handler: HttpGet;
+      routes?: never;
+      redirects?: never;
+      answersFile?: never;
+    });
 
 /** A tool, as `tool` declares it and `defineConnector` takes it. */
 export interface ConnectorTool<ReadOnly extends boolean = boolean> {
@@ -1311,6 +1316,9 @@ export const tool = <
 >(
   input: ToolDeclaration<Args, Returns, Routes> & { readOnly: ReadOnly }
 ): ConnectorTool<ReadOnly> => {
+  if (!isHandled(input) && input.answersFile !== undefined) {
+    throw new Error("File responses require a function handler");
+  }
   if (
     !isHandled(input) &&
     (input.routes !== undefined ||

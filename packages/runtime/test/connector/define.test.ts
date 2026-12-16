@@ -427,6 +427,11 @@ describe("registered GETs", () => {
     } as const;
     // @ts-expect-error The same conflict must also be refused for untyped callers.
     expect(() => tool(mixed)).toThrow("declares its own route");
+    const file = { ...options, handler: request, answersFile: true } as const;
+    // @ts-expect-error File conversion belongs in a function handler.
+    expect(() => tool(file)).toThrow(
+      "File responses require a function handler"
+    );
     expect(() =>
       defineConnector({
         ...base,
