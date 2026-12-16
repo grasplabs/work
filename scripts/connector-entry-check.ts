@@ -14,15 +14,10 @@
  * header of its own, as `Name: value`.
  */
 import { Resolver } from "node:dns/promises";
-import { existsSync, readdirSync } from "node:fs";
-import path from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
 
-import {
-  connectorManifestSchema,
-  mcpManifestSchema,
-} from "@grasp-os/runtime/connector";
+import { mcpManifestSchema } from "@grasp-os/runtime/connector";
 import { connectorKeyHeaderSchema } from "@grasp-os/shared/connect";
 import type { ToolClass } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
@@ -44,6 +39,7 @@ import type { SignIn } from "../apps/connect/src/mcp-discovery.ts";
 import { McpError, modernMcpServer } from "../apps/connect/src/mcp.ts";
 import type { ListedServerTool } from "../apps/connect/src/mcp.ts";
 import { readCapped } from "../apps/connect/src/oauth-client.ts";
+import { vendorServers } from "../apps/connect/vendor-servers.ts";
 import {
   classByRules,
   isDispatchKey,
@@ -936,25 +932,8 @@ export const checkServer = async (
 };
 
 /** The release's connectors that serve a vendor's MCP server, by name. */
-const builtIns = async (): Promise<Server[]> => {
-  const folder = path.join(import.meta.dirname, "../packages/connectors");
-  const manifests = await Promise.all(
-    readdirSync(folder)
-      .toSorted()
-      .map((name) => path.join(folder, name, "src/index.ts"))
-      .filter((entry) => existsSync(entry))
-      .map(async (entry) => {
-        const module: unknown = await import(entry);
-        const connector = isRecord(module) ? module.default : undefined;
-        return connectorManifestSchema.parse(
-          isRecord(connector) ? connector.manifest : undefined
-        );
-      })
-  );
-  return manifests.flatMap(({ title, mcp }) =>
-    mcp === undefined ? [] : [{ name: title, url: mcp.url }]
-  );
-};
+const builtIns = (): Server[] =>
+  vendorServers.map(({ title, mcp }) => ({ name: title, url: mcp.url }));
 
 /** The credential in the environment `env`; its value is in no error. */
 export const credentialIn = (
@@ -1035,9 +1014,7 @@ const main = async (): Promise<void> => {
     );
   }
   const servers: Server[] =
-    positionals.length === 0
-      ? await builtIns()
-      : positionals.map((url) => ({ url }));
+    positionals.length === 0 ? builtIns() : positionals.map((url) => ({ url }));
   for (const server of servers) {
     // oxlint-disable-next-line no-await-in-loop -- one server after another (`checkServer`)
     const block = await checkServer(server, internet, credential);

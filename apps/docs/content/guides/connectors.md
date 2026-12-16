@@ -17,7 +17,7 @@ Try these in order:
 2. **A connector generated from its OpenAPI spec.** Grasp's generator makes one tool per operation from the vendor's spec. See [Tools from an OpenAPI spec](#tools-from-an-openapi-spec).
 3. **Tools written by hand** with `tool()`, as the rest of this guide shows.
 
-The second and third are code in Grasp's repository, under `packages/connectors/`, and reach a deployment with a Grasp release. Their tools mirror the vendor's API: one tool per operation, named after it (see [The mirror rule](#the-mirror-rule)).
+The second and third are code in Grasp's repository, each a package under `packages/connectors/`, and reach a deployment with a Grasp release. Their tools mirror the vendor's API: one tool per operation, named after it (see [The mirror rule](#the-mirror-rule)).
 
 ## What a connector may do
 
@@ -699,6 +699,23 @@ node scripts/connector-entry-check.ts https://mcp.tracker.example/mcp
 It reports how the server signs in and which `registration` that comes to, without registering a client or signing in. With the server's credential in the environment (`MCP_CHECK_TOKEN`, or `MCP_CHECK_HEADER` as `Name: value`), it also lists each tool with the class Grasp's rules give it.
 
 An MCP server an admin adds by its URL in Connectors becomes this same one-line connector, without `catalog`: Grasp generates it from the URL and the name the admin typed, builds it, and keeps that as the connector's version. The catalog lists it by its name alone.
+
+A connector of Grasp's release that only serves its vendor's MCP server is no package of its own: it is one entry in the list in `apps/connect/vendor-servers.ts`, which holds exactly what `defineConnector` takes above, and connect's build makes the connector from it. `catalog` is required there:
+
+```ts vendor-servers.ts
+import type { ConnectorDeclaration } from "@grasp-os/sdk/connector";
+
+export const vendorServers: readonly ConnectorDeclaration[] = [
+  {
+    name: "tracker",
+    title: "Tracker",
+    catalog: { group: "Projects and tasks", categories: ["Issue tracking"] },
+    mcp: { url: "https://mcp.tracker.example/mcp", registration: "dcr" },
+  },
+];
+```
+
+The entries are in the order the catalog shows them, by name. An entry's `name` is the connector's ID, which its connections are kept by, so it never changes. Each entry also needs its tagline, keyed by that name, in `apps/web/src/connections/descriptions.ts`, with its translations.
 
 ## Tools from an OpenAPI spec
 

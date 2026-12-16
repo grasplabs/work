@@ -184,8 +184,8 @@ describe(shortToolLabel, () => {
   });
 });
 
-// Every connector the release builds (connect bundles each package under
-// packages/connectors), with the tools it declares as connect lists them:
+// Every connector of the release that has tools of its own (each package
+// under packages/connectors), with the tools it declares as connect lists them:
 // its name and description, the description being what the chat's model
 // reads too.
 const builtIns = import.meta.glob<{

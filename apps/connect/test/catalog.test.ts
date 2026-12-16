@@ -1,6 +1,7 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { vendorServers } from "../vendor-servers.ts";
 import { outcome } from "./connect.ts";
 
 // The catalog: the native providers of this release, then its connectors
@@ -32,14 +33,7 @@ describe("the catalog", () => {
       ["native", "sample-login-host", "Sample login app on a host of its own"],
       // The tests' sample app whose sign-in pins a tenant is a suite too.
       ["native", "sample-tenant", "Sample tenant app"],
-      ["connector", "attio", "Attio"],
-      ["connector", "blitz", "Blitz API"],
-      ["connector", "canva", "Canva"],
-      ["connector", "granola", "Granola"],
-      ["connector", "lemlist", "lemlist"],
-      ["connector", "linear", "Linear"],
-      ["connector", "notion", "Notion"],
-      ["connector", "sentry", "Sentry"],
+      ...vendorServers.map(({ name, title }) => ["connector", name, title]),
       ["connector", "sample-tracker", "Sample tracker"],
       ["connector", "sample-chat", "Sample chat"],
       ["connector", "sample-notes", "Sample notes"],
@@ -87,14 +81,12 @@ describe("the catalog", () => {
       ["sample-cookie-expiry", undefined, "Other"],
       ["sample-login-host", undefined, "Other"],
       ["sample-tenant", undefined, "Other"],
-      ["attio", [], "CRM", ["CRM"]],
-      ["blitz", [], "CRM", ["Sales intelligence"]],
-      ["canva", [], "Design and media", ["Design"]],
-      ["granola", [], "Files and documents", ["Meeting notes"]],
-      ["lemlist", [], "CRM", ["Sales engagement"]],
-      ["linear", [], "Projects and tasks", ["Issue tracking"]],
-      ["notion", [], "Files and documents", ["Documents", "Wiki"]],
-      ["sentry", [], "Developer tools", ["Error monitoring"]],
+      ...vendorServers.map(({ name, catalog }) => [
+        name,
+        catalog.products ?? [],
+        catalog.group,
+        ...(catalog.categories === undefined ? [] : [catalog.categories]),
+      ]),
       // The tests' built-in that says nothing of how the catalog shows it.
       ["sample-tracker", undefined, "Other"],
       ["sample-chat", [], "Chat"],

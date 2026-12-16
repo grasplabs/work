@@ -7,6 +7,7 @@ import {
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { vendorServers } from "../../connect/vendor-servers.ts";
 import { requestGranted } from "./apps.ts";
 import { consentCode, tokensFor } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
@@ -600,46 +601,11 @@ describe("the catalog", () => {
         group: "Other",
         auth: "key",
       },
-      {
-        entry: "connector:attio",
-        group: "CRM",
+      ...vendorServers.map(({ name, catalog }) => ({
+        entry: `connector:${name}`,
+        group: catalog.group,
         auth: "managed",
-      },
-      {
-        entry: "connector:blitz",
-        group: "CRM",
-        auth: "managed",
-      },
-      {
-        entry: "connector:canva",
-        group: "Design and media",
-        auth: "managed",
-      },
-      {
-        entry: "connector:granola",
-        group: "Files and documents",
-        auth: "managed",
-      },
-      {
-        entry: "connector:lemlist",
-        group: "CRM",
-        auth: "managed",
-      },
-      {
-        entry: "connector:linear",
-        group: "Projects and tasks",
-        auth: "managed",
-      },
-      {
-        entry: "connector:notion",
-        group: "Files and documents",
-        auth: "managed",
-      },
-      {
-        entry: "connector:sentry",
-        group: "Developer tools",
-        auth: "managed",
-      },
+      })),
       {
         // Connect's sample built-in that signs in with Grasp's own app.
         entry: "connector:sample-notes",
@@ -838,14 +804,7 @@ describe("offering catalog entries", () => {
         "sample-key:true",
         "sample-host:true",
         "sample-login-host:true",
-        "attio:true",
-        "blitz:true",
-        "canva:true",
-        "granola:true",
-        "lemlist:true",
-        "linear:true",
-        "notion:true",
-        "sentry:true",
+        ...vendorServers.map(({ name }) => `${name}:true`),
         "sample-notes:true",
       ],
       ours: false,
@@ -857,14 +816,7 @@ describe("offering catalog entries", () => {
         "native:sample-key",
         "native:sample-host",
         "native:sample-login-host",
-        "connector:attio",
-        "connector:blitz",
-        "connector:canva",
-        "connector:granola",
-        "connector:lemlist",
-        "connector:linear",
-        "connector:notion",
-        "connector:sentry",
+        ...vendorServers.map(({ name }) => `connector:${name}`),
         "connector:sample-notes",
       ],
     });
@@ -964,14 +916,7 @@ describe("offering catalog entries", () => {
       "native:sample-key",
       "native:sample-host",
       "native:sample-login-host",
-      "connector:attio",
-      "connector:blitz",
-      "connector:canva",
-      "connector:granola",
-      "connector:lemlist",
-      "connector:linear",
-      "connector:notion",
-      "connector:sentry",
+      ...vendorServers.map(({ name }) => `connector:${name}`),
       "connector:sample-notes",
       `connector:${connector}`,
     ]);

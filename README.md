@@ -18,7 +18,7 @@ Built on Cloudflare Workers with TypeScript, React and Vite+.
 | `packages/runtime` | `@grasp-os/runtime`: the platform's runtime under the SDK |
 | `packages/app-kit` | `@grasp-os/app-kit`: the component kit for App pages: every component of the registry's default style, as its CLI installs them, in their neutral theme, with its own data table and form fields bound to the SDK, and the registry's Markdown for a model's answer |
 | `packages/compiler` | `@grasp-os/compiler`: builds App pages |
-| `packages/connectors/*` | Native connectors |
+| `packages/connectors/*` | Native connectors with tools of their own |
 | `packages/shared` | `@grasp-os/shared`: shared types and schemas |
 
 ## Contributing
