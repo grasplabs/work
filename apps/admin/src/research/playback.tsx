@@ -217,7 +217,7 @@ export class RecordingPlayback {
   #previousClip(index: number, mark: LineMark) {
     const previous = this.#session.clips[index - 1];
     // A long reply saved in the same batch can fill multiple clips.
-    // Follow it back while its onset still touches the loaded boundary.
+    // Check just before its onset too, allowing a pause between speakers.
     if (
       mark.end === undefined &&
       previous &&
@@ -231,9 +231,7 @@ export class RecordingPlayback {
       );
       if (reply) {
         const first = locate(this.#session, reply.at);
-        if (first.offset <= 1500) {
-          return this.#session.clips[first.index - 1];
-        }
+        return this.#session.clips[first.index - 1];
       }
     }
     return previous;

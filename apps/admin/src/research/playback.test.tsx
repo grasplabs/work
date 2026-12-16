@@ -722,38 +722,43 @@ describe("playing an interview's recording", () => {
     });
   });
 
-  it("finds the question before a long reply saved in the same batch", async () => {
-    browser();
-    const lab = research([], {
-      clips: [
-        wavBase64(2, [["stephen", 7800, 9000]]),
-        wavBase64(2, [["person", 0, 10_000]]),
-        wavBase64(2, [["person", 0, 10_000]]),
-        wavBase64(2, [["person", 0, 1600]]),
-      ],
-    });
-    const root = await show(
-      interview({ lineTimes: [start + 32_000, start + 32_000] }),
-      lab.ask
-    );
-    await press("Play from 0:27 for line 1");
-    await lab.answer();
-    await lab.answer();
-    await lab.answer();
-    await lab.answer();
-    expect(look(lab)).toMatchObject({
-      asked: [3, 2, 1, 0],
-      time: "0:07 / 0:36",
-      heard: "line-0",
-    });
-    await press("Play from 0:10 for line 2");
-    await lab.answer();
-    expect(look(lab).heard).toBe("line-1");
-    await act(async () => {
-      root.unmount();
-      await Promise.resolve();
-    });
-  });
+  it.each([0, 2000])(
+    "finds the question before a long reply starting %i ms into the next clip in the same batch",
+    async (onset) => {
+      browser();
+      const lab = research([], {
+        clips: [
+          wavBase64(2, [["stephen", 7800, 9000]]),
+          wavBase64(2, [["person", onset, 10_000]]),
+          wavBase64(2, [["person", 0, 10_000]]),
+          wavBase64(2, [["person", 0, 1600]]),
+        ],
+      });
+      const root = await show(
+        interview({ lineTimes: [start + 32_000, start + 32_000] }),
+        lab.ask
+      );
+      await press("Play from 0:27 for line 1");
+      await lab.answer();
+      await lab.answer();
+      await lab.answer();
+      await lab.answer();
+      expect(look(lab)).toMatchObject({
+        asked: [3, 2, 1, 0],
+        time: "0:07 / 0:36",
+        heard: "line-0",
+      });
+      await press(
+        onset === 0 ? "Play from 0:10 for line 2" : "Play from 0:12 for line 2"
+      );
+      await lab.answer();
+      expect(look(lab).heard).toBe("line-1");
+      await act(async () => {
+        root.unmount();
+        await Promise.resolve();
+      });
+    }
+  );
 
   it("waits for the next clip when a third line saved in the same batch follows the answer", async () => {
     browser();
