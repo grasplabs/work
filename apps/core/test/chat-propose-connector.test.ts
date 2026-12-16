@@ -212,6 +212,44 @@ describe("proposing custom MCPs and app connections from chat", slow, () => {
     });
   });
 
+  it("proposes a client ID the vendor issued as it is, for the card to ask the server where it goes before it is added", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const newUrl = "https://mcp.fabrikam-new.example/mcp";
+    const { stub, chat, ask } = await chatOf(
+      admin.userId,
+      toolStep("proposeAddMcp", {
+        name: "Fabrikam",
+        url: newUrl,
+        auth: { kind: "oauth", clientId: " grasp-client " },
+      }),
+      says("Review the card below.")
+    );
+
+    await ask(`Add Fabrikam MCP ${newUrl} with client ID grasp-client`);
+    const messages = await messagesOf(stub, chat.id, admin.userId);
+    const proposals = messages.flatMap((message) =>
+      message.role === "result" && message.connectorProposal !== undefined
+        ? [message.connectorProposal]
+        : []
+    );
+
+    expect({
+      proposals,
+      registered: await env.CONNECT.connectorAt(newUrl),
+    }).toStrictEqual({
+      // No host: the card has none to show until it asked the server.
+      proposals: [
+        {
+          kind: "add_mcp",
+          name: "Fabrikam",
+          url: newUrl,
+          auth: { kind: "oauth", clientId: "grasp-client" },
+        },
+      ],
+      registered: null,
+    });
+  });
+
   it("detects both built-in and already-added URL MCP servers as existing_mcp", async () => {
     const admin = await signedInApi(idp, "admin");
     // 1. Built-in MCP server URL (Linear)

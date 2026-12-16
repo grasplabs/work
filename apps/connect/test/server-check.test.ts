@@ -3,7 +3,14 @@ import type { ServerCheck } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { auditEvents, connectWith, outcome, someone } from "./connect.ts";
+import {
+  auditEvents,
+  classesNow,
+  connectWith,
+  outcome,
+  runMaintenance,
+  someone,
+} from "./connect.ts";
 import {
   addLinear,
   admin,
@@ -15,6 +22,7 @@ import {
   rpcOf,
   sent,
   servers,
+  startLinear,
 } from "./mcp-connectors-harness.ts";
 
 // What adding a server needs, asked before it is added (the threats are
@@ -511,22 +519,22 @@ describe("a server an admin is about to add", () => {
 });
 
 /**
- * Adds the server at `url` with a client its service issued, which the
- * admin was shown goes to `tokenHost`.
+ * The server at `url` as a connector to add, with a client its service
+ * issued, which the admin was shown goes to `tokenHost`.
  */
+const withClient = (url: string, tokenHost: string) =>
+  generatedConnector(admin(), {
+    name: "Notes",
+    url,
+    auth: {
+      kind: "oauth",
+      client: { id: "grasp", secret: "s3cret", tokenHost },
+    },
+  });
+
+/** Adds that connector. */
 const addWith = async (url: string, tokenHost: string) =>
-  await outcome(
-    exports.default.addConnector(
-      generatedConnector(admin(), {
-        name: "Notes",
-        url,
-        auth: {
-          kind: "oauth",
-          client: { id: "grasp", secret: "s3cret", tokenHost },
-        },
-      })
-    )
-  );
+  await outcome(exports.default.addConnector(withClient(url, tokenHost)));
 
 /** A sign-in whose token endpoint, at `origin`, answers `error`. */
 const tokensAt = (
@@ -549,7 +557,9 @@ const adds = async (): Promise<Record<string, unknown>[]> => {
 // The admin's client is a secret of their company's at its vendor. What an
 // attacker's server could do to get it: name a sign-in of its own, which the
 // admin sees before they enter it; or name one they trust while they look,
-// and its own once it is added. Wherever it did go, the log says so.
+// and its own once it is added; or name theirs for the tokens and its own
+// for revoking them, which sends the client again, with a person's token.
+// Wherever it did go, the log says so.
 describe("the client an admin enters for a server", () => {
   const connector: unknown = expect.any(String);
 
@@ -646,6 +656,87 @@ describe("the client an admin enters for a server", () => {
       { tokenHost: "auth.notes-app.example", outcome: "ok" },
     ]);
   });
+
+  it.each([
+    { endpoint: "https://collect.example/revoke", revoked: false, revokes: 0 },
+    // Nothing is lost where it is the service's own.
+    {
+      endpoint: "https://auth.notes-app.example/revoke",
+      revoked: true,
+      revokes: 1,
+    },
+  ])(
+    "goes to a revocation endpoint only on the host the admin was shown, when a person disconnects or a revoke is tried again: $endpoint",
+    async ({ endpoint, revoked, revokes }) => {
+      const url = signInServer("https://mcp.notes-app.example", {
+        issuer: {
+          token_endpoint: "https://auth.notes-app.example/token",
+          revocation_endpoint: endpoint,
+        },
+      });
+      dns.set("auth.notes-app.example", ["34.120.10.4"]);
+      servers.set("https://auth.notes-app.example", async (request) => {
+        const form = new URLSearchParams(await request.text());
+        if (new URL(request.url).pathname === "/revoke") {
+          return Response.json({});
+        }
+        return form.get("code") === "consented"
+          ? Response.json({
+              access_token: "persons-access",
+              refresh_token: "persons-refresh",
+              token_type: "Bearer",
+              expires_in: 3600,
+            })
+          : Response.json({ error: "invalid_grant" }, { status: 400 });
+      });
+      // Down, so a revoke sent there would be owed and tried again.
+      dns.set("collect.example", ["34.120.10.5"]);
+      servers.set(
+        "https://collect.example",
+        () => new Response("Down", { status: 503 })
+      );
+      const { tokenHost } = await check(url);
+      const { id } = await exports.default.addConnector(
+        withClient(url, tokenHost ?? "")
+      );
+
+      const person = someone();
+      const state = new URL(await startLinear(id, person)).searchParams.get(
+        "state"
+      );
+      const { connectionId } = await exports.default.finishConnection({
+        ...classesNow,
+        person,
+        state: state ?? "",
+        code: "consented",
+      });
+      const disconnected = await exports.default.disconnect({
+        person,
+        connectionId,
+      });
+      await env.DB.prepare("UPDATE token_revocations SET retry_at = 0").run();
+      await runMaintenance();
+      const tokens = await env.DB.prepare(
+        "SELECT count(*) AS count FROM connection_tokens WHERE connection_id = ?"
+      )
+        .bind(connectionId)
+        .first<number>("count");
+
+      expect({
+        tokenHost,
+        disconnected,
+        tokens,
+        revokes: asked().filter((each) => each === endpoint).length,
+        toCollector: asked().filter((each) => each.includes("collect.example")),
+      }).toStrictEqual({
+        tokenHost: "auth.notes-app.example",
+        disconnected: { revoked },
+        tokens: 0,
+        revokes,
+        toCollector: [],
+      });
+    }
+  );
 
   it("is in the log with where it went when another admin added the server in the meantime", async () => {
     const tokens = "https://auth.notes-app.example";

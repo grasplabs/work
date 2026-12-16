@@ -445,6 +445,30 @@ describe("adding a custom MCP", () => {
     expect(sent).toStrictEqual([]);
   });
 
+  it("asks for no client at a server that takes Grasp as it is, pasted over one that needed a client", async () => {
+    const { sent } = await opened({
+      check: { ...ready, signIn: "client" },
+      later: { ...ready, name: "Example", tokenHost: "auth.example.com" },
+    });
+    await type(field("Server URL"), url, "insertFromPaste");
+    await type(field("Client ID"), "grasp");
+    const other = "https://mcp.example.com/mcp";
+    await type(field("Server URL"), other, "insertFromPaste");
+    expect({
+      notes: notes(),
+      goesTo: goesTo(),
+      labels: labels(),
+    }).toStrictEqual({
+      notes: ["This server is ready to add"],
+      goesTo: undefined,
+      labels: ["Server URL", "Name"],
+    });
+    await press(button("Add MCP"));
+    expect(sent).toStrictEqual([
+      { name: "Example", url: other, auth: { kind: "oauth" } },
+    ]);
+  });
+
   it("asks the server again when it names another sign-in by the time it is added, and keeps nothing typed for the first", async () => {
     const changed = connectionErrors.create("connection.sign_in_changed");
     const { asked } = await opened({

@@ -289,6 +289,9 @@ export const connectorKeyHeaderSchema = z
     "A header connect sets itself"
   );
 
+/** The ID of a client a server's vendor issued for Grasp. */
+export const connectorClientIdSchema = z.string().min(1).max(512);
+
 /**
  * The client a server's vendor issued for Grasp, as an admin enters it,
  * and the host they were shown it goes to (`ServerCheck.tokenHost`).
@@ -296,7 +299,7 @@ export const connectorKeyHeaderSchema = z
  * time it is added.
  */
 const connectorClientSchema = z.strictObject({
-  id: z.string().min(1).max(512),
+  id: connectorClientIdSchema,
   secret: z.string().min(1).max(4096).optional(),
   tokenHost: z.string().min(1).max(connectorUrlMaxLength),
 });
@@ -1532,7 +1535,7 @@ export const chatConnectionProposalSchema = z.discriminatedUnion("kind", [
     auth: z.discriminatedUnion("kind", [
       z.strictObject({
         kind: z.literal("oauth"),
-        clientId: z.string().min(1).max(512).optional(),
+        clientId: connectorClientIdSchema.optional(),
       }),
       z.strictObject({
         kind: z.literal("header"),

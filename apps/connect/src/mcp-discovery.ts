@@ -56,7 +56,11 @@ import { readCapped } from "./oauth-client.ts";
 //   that names another one once the admin trusted that: the host they saw
 //   comes with the client, and adding sends and keeps nothing unless the
 //   sign-in discovered then is still there (mcp-connectors.ts
-//   `signInWith`).
+//   `signInWith`). A revocation endpoint gets the client too, with a
+//   person's token: one on another host than they saw is not kept.
+//   Accepted: the host is what is compared, so another path on the same
+//   host counts as the same sign-in service. Whoever runs the host
+//   answers for all of it, and a host is what an admin can judge.
 // - A name that is hostile text: it is kept only if it could be a
 //   connector's title (one line of at most 80 characters that all show),
 //   nothing else the server says is passed on, and the page shows it as

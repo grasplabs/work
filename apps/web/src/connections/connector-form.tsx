@@ -142,6 +142,10 @@ const asksForClient = (
   !signsInWithKey(typed, signIn) &&
   (signIn === "client" || signIn === "proposed");
 
+/** Whether `typed` holds a client, or a part of one. */
+const holdsClient = ({ clientId, clientSecret }: TypedConnector): boolean =>
+  clientId.trim() !== "" || clientSecret !== "";
+
 /**
  * Whether adding `typed` sends a client: one the server needs goes even
  * when it is empty, and a secret without its ID, to be refused rather than
@@ -151,10 +155,7 @@ const sendsClient = (
   typed: TypedConnector,
   signIn: SignIn | undefined
 ): boolean =>
-  asksForClient(typed, signIn) &&
-  (signIn === "client" ||
-    typed.clientId.trim() !== "" ||
-    typed.clientSecret !== "");
+  asksForClient(typed, signIn) && (signIn === "client" || holdsClient(typed));
 
 /**
  * What was typed, as core takes it, of the fields the form shows for
@@ -410,13 +411,20 @@ export const useConnectorForm = (
     let known: SignIn = answer.signIn;
     if (known === "registers" && refusedGrasp) {
       known = "client";
-    } else if (known === "registers" && sendsClient(connector, signIn)) {
+    } else if (
+      known === "registers" &&
+      connector.kind === "oauth" &&
+      holdsClient(connector)
+    ) {
       // A client proposed for a server that would take Grasp without one is
-      // still the one to add it with.
+      // still the one to add it with. Read from `connector` alone: what the
+      // form knew of its last address says nothing of this one.
       known = "proposed";
     }
     setTyped(next);
-    setFound(named ? found : next.name);
+    if (!named) {
+      setFound(next.name);
+    }
     setSignIn(known);
     setTokenHost(answer.tokenHost);
     return known === "registers" ? next : undefined;

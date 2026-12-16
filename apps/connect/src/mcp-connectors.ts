@@ -287,7 +287,9 @@ export const checkServer = async (
  * admin was told it goes: the server may name another one by now. Then it
  * is refused when the service turns it down, as nothing replaces it once
  * the connector is there. `refused` records either, with the host the
- * server names.
+ * server names. Revoking sends the client and a person's token too, so a
+ * revocation endpoint on any other host is not kept: their tokens are then
+ * only deleted here, as for a server that names none.
  */
 const signInWith = async (
   client: AddBuiltConnector["client"],
@@ -309,11 +311,18 @@ const signInWith = async (
     await refused("connection.sign_in_changed", tokenHost);
     throw connectionErrors.create("connection.sign_in_changed");
   }
+  const { revocationEndpoint } = signIn;
+  const revokesThere =
+    revocationEndpoint !== undefined &&
+    new URL(revocationEndpoint).host === tokenHost;
   const { id: clientId, secret } = client;
   const row = await signInRow(
     vault,
     id,
-    signIn,
+    {
+      ...signIn,
+      revocationEndpoint: revokesThere ? revocationEndpoint : undefined,
+    },
     origin,
     enteredClient({ id: clientId, secret })
   );

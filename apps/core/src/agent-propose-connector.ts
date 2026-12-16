@@ -6,6 +6,7 @@ import { mcpManifestSchema } from "@grasp-os/runtime/connector";
 import {
   addConnectorSchema,
   canConnect,
+  connectorClientIdSchema,
   connectorUrlMaxLength,
 } from "@grasp-os/shared/connect";
 import type {
@@ -29,7 +30,9 @@ import {
 // Proposing a custom MCP server or an app connection from Grasp's web chat:
 // - `proposeAddMcp` (admins only, checked both when tools are offered and on
 //   execution): validates the name, URL and sign-in method with the exact
-//   same schemas `ConnectionsRpc.addConnector` uses, checks whether connect
+//   same schemas `ConnectionsRpc.addConnector` uses, but a client ID by its
+//   own (only the card learns where a client goes, by asking the server, and
+//   sends it with that host), checks whether connect
 //   already serves that server (`connectorAt`), and returns verified card
 //   details. It registers nothing itself: the admin reviews the exact URL
 //   and sign-in method and clicks Add MCP on the card, which calls
@@ -167,7 +170,8 @@ const matchCatalogEntry = (
 
 /**
  * Core handler for proposing a custom MCP server by URL: checks admin role,
- * validates against `addConnectorSchema` and `mcpManifestSchema`, checks
+ * validates against `addConnectorSchema`, `connectorClientIdSchema` and
+ * `mcpManifestSchema`, checks
  * `env.CONNECT.connectorAt(url)`, and returns the verified card proposal
  * without registering anything.
  */
@@ -180,8 +184,8 @@ export const proposeAddMcp = async (
   if (member === null || !isAdmin(member.identity.role)) {
     throw roleErrors.create("role.forbidden");
   }
-  const trimmedClientId =
-    input.auth.kind === "oauth" ? input.auth.clientId?.trim() : undefined;
+  const typedClientId =
+    input.auth.kind === "oauth" ? (input.auth.clientId?.trim() ?? "") : "";
   const candidate = {
     name: input.name,
     url: input.url.trim(),
@@ -189,17 +193,23 @@ export const proposeAddMcp = async (
     auth:
       input.auth.kind === "header"
         ? { kind: "header" as const, header: input.auth.header.trim() }
-        : {
-            kind: "oauth" as const,
-            ...(trimmedClientId !== undefined && trimmedClientId !== ""
-              ? { client: { id: trimmedClientId } }
-              : {}),
-          },
+        : { kind: "oauth" as const },
   };
   const parsed = addConnectorSchema.safeParse(candidate);
   if (!parsed.success) {
     throw new Error(
       `proposeAddMcp refused: ${z.prettifyError(parsed.error)}\nCheck the name, URL (https:// origin and path only, no query/fragment/credentials) and header name.`
+    );
+  }
+  // Not in `candidate`: adding takes a client only with the host the admin
+  // was shown it goes to, which the card asks the server for.
+  const clientId =
+    typedClientId === ""
+      ? undefined
+      : connectorClientIdSchema.safeParse(typedClientId);
+  if (clientId?.success === false) {
+    throw new Error(
+      `proposeAddMcp refused: ${z.prettifyError(clientId.error)}\nCheck the client ID.`
     );
   }
   const fields = urlConnectorFields(sampleUrlConnectorId, parsed.data);
@@ -245,9 +255,7 @@ export const proposeAddMcp = async (
         ? { kind: "header", header: parsed.data.auth.header }
         : {
             kind: "oauth",
-            ...(parsed.data.auth.client === undefined
-              ? {}
-              : { clientId: parsed.data.auth.client.id }),
+            ...(clientId !== undefined && { clientId: clientId.data }),
           },
   };
   return {
