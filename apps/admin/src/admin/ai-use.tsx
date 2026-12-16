@@ -730,6 +730,16 @@ const ContractFigure = ({
       />
     );
   }
+  if (partial && spend > contract.aiIncluded) {
+    return (
+      <Stat
+        label="Contract allowance"
+        value="Over allowance"
+        variant="warning"
+        change={`Priced models alone exceed ${euros(contract.aiIncluded)} in ${formatMonth(month)}`}
+      />
+    );
+  }
   if (partial) {
     return (
       <MissingFigure
@@ -827,15 +837,15 @@ const Spend = ({
     ? "Previous estimate incomplete"
     : changeLineOf(inMonth.spend, beforeOf(usage, shown));
   const basis = partialTotal
-    ? "Only models with sample prices contribute to costs and shares. All tokens count. Earlier usage is approximate."
-    : "Estimates use sample prices. Earlier usage is approximate.";
+    ? "Sample prices cover some models only. All tokens count."
+    : "Estimates use sample prices.";
   return (
     <Part aria-labelledby="spend">
       <SectionHeader
         actions={choice}
         description={
           usage.counted
-            ? `${basis} The USD budget uses provider prices for organization requests.`
+            ? `${basis} Usage before tracking began is estimated from activity.`
             : "Sample prices estimate costs for interviews, participants and workflow runs. These cover different activities from the USD budget."
         }
         id="spend"

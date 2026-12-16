@@ -250,7 +250,7 @@ describe("an organization's AI use and hours", () => {
         "calculated from interviews, participants, and workflow runs"
       ),
       euros: has(
-        "Only models with sample prices contribute to costs and shares. All tokens count. Earlier usage is approximate. The USD budget uses provider prices for organization requests."
+        "Sample prices cover some models only. All tokens count. Usage before tracking began is estimated from activity."
       ),
       month: figure(monthName(snapshot.now)),
       // Core doesn't send the contract yet: not known, never unsigned.

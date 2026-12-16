@@ -525,6 +525,16 @@ describe("Home", () => {
       fetchPlatformSpend: null,
     });
     const rowOf = (id: string) => rowText(container, id);
+    const downLinks = container.querySelectorAll(
+      'main [aria-labelledby="home-organizations"] a[href="/organizations/down/monitoring"]'
+    );
+    expect(downLinks).toHaveLength(2);
+    const [tableLink, cardLink] = downLinks;
+    const description = cardLink?.getAttribute("aria-describedby");
+    expect(
+      container.querySelector(`[id="${description}"]`)?.textContent
+    ).toContain("Check Monitoring");
+    const downRow = tableLink?.closest("tr")?.textContent ?? "";
 
     expect({
       title: container.querySelector("main h1")?.textContent,
@@ -539,12 +549,12 @@ describe("Home", () => {
       talking: [
         "Interviews",
         "Day 4 of 14",
-        "30% knowledge · 80% target",
+        "30% knowledge (target 80%)",
         "No finished runs",
         "1–4 active last week",
       ].map((text) => rowOf("talking").includes(text)),
       down: ["Unreachable", "Workspace unavailable", "Check Monitoring"].map(
-        (text) => rowOf("down").includes(text)
+        (text) => downRow.includes(text)
       ),
       waiting: ["Provisioning", "Not deployed yet"].map((text) =>
         rowOf("waiting").includes(text)

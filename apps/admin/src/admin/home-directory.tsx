@@ -138,7 +138,7 @@ const unreadLines: Readonly<
 > = {
   older: "Older release",
   not_deployed: "Not deployed yet",
-  unreachable: "Workspace unavailable",
+  unreachable: "Check Monitoring",
 };
 
 /** How it stands: a toned dot and its word, over where it is within it. */
@@ -195,7 +195,7 @@ const Progressed = ({ row }: { row: Row }) => {
         />
         <span
           {...stylex.props(styles.quiet)}
-        >{`${known}% knowledge · ${threshold}% target`}</span>
+        >{`${known}% knowledge (target ${threshold}%)`}</span>
       </span>
     );
   }
@@ -219,7 +219,7 @@ const progressWords = (row: Row): string => {
   }
   const { known, threshold } = summary.onboarding;
   if (phaseOf(summary.onboarding) !== "live") {
-    return `${known}% knowledge · ${threshold}% target`;
+    return `${known}% knowledge (target ${threshold}%)`;
   }
   if (summary.activity === null) {
     return missingWords(row);
@@ -370,7 +370,7 @@ const columnsOf = (spend: SpendRead): DataColumn<Row>[] => [
     head: "Stage",
     cell: (row) =>
       row.entry.state === "unreachable" ? (
-        <Badge variant="outline">Unknown</Badge>
+        <Missing row={row} />
       ) : (
         <State row={row} />
       ),
@@ -426,9 +426,17 @@ const columnsOf = (spend: SpendRead): DataColumn<Row>[] => [
   },
 ];
 
-/** How a row and a card open their organization. */
+/** Monitoring can load independently when the workspace is unreachable. */
 const organizationLink = (row: Row, look: RowLook) => (
-  <Link {...look} params={{ clientId: row.id }} to="/organizations/$clientId" />
+  <Link
+    {...look}
+    params={{ clientId: row.id }}
+    to={
+      row.entry.state === "unreachable"
+        ? "/organizations/$clientId/monitoring"
+        : "/organizations/$clientId"
+    }
+  />
 );
 
 /** How it stands, under its name on a card. */
