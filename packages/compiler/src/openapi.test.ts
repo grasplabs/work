@@ -217,6 +217,10 @@ const free = (schema: unknown) => ({
   },
 });
 
+/** A page's `next`, in a number or text. */
+const nextAs = (number: boolean) =>
+  (number ? v.number().integer() : v.string()).nullable().descriptor;
+
 const queryParameter = (name: string, description?: string) => ({
   name,
   in: "query",
@@ -544,7 +548,7 @@ describe("a spec as tools", () => {
       base: "/v2",
       auth: undefined,
       tools: [
-        ["machines.list /machines", "sheet", "json"],
+        ["machines.list /machines", { name: "sheet", number: false }, "json"],
         ["machines.get /machines/{id}", undefined, open],
         ["depots.list /depots", undefined, "object"],
       ],
@@ -567,6 +571,52 @@ describe("a spec as tools", () => {
     // of, and the page after one, as its lists count theirs.
     expect(statements(source)).toStrictEqual(
       sourceStatements.toSpliced(4, 1, "VariableDeclaration")
+    );
+  });
+
+  it("counts pages in text or a number, and in nothing that only names one or turns one on", async () => {
+    const schemas = {
+      text: { type: "string" },
+      whole: { type: "integer", minimum: 1 },
+      number: { type: "number" },
+      flag: { type: "boolean" },
+      choice: { type: "string", enum: ["first", "last"] },
+      several: { type: "array", items: { type: "integer" } },
+    };
+    const { source, spec } = await generateConnector(
+      specText(
+        Object.fromEntries(
+          Object.entries(schemas).map(([name, schema]) => [
+            `/${name}`,
+            {
+              get: {
+                parameters: [{ name: "sheet", in: "query", schema }],
+                responses: ok({ type: "object" }),
+              },
+            },
+          ])
+        )
+      ),
+      url,
+      { list: { items: "entries", page: "sheet" } }
+    );
+    expect(
+      spec.operations.map(({ path, page, returns, description }) => [
+        path,
+        page?.counted?.number,
+        returns.kind === "object" ? returns.fields.next : returns,
+        description.includes("give `next` as `sheet`"),
+      ])
+    ).toStrictEqual([
+      ["/text", false, nextAs(false), true],
+      ["/whole", true, nextAs(true), true],
+      ["/number", true, nextAs(true), true],
+      ["/flag", undefined, nextAs(false), false],
+      ["/choice", undefined, nextAs(false), false],
+      ["/several", undefined, nextAs(false), false],
+    ]);
+    expect(source).toContain(
+      'import { countedPage, page, tool, v } from "@grasp-os/sdk/connector";'
     );
   });
 
@@ -1218,7 +1268,10 @@ describe("a hostile spec", () => {
       list: { items, page },
     });
     expect(
-      spec.operations.map(({ page: paged }) => [paged?.items, paged?.counted])
+      spec.operations.map(({ page: paged }) => [
+        paged?.items,
+        paged?.counted?.name,
+      ])
     ).toStrictEqual([[[items], page]]);
     // One more than any source's: the page after one, where they are counted.
     expect(statements(source)).toStrictEqual(

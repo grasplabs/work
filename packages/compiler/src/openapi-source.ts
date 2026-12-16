@@ -157,7 +157,8 @@ const handlerOf = (operation: SpecOperation, indent: string): string => {
     } else if (page.counted !== undefined) {
       // The last page is the one that holds nothing: how many items a full
       // one holds is the vendor's to change, so a short one says nothing.
-      next = `(answer${items} ?? []).length === 0 ? null : pageAfter(args${read(page.counted, false)})`;
+      const after = `pageAfter(args${read(page.counted.name, false)})`;
+      next = `(answer${items} ?? []).length === 0 ? null : ${page.counted.number ? after : `${after}?.toString() ?? null`}`;
     }
     return [
       `async (${takes}, api) => {`,
@@ -194,7 +195,8 @@ const toolOf = (
   const name = json(operation.name);
   let returns = "schema";
   if (operation.page !== undefined) {
-    returns = `page(items[${name}])`;
+    const counted = operation.page.counted?.number === true;
+    returns = `${counted ? "countedPage" : "page"}(items[${name}])`;
   } else if (operation.answer === undefined) {
     returns = "v.object({})";
   } else if (operation.wrapped) {
@@ -252,10 +254,11 @@ export interface GenerateOptions extends SpecReading {
 
 /** What a generated file says of the page after one, where lists count theirs. */
 const pageAfter = [
-  "/** The page after `page`, counted from 1; none after what isn't a page. */",
-  "const pageAfter = (page: unknown): string | null => {",
-  '  const at = page === undefined || page === "" ? 1 : Number(page);',
-  "  return Number.isSafeInteger(at) && at > 0 ? String(at + 1) : null;",
+  "/** The page after `page`, counted from 1, the first unless given; none after what isn't a page. */",
+  "const pageAfter = (page: unknown): number | null => {",
+  '  const given = String(page ?? "") || "1";',
+  "  const at = Number(given);",
+  "  return /^[1-9][0-9]*$/u.test(given) && at < Number.MAX_SAFE_INTEGER ? at + 1 : null;",
   "};",
   "",
 ];
@@ -277,7 +280,13 @@ const sourceOf = (
       ])
     )
   );
-  const imports = [...(pages.length > 0 ? ["page"] : []), "tool", "v"];
+  const numbered = pages.filter(({ page }) => page.counted?.number === true);
+  const imports = [
+    ...(numbered.length > 0 ? ["countedPage"] : []),
+    ...(pages.length > numbered.length ? ["page"] : []),
+    "tool",
+    "v",
+  ];
   const recorded = [
     `url: ${json(url)}`,
     `sha256: ${json(spec.sha256)}`,

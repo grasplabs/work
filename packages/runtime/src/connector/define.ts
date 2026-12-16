@@ -332,6 +332,10 @@ const methodOf = (route: string): string => route.split(" ", 1)[0] ?? "";
 export const page = <const Item extends AnySchema>(item: Item) =>
   v.object({ items: v.array(item), next: v.string().nullable() });
 
+/** As `page`, of a vendor that counts its pages in a number its list takes. */
+export const countedPage = <const Item extends AnySchema>(item: Item) =>
+  v.object({ items: v.array(item), next: v.number().integer().nullable() });
+
 /** How a person signs in to the vendor, as connect runs it. */
 export interface ConnectorAuth {
   readonly signIn: DistributiveOmit<SignInInput, "name">;

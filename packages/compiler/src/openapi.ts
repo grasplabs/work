@@ -110,8 +110,11 @@ interface SpecPage {
   readonly items: readonly string[];
   /** Keys from the answer to the cursor; undefined when it names none. */
   readonly next: readonly string[] | undefined;
-  /** The query parameter that counts the pages, from 1, if one does. */
-  readonly counted?: string;
+  /**
+   * The query parameter that counts the pages, from 1, if one does, and
+   * whether it is a number: `next` is then one, to be given as it.
+   */
+  readonly counted?: { readonly name: string; readonly number: boolean };
 }
 
 /** One operation, as the tool it becomes. */
@@ -661,8 +664,11 @@ const pageOf = (answer: ValueDescriptor): SpecPage | undefined => {
     : { item: only.item, items: [only.name], next };
 };
 
-/** `{ items, next }`: what every list answers, as `page(item)` declares it. */
-const pageDescriptor = (item: ValueDescriptor): ValueDescriptor => ({
+/**
+ * `{ items, next }`: what every list answers, as `page(item)` declares it,
+ * or `countedPage(item)` where its pages are counted in a number.
+ */
+const pageDescriptor = ({ item, counted }: SpecPage): ValueDescriptor => ({
   descriptorVersion: 1,
   nullable: false,
   presence: "required",
@@ -675,7 +681,10 @@ const pageDescriptor = (item: ValueDescriptor): ValueDescriptor => ({
       kind: "array",
       item,
     },
-    next: v.string().nullable().descriptor,
+    next: (counted?.number === true
+      ? v.number().integer()
+      : v.string()
+    ).nullable().descriptor,
   },
 });
 
@@ -737,7 +746,8 @@ const isOpen = (answer: ValueDescriptor): boolean =>
 const listedIn = (
   answer: ValueDescriptor,
   { items, page }: SpecList,
-  parameters: readonly SpecParameter[]
+  parameters: readonly SpecParameter[],
+  fields: Readonly<Record<string, Schema>>
 ): { answer: ValueDescriptor; page: SpecPage } | undefined => {
   const typed = isOpen(answer)
     ? built(() => v.object({ [items]: v.array(v.json()) }))?.descriptor
@@ -751,16 +761,23 @@ const listedIn = (
   if (typed === undefined || held?.kind !== "array") {
     return undefined;
   }
-  const counted = parameters.some(
+  // Only text or a number counts: a page that is a choice or a yes or no
+  // has none after it.
+  const counts = parameters.some(
     ({ name, in: where }) => where === "query" && name === page
-  );
+  )
+    ? fields[page ?? ""]?.descriptor.kind
+    : undefined;
   return {
     answer: typed,
     page: {
       item: held.item,
       items: [items],
       next: undefined,
-      ...(counted && { counted: page }),
+      ...(page !== undefined &&
+        (counts === "string" || counts === "number") && {
+          counted: { name: page, number: counts === "number" },
+        }),
     },
   };
 };
@@ -772,7 +789,10 @@ const listedIn = (
 const answeredBy = (
   operation: Node,
   collection: boolean,
-  parameters: readonly SpecParameter[],
+  {
+    parameters,
+    fields,
+  }: Pick<ReturnType<typeof parametersOf>, "parameters" | "fields">,
   listing: SpecList | undefined,
   reading: Reading
 ): Pick<SpecOperation, "answer" | "page" | "returns" | "wrapped"> => {
@@ -784,14 +804,14 @@ const answeredBy = (
   }
   const page = collection ? pageOf(answer) : undefined;
   if (page !== undefined) {
-    return { answer, page, returns: pageDescriptor(page.item), wrapped };
+    return { answer, page, returns: pageDescriptor(page), wrapped };
   }
   const listed =
     collection && listing !== undefined
-      ? listedIn(answer, listing, parameters)
+      ? listedIn(answer, listing, parameters, fields)
       : undefined;
   if (listed !== undefined) {
-    return { ...listed, returns: pageDescriptor(listed.page.item), wrapped };
+    return { ...listed, returns: pageDescriptor(listed.page), wrapped };
   }
   if (isOpen(answer)) {
     // A tool answers an object whose fields it names: the vendor's answer,
@@ -855,7 +875,7 @@ const candidateOf = (from: Source): Candidate => {
   const answered = answeredBy(
     operation,
     method === "GET" && segments.at(-1)?.kind === "literal",
-    parameters,
+    { parameters, fields },
     from.list,
     { ...request, mode: "response" }
   );
@@ -885,7 +905,7 @@ const candidateOf = (from: Source): Candidate => {
       description: descriptionOf(
         operation,
         `${method} ${from.key}`,
-        answered.page?.counted,
+        answered.page?.counted?.name,
         notes
       ),
       readOnly: method === "GET" || method === "HEAD",

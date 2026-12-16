@@ -137,7 +137,10 @@ export type MirrorProblem =
 
 const listShape = "A list answers page(item): { items, next }.";
 
-/** The item of `page(item)`, `{ items, next }` and nothing else, if it is one. */
+/**
+ * The item of `page(item)`, `{ items, next }` and nothing else, if it is
+ * one, or of `countedPage(item)`, whose `next` is a number.
+ */
 const pageItem = (answer: ValueDescriptor): ValueDescriptor | undefined => {
   if (answer.kind !== "object" || answer.nullable) {
     return undefined;
@@ -148,7 +151,7 @@ const pageItem = (answer: ValueDescriptor): ValueDescriptor | undefined => {
     items?.kind === "array" &&
     !items.nullable &&
     items.presence === "required" &&
-    next?.kind === "string" &&
+    (next?.kind === "string" || next?.kind === "number") &&
     next.nullable &&
     next.presence === "required";
   return page ? items.item : undefined;

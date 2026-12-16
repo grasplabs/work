@@ -11,6 +11,7 @@ export {
   attachments,
   auth,
   defineConnector,
+  countedPage,
   page,
   tool,
   toolContractOf,

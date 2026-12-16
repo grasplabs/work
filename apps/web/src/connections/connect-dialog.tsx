@@ -903,12 +903,14 @@ const NativeConnect = ({
             ...given,
             returnTo,
           }),
-        // The app refused what was typed, or a host doesn't fit: said so,
-        // and kept to be put right. Anything else clears every field.
+        // The app refused what was typed, a field can't be sent as it was
+        // typed, or a host doesn't fit: said so, and kept to be put right.
+        // Anything else clears every field.
         (error) => {
           const code = connectionErrors.codeOf(error);
           if (
             code !== "connection.provider_refused" &&
+            code !== "connection.field_invalid" &&
             code !== "connection.host_invalid"
           ) {
             setValues({});

@@ -10337,7 +10337,7 @@ msgstr "Grasp ne peut pas stocker de clés en toute sécurité pour le moment, l
 
 #: src/error-words.ts
 msgid "Grasp can't use one of the values you entered. Check each for spaces before or after it, line breaks and accented letters."
-msgstr "Grasp ne peut pas utiliser l’une des valeurs saisies. Vérifie qu’aucune n’a d’espace avant ou après, de saut de ligne ou de lettre accentuée."
+msgstr "Grasp ne peut pas utiliser l’une des valeurs saisies. Vérifiez qu’aucune n’a d’espace avant ou après, de saut de ligne ou de lettre accentuée."
 
 #: src/connections/connect-dialog.tsx
 msgid "Grasp can't use one of these addresses. Enter each as the line under its field says, without https:// or a path."

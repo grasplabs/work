@@ -96,7 +96,7 @@ const storedTokensSchema = z.union([
   }),
   // A sign-in's several fields, by name, as the person gave them.
   z.strictObject({
-    fields: z.record(z.string(), z.string()),
+    fields: z.record(z.string(), z.string().min(1)),
     companyNetwork: z.string().min(1).optional(),
     hosts: connectionHostsSchema,
   }),

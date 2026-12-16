@@ -78,6 +78,10 @@ paths:
   /v2/depots:
     get:
       summary: Lists the depots
+      parameters:
+        - name: sheet
+          in: query
+          schema: { type: integer }
       responses:
         "200":
           description: The depots

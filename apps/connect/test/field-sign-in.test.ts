@@ -61,7 +61,9 @@ const internet = fakeInternet((request, url) => {
     return json({ message: "Unauthorized" }, 401);
   }
   if (url.pathname === "/v2/depots") {
-    return json({ entries: [{ id: 11 }] });
+    return json({
+      entries: url.searchParams.get("sheet") === "3" ? [] : [{ id: 11 }],
+    });
   }
   if (url.pathname === "/v2/machines/1") {
     return json(machines[0]);
@@ -151,6 +153,8 @@ describe("a sign-in with fields sent in headers", () => {
       await list({ sheet: "3" }),
       await list({ sheet: "" }),
       await list({ sheet: "last" }),
+      await list({ sheet: "02" }),
+      await list({ sheet: "9007199254740991" }),
     ];
     const one = await outputOf(
       callTool(connection, "machines.get", { id: "1" })
@@ -163,6 +167,8 @@ describe("a sign-in with fields sent in headers", () => {
         // No page named is the first; none follows what isn't a page.
         { items: machines, next: "2" },
         { items: machines, next: null },
+        { items: machines, next: null },
+        { items: machines, next: null },
       ],
       one: { answer: machines[0] },
       sent: [
@@ -172,6 +178,8 @@ describe("a sign-in with fields sent in headers", () => {
         "machines?sheet=3",
         "machines?sheet=",
         "machines?sheet=last",
+        "machines?sheet=02",
+        "machines?sheet=9007199254740991",
         "machines/1",
       ].map((path) => ({
         request: `GET https://${host}/v2/${path}`,
@@ -179,6 +187,29 @@ describe("a sign-in with fields sent in headers", () => {
       })),
     });
   });
+
+  it.each([
+    ["machines.list", "text", "2", "3"],
+    ["depots.list", "a number", 2, 3],
+  ])(
+    "reads %s to its end, each page asked for with the next the one before answered, as %s",
+    async (tool, _as, ...counted) => {
+      const connection = await connect();
+      const answers = z.object({
+        next: z.union([z.string(), z.number(), z.null()]),
+      });
+      const nexts: unknown[] = [];
+      let input = {};
+      for (const _page of [1, 2, 3]) {
+        // oxlint-disable-next-line no-await-in-loop -- each page needs the one before
+        const answered = await outputOf(callTool(connection, tool, input));
+        const { next } = answers.parse(answered);
+        nexts.push(next);
+        input = { sheet: next };
+      }
+      expect(nexts).toStrictEqual([...counted, null]);
+    }
+  );
 
   it("has no tool for what its spec can change", async () => {
     const tools = await exports.default.catalogTools({

@@ -708,7 +708,7 @@ Where a spec can't be fetched, or leaves something out, say it:
 - `--file <path>`: the spec, already downloaded, for one published behind a sign-in. Nothing is fetched. The URL is still the address it is published at; its query, its fragment and a user name and password in it are never recorded, as they may be a key.
 - `--server <URL>`: the API's address, in place of the spec's servers. Its host may be a [template](#hosts-set-per-connection), such as `'https://{company}.acme-billing.test/v1'`, under the vendor's own name: a whole host (`{host}`) is refused. Where every path in the spec starts with the server's path, that path is taken as the base, and isn't in the tools' names.
 - `--list <property>`: where the API's answers hold a list, such as `entries`, when the spec gives an answer no shape or names no cursor in it. A GET on a collection whose answer has no shape, or has a list there, then answers a [page](#lists) of it.
-- `--page <parameter>`: with `--list`, the query parameter that counts pages from 1. `next` is then the number of the page after this one, until a page holds nothing. An argument that isn't a page number gets no `next`.
+- `--page <parameter>`: with `--list`, the query parameter that counts pages from 1. `next` is then the number of the page after this one, until a page holds nothing, as text or a number, whichever the parameter takes. An argument that isn't a page number gets no `next`, and a parameter that is neither text nor a number counts no pages.
 - `--scheme` with an HTTP scheme other than `bearer`, such as `basic` or one of the vendor's own: the spec can't say in full what goes in its header, so there is no `signIn`, and the connector declares its own, often [`auth.fields`](#sign-ins-with-several-fields).
 
 The generator keeps the spec beside the connector as it was fetched (`openapi.yaml` or `openapi.json`) and writes `tools.gen.ts`, which exports:
@@ -726,7 +726,7 @@ The generator skips an operation it can't type or name, or one Grasp never runs 
 
 ## Lists
 
-`page(Item)` is what a list answers, one page at a time: `{ items, next }`, where `next` is where the next page starts, or `null` after the last. `customers.contacts.list` above takes the next page's start as its `cursor` argument.
+`page(Item)` is what a list answers, one page at a time: `{ items, next }`, where `next` is where the next page starts, or `null` after the last. `customers.contacts.list` above takes the next page's start as its `cursor` argument. `next` is text; where the vendor counts its pages in a number, `countedPage(Item)` is the same with `next` a number, so it can be given back as it is.
 
 ## Recorded answers
 

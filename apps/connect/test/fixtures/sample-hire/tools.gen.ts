@@ -2,18 +2,19 @@
 // whose text hashes to `openapi.sha256`. Regeneration replaces this file:
 // change the connector in a file of its own.
 
-import { page, tool, v } from "@grasp-os/sdk/connector";
+import { countedPage, page, tool, v } from "@grasp-os/sdk/connector";
 
-export const openapi = { url: "https://docs.sample-hire.test/openapi.yaml", sha256: "768b92f957ba4fd66c81054d4304112ea7796b737cf230604a9083148b646463", scheme: "hireKey", server: "https://{company}.sample-hire.test/v2", list: {"items":"entries","page":"sheet"} } as const;
+export const openapi = { url: "https://docs.sample-hire.test/openapi.yaml", sha256: "545861c5e41d82b645bfef82ab7f5eb7f6de2f0d0f8dbe333e6df2b91f546a09", scheme: "hireKey", server: "https://{company}.sample-hire.test/v2", list: {"items":"entries","page":"sheet"} } as const;
 
 export const hosts = ["{company}.sample-hire.test"];
 
 export const base = "/v2";
 
-/** The page after `page`, counted from 1; none after what isn't a page. */
-const pageAfter = (page: unknown): string | null => {
-  const at = page === undefined || page === "" ? 1 : Number(page);
-  return Number.isSafeInteger(at) && at > 0 ? String(at + 1) : null;
+/** The page after `page`, counted from 1, the first unless given; none after what isn't a page. */
+const pageAfter = (page: unknown): number | null => {
+  const given = String(page ?? "") || "1";
+  const at = Number(given);
+  return /^[1-9][0-9]*$/u.test(given) && at < Number.MAX_SAFE_INTEGER ? at + 1 : null;
 };
 
 const items = {
@@ -56,7 +57,7 @@ export const tools = {
       returns: page(items["machines.list"]),
       handler: async (args, api) => {
         const answer = await api.get("/machines", { query: { sheet: args.sheet, rented_after: args.rented_after }, returns: schema });
-        return { items: answer.entries ?? [], next: (answer.entries ?? []).length === 0 ? null : pageAfter(args.sheet) };
+        return { items: answer.entries ?? [], next: (answer.entries ?? []).length === 0 ? null : pageAfter(args.sheet)?.toString() ?? null };
       },
     });
   },
@@ -77,15 +78,17 @@ export const tools = {
   get "depots.list"() {
     const schema = answers["depots.list"];
     return tool({
-      description: "Lists the depots",
+      description: "Lists the depots\nFor the next page, give `next` as `sheet`.",
       readOnly: true,
       reach: "company",
       routes: ["GET /depots"],
-      args: {},
-      returns: page(items["depots.list"]),
-      handler: async (_args, api) => {
-        const answer = await api.get("/depots", { returns: schema });
-        return { items: answer.entries ?? [], next: null };
+      args: {
+        sheet: v.number().integer().optional(),
+      },
+      returns: countedPage(items["depots.list"]),
+      handler: async (args, api) => {
+        const answer = await api.get("/depots", { query: { sheet: args.sheet }, returns: schema });
+        return { items: answer.entries ?? [], next: (answer.entries ?? []).length === 0 ? null : pageAfter(args.sheet) };
       },
     });
   },

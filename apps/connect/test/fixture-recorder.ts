@@ -201,7 +201,10 @@ const recordCase = async (
       return calls;
     }
     calls.push({ exchanges: captured.slice(from) });
-    if (cursor === undefined || typeof next !== "string") {
+    if (
+      cursor === undefined ||
+      (typeof next !== "string" && typeof next !== "number")
+    ) {
       break;
     }
     args = { ...fixture.args, [cursor]: next };
@@ -254,8 +257,12 @@ const withOutputs = async (
       );
     }
     withOutput.push({ exchanges, output });
-    if (cursor !== undefined && typeof output.next === "string") {
-      args = { ...fixture.args, [cursor]: output.next };
+    const { next } = output;
+    if (
+      cursor !== undefined &&
+      (typeof next === "string" || typeof next === "number")
+    ) {
+      args = { ...fixture.args, [cursor]: next };
     }
   }
   return withOutput;
