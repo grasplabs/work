@@ -11312,8 +11312,8 @@ msgid "I agree and want to continue"
 msgstr "Acepto y quiero continuar"
 
 #: src/interview/research.tsx
-msgid "I agree that Grasp may record both voices and use my interview audio to train and improve Stephen (required)"
-msgstr "Acepto que Grasp grabe las dos voces y use el audio de mi entrevista para entrenar y mejorar a Stephen (obligatorio)"
+msgid "I agree that Grasp will record both voices and may use my interview audio in the future to train and improve Stephen (required)"
+msgstr "Acepto que Grasp grabe ambas voces y pueda usar el audio de mi entrevista en el futuro para entrenar y mejorar a Stephen (obligatorio)"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."

@@ -942,7 +942,7 @@ describe("research that needs recording", () => {
       "Grasp stores recordings in the EU."
     );
     expect(document.body.textContent).toContain(
-      "record both voices and use my interview audio to train and improve Stephen (required)"
+      "I agree that Grasp will record both voices and may use my interview audio in the future to train and improve Stephen (required)"
     );
     const box = document.querySelector('[role="checkbox"]');
     expect({

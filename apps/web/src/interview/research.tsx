@@ -198,7 +198,7 @@ const AudioConsent = ({
         />
         <FieldContent>
           <FieldLabel>
-            {t`I agree that Grasp may record both voices and use my interview audio to train and improve Stephen (required)`}
+            {t`I agree that Grasp will record both voices and may use my interview audio in the future to train and improve Stephen (required)`}
           </FieldLabel>
           <FieldDescription>
             {t`Excludes the sound check and pauses. Muting stops your microphone, not Stephen’s voice. Only Grasp may use the audio for training.`}
