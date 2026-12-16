@@ -121,7 +121,12 @@ describe(AnswerLinks, () => {
     // No address on the page to follow past the question: a middle click,
     // or the browser's own "open link", has none.
     const addressed = document.querySelector("a[href]");
-    await press(button("the policy"));
+    const policy = button("the policy");
+    expect(
+      policy?.querySelector(':scope > [aria-hidden="true"]:first-child svg')
+    ).toBeTruthy();
+    expect(document.querySelector("img")).toBeNull();
+    await press(policy);
     const question = asked();
     await press(button("Cancel"));
     const afterCancel = [...opened];
