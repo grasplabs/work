@@ -8,6 +8,7 @@ import {
   agentRetentionDays,
   agentVersionInput,
   interviewChoiceSchema,
+  labNoticeFor,
   labInviteDays,
   researchMetricsSchema,
 } from "@grasp-os/shared/interview-lab";
@@ -1183,6 +1184,8 @@ export class InterviewLab extends DurableObject<Settings> {
   }
 
   #session(record: StudyInterview) {
+    const agreed = participating(record);
+    const recordingConsent = agreed && record.recordingConsent !== undefined;
     return {
       ...(record.awaitingChoice === false && { languageChosen: true }),
       ...(record.awaitingChoice === true && {
@@ -1192,7 +1195,7 @@ export class InterviewLab extends DurableObject<Settings> {
       }),
       locale: record.invite.locale,
       recordingRequired: requiresRecording(record) || withdrawn(record),
-      participating: participating(record),
+      participating: agreed,
       ...(needsVoiceConsent(record) &&
         !withdrawn(record) &&
         !profileErased(record, Date.now()) && {
@@ -1203,10 +1206,14 @@ export class InterviewLab extends DurableObject<Settings> {
               : ("resume" as const),
         }),
       recordingAvailable: this.env.RESEARCH_AUDIO !== undefined,
-      recordingConsent:
-        participating(record) && record.recordingConsent !== undefined,
+      recordingConsent,
       recorded: (record.recordedMs ?? 0) > 0,
       ...(this.#recordingFull(record) && { recordingFull: true }),
+      ...(recordingConsent &&
+        record.notice !==
+          labNoticeFor(record.personaVersion, "benchmarked") && {
+          separateAudioDeletion: true,
+        }),
       trainingAllowed: record.configuration?.trainingAllowed === true,
       expiresAt:
         record.state.consentAt === null
@@ -1545,10 +1552,14 @@ export class InterviewLab extends DurableObject<Settings> {
     // by starting an addition before the participant agrees.
     if (
       previous?.person === "completed" &&
-      state.progress?.person !== "completed" &&
-      needsVoiceConsent(record)
+      state.progress?.person !== "completed"
     ) {
-      throw interviewErrors.create("interview.notice_changed");
+      if (needsVoiceConsent(record)) {
+        throw interviewErrors.create("interview.notice_changed");
+      }
+      if (!this.#canUseVoice(record) || this.#recordingFull(record)) {
+        throw interviewErrors.create("interview.voice_not_started");
+      }
     }
     // A close can precede the last upload. Leave the version untouched so
     // the same save can succeed once the first clip is durable.

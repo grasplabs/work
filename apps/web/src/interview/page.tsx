@@ -1119,17 +1119,13 @@ const tookPartUntilStopped = (research: Research | null): boolean =>
  * whether they are in the conversation now, all of it counted.
  */
 const useHeldForRecording = (
-  progress: InterviewProgress,
+  pendingHold: ReturnType<typeof recordingHold>,
   deleting: boolean,
+  progress: InterviewProgress,
   inTalkUnheld: boolean
 ): { held: ReactNode; talking: boolean } => {
-  const research = useResearch();
-  const recording = research?.recording;
-  const status = useRecordingStatus();
-  const hold =
-    deleting || progress.person === "completed"
-      ? null
-      : recordingHold(research, status, progress.told);
+  const recording = useResearch()?.recording;
+  const hold = deleting || progress.person === "completed" ? null : pendingHold;
   useEffect(() => {
     if (hold !== null && inTalkUnheld) {
       pauseNow();
@@ -1261,10 +1257,11 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   const progress = useProgress();
   const research = useResearch();
   const gone = useGone();
+  const hold = recordingHold(research, useRecordingStatus(), progress.told);
   // Opening paused is a pause like one pressed: the clock stops from now, so Continue counts only the wait.
   const [stopped, setStopped] = useState(() => {
     const paused = opensPaused(progress);
-    if (paused) {
+    if (paused && hold === null) {
       pauseNow();
     }
     return paused;
@@ -1289,8 +1286,9 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   const { readOnly } = session;
   const tookPart = tookPartUntilStopped(research);
   const { held, talking } = useHeldForRecording(
-    progress,
+    hold,
     deleted !== "no",
+    progress,
     inTalkNow(
       progress,
       stopped || gone !== null,

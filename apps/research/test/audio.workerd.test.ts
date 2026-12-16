@@ -133,6 +133,17 @@ const progress = {
   addedAt: 0,
 };
 
+const fillRecording = async (id: string, count: number, duration: number) => {
+  await runInDurableObject(store(), (_, ctx) => {
+    ctx.storage.sql.exec(
+      "WITH RECURSIVE clips(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM clips WHERE n<?) INSERT INTO audio_clips(object_key, interview_id, clip_id, status, duration_ms) SELECT n, ?, n, 'stored', ? FROM clips",
+      count,
+      id,
+      duration
+    );
+  });
+};
+
 describe("Research recordings", () => {
   beforeEach(resetLab);
   afterEach(() => {
@@ -785,6 +796,44 @@ describe("Research recordings", () => {
     ).resolves.toMatchObject({ type: "audio" });
   });
 
+  it("keeps a completed result available for rating when a stale tab tries to add to a full recording", async () => {
+    const browser = await begin();
+    await expect(upload(browser)).resolves.toBe(204);
+    await success(
+      await post(browser, "interview", {
+        action: "save",
+        input: { version: 0, progress },
+      })
+    );
+    await fillRecording(browser.id, 719, 1);
+    const add = await post(browser, "interview", {
+      action: "save",
+      input: {
+        version: 1,
+        progress: {
+          ...progress,
+          person: "progress",
+          adding: true,
+          wants: "answer",
+        },
+      },
+    });
+    await expect(add.json()).resolves.toMatchObject({
+      code: "interview.voice_not_started",
+    });
+    await expect(
+      success(
+        await post(browser, "interview", {
+          action: "save",
+          input: { version: 1, progress: { ...progress, rating: 4 } },
+        })
+      )
+    ).resolves.toMatchObject({ saved: true });
+    await expect(
+      success(await post(browser, "interview", { action: "open" }))
+    ).resolves.toMatchObject({ progress: { person: "completed", rating: 4 } });
+  });
+
   it.each([
     { count: 720, duration: 1 },
     { count: 360, duration: 10_000 },
@@ -793,14 +842,7 @@ describe("Research recordings", () => {
     "enforces the limit after $count clips of $duration ms",
     async ({ count, duration }) => {
       const browser = await begin();
-      await runInDurableObject(store(), (_, ctx) => {
-        ctx.storage.sql.exec(
-          "WITH RECURSIVE clips(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM clips WHERE n<?) INSERT INTO audio_clips(object_key, interview_id, clip_id, status, duration_ms) SELECT n, ?, n, 'stored', ? FROM clips",
-          count,
-          browser.id,
-          duration
-        );
-      });
+      await fillRecording(browser.id, count, duration);
       await expect(upload(browser, wave(2, 160_000))).resolves.toBe(422);
       const renewal = await post(browser, "interview", {
         action: "renewVoice",

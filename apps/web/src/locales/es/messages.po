@@ -8546,6 +8546,10 @@ msgctxt "where a workflow's run ends"
 msgid "End"
 msgstr "Fin"
 
+#: src/interview/closed.tsx
+msgid "End interview and delete audio only"
+msgstr "Terminar la entrevista y eliminar solo el audio"
+
 #: src/workflows/resource-runs.tsx
 msgid "Ended"
 msgstr "Terminó"
@@ -11456,8 +11460,8 @@ msgid "If you lose access to your link, or want your interview deleted, write to
 msgstr "Si pierdes el acceso a tu enlace o quieres que se elimine tu entrevista, escribe a info@joingrasp.com."
 
 #: ../research/client/info.tsx
-msgid "If you previously agreed to an interview without recording, that choice still applies. If your original agreement allowed you to delete only the audio, you can still request this at info@joingrasp.com."
-msgstr "Si antes aceptaste una entrevista sin grabación, se mantiene esa decisión. Si el acuerdo original te permitía eliminar solo el audio, puedes seguir solicitándolo en info@joingrasp.com."
+msgid "If you previously agreed to an interview without recording, that choice still applies. If your earlier agreement lets you delete only the audio, that option is under “Delete my interview”. It ends the interview and keeps the transcript until deletion or expiry."
+msgstr "Si antes aceptaste una entrevista sin grabación, se mantiene esa decisión. Si el acuerdo anterior te permite eliminar solo el audio, encontrarás esa opción en «Eliminar mi entrevista». La entrevista termina y la transcripción se conserva hasta que elimines la entrevista o venza el plazo de conservación."
 
 #: ../research/client/info.tsx
 msgid "If you talk about your own work, you’ll see what the interviewer captured. For a fictional role, you’ll see which facts the interviewer found or missed. The raw score counts each fact once. Most fictional roles also have a weighted score that counts surface facts 1×, how the work runs 2× and hidden know-how 3×. Both scores measure the interviewer’s performance out of 100."
@@ -17612,6 +17616,7 @@ msgstr "Error de grabación"
 msgid "Recording isn’t available right now"
 msgstr "La grabación no está disponible ahora mismo"
 
+#: src/interview/closed.tsx
 #: src/interview/research.tsx
 msgid "Recording limit reached"
 msgstr "Límite de grabación alcanzado"
@@ -24911,6 +24916,10 @@ msgstr "Desarchivar"
 msgid "Under an hour a week"
 msgstr "Menos de una hora a la semana"
 
+#: src/interview/closed.tsx
+msgid "Under your earlier agreement, you can also delete just the audio. This ends your interview permanently and keeps your transcript until deletion or expiry."
+msgstr "Según tu acuerdo anterior, también puedes eliminar solo el audio. Esto pone fin definitivamente a la entrevista. La transcripción se conserva hasta que elimines la entrevista o venza el plazo de conservación."
+
 #: src/agents/agent-wakes.tsx
 #: src/brain/memory-document.tsx
 #: src/chat/saved-memory.tsx
@@ -25848,6 +25857,7 @@ msgstr "Formas de recopilar"
 msgid "Ways to begin"
 msgstr "Formas de empezar"
 
+#: src/interview/closed.tsx
 #: src/interview/research.tsx
 msgid "We couldn’t confirm your choice. Please try again."
 msgstr "No pudimos confirmar tu elección. Inténtalo de nuevo."

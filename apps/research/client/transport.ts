@@ -262,6 +262,10 @@ export const labTransport = (
         },
         "participate"
       ),
+    removeLegacyAudio: async () =>
+      await post<{ removed: true }>("/api/interview", {
+        action: "removeRecording",
+      }),
     withdrawTraining: async () =>
       await post<null>("/api/interview", { action: "withdrawTraining" }),
     /**

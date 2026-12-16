@@ -32,7 +32,7 @@ import type {
 } from "./live.ts";
 import { hangUp, muteMic, reachMic } from "./mic.ts";
 import { freshProgress } from "./progress.ts";
-import { configureRecording } from "./research-audio.ts";
+import { configureRecording, stopCapture } from "./research-audio.ts";
 import { ClipRefusedError } from "./research-clip.ts";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
 import {
@@ -997,6 +997,26 @@ describe("the live interview with the ElevenLabs agent", () => {
       hungUp: 1,
       ends: [],
     });
+  });
+
+  it("pauses before the first captured frame and resumes on a fresh connection", async () => {
+    const { connection, batch } = await recordable();
+    const upload = vi.fn<() => Promise<void>>(async () => {
+      await Promise.resolve();
+    });
+    configureRecording(upload, true);
+    const first = spokenWith(connection);
+    await vi.advanceTimersByTimeAsync(200);
+    stopCapture();
+    await expect(first.joining).resolves.toBeNull();
+    expect(first.hungUp.times).toBe(1);
+    expect(upload).not.toHaveBeenCalled();
+    const next = spokenWith(connection);
+    await vi.advanceTimersByTimeAsync(200);
+    batch();
+    const live = await next.joining;
+    expect(live).not.toBeNull();
+    await live?.close();
   });
 
   it("plays, hears and tells nothing of a conversation until its required recording runs, then tells what it held", async () => {

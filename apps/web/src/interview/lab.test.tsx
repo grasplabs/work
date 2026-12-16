@@ -73,6 +73,9 @@ const recordingHost = () => ({
     async (notice) =>
       await Promise.resolve({ notice, at: "2026-12-13T10:00:00Z" })
   ),
+  removeLegacyAudio: vi.fn<LabRecordingHost["removeLegacyAudio"]>(
+    async () => await Promise.resolve({ removed: true })
+  ),
   withdrawTraining: vi.fn<LabRecordingHost["withdrawTraining"]>(
     async () => await Promise.resolve(null)
   ),
@@ -102,6 +105,7 @@ const render = async (
       /** Being recorded is a condition of taking part. */
       required?: boolean;
       full?: boolean;
+      legacy?: boolean;
       /** The stage keeps recordings; true unless said. */
       available?: boolean;
     };
@@ -136,6 +140,7 @@ const render = async (
               recordingRequired={recording?.required}
               recordingConsent={recording?.consent}
               recordingFull={recording?.full}
+              separateAudioDeletion={recording?.legacy}
             />
           </LabVoiceConsent>
           <RecorderProbe />
@@ -522,6 +527,36 @@ describe("lab participation", () => {
     await press("Try again");
     expect(document.body.textContent).toContain("How was talking to Stephen?");
     expect(document.body.textContent).toContain("You uncovered 3 of 4 facts.");
+  });
+
+  it("keeps completed results and deletion available when there is no room to add audio", async () => {
+    noNetwork();
+    const { api } = fakeInterview({
+      open: async () =>
+        await Promise.resolve({
+          ...session,
+          progress: {
+            ...freshProgress,
+            person: "completed" as const,
+            told: true,
+          },
+        }),
+    });
+    await render(api, {
+      participating: true,
+      results: "Completed results",
+      recording: {
+        host: recordingHost(),
+        consent: true,
+        required: true,
+        full: true,
+      },
+    });
+    expect(document.body.textContent).toContain("Completed results");
+    expect(document.body.textContent).toContain("Recording limit reached");
+    expect(document.body.textContent).not.toContain("Forgot something? Add it");
+    await openDelete();
+    expect(document.body.textContent).toContain("Keep my interview");
   });
 
   it("keeps earlier results readable while agreement to add by voice is outstanding", async () => {
@@ -1103,7 +1138,7 @@ describe("research that needs recording", () => {
     "holds a returning call at $message before the microphone opens",
     async ({ consent, full, message }) => {
       noNetwork();
-      const { api } = fakeInterview({
+      const { api, asked } = fakeInterview({
         open: async () => await Promise.resolve(underWay),
       });
       await render(api, {
@@ -1112,10 +1147,31 @@ describe("research that needs recording", () => {
       });
       expect(document.body.textContent).toContain(message);
       expect(document.body.textContent).not.toContain("Continue");
+      expect(asked.map(({ method }) => method)).toStrictEqual(["open"]);
       await openDelete();
       expect(document.body.textContent).toContain("Keep my interview");
     }
   );
+
+  it("honours earlier audio-only erasure without allowing a return to the conversation", async () => {
+    noNetwork();
+    const host = recordingHost();
+    const { api } = fakeInterview({
+      open: async () => await Promise.resolve(underWay),
+      save: async () => await Promise.resolve({ saved: true, version: 2 }),
+    });
+    await render(api, {
+      participating: true,
+      recording: { host, consent: true, required: true, legacy: true },
+    });
+    await openDelete();
+    await press("End interview and delete audio only");
+    expect(host.removeLegacyAudio).toHaveBeenCalledOnce();
+    expect(document.body.textContent).toContain("You stopped taking part");
+    expect(document.body.textContent).not.toContain("Continue");
+    await openDelete();
+    expect(document.body.textContent).toContain("Delete it");
+  });
 
   it("pauses and resumes with recording intact, then confirms deletion of the entire interview", async () => {
     noNetwork();

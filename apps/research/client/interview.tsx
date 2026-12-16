@@ -234,6 +234,7 @@ export const privateLinkOf = (id: string): PrivateLink => {
     api: apiOf(transport),
     recording: {
       participate: transport.participate,
+      removeLegacyAudio: transport.removeLegacyAudio,
       withdrawTraining: transport.withdrawTraining,
       upload: transport.upload,
       discardVoice: transport.discardVoice,

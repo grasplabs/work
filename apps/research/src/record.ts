@@ -70,6 +70,7 @@ const termsOf = (record: StudyInterview): LabTerms => {
       "previousBenchmarked",
       "usVoice",
       "optionalTraining",
+      "separateAudioDeletion",
     ] as const) {
       if (agreed(terms)) {
         return terms;
@@ -92,6 +93,8 @@ export const retainsAnonymousStats = (record: StudyInterview) =>
     labNoticeFor(record.personaVersion, "previousBenchmarked") ||
     record.notice === labNoticeFor(record.personaVersion, "usVoice") ||
     record.notice === labNoticeFor(record.personaVersion, "optionalTraining") ||
+    record.notice ===
+      labNoticeFor(record.personaVersion, "separateAudioDeletion") ||
     record.notice === labNoticeFor(record.personaVersion, "benchmarked"));
 
 export const participating = (record: StudyInterview) =>
@@ -101,6 +104,7 @@ export const needsVoiceConsent = (record: StudyInterview) =>
   participating(record) &&
   termsOf(record) !== "usVoice" &&
   termsOf(record) !== "optionalTraining" &&
+  termsOf(record) !== "separateAudioDeletion" &&
   termsOf(record) !== "benchmarked" &&
   record.voiceProcessingConsentAt === undefined;
 

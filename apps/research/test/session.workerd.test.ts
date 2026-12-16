@@ -260,7 +260,7 @@ const storedRecord = async ({ id }: Browser) =>
 const setPreviousNotice = async (
   { id }: Browser,
   notice: number,
-  trainingAllowed = notice >= labNotice
+  trainingAllowed = notice >= 16
 ) => {
   await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
     const record = storedInterview(ctx, id);
@@ -2156,7 +2156,7 @@ describe("Grasp Research sessions", () => {
     }
   );
 
-  it.each([14, 15])(
+  it.each([14, 15, 16, 17])(
     "keeps an explicit training opt-in under notice %i until withdrawn",
     async (notice) => {
       const browser = await agreed(notice);
@@ -2166,6 +2166,7 @@ describe("Grasp Research sessions", () => {
       ).resolves.toMatchObject({
         participating: true,
         trainingAllowed: true,
+        separateAudioDeletion: true,
       });
       await success(
         await post(browser, "interview", { action: "withdrawTraining" })
@@ -2183,7 +2184,7 @@ describe("Grasp Research sessions", () => {
   it("stores an explicit training choice on a guided interview", async () => {
     const { browser } = await startRole(1825);
     await expect(storedRecord(browser)).resolves.toMatchObject({
-      notice: 17,
+      notice: 19,
       configuration: { trainingAllowed: true },
     });
   });
@@ -2735,7 +2736,7 @@ describe("Grasp Research sessions", () => {
       await refused(
         await post(browser, "interview", {
           ...participation,
-          input: notice % 2 === 1 ? 17 : 16,
+          input: notice % 2 === 1 ? 19 : 18,
         }),
         "interview.notice_changed"
       );

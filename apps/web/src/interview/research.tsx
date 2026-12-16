@@ -57,6 +57,8 @@ export interface ResearchInvite {
   /** Audio of this interview is kept already, from an earlier visit. */
   recorded?: boolean | undefined;
   recordingFull?: boolean | undefined;
+  /** Only notices that originally offered separate erasure. */
+  separateAudioDeletion?: boolean | undefined;
 }
 
 /**
@@ -76,6 +78,7 @@ export interface ResearchRecording {
   /** Future training consent: granted on the current notice, withdrawable anytime. */
   training: "off" | "allowed" | "saving" | "failed" | "withdrawn";
   withdrawTraining: () => Promise<void>;
+  removeLegacyAudio: () => Promise<void>;
   /** They agree to take part, recorded or not. */
   participate: (
     record: boolean,

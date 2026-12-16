@@ -29,6 +29,7 @@ import { Actions, Page, Words } from "./calm.tsx";
 import { Frame } from "./frame.tsx";
 import { holdSession, releaseInterview } from "./kept.ts";
 import { stopLoop } from "./loop.ts";
+import { hangUp } from "./mic.ts";
 import { enterResearchVisit, InterviewPage } from "./page.tsx";
 import {
   configureRecording,
@@ -309,6 +310,7 @@ export interface LabRecordingHost {
     training?: boolean
   ) => Promise<InterviewParticipation>;
   withdrawTraining: () => Promise<null>;
+  removeLegacyAudio: () => Promise<unknown>;
   /** One clip, sent to the lab's private store (`configureRecording` says how it fails). */
   upload: (
     pass: string,
@@ -353,7 +355,7 @@ const useRecording = (
     trainingAllowed ? "allowed" : "off"
   );
   const [chosen, setChosen] = useState(consent);
-  const ended = required && participating && !consent;
+  const [ended, setEnded] = useState(required && participating && !consent);
   const [halted, setHalted] = useState(false);
   // A stage that keeps no recordings records nothing, whatever was chosen before.
   const on = host !== undefined && available && chosen && !halted && !ended;
@@ -384,6 +386,13 @@ const useRecording = (
     chosen,
     on,
     training,
+    removeLegacyAudio: async () => {
+      await host.removeLegacyAudio();
+      halt();
+      hangUp();
+      setChosen(false);
+      setEnded(true);
+    },
     withdrawTraining: async () => {
       setTraining("saving");
       try {
@@ -445,6 +454,7 @@ export const LabInterview = ({
   trainingAllowed = false,
   recorded = false,
   recordingFull = false,
+  separateAudioDeletion = false,
   recordingHost,
 }: ResearchInvite & {
   api: InterviewApi;
@@ -495,6 +505,7 @@ export const LabInterview = ({
         recordingRequired,
         recordingConsent,
         recordingFull,
+        separateAudioDeletion,
         recording,
       }}
     >

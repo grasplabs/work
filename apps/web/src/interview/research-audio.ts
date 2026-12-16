@@ -193,6 +193,11 @@ export const retryRecording = (): void => {
   }
 };
 
+/** Pause can arrive while a connected recorder still awaits its first frames. */
+export const stopCapture = (): void => {
+  consent?.finish?.();
+};
+
 /**
  * Before the interview counts as complete, once its capture stopped (a
  * running one is stopped here): whether every clip was saved. Waits for
@@ -205,7 +210,7 @@ export const recordingSaved = async (): Promise<boolean> => {
   if (!owner || !recordingRequired()) {
     return true;
   }
-  owner.finish?.();
+  stopCapture();
   const done = () =>
     owner !== consent ||
     status === "failed" ||
