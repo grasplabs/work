@@ -28,7 +28,7 @@ import {
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import { connectorCatalogSource } from "@grasp-os/runtime/host";
 import type { CatalogAction } from "@grasp-os/runtime/host";
-import { toolClassOf } from "@grasp-os/shared/connect";
+import { mailboxOf, toolClassOf } from "@grasp-os/shared/connect";
 import type { ToolClass } from "@grasp-os/shared/connect";
 
 import { connectorEntries, connectorManifests } from "../connect/build.ts";
@@ -194,11 +194,15 @@ export const mailToolsOf = (
   const mailTools = new Map<string, Map<string, MailTool>>();
   for (const { provider, actions } of manifests) {
     const tools = mailTools.get(provider) ?? new Map<string, MailTool>();
-    for (const [tool, { mail, resource }] of Object.entries(actions)) {
-      if (mail !== undefined) {
+    for (const [tool, declared] of Object.entries(actions)) {
+      const mailbox = mailboxOf(declared);
+      if (mailbox !== undefined) {
         tools.set(tool, {
-          mailbox: resource,
-          recipients: mail === true ? [] : mail.recipients,
+          mailbox,
+          recipients:
+            declared.mail === undefined || declared.mail === true
+              ? []
+              : declared.mail.recipients,
         });
       }
     }

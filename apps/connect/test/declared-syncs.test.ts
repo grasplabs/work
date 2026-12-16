@@ -27,7 +27,7 @@ import {
 import { requestBudget } from "../src/event-kinds.ts";
 import { McpError } from "../src/mcp.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
-import { someone } from "./connect.ts";
+import { someone, classesNow } from "./connect.ts";
 import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
@@ -265,6 +265,7 @@ const connected = async () => {
   deals = [];
   const person = someone("admin");
   const { connectionId } = await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person,
     provider: "pipedrive",
     scope: "shared",
@@ -276,6 +277,7 @@ const connected = async () => {
 /** An admin's shared connection to the sample CRM. */
 const crmConnected = async () => {
   const { connectionId } = await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person: someone("admin"),
     provider: "sample-deals",
     scope: "shared",
@@ -648,6 +650,7 @@ describe("a vendor's answer that something is gone", () => {
   it("fails a tool's call as gone, naming the vendor's own code if it gave one", async () => {
     const person = someone("admin");
     const { connectionId } = await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider: "sample-deals",
       scope: "shared",

@@ -12,7 +12,8 @@ import { ConnectedToast, returnedOf } from "./connected-toast.tsx";
 
 // What a flow ends on, once the provider sent the person back: a toast in
 // the corner, never a dialog, saying what was connected, whether again,
-// and who may use it, once.
+// who may use it, and for a new one to a suite or an app, the reads that
+// connecting allowed, once.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -53,13 +54,27 @@ let root: Root | undefined;
 /** The page back from a flow for `shown`, counting how often it said so; `draw` draws it again. */
 const returned = async (
   shown?: ListedConnection,
-  { app = "Microsoft 365", again = false } = {}
-): Promise<{ count: { said: number }; draw: () => Promise<void> }> => {
+  {
+    app = "Microsoft 365",
+    again = false,
+    reads = 0,
+  }: {
+    app?: string;
+    again?: boolean;
+    /** What was read of the reads connecting allowed, or still `unread`. */
+    reads?: number | null | "unread";
+  } = {}
+): Promise<{
+  count: { said: number };
+  draw: (read?: number | null) => Promise<void>;
+}> => {
   const count = { said: 0 };
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  const draw = async (): Promise<void> => {
+  const draw = async (
+    read: number | null | undefined = reads === "unread" ? undefined : reads
+  ): Promise<void> => {
     await act(async () => {
       root?.render(
         <I18nProvider i18n={i18n}>
@@ -67,6 +82,7 @@ const returned = async (
             again={again}
             app={app}
             connection={shown}
+            reads={read}
             onShown={() => {
               count.said += 1;
             }}
@@ -126,6 +142,41 @@ describe("what a connection ends on", () => {
     expect(toasts()).toStrictEqual([
       expect.stringMatching(
         /HubSpot is connected.*For the company\. You choose who may use it\./u
+      ),
+    ]);
+  });
+
+  it("waits for the reads a new connection started with, then says Grasp may read with it and changes stay off", async () => {
+    const { count, draw } = await returned(connection(), { reads: "unread" });
+    const waiting = count.said;
+    await draw(11);
+    expect({ waiting, said: count.said, toasts: toasts() }).toStrictEqual({
+      waiting: 0,
+      said: 1,
+      toasts: [
+        expect.stringMatching(
+          /Microsoft 365 is connected.*Grasp may read with it in your chats; changes stay off until you allow them\./u
+        ),
+      ],
+    });
+  });
+
+  it("says a new one for the company has its reads allowed, for the admin to choose who may use it", async () => {
+    await returned(connection({ scope: "shared", ownerUserId: null }), {
+      reads: 11,
+    });
+    expect(toasts()).toStrictEqual([
+      expect.stringMatching(
+        /Microsoft 365 is connected.*Its tools that only read are allowed; choose who may use it\./u
+      ),
+    ]);
+  });
+
+  it("says who may use one whose reads couldn't be read, as before", async () => {
+    await returned(connection(), { reads: null });
+    expect(toasts()).toStrictEqual([
+      expect.stringMatching(
+        /Microsoft 365 is connected.*Only you can use it\./u
       ),
     ]);
   });

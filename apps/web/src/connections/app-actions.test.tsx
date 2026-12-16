@@ -21,6 +21,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { IntegrationAppPage } from "./app-page.tsx";
 import { integrationsOf } from "./integrations.ts";
+import { usePageChoices } from "./tool-choice-reads.ts";
 
 // Connecting an app from its page, against core's connections as the page
 // reaches them over RPC, faked: Microsoft 365 connects in the connect
@@ -167,8 +168,9 @@ const opened = async (
   if (integration === undefined) {
     throw new Error(`No ${id}`);
   }
-  const rootRoute = createRootRoute({
-    component: () => (
+  const Page = () => {
+    const pageChoices = usePageChoices();
+    return (
       <IntegrationAppPage
         audiences={{
           read: { state: "loading" },
@@ -179,12 +181,14 @@ const opened = async (
         blockable={undefined}
         identity={identity}
         integration={integration}
+        pageChoices={pageChoices}
         tools={{ state: "ready", data: loadedTools }}
         uses={{ state: "ready", data: given.uses ?? [] }}
         view="overview"
       />
-    ),
-  });
+    );
+  };
+  const rootRoute = createRootRoute({ component: Page });
   const router = createRouter({
     routeTree: rootRoute,
     history: createMemoryHistory(),

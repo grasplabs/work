@@ -32,6 +32,7 @@ import {
   heldPicks,
   someone,
   steeredIndexes,
+  classesNow,
 } from "./connect.ts";
 import {
   samplePlacesHeader,
@@ -187,6 +188,7 @@ const connected = async (
 ): Promise<string> => {
   signingIn = person.email;
   const { connectionId } = await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person,
     provider: "sample-places",
     scope,

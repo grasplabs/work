@@ -32,7 +32,7 @@ import bundled from "#connectors";
 
 import { connectionTokens } from "../src/db/schema.ts";
 import { sessionCredential } from "../src/session-login.ts";
-import { agentFor, callAs, someone } from "./connect.ts";
+import { agentFor, callAs, someone, classesNow } from "./connect.ts";
 import { smokeConnection } from "./smoke.ts";
 
 /**
@@ -329,6 +329,7 @@ export const recordFixtures = async (
         )
       );
       ({ connectionId } = await exports.default.connectWithKey({
+        classes: classesNow.classes,
         person,
         provider: name,
         scope: "shared",
@@ -341,6 +342,7 @@ export const recordFixtures = async (
     } else if (signIn?.kind === "api_key") {
       credentials.push(credential);
       ({ connectionId } = await exports.default.connectWithKey({
+        classes: classesNow.classes,
         person,
         provider: name,
         scope: "shared",
