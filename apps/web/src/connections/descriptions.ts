@@ -414,6 +414,50 @@ export const ownDescriptions: Readonly<
       msg`Send texts, place calls, and manage phone numbers`,
       "Send texts, place calls, and manage phone numbers"
     ),
+    baremetrics: tagline(
+      msg`Track recurring revenue, trials, and churn`,
+      "Track recurring revenue, trials, and churn"
+    ),
+    chartmogul: tagline(
+      msg`Analyze recurring revenue, retention, and customers`,
+      "Analyze recurring revenue, retention, and customers"
+    ),
+    digits: tagline(
+      msg`Read financial statements and categorize transactions`,
+      "Read financial statements and categorize transactions"
+    ),
+    expensify: tagline(
+      msg`Search expenses and reports, and summarize spending`,
+      "Search expenses and reports, and summarize spending"
+    ),
+    holded: tagline(
+      msg`Manage contacts, estimates, stock, and projects`,
+      "Manage contacts, estimates, stock, and projects"
+    ),
+    jortt: tagline(
+      msg`Look up the books and record expenses`,
+      "Look up the books and record expenses"
+    ),
+    mercury: tagline(
+      msg`Check balances and cash flow, and keep the books up to date`,
+      "Check balances and cash flow, and keep the books up to date"
+    ),
+    navan: tagline(
+      msg`Analyze travel bookings, expenses, and policies`,
+      "Analyze travel bookings, expenses, and policies"
+    ),
+    pennylane: tagline(
+      msg`Read ledgers, bank transactions, and tax returns`,
+      "Read ledgers, bank transactions, and tax returns"
+    ),
+    rillet: tagline(
+      msg`Look up contracts, bills, and journal entries`,
+      "Look up contracts, bills, and journal entries"
+    ),
+    spendesk: tagline(
+      msg`Analyze spending, suppliers, and card transactions`,
+      "Analyze spending, suppliers, and card transactions"
+    ),
   },
 };
 
