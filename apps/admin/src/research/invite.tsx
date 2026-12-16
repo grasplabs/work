@@ -948,9 +948,10 @@ const InviteForm = ({
           color="muted"
           style={styles.consequence}
         >
+          Participants must let Grasp record and use the audio to train Stephen.{" "}
           {kept === null
-            ? `Recording and training permission required. Enter 1 to ${whole(labRetentionDays)} days.`
-            : `Recording and training permission required. Interview and audio deleted by ${daysFrom(now, kept)}.`}
+            ? `Enter 1 to ${whole(labRetentionDays)} days.`
+            : `Interview and audio deleted by ${daysFrom(now, kept)}.`}
         </Text>
         <Button
           type="button"

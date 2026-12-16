@@ -495,7 +495,7 @@ const FactLine = ({
                       }
                     }}
                   >
-                    <DropdownMenuLabel>Move to topic</DropdownMenuLabel>
+                    <DropdownMenuLabel>{`Move to topic · ${personaTopics.length} topics`}</DropdownMenuLabel>
                     {personaTopics.map((topic) => (
                       <DropdownMenuRadioItem
                         key={topic}

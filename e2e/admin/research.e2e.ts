@@ -116,7 +116,7 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await expect(
     dialog.getByRole("button", { name: "Create link" })
   ).toHaveAccessibleDescription(
-    /Recording and training permission required.*deleted by/u
+    /Participants must let Grasp record and use the audio to train Stephen.*deleted by/u
   );
   await dialog.getByRole("button", { name: "Create link" }).click();
   // The interview's own address, its token only in the fragment.

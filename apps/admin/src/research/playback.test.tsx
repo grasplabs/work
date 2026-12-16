@@ -595,7 +595,7 @@ describe("playing an interview's recording", () => {
           "10:00",
           "Transcript lines near audio2 of 3",
           "Interview in progress.",
-          "check the transcript for missing moments",
+          "Check the transcript for gaps",
         ],
       ],
       [
@@ -657,7 +657,7 @@ describe("playing an interview's recording", () => {
       ],
       [
         interview({ recording: { consentedAt: start, clips: [] } }),
-        "No audio clips saved yet. Audio captures only live conversation with Stephen",
+        "No audio clips saved yet. Up to 1 hour of live audio with Stephen",
       ],
       [
         interview({ recording: undefined, configuration: undefined }),

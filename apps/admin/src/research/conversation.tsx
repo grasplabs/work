@@ -668,9 +668,9 @@ const recordingNote = (
 // Never promise the audio holds the whole conversation: keep the core caveat in view
 // and place the secondary details inside the recording disclosure.
 const whenRecorded =
-  "Audio captures only live conversation with Stephen (up to 1 hour) — check the transcript for missing moments.";
+  "Up to 1 hour of live audio with Stephen. Check the transcript for gaps.";
 const recordingGaps =
-  "Excludes the sound check, guide, pauses, muted participant mic, and time after leaving. Dropped connections or failed uploads leave gaps.";
+  "The sound check, guide and pauses are excluded. Muting silences only the participant. Connection or upload failures can leave gaps.";
 
 const unfinished =
   "Interview in progress. Only clips uploaded so far appear here. Final clips may still arrive.";
@@ -680,9 +680,9 @@ const endedEarly =
 // The player is the only way in: clips are read as they play and let go
 // after (playback.tsx), so say so without promising more than that.
 const privacy = (allowed: boolean) =>
-  `Only Grasp staff can play these clips for research and quality review. Clips stream on playback with no download option. ${
+  `Only Grasp staff can stream clips for research and quality review. Downloads are off. ${
     allowed
-      ? "The participant also allows Grasp to use this audio to train Stephen."
+      ? "Grasp may also train Stephen on this audio."
       : "Grasp can’t use this audio to train Stephen."
   }`;
 
@@ -834,11 +834,12 @@ export const InterviewRecording = ({
                   />
                   <div {...stylex.props(styles.notes)}>
                     <PartNote>{privacy(allowed)}</PartNote>
-                    <PartNote>
-                      {clips.length === 0
-                        ? recordingGaps
-                        : `${recordingGaps} Clips play end to end. Playing from a transcript line starts about ${leadMs / 1000} seconds before it was saved (device time vs. save time).`}
-                    </PartNote>
+                    <PartNote>{recordingGaps}</PartNote>
+                    {clips.length > 0 ? (
+                      <PartNote>
+                        {`Clips play back to back. To allow for delays, playback starts about ${leadMs / 1000} seconds before the selected line was saved.`}
+                      </PartNote>
+                    ) : null}
                   </div>
                 </div>
               </AccordionContent>

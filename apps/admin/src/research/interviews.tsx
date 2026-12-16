@@ -966,7 +966,9 @@ const FilterPanel = ({
         <DialogTitle>Filter interviews</DialogTitle>
         {filters.query.trim() !== "" || filters.sort !== newest ? (
           <DialogDescription>
-            “Clear all” resets the search and filters but keeps the sort order.
+            {filters.query.trim() === ""
+              ? "“Clear all” keeps the sort order."
+              : "“Clear all” resets the search and filters but keeps the sort order."}
           </DialogDescription>
         ) : null}
       </DialogHeader>

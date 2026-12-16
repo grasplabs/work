@@ -340,8 +340,8 @@ describe("role play in the comparison", () => {
       [
         {
           value: "50%",
-          basis: "1 of 2 reviews · 1 different style",
-          short: "1/2 reviews · 1 different style",
+          basis: "1 of 2 reviews · 1 different",
+          short: "1/2 reviews · 1 different",
         },
         { value: "No role reviews" },
       ],
@@ -1055,11 +1055,11 @@ describe("one interview's measurements", () => {
         "0:12 (1 clip) · required to take part · audio training allowed"
       ),
       caveat: document.body.textContent.includes(
-        "Audio captures only live conversation with Stephen (up to 1 hour) — check the transcript for missing moments."
+        "Up to 1 hour of live audio with Stephen. Check the transcript for gaps."
       ),
       expanded: trigger?.getAttribute("aria-expanded"),
       privacy: allowedPanel.includes(
-        "Only Grasp staff can play these clips for research and quality review. Clips stream on playback with no download option. The participant also allows Grasp to use this audio to train Stephen."
+        "Only Grasp staff can stream clips for research and quality review. Downloads are off. Grasp may also train Stephen on this audio."
       ),
       contradicts: allowedPanel.includes("quality review only"),
     }).toStrictEqual({
@@ -1086,7 +1086,7 @@ describe("one interview's measurements", () => {
         "0:12 (1 clip) · optional opt-in · audio training not allowed"
       ),
       privacy: disallowedPanel.includes(
-        "Only Grasp staff can play these clips for research and quality review. Clips stream on playback with no download option. Grasp can’t use this audio to train Stephen."
+        "Only Grasp staff can stream clips for research and quality review. Downloads are off. Grasp can’t use this audio to train Stephen."
       ),
     }).toStrictEqual({
       summary: true,
