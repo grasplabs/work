@@ -400,6 +400,11 @@ msgstr "{count, plural, one {# Hindernis} other {# Hindernisse}}"
 msgid "{count, plural, one {# branch} other {# branches}}"
 msgstr "{count, plural, one {# Zweig} other {# Zweige}}"
 
+#. Read aloud after a code step's label. The number of tool calls made by that step.
+#: src/chat/answer-steps.tsx
+msgid "{count, plural, one {# call} other {# calls}}"
+msgstr "{count, plural, one {# Aufruf} other {# Aufrufe}}"
+
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# cell chosen: {from} to {to}, rows {top} to {bottom}} other {# cells chosen: {from} to {to}, rows {top} to {bottom}}}"
 msgstr "{count, plural, one {# Zelle gewählt: {from} bis {to}, Zeilen {top} bis {bottom}} other {# Zellen gewählt: {from} bis {to}, Zeilen {top} bis {bottom}}}"
@@ -24586,11 +24591,6 @@ msgstr "Nachgedacht"
 #: src/chat/thread.tsx
 msgid "Thought for {time}"
 msgstr "{time} nachgedacht"
-
-#. The last line of what Grasp did for an answer: it opens to what the model thought, in its own words.
-#: src/chat/answer-steps.tsx
-msgid "Thoughts"
-msgstr "Gedanken"
 
 #: src/activity/audit-event.tsx
 msgid "Through"
