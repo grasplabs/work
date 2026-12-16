@@ -28,6 +28,7 @@ import type { AppTool } from "./app/model.ts";
 import { standingOf } from "./app/permissions-model.ts";
 import { allowsReads } from "./app/tools.ts";
 import { useAppIntegrationWords } from "./app/words.ts";
+import type { ChosenTools } from "./connection-tools.tsx";
 import { groupLabel } from "./groups.ts";
 import { connectsPersonally } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
@@ -229,10 +230,10 @@ export const ConnectorFacts = ({
   connected: boolean;
   /**
    * Once it is connected, the tools whose choices are the app's (its only
-   * connection's): none while they are read, null where each connection
+   * connection's), and how its list stands: none while they are read, null where each connection
    * has its own, or they aren't shown here.
    */
-  chosen: readonly AppTool[] | null | undefined;
+  chosen: ChosenTools | null | undefined;
   /** What the Brain keeps of the shared connections this person may read; none until read, or if it can't be. */
   brain: readonly BrainConnectedSource[] | undefined;
   /** A link to its settings, around the words given; none where this person has none to open. */
@@ -249,12 +250,17 @@ export const ConnectorFacts = ({
     tools.length > 0 &&
     tools.every(({ kind }) => kind === "read");
   // A connection's tools as they stand: none can be chosen where every one
-  // is blocked for the company or of a kind turned off, as its Settings say.
-  const permissionsOf = (stand: readonly AppTool[]): string => {
-    if (
-      stand.length > 0 &&
-      stand.every((tool) => tool.unavailable !== undefined)
-    ) {
+  // is blocked for the company or of a kind turned off, as its Settings say,
+  // and there is nothing to choose while its list isn't read, or holds
+  // none Grasp runs.
+  const permissionsOf = ({ list, tools: stand }: ChosenTools): string => {
+    if (list !== "read") {
+      return t`Tools not loaded yet`;
+    }
+    if (stand.length === 0) {
+      return t`No tools Grasp can use`;
+    }
+    if (stand.every((tool) => tool.unavailable !== undefined)) {
       return stand.every((tool) => tool.unavailable === "blocked")
         ? words.blockedWord
         : words.unavailableWord;

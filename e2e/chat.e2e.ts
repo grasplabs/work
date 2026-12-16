@@ -228,7 +228,7 @@ test("a person grants their Microsoft 365 to a chat, reads the event and then th
   try {
     await expect
       .poll(async () => {
-        const tools = await api.connections.connectionToolChoices(office);
+        const { tools } = await api.connections.connectionToolChoices(office);
         return tools
           .filter(({ choice }) => choice === "write")
           .map(({ name }) => name)

@@ -173,7 +173,7 @@ const shown = async (
     throw new Error("No integration");
   }
   const Page = () => {
-    const pageChoices = usePageChoices();
+    const pageChoices = usePageChoices("page");
     return (
       <IntegrationAppPage
         identity={identity}
@@ -959,7 +959,7 @@ describe("a connected app's page", () => {
     };
     const Host = () => {
       const [current, setCurrent] = useState(hubspotBoth);
-      const pageChoices = usePageChoices();
+      const pageChoices = usePageChoices("page");
       useEffect(() => {
         listeners.add(setCurrent);
         return () => {

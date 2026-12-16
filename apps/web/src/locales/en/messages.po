@@ -1287,6 +1287,10 @@ msgstr "{name} may use any app its kinds of work allow. Give it apps, and it use
 msgid "{name} may use no app: each was taken off. Give one back, or add one."
 msgstr "{name} may use no app: each was taken off. Give one back, or add one."
 
+#: src/connections/connection-tools.tsx
+msgid "{name} offers no tools."
+msgstr "{name} offers no tools."
+
 #: src/frame/ui-words.tsx
 msgid "{name} removed"
 msgstr "{name} removed"
@@ -1382,6 +1386,14 @@ msgstr "{names} use it"
 #: src/apps/app-data-model.tsx
 msgid "{needs, plural, one {# needs you} other {# need you}}"
 msgstr "{needs, plural, one {# needs you} other {# need you}}"
+
+#: src/connections/connection-tools.tsx
+msgid "{never, plural, one {{name} offers one more tool that Grasp doesn't use.} other {{name} offers # more tools that Grasp doesn't use.}}"
+msgstr "{never, plural, one {{name} offers one more tool that Grasp doesn't use.} other {{name} offers # more tools that Grasp doesn't use.}}"
+
+#: src/connections/connection-tools.tsx
+msgid "{never, plural, one {Grasp doesn't use the one tool {name} offers.} other {Grasp uses none of the # tools {name} offers.}}"
+msgstr "{never, plural, one {Grasp doesn't use the one tool {name} offers.} other {Grasp uses none of the # tools {name} offers.}}"
 
 #: src/brain/opportunity-drafts.ts
 msgid "{number}. {step} (a person approves this step)"
@@ -8961,7 +8973,6 @@ msgstr "Every word helps {who} get better at this."
 #: src/brain/memory-share.tsx
 #: src/brain/sources-page.tsx
 #: src/brain/upload-files-dialog.tsx
-#: src/connections/app/words.ts
 #: src/onboarding/leads-step.tsx
 #: src/settings/stephen-audience.tsx
 msgid "Everyone"
@@ -9740,6 +9751,7 @@ msgid "For schedules and the times Grasp shows"
 msgstr "For schedules and the times Grasp shows"
 
 #: src/connections/app-page.tsx
+#: src/connections/app/words.ts
 #: src/connections/scope-cards.tsx
 msgid "For the company"
 msgstr "For the company"
@@ -10478,6 +10490,10 @@ msgstr "Grasp emails everyone their own link. Here is what still needs you."
 msgid "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
 msgstr "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
 
+#: src/connections/connection-tools.tsx
+msgid "Grasp hasn't been able to load the tools from {name} yet. Check that {name} is working, then try again."
+msgstr "Grasp hasn't been able to load the tools from {name} yet. Check that {name} is working, then try again."
+
 #: src/brain/opportunities-page.tsx
 msgid "Grasp hasn't proposed how to build this yet."
 msgstr "Grasp hasn't proposed how to build this yet."
@@ -10604,6 +10620,10 @@ msgstr "Grasp may read with it in your chats; changes stay off until you allow t
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
 msgstr "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
 
+#: src/connections/connection-tools.tsx
+msgid "Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, or deals with payments."
+msgstr "Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, or deals with payments."
+
 #: src/workflows/workflow-flow.tsx
 msgid "Grasp or someone else wrote it at the same time, so your undo would undo theirs. Refresh to see the draft as it is now."
 msgstr "Grasp or someone else wrote it at the same time, so your undo would undo theirs. Refresh to see the draft as it is now."
@@ -10729,6 +10749,10 @@ msgstr "Grasp staff"
 #: src/activity/audit-words.ts
 msgid "Grasp staff signed in"
 msgstr "Grasp staff signed in"
+
+#: src/connections/connection-tools.tsx
+msgid "Grasp still couldn't load the tools from {name}. It asks {name} for them once every few minutes at most, so try again later."
+msgstr "Grasp still couldn't load the tools from {name}. It asks {name} for them once every few minutes at most, so try again later."
 
 #: src/apps/app-webhooks.tsx
 msgid "Grasp stops sending the App's events there. Its secret can't be used again."
@@ -14496,6 +14520,10 @@ msgstr "No tool matches"
 #: src/onboarding/sources-step.tsx
 msgid "No tools for now, that’s fine. You can always connect them later."
 msgstr "No tools for now, that’s fine. You can always connect them later."
+
+#: src/connections/connector-information.tsx
+msgid "No tools Grasp can use"
+msgstr "No tools Grasp can use"
 
 #: src/settings/event-source-activity.tsx
 msgid "No trigger matches this type. A test event starts no workflow."
@@ -24574,6 +24602,10 @@ msgstr "Tools"
 msgid "Tools & Systems"
 msgstr "Tools & Systems"
 
+#: src/connections/connector-information.tsx
+msgid "Tools not loaded yet"
+msgstr "Tools not loaded yet"
+
 #: src/brain/space-page.tsx
 msgid "Tools used here"
 msgstr "Tools used here"
@@ -24687,6 +24719,7 @@ msgstr "Try / On failure"
 #: src/chat/chat-body.tsx
 #: src/chat/models-unavailable.tsx
 #: src/chat/thread.tsx
+#: src/connections/connection-tools.tsx
 #: src/connections/sync-places.tsx
 #: src/drafts/draft-history.tsx
 #: src/drafts/publish-popover.tsx
@@ -26746,10 +26779,6 @@ msgstr "Who can see records in {name}?"
 #: src/settings/stephen-card.tsx
 msgid "Who can talk to him"
 msgstr "Who can talk to him"
-
-#: src/connections/app/words.ts
-msgid "Who can use it"
-msgstr "Who can use it"
 
 #: src/workflows/settings-sections.ts
 msgctxt "a workflow's settings row: its sharing"

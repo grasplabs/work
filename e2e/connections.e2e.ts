@@ -299,7 +299,7 @@ test("an admin sees which Apps can use a shared connection and revokes a permiss
 
   await page.goto("/connectors/native:microsoft?tab=settings");
   const mailboxRow = rowOf(page, mailbox);
-  await expect(mailboxRow).toContainText("Everyone");
+  await expect(mailboxRow).toContainText("For the company");
   const access = accessOf(page, "Microsoft 365", mailbox);
   const holders = access.getByRole("heading", {
     name: "Apps and agents with a permission",

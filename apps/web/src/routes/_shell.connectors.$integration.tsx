@@ -1,4 +1,4 @@
-import type { ConnectorToolView } from "@grasp-os/shared/connect";
+import type { ConnectorTools } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import { AlertTitle } from "@grasp-os/ui/components/alert";
 import { useLingui } from "@lingui/react/macro";
@@ -140,7 +140,7 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
   // a link. "Again" where it signed in again (`again`), or took the place
   // of one that stopped working (`returnedOf`).
   const returned = returnedOf(integration.connections, connection);
-  const pageChoices = usePageChoices();
+  const pageChoices = usePageChoices(integration.key);
   const reads = useReadsAllowed(
     pageChoices,
     startedWithReads(returned.connection, again || returned.again)
@@ -269,7 +269,7 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
     // The tools as an admin blocks them, not awaited either, and sent with
     // the rest: a connector's (connection-tools.tsx), or a native app's over
     // every connection to it, a person's own too (GRA-2383).
-    let blockable: Promise<Loaded<ConnectorToolView[]>> | undefined;
+    let blockable: Promise<Loaded<ConnectorTools>> | undefined;
     if (parsed !== undefined && isAdmin(identity.role)) {
       if (parsed.source === "connector") {
         blockable = loadFromCore(
