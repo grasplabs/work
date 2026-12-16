@@ -29,10 +29,24 @@ export type VendorServer = Extract<
  */
 export const vendorServers: readonly VendorServer[] = [
   {
+    // An Ashby admin turns on MCP Server first, among its opt-in features.
+    name: "ashby",
+    title: "Ashby",
+    catalog: { group: "HR", categories: ["Recruiting"] },
+    mcp: { url: "https://mcp.ashbyhq.com/mcp/v1", registration: "dcr" },
+  },
+  {
     name: "attio",
     title: "Attio",
     catalog: { group: "CRM", categories: ["CRM"] },
     mcp: { url: "https://mcp.attio.com/mcp", registration: "dcr" },
+  },
+  {
+    // Avoma's Organization and Enterprise plans have it, others with the API add-on.
+    name: "avoma",
+    title: "Avoma",
+    catalog: { group: "Files and documents", categories: ["Meeting notes"] },
+    mcp: { url: "https://mcp.avoma.com/mcp", registration: "dcr" },
   },
   {
     // Every lookup spends records of the company's Blitz plan.
@@ -40,6 +54,13 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Blitz API",
     catalog: { group: "CRM", categories: ["Sales intelligence"] },
     mcp: { url: "https://api.blitz-api.ai/mcp", registration: "dcr" },
+  },
+  {
+    // The first to connect is an owner of the company's Canny; then anyone can.
+    name: "canny",
+    title: "Canny",
+    catalog: { group: "Support", categories: ["Product feedback"] },
+    mcp: { url: "https://api.canny.io/api/mcp/v1", registration: "dcr" },
   },
   {
     // The client is a Canva integration's with Canva MCP turned on.
@@ -52,10 +73,111 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // Needs a paid Chatbase plan; a message to one of its agents spends credits.
+    name: "chatbase",
+    title: "Chatbase",
+    catalog: { group: "Support", categories: ["AI support agents"] },
+    mcp: { url: "https://mcp.chatbase.co/api/mcp", registration: "dcr" },
+  },
+  {
+    name: "enterpret",
+    title: "Enterpret",
+    catalog: { group: "Support", categories: ["Product feedback"] },
+    mcp: {
+      url: "https://wisdom-api.enterpret.com/server/mcp",
+      registration: "dcr",
+    },
+  },
+  {
+    // A question its tools hand to Factorial One spends the company's credits.
+    name: "factorial",
+    title: "Factorial",
+    catalog: { group: "HR", categories: ["HR"] },
+    mcp: { url: "https://mcp.factorialhr.com/", registration: "dcr" },
+  },
+  {
+    name: "fathom",
+    title: "Fathom",
+    catalog: { group: "Files and documents", categories: ["Meeting notes"] },
+    mcp: { url: "https://api.fathom.ai/mcp", registration: "dcr" },
+  },
+  {
+    // Needs a paid Featurebase plan, and the right to manage its API keys.
+    name: "featurebase",
+    title: "Featurebase",
+    catalog: { group: "Support", categories: ["Product feedback"] },
+    mcp: { url: "https://mcp.featurebase.app/", registration: "dcr" },
+  },
+  {
+    // A Fellow admin turns MCP on first, in the workspace's settings.
+    name: "fellow",
+    title: "Fellow",
+    catalog: { group: "Files and documents", categories: ["Meeting notes"] },
+    mcp: { url: "https://fellow.app/mcp", registration: "dcr" },
+  },
+  {
+    name: "fireflies",
+    title: "Fireflies",
+    catalog: { group: "Files and documents", categories: ["Meeting notes"] },
+    mcp: { url: "https://api.fireflies.ai/mcp", registration: "dcr" },
+  },
+  {
+    name: "gem",
+    title: "Gem",
+    catalog: { group: "HR", categories: ["Recruiting"] },
+    mcp: { url: "https://mcp.gem.com/mcp", registration: "dcr" },
+  },
+  {
+    name: "grain",
+    title: "Grain",
+    catalog: { group: "Files and documents", categories: ["Meeting notes"] },
+    mcp: { url: "https://api.grain.com/_/mcp", registration: "dcr" },
+  },
+  {
     name: "granola",
     title: "Granola",
     catalog: { group: "Files and documents", categories: ["Meeting notes"] },
     mcp: { url: "https://mcp.granola.ai/mcp", registration: "dcr" },
+  },
+  {
+    // It only reads, and only Help Scout's plans with API access have it.
+    name: "help-scout",
+    title: "Help Scout",
+    catalog: { group: "Support", categories: ["Help desk"] },
+    mcp: { url: "https://mcp.helpscout.net/mcp", registration: "dcr" },
+  },
+  {
+    name: "humaans",
+    title: "Humaans",
+    catalog: { group: "HR", categories: ["HR"] },
+    mcp: { url: "https://mcp.humaans.ai/mcp", registration: "dcr" },
+  },
+  {
+    // Jamie's Pro, Team and Enterprise plans have it.
+    name: "jamie",
+    title: "Jamie",
+    catalog: { group: "Files and documents", categories: ["Meeting notes"] },
+    mcp: { url: "https://mcp.meetjamie.ai/mcp", registration: "dcr" },
+  },
+  {
+    // Needs a paid plan, whose monthly export limit full profiles count toward.
+    name: "juicebox",
+    title: "Juicebox",
+    catalog: { group: "HR", categories: ["Recruiting"] },
+    mcp: { url: "https://mcp.juicebox.ai/v1", registration: "dcr" },
+  },
+  {
+    // A Leapsome admin turns MCP (beta) on first, and says who may connect.
+    name: "leapsome",
+    title: "Leapsome",
+    catalog: { group: "HR", categories: ["HR"] },
+    mcp: { url: "https://www.leapsome.com/mcp", registration: "dcr" },
+  },
+  {
+    name: "leexi",
+    title: "Leexi",
+    catalog: { group: "Files and documents", categories: ["Meeting notes"] },
+    mcp: { url: "https://api.leexi.ai/mcp", registration: "dcr" },
   },
   {
     name: "lemlist",
@@ -70,6 +192,18 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.linear.app/mcp", registration: "dcr" },
   },
   {
+    name: "meetgeek",
+    title: "MeetGeek",
+    catalog: { group: "Files and documents", categories: ["Meeting notes"] },
+    mcp: { url: "https://mcp.meetgeek.ai/mcp", registration: "dcr" },
+  },
+  {
+    name: "noota",
+    title: "Noota",
+    catalog: { group: "Files and documents", categories: ["Meeting notes"] },
+    mcp: { url: "https://mcp.noota.io/mcp", registration: "dcr" },
+  },
+  {
     name: "notion",
     title: "Notion",
     catalog: {
@@ -79,9 +213,74 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.notion.com/mcp", registration: "dcr" },
   },
   {
+    name: "plain",
+    title: "Plain",
+    catalog: { group: "Support", categories: ["Help desk"] },
+    mcp: { url: "https://mcp.plain.com/mcp", registration: "dcr" },
+  },
+  {
+    // For Pylon's US workspaces: its EU ones have a server of their own.
+    name: "pylon",
+    title: "Pylon",
+    catalog: { group: "Support", categories: ["Help desk"] },
+    mcp: { url: "https://mcp.usepylon.com/", registration: "dcr" },
+  },
+  {
+    // In a Read AI workspace, an admin allows downloads of reports first.
+    name: "read-ai",
+    title: "Read AI",
+    catalog: { group: "Files and documents", categories: ["Meeting notes"] },
+    mcp: { url: "https://api.read.ai/mcp", registration: "dcr" },
+  },
+  {
+    name: "richpanel",
+    title: "Richpanel",
+    catalog: { group: "Support", categories: ["Help desk"] },
+    mcp: { url: "https://mcp.richpanel.com/mcp", registration: "dcr" },
+  },
+  {
     name: "sentry",
     title: "Sentry",
     catalog: { group: "Developer tools", categories: ["Error monitoring"] },
     mcp: { url: "https://mcp.sentry.dev/mcp", registration: "dcr" },
+  },
+  {
+    // Sleekplan's paid plans have it.
+    name: "sleekplan",
+    title: "Sleekplan",
+    catalog: { group: "Support", categories: ["Product feedback"] },
+    mcp: { url: "https://mcp.sleekplan.com/mcp", registration: "dcr" },
+  },
+  {
+    name: "supernormal",
+    title: "Supernormal",
+    catalog: { group: "Files and documents", categories: ["Meeting notes"] },
+    mcp: { url: "https://api.supernormal.com/mcp", registration: "dcr" },
+  },
+  {
+    // Without Tactiq's Team plan it only lists and searches meetings.
+    name: "tactiq",
+    title: "Tactiq",
+    catalog: { group: "Files and documents", categories: ["Meeting notes"] },
+    mcp: { url: "https://mcp.tactiq.io/", registration: "dcr" },
+  },
+  {
+    // A Teamtailor company admin turns MCP on first, among its add-on features.
+    name: "teamtailor",
+    title: "Teamtailor",
+    catalog: { group: "HR", categories: ["Recruiting"] },
+    mcp: { url: "https://mcp.teamtailor.com/mcp", registration: "dcr" },
+  },
+  {
+    name: "unthread",
+    title: "Unthread",
+    catalog: { group: "Support", categories: ["Help desk"] },
+    mcp: { url: "https://app.unthread.io/api/mcp", registration: "dcr" },
+  },
+  {
+    name: "workable",
+    title: "Workable",
+    catalog: { group: "HR", categories: ["Recruiting", "HR"] },
+    mcp: { url: "https://mcp.workable.com/mcp", registration: "dcr" },
   },
 ];
