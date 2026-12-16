@@ -400,6 +400,11 @@ msgstr "{count, plural, one {# bloqueo} other {# bloqueos}}"
 msgid "{count, plural, one {# branch} other {# branches}}"
 msgstr "{count, plural, one {# rama} other {# ramas}}"
 
+#. Read aloud after a code step's label. The number of tool calls made by that step.
+#: src/chat/answer-steps.tsx
+msgid "{count, plural, one {# call} other {# calls}}"
+msgstr "{count, plural, one {# llamada} other {# llamadas}}"
+
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# cell chosen: {from} to {to}, rows {top} to {bottom}} other {# cells chosen: {from} to {to}, rows {top} to {bottom}}}"
 msgstr "{count, plural, one {# celda elegida: de {from} a {to}, filas {top} a {bottom}} other {# celdas elegidas: de {from} a {to}, filas {top} a {bottom}}}"

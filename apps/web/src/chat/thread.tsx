@@ -1535,8 +1535,13 @@ const stillThinks = (partial: ChatPartial | null): boolean =>
 const hasWorkSummary = (
   work: readonly AnswerWork[],
   durationMs: number | undefined,
-  live: boolean
+  live: boolean,
+  hasReasoning: boolean
 ): boolean => {
+  // Elapsed time alone also includes plain replies with no reasoning.
+  if (work.length === 0 && !hasReasoning) {
+    return false;
+  }
   if (durationMs !== undefined && durationMs >= 5000) {
     return true;
   }
@@ -1596,6 +1601,7 @@ const useWorkOf = (): ((
         ? []
         : [{ kind: "asked" as const, words: askedWords(asked) }]),
     ]);
+    const hasReasoning = replies.some((reply) => reply.reasoning !== undefined);
     const firstId = replies[0]?.id;
     const durationMs =
       (firstId === undefined ? undefined : context.worked.get(firstId)) ??
@@ -1622,7 +1628,7 @@ const useWorkOf = (): ((
     const words = step ?? context.workingLabel;
     return {
       work,
-      showSummary: hasWorkSummary(work, durationMs, live),
+      showSummary: hasWorkSummary(work, durationMs, live, hasReasoning),
       line:
         time === undefined
           ? t({ message: "Thought", context: "the model thought first" })

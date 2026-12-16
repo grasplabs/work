@@ -35,7 +35,7 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -148,7 +148,9 @@ const styles = stylex.create({
   },
   // The room above them and, before the answer's words, under them.
   opened: {
-    borderInlineStart: `1px solid ${colors.border}`,
+    borderInlineStartWidth: size.hairline,
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: colors.border,
     paddingInlineStart: space["3"],
     paddingBlock: space["1"],
   },
@@ -226,7 +228,7 @@ const styles = stylex.create({
     insetInline: 0,
     insetBlock: {
       default: `calc(-1 * ${space["2"]})`,
-      [media.pointerCoarse]: `calc((${font.textSmLine} - ${size.tapTarget}) / 2)`,
+      [media.pointerCoarse]: `calc((${font.textXsLine} - ${size.tapTarget}) / 2)`,
     },
   },
   // A word joiner before it keeps it on the last word's line.
@@ -330,7 +332,7 @@ const styles = stylex.create({
     color: colors.bodyForeground,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
-    fontWeight: "500",
+    fontWeight: font.weightMedium,
   },
 });
 
@@ -540,6 +542,7 @@ const Aside = ({ children }: { children: ReactNode }) => (
 const StepWords = ({ step }: { step: AnswerStep }) => {
   const { t } = useLingui();
   const words = stepWorking(step.status) ? step.active : step.label;
+  const count = step.calls.length;
   return (
     <>
       <span
@@ -551,10 +554,19 @@ const StepWords = ({ step }: { step: AnswerStep }) => {
       >
         {words}
       </span>
-      {step.calls.length > 1 ? (
-        <Badge size="sm" style={styles.count} variant="secondary">
-          {step.calls.length}
-        </Badge>
+      {count > 1 ? (
+        <>
+          <Badge size="sm" style={styles.count} variant="secondary">
+            <span aria-hidden="true">{count}</span>
+          </Badge>
+          <span {...stylex.props(visuallyHidden)}>
+            {`, ${t({
+              message: plural(count, { one: "# call", other: "# calls" }),
+              comment:
+                "Read aloud after a code step's label. The number of tool calls made by that step.",
+            })}`}
+          </span>
+        </>
       ) : null}
       {/* Quiet words after the title, read out with it as ", Didn't work". */}
       {step.status === "failed" ? (

@@ -849,6 +849,23 @@ describe(ChatThread, () => {
     expect(stepLines()).toStrictEqual(["Asked you about Format"]);
   });
 
+  it("starts with the answer even after six seconds when Grasp reported no reasoning or steps", async () => {
+    await thread([
+      asked,
+      {
+        id: 2,
+        role: "assistant",
+        text: "Four.",
+        code: [],
+        tools: [],
+        end: "done",
+        at: "2026-10-27T09:00:06.000Z",
+      },
+    ]);
+
+    expect(answer()?.textContent).toMatch(/^Four\./u);
+  });
+
   it("shows elapsed time as plain text when the model shares no thought text to open", async () => {
     await thread([
       asked,
@@ -1042,7 +1059,7 @@ describe(ChatThread, () => {
     );
     expect(rows).toStrictEqual([
       expect.stringMatching(/^You: What is 2 \+ 2\?/u),
-      expect.stringMatching(/^Grasp: Thought for 5sFour\./u),
+      expect.stringMatching(/^Grasp: Four\./u),
       expect.stringMatching(/^You: sums\.csv.*And 3 \+ 3\?/u),
     ]);
   });
@@ -1076,10 +1093,10 @@ describe(ChatThread, () => {
     );
     expect(rows).toStrictEqual([
       expect.stringMatching(/^You: What is 2 \+ 2\?/u),
-      expect.stringMatching(/^Grasp: Thought for 5sLet me.*Stopped/u),
-      expect.stringMatching(/^Grasp: Thought for 5sFour\./u),
+      expect.stringMatching(/^Grasp: Let me.*Stopped/u),
+      expect.stringMatching(/^Grasp: Four\./u),
       expect.stringMatching(/^You: What is 2 \+ 2\?/u),
-      expect.stringMatching(/^Grasp: Thought for 5sStill four\./u),
+      expect.stringMatching(/^Grasp: Still four\./u),
     ]);
   });
 
@@ -1122,9 +1139,9 @@ describe(ChatThread, () => {
     );
     expect(rows).toStrictEqual([
       expect.stringMatching(/^You: What is 2 \+ 2\?/u),
-      expect.stringMatching(/^Grasp: Thought for 5sLet me/u),
+      expect.stringMatching(/^Grasp: Let me/u),
       expect.stringMatching(/^You: sums\.csv.*What is 2 \+ 2\?/u),
-      expect.stringMatching(/^Grasp: Thought for 5sLet me/u),
+      expect.stringMatching(/^Grasp: Let me/u),
       // The answer being written: a row of its own.
       expect.stringMatching(/^Grasp/u),
     ]);
@@ -1511,11 +1528,15 @@ describe(ChatThread, () => {
       ]
     );
     await openSteps();
-    expect(
-      document.querySelector('li button [data-slot="badge"]')?.textContent
-    ).toBe("3");
+    const trigger = document.querySelector<HTMLElement>(
+      "li button[aria-expanded]"
+    );
+    expect(trigger?.querySelector('[data-slot="badge"]')?.textContent).toBe(
+      "3"
+    );
+    expect(spoken(trigger)).toBe("Ran a code step, 3 calls");
     await act(async () => {
-      document.querySelector<HTMLElement>("li button[aria-expanded]")?.click();
+      trigger?.click();
       await Promise.resolve();
     });
     const code = document.querySelector("li");
