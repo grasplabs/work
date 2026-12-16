@@ -1,5 +1,9 @@
 import { agentJobMax } from "@grasp-os/shared/agents";
-import { Field, FieldLabel } from "@grasp-os/ui/components/field";
+import {
+  Field,
+  FieldDescription,
+  FieldLabel,
+} from "@grasp-os/ui/components/field";
 import { Form } from "@grasp-os/ui/components/form";
 import { Input } from "@grasp-os/ui/components/input";
 import {
@@ -67,9 +71,10 @@ export const AgentForm = ({
           onValueChange={(job) => {
             setTyped({ ...typed, job });
           }}
-          placeholder={t`Chases unpaid invoices`}
+          placeholder={t`Send reminders for overdue invoices.`}
           value={typed.job}
         />
+        <FieldDescription>{t`Describe what it does in one sentence of 5–7 words.`}</FieldDescription>
       </Field>
 
       <Field disabled={!can}>

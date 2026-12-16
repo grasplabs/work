@@ -66,7 +66,7 @@ const windowShareOfRuns = 2;
 const instructions = `You draft a skill for one person: a SKILL.md document in the Agent Skills format that tells their assistant how this routine of theirs is done, so it can help them do it the same way next time.
 You are given what the routine is, and the results of the person's latest runs of it, which all succeeded. ${unseenShownNote}
 Answer with the SKILL.md alone, nothing before or after it:
-- First a YAML frontmatter block between two lines of three dashes, holding "name" (lowercase letters, digits and single hyphens, at most 64 characters) and "description" (one line: when to use the skill).
+- First a YAML frontmatter block between two lines of three dashes, holding "name" (lowercase letters, digits and single hyphens, at most 64 characters) and "description" (one short sentence of 5–7 words saying what the skill does). Keep it on one line without extra clauses or trigger instructions.
 - Then the instructions, in Markdown: when to use it, what to ask for or check first, and what a good result looks like, as the runs show it.
 Never copy personal data, credentials, people's names or one-off values from the results: describe their shape instead.
 Write in the language the routine and its results are written in.`;

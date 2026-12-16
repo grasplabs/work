@@ -121,6 +121,7 @@ Two design systems, one on each side of an App page's frame.
 
 ## Writing in the product
 
+- Card and list descriptions (skills, Apps, workflows, agents) are one short sentence of 5–7 words summarizing what the item does—never multi-clause essays or trigger instructions that truncate in a list row.
 - Plain words first. Say what happened and what to do next; never lead with a raw error code.
 - Alerts never name "the admin" as the actor.
 - The frontend speaks English, German, Dutch, Spanish and French through Lingui. Every new message needs all four translations in the same pull request; `apps/web/src/locales/locales.test.ts` fails on a missing message or a dropped placeholder.
