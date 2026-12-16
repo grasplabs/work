@@ -33,6 +33,7 @@ import {
   blockSuiteToolsSchema,
   connectionToolChoicesRequestSchema,
   connectorToolsRequestSchema,
+  publicServerUrlSchema,
   suiteToolsRequestSchema,
   releaseNameSchema,
   returnPathMaxLength,
@@ -52,6 +53,7 @@ import type {
   ConnectionsApi,
   ConnectionToolChoices,
   ConnectorTools,
+  ServerCheck,
   ListedConnection,
   RevocationToDo,
   OfferedCatalog,
@@ -509,7 +511,7 @@ const isHidden = async (
 
 /**
  * The connections among `listed`, what connect lists for the person, with
- * status `status`, of entries an admin hasn't hidden: `active` ones are
+ * one of `statuses`, of entries an admin hasn't hidden: `active` ones are
  * the `offeredConnections`; `needs_reauth` ones are those that can be
  * connected again, which a hidden entry's can't (above). For a caller
  * that needs that list itself too, so connect is asked once.
@@ -517,12 +519,13 @@ const isHidden = async (
 export const offeredAmong = async (
   env: Env,
   listed: readonly ConnectionSummary[],
-  status: "active" | "needs_reauth" = "active"
+  statuses: readonly ("active" | "needs_reauth")[] = ["active"]
 ): Promise<ConnectionSummary[]> => {
   const hidden = await hiddenEntries(env);
   return listed.filter(
     (connection) =>
-      connection.status === status &&
+      connection.status !== "disconnected" &&
+      statuses.includes(connection.status) &&
       !hidden.has(entryKey(connection.source, connection.provider))
   );
 };
@@ -919,6 +922,36 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
         ? { client: auth.client }
         : {}),
     });
+  }
+
+  /**
+   * What adding the MCP server at `url` needs, asked by the signed-in
+   * person before they add it: connect checks the role again, then the
+   * address as adding it does, keeps nothing and audits it; what core
+   * refuses first, it audits itself.
+   */
+  async checkServer(url: unknown): Promise<ServerCheck> {
+    const person = await this.#person();
+    const parsed = publicServerUrlSchema.safeParse(url);
+    const refuse = async (refusal: CodedError): Promise<never> => {
+      await keepAuditEvent(this.#env, drizzle(this.#env.DB), {
+        actor: actorOf(person),
+        action: "connector.checked",
+        detail: {
+          ...(parsed.success && { host: new URL(parsed.data).host }),
+          outcome: "refused",
+          reason: refusal.code,
+        },
+      });
+      throw refusal;
+    };
+    if (!isAdmin(person.role)) {
+      return await refuse(roleErrors.create("role.forbidden"));
+    }
+    if (!parsed.success) {
+      return await refuse(connectionErrors.create("connection.invalid"));
+    }
+    return await this.#env.CONNECT.checkServer({ person, url: parsed.data });
   }
 
   /**

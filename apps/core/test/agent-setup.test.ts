@@ -53,10 +53,12 @@ const setUp = async (
   const chat = await startedChat(person, "New agent", {
     make: { kind: "agent", toolClasses },
   });
+  const requests: unknown[] = [];
   const run = async (...next: Step[]) => {
     const before = await toolResults(stub, chat.id);
-    await fakeProvider(...next, says("Done."));
+    const provider = await fakeProvider(...next, says("Done."));
     await askIn(stub, chat.id, { text: "Handle my invoices.", model });
+    requests.push(...provider.requests.map(({ body }) => body));
     const results = await toolResults(stub, chat.id);
     return results.slice(before.length).map(({ text, isError }) => ({
       isError,
@@ -64,7 +66,7 @@ const setUp = async (
       text,
     }));
   };
-  return { chat, stub, run, results: await run(...steps) };
+  return { chat, stub, run, requests, results: await run(...steps) };
 };
 
 /**
@@ -412,7 +414,7 @@ describe("making an agent by talking", slow, () => {
 
   it("reaches no connection, App or workflow, whose content could plant what the agent is told", async () => {
     const admin = await signedInApi(idp, "admin");
-    const { results } = await setUp(
+    const { results, requests } = await setUp(
       admin,
       ["read-own"],
       codeStep(
@@ -420,6 +422,7 @@ describe("making an agent by talking", slow, () => {
       )
     );
 
+    expect(JSON.stringify(requests)).not.toContain("<connected today=");
     expect(results[0]?.returned).toStrictEqual({
       names: [
         "brainFindEntities",

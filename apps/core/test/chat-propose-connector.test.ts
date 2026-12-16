@@ -212,6 +212,73 @@ describe("proposing custom MCPs and app connections from chat", slow, () => {
     });
   });
 
+  it("proposes a client ID the vendor issued as it is, for the card to ask the server where it goes before it is added", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const newUrl = "https://mcp.fabrikam-new.example/mcp";
+    const { stub, chat, ask } = await chatOf(
+      admin.userId,
+      toolStep("proposeAddMcp", {
+        name: "Fabrikam",
+        url: newUrl,
+        auth: { kind: "oauth", clientId: " grasp-client " },
+      }),
+      says("Review the card below.")
+    );
+
+    await ask(`Add Fabrikam MCP ${newUrl} with client ID grasp-client`);
+    const messages = await messagesOf(stub, chat.id, admin.userId);
+    const proposals = messages.flatMap((message) =>
+      message.role === "result" && message.connectorProposal !== undefined
+        ? [message.connectorProposal]
+        : []
+    );
+
+    expect({
+      proposals,
+      registered: await env.CONNECT.connectorAt(newUrl),
+    }).toStrictEqual({
+      // No host: the card has none to show until it asked the server.
+      proposals: [
+        {
+          kind: "add_mcp",
+          name: "Fabrikam",
+          url: newUrl,
+          auth: { kind: "oauth", clientId: "grasp-client" },
+        },
+      ],
+      registered: null,
+    });
+  });
+
+  it("shows a look-alike host as the name it is, and refuses a client ID no vendor issues", async () => {
+    const admin = await signedInWithRole(idp, "admin");
+    const propose = async (url: string, clientId: string) =>
+      await proposeAddMcp(env, admin.userId, {
+        name: "Fabrikam",
+        url,
+        auth: { kind: "oauth", clientId },
+      });
+
+    // The second letter is Cyrillic.
+    const { text, details } = await propose(
+      "https://f\u0430brikam.example/mcp",
+      "grasp-client"
+    );
+    const shown = "https://xn--fbrikam-2fg.example/mcp";
+    expect({ details, told: text.includes(shown) }).toStrictEqual({
+      details: {
+        kind: "add_mcp",
+        name: "Fabrikam",
+        url: shown,
+        auth: { kind: "oauth", clientId: "grasp-client" },
+      },
+      told: true,
+    });
+    await expect(
+      propose("https://mcp.fabrikam-new.example/mcp", "x".repeat(513))
+    ).rejects.toThrow("Check the client ID.");
+  });
+
   it("detects both built-in and already-added URL MCP servers as existing_mcp", async () => {
     const admin = await signedInApi(idp, "admin");
     // 1. Built-in MCP server URL (Linear)

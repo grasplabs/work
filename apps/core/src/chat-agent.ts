@@ -281,7 +281,8 @@ export const questionContent = (
   text: string,
   files: readonly { id: string; type: string }[],
   recall?: { runId: string; text: string },
-  about: QuestionAbout = {}
+  about: QuestionAbout = {},
+  connected?: string
 ): UserMessage["content"] => [
   { type: "text", text },
   ...aboutNotes(about).map((note) => ({ type: "text" as const, text: note })),
@@ -291,10 +292,40 @@ export const questionContent = (
   ...files
     .filter(({ type }) => isChatPictureType(type))
     .map(({ id }) => ({ type: "text" as const, text: pictureLine(id) })),
+  ...(connected === undefined
+    ? []
+    : [{ type: "text" as const, text: connected }]),
   ...(recall === undefined
     ? []
     : [runPart("recall", recall.runId, recall.text)]),
 ];
+
+/** Only a separate, host-supplied part counts. Neither the person's
+ * first part nor a summary quoting a note can suppress a fresh one. */
+export const changedConnections = (
+  messages: readonly Message[],
+  connected?: string
+): string | undefined => {
+  if (connected === undefined) {
+    return undefined;
+  }
+  for (const message of messages.toReversed()) {
+    if (message.role !== "user" || typeof message.content === "string") {
+      continue;
+    }
+    const note = message.content.find(
+      (part, index) =>
+        index > 0 &&
+        part.type === "text" &&
+        part.text.startsWith('<connected today="') &&
+        part.text.endsWith("</connected>")
+    );
+    if (note?.type === "text") {
+      return note.text === connected ? undefined : connected;
+    }
+  }
+  return connected;
+};
 
 /** The person's own words of a question, as `questionContent` put them first. */
 export const questionText = (message: UserMessage): string => {

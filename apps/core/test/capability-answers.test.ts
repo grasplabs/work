@@ -198,7 +198,14 @@ const coverage = {
       "brainGetEntity",
       "brainGaps",
     ],
-    tools: ["searchBrain", "requestConnection"],
+    tools: [
+      "searchBrain",
+      "connectionsList",
+      "connectionsSearch",
+      "connectionsDescribe",
+      "skillsRead",
+      "requestConnection",
+    ],
   },
   appsAndBuilds: {
     code: [
@@ -458,6 +465,15 @@ describe("what the agent's capabilities answer", setUpTime, () => {
           `)
         ),
         toolStep("searchBrain", { question: topic }),
+        toolStep("connectionsList", {}),
+        toolStep("connectionsSearch", { queries: ["search mail"] }),
+        toolStep("connectionsDescribe", {
+          connection: shared.id,
+          actions: ["mail.search"],
+        }),
+        toolStep("skillsRead", {
+          skill: { scope: "person", name: skill, version: 1 },
+        }),
         toolStep("requestConnection", {
           connectionId: second.id,
           actions: ["mail.send"],

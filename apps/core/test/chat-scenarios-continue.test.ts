@@ -315,19 +315,20 @@ describe("a turn cut off", slow, () => {
     const chatId = await startChat(ann.api.chats, "Hi?");
     const tab = await openTab(ann.api.chats, chatId);
     await cutOff(tab);
-    // The turn's own check of its person, as its setup asks it, can't be
-    // read once: the press's own check of them reads first.
-    let first = "";
+    // Admission and connection discovery each check membership first.
+    // Fail the turn guard's own read before pi takes the Continue.
     await withMembershipReads(
       objectOf(ann, chatId),
       async (read) => {
         await Promise.resolve();
-        if (read === 2) {
+        if (read === 3) {
           throw new Error("D1 is out of reach for a moment");
         }
       },
       async () => {
-        first = await outcome(ann.api.chats.continueTurn(chatId, { model }));
+        await expect(
+          outcome(ann.api.chats.continueTurn(chatId, { model }))
+        ).resolves.toBe("agent.turn_unchecked");
       }
     );
     await cutOff(tab);
@@ -337,11 +338,9 @@ describe("a turn cut off", slow, () => {
     await answeredWith(tab, "Here it is.");
 
     expect({
-      first,
       askedBetween,
       asked: provider.requests.length,
     }).toStrictEqual({
-      first: "agent.turn_unchecked",
       askedBetween: 1,
       asked: 2,
     });

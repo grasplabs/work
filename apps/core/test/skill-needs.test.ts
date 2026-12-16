@@ -166,6 +166,9 @@ describe("what a skill needs", setUpTime, () => {
       step,
       says("Done.")
     );
+    // The same tool on another connector cannot satisfy a skill that names
+    // `mail.connector`.
+    await appConnection([], mailWithSearch, { audience: "everyone" });
     await chat.ask("Send the tender.");
     // Now everyone may use it: the agent holds it with no grant
     // (GRA-2322), as `tools.connectionsList()` lists it.

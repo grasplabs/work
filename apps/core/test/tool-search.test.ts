@@ -37,6 +37,7 @@ import { connectDb } from "./test-env.ts";
 // one that runs.
 
 const idp = mockIdp();
+const anyLabel: unknown = expect.any(String);
 
 /** Thousands of tools listed and ranked, on a slow CI machine. */
 const setUpTime = { timeout: 120_000 };
@@ -96,6 +97,41 @@ const openTo = async (
 };
 
 describe("a chat's tool search", setUpTime, () => {
+  it("finds generic tools by the shared label of two different MCP connections", async () => {
+    const person = await signedInApi(idp, "user");
+    const connections = await Promise.all(
+      ["list_meetings", "list_notes"].map(
+        async (name) =>
+          await appConnection(
+            [],
+            [
+              {
+                name,
+                read: true,
+                inputSchema: { type: "object", properties: {} },
+              },
+            ],
+            { owner: person.userId, name: "Granola" }
+          )
+      )
+    );
+    const chat = await chatOf(
+      person.userId,
+      codeStep(`
+      const [found] = await tools.connectionsSearch({queries:["Granola"],kind:"read"});
+      return found.matches.map(({connection,label,action}) => [connection,label,action]).sort();`),
+      says("I found both.")
+    );
+    await chat.ask("Can you see Granola?");
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+    expect(returnedOf(result?.text)).toStrictEqual(
+      [
+        [connections[0]?.id, "Granola", "list_meetings"],
+        [connections[1]?.id, "Granola", "list_notes"],
+      ].toSorted((a, b) => String(a[0]).localeCompare(String(b[0])))
+    );
+  });
+
   it("finds the one tool a task needs among thousands, and calls it by its real name", async () => {
     const person = await signedInApi(idp, "user");
     const needle = "BULK_FIND_SHIPMENT";
@@ -133,6 +169,12 @@ describe("a chat's tool search", setUpTime, () => {
     expect(returnedOf(result?.text)).toStrictEqual({
       best: {
         connection: holder?.id,
+        label: "bulk",
+        scope: "personal",
+        host: "mcp.company-app.example",
+        status: "ready",
+        readTools: toolsPerConnection,
+        changeTools: 0,
         action: needle,
         summary: "",
         class: "read-own",
@@ -237,6 +279,11 @@ describe("a chat's tool search", setUpTime, () => {
     expect(returnedOf(result?.text)).toStrictEqual({
       best: {
         connection: tracker.id,
+        label: anyLabel,
+        scope: "shared",
+        status: "ready",
+        readTools: 1,
+        changeTools: 1,
         action: "list_issues",
         summary: "Lists a team's issues.",
         class: "read-company",
@@ -499,6 +546,11 @@ describe("a chat's tool search", setUpTime, () => {
     expect(returnedOf(result?.text)).toStrictEqual({
       match: {
         connection: tracker.id,
+        label: anyLabel,
+        scope: "personal",
+        status: "ready",
+        readTools: 1,
+        changeTools: 0,
         action: "save_label",
         summary: "Labels an issue.",
         class: "change-own",
@@ -631,6 +683,12 @@ describe("a chat's tool search", setUpTime, () => {
       listed: [
         {
           name: mail.id,
+          label: "mail",
+          scope: "shared",
+          host: "mcp.company-app.example",
+          status: "ready",
+          readTools: 1,
+          changeTools: 1,
           account: null,
           resource: null,
           tools: { "read-others": 1, "reach-others": 1 },

@@ -267,6 +267,18 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       case "updateAgentSetup": {
         return done ? t`Updated the agent` : t`Updating the agent`;
       }
+      case "connectionsList": {
+        return done ? t`Checked connected apps` : t`Checking connected apps`;
+      }
+      case "connectionsSearch": {
+        return done ? t`Searched connected apps` : t`Searching connected apps`;
+      }
+      case "connectionsDescribe": {
+        return done ? t`Checked a connected app` : t`Checking a connected app`;
+      }
+      case "skillsRead": {
+        return done ? t`Read a skill` : t`Reading a skill`;
+      }
       // A tool's own name is code: a person reads that a step was taken.
       default: {
         return done ? t`Took a step` : t`Taking a step`;
@@ -383,6 +395,10 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
   editWorkflow: "write",
   remember: "remember",
   requestConnection: "connect",
+  connectionsList: "connect",
+  connectionsSearch: "connect",
+  connectionsDescribe: "connect",
+  skillsRead: "read",
   proposeAddMcp: "connect",
   proposeConnectApp: "connect",
   searchFiles: "search",

@@ -113,28 +113,6 @@ const askSchema = z.strictObject({
   reason: z.string().trim().min(1).max(reasonMaxLength),
 });
 
-/** A connection the chat's agent may ask for, as its code reads it. */
-export interface AskableConnection {
-  connectionId: string;
-  /** A native provider (`microsoft`), or a connector's ID. */
-  provider: string;
-  /** The account at the provider, such as an email address. */
-  account: string | null;
-  scope: "personal" | "shared";
-  /** The actions it has, which a request may name. */
-  actions: string[];
-  /**
-   * Who grants it: the person in the chat grants their own personal one;
-   * an admin grants a shared one to an App or a workflow that asks for it.
-   */
-  decidedBy: "person" | "admin";
-  /**
-   * Why the chat can't use this shared connection: its audience doesn't
-   * hold the person (GRA-2383). Its account is then left out.
-   */
-  closed?: string;
-}
-
 /** What asking did, as the chat's code reads it. */
 export interface AskedConnection {
   /** The request's ID. */
@@ -222,22 +200,6 @@ const scopePerson = async (
 };
 
 /**
- * The person's own connections and the shared ones that need someone to
- * sign in again (`needs_reauth`, GRA-2227), as connect lists them for the
- * person, of entries an admin hasn't hidden (`offeredAmong`): those that
- * can be connected again.
- */
-export const waitingConnections = async (
-  env: Env,
-  scope: Pick<AgentScope, "personId">
-): Promise<ConnectionSummary[]> => {
-  const listed = await env.CONNECT.listConnections(
-    await scopePerson(env, scope)
-  );
-  return await offeredAmong(env, listed, "needs_reauth");
-};
-
-/**
  * Tells the chat's watchers something waits for its person. A failure is
  * logged: the page reads it at its next change.
  */
@@ -277,55 +239,25 @@ export const offeredToChat = async (
   const listed = await env.CONNECT.listConnections(
     await scopePerson(env, scope)
   );
-  const [active, waiting] = await Promise.all([
-    offeredAmong(env, listed),
-    offeredAmong(env, listed, "needs_reauth"),
-  ]);
-  return [...active, ...waiting];
+  return await offeredAmong(env, listed, ["active", "needs_reauth"]);
 };
 
-/**
- * The connections the chat itself may call, as far as connect lists them
- * for its person: their own personal ones and the shared ones, active and
- * offered (`offeredConnections`), with every action each has. Which of
- * them a turn uses is ungranted-reads.ts's and the grants' to say.
- */
+/** One listing for discovery, including connections waiting for sign-in.
+ * Only active ones have actions. The chat still checks audience, grants
+ * and tool choices before counting or offering anything to call. */
 export const callableConnections = async (
   env: Env,
   scope: Pick<AgentScope, "personId">
-): Promise<{ connectionId: string; actions: string[] }[]> => {
-  const offered = await offeredConnections(env, await scopePerson(env, scope));
-  const actions = await actionsOf(env, offered);
-  return offered.map(({ id }) => ({
-    connectionId: id,
-    actions: actions.get(id) ?? [],
-  }));
-};
-
-/**
- * The connections the chat's agent may name, active and offered
- * (`offeredConnections`): its person's own personal ones, which it may
- * ask for; the shared ones, which an App or an agent it builds or sets up
- * names, and an admin grants an App, but the chat never asks for, as their
- * audience decides who uses them (`askInChat`).
- */
-export const askableConnections = async (
-  env: Env,
-  scope: Pick<AgentScope, "personId">
-): Promise<AskableConnection[]> => {
-  const person = await scopePerson(env, scope);
-  const offered = await offeredConnections(env, person);
-  const actions = await actionsOf(env, offered);
-  return offered.map(
-    ({ id, provider, accountName, ownerUserId }): AskableConnection => ({
-      connectionId: id,
-      provider,
-      account: accountName,
-      scope: ownerUserId === null ? "shared" : "personal",
-      actions: actions.get(id) ?? [],
-      decidedBy: ownerUserId === null ? "admin" : "person",
-    })
+) => {
+  const offered = await offeredToChat(env, scope);
+  const actions = await actionsOf(
+    env,
+    offered.filter(({ status }) => status === "active")
   );
+  return offered.map((summary) => ({
+    ...summary,
+    actions: actions.get(summary.id) ?? [],
+  }));
 };
 
 /** Why a request wasn't stored, read once the insert took nothing. */
@@ -389,7 +321,7 @@ const whyNotStored = async (
 
 /**
  * Asks, for the chat's agent, to use its person's own personal connection
- * in this chat alone: one of `askableConnections`, with actions it has, under a binding name no
+ * in this chat alone: one of `offeredConnections`, with actions it has, under a binding name no
  * permission of the agent here has. It allows nothing until it is
  * granted. Stored in one conditional insert, only while fewer than
  * {@link maxWaitingRequests} wait in the chat, the same connection and
