@@ -23,6 +23,8 @@ import { cardStyles } from "./home-card-styles.ts";
 import { CardTools } from "./home-card-tools.tsx";
 import { HomeDecisionBody } from "./home-decision-body.tsx";
 import type { DepartStage } from "./home-departed.ts";
+import { DraftRow } from "./home-draft-bundle.tsx";
+import type { Disclosure } from "./home-draft-bundle.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { HomeMailBody, useMailQuestion } from "./home-mail-body.tsx";
 import { isMail } from "./home-mail-stack.ts";
@@ -267,7 +269,7 @@ const HomeCardBody = ({
 );
 
 /** The edges of the cards that wait under this one, two at most. */
-const PileEdges = ({ count }: { count: number }) => (
+const PileEdges = ({ count = 0 }: { count: number | undefined }) => (
   <>
     {count > 0 ? (
       <span aria-hidden="true" {...stylex.props(cardStyles.pileEdge)} />
@@ -294,8 +296,9 @@ export const HomeCard = ({
   flash,
   muteFull = false,
   reply,
+  disclosure,
   focusNext,
-  pile = 0,
+  pile,
   onOutcome,
   onHold,
 }: {
@@ -311,6 +314,7 @@ export const HomeCard = ({
   muteFull?: boolean;
   /** A mail's reply: what was prepared, and what the person did to it. */
   reply?: MailReply | undefined;
+  disclosure?: Disclosure;
   /** Where focus goes once the card left, when another takes its place. */
   focusNext?: RefObject<HTMLElement | null> | undefined;
   /** How many more wait under it: the edges of two at most show. */
@@ -382,8 +386,9 @@ export const HomeCard = ({
       return;
     }
     pendingFocus.current = false;
-    const next = stage === undefined ? null : focusNext?.current;
-    (next ?? heading.current)?.focus();
+    // When the mail bar itself disappears, Home focuses the next item.
+    const next = stage === undefined ? heading : (focusNext ?? heading);
+    next.current?.focus();
   }, [stage, focusNext]);
   /** Sets the card aside as core keeps it. */
   const setAside = async (state: HomeItemStateEntry) => {
@@ -496,6 +501,20 @@ export const HomeCard = ({
     if (open) {
       setHovered(false);
     }
+  }
+  if (disclosure !== undefined && isMail(item) && reply !== undefined) {
+    return (
+      <DraftRow disclosure={disclosure} item={item} ref={cardRef} reply={reply}>
+        <HomeMailBody
+          act={act}
+          bundled
+          item={item}
+          muteFull={muteFull}
+          onMute={mute}
+          reply={reply}
+        />
+      </DraftRow>
+    );
   }
   return (
     <li

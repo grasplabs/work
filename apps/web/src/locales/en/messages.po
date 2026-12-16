@@ -682,6 +682,10 @@ msgstr "{count, plural, one {Open a web page on {where}} other {Open web pages o
 msgid "{count, plural, one {Reading # piece of work} other {Reading # pieces of work}}"
 msgstr "{count, plural, one {Reading # piece of work} other {Reading # pieces of work}}"
 
+#: src/home/home-mail-stack.ts
+msgid "{count, plural, one {Review # draft} other {Review # drafts}}"
+msgstr "{count, plural, one {Review # draft} other {Review # drafts}}"
+
 #: src/workflows/step-inspector.tsx
 msgid "{count, plural, one {Saving leaves {readers} broken until it's changed.} other {Saving leaves {readers} broken until they're changed.}}"
 msgstr "{count, plural, one {Saving leaves {readers} broken until it's changed.} other {Saving leaves {readers} broken until they're changed.}}"
@@ -4682,6 +4686,7 @@ msgid "Bars"
 msgstr "Bars"
 
 #: src/chat/call-body.tsx
+#: src/home/home-draft-bundle.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Bcc"
@@ -5220,6 +5225,7 @@ msgid "Caution"
 msgstr "Caution"
 
 #: src/chat/call-body.tsx
+#: src/home/home-draft-bundle.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Cc"
@@ -9975,6 +9981,11 @@ msgstr "Found in {source}"
 msgctxt "what the Brain remembers about something"
 msgid "Frequency"
 msgstr "Frequency"
+
+#: src/home/home-draft-bundle.tsx
+msgctxt "an email's field"
+msgid "From"
+msgstr "From"
 
 #: src/inbox/decision-confirmation.tsx
 msgctxt "where a decision comes from"
@@ -21299,6 +21310,7 @@ msgid "Stored encrypted. Only the last four characters remain visible."
 msgstr "Stored encrypted. Only the last four characters remain visible."
 
 #: src/chat/call-body.tsx
+#: src/home/home-draft-bundle.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Subject"
@@ -24688,6 +24700,7 @@ msgid "To"
 msgstr "To"
 
 #: src/chat/call-body.tsx
+#: src/home/home-draft-bundle.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "To"
@@ -25465,6 +25478,10 @@ msgstr "Uploading…"
 #: src/brain/sources-page.tsx
 msgid "Uploads shared with a team or everyone, which only an admin can erase."
 msgstr "Uploads shared with a team or everyone, which only an admin can erase."
+
+#: src/home/home-draft-bundle.tsx
+msgid "Urgent"
+msgstr "Urgent"
 
 #: src/settings/webhooks-header.tsx
 msgid "URLs external systems call to start workflows."
