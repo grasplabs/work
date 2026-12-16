@@ -13,7 +13,7 @@
  * MCP_CHECK_TOKEN for a bearer token, or MCP_CHECK_HEADER for a key in a
  * header of its own, as `Name: value`.
  */
-import { resolve4, resolve6 } from "node:dns/promises";
+import { Resolver } from "node:dns/promises";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -23,14 +23,15 @@ import {
   connectorManifestSchema,
   mcpManifestSchema,
 } from "@grasp-os/runtime/connector";
-import {
-  connectorKeyHeaderSchema,
-  connectorToolNameSchema,
-} from "@grasp-os/shared/connect";
+import { connectorKeyHeaderSchema } from "@grasp-os/shared/connect";
 import type { ToolClass } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
+import {
+  maxListedTools,
+  readableTools,
+} from "../apps/connect/src/listed-tools.ts";
 import {
   bearerChallenge,
   clientFor,
@@ -44,10 +45,6 @@ import { McpError, modernMcpServer } from "../apps/connect/src/mcp.ts";
 import type { ListedServerTool } from "../apps/connect/src/mcp.ts";
 import { readCapped } from "../apps/connect/src/oauth-client.ts";
 import {
-  isShallowJson,
-  maxSchemaBytes,
-} from "../apps/connect/src/served-schemas.ts";
-import {
   classByRules,
   isDispatchKey,
   offeredValues,
@@ -56,7 +53,7 @@ import {
 
 // Connect's own code decides: its discovery (mcp-discovery.ts) whether the
 // sign-in can be used, its client (mcp.ts) whether the tools can be read,
-// the manifest whether Grasp's app can be pinned there, and the runtime's
+// its list (listed-tools.ts) which of them it keeps, the manifest whether Grasp's app can be pinned there, and the runtime's
 // rules which class a tool has. What is here sends their requests, keeps
 // the answers, and says in words what they came to.
 //
@@ -82,9 +79,6 @@ const clientName = "probe";
  * from. Nothing is sent to it, nor is it sent to anyone.
  */
 const placeholderOrigin = "https://probe.example";
-
-/** The most tools connect reads of one server (connector-providers.ts). */
-const maxListedTools = 500;
 
 /** A server to check, by the name of its connector if it has one. */
 interface Server {
@@ -117,6 +111,27 @@ interface Exchange {
   json: Record<string, unknown> | undefined;
 }
 
+/** A DNS lookup connect's code made, and how many addresses it got. */
+interface Lookup {
+  host: string;
+  type: "A" | "AAAA";
+  /** Undefined when DNS couldn't answer. */
+  found: number | undefined;
+}
+
+/** What went over the network while a server was checked. */
+interface Seen {
+  exchanges: Exchange[];
+  lookups: Lookup[];
+}
+
+/** Why connect has no sign-in it can use at a server. */
+interface Refusal {
+  why: string;
+  /** Whether that is only something this run couldn't read. */
+  unchecked?: boolean;
+}
+
 /** A tool by the rules: its class on a person's own and a shared connection. */
 interface CheckedTool {
   name: string;
@@ -138,6 +153,8 @@ type List =
   | { tools: ListedServerTool[]; speaks: string }
   | {
       failed: string;
+      /** Whether the server speaks no protocol version connect does. */
+      unsupported: boolean;
       /** Whether connect can never read it, whoever asks. */
       never: boolean;
     };
@@ -180,13 +197,21 @@ const anonymous = (body: string): string => {
  * this machine's own resolver: a Worker has none, so connect asks one on
  * the internet, which needn't learn what is being looked at here.
  */
-const dnsAnswer = async (url: URL, network: Network): Promise<Response> => {
+const dnsAnswer = async (
+  url: URL,
+  network: Network,
+  lookups: Lookup[]
+): Promise<Response> => {
   const type = url.searchParams.get("type") === "AAAA" ? "AAAA" : "A";
+  const lookup: Lookup = {
+    host: url.searchParams.get("name") ?? "",
+    type,
+    found: undefined,
+  };
+  lookups.push(lookup);
   try {
-    const found = await network.addresses(
-      url.searchParams.get("name") ?? "",
-      type
-    );
+    const found = await network.addresses(lookup.host, type);
+    lookup.found = found.length;
     const record = type === "A" ? 1 : 28;
     return Response.json({
       Status: 0,
@@ -199,14 +224,14 @@ const dnsAnswer = async (url: URL, network: Network): Promise<Response> => {
 
 /**
  * The one way out to the network while `server` is checked (see above),
- * which keeps every exchange in `exchanges`.
+ * which keeps every exchange and every DNS lookup in `seen`.
  */
 const guardedFetch =
-  (server: URL, network: Network, exchanges: Exchange[]): typeof fetch =>
+  (server: URL, network: Network, seen: Seen): typeof fetch =>
   async (input, init) => {
     const asked = new Request(input, init);
     if (asked.url.startsWith(`${dnsResolver}?`)) {
-      return await dnsAnswer(new URL(asked.url), network);
+      return await dnsAnswer(new URL(asked.url), network, seen.lookups);
     }
     const reads = asked.method === "GET";
     if (!reads && asked.url !== server.href) {
@@ -223,7 +248,7 @@ const guardedFetch =
       challenge: null,
       json: undefined,
     };
-    exchanges.push(exchange);
+    seen.exchanges.push(exchange);
     const response = await network.fetch(
       new Request(asked.url, {
         method: asked.method,
@@ -259,10 +284,36 @@ const textsOf = (value: unknown): string[] =>
 const issuerMetadataPath =
   /\/\.well-known\/(?:oauth-authorization-server|openid-configuration)/u;
 
+/** Whether an authorization server's metadata says anything of a sign-in. */
+const describesIssuer = (json: Record<string, unknown>): boolean =>
+  ["issuer", "authorization_endpoint", "token_endpoint"].some(
+    (name) => textOf(json[name]) !== undefined
+  );
+
+/**
+ * What kept a metadata document from being read, for an answer that
+ * doesn't say whether there is one; undefined for any other.
+ */
+const missedText = ({ status, json }: Exchange): string | undefined => {
+  if (json !== undefined) {
+    return undefined;
+  }
+  if (status === undefined) {
+    return "didn't answer";
+  }
+  if (status === 200) {
+    return "couldn't be read";
+  }
+  return (status >= 300 && status < 400) || status === 429 || status >= 500
+    ? `answered ${status}`
+    : undefined;
+};
+
 /**
  * The metadata asked for in `exchanges`: of the server (its
- * protected-resource metadata) and of its authorization server, each
- * whether it was asked for and the last document that answered.
+ * protected-resource metadata) and of its authorization server. Each has
+ * whether it was asked for, the last document that answered and, without
+ * one, what kept it from being read, if anything did.
  */
 const metadataOf = (exchanges: readonly Exchange[]) => {
   const of = (issuers: boolean) => {
@@ -270,9 +321,17 @@ const metadataOf = (exchanges: readonly Exchange[]) => {
       ({ method, url }) =>
         method === "GET" && issuerMetadataPath.test(url) === issuers
     );
+    const json = asked.findLast(
+      (each) =>
+        each.json !== undefined && (!issuers || describesIssuer(each.json))
+    )?.json;
     return {
       asked: asked.length > 0,
-      json: asked.findLast(({ json }) => json !== undefined)?.json,
+      json,
+      missed:
+        json === undefined
+          ? asked.map(missedText).find((each) => each !== undefined)
+          : undefined,
     };
   };
   return { resource: of(false), issuer: of(true) };
@@ -280,7 +339,7 @@ const metadataOf = (exchanges: readonly Exchange[]) => {
 
 /**
  * A sign-in connect refused, as its metadata has it: what a reviewer reads
- * to see why. Undefined where no metadata answered.
+ * to see why. Undefined where no metadata was read.
  */
 const refusedFacts = (
   exchanges: readonly Exchange[]
@@ -290,6 +349,7 @@ const refusedFacts = (
     return undefined;
   }
   const { json: found } = issuer;
+  const methods = found?.token_endpoint_auth_methods_supported;
   return {
     resource: textOf(resource.json?.resource),
     issuer:
@@ -299,64 +359,108 @@ const refusedFacts = (
     revocationEndpoint: textOf(found?.revocation_endpoint),
     registrationEndpoint: textOf(found?.registration_endpoint),
     metadataDocuments: found?.client_id_metadata_document_supported === true,
-    authMethods: found && textsOf(found.token_endpoint_auth_methods_supported),
-    scopes: textsOf(resource.json?.scopes_supported).join(" "),
+    // RFC 8414's default when it says nothing.
+    authMethods:
+      found &&
+      (methods === undefined ? ["client_secret_basic"] : textsOf(methods)),
+    scopes:
+      bearerChallenge(exchanges[0]?.challenge ?? "")?.scope ??
+      (resource.json && textsOf(resource.json.scopes_supported).join(" ")),
   };
 };
 
 /** Why a first answer other than a 401 leaves connect no sign-in to learn. */
-const refusedAnswer = (first: Exchange | undefined): string | undefined => {
-  if (first?.status === undefined) {
-    return "its address doesn't answer";
+const refusedAnswer = (first: Exchange | undefined): Refusal | undefined => {
+  const status = first?.status;
+  if (status === undefined) {
+    return { why: "its address didn't answer", unchecked: true };
   }
-  if (first.status >= 300 && first.status < 400) {
-    return `its address redirects to ${first.location ?? "another"}, and connect follows no redirect: check the address it leads to`;
+  if (status === 429 || status >= 500) {
+    return { why: `its address answered ${status}`, unchecked: true };
   }
-  return first.status === 401
+  if (status >= 300 && status < 400) {
+    return {
+      why: `its address redirects to ${first?.location ?? "another"}, and connect follows no redirect: check the address it leads to`,
+    };
+  }
+  return status === 401
     ? undefined
-    : `it answers ${first.status} to a request without a credential, and connect learns a sign-in only from a 401. If it takes a key, check it again with one`;
+    : {
+        why: `it answers ${status} to a request without a credential, and connect learns a sign-in only from a 401. If it takes a key, check it again with one`,
+      };
 };
 
 /**
- * What `exchanges` show of a sign-in connect's discovery refused; undefined
+ * The host whose addresses DNS couldn't give, if connect refused one for
+ * that: it goes on without a host's IPv6 addresses when it has IPv4 ones.
+ */
+const failedLookup = (lookups: readonly Lookup[]): string | undefined =>
+  lookups.find(
+    ({ host, type, found }) =>
+      found === undefined &&
+      (type === "A" ||
+        !lookups.some((other) => other.host === host && (other.found ?? 0) > 0))
+  )?.host;
+
+/**
+ * What `seen` shows of a sign-in connect's discovery refused; undefined
  * for a server that asks for a credential and has no OAuth metadata, which
- * takes a key. Only how far connect got: which of its checks refused an
+ * may take a key. Only how far connect got: which of its checks refused an
  * answer is connect's to know, and the metadata is in the report.
  */
-const refusedSignIn = (exchanges: readonly Exchange[]): string | undefined => {
+const refusedSignIn = ({ exchanges, lookups }: Seen): Refusal | undefined => {
   const [first] = exchanges;
   const answer = refusedAnswer(first);
   if (answer !== undefined) {
     return answer;
   }
+  const host = failedLookup(lookups);
+  if (host !== undefined) {
+    return { why: `the DNS lookup of ${host} failed`, unchecked: true };
+  }
   const { issuer, resource } = metadataOf(exchanges);
+  if (resource.missed !== undefined) {
+    return {
+      why: `its protected-resource metadata ${resource.missed}`,
+      unchecked: true,
+    };
+  }
+  if (
+    resource.json === undefined &&
+    bearerChallenge(first?.challenge ?? "")?.resource_metadata !== undefined
+  ) {
+    return {
+      why: resource.asked
+        ? "the protected-resource metadata it names isn't there"
+        : "connect refuses the address it names for its protected-resource metadata",
+    };
+  }
+  if (issuer.missed !== undefined) {
+    return {
+      why: `its authorization server's metadata ${issuer.missed}`,
+      unchecked: true,
+    };
+  }
   if (resource.json === undefined) {
-    if (
-      bearerChallenge(first?.challenge ?? "")?.resource_metadata !== undefined
-    ) {
-      return resource.asked
-        ? "the protected-resource metadata it names doesn't answer"
-        : "connect refuses the address it names for its protected-resource metadata";
-    }
-    // No answer isn't a server without metadata, which would take a key.
-    if (
-      exchanges.some(
-        ({ status }) => status === undefined || status === 429 || status >= 500
-      )
-    ) {
-      return "its sign-in metadata couldn't be read just now: run the check again";
-    }
     return issuer.json === undefined
       ? undefined
-      : "it has authorization-server metadata but no protected-resource metadata, which connect needs (RFC 9728)";
+      : {
+          why: "it has authorization-server metadata but no protected-resource metadata, which connect needs (RFC 9728)",
+        };
   }
   if (!issuer.asked) {
-    return "connect refuses its protected-resource metadata";
+    return { why: "connect refuses its protected-resource metadata" };
   }
-  return issuer.json === undefined
-    ? "its authorization server doesn't answer with its metadata"
-    : "connect refuses its authorization server's metadata";
+  return {
+    why:
+      issuer.json === undefined
+        ? "its authorization server has no metadata where connect looks for it"
+        : "connect refuses its authorization server's metadata",
+  };
 };
+
+/** How connect gets a client at a sign-in. */
+type Client = "itself" | "document" | "registered";
 
 /**
  * How connect would get a client at `signIn`'s issuer, by connect's own
@@ -364,9 +468,7 @@ const refusedSignIn = (exchanges: readonly Exchange[]): string | undefined => {
  * endpoint, as it would register there. Undefined when the issuer takes
  * no way of authenticating a client that connect has.
  */
-const clientOf = async (
-  signIn: SignIn
-): Promise<"itself" | "document" | "registered" | undefined> => {
+const clientOf = async (signIn: SignIn): Promise<Client | undefined> => {
   const unregistered = { ...signIn, registrationEndpoint: undefined };
   /** Whether connect has a client there, with one an admin entered or none. */
   const has = async (entered?: {
@@ -417,36 +519,64 @@ const unpinnable = (
     )
     .join("; ");
 
-/** How the server at `url` could be added, as one line. */
-const verdictOf = async (
+/** What one check of a server came to. */
+interface Found {
+  url: string;
+  first: Exchange | undefined;
+  /** The sign-in connect can use, and how it gets a client there. */
+  usable: { signIn: SignIn; client: Client } | undefined;
+  /** Why there is none; undefined too for a server without OAuth. */
+  refusal: Refusal | undefined;
+  /** Its tools; undefined when they weren't asked for. */
+  list: List | undefined;
+  credential: Credential | undefined;
+}
+
+/** How a server whose sign-in is `usable` could be added, as one line. */
+const signInVerdict = (
   url: string,
-  signIn: SignIn | undefined,
-  refusal: string | undefined,
-  list: List | undefined,
-  credential: Credential | undefined
-): Promise<string> => {
-  if (list !== undefined && "failed" in list && list.never) {
-    return `cannot be added: connect can't read its tools. ${list.failed}`;
-  }
-  if (signIn === undefined) {
-    // A key goes in its header whatever a server answers without one.
-    const keyWorks =
-      credential !== undefined && list !== undefined && "tools" in list;
-    return refusal === undefined || keyWorks
-      ? "needs a key, in the header its vendor's documentation names"
-      : `cannot be added: ${refusal}`;
-  }
-  const client = await clientOf(signIn);
-  if (client === undefined) {
-    return "cannot be added: its authorization server takes no way of authenticating a client that connect has";
-  }
+  { signIn, client }: NonNullable<Found["usable"]>,
+  toolsRead: boolean
+): string => {
   if (client !== "registered") {
-    return "connects in one click";
+    return `connects in one click, by its metadata: no registration or sign-in was tried${toolsRead ? "" : ", and its tools were not read"}`;
   }
   const why = unpinnable(url, signIn);
   return why === undefined
     ? "needs Grasp's own registered app"
     : `needs each company's own client, as Grasp's app can't be pinned to its sign-in (${why})`;
+};
+
+/** How the server could be added, as one line. */
+const verdictOf = ({
+  url,
+  first,
+  usable,
+  refusal,
+  list,
+  credential,
+}: Found): string => {
+  if (list !== undefined && "failed" in list && list.never) {
+    return `cannot be added: connect can't read its tools. ${list.failed}`;
+  }
+  const toolsRead = list !== undefined && "tools" in list;
+  if (usable !== undefined) {
+    return signInVerdict(url, usable, toolsRead);
+  }
+  // A key goes in its header whatever a server answers without one.
+  if (credential !== undefined && toolsRead) {
+    return "connects with a key in a header: its tools were read with the one given";
+  }
+  if (refusal !== undefined) {
+    return refusal.unchecked === true
+      ? `could not check: ${refusal.why}`
+      : `cannot be added with a sign-in: ${refusal.why}`;
+  }
+  const challenge =
+    bearerChallenge(first?.challenge ?? "") === undefined
+      ? "401"
+      : "401, with a Bearer challenge";
+  return `may need a key: it asks for a credential (${challenge}) and has no OAuth metadata${credential === undefined ? "" : ". Its tools couldn't be read with the one given"}`;
 };
 
 /** Input properties that hold where a request goes, not a file's path. */
@@ -490,54 +620,23 @@ const byName = (a: { name: string }, b: { name: string }): number => {
   return a.name < b.name ? -1 : 1;
 };
 
-/** `value` as a JSON Schema connect keeps: an object, shallow and small. */
-const schemaOf = (value: unknown): Json | undefined =>
-  isShallowJson(value) &&
-  isRecord(value) &&
-  new TextEncoder().encode(JSON.stringify(value)).byteLength <= maxSchemaBytes
-    ? value
-    : undefined;
-
-/**
- * A server's tools `listed`, by the runtime's rules. A tool connect can't
- * read is left out as connect leaves it out (mcp-connectors.ts `toolOf`,
- * which runs only in a Worker): its name isn't one MCP allows or is there
- * twice, or a schema of it isn't of the depth and size connect reads.
- */
+/** A server's tools `listed`, those connect keeps by the runtime's rules. */
 const checkTools = (listed: readonly ListedServerTool[]): CheckedTools => {
-  const named = Map.groupBy(listed, ({ name }) => name);
-  const tools: CheckedTool[] = [];
-  const unreadable: string[] = [];
-  for (const [name, [tool, ...others]] of named) {
-    const schema = schemaOf(tool?.inputSchema);
-    if (
-      others.length > 0 ||
-      !connectorToolNameSchema.safeParse(name).success ||
-      schema === undefined ||
-      (tool?.outputSchema !== undefined &&
-        schemaOf(tool.outputSchema) === undefined)
-    ) {
-      unreadable.push(name);
-      continue;
-    }
-    const hints = isRecord(tool?.annotations) ? tool.annotations : {};
-    const ruled = {
-      name,
-      inputSchema: schema,
-      annotations: {
-        // The hints the rules read: only a change a server admits to.
-        readOnlyHint: hints.readOnlyHint === false ? false : undefined,
-        destructiveHint: hints.destructiveHint === true,
-      },
-    };
-    tools.push({
-      name,
-      personal: classByRules(ruled, "personal"),
-      shared: classByRules(ruled, "shared"),
-      catchAll: catchAllInputs(schema),
-    });
-  }
-  return { tools: tools.toSorted(byName), unreadable: unreadable.toSorted() };
+  const kept = readableTools(listed);
+  const keptNames = new Set(kept.map(({ name }) => name));
+  return {
+    tools: kept
+      .map((tool) => ({
+        name: tool.name,
+        personal: classByRules(tool, "personal"),
+        shared: classByRules(tool, "shared"),
+        catchAll: catchAllInputs(tool.inputSchema),
+      }))
+      .toSorted(byName),
+    unreadable: [...new Set(listed.map(({ name }) => name))]
+      .filter((name) => !keptNames.has(name))
+      .toSorted(),
+  };
 };
 
 /** What connect's client reads of `server`'s tool list with `credential`. */
@@ -562,20 +661,26 @@ const listOf = async (
     return await client.list(maxListedTools);
   } catch (error) {
     if (!(error instanceof McpError)) {
-      return { failed: "It can't be read", never: false };
+      return {
+        failed: "The read failed",
+        unsupported: false,
+        never: false,
+      };
     }
     // An McpError's message is connect's own, never the server's words.
     // A list that was served and that connect still can't read is past one
     // of its limits, or malformed. Not so for a status or a JSON-RPC error
     // that turns the request down, as for a wrong credential, or a
     // connection that failed, which is the error's cause.
+    const unsupported = error.version === "unsupported";
     return {
       failed: error.message,
+      unsupported,
       never:
-        error.version === "unsupported" ||
+        unsupported ||
         (status === 200 &&
           error.cause === undefined &&
-          !error.message.startsWith("The server refused ")),
+          error.refusal === undefined),
     };
   } finally {
     await client.close();
@@ -595,9 +700,12 @@ const versionText = (list: List | undefined): string => {
   if (list === undefined) {
     return "not known, as no tools were read";
   }
-  return "speaks" in list
-    ? `${list.speaks}, which connect speaks`
-    : "none that connect could read its tools in";
+  if ("speaks" in list) {
+    return `${list.speaks}, which connect speaks`;
+  }
+  return list.unsupported
+    ? "none that connect could read its tools in"
+    : "not known, as its tools could not be read";
 };
 
 /** How a client is had at a sign-in, as its metadata says. */
@@ -627,41 +735,72 @@ const clientText = ({
     : ways.join("; ");
 };
 
-const signInLines = (
-  facts: Partial<SignIn> | undefined,
-  refusal: string | undefined,
-  pkce: boolean
-): string[] => {
-  const line = `Sign-in: ${refusal === undefined ? "connect can use it" : `connect can't use it, as ${refusal}`}`;
-  if (facts === undefined) {
-    return [refusal === undefined ? "Sign-in: no OAuth metadata found" : line];
+/** Whether connect can use the sign-in, in words that fit the verdict. */
+const signInText = ({ usable, refusal, list }: Found): string => {
+  if (usable !== undefined) {
+    return list !== undefined && "failed" in list && list.never
+      ? "connect can use it, but can't read the server's tools"
+      : "connect can use it";
   }
-  const scopes = (facts.scopes ?? "").split(" ").filter((each) => each !== "");
+  if (refusal === undefined) {
+    return "no OAuth metadata found";
+  }
+  return refusal.unchecked === true
+    ? `could not check, as ${refusal.why}`
+    : `connect can't use it, as ${refusal.why}`;
+};
+
+/**
+ * The lines on the sign-in of the server `found`, whose metadata says
+ * `facts`. What a document that was never read would say is not known.
+ */
+const signInLines = (
+  found: Found,
+  facts: Partial<SignIn> | undefined,
+  { resource, issuer }: ReturnType<typeof metadataOf>
+): string[] => {
+  const line = `Sign-in: ${signInText(found)}`;
+  if (facts === undefined) {
+    return [line];
+  }
+  const inResource = resource.json === undefined ? "not known" : "none named";
+  const inIssuer = issuer.json === undefined ? "not known" : "none named";
+  const scopes = facts.scopes
+    ?.split(" ")
+    .filter((each) => each !== "")
+    .toSorted()
+    .join(" ");
+  const pkce = textsOf(issuer.json?.code_challenge_methods_supported).includes(
+    "S256"
+  )
+    ? "yes"
+    : "no";
   return [
     line,
-    `Resource: ${facts.resource ?? "none named"}`,
+    `Resource: ${facts.resource ?? inResource}`,
     `Issuer: ${facts.issuer ?? "none named"}`,
-    `Authorization endpoint: ${facts.authorizationEndpoint ?? "none found"}`,
-    `Token endpoint: ${facts.tokenEndpoint ?? "none found"}`,
-    `Revocation endpoint: ${facts.revocationEndpoint ?? "none named"}`,
+    `Authorization endpoint: ${facts.authorizationEndpoint ?? inIssuer}`,
+    `Token endpoint: ${facts.tokenEndpoint ?? inIssuer}`,
+    `Revocation endpoint: ${facts.revocationEndpoint ?? inIssuer}`,
     `Client: ${clientText(facts)}`,
-    `Scopes: ${scopes.length === 0 ? "none named" : scopes.toSorted().join(" ")}`,
-    `PKCE with S256: ${pkce ? "yes" : "no"}`,
+    `Scopes: ${scopes === undefined || scopes === "" ? inResource : scopes}`,
+    `PKCE with S256: ${issuer.json === undefined ? "not known" : pkce}`,
   ];
 };
 
 const names = (those: readonly string[]): string =>
   those.length === 0 ? "none" : those.join(", ");
 
-const toolLines = (
-  list: List | undefined,
-  credential: Credential | undefined
-): string[] => {
-  if (credential === undefined) {
-    return ["Tools: not read, as no credential was given"];
+const toolLines = ({ first, list }: Found): string[] => {
+  if (list === undefined) {
+    return [
+      first?.status === undefined
+        ? "Tools: not read, as its address didn't answer"
+        : "Tools: not read, as no credential was given",
+    ];
   }
-  if (list === undefined || "failed" in list) {
-    return [`Tools: not read. ${list?.failed ?? "It doesn't answer"}`];
+  if ("failed" in list) {
+    return [`Tools: could not be read. ${list.failed}`];
   }
   const { tools, unreadable } = checkTools(list.tools);
   return [
@@ -690,12 +829,16 @@ const printable = (text: string): string =>
 const check = async (
   url: string,
   credential: Credential | undefined,
-  exchanges: Exchange[]
+  seen: Seen
 ): Promise<string[]> => {
   const server = new URL(url);
+  const { exchanges } = seen;
   if (!(await isPublicName(server))) {
+    const host = failedLookup(seen.lookups);
     return [
-      "Verdict: cannot be added: its host doesn't resolve to public internet addresses alone",
+      host === undefined
+        ? "Verdict: cannot be added: its host doesn't resolve to public internet addresses alone"
+        : `Verdict: could not check: the DNS lookup of ${host} failed`,
     ];
   }
   let signIn: SignIn | undefined;
@@ -711,16 +854,28 @@ const check = async (
     // server's own origin: connect doesn't read it, so a server with only
     // that isn't taken for one without OAuth.
     try {
-      await fetch(`${server.origin}/.well-known/oauth-authorization-server`, {
-        headers: { accept: "application/json" },
-        signal: AbortSignal.timeout(10_000),
-      });
+      const response = await fetch(
+        `${server.origin}/.well-known/oauth-authorization-server`,
+        {
+          headers: { accept: "application/json" },
+          signal: AbortSignal.timeout(10_000),
+        }
+      );
+      await response.body?.cancel();
     } catch {
-      // It has none.
+      // What came of it is in `exchanges`.
     }
   }
-  const asked = [...exchanges];
-  const refusal = signIn === undefined ? refusedSignIn(asked) : undefined;
+  const metadata = metadataOf(exchanges);
+  const facts = signIn ?? refusedFacts(exchanges);
+  const client = signIn && (await clientOf(signIn));
+  const usable = signIn && client && { signIn, client };
+  const refusal =
+    signIn === undefined
+      ? refusedSignIn(seen)
+      : {
+          why: "its authorization server takes no way of authenticating a client that connect has",
+        };
   // Without a credential only a server that asks for none says what it
   // speaks: one that does answers 401 first.
   const list =
@@ -728,18 +883,20 @@ const check = async (
     (first.status === 401 && credential === undefined)
       ? undefined
       : await listOf(server, credential);
-  const pkce =
-    // Connect uses no sign-in without it.
-    signIn !== undefined ||
-    textsOf(
-      metadataOf(asked).issuer.json?.code_challenge_methods_supported
-    ).includes("S256");
+  const found: Found = {
+    url,
+    first,
+    usable,
+    refusal: usable === undefined ? refusal : undefined,
+    list,
+    credential,
+  };
   return [
     `Answers: ${answerText(first?.status)}`,
     `Protocol version: ${versionText(list)}`,
-    ...signInLines(signIn ?? refusedFacts(asked), refusal, pkce),
-    ...toolLines(list, credential),
-    `Verdict: ${await verdictOf(url, signIn, refusal, list, credential)}`,
+    ...signInLines(found, facts, metadata),
+    ...toolLines(found),
+    `Verdict: ${verdictOf(found)}`,
   ];
 };
 
@@ -754,11 +911,11 @@ export const checkServer = async (
   network: Network,
   credential?: Credential
 ): Promise<string> => {
-  const exchanges: Exchange[] = [];
+  const seen: Seen = { exchanges: [], lookups: [] };
   const before = globalThis.fetch;
-  globalThis.fetch = guardedFetch(new URL(url), network, exchanges);
+  globalThis.fetch = guardedFetch(new URL(url), network, seen);
   try {
-    const lines = await check(url, credential, exchanges);
+    const lines = await check(url, credential, seen);
     return [
       name ?? url,
       ...[`Address: ${url}`, ...lines].map((line) => `  ${line}`),
@@ -835,11 +992,16 @@ export const addressProblem = (url: string): string | undefined => {
 
 const nodeFetch = globalThis.fetch;
 
+/** This machine's resolver: each server it has gets five seconds, once. */
+const resolver = new Resolver({ timeout: 5000, tries: 1 });
+
 const internet: Network = {
   fetch: async (request) => await nodeFetch(request),
   addresses: async (host, type) => {
     try {
-      return await (type === "A" ? resolve4(host) : resolve6(host));
+      return await (type === "A"
+        ? resolver.resolve4(host)
+        : resolver.resolve6(host));
     } catch (error) {
       const code = isRecord(error) ? error.code : undefined;
       if (code === "ENOTFOUND" || code === "ENODATA") {

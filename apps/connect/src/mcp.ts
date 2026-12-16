@@ -1137,9 +1137,10 @@ export const modernMcpServer = (
       throw new McpError(`No readable answer to ${method}`);
     }
     if (message.error !== undefined) {
-      throw new McpError(
-        `The server refused ${method} (${message.error.code})`
-      );
+      const { code, data } = message.error;
+      throw new McpError(`The server refused ${method} (${code})`, undefined, {
+        refusal: { code, data },
+      });
     }
     return completed(method, message.result);
   };

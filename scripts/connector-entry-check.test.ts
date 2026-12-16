@@ -18,6 +18,7 @@ import type { Credential } from "./connector-entry-check.ts";
 // A made-up vendor, whole: its MCP server, its metadata and its DNS. What
 // can go wrong, and what each test holds the check to:
 // - It calls a sign-in usable that connect would refuse, or the reverse.
+// - It reports as a fact what it couldn't read, or contradicts itself.
 // - It registers a client, or asks a token endpoint for anything.
 // - It says who asks.
 // - It sends the credential anywhere but to the server, or prints it.
@@ -73,6 +74,13 @@ const tools = [
     },
   },
   { name: "no_schema", inputSchema: "text" },
+  {
+    name: "odd_header",
+    inputSchema: {
+      type: "object",
+      properties: { a: { type: "string", "x-mcp-header": "not a token" } },
+    },
+  },
 ];
 
 interface Sent {
@@ -116,16 +124,22 @@ const mcp =
       ? answer(request, body)
       : new Response(null, { status });
 
-/** A network of only `answers`, by address; anything else answers 404. */
+/**
+ * A network of only `answers`, by address; anything else answers 404. A
+ * host has `addresses`, unless it is `unresolved`: then its lookup fails.
+ */
 const networkOf = (
   answers: Readonly<Record<string, Answer>>,
-  addresses = ["203.0.114.7"]
+  addresses = ["203.0.114.7"],
+  unresolved?: string
 ) => {
   const sent: Sent[] = [];
   return {
     sent,
-    addresses: async (_host: string, type: "A" | "AAAA") =>
-      await Promise.resolve(type === "A" ? addresses : []),
+    addresses: async (host: string, type: "A" | "AAAA") =>
+      host === unresolved
+        ? await Promise.reject(new Error("queryA ETIMEOUT"))
+        : await Promise.resolve(type === "A" ? addresses : []),
     fetch: async (request: Request) => {
       const body = await request.text();
       sent.push({
@@ -157,12 +171,24 @@ const challenged =
       headers: { "www-authenticate": value },
     });
 
+const status =
+  (code: number): Answer =>
+  () =>
+    new Response(null, { status: code });
+
+/** The address MCP 2025-03-26 had the authorization server's metadata at. */
+const olderUrl =
+  "https://mcp.vendor.test/.well-known/oauth-authorization-server";
+
 const registers = { registration_endpoint: `${issuer}/register` };
 const document = { client_id_metadata_document_supported: true };
 
 /** Each server's verdict, without a credential. */
 const verdicts = {
-  "a client ID metadata document": [vendor(document), "connects in one click"],
+  "a client ID metadata document": [
+    vendor(document),
+    "connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read",
+  ],
   "no way for a client to register": [
     vendor({}),
     "needs Grasp's own registered app",
@@ -171,20 +197,13 @@ const verdicts = {
     vendor({ token_endpoint: `${issuer}:8443/token?tenant=one` }),
     "needs each company's own client, as Grasp's app can't be pinned to its sign-in (tokenEndpoint: ",
   ],
-  "no authentication connect has": [
-    vendor({
-      ...registers,
-      token_endpoint_auth_methods_supported: ["private_key_jwt"],
-    }),
-    "cannot be added: its authorization server takes no way of authenticating",
-  ],
   "authorization-server metadata connect refuses": [
     vendor({ issuer: "https://other.test" }),
-    "cannot be added: connect refuses its authorization server's metadata",
+    "cannot be added with a sign-in: connect refuses its authorization server's metadata",
   ],
   "an authorization server without metadata": [
     networkOf({ [url]: mcp(), [resourceUrl]: json(resource) }),
-    "cannot be added: its authorization server doesn't answer with its metadata",
+    "cannot be added with a sign-in: its authorization server has no metadata",
   ],
   // Its authorization server is never asked.
   "protected-resource metadata connect refuses": [
@@ -195,33 +214,74 @@ const verdicts = {
         authorization_servers: ["http://login.vendor.test"],
       }),
     }),
-    "cannot be added: connect refuses its protected-resource metadata",
+    "cannot be added with a sign-in: connect refuses its protected-resource metadata",
   ],
   "metadata on another origin": [
     networkOf({
       [url]: challenged('Bearer resource_metadata="https://other.test/meta"'),
     }),
-    "cannot be added: connect refuses the address it names",
+    "cannot be added with a sign-in: connect refuses the address it names",
   ],
   "only the older authorization-server metadata": [
     networkOf({
       [url]: mcp(),
-      "https://mcp.vendor.test/.well-known/oauth-authorization-server":
-        json(authorizationServer),
+      [olderUrl]: json(authorizationServer),
     }),
-    "cannot be added: it has authorization-server metadata but no protected-resource metadata",
+    "cannot be added with a sign-in: it has authorization-server metadata but no protected-resource metadata",
   ],
-  "metadata that is down": [
+  // Any JSON isn't metadata.
+  "JSON of no authorization server": [
+    networkOf({ [url]: mcp(), [olderUrl]: json({ status: "ok" }) }),
+    "may need a key: it asks for a credential (401) and has no OAuth metadata",
+  ],
+  "a Bearer challenge and no OAuth": [
+    networkOf({ [url]: challenged('Bearer realm="vendor"') }),
+    "may need a key: it asks for a credential (401, with a Bearer challenge) and has no OAuth metadata",
+  ],
+  "protected-resource metadata that is down": [
+    networkOf({ [url]: mcp(), [resourceUrl]: status(503) }),
+    "could not check: its protected-resource metadata answered 503",
+  ],
+  "protected-resource metadata that redirects": [
+    networkOf({ [url]: mcp(), [resourceUrl]: status(302) }),
+    "could not check: its protected-resource metadata answered 302",
+  ],
+  "protected-resource metadata that isn't JSON": [
+    networkOf({ [url]: mcp(), [resourceUrl]: () => new Response("<html>") }),
+    "could not check: its protected-resource metadata couldn't be read",
+  ],
+  "protected-resource metadata too large": [
     networkOf({
       [url]: mcp(),
-      [resourceUrl]: () => new Response(null, { status: 503 }),
+      [resourceUrl]: json({ ...resource, more: "x".repeat(2 * 1024 * 1024) }),
     }),
-    "cannot be added: its sign-in metadata couldn't be read just now",
+    "could not check: its protected-resource metadata couldn't be read",
   ],
-  "no OAuth": [networkOf({ [url]: mcp() }), "needs a key"],
+  "authorization-server metadata that doesn't answer": [
+    networkOf({
+      [url]: mcp(),
+      [resourceUrl]: json(resource),
+      [issuerUrl]: () => {
+        throw new DOMException("Too slow", "TimeoutError");
+      },
+    }),
+    "could not check: its authorization server's metadata didn't answer",
+  ],
+  "an authorization server whose DNS lookup fails": [
+    networkOf(
+      { [url]: mcp(), [resourceUrl]: json(resource) },
+      undefined,
+      "login.vendor.test"
+    ),
+    "could not check: the DNS lookup of login.vendor.test failed",
+  ],
+  "an address that is down": [
+    networkOf({ [url]: status(503) }),
+    "could not check: its address answered 503",
+  ],
   "a 403 without a credential": [
     networkOf({ [url]: mcp(undefined, 403) }),
-    "cannot be added: it answers 403",
+    "cannot be added with a sign-in: it answers 403",
   ],
   "a redirect": [
     networkOf({
@@ -231,7 +291,7 @@ const verdicts = {
           headers: { location: "https://new.vendor.test/mcp" },
         }),
     }),
-    "cannot be added: its address redirects to https://new.vendor.test/mcp",
+    "cannot be added with a sign-in: its address redirects to https://new.vendor.test/mcp",
   ],
   "a private address": [
     networkOf({ [url]: mcp() }, ["10.0.0.1"]),
@@ -241,15 +301,32 @@ const verdicts = {
 
 const tool = { name: "get_note", inputSchema: { type: "object" } };
 
+/** The report on a server whose authorization server's metadata wasn't read. */
+const unreadIssuer = (signIn: string, verdict: string) => [
+  "Answers: yes, and asks for a sign-in or a key (401)",
+  "Protocol version: not known, as no tools were read",
+  `Sign-in: ${signIn}`,
+  `Resource: ${url}`,
+  `Issuer: ${issuer}`,
+  "Authorization endpoint: not known",
+  "Token endpoint: not known",
+  "Revocation endpoint: not known",
+  "Client: not known",
+  "Scopes: read write",
+  "PKCE with S256: not known",
+  "Tools: not read, as no credential was given",
+  `Verdict: ${verdict}`,
+];
+
 /** Each server's verdict, with its credential. */
 const verdictsWithCredential = {
   "a 403 without its key": [
     networkOf({ [url]: mcp(undefined, 403) }),
-    "needs a key",
+    "connects with a key in a header: its tools were read with the one given",
   ],
   "a 400 without its key": [
     networkOf({ [url]: mcp(undefined, 400) }),
-    "needs a key",
+    "connects with a key in a header: its tools were read with the one given",
   ],
   "more tools than connect reads": [
     vendor(
@@ -292,16 +369,95 @@ const verdictsWithCredential = {
     ),
     "cannot be added: connect can't read its tools. The server speaks no protocol",
   ],
+  "a tool list read": [
+    vendor(registers),
+    "connects in one click, by its metadata: no registration or sign-in was tried",
+  ],
+  "a key it refuses, and no OAuth": [
+    networkOf({ [url]: mcp(status(403)) }),
+    "may need a key: it asks for a credential (401) and has no OAuth metadata. Its tools couldn't be read with the one given",
+  ],
   // What turns the credential down says nothing of the server.
   "a credential it refuses": [
-    vendor(registers, () => new Response(null, { status: 403 })),
-    "connects in one click",
+    vendor(registers, status(403)),
+    "connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read",
   ],
   "a credential it refuses in JSON-RPC": [
     vendor(registers, (_request, body) =>
       rpc(body, { error: { code: -32_001, message: "Unauthorized" } })
     ),
-    "connects in one click",
+    "connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read",
+  ],
+} as const;
+
+/** Whole reports, without a credential: the lines after the address. */
+const reports = {
+  "that asks for no credential": [
+    networkOf({ [url]: listing([tool]) }),
+    [
+      "Answers: yes, with 200 to a request without a credential",
+      "Protocol version: 2026-07-28, which connect speaks",
+      "Sign-in: connect can't use it, as it answers 200 to a request without a credential, and connect learns a sign-in only from a 401. If it takes a key, check it again with one",
+      "Tools: 1, with their class on a person's own connection and on a shared one",
+      "  get_note: read-own, read-company",
+      "Refused by name: none",
+      "Catch-all tools: none",
+      "Left out, as connect can't read them: none",
+      "Verdict: cannot be added with a sign-in: it answers 200 to a request without a credential, and connect learns a sign-in only from a 401. If it takes a key, check it again with one",
+    ],
+  ],
+  "whose tools can't be read without a credential": [
+    networkOf({ [url]: status(403) }),
+    [
+      "Answers: yes, with 403 to a request without a credential",
+      "Protocol version: not known, as its tools could not be read",
+      "Sign-in: connect can't use it, as it answers 403 to a request without a credential, and connect learns a sign-in only from a 401. If it takes a key, check it again with one",
+      "Tools: could not be read. The server answered 403",
+      "Verdict: cannot be added with a sign-in: it answers 403 to a request without a credential, and connect learns a sign-in only from a 401. If it takes a key, check it again with one",
+    ],
+  ],
+  "with no client authentication connect has": [
+    vendor({
+      ...registers,
+      token_endpoint_auth_methods_supported: ["private_key_jwt"],
+    }),
+    [
+      "Answers: yes, and asks for a sign-in or a key (401)",
+      "Protocol version: not known, as no tools were read",
+      "Sign-in: connect can't use it, as its authorization server takes no way of authenticating a client that connect has",
+      `Resource: ${url}`,
+      `Issuer: ${issuer}`,
+      `Authorization endpoint: ${issuer}/authorize`,
+      `Token endpoint: ${issuer}/token`,
+      "Revocation endpoint: none named",
+      `Client: registers clients by itself at ${issuer}/register (its metadata offers it; not exercised)`,
+      "Scopes: read write",
+      "PKCE with S256: yes",
+      "Tools: not read, as no credential was given",
+      "Verdict: cannot be added with a sign-in: its authorization server takes no way of authenticating a client that connect has",
+    ],
+  ],
+  "whose authorization server has no metadata": [
+    networkOf({ [url]: mcp(), [resourceUrl]: json(resource) }),
+    unreadIssuer(
+      "connect can't use it, as its authorization server has no metadata where connect looks for it",
+      "cannot be added with a sign-in: its authorization server has no metadata where connect looks for it"
+    ),
+  ],
+  "whose authorization server's metadata is down": [
+    networkOf({
+      [url]: mcp(),
+      [resourceUrl]: json(resource),
+      [issuerUrl]: status(503),
+    }),
+    unreadIssuer(
+      "could not check, as its authorization server's metadata answered 503",
+      "could not check: its authorization server's metadata answered 503"
+    ),
+  ],
+  "whose DNS lookup fails": [
+    networkOf({ [url]: mcp() }, undefined, "mcp.vendor.test"),
+    ["Verdict: could not check: the DNS lookup of mcp.vendor.test failed"],
   ],
 } as const;
 
@@ -351,7 +507,7 @@ describe(checkServer, () => {
         "  Scopes: read write",
         "  PKCE with S256: yes",
         "  Tools: not read, as no credential was given",
-        "  Verdict: connects in one click",
+        "  Verdict: connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read",
       ].join("\n")
     );
     expect(
@@ -363,6 +519,17 @@ describe(checkServer, () => {
     expect(network.sent[0]?.body).toContain('"name":"probe"');
     expect(JSON.stringify(network.sent)).not.toMatch(/grasp/iu);
   });
+
+  it.each(Object.entries(reports))(
+    "reports on a server %s",
+    async (_what, [network, lines]) => {
+      await expect(checkServer({ url }, network)).resolves.toBe(
+        [url, ...[`Address: ${url}`, ...lines].map((line) => `  ${line}`)].join(
+          "\n"
+        )
+      );
+    }
+  );
 
   it.each(Object.entries(verdicts))(
     "gives its verdict on a server with %s",
@@ -385,10 +552,24 @@ describe(checkServer, () => {
   it("shows the metadata of a sign-in connect refuses", async () => {
     const block = await checkServer(
       { url },
-      vendor({ code_challenge_methods_supported: ["plain"] })
+      networkOf({
+        [url]: challenged(
+          `Bearer resource_metadata="${resourceUrl}", scope="notes"`
+        ),
+        [resourceUrl]: json(resource),
+        [issuerUrl]: json({
+          ...authorizationServer,
+          code_challenge_methods_supported: ["plain"],
+          token_endpoint_auth_methods_supported: undefined,
+        }),
+      })
     );
 
     expect(block).toContain(`Issuer: ${issuer}`);
+    expect(block).toContain(
+      "Client: only one registered beforehand at the vendor"
+    );
+    expect(block).toContain("Scopes: notes");
     expect(block).toContain("PKCE with S256: no");
   });
 
@@ -428,8 +609,8 @@ describe(checkServer, () => {
         "    update_note: change-own, change-company",
         "  Refused by name: delete_note",
         "  Catch-all tools: call_api (takes any path), run (takes any action)",
-        "  Left out, as connect can't read them: get_note, no_schema",
-        "  Verdict: needs a key, in the header its vendor's documentation names",
+        "  Left out, as connect can't read them: get_note, no_schema, odd_header",
+        "  Verdict: connects with a key in a header: its tools were read with the one given",
       ].join("\n")
     );
     await expect(
