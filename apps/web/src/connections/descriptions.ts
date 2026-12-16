@@ -474,6 +474,74 @@ export const ownDescriptions: Readonly<
       msg`Search, summarize, and create diagrams`,
       "Search, summarize, and create diagrams"
     ),
+    brandfetch: tagline(
+      msg`Look up any company's logos, colors, and fonts`,
+      "Look up any company's logos, colors, and fonts"
+    ),
+    brightcove: tagline(
+      msg`Manage videos and playlists and analyze their performance`,
+      "Manage videos and playlists and analyze their performance"
+    ),
+    contentful: tagline(
+      msg`Find, edit, and publish content for websites and apps`,
+      "Find, edit, and publish content for websites and apps"
+    ),
+    descript: tagline(
+      msg`Import, transcribe, and edit video and audio`,
+      "Import, transcribe, and edit video and audio"
+    ),
+    framer: tagline(
+      msg`Design, edit, and publish website pages`,
+      "Design, edit, and publish website pages"
+    ),
+    frontify: tagline(
+      msg`Find brand guidelines, assets, and templates`,
+      "Find brand guidelines, assets, and templates"
+    ),
+    jotform: tagline(
+      msg`Build forms and analyze their submissions`,
+      "Build forms and analyze their submissions"
+    ),
+    mermaid: tagline(
+      msg`Find, create, and update diagrams`,
+      "Find, create, and update diagrams"
+    ),
+    mobbin: tagline(
+      msg`Find design inspiration in real app and website screens`,
+      "Find design inspiration in real app and website screens"
+    ),
+    "plus-ai": tagline(
+      msg`Create presentations from a prompt and refine them`,
+      "Create presentations from a prompt and refine them"
+    ),
+    restream: tagline(
+      msg`Schedule livestreams and analyze viewers and chat`,
+      "Schedule livestreams and analyze viewers and chat"
+    ),
+    riverside: tagline(
+      msg`Search transcripts, edit recordings, and create clips`,
+      "Search transcripts, edit recordings, and create clips"
+    ),
+    runway: tagline(
+      msg`Generate images, video, and audio`,
+      "Generate images, video, and audio"
+    ),
+    sanity: tagline(
+      msg`Search, edit, and publish structured content`,
+      "Search, edit, and publish structured content"
+    ),
+    subframe: tagline(
+      msg`Design and edit app screens and components`,
+      "Design and edit app screens and components"
+    ),
+    synthesia: tagline(
+      msg`Create videos with AI avatars from a script`,
+      "Create videos with AI avatars from a script"
+    ),
+    tally: tagline(
+      msg`Create and edit forms and analyze responses`,
+      "Create and edit forms and analyze responses"
+    ),
     "superhuman-docs": tagline(
       msg`Read and update docs and tables, formerly Coda`,
       "Read and update docs and tables, formerly Coda"
@@ -673,6 +741,78 @@ export const ownDescriptions: Readonly<
     todoist: tagline(
       msg`Plan, add, and complete tasks`,
       "Plan, add, and complete tasks"
+    ),
+    "twenty-first-dev": tagline(
+      msg`Find and generate interface components`,
+      "Find and generate interface components"
+    ),
+    "bright-data": tagline(
+      msg`Search the web and collect page data, billed by use`,
+      "Search the web and collect page data, billed by use"
+    ),
+    contentsquare: tagline(
+      msg`Analyze visitor behavior, journeys, and page performance with plan calls`,
+      "Analyze visitor behavior, journeys, and page performance with plan calls"
+    ),
+    craft: tagline(
+      msg`Search, write, and organize documents and tasks`,
+      "Search, write, and organize documents and tasks"
+    ),
+    dart: tagline(
+      msg`Plan and update tasks, and write docs`,
+      "Plan and update tasks, and write docs"
+    ),
+    decodo: tagline(
+      msg`Read web pages and search results with plan requests`,
+      "Read web pages and search results with plan requests"
+    ),
+    "elastic-email": tagline(
+      msg`Send email and manage campaigns and contacts`,
+      "Send email and manage campaigns and contacts"
+    ),
+    globalping: tagline(
+      msg`Test websites and networks from locations worldwide`,
+      "Test websites and networks from locations worldwide"
+    ),
+    hyperbrowser: tagline(
+      msg`Search, read, and browse websites with credits`,
+      "Search, read, and browse websites with credits"
+    ),
+    "inbox-zero": tagline(
+      msg`Search email, draft replies, and see inbox statistics`,
+      "Search email, draft replies, and see inbox statistics"
+    ),
+    oncehub: tagline(
+      msg`See upcoming meetings, booking links, and availability`,
+      "See upcoming meetings, booking links, and availability"
+    ),
+    opik: tagline(
+      msg`Inspect AI app traces, experiments, and prompts`,
+      "Inspect AI app traces, experiments, and prompts"
+    ),
+    oreilly: tagline(
+      msg`Search technical books, videos, and courses`,
+      "Search technical books, videos, and courses"
+    ),
+    ref: tagline(
+      msg`Search and read technical documentation with credits`,
+      "Search and read technical documentation with credits"
+    ),
+    screenshotone: tagline(
+      msg`Take screenshots of websites`,
+      "Take screenshots of websites"
+    ),
+    "udemy-business": tagline(
+      msg`Find courses, lectures, and learning paths`,
+      "Find courses, lectures, and learning paths"
+    ),
+    unstructured: tagline(
+      msg`Turn files into structured text, billed per page`,
+      "Turn files into structured text, billed per page"
+    ),
+    "you-com": tagline(
+      msg`Search and research the web, billed per request`,
+      "Search and research the web, billed per request"
     ),
   },
 };

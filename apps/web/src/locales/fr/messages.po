@@ -3658,6 +3658,10 @@ msgstr "Analyser revenus récurrents, rétention et clients"
 msgid "Analyze spending, suppliers, and card transactions"
 msgstr "Analyser dépenses, fournisseurs et transactions par carte"
 
+#: src/connections/descriptions.ts
+msgid "Analyze visitor behavior, journeys, and page performance with plan calls"
+msgstr "Analyser le comportement des visiteurs, leurs parcours et les performances des pages, avec les appels du forfait"
+
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
 msgstr "et {more} de plus"
@@ -4990,6 +4994,10 @@ msgstr "Créer des espaces de vente, suivre les propositions et relancer les sig
 #: src/connections/descriptions.ts
 msgid "Build email campaigns and analyze their results"
 msgstr "Créer des campagnes e-mail et analyser leurs résultats"
+
+#: src/connections/descriptions.ts
+msgid "Build forms and analyze their submissions"
+msgstr "Créer des formulaires et analyser les réponses reçues"
 
 #: src/connections/descriptions.ts
 msgid "Build interactive demos and see how they perform"
@@ -7179,6 +7187,10 @@ msgid "Couldn't upload"
 msgstr "Échec de l'envoi"
 
 #: src/connections/descriptions.ts
+msgid "Create and edit forms and analyze responses"
+msgstr "Créer et modifier des formulaires et analyser les réponses"
+
+#: src/connections/descriptions.ts
 msgid "Create and manage business proposals"
 msgstr "Créer et gérer des propositions commerciales"
 
@@ -7199,6 +7211,10 @@ msgid "Create issue"
 msgstr "Créer un ticket"
 
 #: src/connections/descriptions.ts
+msgid "Create presentations from a prompt and refine them"
+msgstr "Créer des présentations à partir d’un prompt et les affiner"
+
+#: src/connections/descriptions.ts
 msgid "Create sales proposals and see how buyers respond"
 msgstr "Créer des propositions de vente et voir comment réagissent les acheteurs"
 
@@ -7213,6 +7229,10 @@ msgstr "Créer la table"
 #: src/settings/teams.tsx
 msgid "Create team"
 msgstr "Créer l’équipe"
+
+#: src/connections/descriptions.ts
+msgid "Create videos with AI avatars from a script"
+msgstr "Créer des vidéos avec des avatars IA à partir d’un script"
 
 #: src/connections/descriptions.ts
 msgid "Create, review, and update team designs"
@@ -7814,10 +7834,18 @@ msgctxt "what the Brain remembers about something"
 msgid "Description"
 msgstr "Description"
 
+#: src/connections/descriptions.ts
+msgid "Design and edit app screens and components"
+msgstr "Concevoir et modifier des écrans et composants d’applications"
+
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Design and media"
 msgstr "Design et médias"
+
+#: src/connections/descriptions.ts
+msgid "Design, edit, and publish website pages"
+msgstr "Concevoir, modifier et publier des pages web"
 
 #: src/brain/brain.ts
 msgctxt "workflow status"
@@ -9858,8 +9886,16 @@ msgid "Find and enrich business contacts and companies"
 msgstr "Trouver et enrichir contacts professionnels et entreprises"
 
 #: src/connections/descriptions.ts
+msgid "Find and generate interface components"
+msgstr "Trouver et générer des composants d’interface"
+
+#: src/connections/descriptions.ts
 msgid "Find and update projects and actions"
 msgstr "Trouver et mettre à jour projets et actions"
+
+#: src/connections/descriptions.ts
+msgid "Find brand guidelines, assets, and templates"
+msgstr "Trouver les chartes de marque, les ressources et les modèles"
 
 #: src/connections/descriptions.ts
 msgid "Find business contacts and buying signals"
@@ -9872,6 +9908,14 @@ msgstr "Trouver résumés, transcriptions et actions des appels"
 #: src/connections/descriptions.ts
 msgid "Find candidates and run outreach sequences with plan credits"
 msgstr "Trouver des candidats et gérer des séquences de prise de contact, avec les crédits du forfait"
+
+#: src/connections/descriptions.ts
+msgid "Find courses, lectures, and learning paths"
+msgstr "Trouver des cours, des leçons et des parcours d’apprentissage"
+
+#: src/connections/descriptions.ts
+msgid "Find design inspiration in real app and website screens"
+msgstr "Trouver l’inspiration dans des écrans d’applications et de sites réels"
 
 #: src/connections/descriptions.ts
 msgid "Find failed runs and rerun workflows"
@@ -9968,6 +10012,14 @@ msgstr "Trouve où les gens décrochent le plus, et suggère une chose à essaye
 #: src/connections/descriptions.ts
 msgid "Find work emails and phone numbers"
 msgstr "Trouver des e-mails professionnels et des numéros de téléphone"
+
+#: src/connections/descriptions.ts
+msgid "Find, create, and update diagrams"
+msgstr "Trouver, créer et mettre à jour des diagrammes"
+
+#: src/connections/descriptions.ts
+msgid "Find, edit, and publish content for websites and apps"
+msgstr "Trouver, modifier et publier le contenu de sites et d’applications"
 
 #: src/activity/audit-words.ts
 msgid "Finished deleting the records a deletion reached"
@@ -10346,6 +10398,10 @@ msgstr "Général"
 msgctxt "an app's workspace view"
 msgid "General"
 msgstr "Général"
+
+#: src/connections/descriptions.ts
+msgid "Generate images, video, and audio"
+msgstr "Générer des images, des vidéos et de l’audio"
 
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
@@ -11951,6 +12007,10 @@ msgstr "Importer ou exporter"
 msgid "Import your staff"
 msgstr "Importez votre personnel"
 
+#: src/connections/descriptions.ts
+msgid "Import, transcribe, and edit video and audio"
+msgstr "Importer, transcrire et monter des vidéos et de l’audio"
+
 #: src/frame/ui-words.tsx
 msgctxt "an alert in an answer"
 msgid "Important"
@@ -12090,6 +12150,10 @@ msgstr "Insérer des données dans {label}"
 #: src/workflows/workflow-rows.tsx
 msgid "Inspect"
 msgstr "Inspecter"
+
+#: src/connections/descriptions.ts
+msgid "Inspect AI app traces, experiments, and prompts"
+msgstr "Examiner traces, expériences et prompts d’applications d’IA"
 
 #: src/connections/descriptions.ts
 msgid "Inspect errors, stack traces, and releases"
@@ -13505,6 +13569,10 @@ msgid "Look up and update accounts and opportunities"
 msgstr "Consulter et mettre à jour comptes et opportunités"
 
 #: src/connections/descriptions.ts
+msgid "Look up any company's logos, colors, and fonts"
+msgstr "Trouver les logos, couleurs et polices de toute entreprise"
+
+#: src/connections/descriptions.ts
 msgid "Look up API collections, requests, and environments"
 msgstr "Consulter les collections d’API, les requêtes et les environnements"
 
@@ -13831,6 +13899,10 @@ msgstr "Gérer tâches, documents et suivi du temps"
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
 msgstr "Gérer la connexion à {tool}"
+
+#: src/connections/descriptions.ts
+msgid "Manage videos and playlists and analyze their performance"
+msgstr "Gérer les vidéos et les playlists et analyser leurs performances"
 
 #: src/settings/ai-providers.tsx
 msgid "Managed by Grasp. No provider keys needed."
@@ -17369,6 +17441,10 @@ msgid "Plan"
 msgstr "Plan"
 
 #: src/connections/descriptions.ts
+msgid "Plan and update tasks, and write docs"
+msgstr "Planifier et mettre à jour des tâches, et rédiger des documents"
+
+#: src/connections/descriptions.ts
 msgid "Plan social posts and answer comments"
 msgstr "Planifier des publications sur les réseaux sociaux et répondre aux commentaires"
 
@@ -18095,6 +18171,10 @@ msgstr "A lu le contenu d’un événement de webhook"
 #: src/settings/stephen-settings.tsx
 msgid "Read their own"
 msgstr "Lire ce qui est à eux"
+
+#: src/connections/descriptions.ts
+msgid "Read web pages and search results with plan requests"
+msgstr "Lire des pages Web et des résultats de recherche, avec les requêtes du forfait"
 
 #: src/activity/audit-words.ts
 msgid "Read what changed at a connection"
@@ -19831,6 +19911,10 @@ msgid "Schedule for {workflow}"
 msgstr "Planning de {workflow}"
 
 #: src/connections/descriptions.ts
+msgid "Schedule livestreams and analyze viewers and chat"
+msgstr "Programmer des directs et analyser l’audience et le chat"
+
+#: src/connections/descriptions.ts
 msgid "Schedule social posts and compare their results"
 msgstr "Programmer des publications sur les réseaux sociaux et comparer leurs résultats"
 
@@ -19897,6 +19981,14 @@ msgid "Search and organize email, contacts, and calendars"
 msgstr "Rechercher et organiser e-mails, contacts et agendas"
 
 #: src/connections/descriptions.ts
+msgid "Search and read technical documentation with credits"
+msgstr "Rechercher et lire de la documentation technique, avec des crédits"
+
+#: src/connections/descriptions.ts
+msgid "Search and research the web, billed per request"
+msgstr "Faire des recherches approfondies sur le Web, facturé par requête"
+
+#: src/connections/descriptions.ts
 msgid "Search and summarize recorded calls and meetings"
 msgstr "Rechercher et résumer appels et réunions enregistrés"
 
@@ -19954,6 +20046,10 @@ msgstr "Rechercher des données…"
 #: src/chat/search-short-line.tsx
 msgid "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
 msgstr "La recherche ne couvre pas vos messages les plus récents. Supprimez les chats dont vous n’avez plus besoin pour faire de la place."
+
+#: src/connections/descriptions.ts
+msgid "Search email, draft replies, and see inbox statistics"
+msgstr "Rechercher des e-mails, préparer des brouillons et voir les statistiques de la boîte de réception"
 
 #: src/activity/audit-log.tsx
 msgid "Search events by person or ID"
@@ -20058,6 +20154,10 @@ msgstr "Rechercher des skills"
 msgid "Search support conversations, customers, and reports"
 msgstr "Rechercher conversations d'assistance, clients et rapports"
 
+#: src/connections/descriptions.ts
+msgid "Search technical books, videos, and courses"
+msgstr "Rechercher dans des livres techniques, vidéos et cours"
+
 #: src/activity/audit-log.tsx
 msgid "Search the archive"
 msgstr "Rechercher dans l’archive"
@@ -20065,6 +20165,10 @@ msgstr "Rechercher dans l’archive"
 #: src/brain/sources-page.tsx
 msgid "Search the Brain"
 msgstr "Chercher dans le cerveau"
+
+#: src/connections/descriptions.ts
+msgid "Search the web and collect page data, billed by use"
+msgstr "Rechercher sur le Web et collecter des données de pages, facturé à l’usage"
 
 #: src/brain/brain-list.tsx
 msgid "Search this list"
@@ -20079,6 +20183,10 @@ msgid "Search tools"
 msgstr "Rechercher des outils"
 
 #: src/connections/descriptions.ts
+msgid "Search transcripts, edit recordings, and create clips"
+msgstr "Explorer les transcriptions, monter les enregistrements et créer des clips"
+
+#: src/connections/descriptions.ts
 msgid "Search, create, and update pages of the team's wiki"
 msgstr "Rechercher, créer et mettre à jour les pages du wiki d’équipe"
 
@@ -20087,12 +20195,24 @@ msgid "Search, draft, and send email, and plan meetings"
 msgstr "Rechercher, rédiger et envoyer des e-mails, et planifier des réunions"
 
 #: src/connections/descriptions.ts
+msgid "Search, edit, and publish structured content"
+msgstr "Rechercher, modifier et publier du contenu structuré"
+
+#: src/connections/descriptions.ts
+msgid "Search, read, and browse websites with credits"
+msgstr "Rechercher, lire et parcourir des sites Web, avec des crédits"
+
+#: src/connections/descriptions.ts
 msgid "Search, summarize, and create diagrams"
 msgstr "Rechercher, résumer et créer des diagrammes"
 
 #: src/apps/indexes-view.tsx
 msgid "Search, to find records by the words in them"
 msgstr "Une recherche, pour trouver des enregistrements par leurs mots"
+
+#: src/connections/descriptions.ts
+msgid "Search, write, and organize documents and tasks"
+msgstr "Rechercher, rédiger et organiser documents et tâches"
 
 #: src/connections/descriptions.ts
 msgid "Search, write, and organize the team's knowledge base"
@@ -20226,6 +20346,10 @@ msgstr "Le voir dans le cerveau"
 msgid "See this version"
 msgstr "Voir cette version"
 
+#: src/connections/descriptions.ts
+msgid "See upcoming meetings, booking links, and availability"
+msgstr "Voir les réunions à venir, les liens de réservation et les disponibilités"
+
 #: src/apps/app-workspace.tsx
 msgid "See what your team sees"
 msgstr "Voir ce que voit votre équipe"
@@ -20317,6 +20441,10 @@ msgstr "Envoyer la réponse"
 #: src/home/home-mail-body.tsx
 msgid "Send anyway"
 msgstr "Envoyer quand même"
+
+#: src/connections/descriptions.ts
+msgid "Send email and manage campaigns and contacts"
+msgstr "Envoyer des e-mails et gérer campagnes et contacts"
 
 #: src/settings/invitations.tsx
 msgid "Send invites"
@@ -22254,6 +22382,10 @@ msgstr "Participer"
 msgid "Take part in an interview"
 msgstr "Participer à un entretien"
 
+#: src/connections/descriptions.ts
+msgid "Take screenshots of websites"
+msgstr "Faire des captures d’écran de sites Web"
+
 #: src/agents/agent-apps-card.tsx
 msgid "Taken off"
 msgstr "Retirée"
@@ -22505,6 +22637,10 @@ msgstr "Tester sur des éléments récents"
 #: src/workflows/item-test.tsx
 msgid "Test revision {revision} on recent items"
 msgstr "Tester la révision {revision} sur des éléments récents"
+
+#: src/connections/descriptions.ts
+msgid "Test websites and networks from locations worldwide"
+msgstr "Tester sites Web et réseaux depuis le monde entier"
 
 #: src/activity/audit-words.ts
 msgid "Tested an AI provider's key"
@@ -25842,6 +25978,10 @@ msgstr "Nouvel essai…"
 msgctxt "opens Home's preferences"
 msgid "Tune Home"
 msgstr "Ajuster l’accueil"
+
+#: src/connections/descriptions.ts
+msgid "Turn files into structured text, billed per page"
+msgstr "Convertir des fichiers en texte structuré, facturé par page"
 
 #: src/agents/agent-templates.ts
 msgid "Turn long documents into the points, decisions and deadlines that matter."
