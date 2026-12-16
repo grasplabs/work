@@ -57,6 +57,7 @@ import type {
   ConnectionEvent,
   PendingAction,
   StartConnection,
+  Connected,
   ConnectWithKey,
   ToolClass,
   UnknownOutcome,
@@ -234,6 +235,7 @@ import {
   suiteTools,
   toolChoicesFor,
   toolChoicesView,
+  withdrawStartedReads,
 } from "./tool-choices.ts";
 import { webhookPost } from "./webhooks.ts";
 
@@ -484,15 +486,13 @@ export default class Connect
 
   async finishConnection(
     request: FinishConnection
-  ): Promise<{ connectionId: string; returnTo: string }> {
+  ): Promise<Connected & { returnTo: string }> {
     const finished = await finishConnection(this.env, request);
     await keepToolList(this.env, finished.connectionId);
     return finished;
   }
 
-  async connectWithKey(
-    request: ConnectWithKey
-  ): Promise<{ connectionId: string }> {
+  async connectWithKey(request: ConnectWithKey): Promise<Connected> {
     const connected = await connectWithKey(this.env, request);
     await keepToolList(this.env, connected.connectionId);
     return connected;
@@ -564,6 +564,10 @@ export default class Connect
 
   async allowReadTools(request: unknown): Promise<{ allowed: number }> {
     return await allowReadTools(this.env, request);
+  }
+
+  async withdrawStartedReads(request: unknown): Promise<{ withdrawn: number }> {
+    return await withdrawStartedReads(this.env, request);
   }
 
   async suiteTools(request: unknown): Promise<ConnectorToolView[]> {

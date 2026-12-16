@@ -21,7 +21,9 @@ interface __BaseEnv_Env {
    * Grasp's OAuth apps at the apps that aren't suites (src/providers.ts),
    * as JSON: `{"<provider>": {"id": "...", "secret": "..."}}`, by the
    * provider an app's record names. An app without an entry can't be
-   * connected with OAuth.
+   * connected with OAuth. A built-in that signs in with Grasp's app at its
+   * vendor (src/connector-providers.ts) is `connector:<name>`; without
+   * one, an admin enters the company's client.
    */
   APP_OAUTH_CLIENTS?: string;
   /**

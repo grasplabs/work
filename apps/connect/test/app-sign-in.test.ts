@@ -242,6 +242,7 @@ describe("an app that takes an API key", () => {
     const { person, account } = personWithAccount("sample-key");
     const key = apps.keyFor(account);
     const { connectionId } = await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider: "sample-key",
       scope: "personal",
@@ -282,6 +283,7 @@ describe("an app that takes an API key", () => {
     await expect(
       outcome(
         exports.default.connectWithKey({
+          classes: classesNow.classes,
           person,
           provider: "sample-key",
           scope: "personal",
@@ -533,6 +535,7 @@ describe("threat model", () => {
     await expect(
       outcome(
         exports.default.connectWithKey({
+          classes: classesNow.classes,
           person,
           provider: "sample-oauth",
           scope: "personal",
@@ -572,6 +575,7 @@ describe("threat model", () => {
     const key = apps.keyFor(account);
     const lines = await logged(async () => {
       const { connectionId } = await exports.default.connectWithKey({
+        classes: classesNow.classes,
         person,
         provider: "sample-key",
         scope: "personal",
@@ -587,6 +591,7 @@ describe("threat model", () => {
       // A key the app refuses, and one that isn't a key, fail without it.
       const refused = await outcome(
         exports.default.connectWithKey({
+          classes: classesNow.classes,
           person,
           provider: "sample-key",
           scope: "personal",
@@ -595,6 +600,7 @@ describe("threat model", () => {
       );
       const invalid = await outcome(
         exports.default.connectWithKey({
+          classes: classesNow.classes,
           person,
           provider: "sample-key",
           scope: "personal",

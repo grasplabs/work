@@ -20,7 +20,9 @@ export type VendorServer = Extract<
  * tools/list, classed by the rules. With `registration: "dcr"` the server
  * registers Grasp itself, so no Grasp OAuth app is needed; with `"client"`
  * each company's admin enters the client of an app they registered at the
- * vendor. `name` is the connector's ID, which its connections and
+ * vendor; with `"grasp"` everyone signs in with Grasp's own app there, the
+ * stage's `APP_OAUTH_CLIENTS` entry `connector:<name>`, or with the company's
+ * where the stage has none. `name` is the connector's ID, which its connections and
  * permissions are kept by: it never changes.
  *
  * Adding a vendor is adding it here, and its tagline in the web's
@@ -49,6 +51,37 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: {
       url: "https://api.canva.com/connect/v1/mcp",
       registration: "client",
+    },
+  },
+  {
+    name: "discord",
+    title: "Discord",
+    catalog: { group: "Chat", categories: ["Team chat"] },
+    mcp: {
+      url: "https://mcp.discord.com/mcp",
+      registration: "grasp",
+      oauth: {
+        issuer: "https://discord.com",
+        authorizationEndpoint: "https://discord.com/api/oauth2/authorize",
+        tokenEndpoint: "https://discord.com/api/oauth2/token",
+        revocationEndpoint: "https://discord.com/api/oauth2/token/revoke",
+      },
+    },
+  },
+  {
+    // The app must issue tokens that expire: only those come with the
+    // refresh token a connection needs. GitHub names no revocation endpoint.
+    name: "github",
+    title: "GitHub",
+    catalog: { group: "Developer tools", categories: ["Source control"] },
+    mcp: {
+      url: "https://api.githubcopilot.com/mcp/",
+      registration: "grasp",
+      oauth: {
+        issuer: "https://github.com/login/oauth",
+        authorizationEndpoint: "https://github.com/login/oauth/authorize",
+        tokenEndpoint: "https://github.com/login/oauth/access_token",
+      },
     },
   },
   {

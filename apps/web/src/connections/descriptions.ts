@@ -33,8 +33,8 @@ export const ownDescriptions: Readonly<
 > = {
   native: {
     microsoft: tagline(
-      msg`Outlook email, calendar, and OneDrive files`,
-      "Outlook email, calendar, and OneDrive files"
+      msg`Outlook email and calendar, OneDrive and SharePoint files`,
+      "Outlook email and calendar, OneDrive and SharePoint files"
     ),
     google: tagline(
       msg`Gmail, Google Calendar, and Drive files`,
@@ -51,6 +51,14 @@ export const ownDescriptions: Readonly<
     blitz: tagline(
       msg`Look up companies and contacts, billed per record`,
       "Look up companies and contacts, billed per record"
+    ),
+    discord: tagline(
+      msg`Catch up on servers, channels, and messages`,
+      "Catch up on servers, channels, and messages"
+    ),
+    github: tagline(
+      msg`Follow code, issues, and pull requests`,
+      "Follow code, issues, and pull requests"
     ),
     granola: tagline(
       msg`Review and search meeting notes`,

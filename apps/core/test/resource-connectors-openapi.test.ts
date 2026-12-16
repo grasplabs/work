@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { loadRelease } from "../src/app-releases.ts";
 import { personOf } from "../src/connections.ts";
+import { classesOn } from "../src/tool-classes.ts";
 import { testApp } from "./app-definitions.ts";
 import { commitApp, publishDefined } from "./apps.ts";
 import { mockIdpWith } from "./idp.ts";
@@ -79,6 +80,7 @@ const dealsApp = async () => {
   await makeLive(env, await builder.api.whoami(), created.id, 1);
   const token = `token-${crypto.randomUUID()}`;
   const { connectionId } = await env.CONNECT.connectWithKey({
+    classes: await classesOn(env),
     person: await personOf(env, await admin.api.whoami()),
     provider: "pipedrive",
     scope: "shared",

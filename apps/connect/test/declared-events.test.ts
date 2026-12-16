@@ -183,6 +183,7 @@ const later = (ms = pollIntervalMs): void => {
 const connected = async (provider = "sample-deals") => {
   const person = someone("admin");
   const { connectionId } = await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person,
     provider,
     scope: "shared",
