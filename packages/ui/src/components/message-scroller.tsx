@@ -52,7 +52,6 @@ import {
   font,
   media,
   radius,
-  shadow,
   size,
   space,
 } from "../lib/tokens.stylex";
@@ -192,12 +191,12 @@ export interface MessageScrollerButtonProps {
   behavior?: ScrollBehavior;
   /**
    * Button's variant.
-   * @default "outline"
+   * @default "ghost"
    */
   variant?: ButtonVariant;
   /**
    * Button's size. An icon size draws the arrow alone, named by the words.
-   * @default "sm"
+   * @default "icon"
    */
   size?: ButtonSize;
   /**
@@ -274,10 +273,6 @@ const arrive = stylex.keyframes({
   from: { opacity: 0, transform: `translateY(${space["2"]})` },
   to: { opacity: 1, transform: "none" },
 });
-const fade = stylex.keyframes({
-  from: { opacity: 0 },
-  to: { opacity: 1 },
-});
 
 const styles = stylex.create({
   root: {
@@ -285,9 +280,8 @@ const styles = stylex.create({
     [iconVars.stroke]: size.iconStroke,
     position: "relative",
     display: "grid",
-    // "Jump to start" in a row over the log, the log, and "Jump to latest" in a row under it, each
-    // only while the reader is away from that end: a button never lies over a row, and the view
-    // gives way to make room for it.
+    // "Jump to start" in a row over the log, the log, and "Jump to latest" floating at its foot, each
+    // only while the reader is away from that end.
     gridTemplateRows: "auto minmax(0, 1fr) auto",
     height: "100%",
     minHeight: 0,
@@ -348,7 +342,7 @@ const styles = stylex.create({
     boxSizing: "border-box",
     width: "100%",
     paddingInline: space["4"],
-    paddingBlock: space["2"],
+    paddingBlock: space["4"],
     // A row out of view is not laid out or drawn; once drawn it keeps its size while it is away.
     contentVisibility: "auto",
     containIntrinsicSize: "auto 96px",
@@ -372,22 +366,46 @@ const styles = stylex.create({
     justifyContent: "center",
     paddingBlock: space["2"],
     pointerEvents: "none",
-    animationName: { default: fade, [REDUCED]: "none" },
-    animationDuration: duration.ui,
-    animationTimingFunction: duration.ease,
   },
   jumpStart: { gridRow: 1 },
-  jumpEnd: { gridRow: 3 },
-  // Its own raised ground under the button, with the low lift, so the rows never show through it.
-  // The button's corner, so the two read as one.
+  // It floats over the log's faded end and takes no room, so the rows never move as it comes or goes.
+  jumpEnd: {
+    gridRow: 3,
+    position: "relative",
+    zIndex: 1,
+    height: 0,
+    alignItems: "flex-end",
+    paddingBlock: 0,
+  },
+  // Its own raised ground under the button, so the rows never show through it: one hairline and a
+  // soft lift, the only edge there is (the button on it draws none). The button's corner, so the two
+  // read as one. At the end it has no say: it has faded and shrunk a little, out of reach too.
   jumpButton: {
     display: "inline-flex",
-    pointerEvents: "auto",
     borderRadius: radius.full,
     cornerShape: "round",
     backgroundColor: colors.card,
-    boxShadow: shadow.sm,
+    boxShadow: `${size.borderStrong}, 0 ${space["1"]} ${space["4"]} ${colors.shadowColorSoft}`,
+    opacity: 0,
+    visibility: "hidden",
+    transform: `translateY(${space["1"]}) scale(0.9)`,
+    transitionProperty: {
+      default: "opacity, transform, visibility",
+      [REDUCED]: "none",
+    },
+    transitionDuration: duration.leave,
+    transitionTimingFunction: duration.ease,
   },
+  // A moment later, so a log that only grows or shrinks for a blink never flashes it.
+  jumpButtonShown: {
+    pointerEvents: "auto",
+    opacity: 1,
+    visibility: "visible",
+    transform: "none",
+    transitionDuration: duration.mark,
+    transitionDelay: duration.hover,
+  },
+  jumpButtonEnd: { marginBlockEnd: space["3"] },
   // The arrow points up for the way to the start.
   up: {
     display: "inline-flex",
@@ -501,6 +519,54 @@ const motionOf = (behavior: ScrollBehavior): ScrollBehavior =>
     ? "auto"
     : behavior;
 
+/** How long a glide to a row takes, however far it is. */
+const GLIDE_MS = 300;
+
+/** What a reader does to take the log over from a glide. */
+const TAKES_OVER = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+
+/** The glide each log is on now. */
+const glides = new WeakMap<HTMLElement, AbortController>();
+
+/**
+ * Glides to a place asked again each frame. The rows on the way come into view at another size than
+ * their estimate, which moves the row it goes to, and the browser's own smooth scroll, which aims
+ * once, stopped beside it. It ends where the reader takes over.
+ */
+const glide = (viewport: HTMLElement, placeOf: () => number) => {
+  glides.get(viewport)?.abort();
+  const ends = new AbortController();
+  const { signal } = ends;
+  glides.set(viewport, ends);
+  for (const each of TAKES_OVER) {
+    viewport.addEventListener(
+      each,
+      () => {
+        ends.abort();
+      },
+      { signal, passive: true }
+    );
+  }
+  const from = performance.now();
+  let left = 1;
+  const step = (now: number) => {
+    if (signal.aborted) {
+      return;
+    }
+    const through = Math.min(Math.max((now - from) / GLIDE_MS, 0), 1);
+    const still = (1 - through) ** 3;
+    const to = placeOf();
+    viewport.scrollTop = to - (to - viewport.scrollTop) * (still / left);
+    left = still;
+    if (through < 1) {
+      requestAnimationFrame(step);
+    } else {
+      ends.abort();
+    }
+  };
+  requestAnimationFrame(step);
+};
+
 /**
  * Marks which ways the log has rows past it, straight on the element and the frame round it
  * (`data-scrollable`), so a scroll never renders, and tells the store. While it follows the end
@@ -560,6 +626,9 @@ const toEnd = (
   { viewport, stick, autoScroll }: Follow,
   behavior: ScrollBehavior = "auto"
 ) => {
+  if (viewport !== null) {
+    glides.get(viewport)?.abort();
+  }
   if (autoScroll) {
     stick.scrollToBottom({ behavior });
   } else {
@@ -1065,26 +1134,29 @@ export const MessageScrollerItem = ({
 
 /** The way to an end, while the reader is away from it: toward the latest it says when a row came since. */
 const Jump = ({
+  away,
   direction = "end",
   behavior = "smooth",
-  variant = "outline",
-  size: buttonSize = "sm",
+  variant = "ghost",
+  size: buttonSize = "icon",
   children,
   asChild = false,
   style,
-}: MessageScrollerButtonProps) => {
+}: MessageScrollerButtonProps & { away: boolean }) => {
   const { stick, viewport, autoScroll, lastKey } = useScroller(
     "MessageScrollerButton"
   );
   const words = useI18n().messageScroller;
   // Where the reader left the latest, so the way back can say a row came in since.
-  // oxlint-disable-next-line react/hook-use-state -- noted once, as the reader leaves
-  const [leftAt] = useState(lastKey);
+  const [left, setLeft] = useState({ away, at: lastKey });
+  if (left.away !== away) {
+    setLeft({ away, at: lastKey });
+  }
   const toStart = direction === "start";
   let label = words.scrollToEnd;
   if (toStart) {
     label = words.scrollToStart;
-  } else if (lastKey !== leftAt) {
+  } else if (away && lastKey !== left.at) {
     label = words.jumpToNew(words.scrollToEnd);
   }
   const arrow = toStart ? (
@@ -1127,6 +1199,8 @@ const Jump = ({
         variant={variant}
         size={buttonSize}
         aria-label={typeof children === "string" ? children : label}
+        // The arrow says it: no words over the words it stands on.
+        tooltip={false}
         onClick={go}
       >
         {arrow}
@@ -1148,12 +1222,24 @@ const Jump = ({
         style
       )}
     >
-      <span {...stylex.props(styles.jumpButton)}>{button}</span>
+      <span
+        {...stylex.props(
+          styles.jumpButton,
+          !toStart && styles.jumpButtonEnd,
+          away && styles.jumpButtonShown
+        )}
+      >
+        {button}
+      </span>
     </div>
   );
 };
 
-/** "Jump to latest", in a row under the log (or "Jump to start" over it), while the reader is away from that end. */
+/**
+ * "Jump to latest", over the log's end (or "Jump to start", in a row over the log), while the reader
+ * is away from that end. The first takes no room, so it stays there and fades in and out; the row of
+ * the second comes and goes.
+ */
 export const MessageScrollerButton = (props: MessageScrollerButtonProps) => {
   const { edges, mounted } = useScroller("MessageScrollerButton");
   const { start, end } = useSyncExternalStore(
@@ -1165,7 +1251,9 @@ export const MessageScrollerButton = (props: MessageScrollerButtonProps) => {
   // round, and a row coming or going there resizes the log in the same round, which the browser
   // reports as a ResizeObserver loop.
   const away = useDeferredValue(props.direction === "start" ? start : end);
-  return mounted && away ? <Jump {...props} /> : null;
+  return mounted && (away || props.direction !== "start") ? (
+    <Jump {...props} away={away} />
+  ) : null;
 };
 
 /** Commands that drive the transcript from anywhere inside the provider: a search, an outline, a permalink. */
@@ -1185,25 +1273,35 @@ export const useMessageScroller = (): MessageScrollerCommands => {
       }
       const { align = "start", behavior = "auto" } = options;
       const gap = options.scrollMargin ?? margin;
-      const top =
+      const topOf = () =>
         row.getBoundingClientRect().top -
         viewport.getBoundingClientRect().top +
         viewport.scrollTop;
-      const bottom = top + row.offsetHeight;
-      const view = viewport.clientHeight;
-      const above = top - gap < viewport.scrollTop;
-      const below = bottom + gap > viewport.scrollTop + view;
+      const above = topOf() - gap < viewport.scrollTop;
+      const below =
+        topOf() + row.offsetHeight + gap >
+        viewport.scrollTop + viewport.clientHeight;
       if (align === "nearest" && !above && !below) {
         return true;
       }
-      let to = top - gap;
-      if (align === "center") {
-        to = top + row.offsetHeight / 2 - view / 2;
-      } else if (align === "end" || (align === "nearest" && !above)) {
-        to = bottom - view + gap;
-      }
+      const placeOf = () => {
+        const room = viewport.clientHeight - row.offsetHeight;
+        let to = topOf() - gap;
+        if (align === "center") {
+          to = topOf() - room / 2;
+        } else if (align === "end" || (align === "nearest" && !above)) {
+          to = topOf() - room + gap;
+        }
+        const most = viewport.scrollHeight - viewport.clientHeight;
+        return Math.min(Math.max(to, 0), most);
+      };
       stick.release();
-      viewport.scrollTo({ top: to, behavior: motionOf(behavior) });
+      if (motionOf(behavior) === "smooth") {
+        glide(viewport, placeOf);
+      } else {
+        glides.get(viewport)?.abort();
+        viewport.scrollTo({ top: placeOf(), behavior });
+      }
       return true;
     },
     scrollToEnd: (options = {}) => {
@@ -1217,6 +1315,7 @@ export const useMessageScroller = (): MessageScrollerCommands => {
       if (viewport === null) {
         return false;
       }
+      glides.get(viewport)?.abort();
       stick.release();
       viewport.scrollTo({
         top: 0,

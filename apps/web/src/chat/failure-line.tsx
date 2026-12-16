@@ -1,17 +1,15 @@
-import {
-  Alert,
-  AlertAction,
-  AlertDescription,
-} from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
+import { CircleAlertIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 
+import { ChatNote } from "./note.tsx";
+
 /**
- * Why something in the chat failed, in core's words, where it failed:
- * Damsko's quiet Alert, said once as it appears; nothing when it didn't.
- * `onDismiss`: the person may dismiss it, where nothing else is left to
- * do, with an action of its own (the Alert's own close can't wait), out of
- * use while the chat's answers pause (`pausedBy`, the line that says so).
+ * Why something in the chat failed, in core's words, where it failed: the
+ * chat's one note (note.tsx), said once as it appears; nothing when it
+ * didn't. `onDismiss`: the person may dismiss it, where nothing else is
+ * left to do, out of use while the chat's answers pause (`pausedBy`, the
+ * line that says so).
  */
 export const FailureLine = ({
   children,
@@ -25,10 +23,9 @@ export const FailureLine = ({
   const { t } = useLingui();
   const paused = pausedBy !== undefined;
   return children === undefined ? null : (
-    <Alert appearance="subtle" variant="destructive">
-      <AlertDescription>{children}</AlertDescription>
-      {onDismiss === undefined ? null : (
-        <AlertAction>
+    <ChatNote
+      action={
+        onDismiss === undefined ? undefined : (
           <Button
             aria-describedby={pausedBy}
             disabled={paused}
@@ -43,8 +40,12 @@ export const FailureLine = ({
           >
             {t({ message: "Dismiss", context: "close a notice" })}
           </Button>
-        </AlertAction>
-      )}
-    </Alert>
+        )
+      }
+      icon={CircleAlertIcon}
+      problem
+    >
+      {children}
+    </ChatNote>
   );
 };

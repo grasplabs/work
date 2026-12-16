@@ -1,0 +1,146 @@
+// The beat of an answer being written: its words one after another, evenly, however unevenly they
+// arrive.
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+import { nothing, useReducedMotion } from "./utils";
+
+/**
+ * Scripts written without spaces (Chinese, Japanese, Korean, and their punctuation), as a regular
+ * expression's class: each character is a word, as Streamdown animates them.
+ */
+export const UNSPACED = String.raw`\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}　-〿＀-￯`;
+
+/** One word starts this long after the one before: quick to read along with, and even. */
+const BEAT = 40;
+/** When more waits than the beat lets out, the words come quicker: all that waits within about this. */
+const CATCH_UP = 600;
+/** How long the word at the end, which may still grow, waits once nothing more comes: a stall shows it. */
+const STALL = 250;
+/** How long a word takes to come into focus (Markdown's word): until then the answer is still written. */
+const FADE = 300;
+/** More words than this when an answer is first drawn were written before (a chat opened part way): they show at once. */
+const NEWS = 24;
+
+// What one beat lets out: a word and the space after it, with the marks before it that say nothing
+// on their own (a list's bullet, a heading's signs, a table's bars). A table's head goes at once,
+// with its row of dashes: Markdown draws neither before both are there.
+const BEATS = new RegExp(
+  String.raw`(?:(?<!.)[ \t]*\|.*\n[ \t]*\|[ \t:|\-]+\n)|(?:[^\s\p{L}\p{N}]+\s+)*(?:[${UNSPACED}]|[^\s${UNSPACED}]+)\s*`,
+  "gu"
+);
+const GROWS = new RegExp(String.raw`[^\s${UNSPACED}]$`, "u");
+
+/** Where each beat of `text` after `from` ends; not the word at its end while that may `grow`. */
+const beatsOf = (text: string, from: number, grow: boolean): number[] => {
+  const ends = [...text.slice(from).matchAll(BEATS)].map(
+    (beat) => from + beat.index + beat[0].length
+  );
+  return grow && GROWS.test(text) ? ends.slice(0, -1) : ends;
+};
+
+/** Runs `step` once a frame until it says it is done; returns what stops it. */
+const untilDone = (step: (now: number) => boolean) => {
+  let frame = 0;
+  const tick = (now: number) => {
+    if (!step(now)) {
+      frame = requestAnimationFrame(tick);
+    }
+  };
+  frame = requestAnimationFrame(tick);
+  return () => {
+    cancelAnimationFrame(frame);
+  };
+};
+
+/**
+ * The text of an answer still being written, let out a word at a time: one each BEAT, and quicker
+ * while more waits than that lets out, so it never falls further behind than about CATCH_UP. Once
+ * the stream ends, the words left go on the same way, so the end never lands as a lump. All of it
+ * shows at once with reduced motion, and once `cut` (stopped, or failed). Nothing runs while it
+ * has caught up.
+ */
+export const useWordBeat = (
+  text: string,
+  streaming: boolean,
+  cut: boolean
+): {
+  /** As much of the text as is out. */
+  shown: string;
+  /** Its words are still coming, or still coming into focus. */
+  writing: boolean;
+  /** Words are still to come: what follows the answer waits for them. */
+  coming: boolean;
+} => {
+  const reduced = useReducedMotion();
+  const [at, setAt] = useState(() =>
+    streaming && beatsOf(text, 0, false).length <= NEWS ? 0 : text.length
+  );
+  // Seen being written: its last words are let out, and come into focus, as the others did.
+  const [seen, setSeen] = useState(streaming);
+  if (streaming && !seen) {
+    setSeen(true);
+  }
+  const paced = (seen || streaming) && !reduced && !cut;
+  // Not paced, or the text was replaced by a shorter one (an answer written again): in step.
+  if ((!paced && at !== text.length) || at > text.length) {
+    setAt(text.length);
+  }
+  const behind = paced && at < text.length;
+  // When the next word may come.
+  const next = useRef(0);
+  useEffect(() => {
+    if (!behind) {
+      return nothing;
+    }
+    const ends = beatsOf(text, at, streaming);
+    if (ends.length === 0) {
+      const stall = setTimeout(
+        () => {
+          setAt(text.length);
+        },
+        streaming ? STALL : 0
+      );
+      return () => {
+        clearTimeout(stall);
+      };
+    }
+    const gap = Math.min(BEAT, CATCH_UP / ends.length);
+    return untilDone((now) => {
+      if (now < next.current) {
+        return false;
+      }
+      // Nothing came for a while (or the tab was away): on from now, with no words to make up for.
+      const from = now - next.current > 3 * BEAT ? now : next.current;
+      const count = Math.min(ends.length, Math.floor((now - from) / gap) + 1);
+      next.current = from + count * gap;
+      setAt(
+        count === ends.length && !streaming
+          ? text.length
+          : (ends[count - 1] ?? text.length)
+      );
+      return true;
+    });
+  }, [at, behind, streaming, text]);
+  // All of it is out: once its last words have come into focus, it is an answer like any other.
+  const over = seen && !streaming && !behind;
+  useEffect(() => {
+    if (!over) {
+      return nothing;
+    }
+    const timer = setTimeout(() => {
+      setSeen(false);
+    }, FADE);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [over]);
+  // The last word of all, whole, not one that Markdown would wait for more of: a line's end after it.
+  const end = over && paced ? "\n" : "";
+  return {
+    shown: paced ? text.slice(0, at) + end : text,
+    writing: streaming || seen,
+    coming: streaming || behind,
+  };
+};

@@ -43,7 +43,10 @@ import { usePending } from "./pending-question.ts";
 
 const styles = stylex.create({
   // The page down the card: borderless header row over the reading column.
+  // Its width is what the thread's rail of questions asks (question-rail.tsx).
   page: {
+    containerName: "chat-page",
+    containerType: "inline-size",
     display: "flex",
     flexDirection: "column",
     height: "100%",

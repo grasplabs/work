@@ -194,7 +194,7 @@ const spoken = (element: Element | null | undefined): string | undefined => {
 
 /** The words of a line that folds open: its title. */
 const titleOf = (line: Element | null | undefined) =>
-  spoken(line?.querySelector('[data-slot="trace-title"]') ?? line);
+  spoken(line?.querySelector('[data-slot="work-words"]') ?? line);
 
 /** The first step that folds open: its line, whether it is open, and what it shows. */
 const firstStep = () => {
@@ -224,15 +224,17 @@ const holdingWhatWasRead = () =>
 
 /** What the line over the answer says while Grasp works on it. */
 const workingLine = () =>
-  spoken(document.querySelector('[data-slot="shimmer"]'));
+  spoken(
+    document.querySelector(
+      '[data-slot="working"], section[aria-busy="true"] button[aria-expanded]'
+    )
+  );
 
 /** The answer's steps, in order: each step's words. */
 const stepLines = () =>
-  [
-    ...document.querySelectorAll(
-      'section[aria-label="What Grasp did"] [role="listitem"]'
-    ),
-  ].map((step) => titleOf(step));
+  [...document.querySelectorAll('section[aria-label="What Grasp did"] li')].map(
+    (step) => titleOf(step.querySelector("button[aria-expanded]") ?? step)
+  );
 
 /** Opens the answer's steps, as a press on their line does. */
 const openSteps = async () => {
@@ -289,18 +291,13 @@ const lineFor = async (
 };
 
 /**
- * What the stopped answer shows: its words, and each Stopped shown. Damsko
- * draws Stopped on the actions' row when the answer has actions, and hides
- * the one under its words then (by CSS, which this DOM does not apply).
+ * What the stopped answer holds: its words, and each Stopped a screen reader
+ * is told (it is never shown).
  */
 const stoppedShown = () => ({
   status: answer()?.dataset.status,
   notes: [
-    ...(answer()?.querySelectorAll(
-      answer()?.querySelector('[data-slot="message-actions"]')
-        ? '[data-slot="message-actions"] [data-slot="message-stopped"]'
-        : '[data-slot="message-stopped"]'
-    ) ?? []),
+    ...(answer()?.querySelectorAll('[data-slot="message-stopped"]') ?? []),
   ].map((note) => note.textContent),
   words: [
     ...(answer()?.querySelectorAll('[data-slot="message-response"]') ?? []),
@@ -350,12 +347,9 @@ describe(ChatThread, () => {
   it.each([
     [
       true,
-      "Here is the first part. The answer reached its length limit before it finished. To leave more room for the answer, choose a lower level under “How hard it thinks”.",
+      "Here is the first part. The answer reached its length limit. A lower thinking level leaves more room.",
     ],
-    [
-      false,
-      "Here is the first part. The answer reached its length limit before it finished.",
-    ],
+    [false, "Here is the first part. The answer reached its length limit."],
   ])(
     "keeps the words of an answer cut off at the model's limit after it thought, and says what to do, a lower level only where the box shows one (%s)",
     async (thinkingControl, said) => {
@@ -520,7 +514,7 @@ describe(ChatThread, () => {
       await Promise.resolve();
     });
     await vi.waitFor(() => {
-      expect(document.body.textContent).toContain("Removed from memory");
+      expect(document.body.textContent).toContain("Forgotten");
     });
 
     expect({
@@ -579,7 +573,7 @@ describe(ChatThread, () => {
 
     expect({
       told: text.includes("Already removed"),
-      claimedRemoved: text.includes("Removed from memory"),
+      claimedRemoved: text.includes("Forgotten"),
     }).toStrictEqual({ told: true, claimedRemoved: false });
   });
 
@@ -629,14 +623,14 @@ describe(ChatThread, () => {
     });
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain(
-        "Removed from memory, Acme renews on 1 March"
+        "Forgotten Acme renews on 1 March"
       );
     });
 
     expect({
       summary,
       line: steps,
-      notice: shown.includes("Saved to memory, Acme renews on 1 March"),
+      notice: shown.includes("Remembered Acme renews on 1 March"),
       forgotten,
       undoLeft: [...document.querySelectorAll("button")].some(
         (button) => button.textContent === "Undo"
@@ -700,7 +694,7 @@ describe(ChatThread, () => {
     );
 
     expect({
-      line: firstStep().line,
+      line: workingLine(),
       lines: document.querySelectorAll('section[aria-label="What Grasp did"]')
         .length,
     }).toStrictEqual({ line: "Thinking", lines: 1 });
@@ -729,8 +723,8 @@ describe(ChatThread, () => {
     await thread(answered, null, [], undefined, false);
 
     expect({ checking, otherwise: workingLine() }).toStrictEqual({
-      checking: "Checking the App…",
-      otherwise: "Working on it",
+      checking: "Checking the app…",
+      otherwise: "Thinking",
     });
   });
 
@@ -756,8 +750,8 @@ describe(ChatThread, () => {
         model: "mistral/mistral-large-latest",
       }),
     }).toStrictEqual({
-      before: "Your AI provider is busy. Grasp tries again in 20 seconds.",
-      between: "Your AI provider is busy. Grasp tries again in 1 second.",
+      before: "Your AI provider is busy. Trying again in 20s.",
+      between: "Your AI provider is busy. Trying again in 1s.",
       instead: "Answering with mistral-large-latest instead.",
     });
   });
@@ -1117,7 +1111,7 @@ describe(ChatThread, () => {
     expect({
       lines,
       stopped: document
-        .querySelectorAll('[role="listitem"]')[1]
+        .querySelectorAll("li")[1]
         ?.textContent.includes(", Stopped"),
       code: document.body.textContent.includes("code step"),
     }).toStrictEqual({
@@ -1215,35 +1209,38 @@ describe(ChatThread, () => {
       kept: stepLines(),
       // Each step's line as it reads: that it waits, to a screen reader
       // alone, as the card under the answer says what waits.
-      says: [...document.querySelectorAll('[role="listitem"]')].map(
+      says: [...document.querySelectorAll("li")].map(
         (each) => each.textContent
       ),
     };
     await openSteps();
     const opened = stepLines();
-    const failed = [...document.querySelectorAll('[role="listitem"]')].find(
-      (each) => each.textContent.includes("notes.md")
+    const failed = [...document.querySelectorAll("li")].find((each) =>
+      each.textContent.includes("notes.md")
     );
 
     expect({
       closed,
       opened,
+      waiting: [...document.querySelectorAll('[data-slot="work-line"]')].some(
+        (each) => each.textContent.includes("Ran a code step, Waiting for you")
+      ),
       failedSays: failed?.textContent,
     }).toStrictEqual({
-      // Closed, the step waiting for the person stays in view.
+      // The folded heading says why the work paused.
       closed: {
         // The work waits on the person, and its line says so.
         line: "Waiting for you",
-        kept: ["Ran a code step"],
-        says: ["Ran a code step, Waiting for you"],
+        kept: [],
+        says: [],
       },
-      // Opened, all of it, as it happened: the thought, then each step.
+      waiting: true,
       opened: [
-        "Checking the invoices",
         "Searched the brain for open invoices",
         "Ran a code step",
         "Read notes.md",
         "Ran a code step",
+        "Thoughts",
       ],
       failedSays: "Read notes.md, Didn't work",
     });
@@ -1313,7 +1310,7 @@ describe(ChatThread, () => {
     await openSteps();
     const steps = [
       ...document.querySelectorAll<HTMLElement>(
-        'section[aria-label="What Grasp did"] [role="listitem"]'
+        'section[aria-label="What Grasp did"] li'
       ),
     ];
     await act(async () => {
@@ -1403,17 +1400,13 @@ describe(ChatThread, () => {
     );
     await openSteps();
     await act(async () => {
-      document
-        .querySelector<HTMLElement>('[role="listitem"] button[aria-expanded]')
-        ?.click();
+      document.querySelector<HTMLElement>("li button[aria-expanded]")?.click();
       await Promise.resolve();
     });
-    const code = document.querySelector('[role="listitem"]');
+    const code = document.querySelector("li");
 
     expect(
-      [...(code?.querySelectorAll('[role="listitem"]') ?? [])].map(
-        (each) => each.textContent
-      )
+      [...(code?.querySelectorAll("li") ?? [])].map((each) => each.textContent)
     ).toStrictEqual([
       "Looked in the brain",
       "Used a connection, Refused",
@@ -1524,13 +1517,11 @@ describe(ChatThread, () => {
     );
     await openSteps();
     await act(async () => {
-      document
-        .querySelector<HTMLElement>('[role="listitem"] button[aria-expanded]')
-        ?.click();
+      document.querySelector<HTMLElement>("li button[aria-expanded]")?.click();
       await Promise.resolve();
     });
 
-    expect(document.querySelector('[role="listitem"]')?.textContent).toBe(
+    expect(document.querySelector("li")?.textContent).toBe(
       "Ran a code stepRead from Gmail and 2 connections"
     );
   });
@@ -1598,6 +1589,9 @@ describe(ChatThread, () => {
       code: [],
       tools: [],
       reasoning: "",
+    });
+    await vi.waitFor(() => {
+      expect(answer()?.textContent).toContain("It adds up.");
     });
     const writing = {
       status: answer()?.dataset.status,
@@ -1911,7 +1905,7 @@ describe(ChatThread, () => {
     });
   });
 
-  describe("an answer stopped part way says so once, under its words", () => {
+  describe("an answer stopped part way tells a screen reader so once", () => {
     const at = "2026-10-27T09:00:05.000Z";
     /** A reply of the answer, ended as `end`. */
     const reply = (
@@ -2045,8 +2039,8 @@ const questionOf = (id: number, text: string): ChatMessage => ({
 
 /** The words of the thread's day lines, in order. */
 const dayLines = (): string[] =>
-  [...document.querySelectorAll("[role='log'] [data-slot='separator']")]
-    .map((line) => line.parentElement?.textContent ?? "")
+  [...document.querySelectorAll("[role='log'] [role='separator']")]
+    .map((line) => line.textContent)
     .filter((words, at, all) => words !== "" && all.indexOf(words) === at);
 
 describe("a thread's day lines", () => {
@@ -2095,16 +2089,9 @@ describe("a thread's day lines", () => {
 
 /** The thread's New line: the separator named New, if there is one. */
 const newLine = () =>
-  [
-    ...document.querySelectorAll<HTMLElement>(
-      "[role='log'] [role='separator'][aria-labelledby]"
-    ),
-  ].find(
-    (line) =>
-      document.querySelector(
-        `[id="${line.getAttribute("aria-labelledby") ?? ""}"]`
-      )?.textContent === "New"
-  ) ?? null;
+  document.querySelector<HTMLElement>(
+    "[role='log'] [role='separator'][aria-label='New']"
+  );
 
 /** Whether `first` stands before `second` in the thread. */
 const before = (first: Element | null, second: Element | null): boolean => {

@@ -11,6 +11,7 @@ import {
 } from "@grasp-os/ui/components/attachment";
 import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 
 import { formatBytes } from "../format.ts";
 
@@ -19,6 +20,11 @@ import { formatBytes } from "../format.ts";
 // once it is. Core takes the types `chatFileTypes` names; the page checks
 // every file the box hands it against them, and says why one stays out
 // (use-ask.ts).
+
+const styles = stylex.create({
+  // Its cards' widest is read against it, so it never takes its width from them.
+  files: { width: "100%" },
+});
 
 /** A file's media type, as core takes it by its extension; none for one it doesn't name. */
 const typeOf = (name: string): string | undefined => {
@@ -81,16 +87,19 @@ const FileCard = ({
  */
 export const FileCards = ({
   files,
+  align = "start",
   dense = false,
   onRemove,
 }: {
   files: readonly CardFile[];
+  /** At the end under a question, as its bubble is. */
+  align?: "start" | "end";
   dense?: boolean;
   onRemove?: (id: string) => void;
 }) => {
   const { t } = useLingui();
   return (
-    <AttachmentGroup aria-label={t`Files`}>
+    <AttachmentGroup align={align} aria-label={t`Files`} style={styles.files}>
       {files.map((file) => (
         <FileCard dense={dense} file={file} key={file.id} onRemove={onRemove} />
       ))}
