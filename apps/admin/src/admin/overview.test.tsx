@@ -539,11 +539,11 @@ describe("Home", () => {
       talking: [
         "Interviews",
         "Day 4 of 14",
-        "30% known · 80% target",
+        "30% knowledge · 80% target",
         "No finished runs",
         "1–4 active last week",
       ].map((text) => rowOf("talking").includes(text)),
-      down: ["Unreachable", "Workspace unavailable", "Unavailable"].map(
+      down: ["Unreachable", "Workspace unavailable", "Check Monitoring"].map(
         (text) => rowOf("down").includes(text)
       ),
       waiting: ["Provisioning", "Not deployed yet"].map((text) =>
@@ -835,8 +835,8 @@ describe("Home", () => {
 
     expect({
       figure: figureOf(container, "AI spend (USD, month to date)"),
-      near: ["$221 total", "Requests $191 of $200 budget"].every((text) =>
-        rowText(container, "near").includes(text)
+      near: ["$221 total", "Requests $191 of $200 budget", "Near limit"].every(
+        (text) => rowText(container, "near").includes(text)
       ),
       own: rowText(container, "own").includes("Limit unavailable"),
       old: rowText(container, "old").includes("Not reported by its release"),

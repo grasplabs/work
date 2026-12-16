@@ -30,7 +30,7 @@ const calls = (tokensIn: number, tokensOut: number, seconds = 0) => ({
  * thousand written: its tokens count, not its cost). €22.44 in all, with
  * its contract not known.
  */
-const usedSnapshot = (): AdminSnapshot => {
+const usedSnapshot = (includeUnpriced = true): AdminSnapshot => {
   const empty = emptyAdminSnapshot("Acme");
   return {
     ...empty,
@@ -42,7 +42,14 @@ const usedSnapshot = (): AdminSnapshot => {
           interviews: {
             "claude-sonnet-5-5": calls(1_000_000, 200_000),
             voice: calls(0, 0, 1200),
-            "@cf/meta/llama-3.3-70b-instruct-fp8-fast": calls(500_000, 100_000),
+            ...(includeUnpriced
+              ? {
+                  "@cf/meta/llama-3.3-70b-instruct-fp8-fast": calls(
+                    500_000,
+                    100_000
+                  ),
+                }
+              : {}),
           },
         },
       },
@@ -243,7 +250,7 @@ describe("an organization's AI use and hours", () => {
         "calculated from interviews, participants, and workflow runs"
       ),
       euros: has(
-        "Estimates use sample prices for all recorded usage. The USD budget covers only organization requests at provider prices. Earlier usage is approximate."
+        "Only models with sample prices contribute to costs and shares. All tokens count. Earlier usage is approximate. The USD budget uses provider prices for organization requests."
       ),
       month: figure(monthName(snapshot.now)),
       // Core doesn't send the contract yet: not known, never unsigned.
@@ -263,10 +270,10 @@ describe("an organization's AI use and hours", () => {
     }).toStrictEqual({
       workedOut: false,
       euros: true,
-      month: `${monthName(snapshot.now)}€22First month with usage`,
+      month: `${monthName(snapshot.now)}€22Excludes unpriced usage`,
       contract:
         "Contract allowanceNot knownContract not recorded in workspace yet",
-      inAll: `Total to date€22Since ${monthName(snapshot.now)}`,
+      inAll: "Total to date€22Excludes unpriced usage",
       tokens: "Tokens4M3.5M input, 500K output",
       voice: "Voice minutes2020 spoken, 0 transcribed",
       byUse: [true, true, false, true],
@@ -349,7 +356,7 @@ describe("an organization's AI use and hours", () => {
   });
 
   it("compares a month with the one before, and shows one month alone with every day of it up to today on its axis", async () => {
-    const snapshot = usedSnapshot();
+    const snapshot = usedSnapshot(false);
     const [used] = snapshot.usage;
     // Twice the same use: today, and on the second of the month before.
     const now = new Date(snapshot.now);
@@ -382,16 +389,16 @@ describe("an organization's AI use and hours", () => {
       overAll: {
         month: `${thisMonth}€22Same as ${monthBeforeName(snapshot.now)}`,
         bars: 2,
-        took: "Tokens8M7M input, 1M output",
+        took: "Tokens6.8M6M input, 800K output",
       },
-      month: figure(thisMonth),
+      month: `${thisMonth}€22Same as ${monthBeforeName(snapshot.now)}`,
       days: Array.from(
         { length: today },
         (_, index) =>
           `${index + 1} ${new Date(snapshot.now).toLocaleString("en", { month: "short", timeZone: "UTC" })}`
       ),
       // One month's use alone, not everything so far.
-      took: "Tokens4M3.5M input, 500K output",
+      took: "Tokens3.4M3M input, 400K output",
     });
   });
 
@@ -434,11 +441,13 @@ describe("an organization's AI use and hours", () => {
       // Its tokens show with the use they went to, which says it isn't priced.
       byUse: html.includes("500K input, 100K output tokens"),
       notPriced: html.includes(">Not priced<"),
+      total: figure("Total to date"),
     }).toStrictEqual({
       nothing: false,
       figures: true,
       byUse: true,
       notPriced: true,
+      total: "Total to dateNot pricedExcludes unpriced usage",
     });
   });
 

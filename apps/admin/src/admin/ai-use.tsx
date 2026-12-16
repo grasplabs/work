@@ -536,6 +536,11 @@ const WhichModel = ({ period }: { period: UsePeriod }) => {
           <Item key={purpose}>
             <ItemContent>
               <ItemTitle>{purposeWords[purpose]}</ItemTitle>
+              {of > 0 && taken(period.matrix[purpose].other) ? (
+                <ItemDescription>
+                  Partial cost. Some models have no price.
+                </ItemDescription>
+              ) : null}
               {line === "" ? null : <ItemDescription>{line}</ItemDescription>}
               {models.length === 0 ? null : (
                 <span {...stylex.props(styles.shares)}>
@@ -687,7 +692,15 @@ const changeLineOf = (
  * share of it the month took, or why there is nothing to measure it
  * against (the contract isn't known, isn't signed, or covers no AI).
  */
-const ContractFigure = ({ spend, month }: { spend: number; month: string }) => {
+const ContractFigure = ({
+  spend,
+  month,
+  partial,
+}: {
+  spend: number;
+  month: string;
+  partial: boolean;
+}) => {
   const { view } = useOrganization();
   const { contract } = view;
   if (view.unknown.contract) {
@@ -714,6 +727,15 @@ const ContractFigure = ({ spend, month }: { spend: number; month: string }) => {
         label="Contract allowance"
         missing="No AI included"
         why="Signed contract includes no monthly AI allowance"
+      />
+    );
+  }
+  if (partial) {
+    return (
+      <MissingFigure
+        label="Contract allowance"
+        missing={euros(contract.aiIncluded)}
+        why="Cannot compare while some models lack prices"
       />
     );
   }
@@ -794,16 +816,26 @@ const Spend = ({
   // The month the figures are about: the one picked, or the one the view
   // is counted to, which `thisMonth` is, used in or not.
   const shown = month ?? view.asOf.slice(0, 7);
-  const inMonth =
-    month === null ? usage.thisMonth : usageIn(usage, month).total;
+  const selected = usageIn(usage, shown);
+  const inMonth = selected.total;
+  const partial = taken(selected.models.other);
+  const partialTotal = taken(usage.models.other);
+  const priorPartial = taken(usageIn(usage, monthBefore(shown)).models.other);
   const first = usage.months[0]?.month;
+  const since = first === undefined ? undefined : `Since ${formatMonth(first)}`;
+  const comparison = priorPartial
+    ? "Previous estimate incomplete"
+    : changeLineOf(inMonth.spend, beforeOf(usage, shown));
+  const basis = partialTotal
+    ? "Only models with sample prices contribute to costs and shares. All tokens count. Earlier usage is approximate."
+    : "Estimates use sample prices. Earlier usage is approximate.";
   return (
     <Part aria-labelledby="spend">
       <SectionHeader
         actions={choice}
         description={
           usage.counted
-            ? "Estimates use sample prices for all recorded usage. The USD budget covers only organization requests at provider prices. Earlier usage is approximate."
+            ? `${basis} The USD budget uses provider prices for organization requests.`
             : "Sample prices estimate costs for interviews, participants and workflow runs. These cover different activities from the USD budget."
         }
         id="spend"
@@ -812,20 +844,24 @@ const Spend = ({
       />
       <StatGroup aria-label="Estimated AI cost summary" columns={3}>
         <Stat
-          change={changeLineOf(inMonth.spend, beforeOf(usage, shown))}
+          change={partial ? "Excludes unpriced usage" : comparison}
           label={formatMonth(shown)}
-          value={euro(inMonth.spend)}
+          value={
+            partial && inMonth.spend === 0 ? "Not priced" : euro(inMonth.spend)
+          }
           variant={
             covered !== null && inMonth.spend > covered ? "warning" : "default"
           }
         />
-        <ContractFigure month={shown} spend={inMonth.spend} />
+        <ContractFigure month={shown} partial={partial} spend={inMonth.spend} />
         <Stat
-          change={
-            first === undefined ? undefined : `Since ${formatMonth(first)}`
-          }
+          change={partialTotal ? "Excludes unpriced usage" : since}
           label="Total to date"
-          value={euro(usage.total.spend)}
+          value={
+            partialTotal && usage.total.spend === 0
+              ? "Not priced"
+              : euro(usage.total.spend)
+          }
         />
       </StatGroup>
     </Part>
@@ -838,7 +874,7 @@ const Took = ({ period, scope }: { period: UsePeriod; scope: string }) => {
   return (
     <Part aria-labelledby="which-model">
       <SectionHeader
-        description={`Tokens, voice minutes, and estimated cost by activity and model ${scope}.`}
+        description={`Tokens, voice minutes, and estimated cost by activity and model ${scope}.${taken(period.models.other) ? " Cost shares exclude unpriced usage." : ""}`}
         id="which-model"
         size="sm"
         title="Usage breakdown"
@@ -883,7 +919,12 @@ const Used = () => {
   const month = period === allMonths ? null : period;
   const monthly = month === null && usage.months.length > 1;
   const now = usageIn(usage, month);
-  const covered = coveredOf(view);
+  const partial = taken(now.models.other);
+  const covered = partial ? null : coveredOf(view);
+  const allowance =
+    covered !== null && monthly
+      ? `Compared against the ${euros(covered)} monthly contract allowance.`
+      : undefined;
   // Day by day: the month picked, or the one month there is.
   const daily = month ?? usage.months[0]?.month ?? view.asOf.slice(0, 7);
 
@@ -900,31 +941,33 @@ const Used = () => {
         month={month}
       />
 
-      <Part aria-labelledby="over-time">
-        <SectionHeader
-          actions={<SplitToggle onChange={setSplit} value={split} />}
-          description={
-            covered !== null && monthly
-              ? `Compared against the ${euros(covered)} monthly contract allowance.`
-              : undefined
-          }
-          id="over-time"
-          size="sm"
-          title={
-            monthly
-              ? "Monthly estimated cost"
-              : `Daily estimated cost in ${formatMonth(daily)}`
-          }
-          variant="group"
-        />
-        <OverTime
-          covered={covered}
-          month={daily}
-          monthly={monthly}
-          period={now}
-          split={split}
-        />
-      </Part>
+      {partial && now.total.spend === 0 ? null : (
+        <Part aria-labelledby="over-time">
+          <SectionHeader
+            actions={<SplitToggle onChange={setSplit} value={split} />}
+            description={
+              partial
+                ? "Estimated costs include only models with a price."
+                : allowance
+            }
+            id="over-time"
+            size="sm"
+            title={
+              monthly
+                ? "Monthly estimated cost"
+                : `Daily estimated cost in ${formatMonth(daily)}`
+            }
+            variant="group"
+          />
+          <OverTime
+            covered={covered}
+            month={daily}
+            monthly={monthly}
+            period={now}
+            split={split}
+          />
+        </Part>
+      )}
 
       <Took
         period={now}

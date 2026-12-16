@@ -571,7 +571,7 @@ const knowledgeWords: Record<
   leadsKnown: "Team leads from HR platform",
   leadsHeard: "Team leads interviewed",
   everyoneHeard: "Team members interviewed",
-  review: "Known workflows",
+  review: "Completed workflow maps",
 };
 
 /** While the company has paused its interviews: core lets nobody open or save one. */
@@ -652,7 +652,7 @@ const Opens = ({
                     ? `Past the ${knowledge.threshold}% threshold`
                     : `Opens at ${knowledge.threshold}%`
                 }
-                label="Known"
+                label="Knowledge"
                 unstyled
                 value={`${knowledge.percent}%`}
                 variant={knowledge.ready ? "success" : "default"}

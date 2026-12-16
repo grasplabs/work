@@ -1103,7 +1103,7 @@ const WorkflowsLine = ({ view, live }: { view: AdminView; live: boolean }) => {
   if (signal?.area !== "workflows" || signal.of === 0) {
     return "No workflows mapped yet";
   }
-  return `${signal.known} of ${signal.of} known`;
+  return `${signal.known} of ${signal.of} complete`;
 };
 
 /** Hours freed once workflows run, else the hours in the work that is known. */

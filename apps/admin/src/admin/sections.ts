@@ -134,7 +134,7 @@ export const sectionWords: Record<
   usage: {
     title: "AI use",
     about:
-      "Manage the monthly request budget in USD and review estimated costs for all usage in EUR.",
+      "Manage the monthly request budget in USD and review cost estimates for priced models in EUR.",
     icon: CoinsIcon,
   },
   value: {

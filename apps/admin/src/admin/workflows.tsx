@@ -156,8 +156,8 @@ const standingTones: Record<Standing, BadgeVariant> = {
 
 /** What each standing's figure says under it. */
 const standingLines: Record<Standing, string> = {
-  known: "All steps covered",
-  nearly: "Few new details",
+  known: "Mapping finished",
+  nearly: "New details taper off",
   mapping: "Gathering details",
   blocked: "Descriptions disagree",
 };

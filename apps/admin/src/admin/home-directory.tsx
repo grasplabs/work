@@ -29,6 +29,7 @@ import {
   ToggleGroupItem,
 } from "@grasp-os/ui/components/toggle-group";
 import { Icon, SearchIcon, XIcon } from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -154,6 +155,20 @@ const State = ({ row }: { row: Row }) => (
   </span>
 );
 
+/** Health explains a missing workspace once. Keep the reason in each accessible cell. */
+const Missing = ({ row }: { row: Row }) => (
+  <span {...stylex.props(styles.quiet)}>
+    {row.entry.state === "unreachable" ? (
+      <>
+        <span aria-hidden>—</span>
+        <span {...stylex.props(visuallyHidden)}>Workspace unavailable</span>
+      </>
+    ) : (
+      missingWords(row)
+    )}
+  </span>
+);
+
 /** What runs there once live: workflows, Apps and agents. */
 const liveWords = ({ workflowsLive, appsLive, agentsOn }: Activity) => ({
   lead: `${workflowsLive} ${plural(workflowsLive, "workflow", "workflows")} live`,
@@ -167,25 +182,25 @@ const liveWords = ({ workflowsLive, appsLive, agentsOn }: Activity) => ({
 const Progressed = ({ row }: { row: Row }) => {
   const { summary } = row;
   if (summary === null) {
-    return <span {...stylex.props(styles.quiet)}>{missingWords(row)}</span>;
+    return <Missing row={row} />;
   }
   const { known, threshold } = summary.onboarding;
   if (phaseOf(summary.onboarding) !== "live") {
     return (
       <span {...stylex.props(styles.meter)}>
         <Progress
-          aria-label={`${row.name}: ${known}% known, opens at ${threshold}%`}
+          aria-label={`${row.name}: ${known}% knowledge, opens at ${threshold}%`}
           value={known}
           variant={row.standing === "at_risk" ? "destructive" : "default"}
         />
         <span
           {...stylex.props(styles.quiet)}
-        >{`${known}% known · ${threshold}% target`}</span>
+        >{`${known}% knowledge · ${threshold}% target`}</span>
       </span>
     );
   }
   if (summary.activity === null) {
-    return <span {...stylex.props(styles.quiet)}>{missingWords(row)}</span>;
+    return <Missing row={row} />;
   }
   const { lead, rest } = liveWords(summary.activity);
   return (
@@ -204,7 +219,7 @@ const progressWords = (row: Row): string => {
   }
   const { known, threshold } = summary.onboarding;
   if (phaseOf(summary.onboarding) !== "live") {
-    return `${known}% known · ${threshold}% target`;
+    return `${known}% knowledge · ${threshold}% target`;
   }
   if (summary.activity === null) {
     return missingWords(row);
@@ -233,7 +248,7 @@ const peopleLine = (activity: Activity): string => {
 const Use = ({ row }: { row: Row }) => {
   const activity = row.summary?.activity;
   if (activity === null || activity === undefined || row.week === null) {
-    return <span {...stylex.props(styles.quiet)}>{missingWords(row)}</span>;
+    return <Missing row={row} />;
   }
   const { done, failed } = row.week;
   return (
@@ -275,7 +290,7 @@ const unspentWords = (row: Row, spend: Spend): string => {
     : "Unavailable";
 };
 
-/** Organization AI on Grasp's key this month against its limit, or why that isn't there. */
+/** The monthly total includes platform features. Only requests use the budget. */
 const Ai = ({ row, spend }: { row: Row; spend: Spend }) => {
   const own = spend === null ? undefined : spendOf(spend, row);
   if (own === undefined) {
@@ -284,51 +299,19 @@ const Ai = ({ row, spend }: { row: Row; spend: Spend }) => {
     );
   }
   const { graspAi } = own;
-  // What Grasp's keys cost for it, as the figure adds it up: its own AI on
-  // Grasp's key and Grasp's features alike.
-  const spent = `${dollarsOf(own.thisMonth)} total`;
-  if (graspAi === null || graspAi.limit === 0) {
-    // On its own key, or a release that doesn't report the limit.
-    return (
-      <span {...stylex.props(styles.cell)}>
-        <span>{spent}</span>
-        <span {...stylex.props(styles.quiet)}>Limit unavailable</span>
-      </span>
-    );
-  }
-  const share = Math.min(
-    100,
-    Math.round((graspAi.spent / graspAi.limit) * 100)
-  );
-  return (
-    <span {...stylex.props(styles.meter)}>
-      <span>{spent}</span>
-      <Progress
-        aria-label={`${row.name}: AI use at ${share}% of its limit`}
-        value={share}
-        variant={nearLimit(own) ? "warning" : "default"}
-      />
-      <span
-        {...stylex.props(styles.quiet)}
-      >{`Requests ${dollarsOf(graspAi.spent)} of ${dollarsOf(graspAi.limit)} budget`}</span>
-    </span>
-  );
-};
-
-/** Organization AI in words, for a card. */
-const aiWords = (row: Row, spend: Spend) => {
-  const own = spend === null ? undefined : spendOf(spend, row);
-  if (own === undefined) {
-    return unspentWords(row, spend);
-  }
   return (
     <span {...stylex.props(styles.cell)}>
       <span>{dollarsOf(own.thisMonth)} total</span>
       <span {...stylex.props(styles.quiet)}>
-        {own.graspAi === null || own.graspAi.limit === 0
+        {graspAi === null || graspAi.limit === 0
           ? "Limit unavailable"
-          : `Requests ${dollarsOf(own.graspAi.spent)} of ${dollarsOf(own.graspAi.limit)} budget`}
+          : `Requests ${dollarsOf(graspAi.spent)} of ${dollarsOf(graspAi.limit)} budget`}
       </span>
+      {graspAi !== null && graspAi.limit > 0 && nearLimit(own) ? (
+        <Badge variant="warning">
+          {graspAi.spent >= graspAi.limit ? "Limit reached" : "Near limit"}
+        </Badge>
+      ) : null}
     </span>
   );
 };
@@ -345,6 +328,9 @@ const Health = ({ row }: { row: Row }) => (
 const Next = ({ row }: { row: Row }) => {
   const [first] = row.needs;
   if (first === undefined) {
+    if (row.entry.state === "unreachable") {
+      return <span>Check Monitoring</span>;
+    }
     return (
       <span {...stylex.props(styles.quiet)}>
         {row.summary === null
@@ -384,7 +370,7 @@ const columnsOf = (spend: SpendRead): DataColumn<Row>[] => [
     head: "Stage",
     cell: (row) =>
       row.entry.state === "unreachable" ? (
-        <span {...stylex.props(styles.quiet)}>Workspace unavailable</span>
+        <Badge variant="outline">Unknown</Badge>
       ) : (
         <State row={row} />
       ),
@@ -434,7 +420,7 @@ const columnsOf = (spend: SpendRead): DataColumn<Row>[] => [
     ),
     fact: (row) => (
       <WithSpend fallback="Loading…" spend={spend}>
-        {(read) => aiWords(row, read)}
+        {(read) => <Ai row={row} spend={read} />}
       </WithSpend>
     ),
   },
@@ -501,7 +487,7 @@ export const Directory = ({
         id="home-organizations"
         size="sm"
         title="Organizations"
-        description="Runs cover seven days by UTC start date. Monthly AI totals include platform features. Only organization requests count toward the budget."
+        description="Finished runs cover seven days by UTC start date. Monthly AI totals include platform features. Only organization requests count toward the budget."
         variant="group"
       />
       <div {...stylex.props(styles.controls)}>
