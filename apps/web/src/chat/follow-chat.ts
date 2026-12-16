@@ -57,8 +57,8 @@ export interface ChatView {
   checking: boolean;
   /** What the turn's model request waits on now, if anything. */
   waiting: ModelWait | null;
-  /** Whether an answer was unread when this watch opened, before marking it read. */
-  openedUnread: boolean;
+  /** Last message read, from the first window and successful marks in this tab. */
+  seenUpTo: number | null;
   /** Whether the first update has come. */
   loaded: boolean;
   /**
@@ -73,8 +73,8 @@ export interface ChatView {
    */
   stale?: boolean;
   /**
-   * Whether the tab follows it again after a dropped connection and has
-   * heard nothing yet since: what it shows may be behind.
+   * Whether the watch is still catching up after a drop or between frames
+   * of a snapshot. What the tab shows may be behind.
    */
   resuming?: boolean;
 }
@@ -92,7 +92,7 @@ export const emptyView: ChatView = {
   checking: false,
   waiting: null,
   loaded: false,
-  openedUnread: false,
+  seenUpTo: null,
   older: false,
 };
 
@@ -150,14 +150,8 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
     checking: update.checking ?? false,
     waiting: update.waiting ?? null,
     loaded: true,
-    // Decide with the first messages. A later answer or a reconnect must
-    // never reposition a thread the person is already reading.
-    openedUnread: view.loaded
-      ? view.openedUnread
-      : !update.running &&
-        typeof update.seenUpTo === "number" &&
-        (update.messages.findLast(({ role }) => role === "assistant")?.id ??
-          0) > update.seenUpTo,
+    seenUpTo: update.seenUpTo === undefined ? view.seenUpTo : update.seenUpTo,
+    ...(update.more === true ? { resuming: true } : {}),
     // With each window; a watch taken up again with only what came since
     // leaves them as they were.
     older: update.older ?? view.older,

@@ -1406,6 +1406,8 @@ export const waitingOf = <K extends ChatWaitingKind>(
  * had. `history` reads what is before it a page at a time.
  */
 export interface ChatUpdate {
+  /** More of this snapshot follows. Wait for it before opening or marking the chat read. */
+  more?: boolean;
   /**
    * The messages after the last the page has, oldest first; in a window
    * (`older` set), the window's, in place of every message it had.

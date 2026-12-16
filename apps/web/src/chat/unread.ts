@@ -1,23 +1,25 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useCore } from "../use-core.ts";
 import { useTabShown } from "../use-tab-shown.ts";
+import { markedRead } from "./chat-watch.ts";
 import type { ChatView } from "./follow-chat.ts";
 
 /**
  * Core clears the sidebar dot on every device. Mark through the newest
  * message shown on opening and when an answer ends, never past what this
  * tab has received. A hidden tab or a closed dock counts as a new opening
- * when the person comes back.
+ * when the person comes back. Only mounting the conversation or opening
+ * the dock again chooses a new scroll position.
  */
 export const useMarkRead = (
   chatId: string | undefined,
   view: Pick<
     ChatView,
-    "messages" | "running" | "loaded" | "stale" | "resuming"
+    "messages" | "running" | "loaded" | "stale" | "resuming" | "seenUpTo"
   >,
   seen: boolean
-): void => {
+): boolean | undefined => {
   const core = useCore();
   const looking = useTabShown() && seen;
   const current = view.loaded && view.stale !== true && view.resuming !== true;
@@ -25,6 +27,21 @@ export const useMarkRead = (
   const answer = view.running
     ? undefined
     : view.messages.findLast(({ role }) => role === "assistant")?.id;
+  // The watch outlives the page and the open dock. Decide once with the
+  // full opening snapshot, before the effect advances the read position.
+  const [openedUnread, setOpenedUnread] = useState<boolean>();
+  if (!seen && openedUnread !== undefined) {
+    setOpenedUnread(undefined);
+  } else if (
+    seen &&
+    current &&
+    upTo !== undefined &&
+    openedUnread === undefined
+  ) {
+    setOpenedUnread(
+      answer !== undefined && view.seenUpTo !== null && answer > view.seenUpTo
+    );
+  }
   const marked = useRef<{ chatId: string; answer: number } | undefined>(
     undefined
   );
@@ -45,14 +62,16 @@ export const useMarkRead = (
     marked.current = { chatId, answer: answer ?? 0 };
     void (async () => {
       try {
-        await core.withSession(
+        const previous = await core.withSession(
           async (session) => await session.chats.markRead(chatId, upTo),
           undefined,
           { repeatable: true }
         );
+        markedRead(core, chatId, Math.max(upTo, previous ?? 0));
       } catch {
         // Still unread on core. Try again on the next answer or opening.
       }
     })();
   }, [answer, chatId, core, current, looking, upTo]);
+  return openedUnread;
 };

@@ -98,7 +98,7 @@ import type { RailQuestion } from "./question-rail.tsx";
 import { QuoteSelection } from "./quote-selection.tsx";
 import { quoteOf } from "./quote.ts";
 import { QuotedOver } from "./quoted.tsx";
-import { KeepReadingPlace } from "./reading-place.ts";
+import { KeepReadingPlace, openingPosition } from "./reading-place.ts";
 import { recoveredSteps } from "./recovered.ts";
 import { SavedMemoryLine } from "./saved-memory.tsx";
 import { useSendFlight } from "./send-flight.ts";
@@ -2151,8 +2151,8 @@ export const ChatThread = ({
    * it, nothing offers to.
    */
   onQuote?: ((text: string) => void) | undefined;
-  /** Open at the latest turn when an answer arrived while away. */
-  openedUnread?: boolean;
+  /** Open at the latest unread turn. Undecided while closed or catching up. */
+  openedUnread?: boolean | undefined;
   /** Shown after the messages, in the thread: why it stopped. */
   children?: ReactNode;
 }) => {
@@ -2289,9 +2289,8 @@ export const ChatThread = ({
     ),
     forYou
   );
-  // A fresh watch can replace an already mounted, cached thread. Start
-  // the scroller afresh only when that changes its opening position.
-  const position = openedUnread === true ? "last-anchor" : "end";
+  // The dock can reopen with an unread turn in an already mounted thread.
+  const position = openingPosition(openedUnread);
   const column: { style?: LayoutStyle } = compact
     ? {}
     : { style: styles.column };
@@ -2304,12 +2303,13 @@ export const ChatThread = ({
           key={position}
           loading={!loaded}
         >
-          <KeepReadingPlace
-            chatId={chatId}
-            logId={logId}
-            loaded={loaded}
-            openedUnread={openedUnread === true}
-          />
+          {openedUnread !== undefined && (
+            <KeepReadingPlace
+              chatId={chatId}
+              logId={logId}
+              openedUnread={openedUnread}
+            />
+          )}
           <MessageScroller>
             <MessageScrollerViewport aria-label={t`Messages`} id={logId}>
               <MessageScrollerContent aria-busy={running}>

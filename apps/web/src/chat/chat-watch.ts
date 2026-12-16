@@ -70,7 +70,7 @@ const keptKey = (userId: string, chatId: string): string =>
 const keep = (key: string, view: ChatView): void => {
   kept.delete(key);
   kept.set(key, {
-    view: { ...view, stale: true, openedUnread: false },
+    view: { ...view, stale: true },
     failure: undefined,
   });
   for (const oldest of kept.keys()) {
@@ -99,6 +99,22 @@ const changed = (watch: Watch, state: FollowedChat): void => {
   watch.state = state;
   for (const listener of watch.listeners) {
     listener();
+  }
+};
+
+/** A successful mark can finish after a later one, or after the chat closed. */
+export const markedRead = (
+  core: CoreConnection,
+  chatId: string,
+  upTo: number
+): void => {
+  const watch = watches.get(chatId);
+  if (watch?.core !== core) {
+    return;
+  }
+  const { view } = watch.state;
+  if (upTo > (view.seenUpTo ?? 0)) {
+    changed(watch, { ...watch.state, view: { ...view, seenUpTo: upTo } });
   }
 };
 

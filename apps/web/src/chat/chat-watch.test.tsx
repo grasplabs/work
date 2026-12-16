@@ -388,12 +388,12 @@ describe("a chat shown twice from one watch", () => {
       opened: {
         ids: first?.messages.map(({ id }) => id),
         older: first?.older,
-        unread: first?.openedUnread,
+        seenUpTo: first?.seenUpTo,
       },
       asked,
       back: { ids: back?.messages.map(({ id }) => id), older: back?.older },
     }).toStrictEqual({
-      opened: { ids: [7, 8], older: true, unread: true },
+      opened: { ids: [7, 8], older: true, seenUpTo: 2 },
       asked: [7],
       back: { ids: [3, 4, 5, 6, 7, 8], older: true },
     });

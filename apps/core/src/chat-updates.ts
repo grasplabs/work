@@ -91,7 +91,7 @@ export const partialUpdate = (
  * `window`), which it takes in place of the messages it had.
  */
 export interface FirstUpdate {
-  /** Where its person had read to as they began to follow it, from the start. */
+  /** Where the person had read to, so opening the chat lands on an unread answer. */
   seenUpTo?: number | null;
   /** Whether the chat has messages before the window. */
   older?: boolean;
@@ -148,7 +148,8 @@ export class ChatUpdates {
   next(
     state: ChatState,
     messages: ChatMessage[],
-    replaced: ChatMessage[]
+    replaced: ChatMessage[],
+    more: boolean
   ): ChatUpdate {
     const {
       partial,
@@ -171,6 +172,7 @@ export class ChatUpdates {
     this.#first = {};
     const update: ChatUpdate = {
       messages,
+      ...(more ? { more } : {}),
       ...(replaced.length === 0 ? {} : { replaced }),
       ...first,
       partial: partialUpdate(this.#shown, partial),

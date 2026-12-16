@@ -17,6 +17,10 @@ const placesKept = 100;
 
 const places = new Map<string, Place>();
 
+/** Until the opening is decided, show the cached thread at its end. */
+export const openingPosition = (openedUnread: boolean | undefined) =>
+  openedUnread === true ? "last-anchor" : "end";
+
 const keepPlace = (chatId: string, place: Place | undefined): void => {
   places.delete(chatId);
   if (place === undefined) {
@@ -58,12 +62,10 @@ const placeIn = (log: HTMLElement): Place | undefined => {
 export const KeepReadingPlace = ({
   chatId,
   logId,
-  loaded,
   openedUnread,
 }: {
   chatId: string;
   logId: string;
-  loaded: boolean;
   openedUnread: boolean;
 }): null => {
   const { scrollToMessage } = useMessageScroller();
@@ -78,7 +80,7 @@ export const KeepReadingPlace = ({
     const none = () => {
       // Nothing to go back to.
     };
-    if (!loaded || opened.current || log === null) {
+    if (opened.current || log === null) {
       return none;
     }
     if (openedUnread) {
@@ -154,7 +156,7 @@ export const KeepReadingPlace = ({
       laidOut.disconnect();
       visibility("");
     };
-  }, [chatId, logId, loaded, openedUnread]);
+  }, [chatId, logId, openedUnread]);
   useEffect(() => {
     const log = document.querySelector<HTMLElement>(`#${CSS.escape(logId)}`);
     let frame = 0;

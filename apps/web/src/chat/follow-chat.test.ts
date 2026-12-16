@@ -51,14 +51,9 @@ const work = (updatedAt: string): ChatWork => ({
 });
 
 describe("a chat as the page shows it", () => {
-  it.each([
-    { seenUpTo: 0, unread: true },
-    { seenUpTo: 1, unread: true },
-    { seenUpTo: 2, unread: false },
-    { seenUpTo: null, unread: false },
-  ])(
-    "keeps the opening position after reading through $seenUpTo even as another answer arrives",
-    ({ seenUpTo, unread }) => {
+  it.each([0, 1, 2, null])(
+    "keeps the read position %s as another answer arrives",
+    (seenUpTo) => {
       const first = applyUpdate(
         emptyView,
         update({
@@ -72,10 +67,7 @@ describe("a chat as the page shows it", () => {
           messages: [question(3, "Two"), answer(4)],
         })
       );
-      expect([first.openedUnread, next.openedUnread]).toStrictEqual([
-        unread,
-        unread,
-      ]);
+      expect(next.seenUpTo).toBe(seenUpTo);
     }
   );
 

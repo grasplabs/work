@@ -36,6 +36,7 @@ const answer = (id: number): ChatMessage => ({
 });
 
 interface View {
+  seenUpTo: number | null;
   stale?: boolean;
   resuming?: boolean;
   messages: ChatMessage[];
@@ -57,7 +58,10 @@ const shownChat: {
   state: { view: View; seen: boolean };
   listeners: Set<() => void>;
 } = {
-  state: { view: { messages: [], running: false, loaded: false }, seen: true },
+  state: {
+    view: { messages: [], running: false, loaded: false, seenUpTo: null },
+    seen: true,
+  },
   listeners: new Set(),
 };
 
@@ -123,6 +127,7 @@ describe("where the person has read a chat to", () => {
   });
 
   const view = {
+    seenUpTo: 0,
     messages: [question(1), answer(2)],
     running: false,
     loaded: true,

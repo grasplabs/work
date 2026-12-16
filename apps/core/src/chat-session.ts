@@ -1226,7 +1226,8 @@ export class ChatSession extends ConversationObject {
         // What waits as last read, read afresh for it: sent once read.
         this.#watchState(this.#waitsNow(true), true),
         this.#render(shown.shown),
-        this.#render(first.replaced ?? [])
+        this.#render(first.replaced ?? []),
+        shown.more
       )
     );
     this.#follows.set(socket, updates);
@@ -1580,7 +1581,8 @@ export class ChatSession extends ConversationObject {
       const update = follow.next(
         state,
         this.#render(shown.shown),
-        this.#render(read.replaced ?? [])
+        this.#render(read.replaced ?? []),
+        shown.more
       );
       if (shown.more) {
         this.#flushAgain = true;
