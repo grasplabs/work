@@ -29,20 +29,6 @@ export type VendorServer = Extract<
  */
 export const vendorServers: readonly VendorServer[] = [
   {
-    // Its tools work for the AfterShip products the company has a plan for,
-    // Tracking and Returns.
-    name: "aftership",
-    title: "AfterShip",
-    catalog: {
-      group: "Commerce",
-      categories: ["Shipment tracking", "Returns"],
-    },
-    mcp: {
-      url: "https://mcp.aftership.com/post-purchase",
-      registration: "dcr",
-    },
-  },
-  {
     name: "agentmail",
     title: "AgentMail",
     catalog: { group: "Email and calendar", categories: ["Email"] },
@@ -717,19 +703,6 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.linear.app/mcp", registration: "dcr" },
   },
   {
-    // Lokalise Expert's server for project management, on plans with API
-    // access. It has another for software development, and an entry holds one
-    // address. Only writes cost: automatic translation, uploads and translation
-    // orders, by Lokalise's pages on its server and on processed words.
-    name: "lokalise",
-    title: "Lokalise",
-    catalog: { group: "Other", categories: ["Localization"] },
-    mcp: {
-      url: "https://mcp.lokalise.com/mcp/project-management",
-      registration: "dcr",
-    },
-  },
-  {
     // On Team and Enterprise plans a Lucid admin turns MCP on first.
     name: "lucid",
     title: "Lucid",
@@ -1014,27 +987,23 @@ export const vendorServers: readonly VendorServer[] = [
   },
   {
     // The US region's server. The EU and Canada have their own, and an entry
-    // holds one address. Samsara's announcement of it names no charge today
-    // and plans to charge by use later.
+    // holds one address. Every call draws on the organization's AI credits
+    // from 1 February 2027, and questions to Samsara Assistant do already, by
+    // the help center's Samsara MCP page.
     name: "samsara",
     title: "Samsara",
     catalog: { group: "Other", categories: ["Fleet management"] },
-    mcp: { url: "https://mcp.samsara.com/v2/mcp", registration: "dcr" },
+    mcp: {
+      url: "https://mcp.samsara.com/v2/mcp",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     name: "savvycal",
     title: "SavvyCal",
     catalog: { group: "Email and calendar", categories: ["Scheduling"] },
     mcp: { url: "https://savvycal.com/mcp", registration: "dcr" },
-  },
-  {
-    // The US region's server. The UK region has its own,
-    // mcp-uk.secureframe.com, and an entry holds one address. Who connects is
-    // an admin, or may create API keys in Secureframe.
-    name: "secureframe",
-    title: "Secureframe",
-    catalog: { group: "Other", categories: ["Compliance"] },
-    mcp: { url: "https://mcp.secureframe.com/", registration: "dcr" },
   },
   {
     name: "sentry",
@@ -1255,20 +1224,6 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://public-api.spendesk.com/v1/mcp", registration: "dcr" },
   },
   {
-    // The US region's server. The EU, India and Australia have their own, and
-    // an entry holds one address. A Sprinto admin turns it on first, and only
-    // admins connect. Sprinto's docs don't say whether calls cost, so every
-    // tool counts as paid.
-    name: "sprinto",
-    title: "Sprinto",
-    catalog: { group: "Other", categories: ["Compliance"] },
-    mcp: {
-      url: "https://mcp.sprinto.com/mcp",
-      registration: "dcr",
-      paid: true,
-    },
-  },
-  {
     // Needs Storylane's Starter plan or above.
     name: "storylane",
     title: "Storylane",
@@ -1461,10 +1416,16 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.vimcal.com/mcp", registration: "dcr" },
   },
   {
+    // Weglot's plans are metered by translated words, and its pages list the
+    // tools without saying which are free, so none is named as such.
     name: "weglot",
     title: "Weglot",
     catalog: { group: "Other", categories: ["Website translation"] },
-    mcp: { url: "https://mcp.weglot.com/", registration: "dcr" },
+    mcp: {
+      url: "https://mcp.weglot.com/",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     name: "workable",

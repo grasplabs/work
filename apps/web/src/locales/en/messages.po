@@ -5759,10 +5759,6 @@ msgstr "Chats with Grasp"
 msgid "Check again"
 msgstr "Check again"
 
-#: src/connections/descriptions.ts
-msgid "Check compliance controls, evidence, and policies"
-msgstr "Check compliance controls, evidence, and policies"
-
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Check now"
@@ -12737,10 +12733,6 @@ msgstr "Keep this one: {statement}"
 msgid "Keep track of contacts and relationships"
 msgstr "Keep track of contacts and relationships"
 
-#: src/connections/descriptions.ts
-msgid "Keep track of controls, tests, risks, and vendors"
-msgstr "Keep track of controls, tests, risks, and vendors"
-
 #: src/activity/audit-words.ts
 msgid "Keeping what an agent read through a connection failed"
 msgstr "Keeping what an agent read through a connection failed"
@@ -13783,10 +13775,6 @@ msgstr "Manage tasks, docs, and time tracking"
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
 msgstr "Manage the connection to {tool}"
-
-#: src/connections/descriptions.ts
-msgid "Manage translation projects, tasks, and keys"
-msgstr "Manage translation projects, tasks, and keys"
 
 #: src/settings/ai-providers.tsx
 msgid "Managed by Grasp. No provider keys needed."
@@ -25602,10 +25590,6 @@ msgstr "Track product feedback, ideas, and changelogs"
 #: src/connections/descriptions.ts
 msgid "Track recurring revenue, trials, and churn"
 msgstr "Track recurring revenue, trials, and churn"
-
-#: src/connections/descriptions.ts
-msgid "Track shipments and handle returns"
-msgstr "Track shipments and handle returns"
 
 #: src/connections/descriptions.ts
 msgid "Track stories, epics, and docs"

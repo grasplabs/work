@@ -5759,10 +5759,6 @@ msgstr "Chats met Grasp"
 msgid "Check again"
 msgstr "Opnieuw controleren"
 
-#: src/connections/descriptions.ts
-msgid "Check compliance controls, evidence, and policies"
-msgstr "Compliancemaatregelen, bewijs en beleid controleren"
-
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Nu controleren"
@@ -9989,7 +9985,7 @@ msgstr "Bestellingen, voorraad en verzendingen vanuit het magazijn volgen"
 
 #: src/connections/descriptions.ts
 msgid "Follow orders, stock, and fulfillment across channels"
-msgstr "Bestellingen, voorraad en afhandeling over alle kanalen volgen"
+msgstr "Bestellingen, voorraad en afhandeling via alle kanalen volgen"
 
 #: src/agents/agent-templates.ts
 msgid "Follow up on leads"
@@ -12737,10 +12733,6 @@ msgstr "Deze houden: {statement}"
 msgid "Keep track of contacts and relationships"
 msgstr "Contacten en relaties bijhouden"
 
-#: src/connections/descriptions.ts
-msgid "Keep track of controls, tests, risks, and vendors"
-msgstr "Maatregelen, tests, risico's en leveranciers bijhouden"
-
 #: src/activity/audit-words.ts
 msgid "Keeping what an agent read through a connection failed"
 msgstr "Het bewaren van wat een agent via een verbinding las is mislukt"
@@ -13783,10 +13775,6 @@ msgstr "Taken, documenten en tijdregistratie beheren"
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
 msgstr "Koppeling met {tool} beheren"
-
-#: src/connections/descriptions.ts
-msgid "Manage translation projects, tasks, and keys"
-msgstr "Vertaalprojecten, taken en sleutels beheren"
 
 #: src/settings/ai-providers.tsx
 msgid "Managed by Grasp. No provider keys needed."
@@ -25602,10 +25590,6 @@ msgstr "Productfeedback, ideeën en changelogs bijhouden"
 #: src/connections/descriptions.ts
 msgid "Track recurring revenue, trials, and churn"
 msgstr "Terugkerende omzet, proefperiodes en klantverloop volgen"
-
-#: src/connections/descriptions.ts
-msgid "Track shipments and handle returns"
-msgstr "Zendingen volgen en retouren afhandelen"
 
 #: src/connections/descriptions.ts
 msgid "Track stories, epics, and docs"

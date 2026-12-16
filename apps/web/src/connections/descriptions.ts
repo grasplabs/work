@@ -530,10 +530,6 @@ export const ownDescriptions: Readonly<
       msg`Plan, add, and complete tasks`,
       "Plan, add, and complete tasks"
     ),
-    aftership: tagline(
-      msg`Track shipments and handle returns`,
-      "Track shipments and handle returns"
-    ),
     bigcommerce: tagline(
       msg`Manage products, stock, and promotions`,
       "Manage products, stock, and promotions"
@@ -541,10 +537,6 @@ export const ownDescriptions: Readonly<
     deepl: tagline(
       msg`Translate text and documents`,
       "Translate text and documents"
-    ),
-    lokalise: tagline(
-      msg`Manage translation projects, tasks, and keys`,
-      "Manage translation projects, tasks, and keys"
     ),
     pipe17: tagline(
       msg`Follow orders, stock, and fulfillment across channels`,
@@ -554,17 +546,9 @@ export const ownDescriptions: Readonly<
       msg`Look up vehicles, drivers, and safety events`,
       "Look up vehicles, drivers, and safety events"
     ),
-    secureframe: tagline(
-      msg`Keep track of controls, tests, risks, and vendors`,
-      "Keep track of controls, tests, risks, and vendors"
-    ),
     shipbob: tagline(
       msg`Follow orders, inventory, and warehouse shipments`,
       "Follow orders, inventory, and warehouse shipments"
-    ),
-    sprinto: tagline(
-      msg`Check compliance controls, evidence, and policies`,
-      "Check compliance controls, evidence, and policies"
     ),
     tavily: tagline(
       msg`Search the web and read pages`,

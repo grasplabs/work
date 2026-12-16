@@ -5759,10 +5759,6 @@ msgstr "Échanges avec Grasp"
 msgid "Check again"
 msgstr "Vérifier à nouveau"
 
-#: src/connections/descriptions.ts
-msgid "Check compliance controls, evidence, and policies"
-msgstr "Vérifier contrôles, preuves et politiques de conformité"
-
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Vérifier maintenant"
@@ -12737,10 +12733,6 @@ msgstr "Garder celle-ci : {statement}"
 msgid "Keep track of contacts and relationships"
 msgstr "Suivre contacts et relations"
 
-#: src/connections/descriptions.ts
-msgid "Keep track of controls, tests, risks, and vendors"
-msgstr "Suivre contrôles, tests, risques et fournisseurs"
-
 #: src/activity/audit-words.ts
 msgid "Keeping what an agent read through a connection failed"
 msgstr "La conservation de ce qu’un agent a lu via une connexion a échoué"
@@ -13783,10 +13775,6 @@ msgstr "Gérer tâches, documents et suivi du temps"
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
 msgstr "Gérer la connexion à {tool}"
-
-#: src/connections/descriptions.ts
-msgid "Manage translation projects, tasks, and keys"
-msgstr "Gérer projets de traduction, tâches et clés"
 
 #: src/settings/ai-providers.tsx
 msgid "Managed by Grasp. No provider keys needed."
@@ -19984,7 +19972,7 @@ msgstr "Chercher dans le cerveau"
 
 #: src/connections/descriptions.ts
 msgid "Search the web and read pages"
-msgstr "Chercher sur le Web et lire des pages"
+msgstr "Chercher sur le web et lire des pages"
 
 #: src/brain/brain-list.tsx
 msgid "Search this list"
@@ -25602,10 +25590,6 @@ msgstr "Suivre retours produit, idées et journaux des modifications"
 #: src/connections/descriptions.ts
 msgid "Track recurring revenue, trials, and churn"
 msgstr "Suivre revenus récurrents, périodes d'essai et attrition"
-
-#: src/connections/descriptions.ts
-msgid "Track shipments and handle returns"
-msgstr "Suivre les colis et traiter les retours"
 
 #: src/connections/descriptions.ts
 msgid "Track stories, epics, and docs"
