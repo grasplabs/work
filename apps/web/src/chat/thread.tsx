@@ -38,7 +38,13 @@ import {
   InfoIcon,
   RefreshCwIcon,
 } from "@grasp-os/ui/lib/icons";
-import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  font,
+  media,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -175,7 +181,10 @@ const styles = stylex.create({
   rule: {
     flexGrow: 1,
     height: size.hairline,
-    backgroundColor: `color-mix(in oklab, ${colors.primary} 24%, ${colors.border})`,
+    backgroundColor: {
+      default: `color-mix(in oklab, ${colors.primary} 24%, ${colors.border})`,
+      [media.forcedColors]: "CanvasText",
+    },
   },
   new: {
     color: `color-mix(in oklab, ${colors.primary} 25%, ${colors.bodyForeground})`,

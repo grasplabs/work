@@ -58,38 +58,35 @@ const styles = stylex.create({
 });
 
 /** The same names for the chips and the step details, with unnamed connections counted last. */
-const useSources = (
+const sourcesOf = (
   ids: readonly string[],
   names: ReadonlyMap<string, SourceName>
 ) => {
-  const { t } = useLingui();
   const known = ids.flatMap((id) => {
     const source = names.get(id);
     return source === undefined ? [] : [{ id, source }];
   });
-  const unknown = ids.length - known.length;
-  const anonymous =
-    unknown === 0
-      ? undefined
-      : t({
-          message: plural(unknown, {
-            one: "a connection",
-            other: "# connections",
-          }),
-          comment:
-            "Connections the page cannot name, shown in a source chip or last in “Read from {sources}”.",
-        });
-  return { known, anonymous };
+  return { known, unknown: ids.length - known.length };
 };
 
 export const useSourceList = (
   ids: readonly string[],
   names: ReadonlyMap<string, SourceName>
 ): string => {
-  const { known, anonymous } = useSources(ids, names);
+  const { t } = useLingui();
+  const { known, unknown } = sourcesOf(ids, names);
   const list = known.map(({ source }) => source.name);
-  if (anonymous !== undefined) {
-    list.push(anonymous);
+  if (unknown > 0) {
+    list.push(
+      t({
+        message: plural(unknown, {
+          one: "a connection",
+          other: "# connections",
+        }),
+        comment:
+          "Connections the page cannot name, last in “Read from {sources}”.",
+      })
+    );
   }
   return formatList(list);
 };
@@ -109,12 +106,14 @@ export const ChatSources = ({
   names: ReadonlyMap<string, SourceName>;
 }) => {
   const { t } = useLingui();
-  const { known, anonymous } = useSources(sources, names);
+  const { known, unknown } = sourcesOf(sources, names);
   return sources.length === 0 ? null : (
     <MessageAfter>
       <ul
         aria-label={t`Sources`}
         data-slot="chat-sources"
+        // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+        role="list"
         {...stylex.props(styles.chips)}
       >
         {known.map(({ id, source: { name, provider } }) => (
@@ -124,8 +123,18 @@ export const ChatSources = ({
             name={name}
           />
         ))}
-        {anonymous === undefined ? null : (
-          <SourceChip icon={LinkIcon} name={anonymous} />
+        {unknown === 0 ? null : (
+          <SourceChip
+            icon={LinkIcon}
+            name={t({
+              message: plural(unknown, {
+                one: "a connection",
+                other: "# connections",
+              }),
+              context:
+                "a standalone chip listing an unnamed source under an answer",
+            })}
+          />
         )}
       </ul>
     </MessageAfter>

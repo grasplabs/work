@@ -1879,10 +1879,15 @@ msgstr "{trigger}, {chosen}"
 msgid "{trigger}: {model}"
 msgstr "{trigger}: {model}"
 
-#. Connections the page cannot name, shown in a source chip or last in “Read from {sources}”.
+#. Connections the page cannot name, last in “Read from {sources}”.
 #: src/chat/sources.tsx
 msgid "{unknown, plural, one {a connection} other {# connections}}"
 msgstr "{unknown, plural, one {einer Verbindung} other {# Verbindungen}}"
+
+#: src/chat/sources.tsx
+msgctxt "a standalone chip listing an unnamed source under an answer"
+msgid "{unknown, plural, one {a connection} other {# connections}}"
+msgstr "{unknown, plural, one {eine Verbindung} other {# Verbindungen}}"
 
 #: src/workflows/today-lanes.tsx
 msgid "{unseen, plural, one {# more run today, of a workflow you can't see} other {# more runs today, of workflows you can't see}}"
