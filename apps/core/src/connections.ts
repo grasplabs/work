@@ -966,12 +966,16 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     const person = await this.#person();
     const parsed = websiteSchema.safeParse(website);
     if (!isAdmin(person.role)) {
-      // The Public Suffix List, loaded for this alone.
-      const { recordedHostOf } = await import("@grasp-os/shared/website");
+      let host: string | undefined;
+      if (parsed.success) {
+        // The Public Suffix List, loaded for this alone.
+        const { recordedHostOf } = await import("@grasp-os/shared/website");
+        host = recordedHostOf(parsed.data);
+      }
       return await this.#refuseServer(
         person,
         "connector.looked_up",
-        parsed.success ? recordedHostOf(parsed.data) : undefined,
+        host,
         roleErrors.create("role.forbidden")
       );
     }

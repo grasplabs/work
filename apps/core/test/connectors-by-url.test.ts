@@ -538,6 +538,9 @@ describe("a connector made from a URL", slow, () => {
       memberKey: await outcome(
         member.api.connections.findServer("sk_live_AbCdEf0123456789")
       ),
+      memberKeyUnderSuffix: await outcome(
+        member.api.connections.findServer("sk_live_abc.io")
+      ),
       memberToken: await outcome(
         member.api.connections.findServer("aaa.bbb.ccc")
       ),
@@ -556,6 +559,7 @@ describe("a connector made from a URL", slow, () => {
       member: "role.forbidden",
       memberLookAlike: "role.forbidden",
       memberKey: "role.forbidden",
+      memberKeyUnderSuffix: "role.forbidden",
       memberToken: "role.forbidden",
       key: "connection.website_refused",
       token: "connection.website_refused",
@@ -597,6 +601,7 @@ describe("a connector made from a URL", slow, () => {
         reason: "role.forbidden",
       },
       // Nothing of a text that may be a key, a token or hold a password.
+      { outcome: "refused", reason: "role.forbidden" },
       { outcome: "refused", reason: "role.forbidden" },
       { outcome: "refused", reason: "role.forbidden" },
       { outcome: "refused", reason: "connection.website_refused" },

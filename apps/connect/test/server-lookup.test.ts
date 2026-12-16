@@ -255,6 +255,9 @@ describe("an app's server, looked for by its website", () => {
     "myorg.workers.dev..",
     "example.com..",
     "example..com",
+    // No name a company can register has an underscore; a key may.
+    "sk_live_abc.io",
+    "sk_live_abc.vercel.app",
     // Not a top-level domain of the public internet.
     "example.test",
     // "exаmple.com" with a Cyrillic letter, as typed and in punycode.
@@ -300,6 +303,8 @@ describe("an app's server, looked for by its website", () => {
     { website: "sk_live_AbCdEf0123456789", host: undefined },
     { website: "ghp_AbCdEf0123456789", host: undefined },
     { website: "aaa.bbb.ccc", host: undefined },
+    { website: "sk_live_abc.io", host: undefined },
+    { website: "sk_live_abc.vercel.app", host: undefined },
     {
       website: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl",
       host: undefined,
@@ -332,7 +337,10 @@ describe("an app's server, looked for by its website", () => {
   );
 
   it("is for admins alone, and a member's search is recorded with its domain", async () => {
-    const member = await outcome(find("www.example.com", someone("user")));
+    // What is under the domain is dropped, whatever it is.
+    const member = await outcome(
+      find("sk_live_abc.example.com", someone("user"))
+    );
 
     expect({
       member,

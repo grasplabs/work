@@ -86,8 +86,9 @@ import { firstSignIn } from "./mcp-discovery.ts";
  * The domain a company registered that `host` is under, or undefined where
  * it is no company's own: not a public name (`publicDomainOf`), one with an
  * empty label, a public suffix or a name its host's customers share (the
- * Public Suffix List, its private section too), or one in punycode, which
- * may look like another. Only what the list positively has as a public
+ * Public Suffix List, its private section too), one with an underscore,
+ * which no one can register (RFC 1123 §2.1), or one in punycode, which may
+ * look like another. Only what the list positively has as a public
  * domain passes: it answers for a name it can't read as well.
  */
 const vendorDomainOf = (host: string): string | undefined => {
@@ -105,6 +106,7 @@ const vendorDomainOf = (host: string): string | undefined => {
     listed.domain === domain &&
     listed.isIcann === true &&
     listed.isPrivate === false &&
+    !domain.includes("_") &&
     !domain.split(".").some((label) => label.startsWith("xn--"))
     ? domain
     : undefined;

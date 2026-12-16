@@ -209,8 +209,10 @@ describe(ConnectorProposalCard, () => {
     expect({
       name: field("Name").value,
       url: field("Server URL").value,
-      // The first press may add it already.
-      warned: document.body.textContent.includes("Not reviewed by Grasp"),
+      // Beside the button itself, whose first press may add it already.
+      warned: submit
+        ?.closest('[role="dialog"]')
+        ?.textContent.includes("Not reviewed by Grasp"),
       askedBefore: [...asked],
       sentBefore: [...sent],
       hasSubmit: submit !== undefined,
