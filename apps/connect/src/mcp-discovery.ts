@@ -7,7 +7,6 @@ import {
 import type { ServerCheck } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 import { isPrivateHost } from "@grasp-os/shared/private-hosts";
-import { waitUntil } from "cloudflare:workers";
 import { parse } from "tldts";
 import { z } from "zod";
 
@@ -525,8 +524,22 @@ const clientAuthenticationSchema = z.enum([
 ]);
 export type ClientAuthentication = z.infer<typeof clientAuthenticationSchema>;
 
-const isClientAuthentication = (method: string): boolean =>
-  clientAuthenticationSchema.safeParse(method).success;
+/**
+ * Throws `connection.sign_in_unsupported` where `signIn`'s issuer takes no
+ * way of authenticating a client that connect has: no client of Grasp's,
+ * whoever registered it, could sign in there.
+ */
+const requireClientAuthentication = ({
+  authMethods,
+}: Pick<SignIn, "authMethods">): void => {
+  if (
+    !authMethods.some(
+      (method) => clientAuthenticationSchema.safeParse(method).success
+    )
+  ) {
+    throw unsupported();
+  }
+};
 
 /**
  * The sign-in `resource`, a server's metadata, names, its issuer's
@@ -571,14 +584,6 @@ const signInOf = async (
   if (reaches.includes(false)) {
     throw unsupported();
   }
-  // RFC 8414's default when it says nothing.
-  const authMethods = found.token_endpoint_auth_methods_supported ?? [
-    "client_secret_basic",
-  ];
-  // No client of Grasp's, whoever registered it, could sign in there.
-  if (!authMethods.some((method) => isClientAuthentication(method))) {
-    throw unsupported();
-  }
   const scopes =
     challenge.scope ?? resource.scopes_supported?.join(" ") ?? null;
   return {
@@ -591,7 +596,10 @@ const signInOf = async (
     scopes: scopes === "" ? null : scopes,
     issParameter: found.authorization_response_iss_parameter_supported === true,
     metadataDocuments: found.client_id_metadata_document_supported === true,
-    authMethods,
+    // RFC 8414's default when it says nothing.
+    authMethods: found.token_endpoint_auth_methods_supported ?? [
+      "client_secret_basic",
+    ],
   };
 };
 
@@ -784,13 +792,15 @@ const ownRegistration = (
  * elsewhere; else one it registers there, where the issuer takes that;
  * else the deployment's client metadata document, where it takes those
  * (`ownRegistration`). Throws `connection.client_required` when the
- * issuer takes neither and the admin entered none.
+ * issuer takes neither and the admin entered none, and
+ * `connection.sign_in_unsupported` when no client could sign in there.
  */
 export const clientFor = async (
   signIn: SignIn,
   origin: string,
   given: GivenClient | undefined
 ): Promise<Client> => {
+  requireClientAuthentication(signIn);
   if (given !== undefined) {
     // Grasp's app only at the vendor's own sign-in: a server naming
     // another issuer or endpoint gets nothing, Grasp's secret least.
@@ -856,13 +866,21 @@ const nameOf = (server: URL, said: readonly unknown[]): string | null => {
 };
 
 /**
+ * Takes work that holds up no answer, for its caller to see to the end: a
+ * Worker's `waitUntil`. Given rather than imported, as this module also
+ * runs in plain Node (scripts/connector-entry-check.ts).
+ */
+type AfterAnswer = (work: Promise<void>) => void;
+
+/**
  * What an MCP server that answers without sign-in calls itself, asked as
  * `modernMcpServer` asks until `deadline`, or undefined when it doesn't
- * answer as one by then.
+ * answer as one by then. Ending its session is left to `afterAnswer`.
  */
 const introduction = async (
   server: URL,
-  deadline: AbortSignal
+  deadline: AbortSignal,
+  afterAnswer: AfterAnswer
 ): Promise<ServerInfo | undefined> => {
   const client = modernMcpServer(
     server.href,
@@ -879,7 +897,7 @@ const introduction = async (
   } catch {
     return undefined;
   } finally {
-    waitUntil(client.close());
+    afterAnswer(client.close());
   }
 };
 
@@ -913,6 +931,7 @@ const signInCheck = async (
     }
     name = nameOf(server, [resource.resource_name]);
     const signIn = await signInOf(challenge, resource, deadline);
+    requireClientAuthentication(signIn);
     return {
       name,
       signIn: ownRegistration(signIn) === undefined ? "client" : "registers",
@@ -938,7 +957,8 @@ const signInCheck = async (
 const openCheck = async (
   server: URL,
   response: Response,
-  deadline: AbortSignal
+  deadline: AbortSignal,
+  afterAnswer: AfterAnswer
 ): Promise<ServerCheck> => {
   let answer: unknown;
   try {
@@ -950,7 +970,7 @@ const openCheck = async (
   // handshake tells it from any other.
   const info =
     answer !== undefined || response.status === 400
-      ? await introduction(server, deadline)
+      ? await introduction(server, deadline, afterAnswer)
       : undefined;
   if (answer !== undefined || info !== undefined) {
     return {
@@ -1000,9 +1020,12 @@ const refusalOf = (
  * needs (`ServerCheck`), by the discovery adding it starts with, all of it
  * within one deadline. Throws `connection.server_unreachable` when nothing
  * answers there in time, and `connection.server_not_mcp` when what does is
- * no MCP server.
+ * no MCP server. What is left once it answers goes to `afterAnswer`.
  */
-export const serverCheck = async (server: URL): Promise<ServerCheck> => {
+export const serverCheck = async (
+  server: URL,
+  afterAnswer: AfterAnswer
+): Promise<ServerCheck> => {
   const deadline = AbortSignal.timeout(discoveryTimeoutMs);
   const response = await probe(server, () => deadline);
   if (response === undefined) {
@@ -1014,7 +1037,7 @@ export const serverCheck = async (server: URL): Promise<ServerCheck> => {
     throw connectionErrors.create(refusal);
   }
   if (response.status !== 401) {
-    return await openCheck(server, response, deadline);
+    return await openCheck(server, response, deadline, afterAnswer);
   }
   await response.body?.cancel();
   const found = await signInCheck(

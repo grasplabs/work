@@ -261,7 +261,14 @@ describe("a server an admin is about to add", () => {
           : { resultType: "complete", tools: [] }
       );
     });
+    const { promise: ended, resolve: end } = Promise.withResolvers<
+      string | null
+    >();
     const older = serverAt("https://mcp.older.example", async (request) => {
+      if (request.method === "DELETE") {
+        end(request.headers.get("mcp-session-id"));
+        return new Response(null, { status: 204 });
+      }
       if (request.headers.get("mcp-protocol-version") === "2026-07-28") {
         return new Response("Unsupported protocol version", { status: 400 });
       }
@@ -270,13 +277,16 @@ describe("a server an admin is about to add", () => {
         return new Response(null, { status: 202 });
       }
       // Nothing but its handshake is needed of it.
-      return method === "initialize"
-        ? await result(request, {
-            protocolVersion: "2025-06-18",
-            capabilities: {},
-            serverInfo: { name: "Older docs", version: "1" },
-          })
-        : new Response("No", { status: 500 });
+      if (method !== "initialize") {
+        return new Response("No", { status: 500 });
+      }
+      const answer = await result(request, {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        serverInfo: { name: "Older docs", version: "1" },
+      });
+      answer.headers.set("mcp-session-id", "the-check");
+      return answer;
     });
     // Answers, but knows no method that asks what it is.
     const silent = serverAt("https://mcp.silent.example", async (request) => {
@@ -314,6 +324,8 @@ describe("a server an admin is about to add", () => {
         authorizationHost: null,
       },
     });
+    // The session the check was given, ended once it answered.
+    await expect(ended).resolves.toBe("the-check");
   });
 
   it("is told apart from an address where nothing answers, and one with no MCP server", async () => {
@@ -781,6 +793,34 @@ describe("the client an admin enters for a server", () => {
       refused: "connection.client_refused",
       headers: [`Basic ${btoa("grasp:s3cret")}`],
       inBody: [],
+    });
+  });
+
+  it("goes nowhere, not even its ID alone, where its service takes no way to authenticate it that Grasp has", async () => {
+    const url = signInServer("https://mcp.notes-app.example", {
+      issuer: {
+        ...tokensAt("https://auth.notes-app.example", "invalid_grant"),
+        token_endpoint_auth_methods_supported: ["private_key_jwt"],
+      },
+    });
+    const refused = await outcome(
+      exports.default.addConnector(
+        generatedConnector(admin(), {
+          name: "Notes",
+          url,
+          auth: { kind: "oauth", client: { id: "grasp", ...notesHosts } },
+        })
+      )
+    );
+
+    expect({
+      refused,
+      withSecret: await addWith(url),
+      toTokenEndpoints: asked().filter((each) => each.endsWith("/token")),
+    }).toStrictEqual({
+      refused: "connection.sign_in_unsupported",
+      withSecret: "connection.sign_in_unsupported",
+      toTokenEndpoints: [],
     });
   });
 

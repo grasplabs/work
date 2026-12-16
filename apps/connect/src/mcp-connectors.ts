@@ -248,7 +248,7 @@ export const checkServer = async (
     if (!(await isPublicName(server))) {
       throw connectionErrors.create("connection.server_refused");
     }
-    found = await serverCheck(server);
+    found = await serverCheck(server, waitUntil);
   } catch (error) {
     await auditRefusal(env, person, "connector.checked", {
       host,
