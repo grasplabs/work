@@ -28,3 +28,25 @@ export const isBareGreeting = (text: string): boolean => {
   const word = greetingPattern.exec(text.trim().toLowerCase())?.groups?.word;
   return word !== undefined && greetings.has(word);
 };
+
+/** Whether the first question has no extra context around its greeting. */
+export const isBareGreetingTurn = (
+  text: string,
+  context: {
+    continues: boolean;
+    files: readonly unknown[];
+    subject: unknown;
+    mentions: readonly unknown[];
+    built: unknown;
+    planMode: boolean;
+    make: unknown;
+  }
+): boolean =>
+  !context.continues &&
+  context.files.length === 0 &&
+  context.subject === undefined &&
+  context.mentions.length === 0 &&
+  context.built === undefined &&
+  !context.planMode &&
+  context.make === null &&
+  isBareGreeting(text);

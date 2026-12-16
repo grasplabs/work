@@ -54,7 +54,7 @@ import { ChatCodeRuns } from "./chat-code-runs.ts";
 import type { CodeRunOpening, MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { piTablePrefix } from "./chat-entries.ts";
-import { isBareGreeting } from "./chat-greetings.ts";
+import { isBareGreeting, isBareGreetingTurn } from "./chat-greetings.ts";
 import type {
   ChatHarness,
   ChatHost,
@@ -3277,7 +3277,17 @@ export class AgentConversation {
       // first question that only greets, the least (`greetingEffort`).
       const effort =
         parsed.data.effort ??
-        (continues ? undefined : await this.#greetingEffort(parsed.data.text));
+        (isBareGreetingTurn(parsed.data.text, {
+          continues,
+          files,
+          subject: parsed.data.subject,
+          mentions: parsed.data.mentions ?? [],
+          built: parsed.data.built,
+          planMode: parsed.data.planMode === true,
+          make: listed.make,
+        })
+          ? await this.#greetingEffort(parsed.data.text)
+          : undefined);
       // What the model reads besides the question, and the model admitted,
       // at once: neither reads the other. A refusal of the context's is
       // said first, as before.

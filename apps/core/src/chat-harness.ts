@@ -1737,13 +1737,6 @@ export class ChatHarness {
    */
   #setUpAgain: TurnRequest | undefined;
   /**
-   * The model the turn's asker admitted for it just before (`run`), which
-   * its setup takes in place of admitting it again (`#setUp`): only for
-   * that turn, and once. A turn set up again, after a restart or for a
-   * turn of nobody's asking, admits its own.
-   */
-  #admittedFor: { turnId: string; session: AdmittedSession } | undefined;
-  /**
    * Whether this Harness took up what the chat owes as it opened
    * (`#opened`): once, on its first `resume`, never on an alarm's.
    */
@@ -2062,17 +2055,14 @@ export class ChatHarness {
    * person ends only once they decided it and its agent went on (held-steps.ts
    * `heldWaits`). `taken` is called once pi has its question (`#take`).
    * `admitted`, the model its asker admitted for it (agent-conversation.ts
-   * `turn`), is the one its setup takes (`#setUp`).
+   * `turn`), is passed through this turn's setup only.
    */
   async run(
     request: TurnRequest,
     taken?: () => void,
     admitted?: AdmittedSession
   ): Promise<TurnEnd> {
-    if (admitted !== undefined) {
-      this.#admittedFor = { turnId: request.turnId, session: admitted };
-    }
-    return await this.#follow(request, taken);
+    return await this.#follow(request, taken, admitted);
   }
 
   /** The write the chat waits on (pending-write.ts). */
@@ -2088,7 +2078,11 @@ export class ChatHarness {
    * the caller: it goes on, and settles, with nobody waiting on it, and a
    * restart takes it up again (`resume`).
    */
-  async #follow(request: TurnRequest, taken?: () => void): Promise<TurnEnd> {
+  async #follow(
+    request: TurnRequest,
+    taken?: () => void,
+    admitted?: AdmittedSession
+  ): Promise<TurnEnd> {
     const taking = this.#taking;
     if (taking !== undefined) {
       if (taking.turnId !== request.turnId) {
@@ -2108,7 +2102,7 @@ export class ChatHarness {
     this.#opening = { turnId: request.turnId, opened };
     const end = (async () => {
       try {
-        return await this.#take(request, taken);
+        return await this.#take(request, taken, admitted);
       } finally {
         this.#taking = undefined;
         // However it ended: a question queued meanwhile is asked on its own.
@@ -2190,8 +2184,12 @@ export class ChatHarness {
    * settles it (`#settle`), and keeps everything in the chat's transcript.
    * `taken` is called once its question is in pi, kept.
    */
-  async #take(request: TurnRequest, taken?: () => void): Promise<TurnEnd> {
-    const submission = await this.#question(request);
+  async #take(
+    request: TurnRequest,
+    taken?: () => void,
+    admitted?: AdmittedSession
+  ): Promise<TurnEnd> {
+    const submission = await this.#question(request, admitted);
     taken?.();
     // After the submit: a stop that came before it was kept, and one that
     // comes after it stops the run itself. A stopped turn takes no question
@@ -2338,7 +2336,10 @@ export class ChatHarness {
    * by the turn's ID when it is asked again. A turn refused before its
    * question is settled with no end: nothing ran.
    */
-  async #question(request: TurnRequest): Promise<Submission> {
+  async #question(
+    request: TurnRequest,
+    admitted?: AdmittedSession
+  ): Promise<Submission> {
     const placed = await this.#conversation.commit(
       async (tx) =>
         await tx.submissionByRequest(this.#conversation.id, request.turnId),
@@ -2347,7 +2348,7 @@ export class ChatHarness {
     try {
       const submission =
         placed === undefined
-          ? await this.#submit(request)
+          ? await this.#submit(request, admitted)
           : await this.#harness.submission(placed.id, context);
       if (submission === undefined) {
         throw new Error(`Turn ${request.turnId} has no submission`);
@@ -2679,10 +2680,13 @@ export class ChatHarness {
    * of what the first request waits for, and it waits no longer for the
    * admission. Its asker admitted the same model by the same rules just
    * before (agent-conversation.ts `turn`), which the setup takes in place
-   * of admitting it again (`#admittedFor`). A context that must withhold more
+   * of admitting it again. A context that must withhold more
    * does so first (`withhold`), before the recall reads it.
    */
-  async #submit(request: TurnRequest): Promise<Submission> {
+  async #submit(
+    request: TurnRequest,
+    admitted?: AdmittedSession
+  ): Promise<Submission> {
     if (this.#running) {
       throw agentErrors.create("agent.busy");
     }
@@ -2726,7 +2730,7 @@ export class ChatHarness {
       turn.waitedMs = 0;
     }, context);
     try {
-      return await this.#setUpAndSubmit(request);
+      return await this.#setUpAndSubmit(request, admitted);
     } catch (error) {
       // A continue that never reached pi leaves the chat as cut off as it
       // was: the turn it continues has its record back, for the next.
@@ -2754,7 +2758,10 @@ export class ChatHarness {
    * Sets turn `request` up, its record claimed (`#submit`), and submits
    * its question, or its continue, to pi.
    */
-  async #setUpAndSubmit(request: TurnRequest): Promise<Submission> {
+  async #setUpAndSubmit(
+    request: TurnRequest,
+    admitted?: AdmittedSession
+  ): Promise<Submission> {
     const continues = request.continues !== undefined;
     this.#pace = paceOf(request.turnId, false);
     this.#runningSince = undefined;
@@ -2765,7 +2772,7 @@ export class ChatHarness {
     await this.#withholdNow(withheld);
     const turn = this.#codeTurn(request);
     const { messages } = await this.#conversation.context(context);
-    const settingUp = this.#setUp(request, turn, messages);
+    const settingUp = this.#setUp(request, turn, messages, admitted);
     this.#answering = lastWordsOf(messages);
     // At least once: should the object reset before the submit below, the
     // turn asked again sets up and recalls again, a second recall run
@@ -3993,7 +4000,8 @@ export class ChatHarness {
   async #setUp(
     request: TurnRequest,
     turn: CodeTurn,
-    history: readonly Message[]
+    history: readonly Message[],
+    admittedForTurn?: AdmittedSession
   ): Promise<void> {
     const env = this.#env;
     const { scope } = request;
@@ -4008,14 +4016,10 @@ export class ChatHarness {
       }
     };
     // The model the turn's asker admitted a moment ago, by the same rules,
-    // for this turn alone (`run`): taken once, not admitted again. Each
+    // for this turn alone (`run`): passed directly, not admitted again. Each
     // request is admitted again all the same, by the rules as they stand
     // then (models.ts `relay`).
-    const asked =
-      this.#admittedFor?.turnId === request.turnId
-        ? this.#admittedFor.session
-        : undefined;
-    this.#admittedFor = undefined;
+    const asked = admittedForTurn;
     // Every request carries everything the chat has read from, as of its
     // guard: the rules judge it by all of it.
     const admitted =

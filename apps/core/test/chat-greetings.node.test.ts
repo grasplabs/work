@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isBareGreeting } from "../src/chat-greetings.ts";
+import { isBareGreeting, isBareGreetingTurn } from "../src/chat-greetings.ts";
 
 // A chat's first question that only greets is answered at the model's
 // least effort (agent-conversation.ts `#greetingEffort`); anything that
@@ -36,5 +36,28 @@ describe("a question that only greets", () => {
     "",
   ])("is never %j, which asks or answers something", (text) => {
     expect(isBareGreeting(text)).toBeFalsy();
+  });
+});
+
+describe("a bare greeting turn", () => {
+  const context = {
+    continues: false,
+    files: [],
+    subject: undefined,
+    mentions: [],
+    built: undefined,
+    planMode: false,
+    make: null,
+  };
+
+  it("lowers effort only when the greeting has no other context", () => {
+    expect([
+      isBareGreetingTurn("Hi", context),
+      isBareGreetingTurn("Hi", { ...context, files: ["file-id"] }),
+      isBareGreetingTurn("Hi", { ...context, subject: { id: "app" } }),
+      isBareGreetingTurn("Hi", { ...context, mentions: ["person"] }),
+      isBareGreetingTurn("Hi", { ...context, planMode: true }),
+      isBareGreetingTurn("Hi", { ...context, make: { id: "task" } }),
+    ]).toStrictEqual([true, false, false, false, false, false]);
   });
 });
