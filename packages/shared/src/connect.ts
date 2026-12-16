@@ -934,7 +934,8 @@ export const connectWithKeySchema = z
     /**
      * For an app that signs in with fields (`auth.login`, `auth.fields`),
      * in place of a key: each it asks for, by name, as the person gave it.
-     * Sealed, and sent only in its login, or in the headers it names.
+     * Sealed, and sent only in its login, or in the headers it names. Empty
+     * for a connector whose server takes no sign-in, and for nothing else.
      */
     fields: z
       .record(z.string().max(64), z.string().min(1).max(loginFieldMaxLength))
@@ -1792,7 +1793,8 @@ export interface CatalogEntry {
   /**
    * Set where only an admin connects it, as a shared connection: a native
    * app that signs in with a login, or whose host is a whole one
-   * (`CatalogHost.under` null), which could name any server.
+   * (`CatalogHost.under` null), which could name any server; or a connector
+   * whose server takes no sign-in, which is nobody's own account.
    */
   sharedOnly?: true;
 }
@@ -1821,8 +1823,11 @@ export interface CatalogLogin {
  * server takes a key in a header, which each person types as they connect
  * it, or a native app that signs in with a login, whose fields an admin
  * types (`CatalogEntry.login`), both with `ConnectionsApi.connectWithKey`.
+ * `none`: a connector whose server takes no sign-in, which an admin adds for
+ * the company (`CatalogEntry.sharedOnly`) with `connectWithKey` and no field
+ * (`fields: {}`).
  */
-export type CatalogAuth = "managed" | "key";
+export type CatalogAuth = "managed" | "key" | "none";
 
 /**
  * Where core serves catalog entries' logos, which connect fetches from
@@ -4200,6 +4205,12 @@ export const connectErrors = defineErrorFamily({
   /** A connector's server speaks no version of MCP that Grasp does. */
   "connect.server_unsupported":
     "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support.",
+  /**
+   * A connector's server that Grasp has as taking no sign-in asks for one,
+   * or names one: only a release that names it can connect it again.
+   */
+  "connect.sign_in_needed":
+    "This service now asks for a sign-in that Grasp isn't set up for yet, so nothing was done. Connecting it again won't help: contact Grasp support.",
   "connect.catalog_entry_not_found": "This connector isn't available.",
   /**
    * The class of action is off: for a Microsoft 365 or Google Workspace

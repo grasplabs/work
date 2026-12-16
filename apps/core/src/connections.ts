@@ -783,12 +783,12 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     }
     const { source, provider, scope, key, fields, hosts } = parsed.data;
     // What is typed goes only to an app the catalog lists that is no
-    // suite, which signs in at its provider: a connector takes a key; a
-    // native app a key or a login's fields, and its hosts, which connect
-    // checks against it.
+    // suite, which signs in at its provider: a connector takes a key, or
+    // no field where its server takes no sign-in; a native app a key or a
+    // login's fields, and its hosts, which connect checks against it.
     if (
       (source === "connector" &&
-        (fields !== undefined || hosts !== undefined)) ||
+        (Object.keys(fields ?? {}).length > 0 || hosts !== undefined)) ||
       (source === "native" && isSuiteProvider(provider))
     ) {
       throw connectionErrors.create("connection.invalid");

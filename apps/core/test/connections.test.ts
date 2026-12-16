@@ -1,4 +1,5 @@
 import { connectErrors } from "@grasp-os/shared/connect";
+import type { CatalogAuth } from "@grasp-os/shared/connect";
 import {
   readRelayRequest,
   relayStateValid,
@@ -103,6 +104,16 @@ const logoStatusOf = async (id: string, session: string): Promise<number> => {
     headers: { cookie: session },
   });
   return response.status;
+};
+
+/** What connecting a server takes, as the catalog says it of its `registration`. */
+const authOf = (
+  registration: (typeof vendorServers)[number]["mcp"]["registration"]
+): CatalogAuth => {
+  if (typeof registration === "object") {
+    return "key";
+  }
+  return registration === "none" ? "none" : "managed";
 };
 
 describe("connecting an account", () => {
@@ -604,7 +615,7 @@ describe("the catalog", () => {
       ...vendorServers.map(({ name, catalog, mcp }) => ({
         entry: `connector:${name}`,
         group: catalog.group,
-        auth: typeof mcp.registration === "object" ? "key" : "managed",
+        auth: authOf(mcp.registration),
       })),
       {
         entry: "connector:sample-lookup",

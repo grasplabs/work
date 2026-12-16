@@ -440,6 +440,9 @@ export const botConnectorHoldUrl = "https://bot-connector-control.test/hold";
 /** Where tests read the paths the fake npm registry was asked for, in order. */
 export const npmAskedUrl = "https://npm-control.test/asked";
 
+/** Where the built-in MDN's MCP server is (connect's vendor-servers.ts). */
+const mdnOrigin = "https://mcp.mdn.mozilla.net";
+
 /**
  * Where tests read what reached the internet behind connect that no fake
  * here serves, in order, each as its method and URL: a host none answers
@@ -885,11 +888,23 @@ const handler = {
     if (${JSON.stringify(linearOrigins)}.includes(url.origin) || [${JSON.stringify(linearConsentUrl)}, ${JSON.stringify(linearToolErrorUrl)}, ${JSON.stringify(linearVersionsUrl)}].includes(url.href)) {
       return await env.LINEAR.fetch(request);
     }
-    if (url.hostname === "cloudflare-dns.com" && ${JSON.stringify([...linearOrigins, appServerOrigin].map((origin) => new URL(origin).hostname))}.includes(url.searchParams.get("name"))) {
+    if (url.hostname === "cloudflare-dns.com" && ${JSON.stringify([...linearOrigins, mdnOrigin, appServerOrigin].map((origin) => new URL(origin).hostname))}.includes(url.searchParams.get("name"))) {
       const type = url.searchParams.get("type") === "AAAA" ? 28 : 1;
       return Response.json({
         Status: 0,
         Answer: type === 1 ? [{ name: url.searchParams.get("name"), type, TTL: 60, data: "34.120.10.1" }] : [],
+      });
+    }
+    // MDN's MCP server, which takes no sign-in: its list, of one read.
+    if (url.origin === ${JSON.stringify(mdnOrigin)}) {
+      if (request.method !== "POST") {
+        return new Response(null, { status: 404 });
+      }
+      const { id } = await request.json();
+      return Response.json({
+        jsonrpc: "2.0",
+        id,
+        result: { resultType: "complete", ttlMs: 300_000, tools: [{ name: "search", inputSchema: { type: "object", properties: {} } }] },
       });
     }
     if (aiProviders.handles(url)) {

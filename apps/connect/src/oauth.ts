@@ -55,6 +55,7 @@ import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import { pastAddressesAfter } from "./connections.ts";
 import { manifestFor } from "./connector-lookup.ts";
 import {
+  authOf,
   builtIn,
   connectorRow,
   isConnectorId,
@@ -95,6 +96,7 @@ import type {
   LoginProviderConfig,
   OAuthClientCredentials,
   OAuthProviderConfig,
+  OpenProviderConfig,
   ProviderAccount,
   ProviderConfig,
 } from "./providers.ts";
@@ -1801,31 +1803,42 @@ const keyCompanyNetwork = async (
 /** A provider whose sign-in the person types: a key, or fields. */
 type TypedProviderConfig =
   | ApiKeyProviderConfig
+  | OpenProviderConfig
   | FieldsProviderConfig
   | LoginProviderConfig;
 
 /**
  * Whether the person gave what `provider`'s sign-in asks for: a key, or
  * each of its fields and no other, the one that names the account no
- * longer than an account's name may be.
+ * longer than an account's name may be; no field at all for a server that
+ * takes no sign-in.
  */
 const givesWhatItAsks = (
-  { typed }: TypedProviderConfig,
+  provider: TypedProviderConfig,
   key: string | undefined,
   fields: Readonly<Record<string, string>> | undefined
-): boolean =>
-  typed === undefined
-    ? key !== undefined
-    : fields !== undefined &&
-      areItsFields(typed, fields) &&
-      (fields[typed.account] ?? "").length <= maxAccountField;
+): boolean => {
+  if (provider.kind === "api_key") {
+    return key !== undefined;
+  }
+  if (provider.kind === "open") {
+    return fields !== undefined && Object.keys(fields).length === 0;
+  }
+  const { typed } = provider;
+  return (
+    fields !== undefined &&
+    areItsFields(typed, fields) &&
+    (fields[typed.account] ?? "").length <= maxAccountField
+  );
+};
 
 /**
  * Signs in with what the person typed: a key, or a sign-in's fields,
  * checked by the app's own lookup; or a login's fields, logged in with, the
  * account the one its record names, at the connection's hosts. What
- * is kept, or why nothing is: the app refused it, couldn't answer, or
- * speaks no protocol version connect does.
+ * is kept, or why nothing is: the app refused it, couldn't answer,
+ * speaks no protocol version connect does, or asks for a sign-in though it
+ * is said to take none.
  */
 const typedSignIn = async (
   provider: TypedProviderConfig,
@@ -1839,9 +1852,27 @@ const typedSignIn = async (
       refused:
         | "connection.provider_refused"
         | "connection.provider_unavailable"
-        | "connect.server_unsupported";
+        | "connect.server_unsupported"
+        | "connect.sign_in_needed";
     }
 > => {
+  if (provider.kind === "open") {
+    try {
+      const account = await provider.account(owner, send);
+      return account === null
+        ? { refused: "connection.provider_refused" }
+        : { account, kept: { fields: {}, expiresAt: apiKeyExpiresAt } };
+    } catch (error) {
+      const code = connectErrors.codeOf(error);
+      if (
+        code === "connect.server_unsupported" ||
+        code === "connect.sign_in_needed"
+      ) {
+        return { refused: code };
+      }
+      throw error;
+    }
+  }
   if (provider.kind === "api_key") {
     let account: ProviderAccount | null = null;
     try {
@@ -1912,7 +1943,7 @@ const refusalOf = (
     { refused: string }
   >["refused"]
 ): Error =>
-  code === "connect.server_unsupported"
+  code === "connect.server_unsupported" || code === "connect.sign_in_needed"
     ? connectErrors.create(code)
     : connectionErrors.create(code);
 
@@ -1958,7 +1989,8 @@ const hostsGiven = async (
 /**
  * Connects an app that signs in with what the person typed: an API key,
  * once the app's own lookup takes it and names its account; or a login's
- * fields, once the app answers its login with a session (`typedSignIn`).
+ * fields, once the app answers its login with a session; or nothing, once a
+ * server that takes no sign-in answers without one (`typedSignIn`).
  * Kept sealed as a connection's tokens are, under the same rules
  * (`keepAccount`), and never logged, audited or answered; what the app
  * refuses is `connection.provider_refused`, and nothing is kept.
@@ -1990,10 +2022,10 @@ export const connectWithKey = async (
     });
     throw roleErrors.create("role.forbidden");
   }
-  // A built-in that signs in at its server takes no key: nothing is
-  // learned or registered for one.
+  // A built-in that signs in at its server takes no key, and is never
+  // connected without signing in: nothing is learned or registered for one.
   const registration = builtIn(providerId)?.mcp.registration;
-  if (registration !== undefined && typeof registration !== "object") {
+  if (registration !== undefined && authOf(registration) === "oauth") {
     throw connectionErrors.create("connection.provider_unavailable");
   }
   await prepareBuiltIn(env, providerId);

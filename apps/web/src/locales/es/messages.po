@@ -241,6 +241,10 @@ msgid "{app} is connected again"
 msgstr "{app} vuelve a estar conectado"
 
 #: src/connections/connect-dialog.tsx
+msgid "{app} needs no account, so there is nothing to sign in to. It is connected once, for everyone: your organization uses it through the permissions you grant."
+msgstr "{app} no necesita cuenta, así que no tienes que iniciar sesión en ningún sitio. Se conecta una sola vez, para todos: tu organización lo usa mediante los permisos que concedes."
+
+#: src/connections/connect-dialog.tsx
 msgid "{app} needs your company's client first. Enter its client ID and secret."
 msgstr "{app} necesita primero el cliente de tu empresa. Introduce su ID de cliente y su secreto."
 
@@ -6311,6 +6315,14 @@ msgstr "Registros de la empresa, tras confirmación"
 msgid "Company-wide, connected by an admin"
 msgstr "Para toda la empresa, conectado por un administrador"
 
+#: src/connections/connector-prompts.ts
+msgid "Compare the ways to host a web app on Azure, and say when to use each"
+msgstr "Compara las formas de alojar una aplicación web en Azure y di cuándo usar cada una"
+
+#: src/connections/connector-prompts.ts
+msgid "Compare the ways to store data in the browser, and say when to use each"
+msgstr "Compara las formas de guardar datos en el navegador y di cuándo usar cada una"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Complaint"
@@ -9456,6 +9468,10 @@ msgstr "Caduca hoy a las {time}"
 msgid "Expires tomorrow at {time}"
 msgstr "Caduca mañana a las {time}"
 
+#: src/connections/connector-prompts.ts
+msgid "Explain how to cancel a fetch request, with a short example"
+msgstr "Explica cómo cancelar una petición fetch, con un ejemplo breve"
+
 #: src/connections/descriptions.ts
 msgid "Explore customer feedback from every channel"
 msgstr "Explora comentarios de clientes de todos los canales"
@@ -9864,6 +9880,10 @@ msgstr "Busca los documentos más recientes de nuestro proyecto principal y resu
 #: src/connections/connector-prompts.ts
 msgid "Find the latest documents on our main project in SharePoint and OneDrive, and sum up what changed and what is still open"
 msgstr "Busca los documentos más recientes de nuestro proyecto principal en SharePoint y OneDrive, y resume qué ha cambiado y qué sigue pendiente"
+
+#: src/connections/connector-prompts.ts
+msgid "Find the official code sample for reading a file from SharePoint"
+msgstr "Busca el ejemplo de código oficial para leer un archivo de SharePoint"
 
 #: src/connections/connector-prompts.ts
 msgid "Find the open issues that block our next release"
@@ -11529,6 +11549,10 @@ msgstr "Cómo se hace una tarea aquí, con tus palabras. Si guardas una skill co
 msgctxt "a source of the Brain"
 msgid "How a team works"
 msgstr "Cómo trabaja un equipo"
+
+#: src/connections/connector-prompts.ts
+msgid "How do I turn on multi-factor authentication for everyone in Microsoft 365? List the steps"
+msgstr "¿Cómo activo la autenticación multifactor para todos en Microsoft 365? Enumera los pasos"
 
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/profile-name.tsx
@@ -13429,6 +13453,10 @@ msgid "Look up goals, reviews, feedback, and absences"
 msgstr "Consulta objetivos, evaluaciones, comentarios y ausencias"
 
 #: src/connections/descriptions.ts
+msgid "Look up HTML, CSS, and web APIs, with browser support"
+msgstr "Consulta HTML, CSS y API web, con su compatibilidad en navegadores"
+
+#: src/connections/descriptions.ts
 msgid "Look up meeting notes, action items, and agendas"
 msgstr "Consulta notas de reuniones, tareas y órdenes del día"
 
@@ -14314,6 +14342,10 @@ msgstr "requiere atención"
 #: src/brain/interview-links.tsx
 msgid "Needs attention"
 msgstr "Requiere atención"
+
+#: src/connections/integration-item.tsx
+msgid "Needs no account"
+msgstr "No necesita cuenta"
 
 #: src/connections/connector-row.tsx
 msgid "Needs sign-in"
@@ -19808,6 +19840,10 @@ msgstr "Busca nombres y contenido"
 msgid "Search notes, meetings, and tasks, and save new ones"
 msgstr "Busca notas, reuniones y tareas, y guarda otras nuevas"
 
+#: src/connections/descriptions.ts
+msgid "Search official product documentation and code samples"
+msgstr "Busca en documentación oficial de productos y ejemplos de código"
+
 #: src/brain/opportunities-page.tsx
 msgid "Search opportunities"
 msgstr "Buscar oportunidades"
@@ -24818,6 +24854,10 @@ msgid "This service needs an app registered for Grasp"
 msgstr "Este servicio necesita una aplicación registrada para Grasp"
 
 #: src/error-words.ts
+msgid "This service now asks for a sign-in that Grasp isn't set up for yet, so nothing was done. Connecting it again won't help: contact Grasp support."
+msgstr "Este servicio ahora pide un inicio de sesión para el que Grasp todavía no está configurado, así que no se ha hecho nada. Volver a conectarlo no servirá: contacta con el soporte de Grasp."
+
+#: src/error-words.ts
 msgid "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."
 msgstr "Este servicio funciona de una forma que Grasp aún no admite, así que no se ha hecho nada. Volver a conectarlo no servirá: contacta con el soporte de Grasp."
 
@@ -26880,6 +26920,10 @@ msgstr "Lo que se vio hacer a cinco o más personas del equipo:"
 msgid "What gets in the way"
 msgstr "Lo que estorba"
 
+#: src/connections/connect-dialog.tsx
+msgid "What Grasp asks {app} goes to its public server. There is no password or key to keep."
+msgstr "Lo que Grasp pregunta a {app} va a su servidor público. No hay ninguna contraseña ni clave que guardar."
+
 #: src/brain/brain-overview.tsx
 msgid "What Grasp could take on"
 msgstr "Lo que Grasp podría asumir"
@@ -27491,6 +27535,10 @@ msgstr "Qué apps"
 #: src/routes/_shell.connectors.$integration.tsx
 msgid "Which Apps and agents hold permissions"
 msgstr "Qué Apps y agentes tienen permisos"
+
+#: src/connections/connector-prompts.ts
+msgid "Which browsers support CSS container queries, and since which version?"
+msgstr "¿Qué navegadores admiten las container queries de CSS y desde qué versión?"
 
 #: src/routes/_shell.connectors.index.tsx
 msgid "Which connectors"

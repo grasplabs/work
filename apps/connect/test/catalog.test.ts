@@ -36,6 +36,7 @@ describe("the catalog", () => {
       ["native", "sample-tenant", "Sample tenant app"],
       ...vendorServers.map(({ name, title }) => ["connector", name, title]),
       ["connector", "sample-tracker", "Sample tracker"],
+      ["connector", "sample-reference", "Sample reference"],
       ["connector", "sample-chat", "Sample chat"],
       ["connector", "sample-notes", "Sample notes"],
       ["connector", "sample-wiki", "Sample wiki"],
@@ -95,6 +96,7 @@ describe("the catalog", () => {
       ),
       // The tests' built-in that says nothing of how the catalog shows it.
       ["sample-tracker", undefined, "Other"],
+      ["sample-reference", undefined, "Other"],
       ["sample-chat", [], "Chat"],
       ["sample-notes", [], "Files and documents"],
       ["sample-wiki", [], "Files and documents"],

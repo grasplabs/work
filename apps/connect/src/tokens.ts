@@ -94,7 +94,8 @@ const storedTokensSchema = z.union([
     companyNetwork: z.string().min(1).optional(),
     hosts: connectionHostsSchema,
   }),
-  // A sign-in's several fields, by name, as the person gave them.
+  // A sign-in's several fields, by name, as the person gave them: none for a
+  // server that takes no sign-in (providers.ts `OpenProviderConfig`).
   z.strictObject({
     fields: z.record(z.string(), z.string().min(1)),
     companyNetwork: z.string().min(1).optional(),
@@ -1420,6 +1421,18 @@ export const connectorCredentialFor = async (
       credential: provider.credential(tokens.fields),
       connectionHosts,
       companyNetwork: tokens.companyNetwork,
+    };
+  }
+  if (provider.kind === "open") {
+    // Nothing is kept for it, as its sign-in asks for nothing, and so
+    // nothing is sent: what any other sign-in kept is never used here.
+    if (!("fields" in tokens) || Object.keys(tokens.fields).length > 0) {
+      throw connectErrors.create("connect.connection_inactive");
+    }
+    return {
+      credential: { headers: {}, secrets: [] },
+      connectionHosts,
+      companyNetwork: undefined,
     };
   }
   if (!("apiKey" in tokens)) {

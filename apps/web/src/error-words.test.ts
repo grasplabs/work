@@ -168,6 +168,7 @@ const areaCodes: [string, string][] = [
     "connect.rate_limited": true,
     "connect.server_changed": true,
     "connect.server_unsupported": true,
+    "connect.sign_in_needed": true,
     "connect.catalog_entry_not_found": true,
     "connect.class_off": true,
     "connect.class_unknown": true,

@@ -409,9 +409,32 @@ export interface LoginProviderConfig {
   companyNetwork?: never;
 }
 
+/**
+ * A connector's MCP server that takes no sign-in: an admin connects it for
+ * the company, and its connection holds no credential.
+ */
+export interface OpenProviderConfig {
+  kind: "open";
+  id: string;
+  server: string;
+  /** The row it was read from. */
+  connector: ConnectorServer;
+  /**
+   * The connection's account, `owner`'s, once the server answers without a
+   * credential and names no sign-in, asked the connection's way out
+   * (`send`); `null` if it didn't answer.
+   */
+  account: (owner: string, send: Outbound) => Promise<ProviderAccount | null>;
+  hostTemplates?: never;
+  /** Always: no account stands behind it that could be a person's own. */
+  sharedOnly: true;
+  companyNetwork?: never;
+}
+
 export type ProviderConfig =
   | OAuthProviderConfig
   | ApiKeyProviderConfig
+  | OpenProviderConfig
   | FieldsProviderConfig
   | LoginProviderConfig;
 

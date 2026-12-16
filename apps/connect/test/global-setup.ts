@@ -54,7 +54,8 @@ declare module "vite-plus/test" {
  * syncs (`sample-sync`), three apps
  * that sign in with their own records (OAuth 2.0, an API key, and OAuth
  * 2.0 pinned to a tenant as a suite's, `sample-tenant`), a built-in
- * serving its vendor's MCP server with a key (`sample-tracker`), three on
+ * serving its vendor's MCP server with a key (`sample-tracker`), one whose
+ * server takes no sign-in (`sample-reference`), three on
  * a host of each client's own (`sample-host`, a whole host given with the
  * key, `sample-books`, the company's name under the vendor's, given with
  * the key, and `sample-company`, named by the token response), one
@@ -445,6 +446,7 @@ const buildTestConnectors = async (): Promise<void> => {
     path.join(import.meta.dirname, "fixtures/sample-erp-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-tenant-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-mcp-key-connector.ts"),
+    path.join(import.meta.dirname, "fixtures/sample-mcp-open-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-mcp-client-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-mcp-grasp-connector.ts"),
     path.join(

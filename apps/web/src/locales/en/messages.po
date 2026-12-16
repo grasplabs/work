@@ -241,6 +241,10 @@ msgid "{app} is connected again"
 msgstr "{app} is connected again"
 
 #: src/connections/connect-dialog.tsx
+msgid "{app} needs no account, so there is nothing to sign in to. It is connected once, for everyone: your organization uses it through the permissions you grant."
+msgstr "{app} needs no account, so there is nothing to sign in to. It is connected once, for everyone: your organization uses it through the permissions you grant."
+
+#: src/connections/connect-dialog.tsx
 msgid "{app} needs your company's client first. Enter its client ID and secret."
 msgstr "{app} needs your company's client first. Enter its client ID and secret."
 
@@ -6311,6 +6315,14 @@ msgstr "Company records, once confirmed"
 msgid "Company-wide, connected by an admin"
 msgstr "Company-wide, connected by an admin"
 
+#: src/connections/connector-prompts.ts
+msgid "Compare the ways to host a web app on Azure, and say when to use each"
+msgstr "Compare the ways to host a web app on Azure, and say when to use each"
+
+#: src/connections/connector-prompts.ts
+msgid "Compare the ways to store data in the browser, and say when to use each"
+msgstr "Compare the ways to store data in the browser, and say when to use each"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Complaint"
@@ -9456,6 +9468,10 @@ msgstr "Expires today at {time}"
 msgid "Expires tomorrow at {time}"
 msgstr "Expires tomorrow at {time}"
 
+#: src/connections/connector-prompts.ts
+msgid "Explain how to cancel a fetch request, with a short example"
+msgstr "Explain how to cancel a fetch request, with a short example"
+
 #: src/connections/descriptions.ts
 msgid "Explore customer feedback from every channel"
 msgstr "Explore customer feedback from every channel"
@@ -9864,6 +9880,10 @@ msgstr "Find the latest documents on our main project and sum up what changed"
 #: src/connections/connector-prompts.ts
 msgid "Find the latest documents on our main project in SharePoint and OneDrive, and sum up what changed and what is still open"
 msgstr "Find the latest documents on our main project in SharePoint and OneDrive, and sum up what changed and what is still open"
+
+#: src/connections/connector-prompts.ts
+msgid "Find the official code sample for reading a file from SharePoint"
+msgstr "Find the official code sample for reading a file from SharePoint"
 
 #: src/connections/connector-prompts.ts
 msgid "Find the open issues that block our next release"
@@ -11529,6 +11549,10 @@ msgstr "How a task is done here, in your words. Saving a skill of a name you hav
 msgctxt "a source of the Brain"
 msgid "How a team works"
 msgstr "How a team works"
+
+#: src/connections/connector-prompts.ts
+msgid "How do I turn on multi-factor authentication for everyone in Microsoft 365? List the steps"
+msgstr "How do I turn on multi-factor authentication for everyone in Microsoft 365? List the steps"
 
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/profile-name.tsx
@@ -13429,6 +13453,10 @@ msgid "Look up goals, reviews, feedback, and absences"
 msgstr "Look up goals, reviews, feedback, and absences"
 
 #: src/connections/descriptions.ts
+msgid "Look up HTML, CSS, and web APIs, with browser support"
+msgstr "Look up HTML, CSS, and web APIs, with browser support"
+
+#: src/connections/descriptions.ts
 msgid "Look up meeting notes, action items, and agendas"
 msgstr "Look up meeting notes, action items, and agendas"
 
@@ -14314,6 +14342,10 @@ msgstr "needs attention"
 #: src/brain/interview-links.tsx
 msgid "Needs attention"
 msgstr "Needs attention"
+
+#: src/connections/integration-item.tsx
+msgid "Needs no account"
+msgstr "Needs no account"
 
 #: src/connections/connector-row.tsx
 msgid "Needs sign-in"
@@ -19808,6 +19840,10 @@ msgstr "Search names and what they hold"
 msgid "Search notes, meetings, and tasks, and save new ones"
 msgstr "Search notes, meetings, and tasks, and save new ones"
 
+#: src/connections/descriptions.ts
+msgid "Search official product documentation and code samples"
+msgstr "Search official product documentation and code samples"
+
 #: src/brain/opportunities-page.tsx
 msgid "Search opportunities"
 msgstr "Search opportunities"
@@ -24818,6 +24854,10 @@ msgid "This service needs an app registered for Grasp"
 msgstr "This service needs an app registered for Grasp"
 
 #: src/error-words.ts
+msgid "This service now asks for a sign-in that Grasp isn't set up for yet, so nothing was done. Connecting it again won't help: contact Grasp support."
+msgstr "This service now asks for a sign-in that Grasp isn't set up for yet, so nothing was done. Connecting it again won't help: contact Grasp support."
+
+#: src/error-words.ts
 msgid "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."
 msgstr "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."
 
@@ -26880,6 +26920,10 @@ msgstr "What five or more of the team were seen doing:"
 msgid "What gets in the way"
 msgstr "What gets in the way"
 
+#: src/connections/connect-dialog.tsx
+msgid "What Grasp asks {app} goes to its public server. There is no password or key to keep."
+msgstr "What Grasp asks {app} goes to its public server. There is no password or key to keep."
+
 #: src/brain/brain-overview.tsx
 msgid "What Grasp could take on"
 msgstr "What Grasp could take on"
@@ -27491,6 +27535,10 @@ msgstr "Which apps"
 #: src/routes/_shell.connectors.$integration.tsx
 msgid "Which Apps and agents hold permissions"
 msgstr "Which Apps and agents hold permissions"
+
+#: src/connections/connector-prompts.ts
+msgid "Which browsers support CSS container queries, and since which version?"
+msgstr "Which browsers support CSS container queries, and since which version?"
 
 #: src/routes/_shell.connectors.index.tsx
 msgid "Which connectors"

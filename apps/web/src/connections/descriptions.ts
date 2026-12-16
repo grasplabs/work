@@ -186,9 +186,17 @@ export const ownDescriptions: Readonly<
       msg`Find business contacts and buying signals`,
       "Find business contacts and buying signals"
     ),
+    mdn: tagline(
+      msg`Look up HTML, CSS, and web APIs, with browser support`,
+      "Look up HTML, CSS, and web APIs, with browser support"
+    ),
     meetgeek: tagline(
       msg`Read meeting summaries, highlights, and analytics`,
       "Read meeting summaries, highlights, and analytics"
+    ),
+    "microsoft-learn": tagline(
+      msg`Search official product documentation and code samples`,
+      "Search official product documentation and code samples"
     ),
     navattic: tagline(
       msg`Build interactive demos and see how they perform`,

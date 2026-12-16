@@ -238,6 +238,43 @@ describe("the connect dialog's steps", () => {
     expect(scopes).toStrictEqual(["personal"]);
   });
 
+  it("connects an app that needs no account in one press, for everyone, with nothing typed or chosen", async () => {
+    const [docs] = integrationsOf(
+      [
+        {
+          ...entry("connector", "mdn", "MDN"),
+          auth: "none" as const,
+          sharedOnly: true as const,
+        },
+      ],
+      []
+    );
+    const sent: unknown[] = [];
+    await opened(someone("admin"), waitingForever, docs, {
+      connectWithKey: async (request: unknown) => {
+        sent.push(request);
+        return await waitingForever();
+      },
+    });
+    const dialog = document.querySelector('[role="dialog"]');
+    const asks = dialog?.querySelectorAll("input, textarea").length;
+    const says = dialog?.textContent?.includes("MDN needs no account");
+    await press(button("Connect MDN"));
+    expect({ asks, says, sent }).toStrictEqual({
+      asks: 0,
+      says: true,
+      sent: [
+        {
+          source: "connector",
+          provider: "mdn",
+          scope: "shared",
+          fields: {},
+          returnTo: "/connectors/connector:mdn",
+        },
+      ],
+    });
+  });
+
   it("goes by the newest attempt only, when an older one answers after trying again failed", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const assign = vi

@@ -30,6 +30,7 @@ import type { Integration } from "./integrations.ts";
 /** The colour of each mark the product draws itself (brands.ts), by its id. */
 const brandTints: Readonly<Record<string, string>> = {
   microsoft: "#2563eb",
+  "microsoft-learn": "#2563eb",
   google: "#4285f4",
   linear: "#5e6ad2",
   notion: "#1f5e3b",

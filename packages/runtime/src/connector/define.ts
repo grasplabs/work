@@ -684,7 +684,9 @@ export const auth = Object.freeze({
  * `"client"`, an admin enters the one its vendor issued; `"grasp"`,
  * Grasp's own app at the vendor, where the deployment has it, else one an
  * admin enters as for `"client"`, and it names the vendor's sign-in in
- * `oauth`; `{ header }`, each person types a key that goes in that header.
+ * `oauth`; `{ header }`, each person types a key that goes in that header;
+ * `"none"`, the server takes no sign-in, and an admin adds it for the
+ * company without one.
  */
 export type McpDeclaration = McpServerDeclaration &
   (GraspAppDeclaration | OwnClientDeclaration);
@@ -729,7 +731,7 @@ interface GraspAppDeclaration {
 
 /** A server signed in to in any other way, which pins no sign-in. */
 interface OwnClientDeclaration {
-  registration: "dcr" | "client" | { header: string };
+  registration: "dcr" | "client" | "none" | { header: string };
   oauth?: never;
 }
 

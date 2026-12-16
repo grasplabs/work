@@ -55,6 +55,7 @@ import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
 import { manifestIn, releaseOf } from "./connector-isolate.ts";
 import {
+  asksSignIn,
   builtIn,
   isPaidConnectorTool,
   connectorAt,
@@ -67,6 +68,7 @@ import {
   serverOf,
   serverColumns,
   signInRow,
+  withoutSignIn,
 } from "./connector-providers.ts";
 import type { ConnectorRow } from "./connector-providers.ts";
 import {
@@ -188,12 +190,15 @@ const generatedFields = (
 ): McpConnectorFields | undefined => {
   const { name, title, mcp } = manifest;
   const registration = mcp?.registration;
-  // Grasp's own app is a built-in's alone (connector-providers.ts).
+  // Grasp's own app is a built-in's alone (connector-providers.ts), and so
+  // is a server that takes no sign-in: a release says so, once its entry was
+  // checked (scripts/connector-entry-check.ts).
   return name === id &&
     title !== undefined &&
     mcp !== undefined &&
     registration !== undefined &&
-    registration !== "grasp"
+    registration !== "grasp" &&
+    registration !== "none"
     ? { name, title, mcp: { ...mcp, registration } }
     : undefined;
 };
@@ -561,7 +566,8 @@ const serverFor = async (
   if (companyNetwork !== networkAddressOf(mcp)) {
     throw connectErrors.create("connect.server_unavailable");
   }
-  const send = outbound(env, companyNetwork);
+  const reached = outbound(env, companyNetwork);
+  const send = row.auth === "none" ? withoutSignIn(reached) : reached;
   // Whether an answer of this server paused the connection: nothing more
   // goes to it then, a session's end included (tokens.ts `pauseFor`).
   let paused = false;
@@ -814,6 +820,9 @@ const currentList = async (
   } catch (error) {
     if (error instanceof McpError && error.version === "unsupported") {
       throw connectErrors.create("connect.server_unsupported");
+    }
+    if (asksSignIn(error)) {
+      throw connectErrors.create("connect.sign_in_needed");
     }
     if (error instanceof McpError) {
       throw connectErrors.create("connect.server_unavailable");
@@ -1377,6 +1386,13 @@ export const connectorAction = async <Choice>(
           try {
             result = await server.call(name, input, sent);
           } catch (error) {
+            // Said to whoever called. A write's answer stays unknown
+            // (call.ts), as whatever a remote server's refusal says; one
+            // refused before its tool was called goes on as it is, so that
+            // call.ts says the same and frees its key.
+            if (asksSignIn(error) && !error.unsent) {
+              throw connectErrors.create("connect.sign_in_needed");
+            }
             if (!(error instanceof McpError) || error.version !== "changed") {
               throw error;
             }

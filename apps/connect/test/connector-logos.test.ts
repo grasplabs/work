@@ -207,6 +207,7 @@ describe("a connector's logo from logo.dev", () => {
       const logos = {
         ...Object.fromEntries(vendorServers.map(({ name }) => [name, null])),
         "sample-tracker": null,
+        "sample-reference": null,
         "sample-chat": null,
         "sample-notes": null,
         "sample-lookup": null,

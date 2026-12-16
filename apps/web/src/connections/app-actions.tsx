@@ -19,7 +19,8 @@ import type { Integration } from "./integrations.ts";
 // Every app connects in the one connect dialog (connect-dialog.tsx), as
 // onboarding does: a native connector (Microsoft, Google), or a connector
 // made from a URL whose server signs in, asks an admin who uses it, then
-// signs in; one made from a URL that takes a key asks for it.
+// signs in; one made from a URL that takes a key asks for it; one whose
+// server takes no sign-in asks for nothing.
 
 /**
  * What the dialog is open for: connecting, signing in again to an account,
@@ -69,8 +70,8 @@ export const useAppActions = ({
       setNative({ newClient: true });
     };
   }
-  // A second account.
-  if (connectable && !none) {
+  // A second account, of an app that has accounts.
+  if (connectable && !none && integration.auth !== "none") {
     actions.onConnectAnother = () => {
       setNative({});
     };
