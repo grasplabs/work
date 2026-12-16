@@ -229,9 +229,12 @@ const verdicts = {
     }),
     "cannot be added with a sign-in: it has authorization-server metadata but no protected-resource metadata",
   ],
-  // Any JSON isn't metadata.
-  "JSON of no authorization server": [
-    networkOf({ [url]: mcp(), [olderUrl]: json({ status: "ok" }) }),
+  "JSON that isn't metadata": [
+    networkOf({
+      [url]: mcp(),
+      [resourceUrl]: json({ status: "ok" }),
+      [olderUrl]: json({ status: "ok" }),
+    }),
     "may need a key: it asks for a credential (401) and has no OAuth metadata",
   ],
   "a Bearer challenge and no OAuth": [
@@ -377,6 +380,10 @@ const verdictsWithCredential = {
     networkOf({ [url]: mcp(status(403)) }),
     "may need a key: it asks for a credential (401) and has no OAuth metadata. Its tools couldn't be read with the one given",
   ],
+  "a page instead of its tools": [
+    vendor(registers, () => new Response("<html>Sign in</html>")),
+    "connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read",
+  ],
   // What turns the credential down says nothing of the server.
   "a credential it refuses": [
     vendor(registers, status(403)),
@@ -403,7 +410,50 @@ const reports = {
       "Refused by name: none",
       "Catch-all tools: none",
       "Left out, as connect can't read them: none",
-      "Verdict: cannot be added with a sign-in: it answers 200 to a request without a credential, and connect learns a sign-in only from a 401. If it takes a key, check it again with one",
+      "Verdict: may need a key: it answers 200 to a request without a credential, and connect learns a sign-in only from a 401. If it takes a key, check it again with one",
+    ],
+  ],
+  "that answers with a page": [
+    networkOf({ [url]: () => new Response("<html>Sign in</html>") }),
+    [
+      "Answers: yes, with 200 to a request without a credential",
+      "Protocol version: not known, as its tools could not be read",
+      "Sign-in: connect can't use it, as it answers 200 to a request without a credential, and connect learns a sign-in only from a 401. If it takes a key, check it again with one",
+      "Tools: could not be read. No readable answer to tools/list",
+      "Verdict: may need a key: it answers 200 to a request without a credential, and connect learns a sign-in only from a 401. If it takes a key, check it again with one",
+    ],
+  ],
+  "whose other authorization-server metadata is down": [
+    networkOf({
+      [url]: mcp(),
+      [resourceUrl]: json(resource),
+      [issuerUrl]: json({ issuer }),
+      [`${issuer}/.well-known/openid-configuration`]: status(503),
+    }),
+    [
+      "Answers: yes, and asks for a sign-in or a key (401)",
+      "Protocol version: not known, as no tools were read",
+      "Sign-in: could not check, as its authorization server's metadata answered 503",
+      `Resource: ${url}`,
+      `Issuer: ${issuer}`,
+      "Authorization endpoint: none named",
+      "Token endpoint: none named",
+      "Revocation endpoint: none named",
+      "Client: only one registered beforehand at the vendor",
+      "Scopes: read write",
+      "PKCE with S256: no",
+      "Tools: not read, as no credential was given",
+      "Verdict: could not check: its authorization server's metadata answered 503",
+    ],
+  ],
+  "whose metadata a firewall blocks": [
+    networkOf({ [url]: mcp(), [resourceUrl]: status(403) }),
+    [
+      "Answers: yes, and asks for a sign-in or a key (401)",
+      "Protocol version: not known, as no tools were read",
+      "Sign-in: could not check, as its protected-resource metadata answered 403",
+      "Tools: not read, as no credential was given",
+      "Verdict: could not check: its protected-resource metadata answered 403",
     ],
   ],
   "whose tools can't be read without a credential": [
@@ -548,6 +598,14 @@ describe(checkServer, () => {
       expect(given?.slice(0, verdict.length)).toBe(verdict);
     }
   );
+
+  it("asks for no key where one was given", async () => {
+    await expect(
+      verdictOf(networkOf({ [url]: status(403) }), credential)
+    ).resolves.toBe(
+      "cannot be added with a sign-in: it answers 403 to a request without a credential, and connect learns a sign-in only from a 401"
+    );
+  });
 
   it("shows the metadata of a sign-in connect refuses", async () => {
     const block = await checkServer(

@@ -290,9 +290,17 @@ const describesIssuer = (json: Record<string, unknown>): boolean =>
     (name) => textOf(json[name]) !== undefined
   );
 
+/** Whether a server's protected-resource metadata says anything of one. */
+const describesResource = (json: Record<string, unknown>): boolean =>
+  textOf(json.resource) !== undefined ||
+  Array.isArray(json.authorization_servers);
+
+/** The statuses that say there is no such document. */
+const notFound: ReadonlySet<number> = new Set([404, 405, 410]);
+
 /**
- * What kept a metadata document from being read, for an answer that
- * doesn't say whether there is one; undefined for any other.
+ * What kept a metadata document from being read; undefined for one that
+ * was, and for an answer that there is none.
  */
 const missedText = ({ status, json }: Exchange): string | undefined => {
   if (json !== undefined) {
@@ -304,34 +312,28 @@ const missedText = ({ status, json }: Exchange): string | undefined => {
   if (status === 200) {
     return "couldn't be read";
   }
-  return (status >= 300 && status < 400) || status === 429 || status >= 500
-    ? `answered ${status}`
-    : undefined;
+  return notFound.has(status) ? undefined : `answered ${status}`;
 };
 
 /**
  * The metadata asked for in `exchanges`: of the server (its
  * protected-resource metadata) and of its authorization server. Each has
- * whether it was asked for, the last document that answered and, without
- * one, what kept it from being read, if anything did.
+ * whether it was asked for, the last document that answered, and what kept
+ * any of the places it may be at from being read: connect might have used
+ * what is there.
  */
 const metadataOf = (exchanges: readonly Exchange[]) => {
   const of = (issuers: boolean) => {
+    const describes = issuers ? describesIssuer : describesResource;
     const asked = exchanges.filter(
       ({ method, url }) =>
         method === "GET" && issuerMetadataPath.test(url) === issuers
     );
-    const json = asked.findLast(
-      (each) =>
-        each.json !== undefined && (!issuers || describesIssuer(each.json))
-    )?.json;
     return {
       asked: asked.length > 0,
-      json,
-      missed:
-        json === undefined
-          ? asked.map(missedText).find((each) => each !== undefined)
-          : undefined,
+      json: asked.findLast(({ json }) => json !== undefined && describes(json))
+        ?.json,
+      missed: asked.map(missedText).find((each) => each !== undefined),
     };
   };
   return { resource: of(false), issuer: of(true) };
@@ -370,7 +372,10 @@ const refusedFacts = (
 };
 
 /** Why a first answer other than a 401 leaves connect no sign-in to learn. */
-const refusedAnswer = (first: Exchange | undefined): Refusal | undefined => {
+const refusedAnswer = (
+  first: Exchange | undefined,
+  credential: Credential | undefined
+): Refusal | undefined => {
   const status = first?.status;
   if (status === undefined) {
     return { why: "its address didn't answer", unchecked: true };
@@ -386,7 +391,7 @@ const refusedAnswer = (first: Exchange | undefined): Refusal | undefined => {
   return status === 401
     ? undefined
     : {
-        why: `it answers ${status} to a request without a credential, and connect learns a sign-in only from a 401. If it takes a key, check it again with one`,
+        why: `it answers ${status} to a request without a credential, and connect learns a sign-in only from a 401${credential === undefined ? ". If it takes a key, check it again with one" : ""}`,
       };
 };
 
@@ -408,9 +413,12 @@ const failedLookup = (lookups: readonly Lookup[]): string | undefined =>
  * may take a key. Only how far connect got: which of its checks refused an
  * answer is connect's to know, and the metadata is in the report.
  */
-const refusedSignIn = ({ exchanges, lookups }: Seen): Refusal | undefined => {
+const refusedSignIn = (
+  { exchanges, lookups }: Seen,
+  credential: Credential | undefined
+): Refusal | undefined => {
   const [first] = exchanges;
-  const answer = refusedAnswer(first);
+  const answer = refusedAnswer(first, credential);
   if (answer !== undefined) {
     return answer;
   }
@@ -431,7 +439,7 @@ const refusedSignIn = ({ exchanges, lookups }: Seen): Refusal | undefined => {
   ) {
     return {
       why: resource.asked
-        ? "the protected-resource metadata it names isn't there"
+        ? "the address it names for its protected-resource metadata has none"
         : "connect refuses the address it names for its protected-resource metadata",
     };
   }
@@ -567,6 +575,14 @@ const verdictOf = ({
   if (credential !== undefined && toolsRead) {
     return "connects with a key in a header: its tools were read with the one given";
   }
+  // Without one, an answer that asks for none doesn't say it takes none.
+  if (
+    refusal !== undefined &&
+    credential === undefined &&
+    first?.status === 200
+  ) {
+    return `may need a key: ${refusal.why}`;
+  }
   if (refusal !== undefined) {
     return refusal.unchecked === true
       ? `could not check: ${refusal.why}`
@@ -644,18 +660,12 @@ const listOf = async (
   server: URL,
   credential: Credential | undefined
 ): Promise<List> => {
-  let status: number | undefined;
   const client = modernMcpServer(server.href, async (request) => {
     const headers = new Headers(request.headers);
     if (credential !== undefined) {
       headers.set(credential.header, credential.value);
     }
-    status = undefined;
-    const response = await fetch(
-      new Request(request, { headers, redirect: "manual" })
-    );
-    ({ status } = response);
-    return response;
+    return await fetch(new Request(request, { headers, redirect: "manual" }));
   });
   try {
     return await client.list(maxListedTools);
@@ -668,19 +678,17 @@ const listOf = async (
       };
     }
     // An McpError's message is connect's own, never the server's words.
-    // A list that was served and that connect still can't read is past one
-    // of its limits, or malformed. Not so for a status or a JSON-RPC error
-    // that turns the request down, as for a wrong credential, or a
-    // connection that failed, which is the error's cause.
+    // Only a version or a list connect doesn't take is for good: an error,
+    // a page or half an answer may come of the credential or of the moment.
+    // Without a credential the list may be another than with one.
     const unsupported = error.version === "unsupported";
     return {
       failed: error.message,
       unsupported,
       never:
         unsupported ||
-        (status === 200 &&
-          error.cause === undefined &&
-          error.refusal === undefined),
+        (credential !== undefined &&
+          (error.answerTooLarge || error.listUnreadable)),
     };
   } finally {
     await client.close();
@@ -872,7 +880,7 @@ const check = async (
   const usable = signIn && client && { signIn, client };
   const refusal =
     signIn === undefined
-      ? refusedSignIn(seen)
+      ? refusedSignIn(seen, credential)
       : {
           why: "its authorization server takes no way of authenticating a client that connect has",
         };
