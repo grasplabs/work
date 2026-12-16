@@ -669,18 +669,6 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.morgen.so/mcp", registration: "dcr" },
   },
   {
-    // It also changes things: it edits expenses, and approves or rejects them.
-    // Where the company signs in to Navan with single sign-on, a Navan admin
-    // turns MCP on first.
-    name: "navan",
-    title: "Navan",
-    catalog: {
-      group: "Finance and accounting",
-      categories: ["Business travel", "Expenses"],
-    },
-    mcp: { url: "https://mcp.navan.com/mcp", registration: "dcr" },
-  },
-  {
     // Needs Navattic's Startup plan or above.
     name: "navattic",
     title: "Navattic",

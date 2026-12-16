@@ -3654,10 +3654,6 @@ msgstr "Analiza ingresos recurrentes, retención y clientes"
 msgid "Analyze spending, suppliers, and card transactions"
 msgstr "Analiza gastos, proveedores y operaciones con tarjeta"
 
-#: src/connections/descriptions.ts
-msgid "Analyze travel bookings, expenses, and policies"
-msgstr "Analiza reservas de viaje, gastos y políticas"
-
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
 msgstr "y {more} más"

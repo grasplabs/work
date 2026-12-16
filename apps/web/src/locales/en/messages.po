@@ -3654,10 +3654,6 @@ msgstr "Analyze recurring revenue, retention, and customers"
 msgid "Analyze spending, suppliers, and card transactions"
 msgstr "Analyze spending, suppliers, and card transactions"
 
-#: src/connections/descriptions.ts
-msgid "Analyze travel bookings, expenses, and policies"
-msgstr "Analyze travel bookings, expenses, and policies"
-
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
 msgstr "and {more} more"

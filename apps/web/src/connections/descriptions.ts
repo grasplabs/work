@@ -438,10 +438,6 @@ export const ownDescriptions: Readonly<
       msg`Look up the books and record expenses`,
       "Look up the books and record expenses"
     ),
-    navan: tagline(
-      msg`Analyze travel bookings, expenses, and policies`,
-      "Analyze travel bookings, expenses, and policies"
-    ),
     pennylane: tagline(
       msg`Read ledgers, bank transactions, and tax returns`,
       "Read ledgers, bank transactions, and tax returns"
