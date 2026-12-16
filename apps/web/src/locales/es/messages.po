@@ -5755,10 +5755,6 @@ msgstr "Chats con Grasp"
 msgid "Check again"
 msgstr "Volver a comprobar"
 
-#: src/connections/descriptions.ts
-msgid "Check balances and cash flow, and keep the books up to date"
-msgstr "Consulta saldos y flujo de caja, y mantén la contabilidad al día"
-
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Comprobar ahora"
@@ -19793,7 +19789,7 @@ msgstr "Buscar eventos por persona o ID"
 
 #: src/connections/descriptions.ts
 msgid "Search expenses and reports, and summarize spending"
-msgstr "Busca gastos e informes de gastos, y resume en qué se gasta"
+msgstr "Busca gastos e informes y resume el gasto"
 
 #: ../research/client/enroll.tsx
 msgid "Search fictional people"

@@ -5755,10 +5755,6 @@ msgstr "Chats with Grasp"
 msgid "Check again"
 msgstr "Check again"
 
-#: src/connections/descriptions.ts
-msgid "Check balances and cash flow, and keep the books up to date"
-msgstr "Check balances and cash flow, and keep the books up to date"
-
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Check now"

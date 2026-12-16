@@ -438,10 +438,6 @@ export const ownDescriptions: Readonly<
       msg`Look up the books and record expenses`,
       "Look up the books and record expenses"
     ),
-    mercury: tagline(
-      msg`Check balances and cash flow, and keep the books up to date`,
-      "Check balances and cash flow, and keep the books up to date"
-    ),
     navan: tagline(
       msg`Analyze travel bookings, expenses, and policies`,
       "Analyze travel bookings, expenses, and policies"

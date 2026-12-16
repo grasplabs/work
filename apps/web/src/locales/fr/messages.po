@@ -5755,10 +5755,6 @@ msgstr "Échanges avec Grasp"
 msgid "Check again"
 msgstr "Vérifier à nouveau"
 
-#: src/connections/descriptions.ts
-msgid "Check balances and cash flow, and keep the books up to date"
-msgstr "Consulter soldes et trésorerie, et tenir la comptabilité à jour"
-
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Vérifier maintenant"
@@ -17876,7 +17872,7 @@ msgstr "A lu comment les connaissances sont utilisées"
 
 #: src/connections/descriptions.ts
 msgid "Read ledgers, bank transactions, and tax returns"
-msgstr "Consulter grand livre, transactions bancaires et déclarations fiscales"
+msgstr "Consulter le grand livre, les transactions bancaires et les déclarations fiscales"
 
 #: src/connections/descriptions.ts
 msgid "Read meeting summaries, highlights, and analytics"

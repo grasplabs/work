@@ -653,17 +653,6 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.meetgeek.ai/mcp", registration: "dcr" },
   },
   {
-    // It moves no money by itself: a payment it asks for waits for approval in
-    // Mercury.
-    name: "mercury",
-    title: "Mercury",
-    catalog: {
-      group: "Finance and accounting",
-      categories: ["Business banking", "Accounting"],
-    },
-    mcp: { url: "https://mcp.mercury.com/mcp", registration: "dcr" },
-  },
-  {
     // On Enterprise plans a company admin turns MCP on at Miro first.
     name: "miro",
     title: "Miro",
@@ -680,6 +669,7 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.morgen.so/mcp", registration: "dcr" },
   },
   {
+    // It also changes things: it edits expenses, and approves or rejects them.
     // Where the company signs in to Navan with single sign-on, a Navan admin
     // turns MCP on first.
     name: "navan",
