@@ -3729,6 +3729,10 @@ msgstr "Antwoord"
 msgid "Answer actions"
 msgstr "Acties bij het antwoord"
 
+#: src/connections/descriptions.ts
+msgid "Answer and assign online store support tickets"
+msgstr "Supporttickets van webshops beantwoorden en toewijzen"
+
 #: src/interview/role.tsx
 msgid "Answer as {name} would, in your own words. The interview goes on meanwhile."
 msgstr "Antwoord zoals {name} zou doen, in je eigen woorden. Het interview gaat intussen door."
@@ -6092,6 +6096,10 @@ msgstr "Client-ID"
 #: src/connections/connector-form.tsx
 msgid "Client secret"
 msgstr "Clientgeheim"
+
+#: src/connections/descriptions.ts
+msgid "Clock in, request time off, and look up colleagues"
+msgstr "Inklokken, verlof aanvragen en collega's opzoeken"
 
 #: src/agents/new-agent-stage.tsx
 #: src/brain/forget.tsx
@@ -9399,6 +9407,10 @@ msgstr "Verloopt vandaag om {time}"
 msgid "Expires tomorrow at {time}"
 msgstr "Verloopt morgen om {time}"
 
+#: src/connections/descriptions.ts
+msgid "Explore customer feedback from every channel"
+msgstr "Klantfeedback uit elk kanaal verkennen"
+
 #: src/chat/home-starters.ts
 msgid "Explore the Brain"
 msgstr "Verken het Brain"
@@ -9724,6 +9736,14 @@ msgstr "Zoek een pagina of typ het adres"
 msgid "Find a record by its ID"
 msgstr "Zoek een record op zijn ID"
 
+#: src/connections/descriptions.ts
+msgid "Find call summaries, transcripts, and action items"
+msgstr "Gesprekssamenvattingen, transcripties en actiepunten vinden"
+
+#: src/connections/descriptions.ts
+msgid "Find candidates and run outreach sequences with plan credits"
+msgstr "Kandidaten vinden en outreach-campagnes uitvoeren, met credits van je abonnement"
+
 #: src/agents/agent-templates.ts
 msgid "Find invoices that are overdue, and draft a friendly reminder for each one for me to check."
 msgstr "Zoek facturen die over de vervaldatum zijn en maak voor elke factuur een vriendelijke herinnering die ik kan nakijken."
@@ -9731,6 +9751,10 @@ msgstr "Zoek facturen die over de vervaldatum zijn en maak voor elke factuur een
 #: src/agents/agent-templates.ts
 msgid "Find leads that went quiet, and draft a follow-up for each one for me to check."
 msgstr "Zoek leads die stilgevallen zijn en maak voor elke lead een opvolgbericht dat ik kan nakijken."
+
+#: src/connections/descriptions.ts
+msgid "Find meetings, transcripts, and exact quotes"
+msgstr "Vergaderingen, transcripties en exacte citaten vinden"
 
 #: src/connections/connector-prompts.ts
 msgid "Find on-brand presentation templates for a client pitch, and say which suits us best"
@@ -13307,6 +13331,22 @@ msgstr "Zoek achterstallige facturen en zeg welke."
 msgid "Look up companies and contacts, billed per record"
 msgstr "Bedrijven en contacten opzoeken, betaald per record"
 
+#: src/connections/descriptions.ts
+msgid "Look up goals, reviews, feedback, and absences"
+msgstr "Doelen, beoordelingen, feedback en afwezigheid opzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Look up meeting notes, action items, and agendas"
+msgstr "Vergadernotities, actiepunten en vergaderagenda's opzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Look up meetings and group them into projects"
+msgstr "Vergaderingen opzoeken en in projecten bundelen"
+
+#: src/connections/descriptions.ts
+msgid "Look up meetings, notes, and call insights"
+msgstr "Vergaderingen, notities en gespreksinzichten opzoeken"
+
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"
 msgstr "De handmatig te verwijderen toegang bekeken"
@@ -13499,16 +13539,40 @@ msgid "Manage {label}"
 msgstr "{label} beheren"
 
 #: src/connections/descriptions.ts
+msgid "Manage AI support agents and help desk tickets"
+msgstr "AI-supportagents en helpdesktickets beheren"
+
+#: src/connections/descriptions.ts
 msgid "Manage contacts, deals, and pipelines"
 msgstr "Contacten, deals en pipelines beheren"
+
+#: src/connections/descriptions.ts
+msgid "Manage employee records, time off, and documents"
+msgstr "Personeelsgegevens, verlof en documenten beheren"
+
+#: src/connections/descriptions.ts
+msgid "Manage feedback, support conversations, and help articles"
+msgstr "Feedback, supportgesprekken en helpartikelen beheren"
 
 #: src/connections/connector-information.tsx
 msgid "Manage in Settings"
 msgstr "Beheren in Instellingen"
 
+#: src/connections/descriptions.ts
+msgid "Manage jobs, applications, and candidates"
+msgstr "Vacatures, sollicitaties en kandidaten beheren"
+
+#: src/connections/descriptions.ts
+msgid "Manage jobs, candidates, and employee records"
+msgstr "Vacatures, kandidaten en personeelsgegevens beheren"
+
 #: src/brain/sources-page.tsx
 msgid "Manage shared uploads…"
 msgstr "Gedeelde uploads beheren…"
+
+#: src/connections/descriptions.ts
+msgid "Manage support issues, accounts, and help articles"
+msgstr "Supportvragen, accounts en helpartikelen beheren"
 
 #: src/brain/brain-lists.tsx
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
@@ -17637,6 +17701,10 @@ msgstr "Gelezen uit een gedeelde verbinding, versie {version}"
 msgid "Read how knowledge is used"
 msgstr "Gelezen hoe kennis wordt gebruikt"
 
+#: src/connections/descriptions.ts
+msgid "Read meeting summaries, highlights, and analytics"
+msgstr "Samenvattingen, hoogtepunten en analyses van vergaderingen lezen"
+
 #: src/frame/ui-words.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Read only"
@@ -18752,9 +18820,17 @@ msgstr "Controleren en toevoegen"
 msgid "Review and search meeting notes"
 msgstr "Vergadernotities bekijken en doorzoeken"
 
+#: src/connections/descriptions.ts
+msgid "Review candidates, interviews, and hiring pipelines"
+msgstr "Kandidaten, gesprekken en wervingspipelines bekijken"
+
 #: src/workflows/workflow-menu.tsx
 msgid "Review in Inbox"
 msgstr "Beoordelen in Inbox"
+
+#: src/connections/descriptions.ts
+msgid "Review recorded meetings and their summaries"
+msgstr "Opgenomen vergaderingen en hun samenvattingen bekijken"
 
 #: src/apps/new-app-workspace.tsx
 msgid "Review the plan in chat."
@@ -19452,6 +19528,10 @@ msgid "Search all spaces"
 msgstr "Alle ruimtes doorzoeken"
 
 #: src/connections/descriptions.ts
+msgid "Search and summarize recorded calls and meetings"
+msgstr "Opgenomen gesprekken en vergaderingen doorzoeken en samenvatten"
+
+#: src/connections/descriptions.ts
 msgid "Search and update pages, wikis, and databases"
 msgstr "Pagina's, wiki's en databases doorzoeken en bijwerken"
 
@@ -19471,6 +19551,10 @@ msgstr "Zoek op naam, e-mail of team"
 #: src/brain/interview-links.tsx
 msgid "Search by name, team or email"
 msgstr "Zoek op naam, team of e-mail"
+
+#: src/connections/descriptions.ts
+msgid "Search calls, summaries, and follow-up tasks"
+msgstr "Gesprekken, samenvattingen en vervolgtaken doorzoeken"
 
 #: src/chat/chat-window.tsx
 #: src/frame/ui-words.tsx
@@ -19518,6 +19602,14 @@ msgstr "Zoeken in {searched}"
 msgid "Search links"
 msgstr "Links zoeken"
 
+#: src/connections/descriptions.ts
+msgid "Search meeting notes, transcripts, and tasks"
+msgstr "Vergadernotities, transcripties en taken doorzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Search meeting transcripts and summaries"
+msgstr "Vergadertranscripties en samenvattingen doorzoeken"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "Search members"
 msgstr "Leden zoeken"
@@ -19543,6 +19635,10 @@ msgstr "Kansen doorzoeken"
 msgid "Search pages"
 msgstr "Pagina's doorzoeken"
 
+#: src/connections/descriptions.ts
+msgid "Search past meetings and their reports"
+msgstr "Eerdere vergaderingen en hun verslagen doorzoeken"
+
 #: src/onboarding/leads-step.tsx
 msgid "Search people"
 msgstr "Personen zoeken"
@@ -19564,6 +19660,10 @@ msgstr "Zoekresultaten"
 #: src/brain/skills-page.tsx
 msgid "Search skills"
 msgstr "Skills zoeken"
+
+#: src/connections/descriptions.ts
+msgid "Search support conversations, customers, and reports"
+msgstr "Supportgesprekken, klanten en rapporten doorzoeken"
 
 #: src/activity/audit-log.tsx
 msgid "Search the archive"
@@ -20876,6 +20976,10 @@ msgstr "Iets wat je export bevatte is sindsdien gewist, dus de export is mee ver
 msgid "Sort by this next"
 msgstr "Hierna op deze sorteren"
 
+#: src/connections/descriptions.ts
+msgid "Sort feedback, plan the roadmap, and share updates"
+msgstr "Feedback sorteren, de roadmap plannen en updates delen"
+
 #: src/frame/ui-words.tsx
 msgid "Sort high to low"
 msgstr "Van hoog naar laag sorteren"
@@ -20913,6 +21017,10 @@ msgstr "Bronbestanden"
 #: src/workflows/version-source.tsx
 msgid "Source files of {label}"
 msgstr "Bronbestanden van {label}"
+
+#: src/connections/descriptions.ts
+msgid "Source, review, and track candidates"
+msgstr "Kandidaten werven, beoordelen en volgen"
 
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
@@ -25126,6 +25234,14 @@ msgstr "Volg issues, cycles en teamprojecten"
 msgid "Track open quotes"
 msgstr "Openstaande offertes volgen"
 
+#: src/connections/descriptions.ts
+msgid "Track product feedback, ideas, and changelogs"
+msgstr "Productfeedback, ideeën en changelogs bijhouden"
+
+#: src/connections/descriptions.ts
+msgid "Track support tickets from Slack and Teams"
+msgstr "Supporttickets uit Slack en Teams volgen"
+
 #: src/interview/page.tsx
 #: src/interview/transcript.tsx
 msgid "Transcript"
@@ -27505,6 +27621,10 @@ msgstr "werkaccounts bij {hostedDomain}"
 #: src/interview/words.ts
 msgid "Work of the team"
 msgstr "Werk van het team"
+
+#: src/connections/descriptions.ts
+msgid "Work through customer support threads"
+msgstr "Supportthreads van klanten afhandelen"
 
 #: src/workflows/step-inspector.tsx
 msgid "Worked out from the run"
