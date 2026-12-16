@@ -29,19 +29,6 @@ export type VendorServer = Extract<
  */
 export const vendorServers: readonly VendorServer[] = [
   {
-    // Generating a component spends the company's AI credits, and a free account
-    // gets two components' code a day. 21st.dev's pricing page calls those named
-    // free or unlimited on every plan. An ID starts with a letter.
-    name: "twenty-first-dev",
-    title: "21st.dev",
-    catalog: { group: "Design and media", categories: ["UI components"] },
-    mcp: {
-      url: "https://21st.dev/api/mcp",
-      registration: "dcr",
-      paid: { except: ["search", "get_inspiration", "search_logo"] },
-    },
-  },
-  {
     name: "agentmail",
     title: "AgentMail",
     catalog: { group: "Email and calendar", categories: ["Email"] },
@@ -56,17 +43,6 @@ export const vendorServers: readonly VendorServer[] = [
       categories: ["Calendar", "Task management"],
     },
     mcp: { url: "https://mcp.akiflow.com/mcp", registration: "dcr" },
-  },
-  {
-    // The central edition's server. A company on a region edition has an address
-    // of its own, and an entry holds one address.
-    name: "alibaba-cloud-devops",
-    title: "Alibaba Cloud DevOps",
-    catalog: { group: "Developer tools", categories: ["DevOps"] },
-    mcp: {
-      url: "https://openapi-rdc.aliyuncs.com/ai/mcp",
-      registration: "dcr",
-    },
   },
   {
     name: "amie",
@@ -337,11 +313,16 @@ export const vendorServers: readonly VendorServer[] = [
   },
   {
     // A Contentsquare Customer Admin sets it up first, under Connected apps in
-    // the account settings.
+    // the account settings. Plans include a shared allowance of tool calls, and
+    // more are sold, on Contentsquare's pages, so every call asks first.
     name: "contentsquare",
     title: "Contentsquare",
     catalog: { group: "Data and analytics", categories: ["Product analytics"] },
-    mcp: { url: "https://api.contentsquare.com/mcp", registration: "dcr" },
+    mcp: {
+      url: "https://api.contentsquare.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     // A connection reaches the one Craft space its person picks.
@@ -739,14 +720,6 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.linear.app/mcp", registration: "dcr" },
   },
   {
-    // Of its tools only the quality checks it starts cost money, on Lingo.dev's
-    // plans page. Reading their results is free.
-    name: "lingo-dev",
-    title: "Lingo.dev",
-    catalog: { group: "Developer tools", categories: ["Localization"] },
-    mcp: { url: "https://mcp.lingo.dev/mcp", registration: "dcr" },
-  },
-  {
     // On Team and Enterprise plans a Lucid admin turns MCP on first.
     name: "lucid",
     title: "Lucid",
@@ -789,19 +762,6 @@ export const vendorServers: readonly VendorServer[] = [
           "account_usage",
         ],
       },
-    },
-  },
-  {
-    // Verifying an address spends a credit, and sending counts towards the plan,
-    // on MailerSend's pricing pages. Its docs don't say which tools are free, so
-    // none is named as such.
-    name: "mailersend",
-    title: "MailerSend",
-    catalog: { group: "Marketing", categories: ["Transactional email"] },
-    mcp: {
-      url: "https://mcp.mailersend.com/mcp",
-      registration: "dcr",
-      paid: true,
     },
   },
   {
@@ -881,17 +841,6 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.us.nylas.com/", registration: "dcr" },
   },
   {
-    // Its search server, for every O'Reilly member. The Expert server is an
-    // add-on with an address of its own.
-    name: "oreilly",
-    title: "O'Reilly",
-    catalog: { group: "Files and documents", categories: ["Training"] },
-    mcp: {
-      url: "https://api.oreilly.com/api/search/v1/mcp",
-      registration: "dcr",
-    },
-  },
-  {
     name: "oncehub",
     title: "OnceHub",
     catalog: { group: "Email and calendar", categories: ["Scheduling"] },
@@ -905,18 +854,22 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://www.comet.com/opik/api/v1/mcp", registration: "dcr" },
   },
   {
+    // Its search server, for every O'Reilly member. The Expert server is an
+    // add-on with an address of its own.
+    name: "oreilly",
+    title: "O'Reilly",
+    catalog: { group: "Files and documents", categories: ["Training"] },
+    mcp: {
+      url: "https://api.oreilly.com/api/search/v1/mcp",
+      registration: "dcr",
+    },
+  },
+  {
     // The company's Outreach instance must have its MCP server enabled.
     name: "outreach",
     title: "Outreach",
     catalog: { group: "CRM", categories: ["Sales engagement"] },
     mcp: { url: "https://api.outreach.io/mcp", registration: "dcr" },
-  },
-  {
-    // Every plan has it. An admin of a school or classroom account can turn it off.
-    name: "padlet",
-    title: "Padlet",
-    catalog: { group: "Design and media", categories: ["Whiteboard"] },
-    mcp: { url: "https://mcp.padlet.com/", registration: "dcr" },
   },
   {
     // The server of accounts on app.pandadoc.com. Those on app.pandadoc.eu
@@ -1391,53 +1344,6 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://home.tana.inc/mcp", registration: "dcr" },
   },
   {
-    // Building an app, asking an agent and running an automation spend AI
-    // credits. Those named only read, and Taskade's list of what costs something
-    // has none of them.
-    name: "taskade",
-    title: "Taskade",
-    catalog: {
-      group: "Projects and tasks",
-      categories: ["Task management", "AI agents"],
-    },
-    mcp: {
-      url: "https://www.taskade.com/mcp",
-      registration: "dcr",
-      paid: {
-        except: [
-          "list_spaces",
-          "list_folders",
-          "list_media",
-          "list_templates",
-          "inspect_space",
-          "learn_taskade",
-          "list_automations",
-          "get_flow_runs",
-          "list_automation_pieces",
-          "list_my_apps",
-          "app_access",
-          "get_build",
-          "list_projects",
-          "list_my_projects",
-          "get_project",
-          "read_project",
-          "list_fields",
-          "list_blocks",
-          "list_project_members",
-          "search",
-          "fetch",
-          "list_tasks",
-          "list_agents",
-          "get_agent",
-          "list_conversations",
-          "get_conversation",
-          "list_my_kits",
-          "search_kits",
-        ],
-      },
-    },
-  },
-  {
     // A Teamleader Orbit admin first gives the person's role the MCP read
     // right, and MCP write for changes.
     name: "teamleader-orbit",
@@ -1488,6 +1394,19 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Trainual",
     catalog: { group: "Files and documents", categories: ["Training"] },
     mcp: { url: "https://mcp.trainual.com/", registration: "dcr" },
+  },
+  {
+    // Generating a component spends the company's AI credits, and a free account
+    // gets two components' code a day. 21st.dev's pricing page calls those named
+    // free or unlimited on every plan. An ID starts with a letter.
+    name: "twenty-first-dev",
+    title: "21st.dev",
+    catalog: { group: "Design and media", categories: ["UI components"] },
+    mcp: {
+      url: "https://21st.dev/api/mcp",
+      registration: "dcr",
+      paid: { except: ["search", "get_inspiration", "search_logo"] },
+    },
   },
   {
     // Needs the Enterprise plan with the AI Connectors add-on.

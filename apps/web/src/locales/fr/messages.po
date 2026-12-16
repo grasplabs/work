@@ -3647,8 +3647,8 @@ msgid "An upload into the Brain failed"
 msgstr "Un import dans le Brain a échoué"
 
 #: src/connections/descriptions.ts
-msgid "Analyze visitor behavior, journeys, and page performance"
-msgstr "Analyser le comportement des visiteurs, leurs parcours et les performances des pages"
+msgid "Analyze visitor behavior, journeys, and page performance with plan calls"
+msgstr "Analyser le comportement des visiteurs, leurs parcours et les performances des pages, avec les appels du forfait"
 
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
@@ -7153,10 +7153,6 @@ msgstr "Échec de l'envoi"
 #: src/connections/descriptions.ts
 msgid "Create and manage business proposals"
 msgstr "Créer et gérer des propositions commerciales"
-
-#: src/connections/descriptions.ts
-msgid "Create boards and add or read their posts"
-msgstr "Créer des tableaux, y ajouter des publications et les lire"
 
 #: src/connections/descriptions.ts
 msgid "Create documents, send them for signature, and track them"
@@ -13700,10 +13696,6 @@ msgid "Manage calendar events, to-dos, and meeting notes"
 msgstr "Gérer événements, tâches et notes de réunion"
 
 #: src/connections/descriptions.ts
-msgid "Manage code, pipelines, and project work items"
-msgstr "Gérer le code, les pipelines et les tâches de projet"
-
-#: src/connections/descriptions.ts
 msgid "Manage contacts, deals, and pipelines"
 msgstr "Gérer contacts, affaires et pipelines"
 
@@ -13736,10 +13728,6 @@ msgid "Manage jobs, candidates, and employee records"
 msgstr "Gérer offres d'emploi, candidats et dossiers du personnel"
 
 #: src/connections/descriptions.ts
-msgid "Manage projects and tasks, and ask AI agents"
-msgstr "Gérer projets et tâches, et interroger des agents d’IA"
-
-#: src/connections/descriptions.ts
 msgid "Manage projects, tasks, and timesheets"
 msgstr "Gérer projets, tâches et feuilles de temps"
 
@@ -13767,10 +13755,6 @@ msgstr "Gérer tâches, documents et suivi du temps"
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
 msgstr "Gérer la connexion à {tool}"
-
-#: src/connections/descriptions.ts
-msgid "Manage translation engines, glossaries, and quality checks"
-msgstr "Gérer moteurs de traduction, glossaires et contrôles qualité"
 
 #: src/settings/ai-providers.tsx
 msgid "Managed by Grasp. No provider keys needed."
@@ -19802,7 +19786,7 @@ msgstr "Rechercher et lire de la documentation technique, avec des crédits"
 
 #: src/connections/descriptions.ts
 msgid "Search and research the web, billed per request"
-msgstr "Rechercher et enquêter sur le Web, facturé par requête"
+msgstr "Faire des recherches approfondies sur le Web, facturé par requête"
 
 #: src/connections/descriptions.ts
 msgid "Search and summarize recorded calls and meetings"
@@ -19865,7 +19849,7 @@ msgstr "La recherche ne couvre pas vos messages les plus récents. Supprimez les
 
 #: src/connections/descriptions.ts
 msgid "Search email, draft replies, and see inbox statistics"
-msgstr "Rechercher des e-mails, rédiger des réponses et voir les statistiques de la boîte"
+msgstr "Rechercher des e-mails, préparer des brouillons et voir les statistiques de la boîte de réception"
 
 #: src/activity/audit-log.tsx
 msgid "Search events by person or ID"
@@ -19976,7 +19960,7 @@ msgstr "Chercher dans le cerveau"
 
 #: src/connections/descriptions.ts
 msgid "Search the web and collect page data, billed by use"
-msgstr "Rechercher sur le Web et collecter des données, facturé à l’usage"
+msgstr "Rechercher sur le Web et collecter des données de pages, facturé à l’usage"
 
 #: src/brain/brain-list.tsx
 msgid "Search this list"
@@ -20293,10 +20277,6 @@ msgstr "Envoyer des SMS, passer des appels et gérer des numéros"
 #: src/brain/interview-teams.tsx
 msgid "Send their links now"
 msgstr "Envoyer leurs liens maintenant"
-
-#: src/connections/descriptions.ts
-msgid "Send transactional email and follow its delivery"
-msgstr "Envoyer des e-mails transactionnels et suivre leur livraison"
 
 #: src/onboarding/team-step.tsx
 msgid "Send your team this message first. Grasp’s staff pick the interview day with you."

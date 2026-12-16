@@ -3647,8 +3647,8 @@ msgid "An upload into the Brain failed"
 msgstr "Una subida al Brain falló"
 
 #: src/connections/descriptions.ts
-msgid "Analyze visitor behavior, journeys, and page performance"
-msgstr "Analiza el comportamiento, los recorridos y el rendimiento de las páginas"
+msgid "Analyze visitor behavior, journeys, and page performance with plan calls"
+msgstr "Analiza el comportamiento y los recorridos de los visitantes y el rendimiento de las páginas, con llamadas del plan"
 
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
@@ -7153,10 +7153,6 @@ msgstr "No se pudo subir"
 #: src/connections/descriptions.ts
 msgid "Create and manage business proposals"
 msgstr "Crea y gestiona propuestas comerciales"
-
-#: src/connections/descriptions.ts
-msgid "Create boards and add or read their posts"
-msgstr "Crea tableros y añade o lee sus publicaciones"
 
 #: src/connections/descriptions.ts
 msgid "Create documents, send them for signature, and track them"
@@ -13700,10 +13696,6 @@ msgid "Manage calendar events, to-dos, and meeting notes"
 msgstr "Gestiona eventos, tareas pendientes y notas de reuniones"
 
 #: src/connections/descriptions.ts
-msgid "Manage code, pipelines, and project work items"
-msgstr "Gestiona código, pipelines y tareas de proyectos"
-
-#: src/connections/descriptions.ts
 msgid "Manage contacts, deals, and pipelines"
 msgstr "Gestiona contactos, negocios y pipelines"
 
@@ -13736,10 +13728,6 @@ msgid "Manage jobs, candidates, and employee records"
 msgstr "Gestiona ofertas de empleo, candidatos y fichas de empleados"
 
 #: src/connections/descriptions.ts
-msgid "Manage projects and tasks, and ask AI agents"
-msgstr "Gestiona proyectos y tareas, y consulta a agentes de IA"
-
-#: src/connections/descriptions.ts
 msgid "Manage projects, tasks, and timesheets"
 msgstr "Gestiona proyectos, tareas y hojas de horas"
 
@@ -13767,10 +13755,6 @@ msgstr "Gestiona tareas, documentos y registro de tiempo"
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
 msgstr "Gestionar la conexión con {tool}"
-
-#: src/connections/descriptions.ts
-msgid "Manage translation engines, glossaries, and quality checks"
-msgstr "Gestiona motores de traducción, glosarios y controles de calidad"
 
 #: src/settings/ai-providers.tsx
 msgid "Managed by Grasp. No provider keys needed."
@@ -19865,7 +19849,7 @@ msgstr "La búsqueda no incluye tus mensajes más recientes. Elimina los chats q
 
 #: src/connections/descriptions.ts
 msgid "Search email, draft replies, and see inbox statistics"
-msgstr "Busca correos, redacta respuestas y consulta estadísticas del buzón"
+msgstr "Busca correos, redacta borradores de respuesta y consulta estadísticas del buzón"
 
 #: src/activity/audit-log.tsx
 msgid "Search events by person or ID"
@@ -20293,10 +20277,6 @@ msgstr "Envía SMS, haz llamadas y gestiona números de teléfono"
 #: src/brain/interview-teams.tsx
 msgid "Send their links now"
 msgstr "Enviar sus enlaces ahora"
-
-#: src/connections/descriptions.ts
-msgid "Send transactional email and follow its delivery"
-msgstr "Envía correos transaccionales y sigue su entrega"
 
 #: src/onboarding/team-step.tsx
 msgid "Send your team this message first. Grasp’s staff pick the interview day with you."

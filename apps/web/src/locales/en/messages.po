@@ -3647,8 +3647,8 @@ msgid "An upload into the Brain failed"
 msgstr "An upload into the Brain failed"
 
 #: src/connections/descriptions.ts
-msgid "Analyze visitor behavior, journeys, and page performance"
-msgstr "Analyze visitor behavior, journeys, and page performance"
+msgid "Analyze visitor behavior, journeys, and page performance with plan calls"
+msgstr "Analyze visitor behavior, journeys, and page performance with plan calls"
 
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
@@ -7153,10 +7153,6 @@ msgstr "Couldn't upload"
 #: src/connections/descriptions.ts
 msgid "Create and manage business proposals"
 msgstr "Create and manage business proposals"
-
-#: src/connections/descriptions.ts
-msgid "Create boards and add or read their posts"
-msgstr "Create boards and add or read their posts"
 
 #: src/connections/descriptions.ts
 msgid "Create documents, send them for signature, and track them"
@@ -13700,10 +13696,6 @@ msgid "Manage calendar events, to-dos, and meeting notes"
 msgstr "Manage calendar events, to-dos, and meeting notes"
 
 #: src/connections/descriptions.ts
-msgid "Manage code, pipelines, and project work items"
-msgstr "Manage code, pipelines, and project work items"
-
-#: src/connections/descriptions.ts
 msgid "Manage contacts, deals, and pipelines"
 msgstr "Manage contacts, deals, and pipelines"
 
@@ -13736,10 +13728,6 @@ msgid "Manage jobs, candidates, and employee records"
 msgstr "Manage jobs, candidates, and employee records"
 
 #: src/connections/descriptions.ts
-msgid "Manage projects and tasks, and ask AI agents"
-msgstr "Manage projects and tasks, and ask AI agents"
-
-#: src/connections/descriptions.ts
 msgid "Manage projects, tasks, and timesheets"
 msgstr "Manage projects, tasks, and timesheets"
 
@@ -13767,10 +13755,6 @@ msgstr "Manage tasks, docs, and time tracking"
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
 msgstr "Manage the connection to {tool}"
-
-#: src/connections/descriptions.ts
-msgid "Manage translation engines, glossaries, and quality checks"
-msgstr "Manage translation engines, glossaries, and quality checks"
 
 #: src/settings/ai-providers.tsx
 msgid "Managed by Grasp. No provider keys needed."
@@ -20293,10 +20277,6 @@ msgstr "Send texts, place calls, and manage phone numbers"
 #: src/brain/interview-teams.tsx
 msgid "Send their links now"
 msgstr "Send their links now"
-
-#: src/connections/descriptions.ts
-msgid "Send transactional email and follow its delivery"
-msgstr "Send transactional email and follow its delivery"
 
 #: src/onboarding/team-step.tsx
 msgid "Send your team this message first. Grasp’s staff pick the interview day with you."

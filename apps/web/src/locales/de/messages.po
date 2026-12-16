@@ -3647,8 +3647,8 @@ msgid "An upload into the Brain failed"
 msgstr "Ein Upload ins Brain ist fehlgeschlagen"
 
 #: src/connections/descriptions.ts
-msgid "Analyze visitor behavior, journeys, and page performance"
-msgstr "Besucherverhalten, Journeys und Seitenleistung analysieren"
+msgid "Analyze visitor behavior, journeys, and page performance with plan calls"
+msgstr "Besucherverhalten, Journeys und Seitenleistung analysieren, mit Aufrufen des Tarifs"
 
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
@@ -7153,10 +7153,6 @@ msgstr "Hochladen fehlgeschlagen"
 #: src/connections/descriptions.ts
 msgid "Create and manage business proposals"
 msgstr "Geschäftsangebote erstellen und verwalten"
-
-#: src/connections/descriptions.ts
-msgid "Create boards and add or read their posts"
-msgstr "Boards erstellen sowie Beiträge hinzufügen und lesen"
 
 #: src/connections/descriptions.ts
 msgid "Create documents, send them for signature, and track them"
@@ -13700,10 +13696,6 @@ msgid "Manage calendar events, to-dos, and meeting notes"
 msgstr "Kalendertermine, To-dos und Besprechungsnotizen verwalten"
 
 #: src/connections/descriptions.ts
-msgid "Manage code, pipelines, and project work items"
-msgstr "Code, Pipelines und Aufgaben in Projekten verwalten"
-
-#: src/connections/descriptions.ts
 msgid "Manage contacts, deals, and pipelines"
 msgstr "Kontakte, Deals und Pipelines verwalten"
 
@@ -13736,10 +13728,6 @@ msgid "Manage jobs, candidates, and employee records"
 msgstr "Stellen, Kandidaten und Mitarbeiterdaten verwalten"
 
 #: src/connections/descriptions.ts
-msgid "Manage projects and tasks, and ask AI agents"
-msgstr "Projekte und Aufgaben verwalten und KI-Agenten fragen"
-
-#: src/connections/descriptions.ts
 msgid "Manage projects, tasks, and timesheets"
 msgstr "Projekte, Aufgaben und Stundenzettel verwalten"
 
@@ -13767,10 +13755,6 @@ msgstr "Aufgaben, Dokumente und Zeiterfassung verwalten"
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
 msgstr "Verbindung zu {tool} verwalten"
-
-#: src/connections/descriptions.ts
-msgid "Manage translation engines, glossaries, and quality checks"
-msgstr "Übersetzungs-Engines, Glossare und Qualitätsprüfungen verwalten"
 
 #: src/settings/ai-providers.tsx
 msgid "Managed by Grasp. No provider keys needed."
@@ -17310,7 +17294,7 @@ msgstr "Plan"
 
 #: src/connections/descriptions.ts
 msgid "Plan and update tasks, and write docs"
-msgstr "Aufgaben planen und aktualisieren und Dokumente schreiben"
+msgstr "Aufgaben planen und aktualisieren sowie Dokumente schreiben"
 
 #: src/connections/descriptions.ts
 msgid "Plan tasks, events, and time slots"
@@ -20000,7 +19984,7 @@ msgstr "E-Mails suchen, entwerfen und senden sowie Meetings planen"
 
 #: src/connections/descriptions.ts
 msgid "Search, read, and browse websites with credits"
-msgstr "Websites durchsuchen, lesen und bedienen, mit Credits"
+msgstr "Im Web suchen, Websites lesen und nutzen, mit Credits"
 
 #: src/connections/descriptions.ts
 msgid "Search, summarize, and create diagrams"
@@ -20293,10 +20277,6 @@ msgstr "SMS senden, Anrufe tätigen und Telefonnummern verwalten"
 #: src/brain/interview-teams.tsx
 msgid "Send their links now"
 msgstr "Ihre Links jetzt senden"
-
-#: src/connections/descriptions.ts
-msgid "Send transactional email and follow its delivery"
-msgstr "Transaktionale E-Mails senden und ihre Zustellung verfolgen"
 
 #: src/onboarding/team-step.tsx
 msgid "Send your team this message first. Grasp’s staff pick the interview day with you."

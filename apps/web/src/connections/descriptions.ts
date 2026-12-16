@@ -498,17 +498,13 @@ export const ownDescriptions: Readonly<
       msg`Find and generate interface components`,
       "Find and generate interface components"
     ),
-    "alibaba-cloud-devops": tagline(
-      msg`Manage code, pipelines, and project work items`,
-      "Manage code, pipelines, and project work items"
-    ),
     "bright-data": tagline(
       msg`Search the web and collect page data, billed by use`,
       "Search the web and collect page data, billed by use"
     ),
     contentsquare: tagline(
-      msg`Analyze visitor behavior, journeys, and page performance`,
-      "Analyze visitor behavior, journeys, and page performance"
+      msg`Analyze visitor behavior, journeys, and page performance with plan calls`,
+      "Analyze visitor behavior, journeys, and page performance with plan calls"
     ),
     craft: tagline(
       msg`Search, write, and organize documents and tasks`,
@@ -538,14 +534,6 @@ export const ownDescriptions: Readonly<
       msg`Search email, draft replies, and see inbox statistics`,
       "Search email, draft replies, and see inbox statistics"
     ),
-    "lingo-dev": tagline(
-      msg`Manage translation engines, glossaries, and quality checks`,
-      "Manage translation engines, glossaries, and quality checks"
-    ),
-    mailersend: tagline(
-      msg`Send transactional email and follow its delivery`,
-      "Send transactional email and follow its delivery"
-    ),
     oncehub: tagline(
       msg`See upcoming meetings, booking links, and availability`,
       "See upcoming meetings, booking links, and availability"
@@ -558,10 +546,6 @@ export const ownDescriptions: Readonly<
       msg`Search technical books, videos, and courses`,
       "Search technical books, videos, and courses"
     ),
-    padlet: tagline(
-      msg`Create boards and add or read their posts`,
-      "Create boards and add or read their posts"
-    ),
     ref: tagline(
       msg`Search and read technical documentation with credits`,
       "Search and read technical documentation with credits"
@@ -569,10 +553,6 @@ export const ownDescriptions: Readonly<
     screenshotone: tagline(
       msg`Take screenshots of websites`,
       "Take screenshots of websites"
-    ),
-    taskade: tagline(
-      msg`Manage projects and tasks, and ask AI agents`,
-      "Manage projects and tasks, and ask AI agents"
     ),
     "udemy-business": tagline(
       msg`Find courses, lectures, and learning paths`,
