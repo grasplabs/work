@@ -87,7 +87,7 @@ import { needAction, needSince, partyOf, partyWords } from "./org-status.ts";
 import type { Party } from "./org-status.ts";
 import type { AnsweredOrganization } from "./organization.tsx";
 import { useOrganization } from "./organization.tsx";
-import { RunCharts } from "./run-charts.tsx";
+import { RunCharts, RunPeriod } from "./run-charts.tsx";
 import { needWhere, sectionTo, sectionWords } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";
 import { Ago, useSettled } from "./settled.tsx";
@@ -131,6 +131,7 @@ const styles = stylex.create({
 });
 
 const root = getRouteApi("__root__");
+const overviewRoute = getRouteApi("/organizations/$clientId/");
 
 type Activity = NonNullable<AdminSummary["activity"]>;
 
@@ -511,7 +512,7 @@ const LiveFigures = ({
           why="From summary"
         />
         <MissingFigure
-          label="Runs (last 7 days)"
+          label="Finished runs (7 days)"
           missing={used.missing}
           why="From summary"
         />
@@ -542,7 +543,7 @@ const LiveFigures = ({
       />
       <Stat
         change={failed > 0 ? `${whole(failed)} failed` : "None failed"}
-        label="Runs (last 7 days)"
+        label="Finished runs (7 days)"
         value={whole(done + failed)}
         variant={failed > 0 ? "destructive" : "default"}
       />
@@ -626,6 +627,7 @@ const Charts = ({
   runDays: 7 | 30;
 }) => {
   // A direct link from Home can arrive before the activity summary does.
+  const navigate = overviewRoute.useNavigate();
   const charts = useRef<HTMLDivElement>(null);
   const hash = useLocation({ select: (location) => location.hash });
   useEffect(() => {
@@ -665,7 +667,22 @@ const Charts = ({
     <div ref={charts} {...stylex.props(styles.charts)}>
       <Part aria-labelledby="runs">
         <SectionHeader
-          description={`Last ${runDays} days · ${whole(done)} completed, ${whole(failed)} failed`}
+          actions={
+            <RunPeriod
+              days={runDays}
+              onChange={(days) => {
+                void navigate({
+                  to: ".",
+                  search: days === 7 ? { runDays: 7 } : {},
+                  hash: "runs",
+                  replace: true,
+                  resetScroll: false,
+                  hashScrollIntoView: false,
+                });
+              }}
+            />
+          }
+          description={`Last ${runDays} days · ${whole(done)} completed, ${whole(failed)} failed. Grouped by start date.`}
           id="runs"
           size="sm"
           title="Runs per day"
@@ -730,10 +747,12 @@ const Charts = ({
 };
 
 /** Its charts, once the frame's summaries are in: only while it shares how it is used. */
-const UseCharts = ({ runDays }: { runDays: 7 | 30 }) => {
+const UseCharts = ({ runDays, live }: { runDays: 7 | 30; live: boolean }) => {
   const { admin } = useOrganization();
   const used = useUse(admin.client.id);
-  return "activity" in used ? (
+  return "activity" in used &&
+    (live ||
+      used.activity.runs.some(({ done, failed }) => done + failed > 0)) ? (
     <Charts activity={used.activity} runDays={runDays} />
   ) : null;
 };
@@ -1251,11 +1270,11 @@ export const Overview = ({
       {standing === "live" ? (
         <Suspense fallback={<LoadingLines lines={4} />}>
           <LiveFigures aiStatus={aiStatus} />
-          <UseCharts runDays={runDays} />
         </Suspense>
       ) : (
         <OnboardingFigures aiStatus={aiStatus} />
       )}
+      <UseCharts runDays={runDays} live={standing === "live"} />
       <Account />
       <Recent setup={setup} />
       <Sections aiStatus={aiStatus} />

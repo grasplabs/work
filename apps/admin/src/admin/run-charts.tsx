@@ -7,6 +7,10 @@ import {
   ChartYAxis,
 } from "@grasp-os/ui/components/chart";
 import { Text } from "@grasp-os/ui/components/text";
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@grasp-os/ui/components/toggle-group";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
@@ -22,6 +26,28 @@ const styles = stylex.create({
     minWidth: 0,
   },
 });
+
+/** Both views use the same two windows within the 30 days reported. */
+export const RunPeriod = ({
+  days,
+  onChange,
+}: {
+  days: 7 | 30;
+  onChange: (days: 7 | 30) => void;
+}) => (
+  <ToggleGroup
+    aria-label="Period"
+    value={[String(days)]}
+    onValueChange={([next]) => {
+      if (next === "7" || next === "30") {
+        onChange(next === "7" ? 7 : 30);
+      }
+    }}
+  >
+    <ToggleGroupItem value="7">7 days</ToggleGroupItem>
+    <ToggleGroupItem value="30">30 days</ToggleGroupItem>
+  </ToggleGroup>
+);
 
 export const countTick = (value: string | number): string =>
   Number.isInteger(Number(value)) ? whole(Number(value)) : "";

@@ -73,15 +73,22 @@ const agreementWords: Record<keyof Agreed, string> = {
   council: "Works council",
 };
 
-/** Examples from apps/core/src/platform-ai.ts, not a per-tenant contract or a live provider lookup. */
-const others = [
-  { name: "Anthropic", what: "AI model for chat, drafting, and analysis." },
+/**
+ * Examples only. Chat options come from shared/ai-providers.ts (graspAi),
+ * voice and mapping from core/src/platform-ai.ts. Hosting and billing
+ * use Cloudflare and Stripe respectively. No tenant-specific list is loaded.
+ */
+const providerExamples = [
+  { name: "Anthropic", what: "Chat, drafting, and analysis when selected." },
   {
     name: "ElevenLabs",
     what: "Live interviews with Stephen and voice synthesis.",
   },
   { name: "Mistral", what: "Live transcription." },
-  { name: "OpenAI", what: "Audio transcription and opportunity mapping." },
+  {
+    name: "OpenAI",
+    what: "Chat when selected, audio transcription, and opportunity mapping.",
+  },
   { name: "Cloudflare", what: "Hosting and runtime infrastructure." },
   { name: "Stripe", what: "Invoices and payments." },
 ] as const;
@@ -178,16 +185,17 @@ const Agreements = ({
           })}
         </ItemGroup>
         <Collapsible fitContent>
-          <CollapsibleTrigger>Subprocessors by feature</CollapsibleTrigger>
+          <CollapsibleTrigger>Provider examples by feature</CollapsibleTrigger>
           <CollapsibleContent asChild>
             <div {...stylex.props(styles.part)}>
               <p>
-                These are examples across Grasp. Check the organization’s signed
-                data processing agreement for the list that applies.
+                Providers depend on enabled features and model settings. Check
+                the organization’s signed data processing agreement for the list
+                that applies.
               </p>
               <KeyValueList
                 divided
-                items={others.map((other) => ({
+                items={providerExamples.map((other) => ({
                   id: other.name,
                   label: other.name,
                   value: other.what,

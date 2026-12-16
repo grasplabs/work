@@ -360,11 +360,14 @@ describe("an organization's page", () => {
     });
     const page = main();
     const agreed = partOf(container, "Pre-interview agreements");
-    await press("Subprocessors by feature");
+    await press("Provider examples by feature");
     expect(agreed?.textContent).toContain(
       "ElevenLabsLive interviews with Stephen and voice synthesis."
     );
     expect(agreed?.textContent).toContain("MistralLive transcription.");
+    expect(agreed?.textContent).toContain(
+      "OpenAIChat when selected, audio transcription, and opportunity mapping."
+    );
     expect(agreed?.textContent).toContain("signed data processing agreement");
     const agreementOf = (name: string): string =>
       [...(agreed?.querySelectorAll("li") ?? [])].find((item) =>
@@ -396,7 +399,7 @@ describe("an organization's page", () => {
         ),
         assessment: agreementOf("Risk assessment").includes("Not signed"),
         council: agreementOf("Works council").includes("Pending"),
-        others: agreed?.textContent?.includes("Subprocessors by feature"),
+        others: agreed?.textContent?.includes("Provider examples by feature"),
       },
     }).toStrictEqual({
       toCome: false,
@@ -515,7 +518,7 @@ describe("an organization's overview", () => {
     expect({
       many: [
         "Active people last week6of 0 members, +2 vs prior week",
-        "Runs (last 7 days)142 failed",
+        "Finished runs (7 days)142 failed",
         "Live workflows31 agent active",
       ].map((words) => manyFigures.includes(words)),
       few: figuresOf(few.container).includes(

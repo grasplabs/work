@@ -237,7 +237,7 @@ const Use = ({ row }: { row: Row }) => {
     <span {...stylex.props(styles.cell)}>
       <span>
         {done + failed === 0
-          ? "No runs"
+          ? "No finished runs"
           : `${done + failed} ${plural(done + failed, "run", "runs")}`}
         {failed > 0 ? (
           <span {...stylex.props(styles.failed)}>{`, ${failed} failed`}</span>
@@ -257,7 +257,7 @@ const usageWords = (row: Row): string => {
   const { done, failed } = row.week;
   const runs =
     done + failed === 0
-      ? "No runs"
+      ? "No finished runs"
       : `${done + failed} ${plural(done + failed, "run", "runs")}${failed === 0 ? "" : `, ${failed} failed`}`;
   return `${runs} · ${peopleLine(activity)}`;
 };
@@ -483,7 +483,7 @@ export const Directory = ({
         id="home-organizations"
         size="sm"
         title="Organizations"
-        description="Runs include failures. AI spend covers all Grasp keys this month in USD. Only organization requests count toward the limit."
+        description="Runs count completed and failed workflows by start date. AI spend covers all Grasp keys this month in USD. Only organization requests count toward the limit."
         variant="group"
       />
       <div {...stylex.props(styles.controls)}>

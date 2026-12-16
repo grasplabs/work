@@ -4,7 +4,7 @@ import type { Dispatch, ReactNode } from "react";
 import type { Sort, View } from "./home-rows.tsx";
 
 interface Filters {
-  home: { query: string; view: View; sort: Sort; period: "7" | "30" };
+  home: { query: string; view: View; sort: Sort; period: 7 | 30 };
   inbox: { query: string; area: string; order: string };
 }
 
@@ -30,7 +30,7 @@ const ListsContext = createContext<Lists | null>(null);
  */
 export const ListFilters = ({ children }: { children: ReactNode }) => {
   const lists = useReducer(updateFilters, {
-    home: { query: "", view: "all", sort: "pressing", period: "30" },
+    home: { query: "", view: "all", sort: "pressing", period: 30 },
     inbox: { query: "", area: "all", order: "number" },
   });
   return <ListsContext value={lists}>{children}</ListsContext>;

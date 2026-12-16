@@ -126,7 +126,7 @@ describe("an organization's interviews", () => {
         ]),
         setup: missingIn(setup.html, [
           "How Stephen is set up here",
-          "The workspace hasn’t reported any names yet.",
+          "No interview languages reported yet.",
           "What he knows before he says hello",
         ]),
       },

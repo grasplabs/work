@@ -724,7 +724,7 @@ export const OrgLog = ({
                 setQuery(typed);
                 startOver();
               }}
-              placeholder="Search by name, team, or keyword"
+              placeholder="Name, team, or keyword"
               type="search"
               value={query}
             />

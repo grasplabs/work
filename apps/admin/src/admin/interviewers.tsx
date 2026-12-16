@@ -265,7 +265,7 @@ export const InterviewersSetup = ({
                 label: "Languages he interviews in",
                 value: held(
                   setup.languages.map(languageOf),
-                  "The workspace hasn’t reported any names yet.",
+                  "No interview languages reported yet.",
                   true
                 ),
               },

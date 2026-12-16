@@ -36,10 +36,6 @@ import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
 import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
 import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@grasp-os/ui/components/toggle-group";
-import {
   CircleCheckIcon,
   Icon,
   InboxIcon,
@@ -68,7 +64,7 @@ import type { Row, Spend, SpendRead } from "./home-rows.tsx";
 import { useListFilters } from "./list-filters.tsx";
 import { needsCoverage, needCount } from "./needs.ts";
 import { nearLimit } from "./platform-spend-sums.ts";
-import { RunCharts } from "./run-charts.tsx";
+import { RunCharts, RunPeriod } from "./run-charts.tsx";
 import { sectionTo } from "./sections.ts";
 import { phaseOf, phases, standingWords } from "./standing.ts";
 import type { Phase } from "./standing.ts";
@@ -115,13 +111,6 @@ const needsShown = 6;
 /** At most this many organizations under where runs failed most. */
 const failingShown = 3;
 
-/** The periods the runs can be seen over, in days: the summary holds 30. */
-const periods = ["7", "30"] as const;
-type Period = (typeof periods)[number];
-
-const isPeriod = (value: unknown): value is Period =>
-  periods.some((period) => period === value);
-
 const organizationCount = (count: number): string =>
   `${count} ${plural(count, "organization", "organizations")}`;
 
@@ -137,11 +126,11 @@ const Blocked = ({ rows }: { rows: readonly Row[] }) => {
   return (
     <Alert live="off" variant="destructive">
       <AlertTitle>
-        {`Platform issues at ${organizationCount(blocked.length)}`}
+        {`Workspace issues at ${organizationCount(blocked.length)}`}
       </AlertTitle>
       <AlertDescription>
         <ul
-          aria-label="Organizations with platform issues"
+          aria-label="Organizations with workspace issues"
           {...stylex.props(styles.blocked)}
         >
           {blocked.map((row) => (
@@ -429,10 +418,10 @@ const runsLine = ({
   }
   const counted = `Based on ${sharing} of ${organizationCount(total)} sharing run data.`;
   if (done + failed === 0) {
-    return `No workflow runs in the last ${days} days. ${counted}`;
+    return `No completed or failed runs started in the last ${days} days. ${counted}`;
   }
   const share = Math.round((failed / (done + failed)) * 1000) / 10;
-  return `${whole(done)} completed, ${whole(failed)} failed (${share}%) in the last ${days} days. ${counted}`;
+  return `${whole(done)} completed, ${whole(failed)} failed (${share}% of finished runs). Grouped by start date in the last ${days} days. ${counted}`;
 };
 
 /** The organizations whose runs failed most over the period, each opening its page. */
@@ -467,18 +456,16 @@ const Failing = ({ rows, days }: { rows: readonly Row[]; days: number }) => {
         {failing.map(({ row, done, failed }) => (
           <Item asChild key={row.id} size="sm">
             <Link
-              hash={row.standing === "live" ? "runs" : undefined}
+              hash="runs"
               hashScrollIntoView={false}
-              search={
-                row.standing === "live" && days === 7 ? { runDays: 7 } : {}
-              }
+              search={days === 7 ? { runDays: 7 } : {}}
               params={{ clientId: row.id }}
               to="/organizations/$clientId"
             >
               <ItemContent>
                 <ItemTitle>{row.name}</ItemTitle>
                 <ItemDescription>
-                  {`${whole(failed)} of ${whole(done + failed)} ${plural(done + failed, "run", "runs")} failed`}
+                  {`${whole(failed)} of ${whole(done + failed)} ${plural(done + failed, "finished run", "finished runs")} failed`}
                 </ItemDescription>
               </ItemContent>
             </Link>
@@ -494,7 +481,7 @@ const Runs = ({ rows }: { rows: readonly Row[] }) => {
     filters: { period },
     change,
   } = useListFilters("home");
-  const days = Number(period);
+  const days = period;
   const data = runsByDay(rows, days);
   const sharing = rows.filter(
     ({ summary }) =>
@@ -507,22 +494,12 @@ const Runs = ({ rows }: { rows: readonly Row[] }) => {
       <SectionHeader
         actions={
           sharing === 0 ? null : (
-            <ToggleGroup
-              aria-label="Period"
-              onValueChange={(value) => {
-                const [next] = value;
-                if (isPeriod(next)) {
-                  change({ period: next });
-                }
+            <RunPeriod
+              days={days}
+              onChange={(next) => {
+                change({ period: next });
               }}
-              value={[period]}
-            >
-              {periods.map((each) => (
-                <ToggleGroupItem key={each} value={each}>
-                  {`${each} days`}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
+            />
           )
         }
         description={runsLine({

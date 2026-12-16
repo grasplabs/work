@@ -720,7 +720,7 @@ export const InterviewPeople = ({
               onChange={(event) => {
                 setQuery(event.target.value);
               }}
-              placeholder="Search by name or team"
+              placeholder="Name or team"
               type="search"
               value={query}
             />

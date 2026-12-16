@@ -540,7 +540,7 @@ describe("Home", () => {
         "Interviews",
         "Day 4 of 14",
         "30% known · 80% target",
-        "No runs",
+        "No finished runs",
         "1–4 active last week",
       ].map((text) => rowOf("talking").includes(text)),
       down: ["Unreachable", "Workspace unavailable", "Unavailable"].map(
@@ -1032,11 +1032,11 @@ describe("Home's priorities and directory", () => {
     });
     const main = container.querySelector("main");
     const alert = main?.querySelector(
-      '[aria-label="Organizations with platform issues"]'
+      '[aria-label="Organizations with workspace issues"]'
     );
 
     expect({
-      title: main?.textContent?.includes("Platform issues at 3 organizations"),
+      title: main?.textContent?.includes("Workspace issues at 3 organizations"),
       links: [...(alert?.querySelectorAll("a") ?? [])].map((link) => [
         link.textContent,
         link.getAttribute("href"),
@@ -1044,7 +1044,7 @@ describe("Home's priorities and directory", () => {
       // Before the figures, in the order the page is read.
       order: [
         ...(main?.querySelectorAll(
-          '[aria-label="Organizations with platform issues"], [aria-label="Organization summary"]'
+          '[aria-label="Organizations with workspace issues"], [aria-label="Organization summary"]'
         ) ?? []),
       ].map((part) => part.getAttribute("aria-label")),
     }).toStrictEqual({
@@ -1054,7 +1054,7 @@ describe("Home's priorities and directory", () => {
         ["Failed Co: Last deploy failed", "/organizations/failed/setup"],
         ["Stuck Co: Setup needs attention", "/organizations/stuck/setup"],
       ],
-      order: ["Organizations with platform issues", "Organization summary"],
+      order: ["Organizations with workspace issues", "Organization summary"],
     });
   });
 
@@ -1157,7 +1157,7 @@ describe("Home's priorities and directory", () => {
     // Pressed again, the filter goes back to every organization.
     await press(buttonOf(container, "Live 2"));
     const all = tableNames(container);
-    await choose(container, "Order", "Most runs (7 days)");
+    await choose(container, "Order", "Most finished runs (7 days)");
     const byRuns = tableNames(container);
     await choose(container, "Order", "Most failed runs (7 days)");
     const byFailed = tableNames(container);
@@ -1167,7 +1167,7 @@ describe("Home's priorities and directory", () => {
       offered: [
         "All 4",
         "Needs attention 1",
-        "Platform issues 1",
+        "Workspace issues 1",
         "Onboarding 1",
         "Live 2",
         "Unavailable 1",
@@ -1182,6 +1182,24 @@ describe("Home's priorities and directory", () => {
       byRuns: ["Busy Co", "Live Co", "Talking Co", "Down Co"],
       byFailed: ["Live Co", "Busy Co", "Talking Co", "Down Co"],
     });
+  });
+
+  it("does not mistake missing outcomes for no workflow starts", async () => {
+    const acme = row("acme");
+    const { container } = await openAdmin("/", {
+      fetchClientGrid: [acme],
+      fetchClientSummaries: [
+        summaryWith(
+          acme,
+          { stage: "open", open: true, openedAt: daysAgo(2) },
+          { activity: used({}) }
+        ),
+      ],
+      fetchPlatformSpend: null,
+    });
+    expect(
+      container.querySelector('[aria-labelledby="home-runs"]')?.textContent
+    ).toContain("No completed or failed runs started in the last 30 days.");
   });
 
   it("shows workflow runs over the last 30 or 7 days, out of the organizations that share them, and where most failed", async () => {
@@ -1220,7 +1238,7 @@ describe("Home's priorities and directory", () => {
       ]);
     const thirty = {
       line: part()?.textContent?.includes(
-        "35 completed, 7 failed (16.7%) in the last 30 days. Based on 2 of 3 organizations sharing run data."
+        "35 completed, 7 failed (16.7% of finished runs). Grouped by start date in the last 30 days. Based on 2 of 3 organizations sharing run data."
       ),
       failing: failing(),
     };
@@ -1230,7 +1248,7 @@ describe("Home's priorities and directory", () => {
       thirty,
       seven: {
         line: part()?.textContent?.includes(
-          "15 completed, 3 failed (16.7%) in the last 7 days."
+          "15 completed, 3 failed (16.7% of finished runs). Grouped by start date in the last 7 days."
         ),
         failing: failing(),
       },
@@ -1238,16 +1256,19 @@ describe("Home's priorities and directory", () => {
       thirty: {
         line: true,
         failing: [
-          ["Acme: 6 of 36 runs failed", "/organizations/acme#runs"],
-          ["Globex: 1 of 6 runs failed", "/organizations/globex#runs"],
+          ["Acme: 6 of 36 finished runs failed", "/organizations/acme#runs"],
+          ["Globex: 1 of 6 finished runs failed", "/organizations/globex#runs"],
         ],
       },
       seven: {
         line: true,
         failing: [
-          ["Acme: 2 of 12 runs failed", "/organizations/acme?runDays=7#runs"],
           [
-            "Globex: 1 of 6 runs failed",
+            "Acme: 2 of 12 finished runs failed",
+            "/organizations/acme?runDays=7#runs",
+          ],
+          [
+            "Globex: 1 of 6 finished runs failed",
             "/organizations/globex?runDays=7#runs",
           ],
         ],

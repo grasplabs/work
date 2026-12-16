@@ -73,7 +73,13 @@ const UpToDateFigure = ({
 }) => {
   const following = channels.reduce((sum, each) => sum + each.following, 0);
   const upToDate = channels.reduce((sum, each) => sum + each.upToDate, 0);
-  const failed = channels.some((each) => each.halted);
+  const failed = channels.some(
+    (each) =>
+      each.halted ||
+      each.clients.some(
+        (client) => client.pinnedReleaseId === null && client.state === "failed"
+      )
+  );
   return (
     <Stat
       change={

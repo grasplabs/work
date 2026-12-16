@@ -186,7 +186,7 @@ export type View = (typeof views)[number];
 export const viewWords: Readonly<Record<View, string>> = {
   all: "All",
   needs: "Needs attention",
-  blocked: "Platform issues",
+  blocked: "Workspace issues",
   at_risk: "At risk",
   onboarding: "Onboarding",
   live: "Live",
@@ -241,7 +241,7 @@ export type Sort = (typeof sorts)[number];
 export const sortWords: Readonly<Record<Sort, string>> = {
   pressing: "Most urgent first",
   name: "Name, A to Z",
-  runs: "Most runs (7 days)",
+  runs: "Most finished runs (7 days)",
   failed: "Most failed runs (7 days)",
 };
 
