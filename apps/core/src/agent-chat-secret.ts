@@ -1,6 +1,10 @@
 import { defineTool } from "@earendil-works/pi-durable";
 import { obj, str, unsafe } from "@earendil-works/pi-schema";
-import { chatSecretInputSchema } from "@grasp-os/shared/chat";
+import { agentErrors } from "@grasp-os/shared/agent";
+import {
+  chatSecretInputSchema,
+  chatSecretRequestSchema,
+} from "@grasp-os/shared/chat";
 import type { ChatSecretInput } from "@grasp-os/shared/chat";
 import { canConnect, connectionErrors } from "@grasp-os/shared/connect";
 import { z } from "zod";
@@ -39,7 +43,11 @@ const destination = async (env: Env, userId: string, target: string) => {
 };
 
 const { $schema: _dialect, ...schema } = z.toJSONSchema(chatSecretInputSchema);
-export const requestSecret = (env: Env, scope: Omit<AgentScope, "runId">) =>
+export const requestSecret = (
+  env: Env,
+  scope: Omit<AgentScope, "runId">,
+  canRequest: (callId: string) => boolean
+) =>
   defineTool({
     name: "requestSecret",
     callers: ["model"],
@@ -47,7 +55,13 @@ export const requestSecret = (env: Env, scope: Omit<AgentScope, "runId">) =>
     description:
       "Only when the person asks to connect an app, ask for credentials privately. Use its exact catalog ID as target. For an API key use one secret field named key. For a catalog login use its exact fields, all secret except the account. Never request credentials in chat text or askQuestions. Call alone and wait. On saved, call connectWithKey with the returned secretRef, this request's callId and target. On declined, stop.",
     parameters: unsafe<ChatSecretInput>(schema),
-    execute: async (input) => {
+    execute: async (input, { callId }) => {
+      if (
+        !chatSecretRequestSchema.shape.callId.safeParse(callId).success ||
+        !canRequest(callId)
+      ) {
+        throw agentErrors.create("agent.secret_not_found");
+      }
       const { target, fields } = chatSecretInputSchema.parse(input);
       const { entry } = await destination(env, scope.personId, target);
       const names = entry.login?.fields ?? ["key"];

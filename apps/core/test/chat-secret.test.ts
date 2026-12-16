@@ -19,6 +19,8 @@ import { followedChat, openedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
+  auditedDuring,
+  staffPerson,
   signedInApi,
   outcome,
   signedIn,
@@ -152,6 +154,33 @@ describe("private credential requests", () => {
     });
   }, 60_000);
 
+  it("keeps a staff member's saved credential out of the audit trail", async () => {
+    const session = await signedIn(idp, "grasp-staff", staffPerson());
+    const { core } = await openRpc(session);
+    const api = core.authenticate();
+    const person = await api.whoami();
+    expect(person.staff).toBeTruthy();
+    const { id, callId, idle } = await setup({
+      api,
+      userId: person.userId,
+      session,
+    });
+    const key = `sk_${crypto.randomUUID()}`;
+    const events = await auditedDuring(
+      async () => {
+        await api.chats.submitSecret(id, callId, request.target, { key });
+        await idle();
+      },
+      { staffAccesses: true }
+    );
+    const views = events.filter(
+      ({ detail }) => detail.surface === "chats.submitSecret"
+    );
+    expect(views.map(({ detail }) => detail.ids)).toStrictEqual([0]);
+    const outbox = await env.DB.prepare("SELECT * FROM audit_outbox").all();
+    expect(JSON.stringify([events, outbox])).not.toContain(key);
+  }, 60_000);
+
   it("refuses a stale card and a reused model call ID across destinations", async () => {
     const owner = await signedInApi(idp, "admin");
     const first = toolStep("requestSecret", request);
@@ -192,6 +221,14 @@ describe("private credential requests", () => {
       owner.api.chats.declineSecret(id, callId, target)
     );
     await chat.ask("Connect the other sample");
+    const transcript = await transcriptIn(object);
+    expect(
+      transcript.flatMap((message) =>
+        message.role === "toolResult" && message.toolCallId === callId
+          ? [message.isError]
+          : []
+      )
+    ).toStrictEqual([false, true]);
     const stale = await outcome(
       owner.api.chats.submitSecret(id, callId, request.target, { key: canary })
     );

@@ -4196,6 +4196,8 @@ export class ChatHarness {
         context: contextOf(request, history, this.#host.kv),
         assets: env.ASSETS,
         history,
+        canRequestSecret: (callId) =>
+          this.#host.transcript.canRequestSecret(callId),
         // Only where the answer reaches the person alone, in a turn they
         // started (`personal`, workspace.ts `answersAlone`): their own chat
         // in Grasp's app, or their direct message on a chat app (GRA-1920),

@@ -130,6 +130,7 @@ export interface ChatAgent {
    * which `editFile` may change.
    */
   history: readonly Message[];
+  canRequestSecret: (callId: string) => boolean;
   /** The tool that shows the turn's thinking in the brain (agent-thinking.ts), if it may. */
   thinking?: ToolRegistration;
   /**
@@ -1179,7 +1180,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     ...(agent.context.channel === undefined && !planning
       ? [
           proposeConnectAppTool(env, scope),
-          requestSecret(env, scope),
+          requestSecret(env, scope, agent.canRequestSecret),
           connectChatSecret(env, scope),
         ]
       : []),

@@ -849,12 +849,19 @@ export class ChatTranscript {
       message.toolCallId.length <= 512 &&
       this.#kv.get(callKey(message.toolCallId)) === true
     ) {
+      this.#kv.put(callKey(message.toolCallId), false);
       const key = secretPrefix + message.toolCallId;
       this.#kv.put(key, {
         ...cardRecord.parse(this.#kv.get(key)),
         accepted: !message.isError,
       });
     }
+  }
+
+  // Tool execution may precede the assistant message's commit. Only an
+  // unseen ID or the first request still awaiting its result can pause chat.
+  canRequestSecret(callId: string): boolean {
+    return this.#kv.get(callKey(callId)) !== false;
   }
 
   secretMessageId(callId: string): number | undefined {
