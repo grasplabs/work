@@ -130,7 +130,11 @@ export const useNextCall = () => {
       current = false;
     };
   }, [check, waiting]);
-  if (research?.voiceLimitReached === true || available === false) {
+  if (
+    research?.voiceLimitReached === true ||
+    research?.recordingFull === true ||
+    available === false
+  ) {
     return "ended";
   }
   if (available === "failed") {

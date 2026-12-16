@@ -1124,12 +1124,24 @@ const tookPartUntilStopped = (research: Research | null): boolean =>
  */
 const useHeldForRecording = (
   pendingHold: ReturnType<typeof recordingHold>,
+  stopped: boolean,
   deleting: boolean,
   progress: InterviewProgress,
   inTalkUnheld: boolean
 ): { held: ReactNode; talking: boolean } => {
-  const recording = useResearch()?.recording;
-  const hold = deleting || progress.person === "completed" ? null : pendingHold;
+  const research = useResearch();
+  const recording = research?.recording;
+  // A full store on return can still hold every clip. Allow finishing the
+  // paused addition without another call. A rejected upload stays blocked.
+  const finishOnly =
+    stopped &&
+    progress.adding &&
+    pendingHold === "full" &&
+    research?.recordingFull === true;
+  const hold =
+    finishOnly || deleting || progress.person === "completed"
+      ? null
+      : pendingHold;
   useEffect(() => {
     if (hold !== null && inTalkUnheld) {
       pauseNow();
@@ -1311,6 +1323,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   const tookPart = tookPartUntilStopped(research);
   const { held, talking } = useHeldForRecording(
     hold,
+    stopped,
     deleted !== "no",
     progress,
     inTalkNow(

@@ -1183,35 +1183,39 @@ describe("research that needs recording", () => {
     }
   );
 
-  it("can finish an addition paused during the last allowed voice start", async () => {
-    const { api, asked } = fakeInterview({
-      open: async () =>
-        await Promise.resolve({
-          ...underWay,
-          progress: {
-            ...underWay.progress,
-            adding: true,
-            person: "incomplete" as const,
-          },
-        }),
-      save: async () => await Promise.resolve({ saved: true, version: 2 }),
-    });
-    await render(api, {
-      participating: true,
-      results: "Saved results",
-      canResume: async () => await Promise.resolve(false),
-      recording: {
-        host: recordingHost(),
-        consent: true,
-        required: true,
-        recorded: true,
-      },
-    });
-    expect(document.body.textContent).not.toContain("Continue");
-    await press("I’m done");
-    expect(document.body.textContent).toContain("Saved results");
-    expect(asked.some(({ method }) => method === "openVoice")).toBeFalsy();
-  });
+  it.each([false, true])(
+    "can finish a paused addition at the last start or clip (full: %s)",
+    async (full) => {
+      const { api, asked } = fakeInterview({
+        open: async () =>
+          await Promise.resolve({
+            ...underWay,
+            progress: {
+              ...underWay.progress,
+              adding: true,
+              person: "incomplete" as const,
+            },
+          }),
+        save: async () => await Promise.resolve({ saved: true, version: 2 }),
+      });
+      await render(api, {
+        participating: true,
+        results: "Saved results",
+        canResume: async () => await Promise.resolve(false),
+        recording: {
+          host: recordingHost(),
+          consent: true,
+          required: true,
+          full,
+          recorded: true,
+        },
+      });
+      expect(document.body.textContent).not.toContain("Continue");
+      await press("I’m done");
+      expect(document.body.textContent).toContain("Saved results");
+      expect(asked.some(({ method }) => method === "openVoice")).toBeFalsy();
+    }
+  );
 
   it("restores results if a paused addition loses the last call to another tab", async () => {
     noNetwork();

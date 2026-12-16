@@ -162,10 +162,7 @@ const AddToInterview = ({ onAdd }: { onAdd: () => void }) => {
     "idle"
   );
   const next = useNextCall();
-  if (next !== "ready") {
-    return null;
-  }
-  if (hold !== null) {
+  if (hold !== null || next !== "ready") {
     return hold === "full" ? (
       <Text color="muted">{t`Recording limit reached`}</Text>
     ) : null;
