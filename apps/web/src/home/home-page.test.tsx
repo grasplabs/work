@@ -732,8 +732,8 @@ describe("Home", () => {
       rows: [
         ["Notion", "Search and update pages, wikis, and databases"],
         ["Linear", "Track issues, cycles, and team projects"],
-        ["ClickUp"],
-        ["Basecamp"],
+        ["ClickUp", "Manage tasks, docs, and time tracking"],
+        ["Basecamp", "Catch up on projects and add to-dos"],
       ],
       more: "All connectors",
     });
