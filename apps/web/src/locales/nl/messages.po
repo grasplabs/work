@@ -2730,11 +2730,6 @@ msgstr "Adres toevoegen"
 msgid "Add an address"
 msgstr "Adres toevoegen"
 
-#: src/routes/_shell.connectors.index.tsx
-msgctxt "apps that can still be connected"
-msgid "Add an app"
-msgstr "App toevoegen"
-
 #: src/apps/indexes-view.tsx
 msgid "Add an index"
 msgstr "Index toevoegen"
@@ -5835,7 +5830,7 @@ msgstr "Gekozen"
 #. What Grasp may do with an app's tools is chosen on each of its connections, and isn't shown here.
 #: src/connections/app/words.ts
 msgid "Chosen for each connection"
-msgstr "Per verbinding gekozen"
+msgstr "Per koppeling gekozen"
 
 #: src/settings/stephen-audience.tsx
 msgid "Chosen teams"
@@ -6455,7 +6450,7 @@ msgstr "Verbindingsverzoeken"
 
 #: src/connections/connection-tools.tsx
 msgid "Connection shown"
-msgstr "Getoonde verbinding"
+msgstr "Getoonde koppeling"
 
 #: src/workflows/trigger-description.ts
 msgid "Connection trigger"
@@ -9074,7 +9069,7 @@ msgstr "Alles staat uit tot je het aanzet."
 
 #: src/connections/connection-audience.tsx
 msgid "Everything the Brain kept from it is erased for good, and nobody may use it from now on. This can't be undone. To open it again, choose who may use it once the erasure is done."
-msgstr "Alles wat het Brain ervan heeft bewaard, wordt voorgoed gewist, en vanaf nu mag niemand de verbinding gebruiken. Dit kan niet ongedaan worden gemaakt. Wil je hem weer openstellen, kies dan na het wissen wie hem mag gebruiken."
+msgstr "Alles wat het Brain ervan heeft bewaard, wordt voorgoed gewist, en vanaf nu mag niemand de koppeling gebruiken. Dit kan niet ongedaan worden gemaakt. Wil je die weer openstellen, kies dan na het wissen wie die mag gebruiken."
 
 #: src/connections/connection-list.tsx
 msgid "Everything the Brain kept from it is erased for good."
@@ -9681,7 +9676,7 @@ msgstr "Voor elk item"
 
 #: src/connections/connection-tools.tsx
 msgid "For every connection, a person's own too"
-msgstr "Voor elke verbinding, ook iemands eigen verbinding"
+msgstr "Voor elke koppeling, ook iemands eigen koppeling"
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "For everyone in the company"
@@ -12103,7 +12098,7 @@ msgstr "De details kunnen nu niet getoond worden, dus je kunt het alleen weigere
 
 #: src/connections/connector-form.tsx
 msgid "Its host and port are the one address Grasp reaches inside your network, and plain HTTP is allowed there. An IP address is safer than a name, which trusts your company's own DNS. It signs in with a key in a header, and only admins connect it, as a shared connection."
-msgstr "De host en poort zijn het ene adres dat Grasp binnen je netwerk bereikt, en gewone HTTP is daar toegestaan. Een IP-adres is veiliger dan een naam, die op de eigen DNS van je bedrijf vertrouwt. Hij logt in met een sleutel in een header, en alleen beheerders koppelen hem, als gedeelde verbinding."
+msgstr "De host en poort zijn het ene adres dat Grasp binnen je netwerk bereikt, en gewone HTTP is daar toegestaan. Een IP-adres is veiliger dan een naam, die op de eigen DNS van je bedrijf vertrouwt. Hij logt in met een sleutel in een header, en alleen beheerders koppelen hem, als gedeelde koppeling."
 
 #: src/connections/request-app-dialog.tsx
 msgid "Its link"
@@ -14273,7 +14268,7 @@ msgstr "Niemand met die naam"
 
 #: src/connections/connection-tools.tsx
 msgid "No one can use this connection in chats yet: it's open to nobody. Choose who may use it below, under Who may use this connection."
-msgstr "Nog niemand kan deze verbinding in chats gebruiken: ze staat voor niemand open. Kies hieronder, bij Wie deze verbinding mag gebruiken, wie haar mag gebruiken."
+msgstr "Nog niemand kan deze koppeling in chats gebruiken: ze staat voor niemand open. Kies hieronder, bij Wie deze koppeling mag gebruiken, wie haar mag gebruiken."
 
 #: src/apps/apps-overview.tsx
 msgid "No one has shared an app with you yet."
@@ -16098,8 +16093,8 @@ msgid "Outlook & calendar"
 msgstr "Outlook en agenda"
 
 #: src/connections/descriptions.ts
-msgid "Outlook email, calendar, and OneDrive files"
-msgstr "Outlook-e-mail, agenda en OneDrive-bestanden"
+msgid "Outlook email and calendar, OneDrive and SharePoint files"
+msgstr "Outlook-mail en -agenda, OneDrive- en SharePoint-bestanden"
 
 #: src/apps/resource-bindings.tsx
 msgid "Output"
@@ -16506,6 +16501,10 @@ msgstr "Persoonlijk — werkt alleen voor jou"
 msgid "Personal agents"
 msgstr "Persoonlijke agents"
 
+#: src/connections/connector-information.tsx
+msgid "Personal and company-wide"
+msgstr "Persoonlijk en voor het hele bedrijf"
+
 #: src/apps/resource-bindings.tsx
 msgid "Personal connection — works only for you."
 msgstr "Persoonlijke verbinding — werkt alleen voor jou."
@@ -16525,6 +16524,10 @@ msgstr "Persoonlijke Kennis en herinneringen"
 #: src/connections/connector-information.tsx
 msgid "Personal or company-wide"
 msgstr "Persoonlijk of voor het hele bedrijf"
+
+#: src/connections/connector-information.tsx
+msgid "Personal, connected by you"
+msgstr "Persoonlijk, gekoppeld door jou"
 
 #: src/apps/preview-controls.tsx
 msgid "Phone"
@@ -17358,17 +17361,17 @@ msgstr "Lezen"
 #: src/connections/app/words.ts
 msgctxt "what Grasp may do"
 msgid "Reads & asks"
-msgstr "Leest & vraagt"
+msgstr "Lezen & vragen"
 
 #. A service whose reads and changes are allowed, but for {count} of its tools turned off.
 #: src/connections/app/words.ts
 msgid "Reads & asks · {count} off"
-msgstr "Leest & vraagt · {count} uit"
+msgstr "Lezen & vragen · {count} uit"
 
 #. A service whose reads and changes are allowed but for the tools in {actions}, a list of their names.
 #: src/connections/app/words.ts
 msgid "Reads & asks · except {actions}"
-msgstr "Leest & vraagt · behalve {actions}"
+msgstr "Lezen & vragen · behalve {actions}"
 
 #: src/workflows/step-inspector.tsx
 msgid "Reads info from"
@@ -17385,17 +17388,17 @@ msgstr "Leest zelfstandig, wijzigt nooit iets"
 #: src/connections/app/words.ts
 msgctxt "what Grasp may do"
 msgid "Reads only"
-msgstr "Leest alleen"
+msgstr "Alleen lezen"
 
 #. A service whose reads alone are allowed, but for {count} of them turned off.
 #: src/connections/app/words.ts
 msgid "Reads only · {count} off"
-msgstr "Leest alleen · {count} uit"
+msgstr "Alleen lezen · {count} uit"
 
 #. A service whose reads alone are allowed but for the tools in {actions}, a list of their names.
 #: src/connections/app/words.ts
 msgid "Reads only · except {actions}"
-msgstr "Leest alleen · behalve {actions}"
+msgstr "Alleen lezen · behalve {actions}"
 
 #: src/connections/connector-information.tsx
 msgid "Reads only, and they run on their own"
@@ -19076,6 +19079,11 @@ msgstr "Mensen, teams en rollen zoeken"
 #: src/settings/add-connection/words.ts
 msgid "Search providers"
 msgstr "Aanbieders zoeken"
+
+#: src/routes/_shell.connectors.index.tsx
+msgctxt "apps a search found that can still be connected"
+msgid "Search results"
+msgstr "Zoekresultaten"
 
 #: src/brain/skills-page.tsx
 msgid "Search skills"
@@ -26139,7 +26147,7 @@ msgstr "Wat het Brain bewaart en alleen zij mogen lezen"
 
 #: src/connections/connection-audience.tsx
 msgid "What the Brain kept from {label} is being erased. You can choose who may use it again once that is done."
-msgstr "Wat het Brain van {label} heeft bewaard, wordt gewist. Je kunt weer kiezen wie de verbinding mag gebruiken zodra dat klaar is."
+msgstr "Wat het Brain van {label} heeft bewaard, wordt gewist. Je kunt weer kiezen wie de koppeling mag gebruiken zodra dat klaar is."
 
 #: src/settings/erasures.tsx
 msgid "What the Brain learned about them under the address they signed in with, and what they said, where others may read it"
@@ -26711,7 +26719,7 @@ msgstr "Wie hem mag gebruiken"
 
 #: src/connections/connection-audience.tsx
 msgid "Who may use this connection"
-msgstr "Wie deze verbinding mag gebruiken"
+msgstr "Wie deze koppeling mag gebruiken"
 
 #: src/settings/stephen-settings.tsx
 msgid "Who reaches him here"

@@ -60,8 +60,14 @@ import { useChange } from "./use-change.ts";
 
 const styles = stylex.create({
   // The picker at the heading's end: its chevron ends on the column's
-  // edge, past a ghost trigger's end padding.
-  pull: { marginInlineEnd: `calc(-1 * ${space["2"]})` },
+  // edge, past a ghost trigger's end padding. The pull takes that much off
+  // the room its wrapper gives it, so it may be as much wider than its
+  // wrapper: a ghost trigger is otherwise no wider than 100%, and its last
+  // word ("Only you", "Block tools") would wrap where there is room.
+  pull: {
+    marginInlineEnd: `calc(-1 * ${space["2"]})`,
+    maxWidth: `calc(100% + ${space["2"]})`,
+  },
 });
 
 /** The picker's entry for the block view: never a connection's ID. */

@@ -58,9 +58,9 @@ const kindIcons: Readonly<Record<CatalogGroup, IconData>> = {
 };
 
 /**
- * Which kinds hold at least one listed app nobody connected yet, by the
- * same rule as the kind's own page (what is connected stands under
- * Connected).
+ * Which kinds hold an app, by the same rule as the kind's own page: every
+ * app of that kind, connected or not, so a kind stays listed once all its
+ * apps are connected.
  */
 const availableKinds = (
   entries: Parameters<typeof integrationsOf>[0],
@@ -68,9 +68,7 @@ const availableKinds = (
 ): Set<CatalogGroup> => {
   const kinds = new Set<CatalogGroup>();
   for (const integration of integrationsOf(entries, connections)) {
-    if (integration.listed && integration.connections.length === 0) {
-      kinds.add(integration.group);
-    }
+    kinds.add(integration.group);
   }
   return kinds;
 };
