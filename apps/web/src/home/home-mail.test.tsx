@@ -172,7 +172,7 @@ describe("Home's mail", () => {
     localStorage.clear();
   });
 
-  it("uses the same title typography for linked mail and calendar meetings", async () => {
+  it("uses the same title typography for mail and calendar meetings", async () => {
     await openHome({
       items: [
         briefMeeting("1", "Team review"),
@@ -184,11 +184,7 @@ describe("Home's mail", () => {
       ...document.querySelectorAll('[data-home-item] [data-slot="text"]'),
     ];
     const meeting = titles.find((node) => node.textContent === "Team review");
-    const mail = titles.find(
-      (node) =>
-        node.textContent === "Confirm delivery" && node.closest("a") !== null
-    );
-    expect(mail?.closest("a")?.target).toBe("_blank");
+    const mail = titles.find((node) => node.textContent === "Confirm delivery");
     expect(mail?.className).toBe(meeting?.className);
   });
 
@@ -691,6 +687,44 @@ describe("Home's mail", () => {
     });
   });
 
+  it("restores a dismissed mail from its toast after another card takes its place", async () => {
+    const first = briefReply("1", "Confirm delivery", { priority: 1 });
+    const second = briefReply("2", "Send contract");
+    const { asked } = await openHome({
+      items: [first, second],
+      brief: canMake,
+    });
+    await press(buttonIn(shown(), "Dismiss"));
+    const notice = document.querySelector('[data-slot="toast"]:not([inert])');
+    expect(notice?.textContent).toContain("Marked as done");
+    expect(shown().dataset.homeItem).toBe(second.id);
+    await press(buttonIn(notice ?? document, "Undo"));
+    expect({
+      restored: shown().dataset.homeItem,
+      reopened: asked.reopen,
+    }).toStrictEqual({
+      restored: first.id,
+      reopened: [{ itemId: first.id }],
+    });
+  });
+
+  it("shows a message inline and leaves Outlook behind an explicit link", async () => {
+    const mail = briefReply("1", "Confirm delivery", {
+      subject: "Shipping date",
+      snippet: "Can you deliver on Friday?",
+      mailUrl: "https://outlook.office.com/mail/id/item",
+    });
+    await openHome({ items: [mail], brief: canMake });
+    const preview = buttonIn(shown(), "Shipping date");
+    await press(preview);
+    expect(shown().textContent).toContain("Can you deliver on Friday?");
+    expect(shown().querySelector("a")?.textContent).toContain(
+      "Open in Outlook"
+    );
+    await press(preview);
+    expect(preview?.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("moves focus on to the next mail once one is dealt with from the keyboard", async () => {
     const first = briefReply("1", "Confirm the delivery", { priority: 1 });
     const second = briefReply("2", "Send the contract");
@@ -703,7 +737,7 @@ describe("Home's mail", () => {
 
     expect({
       shown: shown().dataset.homeItem,
-      focused: bar()?.contains(document.activeElement),
+      focused: shown().contains(document.activeElement),
     }).toStrictEqual({ shown: second.id, focused: true });
   });
 
@@ -717,8 +751,8 @@ describe("Home's mail", () => {
       }),
     });
     const { asked } = await openHome({
-      items: [mail],
-      brief: { ...canMake, appendClientSignature: false },
+      items: [{ ...mail, hasSignature: true }],
+      brief: canMake,
     });
     const marks = () =>
       [...shown().querySelectorAll("mark")].map((mark) => mark.textContent);
@@ -790,6 +824,7 @@ describe("Home's mail", () => {
       leaves: tab(),
       held: isOff(buttonIn(shown(), "Send")),
     }).toStrictEqual({ remaining: [], leaves: true, held: false });
+    await press(buttonIn(shown(), "Signature added"));
     await press(buttonIn(shown(), "Signature removed"));
     await press(buttonIn(shown(), "Send"));
     expect(asked.replies).toMatchObject([
@@ -803,8 +838,8 @@ describe("Home's mail", () => {
   it("keeps the signature override on its own draft through collapse and advancement", async () => {
     const [first, second] = pair();
     const { asked } = await openHome({
-      items: [first, second],
-      brief: { ...canMake, appendClientSignature: true },
+      items: [first, second].map((item) => ({ ...item, hasSignature: true })),
+      brief: canMake,
     });
     const [one, two] = draftRows();
     await press(toggle(one));
@@ -1299,7 +1334,7 @@ describe("Home's mail", () => {
       where: "On Attio (update-record)",
       followUps: [{ itemId: mail.id, revision: "draft-1", index: 0 }],
       done: true,
-      still: "Mail",
+      still: undefined,
     });
   });
 

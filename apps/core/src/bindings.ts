@@ -3,7 +3,11 @@ import type {
   CapabilityDecision,
   HeldBinding,
 } from "@grasp-os/shared/capability";
-import { connectCallSchema, connectErrors } from "@grasp-os/shared/connect";
+import {
+  connectCallSchema,
+  connectErrors,
+  homeReadPermission,
+} from "@grasp-os/shared/connect";
 import type { ConnectCall, ConnectResult } from "@grasp-os/shared/connect";
 import type { AttachmentBytes } from "@grasp-os/shared/connector-attachments";
 import { isExpectedError, toOpaqueError } from "@grasp-os/shared/errors";
@@ -110,7 +114,7 @@ const capabilityFor = async (
     env,
     authority,
     connection,
-    action,
+    context.type === "home" ? homeReadPermission(action) : action,
     context.type === "home"
   );
   const scope = {
@@ -242,7 +246,7 @@ export const signedHomeCall = async (
   decision?: CapabilityDecision
 ) => {
   await requireHomeConnection(env, authority, connectionId, {
-    action: call.action,
+    action: homeReadPermission(call.action),
     press,
   });
   return await capabilityFor(

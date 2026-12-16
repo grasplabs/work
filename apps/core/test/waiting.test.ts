@@ -67,6 +67,7 @@ const triaged: Pick<
   | "needsCalendar"
   | "declineSuitable"
   | "thread"
+  | "snippet"
   | "latestAt"
   | "version"
   | "people"
@@ -80,6 +81,7 @@ const triaged: Pick<
   needsCalendar: false,
   declineSuitable: false,
   thread: "t-1",
+  snippet: null,
   latestAt: "2027-03-27T07:30:00.000Z",
   version: 1,
   people: [],

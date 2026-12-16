@@ -25,8 +25,7 @@ import {
   sendActionOf,
   sendInThread,
 } from "./home-calls.ts";
-import type { HomeReach } from "./home-calls.ts";
-import { homeConnectionsOf } from "./home-choices.ts";
+import type { HomeReach, HomeSuite } from "./home-calls.ts";
 import { preparedFor, takenTimesOf } from "./home-drafts.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
@@ -170,6 +169,27 @@ const sendingOff: ReadonlySet<ConnectErrorCode> = new Set<ConnectErrorCode>([
   "connect.never",
 ]);
 
+/** A signature explicitly shown as added must still be available before
+ * sending. A lookup failure hasn't attempted a send or spent its key. */
+const signedBody = async (
+  env: Env,
+  userId: string,
+  suite: HomeSuite,
+  body: string,
+  include: boolean | undefined
+): Promise<string> => {
+  if (suite.provider !== "google" || include === false) {
+    return body;
+  }
+  const signature = await workspace(env, personalWorkspaceId(userId))
+    .homeSignature(userId, suite.connectionId)
+    .catch(() => null);
+  if (include === true && signature === null) {
+    throw homePreferencesErrors.create("home.send_failed");
+  }
+  return signature === null ? body : `${body}\n\n${signature}`;
+};
+
 /**
  * Sends `person`'s reply on a card, in its thread and to the people the
  * card showed. Throws the `home.*` code of what stopped it, with nothing
@@ -197,8 +217,7 @@ export const sendReply = async (
   if (hasUnresolvedPlaceholders(body)) {
     throw homePreferencesErrors.create("home.placeholder_left");
   }
-  const choices = await homeConnectionsOf(env, person);
-  const reach = await homeReachOf(env, person, choices);
+  const reach = await homeReachOf(env, person);
   if (!reach.connections.has(entry.cites[0]?.connectionId ?? "")) {
     throw homePreferencesErrors.create("home.app_off");
   }
@@ -235,14 +254,13 @@ export const sendReply = async (
     }
     await requireFree(env, person, reach, prepared.slots);
   }
+  const message = await signedBody(env, userId, suite, body, includeSignature);
   try {
     await sendInThread(env, userId, suite, {
       thread: entry.thread,
       latest,
       recipients,
-      body,
-      signature: choices.signature,
-      includeSignature,
+      body: message,
       attempt,
     });
   } catch (error) {

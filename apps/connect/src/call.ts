@@ -11,7 +11,12 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { RecoveryMode } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
-import { connectErrors, toolClassOf } from "@grasp-os/shared/connect";
+import {
+  connectErrors,
+  toolClassOf,
+  homeSignatureRead,
+  homeReadPermission,
+} from "@grasp-os/shared/connect";
 import type {
   ConnectCall,
   ConnectResult,
@@ -39,6 +44,7 @@ import type { Connection } from "./connections.ts";
 import type { Manifests } from "./connector-lookup.ts";
 import { nativeAction, nativeServer } from "./connectors.ts";
 import type { BuildRan } from "./connectors.ts";
+import { readHomeSignature } from "./home-signature.ts";
 import {
   effectKeyOf,
   hashCall,
@@ -1099,6 +1105,26 @@ const tellBuild = (
   }
 };
 
+/** Only a signed Home read of the owner's native Gmail can use the
+ * mailbox permission for a signature. Other calls keep their own gate. */
+const permissionForCall = (
+  claims: CapabilityClaims,
+  connection: Connection
+) => {
+  if (!onHome(claims) || claims.action !== homeSignatureRead) {
+    return { permission: claims.action, signature: false };
+  }
+  if (
+    !claims.readOnly ||
+    connection.serverKind !== "native" ||
+    connection.provider !== "google" ||
+    connection.scope !== "personal"
+  ) {
+    throw connectErrors.create("connect.invalid");
+  }
+  return { permission: homeReadPermission(claims.action), signature: true };
+};
+
 /**
  * `carryOut`, under the claim `taken` holds when given: then the call
  * answers no earlier call, claims nothing again, and always goes out
@@ -1143,10 +1169,11 @@ const carryOutCall = async (
     progress.replayed = undefined;
   }
 
+  const { signature, permission } = permissionForCall(claims, connection);
   const ran: BuildRan = {};
   let found: Awaited<ReturnType<typeof actionFor>>;
   try {
-    found = await actionFor(env, connection, claims, call.action, input, ran);
+    found = await actionFor(env, connection, claims, permission, input, ran);
   } finally {
     tellBuild(progress, ran, recovering);
   }
@@ -1194,6 +1221,15 @@ const carryOutCall = async (
     return { ...heldAnswer, sideEffect, replayed: false, pending };
   }
 
+  if (signature) {
+    const value = await readHomeSignature(env, connection.id);
+    return {
+      result: { output: JSON.stringify(value), provenance: [] },
+      failed: false,
+      sideEffect: false,
+      replayed: false,
+    };
+  }
   if (!sideEffect && taken === undefined) {
     return {
       ...(await readOnce(

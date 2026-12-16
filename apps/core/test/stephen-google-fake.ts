@@ -27,6 +27,7 @@
 export const stephenGoogleFake = () => {
   /** A mailbox's calendar (its address) and mail, as Google holds them. */
   interface World {
+    signature: string;
     events: Record<string, unknown>[];
     messages: Record<string, unknown>[];
   }
@@ -424,6 +425,8 @@ export const stephenGoogleFake = () => {
   };
 
   return {
+    signature: (mailbox: string) =>
+      worlds.get(mailbox.toLowerCase())?.signature,
     /**
      * POST `{ mailbox, events, messages }` to set a mailbox's world (its
      * calendar is its address), `{ drive, files }` a shared drive's files
@@ -450,6 +453,7 @@ export const stephenGoogleFake = () => {
       }
       if (typeof mailbox === "string") {
         worlds.set(mailbox.toLowerCase(), {
+          signature: textOf(set.signature),
           events: recordsOf(set.events),
           messages: recordsOf(set.messages),
         });

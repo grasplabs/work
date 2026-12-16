@@ -3,6 +3,7 @@ import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
+import { toast } from "@grasp-os/ui/components/toast";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
@@ -164,6 +165,7 @@ export const HomePage = ({
 }) => {
   const { t, i18n } = useLingui();
   const router = useRouter();
+  const core = useCore();
   const { role, name } = identity;
   const read = { ...loaded, feed: useReminders(loaded.feed, role) };
   const leftCol = useRef<HTMLDivElement>(null);
@@ -191,7 +193,6 @@ export const HomePage = ({
     outcomes,
     chosen,
     canPrepare: read.feed.brief?.canMake === true,
-    appendClientSignature: read.feed.brief?.appendClientSignature,
   });
   const rows = mail.rowsOf(allRows);
   const { bundle } = mail;
@@ -251,6 +252,30 @@ export const HomePage = ({
     const from = action?.focusFrom;
     if (outcome !== undefined && from && ownsFocus(from)) {
       advanceFocus.current = { from, id: item.id };
+    }
+    const toastId = `home-done-${item.id}`;
+    if (outcome?.kind === "setAside" && outcome.state.status === "dismissed") {
+      toast.success(t`Marked as done`, {
+        id: toastId,
+        description: item.title,
+        action: {
+          label: t({
+            message: "Undo",
+            context: "puts a card set aside back on Home",
+          }),
+          onAction: async () => {
+            await core.withSession(async (session) => {
+              await session.waiting.reopen({ itemId: item.id });
+            });
+            await onBack(item);
+            if (isMail(item)) {
+              mail.toggle(item.id, true);
+            }
+          },
+        },
+      });
+    } else if (back) {
+      toast.dismiss(toastId);
     }
     await onOutcome(item, outcome, words, action?.bundled);
     if (back && isMail(item)) {
@@ -381,8 +406,7 @@ export const HomePage = ({
               {cards.length > 0 && (
                 <ul aria-label={t`Cards`} {...stylex.props(homeStyles.stream)}>
                   {mail.onPage.flatMap((item) => [
-                    item === mail.shown &&
-                    (bundle === undefined || mail.total > 1) ? (
+                    item === mail.shown && mail.total > 1 ? (
                       <MailBar
                         key="mail"
                         label={mailLabel}

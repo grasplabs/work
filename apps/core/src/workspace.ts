@@ -43,7 +43,7 @@ import {
   chatRefSchema,
   workspaceIdSchema,
 } from "@grasp-os/shared/ids";
-import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
+import type { ChatId, ChatRef, ConnectionId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { bindingNameSchema } from "@grasp-os/shared/permissions";
 import type { ChatSubject } from "@grasp-os/shared/subject";
@@ -2323,9 +2323,6 @@ export class Workspace extends CoreObject {
         enabledConnectionIds: JSON.parse(row.enabledConnectionIds),
         focusRules: JSON.parse(row.focusRules),
         muteRules: JSON.parse(row.muteRules),
-        ...(row.signature === null
-          ? {}
-          : { signature: JSON.parse(row.signature) }),
       };
       const parsed = homePreferencesSchema.safeParse(stored);
       if (parsed.success && version.success) {
@@ -2341,6 +2338,35 @@ export class Workspace extends CoreObject {
       "home.preferences_unreadable",
       version.success ? { version: version.data } : undefined
     );
+  }
+
+  // Only in this person's live Workspace. Cache empty answers too, but
+  // never cache a failed read. Callers check access even on a cache hit.
+  readonly #signatures = new Map<
+    ConnectionId,
+    { expires: number; text: string | null }
+  >();
+
+  async homeSignature(
+    personId: string,
+    connectionId: ConnectionId
+  ): Promise<string | null> {
+    this.#ownPersonal(personId);
+    const { gmailSignature, requireSignatureRead } =
+      await import("./home-calls.ts");
+    const now = Date.now();
+    const cached = this.#signatures.get(connectionId);
+    if (cached && cached.expires > now) {
+      if (cached.text !== null) {
+        await requireSignatureRead(this.env, personId, connectionId);
+        this.#ownPersonal(personId);
+      }
+      return cached.text;
+    }
+    const text = await gmailSignature(this.env, personId, connectionId);
+    this.#ownPersonal(personId);
+    this.#signatures.set(connectionId, { expires: now + 5 * 60_000, text });
+    return text;
   }
 
   /**
@@ -2389,7 +2415,7 @@ export class Workspace extends CoreObject {
       enabledConnectionIds: JSON.stringify(chosen.data.enabledConnectionIds),
       focusRules: JSON.stringify(chosen.data.focusRules),
       muteRules: JSON.stringify(chosen.data.muteRules),
-      signature: JSON.stringify(chosen.data.signature) ?? null,
+      signature: null,
       version: replaces.data + 1,
       updatedAt: new Date(),
     };
@@ -3378,6 +3404,7 @@ export class Workspace extends CoreObject {
     }
     endListFollows(this.ctx);
     this.#briefKey = undefined;
+    this.#signatures.clear();
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     // Its tables went with its storage: they are made again, empty, as for

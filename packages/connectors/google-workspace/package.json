@@ -9,6 +9,7 @@
     "./drive-items": "./src/drive-items.ts",
     "./gmail-items": "./src/gmail-items.ts",
     "./errors": "./src/errors.ts",
+    "./signature": "./src/signature.ts",
     "./google": "./src/google.ts",
     "./own-drive-items": "./src/own-drive-items.ts"
   },

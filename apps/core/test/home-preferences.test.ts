@@ -211,7 +211,6 @@ describe("a person's Home choices", slow, () => {
     const saved = await me.api.home.setPreferences(
       {
         enabledConnectionIds: [mine, alsoMine],
-        signature: { text: "Sam Smith\nAcme", appendClientSignature: false },
         focusRules: ["Invoices"],
         muteRules: ["Newsletters"],
       },
@@ -242,7 +241,6 @@ describe("a person's Home choices", slow, () => {
       saved: {
         preferences: {
           enabledConnectionIds: [mine, alsoMine],
-          signature: { text: "Sam Smith\nAcme", appendClientSignature: false },
           focusRules: ["Invoices"],
           muteRules: ["Newsletters"],
         },

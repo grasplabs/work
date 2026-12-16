@@ -1,6 +1,5 @@
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
-import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   Tooltip,
@@ -185,7 +184,6 @@ export const CardHead = ({
 }) => {
   const { t } = useLingui();
   const open = outcome === undefined;
-  const mailUrl = open && isMail(item) ? item.subject.entry.mailUrl : null;
   const title = (
     <Text as="span" color={open ? "default" : "muted"} size="lg">
       <span {...stylex.props(open ? cardStyles.title : cardStyles.titleDone)}>
@@ -222,13 +220,7 @@ export const CardHead = ({
             title={open ? undefined : item.title}
             {...stylex.props(cardStyles.titleBox, focusRingText)}
           >
-            {mailUrl === null ? (
-              title
-            ) : (
-              <Link external href={mailUrl} variant="plain">
-                {title}
-              </Link>
-            )}
+            {title}
           </span>
           {outcome === undefined ? null : (
             <Result id={resultId} outcome={outcome} />

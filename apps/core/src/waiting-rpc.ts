@@ -770,6 +770,35 @@ const parts: Parts = {
         ),
       })
     );
+    // A single lookup per active Gmail account, even for a stack of drafts.
+    // The client gets presence alone. Missing mailbox settings never hide mail.
+    const mailboxes = new Set(
+      items.flatMap(({ entry, sending }) => {
+        const id = entry.cites[0]?.connectionId;
+        return sending === "on" &&
+          id &&
+          ownActive.get(id)?.provider === "google"
+          ? [id]
+          : [];
+      })
+    );
+    await Promise.all(
+      [...mailboxes].map(async (id) => {
+        const signature = await own
+          .homeSignature(person.userId, id)
+          .catch(() => null);
+        if (signature !== null) {
+          for (const item of items) {
+            if (
+              item.sending === "on" &&
+              item.entry.cites[0]?.connectionId === id
+            ) {
+              item.hasSignature = true;
+            }
+          }
+        }
+      })
+    );
     const syncIssues = await syncIssuesOf(
       env,
       person.userId,
@@ -791,12 +820,6 @@ const parts: Parts = {
         canMake: settings.models.length > 0,
         madeAt: keptBrief.brief?.madeAt ?? null,
         muteRuleCount: keptPrefs.preferences.muteRules.length,
-        ...(keptPrefs.preferences.signature
-          ? {
-              appendClientSignature:
-                keptPrefs.preferences.signature.appendClientSignature,
-            }
-          : {}),
         syncIssues,
       },
     };

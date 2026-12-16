@@ -3,7 +3,6 @@ import {
   duration,
   font,
   radius,
-  shadow,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
@@ -12,8 +11,7 @@ import * as stylex from "@stylexjs/stylex";
 
 // A card on Home, as the day's cards are drawn: its head on the muted
 // fill, its body under the head's hairline, its actions in one row at its
-// foot; calm at rest and under the pointer (Damsko's Card holds its own
-// elevation), and a ring for a moment when its row was picked.
+// foot; calm at rest and under the pointer, and a ring for a moment when its row was picked.
 
 /** A mark taking its new form: it grows in from a little smaller. */
 const swapIn = stylex.keyframes({
@@ -53,10 +51,6 @@ export const cardStyles = stylex.create({
     marginInline: `calc(-1 * ${space["3"]})`,
     paddingInline: space["3"],
   },
-  card: {
-    minWidth: 0,
-    overflow: "clip",
-  },
   // The edge of the next card under this one, a little narrower.
   pileEdge: {
     display: "block",
@@ -71,25 +65,20 @@ export const cardStyles = stylex.create({
     borderEndEndRadius: radius.xl,
   },
   pileEdgeLast: { marginInline: space["6"] },
-  mailFrame: {
+  frame: {
     backgroundColor: colors.card,
     borderWidth: size.hairline,
     borderStyle: "solid",
     borderColor: colors.border,
-    borderRadius: space["4"],
+    borderRadius: radius.xl,
     minWidth: 0,
     overflow: "clip",
   },
-  mailFlash: {
+  flash: {
     outlineStyle: "solid",
     outlineWidth: size.ringWidth,
     outlineColor: colors.ring,
   },
-  flash: {
-    boxShadow: `${shadow.md}, 0 0 0 ${size.ringWidth} ${colors.ring}`,
-  },
-  // Damsko's Card parts its children by a step; a card on Home gives it
-  // one child, so the head and its body meet at the head's hairline alone.
   stack: { display: "flex", flexDirection: "column", minWidth: 0 },
   bar: {
     display: "flex",
@@ -97,7 +86,7 @@ export const cardStyles = stylex.create({
     gap: space["3"],
     paddingBlock: space["3"],
     paddingInline: space["5"],
-    backgroundColor: colors.muted,
+    backgroundColor: colors.primaryLight,
     transitionProperty: "background-color",
     transitionDuration: motionVars.ui,
     transitionTimingFunction: duration.ease,

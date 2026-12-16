@@ -2941,10 +2941,6 @@ msgstr "Add to draft: {name}"
 msgid "Add to message"
 msgstr "Add to message"
 
-#: src/home/home-preferences-dialog.tsx
-msgid "Add to replies by default"
-msgstr "Add to replies by default"
-
 #: src/brain/upload-files-dialog.tsx
 msgctxt "uploading files into the Brain"
 msgid "Add to the Brain"
@@ -8663,10 +8659,6 @@ msgstr "Email me my link"
 msgid "Email payment receipts"
 msgstr "Email payment receipts"
 
-#: src/home/home-preferences-dialog.tsx
-msgid "Email signature"
-msgstr "Email signature"
-
 #: src/brain/interview-links.tsx
 msgid "Email the link to {name}"
 msgstr "Email the link to {name}"
@@ -9634,10 +9626,6 @@ msgstr "Fill in {label}."
 #: src/error-words.ts
 msgid "Fill in all the details in [brackets] before sending your reply."
 msgstr "Fill in all the details in [brackets] before sending your reply."
-
-#: src/home/home-preferences-dialog.tsx
-msgid "Fill in the details in brackets before saving your signature."
-msgstr "Fill in the details in brackets before saving your signature."
 
 #: src/workflows/start-run.tsx
 msgid "Fill this in."
@@ -13357,7 +13345,6 @@ msgid "Madrid"
 msgstr "Madrid"
 
 #: src/home/home-item-text.ts
-#: src/home/home-mail-bar.tsx
 msgid "Mail"
 msgstr "Mail"
 
@@ -13505,6 +13492,10 @@ msgstr "Mark done"
 #: src/brain/interview-links.tsx
 msgid "Mark selected as sent"
 msgstr "Mark selected as sent"
+
+#: src/home/home-page.tsx
+msgid "Marked as done"
+msgstr "Marked as done"
 
 #: src/home/home-card-head.tsx
 msgid "Marked done · {time}"
@@ -16094,9 +16085,17 @@ msgstr "Open in {name}"
 msgid "Open in a new tab"
 msgstr "Open in a new tab"
 
+#: src/home/home-mail-details.tsx
+msgid "Open in Gmail"
+msgstr "Open in Gmail"
+
 #: src/inbox/conflict-detail.tsx
 msgid "Open in Memories"
 msgstr "Open in Memories"
+
+#: src/home/home-mail-details.tsx
+msgid "Open in Outlook"
+msgstr "Open in Outlook"
 
 #: src/interview/lab.tsx
 msgid "Open interview"
@@ -16216,7 +16215,6 @@ msgid "Opening your conversation…"
 msgstr "Opening your conversation…"
 
 #: src/frame/ui-words.tsx
-#: src/home/home-mail-details.tsx
 msgid "opens in a new tab"
 msgstr "opens in a new tab"
 
@@ -25316,6 +25314,7 @@ msgid "Undo"
 msgstr "Undo"
 
 #: src/home/home-card-head.tsx
+#: src/home/home-page.tsx
 msgctxt "puts a card set aside back on Home"
 msgid "Undo"
 msgstr "Undo"
@@ -27785,10 +27784,6 @@ msgstr "You can answer this in a moment."
 #: src/interview/start.tsx
 msgid "You can change or delete everything up to 7 days after the conversation."
 msgstr "You can change or delete everything up to 7 days after the conversation."
-
-#: src/home/home-preferences-dialog.tsx
-msgid "You can change whether to include your signature for each reply."
-msgstr "You can change whether to include your signature for each reply."
 
 #: src/error-words.ts
 msgid "You can choose places only on a connection shared with the company."

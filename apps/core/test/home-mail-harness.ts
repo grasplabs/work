@@ -189,7 +189,12 @@ export const ownGmail = async (person: Person, clock?: Date) => {
   }
   const { id: connectionId } = connection;
   const messages: Record<string, unknown>[] = [];
-  const world: { mailbox: string; events: unknown[]; messages: unknown[] } = {
+  const world: {
+    mailbox: string;
+    signature?: string;
+    events: unknown[];
+    messages: unknown[];
+  } = {
     mailbox,
     events: [],
     messages,
@@ -203,6 +208,11 @@ export const ownGmail = async (person: Person, clock?: Date) => {
   const latest = new Map<string, string>();
 
   return {
+    connectionId,
+    setSignature: async (signature: string) => {
+      world.signature = signature;
+      await set();
+    },
     /** The Message-ID of the latest mail of `thread`. */
     latestId: (thread: string) => latest.get(thread),
     /** A mail arrives: in the mailbox, and, unless `unsynced`, in their Brain. */

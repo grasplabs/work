@@ -1273,6 +1273,12 @@ const handler = {
       if (!(account.scope ?? "").split(" ").some((scope) => reads.includes(scope) || scope === "https://mail.google.com/")) {
         return Response.json({ error: { code: 403, status: "PERMISSION_DENIED", errors: [{ reason: "insufficientPermissions" }] } }, { status: 403 });
       }
+      if (url.searchParams.get("fields") === "sendAs(sendAsEmail,isPrimary,signature)") {
+        return Response.json({ sendAs: [
+          { sendAsEmail: "alias@acme.test", signature: "Wrong sender" },
+          { sendAsEmail: account.email, isPrimary: true, signature: stephenGoogle.signature(account.email) },
+        ] });
+      }
       return Response.json({ sendAs: [{ sendAsEmail: account.email, isPrimary: true }] });
     }
     const fromStephenGoogle = await stephenGoogle.answer(request, url);

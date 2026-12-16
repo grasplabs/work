@@ -1054,6 +1054,7 @@ describe("a person's Home brief", slow, () => {
           at: hoursAgo(1).toISOString(),
           from: "bob@customer.test",
           subject: "Re: Contract",
+          snippet: `${"Thanks for sending this over. ".repeat(20)}Could you sign page four by Monday? marker-deep`,
           summary: "Bob asks you to sign page four by Monday.",
           mailUrl: null,
           messages: 12,

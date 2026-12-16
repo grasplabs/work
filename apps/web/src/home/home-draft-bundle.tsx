@@ -3,7 +3,6 @@ import {
   Collapsible,
   CollapsibleContent,
 } from "@grasp-os/ui/components/collapsible";
-import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { focusRingText } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -24,7 +23,6 @@ import { HomeSourceMark } from "./home-source-badge.tsx";
 const styles = stylex.create({
   rows: { padding: space["3"], gap: space["2"] },
   body: { paddingInline: space["5"], paddingBlock: space["4"], minWidth: 0 },
-  context: { overflowWrap: "anywhere" },
 });
 
 export const DraftBundle = ({
@@ -46,7 +44,7 @@ export const DraftBundle = ({
     <div {...stylex.props(cardStyles.slotInner)}>
       <section
         aria-label={title}
-        {...stylex.props(cardStyles.mailFrame, flash && cardStyles.mailFlash)}
+        {...stylex.props(cardStyles.frame, flash && cardStyles.flash)}
       >
         <div {...stylex.props(cardStyles.bar)}>
           <HomeSourceMark source={first.source} />
@@ -100,7 +98,7 @@ export const DraftRow = ({
         ref={ref}
         data-home-draft={item.id}
         aria-label={item.title}
-        {...stylex.props(cardStyles.mailFrame)}
+        {...stylex.props(cardStyles.frame)}
       >
         <DraftHead
           lead={others === 0 ? to : t`${to} +${others}`}
@@ -178,34 +176,4 @@ export const DraftFields = ({
     });
   }
   return <Facts compact items={facts} />;
-};
-
-export const DraftContext = ({
-  item,
-  reply,
-}: {
-  item: MailItem;
-  reply: MailReply;
-}) => {
-  const { entry } = item.subject;
-  return (
-    <>
-      <div {...stylex.props(styles.context)}>
-        <Text size="sm" color="muted">
-          {entry.mailUrl === null ? (
-            item.title
-          ) : (
-            <Link external href={entry.mailUrl} variant="plain">
-              {item.title}
-            </Link>
-          )}
-        </Text>
-      </div>
-      {reply.prepared?.whyContext === null && entry.summary !== null ? (
-        <Text size="sm" color="muted">
-          {entry.summary}
-        </Text>
-      ) : null}
-    </>
-  );
 };

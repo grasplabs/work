@@ -25,7 +25,7 @@ import { HomeAnswers } from "./home-answers.tsx";
 import type { Answer } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
-import { DraftContext, DraftFields } from "./home-draft-bundle.tsx";
+import { DraftFields } from "./home-draft-bundle.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { MailDetails } from "./home-mail-details.tsx";
 import { answersOf, isMail, pickedOf } from "./home-mail-stack.ts";
@@ -200,43 +200,6 @@ const useHeld = ({
     : undefined;
 };
 
-/** The reply, or where preparing it stands. */
-const ReplyPart = ({
-  act,
-  prepared,
-  reply: { preparing, canPrepare, onPrepare },
-}: {
-  act: CardAct;
-  prepared: HomePrepared | null;
-  reply: MailReply;
-}) => {
-  const { t } = useLingui();
-  if (prepared !== null || !canPrepare) {
-    return null;
-  }
-  if (preparing.state === "busy") {
-    return (
-      <Text color="muted" size="sm">
-        <Shimmer>{t`Preparing your reply…`}</Shimmer>
-      </Text>
-    );
-  }
-  return (
-    <div {...stylex.props(cardStyles.foot)}>
-      <Button
-        disabled={act.busy}
-        onClick={onPrepare}
-        variant="outline"
-      >{t`Prepare reply`}</Button>
-      {preparing.state === "failed" ? (
-        <p role="alert" {...stylex.props(cardStyles.note, cardStyles.problem)}>
-          {preparing.reason}
-        </p>
-      ) : null}
-    </div>
-  );
-};
-
 /** Why the mail matters, its answers to pick from, and the one picked, to read or change. */
 const AnswerPart = ({
   act,
@@ -258,7 +221,7 @@ const AnswerPart = ({
   const preview = (
     <div
       {...stylex.props(
-        !bundled && cardStyles.mailFrame,
+        !bundled && cardStyles.frame,
         !bundled && styles.standalone
       )}
     >
@@ -400,6 +363,26 @@ const MailTools = ({
   );
 };
 
+const usePreparation = ({
+  prepared,
+  preparing,
+  canPrepare,
+  onPrepare,
+}: MailReply) => {
+  const { t } = useLingui();
+  if (prepared !== null || !canPrepare) {
+    return { answers: [], busy: false, problem: undefined };
+  }
+  const busy = preparing.state === "busy";
+  return {
+    answers: busy
+      ? []
+      : [{ label: t`Prepare reply`, primary: true, onPress: onPrepare }],
+    busy,
+    problem: preparing.state === "failed" ? preparing.reason : undefined,
+  };
+};
+
 /** The body of a mail that needs the person. */
 export const HomeMailBody = ({
   bundled = false,
@@ -452,9 +435,10 @@ export const HomeMailBody = ({
       reply.onStale(revision);
     }
   };
+  const preparation = usePreparation(reply);
   const answers: Answer[] =
     prepared === null || !hasDraft(prepared)
-      ? []
+      ? preparation.answers
       : [
           {
             label: t({ message: "Send", context: "sends a mail reply" }),
@@ -491,15 +475,15 @@ export const HomeMailBody = ({
   );
   return (
     <div {...stylex.props(cardStyles.parts)}>
-      {bundled ? (
-        <DraftContext item={item} reply={reply} />
-      ) : (
-        <MailDetails entry={entry} fallbackTitle={title} />
-      )}
+      <MailDetails entry={entry} fallbackTitle={title} />
       {related === "" ? null : (
         <Text color="muted" size="sm">{t`Also covers ${related}`}</Text>
       )}
-      <ReplyPart act={act} prepared={prepared} reply={reply} />
+      {preparation.busy ? (
+        <Text color="muted" size="sm">
+          <Shimmer>{t`Preparing your reply…`}</Shimmer>
+        </Text>
+      ) : null}
       {prepared === null ? null : (
         <>
           <AnswerPart
@@ -517,6 +501,7 @@ export const HomeMailBody = ({
           ...act,
           problem:
             act.problem ??
+            preparation.problem ??
             (uncertain ? codeText("home.send_unknown", "") : undefined),
           tools: (
             <MailTools

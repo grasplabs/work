@@ -22,6 +22,7 @@ import type {
 } from "@grasp-os/shared/waiting";
 import { waitingErrors } from "@grasp-os/shared/waiting";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
+import { Toaster, toast } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -78,6 +79,7 @@ type Unavailable = "list" | "catalog" | "appRequests";
 /** Takes Home down after a test. */
 export const closeHome = () => {
   act(() => {
+    toast.dismiss();
     root?.unmount();
   });
   root = undefined;
@@ -679,6 +681,7 @@ export const openHome = async ({
         <SidebarProvider>
           <RouterProvider router={router} />
         </SidebarProvider>
+        <Toaster />
       </I18nProvider>
     );
     await router.load();
