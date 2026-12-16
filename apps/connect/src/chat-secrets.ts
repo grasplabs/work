@@ -7,12 +7,13 @@ import type {
   SealedChatSecret,
   ChatCredential,
 } from "@grasp-os/shared/connect";
-import { and, eq, gt, like, lte } from "drizzle-orm";
+import { and, eq, gt, like, lte, not, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { recordEvents } from "./audit.ts";
 import { chatSecrets } from "./db/schema.ts";
+import { erasureBegan } from "./erased-people.ts";
 import { vaultFor, resealBatchSize } from "./vault.ts";
 
 type Binding = ChatCredential & { userId: string; target: string };
@@ -43,6 +44,7 @@ export const sealedChatSecret = async (
     .where(
       and(
         eq(chatSecrets.userId, userId),
+        not(erasureBegan(userId)),
         eq(chatSecrets.chatId, chatId),
         eq(chatSecrets.callId, callId),
         eq(chatSecrets.target, target),
@@ -111,7 +113,9 @@ export const sealChatSecret = async (
           .insert(chatSecrets)
           .values({
             id: secretRef,
-            userId,
+            // As for OAuth flows, a late write fails the NOT NULL check
+            // and rolls back its audit event once erasure has begun.
+            userId: sql`(SELECT ${userId} WHERE NOT ${erasureBegan(userId)})`,
             chatId,
             callId,
             target,
@@ -147,6 +151,7 @@ export const redeemChatSecret = async (
         and(
           eq(chatSecrets.id, binding.secretRef),
           eq(chatSecrets.userId, binding.userId),
+          not(erasureBegan(binding.userId)),
           eq(chatSecrets.chatId, binding.chatId),
           eq(chatSecrets.callId, binding.callId),
           eq(chatSecrets.target, binding.target),

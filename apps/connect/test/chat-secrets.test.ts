@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -12,10 +12,9 @@ import { someone } from "./connect.ts";
 // A database copy, a guessed or replayed reference, a different destination,
 // and a race with expiry or rotation must never disclose a credential.
 const canary = "sk-canary-SECRET-9999";
-const seal = async () => {
-  const person = someone();
+const seal = async (userId = someone().userId) => {
   const binding = {
-    userId: person.userId,
+    userId,
     chatId: crypto.randomUUID(),
     callId: "call_1",
     target: "example",
@@ -73,6 +72,24 @@ describe("chat credentials", () => {
     await expect(redeemChatSecret(current, saved)).rejects.toThrow(
       /credentials/u
     );
+  });
+
+  it("erases only the owner's receipts and refuses late seals and redemptions", async () => {
+    const saved = await seal();
+    const other = await seal();
+    const owner = { ownerUserId: saved.userId };
+    await exports.default.beginErasure(owner);
+    await expect(redeemChatSecret(env, saved)).rejects.toThrow(/credentials/u);
+    await exports.default.erasePersonal(owner);
+    await expect(seal(saved.userId)).rejects.toThrow(/credentials/u);
+    await expect(
+      env.DB.prepare("SELECT id FROM chat_secrets WHERE user_id = ?")
+        .bind(saved.userId)
+        .first()
+    ).resolves.toBeNull();
+    await expect(redeemChatSecret(env, other)).resolves.toMatchObject({
+      key: canary,
+    });
   });
 
   it("authenticates the destination even if its database column changes", async () => {
