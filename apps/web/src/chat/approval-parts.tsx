@@ -1,10 +1,14 @@
 import type { InputWithheld } from "@grasp-os/shared/connect";
 import type { HeldEdits } from "@grasp-os/shared/held-edits";
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
-import { ChevronDownIcon, Icon, ShieldAlertIcon } from "@grasp-os/ui/lib/icons";
+import {
+  ChevronDownIcon,
+  HourglassIcon,
+  Icon,
+  ShieldAlertIcon,
+} from "@grasp-os/ui/lib/icons";
 import { focusRingText } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -22,7 +26,7 @@ import type { ReactNode } from "react";
 
 import type { Makes } from "../connections/products.ts";
 import { formatDate, formatList, formatTime } from "../format.ts";
-import type { HeldDraft } from "./held-drafts.ts";
+import type { ChatDraft } from "./held-drafts.ts";
 import { cutItems, cutOf } from "./held-summary.ts";
 import type { Summary, SummaryValue } from "./held-summary.ts";
 import { ExactText } from "./held-writes.tsx";
@@ -55,27 +59,35 @@ const styles = stylex.create({
   // hyphen the page put in would read as the input's.
   value: { whiteSpace: "pre-wrap", overflowWrap: "anywhere", hyphens: "none" },
   items: { margin: 0, padding: 0, listStyleType: "none" },
-  // A call's values: each name in one quiet column, what it holds beside
-  // it, and what its row has at its end; only on a card too narrow for two
-  // columns each name over its value.
+  // Narrow generic rows stack. Email keeps one label column across all fields.
   facts: {
     display: "grid",
-    gridTemplateColumns: {
-      default: "fit-content(40%) minmax(0, 1fr)",
-      "@container (width < 16rem)": "minmax(0, 1fr)",
-    },
     columnGap: space["4"],
     margin: 0,
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
   },
+  stack: {
+    gridTemplateColumns: {
+      default: "fit-content(40%) minmax(0, 1fr)",
+      "@container (width < 16rem)": "minmax(0, 1fr)",
+    },
+  },
+  compact: {
+    gridTemplateColumns: "fit-content(40%) minmax(0, 1fr)",
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    columnGap: space["3"],
+    rowGap: space["2"],
+    alignItems: "center",
+  },
+  inlineFact: { display: "contents" },
   fact: {
     display: { default: "contents", "@container (width < 16rem)": "grid" },
   },
   label: {
     margin: 0,
-    paddingBlock: space["1"],
     color: colors.mutedForeground,
     overflowWrap: "anywhere",
   },
@@ -85,27 +97,10 @@ const styles = stylex.create({
     gap: space["2"],
     margin: 0,
     minWidth: 0,
-    paddingBlock: space["1"],
     color: colors.foreground,
   },
-  factWords: { flexGrow: 1, minWidth: 0 },
-  // What a row has at its end (its copy) shows as the row is pointed at or
-  // reached, and always where nothing hovers; it takes no line of its own.
-  factEnd: {
-    display: "flex",
-    flexShrink: 0,
-    marginBlock: `calc((${font.textSmLine} - ${size.controlXs}) / 2)`,
-    opacity: {
-      default: 1,
-      [media.hover]: {
-        default: 0,
-        [stylex.when.ancestor(":hover")]: 1,
-        [stylex.when.ancestor(":focus-within")]: 1,
-      },
-    },
-    transitionProperty: "opacity",
-    transitionDuration: duration.hover,
-  },
+  spaced: { paddingBlock: space["1"] },
+  factWords: { flexGrow: 1, minWidth: 0, overflowWrap: "anywhere" },
   quiet: { color: colors.mutedForeground },
   more: { marginInlineStart: space["1"] },
   details: { display: "grid", gap: space["2"], minWidth: 0 },
@@ -117,7 +112,26 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
     hyphens: "none",
   },
-  status: { display: "inline-flex", borderRadius: radius.full },
+  status: { display: "inline-flex", borderRadius: radius.sm },
+  badge: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
+    boxSizing: "border-box",
+    minHeight: size.badgeHeight,
+    paddingInline: size.badgePadding,
+    borderRadius: radius.sm,
+    borderWidth: size.hairline,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    backgroundColor: colors.control,
+    color: colors.mutedForeground,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+  },
+  success: { backgroundColor: colors.successSubtle, color: colors.success },
+  warning: { backgroundColor: colors.warningSubtle, color: colors.warning },
   chevron: {
     display: "inline-flex",
     verticalAlign: "middle",
@@ -160,6 +174,7 @@ export type CallState =
 
 /** One held call as the card shows it. */
 export interface CardCall {
+  appWrite?: boolean;
   id: string;
   /** Where it acts: the connection, or the App, by its name and mark. */
   where: { name: string; provider: string; logo: string | null };
@@ -187,9 +202,9 @@ export interface CardCall {
   /** Its values, those a draft shows left out; none while its input is withheld. */
   summary?: Summary;
   /** The thing it makes, when its tool says it makes one (held-drafts.ts). */
-  draft?: HeldDraft;
+  draft?: ChatDraft;
   /**
-   * Whether its person may change its texts before they approve it
+   * Whether its person may edit the input before they approve it
    * (`HeldEdits`): connect takes them for a step's own write, never for a
    * visit; a write to an App and a start run as they were asked for.
    */
@@ -210,7 +225,7 @@ export interface CardCall {
 /** How a call's controls name it, for a screen reader and a voice command. */
 export const nameOf = (call: CardCall): string => call.name ?? call.what;
 
-/** The person's answer to one call: approved, with the texts they changed. */
+/** The person's answer to one call: approved, with their changes. */
 export interface CallDecision {
   id: string;
   approve: boolean;
@@ -269,8 +284,8 @@ export const WarningLine = ({
       ) : null}
       {warning === "privateOrOutside" ? (
         <Trans>
-          This chat has read private information or something other people
-          wrote. Check every value before you approve it.
+          This chat read private information or content from others. Check each
+          value.
         </Trans>
       ) : null}
       {warning === "unknown" ? (
@@ -392,25 +407,32 @@ export const RowValue = ({
   );
 };
 
-/** One value by its name: what it holds, and what its row has at its end. */
+/** One value by its name. */
 export interface Fact {
   id: string;
   label: string;
   value: ReactNode;
-  end?: ReactNode;
 }
 
 /** Names, each with its value beside it, a description list a screen reader hears name by name. */
-export const Facts = ({ items }: { items: readonly Fact[] }) => (
-  <dl {...stylex.props(styles.facts)}>
-    {items.map(({ id, label, value, end }) => (
-      <div key={id} {...stylex.props(styles.fact)}>
-        <dt {...stylex.props(styles.label)}>{label}</dt>
-        <dd {...stylex.props(styles.factValue, stylex.defaultMarker())}>
+export const Facts = ({
+  items,
+  compact = false,
+}: {
+  items: readonly Fact[];
+  compact?: boolean;
+}) => (
+  <dl {...stylex.props(styles.facts, compact ? styles.compact : styles.stack)}>
+    {items.map(({ id, label, value }) => (
+      <div
+        key={id}
+        {...stylex.props(compact ? styles.inlineFact : styles.fact)}
+      >
+        <dt {...stylex.props(styles.label, !compact && styles.spaced)}>
+          {label}
+        </dt>
+        <dd {...stylex.props(styles.factValue, !compact && styles.spaced)}>
           <div {...stylex.props(styles.factWords)}>{value}</div>
-          {end === undefined ? null : (
-            <span {...stylex.props(styles.factEnd)}>{end}</span>
-          )}
         </dd>
       </div>
     ))}
@@ -453,7 +475,7 @@ export const SummaryList = ({
 };
 
 /** The words a call's button says, by what it makes. */
-export const useMake = (makes: Makes | undefined): string => {
+export const useMake = (makes: ChatDraft["kind"] | undefined): string => {
   const { t } = useLingui();
   if (makes === "email") {
     return t`Send`;
@@ -461,33 +483,39 @@ export const useMake = (makes: Makes | undefined): string => {
   if (makes === "event") {
     return t`Create event`;
   }
+  if (makes === "message") {
+    return t`Send message`;
+  }
+  if (makes === "issue") {
+    return t`Create issue`;
+  }
   return makes === "task" ? t`Add task` : t`Approve`;
 };
 
 /** How a call that was carried out stands, by what it made. */
-const useDone = (makes: Makes | undefined): string => {
+const useDone = (makes: ChatDraft["kind"] | undefined): string => {
   const { t } = useLingui();
-  if (makes === "email") {
+  if (makes === "email" || makes === "message") {
     return t({ message: "Sent", context: "how a held call stands" });
   }
-  if (makes === "event") {
+  if (makes === "event" || makes === "issue") {
     return t({ message: "Created", context: "how a held call stands" });
   }
   return makes === "task"
     ? t({ message: "Added", context: "how a held call stands" })
-    : t({ message: "Done", context: "how a held call stands" });
+    : t`Approved`;
 };
 
 /** How a decided call stands, in a word. */
-const useStanding = ({ state: { is }, makes }: CardCall): string => {
+const useStanding = ({ state: { is }, makes, draft }: CardCall): string => {
   const { t } = useLingui();
-  const done = useDone(makes);
+  const done = useDone(draft?.kind ?? makes);
   const words: Record<CallState["is"], string> = {
-    waiting: t`Waiting`,
+    waiting: t`Draft`,
     approved: t`Approved`,
     running: t`In progress`,
     done,
-    declined: t({ message: "Declined", context: "how a held call stands" }),
+    declined: t`Cancelled`,
     expired: t`Expired`,
     ended: t`Not done`,
     // Whether it was made, its line says.
@@ -497,16 +525,28 @@ const useStanding = ({ state: { is }, makes }: CardCall): string => {
   return words[is];
 };
 
-/** The look of the pill that says how a call stands; quiet but for these. */
-const looks: Partial<Record<CallState["is"], "success" | "warning">> = {
-  done: "success",
-  unknown: "warning",
-};
+// Damsko's Badge has round ends. Drafts use a compact rectangular status
+// with the same semantic colours and a hairline on the tinted header.
+export const DraftBadge = ({
+  state = "waiting",
+  children,
+}: {
+  state?: CallState["is"];
+  children: string;
+}) => (
+  <span
+    {...stylex.props(
+      styles.badge,
+      (state === "approved" || state === "done") && styles.success,
+      state === "unknown" && styles.warning
+    )}
+  >
+    {state === "running" ? <Icon icon={HourglassIcon} /> : null}
+    {children}
+  </span>
+);
 
-/**
- * How a decided call stands, in one pill, focusable (`id`) so focus can go
- * there once the button pressed goes (approval-card.tsx).
- */
+/** Focus moves to the result once the pressed button goes away. */
 export const Status = ({ call, id }: { call: CardCall; id: string }) => {
   const { t } = useLingui();
   const words = useStanding(call);
@@ -518,12 +558,7 @@ export const Status = ({ call, id }: { call: CardCall; id: string }) => {
       tabIndex={-1}
       {...stylex.props(styles.status, focusRingText)}
     >
-      <Badge
-        loading={call.state.is === "running"}
-        variant={looks[call.state.is] ?? "default"}
-      >
-        {words}
-      </Badge>
+      <DraftBadge state={call.state.is}>{words}</DraftBadge>
     </output>
   );
 };

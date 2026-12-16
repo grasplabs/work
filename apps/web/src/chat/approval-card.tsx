@@ -1,62 +1,35 @@
 import type { HeldEdits } from "@grasp-os/shared/held-edits";
 import { editedInput } from "@grasp-os/shared/held-edits";
-import { Button } from "@grasp-os/ui/components/button";
 import {
   Collapsible,
   CollapsibleContent,
 } from "@grasp-os/ui/components/collapsible";
 import { Text } from "@grasp-os/ui/components/text";
-import { font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
-import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 import { Status, WarningLine } from "./approval-parts.tsx";
 import type { CallDecision, CardCall } from "./approval-parts.tsx";
 import { CallBody, copyOf } from "./call-body.tsx";
-import { ApproveButton, CallFoot } from "./call-foot.tsx";
+import { CallFoot } from "./call-foot.tsx";
 import { CallHead } from "./call-head.tsx";
 import { CardShell } from "./chat-card.tsx";
+import type { Recipients } from "./draft-people.tsx";
+import { useRecipients } from "./draft-people.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import { keyOfPlace } from "./held-text.tsx";
-import type { Editing, Place } from "./held-text.tsx";
+import type { Editing } from "./held-text.tsx";
 
-// The card a person sees when the chat's agent wants to do things that
-// need their OK: every call one step of its code holds, together (core's
-// held-steps.ts), or the writes to Apps the chat holds. Each stands in
-// the conversation as one round line: the mark of the product it acts in,
-// who or what it is about, and the press that carries it out. The line
-// opens on the thing itself (call-body.tsx), whose words its person may
-// change where they stand, copy, decline, or read exactly as they are
-// sent; one alone comes open, several come closed, and one that needs a
-// look (a warning, a visit's address) always comes open and is approved
-// only from there. Decided, the same line says how it stands and still
-// opens on what was sent: nothing moves but the card's own height.
-
+// Every decision belongs to an open draft. Keep edits and disclosure state
+// by call ID as the set changes or a refusal returns a draft to its author.
 const styles = stylex.create({
-  // Several: what waits, and Approve all, in a line over their cards.
   several: {
     display: "grid",
     gap: space["2"],
     maxWidth: size.confirmationWidth,
-  },
-  over: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space["2"],
-    minHeight: size.controlSm,
-    paddingInlineStart: space["3"],
-    paddingInlineEnd: space["2"],
-  },
-  overWords: {
-    margin: 0,
-    fontFamily: font.sans,
-    fontSize: font.textBase,
-    lineHeight: font.textBaseLine,
-    fontWeight: font.weightMedium,
   },
   calls: {
     display: "grid",
@@ -83,52 +56,86 @@ const styles = stylex.create({
     paddingBlockEnd: space["4"],
     containerType: "inline-size",
   },
+  email: {
+    paddingBlockStart: space["2"],
+    gap: space["2"],
+  },
 });
 
-/** The IDs of a call's status and of why it can only be declined. */
+/** The IDs of a call's status and of why you can only cancel this request. */
 interface CallIds {
   status: string;
   held: string;
-  edit: string;
 }
 
 /** Whether the person can still answer `call`. */
 const isWaiting = (call: CardCall): boolean => call.state.is === "waiting";
 
-/** Whether `call` is answered only once its card is open on what to look at. */
-const needsLook = (call: CardCall): boolean =>
-  call.warning !== undefined ||
-  call.withheld !== undefined ||
-  call.addresses !== undefined;
+/** A newly withheld value or warning reopens even a previously folded card. */
+const attentionOf = (call: CardCall) =>
+  call.withheld ??
+  call.warning ??
+  (call.failure === undefined ? undefined : "failed") ??
+  (call.addresses === undefined ? undefined : "visit");
 
 /** How the person has one call's card: kept by the list, by the call's ID. */
 interface Look {
-  /** Whether it was the only one as it came: then it comes open. */
-  alone: boolean;
   /** Opened or closed by a press, while it waited or since it was decided. */
-  pressed?: { waiting: boolean; open: boolean };
+  pressed?: { waiting: boolean; open: boolean; attention: string | undefined };
   /** Whether its Details are open. */
   details: boolean;
-  /** The texts they changed, by where the input holds each (`keyOfPlace`). */
-  edits: ReadonlyMap<string, { place: Place; text: string }>;
+  /** Confirmed edits and the unfinished address, retained across collapse. */
+  edits: ReadonlyMap<string, HeldEdits[number]>;
+  query?: string;
 }
 
 /** Whether `call`'s card is open: as pressed, else as it comes. */
-const isOpen = (call: CardCall, { alone, pressed }: Look): boolean => {
+const isOpen = (call: CardCall, { pressed }: Look): boolean => {
   const waiting = isWaiting(call);
-  return pressed?.waiting === waiting
+  const attention = attentionOf(call);
+  return pressed?.waiting === waiting && pressed.attention === attention
     ? pressed.open
-    : waiting && (alone || needsLook(call) || call.failure !== undefined);
+    : waiting && attention !== undefined;
 };
 
-/** The texts the person changed in `look`, as an approval sends them. */
 const editsOf = ({ edits }: Look): HeldEdits | undefined =>
-  edits.size === 0
-    ? undefined
-    : [...edits.values()].map(({ place, text }) => ({
-        path: [...place],
-        text,
-      }));
+  edits.size === 0 ? undefined : [...edits.values()];
+
+const recipientsOf = (
+  call: CardCall,
+  look: Look,
+  onLook: (change: Partial<Look>) => void
+): Recipients | undefined => {
+  const { draft } = call;
+  if (
+    !isWaiting(call) ||
+    call.editable !== true ||
+    draft?.kind !== "email" ||
+    draft.toField === undefined
+  ) {
+    return undefined;
+  }
+  const { path, limit } = draft.toField;
+  const key = keyOfPlace(path);
+  const edit = look.edits.get(key);
+  return {
+    limit,
+    emails: edit !== undefined && "emails" in edit ? edit.emails : draft.to,
+    query: look.query ?? "",
+    change: (emails: string[], query: string) => {
+      const edits = new Map(look.edits);
+      if (
+        emails.length === draft.to.length &&
+        emails.every((email, i) => email === draft.to[i])
+      ) {
+        edits.delete(key);
+      } else {
+        edits.set(key, { path, emails });
+      }
+      onLook({ edits, query });
+    },
+  };
+};
 
 /** The person's yes to `call`, with what they changed in it. */
 const approvalOf = (call: CardCall, look: Look): CallDecision => {
@@ -148,47 +155,24 @@ const exactOf = (call: CardCall, look: Look): string | undefined => {
     : (editedInput(call.exact, edits) ?? call.exact);
 };
 
-/** The places of a call's texts its person may change, the one Edit goes to first. */
-const placesOf = ({ draft, editable, summary }: CardCall): Place[] => {
-  if (editable !== true) {
-    return [];
-  }
-  const rows = (summary?.rows ?? []).flatMap(({ place, value }) =>
-    place !== undefined && value.kind === "text"
-      ? [{ place, length: value.text.length }]
-      : []
-  );
-  const { body, notes, title, subject, location } = draft?.places ?? {};
-  return [
-    ...[body, notes, title, subject, location].filter(
-      (place) => place !== undefined
-    ),
-    // The longest is what there is most to change in.
-    ...rows
-      .toSorted((one, other) => other.length - one.length)
-      .map(({ place }) => place),
-  ];
-};
-
 /** Why a call can only be declined, in the card's words. */
 const HeldLine = ({ call, id }: { call: CardCall; id: string }) =>
   call.withheld === undefined ? null : (
     <Text as="p" color="muted" id={id} size="sm">
       {call.withheld === "revoked" ? (
-        <Trans>Its details are withheld, so it can only be declined.</Trans>
+        <Trans>
+          Its details are withheld, so you can only cancel this request.
+        </Trans>
       ) : (
         <Trans>
-          Its details can&apos;t be shown right now, so it can only be declined.
+          Its details can&apos;t be shown right now, so you can only cancel this
+          request.
         </Trans>
       )}
     </Text>
   );
 
-/**
- * What the card says of `call` whether it is open or not: that it runs
- * once the rest is decided, and why a decision of it didn't go through,
- * which can be dismissed once it waits no more.
- */
+/** A failure remains visible even if the request has gone. */
 const Said = ({
   call,
   onDismiss,
@@ -198,13 +182,8 @@ const Said = ({
   onDismiss: (id: string) => void;
   pausedBy: string | undefined;
 }) =>
-  call.failure === undefined && call.state.is !== "approved" ? null : (
+  call.failure === undefined ? null : (
     <div {...stylex.props(styles.said)}>
-      {call.state.is === "approved" ? (
-        <Text as="p" color="muted" size="sm">
-          <Trans>It runs once the rest is decided.</Trans>
-        </Text>
-      ) : null}
       <FailureLine
         onDismiss={
           isWaiting(call)
@@ -220,6 +199,23 @@ const Said = ({
     </div>
   );
 
+const useActionName = (
+  call: CardCall,
+  editing: Editing,
+  place: number,
+  total: number
+) => {
+  const { t } = useLingui();
+  const { draft } = call;
+  let { what } = call;
+  if (draft?.kind === "message") {
+    what = draft.target;
+  } else if (draft?.kind === "issue") {
+    what = editing.now(draft.places.title, draft.title) || call.what;
+  }
+  return call.name === undefined ? what : t`${what}, ${place} of ${total}`;
+};
+
 /**
  * One call, on a card it keeps however it stands: its head, what the card
  * always says, and what it opens on. How the person has it (`look`) is
@@ -232,6 +228,8 @@ const Call = ({
   onDecide,
   onDismiss,
   ids,
+  place: position,
+  total,
   pausedBy,
 }: {
   call: CardCall;
@@ -240,65 +238,80 @@ const Call = ({
   onDecide: (decisions: CallDecision[]) => void;
   onDismiss: (id: string) => void;
   ids: CallIds;
+  place: number;
+  total: number;
   pausedBy: string | undefined;
 }) => {
   const waiting = isWaiting(call);
-  const places = waiting ? placesOf(call) : [];
-  const [first] = places;
   const editing: Editing = {
-    now: (place, held) =>
-      place === undefined || !waiting
-        ? held
-        : (look.edits.get(keyOfPlace(place))?.text ?? held),
-    ...(first === undefined
+    to: useRecipients(recipientsOf(call, look, onLook)),
+    now: (place, held) => {
+      const edit =
+        place === undefined || !waiting
+          ? undefined
+          : look.edits.get(keyOfPlace(place));
+      return edit !== undefined && "text" in edit ? edit.text : held;
+    },
+    ...(!waiting || call.editable !== true
       ? {}
       : {
-          change: (place, text) => {
-            onLook({
-              edits: new Map(look.edits).set(keyOfPlace(place), {
-                place,
-                text,
-              }),
-            });
+          change: (place, text, held) => {
+            const edits = new Map(look.edits);
+            const key = keyOfPlace(place);
+            if (text === held) {
+              edits.delete(key);
+            } else {
+              edits.set(key, { path: place, text });
+            }
+            onLook({ edits });
           },
-          first: { id: ids.edit, key: keyOfPlace(first) },
         }),
   };
   // There is something to open on while it waits (its answers, always) and
   // while its content shows.
   const opens = waiting || call.exact !== undefined;
   const open = opens && isOpen(call, look);
+  const what = useActionName(call, editing, position, total);
   const approve = () => {
     onDecide([approvalOf(call, look)]);
   };
-  let end: ReactNode = <Status call={call} id={ids.status} />;
-  if (waiting) {
-    end =
-      open || needsLook(call) ? null : (
-        <ApproveButton call={call} onApprove={approve} pausedBy={pausedBy} />
-      );
-  }
   return (
     <Collapsible
       asChild
       onOpenChange={(next) => {
-        onLook({ pressed: { waiting, open: next } });
+        onLook({
+          pressed: {
+            waiting,
+            open: next,
+            attention: attentionOf(call),
+          },
+        });
       }}
       open={open}
     >
       <div>
-        <CardShell narrow>
+        <CardShell draft>
           <CallHead
             call={call}
             editing={editing}
-            end={end}
+            end={waiting ? undefined : <Status call={call} id={ids.status} />}
             open={open}
             opens={opens}
           />
           <Said call={call} onDismiss={onDismiss} pausedBy={pausedBy} />
           {opens ? (
             <CollapsibleContent>
-              <div {...stylex.props(styles.body)}>
+              <div
+                {...stylex.props(
+                  styles.body,
+                  call.draft?.kind === "email" && styles.email
+                )}
+              >
+                {call.state.is === "approved" ? (
+                  <Text as="p" color="muted" size="sm">
+                    <Trans>It runs once the rest is decided.</Trans>
+                  </Text>
+                ) : null}
                 <CallBody call={call} editing={editing} />
                 {waiting && call.warning !== undefined ? (
                   <WarningLine warning={call.warning} />
@@ -313,35 +326,28 @@ const Call = ({
                       onLook({ details });
                     },
                   }}
-                  editing={{
-                    ...(first === undefined
-                      ? {}
-                      : {
-                          onEdit: () => {
-                            document
-                              .querySelector<HTMLTextAreaElement>(
-                                `#${CSS.escape(ids.edit)}`
-                              )
-                              ?.focus();
-                          },
-                        }),
-                    ...(look.edits.size === 0 || !waiting
-                      ? {}
-                      : {
-                          onUndo: () => {
-                            onLook({ edits: new Map() });
-                          },
-                        }),
-                  }}
-                  exact={exactOf(call, look)}
+                  onUndo={
+                    (look.edits.size === 0 && (look.query ?? "") === "") ||
+                    !waiting ||
+                    call.editable !== true
+                      ? undefined
+                      : () => {
+                          onLook({ edits: new Map(), query: "" });
+                        }
+                  }
+                  exact={
+                    call.draft === undefined ? exactOf(call, look) : undefined
+                  }
                   {...(waiting
                     ? {
                         answers: {
                           onApprove: approve,
+                          what,
                           onDecline: () => {
                             onDecide([{ id: call.id, approve: false }]);
                           },
                           heldId: ids.held,
+                          invalidId: editing.to?.invalidId,
                           pausedBy,
                         },
                       }
@@ -356,17 +362,6 @@ const Call = ({
   );
 };
 
-/**
- * Every call one step holds, each on its own card; two or more under a
- * line that says how many wait, and approves them all at once. `onDecide` is told
- * each answer as it is pressed; the card shows what it is then given.
- * `onDismiss` is told a call's failure the person dismissed. Two calls
- * of one sentence are named by their place too, so no two controls share
- * a name. Nothing over the cards comes or goes as a call changes, and
- * while the chat's answers pause (`pausedBy`, the line that says so, as
- * after a change that may have moved one under the pointer), none can be
- * pressed.
- */
 export const ApprovalCard = ({
   calls: given,
   onDecide: decide,
@@ -390,7 +385,6 @@ export const ApprovalCard = ({
       given.map(({ id }) => [
         id,
         kept.get(id) ?? {
-          alone: given.length === 1,
           details: false,
           edits: new Map(),
         },
@@ -399,11 +393,10 @@ export const ApprovalCard = ({
     setKept(looks);
   }
   const lookOf = ({ id }: CardCall): Look =>
-    looks.get(id) ?? { alone: false, details: false, edits: new Map() };
+    looks.get(id) ?? { details: false, edits: new Map() };
   const idsOf = ({ id }: CardCall): CallIds => ({
     status: `${prefix}-${id}-status`,
     held: `${prefix}-${id}-held`,
-    edit: `${prefix}-${id}-edit`,
   });
   // A press flips its call at once, and the button pressed goes with it:
   // focus goes to how that call stands now, then and only then, and only
@@ -433,52 +426,16 @@ export const ApprovalCard = ({
       ? { ...call, name: t`${what}, ${place} of ${total}` }
       : call;
   });
-  const waiting = calls.filter(isWaiting);
-  const count = waiting.length;
-  // Approve all is for what can be approved, all of it: while one can only
-  // be declined, each is approved by itself, and that row says why.
-  const withheld = waiting.find((call) => call.withheld !== undefined);
-  const off = withheld !== undefined || pausedBy !== undefined;
-  const why = [
-    withheld === undefined ? undefined : idsOf(withheld).held,
-    pausedBy,
-  ].filter((id) => id !== undefined);
-  let title = t`Asked for your OK`;
-  if (count === 1) {
-    title = t`Waiting for your OK`;
-  } else if (count > 1) {
-    title = t`${count} things wait for your OK`;
-  }
   return (
     <div {...stylex.props(styles.several)}>
-      {total === 1 ? null : (
-        <div {...stylex.props(styles.over)}>
-          <p {...stylex.props(styles.overWords)}>{title}</p>
-          {count > 1 ? (
-            <Button
-              aria-describedby={why.length === 0 ? undefined : why.join(" ")}
-              disabled={off}
-              focusableWhenDisabled={off}
-              onClick={() => {
-                if (!off) {
-                  onDecide(
-                    waiting.map((call) => approvalOf(call, lookOf(call)))
-                  );
-                }
-              }}
-              size="sm"
-            >
-              {t`Approve all`}
-            </Button>
-          ) : null}
-        </div>
-      )}
       <ul {...stylex.props(styles.calls)}>
-        {calls.map((call) => (
+        {calls.map((call, index) => (
           <li key={call.id}>
             <Call
               call={call}
               ids={idsOf(call)}
+              place={index + 1}
+              total={total}
               look={lookOf(call)}
               onDecide={onDecide}
               onDismiss={onDismiss}
