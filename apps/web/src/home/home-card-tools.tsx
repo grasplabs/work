@@ -46,7 +46,14 @@ export const CardTools = ({
   const { t } = useLingui();
   const ask = useAskInChat();
   const now = useMinute();
-  const { title } = item;
+  const { title, subject } = item;
+  let dismissLabel = t`Mark done`;
+  if (subject.kind === "brief") {
+    dismissLabel =
+      subject.entry.kind === "meeting"
+        ? t`Hide meeting`
+        : (subject.entry.dismissLabel ?? t`Dismiss`);
+  }
   const words = {
     inAnHour: t`In an hour`,
     laterToday: t`This afternoon`,
@@ -100,7 +107,7 @@ export const CardTools = ({
       ) : null}
       {onDone === undefined ? null : (
         <Button
-          aria-label={t`Mark done`}
+          aria-label={dismissLabel}
           disabled={busy}
           onClick={onDone}
           size="icon"

@@ -55,6 +55,20 @@ describe("placeholders a draft leaves", () => {
   });
 });
 
+const labelOf = (dismissLabel: unknown) =>
+  homeTriageOutputSchema.parse({
+    cards: [
+      {
+        type: "needs_action",
+        source: { kind: "thread", id: "t-1" },
+        priority: 2,
+        title: "Check the renewal",
+        summary: "Review the dates.",
+        dismissLabel,
+      },
+    ],
+  }).cards[0]?.dismissLabel;
+
 describe("a triage", () => {
   it("takes cards from a thread or an event and refuses any other source", () => {
     expect({
@@ -126,6 +140,35 @@ describe("a triage", () => {
     });
   });
 
+  it("keeps two to four plain words and falls back without dropping a card", () => {
+    const valid = [
+      "Skip reply",
+      "Already handled",
+      "Écarter cette note",
+      "Ya está todo hecho",
+      "Don't show again",
+    ];
+    expect(valid.map(labelOf)).toStrictEqual(valid);
+    const unsafe = [
+      null,
+      3,
+      "",
+      "Dismiss",
+      "This has been handled already",
+      "Skip  reply",
+      "Skip\nreply",
+      "Skip reply\n",
+      "Skip\u200B reply",
+      "Skip \u202Ereply",
+      "Skip <reply>",
+      "See evil.test",
+      "Email me@example.test",
+      "Skip 123",
+      `Skip ${"x".repeat(24)}`,
+    ];
+    expect(unsafe.map(labelOf)).toStrictEqual(unsafe.map(() => null));
+  });
+
   it("fills what a card leaves out", () => {
     expect(
       homeTriageOutputSchema.parse({
@@ -149,6 +192,7 @@ describe("a triage", () => {
           priority: 5,
           title: "Prep the board call",
           summary: "Board call at three.",
+          dismissLabel: null,
           consultSkills: [],
           nudge: false,
           commitment: false,

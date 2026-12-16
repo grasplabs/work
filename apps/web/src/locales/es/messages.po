@@ -1063,6 +1063,14 @@ msgstr "{max, plural, one {Se ha llegado al límite de # carácter} other {Se ha
 msgid "{max, plural, one {What was added was cut at the limit of # character} other {What was added was cut at the limit of # characters}}"
 msgstr "{max, plural, one {Lo añadido se cortó en el límite de # carácter} other {Lo añadido se cortó en el límite de # caracteres}}"
 
+#: src/home/home-greeting.tsx
+msgid "{meetings, plural, one {You have mail to answer and a meeting ahead.} other {You have mail to answer and meetings ahead.}}"
+msgstr "{meetings, plural, one {Tienes correo por responder y una reunión por delante.} other {Tienes correo por responder y reuniones por delante.}}"
+
+#: src/home/home-greeting.tsx
+msgid "{meetings, plural, one {You have one meeting coming up.} other {You have # meetings coming up.}}"
+msgstr "{meetings, plural, one {Tienes una reunión próximamente.} other {Tienes # reuniones próximamente.}}"
+
 #: src/brain/learned-section.tsx
 msgid "{memories, plural, one {# memory from an earlier version is no longer in this source.} other {# memories from earlier versions are no longer in this source.}}"
 msgstr "{memories, plural, one {# recuerdo de una versión anterior ya no está en esta fuente.} other {# recuerdos de versiones anteriores ya no están en esta fuente.}}"
@@ -1561,6 +1569,10 @@ msgstr "{removed, plural, =0 {ninguna quitada} one {# quitada} other {# quitadas
 #: src/frame/ui-words.tsx
 msgid "{removed} removed"
 msgstr "{removed} quitadas"
+
+#: src/home/home-greeting.tsx
+msgid "{replies, plural, one {One email needs a reply.} other {# emails need a reply.}}"
+msgstr "{replies, plural, one {Tienes un correo por responder.} other {Tienes # correos por responder.}}"
 
 #: src/apps/app-settings.tsx
 #: src/connections/connector-row.tsx
@@ -3795,6 +3807,10 @@ msgstr "Aplicación {app}"
 msgid "App not found"
 msgstr "Aplicación no encontrada"
 
+#: src/apps/app-workspace.tsx
+msgid "App version"
+msgstr "Versión de la app"
+
 #: src/frame/person-menu.tsx
 #: src/settings/sections.ts
 msgid "Appearance"
@@ -5479,6 +5495,10 @@ msgstr "Los cambios siempre preguntan primero en el chat."
 #: src/connections/connector-information.tsx
 msgid "Changes ask first"
 msgstr "Los cambios piden permiso antes"
+
+#: src/apps/app-workspace.tsx
+msgid "Changes here affect the app’s live data."
+msgstr "Los cambios que hagas aquí afectan a los datos reales de la app."
 
 #: src/drafts/share-with-team.tsx
 msgid "Changes only you see"
@@ -7851,6 +7871,7 @@ msgid "Disconnecting"
 msgstr "Desconectando"
 
 #: src/agents/agents-off.tsx
+#: src/home/home-card-tools.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Dismiss"
@@ -8120,6 +8141,7 @@ msgid "Downloaded the export of their own Brain"
 msgstr "Descargó la exportación de su propio Brain"
 
 #: src/apps/app-tiles.tsx
+#: src/apps/app-workspace.tsx
 #: src/apps/apps-overview.tsx
 #: src/workflows/workflow-rows.tsx
 #: src/workflows/workflow-settings.tsx
@@ -9895,6 +9917,10 @@ msgstr "De cómo trabaja un equipo, versión {version}"
 msgid "From SharePoint or OneDrive. I read only the files you add."
 msgstr "De SharePoint o OneDrive. Solo leo los archivos que añadas."
 
+#: src/home/home-meeting-body.tsx
+msgid "From the Brain"
+msgstr "Del Cerebro"
+
 #: src/brain/memory-words.tsx
 msgid "From the company's teams, version {version}"
 msgstr "De los equipos de la empresa, versión {version}"
@@ -11060,6 +11086,10 @@ msgstr "Ocultar para todos los administradores"
 #: src/settings/add-connection/words.ts
 msgid "Hide key"
 msgstr "Ocultar clave"
+
+#: src/home/home-card-tools.tsx
+msgid "Hide meeting"
+msgstr "Ocultar reunión"
 
 #: src/frame/ui-words.tsx
 msgid "Hide password"
@@ -12911,6 +12941,7 @@ msgctxt "how a workflow stands"
 msgid "Live"
 msgstr "Activo"
 
+#: src/apps/app-workspace.tsx
 #: src/drafts/publish-popover.tsx
 msgctxt "where an App stands"
 msgid "Live"
@@ -13073,6 +13104,10 @@ msgstr "Consultó si algo se borró del Brain"
 msgctxt "searching for suggestions"
 msgid "Looking"
 msgstr "Buscando"
+
+#: src/home/home-greeting.tsx
+msgid "Looking for new items."
+msgstr "Buscando novedades."
 
 #: src/workflows/step-inspector.tsx
 msgctxt "a workflow step that repeats"
@@ -20282,6 +20317,10 @@ msgstr "Bueno, eso es básicamente todo. De verdad que no hay respuestas incorre
 msgid "Some events there didn't fit what the connection's connector expects, so Grasp left them out and your triggers started nothing for them. Grasp keeps reading new events but won't go back for these: check the account for what your triggers missed, and handle it by hand."
 msgstr "Algunos eventos ahí no encajaban con lo que espera el conector de la conexión, así que Grasp los omitió y tus disparadores no iniciaron nada por ellos. Grasp sigue leyendo eventos nuevos, pero no volverá a por estos: revisa en la cuenta lo que se perdieron tus disparadores y gestiónalo a mano."
 
+#: src/home/home-greeting.tsx
+msgid "Some items may be missing."
+msgstr "Puede que falten algunos elementos."
+
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Algunas de sus conexiones todavía se están desconectando. Grasp termina de borrar sus datos por sí solo cuando eso acabe."
@@ -21565,10 +21604,6 @@ msgstr "Condiciones"
 msgid "Test"
 msgstr "Probar"
 
-#: src/apps/app-workspace.tsx
-msgid "Test data"
-msgstr "Datos de prueba"
-
 #: src/apps/test-data.tsx
 msgid "Test data emptied"
 msgstr "Datos de prueba vaciados"
@@ -22831,10 +22866,6 @@ msgstr "Todavía no hay apps."
 msgid "There are no changes to publish."
 msgstr "No hay cambios que publicar."
 
-#: src/home/home-greeting.tsx
-msgid "There are no open tasks at the moment."
-msgstr "Ahora mismo no hay tareas pendientes."
-
 #: src/brain/goals-editor.tsx
 msgid "There are no workflows to link yet."
 msgstr "Aún no hay flujos de trabajo que vincular."
@@ -23655,10 +23686,6 @@ msgstr "Esto ya no está pendiente: ya se respondió o caducó."
 #: src/error-words.ts
 msgid "This is no longer waiting for you: it was already confirmed or declined."
 msgstr "Esto ya no está esperando tu respuesta: ya se confirmó o se rechazó."
-
-#: src/apps/app-workspace.tsx
-msgid "This is the App's real data. What you change here is real."
-msgstr "Estos son los datos reales de la App. Lo que cambies aquí cambia de verdad."
 
 #: src/apps/app-workspace.tsx
 msgid "This is your new App."
@@ -27641,6 +27668,10 @@ msgstr "Cuando aceptes participar, verás su historia y los datos de su perfil."
 msgid "You’re about to visit an external website."
 msgstr "Vas a visitar un sitio web externo."
 
+#: src/home/home-greeting.tsx
+msgid "You're all caught up."
+msgstr "Estás al día."
+
 #: src/error-words.ts
 msgid "You're going a bit fast. Wait a minute, then continue."
 msgstr "Vas un poco rápido. Espera un minuto y luego continúa."
@@ -28169,14 +28200,6 @@ msgstr "Tus disparadores ya no reciben correo nuevo de {name}"
 #: src/routes/apps.$app.draft.tsx
 msgid "Your version of the App"
 msgstr "Tu versión de la App"
-
-#: src/apps/app-workspace.tsx
-msgid "Your version runs on test data that only its builders see."
-msgstr "Tu versión funciona con datos de prueba que solo ven quienes crean la App."
-
-#: src/apps/app-workspace.tsx
-msgid "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
-msgstr "Tu versión funciona con datos de prueba que solo ven quienes crean la App. Lo que ve tu equipo, en Más, funciona con los datos reales de la App."
 
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."

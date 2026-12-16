@@ -66,6 +66,7 @@ import type { DecisionsRpc } from "./decisions/rpc.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
 import { shownEntry, shownPrepared } from "./home-choices.ts";
+import { withMeetingPrep } from "./home-meeting-prep.ts";
 import { modelSettings } from "./models.ts";
 import { waitingNotifications, withinRole } from "./notifications.ts";
 import type { NotificationsRpc } from "./notifications.ts";
@@ -691,7 +692,7 @@ const parts: Parts = {
   },
   // The person's own Home brief (meetings today/tomorrow, mail needing a
   // reply), kept only in their own Workspace object. Personal connections
-  // only: nothing of a shared connection or the company Brain reaches here.
+  // only. Company facts are added separately to open meetings at read time.
   brief: async ({ connections }, { env, person, forMe }) => {
     const own = workspace(env, personalWorkspaceId(person.userId));
     const readPrefs = async () => {
@@ -1385,10 +1386,15 @@ const feedOf = async (
     }
   }
   const deduped = await dedupBriefItems(env, person.userId, items);
+  const states = withoutAnswered(itemStates, deduped, now);
+  const listed = ordered(
+    await withSources(deduped, sources.connections),
+    readAt
+  );
   return {
     readAt,
-    items: ordered(await withSources(deduped, sources.connections), readAt),
-    itemStates: withoutAnswered(itemStates, deduped, now),
+    items: await withMeetingPrep(env, person.userId, listed, states, now),
+    itemStates: states,
     unread,
     unreadNotifications: counts?.unreadNotifications ?? 0,
     ...(brief === undefined ? {} : { brief }),

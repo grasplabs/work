@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
 import {
+  homeDismissLabelSchema,
   homeDraftConfidenceSchema,
   homeFollowUpActionSchema,
   homeSkillLimits,
@@ -198,7 +199,7 @@ export const homeBriefLimits = {
  * The shape of a brief kept now. One of another shape is none, and the
  * person makes it again.
  */
-export const homeBriefFormat = 7;
+export const homeBriefFormat = 8;
 
 /** An invitation answer on a meeting card (null on an attendee when unreported). */
 export const briefResponseSchema = z.enum([
@@ -214,6 +215,8 @@ export type BriefResponse = z.output<typeof briefResponseSchema>;
 export const briefAttendeeSchema = z.strictObject({
   name: z.string().min(1).max(homeBriefLimits.maxAttendeeLength),
   response: briefResponseSchema.nullable(),
+  /** Only a search hint for company facts, never a claim about employment. */
+  externalDomain: z.hostname().max(253).optional(),
 });
 export type BriefAttendee = z.output<typeof briefAttendeeSchema>;
 
@@ -297,6 +300,8 @@ export type RelatedThread = z.output<typeof relatedThreadSchema>;
 export const replyBriefEntrySchema = z.strictObject({
   ...briefEntryBase,
   kind: z.literal("reply"),
+  /** Null uses Home's localized Dismiss button. */
+  dismissLabel: homeDismissLabelSchema.nullable(),
   /** What it needs of them. */
   card: z.enum(["needs_reply", "needs_decision", "needs_action"]),
   /** 1, an imminent blocker, to 5, an optional opportunity. */

@@ -79,6 +79,7 @@ export const ItemBar = ({
   state,
   status,
   middle,
+  wrapCenter = false,
   actions,
   seamless,
 }: {
@@ -101,6 +102,8 @@ export const ItemBar = ({
    * `status` then stands before the actions in the end track.
    */
   middle?: ReactNode;
+  /** Keep the middle controls on a second row where the bar narrows. */
+  wrapCenter?: boolean;
   /** The page's actions, ending with Publish. */
   actions?: ReactNode;
   /** Whether it stands on a studio's surface (apps/studio-frame.tsx), with no ground or line of its own. */
@@ -112,6 +115,7 @@ export const ItemBar = ({
       actions={actions}
       back={back}
       center={middle}
+      wrapCenter={wrapCenter}
       lead={lead}
       seamless={seamless}
       status={status}

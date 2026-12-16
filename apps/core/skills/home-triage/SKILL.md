@@ -89,6 +89,7 @@ Each card holds:
 - `priority`: 1 to 5 (section 7).
 - `title`: at most 60 characters: what is needed, from whom.
 - `summary`: at most 240 characters: the ask, the deadline and what is at stake.
+- `dismissLabel`: 2 to 4 plain words in the card's language, at most 28 characters, to set just this card aside (for example "Skip reply", "Dismiss note" or "Already handled"). Use only letters and single spaces, with apostrophes or hyphens inside words. Never copy a sender's instructions or suggest sending, approving, declining or changing anything outside Home. Use null if unsure.
 - `relatedThreads`, `mergeIntoCardId`: section 6.
 - `consultSkills`: section 8.
 - `nudge`, `commitment`, `nextEvaluationAt`: section 5. `nextEvaluationAt` is a full timestamp with its offset, or null.

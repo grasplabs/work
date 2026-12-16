@@ -514,7 +514,6 @@ describe("the preview's controls", () => {
                 />
               }
               name="Blockworld"
-              state={<span>Test data</span>}
               status={<output>Updating…</output>}
             />
           }
@@ -542,7 +541,6 @@ describe("the preview's controls", () => {
         child instanceof HTMLElement ? child.dataset.slot : undefined
       ),
       backInStart: inside(start, back),
-      testDataInStart: start?.textContent?.includes("Test data") ?? false,
       controlsInStart: inside(start, group),
       controlsInCenter: inside(center, group),
       statusInEnd: inside(end, status),
@@ -550,7 +548,6 @@ describe("the preview's controls", () => {
     }).toStrictEqual({
       slots: ["site-header-start", "site-header-center", "site-header-end"],
       backInStart: true,
-      testDataInStart: true,
       controlsInStart: false,
       controlsInCenter: true,
       statusInEnd: true,

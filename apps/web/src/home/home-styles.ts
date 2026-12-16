@@ -1,4 +1,4 @@
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 // Home's room, the same whether the day is full, clear, or still loading
@@ -109,6 +109,7 @@ export const homeStyles = stylex.create({
     display: "flex",
     flexDirection: "column",
     margin: 0,
+    minHeight: `calc(2 * ${font.textLgLine})`,
     textWrap: "balance",
   },
   // The cards' column: what couldn't be read, over the cards (or the shutter).
