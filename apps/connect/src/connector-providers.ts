@@ -1,5 +1,6 @@
 import {
   connectorManifestSchema,
+  isPaid,
   mcpServerKey,
 } from "@grasp-os/runtime/connector";
 import type {
@@ -106,6 +107,16 @@ export const builtIn = (name: string): BuiltIn | undefined => {
         catalog: manifest.catalog,
         mcp: manifest.mcp,
       };
+};
+
+/**
+ * Whether the tool `tool` of the connector `id` is a paid one, as its
+ * built-in declares in `mcp.paid` (runtime's `isPaid`). Never a tool of a
+ * connector made from a URL: nothing declares any.
+ */
+export const isPaidConnectorTool = (id: string, tool: string): boolean => {
+  const manifest = nativeConnector(id)?.manifest;
+  return manifest?.mcp !== undefined && isPaid(manifest, tool);
 };
 
 /** Every built-in of this release that serves an MCP server. */

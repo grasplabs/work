@@ -56,6 +56,8 @@ export interface AppIntegrationWords {
   write: string;
   /** A tool's choice it can't take now: a Read kept of a tool that now changes something. */
   staleNote: string;
+  /** The same of a Read kept of a tool that costs money now. */
+  stalePaidNote: string;
   /** In place of a tool's control: blocked over every connection, or its kind of access off. */
   blockedWord: string;
   unavailableWord: string;
@@ -78,6 +80,8 @@ export interface AppIntegrationWords {
   readsHint: string;
   changes: string;
   changesHint: string;
+  /** The panel's third part: a service's tools that cost money each time, which ask first as changes do. */
+  paid: string;
   /** Shows each tool's own id beside its name, for whoever knows the app's API. */
   developerIds: string;
   /**
@@ -104,12 +108,20 @@ export interface AppIntegrationWords {
   eachConnection: string;
   mayDoBlock: (app: string) => string;
   mayDoPreview: string;
+  /** The same lines where the app has tools that cost money each time, which ask first too. */
+  mayDoChoosePaid: string;
+  mayDoChangesPaid: string;
+  mayDoChooseReadPaid: string;
   /** The postures over the whole app: their names and what each means. */
   postureAsk: string;
   postureRead: string;
   off: string;
   postureAskNote: string;
   postureReadNote: string;
+  /** What they mean where the app has tools that cost money each time; or where every tool does. */
+  postureAskNotePaid: string;
+  postureReadNotePaid: string;
+  postureAskNoteAlways: string;
   postureOffBlockNote: string;
   postureOffNote: string;
   recommended: string;
@@ -122,6 +134,9 @@ export interface AppIntegrationWords {
   /** A service's line, in plain words: as its mode stands, or but for the tools named. */
   stateAsk: string;
   stateRead: string;
+  /** The same for a service with tools that cost money; or where nothing of it runs on its own. */
+  stateAskPaid: string;
+  stateAskAlways: string;
   stateAskExcept: (actions: string) => string;
   stateReadExcept: (actions: string) => string;
   /** Opens every tool one by one. */
@@ -227,6 +242,7 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     read: t({ message: "Read", context: "what a tool may do" }),
     write: t({ message: "Write", context: "what a tool may do" }),
     staleNote: t`This tool now makes changes. Turn it on to allow changes after confirmation.`,
+    stalePaidNote: t`Each use of this tool now costs money. Turn it on to be asked each time.`,
     blockedWord: t`Blocked for your company`,
     unavailableWord: t`Not available yet`,
     allowTool: (name) => t`Allow ${name}`,
@@ -240,6 +256,10 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
       context: "a service's tools that change something",
     }),
     changesHint: t`ask in chat first`,
+    paid: t({
+      message: "Costs money",
+      context: "a service's tools whose every use costs the company money",
+    }),
     developerIds: t({
       message: "Developer IDs",
       comment:
@@ -264,11 +284,17 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     mayDoBlock: (app) =>
       t`One rule for ${app}, applied across every connection in your company.`,
     mayDoPreview: t`Connect an account to choose what Grasp may do.`,
+    mayDoChoosePaid: t`Reads run on their own; changes and anything that costs money always ask in chat first.`,
+    mayDoChangesPaid: t`Changes and anything that costs money always ask in chat first.`,
+    mayDoChooseReadPaid: t`Reads run on their own; changes and anything that costs money are off.`,
     postureAsk: t({ message: "Read & ask", context: "what Grasp may do" }),
     postureRead: t({ message: "Read only", context: "what Grasp may do" }),
     off: t({ message: "Off", context: "what Grasp may do" }),
     postureAskNote: t`Grasp reads on its own and asks in chat before sending or editing.`,
     postureReadNote: t`Grasp can search and read, never send, create, or edit anything.`,
+    postureAskNotePaid: t`Grasp reads on its own and asks in chat before sending, editing, or spending money.`,
+    postureReadNotePaid: t`Grasp can search and read, never send, create, or edit anything, or spend money.`,
+    postureAskNoteAlways: t`Grasp asks in chat each time before it uses this.`,
     postureOffBlockNote: t`Blocked across every connection in your company.`,
     postureOffNote: t`Grasp can't use this account.`,
     recommended: t`Recommended`,
@@ -288,6 +314,8 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
       }),
     stateAsk: t`Reads on its own, asks before changes`,
     stateRead: t`Reads on its own, never changes anything`,
+    stateAskPaid: t`Reads on its own, asks before changes and anything that costs money`,
+    stateAskAlways: t`Asks in chat each time`,
     stateAskExcept: (actions) =>
       t({
         message: `Reads & asks · except ${actions}`,

@@ -11,6 +11,7 @@ import {
   contentAs,
   defineConnector,
   egressTooLargeMessage,
+  isPaid,
   page,
   tool,
   v,
@@ -50,6 +51,18 @@ const keyAuth = auth.apiKey({
   header: "x-api-key",
   account: { url: `https://${host}/v1/account`, id: "/id" },
 });
+
+/** The manifest of a connector on its vendor's own MCP server, its tools paid as `paid` says. */
+const served = (paid?: true | string[]) =>
+  defineConnector({
+    name: "tracker",
+    title: "Tracker",
+    mcp: {
+      url: "https://mcp.tracker.test/mcp",
+      registration: "dcr",
+      ...(paid === undefined ? {} : { paid }),
+    },
+  }).manifest;
 
 /** A host template filled per connection, under the vendor's name. */
 const companyHost = "{company}.stock.test";
@@ -2357,6 +2370,53 @@ describe("what a tool declares of items, files and confirmation", () => {
     readOnly: false,
     routes: ["GET /v1/notes/{id}", "PUT /v1/notes/{id}"],
   } as const;
+
+  it("says in its manifest which tool is paid: its own where it says so, and its vendor's server's, every one or those named", () => {
+    const own = defineConnector({
+      name: "people",
+      title: "People",
+      hosts: [host],
+      auth: auth.apiKey({
+        header: "x-api-key",
+        account: { url: `https://${host}/me`, id: "/id" },
+      }),
+      tools: Object.fromEntries(
+        (["matches.list", "people.list"] as const).map((name) => [
+          name,
+          tool({
+            description: "Lists people",
+            readOnly: true,
+            reach: "company",
+            routes: ["GET /people"],
+            args: {},
+            returns: page(v.object({ id: v.string() })),
+            ...(name === "matches.list" ? { paid: true as const } : {}),
+            handler: async () =>
+              await Promise.resolve({ items: [], next: null }),
+          }),
+        ])
+      ),
+    }).manifest;
+    expect({
+      own: [isPaid(own, "matches.list"), isPaid(own, "people.list")],
+      // A name nothing declares, a built-in object's among them, is none.
+      undeclared: [isPaid(own, "toString"), isPaid(served(), "find_phone")],
+      every: isPaid(served(true), "added_later"),
+      named: [
+        isPaid(served(["find_phone"]), "find_phone"),
+        isPaid(served(["find_phone"]), "find_mobile"),
+      ],
+    }).toStrictEqual({
+      own: [true, false],
+      undeclared: [false, false],
+      every: true,
+      named: [true, false],
+    });
+    expect(() => served([])).toThrow("expected array to have >=1 items");
+    expect(() => served(["find_phone", "find_phone"])).toThrow(
+      "A paid tool is named once"
+    );
+  });
 
   it("makes the manifest's card, items, files and redirects", () => {
     const { actions } = notes.manifest;

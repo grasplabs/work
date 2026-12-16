@@ -224,6 +224,7 @@ const connectCall = (
     where,
     what,
     ...(visits === undefined ? {} : { addresses: visits.map(shownVisibly) }),
+    ...(action.paid === true ? { paid: true as const } : {}),
     ...(action.warning === undefined ? {} : { warning: action.warning }),
     ...(action.endsAt === undefined ? {} : { endsAt: action.endsAt }),
     ...(draft === undefined ? {} : { draft }),

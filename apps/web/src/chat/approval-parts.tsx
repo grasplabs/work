@@ -189,6 +189,8 @@ export interface CardCall {
   name?: string;
   /** A visit's web addresses, each whole. */
   addresses?: readonly string[];
+  /** Running it costs the company money at the app (`PendingAction.paid`). */
+  paid?: true;
   /**
    * What to warn of while it waits: the chat read what only its person may
    * read, and this could pass it on (`privateRead`); a write to an App,
@@ -315,6 +317,13 @@ export const EndsAt = ({ at }: { at: string }) => {
   }
   return <time dateTime={at}>{words}</time>;
 };
+
+/** Said of a waiting call that costs the company money each time: why even one that only reads asks. */
+export const PaidLine = () => (
+  <Text as="p" color="muted" size="sm">
+    <Trans>This costs your company money.</Trans>
+  </Text>
+);
 
 /** The one warning a call can carry, while it waits. */
 export const WarningLine = ({

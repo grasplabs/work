@@ -62,6 +62,14 @@ const workspace = (
     ...change[each.id],
   }));
 
+/** An app that reads its people for nothing, and whose search, at `choice`, costs money. */
+const people = (choice: AppToolChoice): AppTool[] => [
+  tool("people_list", "List people", "People", "read", "read"),
+  tool("match_list", "Search matches", "People", "read", choice, {
+    paid: true,
+  }),
+];
+
 /** The tools as the block list has them: on unless blocked. */
 const blockList = (blocked: readonly string[] = []): AppTool[] =>
   workspace().map((each) => ({
@@ -464,6 +472,76 @@ describe("what Grasp may do with a connection, posture first", () => {
       lock: "Send email",
       stale:
         "Create eventThis tool now makes changes. Turn it on to allow changes after confirmation.",
+    });
+  });
+
+  it("keeps a read that costs money with what asks first: in no Read only, apart under Fine-tune, and turned on as asked each time", async () => {
+    const sent: unknown[] = [];
+    const onToolsChange: AppPageProps["onToolsChange"] = (changes) => {
+      sent.push(changes);
+    };
+    await shown(people("never"), { onToolsChange });
+    const off = { postures: postures(), services: services() };
+    const heads = [
+      ...document.querySelectorAll('[data-slot="fine-tune"] ul'),
+    ].map((list) => wordsOf(list.previousElementSibling ?? list));
+    await press(switchOf("Search matches"));
+    await redrawn(people("write"), { onToolsChange });
+    const on = {
+      line: document.querySelector('[data-slot="permissions-head"] p')
+        ?.textContent,
+      postures: postures(),
+      services: services(),
+    };
+    await posture("Read only");
+
+    expect({ off, heads, on, sent }).toStrictEqual({
+      off: {
+        postures: ["Read & ask", "Read only (on)", "Off"],
+        services: ["PeopleReads on its own, never changes anythingReads only"],
+      },
+      heads: ["Readsrun on their own", "Costs moneyask in chat first"],
+      on: {
+        line: "Reads run on their own; changes and anything that costs money always ask in chat first.",
+        postures: ["Read & ask (on)", "Read only", "Off"],
+        services: [
+          "PeopleReads on its own, asks before changes and anything that costs moneyReads & asks",
+        ],
+      },
+      sent: [
+        [{ id: "match_list", choice: "write" }],
+        [{ id: "match_list", choice: "never" }],
+      ],
+    });
+  });
+
+  it("shows a Read kept of a tool that costs money now as off, says to turn it on to be asked each time, and offers no Read only where every tool does", async () => {
+    await shown([
+      tool("match_list", "Search matches", "People", "read", "read", {
+        paid: true,
+      }),
+    ]);
+
+    expect({
+      row: wordsOf(
+        document.querySelector(
+          '[data-slot="fine-tune"] [data-slot="app-tool"]'
+        ) ?? document.body
+      ),
+      switches: switches(),
+      services: services(),
+      postures: [
+        ...document.querySelectorAll('[data-slot="postures"] label'),
+      ].map((each) => wordsOf(each)),
+    }).toStrictEqual({
+      row: "Search matchesEach use of this tool now costs money. Turn it on to be asked each time.",
+      switches: { "Search matches": "off" },
+      // Its one tool is no group of its own.
+      services: ["OtherOffOff"],
+      postures: [
+        "Read & askRecommendedGrasp asks in chat each time before it uses this.",
+        "OffGrasp can't use this account.",
+      ],
     });
   });
 

@@ -36,7 +36,7 @@ import type {
   ConnectionOwner,
   ConnectorTools,
   ConnectionToolChoices,
-  ToolChoice,
+  StandingToolChoice,
   PersonalAccount,
   ConnectionPerson,
   ConnectionSummary,
@@ -550,7 +550,7 @@ export default class Connect
 
   async toolChoices(
     connectionIds: unknown
-  ): Promise<Record<string, Record<string, ToolChoice | "blocked">>> {
+  ): Promise<Record<string, Record<string, StandingToolChoice>>> {
     return await toolChoicesFor(this.env, connectionIds);
   }
 

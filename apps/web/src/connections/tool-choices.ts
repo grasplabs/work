@@ -50,6 +50,7 @@ export const appToolsOf = (
     name: toolWords(tool.name, app),
     ...(tool.description === null ? {} : { description: tool.description }),
     kind: tool.readOnly ? "read" : "write",
+    ...(tool.paid === true ? { paid: true as const } : {}),
     choice: "never",
   }));
 
@@ -71,7 +72,8 @@ export const choosesTools = (
 /**
  * One connection's tools, with their choices as core answered them, as
  * the app parts draw them. A personal connection's read is Read or Never
- * (connect's `connection.tool_only_reads`); a blocked tool, or one whose
+ * (connect's `connection.tool_only_reads`); a paid one, anywhere, is
+ * Write, which asks first, or Never (`connection.tool_paid`); a blocked tool, or one whose
  * kind of access is off, can't be chosen and stays on Never.
  */
 export const chosenToolsOf = (
@@ -86,16 +88,18 @@ export const chosenToolsOf = (
     } else if (tool.classOff !== undefined) {
       unavailable = "class-off";
     }
-    const reads: readonly AppToolChoice[] = own
-      ? ["never", "read"]
-      : ["never", "read", "write"];
+    let choices: readonly AppToolChoice[] = ["never", "write"];
+    if (tool.readOnly && tool.paid !== true) {
+      choices = own ? ["never", "read"] : ["never", "read", "write"];
+    }
     return {
       id: tool.name,
       name: toolWords(tool.name, app),
       ...(tool.description === null ? {} : { description: tool.description }),
       kind: tool.readOnly ? "read" : "write",
+      ...(tool.paid === true ? { paid: true as const } : {}),
       choice: unavailable === undefined ? (tool.choice ?? "never") : "never",
-      choices: tool.readOnly ? reads : ["never", "write"],
+      choices,
       ...(unavailable === undefined ? {} : { unavailable }),
     };
   });
@@ -121,6 +125,7 @@ export const blockToolsOf = (
               ? {}
               : { description: tool.description }),
             kind: tool.class?.startsWith("read-") === true ? "read" : "write",
+            ...(tool.paid === true ? { paid: true as const } : {}),
             choice: "never",
             ...(tool.class === null ? { group: goneGroup } : {}),
             ...(tool.blocked ? { unavailable: "blocked" as const } : {}),

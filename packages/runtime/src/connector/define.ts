@@ -207,6 +207,13 @@ interface ToolBase<
    * name is held to the record the call's permission names.
    */
   resource?: Extract<keyof Args, string>;
+  /**
+   * Each call of it spends the company's money at the vendor (a data
+   * provider's search, billed per result), whether or not it changes
+   * anything there. Nobody can let it run without asking, and the chat
+   * asks the person before every call. No event or sync is carried by one.
+   */
+  paid?: true;
   handler: (
     args: ToolArgs<Args>,
     api: Api,
@@ -657,6 +664,13 @@ export interface McpDeclaration {
    * through the deployment's company network; it takes a key in a header.
    */
   network?: "company";
+  /**
+   * Which of its tools spend the company's money on each call, as a tool's
+   * own `paid`: `true` for every one, those the vendor adds or renames
+   * later among them, or the names of those that do. With a list, a tool
+   * the vendor renames is paid again only once the list names it.
+   */
+  paid?: true | string[];
 }
 
 interface DeclarationBase {
@@ -1147,6 +1161,7 @@ const builtTool = <
     ...(declaration.answersFile === true ? { answersFile: true as const } : {}),
     ...(answersItem ? { answersItem: true as const } : {}),
     ...(takesFiles ? { takesFiles: true as const } : {}),
+    ...(declaration.paid === true ? { paid: true as const } : {}),
     ...mail,
     ...describeOf(name, declaration.describe, properties),
     contract: toolContractOf(

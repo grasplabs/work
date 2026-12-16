@@ -36,6 +36,10 @@ import {
 import { sampleDealsControlUrl, sampleDealsFake } from "./sample-deals-fake.ts";
 import { sampleHostControlUrl, sampleHostFake } from "./sample-host-fake.ts";
 import { sampleLoginControlUrl, sampleLoginFake } from "./sample-login-fake.ts";
+import {
+  sampleLookupControlUrl,
+  sampleLookupFake,
+} from "./sample-lookup-fake.ts";
 import { sampleSyncControlUrl, sampleSyncFake } from "./sample-sync-fake.ts";
 import {
   sharePointControlUrl,
@@ -647,6 +651,7 @@ const sharePointLibraries = (${sharePointLibrariesFake.toString()})();
 const sampleDeals = (${sampleDealsFake.toString()})();
 const sampleLogin = (${sampleLoginFake.toString()})();
 const sampleHost = (${sampleHostFake.toString()})();
+const sampleLookup = (${sampleLookupFake.toString()})();
 const recorded = (${fixtureVendor.toString()})(${JSON.stringify(recordedExchanges)});
 const graphSent = [];
 const graphLosing = new Map();
@@ -1230,6 +1235,13 @@ const handler = {
     const fromSampleHost = sampleHost.answer(request, url);
     if (fromSampleHost !== undefined) {
       return fromSampleHost;
+    }
+    if (url.href === ${JSON.stringify(sampleLookupControlUrl)}) {
+      return sampleLookup.control();
+    }
+    const fromSampleLookup = await sampleLookup.answer(request, url);
+    if (fromSampleLookup !== undefined) {
+      return fromSampleLookup;
     }
     if (url.href === ${JSON.stringify(recordedControlUrl)}) {
       return Response.json(recorded.received);

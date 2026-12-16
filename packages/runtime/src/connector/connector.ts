@@ -118,6 +118,7 @@ export {
   generatedContractMajor,
   generatedContracts,
   hostSchema,
+  isPaid,
   isSuite,
   mcpManifestSchema,
   mcpServerKey,

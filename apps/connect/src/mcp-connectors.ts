@@ -52,6 +52,7 @@ import type { Connection } from "./connections.ts";
 import { manifestIn, releaseOf } from "./connector-isolate.ts";
 import {
   builtIn,
+  isPaidConnectorTool,
   connectorAt,
   manifestOf,
   connectorRow,
@@ -1168,6 +1169,9 @@ export const connectorAction = async <Choice>(
       readOnly: reads(toolClass),
       resourceField: undefined,
       inputProperties: topProperties(listed.inputSchema),
+      ...(isPaidConnectorTool(connection.server, action)
+        ? { paid: true as const }
+        : {}),
     },
     choice,
     open: async () => {
@@ -1469,6 +1473,7 @@ const connectorToolsNow = async (
                 "shared"
               ),
         blocked: blocked.has(name),
+        ...(isPaidConnectorTool(id, name) ? { paid: true as const } : {}),
       };
     });
   return { lists, tools };

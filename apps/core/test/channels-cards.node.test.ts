@@ -387,6 +387,17 @@ const footOf = (
     heldWritesCard({ locale: "en", platform: "teams", writes, outcome })
   ).texts.at(-1);
 
+/** How often a Teams card of `writes`, in Dutch, says that running one costs money. */
+const saysPaid = (writes: HeldWriteView[], outcome?: PressOutcome): number =>
+  inTeams(
+    heldWritesCard({
+      locale: "nl",
+      platform: "teams",
+      writes,
+      ...(outcome === undefined ? {} : { outcome }),
+    })
+  ).texts.filter((text) => text === say("heldPaid", "nl")).length;
+
 /**
  * The first line of a Teams card of held writes, in English, and whether
  * it anywhere asks to confirm one change or two.
@@ -460,6 +471,17 @@ describe("Stephen's cards in Teams", () => {
         "With: jan@acme.test",
       ],
     });
+  });
+
+  it("says on a paid call that running it costs money while it waits, and not on one that doesn't, or once it ran", () => {
+    expect({
+      one: saysPaid([{ ...write(1), paid: true }, write(2)]),
+      none: saysPaid([write(1)]),
+      ran: saysPaid(
+        [{ ...write(1, { state: "done" }), paid: true }],
+        "allDone"
+      ),
+    }).toStrictEqual({ one: 1, none: 0, ran: 0 });
   });
 
   it("never asks to confirm values it couldn't show whole, offers only Cancel then, and nothing on writes that ran", () => {

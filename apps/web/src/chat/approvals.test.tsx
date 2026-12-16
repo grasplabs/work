@@ -723,6 +723,10 @@ const contentShown = (): boolean[] => [
   pageText().includes("Invoice sent"),
 ];
 
+/** How many calls on the page say that they cost the company money. */
+const pricesSaid = (): number =>
+  pageText().split("This costs your company money.").length - 1;
+
 describe("a step's held calls", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -1113,6 +1117,36 @@ describe("a step's held calls", () => {
     expect(
       pageText().split("This chat has read private information").length - 1
     ).toBe(1);
+  });
+
+  it("say that it costs the company money only of a call whose tool is paid, whether it reads or changes something, and no more once it is answered", async () => {
+    const search = action({
+      id: "pending-9",
+      connectionName: "Sample people",
+      action: "matches.list",
+      input: JSON.stringify({ query: "controllers in Utrecht" }),
+      inputHash: "e".repeat(64),
+      paid: true,
+    });
+    await shown([issue, visit]);
+    const free = pricesSaid();
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await shown([issue, search]);
+    const paid = pricesSaid();
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await shown([{ ...email, paid: true }]);
+
+    expect({ free, paid, email: pricesSaid() }).toStrictEqual({
+      free: 0,
+      paid: 1,
+      email: 1,
+    });
   });
 
   it("say that where a call came from couldn't be checked, never that the chat read private information", async () => {

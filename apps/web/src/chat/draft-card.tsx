@@ -24,6 +24,7 @@ import {
   HeldFrame,
   HeldHead,
   nameOf,
+  PaidLine,
   WarningLine,
   SummaryList,
 } from "./approval-parts.tsx";
@@ -334,6 +335,7 @@ export const DraftView = ({
       {call.summary === undefined ? null : (
         <SummaryList summary={call.summary} />
       )}
+      {call.paid === true ? <PaidLine /> : null}
       {call.warning === undefined ? null : (
         <WarningLine warning={call.warning} />
       )}

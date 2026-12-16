@@ -475,6 +475,11 @@ export interface HeldWriteView {
    * of a change whose outcome isn't known where to check it.
    */
   where?: string;
+  /**
+   * Running it costs the company money at the vendor
+   * (`PendingAction.paid`), which its card says.
+   */
+  paid?: true;
   /** Its exact values, as its connector describes them. */
   values: readonly { label: string; value: string }[];
   state: WriteState;
@@ -826,6 +831,9 @@ export const heldWritesCard = ({
           {write.chatId === undefined || !deciding ? null : (
             <CardText>{say("heldAfterRead", locale)}</CardText>
           )}
+          {write.paid === true && deciding ? (
+            <CardText>{say("heldPaid", locale)}</CardText>
+          ) : null}
           {values.length === 0 ? null : (
             <Fields>
               {values.map(({ label, value }, at) => (

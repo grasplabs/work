@@ -32,6 +32,7 @@ import {
   HeldFrame,
   HeldHead,
   nameOf,
+  PaidLine,
   WarningLine,
   Status,
 } from "./approval-parts.tsx";
@@ -180,6 +181,7 @@ const WaitingCall = ({
       }
     >
       <Meta call={call} />
+      {call.paid === true ? <PaidLine /> : null}
       {call.warning === undefined ? null : (
         <WarningLine warning={call.warning} />
       )}

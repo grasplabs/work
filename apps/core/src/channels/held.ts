@@ -39,7 +39,8 @@ const shownValue = (value: unknown): string => {
  * its values as the tool describes them. One whose tool describes none, or
  * describes only part of its input, shows every property of its exact
  * input instead, so nothing that runs is left off the card. A held visit
- * says so, by the hosts it would send to, above its exact input.
+ * says so, by the hosts it would send to, above its exact input, and a
+ * call of a paid tool says it costs money.
  */
 export const viewOf = (
   held: PendingAction,
@@ -48,11 +49,13 @@ export const viewOf = (
   const { description, input: exact } = held;
   const where =
     held.connectionName === null ? {} : { where: held.connectionName };
+  const paid = held.paid === true ? { paid: true as const } : {};
   if (description?.complete === true) {
     return {
       id: held.id,
       inputHash: held.inputHash,
       ...where,
+      ...paid,
       title: description.title,
       values: description.fields.map(({ label, value }) => ({
         label,
@@ -78,6 +81,7 @@ export const viewOf = (
     id: held.id,
     inputHash: held.inputHash,
     ...where,
+    ...paid,
     title:
       held.visits === undefined
         ? (description?.title ?? held.action)

@@ -581,6 +581,11 @@ describe("the catalog", () => {
         group: "Developer tools",
         auth: "managed",
       },
+      {
+        entry: "connector:sample-lookup",
+        group: "Other",
+        auth: "key",
+      },
     ]);
   });
 
@@ -781,6 +786,7 @@ describe("offering catalog entries", () => {
         "linear:true",
         "notion:true",
         "sentry:true",
+        "sample-lookup:true",
       ],
       ours: false,
       anna: [
@@ -799,6 +805,7 @@ describe("offering catalog entries", () => {
         "connector:linear",
         "connector:notion",
         "connector:sentry",
+        "connector:sample-lookup",
       ],
     });
     const refused = await auditedDuring(async () => {
@@ -905,6 +912,7 @@ describe("offering catalog entries", () => {
       "connector:linear",
       "connector:notion",
       "connector:sentry",
+      "connector:sample-lookup",
       `connector:${connector}`,
     ]);
   });

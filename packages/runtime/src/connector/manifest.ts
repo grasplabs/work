@@ -6,6 +6,7 @@ import {
   clientConnectorIdSchema,
   connectorKeyHeaderSchema,
   connectorTitleSchema,
+  connectorToolNameSchema,
   connectorUrlMaxLength,
   toolReachSchema,
   urlConnectorIdSchema,
@@ -286,6 +287,13 @@ const actionManifestSchema = z.strictObject({
    * turns into the digests and bytes. Only a write takes files.
    */
   takesFiles: z.literal(true).optional(),
+  /**
+   * Each call of it spends the company's money at the vendor, whether or
+   * not it changes anything there (a data provider's search). It keeps its
+   * class, and asks first: nobody can let it run unasked, and the chat's
+   * agent is held on every call of it (`isPaid`).
+   */
+  paid: z.literal(true).optional(),
   /**
    * It reads or changes email (`true`), or mails someone: a write whose
    * `recipients` input properties hold the addresses it mails. Mail tools
@@ -832,7 +840,11 @@ const pinnedSignInSchema = z.strictObject({
  * the company's own network, reached through the deployment's company
  * network at its URL's origin alone, so plain http is taken there, and
  * only there; its sign-in can't be learned from the internet, so it
- * takes a key in a header.
+ * takes a key in a header. `paid`: which of its tools spend the company's
+ * money on each call (an action's `paid`), `true` for every one, those the
+ * vendor adds or renames later among them, or the names of those that do.
+ * A list holds exactly the names it gives: a tool renamed at the vendor is
+ * on it no longer until a release names it.
  */
 export const mcpManifestSchema = z
   .strictObject({
@@ -853,6 +865,18 @@ export const mcpManifestSchema = z
     ]),
     oauth: pinnedSignInSchema.optional(),
     network: z.literal("company").optional(),
+    paid: z
+      .union([
+        z.literal(true),
+        z
+          .array(connectorToolNameSchema)
+          .min(1)
+          .refine(
+            (names) => new Set(names).size === names.length,
+            "A paid tool is named once"
+          ),
+      ])
+      .optional(),
   })
   .refine(
     ({ url, registration, network }) =>
@@ -1207,6 +1231,16 @@ export const connectorManifestSchema = z
   )
   .refine(
     ({ actions, events = {} }) =>
+      Object.values(events).every(
+        ({ action }) =>
+          !Object.hasOwn(actions, action) || actions[action]?.paid !== true
+      ),
+    // Polls run on their own, so nobody is there to be asked: they would
+    // spend the company's money unasked, at every poll.
+    "No event or sync is carried by a paid action: each call of one is asked for first, and a poll has nobody to ask"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
       Object.values(events).every(({ action, contract }) => {
         const read = Object.hasOwn(actions, action)
           ? actions[action]
@@ -1430,6 +1464,21 @@ export const connectorManifestSchema = z
     }
   });
 export type ConnectorManifest = z.infer<typeof connectorManifestSchema>;
+
+/**
+ * Whether each call of the tool `tool` spends the company's money at the
+ * vendor, as its connector declares: on the action itself, or on the
+ * vendor's MCP server it serves (`mcp.paid`). Only what a connector
+ * declares says so, never a tool's name or description, so a server added
+ * by its URL, which declares nothing, has no paid tool.
+ */
+export const isPaid = (
+  { mcp, actions }: Pick<ConnectorManifest, "mcp" | "actions">,
+  tool: string
+): boolean =>
+  mcp?.paid === true ||
+  mcp?.paid?.includes(tool) === true ||
+  (Object.hasOwn(actions, tool) && actions[tool]?.paid === true);
 
 /**
  * Whether `manifest`'s record pins its sign-in to the organization's own

@@ -293,11 +293,12 @@ export const catalogTools = async (
   // A tool Grasp never runs is none of these: no connector may declare
   // one (`declarationProblem`).
   return Object.entries(connector.manifest.actions).map(
-    ([name, { description, input, readOnly }]) => ({
+    ([name, { description, input, readOnly, paid }]) => ({
       name,
       description,
       inputs: input,
       readOnly,
+      ...(paid === true ? { paid } : {}),
     })
   );
 };

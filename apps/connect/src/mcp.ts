@@ -70,6 +70,11 @@ export interface McpTool {
   inputProperties: readonly string[] | undefined;
   /** It reads, changes or sends email, as a native connector's manifest says (`mail`). */
   mail?: true;
+  /**
+   * Each call of it spends the company's money at the vendor, as its
+   * connector declares (runtime's `isPaid`).
+   */
+  paid?: true;
 }
 
 /** What a tool call returned. */

@@ -386,10 +386,15 @@ const ChoiceNotes = ({
 }) => {
   const { t } = useLingui();
   const allowed = tools.filter(isAllowed).length;
-  // Only those "Allow" can allow: unchosen, unblocked, their kind on.
+  // Only those "Allow" can allow: unchosen, unblocked, their kind on, and
+  // not paid, which ask first.
   const reads = listed.tools.filter(
-    ({ readOnly, blocked, classOff, choice }) =>
-      readOnly && !blocked && classOff === undefined && choice === null
+    ({ readOnly, blocked, classOff, paid, choice }) =>
+      readOnly &&
+      !blocked &&
+      classOff === undefined &&
+      paid !== true &&
+      choice === null
   ).length;
   const allowReads =
     reads === 0 ? undefined : (

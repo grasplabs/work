@@ -70,6 +70,9 @@ import type { Connection, Extra } from "./tool-calls.ts";
 //   version clears the choices of tools it doesn't declare, and a choice
 //   made with one version's tools isn't written once the connector moved
 //   on, even back to that version;
+// - a read kept allowed, or chosen, across the version that declares it
+//   paid: the one chosen as that version goes live isn't written, and the
+//   one kept is refused at its next call;
 // - a list of many held actions on a large connector holding its code in
 //   memory once a row: a list reads each connector's manifest once, and
 //   never its code;
@@ -150,6 +153,19 @@ const withRenamed = (
  */
 const withoutCache = (id: string, title = "Acme probe, no cache"): string =>
   withRenamed(id, title, "probe.cache", "probe.cached");
+
+/**
+ * The probe connector's code for connector `id`, titled `title`, whose
+ * `items.list` is declared paid: each call of it costs the company money.
+ */
+const withPaidList = (id: string, title = "Acme probe, paid"): string => {
+  const code = probeCode(id, title);
+  const description = JSON.stringify("Lists the items in a mailbox");
+  if (code.split(description).length !== 2) {
+    throw new Error("Expected the tool's description in the code once");
+  }
+  return code.replace(description, () => `${description}, paid: true`);
+};
 
 /**
  * The probe connector's code for connector `id`, a large bundle: a
@@ -1416,6 +1432,74 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       // The approval cleared the cache's, and the write brought none back.
       choices: started.filter((tool) => tool !== "probe.cache"),
       liveNow: second.id,
+    });
+  });
+
+  it("writes no Read of a tool chosen as the version that declares it paid goes live, and refuses the one it had at its next call", async () => {
+    const admin = someone("admin");
+    const id = clientConnectorId();
+    await live(id);
+    const { connection } = await connectTo(id);
+    const paid = await hosted.proposeConnectorVersion({
+      person: someone("builder"),
+      id,
+      code: withPaidList(id),
+      compiler: "test",
+    });
+    const read = {
+      person: admin,
+      connectionId: connection.id,
+      choices: [{ tool: "items.list", choice: "read" as const }],
+    };
+    await choose(connection.id, "items.list", "never");
+    const revision = await revisionOf(id);
+    // Approved once the choice has read the first version's tools, of which
+    // none is paid.
+    afterFirstLookup(async () => {
+      await hosted.approveConnectorVersion({
+        person: admin,
+        id,
+        number: paid.number,
+        codeSha256: paid.codeSha256,
+        revision,
+      });
+    });
+
+    const raced = await outcome(hosted.setToolChoices(read));
+    const kept = await hosted.toolChoices([connection.id]);
+    const after = await outcome(hosted.setToolChoices(read));
+    // The Read the connection had from before the tool was paid.
+    await choose(connection.id, "items.list", "read");
+    const stale = await hosted.toolChoices([connection.id]);
+    const called = await outcome(
+      callAsIs(
+        agentFor(connection.person.userId, "agent-chat", "interactive"),
+        {
+          connectionId: connection.id,
+          action: "items.list",
+          input: { mailbox: "invoices@acme.test" },
+        },
+        {},
+        hosted
+      )
+    );
+
+    expect({
+      liveNow: await liveOf(id),
+      raced,
+      kept: kept[connection.id]?.["items.list"],
+      after,
+      stale: stale[connection.id]?.["items.list"],
+      called,
+      sent: api.sent.length,
+    }).toStrictEqual({
+      liveNow: paid.id,
+      raced: "connection.tools_changed",
+      kept: "never",
+      after: "connection.tool_paid",
+      stale: "paid",
+      called: "connect.tool_paid",
+      sent: 0,
     });
   });
 

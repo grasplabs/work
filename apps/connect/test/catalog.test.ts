@@ -25,6 +25,7 @@ describe("the catalog", () => {
       ["native", "sample-key", "Sample key app"],
       ["native", "sample-erp", "Sample ERP"],
       ["native", "sample-host", "Sample host app"],
+      ["native", "sample-paid", "Sample paid app"],
       ["native", "sample-books", "Sample books app"],
       ["native", "sample-cookie", "Sample cookie ERP"],
       ["native", "sample-cookie-expiry", "Sample cookie ERP with an expiry"],
@@ -42,6 +43,8 @@ describe("the catalog", () => {
       ["connector", "sample-tracker", "Sample tracker"],
       ["connector", "sample-chat", "Sample chat"],
       ["connector", "sample-notes", "Sample notes"],
+      ["connector", "sample-lookup", "Sample lookup"],
+      ["connector", "sample-outreach", "Sample outreach"],
     ]);
     // The suites, as their connectors say they are: no other entry.
     expect(
@@ -79,6 +82,7 @@ describe("the catalog", () => {
       ["sample-key", undefined, "Other"],
       ["sample-erp", undefined, "Other"],
       ["sample-host", undefined, "Other"],
+      ["sample-paid", undefined, "Other"],
       ["sample-books", undefined, "Other"],
       ["sample-cookie", undefined, "Other"],
       ["sample-cookie-expiry", undefined, "Other"],
@@ -96,6 +100,8 @@ describe("the catalog", () => {
       ["sample-tracker", undefined, "Other"],
       ["sample-chat", [], "Chat"],
       ["sample-notes", [], "Files and documents"],
+      ["sample-lookup", undefined, "Other"],
+      ["sample-outreach", undefined, "Other"],
     ]);
   });
 
@@ -116,6 +122,7 @@ describe("the catalog", () => {
       ["sample-key", undefined],
       ["sample-erp", undefined],
       ["sample-host", undefined],
+      ["sample-paid", undefined],
       ["sample-books", undefined],
       ["sample-cookie", undefined],
       ["sample-cookie-expiry", undefined],
@@ -213,7 +220,7 @@ describe("the catalog", () => {
           return (toolCount ?? 0) > 0 && tools.length === toolCount;
         })
     );
-    expect(counts).toHaveLength(15);
+    expect(counts).toHaveLength(16);
     expect(counts.every(Boolean)).toBeTruthy();
   });
 });

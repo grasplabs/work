@@ -28,7 +28,7 @@ const isFetcher = (value: unknown): value is Fetcher =>
   typeof value === "object" && value !== null && "fetch" in value;
 
 /** The outside systems connect reaches (test/connect-providers.ts). */
-const providers = (): Fetcher => {
+export const providers = (): Fetcher => {
   const fetcher = testBinding("CONNECT_PROVIDERS");
   if (!isFetcher(fetcher)) {
     throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
