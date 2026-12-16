@@ -78,7 +78,7 @@ import { AppPlanCard } from "./app-plan-card.tsx";
 import type { ThreadAppPlan } from "./app-plan-card.tsx";
 import { planStatesOf } from "./app-plan.ts";
 import type { PlanStates } from "./app-plan.ts";
-import { askedOf } from "./asked-questions.tsx";
+import { askedOf } from "./asked-questions-data.ts";
 import { ThreadPlan } from "./build-progress.tsx";
 import type { ThreadBuild } from "./build-progress.tsx";
 import { bubbleText, FileCards } from "./chat-files.tsx";

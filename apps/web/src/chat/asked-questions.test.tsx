@@ -24,6 +24,9 @@ import type { AskAnswer } from "./asked-questions.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// Load the lazy form controls before the first render, outside the test timeout.
+await import("./asked-questions-card.tsx");
+
 const asked: ChatAsked = {
   callId: "call-1",
   questions: [

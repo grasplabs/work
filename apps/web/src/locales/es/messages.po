@@ -10567,7 +10567,7 @@ msgstr "Grasp ya tiene un conector para este sitio web."
 msgid "Grasp App"
 msgstr "App de Grasp"
 
-#: src/chat/asked-questions.tsx
+#: src/chat/asked-questions-card.tsx
 msgid "Grasp asks"
 msgstr "Grasp pregunta"
 
@@ -14540,7 +14540,7 @@ msgstr "Ahora conectemos las herramientas donde tu equipo guarda archivos e info
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
-#: src/chat/asked-questions.tsx
+#: src/chat/asked-questions-card.tsx
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "No"
@@ -24317,7 +24317,7 @@ msgstr "Este evento no registró nada más."
 msgid "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way."
 msgstr "Esta exportación no se puede restaurar aquí. Una restauración necesita un Brain vacío, una exportación de esta empresa y que no haya otra restauración en curso."
 
-#: src/chat/asked-questions.tsx
+#: src/chat/asked-questions-card.tsx
 #: src/chat/secret-request-card.tsx
 msgid "This field will be visible in chat."
 msgstr "Este campo será visible en el chat."
@@ -25756,7 +25756,7 @@ msgstr "Escribe un número."
 msgid "Type a whole number."
 msgstr "Escribe un número entero."
 
-#: src/chat/asked-questions.tsx
+#: src/chat/asked-questions-card.tsx
 #: src/frame/ui-words.tsx
 msgid "Type instead"
 msgstr "Prefiero escribir"
@@ -28160,7 +28160,7 @@ msgstr "Escribió lo que un flujo de trabajo guarda entre sus ejecuciones"
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
-#: src/chat/asked-questions.tsx
+#: src/chat/asked-questions-card.tsx
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Yes"

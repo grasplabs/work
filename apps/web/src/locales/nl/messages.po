@@ -10567,7 +10567,7 @@ msgstr "Grasp heeft al een connector voor deze website."
 msgid "Grasp App"
 msgstr "Grasp-App"
 
-#: src/chat/asked-questions.tsx
+#: src/chat/asked-questions-card.tsx
 msgid "Grasp asks"
 msgstr "Grasp vraagt"
 
@@ -14540,7 +14540,7 @@ msgstr "Dan koppelen we nu de tools waarin je team bestanden en informatie opsla
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
-#: src/chat/asked-questions.tsx
+#: src/chat/asked-questions-card.tsx
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "No"
@@ -24317,7 +24317,7 @@ msgstr "Deze gebeurtenis legde verder niets vast."
 msgid "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way."
 msgstr "Deze export kan hier niet worden hersteld. Herstellen kan alleen in een leeg Brain, met een export van dit bedrijf, en als er geen ander herstel bezig is."
 
-#: src/chat/asked-questions.tsx
+#: src/chat/asked-questions-card.tsx
 #: src/chat/secret-request-card.tsx
 msgid "This field will be visible in chat."
 msgstr "Dit veld is zichtbaar in de chat."
@@ -25756,7 +25756,7 @@ msgstr "Typ een getal."
 msgid "Type a whole number."
 msgstr "Typ een heel getal."
 
-#: src/chat/asked-questions.tsx
+#: src/chat/asked-questions-card.tsx
 #: src/frame/ui-words.tsx
 msgid "Type instead"
 msgstr "Liever typen"
@@ -28160,7 +28160,7 @@ msgstr "Vastgelegd wat een workflow tussen zijn runs bewaart"
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
-#: src/chat/asked-questions.tsx
+#: src/chat/asked-questions-card.tsx
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Yes"
