@@ -2874,6 +2874,10 @@ msgstr "Ajouter l’adresse de {name}"
 msgid "Add the first step"
 msgstr "Ajouter la première étape"
 
+#: src/connections/connector-form.tsx
+msgid "Add the server only if you trust this address with them."
+msgstr "N’ajoutez le serveur que si vous faites confiance à cette adresse pour les recevoir."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "Add the trigger"
 msgstr "Ajouter le déclencheur"
@@ -4307,6 +4311,10 @@ msgctxt "what a decision asks"
 msgid "Asked"
 msgstr "Demande"
 
+#: src/activity/audit-words.ts
+msgid "Asked a server what adding it as a connector needs"
+msgstr "A demandé à un serveur ce qu’il faut pour l’ajouter comme connecteur"
+
 #: src/connections/requested-apps.tsx
 msgid "Asked by {asker}"
 msgstr "Demandée par {asker}"
@@ -5629,6 +5637,10 @@ msgstr "Vérifiez la connexion, puis réessayez."
 msgid "Check the instructions."
 msgstr "Vérifiez les instructions."
 
+#: src/chat/connector-proposal-card.tsx
+msgid "Check the name and the server URL. Nothing is added until you click Add MCP."
+msgstr "Vérifiez le nom et l’URL du serveur. Rien n’est ajouté tant que vous n’avez pas cliqué sur Ajouter le MCP."
+
 #: ../research/client/enroll.tsx
 msgid "Check your email address and the fields above, then try again."
 msgstr "Vérifiez votre adresse e-mail et les champs ci-dessus, puis réessayez."
@@ -5814,6 +5826,10 @@ msgstr "Choisir chaque {one} affiché"
 msgid "Choose files"
 msgstr "Choisir des fichiers"
 
+#: src/connections/connector-form.tsx
+msgid "Choose it below. The service's documentation says which one it uses."
+msgstr "Choisissez la méthode ci-dessous. La documentation du service indique celle qu’il utilise."
+
 #: src/apps/app-access-requests.tsx
 msgid "Choose one"
 msgstr "Choisissez-en un"
@@ -5943,20 +5959,14 @@ msgid "Click or drop a picture."
 msgstr "Cliquez ou déposez une image."
 
 #: src/connections/connect-dialog.tsx
+#: src/connections/connector-form.tsx
 msgid "Client ID"
 msgstr "ID client"
 
-#: src/connections/connector-form.tsx
-msgid "Client ID (optional)"
-msgstr "ID client (facultatif)"
-
 #: src/connections/connect-dialog.tsx
+#: src/connections/connector-form.tsx
 msgid "Client secret"
 msgstr "Secret client"
-
-#: src/connections/connector-form.tsx
-msgid "Client secret (optional)"
-msgstr "Secret client (facultatif)"
 
 #: src/agents/new-agent-stage.tsx
 #: src/brain/forget.tsx
@@ -6593,6 +6603,7 @@ msgstr "Contexte utilisé"
 
 #: ../research/client/choose.tsx
 #: src/agents/new-agent-steps.tsx
+#: src/connections/add-connector.tsx
 #: src/interview/conversation.tsx
 #: src/interview/rating.tsx
 #: src/interview/role.tsx
@@ -9085,6 +9096,10 @@ msgstr "Toutes les personnes qui participent reçoivent leur lien {when}."
 msgid "Everyone talked"
 msgstr "Tout le monde a parlé"
 
+#: src/connections/connector-form.tsx
+msgid "Everyone who connects it is sent to this address to sign in. Add the server only if it belongs to the service."
+msgstr "Toute personne qui le connecte est dirigée vers cette adresse pour s’identifier. N’ajoutez le serveur que si elle appartient au service."
+
 #: src/brain/interview-links.tsx
 msgid "Everyone who takes part shows here, with their link once it is out."
 msgstr "Toutes les personnes qui participent apparaissent ici, avec leur lien dès qu’il est envoyé."
@@ -10318,6 +10333,10 @@ msgid "Grasp can't connect to this server safely: its sign-in doesn't meet the s
 msgstr "Grasp ne peut pas se connecter à ce serveur en toute sécurité : sa connexion ne respecte pas la norme de sécurité dont Grasp a besoin. Seul le fournisseur du serveur peut changer cela."
 
 #: src/error-words.ts
+msgid "Grasp can't find this address on the public internet. Check it for typos, and use a web address that starts with https://, not an IP address. For a server inside your company's network, choose Private company network under Advanced options."
+msgstr "Grasp ne trouve pas cette adresse sur l’internet public. Vérifiez qu’elle ne contient pas de faute de frappe et utilisez une adresse web qui commence par https://, pas une adresse IP. Pour un serveur situé dans le réseau de votre entreprise, choisissez Réseau privé de l’entreprise dans Options avancées."
+
+#: src/error-words.ts
 msgid "Grasp can't find this person. Reload the page."
 msgstr "Grasp ne trouve pas cette personne. Rechargez la page."
 
@@ -10397,6 +10416,10 @@ msgstr "Grasp ne peut pas utiliser cette adresse. Saisissez l’adresse de votre
 #: src/connections/app/words.ts
 msgid "Grasp can't use this account."
 msgstr "Grasp ne peut pas utiliser ce compte."
+
+#: src/connections/connector-form.tsx
+msgid "Grasp can't use this server's sign-in"
+msgstr "Grasp ne peut pas utiliser la connexion de ce serveur"
 
 #: src/connections/requested-apps.tsx
 msgid "Grasp checks what it takes to connect each app."
@@ -10491,6 +10514,10 @@ msgstr "Grasp n’a pas pu vous déconnecter"
 #: src/guest-sign-in.tsx
 msgid "Grasp couldn't sign you out. Try again."
 msgstr "Grasp n’a pas pu vous déconnecter. Réessayez."
+
+#: src/connections/connector-form.tsx
+msgid "Grasp couldn't tell how this server signs in"
+msgstr "Grasp n’a pas pu déterminer comment se connecter à ce serveur"
 
 #: src/interview/page.tsx
 msgid "Grasp deleted the recordings of your interview. Your transcript is kept until {until}, unless you delete your interview first."
@@ -10610,7 +10637,6 @@ msgid "Grasp keeps anonymous statistics only if you complete the interview and n
 msgstr "Grasp ne conserve des statistiques anonymes que si vous terminez l’entretien et que ni vous ni Grasp ne mettez fin à votre participation avant la date de suppression convenue. Le seul retrait de votre consentement à l’entraînement n’a aucun effet sur ces statistiques. Grasp les utilise pour comparer les versions de l’intervieweur au fil du temps. Elles comprennent les scores, votre appréciation, les notes d’évaluation, le nombre de faits relevés et corrigés, la durée, les mesures de la conversation, le type d’appareil, la langue et le mois de votre invitation. Elles ne contiennent ni audio, ni transcription, ni données personnelles et ne peuvent pas être reliées à vous."
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connector-form.tsx
 msgid "Grasp keeps it sealed and never shows it again."
 msgstr "Grasp le conserve scellé et ne l’affiche plus jamais."
 
@@ -11600,6 +11626,10 @@ msgstr "Dans les documents de l’entreprise"
 msgid "In the company's time zone"
 msgstr "Dans le fuseau horaire de l’entreprise"
 
+#: src/connections/connector-form.tsx
+msgid "In the service's developer settings, create an OAuth app with the redirect URL below, then enter the client ID and secret it gives you."
+msgstr "Dans les paramètres développeur du service, créez une application OAuth avec l’URL de redirection ci-dessous, puis saisissez l’ID client et le secret client qu’il vous donne."
+
 #: src/chat/connection-requests.tsx
 msgid "In this chat only, until you delete it. Anything it sends or changes still waits for you to confirm."
 msgstr "Dans ce chat seulement, jusqu'à ce que vous le supprimiez. Tout ce qu'il envoie ou modifie attend toujours votre confirmation."
@@ -11876,6 +11906,14 @@ msgstr "Ce n'est pas arrivé : {who}"
 #: src/agents/agent-status.tsx
 msgid "It didn't run on {when}"
 msgstr "Non exécuté le {when}"
+
+#: src/connections/connector-form.tsx
+msgid "It doesn't meet the security standard Grasp needs. If the service also gives out API keys, use one: its documentation says which header the key goes in."
+msgstr "Elle ne respecte pas la norme de sécurité dont Grasp a besoin. Si le service fournit aussi des clés API, utilisez-en une : sa documentation indique dans quel en-tête placer la clé."
+
+#: src/connections/connector-form.tsx
+msgid "It doesn't offer signing in with an account. The service's documentation says which header the key goes in."
+msgstr "Il ne permet pas de se connecter avec un compte. La documentation du service indique dans quel en-tête placer la clé."
 
 #: src/workflows/run-panel.tsx
 msgid "It finished in {took}."
@@ -12649,6 +12687,10 @@ msgstr "Laissez vide pour la boîte aux lettres ou l’espace de stockage du com
 #: src/workflows/step-inspector.tsx
 msgid "Leave it empty for the usual limit."
 msgstr "Laissez-le vide pour la limite habituelle."
+
+#: src/connections/connector-form.tsx
+msgid "Leave it empty if the service gave you none. Grasp keeps it sealed and never shows it again."
+msgstr "Laissez ce champ vide si le service ne vous en a pas donné. Grasp le conserve scellé et ne l’affiche plus jamais."
 
 #: src/workflows/step-inspector.tsx
 msgid "Leave it empty to wait until someone answers."
@@ -15697,10 +15739,6 @@ msgstr "Seuls les e-mails peuvent écarter les éléments similaires."
 msgid "Only me"
 msgstr "Moi seul"
 
-#: src/connections/connector-form.tsx
-msgid "Only needed if the server doesn't support automatic OAuth registration."
-msgstr "Nécessaire uniquement si le serveur ne prend pas en charge l’enregistrement OAuth automatique."
-
 #: src/workflows/step-inspector.tsx
 msgid "Only run when…"
 msgstr "Exécuter seulement si…"
@@ -16562,6 +16600,10 @@ msgstr "Les personnes d'une équipe"
 #: src/routes/_shell.settings.members.tsx
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."
 msgstr "Des personnes extérieures à votre organisation, invitées à ce qui est partagé avec elles. Elles n’accèdent à rien d’autre."
+
+#: src/connections/connector-form.tsx
+msgid "People sign in at"
+msgstr "La connexion se fait sur"
 
 #: src/connections/connector-form.tsx
 msgid "People sign in with their own account at the service."
@@ -18432,10 +18474,6 @@ msgstr "Vérifiez le plan dans le chat."
 #: src/chat/app-plan-card.tsx
 msgid "Review the plan: {title}"
 msgstr "Examiner le plan : {title}"
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Review the server URL and sign-in method. Nothing is added until you click Add MCP."
-msgstr "Vérifiez l’URL du serveur et la méthode de connexion. Rien n’est ajouté tant que vous ne cliquez pas sur Ajouter le MCP."
 
 #: src/workflows/item-test.tsx
 msgid "Revision {draftRevision} on it"
@@ -21867,8 +21905,8 @@ msgid "The address is the server's own http:// or https:// URL inside your netwo
 msgstr "L’adresse est l’URL http:// ou https:// du serveur lui-même dans votre réseau, comme http://10.0.0.8:8080/mcp, sans requête, fragment ni nom d’utilisateur."
 
 #: src/connections/connector-form.tsx
-msgid "The address is the server's own https:// URL, such as https://mcp.example.com/mcp, with no query, fragment or user name in it."
-msgstr "L’adresse est l’URL https:// du serveur lui-même, comme https://mcp.example.com/mcp, sans requête, fragment ni nom d’utilisateur."
+msgid "The address is the server's own https:// URL, such as https://mcp.example.com/mcp, with no query, fragment or user name in it. For a server inside your company's network, choose Private company network under Advanced options."
+msgstr "L’adresse est l’URL https:// du serveur lui-même, comme https://mcp.example.com/mcp, sans requête, fragment ni nom d’utilisateur. Pour un serveur situé dans le réseau de votre entreprise, choisissez Réseau privé de l’entreprise dans Options avancées."
 
 #: src/frame/page-states.tsx
 #: src/interview-routes.tsx
@@ -22162,6 +22200,10 @@ msgstr "Les contrôles, revues et registres que le régulateur attend de vous."
 #: src/connections/connect-dialog.tsx
 msgid "The client ID {app} shows for the app you registered."
 msgstr "L’ID client que {app} affiche pour l’application que vous avez enregistrée."
+
+#: src/connections/connector-form.tsx
+msgid "The client ID and secret go to"
+msgstr "L’ID client et le secret client sont envoyés à"
 
 #: src/error-words.ts
 msgid "The code package library can't be reached right now. Try again in a minute."
@@ -22639,6 +22681,10 @@ msgid "The sender must sign with the new secret, which you see only once."
 msgstr "L’expéditeur doit signer avec le nouveau secret, que vous ne voyez qu’une fois."
 
 #: src/error-words.ts
+msgid "The server at this address didn't answer. Check the address, or try again in a few minutes."
+msgstr "Le serveur à cette adresse n’a pas répondu. Vérifiez l’adresse ou réessayez dans quelques minutes."
+
+#: src/error-words.ts
 msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
 msgstr "Le service a changé sa façon de communiquer avec Grasp, rien n’a donc été fait. Réessayez."
 
@@ -22657,6 +22703,10 @@ msgstr "Le service n’a pas pu accepter cela, rien n’a donc été fait. Rées
 #: src/error-words.ts
 msgid "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page."
 msgstr "Le service n’a pas accepté l’application que votre entreprise a enregistrée pour lui. Un admin peut vérifier cette application auprès du service et saisir à nouveau son ID client et son secret sur la page du connecteur."
+
+#: src/connections/connector-form.tsx
+msgid "The service didn't accept this client ID and secret. Check both at the service, then enter them again."
+msgstr "Le service n’a pas accepté cet ID client et ce secret client. Vérifiez-les auprès du service, puis saisissez-les à nouveau."
 
 #: src/error-words.ts
 msgid "The service didn't renew Grasp's access. Try again in a few minutes."
@@ -22881,6 +22931,10 @@ msgid "There is nobody in this list."
 msgstr "Il n’y a personne dans cette liste."
 
 #: src/error-words.ts
+msgid "There's no MCP server at this address. Look up the exact address in the service's documentation: it often ends in /mcp."
+msgstr "Il n’y a pas de serveur MCP à cette adresse. Cherchez l’adresse exacte dans la documentation du service : elle se termine souvent par /mcp."
+
+#: src/error-words.ts
 msgid "There's no more room for files here. Delete files you no longer need."
 msgstr "Il n’y a plus de place pour les fichiers ici. Supprimez les fichiers dont vous n’avez plus besoin."
 
@@ -23073,10 +23127,6 @@ msgstr "Cette action a été refusée ou abandonnée, elle ne sera donc pas exé
 #: src/error-words.ts
 msgid "This address belongs to someone in your company or at Grasp, so it can't be a guest's."
 msgstr "Cette adresse appartient à quelqu’un de votre entreprise ou de Grasp, elle ne peut donc pas être celle d’un invité."
-
-#: src/error-words.ts
-msgid "This address can't be added. Use a public web address that starts with https://, not an IP address."
-msgstr "Cette adresse ne peut pas être ajoutée. Utilisez une adresse web publique qui commence par https://, pas une adresse IP."
 
 #: src/error-words.ts
 msgid "This address can't be used. Use a public address that starts with https://."
@@ -24087,10 +24137,26 @@ msgstr "Cet horaire n’existe plus."
 msgid "This score is about how much the interviewer found out, not about you."
 msgstr "Ce score porte sur ce que l’intervieweur a découvert, pas sur vous."
 
+#: src/connections/connector-form.tsx
+msgid "This server is ready to add"
+msgstr "Ce serveur est prêt à être ajouté"
+
+#: src/error-words.ts
+msgid "This server now names a different sign-in service, so the client ID and secret weren't sent. Check the server again, and enter them only if you trust the service it names."
+msgstr "Ce serveur indique maintenant un autre service de connexion : l’ID client et le secret client n’ont donc pas été envoyés. Vérifiez de nouveau le serveur et ne les saisissez que si vous faites confiance au service indiqué."
+
+#: src/connections/connector-form.tsx
+msgid "This server takes an API key"
+msgstr "Ce serveur utilise une clé API"
+
 #: src/error-words.ts
 #: src/home/home-item-details.ts
 msgid "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support."
 msgstr "Ce service n’est pas encore activé pour Grasp, il n’a donc pas pu être lu. Le reconnecter n’y changera rien. Contactez le support Grasp."
+
+#: src/connections/connector-form.tsx
+msgid "This service needs an app registered for Grasp"
+msgstr "Ce service a besoin d’une application enregistrée pour Grasp"
 
 #: src/error-words.ts
 msgid "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."

@@ -27,8 +27,9 @@ import { integrationKey } from "../connections/integrations.ts";
 // app from Grasp's web chat (`proposeAddMcp` / `proposeConnectApp`).
 //
 // Nothing is registered automatically: for a new custom MCP server, the card
-// displays the exact name, server URL and sign-in method (editable before
-// confirming) and calls `session.connections.addConnector` only when the
+// displays the exact name and server URL, and any sign-in the proposal fills
+// in (editable before confirming), asks the server for what is still missing
+// (`connector-form.tsx`) and calls `session.connections.addConnector` only when the
 // signed-in admin explicitly clicks Add MCP. Once added, it flips to an
 // Added state linking straight to `/connectors/connector:<id>`.
 
@@ -147,7 +148,7 @@ const AddMcpCard = ({ proposal }: { proposal: AddMcpProposal }) => {
             ) : null}
           </div>
           <CardDescription>
-            {t`Review the server URL and sign-in method. Nothing is added until you click Add MCP.`}
+            {t`Check the name and the server URL. Nothing is added until you click Add MCP.`}
           </CardDescription>
         </CardHeader>
         <CardContent>

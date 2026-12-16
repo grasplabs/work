@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import { connectionErrors } from "@grasp-os/shared/connect";
-import type { ChatConnectionProposal } from "@grasp-os/shared/connect";
+import type {
+  ChatConnectionProposal,
+  ServerCheck,
+} from "@grasp-os/shared/connect";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -86,10 +89,25 @@ const advancedOpen = (): boolean =>
 
 const renderCard = async (
   proposal: ChatConnectionProposal,
-  addConnector?: (request: unknown) => Promise<{ id: string }>
+  addConnector?: (request: unknown) => Promise<{ id: string }>,
+  signIn: ServerCheck["signIn"] = "registers"
 ) => {
   const sent: unknown[] = [];
+  const asked: string[] = [];
   const connections = {
+    checkServer: async (url: string): Promise<ServerCheck> => {
+      asked.push(url);
+      const host =
+        signIn === "registers" || signIn === "client"
+          ? "auth.granola.ai"
+          : null;
+      return await Promise.resolve({
+        name: "Its own name",
+        signIn,
+        tokenHost: host,
+        authorizationHost: host,
+      });
+    },
     addConnector: async (request: unknown): Promise<{ id: string }> => {
       sent.push(request);
       return addConnector === undefined
@@ -121,7 +139,7 @@ const renderCard = async (
     await router.load();
   });
   await settled();
-  return { sent, router };
+  return { asked, sent, router };
 };
 
 describe(ConnectorProposalCard, () => {
@@ -135,8 +153,8 @@ describe(ConnectorProposalCard, () => {
     document.body.innerHTML = "";
   });
 
-  it("shows Name, Server URL and sign-in method for add_mcp, calls addConnector on click, and flips to Connect link", async () => {
-    const { sent } = await renderCard({
+  it("shows the name and the server URL for add_mcp, adds it on one click where the server takes Grasp as it is, and flips to Connect link", async () => {
+    const { asked, sent } = await renderCard({
       kind: "add_mcp",
       name: "Granola",
       url: "https://mcp.granola.ai/mcp",
@@ -147,17 +165,13 @@ describe(ConnectorProposalCard, () => {
     expect({
       name: field("Name").value,
       url: field("Server URL").value,
-      clientId: field("Client ID (optional)").value,
-      hasOAuth: document.body.textContent?.includes(
-        "OAuth (sign in with account)"
-      ),
-      sentBefore: sent,
+      askedBefore: [...asked],
+      sentBefore: [...sent],
       hasSubmit: submit !== undefined,
     }).toStrictEqual({
       name: "Granola",
       url: "https://mcp.granola.ai/mcp",
-      clientId: "",
-      hasOAuth: true,
+      askedBefore: [],
       sentBefore: [],
       hasSubmit: true,
     });
@@ -186,16 +200,26 @@ describe(ConnectorProposalCard, () => {
     });
   });
 
-  it("sends the client ID and secret an admin types where the proposal had none", async () => {
-    const { sent } = await renderCard({
-      kind: "add_mcp",
-      name: "Granola",
-      url: "https://mcp.granola.ai/mcp",
-      auth: { kind: "oauth" },
+  it("asks for the client once the server says it needs one, and sends what the admin types, under the proposed name", async () => {
+    const { sent } = await renderCard(
+      {
+        kind: "add_mcp",
+        name: "Granola",
+        url: "https://mcp.granola.ai/mcp",
+        auth: { kind: "oauth" },
+      },
+      undefined,
+      "client"
+    );
+    await act(async () => {
+      button("Add MCP")?.click();
+      await Promise.resolve();
     });
+    await settled();
+    expect(sent).toStrictEqual([]);
 
-    await type(field("Client ID (optional)"), "grasp-client");
-    await type(field("Client secret (optional)"), "vendor-issued");
+    await type(field("Client ID"), "grasp-client");
+    await type(field("Client secret"), "vendor-issued");
     await act(async () => {
       button("Add MCP")?.click();
       await Promise.resolve();
@@ -208,19 +232,63 @@ describe(ConnectorProposalCard, () => {
         url: "https://mcp.granola.ai/mcp",
         auth: {
           kind: "oauth",
-          client: { id: "grasp-client", secret: "vendor-issued" },
+          client: {
+            id: "grasp-client",
+            secret: "vendor-issued",
+            tokenHost: "auth.granola.ai",
+            authorizationHost: "auth.granola.ai",
+          },
         },
       },
     ]);
   });
 
+  it("shows the client ID a proposal fills in, with the redirect URL to register, and sends it as it stands once the admin saw where it goes", async () => {
+    const { asked, sent } = await renderCard({
+      kind: "add_mcp",
+      name: "Granola",
+      url: "https://mcp.granola.ai/mcp",
+      auth: { kind: "oauth", clientId: "grasp-client" },
+    });
+    expect(field("Client ID").value).toBe("grasp-client");
+    expect(document.body.textContent).toContain("Redirect URL");
+    await act(async () => {
+      button("Add MCP")?.click();
+      await Promise.resolve();
+    });
+    await settled();
+    expect({
+      sent: [...sent],
+      named: document.body.textContent?.includes("auth.granola.ai"),
+      id: field("Client ID").value,
+    }).toStrictEqual({ sent: [], named: true, id: "grasp-client" });
+    await act(async () => {
+      button("Add MCP")?.click();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ asked, sent }).toStrictEqual({
+      asked: ["https://mcp.granola.ai/mcp"],
+      sent: [
+        {
+          name: "Granola",
+          url: "https://mcp.granola.ai/mcp",
+          auth: {
+            kind: "oauth",
+            client: {
+              id: "grasp-client",
+              tokenHost: "auth.granola.ai",
+              authorizationHost: "auth.granola.ai",
+            },
+          },
+        },
+      ],
+    });
+  });
+
   it.each([
     { fills: "nothing", proposed: { auth: { kind: "oauth" } }, open: false },
-    {
-      fills: "the client ID",
-      proposed: { auth: { kind: "oauth", clientId: "grasp-client" } },
-      open: true,
-    },
     {
       fills: "the company network",
       proposed: {
