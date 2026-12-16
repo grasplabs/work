@@ -3,8 +3,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { personOf } from "../src/connections.ts";
-import { drainAuditOutboxesNoticing } from "../src/connector-source-notices.ts";
 import { classesOn } from "../src/tool-classes.ts";
 import { listenersOf } from "../src/workflows/connector-events.ts";
 import { delivered, minute, ownOutbox } from "./connector-outbox.ts";
@@ -483,7 +483,7 @@ describe("connector triggers on a connector's declared events", () => {
       await setDeals(at.key, deals);
       await aMinuteLater();
       await readByConnect(at.connectionId);
-      await drainAuditOutboxesNoticing(env);
+      await drainAuditOutboxes(env);
     };
     await polled([unfit(5)]);
     const ben = await signedIn("builder");

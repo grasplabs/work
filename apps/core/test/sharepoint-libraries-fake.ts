@@ -34,6 +34,17 @@ export interface SharePointWorld {
   feeds: Record<string, Record<string, LibraryFeedPage>>;
   /** Each file's text, by ID. */
   contents: Record<string, string>;
+  /**
+   * How Graph fails every call of a drive, if it does: with `status`, the
+   * error's `message` and, if given, `Retry-After` in seconds; only a
+   * delta read at one of `tokens` (`""` for none), if they are given.
+   */
+  failing?: {
+    status: number;
+    message: string;
+    retryAfter?: number;
+    tokens?: string[];
+  };
 }
 
 /** Graph's clock, as its `Date` header gives it. */
@@ -164,6 +175,38 @@ export const sharePointLibrariesFake = () => {
       302
     );
   };
+  /** How a drive's call fails, as `world.failing` says, if it does. */
+  const failedCall = (
+    world: object,
+    rest: string,
+    url: URL
+  ): Response | undefined => {
+    const failing = field(world, "failing");
+    if (failing === undefined) {
+      return undefined;
+    }
+    const tokens = field(failing, "tokens");
+    if (
+      Array.isArray(tokens) &&
+      !(
+        rest === "/root/delta" &&
+        tokens.includes(url.searchParams.get("token") ?? "")
+      )
+    ) {
+      return undefined;
+    }
+    const retryAfter = field(failing, "retryAfter");
+    return Response.json(
+      { error: { code: "failure", message: field(failing, "message") } },
+      {
+        status: Number(field(failing, "status")),
+        headers:
+          typeof retryAfter === "number"
+            ? { "retry-after": String(retryAfter) }
+            : {},
+      }
+    );
+  };
   /** SharePoint's storage: a file's bytes, at the link Graph redirected to. */
   const storageAnswer = (url: URL): Response | undefined => {
     const [, download, owner = "", id = ""] = url.pathname.split("/");
@@ -199,9 +242,13 @@ export const sharePointLibrariesFake = () => {
         value: listOf(field(field(world, "drives"), decoded)),
       });
     }
-    return kind === "drives"
-      ? driveCall(world, subject, decoded, rest, url)
-      : notFound();
+    if (kind !== "drives") {
+      return notFound();
+    }
+    return (
+      failedCall(world, rest, url) ??
+      driveCall(world, subject, decoded, rest, url)
+    );
   };
   return {
     control: async (request: Request): Promise<Response> => {

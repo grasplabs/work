@@ -364,6 +364,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connection.consent_partial": msg`The access given was less than Grasp needs, so it isn't connected yet. Connect again and allow all of it. If you can't, ask whoever manages that service at your company.`,
   "connection.scopes_refused": msg`The access given didn't match what Grasp asked for, so nothing was connected. Ask your company's admin for this service to approve it, then connect again.`,
   "connection.host_invalid": msg`Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used.`,
+  "connection.field_invalid": msg`Grasp can't use one of the values you entered. Check each for spaces before or after it, line breaks and accented letters.`,
   "connection.erase_pending": msg`Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done.`,
   "connection.tools_changed": msg`This connection changed while you were making your change, so nothing was saved. Reload the page to see how it is now, then try again.`,
   "connection.tool_not_read_only": msg`This tool can change something, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never.`,

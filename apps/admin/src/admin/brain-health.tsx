@@ -419,9 +419,32 @@ interface Need {
   part?: PartKey;
 }
 
-/** Whether a synced connection needs someone: failing, behind, or its relist past its day. */
+/**
+ * Whether a synced connection needs someone: failing, behind, its relist
+ * past its day (a native sync's: a declared one never says), or where it
+ * stands unknown, as connect didn't answer or doesn't read it.
+ */
 const needsSomeone = (row: BrainSyncConnection): boolean =>
-  row.failing || row.behindSince !== null || row.relistOverdue;
+  row.failing ||
+  row.behindSince !== null ||
+  row.relistOverdue ||
+  row.unread !== undefined;
+
+/** Why where a sync stands couldn't be read at connect, in words. */
+const unreadWords: Record<
+  NonNullable<BrainSyncConnection["unread"]>,
+  string
+> = {
+  unreachable: "Unknown: connect didn’t answer",
+  not_read: "Not read by connect",
+};
+
+/**
+ * Whether connect didn't answer how the syncs it reads stand: some may not
+ * be listed, so nothing here is called healthy for want of one.
+ */
+const connectUnanswered = (report: BrainReport): boolean =>
+  report.sync?.connectAnswered === false;
 
 /** The tick's own steps that failed, those the admin knows, in their order. */
 const failedSteps = (report: BrainReport) =>
@@ -482,7 +505,17 @@ const needsOf = (report: BrainReport): Need[] => {
     needs.push({
       key: "synced",
       label: `${whole(attention.length)} synced ${plural(attention.length, "connection needs", "connections need")} attention`,
-      description: "Failing, behind schedule, or overdue for daily relist.",
+      description:
+        "Failing, behind schedule, overdue for daily relist, or unknown.",
+      part: "synced",
+    });
+  }
+  if (connectUnanswered(report)) {
+    needs.push({
+      key: "unanswered",
+      label: "Connect didn’t answer how its syncs stand",
+      description:
+        "Some may be missing from the list. Refresh to ask it again.",
       part: "synced",
     });
   }
@@ -1282,6 +1315,9 @@ const SyncState = ({ row, now }: { row: BrainSyncConnection; now: number }) => {
       {row.relistOverdue ? (
         <Badge variant="warning">Relist overdue</Badge>
       ) : null}
+      {row.unread === undefined ? null : (
+        <Badge variant="warning">{unreadWords[row.unread]}</Badge>
+      )}
     </span>
   );
 };
@@ -1348,9 +1384,11 @@ const SyncTable = ({
 );
 
 /**
- * Each connection native sync reads into the Brain, sync by sync: what
- * needs someone (failing, behind, a relist past its day) shown, what is
- * fine folded. Each connection by a hash of its ID alone: never whose it
+ * Each connection synced into the Brain, sync by sync, natively or by
+ * connect: what needs someone (failing, behind, a relist past its day,
+ * where it stands unknown) shown, what is
+ * fine folded; and that connect didn't answer, as it may read syncs not
+ * listed here. Each connection by a hash of its ID alone: never whose it
  * is, its account or anything it holds.
  */
 const Synced = ({ report }: { report: BrainReport }) => {
@@ -1378,6 +1416,9 @@ const Synced = ({ report }: { report: BrainReport }) => {
       </PagePart>
     );
   }
+  const unanswered = connectUnanswered(report) ? (
+    <Badge variant="warning">{unreadWords.unreachable}</Badge>
+  ) : null;
   if (reported.length === 0) {
     return (
       <PagePart
@@ -1387,9 +1428,11 @@ const Synced = ({ report }: { report: BrainReport }) => {
       >
         <PartRows>
           <PartRow label="Connections">
-            <span {...stylex.props(styles.muted)}>
-              No synced connections yet
-            </span>
+            {unanswered ?? (
+              <span {...stylex.props(styles.muted)}>
+                No synced connections yet
+              </span>
+            )}
           </PartRow>
         </PartRows>
       </PagePart>
@@ -1433,7 +1476,7 @@ const Synced = ({ report }: { report: BrainReport }) => {
       >
         <PartRows>
           <PartRow
-            description="Failing, behind schedule (missed a sync cycle), or overdue for its daily relist."
+            description="Failing, behind schedule (missed a sync cycle), overdue for its daily relist (native syncs only), unknown because connect didn’t answer, or not read by connect."
             label="Needs attention"
           >
             {attention.length > 0 ? (
@@ -1441,9 +1484,17 @@ const Synced = ({ report }: { report: BrainReport }) => {
                 {`${whole(attention.length)} of ${whole(connections.length)}`}
               </Badge>
             ) : (
-              <Badge variant="success">None</Badge>
+              (unanswered ?? <Badge variant="success">None</Badge>)
             )}
           </PartRow>
+          {attention.length > 0 && unanswered !== null ? (
+            <PartRow
+              description="How the syncs connect reads stand, some of which may not be listed here."
+              label="Connect"
+            >
+              {unanswered}
+            </PartRow>
+          ) : null}
         </PartRows>
         {attention.length > 0 ? (
           <SyncTable

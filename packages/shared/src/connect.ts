@@ -28,6 +28,7 @@ import {
 import type { PackageRegistryApi } from "./packages.ts";
 import { codeSubjectSchema, permissionActionSchema } from "./permissions.ts";
 import type { CodeSubject, HeldContext, WorkContext } from "./permissions.ts";
+import { isRoutingHeader } from "./request-headers.ts";
 import { isAdmin, roleSchema } from "./roles.ts";
 import type { StephenReachApi } from "./stephen-reach.ts";
 import { eventTypeSchema, recordsChangedSchema } from "./workflows.ts";
@@ -251,18 +252,14 @@ export const connectorClientMetadataPath =
 /** Longest server URL an admin may enter. */
 export const connectorUrlMaxLength = 2048;
 
-/** Headers a connector's key may not go in: connect and HTTP set them. */
+/**
+ * Headers a connector's key may not go in, beside those that route a
+ * request (`isRoutingHeader`): connect sets them, as it does every `mcp-*`.
+ */
 const forbiddenKeyHeaders: ReadonlySet<string> = new Set([
   "accept",
-  "connection",
   "content-length",
   "content-type",
-  "cookie",
-  "host",
-  "mcp-method",
-  "mcp-name",
-  "mcp-protocol-version",
-  "transfer-encoding",
 ]);
 
 /**
@@ -285,7 +282,10 @@ export const connectorKeyHeaderSchema = z
   .regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/u)
   .transform((header) => header.toLowerCase())
   .refine(
-    (header) => !forbiddenKeyHeaders.has(header) && !header.startsWith("mcp-"),
+    (header) =>
+      !forbiddenKeyHeaders.has(header) &&
+      !header.startsWith("mcp-") &&
+      !isRoutingHeader(header),
     "A header connect sets itself"
   );
 
@@ -836,13 +836,14 @@ export const releaseNameSchema = z.string().regex(/^\d{2}\.\d{2}\.\d{1,6}$/u);
 /** Longest API key connect takes. */
 export const apiKeyMaxLength = 4096;
 
-/** Longest value a person gives a login's field (a user name, a password). */
+/** Longest value a person gives a sign-in's field (a user name, a password). */
 export const loginFieldMaxLength = 1024;
 
 /**
  * Connects an app that signs in with what the person typed: an API key,
  * which connect checks with the app (its provider record's account
- * lookup), or a login's fields, which connect logs in with. Either is
+ * lookup), or a sign-in's fields, which connect logs in with or sends in
+ * headers as a key. Either is
  * sealed in the token vault, as OAuth tokens are, never comes back out,
  * and never reaches the connector's code.
  */
@@ -869,9 +870,9 @@ export const connectWithKeySchema = z
       .regex(/^[\u0021-\u007E]+$/u, "Not an API key")
       .optional(),
     /**
-     * For an app that signs in with a call (`auth.login`), in place of a
-     * key: each field its login asks for, by name, as the person gave it.
-     * Sealed, and sent only in its login.
+     * For an app that signs in with fields (`auth.login`, `auth.fields`),
+     * in place of a key: each it asks for, by name, as the person gave it.
+     * Sealed, and sent only in its login, or in the headers it names.
      */
     fields: z
       .record(z.string().max(64), z.string().min(1).max(loginFieldMaxLength))
@@ -905,7 +906,7 @@ export const connectWithKeySchema = z
   })
   .refine(
     ({ key, fields }) => (key === undefined) !== (fields === undefined),
-    "A key or a login's fields, one of them"
+    "A key or a sign-in's fields, one of them"
   );
 export type ConnectWithKey = z.input<typeof connectWithKeySchema>;
 
@@ -1695,7 +1696,8 @@ export interface CatalogEntry {
    */
   signInHost?: string;
   /**
-   * For a native app that signs in with a login (`auth.login`), the fields
+   * For a native app that signs in with a login (`auth.login`), or with
+   * fields sent in headers as a key is (`auth.fields`), the fields
    * it asks for, by the names its connector declares, and the one of them
    * that names the account, which is shown as it is typed; every other is
    * secret. Only an admin connects it, as a shared connection, with
@@ -1727,7 +1729,7 @@ export interface CatalogHost {
   under: string | null;
 }
 
-/** A login's fields, by name, and the one that names the account. */
+/** A sign-in's fields, by name, and the one that names the account. */
 export interface CatalogLogin {
   fields: string[];
   account: string;
@@ -1875,6 +1877,17 @@ export const specSchemeSchema = z
   .string()
   .max(specSchemeMaxLength)
   .regex(specSchemePattern);
+
+/**
+ * How an API whose spec doesn't say it answers its lists: the property of
+ * an answer that holds them (`items`), and the query parameter, if it has
+ * one, that counts their pages from 1 (`page`).
+ */
+export const specListSchema = z.strictObject({
+  items: z.string().min(1).max(64),
+  page: z.string().min(1).max(64).optional(),
+});
+export type SpecList = z.infer<typeof specListSchema>;
 
 /**
  * The classes a company turns on or off, rather than tool by tool. `never`
@@ -2900,6 +2913,30 @@ export interface BrainSourcesHeld {
 }
 
 /**
+ * Where one source of the Brain's stands at connect (`brainSyncStates`),
+ * as connect keeps it: the connection, its provider, the sync (`feed`, as
+ * core keeps it) and the place (`''` for the whole connection). Counts
+ * and times alone (ms since the epoch), never what a vendor said: when
+ * the latest of its failed reads in a row was (`failedAt`, null while
+ * none); when its connection came to need connecting again
+ * (`inactiveAt`, null while it doesn't), which connect counts as no
+ * failed read of the source's; since when the vendor's rate limit has had it wait
+ * (`limitedSince`); and when it is read next (`pollAt`).
+ * Never when its daily relist was due: connect keeps that in each
+ * source's own index, and one answer for every source reads none of them.
+ */
+export interface BrainSyncState {
+  connectionId: string;
+  provider: string;
+  feed: string;
+  place: string;
+  failedAt: number | null;
+  inactiveAt: number | null;
+  limitedSince: number | null;
+  pollAt: number;
+}
+
+/**
  * Which stream of its source a page of the Brain's was read from, as its
  * parts say (`brainPagePartSchema`): a listing from the start
  * (`listing`), the daily relist included, which reads the source in full
@@ -3587,6 +3624,13 @@ export interface ConnectApi
    */
   syncBrainDelta: (request: BrainDeltaRequest) => Promise<BrainDeltaResult>;
   /**
+   * Where each source of the Brain's stands, every one of them in one
+   * call (`BrainSyncState`), for the staff's view of the Brain (core's
+   * brain-sync.ts `syncForStaff`): never a workflow's source, nor one of
+   * a disconnected connection.
+   */
+  brainSyncStates: () => Promise<BrainSyncState[]>;
+  /**
    * The oldest events of the Brain's sources' pages that are due, at most
    * `connectorEventsTakeMax`, never a workflow's. Taking removes nothing:
    * core settles them with `ackBrainPages`, and the ack of a page's last
@@ -3674,6 +3718,8 @@ export const connectionErrors = defineErrorFamily({
    */
   "connection.host_invalid":
     "Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used.",
+  "connection.field_invalid":
+    "Grasp can't use one of the values you entered. Check each for spaces before or after it, line breaks and accented letters.",
   /** Core's clock asks again until no revoke of theirs is owed. */
   "connection.erase_pending":
     "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done.",

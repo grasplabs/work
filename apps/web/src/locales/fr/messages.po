@@ -4963,6 +4963,10 @@ msgctxt "a model's tokens"
 msgid "Cache"
 msgstr "Cache"
 
+#: src/home/home-item-text.ts
+msgid "Calendar"
+msgstr "Calendrier"
+
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
 msgid "Calendar"
@@ -10366,6 +10370,10 @@ msgstr "Grasp ne peut pas afficher ce qui est demandé : vous pouvez seulement r
 msgid "Grasp can't store keys safely right now, so the key wasn't saved. Contact Grasp support."
 msgstr "Grasp ne peut pas stocker de clés en toute sécurité pour le moment, la clé n’a donc pas été enregistrée. Contactez le support Grasp."
 
+#: src/error-words.ts
+msgid "Grasp can't use one of the values you entered. Check each for spaces before or after it, line breaks and accented letters."
+msgstr "Grasp ne peut pas utiliser l’une des valeurs saisies. Vérifiez qu’aucune n’a d’espace avant ou après, de saut de ligne ou de lettre accentuée."
+
 #: src/connections/connect-dialog.tsx
 msgid "Grasp can't use one of these addresses. Enter each as the line under its field says, without https:// or a path."
 msgstr "Grasp ne peut pas utiliser l’une de ces adresses. Saisissez chacune comme l’indique la ligne sous son champ, sans https:// ni chemin."
@@ -15573,6 +15581,14 @@ msgstr "Une fois que l’équipe de Grasp a planifié le jour avec vous"
 msgid "Once it has a version, it can be copied."
 msgstr "Dès qu'elle a une version, elle peut être copiée."
 
+#: src/home/home-item-text.ts
+msgid "One document library"
+msgstr "Une bibliothèque de documents"
+
+#: src/home/home-item-text.ts
+msgid "One mail folder"
+msgstr "Un dossier de messagerie"
+
 #: src/interview/route.tsx
 msgid "One moment"
 msgstr "Un instant"
@@ -17447,6 +17463,10 @@ msgstr "Lecture de {path}"
 #: src/chat/thread.tsx
 msgid "Reading {path} in the docs"
 msgstr "Lecture de {path} dans la documentation"
+
+#: src/home/home-item-details.ts
+msgid "Reading it kept failing, so nothing new from there reaches the Brain for now. Grasp keeps trying; if it doesn't come back, check the connection."
+msgstr "La lecture a échoué à répétition, rien de nouveau n'arrive donc de là dans le Brain pour l'instant. Grasp continue d'essayer ; si cela ne revient pas, vérifiez la connexion."
 
 #: src/home/home-item-details.ts
 msgid "Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection."
@@ -22065,6 +22085,14 @@ msgstr "Le cerveau peut garder, pour vous seul, une partie de ce qu'un agent lit
 msgid "The Brain refused something handed over to it"
 msgstr "Le Brain a refusé quelque chose qui lui a été transmis"
 
+#: src/home/home-item-text.ts
+msgid "The Brain stopped syncing {name}"
+msgstr "Le Brain ne synchronise plus {name}"
+
+#: src/home/home-item-text.ts
+msgid "The Brain stopped syncing a connection"
+msgstr "Le Brain ne synchronise plus une connexion"
+
 #: src/brain/brain-section.tsx
 msgid "The Brain's pages"
 msgstr "Les pages du Brain"
@@ -22534,6 +22562,10 @@ msgid "The preview started again to stay fast after many changes."
 msgstr "L’aperçu a redémarré pour rester rapide après de nombreuses modifications."
 
 #: src/home/home-item-details.ts
+msgid "The provider refused access, so nothing new from there reaches the Brain. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
+msgstr "Le fournisseur a refusé l'accès, rien de nouveau n'arrive donc de là dans le Brain. Reconnectez-vous à la connexion, ou demandez à la personne qui la gère de rétablir l'accès. Grasp redemande une fois par jour."
+
+#: src/home/home-item-details.ts
 msgid "The provider refused access, so your triggers there start nothing new. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
 msgstr "Le fournisseur a refusé l'accès, vos déclencheurs n'y lancent donc plus rien de nouveau. Reconnectez-vous à la connexion, ou demandez à la personne qui la gère de rétablir l'accès. Grasp redemande une fois par jour."
 
@@ -22620,6 +22652,10 @@ msgstr "Le serveur à cette adresse n’a pas répondu. Vérifiez l’adresse ou
 #: src/error-words.ts
 msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
 msgstr "Le service a changé sa façon de communiquer avec Grasp, rien n’a donc été fait. Réessayez."
+
+#: src/home/home-item-details.ts
+msgid "The service couldn't reliably tell Grasp what changed, so nothing new from there reaches the Brain for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgstr "Le service n'a pas pu indiquer de façon fiable à Grasp ce qui a changé, rien de nouveau n'arrive donc de là dans le Brain pour l'instant. Grasp réessaie une fois par jour. Le reconnecter n'y changera rien. Si cela ne revient pas, contactez le support Grasp."
 
 #: src/home/home-item-details.ts
 msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."

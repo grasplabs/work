@@ -99,11 +99,16 @@ export type EventsStopReason = (typeof eventsStopReasons)[number];
 /**
  * Connect stopped hearing events where the person's triggers listen, and
  * why (`EventsStopReason`). Their triggers there start nothing new
- * meanwhile.
+ * meanwhile. Or it stopped reading a source the Brain syncs, for as long
+ * (`readFor`), which tells the connection's owner, or a company
+ * connection's admins (core's connector-source-notices.ts): nothing new
+ * from there reaches the Brain meanwhile.
  */
 export interface EventsStoppedNotification {
   id: string;
   type: "events_stopped";
+  /** Whom connect read it for: the person's triggers there, or the Brain. */
+  readFor: "triggers" | "brain";
   /** The connection's ID. */
   connection: string;
   /** The event type it stopped hearing, such as `m365.mail.received`. */
@@ -135,7 +140,8 @@ export const sourceEventDetailSchema = z.object({
   /**
    * Whose source it is: the Brain's, or, absent, the workflows', as every
    * event before connect named it. No trigger's owner is told of the
-   * Brain's (core's connector-source-notices.ts).
+   * Brain's: its stop tells the connection's owner, or a company
+   * connection's admins (core's connector-source-notices.ts).
    */
   consumer: z.enum(["workflows", "brain"]).optional(),
   droppingSince: z.number().optional(),

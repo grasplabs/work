@@ -112,7 +112,7 @@ const signInOf = (
     const provider = appProvider(record);
     return {
       auth: "key",
-      ...(signIn.kind === "login" && {
+      ...(signIn.kind !== "api_key" && {
         login: { fields: [...signIn.fields], account: signIn.account },
       }),
       ...(hosts.length > 0 && { hosts }),

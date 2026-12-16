@@ -3113,7 +3113,7 @@ export const tools = {
   get "activities.list"() {
     const schema = answers["activities.list"];
     return tool({
-      description: "Get all activities",
+      description: "Get all activities\nArguments: filter_id: If supplied, only activities matching the specified filter are returned; ids: Optional comma separated array of up to 100 entity ids to fetch. If filter_id is provided, this is ignored. If any of the requested entities do not exist or are not visible, they are not included in the response.; owner_id: If supplied, only activities owned by the specified user are returned. If filter_id is provided, this is ignored.; deal_id: If supplied, only activities linked to the specified deal are returned. If filter_id is provided, this is ignored.; lead_id: If supplied, only activities linked to the specified lead are returned. If filter_id is provided, this is ignored.; person_id: If supplied, only activities whose primary participant is the given person are returned. If filter_id is provided, this is ignored.; org_id: If supplied, only activities linked to the specified organization are returned. If filter_id is provided, this is ignored.; done: If supplied, only activities with specified 'done' flag value are returned; updated_since: If set, only activities with an `update_time` later than or equal to this time are returned. In RFC3339 format, e.g. 2025-01-01T10:20:00Z.; updated_until: If set, only activities with an `update_time` earlier than this time are returned. In RFC3339 format, e.g. 2025-01-01T10:20:00Z.; sort_by: The field to sort by. Supported fields: `id`, `update_time`, `add_time`, `due_date`.; sort_direction: The sorting direction. Supported values: `asc`, `desc`.; include_fields: Optional comma separated string array of additional fields to include; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /activities"],
@@ -3197,7 +3197,7 @@ export const tools = {
   get "activities.get"() {
     const schema = answers["activities.get"];
     return tool({
-      description: "Get details of an activity",
+      description: "Get details of an activity\nArguments: id: The ID of the activity; include_fields: Optional comma separated string array of additional fields to include",
       readOnly: true,
       reach: "company",
       routes: ["GET /activities/{id}"],
@@ -3212,7 +3212,7 @@ export const tools = {
   get "activities.update"() {
     const schema = answers["activities.update"];
     return tool({
-      description: "Update an activity",
+      description: "Update an activity\nArguments: id: The ID of the activity",
       readOnly: false,
       reach: "others",
       routes: ["PATCH /activities/{id}"],
@@ -3266,7 +3266,7 @@ export const tools = {
   get "activityFields.list"() {
     const schema = answers["activityFields.list"];
     return tool({
-      description: "Get all activity fields",
+      description: "Get all activity fields\nArguments: include_fields: Optional comma separated string array of additional data namespaces to include in response; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /activityFields"],
@@ -3285,7 +3285,7 @@ export const tools = {
   get "activityFields.get"() {
     const schema = answers["activityFields.get"];
     return tool({
-      description: "Get one activity field",
+      description: "Get one activity field\nArguments: field_code: The unique code identifying the field; include_fields: Optional comma separated string array of additional data namespaces to include in response",
       readOnly: true,
       reach: "company",
       routes: ["GET /activityFields/{field_code}"],
@@ -3300,7 +3300,7 @@ export const tools = {
   get "deals.list"() {
     const schema = answers["deals.list"];
     return tool({
-      description: "Get all deals",
+      description: "Get all deals\nArguments: filter_id: If supplied, only deals matching the specified filter are returned; ids: Optional comma separated array of up to 100 entity ids to fetch. If filter_id is provided, this is ignored. If any of the requested entities do not exist or are not visible, they are not included in the response.; owner_id: If supplied, only deals owned by the specified user are returned. If filter_id is provided, this is ignored.; person_id: If supplied, only deals linked to the specified person are returned. If filter_id is provided, this is ignored.; org_id: If supplied, only deals linked to the specified organization are returned. If filter_id is provided, this is ignored.; pipeline_id: If supplied, only deals in the specified pipeline are returned. If filter_id is provided, this is ignored.; stage_id: If supplied, only deals in the specified stage are returned. If filter_id is provided, this is ignored.; status: Only fetch deals with a specific status. If omitted, all not deleted deals are returned. If set to deleted, deals that have been deleted up to 30 days ago will be included. Multiple statuses can be included as a comma separated array. If filter_id is provided, this is ignored.; updated_since: If set, only deals with an `update_time` later than or equal to this time are returned. In RFC3339 format, e.g. 2025-01-01T10:20:00Z.; updated_until: If set, only deals with an `update_time` earlier than this time are returned. In RFC3339 format, e.g. 2025-01-01T10:20:00Z.; sort_by: The field to sort by. Supported fields: `id`, `update_time`, `add_time`.; sort_direction: The sorting direction. Supported values: `asc`, `desc`.; include_fields: Optional comma separated string array of additional fields to include; custom_fields: Optional comma separated string array of custom fields keys to include. If you are only interested in a particular set of custom fields, please use this parameter for faster results and smaller response.<br/>A maximum of 15 keys is all",
       readOnly: true,
       reach: "company",
       routes: ["GET /deals"],
@@ -3369,7 +3369,7 @@ export const tools = {
   get "deals.archived.list"() {
     const schema = answers["deals.archived.list"];
     return tool({
-      description: "Get all archived deals",
+      description: "Get all archived deals\nArguments: filter_id: If supplied, only deals matching the specified filter are returned; ids: Optional comma separated array of up to 100 entity ids to fetch. If filter_id is provided, this is ignored. If any of the requested entities do not exist or are not visible, they are not included in the response.; owner_id: If supplied, only deals owned by the specified user are returned. If filter_id is provided, this is ignored.; person_id: If supplied, only deals linked to the specified person are returned. If filter_id is provided, this is ignored.; org_id: If supplied, only deals linked to the specified organization are returned. If filter_id is provided, this is ignored.; pipeline_id: If supplied, only deals in the specified pipeline are returned. If filter_id is provided, this is ignored.; stage_id: If supplied, only deals in the specified stage are returned. If filter_id is provided, this is ignored.; status: Only fetch deals with a specific status. If omitted, all not deleted deals are returned. If set to deleted, deals that have been deleted up to 30 days ago will be included. Multiple statuses can be included as a comma separated array. If filter_id is provided, this is ignored.; updated_since: If set, only deals with an `update_time` later than or equal to this time are returned. In RFC3339 format, e.g. 2025-01-01T10:20:00Z.; updated_until: If set, only deals with an `update_time` earlier than this time are returned. In RFC3339 format, e.g. 2025-01-01T10:20:00Z.; sort_by: The field to sort by. Supported fields: `id`, `update_time`, `add_time`.; sort_direction: The sorting direction. Supported values: `asc`, `desc`.; include_fields: Optional comma separated string array of additional fields to include; custom_fields: Optional comma separated string array of custom fields keys to include. If you are only interested in a particular set of custom fields, please use this parameter for faster results and smaller response.<br/>A maximum of 15 ke",
       readOnly: true,
       reach: "company",
       routes: ["GET /deals/archived"],
@@ -3401,7 +3401,7 @@ export const tools = {
   get "deals.get"() {
     const schema = answers["deals.get"];
     return tool({
-      description: "Get details of a deal",
+      description: "Get details of a deal\nArguments: id: The ID of the deal; include_fields: Optional comma separated string array of additional fields to include; custom_fields: Optional comma separated string array of custom fields keys to include. If you are only interested in a particular set of custom fields, please use this parameter for faster results and smaller response.<br/>A maximum of 15 keys is allowed.; include_option_labels: When provided with a 'true' value, single option and multiple option custom fields values contain objects in the form of '{ id: number, label: string }' instead of plain id; include_labels: When provided with 'true' value, response will include an array of label objects in the form of '{ id: number, label: string }'",
       readOnly: true,
       reach: "company",
       routes: ["GET /deals/{id}"],
@@ -3419,7 +3419,7 @@ export const tools = {
   get "deals.update"() {
     const schema = answers["deals.update"];
     return tool({
-      description: "Update a deal",
+      description: "Update a deal\nArguments: id: The ID of the deal",
       readOnly: false,
       reach: "others",
       routes: ["PATCH /deals/{id}"],
@@ -3455,7 +3455,7 @@ export const tools = {
   get "deals.followers.list"() {
     const schema = answers["deals.followers.list"];
     return tool({
-      description: "List followers of a deal",
+      description: "List followers of a deal\nArguments: id: The ID of the deal; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /deals/{id}/followers"],
@@ -3474,7 +3474,7 @@ export const tools = {
   get "deals.followers.create"() {
     const schema = answers["deals.followers.create"];
     return tool({
-      description: "Add a follower to a deal",
+      description: "Add a follower to a deal\nArguments: id: The ID of the deal",
       readOnly: false,
       reach: "others",
       routes: ["POST /deals/{id}/followers"],
@@ -3489,7 +3489,7 @@ export const tools = {
   get "deals.followers.changelog.list"() {
     const schema = answers["deals.followers.changelog.list"];
     return tool({
-      description: "List followers changelog of a deal",
+      description: "List followers changelog of a deal\nArguments: id: The ID of the deal; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /deals/{id}/followers/changelog"],
@@ -3508,7 +3508,7 @@ export const tools = {
   get "deals.products.getDealsProducts"() {
     const schema = answers["deals.products.getDealsProducts"];
     return tool({
-      description: "Get deal products of several deals",
+      description: "Get deal products of several deals\nArguments: deal_ids: An array of integers with the IDs of the deals for which the attached products will be returned. A maximum of 100 deal IDs can be provided.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; sort_by: The field to sort by. Supported fields: `id`, `deal_id`, `add_time`, `update_time`, `order_nr`.; sort_direction: The sorting direction. Supported values: `asc`, `desc`.",
       readOnly: true,
       reach: "company",
       routes: ["GET /deals/products"],
@@ -3529,7 +3529,7 @@ export const tools = {
   get "deals.search.searchDeals"() {
     const schema = answers["deals.search.searchDeals"];
     return tool({
-      description: "Search deals",
+      description: "Search deals\nArguments: term: The search term to look for. Minimum 2 characters (or 1 if using `exact_match`). Please note that the search term has to be URL encoded.; fields: A comma-separated string array. The fields to perform the search from. Defaults to all of them. Only the following custom field types are searchable: `address`, `varchar`, `text`, `varchar_auto`, `double`, `monetary` and `phone`. Read more about searching by custom fields <a href=\"https://support.pipedrive.com/en/article/search-finding-what-you-need#searching-by-custom-fields\" target=\"_blank\" rel=\"noopener noreferrer\">here</a>.; exact_match: When enabled, only full exact matches against the given term are returned. It is <b>not</b> case sensitive.; person_id: Will filter deals by the provided person ID. The upper limit of found deals associated with the person is 2000.; organization_id: Will filter deals by the provided organization ID. The upper limit of found deals associated with the organization is 2000.; status: Will filter deals by the provided specific status. open = Open, won = Won, lost = Lost. The upper limit of found deals associated with the status is 2000.; include_fields: Supports including optional fields in the results which are not provided by default; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 100 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /deals/search"],
@@ -3551,7 +3551,7 @@ export const tools = {
   get "deals.products.getDealProducts"() {
     const schema = answers["deals.products.getDealProducts"];
     return tool({
-      description: "List products attached to a deal",
+      description: "List products attached to a deal\nArguments: id: The ID of the deal; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; sort_by: The field to sort by. Supported fields: `id`, `add_time`, `update_time`, `order_nr`.; sort_direction: The sorting direction. Supported values: `asc`, `desc`.",
       readOnly: true,
       reach: "company",
       routes: ["GET /deals/{id}/products"],
@@ -3572,7 +3572,7 @@ export const tools = {
   get "deals.products.create"() {
     const schema = answers["deals.products.create"];
     return tool({
-      description: "Add a product to a deal",
+      description: "Add a product to a deal\nArguments: id: The ID of the deal",
       readOnly: false,
       reach: "company",
       routes: ["POST /deals/{id}/products"],
@@ -3599,7 +3599,7 @@ export const tools = {
   get "deals.products.update"() {
     const schema = answers["deals.products.update"];
     return tool({
-      description: "Update the product attached to a deal",
+      description: "Update the product attached to a deal\nArguments: id: The ID of the deal; product_attachment_id: The ID of the deal-product (the ID of the product attached to the deal)",
       readOnly: false,
       reach: "company",
       routes: ["PATCH /deals/{id}/products/{product_attachment_id}"],
@@ -3627,7 +3627,7 @@ export const tools = {
   get "deals.products.bulk.create"() {
     const schema = answers["deals.products.bulk.create"];
     return tool({
-      description: "Add multiple products to a deal",
+      description: "Add multiple products to a deal\nArguments: id: The ID of the deal",
       readOnly: false,
       reach: "company",
       routes: ["POST /deals/{id}/products/bulk"],
@@ -3656,7 +3656,7 @@ export const tools = {
   get "deals.discounts.getAdditionalDiscounts"() {
     const schema = answers["deals.discounts.getAdditionalDiscounts"];
     return tool({
-      description: "List discounts added to a deal",
+      description: "List discounts added to a deal\nArguments: id: The ID of the deal",
       readOnly: true,
       reach: "company",
       routes: ["GET /deals/{id}/discounts"],
@@ -3670,7 +3670,7 @@ export const tools = {
   get "deals.discounts.create"() {
     const schema = answers["deals.discounts.create"];
     return tool({
-      description: "Add a discount to a deal",
+      description: "Add a discount to a deal\nArguments: id: The ID of the deal",
       readOnly: false,
       reach: "company",
       routes: ["POST /deals/{id}/discounts"],
@@ -3687,7 +3687,7 @@ export const tools = {
   get "deals.discounts.update"() {
     const schema = answers["deals.discounts.update"];
     return tool({
-      description: "Update a discount added to a deal",
+      description: "Update a discount added to a deal\nArguments: id: The ID of the deal; discount_id: The ID of the discount",
       readOnly: false,
       reach: "company",
       routes: ["PATCH /deals/{id}/discounts/{discount_id}"],
@@ -3705,7 +3705,7 @@ export const tools = {
   get "deals.installments.getInstallments"() {
     const schema = answers["deals.installments.getInstallments"];
     return tool({
-      description: "List installments added to a list of deals",
+      description: "List installments added to a list of deals\nArguments: deal_ids: An array of integers with the IDs of the deals for which the attached installments will be returned. A maximum of 100 deal IDs can be provided.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; sort_by: The field to sort by. Supported fields: `id`, `billing_date`, `deal_id`.; sort_direction: The sorting direction. Supported values: `asc`, `desc`.",
       readOnly: true,
       reach: "company",
       routes: ["GET /deals/installments"],
@@ -3723,7 +3723,7 @@ export const tools = {
   get "deals.installments.create"() {
     const schema = answers["deals.installments.create"];
     return tool({
-      description: "Add an installment to a deal",
+      description: "Add an installment to a deal\nArguments: id: The ID of the deal",
       readOnly: false,
       reach: "company",
       routes: ["POST /deals/{id}/installments"],
@@ -3740,7 +3740,7 @@ export const tools = {
   get "deals.installments.update"() {
     const schema = answers["deals.installments.update"];
     return tool({
-      description: "Update an installment added to a deal",
+      description: "Update an installment added to a deal\nArguments: id: The ID of the deal; installment_id: The ID of the installment",
       readOnly: false,
       reach: "company",
       routes: ["PATCH /deals/{id}/installments/{installment_id}"],
@@ -3758,7 +3758,7 @@ export const tools = {
   get "deals.convert.lead.create"() {
     const schema = answers["deals.convert.lead.create"];
     return tool({
-      description: "Convert a deal to a lead",
+      description: "Convert a deal to a lead\nArguments: id: The ID of the deal to convert",
       readOnly: false,
       reach: "company",
       routes: ["POST /deals/{id}/convert/lead"],
@@ -3772,7 +3772,7 @@ export const tools = {
   get "dealFields.list"() {
     const schema = answers["dealFields.list"];
     return tool({
-      description: "Get all deal fields",
+      description: "Get all deal fields\nArguments: include_fields: Optional comma separated string array of additional data namespaces to include in response; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /dealFields"],
@@ -3791,7 +3791,7 @@ export const tools = {
   get "dealFields.get"() {
     const schema = answers["dealFields.get"];
     return tool({
-      description: "Get one deal field",
+      description: "Get one deal field\nArguments: field_code: The unique code identifying the field; include_fields: Optional comma separated string array of additional data namespaces to include in response",
       readOnly: true,
       reach: "company",
       routes: ["GET /dealFields/{field_code}"],
@@ -3806,7 +3806,7 @@ export const tools = {
   get "deals.convert.status.get"() {
     const schema = answers["deals.convert.status.get"];
     return tool({
-      description: "Get Deal conversion status",
+      description: "Get Deal conversion status\nArguments: id: The ID of a deal; conversion_id: The ID of the conversion",
       readOnly: false,
       reach: "company",
       routes: ["GET /deals/{id}/convert/status/{conversion_id}"],
@@ -3821,7 +3821,7 @@ export const tools = {
   get "persons.list"() {
     const schema = answers["persons.list"];
     return tool({
-      description: "Get all persons",
+      description: "Get all persons\nArguments: filter_id: If supplied, only persons matching the specified filter are returned; ids: Optional comma separated array of up to 100 entity ids to fetch. If filter_id is provided, this is ignored. If any of the requested entities do not exist or are not visible, they are not included in the response.; owner_id: If supplied, only persons owned by the specified user are returned. If filter_id is provided, this is ignored.; org_id: If supplied, only persons linked to the specified organization are returned. If filter_id is provided, this is ignored.; deal_id: If supplied, only persons linked to the specified deal are returned. If filter_id is provided, this is ignored.; updated_since: If set, only persons with an `update_time` later than or equal to this time are returned. In RFC3339 format, e.g. 2025-01-01T10:20:00Z.; updated_until: If set, only persons with an `update_time` earlier than this time are returned. In RFC3339 format, e.g. 2025-01-01T10:20:00Z.; sort_by: The field to sort by. Supported fields: `id`, `update_time`, `add_time`.; sort_direction: The sorting direction. Supported values: `asc`, `desc`.; include_fields: Optional comma separated string array of additional fields to include. <br>`marketing_status` and `doi_status` can only be included if the company has marketing app enabled. <br>`track_open` and `track_click` can only be included if the company has the Email tracking consent setting enabled.; custom_fields: Optional comma separated string array of custom fields keys to include. If you are only interested in a particular set of custom fields, please use this parameter for faster results and smaller response.<br/>A maximum of 15 keys is allowed.; include_option_labels: When provided with a 'true' value, single option and multiple option custom fields values contain objects in the form of '{ id: number, label: string }' instead of plain id; include_labels: When provided with 'true' value, response will include an array of lab",
       readOnly: true,
       reach: "company",
       routes: ["GET /persons"],
@@ -3904,7 +3904,7 @@ export const tools = {
   get "persons.get"() {
     const schema = answers["persons.get"];
     return tool({
-      description: "Get details of a person",
+      description: "Get details of a person\nArguments: id: The ID of the person; include_fields: Optional comma separated string array of additional fields to include. <br>`marketing_status` and `doi_status` can only be included if the company has marketing app enabled. <br>`track_open` and `track_click` can only be included if the company has the Email tracking consent setting enabled.; custom_fields: Optional comma separated string array of custom fields keys to include. If you are only interested in a particular set of custom fields, please use this parameter for faster results and smaller response.<br/>A maximum of 15 keys is allowed.; include_option_labels: When provided with a 'true' value, single option and multiple option custom fields values contain objects in the form of '{ id: number, label: string }' instead of plain id; include_labels: When provided with 'true' value, response will include an array of label objects in the form of '{ id: number, label: string }'",
       readOnly: true,
       reach: "company",
       routes: ["GET /persons/{id}"],
@@ -3922,7 +3922,7 @@ export const tools = {
   get "persons.update"() {
     const schema = answers["persons.update"];
     return tool({
-      description: "Update a person",
+      description: "Update a person\nArguments: id: The ID of the person",
       readOnly: false,
       reach: "others",
       routes: ["PATCH /persons/{id}"],
@@ -3974,7 +3974,7 @@ export const tools = {
   get "persons.followers.list"() {
     const schema = answers["persons.followers.list"];
     return tool({
-      description: "List followers of a person",
+      description: "List followers of a person\nArguments: id: The ID of the person; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /persons/{id}/followers"],
@@ -3993,7 +3993,7 @@ export const tools = {
   get "persons.followers.create"() {
     const schema = answers["persons.followers.create"];
     return tool({
-      description: "Add a follower to a person",
+      description: "Add a follower to a person\nArguments: id: The ID of the person",
       readOnly: false,
       reach: "others",
       routes: ["POST /persons/{id}/followers"],
@@ -4008,7 +4008,7 @@ export const tools = {
   get "persons.followers.changelog.list"() {
     const schema = answers["persons.followers.changelog.list"];
     return tool({
-      description: "List followers changelog of a person",
+      description: "List followers changelog of a person\nArguments: id: The ID of the person; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /persons/{id}/followers/changelog"],
@@ -4027,7 +4027,7 @@ export const tools = {
   get "persons.picture.getPersonPicture"() {
     const schema = answers["persons.picture.getPersonPicture"];
     return tool({
-      description: "Get picture of a person",
+      description: "Get picture of a person\nArguments: id: The ID of the person",
       readOnly: true,
       reach: "company",
       routes: ["GET /persons/{id}/picture"],
@@ -4041,7 +4041,7 @@ export const tools = {
   get "personFields.list"() {
     const schema = answers["personFields.list"];
     return tool({
-      description: "Get all person fields",
+      description: "Get all person fields\nArguments: include_fields: Optional comma separated string array of additional data namespaces to include in response; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /personFields"],
@@ -4093,7 +4093,7 @@ export const tools = {
   get "personFields.get"() {
     const schema = answers["personFields.get"];
     return tool({
-      description: "Get one person field",
+      description: "Get one person field\nArguments: field_code: The unique code identifying the field; include_fields: Optional comma separated string array of additional data namespaces to include in response",
       readOnly: true,
       reach: "company",
       routes: ["GET /personFields/{field_code}"],
@@ -4108,7 +4108,7 @@ export const tools = {
   get "personFields.update"() {
     const schema = answers["personFields.update"];
     return tool({
-      description: "Update one person field",
+      description: "Update one person field\nArguments: field_code: The unique code identifying the field",
       readOnly: false,
       reach: "company",
       routes: ["PATCH /personFields/{field_code}"],
@@ -4138,7 +4138,7 @@ export const tools = {
   get "organizations.list"() {
     const schema = answers["organizations.list"];
     return tool({
-      description: "Get all organizations",
+      description: "Get all organizations\nArguments: filter_id: If supplied, only organizations matching the specified filter are returned; ids: Optional comma separated array of up to 100 entity ids to fetch. If filter_id is provided, this is ignored. If any of the requested entities do not exist or are not visible, they are not included in the response.; owner_id: If supplied, only organizations owned by the specified user are returned. If filter_id is provided, this is ignored.; updated_since: If set, only organizations with an `update_time` later than or equal to this time are returned. In RFC3339 format, e.g. 2025-01-01T10:20:00Z.; updated_until: If set, only organizations with an `update_time` earlier than this time are returned. In RFC3339 format, e.g. 2025-01-01T10:20:00Z.; sort_by: The field to sort by. Supported fields: `id`, `update_time`, `add_time`.; sort_direction: The sorting direction. Supported values: `asc`, `desc`.; include_fields: Optional comma separated string array of additional fields to include; custom_fields: Optional comma separated string array of custom fields keys to include. If you are only interested in a particular set of custom fields, please use this parameter for faster results and smaller response.<br/>A maximum of 15 keys is allowed.; include_option_labels: When provided with a 'true' value, single option and multiple option custom fields values contain objects in the form of '{ id: number, label: string }' instead of plain id; include_labels: When provided with 'true' value, response will include an array of label objects in the form of '{ id: number, label: string }'; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /organizations"],
@@ -4202,7 +4202,7 @@ export const tools = {
   get "organizations.get"() {
     const schema = answers["organizations.get"];
     return tool({
-      description: "Get details of a organization",
+      description: "Get details of a organization\nArguments: id: The ID of the organization; include_fields: Optional comma separated string array of additional fields to include; custom_fields: Optional comma separated string array of custom fields keys to include. If you are only interested in a particular set of custom fields, please use this parameter for faster results and smaller response.<br/>A maximum of 15 keys is allowed.; include_option_labels: When provided with a 'true' value, single option and multiple option custom fields values contain objects in the form of '{ id: number, label: string }' instead of plain id; include_labels: When provided with 'true' value, response will include an array of label objects in the form of '{ id: number, label: string }'",
       readOnly: true,
       reach: "company",
       routes: ["GET /organizations/{id}"],
@@ -4220,7 +4220,7 @@ export const tools = {
   get "organizations.update"() {
     const schema = answers["organizations.update"];
     return tool({
-      description: "Update a organization",
+      description: "Update a organization\nArguments: id: The ID of the organization",
       readOnly: false,
       reach: "others",
       routes: ["PATCH /organizations/{id}"],
@@ -4255,7 +4255,7 @@ export const tools = {
   get "organizations.followers.list"() {
     const schema = answers["organizations.followers.list"];
     return tool({
-      description: "List followers of an organization",
+      description: "List followers of an organization\nArguments: id: The ID of the organization; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /organizations/{id}/followers"],
@@ -4274,7 +4274,7 @@ export const tools = {
   get "organizations.followers.create"() {
     const schema = answers["organizations.followers.create"];
     return tool({
-      description: "Add a follower to an organization",
+      description: "Add a follower to an organization\nArguments: id: The ID of the organization",
       readOnly: false,
       reach: "others",
       routes: ["POST /organizations/{id}/followers"],
@@ -4289,7 +4289,7 @@ export const tools = {
   get "organizations.followers.changelog.list"() {
     const schema = answers["organizations.followers.changelog.list"];
     return tool({
-      description: "List followers changelog of an organization",
+      description: "List followers changelog of an organization\nArguments: id: The ID of the organization; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /organizations/{id}/followers/changelog"],
@@ -4308,7 +4308,7 @@ export const tools = {
   get "organizationFields.list"() {
     const schema = answers["organizationFields.list"];
     return tool({
-      description: "Get all organization fields",
+      description: "Get all organization fields\nArguments: include_fields: Optional comma separated string array of additional data namespaces to include in response; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /organizationFields"],
@@ -4364,7 +4364,7 @@ export const tools = {
   get "organizationFields.get"() {
     const schema = answers["organizationFields.get"];
     return tool({
-      description: "Get one organization field",
+      description: "Get one organization field\nArguments: field_code: The unique code identifying the field; include_fields: Optional comma separated string array of additional data namespaces to include in response",
       readOnly: true,
       reach: "company",
       routes: ["GET /organizationFields/{field_code}"],
@@ -4379,7 +4379,7 @@ export const tools = {
   get "organizationFields.update"() {
     const schema = answers["organizationFields.update"];
     return tool({
-      description: "Update one organization field",
+      description: "Update one organization field\nArguments: field_code: The unique code identifying the field",
       readOnly: false,
       reach: "company",
       routes: ["PATCH /organizationFields/{field_code}"],
@@ -4413,7 +4413,7 @@ export const tools = {
   get "products.list"() {
     const schema = answers["products.list"];
     return tool({
-      description: "Get all products",
+      description: "Get all products\nArguments: owner_id: If supplied, only products owned by the given user will be returned; ids: Optional comma separated array of up to 100 entity ids to fetch. If filter_id is provided, this is ignored. If any of the requested entities do not exist or are not visible, they are not included in the response.; custom_fields: Optional comma separated string array of custom fields keys to include. If you are only interested in a particular set of custom fields, please use this parameter for faster results and smaller response.<br/>A maximum of 15 keys is allowed.; filter_id: The ID of the filter to use; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; sort_by: The field to sort by. Supported fields: `id`, `name`, `add_time`, `update_time`.; sort_direction: The sorting direction. Supported values: `asc`, `desc`.; updated_since: If set, only products with an `update_time` later than or equal to this time are returned. In RFC3339 format, e.g. 2025-01-01T10:20:00Z.",
       readOnly: true,
       reach: "company",
       routes: ["GET /products"],
@@ -4469,7 +4469,7 @@ export const tools = {
   get "products.followers.list"() {
     const schema = answers["products.followers.list"];
     return tool({
-      description: "List followers of a product",
+      description: "List followers of a product\nArguments: id: The ID of the product; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /products/{id}/followers"],
@@ -4488,7 +4488,7 @@ export const tools = {
   get "products.followers.create"() {
     const schema = answers["products.followers.create"];
     return tool({
-      description: "Add a follower to a product",
+      description: "Add a follower to a product\nArguments: id: The ID of the product",
       readOnly: false,
       reach: "others",
       routes: ["POST /products/{id}/followers"],
@@ -4503,7 +4503,7 @@ export const tools = {
   get "products.followers.changelog.list"() {
     const schema = answers["products.followers.changelog.list"];
     return tool({
-      description: "List followers changelog of a product",
+      description: "List followers changelog of a product\nArguments: id: The ID of the product; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /products/{id}/followers/changelog"],
@@ -4522,7 +4522,7 @@ export const tools = {
   get "products.search.searchProducts"() {
     const schema = answers["products.search.searchProducts"];
     return tool({
-      description: "Search products",
+      description: "Search products\nArguments: term: The search term to look for. Minimum 2 characters (or 1 if using `exact_match`). Please note that the search term has to be URL encoded.; fields: A comma-separated string array. The fields to perform the search from. Defaults to all of them. Only the following custom field types are searchable: `address`, `varchar`, `text`, `varchar_auto`, `double`, `monetary` and `phone`. Read more about searching by custom fields <a href=\"https://support.pipedrive.com/en/article/search-finding-what-you-need#searching-by-custom-fields\" target=\"_blank\" rel=\"noopener noreferrer\">here</a>.; exact_match: When enabled, only full exact matches against the given term are returned. It is <b>not</b> case sensitive.; include_fields: Supports including optional fields in the results which are not provided by default; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 100 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /products/search"],
@@ -4541,7 +4541,7 @@ export const tools = {
   get "products.get"() {
     const schema = answers["products.get"];
     return tool({
-      description: "Get one product",
+      description: "Get one product\nArguments: id: The ID of the product",
       readOnly: true,
       reach: "company",
       routes: ["GET /products/{id}"],
@@ -4555,7 +4555,7 @@ export const tools = {
   get "products.update"() {
     const schema = answers["products.update"];
     return tool({
-      description: "Update a product",
+      description: "Update a product\nArguments: id: The ID of the product",
       readOnly: false,
       reach: "others",
       routes: ["PATCH /products/{id}"],
@@ -4587,7 +4587,7 @@ export const tools = {
   get "products.duplicate.create"() {
     const schema = answers["products.duplicate.create"];
     return tool({
-      description: "Duplicate a product",
+      description: "Duplicate a product\nArguments: id: The ID of the product",
       readOnly: false,
       reach: "company",
       routes: ["POST /products/{id}/duplicate"],
@@ -4601,7 +4601,7 @@ export const tools = {
   get "products.variations.list"() {
     const schema = answers["products.variations.list"];
     return tool({
-      description: "Get all product variations",
+      description: "Get all product variations\nArguments: id: The ID of the product; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.",
       readOnly: true,
       reach: "company",
       routes: ["GET /products/{id}/variations"],
@@ -4620,7 +4620,7 @@ export const tools = {
   get "products.variations.create"() {
     const schema = answers["products.variations.create"];
     return tool({
-      description: "Add a product variation",
+      description: "Add a product variation\nArguments: id: The ID of the product",
       readOnly: false,
       reach: "company",
       routes: ["POST /products/{id}/variations"],
@@ -4642,7 +4642,7 @@ export const tools = {
   get "products.variations.update"() {
     const schema = answers["products.variations.update"];
     return tool({
-      description: "Update a product variation",
+      description: "Update a product variation\nArguments: id: The ID of the product; product_variation_id: The ID of the product variation",
       readOnly: false,
       reach: "company",
       routes: ["PATCH /products/{id}/variations/{product_variation_id}"],
@@ -4665,7 +4665,7 @@ export const tools = {
   get "products.images.getProductImage"() {
     const schema = answers["products.images.getProductImage"];
     return tool({
-      description: "Get image of a product",
+      description: "Get image of a product\nArguments: id: The ID of the product",
       readOnly: true,
       reach: "company",
       routes: ["GET /products/{id}/images"],
@@ -4679,7 +4679,7 @@ export const tools = {
   get "products.images.updateProductImage"() {
     const schema = answers["products.images.updateProductImage"];
     return tool({
-      description: "Update an image for a product",
+      description: "Update an image for a product\nArguments: id: The ID of the product",
       readOnly: false,
       reach: "company",
       routes: ["PUT /products/{id}/images"],
@@ -4693,7 +4693,7 @@ export const tools = {
   get "products.images.create"() {
     const schema = answers["products.images.create"];
     return tool({
-      description: "Upload an image for a product",
+      description: "Upload an image for a product\nArguments: id: The ID of the product",
       readOnly: false,
       reach: "company",
       routes: ["POST /products/{id}/images"],
@@ -4707,7 +4707,7 @@ export const tools = {
   get "productFields.list"() {
     const schema = answers["productFields.list"];
     return tool({
-      description: "Get all product fields",
+      description: "Get all product fields\nArguments: include_fields: Optional comma separated string array of additional data namespaces to include in response; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /productFields"],
@@ -4748,7 +4748,7 @@ export const tools = {
   get "productFields.get"() {
     const schema = answers["productFields.get"];
     return tool({
-      description: "Get one product field",
+      description: "Get one product field\nArguments: field_code: The unique code identifying the field; include_fields: Optional comma separated string array of additional data namespaces to include in response",
       readOnly: true,
       reach: "company",
       routes: ["GET /productFields/{field_code}"],
@@ -4763,7 +4763,7 @@ export const tools = {
   get "productFields.update"() {
     const schema = answers["productFields.update"];
     return tool({
-      description: "Update one product field",
+      description: "Update one product field\nArguments: field_code: The unique code identifying the field",
       readOnly: false,
       reach: "company",
       routes: ["PATCH /productFields/{field_code}"],
@@ -4782,7 +4782,7 @@ export const tools = {
   get "leads.search.searchLeads"() {
     const schema = answers["leads.search.searchLeads"];
     return tool({
-      description: "Search leads",
+      description: "Search leads\nArguments: term: The search term to look for. Minimum 2 characters (or 1 if using `exact_match`). Please note that the search term has to be URL encoded.; fields: A comma-separated string array. The fields to perform the search from. Defaults to all of them.; exact_match: When enabled, only full exact matches against the given term are returned. It is <b>not</b> case sensitive.; person_id: Will filter leads by the provided person ID. The upper limit of found leads associated with the person is 2000.; organization_id: Will filter leads by the provided organization ID. The upper limit of found leads associated with the organization is 2000.; include_fields: Supports including optional fields in the results which are not provided by default; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 100 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /leads/search"],
@@ -4803,7 +4803,7 @@ export const tools = {
   get "leads.convert.deal.create"() {
     const schema = answers["leads.convert.deal.create"];
     return tool({
-      description: "Convert a lead to a deal",
+      description: "Convert a lead to a deal\nArguments: id: The ID of the lead to convert",
       readOnly: false,
       reach: "company",
       routes: ["POST /leads/{id}/convert/deal"],
@@ -4819,7 +4819,7 @@ export const tools = {
   get "leads.convert.status.get"() {
     const schema = answers["leads.convert.status.get"];
     return tool({
-      description: "Get Lead conversion status",
+      description: "Get Lead conversion status\nArguments: id: The ID of a lead; conversion_id: The ID of the conversion",
       readOnly: false,
       reach: "company",
       routes: ["GET /leads/{id}/convert/status/{conversion_id}"],
@@ -4834,7 +4834,7 @@ export const tools = {
   get "organizations.search.searchOrganization"() {
     const schema = answers["organizations.search.searchOrganization"];
     return tool({
-      description: "Search organizations",
+      description: "Search organizations\nArguments: term: The search term to look for. Minimum 2 characters (or 1 if using `exact_match`). Please note that the search term has to be URL encoded.; fields: A comma-separated string array. The fields to perform the search from. Defaults to all of them. Only the following custom field types are searchable: `address`, `varchar`, `text`, `varchar_auto`, `double`, `monetary` and `phone`. Read more about searching by custom fields <a href=\"https://support.pipedrive.com/en/article/search-finding-what-you-need#searching-by-custom-fields\" target=\"_blank\" rel=\"noopener noreferrer\">here</a>.; exact_match: When enabled, only full exact matches against the given term are returned. It is <b>not</b> case sensitive.; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 100 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /organizations/search"],
@@ -4852,7 +4852,7 @@ export const tools = {
   get "persons.search.searchPersons"() {
     const schema = answers["persons.search.searchPersons"];
     return tool({
-      description: "Search persons",
+      description: "Search persons\nArguments: term: The search term to look for. Minimum 2 characters (or 1 if using `exact_match`). Please note that the search term has to be URL encoded.; fields: A comma-separated string array. The fields to perform the search from. Defaults to all of them. Only the following custom field types are searchable: `address`, `varchar`, `text`, `varchar_auto`, `double`, `monetary` and `phone`. Read more about searching by custom fields <a href=\"https://support.pipedrive.com/en/article/search-finding-what-you-need#searching-by-custom-fields\" target=\"_blank\" rel=\"noopener noreferrer\">here</a>.; exact_match: When enabled, only full exact matches against the given term are returned. It is <b>not</b> case sensitive.; organization_id: Will filter persons by the provided organization ID. The upper limit of found persons associated with the organization is 2000.; include_fields: Supports including optional fields in the results which are not provided by default; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 100 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /persons/search"],
@@ -4872,7 +4872,7 @@ export const tools = {
   get "itemSearch.searchItem"() {
     const schema = answers["itemSearch.searchItem"];
     return tool({
-      description: "Perform a search from multiple item types",
+      description: "Perform a search from multiple item types\nArguments: term: The search term to look for. Minimum 2 characters (or 1 if using `exact_match`). Please note that the search term has to be URL encoded.; item_types: A comma-separated string array. The type of items to perform the search from. Defaults to all.; fields: A comma-separated string array. The fields to perform the search from. Defaults to all. Relevant for each item type are:<br> <table> <tr><th><b>Item type</b></th><th><b>Field</b></th></tr> <tr><td>Deal</td><td>`custom_fields`, `notes`, `title`</td></tr> <tr><td>Person</td><td>`custom_fields`, `email`, `name`, `notes`, `phone`</td></tr> <tr><td>Organization</td><td>`address`, `custom_fields`, `name`, `notes`</td></tr> <tr><td>Product</td><td>`code`, `custom_fields`, `name`</td></tr> <tr><td>Lead</td><td>`custom_fields`, `notes`, `title`</td></tr> <tr><td>File</td><td>`name`</td></tr> <tr><td>Mail attachment</td><td>`name`</td></tr> <tr><td>Project</td><td> `custom_fields`, `notes`, `title`, `description` </td></tr> </table> <br> Only the following custom field types are searchable: `address`, `varchar`, `text`, `varchar_auto`, `double`, `monetary` and `phone`. Read more about searching by custom fields <a href=\"https://support.pipedrive.com/en/article/search-finding-what-you-need#searching-by-custom-fields\" target=\"_blank\" rel=\"noopener noreferrer\">here</a>.; search_for_related_items: When enabled, the response will include up to 100 newest related leads and 100 newest related deals for each found person and organization and up to 100 newest related persons for each found organization; exact_match: When enabled, only full exact matches against the given term are returned. It is <b>not</b> case sensitive.; include_fields: A comma-separated string array. Supports including optional fields in the results which are not provided by default.; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a m",
       readOnly: true,
       reach: "company",
       routes: ["GET /itemSearch"],
@@ -4893,7 +4893,7 @@ export const tools = {
   get "itemSearch.field.list"() {
     const schema = answers["itemSearch.field.list"];
     return tool({
-      description: "Perform a search using a specific field from an item type",
+      description: "Perform a search using a specific field from an item type\nArguments: term: The search term to look for. Minimum 2 characters (or 1 if `match` is `exact`). Please note that the search term has to be URL encoded.; entity_type: The type of the field to perform the search from; match: The type of match used against the term. The search <b>is</b> case sensitive.<br/><br/> E.g. in case of searching for a value `monkey`, <ul> <li>with `exact` match, you will only find it if term is `monkey`</li> <li>with `beginning` match, you will only find it if the term matches the beginning or the whole string, e.g. `monk` and `monkey`</li> <li>with `middle` match, you will find the it if the term matches any substring of the value, e.g. `onk` and `ke`</li> </ul>.; field: The key of the field to search from. The field key can be obtained by fetching the list of the fields using any of the fields' API GET methods (dealFields, personFields, etc.). Only the following custom field types are searchable: `address`, `varchar`, `text`, `varchar_auto`, `double`, `monetary` and `phone`. Read more about searching by custom fields <a href=\"https://support.pipedrive.com/en/article/search-finding-what-you-need#searching-by-custom-fields\" target=\"_blank\" rel=\"noopener noreferrer\">here</a>.; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /itemSearch/field"],
@@ -4915,7 +4915,7 @@ export const tools = {
   get "stages.list"() {
     const schema = answers["stages.list"];
     return tool({
-      description: "Get all stages",
+      description: "Get all stages\nArguments: pipeline_id: The ID of the pipeline to fetch stages for. If omitted, stages for all pipelines will be fetched.; sort_by: The field to sort by. Supported fields: `id`, `update_time`, `add_time`, `order_nr`.; sort_direction: The sorting direction. Supported values: `asc`, `desc`.; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /stages"],
@@ -4954,7 +4954,7 @@ export const tools = {
   get "stages.get"() {
     const schema = answers["stages.get"];
     return tool({
-      description: "Get one stage",
+      description: "Get one stage\nArguments: id: The ID of the stage",
       readOnly: true,
       reach: "company",
       routes: ["GET /stages/{id}"],
@@ -4968,7 +4968,7 @@ export const tools = {
   get "stages.update"() {
     const schema = answers["stages.update"];
     return tool({
-      description: "Update stage details",
+      description: "Update stage details\nArguments: id: The ID of the stage",
       readOnly: false,
       reach: "company",
       routes: ["PATCH /stages/{id}"],
@@ -4987,7 +4987,7 @@ export const tools = {
   get "pipelines.list"() {
     const schema = answers["pipelines.list"];
     return tool({
-      description: "Get all pipelines",
+      description: "Get all pipelines\nArguments: sort_by: The field to sort by. Supported fields: `id`, `update_time`, `add_time`.; sort_direction: The sorting direction. Supported values: `asc`, `desc`.; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /pipelines"],
@@ -5022,7 +5022,7 @@ export const tools = {
   get "pipelines.get"() {
     const schema = answers["pipelines.get"];
     return tool({
-      description: "Get one pipeline",
+      description: "Get one pipeline\nArguments: id: The ID of the pipeline",
       readOnly: true,
       reach: "company",
       routes: ["GET /pipelines/{id}"],
@@ -5036,7 +5036,7 @@ export const tools = {
   get "pipelines.update"() {
     const schema = answers["pipelines.update"];
     return tool({
-      description: "Update a pipeline",
+      description: "Update a pipeline\nArguments: id: The ID of the pipeline",
       readOnly: false,
       reach: "company",
       routes: ["PATCH /pipelines/{id}"],
@@ -5052,7 +5052,7 @@ export const tools = {
   get "projectFields.list"() {
     const schema = answers["projectFields.list"];
     return tool({
-      description: "Get all project fields",
+      description: "Get all project fields\nArguments: limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /projectFields"],
@@ -5099,7 +5099,7 @@ export const tools = {
   get "projectFields.get"() {
     const schema = answers["projectFields.get"];
     return tool({
-      description: "Get one project field",
+      description: "Get one project field\nArguments: field_code: The unique code identifying the field",
       readOnly: true,
       reach: "company",
       routes: ["GET /projectFields/{field_code}"],
@@ -5113,7 +5113,7 @@ export const tools = {
   get "projectFields.update"() {
     const schema = answers["projectFields.update"];
     return tool({
-      description: "Update one project field",
+      description: "Update one project field\nArguments: field_code: The unique code identifying the field",
       readOnly: false,
       reach: "company",
       routes: ["PATCH /projectFields/{field_code}"],
@@ -5139,7 +5139,7 @@ export const tools = {
   get "projects.list"() {
     const schema = answers["projects.list"];
     return tool({
-      description: "Get all projects",
+      description: "Get all projects\nArguments: filter_id: If supplied, only projects matching the specified filter are returned; status: If supplied, includes only projects with the specified statuses. Possible values are `open`, `completed`, `canceled` and `deleted`. By default `deleted` projects are not returned.; phase_id: If supplied, only projects in the specified phase are returned; deal_id: If supplied, only projects associated with the specified deal are returned; person_id: If supplied, only projects associated with the specified person are returned; org_id: If supplied, only projects associated with the specified organization are returned; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /projects"],
@@ -5190,7 +5190,7 @@ export const tools = {
   get "projects.archived.list"() {
     const schema = answers["projects.archived.list"];
     return tool({
-      description: "Get all archived projects",
+      description: "Get all archived projects\nArguments: filter_id: If supplied, only projects matching the specified filter are returned; status: If supplied, includes only projects with the specified statuses. Possible values are `open`, `completed`, `canceled` and `deleted`. By default `deleted` projects are not returned.; phase_id: If supplied, only projects in the specified phase are returned; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /projects/archived"],
@@ -5211,7 +5211,7 @@ export const tools = {
   get "projects.get"() {
     const schema = answers["projects.get"];
     return tool({
-      description: "Get details of a project",
+      description: "Get details of a project\nArguments: id: The ID of the project",
       readOnly: true,
       reach: "company",
       routes: ["GET /projects/{id}"],
@@ -5225,7 +5225,7 @@ export const tools = {
   get "projects.update"() {
     const schema = answers["projects.update"];
     return tool({
-      description: "Update a project",
+      description: "Update a project\nArguments: id: The ID of the project",
       readOnly: false,
       reach: "others",
       routes: ["PATCH /projects/{id}"],
@@ -5253,7 +5253,7 @@ export const tools = {
   get "projectTemplates.list"() {
     const schema = answers["projectTemplates.list"];
     return tool({
-      description: "Get all project templates",
+      description: "Get all project templates\nArguments: cursor: For pagination, the marker (an opaque string value) representing the first item on the next page; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.",
       readOnly: true,
       reach: "company",
       routes: ["GET /projectTemplates"],
@@ -5271,7 +5271,7 @@ export const tools = {
   get "projectTemplates.get"() {
     const schema = answers["projectTemplates.get"];
     return tool({
-      description: "Get details of a template",
+      description: "Get details of a template\nArguments: id: The ID of the project template",
       readOnly: true,
       reach: "company",
       routes: ["GET /projectTemplates/{id}"],
@@ -5285,7 +5285,7 @@ export const tools = {
   get "projects.search.searchProjects"() {
     const schema = answers["projects.search.searchProjects"];
     return tool({
-      description: "Search projects",
+      description: "Search projects\nArguments: term: The search term to look for. Minimum 2 characters (or 1 if using `exact_match`). Please note that the search term has to be URL encoded.; fields: A comma-separated string array. The fields to perform the search from. Defaults to all of them. Only the following custom field types are searchable: `address`, `varchar`, `text`, `varchar_auto`, `double`, `monetary` and `phone`. Read more about searching by custom fields <a href=\"https://support.pipedrive.com/en/article/search-finding-what-you-need#searching-by-custom-fields\" target=\"_blank\" rel=\"noopener noreferrer\">here</a>.; exact_match: When enabled, only full exact matches against the given term are returned. It is <b>not</b> case sensitive.; person_id: Will filter projects by the provided person ID; organization_id: Will filter projects by the provided organization ID; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 100 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /projects/search"],
@@ -5305,7 +5305,7 @@ export const tools = {
   get "projects.archive.create"() {
     const schema = answers["projects.archive.create"];
     return tool({
-      description: "Archive a project",
+      description: "Archive a project\nArguments: id: The ID of the project",
       readOnly: false,
       reach: "company",
       routes: ["POST /projects/{id}/archive"],
@@ -5319,7 +5319,7 @@ export const tools = {
   get "projects.permittedUsers.getProjectUsers"() {
     const schema = answers["projects.permittedUsers.getProjectUsers"];
     return tool({
-      description: "List permitted users",
+      description: "List permitted users\nArguments: id: The ID of the project",
       readOnly: true,
       reach: "company",
       routes: ["GET /projects/{id}/permittedUsers"],
@@ -5333,7 +5333,7 @@ export const tools = {
   get "projects.changelog.list"() {
     const schema = answers["projects.changelog.list"];
     return tool({
-      description: "List updates about project field values",
+      description: "List updates about project field values\nArguments: id: The ID of the project; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /projects/{id}/changelog"],
@@ -5352,7 +5352,7 @@ export const tools = {
   get "tasks.list"() {
     const schema = answers["tasks.list"];
     return tool({
-      description: "Get all tasks",
+      description: "Get all tasks\nArguments: cursor: For pagination, the marker (an opaque string value) representing the first item on the next page; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; is_done: Whether the task is done or not. If omitted, both done and not done tasks are returned.; is_milestone: Whether the task is a milestone or not. If omitted, both milestone and non-milestone tasks are returned.; assignee_id: If supplied, only tasks assigned to this user are returned; project_id: If supplied, only tasks belonging to this project are returned; parent_task_id: If `null` is supplied, only root-level tasks (without a parent) are returned. If an integer is supplied, only subtasks of that specific task are returned. By default all tasks are returned.",
       readOnly: true,
       reach: "company",
       routes: ["GET /tasks"],
@@ -5399,7 +5399,7 @@ export const tools = {
   get "tasks.get"() {
     const schema = answers["tasks.get"];
     return tool({
-      description: "Get details of a task",
+      description: "Get details of a task\nArguments: id: The ID of the task",
       readOnly: true,
       reach: "company",
       routes: ["GET /tasks/{id}"],
@@ -5413,7 +5413,7 @@ export const tools = {
   get "tasks.update"() {
     const schema = answers["tasks.update"];
     return tool({
-      description: "Update a task",
+      description: "Update a task\nArguments: id: The ID of the task",
       readOnly: false,
       reach: "others",
       routes: ["PATCH /tasks/{id}"],
@@ -5465,7 +5465,7 @@ export const tools = {
   get "boards.get"() {
     const schema = answers["boards.get"];
     return tool({
-      description: "Get details of a project board",
+      description: "Get details of a project board\nArguments: id: The ID of the project board",
       readOnly: true,
       reach: "company",
       routes: ["GET /boards/{id}"],
@@ -5479,7 +5479,7 @@ export const tools = {
   get "boards.update"() {
     const schema = answers["boards.update"];
     return tool({
-      description: "Update a project board",
+      description: "Update a project board\nArguments: id: The ID of the project board",
       readOnly: false,
       reach: "company",
       routes: ["PATCH /boards/{id}"],
@@ -5495,7 +5495,7 @@ export const tools = {
   get "phases.getProjectsPhases"() {
     const schema = answers["phases.getProjectsPhases"];
     return tool({
-      description: "Get project phases",
+      description: "Get project phases\nArguments: board_id: The ID of the board for which phases are requested",
       readOnly: true,
       reach: "company",
       routes: ["GET /phases"],
@@ -5525,7 +5525,7 @@ export const tools = {
   get "phases.get"() {
     const schema = answers["phases.get"];
     return tool({
-      description: "Get details of a project phase",
+      description: "Get details of a project phase\nArguments: id: The ID of the project phase",
       readOnly: true,
       reach: "company",
       routes: ["GET /phases/{id}"],
@@ -5539,7 +5539,7 @@ export const tools = {
   get "phases.update"() {
     const schema = answers["phases.update"];
     return tool({
-      description: "Update a project phase",
+      description: "Update a project phase\nArguments: id: The ID of the project phase",
       readOnly: false,
       reach: "company",
       routes: ["PATCH /phases/{id}"],
@@ -5556,7 +5556,7 @@ export const tools = {
   get "users.followers.list"() {
     const schema = answers["users.followers.list"];
     return tool({
-      description: "List followers of a user",
+      description: "List followers of a user\nArguments: id: The ID of the user; limit: For pagination, the limit of entries to be returned. If not provided, 100 items will be returned. Please note that a maximum value of 500 is allowed.; cursor: For pagination, the marker (an opaque string value) representing the first item on the next page",
       readOnly: true,
       reach: "company",
       routes: ["GET /users/{id}/followers"],

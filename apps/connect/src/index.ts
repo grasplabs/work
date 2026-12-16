@@ -23,6 +23,7 @@ import {
 import type {
   BrainDeltaResult,
   BrainSourcesHeld,
+  BrainSyncState,
   ActionShape,
   Catalog,
   CatalogLogo,
@@ -157,6 +158,7 @@ import {
 import {
   ackBrainPages,
   ackConnectorEvents,
+  brainSyncStates,
   connectionEvents,
   listensOn,
   syncBrainDelta,
@@ -455,6 +457,10 @@ export default class Connect
 
   async syncBrainDelta(request: unknown): Promise<BrainDeltaResult> {
     return await syncBrainDelta(this.env, request);
+  }
+
+  async brainSyncStates(): Promise<BrainSyncState[]> {
+    return await brainSyncStates(this.env);
   }
 
   async takeBrainPages(): Promise<OutboxedConnectorEvent[]> {

@@ -102,6 +102,7 @@ const areaCodes: [string, string][] = [
     "connection.provider_unavailable": true,
     "connection.flow_invalid": true,
     "connection.host_invalid": true,
+    "connection.field_invalid": true,
     "connection.provider_refused": true,
     "connection.wrong_account": true,
     "connection.refresh_failed": true,

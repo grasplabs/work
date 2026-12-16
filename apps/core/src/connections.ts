@@ -877,11 +877,10 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     // What its manifest will hold, refused here as the manifest refuses it
     // (plain HTTP only inside the company's network, with a key in a
     // header there) rather than as a build that failed.
-    const mcp = mcpManifestSchema.safeParse(fields.mcp);
-    if (!mcp.success) {
+    if (!mcpManifestSchema.safeParse(fields.mcp).success) {
       return await refuse(connectionErrors.create("connection.invalid"));
     }
-    const source = mcpConnectorSource({ ...fields, mcp: mcp.data });
+    const source = mcpConnectorSource(fields);
     let built: z.infer<typeof connectorBuildSchema> | undefined;
     try {
       built = connectorBuildSchema.safeParse(

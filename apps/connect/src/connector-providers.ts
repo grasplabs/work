@@ -25,6 +25,7 @@ import { oneRow, recordEventIf } from "./audit.ts";
 import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
 import type { Outbound } from "./company-network.ts";
 import { manifestFor } from "./connector-lookup.ts";
+import { headerCredential } from "./credential.ts";
 import {
   connectionTokens,
   connectionToolChoices,
@@ -913,7 +914,7 @@ const providerOf = async (
       id: row.id,
       server: row.id,
       connector: serverOf(row),
-      credential: (key) => ({ header, value: key }),
+      credential: (key) => headerCredential(header, key),
       account: async (key, owner, send) =>
         (await keyWorks(row.url, header, key, send)) ? ownAccount(owner) : null,
       companyNetwork: networkAddressOf(mcp),

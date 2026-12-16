@@ -7,6 +7,8 @@ import type { LoginSignIn } from "@grasp-os/runtime/connector";
 import { log } from "@grasp-os/shared/log";
 
 import type { Outbound } from "./company-network.ts";
+import { headerCredential } from "./credential.ts";
+import type { Credential } from "./credential.ts";
 import {
   expirySkewMs,
   idTokenClaims,
@@ -14,7 +16,6 @@ import {
   readCapped,
   valueAt,
 } from "./oauth-client.ts";
-import type { Credential } from "./providers.ts";
 
 // A connector's sign-in with a call (`auth.login`, runtime's sign-in.ts):
 // connect sends the fields the person gave in the one POST the connector
@@ -95,8 +96,8 @@ export const sessionCredential = (
   session: string
 ): Credential =>
   "cookie" in token
-    ? { header: "cookie", value: `${token.cookie}=${session}` }
-    : { header: token.header, value: `${token.prefix ?? ""}${session}` };
+    ? headerCredential("cookie", session, `${token.cookie}=`)
+    : headerCredential(token.header, session, token.prefix);
 
 /** The login's body: each placeholder replaced by the whole of its field. */
 const bodyOf = (

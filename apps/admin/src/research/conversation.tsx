@@ -72,7 +72,6 @@ import type { AskResearch, RecordingPlayback } from "./playback.tsx";
 import {
   channelWords,
   clock,
-  leadMs,
   linesNearAudio,
   marksOf,
   recordingOf,
@@ -780,10 +779,8 @@ export const InterviewRecording = ({
   }
   const { session } = recording;
   const lines = interview.progress?.lines ?? [];
-  const marks = marksOf(session, interview.lineTimes, lines).map((mark) => ({
-    ...mark,
-    speaker: lines[mark.line]?.from === "person" ? "Participant" : "Stephen",
-  }));
+  const marks = marksOf(session, interview.lineTimes, lines);
+  const timing = marks.map(({ line, at }) => `${line}:${at}`).join(",");
   const last = session.clips.at(-1)?.clip.id ?? "";
   const { clips, total } = session;
   const allowed = trainingAllowed(interview);
@@ -807,7 +804,7 @@ export const InterviewRecording = ({
       <div {...stylex.props(recordingStyles.review)}>
         {clips.length === 0 ? null : (
           <RecordingPlayer
-            key={`${interview.id}-${clips.length}-${last}`}
+            key={`${interview.id}-${clips.length}-${last}-${timing}`}
             session={session}
             read={readFromResearch(interview.id, ask)}
             marks={marks}
@@ -837,7 +834,9 @@ export const InterviewRecording = ({
                     <PartNote>{recordingGaps}</PartNote>
                     {clips.length > 0 ? (
                       <PartNote>
-                        {`Clips play back to back. To allow for delays, playback starts about ${leadMs / 1000} seconds before the selected line was saved.`}
+                        Playback skips gaps. Times start as estimates based on
+                        when lines were saved. As you listen, the player uses
+                        each stereo channel to locate speech in your browser.
                       </PartNote>
                     ) : null}
                   </div>

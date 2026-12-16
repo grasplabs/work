@@ -589,8 +589,12 @@ describe("connecting an app that signs in with a login", () => {
     });
   });
 
-  it("says the app didn't accept what was typed and keeps it to put right; any other failure clears every field, and neither says a value", async () => {
-    const failures = ["connection.provider_refused", "connection.invalid"];
+  it("says the app didn't accept what was typed, or that a value can't be sent so, and keeps it to put right; any other failure clears every field, and neither says a value", async () => {
+    const failures = [
+      "connection.provider_refused",
+      "connection.field_invalid",
+      "connection.invalid",
+    ];
     await opened(erp, {
       connectWithKey: async (): Promise<{ url: string }> =>
         await Promise.reject(
@@ -606,14 +610,26 @@ describe("connecting an app that signs in with a login", () => {
       typed: typed(),
     };
     await press(button("Connect Erp"));
+    const unsendable = {
+      said: document.body.textContent.includes(
+        "Grasp can't use one of the values you entered. Check each for spaces before or after it, line breaks and accented letters."
+      ),
+      typed: typed(),
+    };
+    await press(button("Connect Erp"));
     expect({
       refused,
+      unsendable,
       failed: typed(),
       shown: [password, "tenant-secret"].some((value) =>
         document.body.textContent.includes(value)
       ),
     }).toStrictEqual({
       refused: {
+        said: true,
+        typed: ["erp-user", password, "tenant-secret"],
+      },
+      unsendable: {
         said: true,
         typed: ["erp-user", password, "tenant-secret"],
       },
