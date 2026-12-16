@@ -840,6 +840,8 @@ export interface AppShellNavRow extends AppShellNavSubRow {
    * at rest, it stands before the pin; it gives way while the row's actions show.
    */
   unread?: boolean;
+  /** A shared face for the working and unread marks. The row supplies their accessible names. */
+  renderActivity?: (state: "working" | "unread") => ReactNode;
   /**
    * Pinned to the top of its list. With `pin`, its pin is filled, at the row's end at rest and
    * beside the ⋯ while it shows; without, a quiet pin at its end gives way to the ⋯.
@@ -1107,14 +1109,16 @@ const endMarkOf = (
   if (row.working === true) {
     return {
       slot: "sidebar-row-working",
-      mark: <AgentIndicator />,
+      mark: row.renderActivity?.("working") ?? <AgentIndicator />,
       said: words.working,
     };
   }
   if (unread) {
     return {
       slot: "sidebar-row-unread",
-      mark: <span {...stylex.props(styles.unreadDot)} />,
+      mark: row.renderActivity?.("unread") ?? (
+        <span {...stylex.props(styles.unreadDot)} />
+      ),
       said: words.unread,
     };
   }
@@ -1218,7 +1222,7 @@ const rowWords = (
       <EndMark
         beforePin={row.pinned === true && row.pin !== undefined}
         dots={dots}
-        key={end.slot}
+        key="mark"
         renaming={renaming}
         slot={end.slot}
       >

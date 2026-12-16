@@ -21,6 +21,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
+import { SidebarOrb } from "../agents/orb/sidebar-orb.tsx";
 import { useOpenedAt } from "../current-page.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { chatLink, useGoToChat } from "./chat-link.ts";
@@ -169,6 +170,7 @@ export const useRecentChats = (
       },
       // Its agent is still answering: the Working mark at the row's end.
       working: chat.running,
+      renderActivity: (state) => <SidebarOrb state={state} />,
       // Its answer waits on their OK of a change: an hourglass where
       // the Working mark stands, named in the row's tooltip. Working comes
       // first, as in every list of chats (chat-window.tsx `RowEnd`); a chat
