@@ -20,6 +20,7 @@ import { PreviewControls, usePreviewWidth } from "./preview-controls.tsx";
 import {
   useWorkspaceSearch,
   validateWorkspaceSearch,
+  versionSearch,
 } from "./workspace-search.ts";
 
 // What `/apps/<id>`'s workspace reads from the address (workspace-search.ts),
@@ -125,7 +126,7 @@ describe("workspace search isolation under /apps/$app/pages", () => {
             <Link
               params={{ app: "desk" }}
               replace
-              search={{ view: held.view, width: held.width, env: "live" }}
+              search={versionSearch(held, "live")}
               to="/apps/$app"
             >
               See what your team sees

@@ -81,7 +81,7 @@ const searchAndFetch = [
   },
 ];
 
-/** A connection of `owner`'s of the built-in Notion's provider (packages/connectors/notion), whose server lists its search and fetch. */
+/** A connection of `owner`'s of the built-in Notion's provider (connect's vendor-servers.ts), whose server lists its search and fetch. */
 const notionConnection = async (owner: string) =>
   await connectorConnection(searchAndFetch, owner, "notion");
 

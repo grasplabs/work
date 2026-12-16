@@ -74,12 +74,8 @@ test("a builder makes an App from what they want done, shares it with their team
   // The chat read how an App is written, wrote it, and said so.
   const chat = await openSideChat(page);
   await expect(chat.getByText(appReady)).toBeVisible(agentTurn);
-  // Which version the preview shows, in the bar beside the name: the
-  // builder's own, on test data. Beside the docked chat it gives way to
-  // the name and Share, so it is there, unseen.
-  await expect(page.getByText("Test data", { exact: true })).toBeAttached(
-    built
-  );
+  const version = page.getByRole("group", { name: "App version" });
+  await expect(version).toHaveCount(0);
 
   // The preview is the draft's page, on a store of its own.
   const preview = page.getByRole("region", { name: /, your version$/u });
@@ -149,6 +145,12 @@ test("a builder makes an App from what they want done, shares it with their team
   });
   // Then the page reads its data again, and says it is live.
   await expect(toastSaying(page, `${appPlanned} is live`)).toBeVisible(built);
+
+  await expect(version.getByRole("button", { name: "Draft" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+    built
+  );
 
   // They use the live App: none of the preview's contacts, then theirs.
   const used = await pageOf(user);

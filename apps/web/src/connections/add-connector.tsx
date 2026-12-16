@@ -17,15 +17,15 @@ import { ConnectorForm, useConnectorForm } from "./connector-form.tsx";
 import type { TypedConnector } from "./connector-form.tsx";
 import { integrationKey } from "./integrations.ts";
 
-// Adding a connector by its MCP server's URL (GRA-1375), for an admin: its
-// name, the server's address, and how it signs in, at the server (MCP's
-// OAuth, with the client its vendor issued where the server registers none
-// itself) or with a key each connection gives in a header. Connect checks
-// the address, learns the server's sign-in and registers there; the
-// connector is then in the catalog, offered, and its page opens. A server
-// inside the company's own network (GRA-2327) is reached through the
-// company network at its URL's host and port: plain HTTP is taken there,
-// it signs in with a key in a header, and only admins connect it, shared.
+// Adding a connector by its MCP server's URL (GRA-1375), for an admin: they
+// enter the server's address, core asks the server how it signs in and what
+// it is called, and the form asks for the rest only where that leaves
+// something open (`connector-form.tsx`). Connect checks the address, learns
+// the server's sign-in and registers there; the connector is then in the
+// catalog, offered, and its page opens. A server inside the company's own
+// network (GRA-2327) is reached through the company network at its URL's
+// host and port: plain HTTP is taken there, it signs in with a key in a
+// header, and only admins connect it, shared.
 
 /** Nothing typed yet: signing in at the server is how most do. */
 const blank: TypedConnector = {
@@ -56,8 +56,8 @@ const AddConnectorForm = ({
       </DialogBody>
       <DialogFooter>
         <DialogClose>{t`Cancel`}</DialogClose>
-        <Button disabled={form.busy} form={id} type="submit">
-          {t`Add MCP`}
+        <Button form={id} status={form.busy ? "loading" : "idle"} type="submit">
+          {form.checked ? t`Add MCP` : t`Continue`}
         </Button>
       </DialogFooter>
     </>

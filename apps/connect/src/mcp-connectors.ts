@@ -9,17 +9,21 @@ import {
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import {
   addBuiltConnectorSchema,
+  checkServerSchema,
   connectErrors,
+  connectionCallbackPath,
   connectionErrors,
   connectionOwnersSchema,
   connectorToolsRequestSchema,
 } from "@grasp-os/shared/connect";
 import type {
   ActionShape,
+  AddBuiltConnector,
   ConnectorContract,
   ConnectorContractAction,
   ConnectorExists,
   ConnectorTools,
+  ServerCheck,
   ToolClass,
   ToolListState,
 } from "@grasp-os/shared/connect";
@@ -80,7 +84,13 @@ import {
   readableTools,
 } from "./listed-tools.ts";
 import type { ConnectorTool } from "./listed-tools.ts";
-import { enteredClient, isPublicName } from "./mcp-discovery.ts";
+import {
+  discoverSignIn,
+  enteredClient,
+  hostsOf,
+  isPublicName,
+  serverCheck,
+} from "./mcp-discovery.ts";
 import {
   handshakeMethods,
   McpError,
@@ -88,6 +98,7 @@ import {
   modernMcpServer,
 } from "./mcp.ts";
 import type { McpServer, McpTool, McpToolResult } from "./mcp.ts";
+import { refusesClient } from "./oauth-client.ts";
 import { pauseAsked } from "./pause.ts";
 import {
   actionNamePattern,
@@ -97,6 +108,7 @@ import {
 import { connectorCredentialFor, pausedWait } from "./tokens.ts";
 import { classesOf, keptToolClasses, storedSchema } from "./tool-rules.ts";
 import { vaultFor } from "./vault.ts";
+import type { Vault } from "./vault.ts";
 
 // Connectors served through a vendor's MCP server, and connections to
 // them: the one connection kind, always to a connector. A built-in of the
@@ -210,6 +222,153 @@ const refuseHeld = async (db: D1Database, server: URL): Promise<void> => {
 };
 
 /**
+ * What adding the server at a URL needs, for an admin about to
+ * (`ConnectApi.checkServer`): refused as `addConnector` refuses it where
+ * the catalog has the server or its address isn't a public name, before
+ * anything is asked of it. Nothing is registered or kept, but each check is
+ * recorded, as connect asks a host its admin chose: who asked, the host,
+ * and what came of it.
+ */
+export const checkServer = async (
+  env: Env,
+  request: unknown
+): Promise<ServerCheck> => {
+  const { person, url } = connectionErrors.parse(
+    "connection.invalid",
+    checkServerSchema,
+    request
+  );
+  const server = new URL(url);
+  const { host } = server;
+  let found: ServerCheck;
+  try {
+    if (!isAdmin(person.role)) {
+      throw roleErrors.create("role.forbidden");
+    }
+    await refuseHeld(env.DB, server);
+    if (!(await isPublicName(server))) {
+      throw connectionErrors.create("connection.server_refused");
+    }
+    found = await serverCheck(server, waitUntil);
+  } catch (error) {
+    await auditRefusal(env, person, "connector.checked", {
+      host,
+      outcome: "refused",
+      reason:
+        roleErrors.codeOf(error) ??
+        connectionErrors.codeOf(error) ??
+        "internal",
+    });
+    throw error;
+  }
+  await recordEvents(env, [
+    connectionEvent(person, "connector.checked", undefined, {
+      host,
+      signIn: found.signIn,
+      outcome: "ok",
+    }),
+  ]);
+  return found;
+};
+
+/** The hosts an entered client is used at, as the audit log names them. */
+type SignInHosts = ReturnType<typeof hostsOf>;
+
+/**
+ * What a new connector keeps of its server's sign-in (`signInRow`), with
+ * the `client` the admin entered, if any, and the hosts it is used at.
+ * Before it is sent anywhere or sealed, they must still be the ones the
+ * admin was shown, where it goes and where people sign in: the server may
+ * name others by now. Then it
+ * is refused when the service turns it down, as nothing replaces it once
+ * the connector is there. `refused` records either, with the hosts the
+ * server names. Revoking sends the client and a person's token too, so a
+ * revocation endpoint on any other host is not kept: their tokens are then
+ * only deleted here, as for a server that names none.
+ */
+const signInWith = async (
+  client: AddBuiltConnector["client"],
+  vault: Vault,
+  id: string,
+  server: URL,
+  origin: string,
+  refused: (reason: string, hosts: SignInHosts) => Promise<void>
+) => {
+  const signIn = await discoverSignIn(server);
+  if (client === undefined) {
+    return {
+      row: await signInRow(vault, id, signIn, origin),
+      hosts: undefined,
+    };
+  }
+  const hosts = hostsOf(signIn);
+  if (
+    hosts.tokenHost !== client.tokenHost ||
+    hosts.authorizationHost !== client.authorizationHost
+  ) {
+    await refused("connection.sign_in_changed", hosts);
+    throw connectionErrors.create("connection.sign_in_changed");
+  }
+  const { revocationEndpoint } = signIn;
+  const revokesThere =
+    revocationEndpoint !== undefined &&
+    new URL(revocationEndpoint).host === hosts.tokenHost;
+  const { id: clientId, secret } = client;
+  const row = await signInRow(
+    vault,
+    id,
+    {
+      ...signIn,
+      revocationEndpoint: revokesThere ? revocationEndpoint : undefined,
+    },
+    origin,
+    enteredClient({ id: clientId, secret })
+  );
+  if (
+    await refusesClient(
+      row.tokenEndpoint,
+      row.clientAuthentication,
+      { id: clientId, secret: secret ?? "" },
+      {
+        redirectUri: new URL(connectionCallbackPath, origin).href,
+        resource: row.resource,
+      }
+    )
+  ) {
+    await refused("connection.client_refused", hosts);
+    throw connectionErrors.create("connection.client_refused");
+  }
+  return { row, hosts };
+};
+
+/**
+ * Refuses a new connector whose `server` connect may not reach: at its
+ * `address` in the company's network, or else on the public internet.
+ */
+const checkReach = async (
+  env: Env,
+  server: URL,
+  address: string | undefined
+): Promise<void> => {
+  if (address === undefined) {
+    if (!(await isPublicName(server))) {
+      throw connectionErrors.create("connection.server_refused");
+    }
+    return;
+  }
+  // An address each event of its connections can name. Its sign-in,
+  // discovered and registered at the server, would be read from the public
+  // internet: its manifest takes a key in a header only there
+  // (`mcpManifestSchema`).
+  if (companyAddressOf(address) === undefined) {
+    throw connectionErrors.create("connection.invalid");
+  }
+  if (companyRoute(env) === undefined) {
+    throw connectionErrors.create("connection.company_network_unavailable");
+  }
+};
+
+/**
  * Adds a connector made from its server's URL, for an admin: core generated its source from what the admin entered and built
  * it (core's connections.ts `addConnector`). Connect reads its manifest by
  * loading its code, and keeps it only as the platform generated it: the
@@ -222,8 +381,9 @@ const refuseHeld = async (db: D1Database, server: URL): Promise<void> => {
  * checked: inside the company's network as its manifest says, through the
  * company network's route, or else its name resolved to public addresses
  * only. Then its sign-in learned and connect registered there (or the
- * client the admin entered kept, its secret sealed), and its version and
- * row written with its event. Its ID.
+ * client the admin entered kept, its secret sealed, unless its sign-in is
+ * no longer the one they were shown or turns it down: `signInWith`), and
+ * its version and row written with its event. Its ID.
  */
 export const addConnector = async (
   env: Env,
@@ -277,39 +437,38 @@ export const addConnector = async (
   // registered there. Two adds at once may both pass: the insert's unique
   // index refuses the second.
   await refuseHeld(env.DB, server);
-  if (address !== undefined) {
-    // An address each event of its connections can name. Its sign-in,
-    // discovered and registered at the server, would be read from the
-    // public internet: its manifest takes a key in a header only there
-    // (`mcpManifestSchema`).
-    if (companyAddressOf(address) === undefined) {
-      throw connectionErrors.create("connection.invalid");
-    }
-    if (companyRoute(env) === undefined) {
-      throw connectionErrors.create("connection.company_network_unavailable");
-    }
-  } else if (!(await isPublicName(server))) {
-    throw connectionErrors.create("connection.server_refused");
-  }
+  await checkReach(env, server, address);
   const vault = await vaultFor(env);
   if (vault === undefined) {
     throw connectionErrors.create("connection.provider_unavailable");
   }
   const now = new Date();
   const version = await releaseOf({ manifest: read.data, code });
-  const row: typeof connectors.$inferInsert = {
-    id,
-    ...serverColumns(server.href),
-    version,
-    ...(header === null
-      ? await signInRow(
+  const refused = async (reason: string, named: SignInHosts): Promise<void> => {
+    await auditRefusal(env, person, "connector.added", {
+      ...detail,
+      connector: id,
+      ...named,
+      outcome: "refused",
+      reason,
+    });
+  };
+  const { row: signIn, hosts } =
+    header === null
+      ? await signInWith(
+          client,
           vault,
           id,
           server,
           new URL(origin).origin,
-          enteredClient(client)
+          refused
         )
-      : keyRow(header)),
+      : { row: keyRow(header), hosts: undefined };
+  const row: typeof connectors.$inferInsert = {
+    id,
+    ...serverColumns(server.href),
+    version,
+    ...signIn,
     createdBy: person.userId,
     createdAt: now,
   };
@@ -325,6 +484,7 @@ export const addConnector = async (
           ...(typeof row.registration === "string" && {
             registration: row.registration,
           }),
+          ...hosts,
           outcome: "ok",
         }),
       ],
@@ -343,6 +503,13 @@ export const addConnector = async (
       ]
     );
   } catch (error) {
+    if (hosts !== undefined) {
+      // Nothing was added, but the client went out.
+      await refused(
+        isDuplicate(error) ? "connection.connector_exists" : "internal",
+        hosts
+      );
+    }
     if (isDuplicate(error)) {
       await refuseHeld(env.DB, server);
       throw connectionErrors.create("connection.connector_exists");

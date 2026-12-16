@@ -40,6 +40,9 @@ const icons: Readonly<Record<WorkspaceView, IconData>> = {
 const styles = stylex.create({
   // One row whatever the room: the bar's start gives way round it.
   views: { flexShrink: 0 },
+  withVersion: {
+    display: { default: "inline", "@container bar (width < 84rem)": "none" },
+  },
   // A view's word, which gives way to its icon where the bar is narrow.
   word: {
     display: {
@@ -50,7 +53,13 @@ const styles = stylex.create({
 });
 
 /** The workspace's views, the one shown (`view`) pressed. */
-export const StudioViews = ({ view }: { view: WorkspaceView }) => {
+export const StudioViews = ({
+  view,
+  withVersion,
+}: {
+  view: WorkspaceView;
+  withVersion: boolean;
+}) => {
   const { t } = useLingui();
   const navigate = useNavigate({ from: "/apps/$app" });
   const held = useWorkspaceSearch();
@@ -92,7 +101,11 @@ export const StudioViews = ({ view }: { view: WorkspaceView }) => {
             : {})}
         >
           <Icon icon={icons[each]} />
-          <span {...stylex.props(styles.word)}>{names[each]}</span>
+          <span
+            {...stylex.props(withVersion ? styles.withVersion : styles.word)}
+          >
+            {names[each]}
+          </span>
         </ToggleGroupItem>
       ))}
     </ToggleGroup>

@@ -211,19 +211,24 @@ test("someone it is shared with uses the live App and moves between its pages; i
     workspace.getByRole("option", { name: /^Cards.*\/cards\/7/u })
   ).toBeVisible();
   await workspace.keyboard.press("Escape");
-  // What the team sees, from "…": Open in a new tab then opens the route
-  // of the team's version, where the preview is; and the way back.
-  await workspace.getByRole("button", { name: "More", exact: true }).click();
-  await workspace
-    .getByRole("menuitem", { name: "See what your team sees" })
-    .click();
+  // The version switch keeps the route and changes which app the tab opens.
+  const version = workspace.getByRole("group", { name: "App version" });
+  const draft = version.getByRole("button", { name: "Draft" });
+  const live = version.getByRole("button", { name: "Live" });
+  await draft.focus();
+  await draft.press("ArrowRight");
+  await expect(live).toBeFocused();
+  await live.press("Enter");
   await expect(
     workspace.getByRole("region", { name: `${name}, as your team sees it` })
   ).toBeVisible();
   await expect(
     controls.getByRole("link", { name: "Open in a new tab" })
   ).toHaveAttribute("href", `/apps/${app}/full/list`);
-  await workspace.getByRole("link", { name: "Back to your version" }).click();
+  await draft.click();
+  await expect(
+    controls.getByRole("link", { name: "Open in a new tab" })
+  ).toHaveAttribute("href", `/apps/${app}/draft/list`);
   await expect(preview).toBeVisible();
   const chat = await openSideChat(workspace);
   await expect(
@@ -259,6 +264,20 @@ test("someone it is shared with uses the live App and moves between its pages; i
   await expect(
     controls.getByRole("button", { name: "Page: Home" })
   ).toBeVisible();
+
+  // The chat covers the workspace on a phone. Close it to use the toolbar.
+  await workspace.setViewportSize({ width: 390, height: 844 });
+  await chat.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(chat).toBeHidden();
+  // Switching versions ignores the app's own search.
+  await expect(version).toBeInViewport({ ratio: 1 });
+  await live.click();
+  await expect(workspace).toHaveURL(
+    new RegExp(`/apps/${app}\\?env=live$`, "u")
+  );
+  await expect(draft).toBeInViewport({ ratio: 1 });
+  await draft.click();
+  await expect(preview).toBeVisible();
 });
 
 test("a builder renames an App and says what it is for in its settings, archives it there, and restores it", async ({

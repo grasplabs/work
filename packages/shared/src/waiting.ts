@@ -224,6 +224,8 @@ export interface BriefItem extends ItemBase {
   kind: "brief";
   verdicts: never[];
   entry: HomeBriefEntry;
+  /** Current company facts for this meeting, read only when the feed is listed. */
+  meetingPrep?: string[];
   /** What was prepared for a mail card; null before, and for a meeting. */
   prepared: HomePrepared | null;
   /**

@@ -16,6 +16,7 @@ import { connectorAction, currentTools } from "../src/mcp-connectors.ts";
 import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
 import { retryRevocations } from "../src/revocations.ts";
 import { allowReadTools, setToolChoices } from "../src/tool-choices.ts";
+import { vendorServers } from "../vendor-servers.ts";
 import {
   auditEvents,
   callAs,
@@ -50,7 +51,7 @@ import {
 import { racingDb, racingRead } from "./racing-db.ts";
 
 // A built-in of the release that serves its vendor's MCP server
-// (`defineConnector`'s `mcp`): Linear (packages/connectors/linear) at
+// (`defineConnector`'s `mcp`): Linear (vendor-servers.ts) at
 // Linear's own server, connect's faithful fake. It is in the catalog by
 // its name, connected by the same start as a connector made from a URL,
 // its sign-in learned and Grasp registered there on its first connection,
@@ -180,64 +181,18 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         ({ source, id }) => source === "connector" && !id.startsWith("sample-")
       )
     ).toStrictEqual(
-      [
-        {
-          id: "attio",
-          name: "Attio",
-          group: "CRM",
-          categories: ["CRM"],
-        },
-        {
-          id: "blitz",
-          name: "Blitz API",
-          group: "CRM",
-          categories: ["Sales intelligence"],
-        },
-        {
-          id: "canva",
-          name: "Canva",
-          group: "Design and media",
-          categories: ["Design"],
-          // Registered by each company at Canva: none yet.
-          companyClient: "needed",
-        },
-        {
-          id: "granola",
-          name: "Granola",
-          group: "Files and documents",
-          categories: ["Meeting notes"],
-        },
-        {
-          id: "lemlist",
-          name: "lemlist",
-          group: "CRM",
-          categories: ["Sales engagement"],
-        },
-        {
-          id: "linear",
-          name: "Linear",
-          group: "Projects and tasks",
-          categories: ["Issue tracking"],
-        },
-        {
-          id: "notion",
-          name: "Notion",
-          group: "Files and documents",
-          categories: ["Documents", "Wiki"],
-        },
-        {
-          id: "sentry",
-          name: "Sentry",
-          group: "Developer tools",
-          categories: ["Error monitoring"],
-        },
-      ].map((shown) => ({
+      vendorServers.map(({ name, title, catalog, mcp }) => ({
         source: "connector",
-        ...shown,
-        products: [],
+        id: name,
+        name: title,
+        group: catalog.group,
+        categories: catalog.categories ?? [],
+        products: catalog.products ?? [],
         toolCount: null,
         logo: null,
         auth: "managed",
+        // Registered by each company at its vendor: none yet.
+        ...(mcp.registration === "client" && { companyClient: "needed" }),
       }))
     );
     await expect(
@@ -1670,7 +1625,11 @@ describe("a built-in serving its vendor's MCP server with a client each company 
         url: own.url,
         auth: {
           kind: "oauth",
-          client: { id: "own-client", secret: "own-secret" },
+          client: {
+            ...registered(own),
+            tokenHost: new URL(own.origin).host,
+            authorizationHost: new URL(own.origin).host,
+          },
         },
       })
     );

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { logoDomainOf } from "../src/logo-dev.ts";
 import { forgetCatalogLogos } from "../src/logos.ts";
+import { vendorServers } from "../vendor-servers.ts";
 import { connectWith, outcome } from "./connect.ts";
 import { linearMcpFake } from "./linear-mcp-fake.ts";
 import {
@@ -204,14 +205,7 @@ describe("a connector's logo from logo.dev", () => {
     it("names its logo on the deployment's own origin, with logo.dev's key or without, and the built-ins none", async () => {
       const id = await added();
       const logos = {
-        attio: null,
-        blitz: null,
-        canva: null,
-        granola: null,
-        lemlist: null,
-        linear: null,
-        notion: null,
-        sentry: null,
+        ...Object.fromEntries(vendorServers.map(({ name }) => [name, null])),
         "sample-tracker": null,
         "sample-chat": null,
         "sample-notes": null,
