@@ -106,6 +106,7 @@ export const nativeAction = async (
       resourceField: declared.resource ?? undefined,
       inputProperties: declared.input,
       ...(declared.mail === undefined ? {} : { mail: true as const }),
+      ...(declared.paid === true ? { paid: true as const } : {}),
     },
   };
 };

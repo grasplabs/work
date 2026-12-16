@@ -4,7 +4,8 @@
 // Read only, Off), none marked where its services or tools are set apart from all three; under them
 // each service on a line of its own, its state in plain words ("Reads & asks · except Send email")
 // and a menu of its mode at its end; and last, closed until asked, every tool one by one under
-// "Fine-tune N actions", each service's reads and changes apart, each tool with its switch.
+// "Fine-tune N actions", each service's reads, changes and what costs money apart, each tool with its
+// switch.
 //
 // The model (permissions-model.ts) works the same over a connection's own choices and the admin's
 // company-wide block list; before the app is connected the section only says what it can do.
@@ -75,7 +76,7 @@ import type {
   Service,
   Standing,
 } from "./permissions-model.ts";
-import { allowsReads, choicesFor, shortToolLabel } from "./tools.ts";
+import { allowsReads, asksFirst, isStale, shortToolLabel } from "./tools.ts";
 import type { AppIntegrationWords } from "./words.ts";
 
 /** Past this many tools, the fine-tune panel offers a search. */
@@ -394,22 +395,27 @@ interface PostureOption {
   recommended: boolean;
 }
 
-/** The postures an app's tools can take: no Read & ask without changes. */
+/** The postures an app's tools can take: no Read & ask without any that asks first. */
 const postureOptions = (
   tools: readonly AppTool[],
   perms: Permissions,
   words: AppIntegrationWords
 ): PostureOption[] => {
   const settable = tools.filter((tool) => perms.canSet(tool));
-  const writes = settable.some((tool) => tool.kind !== "read");
-  const reads = settable.some((tool) => tool.kind === "read");
+  const asks = settable.some(asksFirst);
+  const reads = settable.some((tool) => !asksFirst(tool));
+  const paid = settable.some((tool) => tool.paid === true);
+  let askNote = paid ? words.postureAskNotePaid : words.postureAskNote;
+  if (paid && !reads) {
+    askNote = words.postureAskNoteAlways;
+  }
   return [
-    ...(writes
+    ...(asks
       ? [
           {
             posture: "ask" as const,
             name: words.postureAsk,
-            note: words.postureAskNote,
+            note: askNote,
             recommended: true,
           },
         ]
@@ -419,8 +425,8 @@ const postureOptions = (
           {
             posture: "read" as const,
             name: words.postureRead,
-            note: words.postureReadNote,
-            recommended: !writes,
+            note: paid ? words.postureReadNotePaid : words.postureReadNote,
+            recommended: !asks,
           },
         ]
       : []),
@@ -515,6 +521,14 @@ const modeWords = (standing: Standing, words: AppIntegrationWords) => {
   return off === 0 ? words.modeRead : words.modeReadOff(off);
 };
 
+/** A service's line where its reads and all that asks first are on: what asks, said as its tools are. */
+const askLine = (tools: readonly AppTool[], words: AppIntegrationWords) => {
+  if (!tools.some((tool) => tool.paid === true)) {
+    return words.stateAsk;
+  }
+  return tools.every(asksFirst) ? words.stateAskAlways : words.stateAskPaid;
+};
+
 /** A service's line, in plain words: what it can do before it is connected, else how it stands. */
 const stateLine = (
   service: Service,
@@ -536,7 +550,7 @@ const stateLine = (
     return words.off;
   }
   if (except.length === 0) {
-    return posture === "ask" ? words.stateAsk : words.stateRead;
+    return posture === "ask" ? askLine(tools, words) : words.stateRead;
   }
   if (except.length > NAMED) {
     return modeWords(standing, words);
@@ -547,7 +561,7 @@ const stateLine = (
     : words.stateReadExcept(names);
 };
 
-/** A service's mode as a menu: Reads & asks where it changes anything, Reads only where it reads, Off. */
+/** A service's mode as a menu: Reads & asks where anything asks first, Reads only where it reads, Off. */
 const ServiceMenu = ({
   service,
   perms,
@@ -559,10 +573,10 @@ const ServiceMenu = ({
 }) => {
   const settable = service.group.tools.filter((tool) => perms.canSet(tool));
   const standing = standingOf(perms.surface, settable);
-  const writes = settable.some((tool) => tool.kind !== "read");
-  const reads = settable.some((tool) => tool.kind === "read");
+  const asks = settable.some(asksFirst);
+  const reads = settable.some((tool) => !asksFirst(tool));
   const modes: { posture: Posture; label: string }[] = [
-    ...(writes ? [{ posture: "ask" as const, label: words.modeAsk }] : []),
+    ...(asks ? [{ posture: "ask" as const, label: words.modeAsk }] : []),
     ...(reads ? [{ posture: "read" as const, label: words.modeRead }] : []),
     { posture: "off", label: words.off },
   ];
@@ -677,7 +691,10 @@ const ToolControl = ({
   }
   if (!perms.editable || !perms.canSet(tool)) {
     return perms.surface === "choose" ? (
-      <ChoiceWord choice={tool.choice} words={words} />
+      <ChoiceWord
+        choice={isStale(tool) ? "never" : tool.choice}
+        words={words}
+      />
     ) : null;
   }
   // It turns at once; where the host refuses, it turns back and the host says why.
@@ -690,6 +707,14 @@ const ToolControl = ({
       }}
     />
   );
+};
+
+/** Why a tool whose choice it can't take now (`isStale`) is off, and what turning it on does. */
+const staleNoteOf = (tool: AppTool, words: AppIntegrationWords): string => {
+  if (tool.paid === true) {
+    return words.stalePaidNote;
+  }
+  return tool.kind === "read" ? words.staleReadNote : words.staleNote;
 };
 
 /** One tool: its short name (all it does in a tooltip), its id where asked, and its control. */
@@ -707,10 +732,7 @@ const ToolRow = ({
   const label = shortToolLabel(tool);
   const description = tool.description?.trim() ?? "";
   // A choice kept that it can't take now: said under its name.
-  const stale =
-    perms.surface === "choose" &&
-    tool.unavailable === undefined &&
-    !choicesFor(tool).includes(tool.choice);
+  const stale = perms.surface === "choose" && isStale(tool);
   const off = perms.surface !== "preview" && !perms.isOn(tool);
   const name =
     description === "" || description === label ? (
@@ -737,7 +759,7 @@ const ToolRow = ({
           ) : null}
         </span>
         {stale ? (
-          <span {...stylex.props(styles.help)}>{words.staleNote}</span>
+          <span {...stylex.props(styles.help)}>{staleNoteOf(tool, words)}</span>
         ) : null}
       </span>
       <ToolControl tool={tool} label={label} perms={perms} words={words} />
@@ -745,29 +767,39 @@ const ToolRow = ({
   );
 };
 
-/** A service's tools that read, or those that change, under a quiet head of what they do. */
+/** The fine-tune panel's parts of a service: its tools that cost money, whether they read or change, apart. */
+const PARTS = ["reads", "changes", "paid"] as const;
+
+/** Which part of its service a tool stands in. */
+const partOf = (tool: AppTool): (typeof PARTS)[number] => {
+  if (tool.paid === true) {
+    return "paid";
+  }
+  return tool.kind === "read" ? "reads" : "changes";
+};
+
+/** One part of a service's tools, under a quiet head of what they do. */
 const ToolPart = ({
-  kind,
+  part,
   tools,
   ids,
   perms,
   words,
 }: {
-  kind: AppTool["kind"];
+  part: (typeof PARTS)[number];
   tools: readonly AppTool[];
   ids: boolean;
   perms: Permissions;
   words: AppIntegrationWords;
 }) => {
   const headId = useId();
-  const reads = kind === "read";
   return (
     <div {...stylex.props(styles.part)}>
       <p {...stylex.props(styles.partHead)}>
         <span id={headId} {...stylex.props(styles.partName)}>
-          {reads ? words.reads : words.changes}
+          {words[part]}
         </span>
-        <span>{reads ? words.readsHint : words.changesHint}</span>
+        <span>{part === "reads" ? words.readsHint : words.changesHint}</span>
       </p>
       <ul aria-labelledby={headId} {...stylex.props(styles.tools)}>
         {tools.map((tool) => (
@@ -834,32 +866,26 @@ const FineTune = ({
             <p {...stylex.props(styles.line)}>{words.noMatch}</p>
           ) : null}
           {found.map(({ service, shown }) => {
-            const reads = shown.filter((tool) => tool.kind === "read");
-            const writes = shown.filter((tool) => tool.kind !== "read");
+            const parts = PARTS.map((part) => ({
+              part,
+              tools: shown.filter((tool) => partOf(tool) === part),
+            })).filter(({ tools }) => tools.length > 0);
             return (
               <div key={service.key} {...stylex.props(styles.group)}>
                 <h4 {...stylex.props(styles.groupName)}>
                   <Icon icon={service.icon} />
                   {service.name}
                 </h4>
-                {reads.length > 0 ? (
+                {parts.map(({ part, tools }) => (
                   <ToolPart
-                    kind="read"
-                    tools={reads}
+                    key={part}
+                    part={part}
+                    tools={tools}
                     ids={ids}
                     perms={perms}
                     words={words}
                   />
-                ) : null}
-                {writes.length > 0 ? (
-                  <ToolPart
-                    kind="write"
-                    tools={writes}
-                    ids={ids}
-                    perms={perms}
-                    words={words}
-                  />
-                ) : null}
+                ))}
               </div>
             );
           })}
@@ -912,11 +938,18 @@ export const PosturePermissions = ({
   const { posture } = standingOf(surface, tools);
   // Of an app whose tools only read, no change is off: there is none.
   const reads = tools.every(({ kind }) => kind === "read");
-  let line: string | undefined = {
-    ask: allowsReads(tools) ? words.mayDoChoose : words.mayDoChanges,
-    read: reads ? words.mayDoReads : words.mayDoChooseRead,
-    off: undefined,
-  }[posture];
+  const own = allowsReads(tools);
+  let line: string | undefined = tools.some((tool) => tool.paid === true)
+    ? {
+        ask: own ? words.mayDoChoosePaid : words.mayDoChangesPaid,
+        read: words.mayDoChooseReadPaid,
+        off: undefined,
+      }[posture]
+    : {
+        ask: own ? words.mayDoChoose : words.mayDoChanges,
+        read: reads ? words.mayDoReads : words.mayDoChooseRead,
+        off: undefined,
+      }[posture];
   if (surface === "block") {
     line = words.mayDoBlock(app.name);
   } else if (surface === "preview") {

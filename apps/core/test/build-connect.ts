@@ -33,8 +33,10 @@ export const connectBundle = path.join(testRun, "connect");
  * (declared-event-triggers.test.ts); two apps that sign in with a login,
  * one of them on a host set per connection (login-apps.test.ts); an
  * app that signs in with an API key on a host set per connection
- * (server-address-apps.test.ts); and one serving its vendor's MCP server
- * that signs in with Grasp's own app there (connections.test.ts).
+ * (server-address-apps.test.ts); one serving its vendor's MCP server
+ * that signs in with Grasp's own app there (connections.test.ts); and one
+ * serving its vendor's whose every tool costs money
+ * (agent-connections.test.ts).
  */
 export const testConnectorEntries = (): string[] => [
   ...connectorEntries(),
@@ -45,6 +47,7 @@ export const testConnectorEntries = (): string[] => [
   path.join(connect, "test/fixtures/sample-login-connector.ts"),
   path.join(connect, "test/fixtures/sample-login-host-connector.ts"),
   path.join(connect, "test/fixtures/sample-host-connector.ts"),
+  path.join(connect, "test/fixtures/sample-mcp-paid-connector.ts"),
   path.join(connect, "test/fixtures/sample-mcp-grasp-connector.ts"),
 ];
 

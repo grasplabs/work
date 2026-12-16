@@ -343,6 +343,26 @@ const visitsOf = (
   return webAddressesIn(input).filter((address) => !typed.has(address));
 };
 
+/**
+ * Whether the call is an agent's of a paid tool (`McpTool.paid`), which
+ * spends the company's money: it runs only once its person confirmed it.
+ * An App's or a workflow run's call of one isn't held: its admin approved
+ * the binding it comes through.
+ */
+const agentSpends = ({ authority }: CapabilityClaims, tool: McpTool): boolean =>
+  tool.paid === true && authority.subject.type === "agent";
+
+/**
+ * Whether a call of `tool` waits for its person though it only reads: one
+ * that visits addresses they didn't type (`visitsOf`), and an agent's every
+ * call of a paid tool (`agentSpends`).
+ */
+const asksFirst = (
+  claims: CapabilityClaims,
+  tool: McpTool,
+  visits: readonly string[]
+): boolean => visits.length > 0 || agentSpends(claims, tool);
+
 /** Whether the call is made on its person's own Home (core's home-calls.ts). */
 const onHome = ({ origin }: CapabilityClaims): boolean =>
   origin.context.type === "home";
@@ -350,7 +370,7 @@ const onHome = ({ origin }: CapabilityClaims): boolean =>
 /**
  * Whether a side effect waits for its person. One a person is there for
  * (`interactive`) waits for them to confirm it on a view of the exact
- * input (R7), a read that visits a web address too (`visitsOf`). A
+ * input (R7), a read that asks first too (`asksFirst`). A
  * workflow run's side effects come from reviewed code or pass a decision,
  * and run. The held action a person just confirmed (`held`) runs, and so
  * does what they pressed on their own Home (`onHome`): core signs a side
@@ -590,15 +610,27 @@ const requireRecoverable = (
  * Refuses a tool that isn't a read for work that may only read
  * (`readOnly`), before it is held or run: a read can't turn into a change
  * further on, whatever the code that called it asks. A read it holds only
- * because it would visit a web address (`visitsOf`) is still a read, and
- * waits for its person.
+ * because it asks first (`asksFirst`) is still a read, and waits for its
+ * person. An agent's call of a paid tool (`agentSpends`) that is neither
+ * the held action its person confirmed (`held`) nor will wait for them
+ * (`mustHold`) is refused (`connect.tool_paid`), whatever core signed: it
+ * would be paid for with nobody asked. So is every one from the person's
+ * Home, looked up or pressed, as Home says nowhere what a press costs.
  */
 const requireAllowedEffect = (
-  { readOnly }: CapabilityClaims,
-  tool: McpTool
+  claims: CapabilityClaims,
+  tool: McpTool,
+  held: HeldAction | undefined
 ): void => {
-  if (readOnly && !tool.readOnly) {
+  if (claims.readOnly && !tool.readOnly) {
     throw connectErrors.create("connect.read_only");
+  }
+  if (
+    agentSpends(claims, tool) &&
+    held === undefined &&
+    !mustHold(claims, held)
+  ) {
+    throw connectErrors.create("connect.tool_paid");
   }
 };
 
@@ -1125,9 +1157,9 @@ const carryOutCall = async (
   const mailbox = mailboxOfCall(claims, connection, tool, input);
   progress.mailbox = mailbox;
   const visits = visitsOf(claims, connection, tool, input, call.typedAddresses);
-  const sideEffect = hasSideEffect(tool, visits.length > 0);
+  const sideEffect = hasSideEffect(tool, asksFirst(claims, tool, visits));
   progress.sideEffect = sideEffect;
-  requireAllowedEffect(claims, tool);
+  requireAllowedEffect(claims, tool, held);
   checkResourceScope(resource, tool, input);
   requirePointedMailbox(claims, mailbox);
   const files = await requireFiles(takesFiles, input, call.attachments);
@@ -1249,8 +1281,8 @@ export const endTakenUnknown = async (
 /**
  * Carries out one call whose capability is verified: `claims` say exactly
  * this connection, resource, action and idempotency key, for this subject
- * and person. A side effect a person is there for (a read that visits a
- * web address too, `visitsOf`) is held for the person instead
+ * and person. A side effect a person is there for (a read that asks
+ * first too, `asksFirst`) is held for the person instead
  * (`pending`), unless it is the held action `held` they just confirmed.
  * Throws a `connect.*` error when it refuses the call or the call fails;
  * `progress` says how far it got.

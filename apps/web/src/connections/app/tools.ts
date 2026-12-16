@@ -571,20 +571,24 @@ export const groupTools = (
   return loose.length > 0 ? [...ordered, counted(null, loose)] : ordered;
 };
 
+/** Whether a tool asks in chat before each use where it may be used: one that changes something, or costs money. */
+export const asksFirst = (tool: AppTool): boolean =>
+  tool.kind !== "read" || tool.paid === true;
+
 /**
- * The choices a tool may take: the host's, else any for a tool that only reads; a tool that changes
- * something may never run without asking.
+ * The choices a tool may take: the host's, else any for a tool that runs on its own; one that asks
+ * first (`asksFirst`) may never run without asking.
  */
 export const choicesFor = (tool: AppTool): readonly AppToolChoice[] =>
   tool.choices ??
-  (tool.kind === "read" ? ["never", "read", "write"] : ["never", "write"]);
+  (asksFirst(tool) ? ["never", "write"] : ["never", "read", "write"]);
 
-/** What a group's tools may do, as one of its presets: off, reads only, or reads and asked changes. */
+/** What a group's tools may do, as one of its presets: off, reads only, or reads and what asks first. */
 export type ToolPreset = "off" | "read" | "all";
 
 /**
- * What a tool may do under a preset: off, reads only, or reads and asked changes; Never where the
- * preset's choice isn't one the tool may take (`choicesFor`).
+ * What a tool may do under a preset: off, reads only (those that run on their own), or reads and
+ * what asks first; Never where the preset's choice isn't one the tool may take (`choicesFor`).
  */
 export const choiceUnder = (
   preset: ToolPreset,
@@ -594,7 +598,7 @@ export const choiceUnder = (
     return "never";
   }
   let wanted: AppToolChoice = "never";
-  if (tool.kind === "read") {
+  if (!asksFirst(tool)) {
     wanted = "read";
   } else if (preset === "all") {
     wanted = "write";
@@ -602,14 +606,20 @@ export const choiceUnder = (
   return choicesFor(tool).includes(wanted) ? wanted : "never";
 };
 
-/** Whether a tool may be used in chats as it stands: allowed, and as a Read only where it reads. */
-export const isAllowed = (tool: AppTool) =>
-  tool.unavailable === undefined &&
-  (tool.choice === "write" || (tool.choice === "read" && tool.kind === "read"));
+/**
+ * Whether a tool's choice is one it can't take now (`choicesFor`): kept from before it changed, such
+ * as a Read of a tool that costs money now. It is off until someone chooses again.
+ */
+export const isStale = (tool: AppTool) =>
+  tool.unavailable === undefined && !choicesFor(tool).includes(tool.choice);
 
-/** Whether any tool that reads may be used as it stands. */
+/** Whether a tool may be used in chats as it stands: allowed, by a choice it can take now. */
+export const isAllowed = (tool: AppTool) =>
+  tool.unavailable === undefined && tool.choice !== "never" && !isStale(tool);
+
+/** Whether any tool that runs on its own may be used as it stands. */
 export const allowsReads = (tools: readonly AppTool[]) =>
-  tools.some((tool) => tool.kind === "read" && isAllowed(tool));
+  tools.some((tool) => !asksFirst(tool) && isAllowed(tool));
 
 /** A description's verbs in the third person ("Lists"), as a name says them ("List"). */
 const IMPERATIVE = new Map([

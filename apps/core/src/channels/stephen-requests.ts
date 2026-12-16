@@ -101,6 +101,7 @@ const missingWhy: Readonly<Record<string, MissingReason>> = {
   "connect.tool_blocked": "actionOff",
   "connect.tool_off": "actionOff",
   "connect.tool_not_read_only": "actionOff",
+  "connect.tool_paid": "actionOff",
   "connect.mailbox_not_pointed": "actionOff",
   "connect.never": "noAction",
   "connect.connection_not_found": "appOff",

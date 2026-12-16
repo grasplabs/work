@@ -26,13 +26,15 @@ const resourceFieldPattern = /^[A-Za-z_]\w*$/u;
  * Whether a call of `tool`, as connect takes it to be (above), is handled
  * as a side effect: anything not declared read-only may change something.
  * So is a chat agent's read that visits a web address the person didn't
- * type (`visits`, call.ts `visitsOf`): whoever the address names gets what
- * it sends, so the person it acts for decides, whatever the chat read.
- * Connect makes its key as it holds it, and keeps its answer like any
- * side effect's (call.ts).
+ * type (call.ts `visitsOf`): whoever the address names gets what it sends,
+ * so the person it acts for decides, whatever the chat read. And so is its
+ * call of a paid tool, which spends the company's money, however little it
+ * changes. `asks` says a read is either (call.ts `asksFirst`). Connect
+ * makes its key as it holds it, and keeps its answer like any side
+ * effect's (call.ts), so a repeat of one confirmed isn't paid for twice.
  */
-export const hasSideEffect = (tool: McpTool, visits: boolean): boolean =>
-  !tool.readOnly || visits;
+export const hasSideEffect = (tool: McpTool, asks: boolean): boolean =>
+  !tool.readOnly || asks;
 
 /**
  * Keeps a call for one resource on that resource. The capability names the

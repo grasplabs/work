@@ -4,7 +4,8 @@
 // or many's, made the way the surface makes it.
 //
 //   choose    a connection's own choices (`AppPageProps.onToolsChange`): a tool is on while its
-//             choice isn't Never; turned on, it reads where it only reads and asks where it changes
+//             choice isn't Never; turned on, it reads where it only reads and asks where it
+//             changes something or costs money
 //   block     the admin's company-wide list (`AppPageProps.onBlock`): a tool is on while it isn't
 //             blocked; every tool a press changes goes to the host in one change
 //   preview   nothing is chosen yet (not connected): the tools are what the app can do, no more
@@ -31,6 +32,7 @@ import { useRef, useState } from "react";
 import type { AppTool, AppToolChoice } from "./model.ts";
 import { underChoice } from "./parts.tsx";
 import {
+  asksFirst,
   choiceUnder,
   groupKeyOf,
   groupTools,
@@ -43,7 +45,7 @@ import type { ToolGroup, ToolGroupNamer } from "./tools.ts";
 /** Which of the three ways the section works in. */
 export type Surface = "choose" | "block" | "preview";
 
-/** What a service, or the whole app, allows: its reads and asked changes, its reads alone, or nothing. */
+/** What a service, or the whole app, allows: its reads and what asks first, its reads alone, or nothing. */
 export type Posture = "ask" | "read" | "off";
 
 /** One service: a group of tools, its icon, and its tools that read and that change. */
@@ -150,8 +152,8 @@ export interface Standing {
 }
 
 /**
- * How tools stand, counting those that can be set: off while none is on; reads and asked changes
- * while any change is on; else reads only. What that posture allows but is off is the exception.
+ * How tools stand, counting those that can be set: off while none is on; reads and what asks first
+ * while any that asks first is on; else reads only. What that posture allows but is off is the exception.
  */
 export const standingOf = (
   surface: Surface,
@@ -162,18 +164,18 @@ export const standingOf = (
   if (on.length === 0) {
     return { posture: "off", except: [] };
   }
-  const asks = on.some((tool) => tool.kind !== "read");
+  const asks = on.some(asksFirst);
   return {
     posture: asks ? "ask" : "read",
     except: settable.filter(
-      (tool) => !isOn(surface, tool) && (asks || tool.kind === "read")
+      (tool) => !isOn(surface, tool) && (asks || !asksFirst(tool))
     ),
   };
 };
 
 /** Whether a posture turns a tool on. */
 const wantedUnder = (posture: Posture, tool: AppTool) =>
-  posture === "ask" || (posture === "read" && tool.kind === "read");
+  posture === "ask" || (posture === "read" && !asksFirst(tool));
 
 /** A tool's choice once turned on or off in a connection's choices. */
 const choiceFor = (tool: AppTool, on: boolean): AppToolChoice =>

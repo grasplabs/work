@@ -34,6 +34,7 @@ import {
 import type { Mail } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, connectorConnection } from "./mail-connection.ts";
+import { paidSearches, searchedFor } from "./sample-lookup.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { storeHomeSkills, storeSkill } from "./stored-skills.ts";
 import { connectDb } from "./test-env.ts";
@@ -51,6 +52,8 @@ import { connectDb } from "./test-env.ts";
 //   turns up in a reply to someone else, or is written to another app.
 // - A connected app is written to because a mail or the model said so, or
 //   with something other than the card showed.
+// - A tool that costs the company money on each call runs for a lookup, or
+//   is offered to press with no word of what it costs.
 // - Home spends more on models in a day than its share: each card in a
 //   call of its own, cards nobody opened, a background refresh that goes
 //   on after it, calls side by side that each saw room left, or one that
@@ -783,6 +786,71 @@ describe("a mail card on Home", slow, () => {
       ],
       done: [true],
     });
+  });
+
+  it("looks nothing up with a tool that costs money and offers none to press, though its person set it to Write", async () => {
+    const spoke = `home-search-${crypto.randomUUID().slice(0, 8)}`;
+    await storeSkill(
+      "company",
+      spoke,
+      `---\nname: ${spoke}\ndescription: Looks up who wrote on Home.\nhome:\n  only: true\n  readTools: [search_people]\n  writeTools: [search_people, CRM_CREATE_NOTE]\n---\n\n# People on Home\n\nLook the sender up.\n`
+    );
+    const marker = `Vos-${crypto.randomUUID().slice(0, 8)}`;
+    const followUp = (tool: string, input: Record<string, string>) => ({
+      skill: spoke,
+      tool,
+      label: "Do it",
+      summary: "Does it.",
+      input,
+    });
+    await homeModel({
+      triage: (asked) => ({
+        cards: [
+          triaged("t1", {
+            consultSkills: asked.includes(`"name":"${spoke}"`) ? [spoke] : [],
+          }),
+        ],
+      }),
+      draft: () => ({
+        c1: drafted("Hi Bob,\n\nBy Thursday.\n\nSam", {
+          followUpActions: [
+            followUp("search_people", { query: marker }),
+            followUp("CRM_CREATE_NOTE", { note: "Contract on Thursday." }),
+          ],
+        }),
+      }),
+    });
+    const person = await signedInApi(idp, "user");
+    const gmail = await ownGmail(person);
+    await appConnection(
+      [],
+      [
+        {
+          name: "CRM_CREATE_NOTE",
+          read: false,
+          inputSchema: textFields("note"),
+        },
+      ],
+      { name: "crm", owner: person.userId }
+    );
+    const connectionId = await paidSearches(person, "personal");
+    await person.api.connections.setToolChoices({
+      connectionId,
+      choices: [{ tool: "search_people", choice: "write" }],
+    });
+    await gmail.receive({
+      ...contract,
+      from: `${marker} <bob@customer.test>`,
+    });
+    await person.api.home.makeBrief();
+    const [card] = await cardsOf(person);
+
+    const { followUps } = await opened(person, card?.id);
+
+    expect({
+      offered: followUps.map(({ tool }) => tool),
+      searched: await searchedFor(marker),
+    }).toStrictEqual({ offered: ["CRM_CREATE_NOTE"], searched: [] });
   });
 
   it("offers no follow-up that writes another card's figure, or one app's to another, and runs none of a draft that was made anew", async () => {

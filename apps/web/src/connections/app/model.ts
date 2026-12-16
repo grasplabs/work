@@ -25,6 +25,11 @@ export interface AppTool {
   /** What Grasp may do with it now. */
   choice: AppToolChoice;
   /**
+   * Each use of it costs the company money at the app, as the app's connector says: even one that
+   * only reads asks first (tools.ts `asksFirst`).
+   */
+  paid?: true;
+  /**
    * Its group's name, in the page's language: what it acts on, in the plural ("Contacts"), or the
    * part of a suite it belongs to, as the host names it ("Excel", "To Do"). Without it the group is
    * read from the id's part before its first dot ("users.messages.list"), else from the name

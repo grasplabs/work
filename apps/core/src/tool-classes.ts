@@ -19,9 +19,9 @@ import type {
   ConnectionOwner,
   ConnectionToolChoice,
   ConsentAsked,
+  StandingToolChoice,
   ToolClass,
   ToolClassAudience,
-  ToolChoice,
   ToolClassSetting,
 } from "@grasp-os/shared/connect";
 import type { PermissionObject, Authority } from "@grasp-os/shared/permissions";
@@ -463,9 +463,10 @@ export const checkedClassOf = (
  *
  * Blocked by an admin over it: `connect.tool_blocked`, whatever its choice.
  * Nobody chose it, or it is Never: `connect.tool_off`. Read: only a tool
- * whose class is a read now (`connect.tool_not_read_only`). Write: a
- * change, which connect holds for its person to confirm, as it reads the
- * same choice again at the call. A connector's tool only while connect
+ * whose class is a read now (`connect.tool_not_read_only`) and that isn't
+ * paid (`connect.tool_paid`). Write: a change, or a paid read, which
+ * connect holds for its person to confirm, as it reads the same choice
+ * again at the call. A connector's tool only while connect
  * offers it (`offeredClassOf`: not blocked on its connector, not one
  * Grasp never runs). A suite's tool only while the class carrying its
  * right is on for anyone (`on`): the class switches still say which
@@ -475,12 +476,15 @@ export const checkedClassOf = (
 const toolChoiceGate = (
   owner: ConnectionOwner,
   action: string,
-  choice: ToolChoice | "blocked" | undefined,
+  choice: StandingToolChoice | undefined,
   on: readonly CompanyToolClass[],
   onHome = false
 ): ClassedCall => {
   if (choice === "blocked") {
     throw connectErrors.create("connect.tool_blocked");
+  }
+  if (choice === "paid") {
+    throw connectErrors.create("connect.tool_paid");
   }
   // A choice says what the chat's agent may do. On their own Home the
   // owner reads and presses themself (home-calls.ts), so a suite's tool
@@ -515,9 +519,9 @@ const toolChoiceGate = (
 
 /** The choice stored for `action` in `choices`, if one is (an own one). */
 const choiceIn = (
-  choices: Readonly<Record<string, ToolChoice | "blocked">> | undefined,
+  choices: Readonly<Record<string, StandingToolChoice>> | undefined,
   action: string
-): ToolChoice | "blocked" | undefined =>
+): StandingToolChoice | undefined =>
   choices !== undefined && Object.hasOwn(choices, action)
     ? choices[action]
     : undefined;
@@ -529,7 +533,7 @@ const choiceIn = (
 const toolChoicesOf = async (
   env: Env,
   ids: readonly string[]
-): Promise<Record<string, Record<string, ToolChoice | "blocked">>> => {
+): Promise<Record<string, Record<string, StandingToolChoice>>> => {
   const pages: string[][] = [];
   for (let start = 0; start < ids.length; start += connectionOwnersMax) {
     pages.push(ids.slice(start, start + connectionOwnersMax));
@@ -586,7 +590,8 @@ export const withClassesOff = async (
  * Allows as Read, for `person`, every tool of the connection
  * `connectionId` that only reads and nobody chose for yet
  * (`ConnectApi.allowReadTools`, which checks who may first, and records a
- * refusal, then what is blocked and what only reads, and audits it once),
+ * refusal, then what is blocked, what only reads and what is paid, which it
+ * leaves out, and audits it once),
  * but a suite's tools whose class is off for everyone, which can't be
  * allowed (`setToolChoicesAs`). Core reads nothing of the connection's
  * tools before connect has checked who may.
@@ -722,6 +727,7 @@ const gateRefusals: ReadonlySet<string> = new Set([
   "connect.class_unknown",
   "connect.tool_off",
   "connect.tool_not_read_only",
+  "connect.tool_paid",
   "connect.tool_blocked",
 ]);
 

@@ -37,6 +37,7 @@ import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
 import { heldFor, inboxHeld, refusedOnApproval } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
+import { paidSearches, searchedFor } from "./sample-lookup.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { conversationAnswered, conversationTurn } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
@@ -1677,6 +1678,10 @@ const scraper = async (
   return web;
 };
 
+/** A step that calls `connection`'s paid search for `query`. */
+const searchingPaid = (connection: string, query: string) =>
+  asking(connection, "search_people", { query });
+
 describe("a chat's reads", setUpTime, () => {
   it("run at once through a vendor in a chat that read something only its person may read, and its changes still wait", async () => {
     const [person, admin] = await Promise.all([
@@ -1836,6 +1841,108 @@ describe("a chat's reads", setUpTime, () => {
       },
       ran: [{ tool: "WEB_READ_PAGE", arguments: { url: address } }],
       marked: false,
+    });
+  });
+
+  it("wait for the person each time where they cost the company money, through a shared connection and their own, and run as a read once they confirm", async () => {
+    const [person, admin] = await Promise.all([
+      signedInApi(idp, "user"),
+      signedInApi(idp, "admin"),
+    ]);
+    const [own, shared] = await Promise.all([
+      paidSearches(person, "personal"),
+      paidSearches(admin, "shared"),
+    ]);
+    await chooseAudience(admin.api, shared, { kind: "everyone" });
+    const marker = crypto.randomUUID();
+    const queries = {
+      unchosen: `${marker}-unchosen`,
+      own: `${marker}-own`,
+      shared: `${marker}-shared`,
+    };
+    const chat = await chatOf(
+      person.userId,
+      searchingPaid(own, queries.unchosen),
+      says("Nobody allowed it."),
+      searchingPaid(own, queries.own),
+      says("Found one."),
+      searchingPaid(shared, queries.shared),
+      says("Found another.")
+    );
+    const choose = async (
+      by: typeof person,
+      connectionId: string,
+      choice: "read" | "write"
+    ) =>
+      await outcome(
+        by.api.connections.setToolChoices({
+          connectionId,
+          choices: [{ tool: "search_people", choice }],
+        })
+      );
+    const refused = {
+      asked: await chat
+        .ask("Find a controller.")
+        .then(({ outcome: end }) => end),
+      ownRead: await choose(person, own, "read"),
+      sharedRead: await choose(admin, shared, "read"),
+      ownWrite: await choose(person, own, "write"),
+      sharedWrite: await choose(admin, shared, "write"),
+    };
+    const held: unknown[] = [];
+    const confirming = async (text: string) =>
+      await askHolding(
+        person,
+        chat,
+        chat.ask(text),
+        async ({ held: [one] }) => {
+          held.push({
+            paid: one?.paid,
+            visits: one?.visits,
+            searched: await searchedFor(marker),
+          });
+          await person.api.chats.decide(chat.chat.id, [
+            {
+              id: one?.id ?? "",
+              decision: "approve",
+              inputHash: one?.inputHash ?? "",
+            },
+          ]);
+        }
+      );
+    await confirming("Look in my own account.");
+    await confirming("Look in the company's.");
+    const [unchosen] = await texts(chat.stub, chat.chat.id);
+
+    expect({
+      refused,
+      unchosen: returnedBy(unchosen),
+      held,
+      told: decidedNotes(chat.provider)
+        .filter((note, index, all) => all.indexOf(note) === index)
+        .map((note) => readResult(note).held),
+      searched: await searchedFor(marker),
+    }).toStrictEqual({
+      refused: {
+        asked: "answered",
+        ownRead: "connection.tool_paid",
+        sharedRead: "connection.tool_paid",
+        ownWrite: "ok",
+        sharedWrite: "ok",
+      },
+      unchosen: connectErrors.create("connect.tool_off").message,
+      held: [
+        { paid: true, visits: undefined, searched: [] },
+        { paid: true, visits: undefined, searched: [queries.own] },
+      ],
+      told: [own, shared].map(() => [
+        {
+          id: someId,
+          action: "search_people",
+          output: "person-1",
+        },
+      ]),
+      searched: [queries.own, queries.shared],
     });
   });
 

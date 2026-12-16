@@ -37,6 +37,7 @@ import { appConnection } from "./mail-connection.ts";
 import type { ToolServer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
+import { paidSearches } from "./sample-lookup.ts";
 import { routed, signedInApi, unique } from "./sign-in.ts";
 import {
   conversationAnswered,
@@ -260,6 +261,46 @@ describe("a chat app's writes", setUpTime, () => {
     expect({ results, held }).toStrictEqual({
       results: [returned(agentErrors.create("agent.write_untraced").message)],
       held: [],
+    });
+  });
+
+  it("hold a read that costs the company money only on what the person gave, as they hold a change", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const connectionId = await paidSearches(admin, "shared");
+    await chooseAudience(admin.api, connectionId, { kind: "everyone" });
+    await admin.api.connections.setToolChoices({
+      connectionId,
+      choices: [{ tool: "search_people", choice: "write" }],
+    });
+    const searching = (query: string) =>
+      codeStep(
+        `try {
+          const { pending } = await tools.connectionsCall({ connection: ${JSON.stringify(connectionId)}, action: "search_people", input: { query: ${JSON.stringify(query)} } });
+          return pending === null ? "not held" : "held";
+        } catch (error) {
+          return error.message;
+        }`
+      );
+    const set = await setUp(
+      "teams",
+      searching("candidate-4471"),
+      says("I couldn't."),
+      searching("candidate-2048"),
+      says("You said no.")
+    );
+
+    const madeUp = await outcomeOf(set, "Look the new candidate up.");
+    const given = await outcomeOf(set, "Look candidate-2048 up.");
+
+    expect({
+      madeUp: { results: madeUp.returned, held: madeUp.held },
+      given: given.held,
+    }).toStrictEqual({
+      madeUp: {
+        results: [returned(agentErrors.create("agent.write_untraced").message)],
+        held: [],
+      },
+      given: ['{"query":"candidate-2048"}'],
     });
   });
 

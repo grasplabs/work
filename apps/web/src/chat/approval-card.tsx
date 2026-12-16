@@ -11,7 +11,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { Status, WarningLine } from "./approval-parts.tsx";
+import { PaidLine, Status, WarningLine } from "./approval-parts.tsx";
 import type { CallDecision, CardCall } from "./approval-parts.tsx";
 import { CallBody, copyOf } from "./call-body.tsx";
 import { CallFoot } from "./call-foot.tsx";
@@ -45,6 +45,10 @@ const styles = stylex.create({
     paddingInline: space["4"],
     paddingBlock: space["3"],
   },
+  // That it costs money, right under the closed line, and over the body once
+  // it is open, which has its own space above it.
+  costs: { paddingInline: space["4"], paddingBlockEnd: space["3"] },
+  costsOpen: { paddingBlockStart: space["3"], paddingBlockEnd: 0 },
   // What it opens on, laid out by its own width.
   body: {
     display: "grid",
@@ -172,6 +176,14 @@ const HeldLine = ({ call, id }: { call: CardCall; id: string }) =>
     </Text>
   );
 
+/** A waiting call that costs the company money says so whether its card is open or not. */
+const Costs = ({ call, open }: { call: CardCall; open: boolean }) =>
+  isWaiting(call) && call.paid === true ? (
+    <div {...stylex.props(styles.costs, open && styles.costsOpen)}>
+      <PaidLine />
+    </div>
+  ) : null;
+
 /** A failure remains visible even if the request has gone. */
 const Said = ({
   call,
@@ -298,6 +310,7 @@ const Call = ({
             open={open}
             opens={opens}
           />
+          <Costs call={call} open={open} />
           <Said call={call} onDismiss={onDismiss} pausedBy={pausedBy} />
           {opens ? (
             <CollapsibleContent>

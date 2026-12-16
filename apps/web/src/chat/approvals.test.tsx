@@ -780,6 +780,23 @@ const contentShown = (): boolean[] => [
   pageText().includes("Invoice sent"),
 ];
 
+/** Each call's card, in order: whether it says in sight that the call costs the company money, and whether it can be approved from it as it stands. */
+const costsSaid = (): { costs: boolean; approvable: boolean }[] =>
+  [...document.querySelectorAll("[data-slot=chat-card]")].map((card) => ({
+    costs: [...card.querySelectorAll("p")].some(
+      (line) =>
+        line.textContent === "This costs your company money." &&
+        line.closest("[hidden]") === null
+    ),
+    approvable: visibleButtons().some(
+      (each) =>
+        card.contains(each) &&
+        /^(?:Approve|Create issue|Send): /u.test(
+          each.getAttribute("aria-label") ?? ""
+        )
+    ),
+  }));
+
 describe("a step's held calls", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -1410,6 +1427,60 @@ describe("a step's held calls", () => {
     expect(
       pageText().split("This chat has read private information").length - 1
     ).toBe(1);
+  });
+
+  it("say of a paid call alone that it costs the company money, closed as it comes and open to approve, and no more once it is answered", async () => {
+    await shown([{ ...email, paid: true }]);
+    const closed = costsSaid();
+    await openCards();
+    const open = costsSaid();
+    await press("Send: Send an email");
+
+    expect({ closed, open, answered: costsSaid() }).toStrictEqual({
+      closed: [{ costs: true, approvable: false }],
+      open: [{ costs: true, approvable: true }],
+      answered: [{ costs: false, approvable: false }],
+    });
+  });
+
+  it("say of each paid call among several that it costs the company money, whether it reads or changes something, closed and open, and of no other", async () => {
+    const search = action({
+      id: "pending-9",
+      connectionName: "Sample people",
+      action: "matches.list",
+      input: JSON.stringify({ query: "controllers in Utrecht" }),
+      inputHash: "e".repeat(64),
+      paid: true,
+    });
+    const page = await shown([issue, search, { ...email, paid: true }], {
+      answer: async (decisions) => {
+        await Promise.resolve();
+        page.stand(search.id, "done");
+        return decisions.map(({ id }) => ({ id, outcome: "decided" }));
+      },
+    });
+    const closed = costsSaid();
+    await openCards();
+    const open = costsSaid();
+    await press("Approve: Matches list");
+
+    expect({ closed, open, oneAnswered: costsSaid() }).toStrictEqual({
+      closed: [
+        { costs: false, approvable: false },
+        { costs: true, approvable: false },
+        { costs: true, approvable: false },
+      ],
+      open: [
+        { costs: false, approvable: true },
+        { costs: true, approvable: true },
+        { costs: true, approvable: true },
+      ],
+      oneAnswered: [
+        { costs: false, approvable: true },
+        { costs: false, approvable: false },
+        { costs: true, approvable: true },
+      ],
+    });
   });
 
   it("say that where a call came from couldn't be checked, never that the chat read private information", async () => {

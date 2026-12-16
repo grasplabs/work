@@ -280,6 +280,35 @@ describe("an event's definition", () => {
     expect(changes.map(refusalOf)).toStrictEqual(changes.map(() => refusal));
   });
 
+  it("refuses, in the manifest connect decides by, an event or a sync carried by a paid action, as a poll has nobody to ask", () => {
+    const { manifest } = boards({
+      "item.added": itemEvent("items.list", onBoard),
+    });
+    const refusalOf = (paid: Record<string, boolean>, sync?: true) =>
+      connectorManifestSchema
+        .safeParse({
+          ...manifest,
+          actions: {
+            ...manifest.actions,
+            "items.list": { ...manifest.actions["items.list"], ...paid },
+          },
+          events: {
+            "item.added": {
+              ...manifest.events?.["item.added"],
+              ...(sync === undefined ? {} : { sync }),
+            },
+          },
+        })
+        .error?.issues.map(({ message: text }) => text);
+    const refusal =
+      "No event or sync is carried by a paid action: each call of one is asked for first, and a poll has nobody to ask";
+    expect({
+      free: refusalOf({}),
+      event: refusalOf({ paid: true }),
+      sync: refusalOf({ paid: true }, true)?.includes(refusal),
+    }).toStrictEqual({ free: undefined, event: [refusal], sync: true });
+  });
+
   it("refuses, in the manifest connect decides by, an event whose arguments or payload aren't closed, as its definition is refused", () => {
     // The SDK's own manifests parse: the fixture's, and one with no events.
     const { events: _none, ...withoutEvents } = deals.manifest;

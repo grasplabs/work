@@ -96,6 +96,7 @@ A connector of the release says how the catalog shows it with `catalog`: its `gr
 - `returns`: what it answers, an object. The answer is checked against it before anyone sees it: one that doesn't fit fails the call, and its caller gets the failure, never the answer.
 - `readOnly`: `true` for a tool that only reads, `false` for one that changes something at the vendor.
 - `reach`: whom it reaches, as far as any call of it can: `own` (only the person it acts for), `company` (what the company keeps together), `others` (anything that reaches other people, such as sending them something) or `conversations` (what other people said where the person was, such as a chat or a meeting's transcript). With `readOnly`, it decides the tool's class, which an admin allows or not.
+- `paid`: `true` for a tool whose every call costs the company money at the vendor, such as a search billed by the result. Optional. See [Paid tools](#paid-tools).
 - `routes`: the only requests it may send, as `"METHOD /path"` with `{name}` for a path parameter. A route is a path under the connector's `base`. A connector with several hosts names the host too: `"GET files.acme-billing.test/files/{file}"`. At most one route is a write (anything but GET and HEAD). The argument named after a path parameter that fills a whole segment (`/deals/{id}`) is `v.string().segment()` (exactly what connect's egress sends in such a segment), a number, or fixed values that are each one segment; the build refuses a tool whose path argument is any other text. A parameter inside literal text, such as `/items('{id}')`, is held to a looser rule by the egress, and `api` refuses a value it wouldn't send there before anything goes out.
 - `resource`: the one string argument that names the record a call acts on, such as a customer. A permission can be held to one record, and a path parameter of that name is held to the record the call's permission names.
 - `scopes`: the OAuth scopes it needs, among those its connector's `auth` asks for.
@@ -123,6 +124,43 @@ So each tool has one class, from `readOnly` and `reach`: a read of `own` or `com
 Type every value the vendor gives a shape. A free-form `v.json()` in a connector, such as a vendor's custom fields, carries a comment on the line before it saying why, and the lint refuses one without.
 
 Each call loads the connector anew, so `tools` may give a tool as a getter, `get "customers.contacts.list"() { return tool({ ... }); }`, which runs only when that tool is called, listed or described to connect. A tool that carries an event is read as the connector loads, and a tool given as a plain `tool({ ... })` value is made then too. A connector generated from a vendor's OpenAPI spec gives every tool as a getter.
+
+### Paid tools
+
+Some vendors charge for a call that only reads. Nothing in a tool's name or description says so, so the connector does: `paid: true` on the tool.
+
+```ts people.ts
+import { page, tool, v } from "@grasp-os/sdk/connector";
+
+const Person = v.object({ id: v.string(), name: v.string() });
+
+export const search = tool({
+  description: "Searches people, billed by the search",
+  readOnly: true,
+  paid: true,
+  reach: "company",
+  routes: ["GET /people"],
+  args: { query: v.string() },
+  returns: page(Person),
+  handler: async ({ query }, api) => {
+    const { items } = await api.get("/people", {
+      query: { query },
+      returns: v.object({ items: v.array(Person) }),
+    });
+    return { items, next: null };
+  },
+});
+```
+
+A paid tool keeps its class, and a paid read stays a read. But it asks first, as a change does:
+
+- The chat's agent can't run it on its own: each call is held for the person, whose card says that it costs the company money, and runs once they confirm it. Confirming one call confirms no other.
+- Where someone chooses what a tool may do, a paid read is off or asks each time, never allowed to run on its own. Allowing a connection's reads in one press leaves it out, and a new connection starts without it.
+- A read someone allowed before the tool was paid is refused at its next call, until they turn it on again to be asked each time.
+- It carries no event and no sync, as a poll runs with nobody there to ask: such a connector isn't built.
+- A person's Home doesn't use it: it looks nothing up with it and offers no follow-up that calls it. A Home skill that names one works without it.
+
+An App's or a workflow's call of a paid tool isn't held: the permission an admin granted it for that tool is what lets it spend.
 
 ## The mirror rule
 
@@ -688,6 +726,25 @@ export default defineConnector({
 });
 ```
 
+Where using the server costs the company money, `paid` says so, as `paid: true` does on a tool of the connector's own (see [Paid tools](#paid-tools)): `true` for every tool, or `{ except: [...] }` for every tool but those named, which cost nothing.
+
+```ts lookup.ts
+import { defineConnector } from "@grasp-os/sdk/connector";
+
+export default defineConnector({
+  name: "lookup",
+  title: "Lookup",
+  catalog: { group: "CRM" },
+  mcp: {
+    url: "https://mcp.lookup.example/mcp",
+    registration: "dcr",
+    paid: { except: ["list_searches"] },
+  },
+});
+```
+
+Only the tools that cost nothing are named, so a tool the vendor adds or renames later asks first until a release of the connector says it is free.
+
 `network: "company"` says the server sits inside the company's own network: Grasp reaches it through the deployment's company network at the URL's origin alone, never over the internet, and its connections are shared ones only. Such a server may take plain `http`, and takes a key in a header (`registration: { header }`), as its sign-in can't be learned from outside. Only a connector made from a server's URL in Connectors takes it.
 
 Before adding one to Grasp's release, check what the server says of itself, in Grasp's repository, from its root:
@@ -821,7 +878,7 @@ An event is what a workflow can start on, such as a deal won or a contact added.
 `event` declares one event:
 
 - `description`: what happened, in a short English sentence, such as "A deal is won", of at most 2000 characters. A builder picks the event by it when they add a trigger, and the trigger keeps it as it was then, so its row and an admin's request show those words.
-- `action`: one of the connector's own read-only tools, which carries the event. Only a workflow's trigger whose permission allows that tool hears the event, as it could read what the event says with it. A poll sends only that tool's requests, and the connection's credential goes where that tool's calls get it. An event carried by a write, or by a tool the connector doesn't have, isn't built. A trigger keeps the tool its event had when it was made: a release that gives the event another tool, or drops the event, leaves that trigger hearing nothing, and its row says it no longer listens until someone adds it again.
+- `action`: one of the connector's own read-only tools, which carries the event. Only a workflow's trigger whose permission allows that tool hears the event, as it could read what the event says with it. A poll sends only that tool's requests, and the connection's credential goes where that tool's calls get it. An event carried by a write, by a [paid tool](#paid-tools), or by a tool the connector doesn't have, isn't built. A trigger keeps the tool its event had when it was made: a release that gives the event another tool, or drops the event, leaves that trigger hearing nothing, and its row says it no longer listens until someone adds it again.
 - `args`: its arguments, in `v`'s words, as a strict object, such as a filter. Optional. When the tool has a `resource`, the event requires it too, as a string argument, so a permission held to one customer holds every poll of the event to it. A poll is sent that resource only: any other argument must be optional, and an event that requires one isn't built.
 - `payload`: what each occurrence says, a strict object that spells out every field: no free-form `v.json()`. Keep it small: enough to tell what happened and name the record, which a run reads in full with the tools. An occurrence's data is at most 16 KiB of JSON.
 - `poll`: one poll, as `({ cursor, args }, api)`. It answers `{ events, cursor, hasMore }`, and `truncated: true` when it goes on from later than its cursor, skipping what happened in between (the vendor no longer has it).
@@ -960,7 +1017,7 @@ A sync keeps the records of one kind in step with the vendor's, such as a custom
 `sync` declares one sync:
 
 - `description`: what it keeps, for whoever reads the connector's manifest, in at most 2000 characters.
-- `action`: one of the connector's own read-only tools, which carries the sync, as an event's does: its permission is the sync's, a read sends that tool's requests, and the connection's credential goes where that tool's calls get it. A sync carried by a write, or by a tool the connector doesn't have, isn't built.
+- `action`: one of the connector's own read-only tools, which carries the sync, as an event's does: its permission is the sync's, a read sends that tool's requests, and the connection's credential goes where that tool's calls get it. A sync carried by a write, by a [paid tool](#paid-tools), or by a tool the connector doesn't have, isn't built.
 - `routes`: reads of its own besides the tool's, such as a change feed the tool doesn't read, as `"GET /path"`: GETs and HEADs only, on the connector's hosts, never one that delivers to people. Where the tool has a `resource`, each names it as its only path parameter (`{customer}`), and connect's egress holds that parameter to the sync's place, as it holds the tool's own routes. Where the tool has routes and none of them names its resource in the path, because the vendor takes it elsewhere (Google Drive takes a shared drive in the query: `?driveId=...`), the egress can't hold the tool to it, and the tool's code does. The sync's routes then need not name it either, name no other path parameter, and a route that leaves it out stays on the hosts the tool's own routes are on. On such a route the egress ties nothing to the place or to the tool's paths: only the sync's code holds each request to its place, and the manifest, which lists the route, is what whoever reviews or approves the connector relies on. Where the tool has no `resource`, they name no parameter, and nothing ties them to what the tool reads: they are any reads on the connector's hosts, which its manifest shows whoever reviews or approves the connector, so declare only what the sync reads. The one exception reads under one of the tool's `GET` routes: its path is that route's, letter for letter, and then fixed segments alone, on the same host, such as `GET /files/{file}/permissions` under the tool's `GET /files/{file}`. The egress lets `{file}` through there as it does on the tool's route, so the sync reaches by it only fixed parts of what the tool reaches. A read sends the tool's routes and these, and nothing else. A route that writes, or that names another parameter than the place's (or, without a place, any parameter beyond such a route under the tool's), isn't built.
 - `place`: which of the tool's resources it reads, such as a customer, as `v.string()`. Declared exactly when the tool has a `resource`, and never otherwise, so a permission held to one customer holds every page to it. A read gets it as `args.place`. A sync takes no other argument: it reads all of its place.
 - `record`: what each record is, a strict object that spells out every field, with the vendor's own ID as its required string `id`. A record is at most 16 KiB of JSON, and its `id` at most 1,024 characters.

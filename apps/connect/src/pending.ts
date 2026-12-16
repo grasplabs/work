@@ -1,3 +1,4 @@
+import { isPaid } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditDetailValue, AuditEntry } from "@grasp-os/shared/audit";
@@ -75,6 +76,7 @@ import { providerName } from "./catalog.ts";
 import type { Connection } from "./connections.ts";
 import { manifestFor, manifestsFor } from "./connector-lookup.ts";
 import type { Manifests } from "./connector-lookup.ts";
+import { isPaidConnectorTool } from "./connector-providers.ts";
 import {
   connections,
   erasedPeople,
@@ -107,7 +109,8 @@ import type { Kept } from "./idempotency.ts";
 //
 // A read that would visit web addresses its person didn't type (call.ts
 // `visitsOf`) is a side effect too, held with those addresses, which its
-// card names (`visits`). A workflow run's side effect is never held: its
+// card names (`visits`), and so is a chat's call of a paid tool, whose card
+// says it costs money (`paid`). A workflow run's side effect is never held: its
 // code was reviewed, or it passes a decision.
 //
 // A held action is taken once: confirming and declining each delete its
@@ -239,6 +242,30 @@ export const heldFilesOf = async (
       : undefined;
   const entries = attachmentsSchema.safeParse(named ?? []);
   return entries.success ? entries.data : "unreadable";
+};
+
+/**
+ * Whether the tool `action` is a paid one, as its connector declares now
+ * (runtime's `isPaid`), so its card says the call costs money: a native
+ * connector's, or a built-in's on its vendor's MCP server. Read from the
+ * manifest, not kept with the held call: what it costs is the connector's
+ * to say, and the call is held either way.
+ */
+const paidBy = async (
+  manifests: Manifests,
+  action: string,
+  connection: ShownConnection
+): Promise<true | undefined> => {
+  if (connection === null) {
+    return undefined;
+  }
+  if (connection.serverKind === "connector") {
+    return isPaidConnectorTool(connection.server, action) ? true : undefined;
+  }
+  const manifest = await manifests(connection.server);
+  return manifest?.provider === connection.provider && isPaid(manifest, action)
+    ? true
+    : undefined;
 };
 
 /** How a native connector's tool describes its calls, as its manifest says. */
@@ -496,10 +523,11 @@ const summaryOf = async (
   }
 ): Promise<PendingAction> => {
   const call = callOf(row);
-  const [description, attachments, connectionName] = await Promise.all([
+  const [description, attachments, connectionName, paid] = await Promise.all([
     descriptionOf(manifests, call, connection),
     heldFilesOf(manifests, call, connection),
     nameOf(env, connection),
+    paidBy(manifests, row.action, connection),
   ]);
   const visits = visitsOf(row);
   return {
@@ -510,6 +538,7 @@ const summaryOf = async (
     context: heldContextSchema.parse(JSON.parse(row.context)),
     permissionId: row.permissionId,
     ...(visits.length === 0 ? {} : { visits }),
+    ...(paid ? { paid } : {}),
     connectionId: row.connectionId,
     connectionName,
     resource: row.resource,

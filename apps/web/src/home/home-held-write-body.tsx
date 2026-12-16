@@ -467,6 +467,9 @@ const HeldWarnings = ({
       {action.visits === undefined ? null : (
         <Text size="sm">{t`It would visit ${hosts}.`}</Text>
       )}
+      {action.paid === true ? (
+        <Text size="sm">{t`This costs your company money.`}</Text>
+      ) : null}
     </>
   );
 };

@@ -1,4 +1,4 @@
-import { classByRules, isNeverTool } from "@grasp-os/runtime/connector";
+import { classByRules, isNeverTool, isPaid } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import {
@@ -25,6 +25,7 @@ import type {
   ConnectionToolChoices,
   ConnectorTools,
   ConnectorToolView,
+  StandingToolChoice,
   ToolChoice,
   ToolClass,
   ToolListState,
@@ -42,7 +43,9 @@ import { releaseManifests, suiteRecord } from "./bundled-connectors.ts";
 import { liveClientManifest } from "./client-connectors.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
-import { manifestFor } from "./connector-lookup.ts";
+import { manifestFor, manifestsFor } from "./connector-lookup.ts";
+import type { Manifests } from "./connector-lookup.ts";
+import { isPaidConnectorTool } from "./connector-providers.ts";
 import {
   clientConnectors,
   connections,
@@ -149,6 +152,51 @@ import type { McpTool } from "./mcp.ts";
 // write of choices made with one version's tools is refused once the
 // connector's revision moved on from the one read with them (`toolsAsRead`):
 // another version, or none, made live since, even one live again.
+//
+// A paid tool spends the company's money on each call, as its connector
+// declares (`paid` on the tool, or the server's `mcp.paid`: runtime's
+// `isPaid`), and asks first every time, though it may only read. The ways
+// one can run with nobody asked:
+//
+// - Set to Read: refused, for it alone or with others
+//   (`connection.tool_paid`, `choiceRefusal`). It is Never, or Write, which
+//   leaves it a read and holds each call (`asChosen`, call.ts
+//   `asksFirst`), on a person's own connection too.
+// - One press of "Allow the tools that only read": leaves it out
+//   (`allowReadTools`).
+// - The Reads a new connection starts with: leave it out
+//   (`readsOfClasses`).
+// - A Read from before its connector declared it paid: kept as stored, and
+//   refused at the next call, by core before it signs (`toolChoicesFor`
+//   answers `paid`) and here at every call (`asChosen`,
+//   `connect.tool_paid`), never run and never turned into a Write.
+// - A Read written as the version that declares it paid goes live: the
+//   write's guard refuses it once the connector moved on (`toolsAsRead`,
+//   `readsAllowedAtFirst`); and should one be stored, the call's check is
+//   against the version live then.
+// - A tool its vendor renames, or adds: paid. A connector on its vendor's
+//   server never names its paid tools, only those that cost nothing
+//   (`mcp.paid`, `true` or `except`), so a name it doesn't know asks first
+//   until a release says it is free. A free tool the vendor starts to bill
+//   for stays free until a release drops its name: the connector's word.
+// - An event or a sync, which polls with nobody there: no manifest is
+//   accepted whose event is carried by a paid tool (manifest.ts).
+// - The person's own Home, where nothing is held and no word says what a
+//   press costs: refused, for a lookup and for what they press alike
+//   (call.ts `requireAllowedEffect`), whether the tool is set to Write or,
+//   a suite's or another native app's, nobody chose for it (which runs a
+//   tool there, `requireChosen`). Core offers none there either
+//   (`ConnectionOwner.paidTools`, home-calls.ts).
+// - An agent's call core signed as a workflow run's, which no person is
+//   there for and so nothing holds: refused (call.ts
+//   `requireAllowedEffect`), as any of an agent's is that isn't held or
+//   the held one its person confirmed.
+// - A server added by its URL: declares nothing, so none of its tools is
+//   paid, and no admin can mark one. Should a release later serve that same
+//   server as a built-in that declares its tools paid, a connection made by
+//   the URL stays one of the connector without the declaration, until its
+//   people connect through the built-in.
+// - Apps and workflows: not held, as their calls go by their grants.
 
 /**
  * The stored choices of `ids`' tools, by connection, then tool, each as
@@ -261,14 +309,46 @@ const blocksOf = (
     : `native:${connection.provider}`;
 
 /**
+ * `choices` of `connection`'s tools with `paid` in place of each Read of
+ * one its connector declares paid now (`isPaid`): chosen before it was.
+ * Only a connection with a Read has its manifest looked up.
+ */
+const withoutPaidReads = async (
+  manifests: Manifests,
+  connection: Pick<Connection, "serverKind" | "server">,
+  choices: Record<string, ToolChoice>
+): Promise<Record<string, ToolChoice | "paid">> => {
+  const entries = Object.entries(choices);
+  if (!entries.some(([, choice]) => choice === "read")) {
+    return choices;
+  }
+  const manifest =
+    connection.serverKind === "native"
+      ? await manifests(connection.server)
+      : undefined;
+  const paid = (tool: string): boolean =>
+    connection.serverKind === "native"
+      ? manifest !== undefined && isPaid(manifest, tool)
+      : isPaidConnectorTool(connection.server, tool);
+  return Object.fromEntries(
+    entries.map(([tool, choice]) => [
+      tool,
+      choice === "read" && paid(tool) ? "paid" : choice,
+    ])
+  );
+};
+
+/**
  * The stored choices of the connections to connectors and native suites
  * `request` names (`ConnectApi.toolChoices`), by connection, then tool:
- * `blocked` for a tool an admin blocked over it, which no choice allows.
+ * `blocked` for a tool an admin blocked over it, which no choice allows,
+ * and `paid` for a Read of a tool its connector declares paid now, which
+ * no Read lets run.
  */
 export const toolChoicesFor = async (
   env: Env,
   request: unknown
-): Promise<Record<string, Record<string, ToolChoice | "blocked">>> => {
+): Promise<Record<string, Record<string, StandingToolChoice>>> => {
   const ids = connectErrors.parse(
     "connect.invalid",
     connectionOwnersSchema,
@@ -294,11 +374,26 @@ export const toolChoicesFor = async (
       reads.set(blocksOf(row), blockedOver(env.DB, row));
     }
   }
-  const [chosen, blocked] = await Promise.all([
-    choicesOf(
+  const manifests = manifestsFor(env);
+  const chosenNow = async () => {
+    const stored = await choicesOf(
       env.DB,
       rows.map(({ id }) => id)
-    ),
+    );
+    return new Map(
+      await Promise.all(
+        rows.map(
+          async (row) =>
+            [
+              row.id,
+              await withoutPaidReads(manifests, row, stored.get(row.id) ?? {}),
+            ] as const
+        )
+      )
+    );
+  };
+  const [chosen, blocked] = await Promise.all([
+    chosenNow(),
     Promise.all(
       [...reads].map(async ([key, read]) => [key, await read] as const)
     ).then((read) => new Map(read)),
@@ -373,9 +468,12 @@ export const onlyReads = (toolClass: ToolClass): boolean =>
 /**
  * `tool` as its choice lets it run (`requireChosen`): a Read only while
  * the tool only reads now (`readOnly`, a suite's by its class:
- * `onlyReads`; `connect.tool_not_read_only` otherwise); a Write as a
- * change, whatever the tool says of itself, so a call of it the person is
- * there for waits for them; as it is without a choice.
+ * `onlyReads`; `connect.tool_not_read_only` otherwise) and isn't paid
+ * (`connect.tool_paid`); a Write as a change, whatever the tool says of
+ * itself, so a call of it the person is there for waits for them; as it is
+ * without a choice. A paid tool that only reads stays a read when it is
+ * set to Write: its call waits for them because it is paid (call.ts
+ * `asksFirst`), and a person's own connection lets only reads through.
  */
 export const asChosen = (
   tool: McpTool,
@@ -385,7 +483,12 @@ export const asChosen = (
   if (choice === "read" && !readOnly) {
     throw connectErrors.create("connect.tool_not_read_only");
   }
-  return choice === "write" ? { ...tool, readOnly: false } : tool;
+  if (choice === "read" && tool.paid === true) {
+    throw connectErrors.create("connect.tool_paid");
+  }
+  return choice === "write" && !(tool.paid === true && readOnly)
+    ? { ...tool, readOnly: false }
+    : tool;
 };
 
 /**
@@ -425,6 +528,7 @@ const nativeTools = async (
         readOnly: onlyReads(toolClass),
         class: toolClass,
         blocked: blocked.has(name),
+        ...(action.paid === true ? { paid: true as const } : {}),
       };
     });
   return { list: "read", tools, never: declared.length - tools.length };
@@ -457,6 +561,9 @@ const choosableTools = async (
             readOnly: onlyReads(toolClass),
             class: toolClass,
             blocked: blocked.has(tool.name),
+            ...(isPaidConnectorTool(connection.server, tool.name)
+              ? { paid: true as const }
+              : {}),
           },
         ];
   });
@@ -708,7 +815,8 @@ const allowAsRead = (
 
 /**
  * The tools of `manifest` whose switched class is among `classes`: each
- * that only reads, but those Grasp never runs. A release's mail tool whose
+ * that only reads, but those Grasp never runs and the paid ones, which ask
+ * first. A release's mail tool whose
  * resource is its mailbox counts as in its person's own mailbox, as core
  * checks its calls (`switchedClassOf`). None of a client's connector's
  * tools is taken as one: a proposal declaring `mail` is refused
@@ -728,6 +836,7 @@ const readsOfClasses = (
       return (
         !isNeverTool(name) &&
         onlyReads(toolClass) &&
+        declared.paid !== true &&
         of.has(
           switchedClassOf(
             toolClass,
@@ -744,8 +853,8 @@ const readsOfClasses = (
  * What a new native connection starts with (oauth.ts `storeConnection`,
  * the act of connecting and nothing else): the write, for the batch that
  * stores it, that allows as Read each tool its connector's manifest
- * declares that only reads, but those Grasp never runs and those whose
- * class (`readsOfClasses`) is off for everyone (`classes`, the classes
+ * declares that only reads, but those Grasp never runs, the paid ones and
+ * those whose class (`readsOfClasses`) is off for everyone (`classes`, the classes
  * on for anyone as core sent them with the consent or the key): what one
  * press of "Allow the tools that only read" allows on it right after
  * (`allowReadTools`), blocks included, which the write's guard leaves
@@ -863,8 +972,8 @@ export const withdrawStartedReads = async (
 
 /**
  * Allows in chats, as Read, every tool of a connection that only reads,
- * that nobody chose for yet and no admin blocked, but those core leaves
- * out (`except`: a suite's tools whose class is off for everyone)
+ * isn't paid, that nobody chose for yet and no admin blocked, but those
+ * core leaves out (`except`: a suite's tools whose class is off for everyone)
  * (`ConnectApi.allowReadTools`): what its admin or owner does in one go
  * for a connection to a connector, which starts with no choice, or for a
  * read listed or turned on since connecting. A choice someone made, Never
@@ -894,8 +1003,12 @@ export const allowReadTools = async (
   const choices = chosen.get(connection.id) ?? {};
   const names = tools
     .filter(
-      ({ name, readOnly, blocked }) =>
-        !left.has(name) && readOnly && !blocked && !Object.hasOwn(choices, name)
+      ({ name, readOnly, paid, blocked }) =>
+        !left.has(name) &&
+        readOnly &&
+        paid !== true &&
+        !blocked &&
+        !Object.hasOwn(choices, name)
     )
     .map(({ name }) => name)
     .toSorted();
@@ -933,6 +1046,7 @@ const suiteToolsOf = (
   name: string;
   description: string;
   class: ConnectorToolView["class"];
+  paid?: true;
 }[] =>
   suiteRecord(provider) === undefined
     ? []
@@ -947,6 +1061,7 @@ const suiteToolsOf = (
                     name,
                     description: declared.description,
                     class: toolClassOf(declared),
+                    ...(declared.paid === true ? { paid: true as const } : {}),
                   },
                 ]
           )
@@ -1178,7 +1293,8 @@ export const blockSuiteTools = async (
 /**
  * Why `choice` of `tool` can't be set on `connection`, of its `tools`,
  * where core found the class carrying its right off (`classOff`); nothing
- * where it can. Read only for a tool that only reads now; Read or Write
+ * where it can. Read only for a tool that only reads now and isn't paid,
+ * which asks first (`connection.tool_paid`); Read or Write
  * never for a tool Grasp never runs, or one an admin blocked on its
  * connector, which is their last word over every connection to it; no
  * choice for a tool its connection no longer lists, which the page read
@@ -1208,10 +1324,19 @@ const choiceRefusal = (
   if (choice === "read" && !found.readOnly) {
     return connectionErrors.create("connection.tool_not_read_only");
   }
+  if (choice === "read" && found.paid === true) {
+    return connectionErrors.create("connection.tool_paid");
+  }
   // A person's own connection is used with no grant only to read, signed
   // read-only (core's ungranted-reads.ts): a read held as a change there
   // would be refused at every call, so a read of theirs is Read or Never.
-  if (choice === "write" && found.readOnly && connection.scope === "personal") {
+  // A paid one is held as the read it is (`asChosen`), so it can ask first.
+  if (
+    choice === "write" &&
+    found.readOnly &&
+    found.paid !== true &&
+    connection.scope === "personal"
+  ) {
     return connectionErrors.create("connection.tool_only_reads");
   }
   return undefined;

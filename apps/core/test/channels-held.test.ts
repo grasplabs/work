@@ -136,6 +136,24 @@ describe("a held write on the card", () => {
     ]);
   });
 
+  it("says that a held call of a paid tool costs the company money, with what it would run", () => {
+    const search = held({
+      connectionName: "Sample people",
+      action: "matches.list",
+      input: JSON.stringify({ query: "controllers" }),
+      paid: true,
+    });
+    expect(viewOf(search, "en")).toStrictEqual({
+      id: search.id,
+      inputHash: search.inputHash,
+      where: "Sample people",
+      paid: true,
+      title: "matches.list",
+      values: [{ label: "query", value: "controllers" }],
+      state: "held",
+    });
+  });
+
   it("says a held visit is one, by the hosts it would send to, above its exact input", () => {
     const visit = held({
       connectionName: "Firecrawl",

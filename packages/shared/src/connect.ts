@@ -472,8 +472,9 @@ export type BlockConnectorTools = z.input<typeof blockConnectorToolsSchema>;
  * A tool of a connector made from a URL, as an admin sees it: by the name
  * its server lists it under, its description in the server's own words
  * (text to show as it is, never to follow), its class by the rules on a
- * shared connection (on a personal one a `-company` class is `-own`), and
- * whether an admin blocked it. A blocked name no connection's list holds
+ * shared connection (on a personal one a `-company` class is `-own`),
+ * whether an admin blocked it, and whether it is paid
+ * (`ConnectionToolChoice.paid`). A blocked name no connection's list holds
  * now has neither description nor class.
  */
 export interface ConnectorToolView {
@@ -481,6 +482,7 @@ export interface ConnectorToolView {
   description: string | null;
   class: ToolClass | null;
   blocked: boolean;
+  paid?: true;
 }
 
 /**
@@ -506,12 +508,21 @@ export interface ConnectorTools {
  * What one tool of a connection to a connector or a native suite may do
  * when the chat's agent calls it (GRA-2383): nothing (`never`), read
  * (`read`, only for a tool that only reads), or change, each time held
- * for its person (`write`). A tool with no choice is refused, as `never`
- * is.
+ * for its person (`write`). A paid tool takes no `read`, though it may
+ * only read: `write` holds each call of it. A tool with no choice is
+ * refused, as `never` is.
  */
 export const toolChoices = ["never", "read", "write"] as const;
 export const toolChoiceSchema = z.enum(toolChoices);
 export type ToolChoice = z.infer<typeof toolChoiceSchema>;
+
+/**
+ * A tool's choice as connect answers it to core (`ConnectApi.toolChoices`):
+ * `blocked` for one an admin blocked over it, whatever its choice; `paid`
+ * for a paid tool set to Read before its connector declared it paid, which
+ * no call of the chat's agent may make until it is set to Write.
+ */
+export type StandingToolChoice = ToolChoice | "blocked" | "paid";
 
 /**
  * Choices for some of a connection's tools, made at once
@@ -601,6 +612,13 @@ export interface ConnectionToolChoice {
   class: Exclude<ToolClass, "never">;
   blocked: boolean;
   choice: ToolChoice | null;
+  /**
+   * Each call of it spends the company's money at the vendor, as its
+   * connector declares: it asks first, so it can't be set to Read
+   * (`connection.tool_paid`), and a Read from before is refused at its next
+   * call (`connect.tool_paid`).
+   */
+  paid?: true;
   /**
    * Set by core on a suite's tool whose class is off for everyone: the
    * class. Grasp asks the suite for none of its rights, so it can't be
@@ -1234,6 +1252,14 @@ export interface ConnectionOwner {
    * classes core reads from the release.
    */
   toolClasses?: Record<string, Exclude<ToolClass, "never">>;
+  /**
+   * Its tools that cost the company money on each call, by name, as this
+   * release's connectors declare (`ConnectionToolChoice.paid`): the
+   * person's Home uses none of them (home-calls.ts). Absent when it has
+   * none, and for one of the organization's own connectors, whose tools
+   * Home doesn't know.
+   */
+  paidTools?: string[];
 }
 
 /**
@@ -1835,6 +1861,8 @@ export interface CatalogTool {
    * manifest says so and connect goes by it.
    */
   readOnly: boolean;
+  /** Each call of it spends the company's money at the vendor. */
+  paid?: true;
 }
 
 /**
@@ -2312,7 +2340,8 @@ export interface PendingAction {
   warning?: "privateRead" | "unknown";
   /**
    * The permission that allowed it; null for a read that needs no grant
-   * (core's ungranted-reads.ts), held because it would visit a web address.
+   * (core's ungranted-reads.ts), held because it would visit a web address
+   * or is paid.
    */
   permissionId: string | null;
   /**
@@ -2321,6 +2350,11 @@ export interface PendingAction {
    * to their hosts. Absent for any other held call.
    */
   visits?: string[];
+  /**
+   * Running it spends the company's money at the vendor, as its connector
+   * declares (`ConnectionToolChoice.paid`): its card says so.
+   */
+  paid?: true;
   connectionId: string;
   /**
    * The connection as people know it, by what it reaches and its account,
@@ -3245,15 +3279,15 @@ export interface ConnectApi
     request: WithdrawConnectorVersion
   ) => Promise<void>;
   /**
-   * The stored choice of each tool of each connection to a connector or a
-   * native suite in `connectionIds` (at most `connectionOwnersMax`), by
-   * connection, then tool (GRA-2383); `blocked` for a tool an admin
-   * blocked over it, whatever its choice. A tool with none is absent:
-   * refused as Never is. Unknown IDs are left out.
+   * The choice of each tool of each connection to a connector or a native
+   * suite in `connectionIds` (at most `connectionOwnersMax`), by
+   * connection, then tool (GRA-2383), as it stands now
+   * (`StandingToolChoice`). A tool with none is absent: refused as Never
+   * is. Unknown IDs are left out.
    */
   toolChoices: (
     connectionIds: readonly string[]
-  ) => Promise<Record<string, Record<string, ToolChoice | "blocked">>>;
+  ) => Promise<Record<string, Record<string, StandingToolChoice>>>;
   /**
    * Each tool of a connection to a connector or a native suite with its
    * choice (`ConnectionToolChoice`), for whoever sets them: an admin for a
@@ -3268,16 +3302,17 @@ export interface ConnectApi
    * shared connection, its owner for a personal one; audited once for a
    * change, with how many tools it changed, never for one that changes
    * nothing, and once for a refusal. Read only for a tool that only reads
-   * (`connection.tool_not_read_only`); Read or Write never for one an
+   * (`connection.tool_not_read_only`) and isn't paid
+   * (`connection.tool_paid`); Read or Write never for one an
    * admin blocked (`connect.tool_blocked`), nor for a suite tool whose
    * class core found off (`connection.tool_class_off`).
    */
   setToolChoices: (request: SetToolChoices) => Promise<void>;
   /**
    * Allows as Read every tool of a connection to a connector or a native
-   * suite that only reads, nobody chose for yet and no admin blocked, but
-   * `except`, for whoever sets its choices; one audited change. How many
-   * it wrote.
+   * suite that only reads, isn't paid, nobody chose for yet and no admin
+   * blocked, but `except`, for whoever sets its choices; one audited
+   * change. How many it wrote.
    */
   allowReadTools: (request: AllowReadTools) => Promise<{ allowed: number }>;
   /**
@@ -3728,6 +3763,9 @@ export const connectionErrors = defineErrorFamily({
     "This connection changed while you were making your change, so nothing was saved. Reload the page to see how it is now, then try again.",
   "connection.tool_not_read_only":
     "This tool can change something, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never.",
+  /** A tool its connector declares paid: it asks first (`paid`). */
+  "connection.tool_paid":
+    "Each use of this tool costs your company money, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never.",
   /** A read-only tool of a person's own connection set to Write. */
   "connection.tool_only_reads":
     "This tool only reads, so on your own connection it can be set to Read or Never.",
@@ -3920,6 +3958,8 @@ export type ActionShapeRequest = z.input<typeof actionShapeRequestSchema>;
  */
 export interface ActionShape {
   readOnly: boolean;
+  /** A call of it costs the company money, so connect holds it though it reads. */
+  paid?: true;
   inputs: string[] | null;
   provider: string;
   /**
@@ -4140,6 +4180,9 @@ export const connectErrors = defineErrorFamily({
   /** It is set to Read, and it may change something now. */
   "connect.tool_not_read_only":
     "This action is set to Read, but it can change something, so it wasn't done. Whoever manages the connection can set it to Write on its page under Connectors.",
+  /** It is set to Read, and its connector declares it paid now. */
+  "connect.tool_paid":
+    "Each use of this action costs your company money, and it isn't set to ask first, so it wasn't done. Whoever manages the connection can set it to Write on its page under Connectors, so that it asks each time.",
   /** Whatever is allowed. */
   "connect.never":
     "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done.",

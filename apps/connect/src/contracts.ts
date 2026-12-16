@@ -342,6 +342,7 @@ export const actionShape = async (
   }
   return {
     readOnly: declared.readOnly,
+    ...(declared.paid === true ? { paid: true as const } : {}),
     inputs: [...declared.input],
     provider,
     ...(declared.mail === undefined ? {} : { mail: true as const }),

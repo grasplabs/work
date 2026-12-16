@@ -4541,6 +4541,10 @@ msgstr "Preguntando"
 msgid "Asking to connect {binding}"
 msgstr "Pidiendo conectar {binding}"
 
+#: src/connections/app/words.ts
+msgid "Asks in chat each time"
+msgstr "Pregunta cada vez en el chat"
+
 #: src/brain/space-page.tsx
 msgid "Assign teams"
 msgstr "Asignar equipos"
@@ -5592,6 +5596,14 @@ msgstr "Cambios"
 #: src/connections/app/words.ts
 msgid "Changes always ask in chat first."
 msgstr "Los cambios siempre preguntan primero en el chat."
+
+#: src/connections/app/words.ts
+msgid "Changes and anything that costs money always ask in chat first."
+msgstr "Los cambios y todo lo que cuesta dinero siempre preguntan primero en el chat."
+
+#: src/connections/connector-information.tsx
+msgid "Changes and anything that costs money ask first"
+msgstr "Los cambios y todo lo que cuesta dinero piden permiso antes"
 
 #: src/connections/connector-information.tsx
 msgid "Changes ask first"
@@ -6950,6 +6962,11 @@ msgstr "Coste"
 msgctxt "what the Brain remembers about something"
 msgid "Cost"
 msgstr "Coste"
+
+#: src/connections/app/words.ts
+msgctxt "a service's tools whose every use costs the company money"
+msgid "Costs money"
+msgstr "Cuesta dinero"
 
 #: src/apps/app-webhooks.tsx
 msgid "Could not add"
@@ -8476,6 +8493,18 @@ msgstr "Cada lugar solo limita quién lo contacta allí y si hace cosas por las 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Each step is a button: the arrow keys go to the nearest step that way, and Enter opens it. Plus and minus zoom, 0 goes back to full size. Drag the ground or scroll to move around."
 msgstr "Cada paso es un botón: las flechas te llevan al paso más cercano en esa dirección y Enter lo abre. Más y menos acercan o alejan, 0 vuelve al tamaño completo. Arrastra el fondo o desplázate para moverte."
+
+#: src/error-words.ts
+msgid "Each use of this action costs your company money, and it isn't set to ask first, so it wasn't done. Whoever manages the connection can set it to Write on its page under Connectors, so that it asks each time."
+msgstr "Cada uso de esta acción le cuesta dinero a tu empresa y no está configurada para preguntar antes, así que no se ha hecho. Quien gestiona la conexión puede ponerla en Escritura en su página, en Conectores, para que pregunte cada vez."
+
+#: src/error-words.ts
+msgid "Each use of this tool costs your company money, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never."
+msgstr "Cada uso de esta herramienta le cuesta dinero a tu empresa, así que no puede ponerse en Lectura. Ponla en Escritura, donde la persona del chat confirma cada uso, o en Nunca."
+
+#: src/connections/app/words.ts
+msgid "Each use of this tool now costs money. Turn it on to be asked each time."
+msgstr "Cada uso de esta herramienta cuesta dinero ahora. Actívala para que te pregunte cada vez."
 
 #: src/chat/chat-window.tsx
 msgctxt "older chats"
@@ -10404,6 +10433,10 @@ msgstr "App de Grasp"
 msgid "Grasp asks"
 msgstr "Grasp pregunta"
 
+#: src/connections/app/words.ts
+msgid "Grasp asks in chat each time before it uses this."
+msgstr "Grasp pregunta en el chat cada vez antes de usar esto."
+
 #: src/apps/app-data.tsx
 msgid "Grasp can add a few records so you can try the App."
 msgstr "Grasp puede añadir algunos registros para que pruebes la App."
@@ -10419,6 +10452,10 @@ msgstr "Grasp ya no puede leer el directorio de tu empresa. Un administrador tie
 #: src/brain/brain-lists.tsx
 msgid "Grasp can reach it"
 msgstr "Grasp puede acceder"
+
+#: src/connections/app/words.ts
+msgid "Grasp can search and read, never send, create, or edit anything, or spend money."
+msgstr "Grasp puede buscar y leer, pero nunca enviar, crear ni editar nada, ni gastar dinero."
 
 #: src/connections/app/words.ts
 msgid "Grasp can search and read, never send, create, or edit anything."
@@ -10844,6 +10881,10 @@ msgstr "Grasp lo alcanza a través de la red de tu empresa en {address}. Se cone
 #: src/connections/app/words.ts
 msgid "Grasp reads on its own and asks in chat before sending or editing."
 msgstr "Grasp lee por su cuenta y pregunta en el chat antes de enviar o editar."
+
+#: src/connections/app/words.ts
+msgid "Grasp reads on its own and asks in chat before sending, editing, or spending money."
+msgstr "Grasp lee por su cuenta y pregunta en el chat antes de enviar, editar o gastar dinero."
 
 #: src/settings/directory-reads.tsx
 msgid "Grasp reads your directory once a day, and keeps members, their teams and their suspensions as it says."
@@ -17696,6 +17737,10 @@ msgid "Reads on its own, asks before changes"
 msgstr "Lee por su cuenta, pregunta antes de cambiar algo"
 
 #: src/connections/app/words.ts
+msgid "Reads on its own, asks before changes and anything that costs money"
+msgstr "Lee por su cuenta, pregunta antes de cambiar algo o de gastar dinero"
+
+#: src/connections/app/words.ts
 msgid "Reads on its own, never changes anything"
 msgstr "Lee por su cuenta, nunca cambia nada"
 
@@ -17719,12 +17764,24 @@ msgid "Reads only, and they run on their own"
 msgstr "Solo lectura, que se hace por sí sola"
 
 #: src/connections/connector-information.tsx
+msgid "Reads run on their own · changes and anything that costs money ask first"
+msgstr "Las lecturas se hacen solas · los cambios y todo lo que cuesta dinero piden permiso antes"
+
+#: src/connections/connector-information.tsx
 msgid "Reads run on their own · changes ask first"
 msgstr "Las lecturas se hacen solas · los cambios piden permiso antes"
 
 #: src/connections/app/words.ts
 msgid "Reads run on their own; changes always ask in chat first."
 msgstr "Las lecturas se hacen solas; los cambios siempre preguntan primero en el chat."
+
+#: src/connections/app/words.ts
+msgid "Reads run on their own; changes and anything that costs money always ask in chat first."
+msgstr "Las lecturas se hacen solas; los cambios y todo lo que cuesta dinero siempre preguntan primero en el chat."
+
+#: src/connections/app/words.ts
+msgid "Reads run on their own; changes and anything that costs money are off."
+msgstr "Las lecturas se hacen solas; los cambios y todo lo que cuesta dinero están desactivados."
 
 #: src/connections/app/words.ts
 msgid "Reads run on their own; changes are off."
@@ -23703,6 +23760,11 @@ msgstr "Esta conversación es para {name}."
 msgid "This correction was already saved in a different form. Make the correction again."
 msgstr "Esta corrección ya se guardó de otra forma. Vuelve a hacer la corrección."
 
+#: src/chat/approval-parts.tsx
+#: src/home/home-held-write-body.tsx
+msgid "This costs your company money."
+msgstr "Esto le cuesta dinero a tu empresa."
+
 #: src/brain/note-actions.tsx
 msgid "This couldn't be exported. Try again."
 msgstr "No se ha podido exportar. Vuelve a intentarlo."
@@ -24448,6 +24510,10 @@ msgstr "Esto tardó demasiado en llegar a Grasp. Revisa tu conexión a internet 
 #: src/error-words.ts
 msgid "This tool can change something, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never."
 msgstr "Esta herramienta puede cambiar algo, así que no puede ponerse en Lectura. Ponla en Escritura, donde la persona del chat confirma cada uso, o en Nunca."
+
+#: src/connections/app/words.ts
+msgid "This tool no longer needs to ask first. Turn it on to let it run on its own."
+msgstr "Esta herramienta ya no necesita pedir permiso antes. Actívala para que funcione por su cuenta."
 
 #: src/connections/app/words.ts
 msgid "This tool now makes changes. Turn it on to allow changes after confirmation."

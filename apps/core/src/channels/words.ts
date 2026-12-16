@@ -410,6 +410,17 @@ const lines = {
     fr: "Dans cette conversation, j’ai lu quelque chose que vous seul pouvez lire ou que d’autres personnes ont écrit. Vérifiez chaque valeur avant de confirmer.",
     es: "En esta conversación he leído algo que solo tú puedes leer o que escribieron otras personas. Revisa cada valor antes de confirmar.",
   },
+  /**
+   * Under the title of a held call whose tool is paid
+   * (`PendingAction.paid`): why even a look-up waits for them.
+   */
+  heldPaid: {
+    en: "Running this costs your company money.",
+    nl: "Dit uitvoeren kost je bedrijf geld.",
+    de: "Das auszuführen kostet Ihr Unternehmen Geld.",
+    fr: "L’exécuter coûte de l’argent à votre entreprise.",
+    es: "Ejecutar esto le cuesta dinero a tu empresa.",
+  },
   /** The label of a write to an App's exact request, as it will be sent. */
   heldAppRequest: {
     en: "Exactly what will be sent",

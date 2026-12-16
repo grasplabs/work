@@ -26,7 +26,7 @@ import type { ReactNode } from "react";
 import { formatDayMonth } from "../format.ts";
 import type { AppTool } from "./app/model.ts";
 import { standingOf } from "./app/permissions-model.ts";
-import { allowsReads } from "./app/tools.ts";
+import { allowsReads, asksFirst } from "./app/tools.ts";
 import { useAppIntegrationWords } from "./app/words.ts";
 import type { ChosenTools } from "./connection-tools.tsx";
 import { groupLabel } from "./groups.ts";
@@ -245,10 +245,20 @@ export const ConnectorFacts = ({
   const words = useAppIntegrationWords();
   const syncOf = useBrainSync();
   const accessOf = useAccessWords();
-  const readsOnly =
-    tools !== undefined &&
-    tools.length > 0 &&
-    tools.every(({ kind }) => kind === "read");
+  const listed = tools ?? [];
+  const readsOnly = listed.length > 0 && !listed.some(asksFirst);
+  const asksAlways = listed.length > 0 && listed.every(asksFirst);
+  // What runs on its own and what asks first, of tools of which some ask.
+  const asksLine = (of: readonly AppTool[], reads: boolean): string => {
+    if (of.some((tool) => tool.paid === true)) {
+      return reads
+        ? t`Reads run on their own · changes and anything that costs money ask first`
+        : t`Changes and anything that costs money ask first`;
+    }
+    return reads
+      ? t`Reads run on their own · changes ask first`
+      : t`Changes ask first`;
+  };
   // A connection's tools as they stand: none can be chosen where every one
   // is blocked for the company or of a kind turned off, as its Settings say,
   // and there is nothing to choose while its list isn't read, or holds
@@ -266,9 +276,7 @@ export const ConnectorFacts = ({
         : words.unavailableWord;
     }
     return {
-      ask: allowsReads(stand)
-        ? t`Reads run on their own · changes ask first`
-        : t`Changes ask first`,
+      ask: asksLine(stand, allowsReads(stand)),
       read: t`Reads only, and they run on their own`,
       off: t`Off · nothing is allowed yet`,
     }[standingOf("choose", stand).posture];
@@ -277,7 +285,7 @@ export const ConnectorFacts = ({
   // tools stand, as its Settings set them, where they are the app's.
   let permissions = readsOnly
     ? t`Reads only, and they run on their own`
-    : t`Reads run on their own · changes ask first`;
+    : asksLine(listed, !asksAlways);
   if (connected) {
     // Nothing while they are read: never one word, then another.
     if (chosen === undefined) {

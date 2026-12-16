@@ -56,6 +56,7 @@ import type { Connection } from "./connections.ts";
 import { manifestIn, releaseOf } from "./connector-isolate.ts";
 import {
   builtIn,
+  isPaidConnectorTool,
   connectorAt,
   manifestOf,
   connectorRow,
@@ -1334,6 +1335,9 @@ export const connectorAction = async <Choice>(
       readOnly: reads(toolClass),
       resourceField: undefined,
       inputProperties: topProperties(listed.inputSchema),
+      ...(isPaidConnectorTool(connection.server, action)
+        ? { paid: true as const }
+        : {}),
     },
     choice,
     open: async () => {
@@ -1462,7 +1466,7 @@ export const connectorContract = async (
  * What core needs of `action` before a chat's agent calls it: whether it
  * reads, by the rules, its input's properties, and whether a read reads
  * mail, by the rules, from its name and the name its server was added
- * under.
+ * under, and whether it is paid.
  */
 export const connectorActionShape = async (
   env: Env,
@@ -1481,6 +1485,9 @@ export const connectorActionShape = async (
     : undefined;
   return {
     readOnly,
+    ...(isPaidConnectorTool(connection.server, action)
+      ? { paid: true as const }
+      : {}),
     inputs: topProperties(listed.inputSchema),
     provider: connection.provider,
     ...(readOnly && readsMailByRules(listed.name, manifest?.title ?? "")
@@ -1635,6 +1642,7 @@ const connectorToolsNow = async (
                 "shared"
               ),
         blocked: blocked.has(name),
+        ...(isPaidConnectorTool(id, name) ? { paid: true as const } : {}),
       };
     });
   return { lists, tools };

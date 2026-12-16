@@ -607,6 +607,11 @@ describe("the catalog", () => {
         auth: typeof mcp.registration === "object" ? "key" : "managed",
       })),
       {
+        entry: "connector:sample-lookup",
+        group: "Other",
+        auth: "key",
+      },
+      {
         // Connect's sample built-in that signs in with Grasp's own app.
         entry: "connector:sample-notes",
         group: "Files and documents",
@@ -805,6 +810,7 @@ describe("offering catalog entries", () => {
         "sample-host:true",
         "sample-login-host:true",
         ...vendorServers.map(({ name }) => `${name}:true`),
+        "sample-lookup:true",
         "sample-notes:true",
       ],
       ours: false,
@@ -817,6 +823,7 @@ describe("offering catalog entries", () => {
         "native:sample-host",
         "native:sample-login-host",
         ...vendorServers.map(({ name }) => `connector:${name}`),
+        "connector:sample-lookup",
         "connector:sample-notes",
       ],
     });
@@ -917,6 +924,7 @@ describe("offering catalog entries", () => {
       "native:sample-host",
       "native:sample-login-host",
       ...vendorServers.map(({ name }) => `connector:${name}`),
+      "connector:sample-lookup",
       "connector:sample-notes",
       `connector:${connector}`,
     ]);
