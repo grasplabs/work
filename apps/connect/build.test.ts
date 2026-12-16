@@ -1099,6 +1099,50 @@ const builtAlone = async (
   }
 };
 
+// Reading the manifest needs every tool. A fresh call isolate should build
+// the tags tool only when it is the one being called.
+const lazyTools = `import { auth, defineConnector, event, tool, v } from "@grasp-os/sdk/connector";
+
+let tagsLoaded = false;
+const Item = v.object({ id: v.string() });
+const lookup = (resource: string) => tool({
+  description: "Gets one record",
+  readOnly: true,
+  reach: "company",
+  routes: ["GET /" + resource + "/{id}"],
+  args: { id: v.string().segment() },
+  returns: v.object({ id: v.string(), tagsLoaded: v.boolean() }),
+  handler: async (_ctx, { id }) => ({ id, tagsLoaded }),
+});
+const getItem = lookup("items");
+
+export default defineConnector({
+  name: "inventory",
+  title: "Inventory",
+  hosts: ["api.inventory.test"],
+  auth: auth.apiKey({
+    header: "x-api-key",
+    account: { url: "https://api.inventory.test/me", id: "/id" },
+  }),
+  tools: {
+    get "tags.get"() {
+      tagsLoaded = true;
+      return lookup("tags");
+    },
+    "items.get": getItem,
+    "orders.get": lookup("orders"),
+  },
+  events: {
+    changed: event({
+      description: "An item changed",
+      action: getItem,
+      payload: Item,
+      handler: async () => ({ events: [], hasMore: false, cursor: "start" }),
+    }),
+  },
+});
+`;
+
 /** Whether any line of `message` starts as a CI runner's workflow command. */
 const startsALine = (message: string): boolean =>
   message
@@ -1444,6 +1488,26 @@ export default {
       expect(read).toBe(
         `${entry} doesn't answer what it declares (${declarationMethod}), so its tools can't be held to the mirror rule`
       );
+    });
+
+    it("resolves an event's tool reference without loading other tools in a call", async () => {
+      const args = { id: "7" };
+      const lookup = (tool: string, tagsLoaded: boolean) => ({
+        tool,
+        args,
+        calls: [{ exchanges: [], output: { ...args, tagsLoaded } }],
+      });
+      const { built } = await builtAlone(lazyTools, {
+        files: {
+          "fixtures.json": JSON.stringify({
+            personal: [],
+            cases: [lookup("orders.get", false), lookup("tags.get", true)],
+          }),
+        },
+      });
+      expect(built).toMatchObject({
+        events: { changed: { action: "items.get" } },
+      });
     });
 
     it("stops a call that never answers as a fixture is replayed, and stops its isolate", async () => {
