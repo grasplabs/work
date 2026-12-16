@@ -6328,12 +6328,8 @@ msgid "Company-wide, connected by an admin"
 msgstr "Unternehmensweit, von einem Admin verbunden"
 
 #: src/connections/descriptions.ts
-msgid "Compare AI models and prices, and test prompts"
-msgstr "KI-Modelle und Preise vergleichen und Prompts testen"
-
-#: src/connections/descriptions.ts
 msgid "Compare audiences across web, TV, and social media"
-msgstr "Zielgruppen in Web, TV und sozialen Medien vergleichen"
+msgstr "Reichweiten im Web, im TV und in sozialen Medien vergleichen"
 
 #: src/connections/descriptions.ts
 msgid "Compare popup results and prepare email campaigns"
@@ -10308,8 +10304,8 @@ msgid "General"
 msgstr "Allgemein"
 
 #: src/connections/descriptions.ts
-msgid "Generate videos, images, and audio from prompts"
-msgstr "Videos, Bilder und Audio aus Beschreibungen erzeugen"
+msgid "Generate videos and images from prompts"
+msgstr "Videos und Bilder aus Beschreibungen erzeugen"
 
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
@@ -13486,7 +13482,7 @@ msgstr "Finanzdaten, Earnings Calls und Transaktionen von Unternehmen nachschlag
 
 #: src/connections/descriptions.ts
 msgid "Look up company financials, estimates, and ownership"
-msgstr "Finanzdaten, Schätzungen und Eigentümer von Unternehmen nachschlagen"
+msgstr "Finanzdaten, Schätzungen und Anteilseigner von Unternehmen nachschlagen"
 
 #: src/connections/descriptions.ts
 msgid "Look up credit ratings, outlooks, and research"
@@ -13726,10 +13722,6 @@ msgstr "KI-Supportagenten und Helpdesk-Tickets verwalten"
 #: src/connections/descriptions.ts
 msgid "Manage bookings, event types, and schedules"
 msgstr "Buchungen, Terminarten und Zeitpläne verwalten"
-
-#: src/connections/descriptions.ts
-msgid "Manage business listings and follow local rankings"
-msgstr "Standorteinträge verwalten und lokale Rankings verfolgen"
 
 #: src/connections/descriptions.ts
 msgid "Manage calendar events, to-dos, and meeting notes"
@@ -18864,7 +18856,7 @@ msgstr "Branchen, ihre Aussichten und Vergleichswerte recherchieren"
 
 #: src/connections/descriptions.ts
 msgid "Research private companies, funding, and markets"
-msgstr "Private Unternehmen, Finanzierungen und Märkte recherchieren"
+msgstr "Nicht börsennotierte Unternehmen, Finanzierungen und Märkte recherchieren"
 
 #: src/connections/descriptions.ts
 msgid "Research startups and the people behind them"
@@ -20005,10 +19997,6 @@ msgstr "Zeitzonen suchen"
 #: src/connections/app/words.ts
 msgid "Search tools"
 msgstr "Tools suchen"
-
-#: src/connections/descriptions.ts
-msgid "Search, clip, and subtitle videos"
-msgstr "Videos durchsuchen, schneiden und untertiteln"
 
 #: src/connections/descriptions.ts
 msgid "Search, create, and update pages of the team's wiki"

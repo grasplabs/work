@@ -527,8 +527,8 @@ export const ownDescriptions: Readonly<
       "Scan sites and manage privacy and cookie policies"
     ),
     "kling-ai": tagline(
-      msg`Generate videos, images, and audio from prompts`,
-      "Generate videos, images, and audio from prompts"
+      msg`Generate videos and images from prompts`,
+      "Generate videos and images from prompts"
     ),
     "lara-translate": tagline(
       msg`Translate text with the company's own glossaries`,
@@ -545,14 +545,6 @@ export const ownDescriptions: Readonly<
     "moz-data": tagline(
       msg`Check keywords, backlinks, and site authority`,
       "Check keywords, backlinks, and site authority"
-    ),
-    "moz-local": tagline(
-      msg`Manage business listings and follow local rankings`,
-      "Manage business listings and follow local rankings"
-    ),
-    openrouter: tagline(
-      msg`Compare AI models and prices, and test prompts`,
-      "Compare AI models and prices, and test prompts"
     ),
     picsart: tagline(
       msg`Create and edit images, videos, and audio`,
@@ -577,10 +569,6 @@ export const ownDescriptions: Readonly<
     "twelve-data": tagline(
       msg`Look up market prices, indicators, and fundamentals`,
       "Look up market prices, indicators, and fundamentals"
-    ),
-    videodb: tagline(
-      msg`Search, clip, and subtitle videos`,
-      "Search, clip, and subtitle videos"
     ),
   },
 };

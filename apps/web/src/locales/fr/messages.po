@@ -6328,10 +6328,6 @@ msgid "Company-wide, connected by an admin"
 msgstr "Pour toute l'entreprise, connecté par un administrateur"
 
 #: src/connections/descriptions.ts
-msgid "Compare AI models and prices, and test prompts"
-msgstr "Comparer les modèles d'IA et leurs prix, et tester des prompts"
-
-#: src/connections/descriptions.ts
 msgid "Compare audiences across web, TV, and social media"
 msgstr "Comparer les audiences du web, de la télévision et des réseaux sociaux"
 
@@ -10308,8 +10304,8 @@ msgid "General"
 msgstr "Général"
 
 #: src/connections/descriptions.ts
-msgid "Generate videos, images, and audio from prompts"
-msgstr "Générer des vidéos, des images et de l'audio à partir de descriptions"
+msgid "Generate videos and images from prompts"
+msgstr "Générer des vidéos et des images à partir de descriptions"
 
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
@@ -13502,7 +13498,7 @@ msgstr "Retrouver objectifs, évaluations, retours et absences"
 
 #: src/connections/descriptions.ts
 msgid "Look up market prices, indicators, and fundamentals"
-msgstr "Consulter les prix du marché, les indicateurs et les données fondamentales"
+msgstr "Consulter les cours du marché, les indicateurs et les données fondamentales"
 
 #: src/connections/descriptions.ts
 msgid "Look up meeting notes, action items, and agendas"
@@ -13726,10 +13722,6 @@ msgstr "Gérer agents de support IA et tickets d'assistance"
 #: src/connections/descriptions.ts
 msgid "Manage bookings, event types, and schedules"
 msgstr "Gérer réservations, types d’événements et horaires"
-
-#: src/connections/descriptions.ts
-msgid "Manage business listings and follow local rankings"
-msgstr "Gérer les fiches d'établissement et suivre le classement local"
 
 #: src/connections/descriptions.ts
 msgid "Manage calendar events, to-dos, and meeting notes"
@@ -20005,10 +19997,6 @@ msgstr "Rechercher un fuseau horaire"
 #: src/connections/app/words.ts
 msgid "Search tools"
 msgstr "Rechercher des outils"
-
-#: src/connections/descriptions.ts
-msgid "Search, clip, and subtitle videos"
-msgstr "Rechercher dans des vidéos, les découper et les sous-titrer"
 
 #: src/connections/descriptions.ts
 msgid "Search, create, and update pages of the team's wiki"

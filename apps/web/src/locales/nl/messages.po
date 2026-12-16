@@ -6328,10 +6328,6 @@ msgid "Company-wide, connected by an admin"
 msgstr "Voor het hele bedrijf, gekoppeld door een beheerder"
 
 #: src/connections/descriptions.ts
-msgid "Compare AI models and prices, and test prompts"
-msgstr "AI-modellen en prijzen vergelijken en prompts testen"
-
-#: src/connections/descriptions.ts
 msgid "Compare audiences across web, TV, and social media"
 msgstr "Publieksbereik op web, tv en social media vergelijken"
 
@@ -10308,8 +10304,8 @@ msgid "General"
 msgstr "Algemeen"
 
 #: src/connections/descriptions.ts
-msgid "Generate videos, images, and audio from prompts"
-msgstr "Video's, afbeeldingen en audio maken op basis van een beschrijving"
+msgid "Generate videos and images from prompts"
+msgstr "Video's en afbeeldingen maken op basis van een beschrijving"
 
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
@@ -13726,10 +13722,6 @@ msgstr "AI-supportagents en helpdesktickets beheren"
 #: src/connections/descriptions.ts
 msgid "Manage bookings, event types, and schedules"
 msgstr "Boekingen, afspraaktypen en schema's beheren"
-
-#: src/connections/descriptions.ts
-msgid "Manage business listings and follow local rankings"
-msgstr "Bedrijfsvermeldingen beheren en lokale posities volgen"
 
 #: src/connections/descriptions.ts
 msgid "Manage calendar events, to-dos, and meeting notes"
@@ -18864,7 +18856,7 @@ msgstr "Branches, hun vooruitzichten en benchmarks onderzoeken"
 
 #: src/connections/descriptions.ts
 msgid "Research private companies, funding, and markets"
-msgstr "Private bedrijven, financiering en markten onderzoeken"
+msgstr "Niet-beursgenoteerde bedrijven, financiering en markten onderzoeken"
 
 #: src/connections/descriptions.ts
 msgid "Research startups and the people behind them"
@@ -20005,10 +19997,6 @@ msgstr "Tijdzones zoeken"
 #: src/connections/app/words.ts
 msgid "Search tools"
 msgstr "Tools zoeken"
-
-#: src/connections/descriptions.ts
-msgid "Search, clip, and subtitle videos"
-msgstr "Video's doorzoeken, knippen en ondertitelen"
 
 #: src/connections/descriptions.ts
 msgid "Search, create, and update pages of the team's wiki"
@@ -25769,7 +25757,7 @@ msgstr "Home afstemmen"
 
 #: src/connections/descriptions.ts
 msgid "Turn data into interactive charts and maps"
-msgstr "Maak van data interactieve grafieken en kaarten"
+msgstr "Data omzetten in interactieve grafieken en kaarten"
 
 #: src/agents/agent-templates.ts
 msgid "Turn long documents into the points, decisions and deadlines that matter."

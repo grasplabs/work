@@ -873,15 +873,6 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
-    // Moz calls this server a beta, for account owners only. Needs a Moz Local
-    // plan. Its methods use no quota, by the API docs; a location it adds is one
-    // more to pay for.
-    name: "moz-local",
-    title: "Moz Local",
-    catalog: { group: "Marketing", categories: ["Local listings"] },
-    mcp: { url: "https://api.moz.com/mcp/v1/local", registration: "dcr" },
-  },
-  {
     // Needs Navattic's Startup plan or above.
     name: "navattic",
     title: "Navattic",
@@ -928,39 +919,6 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Nylas",
     catalog: { group: "Email and calendar", categories: ["Email", "Calendar"] },
     mcp: { url: "https://mcp.us.nylas.com/", registration: "dcr" },
-  },
-  {
-    // Messages to models and what it generates spend the company's OpenRouter
-    // credits. Those named only look up data, which its docs set apart from the
-    // tools that spend. A sign-in lasts 7 days at most.
-    name: "openrouter",
-    title: "OpenRouter",
-    catalog: { group: "AI", categories: ["AI models"] },
-    mcp: {
-      url: "https://mcp.openrouter.ai/mcp",
-      registration: "dcr",
-      paid: {
-        except: [
-          "get-batch",
-          "get-credits",
-          "get-generation",
-          "get-model",
-          "get-video",
-          "list-app-rankings",
-          "list-batches",
-          "list-benchmarks",
-          "list-daily-model-rankings",
-          "list-image-model-endpoints",
-          "list-image-models",
-          "list-model-endpoints",
-          "list-models",
-          "list-providers",
-          "list-task-classifications",
-          "ping",
-          "search-docs",
-        ],
-      },
-    },
   },
   {
     // The company's Outreach instance must have its MCP server enabled.
@@ -1135,15 +1093,20 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://savvycal.com/mcp", registration: "dcr" },
   },
   {
-    // What it sends counts against the company's SendPulse plan or balance. Of the
-    // tools in its knowledge base, none that only reads sends anything.
+    // It wraps well over a hundred API methods, and its pages don't name every
+    // tool. Sends use the company's plan, and checking an address is billed, by
+    // its price page, so none is named as free.
     name: "sendpulse",
     title: "SendPulse",
     catalog: {
       group: "Marketing",
       categories: ["Email marketing", "Chatbots"],
     },
-    mcp: { url: "https://mcp.sendpulse.com/mcp", registration: "dcr" },
+    mcp: {
+      url: "https://mcp.sendpulse.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     name: "sentry",
@@ -1553,14 +1516,6 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Unthread",
     catalog: { group: "Support", categories: ["Help desk"] },
     mcp: { url: "https://app.unthread.io/api/mcp", registration: "dcr" },
-  },
-  {
-    // Uploads, indexing, searches and generated media spend the account's credits,
-    // by its rate card. Its docs call no tool free.
-    name: "videodb",
-    title: "VideoDB",
-    catalog: { group: "Design and media", categories: ["Video"] },
-    mcp: { url: "https://mcp.videodb.io/mcp", registration: "dcr", paid: true },
   },
   {
     name: "vimcal",

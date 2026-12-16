@@ -6328,10 +6328,6 @@ msgid "Company-wide, connected by an admin"
 msgstr "Company-wide, connected by an admin"
 
 #: src/connections/descriptions.ts
-msgid "Compare AI models and prices, and test prompts"
-msgstr "Compare AI models and prices, and test prompts"
-
-#: src/connections/descriptions.ts
 msgid "Compare audiences across web, TV, and social media"
 msgstr "Compare audiences across web, TV, and social media"
 
@@ -10308,8 +10304,8 @@ msgid "General"
 msgstr "General"
 
 #: src/connections/descriptions.ts
-msgid "Generate videos, images, and audio from prompts"
-msgstr "Generate videos, images, and audio from prompts"
+msgid "Generate videos and images from prompts"
+msgstr "Generate videos and images from prompts"
 
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
@@ -13726,10 +13722,6 @@ msgstr "Manage AI support agents and help desk tickets"
 #: src/connections/descriptions.ts
 msgid "Manage bookings, event types, and schedules"
 msgstr "Manage bookings, event types, and schedules"
-
-#: src/connections/descriptions.ts
-msgid "Manage business listings and follow local rankings"
-msgstr "Manage business listings and follow local rankings"
 
 #: src/connections/descriptions.ts
 msgid "Manage calendar events, to-dos, and meeting notes"
@@ -20005,10 +19997,6 @@ msgstr "Search time zones"
 #: src/connections/app/words.ts
 msgid "Search tools"
 msgstr "Search tools"
-
-#: src/connections/descriptions.ts
-msgid "Search, clip, and subtitle videos"
-msgstr "Search, clip, and subtitle videos"
 
 #: src/connections/descriptions.ts
 msgid "Search, create, and update pages of the team's wiki"
