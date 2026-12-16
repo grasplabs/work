@@ -22,6 +22,7 @@ import {
   notThemFunction,
   stopFunction,
   typeFunction,
+  voiceConnecting,
   voiceLost,
 } from "./live.ts";
 import type {
@@ -997,6 +998,49 @@ describe("the live interview with the ElevenLabs agent", () => {
       hungUp: 1,
       ends: [],
     });
+  });
+
+  it("shows a cancelled voice connection as pending until the SDK has released it", async () => {
+    await recordable();
+    configureRecording(async () => {
+      await Promise.resolve();
+    }, true);
+    const { start, started } = faked();
+    const { on, segments } = handlers();
+    const release = Promise.withResolvers<null>();
+    const opened = Promise.withResolvers<null>();
+    const close = vi.fn<() => Promise<void>>(async () => {
+      await release.promise;
+    });
+    let current = true;
+    const joining = joinAgent(
+      {
+        conversationToken: "token",
+        location: "eu-residency",
+        context: "",
+        pass: "pass",
+      },
+      on,
+      false,
+      async (options) => {
+        await opened.promise;
+        return { ...(await start(options)), endSession: close };
+      },
+      { line: null, note: null, stillCurrent: () => current }
+    );
+    expect(voiceConnecting()).toBeTruthy();
+    current = false;
+    opened.resolve(null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(close).toHaveBeenCalledOnce();
+    expect(voiceConnecting()).toBeTruthy();
+    release.resolve(null);
+    await expect(joining).resolves.toBeNull();
+    expect({
+      pending: voiceConnecting(),
+      sound: started.sound,
+      segments,
+    }).toStrictEqual({ pending: false, sound: [], segments: [] });
   });
 
   it("pauses before the first captured frame and resumes on a fresh connection", async () => {

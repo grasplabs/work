@@ -7843,6 +7843,10 @@ msgstr "Am {since} getrennt."
 msgid "Disconnecting"
 msgstr "Wird getrennt"
 
+#: src/interview/page.tsx
+msgid "Disconnecting… Your microphone may still be on. Wait before speaking."
+msgstr "Verbindung wird getrennt… Dein Mikrofon ist möglicherweise noch an. Warte bitte mit dem Sprechen."
+
 #: src/agents/agents-off.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx

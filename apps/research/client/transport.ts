@@ -62,7 +62,7 @@ const voiceGone: ReadonlySet<string | undefined> = new Set([
 ]);
 
 /** What the page asks of the Worker's interview: the shared API, and the lab's own erasure of one call. */
-type LabAction = keyof InterviewApi | "discardVoice";
+type LabAction = keyof InterviewApi | "discardVoice" | "removeRecording";
 
 /**
  * `onVoiceLost` hears of a call the Worker no longer holds, by its pass,
@@ -104,6 +104,9 @@ export const labTransport = (
     { capture: true }
   );
 
+  // One channel per interview. No link token, pass or interview content
+  // crosses tabs. The Worker still revokes the pass without this fast path.
+  let tabs: BroadcastChannel | undefined;
   let inFlight = 0;
   const send = async (
     path: string,
@@ -156,6 +159,15 @@ export const labTransport = (
         throw interviewErrors.create(code);
       }
       throw new Error("Interview unavailable");
+    }
+    if (
+      action === "delete" ||
+      action === "withdraw" ||
+      action === "removeRecording"
+    ) {
+      // Only after confirmation. A channel never receives its own message.
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel has no target origin
+      tabs?.postMessage("ended");
     }
     // SAFETY: the same-origin lab Worker implements the shared InterviewApi.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -210,6 +222,20 @@ export const labTransport = (
 
   return {
     inviteId: id,
+    onEndedElsewhere: (end: () => void) => {
+      if (typeof BroadcastChannel !== "undefined") {
+        tabs = new BroadcastChannel(`grasp-research-${id}`);
+        tabs.addEventListener("message", (event: MessageEvent<unknown>) => {
+          if (event.data === "ended") {
+            end();
+          }
+        });
+      }
+      return () => {
+        tabs?.close();
+        tabs = undefined;
+      };
+    },
     // Returning links already include the limits. After a call, check again
     // once the last clip is saved, before offering to reopen the interview.
     canResume: async () => {
@@ -282,9 +308,14 @@ export const labTransport = (
         "participate"
       ),
     removeLegacyAudio: async () =>
-      await post<{ removed: true }>("/api/interview", {
-        action: "removeRecording",
-      }),
+      await post<{ removed: true }>(
+        "/api/interview",
+        {
+          action: "removeRecording",
+          endInterview: true,
+        },
+        "removeRecording"
+      ),
     withdrawTraining: async () =>
       await post<null>("/api/interview", { action: "withdrawTraining" }),
     /**

@@ -411,6 +411,29 @@ describe("Research recordings", () => {
     await expect(playbacks()).resolves.toBe(2);
   });
 
+  it("refuses an older tab that promised optional recording could stop without ending participation", async () => {
+    const browser = await begin();
+    await runInDurableObject(store(), (_, ctx) => {
+      const previous = storedInterview(ctx, browser.id);
+      if (!previous) {
+        throw new Error("Missing interview");
+      }
+      storeInterview(ctx, { ...previous, notice: optionalNotice });
+    });
+    const answer = await post(browser, "interview", {
+      action: "removeRecording",
+    });
+    await expect(answer.json()).resolves.toMatchObject({
+      code: "interview.notice_changed",
+    });
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({
+      recordingConsent: true,
+      recordingRequired: false,
+    });
+  });
+
   it("preserves earlier optional consent and recordings on resume", async () => {
     const browser = await begin();
     const { id, clip } = browser;
@@ -443,7 +466,10 @@ describe("Research recordings", () => {
       type: "audio",
     });
     await success(
-      await post(browser, "interview", { action: "removeRecording" })
+      await post(browser, "interview", {
+        action: "removeRecording",
+        endInterview: true,
+      })
     );
     await expect(
       success(await post(browser, "session", {}))
@@ -606,6 +632,36 @@ describe("Research recordings", () => {
     await expect(
       success(await post(browser, "interview", { action: "delete" }))
     ).resolves.toMatchObject({ deleted: true });
+  });
+
+  it("does not turn a historical optional audio removal into withdrawal", async () => {
+    const browser = await begin();
+    await runInDurableObject(store(), (_, ctx) => {
+      const previous = storedInterview(ctx, browser.id);
+      if (!previous?.configuration) {
+        throw new Error("Missing interview configuration");
+      }
+      previous.configuration.trainingAllowed = false;
+      previous.configuration.recordingEnabled = true;
+      previous.notice = optionalNotice;
+      previous.recordingConsent = undefined;
+      storeInterview(ctx, previous);
+    });
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({
+      participating: true,
+      recordingRequired: false,
+      recordingConsent: false,
+    });
+    await expect(
+      success(
+        await post(browser, "interview", {
+          action: "giveFeedback",
+          input: "Great",
+        })
+      )
+    ).resolves.toMatchObject({ feedback: "Great" });
   });
 
   it("preserves an earlier agreement to participate without recording", async () => {

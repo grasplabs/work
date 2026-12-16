@@ -55,7 +55,7 @@ import {
   useProgress,
   useSaveState,
 } from "./kept.ts";
-import { warmAgent } from "./live.ts";
+import { useVoiceConnecting, warmAgent } from "./live.ts";
 import {
   clocked,
   loopCompany,
@@ -1167,6 +1167,30 @@ const useHeldForRecording = (
 };
 
 /** Pausing keeps the same interview, including clips still uploading. */
+const Disconnecting = () => {
+  const { t } = useLingui();
+  return (
+    <Words
+      live
+      title={t`Disconnecting… Your microphone may still be on. Wait before speaking.`}
+    />
+  );
+};
+
+/** A deletion can finish on the server while the SDK is still releasing its microphone. */
+export const AfterVoiceStops = ({
+  children,
+}: {
+  children: ReactNode;
+}): ReactNode =>
+  useVoiceConnecting() ? (
+    <Page>
+      <Disconnecting />
+    </Page>
+  ) : (
+    children
+  );
+
 const ResearchPause = ({
   onContinue,
   onFinish,
@@ -1183,6 +1207,7 @@ const ResearchPause = ({
   const progress = useProgress();
   const { t } = useLingui();
   const next = useNextCall();
+  const connecting = useVoiceConnecting();
   // A manual pause during the last readback must offer the same finish as a reload.
   const canFinish =
     (next === "ended" && progress.adding) ||
@@ -1205,18 +1230,22 @@ const ResearchPause = ({
   return (
     <Page>
       <SaveTrouble />
-      <Words live title={t`Interview paused`} line={line()} />
+      {connecting ? (
+        <Disconnecting />
+      ) : (
+        <Words live title={t`Interview paused`} line={line()} />
+      )}
       <Actions>
         {next === "ended" || next === "failed" ? null : (
           <Button
-            disabled={next === "waiting"}
+            disabled={connecting || next === "waiting"}
             onClick={onContinue}
             size="lg"
           >{t`Continue`}</Button>
         )}
         {canFinish ? (
           <Button
-            disabled={next === "waiting"}
+            disabled={connecting || next === "waiting"}
             onClick={() => {
               void onFinish();
             }}
@@ -1402,7 +1431,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   });
   let stage: ReactNode;
   if (ended !== null) {
-    stage = ended;
+    stage = <AfterVoiceStops>{ended}</AfterVoiceStops>;
   } else if (held !== null) {
     stage = held;
   } else if (showResearchPause(research, gone, stopped)) {

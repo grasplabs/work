@@ -8,6 +8,7 @@ import type {
   VoiceOpen,
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
+import { useSyncExternalStore } from "react";
 
 import {
   closeVoice,
@@ -313,6 +314,29 @@ export interface AgentOpening {
 }
 const noOpening: AgentOpening = { line: null, note: null };
 
+// The SDK takes its own microphone during setup and offers no abort signal.
+// Keep a cancelled join visible until the SDK gives us a handle and closes it.
+let connecting = 0;
+const connectionListeners = new Set<() => void>();
+const followConnection = (notify: () => void) => {
+  connectionListeners.add(notify);
+  return () => {
+    connectionListeners.delete(notify);
+  };
+};
+const changeConnecting = (delta: 1 | -1, textOnly: boolean) => {
+  if (textOnly) {
+    return;
+  }
+  connecting += delta;
+  for (const notify of connectionListeners) {
+    notify();
+  }
+};
+export const voiceConnecting = () => connecting > 0;
+export const useVoiceConnecting = () =>
+  useSyncExternalStore(followConnection, voiceConnecting, () => false);
+
 /**
  * Joins the conversation core opened with the agent, started by `start`;
  * null when it can't be. With `textOnly`, without sound: they type.
@@ -489,6 +513,7 @@ export const joinAgent = async (
     !closed &&
     opening.stillCurrent?.() !== false &&
     (!recorded || capture.current());
+  changeConnecting(1, textOnly);
   try {
     const startSession = start ?? (await loadAgentSdk());
     if (!canJoin()) {
@@ -508,8 +533,8 @@ export const joinAgent = async (
           }),
       // Without sound the SDK asks for no microphone, and the agent sends text alone.
       textOnly,
-      // Recorded, nothing is heard either way from the moment it exists until the recording
-      // runs (below): not only once the session resolves, after the agent may have begun.
+      // Mute at the first point the SDK exposes controls. An abandoned join
+      // is closed below and never delivers a turn to the interview.
       ...(recorded
         ? {
             onConversationCreated: (created) => {
@@ -937,6 +962,8 @@ export const joinAgent = async (
   } catch {
     closed = true;
     return null;
+  } finally {
+    changeConnecting(-1, textOnly);
   }
 };
 

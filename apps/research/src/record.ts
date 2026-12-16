@@ -22,6 +22,8 @@ export interface StudyInterview {
   // Staff can find a participant by name while the live interviewer sees only the role.
   participantName?: string;
   recordingConsent?: number;
+  // Earlier optional recording removals did not end participation.
+  endedWithAudioRemoval?: true;
   // Separate US processing agreement for participants on notices 6–11.
   voiceProcessingConsentAt?: number;
   recordedMs?: number;
@@ -110,9 +112,8 @@ export const needsVoiceConsent = (record: StudyInterview) =>
 
 /** Withdrawing an agreed recording ends the interview, including an older optional opt-in. */
 export const withdrawn = (record: StudyInterview) =>
-  (requiresRecording(record) ||
-    record.configuration?.recordingEnabled === true) &&
-  record.recordingConsent === undefined;
+  record.endedWithAudioRemoval === true ||
+  (requiresRecording(record) && record.recordingConsent === undefined);
 
 const day = 86_400_000;
 // Who the participant is, rather than the role they play: their address,

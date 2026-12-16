@@ -17,10 +17,11 @@ import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { chooseLocale } from "../../web/src/i18n.ts";
 import {
+  LabEndedElsewhere,
   LabInterview,
   LabRevoked,
   LabVoiceConsent,
@@ -248,6 +249,16 @@ export const InterviewVisit = ({
 }: {
   link: PrivateLink;
 }) => {
+  // Unmounting the interview releases the mic, including a pending grant,
+  // and tears down the live call and recording before any later claim can win.
+  const [endedElsewhere, setEndedElsewhere] = useState(false);
+  useEffect(
+    () =>
+      transport.onEndedElsewhere(() => {
+        setEndedElsewhere(true);
+      }),
+    [transport]
+  );
   const [session, setSession] = useState<Claimed | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<"refused" | "offline" | null>(null);
@@ -287,6 +298,9 @@ export const InterviewVisit = ({
       setFailed("offline");
     }
   };
+  if (endedElsewhere) {
+    return <LabEndedElsewhere />;
+  }
   if (session === null) {
     return (
       <LabWelcome

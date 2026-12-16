@@ -52,6 +52,37 @@ describe("Interview lab transport", () => {
     clearResearchMetrics();
   });
 
+  it("ends only matching sibling tabs after confirmed removal, never on a refusal or a training change", async () => {
+    const sender = setup();
+    const ended = vi.fn<() => void>();
+    const sibling = vi.fn<() => void>();
+    const unrelated = vi.fn<() => void>();
+    const close = [
+      sender.onEndedElsewhere(ended),
+      labTransport("test", sender.lost).onEndedElsewhere(sibling),
+      labTransport("other", sender.lost).onEndedElsewhere(unrelated),
+    ];
+    try {
+      sender.request.mockResolvedValueOnce(Response.json({}, { status: 403 }));
+      await expect(sender.call("delete")).rejects.toThrow(
+        "Interview unavailable"
+      );
+      await sender.withdrawTraining();
+      await sender.removeLegacyAudio();
+      await sender.call("withdraw");
+      await sender.call("delete");
+      await vi.waitFor(() => {
+        expect(sibling).toHaveBeenCalledTimes(3);
+      });
+      expect(ended).not.toHaveBeenCalled();
+      expect(unrelated).not.toHaveBeenCalled();
+    } finally {
+      for (const disconnect of close) {
+        disconnect();
+      }
+    }
+  });
+
   it("sends the latest measurements with saves only, once a voice attempt began", async () => {
     const { request, call } = setup();
     await call("save", "before");

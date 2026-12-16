@@ -7843,6 +7843,10 @@ msgstr "Disconnected on {since}."
 msgid "Disconnecting"
 msgstr "Disconnecting"
 
+#: src/interview/page.tsx
+msgid "Disconnecting… Your microphone may still be on. Wait before speaking."
+msgstr "Disconnecting… Your microphone may still be on. Wait before speaking."
+
 #: src/agents/agents-off.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx

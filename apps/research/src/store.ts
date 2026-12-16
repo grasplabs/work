@@ -224,7 +224,10 @@ const instruction = z.discriminatedUnion("action", [
     input: z.literal(1),
   }),
   z.strictObject({ action: z.literal("withdrawTraining") }),
-  z.strictObject({ action: z.literal("removeRecording") }),
+  z.strictObject({
+    action: z.literal("removeRecording"),
+    endInterview: z.literal(true).optional(),
+  }),
   z.strictObject({
     action: z.literal("save"),
     metrics: researchMetricsSchema.optional(),
@@ -1403,7 +1406,16 @@ export class InterviewLab extends DurableObject<Settings> {
     this.#interviews.touch(record);
   }
 
-  #removeRecording(record: StudyInterview) {
+  #removeRecording(record: StudyInterview, endInterview: boolean | undefined) {
+    // The old optional-recording dialog promised continued access.
+    // Reject a stale press until they see and confirm the new choice.
+    if (
+      record.recordingConsent !== undefined &&
+      !requiresRecording(record) &&
+      endInterview !== true
+    ) {
+      throw interviewErrors.create("interview.notice_changed");
+    }
     if (!allowsAudioDeletion(record)) {
       throw interviewErrors.create("interview.notice_changed");
     }
@@ -1411,10 +1423,7 @@ export class InterviewLab extends DurableObject<Settings> {
     // erasing a transcript they did not ask to delete or letting the call resume.
     if (record.recordingConsent !== undefined) {
       record.voice = null;
-      record.configuration = {
-        ...(record.configuration ?? unknownConfiguration),
-        recordingEnabled: true,
-      };
+      record.endedWithAudioRemoval = true;
     }
     clearTraining(record);
     record.recordingConsent = undefined;
@@ -1784,7 +1793,7 @@ export class InterviewLab extends DurableObject<Settings> {
             return null;
           }
           case "removeRecording": {
-            this.#removeRecording(record);
+            this.#removeRecording(record, call.endInterview);
             return { removed: true };
           }
           case "withdraw":

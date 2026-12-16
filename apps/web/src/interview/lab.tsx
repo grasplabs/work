@@ -21,7 +21,7 @@ import { Frame } from "./frame.tsx";
 import { holdSession, releaseInterview } from "./kept.ts";
 import { stopLoop } from "./loop.ts";
 import { hangUp } from "./mic.ts";
-import { enterResearchVisit, InterviewPage } from "./page.tsx";
+import { AfterVoiceStops, enterResearchVisit, InterviewPage } from "./page.tsx";
 import {
   configureRecording,
   primeRecording,
@@ -64,6 +64,19 @@ export const LabWelcome = ({
           </Button>
         </Actions>
       </Page>
+    </Frame>
+  );
+};
+
+export const LabEndedElsewhere = () => {
+  const { t } = useLingui();
+  return (
+    <Frame pose={fromTheTop} startOver={false}>
+      <AfterVoiceStops>
+        <Page>
+          <Words live title={t`You stopped taking part`} />
+        </Page>
+      </AfterVoiceStops>
     </Frame>
   );
 };
