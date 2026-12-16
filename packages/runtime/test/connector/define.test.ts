@@ -638,6 +638,25 @@ describe("registered GETs", () => {
     }
   });
 
+  it("treats an omitted cursor as the last page even for an inherited name", async () => {
+    const handler = http.get(request.path, {
+      query: ["cursor"],
+      items: "data",
+      next: "toString",
+    });
+    const paged = defineConnector({
+      ...base,
+      tools: [tool({ ...options, handler })],
+    });
+    vendorAnswers(Response.json({ data: [] }));
+    await expect(
+      rpc(paged, "tools/call", {
+        name,
+        arguments: { warehouse: "west" },
+      })
+    ).resolves.toMatchObject({ structuredContent: { items: [], next: null } });
+  });
+
   it("preserves argument checks, URL encoding, paging, projection and provider failures", async () => {
     const action = defined.manifest.actions[name];
     if (!action?.http) {

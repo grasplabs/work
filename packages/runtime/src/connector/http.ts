@@ -183,7 +183,10 @@ export const runGet = async (
     query,
     returns: pageSchema(page.item, get.items, get.next),
   });
-  return { items: result[get.items], next: result[get.next] ?? null };
+  return {
+    items: result[get.items],
+    next: Object.hasOwn(result, get.next) ? (result[get.next] ?? null) : null,
+  };
 };
 
 export const getFromPlan = (
