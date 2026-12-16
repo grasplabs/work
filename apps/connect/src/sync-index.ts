@@ -1369,12 +1369,21 @@ export class SyncIndex extends DurableObject<Env> {
     const db = await this.#open();
     return db.transaction((tx) => {
       const page = tx
-        .select({ stream: staged.stream })
+        .select({ stream: staged.stream, namedDrops: staged.namedDrops })
         .from(staged)
         .where(eq(staged.pageId, pageId))
         .get();
       if (page === undefined) {
         return "none";
+      }
+      // Core can mark a dropped file present and narrow its readers before
+      // another read fails. Keep it unreadable until verified or swept.
+      // Generation zero counts as unseen even in the first listing.
+      if (page.namedDrops) {
+        tx.run(sql`
+          INSERT INTO ${records} (id, hash, generation)
+          SELECT id, hash, 0 FROM ${stagedRecords} WHERE hash = ${droppedHash}
+          ON CONFLICT (id) DO UPDATE SET hash = excluded.hash`);
       }
       tx.delete(staged).run();
       tx.delete(stagedRecords).run();

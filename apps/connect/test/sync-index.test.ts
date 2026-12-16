@@ -1660,6 +1660,34 @@ describe("a sync source's index", () => {
     ).resolves.toMatchObject({ changed: [] });
   });
 
+  it("reconciles unverified Brain files even when another read prevents a page from committing", async () => {
+    const index = freshSource();
+    const restored = await record("restored");
+    await listAll(index, [[restored]]);
+    await apply(index, {
+      ...(await relist(index, [await record("present")], { checkpoint: "p2" })),
+      record: "brainItem",
+    });
+    const failed = await stage(index, {
+      ...(await relist(index, [await record("unread")])),
+      record: "brainItem",
+      kept: ["missing", "restored"],
+    });
+    await index().discard(failed.pageId, relistLimit);
+    await expect(index().checkpoint("relist")).resolves.toMatchObject({
+      checkpoint: "p2",
+    });
+    await expect(
+      index().held(index.source, ["missing", "restored", "unread"], [])
+    ).resolves.toStrictEqual([]);
+    const replacement = await apply(index, {
+      ...(await relist(index, [restored])),
+      record: "brainItem",
+    });
+    expect(replacement.changed).toStrictEqual(["restored"]);
+    await expect(drainDeletions(index)).resolves.toStrictEqual(["missing"]);
+  });
+
   it("discards only the page it names: an older page's discard, a second one or none staged change nothing", async () => {
     const index = freshSource();
     const none = await index().discard("not-a-page", relistLimit);
