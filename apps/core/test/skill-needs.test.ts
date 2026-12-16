@@ -1,7 +1,11 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { readSkillFor, skillsFor } from "../src/brain-skills.ts";
+import {
+  homeSkillsFor,
+  readSkillFor,
+  skillsFor,
+} from "../src/brain-skills.ts";
 import releaseSkills from "../src/release-skills.ts";
 import {
   chatOf,
@@ -98,9 +102,12 @@ const inPhases = (...listed: boolean[]): boolean[] =>
   listed.flatMap((each) => [each, each]);
 
 describe("what a skill needs", setUpTime, () => {
-  it("lists and reads the platform chat skills in a personal chat, without exposing Home-only skills", async () => {
+  it("keeps chat skills out of Home and Home-only skills out of chat", async () => {
     const author = await signedInApi(idp, "user");
     const chatNames = ["chat-research", "chat-meeting", "chat-messages"];
+    await author.api.skills.save(
+      skillText("home-private", "Home only", "home:\n  only: true\n")
+    );
     for (const name of chatNames) {
       const skill = releaseSkills.find((candidate) => candidate.name === name);
       if (skill === undefined) {
@@ -116,18 +123,38 @@ describe("what a skill needs", setUpTime, () => {
     const reads = await Promise.all(
       chatNames.map(async (name) => {
         const skill = listed.find((candidate) => candidate.name === name);
-        if (skill === undefined) return false;
+        if (skill === undefined) {
+          return false;
+        }
         const result = await readSkillFor(env, agent, "person", holdsNothing, {
           skill,
         });
         return result.name === name;
       })
     );
+    const home = await homeSkillsFor(env, agent, holdsNothing);
+    const homeNames = home.map(({ card }) => card.name);
+    let homeOnlyRead = "read";
+    try {
+      await readSkillFor(env, agent, "person", holdsNothing, {
+        skill: { scope: "person", name: "home-private", version: 1 },
+      });
+    } catch {
+      homeOnlyRead = "refused";
+    }
     expect({
       listed: chatNames.every((name) => names.includes(name)),
-      homeOnly: names.some((name) => name.startsWith("home-")),
+      homeOnly: names.includes("home-private"),
       reads,
-    }).toStrictEqual({ listed: true, homeOnly: false, reads: [true, true, true] });
+      homeExcluded: chatNames.every((name) => !homeNames.includes(name)),
+      homeOnlyRead,
+    }).toStrictEqual({
+      listed: true,
+      homeOnly: false,
+      reads: [true, true, true],
+      homeExcluded: true,
+      homeOnlyRead: "refused",
+    });
   });
 
   it("refuses a skill whose declaration of what it needs isn't the format's, when it is saved", async () => {

@@ -1,9 +1,9 @@
+import chatMeeting from "../skills/chat-meeting/SKILL.md";
+import chatMessages from "../skills/chat-messages/SKILL.md";
+import chatResearch from "../skills/chat-research/SKILL.md";
 import homeAttio from "../skills/home-attio/SKILL.md";
 import homeDraft from "../skills/home-draft/SKILL.md";
 import homeTriage from "../skills/home-triage/SKILL.md";
-import chatResearch from "../skills/chat-research/SKILL.md";
-import chatMeeting from "../skills/chat-meeting/SKILL.md";
-import chatMessages from "../skills/chat-messages/SKILL.md";
 import notionKnowledgeCapture from "../skills/notion-knowledge-capture/SKILL.md";
 import notionMeetingIntelligence from "../skills/notion-meeting-intelligence/SKILL.md";
 import notionResearchDocumentation from "../skills/notion-research-documentation/SKILL.md";
@@ -19,6 +19,7 @@ import type { ShippedSkill } from "./shipped-skills.ts";
  *
  * Home's suite (home-skills.ts): `home-triage` and `home-draft`, the hub,
  * and `home-attio`, a spoke for whoever has Attio connected.
+ * The `chat-*` skills are for attended chats and excluded from Home.
  *
  * The Notion ones are adapted from Notion's own skills (MIT, Copyright
  * 2025 Notion Labs, Inc.; the notice is in each one's LICENSE.txt), and

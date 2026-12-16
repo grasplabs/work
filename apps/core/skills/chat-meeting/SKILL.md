@@ -1,6 +1,8 @@
 ---
 name: chat-meeting
-description: Prepares for a meeting or writes its follow-up using calendar details, recent conversation threads, connected records and the Brain. Use for meeting prep, agendas, attendee context, decisions and action-item follow-up.
+description: Prepares meetings and follow-ups from calendar events, message threads and Brain context. Use for a meeting brief, agenda or action-item recap.
+home:
+  exclude: true
 ---
 
 # Prepare or follow up on a meeting

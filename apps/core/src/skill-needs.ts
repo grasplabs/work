@@ -137,6 +137,7 @@ const homeMetaSchema = z
     writeTools: z.array(permissionActionSchema).min(1).optional(),
     alwaysInclude: z.boolean().optional(),
     only: z.boolean().optional(),
+    exclude: z.boolean().optional(),
   })
   .optional();
 
@@ -147,6 +148,8 @@ export interface HomeSkillMeta {
   alwaysInclude: boolean;
   /** For Home alone (brain-skills.ts leaves it out everywhere else). */
   only: boolean;
+  /** Excluded from Home while remaining available to chats. */
+  exclude: boolean;
 }
 
 /**
@@ -167,5 +170,6 @@ export const homeSkillMetaOf = (text: string): HomeSkillMeta | null => {
     writeTools: parsed.data?.writeTools ?? [],
     alwaysInclude: parsed.data?.alwaysInclude ?? false,
     only: parsed.data?.only ?? false,
+    exclude: parsed.data?.exclude ?? false,
   };
 };

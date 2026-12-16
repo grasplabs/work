@@ -263,7 +263,12 @@ const usableSkills = async (
   audience: SkillsAudience
 ): Promise<SkillListed[]> => {
   const all = await listSkillsAs(env, personOf(by), shippedNames, { reach });
-  const listed = all.filter(({ home }) => audience === "home" || !home.only);
+  const listed = all.filter(
+    ({ home }) =>
+      audience === "home"
+        ? !home.exclude
+        : !home.only && !home.exclude
+  );
   const holds = listed.some(({ needs }) => needsAnything(needs))
     ? await held()
     : heldNothing;
