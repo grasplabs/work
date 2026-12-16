@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { syncContentResultSchemaOf } from "../../src/connector/brain-content.ts";
-import { fitContents } from "../../src/connector/brain-item.ts";
+import { fitContents, mailAbout } from "../../src/connector/brain-item.ts";
 import { maxContentBytes } from "../../src/connector/content.ts";
 
 const id = "message";
@@ -11,6 +11,8 @@ const about = {
   title: "Review",
   thread: "thread",
   sent: null,
+  inInbox: true,
+  category: null,
   from: "buyer@example.test",
   to: ["sales@example.test"],
   automated: false,
@@ -22,6 +24,27 @@ const answer = (entry: unknown) =>
   }).success;
 
 describe("mail and event content answers", () => {
+  it.each([
+    ["Feedback-ID", "campaign"],
+    ["X-Auto-Response-Suppress", "All"],
+    ["X-SES-Outgoing", "abc"],
+    ["X-SG-EID", "a"],
+    ["X-Mailgun-Sid", "a"],
+    ["X-Postmark-Message-Id", "a"],
+    ["X-MC-User", "a"],
+    ["X-Campaign-Id", "a"],
+    ["Return-Path", "<bounce+123@example.test>"],
+    ["Return-Path", "<list+alice=company.test@example.test>"],
+  ])("recognises automated delivery via %s", (name, value) => {
+    const mail = { ...about, at: Date.parse(about.at) };
+    expect(mailAbout(mail, [{ name, value }])).toMatchObject({
+      automated: true,
+    });
+    expect(
+      mailAbout(mail, [{ name: "Return-Path", value: "<alice@example.test>" }])
+    ).toMatchObject({ automated: false });
+  });
+
   it("takes only bounded mail and event facts with text", () => {
     expect(answer({ id, content, about })).toBeTruthy();
     for (const invalid of [

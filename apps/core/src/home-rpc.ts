@@ -456,7 +456,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         }
       }
       const now = new Date();
-      if (!(await this.#dismiss(person, parsed.data.itemId, now))) {
+      if (!(await this.#finish(person, parsed.data.itemId, now, "dismissed"))) {
         throw authErrors.create("auth.unauthenticated");
       }
       log.info("home.brief_muted", {
@@ -498,7 +498,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       await sendReply(this.#env, person, data);
       const now = new Date();
       try {
-        await this.#dismiss(person, data.itemId, now);
+        await this.#finish(person, data.itemId, now, "sent");
       } catch (error) {
         // It was sent: saying otherwise would have them send it again.
         log.warn("home.sent_card_kept", errorFields(error));
@@ -526,13 +526,14 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
   }
 
   /** Marks `itemId` done for `person`: whether they are a member, so it was. */
-  async #dismiss(
+  async #finish(
     { userId }: Identity,
     itemId: string,
-    now: Date
+    now: Date,
+    status: "dismissed" | "sent"
   ): Promise<boolean> {
     const state = {
-      status: "dismissed",
+      status,
       snoozeUntil: null,
       updatedAt: now,
     } as const;

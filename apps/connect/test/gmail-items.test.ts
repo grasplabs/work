@@ -734,7 +734,7 @@ const nativelySaid = (
   }: { partOf?: string | null; changedBy?: string | null } = {}
 ) => ({
   id,
-  version: partOf ?? id,
+  version: partOf ?? `${id}:INBOX`,
   partOf,
   kind: "mail",
   changedAt: "2026-11-10T09:00:00.000Z",
@@ -898,9 +898,8 @@ describe("a person's own mailbox, declared", () => {
     await readOn(connectionId, kept);
     const changed = await declaredView(connectionId, place, kept);
 
-    // As the native sync said each one, which the cut-over keeps the
-    // Brain's mail to: a message's version its ID, an attachment's its
-    // message's; its one reader the mailbox's own address, in lower case.
+    // Only the message version tracks its labels. Attachments keep the
+    // message ID. The sole reader is the mailbox's own address in lower case.
     const subject = "Re: ".repeat(300);
     const m4 = nativelySaid(
       "m4",
@@ -1412,6 +1411,7 @@ describe("the grant the declared Gmail sync needs", () => {
     mail.messages = {
       sent: message("sent", { labelIds: ["SENT"] }),
       direct: message("direct", {
+        labelIds: ["INBOX", "CATEGORY_PERSONAL"],
         recipients: [{ name: "To", value: "Alex <A@Example.test>" }],
       }),
       copy: message("copy", {
@@ -1446,10 +1446,12 @@ describe("the grant the declared Gmail sync needs", () => {
     expect(
       typeof read === "string" ? read : read.contents.map(({ about }) => about)
     ).toMatchObject([
-      { sent: true, automated: false },
+      { sent: true, automated: false, inInbox: false, category: null },
       {
         sent: false,
         thread: "conversation",
+        inInbox: true,
+        category: "primary",
         from: "sales@supplier.test",
         to: ["a@example.test"],
         title: "Quote direct",
@@ -1460,6 +1462,36 @@ describe("the grant the declared Gmail sync needs", () => {
       { automated: true },
     ]);
     await expect(hash()).resolves.toBe(before);
+  });
+
+  it("refreshes the message and its inbox and category facts when archived", async () => {
+    const { connectionId, place } = await connected();
+    mail.listed = ["m1"];
+    mail.messages = { m1: message("m1") };
+    const kept = fresh();
+    await readOn(connectionId, kept);
+    const before = kept.items.get("m1")?.version;
+    mail.messages.m1 = message("m1", { labelIds: ["CATEGORY_UPDATES"] });
+    mail.history = {
+      500: {
+        historyId: "501",
+        history: [
+          {
+            id: "501",
+            labelsRemoved: [{ message: { id: "m1" }, labelIds: ["INBOX"] }],
+          },
+        ],
+      },
+      501: { historyId: "501" },
+    };
+    await readOn(connectionId, kept);
+    expect(kept.items.get("m1")?.version).not.toBe(before);
+    await held(connectionId, place, ["m1"]);
+    await expect(contentOf(connectionId, place, ["m1"])).resolves.toMatchObject(
+      {
+        contents: [{ about: { inInbox: false, category: "updates" } }],
+      }
+    );
   });
 
   it("lists and reads content on a grant of read own alone", async () => {

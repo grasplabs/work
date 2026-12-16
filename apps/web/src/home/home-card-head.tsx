@@ -187,6 +187,13 @@ export const CardHead = ({
     open && item.subject.kind === "brief" && item.subject.entry.kind === "reply"
       ? item.subject.entry.mailUrl
       : null;
+  const title = (
+    <Text as="span" color={open ? "default" : "muted"} size="lg">
+      <span {...stylex.props(open ? cardStyles.title : cardStyles.titleDone)}>
+        {item.title}
+      </span>
+    </Text>
+  );
   return (
     <div
       onPointerEnter={(event) => {
@@ -216,21 +223,13 @@ export const CardHead = ({
             title={open ? undefined : item.title}
             {...stylex.props(cardStyles.titleBox, focusRingText)}
           >
-            <Text as="span" color={open ? "default" : "muted"} size="lg">
-              <span
-                {...stylex.props(
-                  open ? cardStyles.title : cardStyles.titleDone
-                )}
-              >
-                {mailUrl === null ? (
-                  item.title
-                ) : (
-                  <Link external href={mailUrl} variant="plain">
-                    {item.title}
-                  </Link>
-                )}
-              </span>
-            </Text>
+            {mailUrl === null ? (
+              title
+            ) : (
+              <Link external href={mailUrl} variant="plain">
+                {title}
+              </Link>
+            )}
           </span>
           {outcome === undefined ? null : (
             <Result id={resultId} outcome={outcome} />

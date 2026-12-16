@@ -1,5 +1,8 @@
 import type { HomePrepared } from "@grasp-os/shared/home-preferences";
-import { homeBriefLimits } from "@grasp-os/shared/home-preferences";
+import {
+  homeBriefLimits,
+  needsAnswer,
+} from "@grasp-os/shared/home-preferences";
 import {
   hasUnresolvedPlaceholders,
   placeholderRegex,
@@ -102,7 +105,7 @@ const styles = stylex.create({
 export const useMailQuestion = (
   item: HomeItem,
   reply: MailReply | undefined
-): { label: string; text: string } | undefined => {
+): { label: string; text: string; primary: boolean } | undefined => {
   const { t } = useLingui();
   if (!isMail(item) || reply === undefined) {
     return undefined;
@@ -112,12 +115,14 @@ export const useMailQuestion = (
   const who = entry.from ?? about;
   const { text } = pickedOf(reply.prepared, reply.work);
   return {
+    primary: reply.prepared !== null && needsAnswer(reply.prepared),
     label: t`Adjust in chat`,
     text: [
       text === ""
         ? t`Help me answer ${who} about “${about}”.`
         : t`Help me adjust my reply to ${who} about “${about}”.`,
       entry.summary,
+      reply.prepared?.ask ?? null,
       text === "" ? null : t`This is my reply so far:`,
       text === "" ? null : text,
     ]
@@ -252,7 +257,7 @@ const useHeld = ({
 }): string | undefined => {
   const { t } = useLingui();
   const { sending } = item.subject;
-  if (prepared === null) {
+  if (prepared === null || needsAnswer(prepared)) {
     return undefined;
   }
   if (sending === "off") {
@@ -442,7 +447,7 @@ export const HomeMailBody = ({
     }
   };
   const answers: Answer[] =
-    prepared === null
+    prepared === null || needsAnswer(prepared)
       ? []
       : [
           {
@@ -478,24 +483,33 @@ export const HomeMailBody = ({
   const related = formatList(
     entry.related.flatMap(({ from, subject: about }) => about ?? from ?? [])
   );
-  const tools = (
-    <>
-      <Why why={muteWhy}>
-        <Button
-          aria-label={muteLabel}
-          disabled={act.busy || muteFull}
-          focusableWhenDisabled
-          onClick={onMute}
-          size="icon"
-          tooltip={false}
-          variant="outline"
-        >
-          <Icon icon={EyeOffIcon} />
-        </Button>
-      </Why>
-      {act.tools}
-    </>
+  const mute = (
+    <Why why={muteWhy}>
+      <Button
+        aria-label={muteLabel}
+        disabled={act.busy || muteFull}
+        focusableWhenDisabled
+        onClick={onMute}
+        size="icon"
+        tooltip={false}
+        variant="outline"
+      >
+        <Icon icon={EyeOffIcon} />
+      </Button>
+    </Why>
   );
+  const tools =
+    prepared !== null && needsAnswer(prepared) ? (
+      <>
+        {act.tools}
+        {mute}
+      </>
+    ) : (
+      <>
+        {mute}
+        {act.tools}
+      </>
+    );
   return (
     <div {...stylex.props(cardStyles.parts)}>
       <MailDetails entry={entry} fallbackTitle={title} />

@@ -3665,6 +3665,10 @@ msgstr "Répondez comme le ferait {name}, avec vos propres mots. L’entretien c
 msgid "Answer as {name} would, in your own words. You can read this again during the interview."
 msgstr "Répondez comme le ferait {name}, avec vos propres mots. Vous pourrez relire ceci pendant l’entretien."
 
+#: src/home/home-card-tools.tsx
+msgid "Answer in chat"
+msgstr "Répondre dans le chat"
+
 #: src/agents/agent-templates.ts
 msgid "Answer my team's questions from what our company knows, and say where the answer comes from."
 msgstr "Réponds aux questions de mon équipe à partir de ce que sait notre entreprise, et indique d'où vient la réponse."

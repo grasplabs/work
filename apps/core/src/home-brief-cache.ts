@@ -44,7 +44,7 @@ export type HomeBriefThreadDecision = z.output<
 export const homeCardClaimMs = 3 * 60 * 1000;
 
 /** Version of the prompt and shape of what is prepared: bump to prepare every card again. */
-const preparedVersion = 1;
+const preparedVersion = 2;
 
 /**
  * Which state of a card something was prepared for: the messages it

@@ -38,7 +38,7 @@ export const CardTools = ({
   item: HomeItem;
   busy: boolean;
   /** What its chat button starts with, and its name; without, what the card is about. */
-  question?: { label: string; text: string } | undefined;
+  question?: { label: string; text: string; primary: boolean } | undefined;
   onSnooze: (until: Date) => void;
   /** Sets it aside as done; none on what waits for a decision. */
   onDone: (() => void) | undefined;
@@ -62,7 +62,17 @@ export const CardTools = ({
   };
   return (
     <>
-      {ask === undefined ? null : (
+      {ask !== undefined && question?.primary === true ? (
+        <Button
+          disabled={busy}
+          onClick={() => {
+            ask(question.text, title);
+          }}
+        >
+          {t`Answer in chat`}
+        </Button>
+      ) : null}
+      {ask === undefined || question?.primary === true ? null : (
         <Button
           aria-label={question?.label ?? t`Ask in chat`}
           onClick={() => {

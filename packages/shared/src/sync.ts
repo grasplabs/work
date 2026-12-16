@@ -61,6 +61,12 @@ export const syncAboutSchema = z.union([
     ...whenAndTitle,
     thread: z.string().max(syncItemLimits.idLength),
     sent: z.boolean().nullable(),
+    // Provider hints. A message may carry neither.
+    inInbox: z.boolean().nullable().default(null),
+    category: z
+      .enum(["primary", "promotions", "updates", "forums", "social"])
+      .nullable()
+      .default(null),
     to: z.array(address).max(syncItemLimits.toAddresses),
     automated: z.boolean(),
     from: address.nullable(),

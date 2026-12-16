@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { needsNobody, ownWordsOf } from "../src/home-mail-text.ts";
+import {
+  asksForInstructions,
+  needsNobody,
+  ownWordsOf,
+} from "../src/home-mail-text.ts";
 
 // What a mail says before any model reads it (home-mail-text.ts). The ways
 // it can fail: a mail that asks for something is left out as a machine's or
@@ -13,6 +17,50 @@ const nobody = (
 ) => needsNobody({ from, name, subject, words });
 
 describe("a mail's own words", () => {
+  it.each([
+    "Tell me which, and I’ll draft it.",
+    "Would you like me to reply?",
+    "Let me know how you want to respond.",
+    "Wil je dat ik het bevestig?",
+    "Soll ich eine Antwort verfassen?",
+    "¿Quieres que redacte la respuesta?",
+    "Souhaitez-vous que je réponde ?",
+  ])("recognises a request for drafting instructions: %s", (text) => {
+    expect(asksForInstructions(text)).toBeTruthy();
+  });
+
+  it("keeps a recipient's question and a customer's request beside an unsubscribe link", () => {
+    const question = "Could you send the revised contract?";
+    expect(asksForInstructions(question)).toBeFalsy();
+    expect(
+      asksForInstructions("Could you tell me which invoice is overdue?")
+    ).toBeFalsy();
+    expect(nobody(`${question}\n[Unsubscribe](https://a.test)`)).toBeFalsy();
+  });
+
+  it("drops sign-in and service mail with calls to action before triage", () => {
+    expect(
+      nobody("Is this you?", {
+        subject: "Confirm Google sign-in linked to your YC account",
+      })
+    ).toBeTruthy();
+    expect(
+      nobody(
+        "Please reconnect your sender.\nNeed help?\n[Unsubscribe](https://a.test)",
+        { subject: "lemwarm paused" }
+      )
+    ).toBeTruthy();
+    expect(
+      nobody("Your code is 405621", { subject: "Your verification code" })
+    ).toBeTruthy();
+    expect(
+      nobody("Reset now", { subject: "Reset your password" })
+    ).toBeTruthy();
+    expect(
+      nobody("Was this you?", { from: "account-security@example.test" })
+    ).toBeTruthy();
+  });
+
   it.each([
     ["On Mon, 14 Dec 2026 at 09:00, Sam <sam@acme.test> wrote:\n> Hi", "en"],
     [

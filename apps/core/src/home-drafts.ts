@@ -10,22 +10,26 @@ import type {
   RelatedThread,
   ReplyBriefEntry,
 } from "@grasp-os/shared/home-preferences";
-import { homeDraftOutputSchema } from "@grasp-os/shared/home-skills";
+import {
+  homeDraftOutputSchema,
+  homeSkillLimits,
+} from "@grasp-os/shared/home-skills";
 import type { HomeDraftOutput } from "@grasp-os/shared/home-skills";
 import type { ConnectionId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, inArray } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { activeMember } from "./auth/membership-sql.ts";
 import { ownSyncedReaderAs } from "./brain-next.ts";
 import type { OwnSyncedReader } from "./brain-next.ts";
-import { users } from "./db/core/schema.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HomeCard } from "./home-brief-cache.ts";
-import { companyDayOf, daysAround, parseMailText } from "./home-brief.ts";
+import {
+  colleaguesAmong,
+  companyDayOf,
+  daysAround,
+  parseMailText,
+} from "./home-brief.ts";
 import {
   busyTimesOf,
   freeSlotsOf,
@@ -45,7 +49,12 @@ import {
   shownPrepared,
 } from "./home-choices.ts";
 import type { HomeConnections } from "./home-choices.ts";
-import { draftTextMax, ownWordsOf, relatedTextMax } from "./home-mail-text.ts";
+import {
+  asksForInstructions,
+  draftTextMax,
+  ownWordsOf,
+  relatedTextMax,
+} from "./home-mail-text.ts";
 import {
   readRoutedSpokes,
   resolveHomeSkillsForPerson,
@@ -270,12 +279,11 @@ export const carries = (
 };
 
 /** Every text of `draft` that could be sent. */
-const sendableOf = (draft: HomeDraftOutput): string =>
-  [
-    draft.primaryDraft?.body ?? "",
-    draft.declineDraft ?? "",
-    ...draft.options.map(({ body }) => body),
-  ].join("\n\n");
+const bodiesOf = (draft: HomeDraftOutput): string[] => [
+  draft.primaryDraft?.body ?? "",
+  draft.declineDraft ?? "",
+  ...draft.options.map(({ body }) => body),
+];
 
 /**
  * Names this very draft, for the message it answers, the people it goes to
@@ -316,27 +324,6 @@ export const preparedFor = async (
   latest: LatestMessage
 ): Promise<boolean> =>
   prepared.revision === (await revisionOf(latest, prepared));
-
-/** Of `addresses`, those of people in the organization now. */
-const colleaguesAmong = async (
-  env: Env,
-  addresses: readonly string[]
-): Promise<Set<string>> => {
-  if (addresses.length === 0) {
-    return new Set();
-  }
-  const found = await drizzle(env.DB)
-    .select({ email: users.email })
-    .from(users)
-    .where(
-      and(
-        // Within what one D1 statement binds: past it, they are outsiders.
-        inArray(users.email, addresses.slice(0, 90)),
-        activeMember(env, users.id)
-      )
-    );
-  return new Set(found.map(({ email }) => email.toLowerCase()));
-};
 
 /** A card about to be prepared, with all it is prepared from. */
 interface Material {
@@ -718,7 +705,8 @@ const draftOf = (
     });
     return null;
   }
-  const sendable = sendableOf(parsed.data);
+  const bodies = bodiesOf(parsed.data);
+  const sendable = bodies.join("\n\n");
   const its = heldBy(material);
   if (
     others.some((theirs) => carries(sendable, its, theirs)) ||
@@ -727,6 +715,23 @@ const draftOf = (
   ) {
     log.warn("home.draft_crossed", { cards: others.length + 1 });
     return null;
+  }
+  const question = bodies.find(asksForInstructions);
+  if (question !== undefined) {
+    return {
+      ...parsed.data,
+      confidence: "low",
+      primaryDraft: null,
+      declineDraft: null,
+      options: [],
+      missingDetail: null,
+      clarifyPrompt: question
+        .replaceAll(/\s+/gu, " ")
+        .trim()
+        .slice(0, homeSkillLimits.summary),
+      proposedSlots: [],
+      followUpActions: [],
+    };
   }
   if (
     parsed.data.proposedSlots.some(

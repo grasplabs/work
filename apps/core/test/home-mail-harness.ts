@@ -137,6 +137,8 @@ export const syncedMail = async (
       title: about,
       thread,
       sent: from === mailbox,
+      inInbox: from !== mailbox,
+      category: null,
       // Its address alone, as the mail syncs read it.
       from: /<(?<address>[^>]+)>/u.exec(from)?.groups?.address ?? from,
       to: [to],

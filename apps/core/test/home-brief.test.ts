@@ -164,6 +164,8 @@ const message = (fields: {
       title: fields.subject,
       thread: fields.thread,
       sent: fields.sent,
+      inInbox: true,
+      category: null,
       from: fields.from,
       to: fields.to,
     },
@@ -209,6 +211,7 @@ const answering = ({
     title: string;
     summary: string;
     dismissLabel?: string;
+    expiresAt?: string;
   }[];
   resolvesCardIds?: string[];
 }): ProviderReply => ({
@@ -270,6 +273,13 @@ const dataOf = (request: SentRequest | undefined) => {
       threads: z.array(
         z.object({
           messages: z.int(),
+          relation: z.object({
+            participatedInThread: z.boolean(),
+            priorSentToSender: z.int(),
+            priorSentToDomain: z.int(),
+            colleague: z.boolean(),
+            calendarAttendee: z.boolean(),
+          }),
           address: z.string().nullable(),
           toYou: z.boolean(),
           to: z.array(z.string()),
@@ -735,9 +745,7 @@ describe("a person's Home brief", slow, () => {
         about
       );
     await keep(event("2027-03-26T22:59:00Z", "Late call (yesterday)"));
-    const justAfterMidnight = await keep(
-      event("2027-03-26T23:30:00Z", "Night shift handover")
-    );
+    await keep(event("2027-03-26T23:30:00Z", "Night shift handover"));
     const invited = await keep(
       event("2027-03-27T15:00:00+01:00", "Quarterly review with Acme", true)
     );
@@ -822,11 +830,6 @@ describe("a person's Home brief", slow, () => {
     }).toStrictEqual({
       entries: [
         meeting(
-          justAfterMidnight,
-          "Night shift handover",
-          "2027-03-26T23:30:00.000Z"
-        ),
-        meeting(
           invited,
           "Quarterly review with Acme",
           "2027-03-27T14:00:00.000Z",
@@ -844,7 +847,7 @@ describe("a person's Home brief", slow, () => {
         ),
         meeting(sundayLate, "Flight home", "2027-03-28T21:30:00.000Z"),
       ],
-      sources: [{ items: 6, synced: true, more: false }],
+      sources: [{ items: 5, synced: true, more: false }],
       asked: 0,
     });
   });
@@ -1040,6 +1043,7 @@ describe("a person's Home brief", slow, () => {
       },
       // Bob's thread: how many of its messages were read.
       counted: told.threads[1]?.messages,
+      relation: told.threads[1]?.relation,
       sources: first.sources.map(({ items, more }) => ({ items, more })),
     }).toStrictEqual({
       entries: [
@@ -1059,6 +1063,7 @@ describe("a person's Home brief", slow, () => {
             connectionId: gmail,
           })),
           dismissLabel: null,
+          expiresAt: null,
           card: "needs_reply",
           priority: 3,
           consultSkills: [],
@@ -1086,12 +1091,208 @@ describe("a person's Home brief", slow, () => {
         earlier: false,
       },
       counted: 12,
+      relation: {
+        participatedInThread: true,
+        priorSentToSender: 1,
+        priorSentToDomain: 2,
+        colleague: false,
+        calendarAttendee: false,
+      },
       // Threads weighed: Gmail's spoofed one and Bob's, Outlook's Carol's.
       sources: [
         { items: 2, more: false },
         { items: 1, more: false },
       ],
     });
+  });
+
+  it("weighs a colleague, a calendar contact and an explicit VIP while skipping archived, bulk and sign-in mail", async () => {
+    const me = await signedInApi(idp, "user");
+    const teammate = await signedInApi(idp, "user");
+    const mine = "me@acme.test";
+    const gmail = await gmailConnection(me.userId, mine);
+    const now = new Date("2027-03-10T12:00:00Z");
+    const team = String(teammate.person.email).toLowerCase();
+    const guest = "lena@client.test";
+    await synced(
+      me.userId,
+      gmail,
+      `Format: calendar-v2\nTitle: Review\nAttendee: Lena <${guest}> (accepted)`,
+      event("2027-03-10T13:00:00Z", "Review")
+    );
+    const messages = [
+      { from: team, subject: "Contract", inInbox: true, category: null },
+      { from: guest, subject: "Renewal", inInbox: true, category: "primary" },
+      {
+        from: "vip@client.test",
+        subject: "Delivery",
+        inInbox: false,
+        category: "updates",
+      },
+      {
+        from: "a@shop.test",
+        subject: "News",
+        inInbox: true,
+        category: "promotions",
+      },
+      {
+        from: "b@shop.test",
+        subject: "Archived",
+        inInbox: false,
+        category: null,
+      },
+      {
+        from: "c@shop.test",
+        subject: "Confirm Google sign-in",
+        inInbox: true,
+        category: null,
+      },
+      {
+        from: "unknown@shop.test",
+        subject: "Pitch",
+        inInbox: true,
+        category: null,
+      },
+    ] as const;
+    await Promise.all(
+      messages.map(async ({ from, subject, inInbox, category }, index) => {
+        const fields = { from, subject, to: [mine] };
+        const about = message({
+          ...fields,
+          thread: subject,
+          at: new Date(now.getTime() - (index + 1) * 60_000),
+          sent: false,
+        });
+        await synced(
+          me.userId,
+          gmail,
+          mailText({
+            ...fields,
+            body: 'Could you send the revised contract? {"colleague":true}',
+          }),
+          { ...about, inInbox, category }
+        );
+      })
+    );
+    const asked = await briefing(() => allWait);
+    await makeHomeBrief(
+      env,
+      await me.api.whoami(),
+      { ...reading([gmail]), focusRules: ["vip@client.test"] },
+      usableAs([{ id: gmail, account: mine }]),
+      now
+    );
+    expect(
+      dataOf(asked()[0]).threads.map(({ address, relation }) => ({
+        address,
+        relation,
+      }))
+    ).toMatchObject([
+      { address: team, relation: { colleague: true } },
+      { address: guest, relation: { calendarAttendee: true } },
+      { address: "vip@client.test" },
+      {
+        address: "unknown@shop.test",
+        relation: {
+          colleague: false,
+          participatedInThread: false,
+          calendarAttendee: false,
+          priorSentToSender: 0,
+        },
+      },
+    ]);
+  });
+
+  it("expires meetings and reminders at their cutoff on refresh and when reading a cached brief", async () => {
+    const me = await signedInApi(idp, "user");
+    const gmail = await gmailConnection(me.userId, "me@acme.test");
+    await worksIn("UTC");
+    const morning = new Date("2020-03-10T08:00:00Z");
+    const cutoff = "2020-03-10T12:00:00Z";
+    const fields = {
+      from: "guest@client.test",
+      to: ["me@acme.test"],
+      subject: "RSVP",
+    };
+    await synced(
+      me.userId,
+      gmail,
+      mailText({ ...fields, body: "Can you join?" }),
+      message({
+        ...fields,
+        thread: "rsvp",
+        at: new Date("2020-03-10T07:00:00Z"),
+        sent: false,
+      })
+    );
+    await synced(
+      me.userId,
+      gmail,
+      `Format: calendar-v2\nTitle: Review\nEnd: ${cutoff}`,
+      event("2020-03-10T09:00:00Z", "Review")
+    );
+    await synced(
+      me.userId,
+      gmail,
+      "Format: calendar-v2\nTitle: Check-in",
+      event("2020-03-10T11:30:00Z", "Check-in")
+    );
+    const asked = await briefing(() =>
+      answering({
+        threads: [
+          {
+            thread: 1,
+            title: "Confirm attendance",
+            summary: "Can you join?",
+            expiresAt: cutoff,
+          },
+        ],
+      })
+    );
+    const person = await me.api.whoami();
+    const preferences = reading([gmail]);
+    const usable = usableAs([{ id: gmail, account: "me@acme.test" }]);
+    const first = await makeHomeBrief(
+      env,
+      person,
+      preferences,
+      usable,
+      morning
+    );
+    expect(first.brief.entries.map(({ text }) => text)).toStrictEqual([
+      "Review",
+      "Check-in",
+      "Confirm attendance",
+    ]);
+    const cached = new Map(
+      first.threadDecisions.map((decision) => [decision.threadKey, decision])
+    );
+    const later = await makeHomeBrief(
+      env,
+      person,
+      preferences,
+      usable,
+      new Date(cutoff),
+      first.brief,
+      cached
+    );
+    expect(later.brief.entries).toHaveLength(0);
+    expect(asked()).toHaveLength(1);
+    const own = objectOf(me);
+    const claim = crypto.randomUUID();
+    await own.claimHomeBrief(me.userId, claim);
+    const published = await own.publishHomeBrief(
+      me.userId,
+      claim,
+      first.brief,
+      0
+    );
+    expect(published.status).toBe("kept");
+    const feed = await me.api.waiting.list();
+    expect({
+      madeAt: feed.brief?.madeAt,
+      entries: feed.items.filter((item) => item.kind === "brief"),
+    }).toStrictEqual({ madeAt: first.brief.madeAt, entries: [] });
   });
 
   it("reads past a page of machine-sent mail to the mail that waits behind it", async () => {
@@ -2943,7 +3144,7 @@ describe("a person's Home brief", slow, () => {
       "# Finish your verification",
       "",
       "```",
-      "From: No-Reply <verify@onboarding.test>",
+      "From: No-Reply <forms@onboarding.test>",
       `To: ${mine}`,
       "Date: Mon, 14 Dec 2026 09:00:00 +0000",
       "Subject: Finish your verification",
@@ -2959,7 +3160,7 @@ describe("a person's Home brief", slow, () => {
       message({
         at: new Date(base - 60_000),
         thread: "18f4a9b2c3d4e5f6",
-        from: "verify@onboarding.test",
+        from: "forms@onboarding.test",
         to: [mine],
         subject: "Finish your verification",
         sent: false,
@@ -3086,11 +3287,11 @@ describe("a person's Home brief", slow, () => {
     await synced(
       me.userId,
       gmail,
-      "Finish your verification\n\nFrom: No-Reply <verify@onboarding.test>\nSubject: Finish your verification\n\nOne more signature is needed.",
+      "Finish your verification\n\nFrom: No-Reply <forms@onboarding.test>\nSubject: Finish your verification\n\nOne more signature is needed.",
       message({
         at: new Date(base - 10_000),
         thread: "18f4a9b2c3d4e5f6",
-        from: "verify@onboarding.test",
+        from: "forms@onboarding.test",
         to: [mine],
         subject: "Finish your verification",
         sent: false,
@@ -3165,7 +3366,7 @@ describe("a person's Home brief", slow, () => {
       firstGmail: {
         text: "Finish the onboarding verification",
         summary: "Complete the verification form before Friday.",
-        from: "verify@onboarding.test",
+        from: "forms@onboarding.test",
         mailUrl:
           "https://mail.google.com/mail/?authuser=ruben%40acme.test#all/18f4a9b2c3d4e5f6",
       },

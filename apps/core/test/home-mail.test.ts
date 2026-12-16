@@ -163,6 +163,83 @@ describe("a mail card on Home", slow, () => {
     await reachingOthers(true);
   });
 
+  it("keeps drafting instructions out of every answer and refuses to send a clarification", async () => {
+    const question =
+      "Do you want to confirm? Tell me which, and I'll draft it.";
+    const recipient = "Could you send the revised contract?";
+    await homeModel({
+      ...allWait("t1", "t2"),
+      draft: () => ({
+        c1: drafted(question, { declineDraft: "No thanks." }),
+        c2: drafted(recipient),
+      }),
+    });
+    const { person, gmail, cards } = await someoneWith([contract, quote]);
+    const id = cards[0]?.id ?? "";
+    await person.api.home.prepareCards({
+      itemIds: cards.map((card) => card.id),
+      ahead: false,
+    });
+    const prepared = await opened(person, id);
+    expect(prepared).toMatchObject({
+      confidence: "low",
+      reply: null,
+      decline: null,
+      options: [],
+      ask: question,
+    });
+    await expect(
+      outcome(
+        person.api.home.sendReply({
+          itemId: id,
+          revision: prepared.revision,
+          body: question,
+          declines: false,
+          anyway: false,
+        })
+      )
+    ).resolves.toBe("home.invalid_reply");
+    await expect(gmail.sent()).resolves.toHaveLength(0);
+    await expect(opened(person, cards[1]?.id)).resolves.toMatchObject({
+      confidence: "high",
+      reply: recipient,
+    });
+  });
+
+  it("clears every choice if a decline or decision offers to write on the person's behalf", async () => {
+    const question = "Shall I help? Tell me which, and I’ll draft it.";
+    await homeModel({
+      triage: () => ({
+        cards: [triaged("t1"), triaged("t2", { type: "needs_decision" })],
+      }),
+      draft: () => ({
+        c1: drafted("Confirmed.", { declineDraft: question }),
+        c2: drafted("", {
+          primaryDraft: null,
+          recommendation: "Counteroffer",
+          options: [
+            { label: "Accept", body: "Agreed." },
+            { label: "Counter", body: question },
+          ],
+        }),
+      }),
+    });
+    const { person, cards } = await someoneWith([contract, quote]);
+    const result = await person.api.home.prepareCards({
+      itemIds: cards.map((card) => card.id),
+      ahead: false,
+    });
+    expect(cards.map((card) => readyOf(result, card.id))).toMatchObject(
+      [1, 2].map(() => ({
+        confidence: "low",
+        reply: null,
+        decline: null,
+        options: [],
+        ask: question,
+      }))
+    );
+  });
+
   it("is prepared with others in one call, and sends what the person wrote in its thread, to the people it showed, once", async () => {
     const model = await homeModel({
       ...allWait("t1", "t2"),
@@ -221,6 +298,11 @@ describe("a mail card on Home", slow, () => {
       },
       pressedAgain,
       state: feed.itemStates[press.itemId]?.status,
+      recorded: await env.DB.prepare(
+        "SELECT status FROM home_item_state WHERE user_id = ? AND item_id = ?"
+      )
+        .bind(person.userId, press.itemId)
+        .first("status"),
       sent: await gmail.sent(),
       audited: events
         .filter(
@@ -257,6 +339,7 @@ describe("a mail card on Home", slow, () => {
       },
       pressedAgain: "ok",
       state: "dismissed",
+      recorded: "sent",
       sent: [
         {
           thread: "t-contract",

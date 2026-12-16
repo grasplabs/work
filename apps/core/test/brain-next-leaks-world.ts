@@ -915,6 +915,8 @@ const plantWorld = async () => {
       sent: false,
       to: [],
       automated: false,
+      inInbox: null,
+      category: null,
       from: null,
     },
   });

@@ -383,6 +383,7 @@ describe("a person's own mailbox, declared", () => {
       "inbox",
       "projects",
       "root",
+      "sentitems",
     ]);
   });
 
@@ -415,7 +416,14 @@ describe("a person's own mailbox, declared", () => {
       immutable: true,
       stopped: true,
       expired: "sync.restart",
-      listed: ["archive", "inbox", "projects", "root", ...many].toSorted(),
+      listed: [
+        "archive",
+        "inbox",
+        "projects",
+        "root",
+        "sentitems",
+        ...many,
+      ].toSorted(),
     });
   });
 
@@ -735,7 +743,10 @@ describe("an item's content, read by its ID", () => {
     const address = { emailAddress: { address: "Me@Acme.test" } };
     const messages = [
       message(mailbox, "sent", { from: address }),
-      message(mailbox, "direct", { toRecipients: [address] }),
+      message(mailbox, "direct", {
+        toRecipients: [address],
+        inferenceClassification: "focused",
+      }),
       message(mailbox, "copy", { toRecipients: [], ccRecipients: [address] }),
       message(mailbox, "many", {
         toRecipients: Array.from({ length: 51 }, () => address),
@@ -771,6 +782,8 @@ describe("an item's content, read by its ID", () => {
       { sent: null, from: "me@acme.test", automated: false },
       {
         sent: null,
+        inInbox: true,
+        category: "primary",
         from: "ann@acme.test",
         thread: "thread",
         to: ["me@acme.test"],
@@ -782,6 +795,26 @@ describe("an item's content, read by its ID", () => {
       { sent: null, automated: true },
     ]);
     await expect(hash()).resolves.toBe(before);
+  });
+
+  it("distinguishes sent copies and lower priority inbox mail", async () => {
+    const { connectionId, mailbox } = await connected();
+    const fields = {
+      receivedDateTime: "2026-11-10T09:00:00Z",
+      inferenceClassification: "other",
+    };
+    mailbox.feeds.sentitems = feedOf([message(mailbox, "reply", fields)]);
+    mailbox.feeds.inbox = feedOf([message(mailbox, "news", fields)]);
+    await expect(
+      contentOf(connectionId, "sentitems", ["sentitems/reply"])
+    ).resolves.toMatchObject({
+      contents: [{ about: { sent: true, inInbox: false } }],
+    });
+    await expect(
+      contentOf(connectionId, "inbox", ["inbox/news"])
+    ).resolves.toMatchObject({
+      contents: [{ about: { inInbox: true, category: "updates" } }],
+    });
   });
 
   it("answers none for a message gone or a file too large, and leaves out what doesn't fit the read, never reading its bytes", async () => {
@@ -867,6 +900,7 @@ describe("an item's content, read by its ID", () => {
       root: "top",
       searches: "root",
       inbox: "root",
+      sent: "root",
       deleted: "root",
       junk: "root",
       drafts: "root",
@@ -876,6 +910,7 @@ describe("an item's content, read by its ID", () => {
       webLink: "https://outlook.office365.com/owa/?ItemID=linked",
     });
     mailbox.feeds.root = feedOf([]);
+    mailbox.feeds.sentitems = feedOf([]);
     mailbox.feeds.inbox = feedOf([linked]);
 
     // 1. Let syncBrainSources list places ("inbox", "root") and finish the initial listing.

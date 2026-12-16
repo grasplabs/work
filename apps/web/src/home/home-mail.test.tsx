@@ -3,7 +3,12 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { appMessage, briefReply, preparedReply } from "./home-fixtures.ts";
+import {
+  appMessage,
+  briefMeeting,
+  briefReply,
+  preparedReply,
+} from "./home-fixtures.ts";
 import {
   buttonIn,
   closeHome,
@@ -84,6 +89,27 @@ describe("Home's mail", () => {
   afterEach(() => {
     vi.useRealTimers();
     closeHome();
+    localStorage.clear();
+  });
+
+  it("uses the same title typography for linked mail and calendar meetings", async () => {
+    await openHome({
+      items: [
+        briefMeeting("1", "Team review"),
+        briefReply("2", "Confirm delivery"),
+      ],
+      brief: canMake,
+    });
+    const titles = [
+      ...document.querySelectorAll('[data-home-item] [data-slot="text"]'),
+    ];
+    const meeting = titles.find((node) => node.textContent === "Team review");
+    const mail = titles.find(
+      (node) =>
+        node.textContent === "Confirm delivery" && node.closest("a") !== null
+    );
+    expect(mail?.closest("a")?.target).toBe("_blank");
+    expect(mail?.className).toBe(meeting?.className);
   });
 
   it("shows one mail at a time, the most pressing first, and the next once one is sent, done or put off", async () => {
@@ -243,25 +269,26 @@ describe("Home's mail", () => {
     });
   });
 
-  it("waits for the person's own words where Home wasn't sure enough to write any", async () => {
-    const mail = briefReply("1", "Answer the complaint", {
-      prepared: preparedReply({
-        confidence: "conflict",
-        reply: null,
-        ask: "Your CRM and this mail disagree on the order date.",
-      }),
-    });
-    const { asked } = await openHome({ items: [mail], brief: canMake });
-    const held = { off: isOff(buttonIn(shown(), "Send")), why: whyHeld() };
-    await press(buttonIn(shown(), "Edit"));
-    await write("I will check and come back to you today.");
-    await press(buttonIn(shown(), "Send"));
-
-    expect({ held, sent: asked.replies.length }).toStrictEqual({
-      held: { off: true, why: "Write your reply first, then send it." },
-      sent: 1,
-    });
-  });
+  it.each(["low", "conflict"] as const)(
+    "takes a %s clarification to chat without offering to send",
+    async (confidence) => {
+      const ask = "How do you want to respond?";
+      const mail = briefReply("1", "Answer the complaint", {
+        prepared: preparedReply({ confidence, reply: null, ask }),
+      });
+      const { asked } = await openHome({
+        items: [mail],
+        brief: canMake,
+        models: ["claude"],
+      });
+      expect(buttonIn(shown(), "Send")).toBeUndefined();
+      await press(buttonIn(shown(), "Answer in chat"));
+      expect(document.querySelector('[role="textbox"]')?.textContent).toContain(
+        ask
+      );
+      expect(asked.replies).toHaveLength(0);
+    }
+  );
 
   it("swaps a decision's reply with the answer picked, and says a polite no as one", async () => {
     const decision = briefReply("1", "Decide on the discount", {

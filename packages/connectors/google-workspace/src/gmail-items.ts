@@ -59,12 +59,10 @@ import type { Part } from "./mime.ts";
 //
 // What goes away: a message deleted for good (`messagesDeleted`), one
 // moved to the bin or to spam, and one Gmail no longer has when it is
-// read; one taken out of the bin or spam comes back. A message's version
-// is its ID: its content never changes, and a label change (read,
-// starred, archived, moved to another label) is no change to what it
-// says, so it is left alone: the sync reads the whole mailbox, and no
-// label is a place. Where Gmail still gives a message that went away, its
-// attachments go with it by their IDs; one deleted for good goes by its
+// read; one taken out of the bin or spam comes back. Only label changes
+// affecting the message's synced facts change its version. Read and starred
+// do not. Where Gmail still gives a message that went away, its attachments
+// go with it by their IDs; one deleted for good goes by its
 // own ID alone, its attachments `partOf` it.
 //
 // A history ID Gmail no longer has answers 404 ("If you receive an HTTP
@@ -317,7 +315,34 @@ const messageOf = async (
   }
 };
 
-/** Whether `message` went away (the bin, spam) or isn't sent yet (a draft). */
+/** Gmail calls the primary tab personal. */
+const categories = new Map<
+  string,
+  NonNullable<Parameters<typeof mailAbout>[0]["category"]>
+>([
+  ["CATEGORY_PERSONAL", "primary"],
+  ["CATEGORY_PROMOTIONS", "promotions"],
+  ["CATEGORY_UPDATES", "updates"],
+  ["CATEGORY_FORUMS", "forums"],
+  ["CATEGORY_SOCIAL", "social"],
+] as const);
+
+const mailLabels = (labels: Message["labelIds"]) =>
+  (labels ?? [])
+    .filter(
+      (label) => label === "INBOX" || label === "SENT" || categories.has(label)
+    )
+    .toSorted();
+
+const mailFacts = (labels: Message["labelIds"]) => ({
+  sent: labels?.includes("SENT") ?? false,
+  inInbox: labels?.includes("INBOX") ?? null,
+  category:
+    mailLabels(labels)
+      .map((label) => categories.get(label))
+      .find((value) => value !== undefined) ?? null,
+});
+
 /** Whether `labelIds` hold a label of messages that aren't synced. */
 const isAwayIn = (labelIds: readonly string[] | null | undefined): boolean =>
   (labelIds ?? []).some((label) => awayLabels.has(label));
@@ -336,10 +361,9 @@ const keptAttachments = (message: Message) =>
 
 /**
  * A message as the Brain's items, as the native sync said it: the message,
- * then each attachment kept (`keptAttachments`), `partOf` it. Its version
- * is its ID: a message's content never changes, while Gmail's `historyId`
- * moves with every label change, read or starred, which would add every
- * read mail again.
+ * then each attachment kept (`keptAttachments`), `partOf` it. Attachments
+ * keep their message ID as version. The message also changes when one of
+ * the labels in its facts changes.
  */
 const itemsOf = (
   owner: string,
@@ -363,6 +387,7 @@ const itemsOf = (
     {
       ...common,
       id: message.id,
+      version: [message.id, ...mailLabels(message.labelIds)].join(":"),
       title: headerOf(headers, "Subject") ?? "",
       partOf: null,
     },
@@ -390,7 +415,7 @@ interface Entry {
 /**
  * The history's records as entries, each message once, as its last change
  * in the page has it (arrived, deleted, into the bin or spam and out of it
- * again; other labels change nothing it says), in the order of those last
+ * again, or a change to the labels in its facts), in the order of those last
  * changes, each keyed by its record's ID and the message's.
  */
 const historyEntries = (history: Infer<typeof History>["history"]): Entry[] => {
@@ -410,10 +435,12 @@ const historyEntries = (history: Infer<typeof History>["history"]): Entry[] => {
     for (const { message, labelIds } of record.labelsAdded ?? []) {
       if (isAwayIn(labelIds)) {
         change(record.id, message.id, "gone");
+      } else if (mailLabels(labelIds).length > 0) {
+        change(record.id, message.id, "read");
       }
     }
     for (const { message, labelIds } of record.labelsRemoved ?? []) {
-      if (isAwayIn(labelIds)) {
+      if (isAwayIn(labelIds) || mailLabels(labelIds).length > 0) {
         change(record.id, message.id, "read");
       }
     }
@@ -783,7 +810,7 @@ const bodyOf = async (
     {
       at: Number(message.internalDate),
       thread: message.threadId ?? "",
-      sent: message.labelIds?.includes("SENT") ?? false,
+      ...mailFacts(message.labelIds),
       from: addressesOf(headerOf(headers, "From"))[0]?.address ?? null,
       to: addressesOf(headerOf(headers, "To")).map(({ address }) => address),
       title: headerOf(headers, "Subject") ?? "",

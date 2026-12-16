@@ -151,6 +151,7 @@ export const homeTriageCardSchema = z
     nudge: z.boolean().default(false),
     /** Something the person committed to do, now due. */
     commitment: z.boolean().default(false),
+    expiresAt: isoDateTime.nullable().default(null),
     nextEvaluationAt: isoDateTime.nullable().default(null),
     needsCalendar: z.boolean().default(false),
     needsBrain: z.boolean().default(false),

@@ -157,6 +157,8 @@ export const mailAbout = (
     title: string;
     thread: string;
     sent: boolean | null;
+    inInbox: boolean | null;
+    category: Extract<SyncAbout, { thread: string }>["category"];
     from: string | null;
     to: string[];
   },
@@ -173,6 +175,8 @@ export const mailAbout = (
     thread:
       message.thread.length <= syncItemLimits.idLength ? message.thread : "",
     sent: message.sent,
+    inInbox: message.inInbox,
+    category: message.category,
     from:
       from.length > 0 && from.length <= syncItemLimits.idLength ? from : null,
     to:
@@ -186,6 +190,19 @@ export const mailAbout = (
             ),
     automated: headers.some(({ name, value }) => {
       switch (name.toLowerCase()) {
+        case "return-path": {
+          return /^(?:<>|<?(?:[^@]*[._+-])?(?:bounces?|verp)(?:[._+=-]|@)|<?[^@+=]+[+=][^@=]+=[^@]+@)/iu.test(
+            value.trim()
+          );
+        }
+        case "x-auto-response-suppress":
+        case "feedback-id":
+        case "x-ses-outgoing":
+        case "x-sg-eid":
+        case "x-mailgun-sid":
+        case "x-postmark-message-id":
+        case "x-mc-user":
+        case "x-campaign-id":
         case "list-id":
         case "list-unsubscribe": {
           return true;
@@ -210,6 +227,10 @@ const facts = v.union(
     ...common,
     thread: v.string().max(syncItemLimits.idLength),
     sent: v.boolean().nullable(),
+    inInbox: v.boolean().nullable(),
+    category: v
+      .enum(["primary", "promotions", "updates", "forums", "social"])
+      .nullable(),
     to: v.array(readerId).max(syncItemLimits.toAddresses),
     automated: v.boolean(),
     from: readerId.nullable(),

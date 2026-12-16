@@ -106,6 +106,8 @@ import { ownFolderMessagesRoute } from "./mail.ts";
 const me = "/me";
 const deltaRoute = `${ownFolderMessagesRoute}/delta`;
 const foldersDeltaRoute = `${me}/mailFolders/delta`;
+const inbox = "inbox";
+const sentItems = "sentitems";
 const folderRoute = `${me}/mailFolders/{folder}`;
 const messageRoute = `${me}/messages/{message}`;
 const attachmentRoute = `${messageRoute}/attachments/{attachment}`;
@@ -304,7 +306,12 @@ const digestPattern = /^[\w-]{16}$/u;
  */
 const ListingSchema = v.object({
   wellKnown: v
-    .object({ root: v.string(), leftOut: v.array(v.string()) })
+    .object({
+      root: v.string(),
+      inbox: v.string(),
+      sentItems: v.string(),
+      leftOut: v.array(v.string()),
+    })
     .nullable(),
   token: v.string().min(1).nullable(),
   after: v.string().nullable(),
@@ -337,7 +344,12 @@ const holdsDigests = (listing: Listing): boolean =>
   [
     ...(listing.wellKnown === null
       ? []
-      : [listing.wellKnown.root, ...listing.wellKnown.leftOut]),
+      : [
+          listing.wellKnown.root,
+          listing.wellKnown.inbox,
+          listing.wellKnown.sentItems,
+          ...listing.wellKnown.leftOut,
+        ]),
     listing.after,
     listing.walk?.folder ?? null,
     listing.kept,
@@ -421,13 +433,13 @@ const listingReads = (
   };
 };
 
-/** The digests of the mailbox's root and of the folders left out. */
+/** The digests of the root, inbox, sent items and excluded folders. */
 const wellKnownOf = async (
   ask: Ask
 ): Promise<NonNullable<Listing["wellKnown"]>> => {
   const digests: string[] = [];
-  for (const name of [rootFolder, ...leftOutFolders]) {
-    // oxlint-disable-next-line no-await-in-loop -- five small reads, once a listing
+  for (const name of [rootFolder, inbox, sentItems, ...leftOutFolders]) {
+    // oxlint-disable-next-line no-await-in-loop -- seven small reads, once a listing
     const { id } = await ask(folderRoute, {
       path: { folder: name },
       query: { $select: "id" },
@@ -437,11 +449,11 @@ const wellKnownOf = async (
     // oxlint-disable-next-line no-await-in-loop -- one after another
     digests.push(await digestOf(id));
   }
-  const [root, ...leftOut] = digests;
-  if (root === undefined) {
-    throw new Error("The mailbox's root has no digest");
+  const [root, inboxId, sentId, ...leftOut] = digests;
+  if (root === undefined || inboxId === undefined || sentId === undefined) {
+    throw new Error("A well-known folder has no digest");
   }
-  return { root, leftOut };
+  return { root, inbox: inboxId, sentItems: sentId, leftOut };
 };
 
 /**
@@ -602,6 +614,10 @@ const listFolders = async (
   const wellKnown = listing.wellKnown ?? (await wellKnownOf(ask));
   listing.wellKnown = wellKnown;
   const { root, leftOut } = wellKnown;
+  const aliases = new Map([
+    [wellKnown.inbox, inbox],
+    [wellKnown.sentItems, sentItems],
+  ]);
   const known = new Map<string, Standing>([
     [root, "keep"],
     ...leftOut.map((digest): [string, Standing] => [digest, "leave"]),
@@ -649,7 +665,9 @@ const listFolders = async (
         (await standingOf(read, folder, digest)) === "keep" &&
         isPlace(folder.id)
       ) {
-        places.push(folder.id);
+        // Use Graph's stable aliases for these folders so a content read
+        // knows its role without an extra request outside its own folder.
+        places.push(aliases.get(digest) ?? folder.id);
       }
       listing.after = digest;
     }
@@ -1060,7 +1078,12 @@ const Address = v.object({
     .optional(),
 });
 
+const classifications = new Map<string, "primary" | "updates">([
+  ["focused", "primary"],
+  ["other", "updates"],
+]);
 const MessageSchema = v.object({
+  inferenceClassification: v.string().nullable().optional(),
   conversationId: v.string().nullable().optional(),
   receivedDateTime: v.string().nullable().optional(),
   internetMessageHeaders: v
@@ -1082,7 +1105,7 @@ const MessageSchema = v.object({
 type Message = Infer<typeof MessageSchema>;
 
 const messageFields =
-  "id,subject,body,from,toRecipients,ccRecipients,sentDateTime,conversationId,receivedDateTime,internetMessageHeaders,webLink";
+  "id,subject,body,from,toRecipients,ccRecipients,sentDateTime,conversationId,receivedDateTime,inferenceClassification,internetMessageHeaders,webLink";
 
 /** A recipient, as a mail's header line writes it. */
 const addressOf = (
@@ -1187,6 +1210,7 @@ const contentOverheadBytes = 1024;
 const messageContent = async (
   api: Api,
   message: string,
+  place: string,
   room: number
 ): Promise<Found> => {
   let found: Message;
@@ -1210,8 +1234,10 @@ const messageContent = async (
     {
       at: Date.parse(found.receivedDateTime ?? ""),
       thread: found.conversationId ?? "",
-      // The folder is opaque. This read has no evidence of a sent copy.
-      sent: null,
+      sent: place === sentItems ? true : null,
+      inInbox: place === inbox,
+      category:
+        classifications.get(found.inferenceClassification ?? "") ?? null,
       from: found.from?.emailAddress?.address ?? null,
       to: (found.toRecipients ?? []).map(
         (recipient) => recipient?.emailAddress?.address ?? ""
@@ -1305,7 +1331,7 @@ const contentOf = async (
     return { content: null, requests: 0 };
   }
   return named.attachment === null
-    ? await messageContent(api, named.message, bounds.room)
+    ? await messageContent(api, named.message, place, bounds.room)
     : await attachmentContent(
         api,
         { message: named.message, attachment: named.attachment },

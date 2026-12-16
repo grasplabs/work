@@ -3665,6 +3665,10 @@ msgstr "Antwoord zoals {name} zou doen, in je eigen woorden. Het interview gaat 
 msgid "Answer as {name} would, in your own words. You can read this again during the interview."
 msgstr "Antwoord zoals {name} zou doen, in je eigen woorden. Je kunt dit tijdens het interview opnieuw lezen."
 
+#: src/home/home-card-tools.tsx
+msgid "Answer in chat"
+msgstr "Antwoorden in de chat"
+
 #: src/agents/agent-templates.ts
 msgid "Answer my team's questions from what our company knows, and say where the answer comes from."
 msgstr "Beantwoord vragen van mijn team met wat ons bedrijf weet, en zeg waar het antwoord vandaan komt."
