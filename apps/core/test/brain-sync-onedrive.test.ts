@@ -77,12 +77,20 @@ describe("personal OneDrive through Microsoft Graph", () => {
       await settle(connectionId);
       await expect(finds(owner.userId, memo)).resolves.toBeTruthy();
       await migrateDrive(connectionId);
+      const deadline = async () =>
+        await env.DB.prepare(
+          "SELECT relist_at FROM brain_sync_sources WHERE connection_id = ? AND feed = 'drive'"
+        )
+          .bind(connectionId)
+          .first("relist_at");
+      const atCutover = await deadline();
       await sharePointHolds(subject, {
         ...worldOf({ [driveId]: [] }, {}),
         personal,
       });
       await settle(connectionId);
       const visible = await finds(owner.userId, memo);
+      await expect(deadline()).resolves.toBe(atCutover);
       vi.useFakeTimers({
         toFake: ["Date"],
         now: Date.now() + 3 * 24 * 60 * 60_000,
@@ -113,6 +121,80 @@ describe("personal OneDrive through Microsoft Graph", () => {
           .bind(connectionId)
           .first("listing_open")
       ).resolves.toBe(0);
+    }
+  );
+
+  it(
+    "removes a migrated file named by a deletion after an empty initial listing",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const { connectionId, subject } = await connectMicrosoft(
+        owner,
+        "Files.Read.All"
+      );
+      const driveId = `b!personal-${unique()}`;
+      const personal = { driveId, readers: {} };
+      const memo = markerOf();
+      await sharePointHolds(subject, {
+        ...worldOf({ [driveId]: [fileIn(driveId, "memo", memo)] }, { memo }),
+        personal,
+      });
+      await settle(connectionId);
+      await migrateDrive(connectionId);
+      const empty = worldOf({ [driveId]: [] }, {});
+      await sharePointHolds(subject, { ...empty, personal });
+      await settle(connectionId);
+      await expect(finds(owner.userId, memo)).resolves.toBeTruthy();
+      const pages = empty.feeds[driveId] ?? {};
+      pages.t1 = { entries: [{ id: "memo", deleted: {} }], end: "t2" };
+      await sharePointHolds(subject, { ...empty, personal });
+      await runOnce(connectionId);
+      await expect(finds(owner.userId, memo)).resolves.toBeFalsy();
+    }
+  );
+
+  it(
+    "preserves a named file without an eTag at cutover and removes it when a later listing omits it",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const { connectionId, subject } = await connectMicrosoft(
+        owner,
+        "Files.Read.All"
+      );
+      const driveId = `b!personal-${unique()}`;
+      const personal = { driveId, readers: {} };
+      const memo = markerOf();
+      const plan = markerOf();
+      const removed = markerOf();
+      const file = fileIn(driveId, "memo", memo);
+      const retained = fileIn(driveId, "plan", plan);
+      await sharePointHolds(subject, {
+        ...worldOf(
+          { [driveId]: [file, retained, fileIn(driveId, "removed", removed)] },
+          { memo, plan, removed }
+        ),
+        personal,
+      });
+      await settle(connectionId);
+      await migrateDrive(connectionId);
+      await sharePointHolds(subject, {
+        ...worldOf(
+          { [driveId]: [retained, { ...file, eTag: null }] },
+          { plan }
+        ),
+        personal,
+      });
+      await settle(connectionId);
+      await expect(finds(owner.userId, memo)).resolves.toBeTruthy();
+      await expect(finds(owner.userId, removed)).resolves.toBeFalsy();
+      await sharePointHolds(subject, {
+        ...relisted(driveId, [retained], { plan }),
+        personal,
+      });
+      await settle(connectionId);
+      await expect(finds(owner.userId, memo)).resolves.toBeFalsy();
     }
   );
 

@@ -260,6 +260,7 @@ const partBaseLength = utf8Length(
     parts: 2 * maxPollEvents,
     records: [],
     deleted: [],
+    kept: [],
     stream: "deletions",
     more: false,
     complete: false,
@@ -599,6 +600,9 @@ const toldOf = (
   };
 };
 
+type PageChanges = Pick<RecordsChanged, "records" | "deleted"> &
+  Pick<BrainPagePart, "kept">;
+
 /**
  * `changes` as the payloads of one page, `sequence`: as many parts as keep
  * each within `maxEventPayloadLength` bytes of UTF-8 JSON, each record and
@@ -608,12 +612,12 @@ const toldOf = (
  */
 const partsOf = (
   sequence: number,
-  changes: Pick<RecordsChanged, "records" | "deleted">,
+  changes: PageChanges,
   told: BrainTold | undefined
 ): (RecordsChanged | BrainPagePart)[] => {
   // Each part is at most its base and its records' and IDs' JSON, a
   // comma each, all counted in bytes.
-  let current: Pick<RecordsChanged, "records" | "deleted"> = {
+  let current: PageChanges = {
     records: [],
     deleted: [],
   };
@@ -624,7 +628,10 @@ const partsOf = (
     const size = utf8Length(JSON.stringify(item)) + 1;
     if (
       length + size > maxEventPayloadLength &&
-      current.records.length + current.deleted.length > 0
+      current.records.length +
+        current.deleted.length +
+        (current.kept?.length ?? 0) >
+        0
     ) {
       current = { records: [], deleted: [] };
       parts.push(current);
@@ -638,6 +645,11 @@ const partsOf = (
   }
   for (const id of changes.deleted) {
     partFor(id).deleted.push(id);
+  }
+  for (const id of changes.kept ?? []) {
+    const part = partFor(id);
+    part.kept ??= [];
+    part.kept.push(id);
   }
   return parts.map((part, at) => {
     const payload = { sequence, part: at + 1, parts: parts.length, ...part };
@@ -773,7 +785,7 @@ const eventsOf = (
   digest: string,
   pageId: string,
   sequence: number,
-  changes: Pick<RecordsChanged, "records" | "deleted">,
+  changes: PageChanges,
   told: BrainTold | undefined
 ): ReadEvent[] =>
   partsOf(sequence, changes, told).map((payload) => ({
@@ -953,14 +965,15 @@ export const readSyncPage = async (
       partOf: partOfRecord(sync, record),
     }))
   );
+  const confirmEmpty =
+    source.consumer === "brain" && sync.declared.confirmEmpty === true;
   const staged = await index.stage({
     ...began,
     leaseEnds,
     readAt,
     whole: isWhole(page, mode),
     record: sync.declared.record,
-    confirmEmpty:
-      source.consumer === "brain" && sync.declared.confirmEmpty === true,
+    confirmEmpty,
     records: hashed,
     deleted: page.deleted,
     kept: page._meta[droppedIdsMetaKey],
@@ -983,11 +996,14 @@ export const readSyncPage = async (
     complete: staged.complete === true,
     listedAt: staged.listedAt,
   });
+  // Core may already hold a pre-migration file that this index has
+  // never seen. A named drop is evidence of presence, never of access.
+  const kept = confirmEmpty ? page._meta[droppedIdsMetaKey] : [];
   // A listing's end is told the Brain even where nothing it saw changed,
   // so core knows the listing ended (`brainPagePartSchema`): its relist's
   // too, a listing to core. Never an empty page of changes.
   const told =
-    records.length + deleted.length > 0 ||
+    records.length + deleted.length + kept.length > 0 ||
     (brain?.stream === "listing" && !page.hasMore);
   const read = told
     ? await pageDigest({
@@ -1005,7 +1021,7 @@ export const readSyncPage = async (
         read,
         staged.pageId,
         staged.sequence,
-        { records, deleted },
+        { records, deleted, kept },
         brain
       )
     : [];

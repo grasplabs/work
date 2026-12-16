@@ -1493,12 +1493,12 @@ const applyAdds = async (
   }
 };
 
-/** Apply all removals and reader changes in this batch before its additions. */
-const apply = async (applying: Applying, page: Applicable): Promise<void> => {
-  const { write, budget, source } = applying;
-  const rows = await rowsOf(applying, page.items);
-  const parts = unnamedParts(applying, page, rows);
-  if (source.listingOpen && rows.size > 0) {
+/** Mark only existing items in this place. This grants no new access. */
+const stampListing = async (
+  { source, budget, write }: Applying,
+  ids: string[]
+): Promise<void> => {
+  if (source.listingOpen && ids.length > 0) {
     // Named while a listing is under way, by it or by a change since,
     // whatever else the page does with them, their parts with them
     // (`unnamedParts`): there, so not swept. What is in another place is
@@ -1507,9 +1507,16 @@ const apply = async (applying: Applying, page: Applicable): Promise<void> => {
     await write.update(
       brainSyncItems,
       { listing: source.listing },
-      sql`${brainSyncItems.connectionId} = ${source.connectionId} AND ${brainSyncItems.feed} = ${source.feed} AND ${brainSyncItems.place} = ${source.place} AND ${inList(brainSyncItems.itemId, [...rows.keys()])}`
+      sql`${brainSyncItems.connectionId} = ${source.connectionId} AND ${brainSyncItems.feed} = ${source.feed} AND ${brainSyncItems.place} = ${source.place} AND ${inList(brainSyncItems.itemId, ids)}`
     );
   }
+};
+
+/** Apply all removals and reader changes in this batch before its additions. */
+const apply = async (applying: Applying, page: Applicable): Promise<void> => {
+  const rows = await rowsOf(applying, page.items);
+  const parts = unnamedParts(applying, page, rows);
+  await stampListing(applying, [...rows.keys()]);
   await bringBack(applying, page, rows, parts.kept);
   await applyRemovals(applying, page, rows, parts);
   await applyAdds(applying, page, rows);
@@ -2047,7 +2054,8 @@ const newSourceRow = (
   ...fields,
   listingOpen: false,
   dueAt: never,
-  relistAt: never,
+  // A cut first listing must not leave the source unmonitored forever.
+  relistAt: new Date(Date.now() + readerProofMaxAgeMs),
   kind: null,
   seenIn: null,
   cursor: null,
@@ -2866,6 +2874,7 @@ interface BrainPage {
   createdAt: number;
   records: z.infer<typeof brainRecordSchema>[];
   deleted: string[];
+  kept: string[];
 }
 
 /** The events `taken` carries, as pages, and the IDs of those core can't read. */
@@ -2914,6 +2923,7 @@ const pagesOf = (
       createdAt,
       records: [],
       deleted: [],
+      kept: [],
     };
     // Every part names the page's one owner, or none does: a page whose
     // parts disagree is no one's, and is rejected unread.
@@ -2923,6 +2933,7 @@ const pagesOf = (
       page.events.set(payload.data.part, id);
       page.records.push(...payload.data.records);
       page.deleted.push(...payload.data.deleted);
+      page.kept.push(...(payload.data.kept ?? []));
     }
     pages.set(key, page);
   }
@@ -3423,9 +3434,9 @@ type PageOutcome = "applied" | "waits" | "refused";
 
 /**
  * Connect sends the last page even if no record changed. Track its
- * schedule independently of permission to sweep. A first empty listing
- * sets the next deadline but keeps the old items. Pages already queued
- * at cutover have only their outbox time.
+ * schedule independently of permission to sweep. Only a whole listing
+ * refreshes the deadline. Older pages already queued at cutover
+ * keep the deadline set by the migration.
  */
 const listingAfter = async (source: Source, page: BrainPage) => {
   const { listingOpen, relistAt, relisting } = source;
@@ -3435,14 +3446,23 @@ const listingAfter = async (source: Source, page: BrainPage) => {
   if (page.more) {
     return { listingOpen, relistAt, relisting: !listingOpen };
   }
-  const due = await relistDueAt(
-    { connectionId: page.connectionId, type: page.type, resource: page.place },
-    page.listedAt ?? page.createdAt
-  );
+  const due =
+    page.listedAt === undefined
+      ? relistAt
+      : new Date(
+          await relistDueAt(
+            {
+              connectionId: page.connectionId,
+              type: page.type,
+              resource: page.place,
+            },
+            page.listedAt
+          )
+        );
   return {
     listingOpen: listingOpen && !page.complete,
     relisting: false,
-    relistAt: new Date(due),
+    relistAt: due,
   };
 };
 
@@ -3532,6 +3552,7 @@ const applyBrainPage = async (
     replay: source.added + source.changed + source.removed > 0,
   };
   await finishOwedLeaves(applying);
+  await stampListing(applying, page.kept);
   if (!(await applyPageItems(applying, page, versions === "ordered"))) {
     return "waits";
   }

@@ -3101,7 +3101,9 @@ export const brainPagePartSchema = recordsChangedSchema.extend({
   stream: z.enum(brainPageStreams),
   more: z.boolean(),
   complete: z.boolean(),
-  /** First read of a finished listing, even when it cannot authorize deletion. */
+  /** Named records left out of a drive page. Preserve existing copies only. */
+  kept: recordsChangedSchema.shape.deleted.optional(),
+  /** Start of the full listing that refreshed the reader check. */
   listedAt: z.int().nonnegative().optional(),
   source: z.uuid(),
 });
