@@ -147,7 +147,13 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   const stages = page.getByRole("button", { name: /^Filter by stage:/u });
   await stages.click();
   await page.getByRole("menuitemradio", { name: /^Completed/u }).click();
-  await expect(matches).toHaveAccessibleName("Show 0 interviews");
+  await expect(
+    dialog.getByText("No matches. Clear all to see every interview.")
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Back to list" })
+  ).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("button", { name: "Clear all" })).toBeEnabled();
   await stages.click();
   await page.getByRole("menuitemradio", { name: /^Unopened/u }).click();
   await expect(matches).toHaveAccessibleName("Show 1 interview");
