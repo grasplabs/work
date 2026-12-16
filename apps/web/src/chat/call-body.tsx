@@ -1,7 +1,13 @@
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Text } from "@grasp-os/ui/components/text";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { colors, space, size, font } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  font,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
@@ -47,6 +53,18 @@ const styles = stylex.create({
   // must be. What follows the host is where what it sends would sit, so
   // it is never cut.
   address: { display: "block", overflowWrap: "anywhere", hyphens: "none" },
+  // Keep the address lines and the letter on one surface. Its bottom
+  // padding and the gap before the actions each give half the space.
+  email: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gap: space["3"],
+    marginInline: `calc(-1 * ${space["2"]})`,
+    paddingInline: space["2"],
+    paddingBlock: space["3"],
+    borderRadius: radius.lg,
+    backgroundColor: `color-mix(in oklch, ${colors.muted} 55%, ${colors.card})`,
+  },
   // An email's own words, a step under what it is.
   letter: {
     paddingBlockStart: space["3"],
@@ -101,6 +119,7 @@ const useEmailFacts = (
           name={subject}
           place={draft.places.subject}
           size="xs"
+          subtle
         />
       ),
     },
@@ -110,10 +129,14 @@ const useEmailFacts = (
 /** The values no draft shows, by their own names, the words among them its person's to change. */
 const useRows = (call: CardCall, editing: Editing): Fact[] => {
   const { t } = useLingui();
+  const email = call.draft?.kind === "email";
   return (call.summary?.rows ?? []).map(({ key, label, value, place }) => {
-    const name = label ?? t`What it sends`;
+    const name =
+      email && label === "From"
+        ? t({ message: "From", context: "an email's field" })
+        : (label ?? t`What it sends`);
     return {
-      id: call.draft?.kind === "email" ? `extra-${key}` : key,
+      id: email ? `extra-${key}` : key,
       label: name,
       value:
         value.kind === "text" && place !== undefined ? (
@@ -123,7 +146,8 @@ const useRows = (call: CardCall, editing: Editing): Fact[] => {
             lines
             name={name}
             place={place}
-            size={call.draft?.kind === "email" ? "xs" : "sm"}
+            size={email ? "xs" : "sm"}
+            subtle={email}
           />
         ) : (
           <RowValue value={value} />
@@ -145,7 +169,7 @@ const EmailBody = ({
   const facts = useEmailFacts(draft, editing);
   const rows = useRows(call, editing);
   return (
-    <>
+    <div {...stylex.props(styles.email)}>
       <Facts compact items={[...facts, ...rows]} />
       <div {...stylex.props(styles.letter)}>
         <HeldText
@@ -155,9 +179,10 @@ const EmailBody = ({
           name={t({ message: "Message", context: "an email's field" })}
           place={draft.places.body}
           size="sm"
+          subtle
         />
       </div>
-    </>
+    </div>
   );
 };
 

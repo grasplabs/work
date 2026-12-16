@@ -38,6 +38,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { messages as dutch } from "../locales/nl/messages.po";
 import { withSessionOn } from "../test-core.ts";
 import { useWaitingForYou } from "./waiting-for-you.tsx";
 
@@ -1131,6 +1132,21 @@ describe("a step's held calls", () => {
       ["Title", "Send the invoice"],
       ["Description", "Send to Ben"],
     ]);
+  });
+
+  it("labels the sender in the same language as the recipient and subject", async () => {
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    try {
+      await shown([email]);
+      await openCards();
+      expect(
+        [...document.querySelectorAll("dt")].map((term) => term.textContent)
+      ).toStrictEqual(["Aan", "Onderwerp", "Van"]);
+    } finally {
+      act(() => {
+        i18n.loadAndActivate({ locale: "en", messages: {} });
+      });
+    }
   });
 
   it("show an email as itself, every value it has no place for beside it, those its tool doesn't describe too, say how many only the exact input shows and when it ends unanswered, every recipient whole, and send it for exactly the input shown", async () => {

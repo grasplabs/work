@@ -21,6 +21,8 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { durations } from "@grasp-os/ui/lib/tokens.values";
+import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import {
   ChartBarDecreasingIcon,
   ChartColumnStackedIcon,
@@ -32,6 +34,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent, ReactNode } from "react";
 
 import { copyPicture, copyText } from "../copy.ts";
+import { wait } from "../core.ts";
 import { chartPicture, pictureParts } from "./chat-chart-picture.ts";
 import type { PictureBody } from "./chat-chart-picture.ts";
 import type { ChatChartData, ChatChartType } from "./chat-chart-schema.ts";
@@ -485,6 +488,7 @@ export const ChartFrame = <View extends ChatChartType>({
   width: number;
 }) => {
   const { i18n, t } = useLingui();
+  const reduced = useReducedMotion();
   const summaryId = useId();
   const figure = useRef<HTMLElement>(null);
   const { caption, headline, title } = chart;
@@ -592,9 +596,14 @@ export const ChartFrame = <View extends ChatChartType>({
           errorText={t`Not copied`}
           onClick={async () => {
             if (figure.current !== null) {
-              await copyPicture(
-                chartPicture(figure.current, chart, width, picture)
-              );
+              // Start the clipboard write within the press. A fast copy keeps
+              // the spinner for one beat, a slow one takes no extra time.
+              await Promise.all([
+                reduced ? undefined : wait(durations.ui),
+                copyPicture(
+                  chartPicture(figure.current, chart, width, picture)
+                ),
+              ]);
             }
           }}
           size="sm"

@@ -60,9 +60,11 @@ const styles = stylex.create({
     paddingBlockEnd: space["4"],
     containerType: "inline-size",
   },
+  // CollapsibleContent already gives both ends space["2"]. Keep the
+  // same inset around the letter and leave space["5"] below the actions.
   email: {
-    paddingBlockStart: space["2"],
-    gap: space["2"],
+    paddingBlockStart: 0,
+    paddingBlockEnd: space["3"],
   },
 });
 

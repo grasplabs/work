@@ -1,7 +1,7 @@
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { CollapsibleTrigger } from "@grasp-os/ui/components/collapsible";
 import { ChevronDownIcon, Icon, ShieldAlertIcon } from "@grasp-os/ui/lib/icons";
-import { focusRingInset, visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { focusCarrier, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
@@ -35,12 +35,19 @@ const styles = stylex.create({
     alignItems: "center",
     boxSizing: "border-box",
     minHeight: size.controlLg,
-    borderStartStartRadius: `calc(${space["4"]} - ${size.hairline})`,
-    borderStartEndRadius: `calc(${space["4"]} - ${size.hairline})`,
+    borderRadius: `calc(${space["4"]} - ${size.hairline})`,
+    // The trigger covers the whole header, including the status beside it.
+    outline: {
+      default: "none",
+      ":has(> button:focus-visible:not([data-focus-pointer]))": `${size.ringWidth} solid ${colors.ring}`,
+    },
+    outlineOffset: `calc(-1 * ${size.ringWidth})`,
     position: "relative",
     paddingInlineEnd: space["3"],
   },
   separated: {
+    borderEndStartRadius: 0,
+    borderEndEndRadius: 0,
     backgroundColor: colors.muted,
     borderBlockEndWidth: size.hairline,
     borderBlockEndStyle: "solid",
@@ -60,7 +67,6 @@ const styles = stylex.create({
     paddingInlineStart: space["4"],
     paddingInlineEnd: space["2"],
     borderWidth: 0,
-    borderRadius: space["4"],
     backgroundColor: "transparent",
     color: "inherit",
     fontFamily: font.sans,
@@ -265,7 +271,7 @@ export const DraftHead = ({
         <CollapsibleTrigger asChild>
           <button
             type="button"
-            {...stylex.props(styles.line, styles.press, focusRingInset)}
+            {...stylex.props(styles.line, styles.press, focusCarrier)}
           >
             {line}
             {open || !warning ? null : (
