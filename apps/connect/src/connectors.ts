@@ -8,6 +8,7 @@ import type {
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
+import type { ConnectorLoad } from "@grasp-os/shared/quiet-loader";
 import { exports } from "cloudflare:workers";
 
 import type { NativeConnector } from "./bundled-connectors.ts";
@@ -203,6 +204,7 @@ const writesUnopened: McpToolResult = {
 const serverWith = (
   env: Env,
   { code }: NativeConnector,
+  purpose: ConnectorLoad,
   props: Omit<EgressProps, "run" | "expiresAt">,
   maxBytes = nativeResponseBytes,
   timeoutMs = callTimeoutMs
@@ -213,7 +215,8 @@ const serverWith = (
   const entrypoint = loadConnector(
     env.LOADER,
     code,
-    exports.ConnectorEgress({ props: { ...props, run, expiresAt } })
+    exports.ConnectorEgress({ props: { ...props, run, expiresAt } }),
+    purpose
   ).getEntrypoint();
   const server = mcpServer(
     connectorEndpoint,
@@ -267,6 +270,7 @@ const isolateServer = async (
   env: Env,
   connection: Connection,
   connector: NativeConnector,
+  purpose: ConnectorLoad,
   egress: Pick<EgressProps, "callId" | "routes" | "values" | "joint">,
   maxBytes = nativeResponseBytes,
   timeoutMs = callTimeoutMs
@@ -274,6 +278,7 @@ const isolateServer = async (
   serverWith(
     env,
     connector,
+    purpose,
     {
       connector: connector.manifest.name,
       connectionId: connection.id,
@@ -320,6 +325,7 @@ export const addressesServer = (
   serverWith(
     env,
     connector,
+    "addresses",
     {
       connector: connector.manifest.name,
       connectionId: null,
@@ -350,7 +356,7 @@ export const nativeServer = async (
   claims: Pick<CapabilityClaims, "jti" | "resource">,
   routes: ActionManifest["routes"] = declared.routes
 ): Promise<McpServer> =>
-  await isolateServer(env, connection, connector, {
+  await isolateServer(env, connection, connector, "action", {
     callId: claims.jti,
     routes,
     values:
@@ -383,6 +389,7 @@ export const eventServer = async (
     env,
     connection,
     connector,
+    "event",
     {
       callId: `event-${crypto.randomUUID()}`,
       routes: [...action.routes, ...(declared.routes ?? [])],
@@ -417,6 +424,7 @@ export const contentServer = async (
     env,
     connection,
     connector,
+    "content",
     {
       callId: `content-${crypto.randomUUID()}`,
       routes: [...action.routes, ...(declared.routes ?? [])],
@@ -462,6 +470,7 @@ export const placesServer = async (
     env,
     connection,
     connector,
+    "places",
     {
       callId: `places-${crypto.randomUUID()}`,
       routes: [...routes],
@@ -484,7 +493,7 @@ export const syncServer = async (
   routes: SyncManifest["routes"],
   place: string
 ): Promise<NativeMcpServer> =>
-  await isolateServer(env, connection, connector, {
+  await isolateServer(env, connection, connector, "sync", {
     callId: `sync-${crypto.randomUUID()}`,
     routes: [...routes],
     values: { place },

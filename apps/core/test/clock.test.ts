@@ -14,10 +14,11 @@ import { clock, clockStarter } from "../src/clock-start.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { questionEmbedderOf } from "../src/embedder.ts";
 import worker from "../src/index.ts";
+import { Onboarding } from "../src/onboarding/store.ts";
 import { WorkflowClock, workflowClocks } from "../src/workflow-clock.ts";
 import { everyTaskClock } from "./brain-held.ts";
 import { deliver, invoiceMail } from "./email-triggers.ts";
-import { clockTasks } from "./maintenance.ts";
+import { clockTasks, runClockTask } from "./maintenance.ts";
 
 // The client's clock (src/clock.ts) runs core's maintenance on its own
 // alarm: core has no cron. Tests run that alarm as Cloudflare does, and
@@ -385,6 +386,25 @@ describe("the client's clock", () => {
       links: { dueAt: slotStart("day", now), outcome: "ok", failures: 0 },
       ran: { ...each(caughtUp, 0), "channels.links": 1 },
     });
+  });
+
+  it("checks each onboarding queue once per idle minute", async () => {
+    const reads = [
+      vi.spyOn(Onboarding.prototype, "kickoffErasuresOwed"),
+      vi.spyOn(Onboarding.prototype, "rosterErasuresOwed"),
+      vi.spyOn(Onboarding.prototype, "owedErasures"),
+      vi.spyOn(Onboarding.prototype, "interviewsToAdd"),
+    ];
+    try {
+      await runClockTask("onboarding.brain_erasures");
+      expect(reads.map((read) => read.mock.calls.length)).toStrictEqual([
+        1, 1, 1, 1,
+      ]);
+    } finally {
+      for (const read of reads) {
+        read.mockRestore();
+      }
+    }
   });
 
   it("runs the rest when one task fails, keeps its alarm armed and runs the failed one again at its next slot", async () => {

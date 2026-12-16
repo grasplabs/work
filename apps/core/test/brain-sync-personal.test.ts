@@ -2,9 +2,9 @@ import type {
   BrainSyncPlaces,
   OutboxedConnectorEvent,
 } from "@grasp-os/shared/connect";
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import { sha256Hex, toBase64 } from "@grasp-os/shared/encoding";
 import { syncAboutSchema } from "@grasp-os/shared/sync";
-import type { SyncAbout } from "@grasp-os/shared/sync";
+import type { SyncAbout, SyncContent } from "@grasp-os/shared/sync";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
@@ -142,6 +142,7 @@ const ackSchema = z.object({
  */
 const outbox = (texts: Record<string, string>) => {
   const facts = new Map<string, SyncAbout>();
+  const files = new Map<string, Extract<SyncContent, { type: "file" }>>();
   const offered = new Map<string, OutboxedConnectorEvent>();
   const acks: z.infer<typeof ackSchema> = {
     done: [],
@@ -205,13 +206,16 @@ const outbox = (texts: Record<string, string>) => {
       return await Promise.resolve({
         contents: ids.flatMap((id) => {
           const text = texts[id];
+          const content =
+            files.get(id) ??
+            (text === undefined ? undefined : { type: "text", text });
           const version = versionOf(id);
-          return text === undefined
+          return content === undefined
             ? []
             : [
                 {
                   id,
-                  content: { type: "text", text },
+                  content,
                   about: facts.get(id),
                   ...(version === undefined ? {} : { version }),
                 },
@@ -239,6 +243,7 @@ const outbox = (texts: Record<string, string>) => {
   return {
     given,
     facts,
+    files,
     texts,
     acks,
     named,
@@ -1343,6 +1348,71 @@ describe("a person's own Gmail mailbox in the Brain", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it(
+    "reads UTF-8 text and Markdown attachments directly and sandboxes HTML and legacy encodings",
+    setUpTime,
+    async () => {
+      const at = await ownMail();
+      const { id } = at.message;
+      const utf8 = new TextEncoder();
+      const files = [
+        {
+          contentType: "text/html",
+          bytes: utf8.encode("<b>Quote</b><script>hidden</script>"),
+        },
+        { contentType: "text/plain", bytes: utf8.encode("\uFEFF  Café ☕\n") },
+        {
+          contentType: "text/markdown",
+          bytes: utf8.encode("  # Prices\n\n*Today*  "),
+        },
+        {
+          contentType: "text/plain",
+          bytes: new Uint8Array([0x43, 0x61, 0x66, 0xe9]),
+        },
+      ];
+      const records = files.map(({ contentType, bytes }, index) => {
+        const itemId = index === 0 ? id : `${id}/${index}`;
+        at.box.files.set(itemId, {
+          type: "file",
+          contentType,
+          base64: toBase64(bytes),
+        });
+        return mailRecord(itemId, at.address, index === 0 ? null : id);
+      });
+      at.box.offer(mailPage(at, { sequence: 1 }, records));
+      const loading = vi.spyOn(at.box.given.LOADER, "load");
+      let extractions;
+      try {
+        await run(at.box);
+        extractions = loading.mock.calls.filter(([code]) =>
+          Object.hasOwn(code.modules, "extractor.js")
+        ).length;
+      } finally {
+        loading.mockRestore();
+      }
+      const reader = await ownSyncedReaderAs(env, at.owner.userId);
+      const texts = await Promise.all(
+        records.map(async (record) => {
+          const key = await firstKeyOf(at.connectionId, record.id, mailFeed);
+          const stored = await reader.version({
+            source: { producer: "sync", id: key },
+            version: 1,
+          });
+          return stored?.text;
+        })
+      );
+      expect({ extractions, texts }).toStrictEqual({
+        extractions: 2,
+        texts: [
+          `${id}\n\nQuote`,
+          `${id}/1\n\nCafé ☕`,
+          `${id}/2\n\n# Prices\n\n*Today*`,
+          `${id}/3\n\nCafé`,
+        ],
+      });
+    }
+  );
 
   it(
     "puts a listing's messages and their attachments in the owner's own store alone, so no colleague, shared chat, App or workflow finds them",

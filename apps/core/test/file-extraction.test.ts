@@ -265,6 +265,30 @@ describe("core's extractor", { timeout: 60_000 }, () => {
     });
   });
 
+  it("keeps the extractor's byte bound after trimming large synced text files", async () => {
+    const extract = localExtractor(env, "sync");
+    const limit = 1024 * 1024;
+    const read = async (text: string) =>
+      await extract({
+        name: "notes.txt",
+        mediaType: uploadTypes.txt,
+        bytes: bytesOf(text),
+      });
+    const loading = vi.spyOn(env.LOADER, "load");
+    try {
+      await expect(read(`${" ".repeat(limit)}Notes`)).resolves.toStrictEqual({
+        markdown: "Notes",
+      });
+      const refused = await outcome(read("a".repeat(limit + 1)));
+      expect({ refused, loads: loading.mock.calls.length }).toStrictEqual({
+        refused: "upload.text_too_large",
+        loads: 2,
+      });
+    } finally {
+      loading.mockRestore();
+    }
+  });
+
   it("reads a sheet of thousands of rows", async () => {
     const markdown = await extracted(
       "orders.xlsx",

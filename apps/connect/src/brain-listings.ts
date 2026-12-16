@@ -13,14 +13,14 @@ import { pollTimeoutMs } from "./declared-events.ts";
 import type { DeclaredEvent } from "./declared-events.ts";
 import { connectionOwnerErased, erasureBegan } from "./erased-people.ts";
 import type { RequestBudget } from "./event-kinds.ts";
-import { listSyncPlaces } from "./sync.ts";
+import { listCurrentSyncPlaces } from "./sync.ts";
 
 // Where the Brain reads a sync of places a personal connection's account
 // lists itself (`places: "listed"`: a mailbox's folders): at each place
 // connect listed of it, for that sync, in its last whole listing, each a
 // source of its own (brain-places.ts `brainMayRead`). Connect keeps that
 // list (`brain_listed_places`) and reads it from the connector's own
-// listing (sync.ts `listSyncPlaces`), a read a sync, within the Brain's
+// listing (sync.ts `listCurrentSyncPlaces`), a read a sync, within the Brain's
 // call's budget and a connector's share of its time (events.ts
 // `syncBrainSources`), only of a sync core takes and only on a personal
 // connection core names. What could go wrong, and what stops it:
@@ -318,25 +318,31 @@ export const listBrainPlaces = async (
     for (let spent = 0; spent < requestsPerListing; spent += 1) {
       budget.spend();
     }
-    let read: { places: string[]; cursor: string | null };
+    let read: { places: string[]; cursor: string | null } | undefined;
     try {
+      // Another sync may have advanced this listing while earlier accounts
+      // were read. Check the same fence as the writes in the connection
+      // lookup, before loading a connector for a page that cannot land.
       // oxlint-disable-next-line no-await-in-loop -- a listing at a time, within the call's time
-      read = await listSyncPlaces(
+      read = await listCurrentSyncPlaces(
         env,
         {
           connectionId: listing.connectionId,
           feed: listing.feed,
           cursor: listing.cursor,
         },
-        pollTimeoutMs
+        pollTimeoutMs,
+        standsSql(listing)
       );
     } catch (error) {
       // oxlint-disable-next-line no-await-in-loop -- as it failed
       await failRead(env, listing, error, Date.now());
       continue;
     }
-    // oxlint-disable-next-line no-await-in-loop -- as it was read
-    await keepRead(env, listing, read.places, read.cursor, Date.now());
+    if (read !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- as it was read
+      await keepRead(env, listing, read.places, read.cursor, Date.now());
+    }
   }
 };
 

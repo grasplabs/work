@@ -4,7 +4,7 @@ import type { EmbedModel } from "@grasp-os/embed/model-files";
 import { sha256OfBytes } from "@grasp-os/shared/release";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   embedInProcess,
@@ -85,18 +85,40 @@ const putModel = async ({
 };
 
 describe("core's embedder", () => {
-  it("answers a question by the model core ships, from MODEL_FILES, after the clock's warm-up, which throws nothing", async () => {
+  it("warms on clock restarts from the verified copy, even after eviction, while the probe still checks the bucket", async () => {
     const question = "Wat staat er op de factuur?";
-    // The clock warms it once each time it starts (clock.ts).
-    await expect(warmQuestionEmbedder(env)).resolves.toBeUndefined();
+    const heads = vi.spyOn(env.MODEL_FILES, "head");
+    const reads = vi.spyOn(env.MODEL_FILES, "get");
+    try {
+      await warmQuestionEmbedder(env);
+      expect([heads.mock.calls.length, reads.mock.calls.length]).toStrictEqual([
+        3, 3,
+      ]);
 
-    const {
-      vectors: [expected],
-    } = await embedInProcess([question]);
+      await warmQuestionEmbedder(env);
+      await runInDurableObject(questionEmbedderOf(env), (_, state) => {
+        state.abort("evicted");
+      }).catch(() => "evicted");
+      await warmQuestionEmbedder(env);
+      expect([heads.mock.calls.length, reads.mock.calls.length]).toStrictEqual([
+        3, 3,
+      ]);
 
-    await expect(
-      embeddedBy(questionEmbedderOf(env), question)
-    ).resolves.toStrictEqual({ vector: expected, model: shippedModel.name });
+      const {
+        vectors: [expected],
+      } = await embedInProcess([question]);
+      await expect(
+        embeddedBy(questionEmbedderOf(env), question)
+      ).resolves.toStrictEqual({ vector: expected, model: shippedModel.name });
+
+      await env.MODEL_FILES.delete(modelFileKey(shippedModel.encoder));
+      await expect(holdsModelFiles(env.MODEL_FILES)).resolves.toBeFalsy();
+      expect(heads).toHaveBeenCalledTimes(6);
+    } finally {
+      heads.mockRestore();
+      reads.mockRestore();
+      await putTestModel(env.MODEL_FILES, shippedModel);
+    }
   });
 
   it("refuses every text while a file of the model is missing from MODEL_FILES, saying which, and embeds once it is back", async () => {

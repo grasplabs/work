@@ -39,6 +39,13 @@ const inStore = async <T>(
     read(state.storage.sql, state.storage)
   );
 
+/** Rows changed on this store's SQLite connection since it started. */
+const totalChanges = async (): Promise<number> =>
+  await inStore(
+    (sql) =>
+      sql.exec<{ count: number }>("SELECT total_changes() AS count").one().count
+  );
+
 /** Ticks until the catch-up is done: at most 50 ticks. */
 const caughtUp = async (): Promise<void> => {
   for (let ticks = 0; ticks < 50; ticks += 1) {
@@ -462,6 +469,15 @@ describe("the catch-up's pages", () => {
             .one().count
       ),
     }).toStrictEqual({ placed: 1, left: 0 });
+  });
+
+  it("keeps a settled store read-only on the next tick", async () => {
+    await outSource(1);
+    await caughtUp();
+    await tick();
+    const before = await totalChanges();
+    await tick();
+    expect((await totalChanges()) - before).toBe(0);
   });
 
   it("moves the mark on with each add, and never sets it where there is none", async () => {

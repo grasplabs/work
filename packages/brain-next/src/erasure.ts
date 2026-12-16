@@ -425,8 +425,8 @@ export const isThread = (
 
 /**
  * Keeps the subject of every source recorded before subjects were kept
- * (migration 0006), once: run as the store starts. A store has none left
- * after its first start on this release, so it costs one lookup after.
+ * (migration 0006). Each start checks the full source/version index
+ * against the subjects, even when no source needs a subject written.
  */
 export const keepMissingSubjects = async (
   storage: DurableObjectStorage

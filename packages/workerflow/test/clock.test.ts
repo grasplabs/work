@@ -135,6 +135,43 @@ describe("a clock with daily tasks only", () => {
     await expect(alarmAt(clock)).resolves.toBe(midnightAfter(now) + 1000);
   });
 
+  it("reads the schedule once for a minute of tasks that finish before their next slot", async () => {
+    const now = morning();
+    at(now);
+    dailyPeriods.set("first", "minute");
+    dailyPeriods.set("second", "minute");
+    const clock = freshClock();
+    await clock.ensure();
+    await alarm(clock);
+    at(now + minuteMs);
+
+    const rows = await runInDurableObject(clock, async (instance, state) => {
+      const measured = vi.spyOn(state.storage.sql, "exec");
+      const work = vi.spyOn(state, "waitUntil");
+      try {
+        await instance.alarm();
+        await Promise.all(work.mock.calls.flat());
+        // Count only read-only queries, apart from the claims and settlements.
+        let count = 0;
+        for (const result of measured.mock.results) {
+          if (result.type === "return" && result.value.rowsWritten === 0) {
+            count += result.value.rowsRead;
+          }
+        }
+        return count;
+      } finally {
+        measured.mockRestore();
+        work.mockRestore();
+      }
+    });
+
+    await expect(runsOf(clock)).resolves.toStrictEqual({ first: 2, second: 2 });
+    await expect(alarmAt(clock)).resolves.toBe(
+      Math.floor(now / minuteMs) * minuteMs + 2 * minuteMs + 1000
+    );
+    expect(rows).toBe(2);
+  });
+
   it("runs a task again when its run said, a few seconds on, and the other at its day", async () => {
     const clock = freshClock();
     const now = morning();
@@ -156,6 +193,33 @@ describe("a clock with daily tasks only", () => {
       runs: { first: 2, second: 1 },
       next: midnightAfter(now) + 1000,
     });
+  });
+
+  it("catches up as soon as a minute task finishes after missing its next slot", async () => {
+    const now = morning();
+    at(now);
+    dailyPeriods.set("first", "minute");
+    const clock = freshClock();
+    const gate = Promise.withResolvers<boolean>();
+    dailyRuns.set("first", async () => await gate.promise);
+    await clock.ensure();
+    await alarm(clock, ["first"]);
+    at(now + minuteMs);
+    await alarm(clock, ["first"]);
+    await expect(alarmAt(clock)).resolves.toBe(now + clockLeaseMs + 1000);
+
+    const finished = now + minuteMs + 5000;
+    at(finished);
+    gate.resolve(true);
+    // Keep the fake clock still while waiting for the overdue run to settle.
+    await vi.waitFor(
+      async () => {
+        await expect(alarmAt(clock)).resolves.toBe(finished + 1000);
+      },
+      { interval: 0 }
+    );
+    await alarm(clock);
+    await expect(runsOf(clock)).resolves.toStrictEqual({ first: 2, second: 1 });
   });
 
   it("tries a failed run again a minute on, then two minutes after that, and goes back to its day once it works", async () => {

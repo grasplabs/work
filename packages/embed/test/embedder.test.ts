@@ -5,7 +5,7 @@
 // its model files checked before use, and a reload after an eviction.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { Embedder, questionEmbedder } from "../src/embedder.ts";
 import type { EmbedResult } from "../src/embedder.ts";
@@ -1091,6 +1091,72 @@ describe("embedder, waking", () => {
   const damaged =
     "fixture-int8's token table in storage is damaged: the next call copies it from the model files bucket again.";
 
+  it("shares one file check and copy across overlapping warm-ups and retries when missing files arrive", async () => {
+    await upload(int8Model, int8Files);
+    await env.MODEL_FILES.delete(modelFileKey(int8Model.tokens));
+    const stub = env.INT8.getByName("warming");
+    const checks = vi.spyOn(env.MODEL_FILES, "head");
+    const reads = vi.spyOn(env.MODEL_FILES, "get");
+    const warmTogether = async () =>
+      await inObject(
+        stub,
+        async (embedder) =>
+          await Promise.all([embedder.warm(), embedder.warm()])
+      );
+    try {
+      await expect(warmTogether()).resolves.toStrictEqual([
+        "files_missing",
+        "files_missing",
+      ]);
+      expect([checks.mock.calls.length, reads.mock.calls.length]).toStrictEqual(
+        [3, 0]
+      );
+      await upload(int8Model, int8Files, ["tokens"]);
+      await expect(warmTogether()).resolves.toStrictEqual(["ready", "ready"]);
+      expect([checks.mock.calls.length, reads.mock.calls.length]).toStrictEqual(
+        [6, 3]
+      );
+      await expect(stub.embed("Hallo")).resolves.toMatchObject({
+        model: await modelIdentity(int8Model),
+      });
+    } finally {
+      checks.mockRestore();
+      reads.mockRestore();
+    }
+  });
+
+  it("answers a question while a warm-up waits for metadata and reuses the question's copy", async () => {
+    await upload(int8Model, int8Files);
+    const stub = env.INT8.getByName("warming-while-asked");
+    const release = Promise.withResolvers<null>();
+    const head = env.MODEL_FILES.head.bind(env.MODEL_FILES);
+    const checks = vi
+      .spyOn(env.MODEL_FILES, "head")
+      .mockImplementationOnce(async (key) => {
+        await release.promise;
+        return await head(key);
+      });
+    const reads = vi.spyOn(env.MODEL_FILES, "get");
+    try {
+      const result = await inObject(stub, async (embedder) => {
+        const warming = embedder.warm();
+        try {
+          const { model } = await embedder.embed("Hallo");
+          return model;
+        } finally {
+          release.resolve(null);
+          await warming;
+        }
+      });
+      expect(result).toStrictEqual(await modelIdentity(int8Model));
+      expect(checks).toHaveBeenCalledTimes(3);
+      expect(reads).toHaveBeenCalledTimes(3);
+    } finally {
+      checks.mockRestore();
+      reads.mockRestore();
+    }
+  });
+
   it("wakes without reading every token row, and refuses a text whose row is missing or the wrong width, then copies the table again", async () => {
     await upload(int8Model, int8Files);
     const other = "Customer onboarding starts with a call.";
@@ -1157,10 +1223,10 @@ describe("embedder, waking", () => {
         await damage(stub, query);
         await evict(stub);
         const woken = env.INT8.getByName(`wake-${name}`);
-        const refused = await inObject(woken, async (embedder) => {
-          await embedder.embed("Hallo");
-          return "embedded";
-        });
+        const refused = await inObject(
+          woken,
+          async (embedder) => await embedder.warm()
+        );
         const again = await woken.embed("Hallo");
         return [name, refused, bitsOf(again.vector) === bitsOf(vector)];
       })
@@ -1182,6 +1248,10 @@ describe("embedder, waking", () => {
     await evict(stub);
     const woken = env.CUSTOM.getByName("foreign");
     await woken.use(deepInt8Model);
+    await env.MODEL_FILES.delete(modelFileKey(deepInt8Model.tokens));
+    await expect(woken.warm()).resolves.toBe("files_missing");
+    await upload(deepInt8Model, deepInt8Files, ["tokens"]);
+    await expect(woken.warm()).resolves.toBe("ready");
     const { vector, model } = await woken.embed(text);
     expect([model.name, bitsOf(vector)]).toStrictEqual([
       "fixture-deep-int8",

@@ -606,9 +606,13 @@ const textOf = async (
     if (!isExtractable(contentType)) {
       return undefined;
     }
+    // Keep the same per-file budget even when decoding needs no sandbox.
     spend(budget, 1);
     try {
-      ({ markdown: body } = await localExtractor(env)({
+      ({ markdown: body } = await localExtractor(
+        env,
+        "sync"
+      )({
         name: item.title,
         mediaType: contentType,
         bytes: bytesOf(content.base64),

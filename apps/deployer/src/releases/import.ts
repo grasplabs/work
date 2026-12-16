@@ -563,9 +563,17 @@ const checkModelFiles = async (
   reader: Reader,
   manifest: ReleaseManifest
 ): Promise<void> => {
+  // Different names can share one content address. Check each reference
+  // against the same head, fetched afresh on every import attempt.
+  const heads = new Map<string, StoredObject | null>();
   for (const file of manifest.modelFiles) {
-    // oxlint-disable-next-line no-await-in-loop -- a few files
-    const problem = storedModelFileProblem(file, await reader.head(file.r2Key));
+    let head = heads.get(file.r2Key);
+    if (head === undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- a few files
+      head = await reader.head(file.r2Key);
+      heads.set(file.r2Key, head);
+    }
+    const problem = storedModelFileProblem(file, head);
     if (problem !== undefined) {
       throw new ImportRefusedError(
         "blob_mismatch",
@@ -697,10 +705,15 @@ const importRelease = async (
       `${oversized.key} is ${blobSize(oversized)} bytes; at most ${MAX_BLOB_BYTES} are read`
     );
   }
-  const before = await checkedBefore(reader, db);
+  const start = await resumeAt(db, id, manifestSha256);
+  // When only model files remain, nothing uses the previous manifest.
+  const before =
+    start < blobs.length
+      ? await checkedBefore(reader, db)
+      : new Map<string, ReadonlySet<string>>();
   let failure: Error | undefined;
   for (
-    let at = Math.min(await resumeAt(db, id, manifestSha256), blobs.length);
+    let at = start;
     at < blobs.length && failure === undefined;
     at += BATCH
   ) {

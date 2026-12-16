@@ -4,8 +4,9 @@ import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase, withNode } from "@grasp-os/shared/runtime";
 import { transcriptSchema } from "@grasp-os/shared/transcripts";
 import type { TranscriptInput } from "@grasp-os/shared/transcripts";
-import { uploadErrors } from "@grasp-os/shared/uploads";
+import { uploadErrors, uploadTypes } from "@grasp-os/shared/uploads";
 import type { UploadMediaType } from "@grasp-os/shared/uploads";
+import { tracing } from "cloudflare:workers";
 import { z } from "zod";
 
 import { LoadSlots } from "../load-slots.ts";
@@ -165,6 +166,30 @@ const extractorSource = async (assets: Fetcher): Promise<string> => {
  * says of itself.
  */
 const markdownMaxBytes = 1024 * 1024;
+
+/**
+ * A synced file that is already text, as the extractor's `textMarkdown`
+ * would return it. Strict UTF-8 decoding and trimming cannot increase its
+ * byte length. Leave larger inputs, other encodings (including UTF-16
+ * with a byte order mark) and anything that needs a parser to the sandbox.
+ */
+const syncedUtf8Text = (
+  mediaType: UploadMediaType,
+  bytes: Uint8Array
+): Extracted | undefined => {
+  if (
+    (mediaType !== uploadTypes.txt && mediaType !== uploadTypes.md) ||
+    bytes.byteLength > markdownMaxBytes
+  ) {
+    return undefined;
+  }
+  try {
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
+    return { markdown: decoder.decode(bytes).trim() };
+  } catch {
+    return undefined;
+  }
+};
 
 /**
  * What the sandbox may answer. Its code is core's, but it runs what it was
@@ -340,13 +365,13 @@ export type LocalExtractorEnv = Pick<
 >;
 
 /**
- * Extracts in a fresh sandbox, whatever the file's collection: on the
- * sandbox host where `SANDBOX_HOST` is bound, otherwise in a Dynamic
- * Worker of core's own, only where the runtime bounds its CPU or the
- * deployment accepts that nothing does (`sessionHost`).
+ * Extracts in a fresh sandbox on the sandbox host where `SANDBOX_HOST`
+ * is bound, otherwise in a Dynamic Worker of core's own (`sessionHost`).
+ * Sync already accepts text directly, so a bounded UTF-8 file that needs
+ * no parsing can take that same path without loading a Dynamic Worker.
  */
 export const localExtractor =
-  (env: LocalExtractorEnv): Extractor =>
+  (env: LocalExtractorEnv, origin: "upload" | "sync" = "upload"): Extractor =>
   async ({ mediaType, bytes }) => {
     let host: Fetcher | undefined;
     try {
@@ -356,13 +381,23 @@ export const localExtractor =
       log.error("extractor.unbounded", {});
       throw new ExtractorUnavailableError({ cause: error });
     }
+    if (origin === "sync" && host === undefined) {
+      const text = syncedUtf8Text(mediaType, bytes);
+      if (text !== undefined) {
+        return text;
+      }
+    }
     const source = await cachedSource(env.ASSETS);
     const answer =
       host === undefined
-        ? await extractedInCore(quietLoader(env.LOADER), source, {
-            mediaType,
-            bytes,
-          })
+        ? await extractedInCore(
+            quietLoader(env.LOADER, { tracing, purpose: "extract" }),
+            source,
+            {
+              mediaType,
+              bytes,
+            }
+          )
         : await extractedOnHost(
             host,
             platformWallMs(env, extractorWallMs),

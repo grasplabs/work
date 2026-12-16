@@ -41,6 +41,7 @@ import { fileGraceMs, vectorModelNameOf } from "../src/contract.ts";
 import { bucketCallMs, embedBatch } from "../src/embedding.ts";
 import { hashOf, sweepDeleteMs, vectorKeyOf } from "../src/files.ts";
 import { workAttemptsMax } from "../src/work.ts";
+import { countRowsRead } from "./rows-read.ts";
 
 /** No hand-overs: these tests hand nothing over. */
 const noHandOvers: HandOvers = {
@@ -400,6 +401,35 @@ describe("embedding through the queue", () => {
         rebuilt: true,
       },
     });
+  });
+
+  it("reads a bounded number of rows on a quiet tick as the current build gains passages", async () => {
+    const embedders = embeddersOf(int8);
+    await breakBulk("trap");
+    const rowsReadBy = await countRowsRead(store());
+    const quietTick = async (count: number) => {
+      const text = Array.from({ length: count }, (_, index) =>
+        index % 2 === 0
+          ? paragraph("Venlo", index)
+          : `${paragraph("Venlo", index)} ${poisonWord}`
+      ).join("\n\n");
+      await add("doc", text, readBy("anna"));
+      await tick(embedders);
+      await tick(embedders);
+      await expect(embeddingNow()).resolves.toMatchObject({
+        embedded: count / 2,
+        unembeddable: count / 2,
+        rebuilt: true,
+      });
+      return await rowsReadBy(async () => {
+        await tick(embedders);
+      });
+    };
+    const few = await quietTick(4);
+    const many = await quietTick(64);
+    // Half embedded and half passed over. Scanning either table for
+    // replaced builds would read at least 30 more rows on the larger tick.
+    expect(many - few).toBeLessThanOrEqual(3);
   });
 
   it("runs the model once for a text, however many sources and versions hold it", async () => {

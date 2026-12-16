@@ -52,6 +52,68 @@ export interface QuietableCode {
   readonly compatibilityFlags?: readonly string[];
 }
 
+/** Only these fixed purposes go to traces, never a Worker name, code, grant or ID. */
+export type ConnectorLoad =
+  | "action"
+  | "addresses"
+  | "content"
+  | "event"
+  | "places"
+  | "sync";
+type LoadPurpose =
+  | ConnectorLoad
+  | "manifest"
+  | "probe"
+  | "app"
+  | "appTest"
+  | "codeMode"
+  | "sandbox"
+  | "workflow"
+  | "extract"
+  | "compiler"
+  | "type-checker"
+  | "ultracite"
+  | "bundler"
+  | "spec-reader";
+
+interface LoadSpan {
+  readonly isTraced: boolean;
+  readonly setAttribute: (key: string, value: number) => unknown;
+}
+
+interface LoadTrace {
+  readonly purpose: LoadPurpose;
+  readonly tracing: { readonly getActiveSpan: () => LoadSpan | undefined };
+}
+
+// Count actual Loader calls on the existing sampled span. A named lookup
+// can hit a warm isolate or start one, so keep it separate from fresh
+// loads. Neither is a billable total. No extra spans or per-call logs.
+const loadCounts = new WeakMap<LoadSpan, Map<string, number>>();
+const counted = <Stub>(
+  stub: Stub,
+  trace: LoadTrace | undefined,
+  kind: "load" | "anonymous" | "named"
+): Stub => {
+  try {
+    const span = trace?.tracing.getActiveSpan();
+    if (trace && span?.isTraced === true) {
+      let counts = loadCounts.get(span);
+      if (!counts) {
+        counts = new Map();
+        loadCounts.set(span, counts);
+      }
+      const key = `grasp.loader.${kind}.${trace.purpose}`;
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      span.setAttribute(key, count);
+    }
+  } catch {
+    // A trace that is unavailable or has ended must never break a load.
+  }
+  return stub;
+};
+
 /** A Worker Loader, as `quietLoader` wraps one. */
 export interface QuietableLoader<Code extends QuietableCode, Stub> {
   readonly get: (
@@ -1095,18 +1157,25 @@ export const quietLoader = <
   Code extends QuietableCode,
   Stub extends QuietableStub,
 >(
-  loader: QuietableLoader<Code, Stub>
+  loader: QuietableLoader<Code, Stub>,
+  trace?: LoadTrace
 ): QuietLoader<Code, Stub> => ({
   get: (_name, getCode) =>
     quietStub(
       (entrypoint) =>
-        loader.get(null, async () => quietCode(await getCode(), entrypoint)),
+        counted(
+          loader.get(null, async () => quietCode(await getCode(), entrypoint)),
+          trace,
+          "anonymous"
+        ),
       (className) =>
-        loader
-          .get(null, async () =>
+        counted(
+          loader.get(null, async () =>
             quietCode(await getCode(), entrypointOf(className), "durableObject")
-          )
-          .getDurableObjectClass?.(className)
+          ),
+          trace,
+          "anonymous"
+        ).getDurableObjectClass?.(className)
     ),
   kept: (name, contentHash, settings, getModules) => {
     refuseUnkeepable(settings);
@@ -1125,9 +1194,13 @@ export const quietLoader = <
     };
     return quietStub(
       (entrypoint) =>
-        loader.get(
-          `${name}\u0000${contentHash}\u0000quiet:${entrypoint}:${keptDigestOf(settings, entrypoint, "entrypoint")}`,
-          async () => quietCode(await codeOf(), entrypoint)
+        counted(
+          loader.get(
+            `${name}\u0000${contentHash}\u0000quiet:${entrypoint}:${keptDigestOf(settings, entrypoint, "entrypoint")}`,
+            async () => quietCode(await codeOf(), entrypoint)
+          ),
+          trace,
+          "named"
         ),
       // Entrypoints only: a Durable Object class from a kept isolate
       // would hold state for whoever reaches the isolate under its name,
@@ -1140,7 +1213,7 @@ export const quietLoader = <
   load: (code) => {
     // Refused as it is loaded, as the Loader refuses a module it can't
     // load: the isolate itself loads once an entrypoint is asked for.
-    quietCode(code, "default");
+    mainSource(code);
     // One isolate per entrypoint asked for, however often it is asked for,
     // as the Loader's `load` gives one isolate however many stubs of it.
     const loaded = new Map<string, Stub>();
@@ -1148,15 +1221,23 @@ export const quietLoader = <
       (entrypoint) => {
         let stub = loaded.get(entrypoint);
         if (stub === undefined) {
-          stub = loader.load(quietCode(code, entrypoint));
+          stub = counted(
+            loader.load(quietCode(code, entrypoint)),
+            trace,
+            "load"
+          );
           loaded.set(entrypoint, stub);
         }
         return stub;
       },
       (className) =>
-        loader
-          .load(quietCode(code, entrypointOf(className), "durableObject"))
-          .getDurableObjectClass?.(className)
+        counted(
+          loader.load(
+            quietCode(code, entrypointOf(className), "durableObject")
+          ),
+          trace,
+          "load"
+        ).getDurableObjectClass?.(className)
     );
   },
 });

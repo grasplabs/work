@@ -449,6 +449,22 @@ export const callAs = async (
 export const connectWith = (vars: Partial<Env>): Connect =>
   new Connect(createExecutionContext(), { ...env, ...vars });
 
+/** Connect with its real Worker Loader, counting anonymous loads. */
+export const countingLoads = (vars: Partial<Env> = {}) => {
+  let loads = 0;
+  const connect = connectWith({
+    ...vars,
+    LOADER: {
+      get: (name, getCode) => env.LOADER.get(name, getCode),
+      load: (code) => {
+        loads += 1;
+        return env.LOADER.load(code);
+      },
+    },
+  });
+  return { connect, loaded: () => loads };
+};
+
 /** A method of an index, as a steered one calls on to it. */
 export type IndexMethod = (...args: unknown[]) => Promise<unknown>;
 

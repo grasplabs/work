@@ -31,6 +31,7 @@
  * an object by name: questions go to their own (`questionEmbedder`), so a
  * question never waits behind bulk work or another object's first load.
  */
+import { toHex } from "@grasp-os/shared/encoding";
 import { DurableObject } from "cloudflare:workers";
 
 import wasm from "./embed.wasm";
@@ -40,6 +41,7 @@ import { HashingReader } from "./hashing-reader.ts";
 import {
   ModelFilesError,
   modelFileKey,
+  modelFilesOf,
   modelIdentity,
   readTokensHeader,
   shippedModel,
@@ -154,12 +156,46 @@ const failureOf = (error: unknown): EmbedFailure | undefined => {
   return undefined;
 };
 
+/**
+ * Whether `head` is `file`: there at its size, and with its SHA-256 where
+ * the bucket kept one (R2 keeps the one a put was made with). One kept
+ * without a SHA-256 passes on its size: the embedder's own hash check, as
+ * it loads it, is the last line.
+ */
+export const isModelFile = (
+  head: R2Object | null,
+  file: ModelFile
+): boolean => {
+  const sha256 = head?.checksums.sha256;
+  return (
+    head?.size === file.size &&
+    (sha256 === undefined || toHex(new Uint8Array(sha256)) === file.sha256)
+  );
+};
+
+/**
+ * Whether `bucket` holds every file of `model`, each
+ * at its size and, where the bucket kept it, its SHA-256.
+ */
+export const holdsModelFiles = async (
+  bucket: R2Bucket,
+  model: EmbedModel = shippedModel
+): Promise<boolean> => {
+  const held = await Promise.all(
+    modelFilesOf(model).map(async (file) =>
+      isModelFile(await bucket.head(modelFileKey(file)), file)
+    )
+  );
+  return held.every(Boolean);
+};
+
 export class Embedder extends DurableObject<EmbedderEnv> {
   /** The model this object runs: the one core ships, unless a test names another. */
   protected readonly model: EmbedModel = shippedModel;
   /** Which integer kernels run: the fastest for this CPU, unless a test picks one. */
   protected readonly kernel: Kernel = "auto";
   private loading: Promise<Loaded> | undefined;
+  private checkingFiles: Promise<boolean> | undefined;
 
   constructor(ctx: DurableObjectState, env: EmbedderEnv) {
     super(ctx, env);
@@ -188,6 +224,39 @@ export class Embedder extends DurableObject<EmbedderEnv> {
       if (!columns.has(column)) {
         sql.exec(`ALTER TABLE loaded_model ADD COLUMN ${column} INTEGER`);
       }
+    }
+  }
+
+  /**
+   * The load itself runs the warm-up text. Only check the bucket before
+   * a new copy: after eviction, a matching record means this object has
+   * already verified all three files. The load still checks the table.
+   */
+  async warm(): Promise<"ready" | "files_missing"> {
+    if (this.loading === undefined) {
+      const table = this.recorded();
+      if (table !== null) {
+        this.loading = this.loadOnce(table);
+      } else if (!(await this.canCopy())) {
+        return "files_missing";
+      }
+    }
+    // A question may have loaded or copied the model while the bucket
+    // answered. Reuse its work even if its module has since trapped.
+    await this.loaded();
+    return "ready";
+  }
+
+  /** Concurrent warm-ups share the check. A question never waits for it. */
+  private async canCopy(): Promise<boolean> {
+    if (this.checkingFiles !== undefined) {
+      return await this.checkingFiles;
+    }
+    this.checkingFiles = holdsModelFiles(this.env.MODEL_FILES, this.model);
+    try {
+      return await this.checkingFiles;
+    } finally {
+      this.checkingFiles = undefined;
     }
   }
 
@@ -314,22 +383,22 @@ export class Embedder extends DurableObject<EmbedderEnv> {
 
   /** The model, loaded once per life of the object. */
   protected async loaded(): Promise<Loaded> {
-    this.loading ??= this.loadOnce();
+    this.loading ??= this.loadOnce(this.recorded());
     return await this.loading;
   }
 
   /** Loads the model; a failed load is forgotten, so the next call tries again. */
-  private async loadOnce(): Promise<Loaded> {
+  private async loadOnce(record: TableRecord | null): Promise<Loaded> {
     try {
-      return await this.load();
+      return await this.load(record);
     } catch (error) {
       this.loading = undefined;
       throw error;
     }
   }
 
-  private async load(): Promise<Loaded> {
-    const table = this.recorded() ?? (await this.copyFiles());
+  private async load(record: TableRecord | null): Promise<Loaded> {
+    const table = record ?? (await this.copyFiles());
     this.checkTable(table);
     const engine = new Engine(
       wasm,

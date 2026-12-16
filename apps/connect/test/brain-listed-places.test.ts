@@ -9,7 +9,13 @@ import { z } from "zod";
 import { brainListingDayMs } from "../src/brain-listings.ts";
 import { pollTimeoutMs } from "../src/declared-events.ts";
 import { syncIndex } from "../src/sync-index.ts";
-import { auditEvents, connectWith, someone, classesNow } from "./connect.ts";
+import {
+  auditEvents,
+  connectWith,
+  countingLoads,
+  someone,
+  classesNow,
+} from "./connect.ts";
 import {
   samplePlacesHeader,
   samplePlacesHost,
@@ -378,6 +384,50 @@ describe("the Brain's places a personal connection's account lists", () => {
       resumed: ["/v1/folders?from=2"],
       ended: whole(["inbox", "sent"], 2),
       endedSources: [`${folders}:inbox`, `${folders}:sent`],
+    });
+  });
+
+  it("skips a queued listing another sync finished while the first account was being listed", async () => {
+    const held = { asked: false, released: false };
+    folderPages = {
+      "first-key": { "": { folders: [], next: null, held } },
+      "second-key": { "": { folders: [], next: null } },
+    };
+    const first = await connected("personal", "first-key");
+    const second = await connected("personal", "second-key");
+    // Both due, in that order. Both pages start and end at a null cursor.
+    await env.DB.prepare(
+      "INSERT INTO brain_listings (connection_id, feed, cursor, due_at, listed_at, version, generation) VALUES (?, 'brain-folders', NULL, 0, NULL, 0, 0), (?, 'brain-folders', NULL, 1, NULL, 0, 0)"
+    )
+      .bind(first, second)
+      .run();
+    const { connect, loaded } = countingLoads();
+    const run = async (connections: string[]) =>
+      await connect.syncBrainSources({
+        connections,
+        syncs: [folders],
+        dropped: [],
+      });
+    const before = sent.length;
+    const stalled = run([first, second]);
+    try {
+      while (!held.asked) {
+        // oxlint-disable-next-line no-await-in-loop -- until the first listing reaches the app
+        await scheduler.wait(5);
+      }
+      await run([second]);
+    } finally {
+      held.released = true;
+    }
+    const { listed } = await stalled;
+    expect({
+      versions: listed.map(({ version }) => version),
+      requests: folderReads(before),
+      loads: loaded(),
+    }).toStrictEqual({
+      versions: [1, 1],
+      requests: ["/v1/folders", "/v1/folders"],
+      loads: 2,
     });
   });
 

@@ -233,12 +233,49 @@ describe("importing releases", () => {
     const release = await publishRelease({ notes: "feat(core): again" });
     await runImport();
     const first = await releaseRow(release.id);
+    const { store, reads, heads } = countingStore();
 
-    const again = await runImport();
+    const again = await runImport(store);
 
     expect(again.imported).not.toContain(release.id);
+    expect([allReads(reads), allReads(heads)]).toStrictEqual([0, 0]);
     await expect(releaseRow(release.id)).resolves.toStrictEqual(first);
     await expect(importEvents(release.id)).resolves.toHaveLength(1);
+  });
+
+  it("resumes at the model files with fresh proofs and one head per distinct model blob", async () => {
+    await publishRelease({ notes: "feat(core): before the model" });
+    await runImport();
+    const tokens = `tokens ${crypto.randomUUID()}`;
+    const release = await publishRelease({
+      notes: "feat(core): shared model vocabulary",
+      modelFiles: { tokens, vocabulary: tokens },
+    });
+    const [model] = release.manifest.modelFiles;
+    if (model === undefined) {
+      throw new Error("expected a model file");
+    }
+    await env.RELEASES.delete(model.r2Key);
+    const first = await runImport();
+    expect(first.failed).toContain(release.id);
+    await expect(progressRow(release.id)).resolves.toMatchObject({
+      verifiedBlobs: blobsOf(release.manifest).length,
+    });
+
+    await env.RELEASES.put(model.r2Key, tokens, { sha256: model.sha256 });
+    const { store, reads, heads } = countingStore();
+    const retry = await runImport(store, { now: inMinutes(2) });
+    const digest = await manifestSha256Of(release);
+
+    expect(retry.imported).toContain(release.id);
+    expect({ reads, heads }).toStrictEqual({
+      reads: new Map([
+        [manifestKey(release.id), 1],
+        [proofKey(digest, "ci"), 1],
+        [proofKey(digest, "promotion"), 1],
+      ]),
+      heads: new Map([[model.r2Key, 1]]),
+    });
   });
 
   it("records a release once when two runs import it at the same time", async () => {
@@ -378,6 +415,30 @@ describe("importing releases", () => {
     for (const { r2Key } of release.manifest.modelFiles) {
       expect(reads.get(r2Key)).toBeUndefined();
     }
+  });
+
+  it("checks every size a manifest gives the same model blob", async () => {
+    const release = await buildRelease({
+      notes: "feat(core): conflicting model sizes",
+      modelFiles: { tokens: "shared", vocabulary: "shared" },
+    });
+    const [, vocabulary] = release.manifest.modelFiles;
+    if (vocabulary === undefined) {
+      throw new Error("expected a vocabulary");
+    }
+    vocabulary.size += 1;
+    await putBlobs(release);
+    await putManifest({
+      ...release,
+      manifestText: JSON.stringify(release.manifest),
+    });
+    const { store, heads } = countingStore();
+
+    const result = await runImport(store);
+
+    expect(result.failed).toContain(release.id);
+    expect(heads.get(vocabulary.r2Key)).toBe(1);
+    await expect(releaseRow(release.id)).resolves.toBeUndefined();
   });
 
   it("refuses a release whose model file is missing, has other bytes, or was stored without its SHA-256", async () => {

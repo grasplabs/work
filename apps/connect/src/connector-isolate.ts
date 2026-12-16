@@ -3,8 +3,10 @@ import {
   manifestMethod,
 } from "@grasp-os/runtime/connector";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import type { ConnectorLoad } from "@grasp-os/shared/quiet-loader";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase } from "@grasp-os/shared/runtime";
+import { tracing } from "cloudflare:workers";
 
 import type { NativeConnector } from "./bundled-connectors.ts";
 import { mcpServer } from "./mcp.ts";
@@ -42,9 +44,10 @@ const isolate = {
 export const loadConnector = (
   loader: WorkerLoader,
   code: string,
-  globalOutbound: Fetcher | null
+  globalOutbound: Fetcher | null,
+  purpose: ConnectorLoad | "manifest" = "action"
 ): WorkerStub =>
-  quietLoader(loader).load({
+  quietLoader(loader, { tracing, purpose }).load({
     ...isolate,
     mainModule: "connector.js",
     modules: { "connector.js": code },
@@ -78,7 +81,12 @@ export const manifestIn = async (
   code: string
 ): Promise<unknown> => {
   try {
-    const entrypoint = loadConnector(loader, code, null).getEntrypoint();
+    const entrypoint = loadConnector(
+      loader,
+      code,
+      null,
+      "manifest"
+    ).getEntrypoint();
     return await mcpServer(
       connectorEndpoint,
       async (request) => await entrypoint.fetch(request)

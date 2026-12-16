@@ -47,6 +47,7 @@ import type {
   SyncSourcePage,
 } from "@grasp-os/shared/sync";
 import { and, asc, eq, gt, not, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -122,12 +123,14 @@ const failedSchema = z.object({ failure: syncFailureSchema });
 /**
  * The connection `connectionId`, if a native one a sync may read: not
  * disconnected, and not of someone whose erasure began, in the same
- * statement; with whether `place` is picked on it for `feed`.
+ * statement; with whether `place` is picked on it for `feed`. For a
+ * queued listing, only while its generation is still `current`.
  */
 const connectionOf = async (
   env: Env,
   connectionId: string,
-  picked: { feed: string; place: string } | null = null
+  picked: { feed: string; place: string } | null = null,
+  current?: SQL
 ): Promise<{ connection: Connection; picked: boolean } | undefined> =>
   await drizzle(env.DB)
     .select({
@@ -144,7 +147,8 @@ const connectionOf = async (
       and(
         eq(connections.id, connectionId),
         eq(connections.serverKind, "native"),
-        not(ownerErased(connectionId))
+        not(ownerErased(connectionId)),
+        current
       )
     )
     .get();
@@ -290,21 +294,14 @@ const feedSyncOf = (
 };
 
 /**
- * The connection `connectionId` and its connector's sync `feed`, if it may
+ * The connection found and its connector's sync `feed`, if it may
  * be read: a native connection, not disconnected, of the connector's own
  * provider; with whether `place` is picked on it.
  */
-const syncOf = async (
-  env: Env,
-  connectionId: string,
-  feed: string,
-  place: string | null = null
+const syncOf = (
+  found: Awaited<ReturnType<typeof connectionOf>>,
+  feed: string
 ) => {
-  const found = await connectionOf(
-    env,
-    connectionId,
-    place === null ? null : { feed, place }
-  );
   const connection = found?.connection;
   if (connection === undefined || connection.status === "disconnected") {
     throw syncErrors.create("sync.not_found");
@@ -322,7 +319,7 @@ const syncOf = async (
 };
 
 /** A connection's sync whose places connect lists (`syncOf`). */
-type FoundSync = Awaited<ReturnType<typeof syncOf>>;
+type FoundSync = ReturnType<typeof syncOf>;
 
 /**
  * What a send to a connection's connector that failed fails with: a
@@ -509,7 +506,10 @@ export const readSyncPage = async (
   if (ids !== undefined && ids.length > connectorIsolateRequests) {
     throw syncErrors.create("sync.invalid");
   }
-  const found = await syncOf(env, connectionId, feed, place);
+  const found = syncOf(
+    await connectionOf(env, connectionId, { feed, place }),
+    feed
+  );
   // A declared sync's pages are read where a listener names them
   // (declared-syncs.ts), never here.
   if (found.sync.declared) {
@@ -566,19 +566,26 @@ const choicesRead = async (
  * connection, of a sync of picked places, those picked that its connector
  * still lists, so a place unpicked or no longer seen is dropped, and none
  * of any other sync. A declared sync's read is given up after `timeoutMs`:
- * a call's, unless its caller has less time (brain-listings.ts).
+ * a call's, unless its caller has less time (brain-listings.ts). No
+ * result when the connection is gone or the listing is no longer
+ * `current`: never an empty page that would end the listing.
  */
-export const listSyncPlaces = async (
+export const listCurrentSyncPlaces = async (
   env: Env,
   request: unknown,
-  timeoutMs = callTimeoutMs
-): Promise<SyncPlaces> => {
+  timeoutMs: number,
+  current?: SQL
+): Promise<SyncPlaces | undefined> => {
   const { connectionId, feed, cursor } = syncErrors.parse(
     "sync.invalid",
     syncPlacesRequestSchema,
     request
   );
-  const found = await syncOf(env, connectionId, feed);
+  const row = await connectionOf(env, connectionId, null, current);
+  if (row === undefined) {
+    return undefined;
+  }
+  const found = syncOf(row, feed);
   const shared = found.connection.scope !== "personal";
   if (shared !== (found.sync.places === "picked")) {
     return { places: [], cursor: null };
@@ -597,6 +604,19 @@ export const listSyncPlaces = async (
       .filter((place) => picks.has(place)),
     cursor: listed.cursor,
   };
+};
+
+/** A direct request for places always needs a connection to list. */
+export const listSyncPlaces = async (
+  env: Env,
+  request: unknown,
+  timeoutMs = callTimeoutMs
+): Promise<SyncPlaces> => {
+  const places = await listCurrentSyncPlaces(env, request, timeoutMs);
+  if (places === undefined) {
+    throw syncErrors.create("sync.not_found");
+  }
+  return places;
 };
 
 /**
@@ -660,7 +680,7 @@ const pickedFeedOf = async (
  * shared connection, not disconnected, whose sync reads picked places.
  */
 const pickableOf = async (env: Env, connectionId: string, feed: string) => {
-  const found = await syncOf(env, connectionId, feed);
+  const found = syncOf(await connectionOf(env, connectionId), feed);
   if (found.connection.scope !== "shared") {
     throw syncErrors.create("sync.not_shared");
   }

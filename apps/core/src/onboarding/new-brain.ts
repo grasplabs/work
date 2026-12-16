@@ -267,10 +267,12 @@ export const rosterOf = async (env: Env, id: string): Promise<Handed> => {
  * Erases from the Brain every kickoff the admin deleted that it may still
  * hold (`kickoffErasuresOwed`), each then forgotten there: right after the
  * delete, and on core's clock until none is owed. Each failure is logged
- * by name alone and left owed. Whether none is owed any more.
+ * by name alone and left owed.
  */
-export const eraseOwedKickoffs = async (env: Env): Promise<boolean> => {
-  const store = onboardingStore(env);
+const drainKickoffErasures = async (
+  env: Env,
+  store = onboardingStore(env)
+): Promise<void> => {
   for (const id of await store.kickoffErasuresOwed()) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
@@ -287,6 +289,12 @@ export const eraseOwedKickoffs = async (env: Env): Promise<boolean> => {
       });
     }
   }
+};
+
+/** Only the admin's request needs a fresh check that the erasure finished. */
+export const eraseOwedKickoffs = async (env: Env): Promise<boolean> => {
+  const store = onboardingStore(env);
+  await drainKickoffErasures(env, store);
   const owed = await store.kickoffErasuresOwed();
   return owed.length === 0;
 };
@@ -295,11 +303,12 @@ export const eraseOwedKickoffs = async (env: Env): Promise<boolean> => {
  * Erases from the Brain every id of the company's teams the admin erased
  * that it may still hold (`rosterErasuresOwed`), each then forgotten
  * there: right after the erase, and on core's clock until none is owed.
- * Each failure is logged by name alone and left owed. Whether none is
- * owed any more.
+ * Each failure is logged by name alone and left owed.
  */
-export const eraseOwedRosters = async (env: Env): Promise<boolean> => {
-  const store = onboardingStore(env);
+const drainRosterErasures = async (
+  env: Env,
+  store = onboardingStore(env)
+): Promise<void> => {
   for (const id of await store.rosterErasuresOwed()) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
@@ -316,6 +325,12 @@ export const eraseOwedRosters = async (env: Env): Promise<boolean> => {
       });
     }
   }
+};
+
+/** As for the kickoff, confirm completion for the admin. */
+export const eraseOwedRosters = async (env: Env): Promise<boolean> => {
+  const store = onboardingStore(env);
+  await drainRosterErasures(env, store);
   const owed = await store.rosterErasuresOwed();
   return owed.length === 0;
 };
@@ -384,8 +399,8 @@ export const eraseOwedOnboardingSources = async (
  * every minute.
  */
 export const settleOnboardingBrain = async (env: Env): Promise<void> => {
-  await eraseOwedKickoffs(env);
-  await eraseOwedRosters(env);
+  await drainKickoffErasures(env);
+  await drainRosterErasures(env);
   await eraseOwedOnboardingSources(env);
   await addOwedInterviews(env);
 };

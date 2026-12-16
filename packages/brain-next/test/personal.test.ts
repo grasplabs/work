@@ -1950,6 +1950,38 @@ describe("a person's own store's alarm", () => {
     });
   });
 
+  // The model's codes can be gone before the last batch of its files or
+  // skipped passages. Either alone must keep the store awake.
+  it.each([
+    ["m@1", "vector"],
+    ["m@3", "vector"],
+    ["m@1", "unembeddable"],
+    ["m@3", "unembeddable"],
+  ] as const)(
+    "is armed to finish dropping %s's remaining %s",
+    async (model, kind) => {
+      await settled();
+      await sawModel("m@2");
+      await inStore((sql) => {
+        if (kind === "vector") {
+          sql.exec(
+            `INSERT INTO vector_files (model, hash, written_at, unheld)
+          VALUES (?, 'held', ?, 0)`,
+            model,
+            Date.now()
+          );
+        } else {
+          sql.exec(
+            "INSERT INTO unembeddable (model, hash) VALUES (?, 'skipped')",
+            model
+          );
+        }
+      });
+      await own().repackVectors();
+      await expect(alarmOf(own())).resolves.not.toBeNull();
+    }
+  );
+
   // An old model's drop is over and its vectors are let go: the sweep's.
   it("is armed for vectors a dropped model let go", async () => {
     await settled();

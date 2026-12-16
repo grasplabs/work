@@ -61,3 +61,60 @@ describe("a call the runtime ended, through the quiet Loader", () => {
     }
   );
 });
+
+describe("Loader counts on the current sampled span", () => {
+  it("counts actual loads per purpose and span without identifying the code", () => {
+    const attributes = new Map<string, number>();
+    const sampled = () => ({
+      isTraced: true,
+      setAttribute: (key: string, value: number) => attributes.set(key, value),
+    });
+    let span = sampled();
+    const loader = quietLoader(endedWith(new Error("call ended")), {
+      tracing: { getActiveSpan: () => span },
+      purpose: "extract",
+    });
+    const isolate = loader.load(code);
+    isolate.getEntrypoint("Run");
+    isolate.getEntrypoint("Run");
+    loader.load(code).getEntrypoint();
+    loader.get(null, () => code).getEntrypoint();
+    loader
+      .kept(
+        "private",
+        "digest",
+        {
+          globalOutbound: null,
+          compatibilityDate: code.compatibilityDate,
+        },
+        async () => {
+          await Promise.resolve();
+          return code;
+        }
+      )
+      .getEntrypoint();
+    expect(Object.fromEntries(attributes)).toStrictEqual({
+      "grasp.loader.load.extract": 2,
+      "grasp.loader.anonymous.extract": 1,
+      "grasp.loader.named.extract": 1,
+    });
+    span = sampled();
+    loader.load(code).getEntrypoint();
+    expect(attributes.get("grasp.loader.load.extract")).toBe(1);
+    span.isTraced = false;
+    loader.load(code).getEntrypoint();
+    expect(attributes.get("grasp.loader.load.extract")).toBe(1);
+  });
+
+  it("keeps a successful load usable when the trace has ended", () => {
+    const loader = quietLoader(endedWith(new Error("call ended")), {
+      tracing: {
+        getActiveSpan: () => {
+          throw new Error("span ended");
+        },
+      },
+      purpose: "event",
+    });
+    expect(loader.load(code).getEntrypoint()).toBeDefined();
+  });
+});

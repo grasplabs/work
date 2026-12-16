@@ -234,8 +234,10 @@ const takeTurn = (sql: SqlStorage): string | undefined => {
       .at(0)?.source;
   const source = (turn === null ? undefined : firstAfter(turn)) ?? first();
   if (source === undefined) {
-    // Nothing left: no key kept.
-    sql.exec("UPDATE memory_judging SET turn = NULL WHERE id = 1");
+    // Clear the last turn once, leaving later quiet ticks read-only.
+    if (turn !== null) {
+      sql.exec("UPDATE memory_judging SET turn = NULL WHERE id = 1");
+    }
   } else {
     sql.exec(
       `INSERT INTO memory_judging (id, through, turn) VALUES (1, 0, ?1)
