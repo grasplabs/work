@@ -1930,8 +1930,9 @@ const withLast = (
   const answerId = again
     ? answerRowId(last.id, last.answers)
     : answerRowId(pendingRowId(pending), 0);
+  // The first question opens the chat before its watch can say it is running.
   const answering: Row[] =
-    live.running || again
+    live.running || again || rows.length === 0
       ? [answerRow(answerId, [], live.partial, again, true)]
       : [];
   return [...rows, ...asked, ...answering, ...queuedRows, ...ending];

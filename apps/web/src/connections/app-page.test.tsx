@@ -20,11 +20,20 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { forgetActiveChats } from "../chat/active-chat.ts";
+import {
+  activeChat,
+  forgetActiveChats,
+  setActiveChat,
+} from "../chat/active-chat.ts";
+import { closeChat, openChat } from "../chat/chat-layout.ts";
+import { ChatPage } from "../chat/chat-page.tsx";
+import { useChatPanels } from "../chat/chat-panel.tsx";
+import { chatPresence } from "../chat/chat-presence.ts";
 import { draftFor, emptyDraft, keepDraft } from "../chat/drafts.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { formatDate } from "../format.ts";
@@ -42,6 +51,10 @@ import { usePageChoices } from "./tool-choice-reads.ts";
 // where each test of them reads.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// Transform the lazy conversation module before the tests. The starter
+// still loads it when the skill opens, as it does in the app.
+await import("../chat/thread.tsx");
 
 let narrow = false;
 
@@ -136,6 +149,11 @@ const settled = async (): Promise<void> => {
   });
 };
 
+const DockedChat = (): ReactNode => {
+  const { open, panels, placement } = useChatPanels();
+  return open && placement === "docked" ? panels : null;
+};
+
 /**
  * The page for `listed`, as `identity` sees it; core answers
  * each change once `answered` settles.
@@ -145,6 +163,7 @@ const shown = async (
   {
     identity = person(),
     models = ["openai/gpt-5"],
+    panel = "docked",
     answered = Promise.resolve(true),
     more = [],
     app = entry,
@@ -154,6 +173,7 @@ const shown = async (
   }: {
     identity?: Identity;
     models?: string[];
+    panel?: "docked" | "hidden" | "standalone";
     answered?: Promise<boolean>;
     /** Its other accounts. */
     more?: ListedConnection[];
@@ -183,7 +203,9 @@ const shown = async (
       offered: async () => await Promise.resolve({ models, efforts: {} }),
       send: async (id: string, question: ChatQuestion) => {
         sent.push({ id, question });
-        await answered;
+        if (sent.length === 1) {
+          await answered;
+        }
       },
       watch: async () => await Promise.withResolvers<never>().promise,
       summary: async () => await Promise.withResolvers<never>().promise,
@@ -232,20 +254,40 @@ const shown = async (
     id: "_shell",
     beforeLoad: () => ({ identity }),
     component: () => (
-      <GlobalChatProvider>
-        <Outlet />
-      </GlobalChatProvider>
+      <SidebarProvider>
+        {panel === "standalone" ? (
+          <Outlet />
+        ) : (
+          <GlobalChatProvider>
+            <Outlet />
+            <DockedChat />
+          </GlobalChatProvider>
+        )}
+      </SidebarProvider>
     ),
   });
   const page = createRoute({
     getParentRoute: () => shell,
     path: "/connectors/$integration",
+    staticData: {
+      chat: panel === "hidden" ? chatPresence.hidden : chatPresence.everywhere,
+    },
     component: Page,
   });
   const chat = createRoute({
     getParentRoute: () => shell,
     path: "/chats/$chatId",
-    component: () => null,
+    staticData: { chat: chatPresence.hidden },
+    component: () => {
+      const content = (
+        <ChatPage chatId={chat.useParams().chatId} title={undefined} />
+      );
+      return panel === "standalone" ? (
+        <GlobalChatProvider>{content}</GlobalChatProvider>
+      ) : (
+        content
+      );
+    },
   });
   history = createMemoryHistory({
     initialEntries: [`/connectors/${integration.key}`],
@@ -292,6 +334,8 @@ const press = async (element: Element | null | undefined): Promise<void> => {
   });
   await settled();
 };
+
+const box = () => document.querySelector<HTMLElement>('[role="textbox"]');
 
 const openReport = async () => {
   await press(document.querySelector('[aria-label="Skills"] button'));
@@ -551,12 +595,14 @@ describe("a connected app's page", () => {
           message: first?.question.text,
           mentions: first?.question.mentions,
           at: history?.location.pathname,
+          chat: activeChat(),
           dialog: document.querySelector('[role="dialog"]'),
           draft: draftFor(identity.userId, undefined, "chat"),
         }).toStrictEqual({
           message: "Use the /hubspot-file-report skill.",
           mentions: undefined,
-          at: `/chats/${first?.id}`,
+          at: "/connectors/connector:hubspot",
+          chat: first?.id,
           dialog: null,
           draft,
         });
@@ -581,7 +627,32 @@ describe("a connected app's page", () => {
     ]);
   });
 
-  it("sends once while waiting and lets the reader retry a refused start", async () => {
+  it.each(["hidden", "standalone"] as const)(
+    "opens the chat page before the skill send resolves without a panel (%s)",
+    async (panel) => {
+      const answer = Promise.withResolvers<boolean>();
+      const sent = await shown(connection, {
+        view: "overview",
+        skills: [report],
+        panel,
+        answered: answer.promise,
+      });
+      await press(await openReport());
+      const path = history?.location.pathname;
+      const question = document.querySelector("article")?.textContent;
+      await act(async () => {
+        answer.resolve(true);
+        await answer.promise;
+      });
+      expect(path).toBe(`/chats/${sent[0]?.id}`);
+      expect(question).toContain("Use the /hubspot-file-report skill.");
+    }
+  );
+
+  it("docks a fresh skill chat before core answers and retries a refused question there", async () => {
+    setActiveChat("previous", "chat");
+    openChat("floating");
+    closeChat();
     const answer = Promise.withResolvers<boolean>();
     const sent = await shown(connection, {
       view: "overview",
@@ -589,26 +660,60 @@ describe("a connected app's page", () => {
       answered: answer.promise,
     });
     const action = await openReport();
-    await press(action);
-    await press(action);
+    if (!(action instanceof HTMLElement)) {
+      throw new TypeError("Missing skill action");
+    }
+    await act(async () => {
+      action.click();
+      action.click();
+      await Promise.resolve();
+    });
+    // Neither the send nor the chat watch has answered.
+    const [first] = sent;
+    const prompt = "Use the /hubspot-file-report skill.";
+    const meanwhile = {
+      attempts: sent.length,
+      chat: activeChat(),
+      at: history?.location.pathname,
+      dialog: document.querySelector('[role="dialog"]') !== null,
+      question: document.querySelector("article")?.textContent.includes(prompt),
+      thinking: document
+        .querySelector('section[aria-busy="true"] button')
+        ?.textContent.includes("Thinking"),
+      draft: box()?.textContent,
+    };
     await act(async () => {
       answer.reject(new Error("Chat could not start."));
+      await answer.promise.catch(() => {});
+    });
+    await settled();
+    expect(first?.id).not.toBe("previous");
+    expect(meanwhile).toStrictEqual({
+      attempts: 1,
+      chat: first?.id,
+      at: "/connectors/connector:hubspot",
+      dialog: false,
+      question: true,
+      thinking: true,
+      draft: "",
+    });
+    expect({
+      at: history?.location.pathname,
+      error: document.querySelector('[data-slot="prompt-input-note"]')
+        ?.textContent,
+      draft: box()?.textContent,
+    }).toStrictEqual({
+      at: "/connectors/connector:hubspot",
+      error: "Chat could not start.",
+      draft: prompt,
+    });
+    await act(async () => {
+      box()?.closest("form")?.requestSubmit();
       await Promise.resolve();
     });
     await settled();
-    expect({
-      attempts: sent.length,
-      error: document.querySelector('[role="dialog"] [role="alert"]')
-        ?.textContent,
-      disabled: action?.getAttribute("aria-disabled"),
-    }).toStrictEqual({
-      attempts: 1,
-      error: "Chat could not start.",
-      disabled: null,
-    });
-    await press(action);
-    expect(sent).toHaveLength(2);
-    expect(sent[1]?.id).toBe(sent[0]?.id);
+    expect(sent).toStrictEqual([first, first]);
+    expect(box()?.textContent).toBe("");
   });
 
   it("keeps the preview open when there is no model to start a chat", async () => {

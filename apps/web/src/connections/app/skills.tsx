@@ -137,13 +137,15 @@ const SkillHeading = ({
   command,
   connector,
   usable,
+  onDock,
 }: {
+  onDock: () => void;
   command: string;
   connector: string;
   usable: boolean;
 }) => {
   const { t } = useLingui();
-  const { start, composer } = useNewChat("page");
+  const { start, composer } = useNewChat({ onDock });
   return (
     <>
       {usable && <ErrorText>{composer.failure}</ErrorText>}
@@ -211,7 +213,14 @@ const SkillRow = ({
                 </span>
               </DialogDescription>
             </div>
-            <SkillHeading command={command} connector={name} usable={usable} />
+            <SkillHeading
+              command={command}
+              connector={name}
+              usable={usable}
+              onDock={() => {
+                setOpen(false);
+              }}
+            />
           </DialogHeader>
           <div {...stylex.props(styles.paper)}>
             <DialogBody style={styles.body}>

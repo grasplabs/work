@@ -34,7 +34,7 @@ const pending: PendingQuestion = {
   alreadyQueued: 0,
   key: "key-1",
   owner: "start",
-  fromBox: true,
+  restoreInBox: true,
   state: "sending",
 };
 
@@ -142,7 +142,7 @@ describe("the question on its way", () => {
       gone: takesBack(question, "chat-page", false),
       onItsWay: takesBack({ ...pending, owner: "gone" }, "chat-page", false),
       askedForThePerson: takesBack(
-        { ...refused, owner: "gone", fromBox: false },
+        { ...refused, owner: "gone", restoreInBox: false },
         "chat-page",
         false
       ),
