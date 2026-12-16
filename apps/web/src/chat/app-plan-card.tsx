@@ -57,11 +57,13 @@ const styles = stylex.create({
     color: colors.foreground,
     overflowWrap: "anywhere",
   },
-  // The start of what it says, three lines at most, fading out at its foot.
+  compact: { WebkitLineClamp: 2, maskImage: "none" },
+  // The start of what it says, fading out at its foot.
   preview: {
     display: "-webkit-box",
     WebkitBoxOrient: "vertical",
     WebkitLineClamp: 3,
+    overflowWrap: "anywhere",
     overflow: "hidden",
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
@@ -105,6 +107,38 @@ export interface ThreadAppPlan {
   ready: boolean;
 }
 
+/** The same preview for a proposed build and a revision in an app's chat. */
+export const PlanPreview = ({
+  compact = false,
+  title,
+  preview,
+}: {
+  title: string;
+  preview: string;
+  compact?: boolean;
+}) => {
+  const { t } = useLingui();
+  return (
+    <>
+      <span {...stylex.props(styles.label)}>
+        <Icon icon={ListChecksIcon} />
+        {t({
+          message: "Plan",
+          context: "what Grasp will build, before it builds it",
+        })}
+      </span>
+      <span {...stylex.props(styles.title)}>{title}</span>
+      {preview === "" ? null : (
+        <span {...stylex.props(styles.preview, compact && styles.compact)}>
+          {preview}
+        </span>
+      )}
+    </>
+  );
+};
+
+export const planButton = stylex.props(styles.open, focusRing);
+
 /** The plan, as a card: Plan, its title, the start of it, Review and Approve. */
 export const AppPlanCard = ({
   plan,
@@ -124,21 +158,7 @@ export const AppPlanCard = ({
   const { title } = plan;
   const acts = actions !== undefined && latest;
   const preview = planPreviewOf(plan.markdown);
-  const body = (
-    <>
-      <span {...stylex.props(styles.label)}>
-        <Icon icon={ListChecksIcon} />
-        {t({
-          message: "Plan",
-          context: "what Grasp will build, before it builds it",
-        })}
-      </span>
-      <span {...stylex.props(styles.title)}>{title}</span>
-      {preview === "" ? null : (
-        <span {...stylex.props(styles.preview)}>{preview}</span>
-      )}
-    </>
-  );
+  const body = <PlanPreview preview={preview} title={title} />;
   return (
     <Card asChild size="sm">
       <section aria-label={t`Plan: ${title}`}>
@@ -149,7 +169,7 @@ export const AppPlanCard = ({
               actions.onReview();
             }}
             type="button"
-            {...stylex.props(styles.open, focusRing)}
+            {...planButton}
           >
             {body}
           </button>

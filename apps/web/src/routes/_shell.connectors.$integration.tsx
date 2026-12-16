@@ -119,7 +119,7 @@ const Notices = ({
 
 /** One app's page: the library's app page, with its notices and its connections' access in its column. */
 const IntegrationPage = ({ integration }: { integration: Integration }) => {
-  const { held, tools, catalog, uses, connectorTools, brain } =
+  const { held, tools, catalog, uses, connectorTools, brain, skills } =
     Route.useLoaderData();
   const { identity } = Route.useRouteContext();
   const { tab, connection, again = false } = Route.useSearch();
@@ -127,6 +127,7 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
   const { t } = useLingui();
   const read = useSettled(integration.listed ? tools : undefined);
   const used = useSettled(uses);
+  const previews = useSettled(integration.listed ? skills : undefined);
   const blockable = useSettled(connectorTools);
   // What the Brain keeps of it, said among its facts once read; a read that
   // fails leaves the fact out, saying nothing.
@@ -176,6 +177,7 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
           <Notices catalog={catalog} integration={integration} tools={read} />
         }
         tools={read}
+        skills={previews}
         uses={used}
         view={tab === "settings" ? "settings" : "overview"}
       >
@@ -290,20 +292,24 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
       async (session) => await session.brainSources.connections()
     );
     const read = await loadIntegrations(core, identity, { held: true });
-    // A native app's are shown only for a suite, which is what the catalog
-    // marks as one (`CatalogEntry.suite`).
-    const suite =
-      parsed?.source === "native" &&
-      read.catalog.state === "ready" &&
-      read.catalog.data.entries.some(
-        (entry) =>
-          entry.source === "native" &&
-          entry.id === parsed.id &&
-          entry.suite === true
-      );
+    // Admin connections such as the directory have a page but no catalog
+    // entry. Their reserved provider IDs aren't valid skill providers.
+    const entry =
+      parsed !== undefined && read.catalog.state === "ready"
+        ? read.catalog.data.entries.find(
+            (each) => each.source === parsed.source && each.id === parsed.id
+          )
+        : undefined;
+    const skills =
+      entry === undefined
+        ? undefined
+        : loadFromCore(
+            core,
+            async (session) => await session.skills.forConnector(entry.id)
+          );
     const connectorTools =
-      parsed?.source === "native" && !suite ? undefined : blockable;
-    return { ...read, tools, connectorTools, brain };
+      parsed?.source === "native" && !entry?.suite ? undefined : blockable;
+    return { ...read, tools, connectorTools, brain, skills };
   },
   // No `shouldReload`: a tab, or a notice dropped (the search), keeps what
   // was read; opening this app or another reads it again, as does a change

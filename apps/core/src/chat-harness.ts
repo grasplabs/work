@@ -103,6 +103,7 @@ import {
 import type { Audience } from "./chat-audiences.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
 import { questionKind, ShownDoc } from "./chat-entries.ts";
+import { guidesFor } from "./chat-guides.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
 import {
   coreMessageProvider,
@@ -160,6 +161,8 @@ import type { ChatTurn } from "./turn-records.ts";
  * Cloudflare its Durable Object (chat-session.ts), the one host there is.
  */
 export interface ChatHost {
+  /** The chat's own storage for guide placement across pi compactions. */
+  kv: DurableObjectStorage["kv"];
   /** Opens the storage pi keeps the chat in, again for each open. */
   storage: () => Promise<Storage>;
   /**
@@ -775,17 +778,23 @@ const shownBuilt = ({ plan, app, workflow }: QuestionBuilt): ShownBuilt => ({
 
 /**
  * What the turn's prompt and tools go by: its context, with what the chat
- * was started to make. One that makes an agent builds nothing else, so it
- * is told nothing of building or plans.
+ * was started to make and the guides it needs (chat-guides.ts), going by
+ * `history`, the chat's context as the turn starts. One that makes an
+ * agent builds nothing else, so it is told nothing of building or plans.
  */
-const contextOf = ({
-  context: turn,
-  question: { make },
-}: TurnRequest): TurnContext => ({
-  ...turn,
-  ...(make === undefined ? {} : { make }),
-  ...(make?.kind === "agent" ? { builds: false } : {}),
-});
+const contextOf = (
+  { context: turn, question }: TurnRequest,
+  history: readonly Message[],
+  kv: ChatHost["kv"]
+): TurnContext => {
+  const { make } = question;
+  const going: TurnContext = {
+    ...turn,
+    ...(make === undefined ? {} : { make }),
+    ...(make?.kind === "agent" ? { builds: false } : {}),
+  };
+  return { ...going, guides: guidesFor(question, going, history, kv) };
+};
 
 /**
  * A question as pi takes it: its content for the model (`questionContent`)
@@ -4094,7 +4103,7 @@ export class ChatHarness {
           this.#asked.since = true;
         },
         ...turn,
-        context: contextOf(request),
+        context: contextOf(request, history, this.#host.kv),
         assets: env.ASSETS,
         history,
         // Only where the answer reaches the person alone, in a turn they

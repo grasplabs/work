@@ -276,8 +276,9 @@ and \`tools\` imported from \`./tools.gen.ts\`: \`name\` is the connector's ID,
 \`auth.apiKey({ ...signIn, account: { url, id, name, email } })\`, where \`url\` is
 the vendor's route that answers the signed-in account and the others JSON
 Pointers into its answer (\`"/data/id"\`). A connector imports only
-\`@grasp-os/sdk/connector\` and its own files. Read Grasp's docs
-(\`searchDocs\`) for the rest.
+\`@grasp-os/sdk/connector\` and its own files. Follow
+Grasp's guide to connectors: unless your instructions hold it
+(\`<connector-guide>\`), read it first (\`readDocs\`, \`/guides/connectors\`).
 
 \`connectorBuildCheck\` type-checks and builds every file but the spec, as
 connect would take it, and answers its problems by file and line: fix them and

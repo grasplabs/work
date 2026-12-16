@@ -3,7 +3,6 @@ import type {
   ChatWaitsPart,
 } from "@grasp-os/shared/chat";
 import { Text } from "@grasp-os/ui/components/text";
-import { CableIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -12,14 +11,18 @@ import { useId, useState } from "react";
 
 import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
+import { toolWords } from "../connections/tool-choices.ts";
 import type { Session } from "../core.ts";
 import { failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { Facts } from "./approval-parts.tsx";
-import { CardDisc, CardFoot, CardHead, ChatCard } from "./chat-card.tsx";
+import { DraftFoot } from "./call-foot.tsx";
+import { DraftMark } from "./call-head.tsx";
 import { DecisionButton } from "./decision-button.tsx";
 import { FailureLine } from "./failure-line.tsx";
+import { RequestCard, useRequestNames } from "./request-card.tsx";
+import type { SourceName } from "./sources.tsx";
 
 // The connections the chat's agent asked to use in this chat (core's
 // chat-connections.ts), each on a card: always the person's own personal
@@ -43,6 +46,10 @@ const nameOf = (request: ChatConnectionRequest): string => {
 /** What the agent asks to do with it, as the person reads it before granting it. */
 const RequestDetails = ({ request }: { request: ChatConnectionRequest }) => {
   const { t } = useLingui();
+  const actions = formatList(
+    request.actions.map((action) => toolWords(action, request.name ?? ""))
+  );
+  const { resource } = request;
   return (
     <>
       {request.reason === null ? null : (
@@ -52,19 +59,14 @@ const RequestDetails = ({ request }: { request: ChatConnectionRequest }) => {
       )}
       <Facts
         items={[
-          {
-            id: "actions",
-            label: t`It may`,
-            value: formatList(request.actions),
-          },
-          { id: "binding", label: t`As`, value: request.binding },
-          ...(request.resource === null
+          { id: "actions", label: t`Access`, value: actions },
+          ...(resource === null
             ? []
-            : [{ id: "resource", label: t`Only`, value: request.resource }]),
+            : [{ id: "resource", label: t`Only`, value: resource }]),
         ]}
       />
-      <Text color="muted" size="sm">
-        {t`In this chat only, until you delete it. Anything it sends or changes still waits for you to confirm.`}
+      <Text color="muted" size="xs">
+        {t`Access ends when you delete this chat. You still confirm what Grasp sends or changes.`}
       </Text>
     </>
   );
@@ -73,11 +75,15 @@ const RequestDetails = ({ request }: { request: ChatConnectionRequest }) => {
 const ConnectionRequest = ({
   chatId,
   request,
+  name,
+  source,
   pause,
   onDecided,
 }: {
   chatId: string;
+  name: string;
   request: ChatConnectionRequest;
+  source: SourceName | undefined;
   /** Held a moment after an answer in the chat moved this card into place. */
   pause: AnswersPause;
   /** Told once it was decided here: whether core took the decision. */
@@ -87,6 +93,7 @@ const ConnectionRequest = ({
   const { busy, failure, run } = useCoreAction();
   const router = useRouter();
   const pauseId = useId();
+  const [details, setDetails] = useState(false);
   const pausedBy = pause.held ? pauseId : undefined;
   const note = pause.held ? <PauseNote id={pauseId} /> : null;
   const decide = async (
@@ -101,54 +108,79 @@ const ConnectionRequest = ({
     // list: the list is read again so it shows under its new time.
     await router.invalidate();
   };
-  const name = nameOf(request);
+  const titleOf = (app: string) => t`Allow ${app} in this chat`;
   const deny = async (): Promise<void> => {
     await decide(async (session) => {
       await session.chats.denyConnection(chatId, request.id);
     });
   };
   return (
-    <ChatCard label={t`Use ${name} in this chat`} narrow>
+    <RequestCard
+      label={titleOf(name)}
+      lead={titleOf(request.name ?? name)}
+      rest={
+        request.name === null ? undefined : (request.accountName ?? undefined)
+      }
+      mark={
+        <DraftMark
+          where={{
+            name: request.name ?? name,
+            provider: source?.provider ?? request.name ?? "",
+            logo: source?.logo ?? null,
+          }}
+        />
+      }
+    >
       {note}
-      <CardHead
-        mark={
-          <CardDisc>
-            <Icon icon={CableIcon} />
-          </CardDisc>
-        }
-      >
-        {t`Use ${name} in this chat`}
-      </CardHead>
+      {request.accountName === null ? null : (
+        <Text size="sm" wrap="anywhere">
+          {request.accountName}
+        </Text>
+      )}
       <RequestDetails request={request} />
       <FailureLine>{failure}</FailureLine>
-      {/* Named for what each decides, so several requests read apart. */}
-      <CardFoot
-        end={
+      <DraftFoot
+        name={name}
+        copy={formatList(request.actions)}
+        details={{ open: details, onChange: setDetails }}
+        cancel={
           <DecisionButton
             disabled={busy}
-            label={t`Deny ${name}`}
+            label={t`Cancel: ${name}`}
             onPress={deny}
             pausedBy={pausedBy}
             variant="ghost"
           >
-            {t`Deny`}
+            {t`Cancel`}
+          </DecisionButton>
+        }
+        primary={
+          <DecisionButton
+            disabled={busy}
+            label={t`Allow ${name}`}
+            onPress={async () => {
+              await decide(async (session) => {
+                await session.chats.grantConnection(chatId, request.id);
+              });
+            }}
+            pausedBy={pausedBy}
+          >
+            {t`Allow`}
           </DecisionButton>
         }
       >
-        <DecisionButton
-          disabled={busy}
-          label={t`Grant ${name}`}
-          onPress={async () => {
-            await decide(async (session) => {
-              await session.chats.grantConnection(chatId, request.id);
-            });
-          }}
-          pausedBy={pausedBy}
-        >
-          {t`Grant`}
-        </DecisionButton>
-      </CardFoot>
-    </ChatCard>
+        <Facts
+          items={[
+            {
+              id: "tools",
+              label: t`Tools`,
+              value: formatList(request.actions),
+            },
+            { id: "binding", label: t`As`, value: request.binding },
+          ]}
+        />
+      </DraftFoot>
+    </RequestCard>
   );
 };
 
@@ -159,14 +191,17 @@ const ConnectionRequest = ({
 export const ConnectionRequests = ({
   chatId,
   requests,
+  sourceNames,
   pause,
 }: {
   chatId: string;
+  sourceNames: ReadonlyMap<string, SourceName>;
   requests: ChatWaitsPart<ChatConnectionRequest[]> | undefined;
   /** The pause the chat's answers share (`WaitingForYou`): each decision here holds them all. */
   pause: AnswersPause;
 }) => {
   const { t } = useLingui();
+  const named = useRequestNames();
   // Decided here: gone at once, whether or not core sends so.
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   if (requests !== undefined && "refused" in requests) {
@@ -179,10 +214,11 @@ export const ConnectionRequests = ({
   }
   return (
     <section aria-label={t`Connection requests`} {...stylex.props(styles.list)}>
-      {shown.map((request) => (
+      {named(shown, nameOf).map(({ request, name }) => (
         <ConnectionRequest
           chatId={chatId}
           key={request.id}
+          name={name}
           onDecided={(taken) => {
             pause.hold();
             if (taken) {
@@ -192,6 +228,7 @@ export const ConnectionRequests = ({
           }}
           pause={pause}
           request={request}
+          source={sourceNames.get(request.connectionId)}
         />
       ))}
     </section>

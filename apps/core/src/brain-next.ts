@@ -3931,6 +3931,48 @@ export const listSkillsAs = async (
   return [...grasp, ...company, ...teams, ...own];
 };
 
+/**
+ * Read the member's preview texts in batches, under fresh membership.
+ * Only pair a listing with its exact version, still current and readable.
+ */
+export const readListedSkillsAs = async (
+  env: BrainEnv & ReaderEnv,
+  personId: string,
+  listed: readonly SkillAt[]
+): Promise<(string | null)[]> => {
+  if (listed.length === 0) {
+    return [];
+  }
+  const reader = await skillReaderOf(env, personId, "person");
+  const pins = skillErrors.parse(
+    "skills.invalid",
+    z.array(skillAtSchema),
+    listed
+  );
+  const shared: SourceId[] = [];
+  const own: SourceId[] = [];
+  for (const skill of pins) {
+    const sources = skill.scope === "person" ? own : shared;
+    sources.push(skillKeyOf(skill));
+  }
+  const sharedTexts = await readEachCurrent(brain(env), reader, shared);
+  const ownTexts =
+    own.length === 0
+      ? []
+      : await ownOr(
+          async () =>
+            await readEachCurrent(ownBrain(env, personId), reader, own),
+          []
+        );
+  const texts = new Map<string, string>();
+  for (const { source, version, text } of [...sharedTexts, ...ownTexts]) {
+    texts.set(cardKeyOf(source, version), text);
+  }
+  return pins.map(
+    (skill) => texts.get(cardKeyOf(skillKeyOf(skill), skill.version)) ?? null
+  );
+};
+
 /** The store `skill` is in for `reader`: their own for their own skills. */
 const skillStoreOf = (
   env: BrainEnv,

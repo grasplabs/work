@@ -1,8 +1,15 @@
 import { shownVisibly } from "@grasp-os/shared/chat";
 import { actionShowsSchema } from "@grasp-os/shared/connect";
 import type { PendingAction } from "@grasp-os/shared/connect";
-import { editablePath } from "@grasp-os/shared/held-edits";
+import {
+  editablePath,
+  maxEditedRecipients,
+  recipientPathOf,
+  recipientShape,
+} from "@grasp-os/shared/held-edits";
 import { isRecord } from "@grasp-os/shared/json";
+
+import { toolWords } from "../connections/tool-choices.ts";
 
 // A held call as the thing it makes, when its tool says it makes one a
 // person knows by its look (`ActionDescription.shows`): an email to send,
@@ -301,6 +308,7 @@ export type HeldDraft = (
   | {
       kind: "email";
       to: string[];
+      toField?: { path: Path; limit: number };
       cc: string[];
       bcc: string[];
       subject: string;
@@ -457,4 +465,163 @@ export const draftOf = (
     }
     throw error;
   }
+};
+
+/** Chat also receives writes without a connector-supplied draft description. */
+export type ChatDraft =
+  | HeldDraft
+  | ({
+      places: HeldDraft["places"];
+      shown: readonly string[];
+    } & (
+      | { kind: "issue"; title: string; notes: string | undefined }
+      | { kind: "message"; target: string; body: string }
+    ));
+
+const messageDraft = (
+  input: Record<string, unknown>
+): ChatDraft | undefined => {
+  const field = (...keys: string[]) =>
+    keys.find((key) => typeof input[key] === "string");
+  const target = field(
+    "channel",
+    "channel_name",
+    "recipient",
+    "user",
+    "to",
+    "channelId",
+    "channel_id",
+    "chatId",
+    "chat_id"
+  );
+  const key = field("body", "text", "message");
+  const body = key === undefined ? ["body", "content"] : [key];
+  const text =
+    key === undefined && isRecord(input.body)
+      ? input.body.content
+      : input[key ?? "body"];
+  if (target === undefined || typeof text !== "string") {
+    return undefined;
+  }
+  return {
+    kind: "message",
+    target: shownVisibly(String(input[target])),
+    body: shownVisibly(text),
+    shown: shownOf(input, [[target], body]),
+    places: placesOf(input, { body }),
+  };
+};
+
+// A connector can describe arbitrary display paths. Offer replacement only
+// for the exact To field the card reads, in its existing wire format.
+const toFieldOf = (
+  input: Record<string, unknown>,
+  path: Path
+): Extract<HeldDraft, { kind: "email" }>["toField"] => {
+  const field = recipientPathOf(path);
+  if (field === undefined) {
+    return undefined;
+  }
+  let value: unknown = input;
+  for (const key of field) {
+    value = isRecord(value) ? value[key] : undefined;
+  }
+  const shape = recipientShape(value, field);
+  if (shape === undefined) {
+    return undefined;
+  }
+  return { path: field, limit: shape === "single" ? 1 : maxEditedRecipients };
+};
+
+const declaredDraft = (
+  action: PendingAction,
+  input: Record<string, unknown>
+): HeldDraft | undefined => {
+  const shows = action.description?.shows;
+  const draft = draftOf(action);
+  if (
+    draft?.kind !== "email" ||
+    shows?.kind !== "email" ||
+    draft.to.length > maxEditedRecipients
+  ) {
+    return draft;
+  }
+  const toField = toFieldOf(input, shows.to);
+  return toField === undefined ? draft : { ...draft, toField };
+};
+
+// The structured summary walks extra fields, too. Keep the generic card
+// with its exact input if even an undescribed field exceeds the draft depth.
+const withinDraftDepth = (value: unknown, depth = 0): boolean => {
+  if (depth > maxDepth) {
+    return false;
+  }
+  return (
+    typeof value !== "object" ||
+    value === null ||
+    Object.values(value).every((child: unknown) =>
+      withinDraftDepth(child, depth + 1)
+    )
+  );
+};
+
+/** Recognize only creation and sending operations. Every other property
+ * stays in the summary, including any extra nested fields alongside body.content. */
+export const chatDraftOf = (
+  action: PendingAction,
+  provider: string
+): ChatDraft | undefined => {
+  if (action.visits !== undefined) {
+    return undefined;
+  }
+  const input = objectOf(action.input);
+  if (input === undefined || !withinDraftDepth(input)) {
+    return undefined;
+  }
+  if (action.description?.shows !== undefined) {
+    return declaredDraft(action, input);
+  }
+  const app = provider.toLowerCase();
+  const operation = toolWords(action.action, app);
+  const field = (...keys: string[]) =>
+    keys.find((key) => typeof input[key] === "string");
+  if (
+    ["linear", "jira", "github", "notion"].includes(app) &&
+    (operation === "Create issue" ||
+      operation === "Create task" ||
+      (operation === "Save issue" && !Object.hasOwn(input, "id")))
+  ) {
+    const title = field("title", "summary");
+    if (title === undefined) {
+      return undefined;
+    }
+    const notes = field("description", "body", "notes");
+    return {
+      kind: operation === "Create task" ? "task" : "issue",
+      due: undefined,
+      title: shownVisibly(String(input[title])),
+      notes:
+        notes === undefined ? undefined : shownVisibly(String(input[notes])),
+      shown: notes === undefined ? [title] : [title, notes],
+      places: placesOf(input, {
+        title: [title],
+        notes: notes === undefined ? undefined : [notes],
+      }),
+    };
+  }
+  if (
+    ![
+      "slack",
+      "teams",
+      "microsoftteams",
+      "microsoft-teams",
+      "microsoft teams",
+    ].includes(app) ||
+    !/^(?:Send|Post|Chat post) (?:(?:channel|chat|direct) )?message$/u.test(
+      operation
+    )
+  ) {
+    return undefined;
+  }
+  return messageDraft(input);
 };

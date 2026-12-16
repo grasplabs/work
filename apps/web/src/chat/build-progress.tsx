@@ -12,9 +12,9 @@ import { useEffect, useState } from "react";
 import { markMade } from "../apps/made-tip.ts";
 import { useCoreRead } from "../apps/use-core-read.ts";
 import { formatList } from "../format.ts";
+import { useCoreAction } from "../use-core-action.ts";
 import { setActiveChat } from "./active-chat.ts";
 import { slotOf } from "./chat-subject.ts";
-import { MakeActions } from "./make-card.tsx";
 import { PlanCard } from "./plan-card.tsx";
 
 // Making something new in a chat (any chat): the plan Grasp's agent
@@ -49,8 +49,8 @@ const useReturns = (): number => {
   return returns;
 };
 
-/** Build it and Change the plan, Build it off while a connection is missing. */
-const PlanActions = ({
+/** Build it and Change plan, Build it off while a connection is missing. */
+const usePlanActions = ({
   chatId,
   plan,
   build,
@@ -59,12 +59,13 @@ const PlanActions = ({
 }: {
   chatId: string;
   plan: ChatPlanned;
-  build: ThreadBuild;
+  build: ThreadBuild | undefined;
   ready: boolean;
   unmet: readonly ChatPlanNeed[];
 }) => {
   const { t } = useLingui();
   const navigate = useNavigate();
+  const { busy, failure, run } = useCoreAction();
   const missing = formatList(unmet.map(({ name }) => name));
   const land = (built: ChatBuilt): void => {
     const { app, workflow } = built;
@@ -81,19 +82,34 @@ const PlanActions = ({
       });
     }
   };
-  return (
-    <MakeActions
-      build={build}
-      changeLabel={t`Change the plan`}
-      label={t`Build it`}
-      onDone={land}
-      press={async (session, asked) =>
-        await session.chats.build(chatId, { plan: plan.callId, ...asked })
+  if (build === undefined) {
+    return null;
+  }
+  const { model, effort, onChangePlan } = build;
+  return {
+    busy,
+    disabled: !ready || busy || model === undefined,
+    reason: unmet.length === 0 ? undefined : t`Connect ${missing} first`,
+    failure,
+    onChangePlan,
+    onBuild: async () => {
+      if (!ready || busy || model === undefined) {
+        return;
       }
-      notReady={unmet.length === 0 ? undefined : t`Connect ${missing} first`}
-      ready={ready}
-    />
-  );
+      const built = await run(
+        async (session) =>
+          await session.chats.build(chatId, {
+            plan: plan.callId,
+            text: t`Build it`,
+            model,
+            ...(effort === undefined ? {} : { effort }),
+          })
+      );
+      if (built !== undefined) {
+        land(built);
+      }
+    },
+  };
 };
 
 /**
@@ -121,21 +137,12 @@ export const ThreadPlan = ({
   );
   const unmet =
     read?.state === "ready" ? unmetNeeds(plan, read.data) : undefined;
-  return (
-    <PlanCard
-      actions={
-        waiting && build !== undefined ? (
-          <PlanActions
-            build={build}
-            chatId={chatId}
-            plan={plan}
-            ready={unmet?.length === 0}
-            unmet={unmet ?? []}
-          />
-        ) : undefined
-      }
-      plan={plan}
-      unmet={unmet ?? []}
-    />
-  );
+  const actions = usePlanActions({
+    build: waiting ? build : undefined,
+    chatId,
+    plan,
+    ready: unmet?.length === 0,
+    unmet: unmet ?? [],
+  });
+  return <PlanCard actions={actions} plan={plan} unmet={unmet ?? []} />;
 };

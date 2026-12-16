@@ -568,7 +568,7 @@ const UsedByRows = ({
 };
 
 /** A section of the page: its title over a hairline, with its count where it has one. */
-const PageSection = ({
+export const PageSection = ({
   title,
   count,
   children,

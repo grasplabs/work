@@ -4136,6 +4136,44 @@ export const coreProbes = {
         })
     ),
   ],
+  readListedSkillsAs: async ({ personId, hiddenSkills, hiddenTeamSkills }) => {
+    const shipped = {
+      scope: "grasp",
+      name: "file-an-expense",
+      version: 1,
+    } as const;
+    return [
+      await answer(
+        "a shipped skill and a missing version",
+        async () =>
+          await coreBrain.readListedSkillsAs(env, personId, [
+            shipped,
+            { ...shipped, version: 999 },
+          ])
+      ),
+      await answer(
+        "as someone who isn't a member",
+        async () =>
+          await coreBrain.readListedSkillsAs(env, stranger(), [shipped])
+      ),
+      ...(await pairedOverSkills(
+        hiddenSkills,
+        async (name) =>
+          await coreBrain.readListedSkillsAs(env, personId, [
+            shipped,
+            { scope: "person", name, version: 1 },
+          ])
+      )),
+      ...(await pairedOverTeamSkills(
+        hiddenTeamSkills,
+        async (team, name) =>
+          await coreBrain.readListedSkillsAs(env, personId, [
+            shipped,
+            { scope: "team", team, name, version: 1 },
+          ])
+      )),
+    ];
+  },
   // A skill is read by its own key alone: no producer's source is under
   // the skills' kind, so no hidden source can be named as one.
   readSkillAs: async ({
@@ -5517,6 +5555,22 @@ export const skillProbes = {
       ),
     ];
   },
+  connectorSkillsFor: async ({ personId, markers }) => [
+    await answer(
+      "the reader's connector previews",
+      async () => await brainSkills.connectorSkillsFor(env, personId, "notion")
+    ),
+    await answer(
+      "a connector named by the markers",
+      async () =>
+        await brainSkills.connectorSkillsFor(env, personId, markers.join("-"))
+    ),
+    await answer(
+      "as someone who isn't a member",
+      async () =>
+        await brainSkills.connectorSkillsFor(env, stranger(), "notion")
+    ),
+  ],
   skillsFor: async ({ personId, personal, markers }) => [
     await answer(
       "the reader's agent",

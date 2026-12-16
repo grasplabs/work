@@ -1688,7 +1688,7 @@ export const chatHeldDecisionSchema = z.discriminatedUnion("decision", [
     decision: z.literal("approve"),
     /** The input they were shown, as connect hashed it. */
     inputHash: z.string().regex(/^[0-9a-f]{64}$/u),
-    /** The texts they changed on its card, which run in its place. */
+    /** The fields they changed on its card, which run in its place. */
     edits: heldEditsSchema.optional(),
   }),
   z.strictObject({ id: z.uuid(), decision: z.literal("decline") }),

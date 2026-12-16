@@ -38,8 +38,8 @@ import { useCore } from "../use-core.ts";
 import { ApprovalCard } from "./approval-card.tsx";
 import type { CallDecision, CallState, CardCall } from "./approval-parts.tsx";
 import { FailureLine } from "./failure-line.tsx";
-import { draftOf } from "./held-drafts.ts";
-import { summaryOf } from "./held-summary.ts";
+import { chatDraftOf } from "./held-drafts.ts";
+import { draftSummaryOf, summaryOf } from "./held-summary.ts";
 import type { SourceName } from "./sources.tsx";
 
 // What of the chat waits for its person's OK, on one card each, as core
@@ -188,8 +188,8 @@ const useWords = () => {
   const { t } = useLingui();
   return {
     unnamed: t`A connection`,
-    removedApp: t`An app that was removed`,
-    someApp: t({ message: "An app", context: "a held write's App, unnamed" }),
+    removedApp: t`an app that was removed`,
+    someApp: t({ message: "an app", context: "a held write's App, unnamed" }),
     unknown: t`Do something outside Grasp`,
     aVisit: t`Open a web page`,
     visit: (hosts: readonly string[]) => {
@@ -200,10 +200,8 @@ const useWords = () => {
         other: `Open web pages on ${where}`,
       })}`;
     },
-    app: (kind: string) =>
-      kind === "mutation"
-        ? t`Make a change in this app`
-        : t`Run an action in this app`,
+    app: (kind: string, name: string) =>
+      kind === "mutation" ? t`Update ${name}` : t`Run an action in ${name}`,
     start: (name: string) => t`Start ${name}?`,
   };
 };
@@ -223,29 +221,38 @@ const connectCall = (
 ): CardCall => {
   const where = whereOf(keptOf(action), sourceNames, words.unnamed);
   const { visits } = action;
-  const draft = draftOf(action);
+  const draft = chatDraftOf(action, where.provider);
   const what =
     visits === undefined
       ? shownVisibly(
           action.description?.title ?? toolWords(action.action, where.provider)
         )
       : words.visit(visitedHosts(visits));
-  // What the row or the draft shows of it already isn't listed again.
-  const elsewhere = (key: string, value: unknown): boolean =>
-    (draft?.shown.includes(key) ?? false) ||
-    (typeof value === "string" && (visits?.includes(value) ?? false));
+  const summary =
+    draft === undefined
+      ? summaryOf(
+          action.input,
+          action.description,
+          (_key, value) =>
+            typeof value === "string" && (visits?.includes(value) ?? false)
+        )
+      : draftSummaryOf(action.input, action.description, draft);
   return {
     id: action.id,
     where,
     what,
-    ...makesOf(draft?.kind),
-    editable: visits === undefined,
+    ...makesOf(
+      draft?.kind === "issue" || draft?.kind === "message"
+        ? undefined
+        : draft?.kind
+    ),
+    editable: visits === undefined && action.binding === null,
     ...(visits === undefined ? {} : { addresses: visits.map(shownVisibly) }),
     ...(action.paid === true ? { paid: true as const } : {}),
     ...(action.warning === undefined ? {} : { warning: action.warning }),
     ...(action.endsAt === undefined ? {} : { endsAt: action.endsAt }),
     ...(draft === undefined ? {} : { draft }),
-    summary: summaryOf(action.input, action.description, elsewhere),
+    summary,
     exact: action.input,
     technical: shownVisibly(action.action),
     state,
@@ -348,7 +355,8 @@ const appCall = (
         };
   return {
     id: seen.id,
-    what: words.app(seen.kept),
+    what: words.app(seen.kept, shown.where.name),
+    appWrite: true,
     // Held because the chat read what only its person may read, or what
     // others wrote (core's private-reads.ts).
     warning: "privateOrOutside",
@@ -829,7 +837,7 @@ const describedValue = (value: unknown): string =>
 
 /**
  * `action` as its person decided it, for its card to show it once it waits
- * no more: the texts they changed in its input and in how its tool
+ * no more: their changes in its input and in how its tool
  * describes it, and nothing of what only a waiting one says (when it ends,
  * what to check first).
  */

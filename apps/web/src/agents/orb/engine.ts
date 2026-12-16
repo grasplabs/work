@@ -148,6 +148,8 @@ export interface Frame {
   wobble: number;
   yaw: number;
   pitch: number;
+  /** Extra rotation about the viewing axis, in radians, for a choreographed turn. */
+  roll?: number;
   hop: number;
   split: number;
   agents: number;
@@ -283,6 +285,7 @@ export const pose = (t: number, o: Frame): Rig => {
       0.016 * wave * speak +
       0.009 * rock);
   const lean =
+    (o.roll ?? 0) +
     motion.roll +
     (-0.012 * rock + 0.096 * listen - 0.061 * think + 0.019 * wobble);
   const rotation = mul(

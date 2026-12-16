@@ -4,21 +4,31 @@ import { z } from "zod";
 // API. pi-ai sends the system prompt as one text block with
 // `cache_control` at its end, after everything that differs between
 // chats (the chat's APIs, memory, skills): a prefix cached there is
-// reused only within one chat. Splitting the block where the part every
-// chat shares ends (`sharedPrefixEnd`), with a breakpoint of its own,
-// caches that part across chats too. Anthropic reads the request as
-// tools, then system, then messages: chats share that prefix as long as
-// they are offered the same tools, which most chats that build in a
-// deployment are. pi-ai already marks the last tool, the system prompt's
-// end and the last message: with this one, four, Anthropic's most.
+// reused only within one chat. Splitting the block where the part chats
+// share ends, with a breakpoint of its own, caches that part across chats
+// too. Anthropic reads the request as tools, then system, then messages:
+// chats share that prefix as long as they are offered the same tools,
+// which most chats of one kind in a deployment are. pi-ai already marks
+// the last tool, the system prompt's end and the last message: with this
+// one, four, Anthropic's most.
+//
+// The shared part is what every chat is told, up to `</code>`, and then,
+// in a chat that builds, the guides (agent-docs.ts). Each is a block of
+// its own, with the breakpoint on the last: Anthropic looks back from a
+// breakpoint for what another request cached at an earlier block's end, so
+// a chat that builds reads what a plain chat cached, and one that writes a
+// connector what one that builds an App did.
 //
 // OpenAI caches a prompt's prefix on its own, with no breakpoints: pi-ai
 // sends the conversation's session as `prompt_cache_key`, which keeps its
 // requests on one cache, so other chats reach that prefix only as far as
 // OpenAI's routing happens to share it.
 
-/** Where the part of the system prompt every chat shares ends: after the docs (agent-docs.ts). */
-export const sharedPrefixEnd = "</docs>";
+/** The end of what every chat is told, whatever it does (agent.ts `codeSection`). */
+const toldEnd = "</code>";
+
+/** The elements that go on from there in a chat that builds, in order. */
+const guideTags = ["guides", "connector-guide"] as const;
 
 const textBlockSchema = z.looseObject({
   type: z.literal("text"),
@@ -31,8 +41,34 @@ const payloadSchema = z.looseObject({
 });
 
 /**
- * `payload` with its one system block split after `sharedPrefixEnd`, each
- * part with the block's `cache_control`; any other payload as it is.
+ * Where each part of the system prompt `text` that chats share ends: a
+ * guide only right after the part before it, as one a chat came to need
+ * later is past what is its own (chat-guides.ts).
+ */
+const sharedEnds = (text: string): number[] => {
+  const told = text.indexOf(toldEnd);
+  if (told === -1) {
+    return [];
+  }
+  let at = told + toldEnd.length;
+  const ends = [at];
+  for (const tag of guideTags) {
+    const end = `</${tag}>`;
+    const found = text.startsWith(`\n\n<${tag}>`, at)
+      ? text.indexOf(end, at)
+      : -1;
+    if (found !== -1) {
+      at = found + end.length;
+      ends.push(at);
+    }
+  }
+  return ends;
+};
+
+/**
+ * `payload` with its one system block split where each part chats share
+ * ends (`sharedEnds`), the last of them and what is the chat's own with
+ * the block's `cache_control`; any other payload as it is.
  */
 export const withSharedPrefixCached = (payload: unknown): unknown => {
   const parsed = payloadSchema.safeParse(payload);
@@ -40,20 +76,20 @@ export const withSharedPrefixCached = (payload: unknown): unknown => {
     return payload;
   }
   const [block] = parsed.data.system;
-  const end = block.text.indexOf(sharedPrefixEnd);
-  if (block.cache_control === undefined || end === -1) {
+  const ends = sharedEnds(block.text);
+  const own = block.text.slice(ends.at(-1)).trim();
+  if (block.cache_control === undefined || ends.length === 0 || own === "") {
     return payload;
   }
-  const at = end + sharedPrefixEnd.length;
-  const rest = block.text.slice(at).trim();
-  if (rest === "") {
-    return payload;
-  }
+  const { cache_control: _breakpoint, ...unmarked } = block;
   return {
     ...parsed.data,
     system: [
-      { ...block, text: block.text.slice(0, at) },
-      { ...block, text: rest },
+      ...ends.map((end, index) => ({
+        ...(index === ends.length - 1 ? block : unmarked),
+        text: block.text.slice(ends[index - 1] ?? 0, end).trim(),
+      })),
+      { ...block, text: own },
     ],
   };
 };
