@@ -454,13 +454,19 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.helpscout.net/mcp", registration: "dcr" },
   },
   {
+    // Hive sells AI credits and its pages don't say which of this server's
+    // tools use them, or name the tools, so each one asks first.
     name: "hive",
     title: "Hive",
     catalog: {
       group: "Projects and tasks",
       categories: ["Project management"],
     },
-    mcp: { url: "https://hive-mind.hive.com/mcp", registration: "dcr" },
+    mcp: {
+      url: "https://hive-mind.hive.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     name: "humaans",
@@ -1218,13 +1224,19 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.teamtailor.com/mcp", registration: "dcr" },
   },
   {
+    // Teamwork.com sells AI credits and its pages don't say which of this
+    // server's tools use them, or name the tools, so each one asks first.
     name: "teamwork",
     title: "Teamwork.com",
     catalog: {
       group: "Projects and tasks",
       categories: ["Project management"],
     },
-    mcp: { url: "https://mcp.ai.teamwork.com/", registration: "dcr" },
+    mcp: {
+      url: "https://mcp.ai.teamwork.com/",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     name: "timecamp",

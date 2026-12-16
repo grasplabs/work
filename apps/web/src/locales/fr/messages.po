@@ -13384,7 +13384,7 @@ msgstr "Lieu"
 
 #: src/connections/descriptions.ts
 msgid "Log hours, run timers, and view reports"
-msgstr "Saisir les heures, lancer des minuteurs et voir les rapports"
+msgstr "Saisir les heures, lancer des chronomètres et voir les rapports"
 
 #: src/frame/sign-in/sign-in.tsx
 msgid "Log in to Grasp"

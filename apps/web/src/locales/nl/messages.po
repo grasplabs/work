@@ -25505,7 +25505,7 @@ msgstr "Totaal: {total}. Grootste: {largest}. Kleinste: {smallest}."
 
 #: src/connections/descriptions.ts
 msgid "Track client projects, tasks, and workload"
-msgstr "Klantprojecten, taken en werkdruk volgen"
+msgstr "Klantprojecten, taken en werklast volgen"
 
 #: src/connections/descriptions.ts
 msgid "Track deals, leads, and sales activities"

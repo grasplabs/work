@@ -5271,7 +5271,7 @@ msgstr "Ponme al día de lo que ha pasado esta semana y de lo que necesita mi at
 
 #: src/connections/descriptions.ts
 msgid "Catch up on projects and add to-dos"
-msgstr "Ponte al día con los proyectos y añade pendientes"
+msgstr "Ponte al día con los proyectos y añade tareas pendientes"
 
 #: src/workflows/step-inspector.tsx
 msgid "Catches"
