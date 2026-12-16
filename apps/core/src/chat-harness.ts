@@ -91,6 +91,7 @@ import {
   mustWithhold,
   noteKind,
   noticeKind,
+  changedConnections,
   questionContent,
   questionText,
   recallTextOf,
@@ -803,16 +804,23 @@ const questionInput = (
     | "plan"
     | "key"
   >,
-  recall?: TurnRecall
+  recall?: TurnRecall,
+  connected?: string
 ) => ({
   type: "input" as const,
-  content: questionContent(question.text, question.files, recall, {
-    subject: question.subject,
-    mentions: question.mentions,
-    make: question.make,
-    built: question.built,
-    plan: question.plan,
-  }),
+  content: questionContent(
+    question.text,
+    question.files,
+    recall,
+    {
+      subject: question.subject,
+      mentions: question.mentions,
+      make: question.make,
+      built: question.built,
+      plan: question.plan,
+    },
+    connected
+  ),
   entry: {
     kind: questionKind,
     data: {
@@ -2749,7 +2757,11 @@ export class ChatHarness {
         continues
           ? { type: "continue", requestId: request.turnId }
           : {
-              ...questionInput(request.question, recall),
+              ...questionInput(
+                request.question,
+                recall,
+                changedConnections(messages, request.context.connected)
+              ),
               requestId: request.turnId,
               whenBusy: "reject",
             },

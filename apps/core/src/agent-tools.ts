@@ -307,7 +307,7 @@ const capabilityTool = (deps: ToolDeps, of: Capability): ToolRegistration =>
 
 /**
  * The turn's capabilities `which` takes, as pi tools: each of the chat's
- * APIs', for whom it says (a shared chat has none the model calls).
+ * APIs', for whom it says.
  */
 export const capabilityTools = (
   deps: ToolDeps,

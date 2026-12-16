@@ -58,7 +58,6 @@ import type { Finding } from "./brain-next-leaks-harness.ts";
 import { textOf } from "./brain-next-surfaces.ts";
 import type { Probing } from "./brain-next-surfaces.ts";
 import { brainWorkedNow, ownStoreSettled } from "./brain-worked.ts";
-import { connectOwnersAnswering } from "./chat-env-faults.ts";
 import { createIdp } from "./fake-idp.ts";
 import type { Claims } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
@@ -198,10 +197,9 @@ export const promptedWith = async (
  * (their instruction file, their skill, their team's skill), and what the
  * recall before it found as them, which every agent makes in their own
  * chat (GRA-2203): their own source, which shares the question's word.
- * That recall also names, as where else to look (turn-recall.ts,
- * GRA-1873), the connections the holder's own chat reads through without
- * a grant: theirs, and the shared one for their team. Each connection's ID
- * here carries the marker of what was read through it.
+ * The turn's connection note also names the connections their chat reads
+ * through without a grant: theirs, and the shared one for their team.
+ * Each connection's ID carries the marker of what was read through it.
  */
 const ownChat = new Set([
   "a question in the holder's chat",
@@ -1216,14 +1214,9 @@ const plantWorld = async () => {
     chat: { id: chatIdSchema.parse(chat.id) },
     personId: holder,
   };
-  // Its recall names where else to look (turn-recall.ts `lookElsewhere`),
-  // the connections whose IDs hold markers among them, once that lookup
-  // has ended, which the recall never waits for.
-  await connectOwnersAnswering(holderChat, "first", async () => {
-    await askIn(holderChat.stub, holderChat.chat.id, {
-      text: `${sharedWord} ${askedMarker}?`,
-      model: testModel,
-    });
+  await askIn(holderChat.stub, holderChat.chat.id, {
+    text: `${sharedWord} ${askedMarker}?`,
+    model: testModel,
   });
   // And a turn of their direct message on Teams (GRA-1821), handed
   // over as its conversation's own producer's: its answer marks

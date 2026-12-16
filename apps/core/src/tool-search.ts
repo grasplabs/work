@@ -1,4 +1,4 @@
-import type { ToolClass } from "@grasp-os/shared/connect";
+import type { ConnectionScope, ToolClass } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 import { create, insertMultiple, search } from "@orama/orama";
 
@@ -17,8 +17,20 @@ import { create, insertMultiple, search } from "@orama/orama";
 // Search only decides what the model is shown: every call still names
 // the real tool through `tools.connectionsCall`, checked as any.
 
+/** Identity for display, separate from the stable reference used to call.
+ * Counts include only actions callable now, never those still to ask for. */
+export interface ConnectionInfo {
+  label: string;
+  scope: ConnectionScope;
+  host?: string;
+  status: "ready" | "needs_reauth" | "no_read_tools" | "no_tools" | "closed";
+  readTools: number;
+  changeTools: number;
+}
+
 /** A tool as search ranks and describes it. */
 export interface SearchableTool {
+  info: ConnectionInfo;
   /** What a call names the connection by; a connection to ask for by its ID. */
   connection: string;
   action: string;
@@ -34,7 +46,7 @@ export interface SearchableTool {
 }
 
 /** One match of a query, as the chat's code reads it. */
-export interface ToolMatch {
+export interface ToolMatch extends ConnectionInfo {
   connection: string;
   action: string;
   summary: string;
@@ -373,6 +385,7 @@ export const declarationOf = (tool: SearchableTool): string => {
 
 /** A match as the chat's code reads it. */
 const matchOf = (tool: SearchableTool): ToolMatch => ({
+  ...tool.info,
   connection: tool.connection,
   action: tool.action,
   summary: summaryOf(tool.description),
@@ -400,7 +413,7 @@ export const searchTools = async (
     tools.map((tool, position) => ({
       id: String(position),
       name: wordsOf(tool.action),
-      tag: wordsOf(tool.tag),
+      tag: wordsOf(`${tool.info.label} ${tool.info.host ?? ""} ${tool.tag}`),
       description: wordsOf(tool.description ?? ""),
       args: wordsOf(Object.keys(propertiesOf(parsed(tool.input))).join(" ")),
     }))

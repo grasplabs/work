@@ -5661,9 +5661,17 @@ msgstr "Vérifiez vos sujets et enregistrez à nouveau."
 msgid "Checked {app} in the catalog"
 msgstr "{app} vérifié dans le catalogue"
 
+#: src/chat/thread.tsx
+msgid "Checked a connected app"
+msgstr "App connectée consultée"
+
 #: src/activity/audit-words.ts
 msgid "Checked a run's call against its review"
 msgstr "A vérifié l’appel d’une exécution au regard de sa revue"
+
+#: src/chat/thread.tsx
+msgid "Checked connected apps"
+msgstr "Apps connectées consultées"
 
 #: src/chat/thread.tsx
 msgid "Checked teams and apps"
@@ -5680,6 +5688,14 @@ msgstr "Vérification"
 #: src/chat/thread.tsx
 msgid "Checking {app} in the catalog"
 msgstr "Vérification de {app} dans le catalogue"
+
+#: src/chat/thread.tsx
+msgid "Checking a connected app"
+msgstr "Consultation d'une app connectée"
+
+#: src/chat/thread.tsx
+msgid "Checking connected apps"
+msgstr "Consultation des apps connectées"
 
 #: src/drafts/publish-popover.tsx
 msgid "Checking it…"
@@ -17354,6 +17370,10 @@ msgstr "A lu un document de connaissances"
 msgid "Read a published template"
 msgstr "A lu un modèle publié"
 
+#: src/chat/thread.tsx
+msgid "Read a skill"
+msgstr "Lu une skill"
+
 #: src/activity/audit-words.ts
 msgid "Read a snapshot of the workspace"
 msgstr "A lu un instantané de l’espace de travail"
@@ -17498,6 +17518,10 @@ msgstr "Lecture de {path}"
 #: src/chat/thread.tsx
 msgid "Reading {path} in the docs"
 msgstr "Lecture de {path} dans la documentation"
+
+#: src/chat/thread.tsx
+msgid "Reading a skill"
+msgstr "Lecture d'une skill"
 
 #: src/home/home-item-details.ts
 msgid "Reading it kept failing, so nothing new from there reaches the Brain for now. Grasp keeps trying; if it doesn't come back, check the connection."
@@ -19296,6 +19320,10 @@ msgstr "Rechercher des outils"
 msgid "Search, to find records by the words in them"
 msgstr "Une recherche, pour trouver des enregistrements par leurs mots"
 
+#: src/chat/thread.tsx
+msgid "Searched connected apps"
+msgstr "Recherché dans les apps connectées"
+
 #: src/activity/audit-words.ts
 msgid "Searched knowledge"
 msgstr "A cherché dans les connaissances"
@@ -19332,6 +19360,10 @@ msgstr "{query} recherché dans la documentation"
 msgctxt "a list fetching results"
 msgid "Searching"
 msgstr "Recherche"
+
+#: src/chat/thread.tsx
+msgid "Searching connected apps"
+msgstr "Recherche dans les apps connectées"
 
 #: src/chat/thread.tsx
 msgid "Searching the App's files for {text}"

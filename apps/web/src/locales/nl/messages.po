@@ -5661,9 +5661,17 @@ msgstr "Controleer je onderwerpen en sla opnieuw op."
 msgid "Checked {app} in the catalog"
 msgstr "{app} opgezocht in de catalogus"
 
+#: src/chat/thread.tsx
+msgid "Checked a connected app"
+msgstr "Een gekoppelde app bekeken"
+
 #: src/activity/audit-words.ts
 msgid "Checked a run's call against its review"
 msgstr "De aanroep van een run getoetst aan de review"
+
+#: src/chat/thread.tsx
+msgid "Checked connected apps"
+msgstr "Gekoppelde apps bekeken"
 
 #: src/chat/thread.tsx
 msgid "Checked teams and apps"
@@ -5680,6 +5688,14 @@ msgstr "Bezig met controleren"
 #: src/chat/thread.tsx
 msgid "Checking {app} in the catalog"
 msgstr "{app} opzoeken in de catalogus"
+
+#: src/chat/thread.tsx
+msgid "Checking a connected app"
+msgstr "Een gekoppelde app bekijken"
+
+#: src/chat/thread.tsx
+msgid "Checking connected apps"
+msgstr "Gekoppelde apps bekijken"
 
 #: src/drafts/publish-popover.tsx
 msgid "Checking it…"
@@ -17354,6 +17370,10 @@ msgstr "Een kennisdocument gelezen"
 msgid "Read a published template"
 msgstr "Een gepubliceerd sjabloon gelezen"
 
+#: src/chat/thread.tsx
+msgid "Read a skill"
+msgstr "Een skill gelezen"
+
 #: src/activity/audit-words.ts
 msgid "Read a snapshot of the workspace"
 msgstr "Een momentopname van de werkruimte gelezen"
@@ -17498,6 +17518,10 @@ msgstr "{path} lezen"
 #: src/chat/thread.tsx
 msgid "Reading {path} in the docs"
 msgstr "{path} in de docs lezen"
+
+#: src/chat/thread.tsx
+msgid "Reading a skill"
+msgstr "Een skill lezen"
 
 #: src/home/home-item-details.ts
 msgid "Reading it kept failing, so nothing new from there reaches the Brain for now. Grasp keeps trying; if it doesn't come back, check the connection."
@@ -19296,6 +19320,10 @@ msgstr "Tools zoeken"
 msgid "Search, to find records by the words in them"
 msgstr "Zoeken, om records te vinden op de woorden erin"
 
+#: src/chat/thread.tsx
+msgid "Searched connected apps"
+msgstr "In gekoppelde apps gezocht"
+
 #: src/activity/audit-words.ts
 msgid "Searched knowledge"
 msgstr "In kennis gezocht"
@@ -19332,6 +19360,10 @@ msgstr "In de docs gezocht naar {query}"
 msgctxt "a list fetching results"
 msgid "Searching"
 msgstr "Zoeken"
+
+#: src/chat/thread.tsx
+msgid "Searching connected apps"
+msgstr "Zoekt in gekoppelde apps"
 
 #: src/chat/thread.tsx
 msgid "Searching the App's files for {text}"

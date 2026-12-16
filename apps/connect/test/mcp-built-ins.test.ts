@@ -1090,6 +1090,13 @@ describe("a built-in serving its vendor's MCP server with a person's key", () =>
       });
     const refused = await outcome(connectWith("another-key"));
     const { connectionId } = await connectWith("tracker-key");
+    const listed = await exports.default.listConnections(anna);
+    expect(listed.find(({ id }) => id === connectionId)).toMatchObject({
+      host: new URL(sampleTrackerOrigin).hostname,
+      provider: "sample-tracker",
+      scope: "personal",
+      status: "active",
+    });
     const classes = await exports.default.connectorToolClasses(connectionId);
     const started = await outcome(startLinear("sample-tracker", someone()));
     const { results } = await env.DB.prepare(

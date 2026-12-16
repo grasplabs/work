@@ -3287,7 +3287,7 @@ export class AgentConversation {
           chat,
           scope,
           authority,
-          { shared, personal },
+          { shared, personal, setsUp: listed.make?.kind === "agent" },
           role
         ),
         admitting,

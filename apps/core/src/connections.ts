@@ -511,7 +511,7 @@ const isHidden = async (
 
 /**
  * The connections among `listed`, what connect lists for the person, with
- * status `status`, of entries an admin hasn't hidden: `active` ones are
+ * one of `statuses`, of entries an admin hasn't hidden: `active` ones are
  * the `offeredConnections`; `needs_reauth` ones are those that can be
  * connected again, which a hidden entry's can't (above). For a caller
  * that needs that list itself too, so connect is asked once.
@@ -519,12 +519,13 @@ const isHidden = async (
 export const offeredAmong = async (
   env: Env,
   listed: readonly ConnectionSummary[],
-  status: "active" | "needs_reauth" = "active"
+  statuses: readonly ("active" | "needs_reauth")[] = ["active"]
 ): Promise<ConnectionSummary[]> => {
   const hidden = await hiddenEntries(env);
   return listed.filter(
     (connection) =>
-      connection.status === status &&
+      connection.status !== "disconnected" &&
+      statuses.includes(connection.status) &&
       !hidden.has(entryKey(connection.source, connection.provider))
   );
 };
