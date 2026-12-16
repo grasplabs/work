@@ -10,7 +10,9 @@ import {
 import type { ConnectorManifest, ToolHints } from "@grasp-os/runtime/connector";
 import {
   addBuiltConnectorSchema,
+  checkServerSchema,
   connectErrors,
+  connectionCallbackPath,
   connectionErrors,
   connectionOwnersSchema,
   connectorToolNameSchema,
@@ -22,6 +24,7 @@ import type {
   ConnectorContractAction,
   ConnectorExists,
   ConnectorToolView,
+  ServerCheck,
   ToolClass,
 } from "@grasp-os/shared/connect";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
@@ -63,7 +66,7 @@ import {
   connectorVersions,
 } from "./db/schema.ts";
 import { ownerErased } from "./erased-people.ts";
-import { enteredClient, isPublicName } from "./mcp-discovery.ts";
+import { enteredClient, isPublicName, serverCheck } from "./mcp-discovery.ts";
 import {
   handshakeMethods,
   McpError,
@@ -76,6 +79,7 @@ import type {
   McpTool,
   McpToolResult,
 } from "./mcp.ts";
+import { refusesClient } from "./oauth-client.ts";
 import { pauseAsked } from "./pause.ts";
 import {
   actionNamePattern,
@@ -87,6 +91,7 @@ import {
 import { connectorCredentialFor, pausedWait } from "./tokens.ts";
 import { classesOf, keptToolClasses, storedSchema } from "./tool-rules.ts";
 import { vaultFor } from "./vault.ts";
+import type { Vault } from "./vault.ts";
 
 // Connectors served through a vendor's MCP server, and connections to
 // them: the one connection kind, always to a connector. A built-in of the
@@ -220,6 +225,59 @@ const refuseHeld = async (db: D1Database, server: URL): Promise<void> => {
 };
 
 /**
+ * What adding the server at a URL needs, for an admin about to
+ * (`ConnectApi.checkServer`): refused as `addConnector` refuses it where
+ * the catalog has the server or its address isn't a public name, before
+ * anything is asked of it. Nothing is registered, kept or recorded.
+ */
+export const checkServer = async (
+  env: Env,
+  request: unknown
+): Promise<ServerCheck> => {
+  const { person, url } = connectionErrors.parse(
+    "connection.invalid",
+    checkServerSchema,
+    request
+  );
+  if (!isAdmin(person.role)) {
+    throw roleErrors.create("role.forbidden");
+  }
+  const server = new URL(url);
+  await refuseHeld(env.DB, server);
+  if (!(await isPublicName(server))) {
+    throw connectionErrors.create("connection.server_refused");
+  }
+  return await serverCheck(server);
+};
+
+/**
+ * What a new connector keeps of its server's sign-in (`signInRow`), with
+ * the `client` the admin entered, if any: refused when the service turns
+ * that client down, as nothing replaces it once the connector is there.
+ */
+const signInWith = async (
+  client: Parameters<typeof enteredClient>[0],
+  vault: Vault,
+  id: string,
+  server: URL,
+  origin: string
+) => {
+  const row = await signInRow(vault, id, server, origin, enteredClient(client));
+  if (
+    client !== undefined &&
+    (await refusesClient(
+      row.tokenEndpoint,
+      row.clientAuthentication,
+      { id: client.id, secret: client.secret ?? "" },
+      new URL(connectionCallbackPath, origin).href
+    ))
+  ) {
+    throw connectionErrors.create("connection.client_refused");
+  }
+  return row;
+};
+
+/**
  * Adds a connector made from its server's URL, for an admin: core generated its source from what the admin entered and built
  * it (core's connections.ts `addConnector`). Connect reads its manifest by
  * loading its code, and keeps it only as the platform generated it: the
@@ -232,8 +290,9 @@ const refuseHeld = async (db: D1Database, server: URL): Promise<void> => {
  * checked: inside the company's network as its manifest says, through the
  * company network's route, or else its name resolved to public addresses
  * only. Then its sign-in learned and connect registered there (or the
- * client the admin entered kept, its secret sealed), and its version and
- * row written with its event. Its ID.
+ * client the admin entered kept, its secret sealed, unless the service
+ * turns it down: nothing replaces it once the connector is there), and its
+ * version and row written with its event. Its ID.
  */
 export const addConnector = async (
   env: Env,
@@ -312,13 +371,7 @@ export const addConnector = async (
     ...serverColumns(server.href),
     version,
     ...(header === null
-      ? await signInRow(
-          vault,
-          id,
-          server,
-          new URL(origin).origin,
-          enteredClient(client)
-        )
+      ? await signInWith(client, vault, id, server, new URL(origin).origin)
       : keyRow(header)),
     createdBy: person.userId,
     createdAt: now,

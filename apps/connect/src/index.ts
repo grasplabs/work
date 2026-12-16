@@ -35,6 +35,7 @@ import type {
   ProposedConnectorVersion,
   ConnectionOwner,
   ConnectorToolView,
+  ServerCheck,
   ConnectionToolChoice,
   ToolChoice,
   PersonalAccount,
@@ -169,6 +170,7 @@ import { keptOf } from "./idempotency.ts";
 import { catalogLogo } from "./logos.ts";
 import {
   addConnector,
+  checkServer,
   connectorToolClasses,
   connectorTools,
   keepToolList,
@@ -668,7 +670,12 @@ export default class Connect
 
   // An admin adds a connector by its MCP server's URL (GRA-1375): its
   // sign-in learned and connect registered there. People then connect to
-  // it through `startConnection` or `connectWithKey`, naming its ID.
+  // it through `startConnection` or `connectWithKey`, naming its ID. What
+  // adding one needs is asked first (`checkServer`).
+
+  async checkServer(request: unknown): Promise<ServerCheck> {
+    return await checkServer(this.env, request);
+  }
 
   async addConnector(request: unknown): Promise<{ id: string }> {
     return await addConnector(this.env, request);

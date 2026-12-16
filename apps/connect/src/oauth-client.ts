@@ -4,7 +4,7 @@ import {
   scopeToken,
 } from "@grasp-os/runtime/connector";
 import type { AccountLookup } from "@grasp-os/runtime/connector";
-import { fromBase64Url } from "@grasp-os/shared/encoding";
+import { fromBase64Url, randomToken } from "@grasp-os/shared/encoding";
 
 import type { Outbound } from "./company-network.ts";
 import type {
@@ -324,6 +324,39 @@ export const exchangeCode = async (
     }),
     requestedAt
   );
+};
+
+/** The OAuth errors of a client its provider doesn't know or allow. */
+const clientErrors: ReadonlySet<string | undefined> = new Set([
+  "invalid_client",
+  "unauthorized_client",
+]);
+
+/**
+ * Whether the token endpoint at `url` turns `client` itself down, asked to
+ * redeem a code nobody was given: a provider checks who asks before the
+ * code (RFC 6749 §4.1.3), so one it knows is refused for the code alone.
+ * Any other answer, or none, says nothing of the client.
+ */
+export const refusesClient = async (
+  url: string,
+  authentication: OAuthProviderConfig["clientAuthentication"],
+  client: OAuthClientCredentials,
+  redirectUri: string
+): Promise<boolean> => {
+  try {
+    await post(url, { clientAuthentication: authentication }, client, {
+      grant_type: "authorization_code",
+      code: randomToken(),
+      redirect_uri: redirectUri,
+      code_verifier: randomToken(),
+    });
+    return false;
+  } catch (error) {
+    return (
+      error instanceof OAuthResponseError && clientErrors.has(error.oauthError)
+    );
+  }
 };
 
 /** Redeems a refresh token. A provider that doesn't rotate sends none back. */

@@ -212,7 +212,19 @@ const rpcResponseSchema = z.object({
 });
 type RpcResponse = z.infer<typeof rpcResponseSchema>;
 
-const initializeResultSchema = z.object({ protocolVersion: z.string().min(1) });
+/**
+ * What a server calls itself, in its own words: its name, and the title it
+ * gives people. Nothing in it read yet.
+ */
+export interface ServerInfo {
+  name?: unknown;
+  title?: unknown;
+}
+
+const initializeResultSchema = z.object({
+  protocolVersion: z.string().min(1),
+  serverInfo: z.unknown().optional(),
+});
 
 const metaSchema = z.record(z.string(), z.unknown()).optional();
 
@@ -345,10 +357,10 @@ const readText = async <T>(
  * in an event stream (which the server may keep open after it). Reads at
  * most `maxBytes`.
  */
-const readResponse = async (
+export const readResponse = async (
   response: Response,
   id: number,
-  maxBytes: number
+  maxBytes: number = maxResponseBytes
 ): Promise<RpcResponse | undefined> => {
   const isStream = (response.headers.get("content-type") ?? "").startsWith(
     "text/event-stream"
@@ -489,7 +501,8 @@ const tookTooLong = (): DOMException =>
 
 /**
  * How a client's handshake goes: the version it `offers`, what it does
- * with the version the server answers in (`take` throws to refuse it),
+ * with the version the server answers in (`take` throws to refuse it) and
+ * with what it calls itself there,
  * what it throws, if anything of its own, when the server refuses
  * `initialize` (a 400, a 404 saying it knows no such method, or a
  * JSON-RPC error), and whether each request `names` its method and tool
@@ -497,7 +510,7 @@ const tookTooLong = (): DOMException =>
  */
 interface Handshake {
   offers: string;
-  take: (answered: string) => void;
+  take: (answered: string, info: unknown) => void;
   refused?: () => Error;
   names: boolean;
 }
@@ -699,7 +712,10 @@ export const mcpServer = (
     // whatever the caller makes of it: a session it refuses is still
     // ended in it (`close`), though nothing else goes in it.
     version = initialized.data.protocolVersion;
-    handshake.take(initialized.data.protocolVersion);
+    handshake.take(
+      initialized.data.protocolVersion,
+      initialized.data.serverInfo
+    );
     try {
       await beforeDeadline(async (signal) => {
         const notified = await post(
@@ -959,6 +975,14 @@ const versionAnswer = async (
     : "unsupported";
 };
 
+/** 2026-07-28's method asking a server about itself, in `initialize`'s place. */
+const discoverMethod = "server/discover";
+
+/** Where a 2026-07-28 result says what the server calls itself. */
+const serverInfoMetaKey = "io.modelcontextprotocol/serverInfo";
+
+const discoverResultSchema = z.object({ _meta: metaSchema });
+
 /** A result says it is complete, or says nothing (2026-07-28 requires it). */
 const completeResultSchema = z.object({
   resultType: z.literal("complete").optional(),
@@ -966,6 +990,12 @@ const completeResultSchema = z.object({
 
 /** A modern MCP server: its tools, and calls of them. */
 export interface ModernMcpServer {
+  /**
+   * What the server calls itself, as it says in whichever version it
+   * speaks: nothing where it doesn't say. Throws {@link McpError} when it
+   * doesn't answer as an MCP server.
+   */
+  about: () => Promise<ServerInfo | undefined>;
   /**
    * Every tool the server lists, up to `maxTools` over `maxToolPages`
    * pages, how long its first page says the list stays fresh, and the
@@ -1033,15 +1063,18 @@ export const modernMcpServer = (
   let speaking = speaks ?? modernProtocolVersion;
   /** The handshake client, once the server speaks only older revisions. */
   let older: NativeMcpServer | undefined;
+  /** What an older server called itself in its handshake. */
+  let introduced: unknown;
   const handshake: Handshake =
     speaks === undefined
       ? {
           offers: newestOlderVersion,
-          take: (answered) => {
+          take: (answered, info) => {
             if (!olderProtocolVersions.has(answered)) {
               throw versionUnsupported();
             }
             speaking = answered;
+            introduced = info;
           },
           names: true,
         }
@@ -1099,11 +1132,12 @@ export const modernMcpServer = (
       const answer = await versionAnswer(response);
       if (
         answer !== undefined &&
-        (speaks !== undefined || method !== "tools/list")
+        (speaks !== undefined ||
+          (method !== "tools/list" && method !== discoverMethod))
       ) {
         // Asked in the version its tools were read in, which it no longer
-        // speaks: never asked again in another. Only a list is read in
-        // whichever version the server speaks; a call, whose tool was
+        // speaks: never asked again in another. Only a list, and what the
+        // server is, are read in whichever version it speaks; a call, whose tool was
         // checked as read in one, never goes again in another.
         throw versionChanged();
       }
@@ -1131,7 +1165,12 @@ export const modernMcpServer = (
     }
     if (onlyOlder) {
       // A 400 refused the request unrun; it goes again, as the handshake's.
-      return await throughHandshake(method, params);
+      // An older server said what it is in the handshake, and knows no
+      // method asking it: a `ping` begins the session all the same.
+      return await throughHandshake(
+        method === discoverMethod ? "ping" : method,
+        params
+      );
     }
     if (message === undefined) {
       throw new McpError(`No readable answer to ${method}`);
@@ -1145,6 +1184,16 @@ export const modernMcpServer = (
   };
 
   return {
+    about: async () => {
+      const answer = await request(discoverMethod, {});
+      const info =
+        older === undefined
+          ? discoverResultSchema.safeParse(answer).data?._meta?.[
+              serverInfoMetaKey
+            ]
+          : introduced;
+      return isRecord(info) ? info : undefined;
+    },
     list: async (maxTools) => {
       try {
         const tools: ListedServerTool[] = [];

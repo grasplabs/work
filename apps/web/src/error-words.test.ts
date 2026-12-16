@@ -118,6 +118,8 @@ const areaCodes: [string, string][] = [
     "connection.tool_only_reads": true,
     "connection.tool_class_off": true,
     "connection.server_refused": true,
+    "connection.server_unreachable": true,
+    "connection.server_not_mcp": true,
     "connection.sign_in_unsupported": true,
     "connection.client_required": true,
     "connection.client_changed": true,

@@ -204,6 +204,7 @@ export const rpcParamNames: ParamNames = {
     "catalog": [],
     "catalogTools": ["source","id"],
     "changeAgent": ["agentId","input"],
+    "checkServer": ["url"],
     "connectWithKey": ["request"],
     "connectionToolChoices": ["connectionId"],
     "connectorTools": ["connector"],

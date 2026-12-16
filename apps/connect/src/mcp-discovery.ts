@@ -2,12 +2,17 @@ import {
   connectionCallbackPath,
   connectionErrors,
   connectorClientMetadataPath,
+  connectorTitleSchema,
 } from "@grasp-os/shared/connect";
+import type { ServerCheck } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 import { isPrivateHost } from "@grasp-os/shared/private-hosts";
+import { waitUntil } from "cloudflare:workers";
+import { parse } from "tldts";
 import { z } from "zod";
 
-import { modernRequest } from "./mcp.ts";
+import { modernMcpServer, modernRequest, readResponse } from "./mcp.ts";
+import type { ServerInfo } from "./mcp.ts";
 import { readCapped } from "./oauth-client.ts";
 
 // How connect learns to sign in to an MCP server an admin adds by its URL
@@ -23,6 +28,29 @@ import { readCapped } from "./oauth-client.ts";
 // - no request follows a redirect, and none carries anything secret but
 //   a registration's client secret, which only goes to its issuer.
 // Any refusal is `connection.sign_in_unsupported`: nothing is stored.
+//
+// The same discovery also tells an admin what adding a server needs before
+// they add it (`checkServer`). What that could be abused for, and what
+// stops it:
+// - Someone who may not add a connector makes connect call an address: only
+//   an admin may ask, checked in core and again in connect
+//   (mcp-connectors.ts `checkServer`), before anything goes out.
+// - An address inside the platform's or a company's network: the check's
+//   address passes what adding it would (https alone, a name and no IP
+//   address, only public DNS answers), and what its metadata names is held
+//   to the same here. A server inside the company's network is never
+//   asked: nothing goes out over that route before it is added.
+// - A redirect leads the check elsewhere: none is followed, and one at the
+//   server's address is no MCP server there.
+// - A huge or slow answer: each is read up to its cap, within its deadline.
+// - Connect as a probe of the internet: the caller learns no status, body
+//   or header, only one of `ServerCheck`'s words for what it found. The
+//   check asks nothing adding the server wouldn't, but for what the server
+//   calls itself, at the same address.
+// - A name that is hostile text: it is kept only if it could be a
+//   connector's title (one line of at most 80 characters that all show),
+//   nothing else the server says is passed on, and the page shows it as
+//   text, in a field the admin corrects.
 
 /** How long each request of the discovery may take. */
 const discoveryTimeoutMs = 10_000;
@@ -161,34 +189,34 @@ export const bearerChallenge = (
   return challenges.find(({ scheme }) => scheme === "bearer")?.params;
 };
 
+/** The request the discovery starts with: the server's tools. */
+const probeId = 1;
+
 /**
  * Asks the server for its tools without a token, as MCP's discovery
  * starts: a server that signs in answers 401 with its challenge. The
  * request is the one connect sends a server it is signed in to, but for
  * the token: a strict server refuses one that lacks what the
- * specification requires, before it says how to sign in.
+ * specification requires, before it says how to sign in. Undefined when
+ * it gives no answer.
  */
-const challengeOf = async (
-  server: URL
-): Promise<Record<string, string> | undefined> => {
-  let response: Response;
+const probe = async (server: URL): Promise<Response | undefined> => {
   try {
-    response = await fetch(
+    return await fetch(
       modernRequest(
         server.href,
-        { id: 1, method: "tools/list", params: {} },
+        { id: probeId, method: "tools/list", params: {} },
         AbortSignal.timeout(discoveryTimeoutMs)
       )
     );
   } catch {
-    throw unsupported();
+    return undefined;
   }
-  await response.body?.cancel();
-  if (response.status !== 401) {
-    throw unsupported();
-  }
-  return bearerChallenge(response.headers.get("www-authenticate") ?? "") ?? {};
 };
+
+/** The Bearer challenge of a 401; empty where it has none to read. */
+const challengeOf = (response: Response): Record<string, string> =>
+  bearerChallenge(response.headers.get("www-authenticate") ?? "") ?? {};
 
 // Where a host an admin names, or a server's metadata names, leads. The
 // threats, and how each is met:
@@ -365,6 +393,8 @@ const issuerMetadataUrls = (issuer: URL): string[] => {
 
 const resourceMetadataSchema = z.object({
   resource: z.string(),
+  /** The name it gives people (RFC 9728 §2), read by `nameOf` alone. */
+  resource_name: z.unknown().optional(),
   authorization_servers: z.array(httpsUrlSchema).min(1),
   scopes_supported: z.array(z.string().regex(/^[\u0021-\u007E]+$/u)).optional(),
 });
@@ -400,12 +430,13 @@ const firstOf = async <T>(
  * The protected-resource metadata of `server`: where its challenge
  * named it, which must be on the server's own origin (it is fetched with
  * nothing secret, but it decides where the person signs in), else where
- * RFC 9728 puts it. Its `resource` must be the server's URL exactly.
+ * RFC 9728 puts it: undefined when it named none and none is there. Its
+ * `resource` must be the server's URL exactly.
  */
 const resourceOf = async (
   server: URL,
   named: string | undefined
-): Promise<z.infer<typeof resourceMetadataSchema>> => {
+): Promise<z.infer<typeof resourceMetadataSchema> | undefined> => {
   const pointed = named === undefined ? undefined : URL.parse(named);
   if (
     pointed !== undefined &&
@@ -417,6 +448,9 @@ const resourceOf = async (
     pointed === undefined ? resourceMetadataUrls(server) : [pointed.href],
     resourceMetadataSchema
   );
+  if (resource === undefined && pointed === undefined) {
+    return undefined;
+  }
   if (
     resource === undefined ||
     URL.parse(resource.resource)?.href !== server.href
@@ -427,12 +461,15 @@ const resourceOf = async (
 };
 
 /**
- * How `server` signs in, as its metadata says, checked as above. Throws
- * `connection.sign_in_unsupported` for anything else.
+ * The sign-in `resource`, a server's metadata, names, its issuer's
+ * metadata checked as above, asking for the scopes of the server's
+ * `challenge` before its own. Throws `connection.sign_in_unsupported` for
+ * anything else.
  */
-export const discoverSignIn = async (server: URL): Promise<SignIn> => {
-  const challenge = await challengeOf(server);
-  const resource = await resourceOf(server, challenge?.resource_metadata);
+const signInOf = async (
+  challenge: Record<string, string>,
+  resource: z.infer<typeof resourceMetadataSchema>
+): Promise<SignIn> => {
   const [issuer] = resource.authorization_servers;
   const issuerUrl = issuer === undefined ? null : URL.parse(issuer);
   const found =
@@ -460,7 +497,7 @@ export const discoverSignIn = async (server: URL): Promise<SignIn> => {
     throw unsupported();
   }
   const scopes =
-    challenge?.scope ?? resource.scopes_supported?.join(" ") ?? null;
+    challenge.scope ?? resource.scopes_supported?.join(" ") ?? null;
   return {
     resource: resource.resource,
     issuer,
@@ -476,6 +513,24 @@ export const discoverSignIn = async (server: URL): Promise<SignIn> => {
       "client_secret_basic",
     ],
   };
+};
+
+/**
+ * How `server` signs in, as its metadata says, checked as above. Throws
+ * `connection.sign_in_unsupported` for anything else.
+ */
+export const discoverSignIn = async (server: URL): Promise<SignIn> => {
+  const response = await probe(server);
+  await response?.body?.cancel();
+  if (response?.status !== 401) {
+    throw unsupported();
+  }
+  const challenge = challengeOf(response);
+  const resource = await resourceOf(server, challenge.resource_metadata);
+  if (resource === undefined) {
+    throw unsupported();
+  }
+  return await signInOf(challenge, resource);
 };
 
 /** How connect authenticates at a token endpoint. */
@@ -628,13 +683,31 @@ const registerDynamically = async (
 };
 
 /**
+ * How connect gets a client of its own at `signIn`'s issuer, where it can:
+ * registering comes before a document, though 2026-07-28 prefers
+ * documents: an issuer must fetch a document from the deployment, which
+ * on-prem can't promise.
+ */
+const ownRegistration = (
+  signIn: SignIn
+):
+  | { kind: "dynamic"; endpoint: string }
+  | { kind: "metadata_document" }
+  | undefined => {
+  if (signIn.registrationEndpoint !== undefined) {
+    return { kind: "dynamic", endpoint: signIn.registrationEndpoint };
+  }
+  return signIn.metadataDocuments && signIn.authMethods.includes("none")
+    ? { kind: "metadata_document" }
+    : undefined;
+};
+
+/**
  * The client connect signs in to `signIn`'s issuer as: the one it was
  * `given`, an admin's or Grasp's app, which always has a secret, kept
  * elsewhere; else one it registers there, where the issuer takes that;
- * else the deployment's client metadata document, where it takes those.
- * Registering comes before a document, though 2026-07-28 prefers
- * documents: an issuer must fetch a document from the deployment, which
- * on-prem can't promise. Throws `connection.client_required` when the
+ * else the deployment's client metadata document, where it takes those
+ * (`ownRegistration`). Throws `connection.client_required` when the
  * issuer takes neither and the admin entered none.
  */
 export const clientFor = async (
@@ -664,14 +737,14 @@ export const clientFor = async (
       authentication,
     };
   }
-  const { registrationEndpoint } = signIn;
-  if (registrationEndpoint !== undefined) {
+  const own = ownRegistration(signIn);
+  if (own?.kind === "dynamic") {
     return await registerDynamically(
-      { ...signIn, registrationEndpoint },
+      { ...signIn, registrationEndpoint: own.endpoint },
       origin
     );
   }
-  if (signIn.metadataDocuments && signIn.authMethods.includes("none")) {
+  if (own?.kind === "metadata_document") {
     return {
       registration: "metadata_document",
       id: new URL(connectorClientMetadataPath, origin).href,
@@ -680,4 +753,113 @@ export const clientFor = async (
     };
   }
   throw connectionErrors.create("connection.client_required");
+};
+
+/**
+ * The first of `said`, what a server calls itself, that a connector could
+ * be titled with, or else its site's name as its host reads:
+ * `mcp.example.com` is "Example". The name is the one before the public
+ * suffix, a host's customers' own names included (`notes.workers.dev` is
+ * "Notes"); none where that is punycode, which no one reads.
+ */
+const nameOf = (server: URL, said: readonly unknown[]): string | null => {
+  const site =
+    parse(server.hostname, { allowPrivateDomains: true }).domainWithoutSuffix ??
+    "";
+  const words = site.startsWith("xn--") ? "" : site.replaceAll("-", " ");
+  for (const each of [
+    ...said,
+    `${words.slice(0, 1).toUpperCase()}${words.slice(1)}`,
+  ]) {
+    const title = z.string().trim().pipe(connectorTitleSchema).safeParse(each);
+    if (title.success) {
+      return title.data;
+    }
+  }
+  return null;
+};
+
+/**
+ * What an MCP server that answers without sign-in calls itself, asked as
+ * `modernMcpServer` asks, or undefined when it doesn't answer as one.
+ */
+const introduction = async (server: URL): Promise<ServerInfo | undefined> => {
+  const client = modernMcpServer(
+    server.href,
+    async (request) => await fetch(request)
+  );
+  try {
+    return (await client.about()) ?? {};
+  } catch {
+    return undefined;
+  } finally {
+    waitUntil(client.close());
+  }
+};
+
+/** What a server that answered 401 needs, by its sign-in's metadata. */
+const signInCheck = async (
+  server: URL,
+  challenge: Record<string, string>
+): Promise<ServerCheck> => {
+  let name = nameOf(server, []);
+  try {
+    const resource = await resourceOf(server, challenge.resource_metadata);
+    if (resource === undefined) {
+      return { name, signIn: "key" };
+    }
+    name = nameOf(server, [resource.resource_name]);
+    const own = ownRegistration(await signInOf(challenge, resource));
+    return { name, signIn: own === undefined ? "client" : "registers" };
+  } catch (error) {
+    if (connectionErrors.codeOf(error) !== "connection.sign_in_unsupported") {
+      throw error;
+    }
+    return { name, signIn: "unsupported" };
+  }
+};
+
+/** An answer of a proxy whose server is down: a 502 to 504, or Cloudflare's. */
+const isOutage = (status: number): boolean =>
+  (status >= 502 && status <= 504) || (status >= 520 && status <= 530);
+
+/** An answer that may be a server's refusing a caller without its key. */
+const mayWantKey = (status: number): boolean =>
+  status >= 400 && status !== 404 && status !== 405 && status !== 410;
+
+/**
+ * What adding the MCP server at `server`, an address connect may ask,
+ * needs (`ServerCheck`), by the discovery adding it starts with. Throws
+ * `connection.server_unreachable` when nothing answers there, and
+ * `connection.server_not_mcp` when what does is no MCP server.
+ */
+export const serverCheck = async (server: URL): Promise<ServerCheck> => {
+  const response = await probe(server);
+  if (response === undefined || isOutage(response.status)) {
+    await response?.body?.cancel();
+    throw connectionErrors.create("connection.server_unreachable");
+  }
+  if (response.status === 401) {
+    await response.body?.cancel();
+    return await signInCheck(server, challengeOf(response));
+  }
+  let answer: unknown;
+  try {
+    answer = await readResponse(response, probeId);
+  } catch {
+    // Too large, or cut off: no answer to read.
+  }
+  // An older server turns the first request down with a 400, and only its
+  // handshake tells it from any other.
+  const info =
+    answer !== undefined || response.status === 400
+      ? await introduction(server)
+      : undefined;
+  if (answer === undefined && info === undefined) {
+    if (!mayWantKey(response.status)) {
+      throw connectionErrors.create("connection.server_not_mcp");
+    }
+    return { name: nameOf(server, []), signIn: "unknown" };
+  }
+  return { name: nameOf(server, [info?.title, info?.name]), signIn: "key" };
 };

@@ -397,6 +397,37 @@ describe("a connector made from a URL", slow, () => {
     ).toBe("active");
   });
 
+  it("is asked about before it is added by an admin, never a member, and through core's and connect's own checks of its address", async () => {
+    const connector = await linear();
+    const member = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    // Asked, but no MCP server answers at this path.
+    const check = admin.api.connections.checkServer(
+      `${linearCopyOrigin}/elsewhere`
+    );
+    expect({
+      member: await outcome(member.api.connections.checkServer(copyUrl)),
+      elsewhere: await outcome(check),
+      http: await outcome(
+        admin.api.connections.checkServer("http://mcp.linear-copy.example/mcp")
+      ),
+      address: await outcome(
+        admin.api.connections.checkServer("https://10.0.0.8/mcp")
+      ),
+    }).toStrictEqual({
+      member: "role.forbidden",
+      elsewhere: "connection.server_not_mcp",
+      http: "connection.invalid",
+      address: "connection.server_refused",
+    });
+    await expect(
+      admin.api.connections.checkServer(copyUrl)
+    ).rejects.toMatchObject({
+      code: "connection.connector_exists",
+      details: { connector, name: "Linear" },
+    });
+  });
+
   it("is named to an admin who adds its server again, so the page can open it", async () => {
     const connector = await linear();
     const admin = await signedInApi(idp, "admin");

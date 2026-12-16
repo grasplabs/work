@@ -1668,10 +1668,7 @@ describe("a built-in serving its vendor's MCP server with a client each company 
       generatedConnector(admin(), {
         name: "Own tracker",
         url: own.url,
-        auth: {
-          kind: "oauth",
-          client: { id: "own-client", secret: "own-secret" },
-        },
+        auth: { kind: "oauth", client: registered(own) },
       })
     );
     const { entries } = await exports.default.catalog();

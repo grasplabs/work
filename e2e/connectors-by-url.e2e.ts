@@ -38,8 +38,12 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
   const adding = adminPage.getByRole("dialog", {
     name: "Add a custom MCP",
   });
-  await adding.getByLabel("Name").fill("Linear");
   await adding.getByLabel("Server URL").fill(serverUrl);
+  await adding.getByRole("button", { name: "Continue" }).click();
+  // Named after its site, as it says no name of its own, until corrected.
+  const name = adding.getByLabel("Name");
+  await expect(name).toHaveValue("Linear copy");
+  await name.fill("Linear");
   await adding.getByRole("button", { name: "Add MCP" }).click();
   // Its own page, once connect learned how it signs in and registered there.
   await expect(adminPage).toHaveURL(

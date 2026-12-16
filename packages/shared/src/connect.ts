@@ -352,6 +352,49 @@ export const addConnectorSchema = z.strictObject({
 export type AddConnector = z.input<typeof addConnectorSchema>;
 
 /**
+ * The address of an MCP server on the public internet, as an admin enters
+ * it: what a connector made from it may hold (`addConnectorSchema`), and
+ * never plain HTTP, which only a server inside the company's network is
+ * reached by.
+ */
+export const publicServerUrlSchema = addConnectorSchema.shape.url.refine(
+  (value) => URL.parse(value)?.protocol === "https:"
+);
+
+/** An admin asking about a server before adding it (`ConnectApi.checkServer`). */
+export const checkServerSchema = z.strictObject({
+  person: connectionPersonSchema,
+  url: publicServerUrlSchema,
+});
+export type CheckServer = z.input<typeof checkServerSchema>;
+
+/**
+ * What a connector made from a server's URL needs from its admin, as the
+ * server answers now, and what to call it. Nothing is kept of it, and
+ * adding the server checks everything again.
+ */
+export interface ServerCheck {
+  /**
+   * What the server calls itself, or else its site's name: text of the
+   * server's, for the admin to correct, held to what a connector's title
+   * may be. `null` when neither gives one.
+   */
+  name: string | null;
+  /**
+   * How people sign in there:
+   * - `registers`: with their account, and it takes Grasp as it is (it
+   *   registers clients, or reads a client ID metadata document);
+   * - `client`: with their account, once an admin registered an app for
+   *   Grasp at the service and enters its client;
+   * - `key`: it says nothing of signing in, so with a key in a header;
+   * - `unsupported`: it signs people in, but not safely enough for Grasp,
+   *   so only a key in a header is left;
+   * - `unknown`: its answer doesn't say.
+   */
+  signIn: "registers" | "client" | "key" | "unsupported" | "unknown";
+}
+
+/**
  * A tool name a connector's server may list: MCP's own rule for names (1
  * to 128 of letters, digits, `_`, `-` and `.`).
  */
@@ -1225,6 +1268,14 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * offered, from then on. Admins only; audited.
    */
   addConnector: (request: AddConnector) => Promise<{ id: string }>;
+  /**
+   * Asks the MCP server at `url` what adding it needs (`ServerCheck`),
+   * through the same checks of the address as adding it: nothing is
+   * registered there or kept. Refused as adding it would be where the
+   * server is in the catalog already (`connection.connector_exists`).
+   * Admins only.
+   */
+  checkServer: (url: string) => Promise<ServerCheck>;
   /**
    * A connector's tools as its server lists them to its connections now,
    * with their classes, and the names an admin blocked
@@ -3037,6 +3088,11 @@ export interface ConnectApi
     connectionIds: readonly string[]
   ) => Promise<Record<string, string[]>>;
   /**
+   * What adding the MCP server at `url` needs, for an admin, as it answers
+   * now: its address checked as adding it checks it, and nothing kept.
+   */
+  checkServer: (request: CheckServer) => Promise<ServerCheck>;
+  /**
    * The connector serving the MCP server at `url` (`mcpServerKey`), if any:
    * a built-in of this release, else one made from a URL; `null` when none
    * serves it or `url` is not a valid HTTP/HTTPS URL.
@@ -3570,7 +3626,13 @@ export const connectionErrors = defineErrorFamily({
    * leads only to public internet addresses.
    */
   "connection.server_refused":
-    "This address can't be added. Use a public web address that starts with https://, not an IP address.",
+    "Grasp can't find this address on the public internet. Check it for typos, and use a web address that starts with https://, not an IP address. For a server inside your company's network, choose Private company network under Advanced options.",
+  /** A server at an address that may be added gave no answer, or an outage's. */
+  "connection.server_unreachable":
+    "The server at this address didn't answer. Check the address, or try again in a few minutes.",
+  /** Something answered at the address, but not an MCP server. */
+  "connection.server_not_mcp":
+    "There's no MCP server at this address. Look up the exact address in the service's documentation: it often ends in /mcp.",
   /**
    * Its sign-in doesn't follow MCP's authorization (protected-resource and
    * authorization-server metadata, PKCE with S256).

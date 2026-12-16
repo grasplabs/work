@@ -1,5 +1,9 @@
 // @vitest-environment happy-dom
-import { connectionErrors } from "@grasp-os/shared/connect";
+import {
+  connectionCallbackPath,
+  connectionErrors,
+} from "@grasp-os/shared/connect";
+import type { ServerCheck } from "@grasp-os/shared/connect";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -16,10 +20,11 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { AddConnector } from "./add-connector.tsx";
 
 // Adding a custom MCP against core's connections as the page reaches them
-// over RPC, faked: a server in the company network is sent as one, with a
-// key in a header, plain HTTP is refused for any other before it reaches
-// core, what few servers need is folded away until it is wanted, and a
-// server that is added already leads to the connector that holds it.
+// over RPC, faked: the server's address comes first, core says what adding
+// it needs, and the form asks for that alone; a server in the company
+// network is never asked and sent as one, with a key in a header; plain
+// HTTP is refused for any other before it reaches core; and a server that
+// is added already leads to the connector that holds it.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -85,19 +90,37 @@ const button = (text: string): HTMLButtonElement | undefined =>
     (each) => each.textContent?.trim() === text
   );
 
+/** What core answers: to the question, and to each add, in turn. */
+interface Core {
+  check?: ServerCheck | Error;
+  adds?: Error[];
+}
+
 /**
- * The dialog open, recording what adding sends to core, which refuses it
- * with `refusal`, and where the page is.
+ * The dialog open, recording what core is asked and sent to add, and where
+ * the page is. Once `adds` ran out, adding is refused, so the dialog stays
+ * open for the test to read.
  */
-const opened = async (
-  refusal: Error = new Error("Not now")
-): Promise<{ sent: unknown[]; at: () => string }> => {
+const opened = async ({
+  check = { name: "Granola", signIn: "registers" },
+  adds = [],
+}: Core = {}): Promise<{
+  asked: string[];
+  sent: unknown[];
+  at: () => string;
+}> => {
+  const asked: string[] = [];
   const sent: unknown[] = [];
   const connections = {
+    checkServer: async (url: string): Promise<ServerCheck> => {
+      asked.push(url);
+      return check instanceof Error
+        ? await Promise.reject(check)
+        : await Promise.resolve(check);
+    },
     addConnector: async (request: unknown): Promise<{ id: string }> => {
       sent.push(request);
-      // Refused, so the dialog stays open for the test to read.
-      return await Promise.reject(refusal);
+      return await Promise.reject(adds.shift() ?? new Error("Not now"));
     },
   };
   const core = {
@@ -126,6 +149,7 @@ const opened = async (
   await settled();
   await press(button("Add connector"));
   return {
+    asked,
     sent,
     at: () => decodeURIComponent(router.state.location.pathname),
   };
@@ -143,14 +167,20 @@ const field = (label: string): HTMLInputElement => {
   return found;
 };
 
-/** Types `text` into `input`, as a person would. */
-const type = async (input: HTMLInputElement, text: string): Promise<void> => {
+/** Puts `text` into `input`, as a person typing it would, or pasting it. */
+const type = async (
+  input: HTMLInputElement,
+  text: string,
+  inputType: "insertText" | "insertFromPaste" = "insertText"
+): Promise<void> => {
   await act(async () => {
     Reflect.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       "value"
     )?.set?.call(input, text);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(
+      new InputEvent("input", { bubbles: true, inputType, data: text })
+    );
     await Promise.resolve();
   });
   await settled();
@@ -169,9 +199,21 @@ const signInWith = async (option: string): Promise<void> => {
   );
 };
 
-/** Whether what Advanced options folds away shows. */
-const advancedOpen = (): boolean =>
-  button("Advanced options")?.getAttribute("aria-expanded") === "true";
+/** The fields the form shows, by their labels. */
+const labels = (): (string | undefined)[] =>
+  [...(dialog()?.querySelectorAll("label") ?? [])]
+    .filter((label) => label.closest("[hidden]") === null)
+    .map((label) => label.textContent?.trim());
+
+/** The titles and words of the notes the form shows. */
+const notes = (): (string | null)[] =>
+  [...(dialog()?.querySelectorAll('[data-slot="alert-title"]') ?? [])].map(
+    (title) => title.textContent
+  );
+
+const url = "https://mcp.granola.ai/mcp";
+const redirectUrl = new URL(connectionCallbackPath, window.location.origin)
+  .href;
 
 describe("adding a custom MCP", () => {
   afterEach(() => {
@@ -182,86 +224,209 @@ describe("adding a custom MCP", () => {
     document.body.innerHTML = "";
   });
 
-  it("asks for a name, a URL and a sign-in, the rest folded away until it is opened", async () => {
-    await opened();
-    const labels = [...(dialog()?.querySelectorAll("label") ?? [])]
-      .filter((label) => label.closest("[hidden]") === null)
-      .map((label) => label.textContent?.trim());
-
-    expect({
+  it("asks for the address alone, then shows the name it found for the admin to correct, with nothing more to enter where the server takes Grasp as it is", async () => {
+    const { asked, sent } = await opened();
+    const first = {
       title: dialog()?.querySelector("h2")?.textContent,
-      labels,
-      advanced: advancedOpen(),
-    }).toStrictEqual({
-      title: "Add a custom MCP",
-      labels: ["Name", "Server URL", "Sign-in"],
-      advanced: false,
-    });
+      labels: labels(),
+      add: button("Add MCP"),
+    };
+    await type(field("Server URL"), url);
+    const typed = asked.length;
+    await press(button("Continue"));
 
-    await press(button("Advanced options"));
-    expect(advancedOpen()).toBeTruthy();
-    expect(field("Client ID (optional)").closest("[hidden]")).toBeNull();
-  });
-
-  it("sends the header an API key goes in, and the client a vendor issued for OAuth", async () => {
-    const { sent } = await opened();
-    await type(field("Name"), "Granola");
-    await type(field("Server URL"), "https://mcp.granola.ai/mcp");
-    expect(dialog()?.textContent).toContain(
-      "People sign in with their own account at the service."
-    );
-    await press(button("Advanced options"));
-    await type(field("Client ID (optional)"), "grasp");
-    await type(field("Client secret (optional)"), "s3cret");
-    expect(dialog()?.textContent).toContain("Redirect URL");
-    await press(button("Add MCP"));
-
-    await signInWith("API key (HTTP header)");
-    expect(dialog()?.textContent).toContain(
-      "Send a static API key or Bearer token in an HTTP header."
-    );
-    expect(dialog()?.textContent).not.toContain("Client ID (optional)");
-    await type(field("Header name"), "X-API-Key");
-    await press(button("Add MCP"));
-
-    const server = { name: "Granola", url: "https://mcp.granola.ai/mcp" };
-    expect(sent).toStrictEqual([
-      {
-        ...server,
-        auth: { kind: "oauth", client: { id: "grasp", secret: "s3cret" } },
+    expect({ first, typed, asked, labels: labels(), sent }).toStrictEqual({
+      first: {
+        title: "Add a custom MCP",
+        labels: ["Server URL"],
+        add: undefined,
       },
-      { ...server, auth: { kind: "header", header: "X-API-Key" } },
+      typed: 0,
+      asked: [url],
+      labels: ["Server URL", "Name"],
+      sent: [],
+    });
+    expect(notes()).toStrictEqual(["This server is ready to add"]);
+    expect(field("Name").value).toBe("Granola");
+
+    await type(field("Name"), "Meeting notes");
+    await press(button("Add MCP"));
+    expect(sent).toStrictEqual([
+      { name: "Meeting notes", url, auth: { kind: "oauth" } },
     ]);
   });
 
-  it("opens Advanced options when the client ID there is what is missing: a secret without one, or a server that registers none", async () => {
-    const { sent } = await opened(
-      connectionErrors.create("connection.client_required")
-    );
-    await type(field("Name"), "Granola");
-    await type(field("Server URL"), "https://mcp.granola.ai/mcp");
-    await press(button("Add MCP"));
-    const asked = { advanced: advancedOpen(), sent: sent.length };
-
-    await type(field("Client secret (optional)"), "s3cret");
-    await press(button("Advanced options"));
-    const folded = advancedOpen();
-    await press(button("Add MCP"));
+  it("asks the server as soon as a whole address is pasted, adding nothing by itself, and forgets what it found with the address", async () => {
+    const { asked, sent } = await opened();
+    await type(field("Server URL"), "mcp.granola.ai", "insertFromPaste");
+    const half = { asked: asked.length, notes: notes() };
+    await type(field("Server URL"), url, "insertFromPaste");
+    const name = field("Name").value;
+    await type(field("Server URL"), "https://mcp.example.com/mcp");
 
     expect({
+      half,
       asked,
-      folded,
-      advanced: advancedOpen(),
-      sent: sent.length,
-      said: dialog()?.querySelector('[role="alert"]')?.textContent,
+      name,
+      labels: labels(),
+      sent,
     }).toStrictEqual({
-      asked: { advanced: true, sent: 1 },
-      folded: false,
-      advanced: true,
-      sent: 1,
-      said: "Enter a client ID of at most 512 characters. Its secret is at most 4,096.",
+      half: { asked: 0, notes: [] },
+      asked: [url],
+      name: "Granola",
+      labels: ["Server URL"],
+      sent: [],
     });
   });
+
+  it("leaves the name to the admin where none was found", async () => {
+    const { sent } = await opened({
+      check: { name: null, signIn: "registers" },
+    });
+    await type(field("Server URL"), url, "insertFromPaste");
+    await press(button("Add MCP"));
+    expect({ name: field("Name").value, sent, notes: notes() }).toStrictEqual({
+      name: "",
+      sent: [],
+      notes: [
+        "This server is ready to add",
+        "Give it a name of at most 80 characters.",
+      ],
+    });
+  });
+
+  it("shows the redirect URL before anything is entered where the service needs an app registered for Grasp, and sends the client it issued", async () => {
+    const { sent } = await opened({
+      check: { name: "Granola", signIn: "client" },
+    });
+    await type(field("Server URL"), url, "insertFromPaste");
+
+    expect({
+      notes: notes(),
+      labels: labels(),
+      copy:
+        dialog()?.querySelector('[aria-label="Copy the redirect URL"]') !==
+        null,
+    }).toStrictEqual({
+      notes: ["This service needs an app registered for Grasp"],
+      labels: [
+        "Server URL",
+        "Name",
+        "Redirect URL",
+        redirectUrl,
+        "Client ID",
+        "Client secret",
+      ],
+      copy: true,
+    });
+
+    await type(field("Client secret"), "s3cret");
+    await press(button("Add MCP"));
+    expect({ sent, said: notes().at(-1) }).toStrictEqual({
+      sent: [],
+      said: "Enter a client ID of at most 512 characters. Its secret is at most 4,096.",
+    });
+
+    await type(field("Client ID"), "grasp");
+    await press(button("Add MCP"));
+    expect(sent).toStrictEqual([
+      {
+        name: "Granola",
+        url,
+        auth: { kind: "oauth", client: { id: "grasp", secret: "s3cret" } },
+      },
+    ]);
+  });
+
+  it("says the service refused the client that was entered, until it is entered again", async () => {
+    await opened({
+      check: { name: "Granola", signIn: "client" },
+      adds: [connectionErrors.create("connection.client_refused")],
+    });
+    await type(field("Server URL"), url, "insertFromPaste");
+    await type(field("Client ID"), "grasp");
+    await press(button("Add MCP"));
+    expect(notes().at(-1)).toBe(
+      "The service didn't accept this client ID and secret. Check both at the service, then enter them again."
+    );
+    await type(field("Client ID"), "grasp-2");
+    expect(notes()).toStrictEqual([
+      "This service needs an app registered for Grasp",
+    ]);
+  });
+
+  it.each([
+    "connection.sign_in_unsupported",
+    "connection.client_required",
+  ] as const)(
+    "asks for a client after all when the server turns Grasp's registration down: %s",
+    async (code) => {
+      await opened({ adds: [connectionErrors.create(code)] });
+      await type(field("Server URL"), url, "insertFromPaste");
+      await press(button("Add MCP"));
+      expect({ notes: notes(), name: field("Name").value }).toStrictEqual({
+        notes: ["This service needs an app registered for Grasp"],
+        name: "Granola",
+      });
+      expect(field("Client ID").value).toBe("");
+    }
+  );
+
+  it.each([
+    { signIn: "key", note: "This server takes an API key" },
+    { signIn: "unsupported", note: "Grasp can't use this server's sign-in" },
+  ] as const)(
+    "asks for the header a key goes in: $signIn",
+    async ({ signIn, note }) => {
+      const { sent } = await opened({ check: { name: "Granola", signIn } });
+      await type(field("Server URL"), url, "insertFromPaste");
+      expect({ notes: notes(), labels: labels() }).toStrictEqual({
+        notes: [note],
+        labels: ["Server URL", "Name", "Header name"],
+      });
+      await type(field("Header name"), "X-API-Key");
+      await press(button("Add MCP"));
+      expect(sent).toStrictEqual([
+        { name: "Granola", url, auth: { kind: "header", header: "X-API-Key" } },
+      ]);
+    }
+  );
+
+  it("lets the admin choose how it signs in where the server doesn't say", async () => {
+    const { sent } = await opened({
+      check: { name: "Granola", signIn: "unknown" },
+    });
+    await type(field("Server URL"), url, "insertFromPaste");
+    expect(labels()).toStrictEqual(["Server URL", "Name", "Sign-in"]);
+    await press(button("Add MCP"));
+    await signInWith("API key (HTTP header)");
+    await type(field("Header name"), "X-API-Key");
+    await press(button("Add MCP"));
+    expect(sent).toStrictEqual([
+      { name: "Granola", url, auth: { kind: "oauth" } },
+      { name: "Granola", url, auth: { kind: "header", header: "X-API-Key" } },
+    ]);
+  });
+
+  it.each([
+    "connection.server_refused",
+    "connection.server_unreachable",
+    "connection.server_not_mcp",
+  ] as const)(
+    "says what is wrong with the address until it changes, asking for nothing more: %s",
+    async (code) => {
+      const refusal = connectionErrors.create(code);
+      await opened({ check: refusal });
+      await type(field("Server URL"), url);
+      await press(button("Continue"));
+      expect({ notes: notes(), labels: labels() }).toStrictEqual({
+        notes: [refusal.message],
+        labels: ["Server URL"],
+      });
+      await type(field("Server URL"), "https://mcp.example.com/mcp");
+      expect(notes()).toStrictEqual([]);
+    }
+  );
 
   it.each([
     {
@@ -278,19 +443,14 @@ describe("adding a custom MCP", () => {
     "leads to the connector that holds the server already: $open",
     async ({ name, said, open }) => {
       const connector = `mcp_${"0".repeat(32)}`;
-      const { at } = await opened(
-        connectionErrors.create("connection.connector_exists", {
+      const { at } = await opened({
+        check: connectionErrors.create("connection.connector_exists", {
           connector,
           ...(name !== undefined && { name }),
-        })
-      );
-      await type(field("Name"), "Notes");
-      await type(field("Server URL"), "https://mcp.granola.ai/mcp");
-      await press(button("Add MCP"));
-      expect(
-        dialog()?.querySelector('[role="alert"] [data-slot="alert-title"]')
-          ?.textContent
-      ).toBe(said);
+        }),
+      });
+      await type(field("Server URL"), url, "insertFromPaste");
+      expect(notes()).toStrictEqual([said]);
 
       await press(button(open));
       expect({ at: at(), dialog: dialog() }).toStrictEqual({
@@ -300,33 +460,60 @@ describe("adding a custom MCP", () => {
     }
   );
 
-  it("sends a server in the private company network as one, signing in with a key in a header", async () => {
-    const { sent } = await opened();
+  it("keeps saying the server is added already until its address changes", async () => {
+    await opened({
+      adds: [
+        connectionErrors.create("connection.connector_exists", {
+          connector: `mcp_${"0".repeat(32)}`,
+          name: "Notes",
+        }),
+      ],
+    });
+    await type(field("Server URL"), url, "insertFromPaste");
+    await press(button("Add MCP"));
+    await type(field("Name"), "Meeting notes");
+    const named = button("Open Notes") !== undefined;
+    await type(field("Server URL"), "https://mcp.example.com/mcp");
+
+    expect({ named, moved: button("Open Notes") }).toStrictEqual({
+      named: true,
+      moved: undefined,
+    });
+  });
+
+  it("sends a server in the private company network as one, signing in with a key in a header, and never asks it", async () => {
+    const { asked, sent } = await opened();
     await press(button("Advanced options"));
     await press(dialog()?.querySelector('[role="checkbox"]'));
-    expect(dialog()?.textContent).not.toContain("Sign-in");
     expect(dialog()?.textContent).toContain(
       "An IP address is safer than a name"
     );
 
+    await type(
+      field("Server URL"),
+      "http://10.0.0.8:8080/mcp",
+      "insertFromPaste"
+    );
     await type(field("Name"), "Ledger");
-    await type(field("Server URL"), "http://10.0.0.8:8080/mcp");
     await type(field("Header name"), "x-api-key");
     await press(button("Add MCP"));
-    expect(sent).toStrictEqual([
-      {
-        name: "Ledger",
-        url: "http://10.0.0.8:8080/mcp",
-        companyNetwork: true,
-        auth: { kind: "header", header: "x-api-key" },
-      },
-    ]);
+    expect({ asked, sent }).toStrictEqual({
+      asked: [],
+      sent: [
+        {
+          name: "Ledger",
+          url: "http://10.0.0.8:8080/mcp",
+          companyNetwork: true,
+          auth: { kind: "header", header: "x-api-key" },
+        },
+      ],
+    });
   });
 
   it("says a name holds a character that doesn't show, not that it is too long, sending nothing, until the name is typed again", async () => {
     const { sent } = await opened();
+    await type(field("Server URL"), url, "insertFromPaste");
     await type(field("Name"), "Lin\u200Bear");
-    await type(field("Server URL"), "https://mcp.example.com/mcp");
     await press(button("Add MCP"));
     expect(sent).toStrictEqual([]);
     expect(dialog()?.textContent).toContain(
@@ -337,12 +524,11 @@ describe("adding a custom MCP", () => {
     expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it("refuses plain HTTP for a server on the public internet, sending nothing, until the address or how it is reached changes", async () => {
-    const { sent } = await opened();
-    await type(field("Name"), "Ledger");
+  it("refuses plain HTTP for a server on the public internet, asking nothing, until the address or how it is reached changes", async () => {
+    const { asked, sent } = await opened();
     await type(field("Server URL"), "http://mcp.example.com/mcp");
-    await press(button("Add MCP"));
-    expect(sent).toStrictEqual([]);
+    await press(button("Continue"));
+    expect({ asked, sent }).toStrictEqual({ asked: [], sent: [] });
     expect(dialog()?.textContent).toContain(
       "The address is the server's own https:// URL"
     );
@@ -350,7 +536,7 @@ describe("adding a custom MCP", () => {
     await type(field("Server URL"), "http://mcp.example.com/v2/mcp");
     expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
 
-    await press(button("Add MCP"));
+    await press(button("Continue"));
     expect(dialog()?.textContent).toContain(
       "The address is the server's own https:// URL"
     );
@@ -358,24 +544,4 @@ describe("adding a custom MCP", () => {
     await press(dialog()?.querySelector('[role="checkbox"]'));
     expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
   });
-
-  it.each([
-    connectionErrors.create("connection.client_required"),
-    connectionErrors.create("connection.connector_exists", {
-      connector: `mcp_${"0".repeat(32)}`,
-    }),
-  ])(
-    "forgets core's refusal once the address changes: $code",
-    async (refusal) => {
-      const { sent } = await opened(refusal);
-      await type(field("Name"), "Ledger");
-      await type(field("Server URL"), "https://mcp.example.com/mcp");
-      await press(button("Add MCP"));
-      expect(sent).toHaveLength(1);
-      expect(dialog()?.querySelector('[role="alert"]')).not.toBeNull();
-
-      await type(field("Server URL"), "https://mcp.example.com/v2/mcp");
-      expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
-    }
-  );
 });

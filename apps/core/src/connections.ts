@@ -33,6 +33,7 @@ import {
   blockSuiteToolsSchema,
   connectionToolChoicesRequestSchema,
   connectorToolsRequestSchema,
+  publicServerUrlSchema,
   suiteToolsRequestSchema,
   releaseNameSchema,
   returnPathMaxLength,
@@ -52,6 +53,7 @@ import type {
   ConnectionsApi,
   ConnectionToolChoice,
   ConnectorToolView,
+  ServerCheck,
   ListedConnection,
   RevocationToDo,
   OfferedCatalog,
@@ -920,6 +922,23 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
         ? { client: auth.client }
         : {}),
     });
+  }
+
+  /**
+   * What adding the MCP server at `url` needs, asked by the signed-in
+   * person before they add it: connect checks the role again, then the
+   * address as adding it does, and keeps nothing.
+   */
+  async checkServer(url: unknown): Promise<ServerCheck> {
+    const person = await this.#person();
+    if (!isAdmin(person.role)) {
+      throw roleErrors.create("role.forbidden");
+    }
+    const parsed = publicServerUrlSchema.safeParse(url);
+    if (!parsed.success) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    return await this.#env.CONNECT.checkServer({ person, url: parsed.data });
   }
 
   /**
