@@ -56,6 +56,10 @@ const styles = stylex.create({
     paddingBlockEnd: space["4"],
     containerType: "inline-size",
   },
+  email: {
+    paddingBlockStart: space["2"],
+    gap: space["2"],
+  },
 });
 
 /** The IDs of a call's status and of why you can only cancel this request. */
@@ -286,7 +290,7 @@ const Call = ({
       open={open}
     >
       <div>
-        <CardShell folded={!open && call.failure === undefined}>
+        <CardShell draft>
           <CallHead
             call={call}
             editing={editing}
@@ -297,7 +301,12 @@ const Call = ({
           <Said call={call} onDismiss={onDismiss} pausedBy={pausedBy} />
           {opens ? (
             <CollapsibleContent>
-              <div {...stylex.props(styles.body)}>
+              <div
+                {...stylex.props(
+                  styles.body,
+                  call.draft?.kind === "email" && styles.email
+                )}
+              >
                 {call.state.is === "approved" ? (
                   <Text as="p" color="muted" size="sm">
                     <Trans>It runs once the rest is decided.</Trans>

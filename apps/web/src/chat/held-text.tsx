@@ -38,6 +38,7 @@ const styles = stylex.create({
     fontFamily: font.sans,
     color: colors.foreground,
   },
+  xs: { fontSize: font.textXs, lineHeight: font.textXsLine },
   sm: { fontSize: font.textSm, lineHeight: font.textSmLine },
   base: { fontSize: font.textBase, lineHeight: font.textBaseLine },
   // A phone zooms in on a field with smaller words than these.
@@ -46,7 +47,11 @@ const styles = stylex.create({
     boxSizing: "border-box",
     paddingInline: space["2"],
     paddingBlock: space["1"],
-    fontSize: { default: null, [media.pointerCoarse]: size.inputTextTouch },
+    fontSize: {
+      default: "inherit",
+      [media.pointerCoarse]: size.inputTextTouch,
+    },
+    lineHeight: "inherit",
   },
   grows: { visibility: "hidden", pointerEvents: "none" },
   field: {
@@ -107,7 +112,7 @@ export const HeldText = ({
   place: Place | undefined;
   editing: Editing;
   lines?: boolean;
-  size?: "sm" | "base";
+  size?: "xs" | "sm" | "base";
 }) => {
   const { change, now } = editing;
   const text = now(place, held);
@@ -115,15 +120,10 @@ export const HeldText = ({
     return <p {...stylex.props(styles.text, styles[textSize])}>{text}</p>;
   }
   return (
-    <div {...stylex.props(styles.place)}>
+    <div {...stylex.props(styles.place, styles[textSize])}>
       <div
         aria-hidden="true"
-        {...stylex.props(
-          styles.text,
-          styles[textSize],
-          styles.typed,
-          styles.grows
-        )}
+        {...stylex.props(styles.text, styles.typed, styles.grows)}
       >
         {/* A last line with nothing on it yet has its height too. */}
         {`${text}\u200B`}
@@ -138,7 +138,6 @@ export const HeldText = ({
         value={text}
         {...stylex.props(
           styles.text,
-          styles[textSize],
           styles.typed,
           styles.field,
           focusField.default

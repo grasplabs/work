@@ -1,4 +1,3 @@
-import { Badge } from "@grasp-os/ui/components/badge";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { CollapsibleTrigger } from "@grasp-os/ui/components/collapsible";
 import { ChevronDownIcon, Icon, ShieldAlertIcon } from "@grasp-os/ui/lib/icons";
@@ -9,7 +8,6 @@ import {
   font,
   media,
   size,
-  radius,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
@@ -24,6 +22,7 @@ import { ProviderMark } from "../connections/provider-mark.tsx";
 import { formatDraftEventTime, formatDue, formatList } from "../format.ts";
 import { BrandGitHub, BrandSlack, BrandTeams } from "../frame/brands.ts";
 import { useMinute } from "../use-minute.ts";
+import { DraftBadge } from "./approval-parts.tsx";
 import type { CardCall } from "./approval-parts.tsx";
 import { tellingOf } from "./held-summary.ts";
 import type { Editing } from "./held-text.tsx";
@@ -35,14 +34,14 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     boxSizing: "border-box",
-    minHeight: space["12"],
+    minHeight: size.controlLg,
+    borderStartStartRadius: `calc(${space["4"]} - ${size.hairline})`,
+    borderStartEndRadius: `calc(${space["4"]} - ${size.hairline})`,
     position: "relative",
     paddingInlineEnd: space["3"],
   },
   separated: {
     backgroundColor: colors.muted,
-    borderStartStartRadius: radius.xl,
-    borderStartEndRadius: radius.xl,
     borderBlockEndWidth: size.hairline,
     borderBlockEndStyle: "solid",
     borderBlockEndColor: colors.border,
@@ -55,13 +54,13 @@ const styles = stylex.create({
     flexGrow: 1,
     gap: space["2"],
     minWidth: 0,
-    minHeight: space["12"],
+    alignSelf: "stretch",
     margin: 0,
     paddingBlock: 0,
     paddingInlineStart: space["4"],
     paddingInlineEnd: space["2"],
     borderWidth: 0,
-    borderRadius: radius.xl,
+    borderRadius: space["4"],
     backgroundColor: "transparent",
     color: "inherit",
     fontFamily: font.sans,
@@ -289,7 +288,7 @@ export const DraftHead = ({
         <div {...stylex.props(styles.line)}>{line}</div>
       )}
       <span {...stylex.props(styles.end)}>
-        {end ?? <Badge>{t`Draft`}</Badge>}
+        {end ?? <DraftBadge>{t`Draft`}</DraftBadge>}
       </span>
     </div>
   );

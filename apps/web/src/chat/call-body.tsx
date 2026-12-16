@@ -100,6 +100,7 @@ const useEmailFacts = (
           held={draft.subject}
           name={subject}
           place={draft.places.subject}
+          size="xs"
         />
       ),
     },
@@ -112,7 +113,7 @@ const useRows = (call: CardCall, editing: Editing): Fact[] => {
   return (call.summary?.rows ?? []).map(({ key, label, value, place }) => {
     const name = label ?? t`What it sends`;
     return {
-      id: key,
+      id: call.draft?.kind === "email" ? `extra-${key}` : key,
       label: name,
       value:
         value.kind === "text" && place !== undefined ? (
@@ -122,6 +123,7 @@ const useRows = (call: CardCall, editing: Editing): Fact[] => {
             lines
             name={name}
             place={place}
+            size={call.draft?.kind === "email" ? "xs" : "sm"}
           />
         ) : (
           <RowValue value={value} />
@@ -144,8 +146,7 @@ const EmailBody = ({
   const rows = useRows(call, editing);
   return (
     <>
-      <Facts items={facts} />
-      {rows.length === 0 ? null : <Facts items={rows} />}
+      <Facts compact items={[...facts, ...rows]} />
       <div {...stylex.props(styles.letter)}>
         <HeldText
           editing={editing}
@@ -153,7 +154,7 @@ const EmailBody = ({
           lines
           name={t({ message: "Message", context: "an email's field" })}
           place={draft.places.body}
-          size="base"
+          size="sm"
         />
       </div>
     </>

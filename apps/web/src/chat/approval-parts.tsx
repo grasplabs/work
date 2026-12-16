@@ -1,10 +1,14 @@
 import type { InputWithheld } from "@grasp-os/shared/connect";
 import type { HeldEdits } from "@grasp-os/shared/held-edits";
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
-import { ChevronDownIcon, Icon, ShieldAlertIcon } from "@grasp-os/ui/lib/icons";
+import {
+  ChevronDownIcon,
+  HourglassIcon,
+  Icon,
+  ShieldAlertIcon,
+} from "@grasp-os/ui/lib/icons";
 import { focusRingText } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -12,6 +16,7 @@ import {
   font,
   media,
   radius,
+  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
@@ -54,25 +59,35 @@ const styles = stylex.create({
   // hyphen the page put in would read as the input's.
   value: { whiteSpace: "pre-wrap", overflowWrap: "anywhere", hyphens: "none" },
   items: { margin: 0, padding: 0, listStyleType: "none" },
-  // On narrow cards each label sits above its value.
+  // Narrow generic rows stack. Email keeps one label column across all fields.
   facts: {
     display: "grid",
-    gridTemplateColumns: {
-      default: "fit-content(40%) minmax(0, 1fr)",
-      "@container (width < 16rem)": "minmax(0, 1fr)",
-    },
     columnGap: space["4"],
     margin: 0,
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
   },
+  stack: {
+    gridTemplateColumns: {
+      default: "fit-content(40%) minmax(0, 1fr)",
+      "@container (width < 16rem)": "minmax(0, 1fr)",
+    },
+  },
+  compact: {
+    gridTemplateColumns: "fit-content(40%) minmax(0, 1fr)",
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    columnGap: space["3"],
+    rowGap: space["2"],
+    alignItems: "center",
+  },
+  inlineFact: { display: "contents" },
   fact: {
     display: { default: "contents", "@container (width < 16rem)": "grid" },
   },
   label: {
     margin: 0,
-    paddingBlock: space["1"],
     color: colors.mutedForeground,
     overflowWrap: "anywhere",
   },
@@ -82,9 +97,9 @@ const styles = stylex.create({
     gap: space["2"],
     margin: 0,
     minWidth: 0,
-    paddingBlock: space["1"],
     color: colors.foreground,
   },
+  spaced: { paddingBlock: space["1"] },
   factWords: { flexGrow: 1, minWidth: 0, overflowWrap: "anywhere" },
   quiet: { color: colors.mutedForeground },
   more: { marginInlineStart: space["1"] },
@@ -97,7 +112,26 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
     hyphens: "none",
   },
-  status: { display: "inline-flex", borderRadius: radius.full },
+  status: { display: "inline-flex", borderRadius: radius.sm },
+  badge: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
+    boxSizing: "border-box",
+    minHeight: size.badgeHeight,
+    paddingInline: size.badgePadding,
+    borderRadius: radius.sm,
+    borderWidth: size.hairline,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    backgroundColor: colors.control,
+    color: colors.mutedForeground,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+  },
+  success: { backgroundColor: colors.successSubtle, color: colors.success },
+  warning: { backgroundColor: colors.warningSubtle, color: colors.warning },
   chevron: {
     display: "inline-flex",
     verticalAlign: "middle",
@@ -381,12 +415,23 @@ export interface Fact {
 }
 
 /** Names, each with its value beside it, a description list a screen reader hears name by name. */
-export const Facts = ({ items }: { items: readonly Fact[] }) => (
-  <dl {...stylex.props(styles.facts)}>
+export const Facts = ({
+  items,
+  compact = false,
+}: {
+  items: readonly Fact[];
+  compact?: boolean;
+}) => (
+  <dl {...stylex.props(styles.facts, compact ? styles.compact : styles.stack)}>
     {items.map(({ id, label, value }) => (
-      <div key={id} {...stylex.props(styles.fact)}>
-        <dt {...stylex.props(styles.label)}>{label}</dt>
-        <dd {...stylex.props(styles.factValue)}>
+      <div
+        key={id}
+        {...stylex.props(compact ? styles.inlineFact : styles.fact)}
+      >
+        <dt {...stylex.props(styles.label, !compact && styles.spaced)}>
+          {label}
+        </dt>
+        <dd {...stylex.props(styles.factValue, !compact && styles.spaced)}>
           <div {...stylex.props(styles.factWords)}>{value}</div>
         </dd>
       </div>
@@ -480,17 +525,28 @@ const useStanding = ({ state: { is }, makes, draft }: CardCall): string => {
   return words[is];
 };
 
-/** The look of the pill that says how a call stands; quiet but for these. */
-const looks: Partial<Record<CallState["is"], "success" | "warning">> = {
-  approved: "success",
-  done: "success",
-  unknown: "warning",
-};
+// Damsko's Badge has round ends. Drafts use a compact rectangular status
+// with the same semantic colours and a hairline on the tinted header.
+export const DraftBadge = ({
+  state = "waiting",
+  children,
+}: {
+  state?: CallState["is"];
+  children: string;
+}) => (
+  <span
+    {...stylex.props(
+      styles.badge,
+      (state === "approved" || state === "done") && styles.success,
+      state === "unknown" && styles.warning
+    )}
+  >
+    {state === "running" ? <Icon icon={HourglassIcon} /> : null}
+    {children}
+  </span>
+);
 
-/**
- * How a decided call stands, in one pill, focusable (`id`) so focus can go
- * there once the button pressed goes (approval-card.tsx).
- */
+/** Focus moves to the result once the pressed button goes away. */
 export const Status = ({ call, id }: { call: CardCall; id: string }) => {
   const { t } = useLingui();
   const words = useStanding(call);
@@ -502,12 +558,7 @@ export const Status = ({ call, id }: { call: CardCall; id: string }) => {
       tabIndex={-1}
       {...stylex.props(styles.status, focusRingText)}
     >
-      <Badge
-        loading={call.state.is === "running"}
-        variant={looks[call.state.is] ?? "default"}
-      >
-        {words}
-      </Badge>
+      <DraftBadge state={call.state.is}>{words}</DraftBadge>
     </output>
   );
 };

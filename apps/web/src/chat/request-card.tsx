@@ -38,7 +38,7 @@ export const RequestCard = ({
 }) => {
   const [open, setOpen] = useState(warning);
   return (
-    <CardShell folded={!open} label={label}>
+    <CardShell draft label={label}>
       <Collapsible open={open} onOpenChange={setOpen}>
         <DraftHead
           open={open}

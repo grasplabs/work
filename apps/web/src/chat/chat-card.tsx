@@ -38,12 +38,12 @@ const styles = stylex.create({
     animationDuration: duration.ui,
     animationTimingFunction: duration.ease,
   },
-  raised: {
+  draft: {
     borderWidth: size.hairline,
     borderColor: colors.border,
-    boxShadow: shadow.md,
+    borderRadius: space["4"],
+    boxShadow: "none",
   },
-  folded: { borderRadius: radius.full },
   // Its parts one under another, each across its whole width.
   inside: {
     display: "grid",
@@ -97,23 +97,19 @@ const styles = stylex.create({
 
 /** The card's own frame, with nothing in it but `children`. */
 export const CardShell = ({
-  folded,
+  draft = false,
   label,
   children,
 }: {
   /** What it is to a screen reader, where its words don't make it a group by themselves. */
   label?: string;
-  folded?: boolean;
+  draft?: boolean;
   children: ReactNode;
 }) => (
   <div
     data-slot="chat-card"
     {...(label === undefined ? {} : { role: "group", "aria-label": label })}
-    {...stylex.props(
-      styles.card,
-      folded === true && styles.folded,
-      folded === false && styles.raised
-    )}
+    {...stylex.props(styles.card, draft && styles.draft)}
   >
     {children}
   </div>

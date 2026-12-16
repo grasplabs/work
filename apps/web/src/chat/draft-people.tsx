@@ -6,6 +6,7 @@ import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
 import { focusField, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
+  font,
   space,
   radius,
   media,
@@ -20,6 +21,9 @@ const styles = stylex.create({
   people: {
     display: "flex",
     flexWrap: "wrap",
+    alignItems: "center",
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
     listStyleType: "none",
     margin: 0,
     padding: 0,
@@ -31,16 +35,22 @@ const styles = stylex.create({
     alignItems: "center",
     minWidth: 0,
     gap: space["1"],
-    borderRadius: radius.full,
-    backgroundColor: colors.muted,
-    paddingInlineStart: space["1"],
+    boxSizing: "border-box",
+    minHeight: size.chip,
+    borderRadius: `calc(${size.chip} / 2)`,
+    borderWidth: size.hairline,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    paddingInlineStart: `calc(${space["1"]} - ${size.hairline})`,
     paddingInlineEnd: space["2"],
-    paddingBlock: `calc(${space["1"]} / 2)`,
     overflowWrap: "anywhere",
     hyphens: "none",
   },
 
-  editable: { paddingInlineEnd: space["1"] },
+  editable: { paddingInlineEnd: 0 },
+  initial: { width: size.badgeHeightSm, height: size.badgeHeightSm },
+  remove: { width: size.chip, minHeight: size.chip, height: size.chip },
   entry: { display: "flex", flex: "1 1 9rem", minWidth: 0 },
   input: {
     width: "100%",
@@ -55,8 +65,10 @@ const styles = stylex.create({
     backgroundColor: "transparent",
     borderWidth: 0,
     borderRadius: radius.md,
-    paddingInline: space["2"],
-    paddingBlock: space["1"],
+    boxSizing: "border-box",
+    minHeight: size.chip,
+    paddingInline: space["1"],
+    paddingBlock: 0,
     "::placeholder": { color: colors.mutedForeground },
   },
 });
@@ -137,7 +149,7 @@ export const People = ({
               editor !== undefined && styles.editable
             )}
           >
-            <Avatar decorative name={person} size="2xs">
+            <Avatar decorative name={person} size="2xs" style={styles.initial}>
               <AvatarFallback />
             </Avatar>
             <bdi>{person}</bdi>
@@ -147,6 +159,7 @@ export const People = ({
             {editor === undefined ? null : (
               <Button
                 size="icon-xs"
+                style={styles.remove}
                 variant="ghost"
                 aria-label={t`Remove ${person}`}
                 onClick={() => {
