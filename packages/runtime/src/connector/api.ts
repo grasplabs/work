@@ -1,14 +1,11 @@
+import { isRoutingHeader } from "@grasp-os/shared/request-headers";
+
 import { validateValue } from "../common/value-interpreter.ts";
 import type { AnySchema } from "../common/value-schema.ts";
 import type { Infer } from "../common/value-types.ts";
 import { requestHost } from "./hosts.ts";
 import type { Route } from "./manifest.ts";
-import {
-  egressHeader,
-  httpMethods,
-  isTooLarge,
-  pathMatches,
-} from "./protocol.ts";
+import { httpMethods, isTooLarge, pathMatches } from "./protocol.ts";
 import { providerFetch, segment } from "./provider.ts";
 import { isWriteMethod, ToolError } from "./server.ts";
 
@@ -141,32 +138,14 @@ export const routeOf = (
 const parameter = /\{(?<name>[A-Za-z_]\w*)\}/gu;
 
 /**
- * Headers a request can't add: the credential and the connection, which
- * are the egress's (it strips them, or answers with `grasp-egress`
- * itself); the body's own, which `contentType` and the body set; the
- * hops a proxy records; method overrides, which some vendors honour on a
- * POST, making it a method the route doesn't declare; and path rewrites,
- * which some servers and proxies honour, making it a path the route
- * doesn't declare.
+ * Headers a request can't add beside those that route it
+ * (`isRoutingHeader`, which the egress strips): the credential, which the
+ * egress adds; and the body's own, which `contentType` and the body set.
  */
 const refusedHeaders: ReadonlySet<string> = new Set([
   "authorization",
-  "proxy-authorization",
-  "cookie",
-  "host",
-  "connection",
   "content-length",
   "content-type",
-  "transfer-encoding",
-  "te",
-  "upgrade",
-  "forwarded",
-  "x-http-method-override",
-  "x-http-method",
-  "x-method-override",
-  "x-original-url",
-  "x-rewrite-url",
-  egressHeader,
 ]);
 
 /** A header name: RFC 9110 `token`, lowercase. */
@@ -191,7 +170,7 @@ const headersRefusal = (
     if (!headerName.test(name) || !headerValue.test(value)) {
       return "A header has a lowercase token for its name, and visible ASCII and spaces for its value";
     }
-    if (refusedHeaders.has(name) || name.startsWith("x-forwarded-")) {
+    if (refusedHeaders.has(name) || isRoutingHeader(name)) {
       return `A request can't set the ${name} header`;
     }
   }

@@ -1,4 +1,6 @@
 import { companyToolClassSchema } from "@grasp-os/shared/connect";
+import { toBase64 } from "@grasp-os/shared/encoding";
+import { isRoutingHeader } from "@grasp-os/shared/request-headers";
 import { z } from "zod";
 
 import { hostPattern, hostTemplateOf } from "./hosts.ts";
@@ -30,6 +32,9 @@ import { hostPattern, hostTemplateOf } from "./hosts.ts";
 //   of the connector's own hosts, as its calls do.
 // - An API key goes in the one header the record names, never in the URL,
 //   and never in a header that would carry it somewhere else.
+// - A fields sign-in's go only in the headers its record names, each the
+//   whole of one or inside base64, so none can end a header or start
+//   another, and never in a header a key can't go in.
 // - A login's fields go only in its one POST, each the whole of a value
 //   in its body, never spliced into text; the session it answers with goes
 //   in one header, or as its one cookie, as an API key does (the threat
@@ -750,31 +755,24 @@ const oauth2SignInSchema = z
     "A scope's aliases are other names of one of its scopes, each for that one only"
   );
 
-/**
- * Header names an API key can't go in: those the runtime or a proxy acts
- * on, or that would carry it somewhere else (a cookie jar, a forwarded
- * request), and the egress's own.
- */
-const refusedKeyHeaders: ReadonlySet<string> = new Set([
-  "cookie",
-  "host",
-  "connection",
+/** Headers that describe a request's body, which is the connector's. */
+const bodyHeaders: ReadonlySet<string> = new Set([
   "content-length",
   "content-type",
-  "forwarded",
-  "proxy-authorization",
-  "te",
-  "transfer-encoding",
-  "upgrade",
-  "grasp-egress",
 ]);
 
+/**
+ * A header a sign-in may put a value in. The egress strips the headers
+ * that route a request (`isRoutingHeader`) from what connector code sends
+ * and adds the sign-in's after: one of them here would be back on the
+ * request.
+ */
 export const keyHeaderSchema = z
   .string()
   .regex(/^[a-z][a-z0-9-]{0,63}$/u)
   .refine(
-    (name) => !refusedKeyHeaders.has(name) && !name.startsWith("x-forwarded"),
-    "Not a header an API key may go in"
+    (name) => !bodyHeaders.has(name) && !isRoutingHeader(name),
+    "Not a header a sign-in may set"
   );
 
 /** Text before a key or token in its header, such as `Bearer `. */
@@ -829,6 +827,13 @@ const bodyTextSchema = z
     "A field's whole placeholder ({name}), or text without braces"
   );
 
+/** The fields a sign-in asks for, by name. */
+const fieldNamesSchema = z
+  .array(fieldNameSchema)
+  .min(1)
+  .max(8)
+  .refine((names) => new Set(names).size === names.length, "A field twice");
+
 /** A cookie's name (RFC 6265 §4.1.1, a token of RFC 7230). */
 const cookieNameSchema = z.string().regex(/^[!#$%&'*+.^`|~\w-]{1,64}$/u);
 
@@ -844,11 +849,7 @@ const loginSignInSchema = z
   .strictObject({
     kind: z.literal("login"),
     name: appNameSchema,
-    fields: z
-      .array(fieldNameSchema)
-      .min(1)
-      .max(8)
-      .refine((names) => new Set(names).size === names.length, "A field twice"),
+    fields: fieldNamesSchema,
     /** The field that names the account, which is shown; every other is secret. */
     account: fieldNameSchema,
     request: z
@@ -899,6 +900,158 @@ const loginSignInSchema = z
     );
   }, "The login request sends each field, and nothing it doesn't declare");
 
+/** Each placeholder (`{name}`) in a text. */
+const placeholders = /\{(?<name>[^{}]*)\}/gu;
+
+/** The fields named by the placeholders in `template`. */
+const fieldsIn = (template: string): string[] =>
+  [...template.matchAll(placeholders)].map(({ groups }) => groups?.name ?? "");
+
+/**
+ * What one header of a fields sign-in holds: a field's one placeholder or
+ * a constant, never both; or text with fields in it, in base64
+ * (HTTP's Basic is `{user}:{password}` after `Basic `), where nothing a
+ * person gives can end the header or start another.
+ */
+const signInHeaderSchema = z.union([
+  z
+    .string()
+    .max(256)
+    .regex(
+      /^(?:\{[^{}]*\}|[!-z|~](?:[ -z|~]*[!-z|~])?)$/u,
+      "A field's whole placeholder ({name}), or printable ASCII without braces or a space at either end"
+    ),
+  z.strictObject({
+    prefix: keyPrefixSchema,
+    base64: z
+      .string()
+      .min(1)
+      .max(256)
+      .refine(
+        (value) => !/[{}]/u.test(value.replaceAll(placeholders, "")),
+        "A brace stands only around a field's name"
+      ),
+  }),
+]);
+type SignInHeader = z.output<typeof signInHeaderSchema>;
+
+/** The fields one header of a fields sign-in holds. */
+const headerFields = (header: SignInHeader): string[] =>
+  fieldsIn(typeof header === "string" ? header : header.base64);
+
+/** Most headers a fields sign-in may put on a request. */
+const maxSignInHeaders = 16;
+
+/**
+ * A sign-in with several fields the person gives (a key and its secret,
+ * say), which go on every request in the headers the record names, with
+ * any constant the vendor asks for beside them. `check` is the one GET
+ * connect makes to learn whether the vendor takes them: its answer holds
+ * text or a number at `holds` only for someone signed in. The account is
+ * the field that names it, so its connections are the company's alone.
+ */
+const fieldsSignInSchema = z
+  .strictObject({
+    kind: z.literal("fields"),
+    name: appNameSchema,
+    fields: fieldNamesSchema,
+    /** The field that names the account, which is shown; every other is secret. */
+    account: fieldNameSchema,
+    headers: z
+      .record(keyHeaderSchema, signInHeaderSchema)
+      .refine(
+        (headers) => Object.keys(headers).length <= maxSignInHeaders,
+        `At most ${maxSignInHeaders} headers`
+      ),
+    check: z.strictObject({
+      /** On a host template too, filled as the connection's calls are. */
+      url: accountLookupSchema.shape.url,
+      holds: pointerSchema,
+    }),
+  })
+  .refine(
+    ({ fields, account }) => fields.includes(account) && fields.length > 1,
+    "The account is one of the fields, and another is secret"
+  )
+  .refine(({ fields, headers }) => {
+    const used = Object.values(headers).flatMap(headerFields);
+    return (
+      used.every((name) => fields.includes(name)) &&
+      fields.every((name) => used.includes(name))
+    );
+  }, "The headers hold each field, and nothing the sign-in doesn't declare");
+
+/**
+ * Text that goes into a header, and names an account, as it was typed:
+ * visible ASCII with spaces only inside it. A header's value loses the
+ * spaces around it on its way, so one account could be typed as two; a
+ * line break can't be sent at all.
+ */
+const headerText = /^[!-~](?:[ -~]*[!-~])?$/u;
+
+/** Whether `fields` are the ones the sign-in asks for, each by name, and no other. */
+export const areItsFields = (
+  { fields: names }: { readonly fields: readonly string[] },
+  fields: Readonly<Record<string, string>>
+): boolean =>
+  Object.keys(fields).length === names.length &&
+  names.every((name) => Object.hasOwn(fields, name));
+
+/**
+ * Whether each of `fields` can go where a fields sign-in puts it: one that
+ * is a header as it is, and the one that names the account, only as text a
+ * header carries unchanged. One only ever sent in base64 may be any text.
+ */
+export const fieldsFit = (
+  { headers, account }: FieldsSignIn,
+  fields: Readonly<Record<string, string>>
+): boolean =>
+  [
+    account,
+    ...Object.values(headers).flatMap((header) =>
+      typeof header === "string" ? fieldsIn(header) : []
+    ),
+  ].every((name) => headerText.test(fields[name] ?? ""));
+
+/**
+ * The headers a fields sign-in's requests carry, each field's placeholder
+ * replaced by what the person gave, and every text among them an answer
+ * may not echo: each secret field, as given and as a header carries it,
+ * with its prefix and without.
+ */
+export const signInHeaders = (
+  { headers, account }: FieldsSignIn,
+  fields: Readonly<Record<string, string>>
+): { headers: Record<string, string>; secrets: string[] } => {
+  const filled = (template: string): string =>
+    template.replaceAll(
+      placeholders,
+      (_placeholder, name: string) => fields[name] ?? ""
+    );
+  const entries = Object.entries(headers).map(([name, header]) => ({
+    name,
+    prefix: typeof header === "string" ? "" : (header.prefix ?? ""),
+    value:
+      typeof header === "string"
+        ? filled(header)
+        : toBase64(new TextEncoder().encode(filled(header.base64))),
+    secret: headerFields(header).some((field) => field !== account),
+  }));
+  return {
+    headers: Object.fromEntries(
+      entries.map(({ name, prefix, value }) => [name, `${prefix}${value}`])
+    ),
+    secrets: [
+      ...entries.flatMap(({ prefix, value, secret }) =>
+        secret ? [`${prefix}${value}`, value] : []
+      ),
+      ...Object.entries(fields).flatMap(([name, value]) =>
+        name === account ? [] : [value]
+      ),
+    ],
+  };
+};
+
 /** The host an endpoint names, once it is one (`isEndpoint`). */
 export const endpointHost = (value: string): string | undefined =>
   urlOf(value)?.hostname;
@@ -908,7 +1061,9 @@ export const signInSchema = z.discriminatedUnion("kind", [
   oauth2SignInSchema,
   apiKeySignInSchema,
   loginSignInSchema,
+  fieldsSignInSchema,
 ]);
+export type FieldsSignIn = z.output<typeof fieldsSignInSchema>;
 export type LoginSignIn = z.output<typeof loginSignInSchema>;
 export type SignIn = z.output<typeof signInSchema>;
 export type SignInInput = z.input<typeof signInSchema>;

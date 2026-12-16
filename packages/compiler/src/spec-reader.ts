@@ -29,10 +29,12 @@ export default class SpecReader extends WorkerEntrypoint {
     size: number,
     read: ChunkRead,
     url: string,
-    options: GenerateOptions
+    { scheme, reach }: Pick<GenerateOptions, "scheme" | "reach">
   ): Promise<ConnectorToolsAnswer> {
     assertNoBindings(this.env, this.ctx.props, "The spec reader");
-    return await connectorToolsOf(size, read, url, options);
+    // These two alone: connectorMirror refuses a connector that says what
+    // its spec doesn't (`SpecReading`).
+    return await connectorToolsOf(size, read, url, { scheme, reach });
   }
 
   /**

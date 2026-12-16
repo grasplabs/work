@@ -127,11 +127,11 @@ const pagingProblem = (
   index: number,
   calls: number
 ): string | undefined => {
-  if (next !== null && typeof next !== "string") {
+  if (next !== null && typeof next !== "string" && typeof next !== "number") {
     return "it pages, and answers no next";
   }
   if (last && next !== null) {
-    return `paging never ends: after the vendor's last recorded page it answers next ${quoted(next)}`;
+    return `paging never ends: after the vendor's last recorded page it answers next ${quoted(String(next))}`;
   }
   if (cursors.has(next)) {
     return `paging never ends: its next ${quoted(String(next))} comes back`;
@@ -152,7 +152,7 @@ const endOf = (
   outcome: Outcome,
   index: number,
   cursors: ReadonlySet<unknown>
-): { problems: string[] } | { next: string } => {
+): { problems: string[] } | { next: string | number } => {
   const { cursor, error, calls } = fixture;
   const last = index === calls.length - 1;
   const recorded = calls[index];
@@ -195,7 +195,9 @@ const endOf = (
   if (!matches) {
     return mismatch;
   }
-  return typeof next === "string" ? { next } : { problems: [] };
+  return typeof next === "string" || typeof next === "number"
+    ? { next }
+    : { problems: [] };
 };
 
 /** The problems replaying one case finds. */

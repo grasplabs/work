@@ -10351,6 +10351,10 @@ msgstr "Grasp kan niet tonen wat hier gevraagd wordt, dus je kunt het alleen afw
 msgid "Grasp can't store keys safely right now, so the key wasn't saved. Contact Grasp support."
 msgstr "Grasp kan sleutels nu niet veilig bewaren, dus de sleutel is niet opgeslagen. Neem contact op met Grasp-support."
 
+#: src/error-words.ts
+msgid "Grasp can't use one of the values you entered. Check each for spaces before or after it, line breaks and accented letters."
+msgstr "Grasp kan een van de ingevulde waarden niet gebruiken. Controleer ze op spaties ervoor of erachter, regeleinden en letters met accenten."
+
 #: src/connections/connect-dialog.tsx
 msgid "Grasp can't use one of these addresses. Enter each as the line under its field says, without https:// or a path."
 msgstr "Grasp kan een van deze adressen niet gebruiken. Vul elk adres in zoals de regel onder het veld zegt, zonder https:// of een pad."
