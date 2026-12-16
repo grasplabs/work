@@ -6,10 +6,13 @@ import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
+import { Kbd } from "@grasp-os/ui/components/kbd";
 import {
   PromptInput,
   PromptInputActionAddAttachments,
@@ -18,7 +21,6 @@ import {
   PromptInputActionMenuTrigger,
   PromptInputBanner,
   PromptInputBody,
-  PromptInputButton,
   PromptInputFooter,
   PromptInputHeader,
   PromptInputMention,
@@ -31,20 +33,24 @@ import {
 } from "@grasp-os/ui/components/prompt-input";
 import type { PromptInputSpeechButtonProps } from "@grasp-os/ui/components/prompt-input";
 import { Spinner } from "@grasp-os/ui/components/spinner";
+import { Toggle } from "@grasp-os/ui/components/toggle";
 import {
+  ChevronDownIcon,
   fileMark,
   Icon,
   ListChecksIcon,
   MessageSquareIcon,
+  SparklesIcon,
   UsersIcon,
-  XIcon,
+  WrenchIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { colors, font } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { msg, select } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useShortcutHint } from "@ui-sdk/react/shortcuts";
 import { createTokenInputController } from "@ui-sdk/react/token-input";
 import type { TokenInputController } from "@ui-sdk/react/token-input";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -110,7 +116,35 @@ import { QuotedInBox } from "./quoted.tsx";
 // for an AI provider whose id is exactly one it has a mark for
 // (frame/brands.ts), else Damsko's first letter.
 
+// At the minimum width a translated mode name and a model name compete for the same space.
+// Keep the full accessible name, and show the maker's mark beside the menu chevron.
+const TIGHT_DOCK = "@container app-shell-panels (width < 23rem)";
+
 const styles = stylex.create({
+  narrowMark: { display: { default: "none", [TIGHT_DOCK]: "inline-flex" } },
+  narrowName: { display: { default: null, [TIGHT_DOCK]: "none" } },
+  modeHint: {
+    paddingInline: space["2"],
+    paddingBlock: space["1"],
+    fontSize: font.textXs,
+    color: colors.mutedForeground,
+  },
+  modeLabel: { fontSize: font.textXs },
+  chevron: { width: space["3"], height: space["3"] },
+  footerEnd: { flexBasis: 0, flexGrow: 1 },
+  modelChip: {
+    flexBasis: 0,
+    flexGrow: 1,
+    maxWidth: "max-content",
+    minWidth: 0,
+    marginInlineStart: "auto",
+  },
+  modelName: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  planIcon: { display: "inline-flex", color: colors.mint },
   // A thinking level: its name, and what it means on a quiet line under it.
   level: { display: "grid", gap: "1px" },
   levelWords: {
@@ -301,6 +335,8 @@ const ThinkingModel = ({
  * (`ThinkingModel`), one that doesn't is a plain choice.
  */
 const ModelPicker = ({
+  inFooter,
+  withMode,
   models,
   model,
   onModel,
@@ -308,6 +344,8 @@ const ModelPicker = ({
   effort,
   onEffort,
 }: {
+  inFooter: boolean;
+  withMode: boolean;
   models: readonly string[];
   model: string;
   onModel: (model: string) => void;
@@ -323,6 +361,7 @@ const ModelPicker = ({
   return (
     <DropdownMenu onOpenChange={setOpen} open={open}>
       <PromptInputMenuChip
+        style={inFooter ? styles.modelChip : undefined}
         aria-label={
           effort !== undefined && levelsOf(efforts, model).length > 0
             ? t`Model: ${name}, thinking ${select(effort, {
@@ -335,7 +374,19 @@ const ModelPicker = ({
             : t`Model: ${name}. Change model`
         }
       >
-        {name}
+        {withMode && (
+          <span {...stylex.props(styles.narrowMark)}>
+            <Icon icon={makerMark(makerOf(model)) ?? SparklesIcon} />
+          </span>
+        )}
+        <span
+          {...stylex.props(
+            inFooter && styles.modelName,
+            withMode && styles.narrowName
+          )}
+        >
+          {name}
+        </span>
       </PromptInputMenuChip>
       <DropdownMenuContent align="end" side="top">
         <DropdownMenuRadioGroup
@@ -460,33 +511,111 @@ export interface BoxPlan {
   onToggle: () => void;
 }
 
-/**
- * Plan in the box's row, after the + menu, in an App's chat: a tool that
- * stays on, pressed while on, with the × that turns it off. On, Grasp
- * only reads the App and writes a plan, changing nothing until it is
- * approved.
- */
-const PlanToggle = ({ plan }: { plan: BoxPlan }) => {
+/** A paste or shortcut is not for the box under an open layer. */
+const overPage =
+  ":is([role=dialog], [role=alertdialog], [role=menu], [role=listbox]):not([hidden], [inert])";
+
+/** Choose how Grasp works on the App, including while typing a question. */
+const ModeMenu = ({ plan, disabled }: { plan: BoxPlan; disabled: boolean }) => {
   const { t } = useLingui();
+  const [open, setOpen] = useState(false);
+  const { text: shortcut, ariaKeyshortcuts } = useShortcutHint("alt+p");
+  const build = t({ message: "Build", context: "change the app directly" });
+  const planLabel = t({
+    message: "Plan",
+    context: "what Grasp will build, before it builds it",
+  });
+  const mode = plan.on ? "plan" : "build";
+  const switchMode = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      event.code === "KeyP" &&
+      event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      !event.repeat &&
+      !event.isComposing &&
+      !event.defaultPrevented &&
+      (open || document.querySelector(overPage) === null)
+    ) {
+      event.preventDefault();
+      setOpen(false);
+      plan.onToggle();
+    }
+  });
+  useEffect(() => {
+    if (!disabled) {
+      document.addEventListener("keydown", switchMode);
+    }
+    return () => {
+      document.removeEventListener("keydown", switchMode);
+    };
+  }, [disabled]);
   return (
-    <PromptInputButton
-      onClick={() => {
-        plan.onToggle();
-      }}
-      pressed={plan.on}
-      tooltip={
-        plan.on
-          ? t`Turn Plan mode off`
-          : t`Plan first: Grasp reads the app and writes a plan, and changes nothing until you approve it`
-      }
-    >
-      <Icon icon={ListChecksIcon} />
-      {t({
-        message: "Plan",
-        context: "what Grasp will build, before it builds it",
-      })}
-      {plan.on ? <Icon icon={XIcon} /> : null}
-    </PromptInputButton>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild disabled={disabled}>
+        <Toggle
+          pressed={plan.on}
+          disabled={disabled}
+          aria-keyshortcuts={ariaKeyshortcuts}
+        >
+          {plan.on ? (
+            <span {...stylex.props(styles.planIcon)}>
+              <Icon icon={ListChecksIcon} />
+            </span>
+          ) : (
+            <Icon icon={WrenchIcon} />
+          )}
+          <span {...stylex.props(styles.modeLabel)}>
+            {plan.on ? planLabel : build}
+          </span>
+          <Icon icon={ChevronDownIcon} style={styles.chevron} />
+        </Toggle>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" side="top">
+        <DropdownMenuRadioGroup
+          value={mode}
+          onValueChange={(next) => {
+            if (!disabled && next !== mode) {
+              plan.onToggle();
+            }
+          }}
+        >
+          <DropdownMenuRadioItem
+            closeOnSelect
+            icon={WrenchIcon}
+            label={build}
+            value="build"
+          >
+            <span {...stylex.props(styles.level)}>
+              <span>{build}</span>
+              <span
+                {...stylex.props(styles.levelWords)}
+              >{t`Make changes directly`}</span>
+            </span>
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem
+            closeOnSelect
+            icon={ListChecksIcon}
+            label={planLabel}
+            value="plan"
+          >
+            <span {...stylex.props(styles.level)}>
+              <span>{planLabel}</span>
+              <span
+                {...stylex.props(styles.levelWords)}
+              >{t`Write a plan before changing the app`}</span>
+            </span>
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <div {...stylex.props(styles.modeHint)}>
+          <Trans>
+            Switch modes with <Kbd>{shortcut}</Kbd>
+          </Trans>
+        </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };
 
@@ -521,6 +650,7 @@ const BoxTools = ({
   attaches,
   onMention,
   plan,
+  modeDisabled,
   compact,
   typed,
   answerer,
@@ -537,6 +667,7 @@ const BoxTools = ({
   onMention: (() => void) | undefined;
   /** Plan mode, in an App's chat. */
   plan: BoxPlan | undefined;
+  modeDisabled: boolean;
   compact: boolean;
   /** Something is typed: in one row on a phone, what answers shows only then. */
   typed: boolean;
@@ -562,9 +693,18 @@ const BoxTools = ({
         {attaches || onMention !== undefined ? (
           <AddMenu attaches={attaches} onMention={onMention} />
         ) : null}
-        {plan === undefined ? null : <PlanToggle plan={plan} />}
+        {plan === undefined ? null : (
+          <ModeMenu plan={plan} disabled={modeDisabled} />
+        )}
       </PromptInputTools>
-      <PromptInputTools align="end">
+      <PromptInputTools
+        align="end"
+        style={
+          !compact && before === undefined && answerer !== null
+            ? styles.footerEnd
+            : undefined
+        }
+      >
         {before}
         {folded ? null : answerer}
         <Microphone speech={speech} unavailable={unavailable} />
@@ -602,7 +742,9 @@ export const showsThinking = (shown: ModelShown): boolean =>
   shown.onEffort !== undefined;
 
 /** The model to answer with, to pick. */
-const Answerer = ({
+const modelPicker = ({
+  inFooter,
+  plan,
   models,
   model,
   onModel,
@@ -610,6 +752,8 @@ const Answerer = ({
   effort,
   onEffort,
 }: {
+  inFooter: boolean;
+  plan: BoxPlan | undefined;
   models: readonly string[];
   model: string | undefined;
   onModel: ((model: string) => void) | undefined;
@@ -621,6 +765,8 @@ const Answerer = ({
   model !== undefined &&
   onModel !== undefined ? (
     <ModelPicker
+      inFooter={inFooter}
+      withMode={inFooter && plan !== undefined}
       effort={effort}
       efforts={efforts}
       model={model}
@@ -708,9 +854,6 @@ const overWords = ({
 /** What can be typed in, whose paste is its own. */
 const typedIn =
   "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]";
-/** What lies over the page while it is open: a paste then is not for the box under it. */
-const overPage =
-  ":is([role=dialog], [role=alertdialog], [role=menu], [role=listbox]):not([hidden], [inert])";
 
 const fileToken = ({ id, file }: PendingFile, description: string) => ({
   type: "attachment",
@@ -1256,26 +1399,24 @@ export const Composer = ({
     busy: busy || held,
     failed: failed !== undefined,
   });
-  const answerer = (
-    <Answerer
-      effort={effort}
-      efforts={efforts}
-      model={model}
-      models={models}
-      onEffort={onEffort}
-      onModel={onModel}
-    />
-  );
+  const answerer = modelPicker({
+    inFooter: !compact,
+    plan,
+    effort,
+    efforts,
+    model,
+    models,
+    onEffort,
+    onModel,
+  });
 
+  const layout = style === undefined ? {} : { style };
   // No AI provider to call yet: the box says so in its own place, and is
   // nothing else (no-provider-box.tsx).
   if (noProvider) {
     return (
       <>
-        <NoProviderBox
-          canConnect={canConnect}
-          {...(style === undefined ? {} : { style })}
-        />
+        <NoProviderBox canConnect={canConnect} {...layout} />
         {before}
       </>
     );
@@ -1310,7 +1451,7 @@ export const Composer = ({
         onMentions?.(mentionsOf(next));
       }}
       status={status.box}
-      {...(style === undefined ? {} : { style })}
+      {...layout}
       value={value}
     >
       {trayOver(subject, offer)}
@@ -1343,6 +1484,7 @@ export const Composer = ({
           typed={typed}
           onMention={mentionFrom(mentioning, controller, text)}
           plan={plan}
+          modeDisabled={!dictates || busy}
           attaches={onAttach !== undefined}
           compact={compact}
           speech={dictation.speech}

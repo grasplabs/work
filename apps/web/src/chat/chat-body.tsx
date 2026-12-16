@@ -616,10 +616,12 @@ const AppIdeas = ({
  */
 export const ChatFooter = ({
   chat,
+  docked,
   listening,
   inColumn = false,
 }: {
   chat: GlobalChat;
+  docked?: boolean;
   listening: boolean;
   inColumn?: boolean;
 }) => {
@@ -696,6 +698,7 @@ export const ChatFooter = ({
       ) : null}
       <AskOrCompose
         {...composer}
+        compact={docked !== true}
         onText={(text) => {
           setPicked(undefined);
           composer.onText(text);

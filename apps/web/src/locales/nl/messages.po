@@ -4918,6 +4918,11 @@ msgstr "Brussel"
 msgid "Budget for AI set"
 msgstr "Budget voor AI vastgesteld"
 
+#: src/chat/composer.tsx
+msgctxt "change the app directly"
+msgid "Build"
+msgstr "Bouwen"
+
 #: src/connections/connector-prompts.ts
 msgid "Build a short weekly summary of our key metrics"
 msgstr "Maak een kort wekelijks overzicht van onze belangrijkste cijfers"
@@ -13403,6 +13408,10 @@ msgstr "Nieuw geheim maken voor {name}?"
 msgid "Make admin"
 msgstr "Beheerder maken"
 
+#: src/chat/composer.tsx
+msgid "Make changes directly"
+msgstr "Wijzigingen direct aanbrengen"
+
 #: src/settings/event-sources.tsx
 msgid "Make it"
 msgstr "Maken"
@@ -16981,10 +16990,6 @@ msgstr "Abonnement"
 msgctxt "what Grasp will build, before it builds it"
 msgid "Plan"
 msgstr "Plan"
-
-#: src/chat/composer.tsx
-msgid "Plan first: Grasp reads the app and writes a plan, and changes nothing until you approve it"
-msgstr "Eerst plannen: Grasp leest de app, schrijft een plan en verandert niets tot je het goedkeurt"
 
 #: src/agents/agent-templates.ts
 msgid "Plan the day"
@@ -21524,6 +21529,10 @@ msgstr "Terug naar praten"
 msgid "Switch languages anytime."
 msgstr "Wissel wanneer je wilt van taal."
 
+#: src/chat/composer.tsx
+msgid "Switch modes with <0>{shortcut}</0>"
+msgstr "Wissel van modus met <0>{shortcut}</0>"
+
 #: src/pages/page-frame.tsx
 msgid "Switch now"
 msgstr "Nu wisselen"
@@ -25211,10 +25220,6 @@ msgstr "Toegang aanzetten"
 msgid "Turn on again"
 msgstr "Weer aanzetten"
 
-#: src/chat/composer.tsx
-msgid "Turn Plan mode off"
-msgstr "Planmodus uitzetten"
-
 #: src/frame/ui-words.tsx
 msgid "Turn sound off"
 msgstr "Geluid uitzetten"
@@ -27587,6 +27592,10 @@ msgstr "Schrijven"
 #: src/connections/connector-prompts.ts
 msgid "Write a one-page brief on our biggest customer from the documents we keep on them"
 msgstr "Schrijf een brief van één pagina over onze grootste klant op basis van de documenten die we over hen bewaren"
+
+#: src/chat/composer.tsx
+msgid "Write a plan before changing the app"
+msgstr "Eerst een plan maken, dan de app aanpassen"
 
 #: src/connections/connector-prompts.ts
 msgid "Write a short health report on our latest release: new errors, regressions and what to fix first"
