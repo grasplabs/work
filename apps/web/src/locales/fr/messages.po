@@ -10619,6 +10619,10 @@ msgstr "Grasp n’a pas pu vous déconnecter. Réessayez."
 msgid "Grasp couldn't tell how this server signs in"
 msgstr "Grasp n’a pas pu déterminer comment se connecter à ce serveur"
 
+#: src/error-words.ts
+msgid "Grasp couldn't use that input. Check your changes and try again."
+msgstr "Grasp n'a pas pu utiliser cette saisie. Vérifiez vos modifications et réessayez."
+
 #: src/interview/page.tsx
 msgid "Grasp deleted the recordings of your interview. Your transcript is kept until {until}, unless you delete your interview first."
 msgstr "Grasp a supprimé les enregistrements de votre entretien. Votre transcription est conservée jusqu’au {until}, sauf si vous supprimez votre entretien avant."
@@ -21990,6 +21994,10 @@ msgstr "Cela n’a peut-être pas fonctionné. Vérifiez dans l’app elle-même
 #: src/error-words.ts
 msgid "That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp."
 msgstr "Ce serveur n’accepte que les clients qui y sont enregistrés. Saisissez l’ID client que son fournisseur a délivré pour Grasp."
+
+#: src/error-words.ts
+msgid "That text is too long to send. Shorten it and try again."
+msgstr "Ce texte est trop long pour être envoyé. Raccourcissez-le et réessayez."
 
 #: src/onboarding/document-visitors.tsx
 msgid "That training deck helps too"

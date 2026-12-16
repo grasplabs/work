@@ -10619,6 +10619,10 @@ msgstr "Grasp kon je niet afmelden. Probeer het opnieuw."
 msgid "Grasp couldn't tell how this server signs in"
 msgstr "Grasp kon niet zien hoe je bij deze server inlogt"
 
+#: src/error-words.ts
+msgid "Grasp couldn't use that input. Check your changes and try again."
+msgstr "Grasp kon die invoer niet gebruiken. Controleer je wijzigingen en probeer het opnieuw."
+
 #: src/interview/page.tsx
 msgid "Grasp deleted the recordings of your interview. Your transcript is kept until {until}, unless you delete your interview first."
 msgstr "Grasp heeft de opnames van je interview verwijderd. Je transcript blijft bewaard tot {until}, tenzij je je interview eerder verwijdert."
@@ -21990,6 +21994,10 @@ msgstr "Dat is misschien niet gelukt. Kijk in de app zelf en doe het daar als he
 #: src/error-words.ts
 msgid "That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp."
 msgstr "Die server accepteert alleen clients die er geregistreerd zijn. Vul de client-ID in die de leverancier voor Grasp heeft uitgegeven."
+
+#: src/error-words.ts
+msgid "That text is too long to send. Shorten it and try again."
+msgstr "Die tekst is te lang om te verzenden. Kort hem in en probeer het opnieuw."
 
 #: src/onboarding/document-visitors.tsx
 msgid "That training deck helps too"

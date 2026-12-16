@@ -57,25 +57,26 @@ const styles = stylex.create({
     animationTimingFunction: "ease-in",
   },
   coming: { whiteSpace: "nowrap" },
-  // As a word of an answer comes: one after another, from a soft blur to sharp.
+  // As a word of an answer comes: one after another, from a soft blur to sharp,
+  // finishing within 300ms (max 100ms delay + 200ms duration.mark).
   word: {
     animationName: { default: comes, [media.reducedMotion]: "none" },
-    animationDuration: duration.open,
+    animationDuration: duration.mark,
     animationTimingFunction: "ease-out",
     animationFillMode: "backwards",
     animationDelay: {
-      default: "0.12s",
-      ":nth-child(2)": "0.18s",
-      ":nth-child(3)": "0.24s",
-      ":nth-child(n + 4)": "0.3s",
+      default: "0.02s",
+      ":nth-child(2)": "0.05s",
+      ":nth-child(3)": "0.08s",
+      ":nth-child(n + 4)": "0.1s",
     },
   },
-  first: { animationDelay: { default: "0s", ":nth-child(n + 2)": "0.06s" } },
+  first: { animationDelay: { default: "0s", ":nth-child(n + 2)": "0.04s" } },
   says: {
     minWidth: 0,
     overflowWrap: "anywhere",
     animationName: { default: comes, [media.reducedMotion]: "none" },
-    animationDuration: duration.open,
+    animationDuration: duration.mark,
     animationTimingFunction: "ease-out",
   },
 });
