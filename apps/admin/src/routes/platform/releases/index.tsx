@@ -194,7 +194,7 @@ const ReleasesPage = () => {
   const { releases, older, channelsOn, failures } = Route.useLoaderData();
   return (
     <PlatformPage
-      description={`CI publishes a release for most merges to main, and the admin imports it automatically to Edge. Promote releases to Beta and Stable from the Platform overview. All releases and their bundles are retained permanently.${failures.length === 0 ? "" : ` ${failures.length} ${plural(failures.length, "release", "releases")} failed to import.`}`}
+      description={`Most merges to main publish a release to Edge. Manage channels in Platform to promote a release to Beta or Stable. Releases and bundles are kept permanently.${failures.length === 0 ? "" : ` ${failures.length} ${plural(failures.length, "release", "releases")} failed to import.`}`}
       parents={[platformCrumb]}
       title="Releases"
     >

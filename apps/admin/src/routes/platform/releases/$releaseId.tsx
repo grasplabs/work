@@ -156,7 +156,7 @@ const ReleasePage = () => {
       action={
         <Button asChild>
           <RouterLink hash={channelsId} to="/platform">
-            Promote release
+            Manage channels
           </RouterLink>
         </Button>
       }

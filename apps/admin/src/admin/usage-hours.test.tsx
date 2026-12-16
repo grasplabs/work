@@ -233,6 +233,9 @@ describe("an organization's AI use and hours", () => {
 
     const { html } = await page(`${base}/ai-use`);
     const has = (text: string) => html.includes(text);
+    expect(html).toContain(
+      "Only organization requests count toward the monthly AI budget."
+    );
 
     expect({
       // What core counted isn't said to be worked out, only what came before it; and it says it is in euros.

@@ -29,7 +29,7 @@ import {
   ToggleGroupItem,
 } from "@grasp-os/ui/components/toggle-group";
 import { Icon, SearchIcon, XIcon } from "@grasp-os/ui/lib/icons";
-import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 
@@ -75,6 +75,7 @@ const SPLIT = "@media (width >= 40rem)";
 
 const styles = stylex.create({
   part: {
+    scrollMarginBlockStart: `calc(${size.appShellBar} + ${space["3"]})`,
     display: "flex",
     flexDirection: "column",
     gap: space["3"],
@@ -90,6 +91,8 @@ const styles = stylex.create({
     },
     alignItems: "center",
   },
+  compact: { display: { default: "block", [SPLIT]: "none" } },
+  wide: { display: { default: "none", [SPLIT]: "block" } },
   // How many are shown, and the way back to all of them.
   tally: {
     display: "flex",
@@ -493,7 +496,7 @@ export const Directory = ({
         id="home-organizations"
         size="sm"
         title="Organizations"
-        description="Activity counts finished runs by start date over 7 days. Monthly AI spend covers all Grasp keys. Only organization requests count toward the budget."
+        description="Finished runs cover 7 days by start date. AI spend covers all Grasp keys this month."
         variant="group"
       />
       <div {...stylex.props(styles.controls)}>
@@ -525,23 +528,40 @@ export const Directory = ({
           value={sort}
         />
       </div>
-      <ToggleGroup
-        aria-label="Show"
-        onValueChange={(value) => {
-          const [next] = value;
-          // Pressing the chosen filter again goes back to all of them.
-          change({ view: isView(next) ? next : "all" });
-        }}
-        size="sm"
-        value={[view]}
-      >
-        {offered.map((each) => (
-          <ToggleGroupItem key={each.view} value={each.view}>
-            {viewWords[each.view]}{" "}
-            <span {...stylex.props(styles.count)}>{each.count}</span>
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+      <div {...stylex.props(styles.compact)}>
+        <Choice
+          label="Filter organizations"
+          items={offered.map((each) => ({
+            value: each.view,
+            label: `${viewWords[each.view]} (${each.count})`,
+          }))}
+          onValueChange={(value) => {
+            if (isView(value)) {
+              change({ view: value });
+            }
+          }}
+          value={view}
+        />
+      </div>
+      <div {...stylex.props(styles.wide)}>
+        <ToggleGroup
+          aria-label="Show"
+          onValueChange={(value) => {
+            const [next] = value;
+            // Pressing the chosen filter again goes back to all of them.
+            change({ view: isView(next) ? next : "all" });
+          }}
+          size="sm"
+          value={[view]}
+        >
+          {offered.map((each) => (
+            <ToggleGroupItem key={each.view} value={each.view}>
+              {viewWords[each.view]}{" "}
+              <span {...stylex.props(styles.count)}>{each.count}</span>
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </div>
       <div {...stylex.props(styles.tally)}>
         <output aria-live="polite" {...stylex.props(styles.quiet)}>
           {narrowed

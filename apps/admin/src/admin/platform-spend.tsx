@@ -1,10 +1,10 @@
 /**
- * What Grasp's own AI features cost on its keys, read only: on an
+ * What organizations and Grasp features cost on Grasp’s AI keys, read only: on an
  * organization's AI use, its own this month and last, by feature and by
  * model; on Platform, every active organization's summed, with those
  * that cost the most (src/admin/platform-spend-sums.ts). What each call
  * used, recorded after it, at list prices, in US dollars, read from each
- * core now. Nothing caps these features: this is where staff watch them.
+ * core now. Only organization requests count toward the monthly limit.
  */
 
 import { aiProviderIdSchema, aiProviders } from "@grasp-os/shared/ai-providers";
@@ -276,7 +276,7 @@ export const OrganizationPlatformSpend = ({
 }) => (
   <Part aria-labelledby="own-features">
     <SectionHeader
-      description="Estimated spend in US dollars at list prices for Grasp-hosted AI features (such as transcription and speech) billed to Grasp's keys. Read live from the organization's core with no spend cap."
+      description="USD at list prices on Grasp’s keys, including transcription and speech. Only organization requests count toward the monthly AI budget."
       id="own-features"
       size="sm"
       title="Platform AI spend"
@@ -347,9 +347,7 @@ const PlatformFigures = ({ all }: { all: PlatformSpend }) => {
       />
       <Stat
         change={
-          limited === 0
-            ? "No organizations have a limit"
-            : `of ${limited} with a limit`
+          limited === 0 ? "No limits reported" : `of ${limited} with a limit`
         }
         label="Near AI limit"
         value={String(near)}
@@ -481,7 +479,7 @@ export const PlatformSpendPart = ({
   spend: Promise<PlatformSpend | null>;
 }) => (
   <PagePart
-    description="Combined spend on Grasp's AI keys across active organizations, in US dollars at list prices by calendar month (UTC). Read live from each core with no spend cap."
+    description="USD at list prices on Grasp’s keys across active organizations, by calendar month (UTC). Only organization requests count toward each monthly AI budget."
     id="own-ai"
     title="Platform AI spend"
   >

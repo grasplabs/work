@@ -1149,6 +1149,9 @@ describe("Home's priorities and directory", () => {
           ?.querySelectorAll("button") ?? []),
       ].map((button) => button.textContent);
     const offered = filters();
+    await choose(container, "Filter organizations", "Live (2)");
+    expect(tableNames(container)).toStrictEqual(["Busy Co", "Live Co"]);
+    await choose(container, "Filter organizations", "All (4)");
     await press(buttonOf(container, "Live 2"));
     const liveOnly = {
       names: tableNames(container),
@@ -1182,6 +1185,36 @@ describe("Home's priorities and directory", () => {
       byRuns: ["Busy Co", "Live Co", "Talking Co", "Down Co"],
       byFailed: ["Live Co", "Busy Co", "Talking Co", "Down Co"],
     });
+  });
+
+  it("keeps the chart and failure ranking on one UTC window as cached summaries roll over", async () => {
+    const acme = row("acme");
+    const prior = row("prior");
+    const open = { stage: "open", open: true, openedAt: daysAgo(40) } as const;
+    const yesterday = used({ failed: 80 });
+    yesterday.runs = yesterday.runs.map((run, at) => ({
+      ...run,
+      day: daysAgo(30 - at).slice(0, 10),
+    }));
+    const { container } = await openAdmin("/", {
+      fetchClientGrid: [acme, prior],
+      fetchClientSummaries: [
+        summaryWith(acme, open, { activity: used({ done: 9, failed: 1 }) }),
+        summaryWith(prior, open, { activity: yesterday }),
+      ],
+      fetchPlatformSpend: null,
+    });
+    const part = container.querySelector('[aria-labelledby="home-runs"]');
+    expect(part?.textContent).toContain("9 completed, 1 failed");
+    expect(part?.textContent).toContain("1 of 2 organizations reporting");
+    expect(
+      part?.querySelectorAll('[aria-label="Most failed runs"] a')
+    ).toHaveLength(1);
+    expect(
+      part
+        ?.querySelector('[aria-label="Most failed runs"] a')
+        ?.getAttribute("href")
+    ).toBe("/organizations/acme#runs");
   });
 
   it("does not mistake missing outcomes for no workflow starts", async () => {

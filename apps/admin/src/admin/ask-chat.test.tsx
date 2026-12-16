@@ -152,6 +152,9 @@ describe("Ask Grasp", () => {
     });
     await until(() => questions().length > 0);
 
+    expect(questions()).toContain(
+      "Which organizations have the highest estimated AI costs in euros this month?"
+    );
     expect(page.main()).toContain(
       "Grasp has admin data for 1 of 2 organizations. Missing data from Globex."
     );

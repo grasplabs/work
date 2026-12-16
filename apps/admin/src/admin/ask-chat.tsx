@@ -168,7 +168,7 @@ const startersFor = (name: string | undefined): string[] => [
   "Which organizations need our attention today?",
   "Which organizations reached their onboarding target and need approval to go live?",
   "Which teams spend the most time on recurring work?",
-  "Which organizations use more AI than their contract covers?",
+  "Which organizations have the highest estimated AI costs in euros this month?",
 ];
 
 const placeholder = "Ask about an organization or compare several";

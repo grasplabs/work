@@ -238,7 +238,11 @@ const Figures = ({
         {...(risky > 0 ? { variant: "destructive" as const } : {})}
       />
       <Stat
-        change={partial ? `Partial count · ${needing.length} affected` : scope}
+        change={
+          partial
+            ? `Partial count · ${organizationCount(needing.length)} affected`
+            : scope
+        }
         label="Open items"
         value={String(needs)}
         {...(needs > 0 ? { variant: "warning" as const } : {})}
@@ -471,17 +475,26 @@ const Failing = ({ rows, days }: { rows: readonly Row[]; days: number }) => {
   );
 };
 
+const lastRunDay = (row: Row) => row.summary?.activity?.runs.at(-1)?.day;
+
 const Runs = ({ rows }: { rows: readonly Row[] }) => {
   const {
     filters: { period },
     change,
   } = useListFilters("home");
   const days = period;
-  const data = runsByDay(rows, days);
-  const sharing = rows.filter(
-    ({ summary }) =>
-      summary?.activity !== null && summary?.activity !== undefined
-  ).length;
+  // Summaries are cached for a minute and may straddle UTC midnight.
+  // Compare only organizations reporting through the same day.
+  let through = "";
+  for (const row of rows) {
+    const end = lastRunDay(row);
+    if (end !== undefined && end > through) {
+      through = end;
+    }
+  }
+  const current = rows.filter((row) => lastRunDay(row) === through);
+  const sharing = current.length;
+  const data = runsByDay(current, days);
   const done = data.reduce((sum, day) => sum + day.done, 0);
   const failed = data.reduce((sum, day) => sum + day.failed, 0);
   return (
@@ -513,7 +526,7 @@ const Runs = ({ rows }: { rows: readonly Row[] }) => {
       {done + failed === 0 ? null : (
         <div {...stylex.props(styles.pair)}>
           <RunCharts data={data} />
-          <Failing days={days} rows={rows} />
+          <Failing days={days} rows={current} />
         </div>
       )}
     </section>

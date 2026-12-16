@@ -391,6 +391,9 @@ describe("Platform's overview at a glance", () => {
       fetchPlatformSpend: spend,
     });
     await until(() => figureOf(container, "Near AI limit") !== "");
+    expect(main()).toContain(
+      "Only organization requests count toward each monthly AI budget."
+    );
     // Before its third day a month's pace says too little, so it isn't said.
     const paced = now.getUTCDate() > 3;
 
