@@ -98,6 +98,38 @@ const inPhases = (...listed: boolean[]): boolean[] =>
   listed.flatMap((each) => [each, each]);
 
 describe("what a skill needs", setUpTime, () => {
+  it("lists and reads the platform chat skills in a personal chat, without exposing Home-only skills", async () => {
+    const author = await signedInApi(idp, "user");
+    const chatNames = ["chat-research", "chat-meeting", "chat-messages"];
+    for (const name of chatNames) {
+      const skill = releaseSkills.find((candidate) => candidate.name === name);
+      if (skill === undefined) {
+        throw new Error(`Missing shipped skill: ${name}`);
+      }
+      // Save as personal skills so the chat exercises the same scope and read
+      // boundary as a shipped Grasp skill without relying on fixture installs.
+      await author.api.skills.save(skill.text);
+    }
+    const agent = agentOf(author.userId);
+    const listed = await skillsFor(env, agent, "person", holdsNothing);
+    const names = listed.map(({ name }) => name);
+    const reads = await Promise.all(
+      chatNames.map(async (name) => {
+        const skill = listed.find((candidate) => candidate.name === name);
+        if (skill === undefined) return false;
+        const result = await readSkillFor(env, agent, "person", holdsNothing, {
+          skill,
+        });
+        return result.name === name;
+      })
+    );
+    expect({
+      listed: chatNames.every((name) => names.includes(name)),
+      homeOnly: names.some((name) => name.startsWith("home-")),
+      reads,
+    }).toStrictEqual({ listed: true, homeOnly: false, reads: [true, true, true] });
+  });
+
   it("refuses a skill whose declaration of what it needs isn't the format's, when it is saved", async () => {
     const author = await signedInApi(idp, "user");
     const name = `send-it-${unique()}`;

@@ -1,6 +1,9 @@
 import homeAttio from "../skills/home-attio/SKILL.md";
 import homeDraft from "../skills/home-draft/SKILL.md";
 import homeTriage from "../skills/home-triage/SKILL.md";
+import chatResearch from "../skills/chat-research/SKILL.md";
+import chatMeeting from "../skills/chat-meeting/SKILL.md";
+import chatMessages from "../skills/chat-messages/SKILL.md";
 import notionKnowledgeCapture from "../skills/notion-knowledge-capture/SKILL.md";
 import notionMeetingIntelligence from "../skills/notion-meeting-intelligence/SKILL.md";
 import notionResearchDocumentation from "../skills/notion-research-documentation/SKILL.md";
@@ -25,6 +28,9 @@ const skills: readonly ShippedSkill[] = [
   { name: "home-attio", text: homeAttio },
   { name: "home-draft", text: homeDraft },
   { name: "home-triage", text: homeTriage },
+  { name: "chat-research", text: chatResearch },
+  { name: "chat-meeting", text: chatMeeting },
+  { name: "chat-messages", text: chatMessages },
   { name: "notion-knowledge-capture", text: notionKnowledgeCapture },
   { name: "notion-meeting-intelligence", text: notionMeetingIntelligence },
   { name: "notion-research-documentation", text: notionResearchDocumentation },
