@@ -5986,10 +5986,6 @@ msgstr "Leeren Sie Ihren Entwurf, um ein Beispiel zu verwenden."
 msgid "Cleared"
 msgstr "Geleert"
 
-#: src/connections/app/stephen-perch.tsx
-msgid "Click me to try {command} in chat."
-msgstr "Klick mich an, um {command} im Chat auszuprobieren."
-
 #: src/frame/ui-words.tsx
 msgid "Click or drop a picture."
 msgstr "Klicken oder ein Bild hierher ziehen."
@@ -11159,6 +11155,10 @@ msgstr "Hallo {name}, schön, dass du da bist. Ich bin Stephen, ein KI-Interview
 #: src/interview/guide.tsx
 msgid "Hey, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at {at}, together with you."
 msgstr "Hallo, schön, dass du da bist. Ich bin Stephen, ein KI-Interviewer, der für Grasp arbeitet. Ich bin hier, um mir gemeinsam mit dir anzuschauen, wie die Arbeit bei {at} läuft."
+
+#: src/connections/app/stephen-perch.tsx
+msgid "Hey! Want to try {command}? Click me."
+msgstr "Hey! Willst du {command} testen? Klick mich an."
 
 #: src/onboarding/setup-steps.tsx
 msgid "Hi {admin}, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"

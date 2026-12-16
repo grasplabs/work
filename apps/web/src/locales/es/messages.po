@@ -5986,10 +5986,6 @@ msgstr "Borra tu borrador para usar un ejemplo."
 msgid "Cleared"
 msgstr "Borrado"
 
-#: src/connections/app/stephen-perch.tsx
-msgid "Click me to try {command} in chat."
-msgstr "Haz clic en mí para probar {command} en el chat."
-
 #: src/frame/ui-words.tsx
 msgid "Click or drop a picture."
 msgstr "Haz clic o suelta una imagen."
@@ -11159,6 +11155,10 @@ msgstr "Hola {name}, qué bien tenerte por aquí. Soy Stephen, un entrevistador 
 #: src/interview/guide.tsx
 msgid "Hey, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at {at}, together with you."
 msgstr "Hola, qué bien tenerte por aquí. Soy Stephen, un entrevistador de IA que trabaja para Grasp. Estoy aquí para ver contigo cómo se trabaja en {at}."
+
+#: src/connections/app/stephen-perch.tsx
+msgid "Hey! Want to try {command}? Click me."
+msgstr "¡Hola! ¿Quieres probar {command}? Haz clic en mí."
 
 #: src/onboarding/setup-steps.tsx
 msgid "Hi {admin}, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"

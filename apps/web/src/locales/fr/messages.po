@@ -5986,10 +5986,6 @@ msgstr "Effacez votre brouillon pour utiliser un exemple."
 msgid "Cleared"
 msgstr "Effacé"
 
-#: src/connections/app/stephen-perch.tsx
-msgid "Click me to try {command} in chat."
-msgstr "Cliquez sur moi pour essayer {command} dans le chat."
-
 #: src/frame/ui-words.tsx
 msgid "Click or drop a picture."
 msgstr "Cliquez ou déposez une image."
@@ -11159,6 +11155,10 @@ msgstr "Bonjour {name}, ravi de vous retrouver. Je suis Stephen, un intervieweur
 #: src/interview/guide.tsx
 msgid "Hey, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at {at}, together with you."
 msgstr "Bonjour, ravi de vous retrouver. Je suis Stephen, un intervieweur IA qui travaille pour Grasp. Je suis là pour regarder avec vous comment le travail se fait chez {at}."
+
+#: src/connections/app/stephen-perch.tsx
+msgid "Hey! Want to try {command}? Click me."
+msgstr "Bonjour ! On essaie {command} ? Cliquez sur moi."
 
 #: src/onboarding/setup-steps.tsx
 msgid "Hi {admin}, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"

@@ -397,7 +397,7 @@ describe("a connected app's page", () => {
       body: "Next stepsRead the file-report notes.",
     });
     expect(dialog?.textContent).toContain(
-      "Click me to try /hubspot-file-report in chat."
+      "Hey! Want to try /hubspot-file-report? Click me."
     );
     await press(dialog?.querySelector('[data-slot="dialog-footer"] button'));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -435,8 +435,8 @@ describe("a connected app's page", () => {
         await press(
           [...(dialog?.querySelectorAll("button") ?? [])].find(
             (button) =>
-              wordsOf(button) ===
-              "Click me to try /hubspot-file-report in chat."
+              button.getAttribute("aria-label") ===
+              "Hey! Want to try /hubspot-file-report? Click me."
           )
         );
         expect({
