@@ -1411,7 +1411,7 @@ const AnswerAfter = ({
  * only once no round being written has thought, as that one isn't timed
  * until it is saved.
  */
-const thoughtSecondsOf = (
+const thoughtMsOf = (
   replies: readonly Answer[],
   partial: ChatPartial | null
 ): number | undefined => {
@@ -1425,7 +1425,7 @@ const thoughtSecondsOf = (
   // At least a second, once it was timed.
   return ms === undefined || !timed
     ? undefined
-    : Math.max(1, Math.round(ms / 1000));
+    : ms;
 };
 
 /** How an answer ended, when it did not simply finish: cut off, or with no provider to call. */
@@ -1561,6 +1561,7 @@ interface WorkingOn {
   work: readonly AnswerWork[];
   line: string;
   working: { words: string; says: boolean } | undefined;
+  durationMs: number | undefined;
 }
 
 /**
@@ -1605,10 +1606,16 @@ const useWorkOf = (): ((
         ? []
         : [{ kind: "asked" as const, words: askedWords(asked) }]),
     ]);
+    const firstId = replies[0]?.id;
+    const durationMs =
+      (firstId === undefined ? undefined : context.worked.get(firstId)) ??
+      thoughtMsOf(replies, partial);
     const time = workedTime(
       replies,
       context,
-      thoughtSecondsOf(replies, partial)
+      durationMs === undefined
+        ? undefined
+        : Math.max(1, Math.round(durationMs / 1000))
     );
     const step = stepAtWork(work);
     // Grasp works with nothing else to show for it: it thinks, checks,
@@ -1624,6 +1631,7 @@ const useWorkOf = (): ((
     const words = step ?? context.workingLabel;
     return {
       work,
+      durationMs,
       line:
         time === undefined
           ? t({ message: "Thought", context: "the model thought first" })
@@ -1789,7 +1797,12 @@ const AnswerRow = ({
   const { onContinue } = context;
   const thinking = status === "thinking";
   const written = words.length > 0;
-  const { work, line, working } = workOf(turn, context, stepsByReply, thinking);
+  const { work, line, working, durationMs } = workOf(
+    turn,
+    context,
+    stepsByReply,
+    thinking
+  );
   return (
     <Message aria-label="Grasp" status={status}>
       <MessageContent>
@@ -1799,6 +1812,7 @@ const AnswerRow = ({
           <AnswerSteps
             late={written && turn.live}
             line={line}
+            durationMs={durationMs}
             sourceNames={context.sourceNames}
             work={work}
             working={written ? undefined : working}

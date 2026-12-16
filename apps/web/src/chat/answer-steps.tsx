@@ -12,7 +12,6 @@ import {
   FilePenIcon,
   HourglassIcon,
   Icon,
-  LightbulbIcon,
   MessageCircleIcon,
   SearchIcon,
   StickyNoteIcon,
@@ -160,8 +159,10 @@ const styles = stylex.create({
     listStyleType: "none",
     color: colors.mutedForeground,
     fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    borderInlineStart: `1px solid ${colors.borderSubtle}`,
+    paddingInlineStart: space["3"],
   },
   // The room above them and, before the answer's words, under them.
   opened: { paddingBlock: space["1"] },
@@ -174,11 +175,11 @@ const styles = stylex.create({
   },
   // Its mark, level with the first line of its words.
   mark: {
-    [iconVars.size]: size.iconSm,
+    [iconVars.size]: `calc(${size.iconSm} - ${space["1"]})`,
     [iconVars.stroke]: size.iconStroke,
     display: "inline-flex",
     alignItems: "center",
-    height: font.textSmLine,
+    height: font.textXsLine,
     color: colors.subtleForeground,
   },
   atWork: { color: colors.foreground },
@@ -288,8 +289,8 @@ const styles = stylex.create({
       ":hover": { default: null, [media.hover]: colors.foreground },
     },
     fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
     textAlign: "start",
     cursor: "pointer",
     transitionProperty: "color",
@@ -326,8 +327,8 @@ const styles = stylex.create({
   waiting: { color: colors.warning },
   // What the model thought, part after part, no larger than the steps.
   thoughts: {
-    "--damsko-message-text": font.textSm,
-    "--damsko-message-text-line": font.textSmLine,
+    "--damsko-message-text": font.textXs,
+    "--damsko-message-text-line": font.textXsLine,
     display: "grid",
     rowGap: space["3"],
     minWidth: 0,
@@ -337,8 +338,9 @@ const styles = stylex.create({
   thoughtTitle: {
     margin: 0,
     color: colors.bodyForeground,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: "500",
   },
 });
 
@@ -665,12 +667,7 @@ const Thoughts = ({
   </div>
 );
 
-/**
- * What an answer did, a line for each step in order, then what it thought
- * behind one line; what it thought alone where it did nothing else. What
- * it asked is in the chat itself: a line here only where there is nothing
- * else to show.
- */
+/** What an answer thought, did, and asked, in the order each happened. */
 const WorkLines = ({
   work,
   sourceNames,
@@ -678,45 +675,27 @@ const WorkLines = ({
   work: readonly AnswerWork[];
   sourceNames: ReadonlyMap<string, SourceName>;
 }) => {
-  const { t } = useLingui();
-  const steps = work.flatMap((each) =>
-    each.kind === "step" ? [each.step] : []
-  );
-  const thoughts = work.filter((each) => each.kind === "thought");
-  const asked = work.filter((each) => each.kind === "asked");
-  // Read while it did nothing else yet: they stay open as its first step comes.
-  // oxlint-disable-next-line react/hook-use-state -- as they were first drawn, never set again
-  const [bare] = useState(steps.length === 0);
-  if (steps.length === 0 && thoughts.length > 0) {
-    return (
-      <div {...stylex.props(styles.opened)}>
-        <Thoughts thoughts={thoughts} />
-      </div>
-    );
-  }
   return (
     <ul {...stylex.props(styles.lines, styles.opened)}>
-      {steps.map((step) => (
-        <StepLine key={step.id} sourceNames={sourceNames} step={step} />
-      ))}
-      {thoughts.length === 0 ? null : (
-        <Line
-          icon={LightbulbIcon}
-          open={bare}
-          words={t({
-            message: "Thoughts",
-            comment:
-              "The last line of what Grasp did for an answer: it opens to what the model thought, in its own words.",
-          })}
-        >
-          <Thoughts thoughts={thoughts} />
-        </Line>
+      {work.map((each, at) =>
+        each.kind === "step" ? (
+          <StepLine
+            key={each.step.id}
+            sourceNames={sourceNames}
+            step={each.step}
+          />
+        ) : each.kind === "thought" ? (
+          <li key={`thought:${at}`} {...stylex.props(styles.thought)}>
+            <Thoughts thoughts={[each]} />
+          </li>
+        ) : (
+          <Line
+            key={`asked:${at}`}
+            icon={MessageCircleIcon}
+            words={each.words}
+          />
+        )
       )}
-      {steps.length > 0
-        ? null
-        : asked.map(({ words }, at) => (
-            <Line icon={MessageCircleIcon} key={at} words={words} />
-          ))}
     </ul>
   );
 };
@@ -745,12 +724,14 @@ export const workWaits = (work: readonly AnswerWork[]): boolean =>
 export const AnswerSteps = ({
   work,
   line,
+  durationMs,
   working,
   sourceNames,
   late,
 }: {
   work: readonly AnswerWork[];
   line: string;
+  durationMs: number | undefined;
   /** What Grasp does now, while it works; `says`: more than that it works. */
   working: { words: string; says: boolean } | undefined;
   /** The connections' names, by ID, which name where a step read from. */
@@ -765,6 +746,17 @@ export const AnswerSteps = ({
   // Opened once: the lines are drawn from then on, so they close as they opened.
   const [opened, setOpened] = useState(false);
   const said = workWaits(work) ? t`Waiting for you` : line;
+  const hasStepOrAsked = work.some(
+    (each) => each.kind === "step" || each.kind === "asked"
+  );
+  if (
+    working === undefined &&
+    !hasStepOrAsked &&
+    durationMs !== undefined &&
+    durationMs < 5000
+  ) {
+    return null;
+  }
   // Seen at work: what it says once it is done comes into focus in its place.
   const [worked, setWorked] = useState(working !== undefined);
   if (working !== undefined && !worked) {
