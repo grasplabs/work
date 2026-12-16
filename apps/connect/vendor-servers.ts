@@ -1085,7 +1085,8 @@ export const vendorServers: readonly VendorServer[] = [
   },
   {
     // Snyk's default US region; its other regions have servers of their own.
-    // Snyk turns on Evo for the company first.
+    // Snyk turns on Evo for the company first. No call costs: its plans page
+    // charges Evo per contributor, machine or assessment.
     name: "snyk-evo",
     title: "Evo by Snyk",
     catalog: { group: "Developer tools", categories: ["Security"] },

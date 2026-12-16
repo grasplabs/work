@@ -13434,7 +13434,7 @@ msgstr "Accounts und Verkaufschancen nachschlagen und aktualisieren"
 
 #: src/connections/descriptions.ts
 msgid "Look up API collections, requests, and environments"
-msgstr "API-Sammlungen, Anfragen und Umgebungen nachschlagen"
+msgstr "API-Collections, Requests und Umgebungen nachschlagen"
 
 #: src/connections/descriptions.ts
 msgid "Look up calls, voicemail, and faxes, and send texts"
@@ -19007,7 +19007,7 @@ msgstr "Zugriff prüfen"
 
 #: src/connections/descriptions.ts
 msgid "Review AI assets, policies, and security issues"
-msgstr "KI-Bestand, Richtlinien und Sicherheitsprobleme prüfen"
+msgstr "KI-Assets, Richtlinien und Sicherheitsprobleme prüfen"
 
 #: src/connections/find-server.tsx
 msgid "Review and add"

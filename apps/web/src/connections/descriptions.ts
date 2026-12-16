@@ -62,12 +62,12 @@ export const ownDescriptions: Readonly<
       msg`Look up meetings, notes, and call insights`,
       "Look up meetings, notes, and call insights"
     ),
-    // Lookups spend records of the company's Blitz plan, its searches too,
-    // which the tool rules class as plain reads: said where it is picked.
     axiom: tagline(
       msg`Query logs, traces, and metrics`,
       "Query logs, traces, and metrics"
     ),
+    // Lookups spend records of the company's Blitz plan, its searches too,
+    // which the tool rules class as plain reads: said where it is picked.
     blitz: tagline(
       msg`Look up companies and contacts, billed per record`,
       "Look up companies and contacts, billed per record"
