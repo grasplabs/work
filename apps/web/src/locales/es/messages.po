@@ -3646,6 +3646,14 @@ msgstr "Un archivo subido"
 msgid "An upload into the Brain failed"
 msgstr "Una subida al Brain falló"
 
+#: src/connections/descriptions.ts
+msgid "Analyze recurring revenue, retention, and customers"
+msgstr "Analiza ingresos recurrentes, retención y clientes"
+
+#: src/connections/descriptions.ts
+msgid "Analyze spending, suppliers, and card transactions"
+msgstr "Analiza gastos, proveedores y operaciones con tarjeta"
+
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
 msgstr "y {more} más"
@@ -13493,6 +13501,10 @@ msgid "Look up companies and contacts, billed per record"
 msgstr "Consulta empresas y contactos, con cargo por registro"
 
 #: src/connections/descriptions.ts
+msgid "Look up contracts, bills, and journal entries"
+msgstr "Consulta contratos, facturas de proveedores y asientos contables"
+
+#: src/connections/descriptions.ts
 msgid "Look up goals, reviews, feedback, and absences"
 msgstr "Consulta objetivos, evaluaciones, comentarios y ausencias"
 
@@ -13511,6 +13523,10 @@ msgstr "Consulta reuniones, notas y análisis de llamadas"
 #: src/connections/descriptions.ts
 msgid "Look up text and email campaign results"
 msgstr "Consulta los resultados de campañas de SMS y correo"
+
+#: src/connections/descriptions.ts
+msgid "Look up the books and record expenses"
+msgstr "Consulta la contabilidad y registra gastos"
 
 #: src/connections/descriptions.ts
 msgid "Look up training, processes, and who completed them"
@@ -13726,6 +13742,10 @@ msgstr "Gestiona eventos, tareas pendientes y notas de reuniones"
 #: src/connections/descriptions.ts
 msgid "Manage contacts, deals, and pipelines"
 msgstr "Gestiona contactos, negocios y pipelines"
+
+#: src/connections/descriptions.ts
+msgid "Manage contacts, estimates, stock, and projects"
+msgstr "Gestiona contactos, presupuestos, stock y proyectos"
 
 #: src/connections/descriptions.ts
 msgid "Manage deals and pipelines from Gmail"
@@ -17924,6 +17944,10 @@ msgstr "Leyó entidades del Cerebro"
 msgid "Read everyone's calls of unknown outcome"
 msgstr "Leyó las llamadas de resultado desconocido de todos"
 
+#: src/connections/descriptions.ts
+msgid "Read financial statements and categorize transactions"
+msgstr "Lee estados financieros y clasifica transacciones"
+
 #: src/activity/audit-event.tsx
 msgid "Read from"
 msgstr "Leído de"
@@ -17953,6 +17977,10 @@ msgstr "Leído de una conexión compartida, versión {version}"
 #: src/activity/audit-words.ts
 msgid "Read how knowledge is used"
 msgstr "Leyó cómo se usa el conocimiento"
+
+#: src/connections/descriptions.ts
+msgid "Read ledgers, bank transactions, and tax returns"
+msgstr "Consulta libros contables, movimientos bancarios y declaraciones de impuestos"
 
 #: src/connections/descriptions.ts
 msgid "Read meeting summaries, highlights, and analytics"
@@ -19886,6 +19914,10 @@ msgstr "La búsqueda no incluye tus mensajes más recientes. Elimina los chats q
 #: src/activity/audit-log.tsx
 msgid "Search events by person or ID"
 msgstr "Buscar eventos por persona o ID"
+
+#: src/connections/descriptions.ts
+msgid "Search expenses and reports, and summarize spending"
+msgstr "Busca gastos e informes y resume el gasto"
 
 #: ../research/client/enroll.tsx
 msgid "Search fictional people"
@@ -25610,6 +25642,10 @@ msgstr "Seguir las ofertas abiertas"
 #: src/connections/descriptions.ts
 msgid "Track product feedback, ideas, and changelogs"
 msgstr "Sigue comentarios del producto, ideas y registros de cambios"
+
+#: src/connections/descriptions.ts
+msgid "Track recurring revenue, trials, and churn"
+msgstr "Sigue ingresos recurrentes, periodos de prueba y bajas de clientes"
 
 #: src/connections/descriptions.ts
 msgid "Track stories, epics, and docs"
