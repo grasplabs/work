@@ -369,6 +369,72 @@ describe("a tool held to the vendor's spec", () => {
     ]);
   });
 
+  it("is refused a list whose next isn't of the type that asks for its next page", async () => {
+    const listing = {
+      responses: {
+        "200": {
+          description: "ok",
+          content: { "application/json": { schema: { type: "object" } } },
+        },
+      },
+    };
+    const paged = (schema: unknown) => ({
+      get: {
+        parameters: [{ name: "sheet", in: "query", schema }],
+        ...listing,
+      },
+    });
+    const sheets = await readSpec(
+      JSON.stringify({
+        openapi: "3.1.0",
+        info: { title: "Sheets", version: "1" },
+        servers: [{ url: "https://api.example.test/api/v2" }],
+        paths: {
+          "/numbered": paged({ type: "integer" }),
+          "/texted": paged({ type: "string" }),
+        },
+      }),
+      "https://developers.example.test/sheets.json",
+      { list: { items: "entries", page: "sheet" } }
+    );
+    const nexts = {
+      whole: v.number().integer().nullable(),
+      fraction: v.number().nullable(),
+      text: v.string().nullable(),
+    };
+    const found = ["numbered", "texted"].flatMap((family) =>
+      Object.entries(nexts).map(([name, next]) => [
+        `${family} ${name}`,
+        checkMirror(
+          [
+            {
+              name: `${family}.list`,
+              routes: [`GET /${family}`],
+              args: {},
+              returns: v.object({ items: v.array(v.json()), next }).descriptor,
+              input: noInput,
+              ruled: unruled,
+            },
+          ],
+          sheets
+        ).map(({ message }) => message),
+      ])
+    );
+    const shapeless = "A list answers page(item): { items, next }.";
+    expect(Object.fromEntries(found)).toStrictEqual({
+      "numbered whole": [],
+      "numbered fraction": [shapeless],
+      "numbered text": [
+        "Its next page is asked for with a number: it answers countedPage(item), whose next is one.",
+      ],
+      "texted whole": [
+        "Its next page isn't asked for with a number: it answers page(item), whose next is text.",
+      ],
+      "texted fraction": [shapeless],
+      "texted text": [],
+    });
+  });
+
   it("is refused a name or a path parameter that doesn't follow from its route", () => {
     expect(
       messages([

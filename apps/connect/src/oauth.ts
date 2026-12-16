@@ -2020,6 +2020,13 @@ export const connectWithKey = async (
       connectionId
     );
   };
+  // The HR platform's connection reads the whole company, and a client's
+  // connector's lookup proves no person's account: the organization's,
+  // never a person's own, refused before what was typed is looked at.
+  if (provider.sharedOnly === true && scope !== "shared") {
+    await refuse("connection.invalid");
+    throw connectionErrors.create("connection.invalid");
+  }
   if (!givesWhatItAsks(provider, key, fields)) {
     await refuse("connection.invalid");
     throw connectionErrors.create("connection.invalid");
@@ -2029,13 +2036,6 @@ export const connectWithKey = async (
   if (provider.kind === "fields" && !provider.fits(fields ?? {})) {
     await refuse("connection.field_invalid");
     throw connectionErrors.create("connection.field_invalid");
-  }
-  // The HR platform's connection reads the whole company, and a client's
-  // connector's lookup proves no person's account: the organization's,
-  // never a person's own, refused before anything is sent.
-  if (provider.sharedOnly === true && scope !== "shared") {
-    await refuse("connection.invalid");
-    throw connectionErrors.create("connection.invalid");
   }
   const templates = provider.hostTemplates ?? [];
   const hosts = await hostsGiven(templates, given, refuse);

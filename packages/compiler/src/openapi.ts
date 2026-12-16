@@ -739,6 +739,18 @@ const isOpen = (answer: ValueDescriptor): boolean =>
   (answer.kind === "record" && !answer.nullable && isOpen(answer.value));
 
 /**
+ * Whether an argument can be a page's number: a number, or text of no
+ * format. A choice, a yes or no, or a date has no page after it.
+ */
+const takesCount = (argument: ValueDescriptor): boolean =>
+  argument.kind === "number" ||
+  (argument.kind === "string" &&
+    !argument.email &&
+    argument.date === undefined &&
+    argument.datetime === undefined &&
+    argument.url === undefined);
+
+/**
  * The page in an answer the spec doesn't say is one, where the connector
  * says how the API answers its lists: the answer as the list's handler
  * reads it, its items as typed, or free-form where the answer is.
@@ -761,12 +773,10 @@ const listedIn = (
   if (typed === undefined || held?.kind !== "array") {
     return undefined;
   }
-  // Only text or a number counts: a page that is a choice or a yes or no
-  // has none after it.
-  const counts = parameters.some(
+  const counter = parameters.some(
     ({ name, in: where }) => where === "query" && name === page
   )
-    ? fields[page ?? ""]?.descriptor.kind
+    ? fields[page ?? ""]?.descriptor
     : undefined;
   return {
     answer: typed,
@@ -775,8 +785,9 @@ const listedIn = (
       items: [items],
       next: undefined,
       ...(page !== undefined &&
-        (counts === "string" || counts === "number") && {
-          counted: { name: page, number: counts === "number" },
+        counter !== undefined &&
+        takesCount(counter) && {
+          counted: { name: page, number: counter.kind === "number" },
         }),
     },
   };

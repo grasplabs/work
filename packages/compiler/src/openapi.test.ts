@@ -582,6 +582,9 @@ describe("a spec as tools", () => {
       flag: { type: "boolean" },
       choice: { type: "string", enum: ["first", "last"] },
       several: { type: "array", items: { type: "integer" } },
+      day: { type: "string", format: "date" },
+      moment: { type: "string", format: "date-time" },
+      address: { type: "string", format: "email" },
     };
     const { source, spec } = await generateConnector(
       specText(
@@ -614,6 +617,9 @@ describe("a spec as tools", () => {
       ["/flag", undefined, nextAs(false), false],
       ["/choice", undefined, nextAs(false), false],
       ["/several", undefined, nextAs(false), false],
+      ["/day", undefined, nextAs(false), false],
+      ["/moment", undefined, nextAs(false), false],
+      ["/address", undefined, nextAs(false), false],
     ]);
     expect(source).toContain(
       'import { countedPage, page, tool, v } from "@grasp-os/sdk/connector";'

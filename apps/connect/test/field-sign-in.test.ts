@@ -510,10 +510,19 @@ describe("a sign-in with fields sent in headers", () => {
         })
       ),
       await outcome(connect({ person: someone(), scope: "personal" })),
+      // Whose it may be comes first, whatever was typed.
+      await outcome(
+        connect({
+          person: someone(),
+          scope: "personal",
+          fields: { ...given, branch: " 7" },
+        })
+      ),
       await outcome(connect({ person: someone() })),
     ];
     expect({ ends, sent: internet.sent }).toStrictEqual({
       ends: [
+        "connection.invalid",
         "connection.invalid",
         "connection.invalid",
         "connection.invalid",
