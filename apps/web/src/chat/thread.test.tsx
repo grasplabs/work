@@ -2191,7 +2191,6 @@ describe("message times", () => {
         at: date.toISOString(),
       }))
     );
-    const log = document.querySelector('[role="log"]');
     const rows = [
       ...document.querySelectorAll('[role="log"] [data-message-id]'),
     ];
@@ -2210,7 +2209,6 @@ describe("message times", () => {
       "10:38 AM",
       "11:00 AM",
     ]);
-    expect(log?.querySelectorAll('[role="separator"]')).toHaveLength(0);
   });
 
   it("keeps a message with an invalid date readable and shows the next timestamp", async () => {
@@ -2253,6 +2251,21 @@ describe("message times", () => {
     const tooltip = document.querySelector('[role="tooltip"][data-open]');
     expect(tooltip?.textContent).toBe("Nov 20, 2026, 10:38 AM");
     expect(time?.getAttribute("aria-describedby")).toContain(tooltip?.id);
+  });
+
+  it("shows the exact date and time when the person taps a relative age", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 10, 25, 12), toFake: ["Date"] });
+    const at = new Date(2026, 9, 28, 10, 38).toISOString();
+    await thread([{ ...questionOf(1, "When?"), at }]);
+    const time = document.querySelector("time");
+    expect(time?.textContent).toBe("4 weeks ago");
+    await act(async () => {
+      time?.click();
+      await Promise.resolve();
+    });
+    expect(
+      document.querySelector('[role="tooltip"][data-open]')?.textContent
+    ).toBe("Oct 28, 2026, 10:38 AM");
   });
 
   it("shows the exact date on hover beside the answer actions", async () => {

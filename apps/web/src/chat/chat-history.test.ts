@@ -71,6 +71,17 @@ describe("chat history", () => {
     expect(messageTime(sent, "en", now)).toBe(expected);
   });
 
+  it.each([
+    ["en", "yesterday", "4 weeks ago"],
+    ["de", "gestern", "vor 4 Wochen"],
+    ["nl", "gisteren", "4 weken geleden"],
+    ["es", "ayer", "hace 4 semanas"],
+    ["fr", "hier", "il y a 4 semaines"],
+  ])("shows relative message ages in %s", (locale, yesterday, weeks) => {
+    expect(messageTime(daysBack(1), locale, now)).toBe(yesterday);
+    expect(messageTime(daysBack(28), locale, now)).toBe(weeks);
+  });
+
   it("counts local days across the spring and autumn clock changes", () => {
     // In Amsterdam these days last 23 and 25 hours respectively.
     for (const [month, day] of [

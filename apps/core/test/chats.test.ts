@@ -437,7 +437,7 @@ describe("chats", () => {
     const again = await ann.chats.markRead(chat.id);
 
     // She asks, and leaves before the answer: her own question isn't
-    // news, the answer is, and the New line goes after what she had seen.
+    // news, the answer is.
     await ann.chats.send(chat.id, { text: "Anything else?", model });
     await vi.waitFor(
       () => {

@@ -346,7 +346,6 @@ describe("a chat shown twice from one watch", () => {
           cutOff: false,
           worked: [],
           seenUpTo: 2,
-          unreadBefore: true,
           older: true,
         });
         return await Promise.withResolvers<never>().promise;
@@ -389,11 +388,12 @@ describe("a chat shown twice from one watch", () => {
       opened: {
         ids: first?.messages.map(({ id }) => id),
         older: first?.older,
+        unread: first?.openedUnread,
       },
       asked,
       back: { ids: back?.messages.map(({ id }) => id), older: back?.older },
     }).toStrictEqual({
-      opened: { ids: [7, 8], older: true },
+      opened: { ids: [7, 8], older: true, unread: true },
       asked: [7],
       back: { ids: [3, 4, 5, 6, 7, 8], older: true },
     });

@@ -93,8 +93,6 @@ export const partialUpdate = (
 export interface FirstUpdate {
   /** Where its person had read to as they began to follow it, from the start. */
   seenUpTo?: number | null;
-  /** Whether they hadn't read messages before the window either. */
-  unreadBefore?: boolean;
   /** Whether the chat has messages before the window. */
   older?: boolean;
 }
@@ -169,14 +167,12 @@ export class ChatUpdates {
     const provenanceNow = json(provenance);
     const waitsNow = waits === undefined ? this.#waitsSent : json(waits);
     const tools = this.#unsentTools.splice(0);
-    const { seenUpTo, unreadBefore, older } = this.#first;
+    const first = this.#first;
     this.#first = {};
     const update: ChatUpdate = {
       messages,
       ...(replaced.length === 0 ? {} : { replaced }),
-      ...(seenUpTo === undefined ? {} : { seenUpTo }),
-      ...(unreadBefore === true ? { unreadBefore: true as const } : {}),
-      ...(older === undefined ? {} : { older }),
+      ...first,
       partial: partialUpdate(this.#shown, partial),
       ...(tools.length === 0 ? {} : { tools }),
       running,

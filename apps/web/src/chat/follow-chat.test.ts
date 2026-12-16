@@ -23,6 +23,16 @@ const question = (id: number, text: string): ChatMessage => ({
   at,
 });
 
+const answer = (id: number): ChatMessage => ({
+  id,
+  role: "assistant",
+  text: "Done",
+  code: [],
+  tools: [],
+  end: "done",
+  at,
+});
+
 const update = (changes: Partial<ChatUpdate> = {}): ChatUpdate => ({
   messages: [],
   partial: null,
@@ -41,6 +51,34 @@ const work = (updatedAt: string): ChatWork => ({
 });
 
 describe("a chat as the page shows it", () => {
+  it.each([
+    { seenUpTo: 0, unread: true },
+    { seenUpTo: 1, unread: true },
+    { seenUpTo: 2, unread: false },
+    { seenUpTo: null, unread: false },
+  ])(
+    "keeps the opening position after reading through $seenUpTo even as another answer arrives",
+    ({ seenUpTo, unread }) => {
+      const first = applyUpdate(
+        emptyView,
+        update({
+          seenUpTo,
+          messages: [question(1, "One"), answer(2)],
+        })
+      );
+      const next = applyUpdate(
+        first,
+        update({
+          messages: [question(3, "Two"), answer(4)],
+        })
+      );
+      expect([first.openedUnread, next.openedUnread]).toStrictEqual([
+        unread,
+        unread,
+      ]);
+    }
+  );
+
   it("drops why the last question stopped once the next one runs", () => {
     const stopped = applyUpdate(
       emptyView,

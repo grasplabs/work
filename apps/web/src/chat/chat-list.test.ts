@@ -4,7 +4,7 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import { chatListPage } from "@grasp-os/shared/chat";
 import type { ChatListUpdate, ChatSummary } from "@grasp-os/shared/chat";
 import { authErrors, internalErrors } from "@grasp-os/shared/errors";
-import { newMessagePortRpcSession, RpcTarget } from "capnweb";
+import { newMessagePortRpcSession, RpcStub, RpcTarget } from "capnweb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { deadline, unlessAborted } from "../core.ts";
@@ -244,9 +244,9 @@ class Watching extends RpcTarget {
 }
 
 /** A watch's subscription as core hands it out: a stub that breaks with its connection. */
-const subscription = (endedBy: "displaced" | null = null) => {
+const subscription = () => {
   const { port1, port2 } = new MessageChannel();
-  newMessagePortRpcSession(port1, new Watching(endedBy));
+  newMessagePortRpcSession(port1, new Watching());
   return {
     stub: newMessagePortRpcSession(port2),
     /** Breaks it, as the socket under it dropping does. */
@@ -465,7 +465,9 @@ const followedLetGo = (
       onUpdate: ((update: ChatListUpdate) => void) & Partial<Disposable>
     ) => {
       madeAt.push(Date.now() - startedAt);
-      const made = subscription(endedBy);
+      // Keep the retry clock independent of when the OS delivers a port
+      // message. The dropped-connection tests above use real ports.
+      const made = new RpcStub(new Watching(endedBy));
       const lasts = lasting(madeAt.length);
       if (lasts === null) {
         // Core lets go of it at once, as one pushed out or gone does.
@@ -477,7 +479,7 @@ const followedLetGo = (
           onUpdate[Symbol.dispose]?.();
         }, lasts);
       }
-      return await Promise.resolve(made.stub);
+      return await Promise.resolve(made);
     },
   };
   const core = {
@@ -505,23 +507,6 @@ const followedLetGo = (
   return { stop, follows: () => madeAt.length, madeAt };
 };
 
-/**
- * Lets `ms` of faked time pass, a tenth of a second at a time, the stubs'
- * messages all through before each step: so whatever they start waiting
- * for starts at the time they were sent, never a step late.
- */
-const passed = async (ms: number): Promise<void> => {
-  for (let at = 0; at < ms; at += 100) {
-    // oxlint-disable-next-line no-await-in-loop -- one step after the messages before it
-    await delivered();
-    // oxlint-disable-next-line no-await-in-loop -- see above
-    await delivered();
-    // oxlint-disable-next-line no-await-in-loop -- see above
-    await vi.advanceTimersByTimeAsync(100);
-  }
-  await delivered();
-};
-
 describe("following again once core let go of a follow", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -535,7 +520,7 @@ describe("following again once core let go of a follow", () => {
     vi.spyOn(Math, "random").mockReturnValue(0.5);
     const letGo = followedLetGo(null);
 
-    await passed(31_000);
+    await vi.advanceTimersByTimeAsync(31_000);
     letGo.stop();
 
     // At once, then after half of 1, 2, 4, 8 and 15 seconds, and 15 again.
@@ -550,7 +535,7 @@ describe("following again once core let go of a follow", () => {
     // The third follow lasts the 30 s a steady one does; every other ends at once.
     const letGo = followedLetGo(null, (made) => (made === 3 ? 30_000 : null));
 
-    await passed(32_500);
+    await vi.advanceTimersByTimeAsync(32_500);
     letGo.stop();
 
     // At once after it: a timer of no time, which the faked clock runs a

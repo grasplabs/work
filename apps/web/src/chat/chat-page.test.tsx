@@ -550,6 +550,7 @@ describe("a chat's own page", () => {
     // Its chat's watch stops a moment after.
     await settled();
     root = undefined;
+    vi.restoreAllMocks();
     document.body.replaceChildren();
     localStorage.clear();
     sessionStorage.clear();
@@ -977,19 +978,37 @@ describe("a chat's own page", () => {
     await go("chat-b");
     await go("chat-a");
     const back = shows();
+    // The cached chat was read. The fresh window brings a turn taller than
+    // the log. Give happy-dom the geometry the browser would measure.
+    const style = document.createElement("style");
+    style.textContent = '[role="log"] { scroll-padding-top: 16px; }';
+    document.body.append(style);
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(
+      1600
+    );
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function bounds(this: HTMLElement) {
+        const log = this.closest('[role="log"]');
+        const top =
+          this.dataset.messageId !== undefined &&
+          this.textContent.includes("Question 3")
+            ? 400 - (log?.scrollTop ?? 0)
+            : 0;
+        return new DOMRect(0, top, 600, 60);
+      }
+    );
     await act(async () => {
       later.resolve(true);
       await later.promise;
     });
     await settled();
     const now = shows();
+    expect(document.querySelector('[role="log"]')?.scrollTop).toBe(384);
     expect(markRead.mock.calls).toStrictEqual([
       ["chat-a", 2],
       ["chat-a", 4],
     ]);
-    expect(
-      document.querySelectorAll('[role="log"] [role="separator"]')
-    ).toHaveLength(0);
     await go("chat-b");
     act(() => {
       forgetActiveChats();

@@ -345,10 +345,6 @@ const useForYou = ({
   });
 };
 
-/** Whether nothing in the open chat is unread, as the person's list has it. */
-const allReadIn = ({ summary }: GlobalChat): boolean =>
-  summary?.unread !== true;
-
 /**
  * Puts words picked in an answer over the question in the box, in the
  * place of any there before, the person's own words kept, and takes them
@@ -480,7 +476,7 @@ export const ChatConversation = ({
         compact={compact}
         loaded={view.loaded || failure !== undefined || pending !== undefined}
         messages={view.messages}
-        allRead={allReadIn(chat)}
+        openedUnread={view.openedUnread}
         older={older}
         pending={pending}
         // Ask again goes as its answer is drawn anew: the person is taken

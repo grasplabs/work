@@ -6,6 +6,7 @@ import { test } from "./csp.ts";
 import {
   closeAsked,
   modelScripts,
+  monthEndCloseFirst,
   monthEndCloseLast,
   reviewAsked,
   reviewDeclined,
@@ -378,7 +379,7 @@ test("a person reads an answer in blocks: a table, a formula, code and a diagram
   ).toBeVisible();
 });
 
-test("a person comes back to a chat that answered while they were away, sees its dot, opens it and sees the latest answer", async ({
+test("a person comes back to a chat that answered while they were away, sees its dot, opens it and lands at the start of the unread turn", async ({
   pageOf,
 }) => {
   const { user } = peopleIn("chat");
@@ -410,8 +411,13 @@ test("a person comes back to a chat that answered while they were away, sees its
   await unread.click();
 
   const messages = page.getByRole("log", { name: "Messages" });
-  await expect(messages.getByText(monthEndCloseLast)).toBeInViewport();
-  await expect(messages.getByRole("separator", { name: "New" })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Jump to latest" })
+  ).toBeVisible();
+  await expect(
+    messages.getByText(modelScripts.answersAtLength.opener)
+  ).toBeInViewport();
+  await expect(messages.getByText(monthEndCloseFirst)).toBeInViewport();
 
   // Read now, on core: back on Chat's start, the row has no dot, and its
   // title is in the sections' weight again.

@@ -182,7 +182,7 @@ type FollowerRead = { replacedThrough: number | undefined } & (
 /**
  * The updates a follower is sent from `read` on: those it had (`had`), but
  * a new start for a window, which sends what the chat shows whole and says
- * once what goes with it (`first`, and `older`, `unreadBefore`).
+ * once what goes with it (`first` and `older`).
  */
 const updatesFor = (
   read: FollowerRead,
@@ -194,9 +194,8 @@ const updatesFor = (
     updates.replacedThrough = read.replacedThrough;
     return updates;
   }
-  const { older, unreadBefore } = read.window;
   return new ChatUpdates(
-    { ...first, older, unreadBefore },
+    { ...first, older: read.window.older },
     read.replacedThrough
   );
 };
@@ -1191,11 +1190,14 @@ export class ChatSession extends ConversationObject {
           return await this.#followerRead(
             after.data,
             undefined,
-            async () => await this.#windowRead(null)
+            async () => await this.conversation.transcript.window()
           );
         }
         const replacedThrough = this.#replacedSeq;
-        return { window: await this.#windowRead(seen.data), replacedThrough };
+        return {
+          window: await this.conversation.transcript.window(),
+          replacedThrough,
+        };
       });
     } catch (error) {
       // Erased meanwhile, the reads refused.
@@ -1248,14 +1250,6 @@ export class ChatSession extends ConversationObject {
       value = await read();
     } while (this.conversation.shownUpTo() !== upTo);
     return value;
-  }
-
-  /**
-   * The window a follow takes in place of what it had (`ChatTranscript.window`,
-   * opening at what its person hadn't read by `seen` when that fits).
-   */
-  async #windowRead(seen: number | null): Promise<Window> {
-    return await this.conversation.transcript.window(seen);
   }
 
   /**
@@ -1537,7 +1531,7 @@ export class ChatSession extends ConversationObject {
     const reads = await this.#readNow(async () => {
       let window: Promise<Window> | undefined;
       const readOnce = async () => {
-        window ??= this.#windowRead(null);
+        window ??= this.conversation.transcript.window();
         return await window;
       };
       const shared = new Map<string, Promise<FollowerRead>>();

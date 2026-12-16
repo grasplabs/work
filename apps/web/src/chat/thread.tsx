@@ -1058,7 +1058,7 @@ const withCutOff = (
     </>
   );
 
-/** The exact local date and time are available on hover and keyboard focus. */
+/** The exact local date and time are available on hover, focus and press. */
 const SentAt = ({ at, style }: { at: string; style: LayoutStyle }) => {
   const { i18n } = useLingui();
   const today = useToday();
@@ -1068,7 +1068,7 @@ const SentAt = ({ at, style }: { at: string; style: LayoutStyle }) => {
   }
   return (
     <MessageFooter style={style}>
-      <Tooltip>
+      <Tooltip toggleable>
         <TooltipTrigger asChild tabIndex={0}>
           <time dateTime={at} {...stylex.props(focusRingText)}>
             {label}
@@ -2070,7 +2070,7 @@ export const ChatThread = ({
   greeting,
   forYou,
   onQuote,
-  allRead,
+  openedUnread,
   children,
 }: {
   /** The chat, whose answers' sources core is asked for. */
@@ -2151,11 +2151,8 @@ export const ChatThread = ({
    * it, nothing offers to.
    */
   onQuote?: ((text: string) => void) | undefined;
-  /**
-   * Whether nothing in it is unread: it then opens where the person was
-   * reading, if they left it before its end (reading-place.ts).
-   */
-  allRead?: boolean;
+  /** Open at the latest turn when an answer arrived while away. */
+  openedUnread?: boolean;
   /** Shown after the messages, in the thread: why it stopped. */
   children?: ReactNode;
 }) => {
@@ -2292,18 +2289,26 @@ export const ChatThread = ({
     ),
     forYou
   );
+  // A fresh watch can replace an already mounted, cached thread. Start
+  // the scroller afresh only when that changes its opening position.
+  const position = openedUnread === true ? "last-anchor" : "end";
   const column: { style?: LayoutStyle } = compact
     ? {}
     : { style: styles.column };
   return (
     <div {...stylex.props(styles.room)}>
       <AnswerLinks>
-        <MessageScrollerProvider autoScroll loading={!loaded}>
+        <MessageScrollerProvider
+          autoScroll
+          defaultScrollPosition={position}
+          key={position}
+          loading={!loaded}
+        >
           <KeepReadingPlace
             chatId={chatId}
             logId={logId}
             loaded={loaded}
-            read={allRead}
+            openedUnread={openedUnread === true}
           />
           <MessageScroller>
             <MessageScrollerViewport aria-label={t`Messages`} id={logId}>

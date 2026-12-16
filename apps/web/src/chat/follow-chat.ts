@@ -57,6 +57,8 @@ export interface ChatView {
   checking: boolean;
   /** What the turn's model request waits on now, if anything. */
   waiting: ModelWait | null;
+  /** Whether an answer was unread when this watch opened, before marking it read. */
+  openedUnread: boolean;
   /** Whether the first update has come. */
   loaded: boolean;
   /**
@@ -90,6 +92,7 @@ export const emptyView: ChatView = {
   checking: false,
   waiting: null,
   loaded: false,
+  openedUnread: false,
   older: false,
 };
 
@@ -147,6 +150,14 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
     checking: update.checking ?? false,
     waiting: update.waiting ?? null,
     loaded: true,
+    // Decide with the first messages. A later answer or a reconnect must
+    // never reposition a thread the person is already reading.
+    openedUnread: view.loaded
+      ? view.openedUnread
+      : !update.running &&
+        typeof update.seenUpTo === "number" &&
+        (update.messages.findLast(({ role }) => role === "assistant")?.id ??
+          0) > update.seenUpTo,
     // With each window; a watch taken up again with only what came since
     // leaves them as they were.
     older: update.older ?? view.older,

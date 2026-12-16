@@ -144,11 +144,13 @@ const budgetLines = [
 /** The question `answersAcrossDays` answers with the month-end close. */
 export const closeAsked = "Now the month-end close, step by step.";
 
-/** The long answer of `answersAtLength` and `answersAcrossDays`: a step a paragraph, its last one apart. */
+/** The long answer of `answersAtLength` and `answersAcrossDays`: a step a paragraph, its first and last apart. */
 export const monthEndCloseLast =
   "Last, lock the period, so nothing posts into a month you closed.";
+export const monthEndCloseFirst =
+  "First, reconcile every bank account against its statement, and chase what doesn't match.";
 const monthEndClose = [
-  "First, reconcile every bank account against its statement, and chase what doesn't match.",
+  monthEndCloseFirst,
   "Then post the accruals: the costs of the month whose invoices haven't come yet.",
   "Next, book the prepayments you spread over the months they cover.",
   "Run depreciation on the fixed assets, as their schedules say.",
@@ -295,7 +297,7 @@ export const modelScripts = {
   },
   /**
    * A long answer, given while the person was away: taller than the
-   * window, so the reader has to scroll back to its start.
+   * window, so the reader opens at the question and reads down.
    */
   answersAtLength: {
     opener: "Walk me through the month-end close, step by step.",
