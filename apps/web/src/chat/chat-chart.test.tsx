@@ -197,6 +197,36 @@ const paint = () => {
   // Only the PNG reaching the clipboard matters here.
 };
 
+const showPicture = async (reduced: boolean): Promise<void> => {
+  const media = window.matchMedia.bind(window);
+  vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+    const preference = media(query);
+    if (query.includes("prefers-reduced-motion")) {
+      Object.defineProperty(preference, "matches", { value: reduced });
+    }
+    return preference;
+  });
+  await shown(fenced({ ...spending, type: "horizontal-bar" }), chart);
+  const canvas: {
+    getContext: (type: "2d") => object | null;
+  } = HTMLCanvasElement.prototype;
+  vi.spyOn(canvas, "getContext").mockReturnValue({
+    beginPath: paint,
+    fill: paint,
+    fillRect: paint,
+    fillText: paint,
+    measureText: () => ({ width: 10 }),
+    restore: paint,
+    roundRect: paint,
+    save: paint,
+    scale: paint,
+    translate: paint,
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) => {
+    done(new Blob(["chart"], { type: "image/png" }));
+  });
+};
+
 describe(ChatChart, () => {
   beforeEach(() => {
     const host = document.createElement("div");
@@ -356,6 +386,54 @@ describe(ChatChart, () => {
     });
   });
 
+  it("stops the copy beat silently when the chart leaves", async () => {
+    await showPicture(false);
+    vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
+    vi.useFakeTimers();
+    const copy = button("Copy chart");
+    await act(async () => {
+      copy.click();
+      await vi.advanceTimersByTimeAsync(durations.ui - 1);
+    });
+    expect(copy.getAttribute("aria-busy")).toBe("true");
+    await act(async () => {
+      root?.render(null);
+      await Promise.resolve();
+    });
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(durations.ui);
+    expect(
+      document.querySelector("[data-ui-sdk-announcer]")?.textContent ?? ""
+    ).toBe("");
+  });
+
+  it("reports a refused picture immediately and cancels the copy beat", async () => {
+    await showPicture(false);
+    vi.spyOn(navigator.clipboard, "write").mockRejectedValue(
+      new Error("Refused")
+    );
+    vi.useFakeTimers();
+    const copy = button("Copy chart");
+    await act(async () => {
+      copy.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(copy.dataset.status).toBe("error");
+    // Keep the chart mounted. Only the result and announcement should
+    // still be held, with nothing scheduled at the end of the spinner beat.
+    await vi.advanceTimersByTimeAsync(durations.ui - 1);
+    expect(document.querySelector("[data-ui-sdk-announcer]")?.textContent).toBe(
+      "Not copied"
+    );
+    const pending = vi.getTimerCount();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(vi.getTimerCount()).toBe(pending);
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+    expect(copy.dataset.status).toBeUndefined();
+  });
+
   it("copies its values as rows for a spreadsheet, and says so", async () => {
     await shown(fenced(orders), chart);
     await press("Copy data");
@@ -371,35 +449,7 @@ describe(ChatChart, () => {
   ])(
     "copies the chart immediately and holds the spinner only with motion (reduced = $reduced)",
     async ({ reduced, initial }) => {
-      const media = window.matchMedia.bind(window);
-      vi.spyOn(window, "matchMedia").mockImplementation((query) => {
-        const preference = media(query);
-        if (query.includes("prefers-reduced-motion")) {
-          Object.defineProperty(preference, "matches", { value: reduced });
-        }
-        return preference;
-      });
-      await shown(fenced({ ...spending, type: "horizontal-bar" }), chart);
-      const canvas: {
-        getContext: (type: "2d") => object | null;
-      } = HTMLCanvasElement.prototype;
-      vi.spyOn(canvas, "getContext").mockReturnValue({
-        beginPath: paint,
-        fill: paint,
-        fillRect: paint,
-        fillText: paint,
-        measureText: () => ({ width: 10 }),
-        restore: paint,
-        roundRect: paint,
-        save: paint,
-        scale: paint,
-        translate: paint,
-      });
-      vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(
-        (done) => {
-          done(new Blob(["chart"], { type: "image/png" }));
-        }
-      );
+      await showPicture(reduced);
       const write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
       vi.useFakeTimers();
       const copy = button("Copy chart");

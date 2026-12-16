@@ -66,7 +66,7 @@ const styles = stylex.create({
     cornerShape: radius.shape,
     backgroundColor: {
       default: "transparent",
-      ":hover": { default: null, [media.hover]: colors.accent },
+      ":hover:not(:focus)": { default: null, [media.hover]: colors.accent },
       ":focus": colors.accent,
     },
     transitionProperty: "background-color",
@@ -78,7 +78,7 @@ const styles = stylex.create({
   subtle: {
     backgroundColor: {
       default: "transparent",
-      ":hover": {
+      ":hover:not(:focus)": {
         default: null,
         [media.hover]: `color-mix(in oklch, ${colors.accent} 30%, transparent)`,
       },

@@ -3,6 +3,8 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@grasp-os/ui/components/toggle-group";
+import type { ActionStatus } from "@grasp-os/ui/hooks/use-action";
+import { useI18n } from "@grasp-os/ui/lib/i18n";
 import {
   ChartColumnIcon,
   ChartLineIcon,
@@ -22,7 +24,11 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
-import { useReducedMotion } from "@grasp-os/ui/lib/utils";
+import {
+  announce,
+  announceWork,
+  useReducedMotion,
+} from "@grasp-os/ui/lib/utils";
 import {
   ChartBarDecreasingIcon,
   ChartColumnStackedIcon,
@@ -30,11 +36,12 @@ import {
 } from "@hugeicons/core-free-icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent, ReactNode } from "react";
 
 import { copyPicture, copyText } from "../copy.ts";
 import { wait } from "../core.ts";
+import { useGone } from "../use-gone.ts";
 import { chartPicture, pictureParts } from "./chat-chart-picture.ts";
 import type { PictureBody } from "./chat-chart-picture.ts";
 import type { ChatChartData, ChatChartType } from "./chat-chart-schema.ts";
@@ -454,6 +461,75 @@ export const ChartTicks = ({
   </div>
 );
 
+// A Button announces its promise's result even after it unmounts. Keep the
+// status here so a copy still in its spinner beat goes quiet with the chart.
+const CopyChart = ({ copy }: { copy: () => Promise<void> }) => {
+  const { t } = useLingui();
+  const { loading } = useI18n().action;
+  const reduced = useReducedMotion();
+  const gone = useGone();
+  const [status, setStatus] = useState<ActionStatus>("idle");
+  const success = t`Copied`;
+  const error = t`Not copied`;
+  useEffect(() => {
+    if (status === "loading") {
+      return announceWork(loading, false);
+    }
+    const timer =
+      status === "idle"
+        ? undefined
+        : setTimeout(() => {
+            setStatus("idle");
+          }, durations.hold);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [loading, status]);
+
+  const press = async () => {
+    if (status !== "idle") {
+      return;
+    }
+    const left = gone();
+    const beat = new AbortController();
+    setStatus("loading");
+    try {
+      // Write within the press. A slow copy takes no extra time.
+      await Promise.all([
+        copy(),
+        reduced
+          ? undefined
+          : wait(durations.ui, AbortSignal.any([left, beat.signal])),
+      ]);
+      if (!left.aborted) {
+        setStatus("success");
+        announce(success);
+      }
+    } catch {
+      beat.abort();
+      if (!left.aborted) {
+        setStatus("error");
+        announce(error);
+        throw new Error(error);
+      }
+    }
+  };
+
+  return (
+    <Button
+      errorText={error}
+      onClick={press}
+      size="sm"
+      status={status}
+      successText={success}
+      variant="outline"
+    >
+      <Icon icon={CopyIcon} />
+      {t`Copy chart`}
+    </Button>
+  );
+};
+
 /** A chart of an answer around its drawing, `children`. */
 export const ChartFrame = <View extends ChatChartType>({
   arriving,
@@ -488,7 +564,6 @@ export const ChartFrame = <View extends ChatChartType>({
   width: number;
 }) => {
   const { i18n, t } = useLingui();
-  const reduced = useReducedMotion();
   const summaryId = useId();
   const figure = useRef<HTMLElement>(null);
   const { caption, headline, title } = chart;
@@ -592,27 +667,16 @@ export const ChartFrame = <View extends ChatChartType>({
         </div>
       </figure>
       <div {...stylex.props(styles.actions)}>
-        <Button
-          errorText={t`Not copied`}
-          onClick={async () => {
-            if (figure.current !== null) {
-              // Start the clipboard write within the press. A fast copy keeps
-              // the spinner for one beat, a slow one takes no extra time.
-              await Promise.all([
-                reduced ? undefined : wait(durations.ui),
-                copyPicture(
-                  chartPicture(figure.current, chart, width, picture)
-                ),
-              ]);
+        <CopyChart
+          copy={async () => {
+            if (figure.current === null) {
+              throw new Error("The chart is gone");
             }
+            await copyPicture(
+              chartPicture(figure.current, chart, width, picture)
+            );
           }}
-          size="sm"
-          successText={t`Copied`}
-          variant="outline"
-        >
-          <Icon icon={CopyIcon} />
-          {t`Copy chart`}
-        </Button>
+        />
         <Button
           errorText={t`Not copied`}
           onClick={async () => {

@@ -63,7 +63,7 @@ const styles = stylex.create({
     paddingInline: space["4"],
   },
   headerWithTrigger: {
-    paddingInlineStart: `calc(${space["4"]} + ${size.sidebarIconButton} + ${space["2"]})`,
+    paddingInlineStart: `calc(${size.appShellPageInline} + (${size.sidebarIcon} + ${size.sidebarIconButton}) / 2 + ${space["3"]})`,
   },
   title: {
     display: "flex",
