@@ -1580,6 +1580,7 @@ msgid "{replies, plural, one {One email needs a reply.} other {# emails need a r
 msgstr "{replies, plural, one {Un e-mail attend votre réponse.} other {# e-mails attendent votre réponse.}}"
 
 #: src/apps/app-settings.tsx
+#: src/connections/app/skills.tsx
 #: src/connections/connector-row.tsx
 msgid "{rest, plural, one {# more} other {# more}}"
 msgstr "{rest, plural, one {# autre} other {# autres}}"
@@ -6002,6 +6003,7 @@ msgstr "Secret client"
 #: src/agents/new-agent-stage.tsx
 #: src/brain/forget.tsx
 #: src/brain/skill-doc-dialog.tsx
+#: src/connections/app/skills.tsx
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
 #: src/connections/request-app-dialog.tsx
@@ -13881,6 +13883,10 @@ msgstr "Mes agents"
 msgid "My apps"
 msgstr "Mes apps"
 
+#: src/connections/app/stephen-perch.tsx
+msgid "My little cheat sheet for {connector}."
+msgstr "Mon petit aide-mémoire pour {connector}."
+
 #: ../research/client/enroll.tsx
 msgid "My own work"
 msgstr "Mon propre travail"
@@ -19528,6 +19534,10 @@ msgctxt "connectors not shown yet"
 msgid "See {list}"
 msgstr "Voir {list}"
 
+#: src/connections/app/skills.tsx
+msgid "See {names}"
+msgstr "Voir {names}"
+
 #: src/apps/app-settings.tsx
 msgid "See all"
 msgstr "Tout voir"
@@ -20425,6 +20435,10 @@ msgstr "Effectif modifié : {people}"
 msgid "Size changed to unknown"
 msgstr "Effectif modifié : inconnu"
 
+#: src/connections/app/skills.tsx
+msgid "Skill"
+msgstr "Skill"
+
 #: src/brain/skill-doc-dialog.tsx
 msgctxt "what a document in the skills library is"
 msgid "Skill"
@@ -20436,6 +20450,8 @@ msgid "Skill · v{version}"
 msgstr "Skill · v{version}"
 
 #: src/brain/skills-page.tsx
+#: src/connections/app-page.tsx
+#: src/connections/app/skills.tsx
 msgid "Skills"
 msgstr "Skills"
 
@@ -24332,6 +24348,7 @@ msgid "This share was withdrawn or replaced. Share it again if you still want to
 msgstr "Ce partage a été retiré ou remplacé. Partagez-le à nouveau si vous le souhaitez toujours."
 
 #: src/brain/skill-doc-dialog.tsx
+#: src/connections/app/skills.tsx
 msgid "This skill has no instructions yet."
 msgstr "Ce skill n'a pas encore d'instructions."
 

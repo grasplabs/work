@@ -8,11 +8,17 @@ import {
 } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { skillErrors } from "@grasp-os/shared/skills";
+import type { ConnectorSkill } from "@grasp-os/shared/skills";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { keepAuditEvent } from "./audit-outbox.ts";
-import { addShippedSkill, listSkillsAs, readSkillAs } from "./brain-next.ts";
+import {
+  addShippedSkill,
+  listSkillsAs,
+  readListedSkillsAs,
+  readSkillAs,
+} from "./brain-next.ts";
 import type {
   Reach,
   SkillAt,
@@ -29,6 +35,7 @@ import {
   meets,
   needsAnything,
   skillNeedsOf,
+  skillProviderSchema,
 } from "./skill-needs.ts";
 import type { HeldCapabilities, HomeSkillMeta } from "./skill-needs.ts";
 
@@ -241,6 +248,89 @@ const cardOf = (skill: SkillListed): SkillCard =>
  */
 type SkillsAudience = "everywhere" | "home";
 
+/** Resolve overrides after filtering for the audience. Keep ties between teams. */
+const highestByName = (usable: SkillListed[]): SkillListed[] => {
+  const top = new Map<string, number>();
+  for (const { name, scope } of usable) {
+    top.set(name, Math.max(top.get(name) ?? 0, rankOf[scope]));
+  }
+  return usable
+    .filter(({ name, scope }) => rankOf[scope] === top.get(name))
+    .toSorted(
+      (a, b) =>
+        a.name.localeCompare(b.name) ||
+        (a.scope === "team" && b.scope === "team"
+          ? a.team.localeCompare(b.team)
+          : 0)
+    );
+};
+
+/**
+ * A member browsing a connector can read how it works before connecting it.
+ * This never supplies instructions to a model or grants a tool. Resolve the
+ * audience from the session on both the listing and the pinned read, so a
+ * team they left cannot leak through a stale listing. Never show Home-only
+ * instructions, even if they replace a public skill.
+ */
+export const connectorSkillsFor = async (
+  env: Env,
+  personId: string,
+  connectorId: unknown
+): Promise<ConnectorSkill[]> => {
+  const provider = skillErrors.parse(
+    "skills.invalid",
+    skillProviderSchema,
+    connectorId
+  );
+  const reach = "person";
+  const listed = await listSkillsAs(env, personId, shippedNames, { reach });
+  const visible = listed.filter(({ home }) => !home.only);
+  // A rewrite without requirements still replaces the release's instructions
+  // on its connector. An explicit list of connections takes precedence.
+  const defaults = new Set(
+    visible
+      .filter(
+        ({ scope, needs }) =>
+          scope === "grasp" && needs.connections.includes(provider)
+      )
+      .map(({ name }) => name)
+  );
+  const matches = highestByName(visible).filter(({ name, needs }) =>
+    needs.connections.length === 0
+      ? defaults.has(name)
+      : needs.connections.includes(provider)
+  );
+  const texts = await readListedSkillsAs(
+    env,
+    personId,
+    matches.map((skill) => {
+      const { scope, name, version } = skill;
+      return scope === "team"
+        ? { scope, name, version, team: skill.team }
+        : { scope, name, version };
+    })
+  );
+  return matches.flatMap((skill, index): ConnectorSkill[] => {
+    const text = texts[index];
+    if (text === null || text === undefined) {
+      return [];
+    }
+    const { scope, name, version, description } = skill;
+    return [
+      {
+        name,
+        version,
+        description,
+        text,
+        source: scope === "person" ? "own" : scope,
+        ...(scope === "team"
+          ? { team: { id: skill.team, name: skill.teamName ?? skill.team } }
+          : {}),
+      },
+    ];
+  });
+};
+
 /**
  * The skills the code `by` acts with may use, by name, as far as `reach`
  * goes (brain-next.ts `listSkillsAs`): only those `audience` reads,
@@ -267,19 +357,7 @@ const usableSkills = async (
     ? await held()
     : heldNothing;
   const usable = listed.filter(({ needs }) => meets(holds, needs));
-  const top = new Map<string, number>();
-  for (const { name, scope } of usable) {
-    top.set(name, Math.max(top.get(name) ?? 0, rankOf[scope]));
-  }
-  return usable
-    .filter(({ name, scope }) => rankOf[scope] === top.get(name))
-    .toSorted(
-      (a, b) =>
-        a.name.localeCompare(b.name) ||
-        (a.scope === "team" && b.scope === "team"
-          ? a.team.localeCompare(b.team)
-          : 0)
-    );
+  return highestByName(usable);
 };
 
 /**

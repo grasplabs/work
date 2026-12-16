@@ -1,4 +1,5 @@
 import type {
+  ConnectorSkill,
   ListedSkill,
   SkillAudienceAsked,
   SkillProposal,
@@ -8,6 +9,7 @@ import type {
   SkillText,
 } from "@grasp-os/shared/skills";
 
+import { connectorSkillsFor } from "./brain-skills.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -41,6 +43,14 @@ export class SkillsRpc extends CoreRpcTarget implements SkillsApi {
     super();
     this.#env = env;
     this.#check = check;
+  }
+
+  async forConnector(connectorId: string): Promise<ConnectorSkill[]> {
+    return await withPerson(
+      this.#check,
+      async (person) =>
+        await connectorSkillsFor(this.#env, person.userId, connectorId)
+    );
   }
 
   async overview(): Promise<SkillsOverview> {

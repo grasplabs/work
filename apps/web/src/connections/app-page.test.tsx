@@ -5,6 +5,7 @@ import type {
   OfferedCatalog,
 } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
+import type { ConnectorSkill } from "@grasp-os/shared/skills";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -138,6 +139,7 @@ const shown = async (
     more = [],
     app = entry,
     uses = { state: "ready", data: [] },
+    skills = [],
     view = "settings",
   }: {
     identity?: Identity;
@@ -149,6 +151,7 @@ const shown = async (
     app?: OfferedCatalog["entries"][number];
     /** Which workflows use each connection, as read. */
     uses?: Loaded<ConnectionWorkflows[]>;
+    skills?: ConnectorSkill[];
     /** Which view of the page: its settings, where the tests mostly read. */
     view?: "overview" | "settings";
   } = {}
@@ -187,6 +190,7 @@ const shown = async (
           },
         }}
         pageChoices={pageChoices}
+        skills={{ state: "ready", data: skills }}
         uses={uses}
         view={view}
       />
@@ -253,6 +257,58 @@ describe("a connected app's page", () => {
     disconnected = [];
     document.body.innerHTML = "";
     i18n.loadAndActivate({ locale: "en", messages: {} });
+  });
+
+  it("expands the connector's skills and opens the selected instructions as Markdown", async () => {
+    const names = [
+      "add-contact",
+      "book-call",
+      "check-deals",
+      "draft-note",
+      "email-lead",
+      "file-report",
+      "group-deals",
+      "handover",
+    ];
+    await shown(connection, {
+      view: "overview",
+      identity: person({ role: "user" }),
+      skills: names.map((name) => ({
+        name: `hubspot-${name}`,
+        source: "company",
+        version: 1,
+        description: "Follow the sales playbook.",
+        text: `---\nname: hubspot-${name}\ndescription: Follow the sales playbook.\nrequires:\n  connections: [hubspot]\n---\n## Next steps\n\nRead the **${name}** notes.`,
+      })),
+    });
+    const section = document.querySelector('[aria-label="Skills"]');
+    const rows = () => [...(section?.querySelectorAll("button") ?? [])];
+    expect(rows().map(wordsOf)).toStrictEqual([
+      "Add contact",
+      "Book call",
+      "Check deals",
+      "Draft note",
+      "Email lead",
+      "See File report, Group deals, and 1 more",
+    ]);
+    await press(rows().at(-1));
+    await press(rows()[5]);
+    const dialog = document.querySelector('[role="dialog"]');
+    expect({
+      title: dialog?.querySelector("h2")?.textContent,
+      heading: dialog?.querySelector("h4")?.textContent,
+      instruction: dialog?.querySelector("strong")?.textContent,
+      body: dialog?.querySelector('[data-slot="dialog-body"]')?.textContent,
+    }).toStrictEqual({
+      title: "File report",
+      heading: "Next steps",
+      instruction: "file-report",
+      body: "Next stepsRead the file-report notes.",
+    });
+    expect(dialog?.textContent).toContain("My little cheat sheet for HubSpot.");
+    await press(dialog?.querySelector('[data-slot="dialog-footer"] button'));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(rows()).toHaveLength(8);
   });
 
   it("says which workflows use it couldn't be read, rather than show none", async () => {

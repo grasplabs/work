@@ -119,7 +119,7 @@ const Notices = ({
 
 /** One app's page: the library's app page, with its notices and its connections' access in its column. */
 const IntegrationPage = ({ integration }: { integration: Integration }) => {
-  const { held, tools, catalog, uses, connectorTools, brain } =
+  const { held, tools, catalog, uses, connectorTools, brain, skills } =
     Route.useLoaderData();
   const { identity } = Route.useRouteContext();
   const { tab, connection, again = false } = Route.useSearch();
@@ -127,6 +127,7 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
   const { t } = useLingui();
   const read = useSettled(integration.listed ? tools : undefined);
   const used = useSettled(uses);
+  const previews = useSettled(skills);
   const blockable = useSettled(connectorTools);
   // What the Brain keeps of it, said among its facts once read; a read that
   // fails leaves the fact out, saying nothing.
@@ -176,6 +177,7 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
           <Notices catalog={catalog} integration={integration} tools={read} />
         }
         tools={read}
+        skills={previews}
         uses={used}
         view={tab === "settings" ? "settings" : "overview"}
       >
@@ -256,8 +258,14 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
   }),
   loader: async ({ context: { core, identity }, params }) => {
     const parsed = parseIntegrationKey(params.integration);
-    // Not awaited: only Overview shows the tools, and a slow read of them
-    // shouldn't keep anyone from their account.
+    // The preview and tool reads can settle after the page opens.
+    const skills =
+      parsed === undefined
+        ? undefined
+        : loadFromCore(
+            core,
+            async (session) => await session.skills.forConnector(parsed.id)
+          );
     const tools =
       parsed === undefined
         ? undefined
@@ -303,7 +311,7 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
       );
     const connectorTools =
       parsed?.source === "native" && !suite ? undefined : blockable;
-    return { ...read, tools, connectorTools, brain };
+    return { ...read, tools, connectorTools, brain, skills };
   },
   // No `shouldReload`: a tab, or a notice dropped (the search), keeps what
   // was read; opening this app or another reads it again, as does a change
