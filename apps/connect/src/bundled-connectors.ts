@@ -10,8 +10,8 @@ import { log } from "@grasp-os/shared/log";
 import bundled from "#connectors";
 
 // The native connectors of this release, as build.ts bundled them, each
-// checked again here: one whose manifest is broken is left out, and none
-// of its tools runs. A tool that doesn't say whom it reaches breaks it: it
+// checked again here: one whose manifest is broken, or that has no code
+// to run its own tools, is left out, and none of its tools runs. A tool that doesn't say whom it reaches breaks it: it
 // has no class, so nothing could say whether a company allows it. An app's
 // connector carries its provider record (runtime/connector's sign-in.ts),
 // which is all connect knows of how to sign in to the app.
@@ -45,13 +45,14 @@ interface VendorConnector {
 const connectors = new Map<string, NativeConnector | VendorConnector>();
 for (const { manifest, code } of bundled) {
   const parsed = connectorManifestSchema.safeParse(manifest);
-  if (parsed.success) {
-    connectors.set(parsed.data.name, {
-      manifest: parsed.data,
-      ...(code !== undefined && { code }),
-    });
-  } else {
+  if (!parsed.success) {
     log.error("connectors.invalid_manifest", {});
+  } else if (parsed.data.mcp !== undefined) {
+    connectors.set(parsed.data.name, { manifest: parsed.data });
+  } else if (code === undefined) {
+    log.error("connectors.without_code", { connector: parsed.data.name });
+  } else {
+    connectors.set(parsed.data.name, { manifest: parsed.data, code });
   }
 }
 

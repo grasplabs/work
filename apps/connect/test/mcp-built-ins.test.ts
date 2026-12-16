@@ -10,6 +10,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { nativeConnector } from "../src/bundled-connectors.ts";
 import { builtIns, prepareBuiltIn } from "../src/connector-providers.ts";
 import { connections } from "../src/db/schema.ts";
 import { connectorAction, currentTools } from "../src/mcp-connectors.ts";
@@ -193,6 +194,8 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         ...(mcp.registration === "client" && { companyClient: "needed" }),
       }))
     );
+    // Its manifest alone: connect has no code of it to run.
+    expect(nativeConnector("linear")).toBeUndefined();
     await expect(
       exports.default.catalogTools({ source: "connector", id: "linear" })
     ).resolves.toStrictEqual([]);
