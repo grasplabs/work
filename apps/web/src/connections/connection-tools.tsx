@@ -1,8 +1,10 @@
 import { firstAgentId } from "@grasp-os/shared/agents";
 import type {
-  ConnectionToolChoice,
+  ConnectionToolChoices,
+  ConnectorTools,
   ConnectorToolView,
   ListedConnection,
+  ToolListState,
 } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -25,7 +27,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Session } from "../core.ts";
@@ -39,7 +41,7 @@ import { useAppIntegrationWords } from "./app/words.ts";
 import { canReconnect } from "./connect-dialog.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
 import type { Integration } from "./integrations.ts";
-import { useChoicesOf } from "./tool-choice-reads.ts";
+import { loadBlocks, useChoicesOf } from "./tool-choice-reads.ts";
 import type { PageChoices } from "./tool-choice-reads.ts";
 import { changeInTurn, useChanging } from "./tool-choice-turns.ts";
 import { blockToolsOf, choosesTools, chosenToolsOf } from "./tool-choices.ts";
@@ -80,13 +82,13 @@ export interface ConnectionTools {
   /** The tools in place of the catalog's, with their choices; none where they aren't read. */
   tools: AppTool[] | undefined;
   /**
-   * The tools of the app's only connection with their choices, whichever
-   * the section shows, for what its overview says of the app: none while
-   * they are read, and null where they aren't the app's to give (more than
+   * The tools of the app's only connection with their choices, and how its
+   * list stands, whichever the section shows, for what its overview says of
+   * the app: none while they are read, and null where they aren't the app's to give (more than
    * one connection, or one this person doesn't choose for, signed out or
    * not read).
    */
-  overview: AppTool[] | null | undefined;
+  overview: ChosenTools | null | undefined;
   /** Whether their choices may be changed here. */
   editable: boolean;
   head: ReactNode;
@@ -204,12 +206,124 @@ const ToolsNote = ({
   </Alert>
 );
 
-/** In the block view, why it may be empty: what a block does is said under its heading. */
-const BlockNotes = ({ empty }: { empty: boolean }) => {
+/**
+ * How many of `name`'s tools Grasp never runs (`isNeverTool` in
+ * @grasp-os/runtime), and why: all of them where `none` are left to show,
+ * else how many more it offers than are shown. Nothing where it has none.
+ */
+const NeverNote = ({
+  name,
+  never,
+  none,
+}: {
+  name: string;
+  never: number;
+  none: boolean;
+}) => {
   const { t } = useLingui();
-  return empty ? (
+  if (never === 0) {
+    return null;
+  }
+  const count = none
+    ? t`${plural(never, { one: `Grasp doesn't use the one tool ${name} offers.`, other: `Grasp uses none of the # tools ${name} offers.` })}`
+    : t`${plural(never, { one: `${name} offers one more tool that Grasp doesn't use.`, other: `${name} offers # more tools that Grasp doesn't use.` })}`;
+  return (
+    <ToolsNote>
+      {count}{" "}
+      {t`Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, or deals with payments.`}
+    </ToolsNote>
+  );
+};
+
+/** Loading a list again: whether one is on its way, and the press that starts one. */
+interface Reload {
+  loading: boolean;
+  onTryAgain: () => void;
+}
+
+/**
+ * What the lists say where the card's tools come from, as connect holds
+ * it (`lists`), never by timing: while nothing is shown, that nobody
+ * connected it, that no list was loaded yet (the page has it loaded), or
+ * that loading one failed, to be tried again; once one was read, how many
+ * of its tools Grasp never runs (`NeverNote`), or that it offers none.
+ */
+const ListNote = ({
+  name,
+  lists,
+  shown,
+  never,
+  reload: { loading, onTryAgain },
+}: {
+  name: string;
+  lists: ConnectorTools["lists"];
+  reload: Reload;
+  /** How many tools the card shows. */
+  shown: number;
+  never: number;
+}) => {
+  const { t } = useLingui();
+  if (lists === "read" && never > 0) {
+    return <NeverNote name={name} never={never} none={shown === 0} />;
+  }
+  if (shown > 0) {
+    return null;
+  }
+  if (lists === "read") {
+    return <ToolsNote>{t`${name} offers no tools.`}</ToolsNote>;
+  }
+  if (lists === "failed") {
+    return (
+      <ToolsNote
+        action={
+          <Button
+            onClick={onTryAgain}
+            size="xs"
+            status={loading ? "loading" : "idle"}
+            variant="outline"
+          >
+            {t`Try again`}
+          </Button>
+        }
+        variant="warning"
+      >
+        {t`Grasp hasn't been able to load the tools from ${name} yet. Check that ${name} is working, then try again.`}
+      </ToolsNote>
+    );
+  }
+  return lists === "unconnected" ? (
     <ToolsNote>{t`Its tools show here once someone connects it.`}</ToolsNote>
-  ) : null;
+  ) : (
+    <ToolsNote>{t`Its tools show here once Grasp has loaded them.`}</ToolsNote>
+  );
+};
+
+/**
+ * In the block view, why it may be empty (`ListNote`), of the tools its
+ * server still offers: a name blocked that it no longer offers (no class)
+ * is shown, but isn't one of them. What a block does is said under its
+ * heading.
+ */
+const BlockNotes = ({
+  name,
+  listed,
+  reload,
+}: {
+  name: string;
+  listed: ConnectorTools;
+  reload: Reload;
+}) => {
+  const never = listed.tools.filter((tool) => tool.class === "never").length;
+  const offered = listed.tools.filter((tool) => tool.class !== null).length;
+  return (
+    <ListNote
+      lists={listed.lists}
+      name={name}
+      never={never}
+      reload={reload}
+      shown={offered - never}
+    />
+  );
 };
 
 /** Why a connection's choices aren't shown: signed out, or not read. */
@@ -249,26 +363,31 @@ const UnreadNote = ({
  * kind of access a tool needs that isn't on.
  */
 const ChoiceNotes = ({
-  choices,
+  name,
+  listed,
   tools,
   closed,
   admin,
   busy,
+  reload,
   onAllowReads,
 }: {
-  choices: readonly ConnectionToolChoice[];
+  /** The app's name, as the page heads it. */
+  name: string;
+  listed: ConnectionToolChoices;
   tools: readonly AppTool[];
   /** A shared connection open to nobody, with something allowed. */
   closed: boolean;
   admin: boolean;
   /** A change of this connection's choices is on its way. */
   busy: boolean;
+  reload: Reload;
   onAllowReads: () => void;
 }) => {
   const { t } = useLingui();
   const allowed = tools.filter(isAllowed).length;
   // Only those "Allow" can allow: unchosen, unblocked, their kind on.
-  const reads = choices.filter(
+  const reads = listed.tools.filter(
     ({ readOnly, blocked, classOff, choice }) =>
       readOnly && !blocked && classOff === undefined && choice === null
   ).length;
@@ -302,9 +421,13 @@ const ChoiceNotes = ({
   const off = tools.some(({ unavailable }) => unavailable === "class-off");
   return (
     <>
-      {tools.length === 0 ? (
-        <ToolsNote>{t`Its tools show here once Grasp has loaded them.`}</ToolsNote>
-      ) : null}
+      <ListNote
+        lists={listed.list}
+        name={name}
+        never={listed.never}
+        reload={reload}
+        shown={tools.length}
+      />
       {allowing}
       {closed && allowed > 0 ? (
         <ToolsNote>
@@ -357,12 +480,12 @@ const openToNobody = (
  * an admin, or where it didn't load.
  */
 const useHeldBlocks = (
-  blockable: Loaded<ConnectorToolView[]> | undefined,
+  blockable: Loaded<ConnectorTools> | undefined,
   integration: string
-): ConnectorToolView[] | undefined => {
+): ConnectorTools | undefined => {
   const [held, setHeld] = useState<{
     integration: string;
-    tools: ConnectorToolView[];
+    tools: ConnectorTools;
   }>();
   const settled = blockable?.state === "ready" ? blockable.data : undefined;
   if (settled !== undefined && held?.tools !== settled) {
@@ -372,6 +495,92 @@ const useHeldBlocks = (
     return settled;
   }
   return held?.integration === integration ? held.tools : undefined;
+};
+
+/**
+ * The block list with one of the connector's lists loaded where none was
+ * read yet, once the block view is shown (`shown`): `blocks` until then,
+ * and again once the page read it anew. Loaded by itself once for each
+ * `blocks`, however often the view is picked, and once more where it
+ * didn't come and the page has since seen a list read (`listRead`). A load
+ * that fails never takes the place of tools that came.
+ */
+const useLoadedBlocks = ({
+  blocks,
+  shown,
+  listRead,
+  connector,
+  loads,
+}: {
+  blocks: ConnectorTools | undefined;
+  shown: boolean;
+  listRead: boolean;
+  connector: string;
+  loads: string;
+}) => {
+  const core = useCore();
+  const [loaded, setLoaded] = useState<{
+    of: ConnectorTools;
+    tools: ConnectorTools;
+  }>();
+  // The last load asked: of which block list, whether a list was seen read
+  // then, and whether it is still on its way.
+  const asked = useRef<{
+    of: ConnectorTools;
+    listRead: boolean;
+    going: boolean;
+  }>(undefined);
+  const unread =
+    blocks?.lists === "unread" || blocks?.lists === "failed"
+      ? blocks
+      : undefined;
+  const loadFor = async (
+    of: ConnectorTools,
+    seen: boolean
+  ): Promise<ConnectorTools> => {
+    const ask = { of, listRead: seen, going: true };
+    asked.current = ask;
+    const tools = await loadBlocks(core, loads, connector, of);
+    ask.going = false;
+    if (asked.current === ask) {
+      setLoaded((last) =>
+        last?.of === of && last.tools.lists === "read" ? last : { of, tools }
+      );
+    }
+    return tools;
+  };
+  // Whether the last load for the list shown read one.
+  const came =
+    loaded !== undefined &&
+    loaded.of === unread &&
+    loaded.tools.lists === "read";
+  const loadShown = useEffectEvent(
+    (of: ConnectorTools, seen: boolean, read: boolean) => {
+      const last = asked.current;
+      const again =
+        last?.of === of && !last.going && !read && seen && !last.listRead;
+      if (last?.of !== of || again) {
+        void loadFor(of, seen);
+      }
+    }
+  );
+  useEffect(() => {
+    if (shown && unread !== undefined) {
+      loadShown(unread, listRead, came);
+    }
+  }, [shown, unread, listRead, came]);
+  return {
+    blocks:
+      loaded !== undefined && loaded.of === blocks ? loaded.tools : blocks,
+    /** Loads it again: whether its tools are in now. */
+    load: async (): Promise<boolean> => {
+      if (unread === undefined) {
+        return true;
+      }
+      const tools = await loadFor(unread, listRead);
+      return tools.lists === "read";
+    },
+  };
 };
 
 /**
@@ -431,6 +640,12 @@ const shownOf = (
   return choosable[0]?.id ?? (blockable ? BLOCKS : undefined);
 };
 
+/** A connection's tools with their choices, and how the list holding them stands. */
+export interface ChosenTools {
+  list: ToolListState;
+  tools: AppTool[];
+}
+
 /**
  * `connection`'s tools with their choices, as read: none while they are,
  * and null for no connection, or where the read failed.
@@ -438,8 +653,8 @@ const shownOf = (
 const chosenOf = (
   integration: Integration,
   connection: ListedConnection | undefined,
-  choices: Loaded<ConnectionToolChoice[]> | undefined
-): AppTool[] | null | undefined => {
+  choices: Loaded<ConnectionToolChoices> | undefined
+): ChosenTools | null | undefined => {
   if (connection === undefined) {
     return null;
   }
@@ -447,11 +662,14 @@ const chosenOf = (
     return undefined;
   }
   return choices.state === "ready"
-    ? chosenToolsOf(
-        choices.data,
-        integration.id,
-        connection.scope === "personal"
-      )
+    ? {
+        list: choices.data.list,
+        tools: chosenToolsOf(
+          choices.data.tools,
+          integration.id,
+          connection.scope === "personal"
+        ),
+      }
     : null;
 };
 
@@ -481,7 +699,7 @@ export const useConnectionTools = ({
   integration: Integration;
   identity: Identity;
   /** Its tools as its admin blocks them; none for anyone else. */
-  blockable: Loaded<ConnectorToolView[]> | undefined;
+  blockable: Loaded<ConnectorTools> | undefined;
   audiences: PageAudiences;
   pageChoices: PageChoices;
 }): ConnectionTools => {
@@ -497,9 +715,21 @@ export const useConnectionTools = ({
       (a, b) => Number(a.status !== "active") - Number(b.status !== "active")
     );
   const held = useHeldBlocks(blockable, integration.key);
-  const blocks = isAdmin(identity.role) ? held : undefined;
-  const saving = useSavedBlocks(blocks);
-  const current = shownOf(picked, choosable, blocks !== undefined);
+  const blocksRead = isAdmin(identity.role) ? held : undefined;
+  const current = shownOf(picked, choosable, blocksRead !== undefined);
+  // Whether a list is loading for this page.
+  const { loads } = pageChoices;
+  const loading = useChanging(core, loads);
+  const { blocks, load: loadBlocksAgain } = useLoadedBlocks({
+    blocks: blocksRead,
+    shown: current === BLOCKS,
+    listRead: Object.values(pageChoices.read).some(
+      (each) => each.state === "ready" && each.data.list === "read"
+    ),
+    connector: integration.id,
+    loads,
+  });
+  const saving = useSavedBlocks(blocks?.tools);
   const connection = choosable.find(({ id }) => id === current);
   // Only a connection that works is read: one signed out says so instead.
   const reading = connection?.status === "active" ? connection.id : undefined;
@@ -526,6 +756,16 @@ export const useConnectionTools = ({
       });
       await pageChoices.readNow(reading);
     });
+  };
+  // Says so when a try changed nothing: connect waits between two, so one
+  // pressed too soon isn't made.
+  const tryAgain = async (load: () => Promise<boolean>): Promise<void> => {
+    if (!(await load())) {
+      const { name } = integration;
+      toast.error(
+        t`Grasp still couldn't load the tools from ${name}. It asks ${name} for them once every few minutes at most, so try again later.`
+      );
+    }
   };
   const picking = choosable.length + (blocks === undefined ? 0 : 1) > 1;
   // Nothing to pick, but more than one account listed above (a member's
@@ -554,12 +794,27 @@ export const useConnectionTools = ({
     onToolsChange: undefined,
     onBlock: undefined,
   };
-  if (current === BLOCKS && saving.shown !== undefined) {
+  if (
+    current === BLOCKS &&
+    blocks !== undefined &&
+    saving.shown !== undefined
+  ) {
     return {
       ...shown,
       tools: blockToolsOf(saving.shown, integration.id, t`No longer offered`),
       editable: true,
-      notes: <BlockNotes empty={saving.shown.length === 0} />,
+      notes: (
+        <BlockNotes
+          listed={blocks}
+          name={integration.name}
+          reload={{
+            loading,
+            onTryAgain: () => {
+              void tryAgain(loadBlocksAgain);
+            },
+          }}
+        />
+      ),
       // Every tool a press changes, in one change: core blocks and lets
       // them through at once, and records it once.
       onBlock: async (changes) => {
@@ -620,7 +875,7 @@ export const useConnectionTools = ({
   }
   const { id } = connection;
   const tools = chosenToolsOf(
-    choices.data,
+    choices.data.tools,
     integration.id,
     connection.scope === "personal"
   );
@@ -632,8 +887,15 @@ export const useConnectionTools = ({
       <ChoiceNotes
         admin={isAdmin(identity.role)}
         busy={changing}
-        choices={choices.data}
         closed={openToNobody(connection, audiences)}
+        listed={choices.data}
+        name={integration.name}
+        reload={{
+          loading,
+          onTryAgain: () => {
+            void tryAgain(async () => await pageChoices.load(id));
+          },
+        }}
         tools={tools}
         onAllowReads={() => {
           void changed(async (session) => {

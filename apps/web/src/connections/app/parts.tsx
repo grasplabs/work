@@ -405,7 +405,7 @@ export const asksConnect = (app: App, actions: AppActions) =>
   app.connection === undefined ||
   (app.connection.state === "reconnect" &&
     (canConnect(actions) ||
-      (actions.member === true && app.connection.forWhom === "everyone")));
+      (actions.member === true && app.connection.forWhom === "company")));
 
 /**
  * Whether the head of the app's page says "An admin connects this", in

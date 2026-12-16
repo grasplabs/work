@@ -120,6 +120,11 @@ export class McpError extends Error {
   /** Whether the server answered, with more than connect reads. */
   readonly answerTooLarge: boolean;
   /**
+   * Whether the server answered with a tool list connect doesn't read: it
+   * isn't a list, or has more tools or pages than connect takes.
+   */
+  readonly listUnreadable: boolean;
+  /**
    * The JSON-RPC error the server refused the request with, as it sent
    * it, unchecked: its code and its `data`, if any.
    */
@@ -145,6 +150,7 @@ export class McpError extends Error {
     cause?: unknown,
     {
       answerTooLarge = false,
+      listUnreadable = false,
       refusal,
       status,
       version,
@@ -152,13 +158,19 @@ export class McpError extends Error {
     }: Partial<
       Pick<
         McpError,
-        "answerTooLarge" | "refusal" | "status" | "version" | "unsent"
+        | "answerTooLarge"
+        | "listUnreadable"
+        | "refusal"
+        | "status"
+        | "version"
+        | "unsent"
       >
     > = {}
   ) {
     super(message, { cause });
     this.name = "McpError";
     this.answerTooLarge = answerTooLarge;
+    this.listUnreadable = listUnreadable;
     this.refusal = refusal;
     this.status = status;
     this.version = version;
@@ -1212,12 +1224,18 @@ export const modernMcpServer = (
             await request("tools/list", cursor === undefined ? {} : { cursor })
           );
           if (!read.success) {
-            throw new McpError("The server's tool list isn't readable");
+            throw new McpError(
+              "The server's tool list isn't readable",
+              undefined,
+              { listUnreadable: true }
+            );
           }
           ttlMs = page === 0 ? read.data.ttlMs : ttlMs;
           if (tools.length + read.data.tools.length > maxTools) {
             throw new McpError(
-              "The server lists more tools than connect reads"
+              "The server lists more tools than connect reads",
+              undefined,
+              { listUnreadable: true }
             );
           }
           for (const item of read.data.tools) {
@@ -1244,7 +1262,11 @@ export const modernMcpServer = (
             return { tools, ttlMs, speaks: speaking };
           }
         }
-        throw new McpError("The server lists more pages than connect reads");
+        throw new McpError(
+          "The server lists more pages than connect reads",
+          undefined,
+          { listUnreadable: true }
+        );
       } catch (error) {
         // Whatever a crafted list makes go wrong is the server's failure,
         // never an unexpected one of connect's.

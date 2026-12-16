@@ -13,6 +13,7 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
+import type { ItemSize } from "@grasp-os/ui/components/item";
 import {
   Table,
   TableBody,
@@ -27,6 +28,7 @@ import type { ReactElement, ReactNode } from "react";
 
 import { rowTarget } from "./row-target.ts";
 
+const PHONE = "@media (width < 32rem)";
 const STACKED = "@media (width < 84rem)";
 
 const styles = stylex.create({
@@ -39,13 +41,24 @@ const styles = stylex.create({
     marginBlockStart: space["1"],
   },
   facts: {
-    display: "flex",
-    flexWrap: "wrap",
+    width: "100%",
+    display: { default: "grid", ":empty": "none" },
+    gridTemplateColumns: {
+      default: "repeat(2, minmax(0, 1fr))",
+      [PHONE]: "minmax(0, 1fr)",
+    },
     columnGap: space["4"],
     rowGap: space["1"],
     color: colors.foreground,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
+  },
+  fact: {
+    display: "grid",
+    gridTemplateColumns: "32% minmax(0, 1fr)",
+    alignContent: "start",
+    overflowWrap: "anywhere",
+    columnGap: space["2"],
   },
   label: { color: colors.mutedForeground },
 });
@@ -80,6 +93,8 @@ export interface DataRowsProps<Row> {
   /** The first column's head, over each row's name. */
   nameHead: string;
   name: (row: Row) => string;
+  /** Use tighter spacing for a list with several lines per card. */
+  cardSize?: ItemSize;
   /** Under the name on a card: how it stands, before its facts. */
   lead?: (row: Row) => ReactNode;
   /** The link a row and a card open by, given its words and look: a router `Link` with `{...look}`. */
@@ -89,8 +104,8 @@ export interface DataRowsProps<Row> {
 
 /** One fact on a card: its quiet label, then its value. */
 const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
-  <span>
-    <span {...stylex.props(styles.label)}>{label}</span> {children}
+  <span {...stylex.props(styles.fact)}>
+    <span {...stylex.props(styles.label)}>{label}</span> <span>{children}</span>
   </span>
 );
 
@@ -101,6 +116,7 @@ export const DataRows = <Row,>({
   rowKey,
   nameHead,
   name,
+  cardSize,
   lead,
   link,
   columns,
@@ -139,7 +155,7 @@ export const DataRows = <Row,>({
     <div {...stylex.props(styles.cards)}>
       <ItemGroup aria-label={label} separated>
         {rows.map((row) => (
-          <Item asChild key={rowKey(row)}>
+          <Item asChild size={cardSize} key={rowKey(row)}>
             {link(row, {
               children: (
                 <ItemContent>

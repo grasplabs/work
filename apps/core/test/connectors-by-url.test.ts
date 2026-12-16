@@ -11,6 +11,7 @@ import {
   linearMcpUrl,
 } from "../../connect/test/linear-mcp-fake.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
+import { newTeam } from "./admin-teams.ts";
 import {
   codeResults,
   codeStep,
@@ -224,7 +225,7 @@ describe("a connector made from a URL", slow, () => {
     await env.CONNECT.connectorToolClasses(connectionId);
     const member = await signedInApi(idp, "user");
     const toolOf = async (name: string) => {
-      const tools = await admin.api.connections.connectorTools(id);
+      const { tools } = await admin.api.connections.connectorTools(id);
       return tools.find((tool) => tool.name === name);
     };
 
@@ -261,6 +262,75 @@ describe("a connector made from a URL", slow, () => {
       letThrough: false,
       described: "string",
       refused: { read: "role.forbidden", block: "role.forbidden" },
+    });
+  });
+
+  it("tells a member nothing of how a shared connection's tools stand, inside its audience or outside it, and loads no list for them, only for its admin", async () => {
+    const id = await linear();
+    const admin = await signedInApi(idp, "admin");
+    const inside = await signedInApi(idp, "user");
+    const outside = await signedInApi(idp, "user");
+    const connectionId = await connect(admin, id, "shared");
+    await chooseAudience(admin.api, connectionId, {
+      kind: "team",
+      teamId: await newTeam(admin, [inside]),
+    });
+    // Its list never kept, as its read at connecting failing leaves it:
+    // the only connection whose list could be read for the connector.
+    const db = connectDb();
+    await db.batch([
+      db
+        .prepare(
+          "UPDATE connections SET tool_list_read_at = NULL, tool_list_fresh_until = NULL, tool_list_tried_at = NULL WHERE provider = ?"
+        )
+        .bind(id),
+      db
+        .prepare("DELETE FROM connection_tools WHERE connection_id = ?")
+        .bind(connectionId),
+    ]);
+    const refusals = async ({ api }: Person) => ({
+      card: await outcome(api.connections.connectionToolChoices(connectionId)),
+      loading: await outcome(
+        api.connections.connectionToolChoices(connectionId, true)
+      ),
+      blockView: await outcome(api.connections.connectorTools(id)),
+      blocksLoading: await outcome(api.connections.connectorTools(id, true)),
+    });
+
+    const unread = [await refusals(inside), await refusals(outside)];
+    // Marked before anything is asked of its server.
+    const tried = await db
+      .prepare(
+        "SELECT COUNT(*) AS tried FROM connections WHERE provider = ? AND tool_list_tried_at IS NOT NULL"
+      )
+      .bind(id)
+      .first<{ tried: number }>();
+    const opened =
+      await admin.api.connections.connectionToolChoices(connectionId);
+    const loaded = await admin.api.connections.connectionToolChoices(
+      connectionId,
+      true
+    );
+    const read = [await refusals(inside), await refusals(outside)];
+
+    const refused = {
+      card: "role.forbidden",
+      loading: "role.forbidden",
+      blockView: "role.forbidden",
+      blocksLoading: "role.forbidden",
+    };
+    expect({
+      unread,
+      tried,
+      opened,
+      loaded: { list: loaded.list, some: loaded.tools.length > 0 },
+      read,
+    }).toStrictEqual({
+      unread: [refused, refused],
+      tried: { tried: 0 },
+      opened: { list: "unread", never: 0, tools: [] },
+      loaded: { list: "read", some: true },
+      read: [refused, refused],
     });
   });
 

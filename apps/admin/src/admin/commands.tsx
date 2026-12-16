@@ -24,10 +24,6 @@ import {
 } from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
 import type { ButtonVariant } from "@grasp-os/ui/components/button";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
@@ -38,6 +34,7 @@ import { commandFn } from "../clients/command-functions.ts";
 import type { CommandRefusal } from "../clients/commands.ts";
 import { wordsOf } from "../shared-words.ts";
 import { thenRefresh, useAction } from "../use-action.ts";
+import { Choice } from "./choice.tsx";
 
 const styles = stylex.create({
   // A button, why its command didn't apply under it, at the end of its row.
@@ -67,13 +64,13 @@ const graspAiWords = wordsOf(graspAiErrors);
 /** What staff read when a command didn't apply, by why. */
 const refusals: Readonly<Record<CommandRefusal, string>> = {
   not_deployed:
-    "This organization has no Grasp to steer yet: it isn’t deployed, or the admin can’t reach it.",
+    "This organization’s Grasp isn’t deployed yet or can’t be reached.",
   shut_out:
-    "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.",
+    "Grasp staff access is turned off for this organization. An organization admin can re-enable it in settings.",
   older_release:
-    "This organization runs an older release, which lets Grasp’s staff in only while a staff window is open. Deploy a current release to it first.",
-  refused: "This organization’s Grasp turned the request away.",
-  pending: "That is being done right now. Try again in a moment.",
+    "This organization is on an older release that only allows Grasp staff during an open support window. Deploy a current release first.",
+  refused: "This organization’s Grasp rejected the request.",
+  pending: "That action is already in progress. Try again in a moment.",
   // Core's own, in its English (@grasp-os/shared/onboarding): one wording.
   "onboarding.no_link": onboardingWords("onboarding.no_link"),
   "onboarding.no_team": onboardingWords("onboarding.no_team"),
@@ -90,7 +87,7 @@ const refusals: Readonly<Record<CommandRefusal, string>> = {
   "grasp_ai.model_not_offered": graspAiWords("grasp_ai.model_not_offered"),
   "grasp_ai.no_key": graspAiWords("grasp_ai.no_key"),
   not_answered:
-    "This organization’s Grasp didn’t answer. Try again in a moment.",
+    "This organization’s Grasp didn’t respond. Try again in a moment.",
 };
 
 /**
@@ -257,15 +254,12 @@ const goCommand = (
   if (gate.open) {
     return {
       command: { type: "onboarding.gate.close", payload: {} },
-      words:
-        gate.openedAt === null
-          ? "Close it for the onboarding"
-          : "Take the go back",
+      words: gate.openedAt === null ? "Close for onboarding" : "Close Grasp",
       confirm: {
-        title: "Close the company’s Grasp?",
+        title: "Close Grasp for this organization?",
         description:
-          "Everyone but its admins and Grasp’s staff is signed out, and nobody else comes in until Grasp gives its go again.",
-        action: "Close it",
+          "Everyone except organization admins and Grasp staff will be signed out, and nobody else can sign in until Grasp reopens access.",
+        action: "Close Grasp",
       },
     };
   }
@@ -275,19 +269,19 @@ const goCommand = (
   if (!(gate.ready || given)) {
     return {
       command,
-      words: "Give the go",
+      words: "Open Grasp",
       confirm: {
-        title: "Give the go before it is ready?",
-        description: `Grasp knows ${gate.known}% of the company, short of the ${gate.threshold}% it opens at. Everyone in the company can sign in once it is open.`,
-        action: "Give the go",
+        title: "Open Grasp before it’s ready?",
+        description: `Grasp knows ${gate.known}% of the organization, below the ${gate.threshold}% target. Everyone in the organization will be able to sign in once it’s open.`,
+        action: "Open Grasp",
       },
     };
   }
-  let words = "Give the go";
+  let words = "Open Grasp";
   if (!enough && given) {
-    words = "Give the go again";
+    words = "Reopen Grasp";
   } else if (!enough && gate.over) {
-    words = "Open it anyway";
+    words = "Open Grasp anyway";
   }
   return { command, words };
 };
@@ -305,7 +299,7 @@ export const PauseButton = ({
       clientId={clientId}
       command={{ type: "onboarding.resume", payload: {} }}
     >
-      Let the interviews run again
+      Resume interviews
     </CommandButton>
   ) : (
     <CommandButton
@@ -313,7 +307,7 @@ export const PauseButton = ({
       command={{ type: "onboarding.pause", payload: {} }}
       variant="outline"
     >
-      Pause the interviews
+      Pause interviews
     </CommandButton>
   );
 /**
@@ -334,11 +328,11 @@ export const GateControls = ({
   return (
     <div {...stylex.props(styles.given)}>
       <div {...stylex.props(styles.controls)}>
-        <NativeSelect
-          aria-label="How much has to be known before it opens"
+        <Choice
+          label="Knowledge required to open"
           disabled={threshold.busy || gate.open}
-          onChange={(event) => {
-            const chosen = Number(event.target.value);
+          onValueChange={(value) => {
+            const chosen = Number(value);
             if (isThreshold(chosen)) {
               void threshold.give({
                 type: "onboarding.gate.threshold",
@@ -349,13 +343,11 @@ export const GateControls = ({
           size="sm"
           style={styles.threshold}
           value={String(gate.threshold)}
-        >
-          {gateThresholds.map((each) => (
-            <NativeSelectOption key={each} value={String(each)}>
-              {`Opens at ${each}%`}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+          items={gateThresholds.map((each) => ({
+            value: String(each),
+            label: `Opens at ${each}%`,
+          }))}
+        />
         <PauseButton clientId={clientId} paused={paused} />
         <CommandButton
           clientId={clientId}

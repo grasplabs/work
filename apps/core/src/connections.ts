@@ -51,8 +51,8 @@ import type {
   ConnectionPerson,
   ConnectionSummary,
   ConnectionsApi,
-  ConnectionToolChoice,
-  ConnectorToolView,
+  ConnectionToolChoices,
+  ConnectorTools,
   ServerCheck,
   ListedConnection,
   RevocationToDo,
@@ -958,11 +958,14 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
    * A connector's tools for an admin, with their classes and the names
    * blocked, as the signed-in person: connect checks the role.
    */
-  async connectorTools(connector: unknown): Promise<ConnectorToolView[]> {
+  async connectorTools(
+    connector: unknown,
+    load?: unknown
+  ): Promise<ConnectorTools> {
     const person = await this.#person();
     const parsed = connectorToolsRequestSchema
       .omit({ person: true })
-      .safeParse({ connector });
+      .safeParse({ connector, load });
     if (!parsed.success) {
       throw connectionErrors.create("connection.invalid");
     }
@@ -991,20 +994,28 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
    * answers its admin for a shared one, its owner for a personal one.
    */
   async connectionToolChoices(
-    connectionId: unknown
-  ): Promise<ConnectionToolChoice[]> {
+    connectionId: unknown,
+    load?: unknown
+  ): Promise<ConnectionToolChoices> {
     const person = await this.#person();
     const parsed = connectionToolChoicesRequestSchema
       .omit({ person: true })
-      .safeParse({ connectionId });
+      .safeParse({ connectionId, load });
     if (!parsed.success) {
       throw connectionErrors.create("connection.invalid");
     }
-    const tools = await this.#env.CONNECT.connectionToolChoices({
+    const choices = await this.#env.CONNECT.connectionToolChoices({
       ...parsed.data,
       person,
     });
-    return await withClassesOff(this.#env, parsed.data.connectionId, tools);
+    return {
+      ...choices,
+      tools: await withClassesOff(
+        this.#env,
+        parsed.data.connectionId,
+        choices.tools
+      ),
+    };
   }
 
   /**
@@ -1031,7 +1042,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
    * A suite's tools for an admin, with their classes and the names
    * blocked, as the signed-in person: connect checks the role.
    */
-  async suiteTools(provider: unknown): Promise<ConnectorToolView[]> {
+  async suiteTools(provider: unknown): Promise<ConnectorTools> {
     const person = await this.#person();
     const parsed = suiteToolsRequestSchema
       .omit({ person: true })

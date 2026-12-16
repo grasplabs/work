@@ -47,9 +47,9 @@ const styles = stylex.create({
 
 const stateWords: Readonly<Record<LineState, string>> = {
   waiting: "Waiting",
-  doing: "Doing",
+  doing: "Running",
   done: "Done",
-  retrying: "Trying again",
+  retrying: "Retrying",
   failed: "Failed",
   needs_attention: "Needs attention",
 };
@@ -115,18 +115,18 @@ const Line = ({ line }: { line: ProgressLine }) => (
 /** What it all comes to while it isn't ready, in a sentence. */
 const headline = (progress: ProvisioningProgress, now: Date): string => {
   if (progress.state === "needs_attention") {
-    return "Stopped: it needs a look";
+    return "Setup stopped: needs attention";
   }
   if (progress.state === "waiting") {
     return progress.hosting === "on_prem"
-      ? "Waiting for its own install"
+      ? "Waiting for self-hosted install"
       : "Waiting to start";
   }
   const since = `(${durationOf(progress.startedAt, now)} so far)`;
   // Live before, it's set up again: being taken back, not brand new.
   return progress.returning
-    ? `Being taken back ${since}`
-    : `Setting up ${progress.hostname ?? "its address"} ${since}`;
+    ? `Restoring organization ${since}`
+    : `Setting up ${progress.hostname ?? "deployment"} ${since}`;
 };
 
 const Steps = ({ progress }: { progress: ProvisioningProgress }) => (
@@ -165,9 +165,15 @@ export const ProvisioningProgressView = ({
   children?: ReactNode;
 }) => {
   const now = useMinute();
+  const done = progress.lines.filter((line) => line.state === "done").length;
   return (
     <Group
-      description={progress.notice ?? undefined}
+      description={
+        progress.notice ??
+        (progress.lines.length === 0
+          ? undefined
+          : `${done} of ${progress.lines.length} steps done.`)
+      }
       id="progress"
       title={headline(progress, now)}
     >

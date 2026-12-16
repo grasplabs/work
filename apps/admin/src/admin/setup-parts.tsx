@@ -47,6 +47,14 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["3"],
   },
+  header: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["3"],
+  },
+  heading: { flexGrow: 1, flexBasis: "12rem", minWidth: 0 },
   // A group's facts, then what staff do about them.
   group: { display: "flex", flexDirection: "column", gap: space["6"] },
 });
@@ -93,6 +101,11 @@ export const Facts = ({ rows }: { rows: readonly Fact[] }) => (
   />
 );
 
+/** Buttons on one line, wrapping on a phone. */
+export const Actions = ({ children }: { children: ReactNode }) => (
+  <div {...stylex.props(styles.actions)}>{children}</div>
+);
+
 /**
  * A named group of the page: its title (and a line, and its own buttons)
  * over what it holds, a region named by its title.
@@ -111,14 +124,19 @@ export const Group = ({
   children: ReactNode;
 }) => (
   <Part aria-labelledby={id}>
-    <SectionHeader
-      actions={actions}
-      description={description}
-      id={id}
-      size="sm"
-      title={title}
-      variant="group"
-    />
+    <div {...stylex.props(styles.header)}>
+      <SectionHeader
+        style={styles.heading}
+        description={description}
+        id={id}
+        size="sm"
+        title={title}
+        variant="group"
+      />
+      {actions === undefined || actions === null ? null : (
+        <Actions>{actions}</Actions>
+      )}
+    </div>
     <div {...stylex.props(styles.group)}>{children}</div>
   </Part>
 );
@@ -138,8 +156,3 @@ export const FormStack = ({
       {children}
     </form>
   );
-
-/** Buttons on one line, wrapping on a phone. */
-export const Actions = ({ children }: { children: ReactNode }) => (
-  <div {...stylex.props(styles.actions)}>{children}</div>
-);

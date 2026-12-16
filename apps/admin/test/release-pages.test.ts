@@ -214,6 +214,6 @@ describe("the release pages", () => {
 
     const html = await releasesPage();
 
-    expect(html).toContain(`The newest ${RELEASE_LIST_LIMIT} releases,`);
+    expect(html).toContain(`Showing the newest ${RELEASE_LIST_LIMIT} releases`);
   });
 });

@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
 import { Route as AskRouteImport } from './routes/ask'
 import { Route as ConnectorsRouteImport } from './routes/connectors'
+import { Route as InboxRouteImport } from './routes/inbox'
 import { Route as NewOrganizationRouteImport } from './routes/new-organization'
 import { Route as OrganizationsClientIdRouteImport } from './routes/organizations/$clientId'
 import { Route as PlatformIndexRouteImport } from './routes/platform/index'
@@ -59,6 +60,11 @@ const AskRoute = AskRouteImport.update({
 const ConnectorsRoute = ConnectorsRouteImport.update({
   id: '/connectors',
   path: '/connectors',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InboxRoute = InboxRouteImport.update({
+  id: '/inbox',
+  path: '/inbox',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NewOrganizationRoute = NewOrganizationRouteImport.update({
@@ -219,6 +225,7 @@ export interface FileRoutesByFullPath {
   '/$': typeof SplatRoute
   '/ask': typeof AskRoute
   '/connectors': typeof ConnectorsRoute
+  '/inbox': typeof InboxRoute
   '/new-organization': typeof NewOrganizationRoute
   '/organizations/$clientId': typeof OrganizationsClientIdRouteWithChildren
   '/platform/maintenance': typeof PlatformMaintenanceRoute
@@ -252,6 +259,7 @@ export interface FileRoutesByTo {
   '/$': typeof SplatRoute
   '/ask': typeof AskRoute
   '/connectors': typeof ConnectorsRoute
+  '/inbox': typeof InboxRoute
   '/new-organization': typeof NewOrganizationRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/offboarded': typeof PlatformOffboardedRoute
@@ -284,6 +292,7 @@ export interface FileRoutesById {
   '/$': typeof SplatRoute
   '/ask': typeof AskRoute
   '/connectors': typeof ConnectorsRoute
+  '/inbox': typeof InboxRoute
   '/new-organization': typeof NewOrganizationRoute
   '/organizations/$clientId': typeof OrganizationsClientIdRouteWithChildren
   '/platform/maintenance': typeof PlatformMaintenanceRoute
@@ -319,6 +328,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/ask'
     | '/connectors'
+    | '/inbox'
     | '/new-organization'
     | '/organizations/$clientId'
     | '/platform/maintenance'
@@ -352,6 +362,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/ask'
     | '/connectors'
+    | '/inbox'
     | '/new-organization'
     | '/platform/maintenance'
     | '/platform/offboarded'
@@ -383,6 +394,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/ask'
     | '/connectors'
+    | '/inbox'
     | '/new-organization'
     | '/organizations/$clientId'
     | '/platform/maintenance'
@@ -417,6 +429,7 @@ export interface RootRouteChildren {
   SplatRoute: typeof SplatRoute
   AskRoute: typeof AskRoute
   ConnectorsRoute: typeof ConnectorsRoute
+  InboxRoute: typeof InboxRoute
   NewOrganizationRoute: typeof NewOrganizationRoute
   OrganizationsClientIdRoute: typeof OrganizationsClientIdRouteWithChildren
   PlatformMaintenanceRoute: typeof PlatformMaintenanceRoute
@@ -458,6 +471,13 @@ declare module '@tanstack/react-router' {
       path: '/connectors'
       fullPath: '/connectors'
       preLoaderRoute: typeof ConnectorsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/inbox': {
+      id: '/inbox'
+      path: '/inbox'
+      fullPath: '/inbox'
+      preLoaderRoute: typeof InboxRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/new-organization': {
@@ -717,6 +737,7 @@ const rootRouteChildren: RootRouteChildren = {
   SplatRoute: SplatRoute,
   AskRoute: AskRoute,
   ConnectorsRoute: ConnectorsRoute,
+  InboxRoute: InboxRoute,
   NewOrganizationRoute: NewOrganizationRoute,
   OrganizationsClientIdRoute: OrganizationsClientIdRouteWithChildren,
   PlatformMaintenanceRoute: PlatformMaintenanceRoute,

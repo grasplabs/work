@@ -126,8 +126,8 @@ const wherePlaces: ReadonlySet<ClientProgress["state"]> = new Set([
  * updated: "Where it is" says so.
  */
 const shouldRunFact = ({ target, targetWaitsForAdmin }: ClientSetup): Fact => ({
-  label: "Should run",
-  value: target ?? "No release on its channel yet",
+  label: "Target release",
+  value: target ?? "No release on this channel yet",
   attention: target === null || targetWaitsForAdmin,
 });
 
@@ -141,7 +141,7 @@ const runsNowWords = (
   returning: boolean
 ): string => {
   if (returning) {
-    return "Nothing yet: it's being taken back";
+    return "Nothing running yet: organization is being restored";
   }
   return setup.deploy?.status === "deploying"
     ? (setup.movingFrom ?? runs ?? "–")
@@ -169,9 +169,9 @@ const WhereReleases = ({
   const returning = state.setup === "returning";
   return (
     <Group
-      description="A pinned organization stays on its release: promotions skip it."
+      description="A pinned organization stays on that release and skips channel promotions."
       id="where"
-      title="Where it gets releases"
+      title="Release channel and pin"
     >
       <Facts
         rows={[
@@ -183,12 +183,12 @@ const WhereReleases = ({
             label: "Release",
             value:
               pinned === null
-                ? "Follows its channel"
-                : `Pinned to ${pinned}: promotions skip it`,
+                ? "Follows channel"
+                : `Pinned to ${pinned} (skips channel promotions)`,
             attention: pinned !== null,
           },
           {
-            label: "Runs now",
+            label: "Running now",
             value: runsNowWords(setup, runs, returning),
           },
           shouldRunFact(setup),
@@ -198,7 +198,7 @@ const WhereReleases = ({
             ? []
             : [
                 {
-                  label: "Where it is",
+                  label: "Rollout status",
                   value: clientWords(setup.standing, setup.readAt),
                   attention: setup.standing.state === "set_aside",
                 },
@@ -250,14 +250,14 @@ const RecentReleases = ({ setup }: { setup: ClientSetup }) => {
       }
       description={
         setup.moreReleases
-          ? `The latest ${releases.length}: older ones are under all releases.`
+          ? `Showing the latest ${releases.length} releases. View older ones under All releases.`
           : undefined
       }
       id="recent"
       title="Recent releases"
     >
       {releases.length === 0 ? (
-        <Quiet>None imported yet.</Quiet>
+        <Quiet>No releases imported yet.</Quiet>
       ) : (
         <ItemGroup aria-labelledby="recent" separated>
           {releases.map((release) => (
@@ -277,7 +277,7 @@ const RecentReleases = ({ setup }: { setup: ClientSetup }) => {
                 {release.id === runs || release.id === pinned ? (
                   <ItemActions>
                     {release.id === runs ? (
-                      <Badge variant="success">Runs this</Badge>
+                      <Badge variant="success">Running</Badge>
                     ) : null}
                     {release.id === pinned ? (
                       <Badge variant="outline">Pinned</Badge>
@@ -308,11 +308,12 @@ const sealedFact = (
 };
 
 /**
- * A chat app of its own, which most companies never have: what of it is
- * set, and setting it, folded under "Set up" or "Change". What staff
- * typed stays while it is folded, between refreshes.
+ * A setting staff change now and then (how its people sign in, a chat app
+ * of its own, which most companies never have): what of it is set, and
+ * setting it, folded under "Set up" or "Change", so the tab reads as facts
+ * first. What staff typed stays while it is folded, between refreshes.
  */
-const ChatApp = ({
+const FoldedChange = ({
   id,
   title,
   none,
@@ -362,13 +363,13 @@ const TeamsBot = ({
   const bot = setup.teamsBot;
   const secret = sealedFact(setup, "TEAMS_BOT_SECRET", "Secret");
   return (
-    <ChatApp
+    <FoldedChange
       facts={[
         ...(bot === null
           ? []
           : [
-              { label: "App id", value: bot.appId, mono: true },
-              { label: "Tenant", value: bot.tenantId, mono: true },
+              { label: "App ID", value: bot.appId, mono: true },
+              { label: "Tenant ID", value: bot.tenantId, mono: true },
               {
                 label: "Secret expires",
                 value: formatDate(bot.secretExpiresOn),
@@ -378,20 +379,20 @@ const TeamsBot = ({
         ...liveFact(setup),
       ]}
       id="teams"
-      none={bot === null && secret === null ? "No bot set." : null}
-      title="Its Teams bot"
+      none={bot === null && secret === null ? "No Teams bot configured." : null}
+      title="Teams bot"
     >
       {bot === null ? null : <TeamsPackageDownload clientId={clientId} />}
       <TeamsBotChange bot={bot} clientId={clientId} refresh={refresh} />
       <SealedSecretChange
         clientId={clientId}
-        description="The bot app's client secret, from its registration in the organization's own Entra. It is sealed and never shown again, here or anywhere; its connect gets it with the next deploy."
+        description="Client secret from the bot app registration in this organization's Entra tenant. Sealed on save and never shown again. Connect receives it on the next deploy."
         label="Client secret"
         name="TEAMS_BOT_SECRET"
         refresh={refresh}
         set={secret !== null}
       />
-    </ChatApp>
+    </FoldedChange>
   );
 };
 
@@ -415,14 +416,17 @@ const SlackApp = ({
   const signing = sealedFact(setup, "SLACK_SIGNING_SECRET", "Signing secret");
   const set = [token, signing].filter((fact) => fact !== null);
   return (
-    <ChatApp
+    <FoldedChange
       facts={[...set, ...liveFact(setup)]}
       id="slack"
       none={set.length === 0 ? "No bot token or signing secret set." : null}
-      title="Its Slack app"
+      title="Slack app"
     >
       {hostname === null ? (
-        <Quiet>Give the admin a domain first: the app sends to it.</Quiet>
+        <Quiet>
+          Configure a domain for this organization first so Slack can send
+          events to it.
+        </Quiet>
       ) : (
         <>
           <Facts
@@ -445,15 +449,16 @@ const SlackApp = ({
               Copy app manifest
             </CopyButton>
             <Text as="span" color="muted" size="sm">
-              In the organization&apos;s Slack, create an app from it, install
-              it, then set its bot token and signing secret below.
+              Create a Slack app from this manifest in the organization&apos;s
+              workspace, install it, then enter the bot token and signing secret
+              below.
             </Text>
           </Actions>
         </>
       )}
       <SealedSecretChange
         clientId={clientId}
-        description="The app's Bot User OAuth Token (xoxb-), from OAuth & Permissions once it's installed. It is sealed and never shown again; its connect gets it with the next deploy."
+        description="Bot User OAuth Token (xoxb-) from OAuth & Permissions after installing the app. Sealed on save and never shown again. Connect receives it on the next deploy."
         label="Bot token"
         name="SLACK_BOT_TOKEN"
         refresh={refresh}
@@ -461,13 +466,13 @@ const SlackApp = ({
       />
       <SealedSecretChange
         clientId={clientId}
-        description="The app's Signing Secret, from Basic Information. It is sealed and never shown again; its core gets it with the next deploy."
+        description="Signing Secret from Basic Information in the Slack app settings. Sealed on save and never shown again. Core receives it on the next deploy."
         label="Signing secret"
         name="SLACK_SIGNING_SECRET"
         refresh={refresh}
         set={signing !== null}
       />
-    </ChatApp>
+    </FoldedChange>
   );
 };
 
@@ -507,14 +512,14 @@ const MailPart = ({
   refresh: Refresh;
 }) => {
   if (mail.status === "rejected") {
-    return <UnreadSection id="mail" title="Its mail" />;
+    return <UnreadSection id="mail" title="Mail" />;
   }
   const limits = mail.value;
   return limits === null ? null : (
     <Group
-      description="Through Grasp's mail service."
+      description="Sent through Grasp's mail service."
       id="mail"
-      title="Its mail"
+      title="Mail"
     >
       <Facts
         rows={[
@@ -551,48 +556,60 @@ const Settings = ({
   const { signIn, account } = setup;
   const { client } = setup.provisioning;
   const waiting = secretsWaiting(account);
+  const signInFacts: Fact[] = [
+    {
+      label: "Last changed",
+      value:
+        account?.configChangedAt === null ||
+        account?.configChangedAt === undefined
+          ? "Not changed since setup"
+          : dayOf(account.configChangedAt),
+    },
+    ...liveFact(setup),
+  ];
+  const apply =
+    client === null ? null : (
+      <Group id="apply" title="Apply settings">
+        <ApplySettings
+          active={setup.provisioning.state.live}
+          clientId={clientId}
+          configPending={setup.configPending}
+          pinned={client.pinnedReleaseId}
+          refresh={refresh}
+        />
+      </Group>
+    );
+  // A change that waits for a deploy is the tab's one thing to do: first.
+  const applyFirst = setup.configPending;
   return (
     <div {...stylex.props(styles.parts)}>
-      <Group id="sign-in" title="How its people sign in">
-        {signIn === null ? (
-          <Quiet>Not given yet.</Quiet>
-        ) : (
-          <Facts
-            rows={[
-              {
-                label: "Last changed",
-                value:
-                  account?.configChangedAt === null ||
-                  account?.configChangedAt === undefined
-                    ? "Not since it was set up"
-                    : dayOf(account.configChangedAt),
-              },
-              ...liveFact(setup),
-            ]}
-          />
-        )}
-        {client === null ? null : (
-          <SignInChange clientId={clientId} refresh={refresh} signIn={signIn} />
-        )}
-      </Group>
-      {client === null ? null : (
-        <Group id="apply" title="Applying its settings">
-          <ApplySettings
-            active={setup.provisioning.state.live}
-            clientId={clientId}
-            configPending={setup.configPending}
-            pinned={client.pinnedReleaseId}
-            refresh={refresh}
-          />
+      {applyFirst ? apply : null}
+      {client === null ? (
+        <Group id="sign-in" title="Sign-in">
+          {signIn === null ? (
+            <Quiet>Not configured yet.</Quiet>
+          ) : (
+            <Facts rows={signInFacts} />
+          )}
         </Group>
+      ) : (
+        <FoldedChange
+          facts={signInFacts}
+          id="sign-in"
+          none={signIn === null ? "Not configured yet." : null}
+          title="Sign-in"
+        >
+          <SignInChange clientId={clientId} refresh={refresh} signIn={signIn} />
+        </FoldedChange>
       )}
+      {applyFirst ? null : apply}
       <Group
-        description="New ones reach it with its next deploy; the old ones keep working a while after."
+        description="Rotated secrets take effect on the next deploy. Previous secrets keep working briefly during the rollout."
         id="secrets"
-        title="Its secrets"
+        title="Secrets"
       >
         {account === null ? (
-          <Quiet>Made when it is set up.</Quiet>
+          <Quiet>Created when this organization is provisioned.</Quiet>
         ) : (
           <>
             <Facts
@@ -704,7 +721,7 @@ export const OrgSetup = ({
   return (
     <div {...stylex.props(styles.page)}>
       {live ? null : <NotLive read={refresh} />}
-      <TabsNav aria-label="Its platform" variant="line">
+      <TabsNav aria-label="Setup sections" variant="line">
         {setupTabs.map((each) => (
           <TabLink
             clientId={clientId}

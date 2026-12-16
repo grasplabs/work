@@ -418,10 +418,19 @@ export const connectorToolNameSchema = z
   .string()
   .regex(/^[A-Za-z0-9_.-]{1,128}$/u);
 
+/**
+ * Whether to first load a tool list that wasn't read yet, and answer once
+ * that is over: at most one read every few minutes for a connection, so
+ * an ask made sooner is answered as it stands. Without it, nothing is
+ * asked of the server.
+ */
+const loadListSchema = z.boolean().optional();
+
 /** An admin reading a connector's tools (`ConnectApi.connectorTools`). */
 export const connectorToolsRequestSchema = z.strictObject({
   person: connectionPersonSchema,
   connector: connectorIdSchema,
+  load: loadListSchema,
 });
 export type ConnectorToolsRequest = z.input<typeof connectorToolsRequestSchema>;
 
@@ -463,6 +472,25 @@ export interface ConnectorToolView {
   description: string | null;
   class: ToolClass | null;
   blocked: boolean;
+}
+
+/**
+ * How a connection's tool list stands, as connect stored it: no read of it
+ * kept or tried since it was connected (`unread`), tried without one kept
+ * (`failed`, or still on its way), or `read`.
+ */
+export type ToolListState = "unread" | "failed" | "read";
+
+/**
+ * A connector's or a suite's tools as an admin blocks them
+ * (`ConnectorToolView`), and how the lists holding them stand (`lists`):
+ * no active connection to it, else `read` once one was, `failed` once one
+ * this admin may load was tried, and `unread` until then. A suite's come
+ * with its release, so its lists are always `read`.
+ */
+export interface ConnectorTools {
+  lists: "unconnected" | ToolListState;
+  tools: ConnectorToolView[];
 }
 
 /**
@@ -527,6 +555,7 @@ export type SuiteToolsRequest = z.input<typeof suiteToolsRequestSchema>;
 export const connectionToolChoicesRequestSchema = z.strictObject({
   person: connectionPersonSchema,
   connectionId: connectionIdSchema,
+  load: loadListSchema,
 });
 
 /**
@@ -569,6 +598,19 @@ export interface ConnectionToolChoice {
    * allowed until that class is on (`connection.tool_class_off`).
    */
   classOff?: CompanyToolClass;
+}
+
+/**
+ * A connection's tools as whoever sets their choices sees them
+ * (`ConnectApi.connectionToolChoices`): how their list stands (a
+ * suite's is always `read`, from its release), how many it
+ * offers that Grasp never runs, left out of `tools`, and the others with
+ * their choices.
+ */
+export interface ConnectionToolChoices {
+  list: ToolListState;
+  never: number;
+  tools: ConnectionToolChoice[];
 }
 
 /** Longest source core generates for a connector made from a URL. */
@@ -1297,7 +1339,11 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * with their classes, and the names an admin blocked
    * (`ConnectorToolView`). Admins only.
    */
-  connectorTools: (connector: string) => Promise<ConnectorToolView[]>;
+  connectorTools: (
+    connector: string,
+    /** Loads a list first while none was read. */
+    load?: boolean
+  ) => Promise<ConnectorTools>;
   /**
    * Blocks some of a connector's tools by their names, or lets them
    * through again, all or none: a blocked tool is offered to nobody and
@@ -1314,8 +1360,10 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * connection, its owner's for a personal one.
    */
   connectionToolChoices: (
-    connectionId: string
-  ) => Promise<ConnectionToolChoice[]>;
+    connectionId: string,
+    /** Loads its list first while it wasn't read. */
+    load?: boolean
+  ) => Promise<ConnectionToolChoices>;
   /**
    * Sets what some tools of such a connection may do in chats, all or
    * none: Never, Read (a tool that only reads) or Write (held for its
@@ -1341,7 +1389,7 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * Google Workspace's or Microsoft 365's tools (`provider`), with their
    * classes and whether an admin blocked them. Admins only.
    */
-  suiteTools: (provider: string) => Promise<ConnectorToolView[]>;
+  suiteTools: (provider: string) => Promise<ConnectorTools>;
   /**
    * Blocks some of a suite's tools by their names for every connection to
    * it, or lets them through again, all or none: no choice on any
@@ -3119,9 +3167,7 @@ export interface ConnectApi
    * A connector's tools for an admin (`ConnectorToolView`): each its
    * connections' lists hold now, by name, and each name blocked.
    */
-  connectorTools: (
-    request: ConnectorToolsRequest
-  ) => Promise<ConnectorToolView[]>;
+  connectorTools: (request: ConnectorToolsRequest) => Promise<ConnectorTools>;
   /**
    * Blocks some of a connector's tools by name for every connection to it,
    * or lets them through again, for an admin, in one transaction; audited
@@ -3169,7 +3215,7 @@ export interface ConnectApi
    */
   connectionToolChoices: (
     request: ConnectionToolChoicesRequest
-  ) => Promise<ConnectionToolChoice[]>;
+  ) => Promise<ConnectionToolChoices>;
   /**
    * Sets what some tools of a connection to a connector or a native suite
    * may do when the chat's agent calls them, all or none: an admin for a
@@ -3192,7 +3238,7 @@ export interface ConnectApi
    * A native suite's tools for an admin (`ConnectorToolView`), as this
    * release declares them, each with its class and whether it is blocked.
    */
-  suiteTools: (request: SuiteToolsRequest) => Promise<ConnectorToolView[]>;
+  suiteTools: (request: SuiteToolsRequest) => Promise<ConnectorTools>;
   /**
    * Blocks some of a native suite's tools by name for every connection to
    * it, or lets them through again, for an admin, in one transaction: no

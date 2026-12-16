@@ -16,10 +16,12 @@ import {
   lineOf,
   openAdmin,
   settle,
+  until,
 } from "../../test/app.tsx";
 import type { Answers } from "../../test/app.tsx";
 import type { ClientSummary } from "../clients/summary.ts";
 import type { Crm } from "../crm/crm.ts";
+import { sectionWords } from "./sections.ts";
 
 // An organization's page: its column of sections, its overview and what
 // they say of its plan and agreements, as its core's snapshot reads. The
@@ -70,11 +72,12 @@ const waitsMark = /\d+ things? needs? Grasp/u;
 
 /** Whether the page says a part of its section isn't read yet (its source note). */
 const notYetRead = (text: string): boolean =>
-  text.includes("doesn’t hold it yet") || text.includes("once it is connected");
+  text.includes("not available from this workspace yet") ||
+  text.includes("data unavailable");
 
 /** A live organization's figures on its overview, as text. */
 const figuresOf = (root: Element): string =>
-  root.querySelector('[aria-label="How it is doing"]')?.textContent ?? "";
+  root.querySelector('[aria-label="Organization metrics"]')?.textContent ?? "";
 
 /** The part of the page titled `title`. */
 const partOf = (root: Element, title: string): Element | undefined =>
@@ -82,12 +85,29 @@ const partOf = (root: Element, title: string): Element | undefined =>
     (section) => section.querySelector("h2")?.textContent === title
   );
 
+/** Presses the button or menu choice named `label` on the page. */
+const press = async (label: string): Promise<void> => {
+  const target = [
+    ...document.querySelectorAll<HTMLElement>(
+      'main button,[role="menuitemradio"]'
+    ),
+  ].find(
+    (each) =>
+      (each.getAttribute("aria-label") ?? each.textContent ?? "").trim() ===
+      label
+  );
+  await act(() => {
+    target?.click();
+  });
+  await settle();
+};
+
 describe("an organization's page", () => {
   it("lays out an organization: its column of sections in order, what waits where, and over the page how much is known", async () => {
     const { container } = await openAcme("", readySnapshot("Acme"));
     const titles = [
       "Overview",
-      "Company",
+      "Organization",
       "Details",
       "Onboarding",
       "Steps",
@@ -115,7 +135,7 @@ describe("an organization's page", () => {
       onOverview: entryOf(container, "Overview")?.getAttribute("aria-current"),
       title: container.querySelector("main h1")?.textContent,
       // Its standing, over every section.
-      standing: text.includes("Waiting for the go"),
+      standing: text.includes("Waiting to open"),
       waits: ["Steps", "Details", "Interviews"].map((title) =>
         waitsMark.test(
           entryOf(container, title)?.closest("li")?.textContent ?? ""
@@ -123,15 +143,15 @@ describe("an organization's page", () => {
       ),
       source: text.includes("From the company’s own Grasp."),
       needs: [
-        "85% of what Grasp needs is known: enough to open at 80%. The company comes in once Grasp gives its go.",
-        "The contract is still being written.",
+        "85% known, meeting the 80% opening threshold. Ready for Grasp to open access.",
+        "Contract is still in draft.",
       ].map((need) => text.includes(need)),
     }).toStrictEqual({
       inOrder: true,
       onOverview: "page",
       title: "Acme",
       standing: true,
-      waits: [true, false, false],
+      waits: [true, true, false],
       source: false,
       needs: [true, false],
     });
@@ -207,7 +227,7 @@ describe("an organization's page", () => {
 
     expect({
       live: statusOf(container).includes("LiveOpen, without interviews"),
-      onboarding: ["Give the go", "Bring in the conversation"].some((words) =>
+      onboarding: ["Review launch", "Upload transcript"].some((words) =>
         next.includes(words)
       ),
     }).toStrictEqual({ live: true, onboarding: false });
@@ -235,15 +255,15 @@ describe("an organization's page", () => {
     const next = container.querySelector('section[aria-labelledby="next"]');
 
     expect({
-      deploy: next?.textContent?.includes("Its deploy of 2026.11.20-1 failed"),
+      deploy: next?.textContent?.includes("Deployment of 2026.11.20-1 failed"),
       action: next?.querySelector('a[href="/organizations/acme/setup"]')
         ?.textContent,
       goAfter: (
-        partOf(container, "What else needs Grasp")?.textContent ?? ""
-      ).includes("The company comes in once Grasp gives its go."),
+        partOf(container, "Other open items")?.textContent ?? ""
+      ).includes("Ready for Grasp to open access."),
     }).toStrictEqual({
       deploy: true,
-      action: "Open its Setup",
+      action: "Open Setup",
       goAfter: true,
     });
   });
@@ -257,7 +277,7 @@ describe("an organization's page", () => {
     const action = next?.querySelector('a[href="/organizations/acme/steps"]');
 
     expect({
-      paused: next?.textContent?.includes("The interviews are paused"),
+      paused: next?.textContent?.includes("Interviews are paused"),
       waits: next?.textContent?.includes("Waiting on Grasp"),
       action: action?.textContent,
     }).toStrictEqual({
@@ -272,17 +292,12 @@ describe("an organization's page", () => {
     const details = await openAcme("/details", snapshot);
     const detailsPage = {
       title: details.container.querySelector("main h1")?.textContent,
-      about: details
-        .main()
-        .includes(
-          "The company as its own papers have it, who Grasp deals with there, its contract and its members."
-        ),
+      // What the section is for, under its title.
+      about: details.main().includes(sectionWords.details.about),
       // Not linked in Stripe yet.
       source: details
         .main()
-        .includes(
-          "Its billing and invoices: from Stripe, once it is connected."
-        ),
+        .includes("Billing and invoices: Stripe data unavailable."),
       current: entryOf(details.container, "Details")?.getAttribute(
         "aria-current"
       ),
@@ -345,7 +360,16 @@ describe("an organization's page", () => {
       ],
     });
     const page = main();
-    const agreed = partOf(container, "Agreed before the first interview");
+    const agreed = partOf(container, "Pre-interview agreements");
+    await press("Provider examples by feature");
+    expect(agreed?.textContent).toContain(
+      "ElevenLabsLive interviews with Stephen and voice synthesis."
+    );
+    expect(agreed?.textContent).toContain("MistralLive transcription.");
+    expect(agreed?.textContent).toContain(
+      "OpenAIChat when selected, audio transcription, and opportunity mapping. Grasp may also use OpenAI for chat titles and Home summaries even when another chat model is selected."
+    );
+    expect(agreed?.textContent).toContain("signed data processing agreement");
     const agreementOf = (name: string): string =>
       [...(agreed?.querySelectorAll("li") ?? [])].find((item) =>
         item.textContent?.includes(name)
@@ -354,9 +378,13 @@ describe("an organization's page", () => {
     expect({
       toCome: page.includes("This section isn’t in the admin yet."),
       summary: {
-        contract: ["Not known yet", "Being written", "not sent yet", "€0"].some(
-          (words) => page.includes(words)
-        ),
+        contract: [
+          "Not known yet",
+          "Being written",
+          "Draft",
+          "not sent yet",
+          "€0",
+        ].some((words) => page.includes(words)),
         runs: page.includes("Still runs"),
         fee: page.includes("Fee a month"),
       },
@@ -365,16 +393,14 @@ describe("an organization's page", () => {
       ),
       agreements: {
         open: agreed?.textContent?.includes(
-          "Without all three, nobody is invited. 2 are still open."
+          "All three are required before inviting the team. 2 still open."
         ),
-        processing: agreementOf("Agreement on handling data").includes(
+        processing: agreementOf("Data processing agreement").includes(
           "In place since 2 Sep 2026"
         ),
-        assessment: agreementOf(
-          "The company’s look at the risks to its people"
-        ).includes("Not signed yet"),
-        council: agreementOf("Works council").includes("Still deciding"),
-        others: agreed?.textContent?.includes("Who else handles the data"),
+        assessment: agreementOf("Risk assessment").includes("Not signed"),
+        council: agreementOf("Works council").includes("Pending"),
+        others: agreed?.textContent?.includes("Provider examples by feature"),
       },
     }).toStrictEqual({
       toCome: false,
@@ -396,13 +422,13 @@ describe("an organization's page", () => {
       emptyAdminSnapshot("Acme")
     );
     const part =
-      partOf(container, "Agreed before the first interview")?.textContent ?? "";
+      partOf(container, "Pre-interview agreements")?.textContent ?? "";
 
     expect({
       description: part.includes(
-        "Nothing is recorded of them yet. Without all three, nobody is invited."
+        "No agreements recorded in the workspace yet. All three are required before sending interview invitations."
       ),
-      notRecorded: part.split("Not recorded yet").length - 1,
+      notRecorded: part.split("Not recorded").length - 1,
       noCouncil: part.includes("No works council"),
     }).toStrictEqual({ description: true, notRecorded: 3, noCouncil: false });
   });
@@ -414,7 +440,7 @@ describe("an organization's overview", () => {
     const next =
       container.querySelector('section[aria-labelledby="next"]')?.textContent ??
       "";
-    const more = partOf(container, "What else needs Grasp");
+    const more = partOf(container, "Other open items");
     const rows = [...(more?.querySelectorAll("a") ?? [])].map((link) => [
       link.textContent ?? "",
       link.getAttribute("href"),
@@ -422,26 +448,51 @@ describe("an organization's overview", () => {
 
     expect({
       next: [
-        "The company comes in once Grasp gives its go.",
+        "Ready for Grasp to open access.",
         "Waiting on Grasp",
-        "Give the go",
+        "Review launch",
       ].map((words) => next.includes(words)),
       more: rows.map(([, href]) => href),
       waits:
         (more?.textContent ?? "").split("Waiting on the company").length - 1,
       lines: [
-        "The agreement on handling data is not signed yet.",
-        "The company has not signed off its look at the risks yet.",
+        "Data processing agreement is not signed yet.",
+        "Risk assessment is not signed off yet.",
       ].map((line) => (more?.textContent ?? "").includes(line)),
       // A contract core doesn't hold is nothing to settle.
-      contract: text().includes("The contract is still being written."),
+      contract: text().includes("Contract is still in draft."),
     }).toStrictEqual({
       next: [true, true, true],
-      more: ["/organizations/acme/steps", "/organizations/acme/steps"],
+      more: [
+        "/organizations/acme/details?tab=contract",
+        "/organizations/acme/details?tab=contract",
+      ],
       waits: 2,
       lines: [true, true],
       contract: false,
     });
+  });
+
+  it("keeps the next step and account visible while workflow summaries load", async () => {
+    const held = Promise.withResolvers<ClientSummary[]>();
+    const { container } = await openAdmin(
+      "/organizations/acme",
+      {
+        fetchClientGrid: [acme],
+        fetchClientAdmin: answeredAdmin({
+          client: acme,
+          snapshot: readySnapshot("Acme"),
+        }),
+        fetchClientSummaries: async () => await held.promise,
+        ...setupAnswers,
+      },
+      { rest: false }
+    );
+    await until(() => container.querySelector("main #account") !== null);
+    expect(container.querySelector("main #lifecycle")).not.toBeNull();
+    expect(container.querySelector("main #runs")).toBeNull();
+    held.resolve([]);
+    await settle();
   });
 
   it("says how a live company uses Grasp from its summary: people active last week, a few as 1–4, and its runs", async () => {
@@ -489,16 +540,22 @@ describe("an organization's overview", () => {
 
     expect({
       many: [
-        "People active last week6of 0 members, +2 on the week before",
-        "Runs, last 7 days142 failed",
-        "Workflows live31 agent on",
+        "Active people last week6of 0 members, +2 vs prior week",
+        "Finished runs (7 days)142 failed",
+        "Live workflows31 agent active",
       ].map((words) => manyFigures.includes(words)),
       few: figuresOf(few.container).includes(
-        "People active last week1–4of 0 members"
+        "Active people last week1–4of 0 members"
       ),
       // The chart says a week of a few as such.
-      chart: few.main().includes("In 1 week, 1 to 4."),
-    }).toStrictEqual({ many: [true, true, true], few: true, chart: true });
+      chart: few.main().includes("1 week with 1–4 people."),
+      period: few.main().includes("3 weeks including this week"),
+    }).toStrictEqual({
+      many: [true, true, true],
+      few: true,
+      chart: true,
+      period: true,
+    });
   });
 
   it("says a company turned Grasp staff access off where how it uses Grasp would be", async () => {
@@ -551,21 +608,21 @@ describe("an organization's overview", () => {
     });
     const figure = () =>
       [...container.querySelectorAll("main li")].find((item) =>
-        item.textContent?.startsWith("Grasp AI this month")
+        item.textContent?.startsWith("AI budget used (USD)")
       )?.textContent;
     const first = figure();
     const again = [
       ...container.querySelectorAll<HTMLButtonElement>("main button"),
-    ].find((button) => button.textContent === "Read again");
+    ].find((button) => button.textContent === "Refresh workspace");
     await act(() => {
       again?.click();
     });
     await settle();
 
     expect({ first, after: figure() }).toStrictEqual({
-      first: "Grasp AI this monthNot readIts core didn’t answer",
+      first: "AI budget used (USD)UnavailableWorkspace unreachable",
       after:
-        "Grasp AI this monthNot reportedOn its own key, or its release doesn’t report it",
+        "AI budget used (USD)Not reportedOwn key or budget data unavailable",
     });
   });
 
@@ -610,7 +667,7 @@ describe("an organization's overview", () => {
     const recent = partOf(container, "Recent activity")?.textContent ?? "";
 
     expect({
-      deploy: recent.includes("Its deploy of 2026.11.20-1 is live."),
+      deploy: recent.includes("Deployment of 2026.11.20-1 is live."),
       byItself: recent.includes("Grasp, by itself"),
       added: recent.includes("Added it.staff@grasp.test"),
       // How far a setting up is goes on its Setup's history alone.
@@ -620,6 +677,67 @@ describe("an organization's overview", () => {
       byItself: true,
       added: true,
       progress: false,
+    });
+  });
+
+  it("shows where it stands, and its account at a glance from the system that has each, each opening its tab of Details", async () => {
+    const { container } = await openAdmin("/organizations/acme", {
+      fetchClientGrid: [acme],
+      fetchClientAdmin: answeredAdmin({
+        client: acme,
+        snapshot: readySnapshot("Acme"),
+        // Linked in Stripe, which didn't answer now; not linked in Attio.
+        billing: {
+          state: "unread",
+          customerId: "cus_Acme1",
+          url: "https://dashboard.stripe.com/test/customers/cus_Acme1",
+          error: "timeout",
+        },
+        crm: { state: "not_linked" },
+      }),
+      ...setupAnswers,
+    });
+    const account = partOf(container, "Account");
+    // A tile's link is its title; the rest of it stands beside, in its row.
+    const tiles = [...(account?.querySelectorAll("a") ?? [])].map((link) => ({
+      to: link.getAttribute("href"),
+      says: link.closest("li")?.textContent ?? "",
+    }));
+    const tileOf = (title: string) =>
+      tiles.find((tile) => tile.says.startsWith(title));
+    const more = partOf(container, "Other open items")?.textContent ?? "";
+
+    expect({
+      at: (
+        container.querySelector('main [aria-current="step"]')?.textContent ?? ""
+      ).includes("Waiting to open"),
+      tiles: tiles.map((tile) => tile.to),
+      contract: tileOf("Contract")?.says.includes(
+        "No contract recorded in workspace."
+      ),
+      // Never "paid" while Stripe can't be read.
+      billing: ["Stripe", "Unavailable: Stripe request timed out."].map(
+        (words) => tileOf("Billing")?.says.includes(words)
+      ),
+      paid: tileOf("Billing")?.says.includes("paid"),
+      crm: ["Attio", "Not linked to an Attio company."].map((words) =>
+        tileOf("CRM")?.says.includes(words)
+      ),
+      // Each further need says where it is settled.
+      where: more.includes("In Details"),
+    }).toStrictEqual({
+      at: true,
+      tiles: [
+        "/organizations/acme/details?tab=contract",
+        "/organizations/acme/details?tab=contract",
+        "/organizations/acme/details?tab=members",
+        "/organizations/acme/details",
+      ],
+      contract: true,
+      billing: [true, true],
+      paid: false,
+      crm: [true, true],
+      where: true,
     });
   });
 
@@ -677,17 +795,17 @@ describe("an organization's details", () => {
       website: page.includes("in a new tab"),
       // Nobody is known for any part, so each says what it is for.
       contacts: [
-        "Wants this to happen, and decides.",
-        "Runs the company’s own onboarding and its workspace.",
-        "Gets the invoices.",
-        "Answers for how the company handles personal data.",
+        "Executive sponsor and decision-maker.",
+        "Manages onboarding and the organization’s workspace.",
+        "Receives invoices and billing notices.",
+        "Handles personal data and privacy questions.",
       ].map((what) => page.includes(what)),
       writes: container.querySelector('main a[href^="mailto:"]'),
-      calls: page.includes("Once Attio is connected, this fills in by itself."),
+      calls: page.includes("Connect Attio above to show calls."),
       papers: [
-        "Name on the contract",
+        "Legal name",
         "Website",
-        "Company register number",
+        "Registration number",
         "VAT number",
         "Address",
       ].map((label) => lineOf(container, label)),
@@ -703,8 +821,98 @@ describe("an organization's details", () => {
       writes: null,
       calls: true,
       // Core holds no contract, so the name it stands under there isn't known.
-      papers: Array.from({ length: 5 }, () => "Not known yet"),
+      papers: Array.from({ length: 5 }, () => "Not recorded"),
       named: false,
+    });
+  });
+
+  it("finds a member by name, email, title or role, says how many of all show, and shows everyone again", async () => {
+    const people = [
+      ["anna", "Anna Visser", "admin"],
+      ["bram", "Bram de Jong", "user"],
+      ["carla", "Carla Smit", "user"],
+    ] as const;
+    const { container, main } = await openAcme("/details?tab=members", {
+      ...emptyAdminSnapshot("Acme"),
+      members: people.map(([id, name, role], at) => ({
+        userId: `user-${id}`,
+        name,
+        email: `${id}@acme.test`,
+        role,
+        joinedAt: `2026-09-0${String(at + 1)}T09:00:00.000Z`,
+      })),
+    });
+    /** Whom the list shows, by the address a row writes to. */
+    const shown = () => [
+      ...new Set(
+        [...container.querySelectorAll('main a[href^="mailto:"]')].map((link) =>
+          link.getAttribute("href")
+        )
+      ),
+    ];
+    const find = async (words: string) => {
+      const field = container.querySelector<HTMLInputElement>(
+        'main input[type="search"]'
+      );
+      await act(() => {
+        Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          "value"
+        )?.set?.call(field, words);
+        field?.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await settle();
+    };
+    const all = shown();
+    await find("Admin");
+    const byRole = { shown: shown(), says: main().includes("Showing 1 of 3.") };
+    await find("bram@");
+    const byEmail = shown();
+    await find("Nobody here");
+    const none = main().includes("Nobody matches.");
+    await press("Show everyone");
+    const again = shown();
+    await press("Member status: Everyone (3)");
+    const choices = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+    ].map((item) => [
+      item.textContent,
+      item.getAttribute("aria-disabled") === "true",
+    ]);
+
+    expect({
+      all,
+      byRole,
+      byEmail,
+      none,
+      again,
+      choices,
+      readOnly: main().includes(
+        "Manage invitations, roles and access in the organization’s workspace."
+      ),
+    }).toStrictEqual({
+      all: [
+        "mailto:anna@acme.test",
+        "mailto:bram@acme.test",
+        "mailto:carla@acme.test",
+      ],
+      byRole: { shown: ["mailto:anna@acme.test"], says: true },
+      byEmail: ["mailto:bram@acme.test"],
+      none: true,
+      again: [
+        "mailto:anna@acme.test",
+        "mailto:bram@acme.test",
+        "mailto:carla@acme.test",
+      ],
+      // Before Grasp opens, everyone with an account is ready for it.
+      choices: [
+        ["Everyone (3)", false],
+        ["In Grasp (0)", true],
+        ["Ready for when Grasp opens (3)", false],
+        ["Invited (0)", true],
+        ["Access taken away (0)", true],
+      ],
+      readOnly: true,
     });
   });
 });
@@ -719,7 +927,7 @@ describe("an organization's workflows", () => {
     expect({
       title: container.querySelector("main h1")?.textContent,
       none: main().includes(
-        "None yet. A team’s work shows up here once its lead has named it."
+        "A team’s workflows appear here once its team lead names them."
       ),
       toCome: main().includes("This section isn’t in the admin yet."),
       table: container.querySelector("main table"),

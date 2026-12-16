@@ -286,7 +286,7 @@ describe("a change on an organization's page", () => {
 
       expect({
         on: router.state.location.pathname,
-        before: before.includes("Not recorded yet"),
+        before: before.includes("Not recorded"),
         after: agreedOn(container).includes("In place since 2 Sep 2026"),
         askedAgain: asked() - askedBefore,
       }).toStrictEqual({
@@ -307,14 +307,14 @@ describe("a change on an organization's page", () => {
       // Changed elsewhere: by another staff member, or on the company's own Grasp.
       core.change();
       const again = [...container.querySelectorAll("button")].find(
-        (button) => button.textContent === "Read again"
+        (button) => button.textContent === "Refresh workspace"
       );
       await go(() => {
         again?.click();
       });
 
       expect({
-        before: before.includes("Not recorded yet"),
+        before: before.includes("Not recorded"),
         after: agreedOn(container).includes("In place since 2 Sep 2026"),
         askedAgain: asked() - askedBefore,
       }).toStrictEqual({ before: true, after: true, askedAgain: 1 });
@@ -334,7 +334,7 @@ describe("a change on an organization's page", () => {
     await agree(container);
 
     expect({
-      shows: agreedOn(container).includes("Not recorded yet"),
+      shows: agreedOn(container).includes("Not recorded"),
       // Said in the dialog it was given from.
       failed: agreementsForm()?.textContent?.includes(notThroughWords) ?? false,
       askedAgain: asked() - askedBefore,
@@ -350,7 +350,7 @@ describe("a change on an organization's page", () => {
       { held: { call: 2, until: slow.promise } }
     );
     const again = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Read again"
+      (button) => button.textContent === "Refresh workspace"
     );
     await act(async () => {
       again?.click();
@@ -388,7 +388,7 @@ describe("a change on an organization's page", () => {
     // Its core stops answering; Read again shows the last answer, marked.
     fail();
     const again2 = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Read again"
+      (button) => button.textContent === "Refresh workspace"
     );
     await go(() => {
       again2?.click();
@@ -496,7 +496,7 @@ describe("a change on an organization's page", () => {
         () =>
           router.state.resolvedLocation?.pathname === "/organizations/globex" &&
           [...container.querySelectorAll("button")].some(
-            (button) => button.textContent === "Read again"
+            (button) => button.textContent === "Refresh workspace"
           )
       );
       through.resolve(null);
@@ -508,7 +508,7 @@ describe("a change on an organization's page", () => {
       await act(async () => {
         if (second === "read again") {
           [...container.querySelectorAll("button")]
-            .find((button) => button.textContent === "Read again")
+            .find((button) => button.textContent === "Refresh workspace")
             ?.click();
         } else {
           void router.invalidate({
@@ -650,7 +650,7 @@ describe("a change on an organization's page", () => {
       { held: { call: 2, until: slow.promise } }
     );
     const again = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Read again"
+      (button) => button.textContent === "Refresh workspace"
     );
     await act(async () => {
       again?.click();
@@ -835,7 +835,7 @@ describe("a change on an organization's page", () => {
       linked:
         container
           .querySelector('section[aria-labelledby="contract-billing"]')
-          ?.textContent?.includes("Everything billed is paid.") ?? false,
+          ?.textContent?.includes("All invoices paid.") ?? false,
       asked: calls.filter(({ fn }) => fn === "fetchClientAdmin").length,
       // Once opened, and once in the reload that holds both.
     }).toStrictEqual({ forms: true, agreed: true, linked: true, asked: 2 });
@@ -920,9 +920,9 @@ describe("an organization deleted while its page is open", () => {
     });
 
     expect({
-      before: before.includes("Not recorded yet"),
+      before: before.includes("Not recorded"),
       gone: gone.includes("This page is not here"),
-      again: main().includes("’s Grasp didn’t answer"),
+      again: main().includes("’s workspace is unreachable"),
     }).toStrictEqual({ before: true, gone: true, again: true });
   });
 });
@@ -975,8 +975,8 @@ describe("linking an organization to its Stripe customer", () => {
     await submit(field?.closest("form"));
 
     expect({
-      before: before.includes("Not linked to its customer in Stripe yet."),
-      after: billing().includes("Everything billed is paid."),
+      before: before.includes("Not linked to a Stripe customer yet."),
+      after: billing().includes("All invoices paid."),
     }).toStrictEqual({ before: true, after: true });
   });
 });

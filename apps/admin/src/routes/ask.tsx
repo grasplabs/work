@@ -11,10 +11,12 @@ import { useState } from "react";
 
 import { WithAdmins } from "../admin/admins.tsx";
 import { AskChat } from "../admin/ask-chat.tsx";
+import type { AskCoverage } from "../admin/ask-chat.tsx";
 import { documentOf } from "../admin/ask-document.ts";
 import { loadEveryAdmin } from "../admin/org-loads.ts";
 import { freshMs } from "../admin/org-reads.ts";
 import { AdminHeader } from "../admin/page.tsx";
+import type { ListedAdmin } from "../clients/admin.ts";
 
 const styles = stylex.create({
   // The chat, as tall as the page under the bar: the conversation scrolls
@@ -29,6 +31,16 @@ const adminRoute = getRouteApi(rootRouteId);
 const localToday = (): string => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+};
+
+/** What the chat reads of `admins`: the organizations whose core answered, as the document holds them. */
+const coverageOf = (admins: readonly ListedAdmin[]): AskCoverage => {
+  const unread = admins.filter(({ state }) => state !== "answered");
+  return {
+    answered: admins.length - unread.length,
+    total: admins.length,
+    unread: unread.map(({ client }) => client.name),
+  };
 };
 
 /**
@@ -70,8 +82,12 @@ const AskPage = () => {
           {(read) => (
             <AskChat
               about={name}
+              coverage={coverageOf(read)}
               document={() => documentOf(read, localToday())}
               key={chat}
+              onStartOver={() => {
+                setChat((each) => each + 1);
+              }}
             />
           )}
         </WithAdmins>

@@ -2,6 +2,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
+import { nativeConnectors, suiteRecords } from "../src/bundled-connectors.ts";
 import {
   agentFor,
   appFor,
@@ -427,7 +428,7 @@ describe("a tool's choice", () => {
     const connection = await connectionTo("sample");
     const owner = connection.person;
     await set(owner, connection.id, "probe.fetch", "never");
-    const tools = await exports.default.connectionToolChoices({
+    const { tools } = await exports.default.connectionToolChoices({
       person: owner,
       connectionId: connection.id,
     });
@@ -579,7 +580,7 @@ describe("a suite's tool an admin blocked", () => {
     const allowAgain = await set(owner, connection.id, "items.list", "write");
     const sent = sentSince(before);
     const offered = await stored(connection.id);
-    const shown = await exports.default.connectionToolChoices({
+    const { tools: shown } = await exports.default.connectionToolChoices({
       person: owner,
       connectionId: connection.id,
     });
@@ -713,7 +714,7 @@ describe("a suite's tool an admin blocked", () => {
         exports.default.suiteTools({ person: someone(), provider: "microsoft" })
       ),
     };
-    const tools = await exports.default.suiteTools({
+    const { tools } = await exports.default.suiteTools({
       person: anAdmin,
       provider: "microsoft",
     });
@@ -782,7 +783,7 @@ describe("a suite's tool an admin blocked", () => {
       { tool: "probe.cache", blocked: true },
       { tool: "items.send", blocked: false },
     ]);
-    const tools = await exports.default.suiteTools({
+    const { tools } = await exports.default.suiteTools({
       person: anAdmin,
       provider: "microsoft",
     });
@@ -807,6 +808,41 @@ describe("a suite's tool an admin blocked", () => {
         { name: "probe.cache", blocked: true },
       ],
       recorded: [{ blocked: 1, unblocked: 1 }],
+    });
+  });
+});
+
+/** The tools `provider`'s suite declares in this release, by name. */
+const declared = (provider: string): string[] =>
+  nativeConnectors()
+    .filter(
+      ({ manifest }) =>
+        manifest.provider === provider && manifest.mcp === undefined
+    )
+    .flatMap(({ manifest }) => Object.keys(manifest.actions))
+    .toSorted();
+
+describe("a suite's tools in an admin's block view", () => {
+  it("are every tool each suite of the release declares, as none declares one Grasp never runs, which the view would leave out", async () => {
+    const anAdmin = someone("admin");
+    const suites = suiteRecords().map(({ provider }) => provider);
+    const shown = async (provider: string): Promise<string[]> => {
+      const { tools } = await exports.default.suiteTools({
+        person: anAdmin,
+        provider,
+      });
+      return tools.map(({ name }) => name).toSorted();
+    };
+
+    expect({
+      suites: {
+        google: suites.includes("google"),
+        microsoft: suites.includes("microsoft"),
+      },
+      shown: await Promise.all(suites.map(shown)),
+    }).toStrictEqual({
+      suites: { google: true, microsoft: true },
+      shown: suites.map(declared),
     });
   });
 });

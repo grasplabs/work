@@ -448,7 +448,7 @@ export const appConnection = async (
    * not listed yet is chosen once a test serves it.
    */
   const choose = async (): Promise<void> => {
-    const offered = await env.CONNECT.connectionToolChoices({
+    const { tools: offered } = await env.CONNECT.connectionToolChoices({
       person,
       connectionId: id,
     });

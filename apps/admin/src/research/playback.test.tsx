@@ -9,7 +9,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { ConversationDetails } from "./conversation.tsx";
+import { ConversationMeasures } from "./conversation.tsx";
+import { ListenAndRead, Timeline } from "./detail.tsx";
 import { marksOf, sessionOf, wavOf } from "./recording.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -226,6 +227,9 @@ const interview = (change: Partial<LabDetail> = {}): LabDetail => ({
   ...change,
 });
 
+const keep = () => {
+  // Nothing here reads the interview again.
+};
 const show = async (
   detail: LabDetail,
   ask?: (command: LabCommand) => Promise<LabResult>
@@ -234,7 +238,14 @@ const show = async (
   document.body.replaceChildren(container);
   const root = createRoot(container);
   await act(async () => {
-    root.render(<ConversationDetails interview={detail} ask={ask} />);
+    // The recording with the transcript under it, as the interview's page
+    // shows them: its lines play from the recording's player.
+    root.render(
+      <>
+        <ListenAndRead interview={detail} ask={ask} refresh={keep} />
+        <ConversationMeasures interview={detail} />
+      </>
+    );
     await Promise.resolve();
   });
   return root;
@@ -270,7 +281,10 @@ const look = (lab: { asked: string[] }) => ({
     [...document.querySelectorAll("button")]
       .map((element) => element.getAttribute("aria-label") ?? "")
       .find((label) => label.endsWith(" recording")) ?? "",
-  time: /\d+:\d\d \/ \d+:\d\d/u.exec(text())?.[0] ?? "",
+  time: /(?:\d+:)?\d+:\d\d \/ (?:\d+:)?\d+:\d\d/u.exec(text())?.[0] ?? "",
+  /** The transcript line marked as heard, and the player's words for it. */
+  heard: document.querySelector('[aria-current="true"]')?.id ?? "",
+  says: /Line \d+ · (?:Participant|Stephen)/u.exec(text())?.[0] ?? "",
 });
 
 describe("playing an interview's recording", () => {
@@ -282,10 +296,10 @@ describe("playing an interview's recording", () => {
     const root = await show(interview(), lab.ask);
     expect(
       [
-        "36 s in 4 clips",
-        "Stereo: participant left, Stephen right",
-        "Staff quality review only, never training",
-        "On by opt-in, for staff quality review",
+        "0:36 (4 clips)",
+        "Stereo (participant left, Stephen right)",
+        "Audio training for StephenNot allowed",
+        "Optional opt-in (staff quality review)",
       ].filter((words) => !text().includes(words))
     ).toStrictEqual([]);
     const steps = [look(lab)];
@@ -316,6 +330,8 @@ describe("playing an interview's recording", () => {
         let: 0,
         control: "Play recording",
         time: "0:00 / 0:36",
+        heard: "",
+        says: "",
       },
       {
         asked: [0],
@@ -323,6 +339,8 @@ describe("playing an interview's recording", () => {
         let: 0,
         control: "Loading recording",
         time: "0:00 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
       // The next clip is read only once the first is in, one at a time.
       {
@@ -331,6 +349,8 @@ describe("playing an interview's recording", () => {
         let: 0,
         control: "Pause recording",
         time: "0:00 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
       {
         asked: [0, 1],
@@ -338,6 +358,8 @@ describe("playing an interview's recording", () => {
         let: 0,
         control: "Pause recording",
         time: "0:00 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
       // The first clip is let go once the second plays.
       {
@@ -346,6 +368,8 @@ describe("playing an interview's recording", () => {
         let: 1,
         control: "Pause recording",
         time: "0:10 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
       {
         asked: [0, 1, 2],
@@ -353,6 +377,8 @@ describe("playing an interview's recording", () => {
         let: 1,
         control: "Pause recording",
         time: "0:10 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
       {
         asked: [0, 1, 2],
@@ -360,6 +386,8 @@ describe("playing an interview's recording", () => {
         let: 1,
         control: "Pause recording",
         time: "0:14 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
     ]);
     await act(async () => {
@@ -369,27 +397,36 @@ describe("playing an interview's recording", () => {
     expect(held()).toStrictEqual([]);
   });
 
-  it("goes to a transcript line, reading only the clip there and the next", async () => {
+  it("plays from a transcript line, reading only the clip there and the next, and marks the line heard", async () => {
     browser();
     const lab = research();
     const root = await show(interview(), lab.ask);
+    const slider = document.querySelector<HTMLInputElement>('[role="slider"]');
+    const label = slider?.getAttribute("aria-labelledby");
+    expect(document.querySelector(`[id="${label}"]`)?.textContent).toBe(
+      "Playback position"
+    );
+    expect(text()).toContain("Play from a line’s time");
     // Line 2 was saved 33 s in: it plays from 23 s, 3 s into the third clip.
-    await press("Play from 10 seconds before line 2 was saved");
+    await press("Play from 0:23 for line 2");
     await lab.answer();
     await lab.answer();
     const steps = [{ ...look(lab), at: media.at(-1)?.currentTime }];
     await press("Pause recording");
-    await press("Play from 10 seconds before line 1 was saved");
+    await press("Play from 0:00 for line 1");
     await lab.answer();
     await lab.answer();
     steps.push({ ...look(lab), at: media.at(-1)?.currentTime });
     expect(steps).toStrictEqual([
+      // The line heard is marked in the transcript and named in the player.
       {
         asked: [2, 3],
         held: 2,
         let: 0,
         control: "Pause recording",
         time: "0:23 / 0:36",
+        heard: "line-1",
+        says: "Line 2 · Participant",
         at: 3,
       },
       // Clips 2 and 3 are let go: only the one playing and the next are held.
@@ -399,6 +436,8 @@ describe("playing an interview's recording", () => {
         let: 2,
         control: "Pause recording",
         time: "0:00 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
         at: 0,
       },
     ]);
@@ -407,6 +446,54 @@ describe("playing an interview's recording", () => {
       await Promise.resolve();
     });
     expect(held()).toStrictEqual([]);
+  });
+
+  it("plays a line from past the hour, its number and time kept together", async () => {
+    browser();
+    const lab = research();
+    // One clip of an hour and a minute: line 2 was saved 1:00:33 in.
+    const root = await show(
+      interview({
+        lineTimes: [start + 4000, start + 3_633_000],
+        recording: {
+          consentedAt: start - 30_000,
+          clips: [clip(0, { durationMs: 3_660_000 })],
+        },
+      }),
+      lab.ask
+    );
+    // Each line's own words for its number and time, and where it plays
+    // from: each in one element, never broken into pieces.
+    const heads = [...document.querySelectorAll('[id^="line-"] span')]
+      .filter((element) => element.children.length === 0)
+      .map((element) => element.textContent)
+      .filter((words) => /^(?:Line \d|\d+:\d\d)/u.test(words));
+    await press("Play from 1:00:23 for line 2");
+    await lab.answer();
+    expect({
+      heads,
+      ...look(lab),
+      at: media.at(-1)?.currentTime,
+    }).toStrictEqual({
+      heads: [
+        "Line 1 · 10:00:04 UTC",
+        "0:00",
+        "Line 2 · 11:00:33 UTC",
+        "1:00:23",
+      ],
+      asked: [0],
+      held: 1,
+      let: 0,
+      control: "Pause recording",
+      time: "1:00:23 / 1:01:00",
+      heard: "line-1",
+      says: "Line 2 · Participant",
+      at: 3623,
+    });
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
   });
 
   it("reads a clip ahead that failed once it plays, and ahead again after a seek back", async () => {
@@ -423,9 +510,9 @@ describe("playing an interview's recording", () => {
     await lab.answer();
     steps.push(look(lab));
     // Clip 1 is let go on the way to line 2, then read ahead again from 0.
-    await press("Play from 10 seconds before line 2 was saved");
+    await press("Play from 0:23 for line 2");
     await lab.answer();
-    await press("Play from 10 seconds before line 1 was saved");
+    await press("Play from 0:00 for line 1");
     await lab.answer();
     await lab.answer();
     steps.push(look(lab));
@@ -436,6 +523,8 @@ describe("playing an interview's recording", () => {
         let: 0,
         control: "Pause recording",
         time: "0:00 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
       {
         asked: [0, 1, 1, 2],
@@ -443,6 +532,8 @@ describe("playing an interview's recording", () => {
         let: 1,
         control: "Pause recording",
         time: "0:10 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
       {
         asked: [0, 1, 1, 2, 3, 0, 1],
@@ -450,6 +541,8 @@ describe("playing an interview's recording", () => {
         let: 4,
         control: "Pause recording",
         time: "0:00 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
     ]);
     await act(async () => {
@@ -488,6 +581,7 @@ describe("playing an interview's recording", () => {
       [
         interview({
           recordingRequired: true,
+          configuration: { ...configuration(true), trainingAllowed: true },
           status: "started",
           completedAt: null,
           progress: base.progress && { ...base.progress, lines },
@@ -495,27 +589,29 @@ describe("playing an interview's recording", () => {
         }),
         [
           "Required to take part",
+          "Audio training for StephenAllowed",
           "Agreed",
-          "36 s in 4 clips",
-          "10 min",
-          "Lines saved near audio2 of 3",
-          "The interview isn’t finished.",
-          "check the transcript for what the audio misses",
+          "0:36 (4 clips)",
+          "10:00",
+          "Transcript lines near audio2 of 3",
+          "Interview in progress.",
+          "Check the transcript for gaps",
         ],
       ],
       [
         interview({}),
         [
-          "Optional, opted in on an earlier notice",
+          "Optional (earlier notice opt-in)",
           "Opted in",
-          "On by opt-in, for staff quality review",
+          "Optional opt-in (staff quality review)",
         ],
       ],
       [
         interview({ recordingRequired: true, recording: undefined }),
         [
-          "Removed by the participant, which ended the interview",
-          "The transcript stays until the interview is deleted.",
+          "Removed by participant (interview ended)",
+          "Audio training for StephenNot allowed",
+          "the transcript stays until deletion or expiry.",
         ],
       ],
       [
@@ -525,8 +621,8 @@ describe("playing an interview's recording", () => {
           configuration: configuration(false),
         }),
         [
-          "Required, not agreed yet",
-          "The participant hasn’t agreed to the current notice",
+          "Required — awaiting consent",
+          "The participant hasn’t agreed to the current notice yet",
         ],
       ],
     ] as const;
@@ -557,15 +653,15 @@ describe("playing an interview's recording", () => {
           recording: undefined,
           configuration: configuration(false),
         }),
-        "The participant didn’t opt in to audio recording, which was optional when they agreed.",
+        "The participant declined optional audio recording under an earlier notice.",
       ],
       [
         interview({ recording: { consentedAt: start, clips: [] } }),
-        "No audio kept. Audio is recorded only while the participant talks with Stephen",
+        "No audio clips saved yet. Up to 1 hour of live audio with Stephen",
       ],
       [
         interview({ recording: undefined, configuration: undefined }),
-        "Held before audio could be recorded.",
+        "Held before audio recording was available.",
       ],
     ] as const;
     const shown: boolean[] = [];
@@ -574,6 +670,7 @@ describe("playing an interview's recording", () => {
       const root = await show(detail);
       shown.push(
         text().includes(words) &&
+          text().includes("Add a private staff note to a line.") &&
           document.querySelector('[aria-label="Play recording"]') === null
       );
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
@@ -583,5 +680,93 @@ describe("playing an interview's recording", () => {
       });
     }
     expect(shown).toStrictEqual([true, true, true, true]);
+  });
+});
+
+describe("an interview's timeline", () => {
+  afterEach(forget);
+
+  it("marks as current only the stage that waits now, and says what each still waits for", async () => {
+    const base = interview();
+    const cases = [
+      interview({
+        status: "invited",
+        consentAt: null,
+        completedAt: null,
+        awaitingChoice: true,
+      }),
+      interview({
+        status: "opened",
+        consentAt: null,
+        completedAt: null,
+        awaitingChoice: true,
+      }),
+      interview({ status: "opened", consentAt: null, completedAt: null }),
+      interview({ status: "started", completedAt: null }),
+      base,
+      interview({ status: "revoked", consentAt: null, completedAt: null }),
+      interview({ status: "revoked", completedAt: null }),
+    ];
+    const seen: string[][] = [];
+    for (const detail of cases) {
+      const container = document.createElement("div");
+      document.body.replaceChildren(container);
+      const root = createRoot(container);
+      // oxlint-disable-next-line no-await-in-loop -- one timeline at a time
+      await act(async () => {
+        root.render(<Timeline interview={detail} />);
+        await Promise.resolve();
+      });
+      seen.push(
+        [...document.querySelectorAll("li")].map(
+          (step) =>
+            `${step.getAttribute("aria-current") === "step" ? "> " : ""}${step.textContent}`
+        )
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one timeline at a time
+      await act(async () => {
+        root.unmount();
+        await Promise.resolve();
+      });
+    }
+    expect(seen).toStrictEqual([
+      // Not opened: the invitation waits; consent is never shown as reached.
+      [
+        "> Invitation, current step12 Dec 2026, 09:59 UTC · Link not opened yet",
+        "Consent, not startedNot agreed yet",
+        "Interview, not startedNot started yet",
+      ],
+      [
+        "Invitation, done12 Dec 2026, 09:59 UTC",
+        "> Consent, current stepLink opened. Hasn’t chosen their language and role yet.",
+        "Interview, not startedNot started yet",
+      ],
+      [
+        "Invitation, done12 Dec 2026, 09:59 UTC",
+        "> Consent, current stepLink opened. Hasn’t agreed yet.",
+        "Interview, not startedNot started yet",
+      ],
+      [
+        "Invitation, done12 Dec 2026, 09:59 UTC",
+        "Consent, done12 Dec 2026, 09:59 UTC",
+        "> Interview, current stepIn progress",
+      ],
+      [
+        "Invitation, done12 Dec 2026, 09:59 UTC",
+        "Consent, done12 Dec 2026, 09:59 UTC",
+        "Interview, doneCompleted 12 Dec 2026, 10:01 UTC",
+      ],
+      // Revoked: it stops at the first stage it never reached.
+      [
+        "Invitation, done12 Dec 2026, 09:59 UTC",
+        "Consent, failedLink revoked",
+        "Interview, not startedNot reached",
+      ],
+      [
+        "Invitation, done12 Dec 2026, 09:59 UTC",
+        "Consent, done12 Dec 2026, 09:59 UTC",
+        "Interview, failedLink revoked",
+      ],
+    ]);
   });
 });

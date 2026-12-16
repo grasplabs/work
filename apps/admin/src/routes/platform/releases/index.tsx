@@ -1,7 +1,10 @@
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
-import type { ReleaseSummary } from "@grasp-os/shared/deployer/releases";
+import type {
+  ImportFailure,
+  ReleaseSummary,
+} from "@grasp-os/shared/deployer/releases";
 import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Item,
@@ -17,8 +20,10 @@ import { fetchReleases } from "../../../admin/deployer-reads.ts";
 import { PageLoading } from "../../../admin/failure.tsx";
 import { formatTime } from "../../../admin/format.ts";
 import { EmptyPart, PagePart } from "../../../admin/page-part.tsx";
+import { FindBar, NoMatch, useFind } from "../../../admin/platform-find.tsx";
 import { PlatformPage, platformCrumb } from "../../../admin/platform-nav.tsx";
 import { releaseTitle } from "../../../admin/version.ts";
+import { plural } from "../../../admin/words.ts";
 
 /** One release, a row to its page: when CI built it and what it holds, the channels it has been on at its end. */
 const ReleaseRow = ({
@@ -29,7 +34,7 @@ const ReleaseRow = ({
   on: readonly Channel[];
 }) => {
   const title = releaseTitle(release.notes);
-  const built = `${formatTime(release.builtAt)} UTC`;
+  const built = `Built ${formatTime(release.builtAt)} UTC`;
   return (
     <Item asChild>
       <Link
@@ -39,7 +44,7 @@ const ReleaseRow = ({
         <ItemContent>
           <ItemTitle>{release.id}</ItemTitle>
           <ItemDescription>
-            {title === "" ? built : `${built} · ${title}`}
+            {title === "" ? built : `${title} · ${built}`}
           </ItemDescription>
         </ItemContent>
         {on.length === 0 ? null : (
@@ -59,69 +64,153 @@ const ReleaseRow = ({
 };
 
 /**
- * Every release CI published, as the admin imported it, the newest first,
- * each a row to its own page with the channels it has been on.
+ * The releases CI published that the admin couldn't import yet, each with
+ * why and whether and when it's tried again: no channel gets one until it
+ * does.
+ */
+const NotImported = ({ failures }: { failures: readonly ImportFailure[] }) => (
+  <PagePart
+    description={`CI published ${plural(failures.length, "this release", "these releases")}, but import failed. No channel can use ${plural(failures.length, "this release", "these releases")} until import succeeds.`}
+    id="not-imported"
+    title="Failed imports"
+  >
+    <ItemGroup aria-labelledby="not-imported" separated>
+      {failures.map((failure) => (
+        <Item key={failure.releaseId} size="sm">
+          <ItemContent>
+            <ItemTitle>{failure.releaseId}</ItemTitle>
+            <ItemDescription>
+              {`${failure.why} Last attempt ${formatTime(failure.failedAt)} UTC. ${failure.nextAttemptAt === null ? "Will not retry automatically." : `Next retry around ${formatTime(failure.nextAttemptAt)} UTC.`}`}
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Badge
+              dot
+              size="sm"
+              variant={
+                failure.nextAttemptAt === null ? "destructive" : "warning"
+              }
+            >
+              {failure.nextAttemptAt === null ? "Refused" : "Retrying"}
+            </Badge>
+          </ItemActions>
+        </Item>
+      ))}
+    </ItemGroup>
+  </PagePart>
+);
+
+/** How far a release went, for the filter: each channel it has been on, or none. */
+const reachedKinds = [
+  ...[...channelIds].toReversed().map((channel) => ({
+    value: channel,
+    label: `Reached ${channelWords[channel]}`,
+  })),
+  { value: "none", label: "Never on a channel" },
+];
+
+/**
+ * Every release CI published, as the admin imported it, the newest
+ * first, each a row to its own page with the channels it has been on: to
+ * search by its id, its title or its commit, and to filter by how far it
+ * went once there are many.
+ */
+const EveryRelease = ({
+  releases,
+  limited,
+  channelsOn,
+}: {
+  releases: readonly ReleaseSummary[];
+  /** Whether older releases are past the list. */
+  limited: boolean;
+  channelsOn: Readonly<Record<string, readonly Channel[]>>;
+}) => {
+  const find = useFind({
+    rows: releases,
+    textOf: (release) => [
+      release.id,
+      release.notes,
+      release.commitSha.slice(0, 12),
+    ],
+    filter: {
+      label: "Show",
+      all: "All releases",
+      kinds: reachedKinds,
+      kindsOf: (release) => {
+        const on = channelsOn[release.id] ?? [];
+        return on.length === 0 ? ["none"] : on;
+      },
+    },
+  });
+  return (
+    <PagePart
+      description={
+        limited
+          ? `Showing the newest ${releases.length} releases and their channel history.`
+          : "Published releases from CI, newest first, with their channel history."
+      }
+      id="every-release"
+      title="All releases"
+    >
+      {releases.length === 0 ? (
+        <EmptyPart>
+          No releases yet. CI publishes a release a few minutes after most
+          merges to main, and the admin imports it automatically.
+        </EmptyPart>
+      ) : null}
+      {find.offered ? (
+        <FindBar
+          noun={["release", "releases"]}
+          placeholder="Release, title, or commit"
+          search="Search releases"
+          find={find}
+        />
+      ) : null}
+      {releases.length > 0 && find.shown.length === 0 ? (
+        <NoMatch>
+          No matching releases. Search by release ID, title, or commit.
+        </NoMatch>
+      ) : null}
+      {find.shown.length === 0 ? null : (
+        <ItemGroup aria-labelledby="every-release" separated>
+          {find.shown.map((release) => (
+            <ReleaseRow
+              key={release.id}
+              on={channelsOn[release.id] ?? []}
+              release={release}
+            />
+          ))}
+        </ItemGroup>
+      )}
+    </PagePart>
+  );
+};
+
+/**
+ * Every release CI published, as the admin imported it: what didn't
+ * import first, then every release, the newest first.
  */
 const ReleasesPage = () => {
   const { releases, older, channelsOn, failures } = Route.useLoaderData();
   return (
     <PlatformPage
-      description="CI publishes a release for most merges to main; the admin imports it and puts it on Edge by itself. Promote it to Beta, then Stable, from Platform. Every release is kept for good, its bundle too."
+      description={`Most merges to main publish a release to Edge. Manage channels in Platform to promote a release to Beta or Stable. Releases and bundles are kept permanently.${failures.length === 0 ? "" : ` ${failures.length} ${plural(failures.length, "release", "releases")} failed to import.`}`}
       parents={[platformCrumb]}
       title="Releases"
     >
-      {failures.length === 0 ? null : (
-        <PagePart
-          description="CI published these, and the admin couldn't import them yet: no channel gets them until it does."
-          id="not-imported"
-          title="Didn't import"
-        >
-          <ItemGroup aria-labelledby="not-imported" separated>
-            {failures.map((failure) => (
-              <Item key={failure.releaseId} size="sm">
-                <ItemContent>
-                  <ItemTitle>{failure.releaseId}</ItemTitle>
-                  <ItemDescription>
-                    {`${failure.why} ${failure.nextAttemptAt === null ? "It won't be tried again." : `Tried again from about ${formatTime(failure.nextAttemptAt)} UTC.`}`}
-                  </ItemDescription>
-                </ItemContent>
-              </Item>
-            ))}
-          </ItemGroup>
-        </PagePart>
-      )}
-      <PagePart
-        description={
-          older === null
-            ? "As CI made them, the newest first, with the channels each has been on."
-            : `The newest ${releases.length} releases, with the channels each has been on.`
-        }
-        id="every-release"
-        title="Every release"
-      >
-        {releases.length === 0 ? (
-          <EmptyPart>
-            No releases yet. CI publishes a release for most merges to main, a
-            few minutes after the merge, and the admin imports it at once.
-          </EmptyPart>
-        ) : (
-          <ItemGroup aria-labelledby="every-release" separated>
-            {releases.map((release) => (
-              <ReleaseRow
-                key={release.id}
-                on={channelsOn[release.id] ?? []}
-                release={release}
-              />
-            ))}
-          </ItemGroup>
-        )}
-      </PagePart>
+      {failures.length === 0 ? null : <NotImported failures={failures} />}
+      <EveryRelease
+        channelsOn={channelsOn}
+        limited={older !== null}
+        releases={releases}
+      />
     </PlatformPage>
   );
 };
 
 export const Route = createFileRoute("/platform/releases/")({
   loader: async () => await fetchReleases(),
+  head: () => ({ meta: [{ title: "Releases" }] }),
   component: ReleasesPage,
   pendingComponent: PageLoading,
 });

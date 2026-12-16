@@ -7,7 +7,8 @@ import { fetchClientAiStatus } from "../../../clients/org-functions.ts";
 
 const OverviewPage = () => {
   const { setup, aiStatus } = Route.useLoaderData();
-  return <Overview aiStatus={aiStatus} setup={setup} />;
+  const { runDays = 30 } = Route.useSearch();
+  return <Overview aiStatus={aiStatus} setup={setup} runDays={runDays} />;
 };
 
 /** `read`, or null where it fails: a part says so in its place, never the route's error page. */
@@ -28,6 +29,8 @@ const orNull = async <T,>(read: () => Promise<T>): Promise<T | null> => {
  * (src/routes/organizations/$clientId.tsx): it loads once opened.
  */
 export const Route = createFileRoute("/organizations/$clientId/")({
+  validateSearch: (search: Record<string, unknown>): { runDays?: 7 } =>
+    search.runDays === 7 ? { runDays: 7 } : {},
   loader: ({ params }) => {
     const data = { clientId: params.clientId };
     return {

@@ -1,10 +1,10 @@
 /**
- * What Grasp's own AI features cost on its keys, read only: on an
+ * What organizations and Grasp features cost on Grasp’s AI keys, read only: on an
  * organization's AI use, its own this month and last, by feature and by
  * model; on Platform, every active organization's summed, with those
  * that cost the most (src/admin/platform-spend-sums.ts). What each call
  * used, recorded after it, at list prices, in US dollars, read from each
- * core now. Nothing caps these features: this is where staff watch them.
+ * core now. Only organization requests count toward the monthly limit.
  */
 
 import { aiProviderIdSchema, aiProviders } from "@grasp-os/shared/ai-providers";
@@ -39,9 +39,21 @@ import {
   organizationSpendOf,
   topOrganizationsMost,
 } from "./platform-spend-sums.ts";
-import type { PlatformSpend, SpendOverview } from "./platform-spend-sums.ts";
+import type {
+  MonthSpend,
+  OrganizationSpend,
+  PlatformSpend,
+  SpendOverview,
+} from "./platform-spend-sums.ts";
 import { useMinute } from "./use-minute.ts";
-import { dollars, dollarsWhole, formatList, formatMonth } from "./words.ts";
+import {
+  dollars,
+  dollarsWhole,
+  formatList,
+  formatMonth,
+  formatPercent,
+  plural,
+} from "./words.ts";
 
 const styles = stylex.create({
   // The figures, then the splits.
@@ -65,7 +77,7 @@ const featureWords: Record<PlatformAiFeature, string> = {
   interview: "Interviews",
   conversation: "Voice interviews",
   opportunity_map: "Opportunity maps",
-  organization: "The company’s own AI, on Grasp’s key",
+  organization: "Organization AI (Grasp key)",
 };
 
 /** A feature in words; one core didn't record as "Other". */
@@ -179,8 +191,8 @@ const SplitBars = ({
         sortOrder="none"
         summary={
           dearest === undefined || dearest.thisMonth === 0
-            ? `Nothing in ${thisMonth} yet.`
-            : `${dearest.label} cost the most in ${thisMonth}, ${spent(dearest.thisMonth)}.`
+            ? `No spend in ${thisMonth} yet.`
+            : `Highest spend in ${thisMonth}: ${dearest.label} (${spent(dearest.thisMonth)}).`
         }
         valueFormatter={spent}
       />
@@ -202,7 +214,7 @@ const OrganizationSpendBody = ({
   if (report === null) {
     return (
       <EmptyPart>
-        Its core didn’t answer, so what they cost isn’t known now.
+        Core unreachable, so platform AI spend is currently unavailable.
       </EmptyPart>
     );
   }
@@ -210,18 +222,22 @@ const OrganizationSpendBody = ({
   if (overview === null) {
     return (
       <EmptyPart>
-        Not reported by this release: its core runs a release from before these
-        costs were reported. They show once it is updated.
+        Not reported by this release. Update the organization to a newer release
+        to see platform AI spend.
       </EmptyPart>
     );
   }
   if (nothingSpent(overview)) {
-    return <EmptyPart>Nothing on Grasp’s keys this month or last.</EmptyPart>;
+    return (
+      <EmptyPart>
+        No spend on Grasp&apos;s AI keys this month or last.
+      </EmptyPart>
+    );
   }
   const { thisMonth, lastMonth } = overview;
   return (
     <div {...stylex.props(styles.spend)}>
-      <StatGroup aria-label="Grasp’s own AI features in short" columns={2}>
+      <StatGroup aria-label="Platform AI spend summary" columns={2}>
         <Stat
           label={formatMonth(thisMonth.period)}
           value={spent(thisMonth.micros)}
@@ -260,10 +276,10 @@ export const OrganizationPlatformSpend = ({
 }) => (
   <Part aria-labelledby="own-features">
     <SectionHeader
-      description="In US dollars at list prices, as its core recorded each call: what transcription and speech cost Grasp on its own keys for this organization, read from its core now. Nothing caps them."
+      description="US dollars at list prices on Grasp’s keys, including transcription and speech. Only organization requests count toward the monthly AI budget."
       id="own-features"
       size="sm"
-      title="Grasp’s own AI features"
+      title="Platform AI spend"
       variant="group"
     />
     <Suspense fallback={<LoadingLines lines={3} />}>
@@ -277,19 +293,32 @@ const leftOutLines = ({ unread, unreported, organizations }: PlatformSpend) => [
   ...(unread.length === 0
     ? []
     : [
-        `Read from ${organizations - unread.length} of ${organizations} active organizations. Not in these sums, as their core didn’t answer: ${formatList(unread.map(({ name }) => name))}.`,
+        `Read from ${organizations - unread.length} of ${organizations} active ${plural(organizations, "organization", "organizations")}. Excluded because ${plural(unread.length, "core is", "cores are")} unreachable: ${formatList(unread.map(({ name }) => name))}.`,
       ]),
   ...(unreported.length === 0
     ? []
     : [
-        `Not reported by their release, so not in these sums: ${formatList(unreported.map(({ name }) => name))}.`,
+        `Excluded because the running ${plural(unreported.length, "release does", "releases do")} not report platform AI spend: ${formatList(unreported.map(({ name }) => name))}.`,
       ]),
 ];
 
+/** How `pace` stands against last month's whole, in words: "12% above Nov 2026"; null without a last month to compare. */
+const againstLast = (pace: number, last: MonthSpend): string | null => {
+  if (last.micros === 0) {
+    return null;
+  }
+  const change = (pace - last.micros) / last.micros;
+  const month = formatMonth(last.period);
+  if (Math.abs(change) < 0.005) {
+    return `level with ${month}`;
+  }
+  return `${formatPercent(Math.abs(change))} ${change > 0 ? "above" : "below"} ${month}`;
+};
+
 /**
- * This month so far, with where its pace takes it; last month in full,
- * never a share of a month against a whole one; and how many
- * organizations' own AI on Grasp's key is near its limit.
+ * This month so far, with where its pace takes it against last month;
+ * last month in full, never a share of a month against a whole one; and
+ * how many organizations' own AI on Grasp's key is near its limit.
  */
 const PlatformFigures = ({ all }: { all: PlatformSpend }) => {
   const { thisMonth, lastMonth } = all;
@@ -299,27 +328,28 @@ const PlatformFigures = ({ all }: { all: PlatformSpend }) => {
     ({ graspAi }) => graspAi !== null && graspAi.limit > 0
   ).length;
   const near = all.byOrganization.filter(nearLimit).length;
+  const compared = pace === null ? null : againstLast(pace, lastMonth);
   return (
-    <StatGroup aria-label="Grasp’s own AI in short" columns={3}>
+    <StatGroup aria-label="Platform AI spend summary" columns={3}>
       <Stat
         change={
           pace === null
-            ? "So far"
-            : `So far, on pace for ${dollarsWhole(pace / microsPerDollar)}`
+            ? "Month to date"
+            : `On pace for ${dollarsWhole(pace / microsPerDollar)}${compared === null ? "" : `, ${compared}`}`
         }
-        label={formatMonth(thisMonth.period)}
+        label={`${formatMonth(thisMonth.period)} (UTC)`}
         value={spent(thisMonth.micros)}
       />
       <Stat
-        change="In full"
-        label={formatMonth(lastMonth.period)}
+        change="Full month"
+        label={`${formatMonth(lastMonth.period)} (UTC)`}
         value={spent(lastMonth.micros)}
       />
       <Stat
         change={
-          limited === 0 ? "None runs on a limit" : `of ${limited} on a limit`
+          limited === 0 ? "No limits reported" : `of ${limited} with a limit`
         }
-        label="Near their limit"
+        label="Near AI limit"
         value={String(near)}
         {...(near > 0 ? { variant: "warning" as const } : {})}
       />
@@ -327,16 +357,26 @@ const PlatformFigures = ({ all }: { all: PlatformSpend }) => {
   );
 };
 
+/** Its own AI on Grasp's key this month against its monthly limit: "95% of $200". */
+const limitWords = ({ graspAi }: OrganizationSpend): string | null =>
+  graspAi === null || graspAi.limit === 0
+    ? null
+    : `${formatPercent(graspAi.spent / graspAi.limit)} of ${dollarsWhole(graspAi.limit / microsPerDollar)}`;
+
 /**
  * The organizations that cost the most, this month then last, each a row
- * to its AI use: what it cost each month, and whether its own AI on
- * Grasp's key is near its limit. None that cost nothing. Rows, not bars:
- * a bar list's names can't lead anywhere.
+ * to its AI use: what it cost each month, and, once its own AI on Grasp's
+ * key is near its limit, how far it is. None that cost nothing, unless it
+ * is near its limit. Rows, not bars: a bar list's names can't lead
+ * anywhere.
  */
 const OrganizationRows = ({ all }: { all: PlatformSpend }) => {
-  const top = all.byOrganization
-    .filter(({ thisMonth, lastMonth }) => thisMonth + lastMonth > 0)
-    .slice(0, topOrganizationsMost);
+  const listed = all.byOrganization.filter(
+    (organization) =>
+      organization.thisMonth + organization.lastMonth > 0 ||
+      nearLimit(organization)
+  );
+  const top = listed.slice(0, topOrganizationsMost);
   if (top.length === 0) {
     return null;
   }
@@ -347,6 +387,11 @@ const OrganizationRows = ({ all }: { all: PlatformSpend }) => {
   return (
     <Part aria-labelledby="spend-by-organization">
       <SectionHeader
+        description={
+          listed.length > top.length
+            ? `Top ${top.length} by spend, out of ${listed.length} with recorded spend.`
+            : undefined
+        }
         headingLevel={3}
         id="spend-by-organization"
         size="sm"
@@ -368,7 +413,9 @@ const OrganizationRows = ({ all }: { all: PlatformSpend }) => {
               </ItemContent>
               {nearLimit(organization) ? (
                 <ItemActions>
-                  <Badge variant="warning">Near its limit</Badge>
+                  <Badge variant="warning">
+                    {`Near limit: ${limitWords(organization) ?? ""}`}
+                  </Badge>
                 </ItemActions>
               ) : null}
             </Link>
@@ -381,37 +428,39 @@ const OrganizationRows = ({ all }: { all: PlatformSpend }) => {
 
 /**
  * Every active organization's, once each core answered: the figures
- * (who is near their limit too when Grasp's features cost nothing), then
- * the organizations and the splits.
+ * and the organizations that cost the most or are near their limit (both
+ * too when Grasp's features cost nothing), then the splits.
  */
 const PlatformSpendBody = ({ all }: { all: PlatformSpend | null }) => {
   if (all === null) {
-    return <EmptyPart>The organizations couldn’t be read now.</EmptyPart>;
+    return <EmptyPart>Could not load platform AI spend right now.</EmptyPart>;
   }
   const leftOut = leftOutLines(all);
   return (
     <div {...stylex.props(styles.spend)}>
       <PlatformFigures all={all} />
       {nothingSpent(all) ? (
-        <EmptyPart>Nothing on Grasp’s keys this month or last.</EmptyPart>
-      ) : (
-        <>
-          <OrganizationRows all={all} />
-          <div {...stylex.props(styles.splits)}>
-            <SplitBars
-              id="spend-by-feature"
-              label="By feature"
-              overview={all}
-              rows={featureRows(all)}
-            />
-            <SplitBars
-              id="spend-by-model"
-              label="By model"
-              overview={all}
-              rows={modelRows(all)}
-            />
-          </div>
-        </>
+        <EmptyPart>
+          No spend on Grasp&apos;s AI keys this month or last.
+        </EmptyPart>
+      ) : null}
+      {/* Those near their limit show even while the features cost nothing. */}
+      <OrganizationRows all={all} />
+      {nothingSpent(all) ? null : (
+        <div {...stylex.props(styles.splits)}>
+          <SplitBars
+            id="spend-by-feature"
+            label="By feature"
+            overview={all}
+            rows={featureRows(all)}
+          />
+          <SplitBars
+            id="spend-by-model"
+            label="By model"
+            overview={all}
+            rows={modelRows(all)}
+          />
+        </div>
       )}
       {leftOut.map((line) => (
         <PartNote key={line}>{line}</PartNote>
@@ -430,9 +479,9 @@ export const PlatformSpendPart = ({
   spend: Promise<PlatformSpend | null>;
 }) => (
   <PagePart
-    description="Every active organization’s, summed: what each call used, recorded after it, in US dollars at list prices, read from each core now. Nothing caps them."
+    description="US dollars at list prices on Grasp’s keys across active organizations, by calendar month (UTC). Only organization requests count toward each monthly AI budget."
     id="own-ai"
-    title="Grasp’s own AI"
+    title="Platform AI spend"
   >
     <Await fallback={<LoadingLines lines={3} />} promise={spend}>
       {(all) => <PlatformSpendBody all={all} />}

@@ -10,7 +10,7 @@ import { env } from "cloudflare:workers";
 
 const unavailable: LabResult = {
   type: "error",
-  message: "Research is unavailable. Check the service connection.",
+  message: "Interviews are unavailable. Check the service connection.",
 };
 
 const labOf = (): LabService | null => {
@@ -93,11 +93,18 @@ export const readInterviews = createServerFn({ method: "POST" }).handler(
 /** What the page says when Access no longer lets it through. */
 export const signInAgain = "Sign in again. Reload the page to continue.";
 
+const unreachable: LabResult = {
+  type: "error",
+  message: "Couldn’t reach Interviews. Check your connection and try again.",
+};
+
 // Access answers a request whose sign-in expired with its sign-in page
 // instead of the admin: a redirect, or a refusal (401, 403) for one its
 // session cookie no longer covers. Server functions never redirect
 // themselves (Start sends its redirects as data), so either means sign in
-// again, not a lost connection.
+// again, not a lost connection, and the request never reached Research.
+// Any other failure (the connection dropped, the Worker failed) may have
+// come after Research carried the command out: it is unconfirmed.
 const reach = async (
   call: (fetch: typeof globalThis.fetch) => Promise<LabResult>
 ): Promise<LabResult> => {
@@ -114,23 +121,31 @@ const reach = async (
       response.status === 403;
     return response;
   };
+  const signIn: LabResult = { type: "error", message: signInAgain };
   try {
     const result = await call(watched);
-    return signedOut ? { type: "error", message: signInAgain } : result;
+    return signedOut ? signIn : result;
   } catch {
-    return {
-      type: "error",
-      message: signedOut
-        ? signInAgain
-        : "Couldn’t reach Research. Check your connection and try again.",
-    };
+    return signedOut ? signIn : { type: "unconfirmed" };
   }
 };
 
-/** Sends Research one command, saying in words when it can't be reached. */
-export const requestLab = async (data: LabCommand): Promise<LabResult> =>
+/**
+ * Sends Research a command that creates something, once: its answer, or
+ * `unconfirmed` when none came back, so the page never reads a lost answer
+ * as a refusal and offers to send it again.
+ */
+export const sendLab = async (data: LabCommand): Promise<LabResult> =>
   await reach(async (fetch) => await manageInterview({ data, fetch }));
 
+/** Sends Research one command, saying in words when it can't be reached. */
+export const requestLab = async (data: LabCommand): Promise<LabResult> => {
+  const result = await sendLab(data);
+  return result.type === "unconfirmed" ? unreachable : result;
+};
+
 /** Every interview in one call, saying in words when Research can't be reached. */
-export const requestInterviews = async (): Promise<LabResult> =>
-  await reach(async (fetch) => await readInterviews({ fetch }));
+export const requestInterviews = async (): Promise<LabResult> => {
+  const result = await reach(async (fetch) => await readInterviews({ fetch }));
+  return result.type === "unconfirmed" ? unreachable : result;
+};

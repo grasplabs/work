@@ -1,6 +1,8 @@
 import type {
   Assessment,
+  InterviewChoice,
   PersonaBrief,
+  PersonaOption,
   PublicEnrollment,
   ResearchCatalog,
 } from "@grasp-os/shared/interview-lab";
@@ -25,11 +27,19 @@ import type { ResearchInvite } from "../../web/src/interview/research.tsx";
  * recorded (every interview agreed to under the recorded notice). Once
  * staff revoked the link, its language alone: the interview is closed,
  * and only theirs to withdraw or delete.
+ *
+ * A staff invitation asks first, before anything else, which language to
+ * speak and, unless staff gave a fictional person, whom the participant
+ * will be (`choice`, with the fictional people they may pick). Until the
+ * Worker holds that answer, its language is a placeholder.
  */
 export type Claimed =
   | (ResearchInvite & {
+      languageChosen?: true;
+      choice?: { personas: PersonaOption[] };
       persona?: PersonaBrief;
       recordingRequired: boolean;
+      trainingAllowed: boolean;
       needsVoiceConsent?: "resume" | "add";
       revoked?: undefined;
     })
@@ -195,11 +205,21 @@ export const labTransport = (
   };
 
   return {
+    inviteId: id,
     claim: async (token: string) =>
       await post<Claimed>(
         "/api/session",
         /^[\w-]{43}$/u.test(token) ? { token } : {}
       ),
+    /**
+     * Answers a staff invitation's first question, once: the claim as it
+     * stands after it. A second answer is refused (`interview.invalid`).
+     */
+    chooseInterview: async (input: InterviewChoice) =>
+      await post<Claimed>("/api/interview", {
+        action: "chooseInterview",
+        input,
+      }),
     agreeVoiceProcessing: async () =>
       await post<null>("/api/interview", {
         action: "agreeVoiceProcessing",
@@ -230,13 +250,20 @@ export const labTransport = (
       await call<null>("closeVoice", pass);
     },
     discardVoice,
-    /** Taking part, with the separate opt-in to recording beside the notice. */
-    participate: async (notice: number, record: boolean) =>
+    /** Send only permissions granted under this notice. */
+    participate: async (notice: number, record: boolean, training = false) =>
       await post<InterviewParticipation>(
         "/api/interview",
-        { action: "participate", input: notice, record },
+        {
+          action: "participate",
+          input: notice,
+          record,
+          ...(training && { training }),
+        },
         "participate"
       ),
+    withdrawTraining: async () =>
+      await post<null>("/api/interview", { action: "withdrawTraining" }),
     /**
      * Deletes every recording and ends the yes to recording. Where
      * recording is required, that withdraws: the interview ends.

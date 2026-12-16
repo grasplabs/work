@@ -9,6 +9,7 @@ import {
   openAdmin,
   sectionReads,
 } from "../../test/app.tsx";
+import { rowsOf } from "./cloudflare-prices.ts";
 import { timeTicks } from "./monitoring.tsx";
 
 // An organization's Monitoring as the browser shows it, from what the
@@ -200,39 +201,152 @@ describe("an organization's Monitoring", () => {
         .filter(({ fn }) => fn === "fetchMonitoring")
         .map(({ data }) => data),
       requests: figureOf(container, "Requests"),
-      failed: figureOf(container, "Failed"),
-      speed: figureOf(container, "Time to answer"),
+      failed: figureOf(container, "Failed requests"),
+      speed: figureOf(container, "Core response time"),
       cost: figureOf(container, "Estimated cost").startsWith("Estimated cost$"),
     }).toStrictEqual({
       asked: [{ clientId: "acme", period: "week" }],
-      requests: "Requests181Kup from 100K the 7 days before",
-      failed: "Failed0.3%up from 0.1% the 7 days before",
-      speed: "Time to answer64 msup from 60 ms the 7 days before",
+      requests: "Requests181KUp from 100K in the previous 7 days",
+      failed: "Failed requests0.3%Up from 0.1% in the previous 7 days",
+      speed:
+        "Core response time64 msMedian · up from 60 ms in the previous 7 days",
       cost: true,
     });
+  });
+
+  it("says the span it read in UTC and which figures Cloudflare couldn't give, and leads to what is worth a look", async () => {
+    const quiet = await openMonitoring(
+      readOf({
+        databases: { state: "read", value: [] },
+        previous: {
+          state: "read",
+          value: { requests: 200_000, errors: 700, coreWallP50: 64 },
+        },
+      })
+    );
+    const calm = {
+      span: quiet
+        .main()
+        .includes(
+          "Sat 28 Nov, 12:00 to Sat 5 Dec, 11:59 UTC. All metrics loaded."
+        ),
+      flagged: quiet.container.textContent.includes("Attention needed"),
+    };
+
+    const { container } = await openMonitoring(
+      readOf({
+        workers: {
+          state: "read",
+          value: [
+            ...(rowsOf(readOf().workers) ?? []),
+            {
+              at: hours[1] ?? "",
+              worker: "connect",
+              status: "exceededMemory",
+              requests: 40,
+              errors: 40,
+              subrequests: 0,
+              cpuMs: 0,
+            },
+          ],
+        },
+        previous: {
+          state: "read",
+          value: { requests: 100_000, errors: 100, coreWallP50: 50 },
+        },
+      })
+    );
+    const alert = container.querySelector(
+      '[role="alert"], [data-slot="alert"]'
+    );
+
+    expect({
+      calm,
+      coverage: container.textContent.includes(
+        "Loaded 10 of 11 metric sets. Unavailable from Cloudflare right now: D1 queries and rows."
+      ),
+      flags: [...(alert?.querySelectorAll("li") ?? [])].map((line) => ({
+        says: line.textContent,
+        to: line.querySelector("a")?.getAttribute("href"),
+      })),
+    }).toStrictEqual({
+      calm: { span: true, flagged: false },
+      coverage: true,
+      flags: [
+        {
+          says: "0.4% of requests failed (640 of 181K), up from 0.1% in the previous 7 days. View requests and errors",
+          to: "#requests",
+        },
+        {
+          says: "40 requests exceeded the memory limit. View requests and errors",
+          to: "#requests",
+        },
+        {
+          says: "Core median response time is 64 ms, up from 50 ms in the previous 7 days. View response times",
+          to: "#speed",
+        },
+      ],
+    });
+  });
+
+  it("prices only the period it read, never at a month's pace, and says what each resource is priced on", async () => {
+    const { container } = await openMonitoring(readOf());
+
+    const costs = tableOf(container, "Estimated Cloudflare cost");
+    expect({
+      estimate: figureOf(container, "Estimated cost").endsWith(
+        "List prices (USD), before allowances (partial)"
+      ),
+      pace: container.textContent.includes("a month"),
+      workers: costs.find(([name]) => name === "Workers")?.[1],
+    }).toStrictEqual({
+      estimate: true,
+      pace: false,
+      // The costliest first; all three of its parts were read.
+      workers: "Requests $0.05 · CPU time $0.02 · Scripts under $0.01",
+    });
+  });
+
+  it("lists each kind of store with its requests, time awake, rows and what it holds now, the longest awake first", async () => {
+    const { container } = await openMonitoring(readOf());
+
+    const kinds = [
+      ...([...container.querySelectorAll("main table")]
+        .find(
+          (table) =>
+            table.getAttribute("aria-label") === "Durable Objects by class"
+        )
+        ?.querySelectorAll("tbody tr") ?? []),
+    ].map((row) =>
+      [...row.querySelectorAll("th, td")].map((cell) => cell.textContent)
+    );
+
+    expect(kinds).toStrictEqual([
+      ["Chat session", "400K", "1 h", "100M", "2M", "1.4 GB"],
+      ["Clock (core)", "0", "10 min", "0", "0", "Unavailable"],
+      ["Clock (connect)", "0", "5 min", "0", "0", "Unavailable"],
+    ]);
   });
 
   it("says a part Cloudflare couldn't give can't be read, in its place, and leaves it out of the estimate, while every other part shows", async () => {
     const { container } = await openMonitoring(readOf());
 
     const databases = partOf(container, "Databases");
-    const cost = partOf(container, "What it costs");
+    const cost = partOf(container, "Estimated Cloudflare cost");
     expect({
       unread: databases.includes(
-        "Cloudflare couldn’t give these figures now. Reload to try again."
+        "Cloudflare did not return these metrics right now. Reload to try again."
       ),
       // Its size was read; its queries and rows weren't, and are never a zero.
       rows: tableOf(container, "Databases"),
       partial: cost.includes(
-        "Not included, as Cloudflare couldn’t give it now: Databases: Rows read; Databases: Rows written."
+        "Excluded because Cloudflare did not return metrics right now: Databases rows read, Databases rows written."
       ),
-      stores: partOf(container, "Chats, Brain and other stores").includes(
-        "1.4 GB"
-      ),
+      stores: partOf(container, "Durable Objects").includes("1.4 GB"),
       files: partOf(container, "Files").includes("5.9 GB"),
     }).toStrictEqual({
       unread: true,
-      rows: [["Core", "252 MB", "Not read", "Not read", "Not read"]],
+      rows: [["Core", "252 MB", "Unavailable", "Unavailable", "Unavailable"]],
       partial: true,
       stores: true,
       files: true,
@@ -247,19 +361,19 @@ describe("an organization's Monitoring", () => {
       })
     );
 
-    const cost = partOf(container, "What it costs");
+    const cost = partOf(container, "Estimated Cloudflare cost");
     expect({
       rows: tableOf(container, "Databases"),
-      estimate: partOf(container, "Databases").includes(", in part"),
-      resource: tableOf(container, "What it costs").some(
-        ([name]) => name === "Databases (in part)"
+      estimate: partOf(container, "Databases").includes(" (partial)"),
+      resource: tableOf(container, "Estimated Cloudflare cost").some(
+        ([name]) => name === "Databases (partial)"
       ),
       missing: cost.includes(
-        "Not included, as Cloudflare couldn’t give it now: Databases: Storage of Connect."
+        "Excluded because Cloudflare did not return metrics right now: Databases storage for Connect."
       ),
     }).toStrictEqual({
       rows: [
-        ["Connect", "Not read", "0", "0", "0"],
+        ["Connect", "Unavailable", "0", "0", "0"],
         ["Core", "252 MB", "0", "0", "0"],
       ],
       estimate: true,
@@ -278,7 +392,7 @@ describe("an organization's Monitoring", () => {
       })
     );
 
-    const stores = partOf(container, "Chats, Brain and other stores");
+    const stores = partOf(container, "Durable Objects");
     const databases = partOf(container, "Databases");
     expect({
       clocks: ["Clock (core)", "Clock (connect)"].every((name) =>
@@ -287,9 +401,11 @@ describe("an organization's Monitoring", () => {
       chats:
         stores.includes("Chat session") && !stores.includes("Chat session ("),
       // A database it has, quiet this week: listed, its size not read.
-      database: databases.includes("Core") && databases.includes("Not read"),
-      noDatabase: databases.includes("It has no database."),
-      noBucket: partOf(container, "Files").includes("It has no bucket."),
+      database: databases.includes("Core") && databases.includes("Unavailable"),
+      noDatabase: databases.includes("No D1 databases provisioned."),
+      noBucket: partOf(container, "Files").includes(
+        "No R2 buckets provisioned."
+      ),
     }).toStrictEqual({
       clocks: true,
       chats: true,
@@ -314,7 +430,7 @@ describe("an organization's Monitoring", () => {
       none: none
         .main()
         .includes(
-          "Nothing of it is deployed yet, so there is nothing to measure."
+          "This organization has not been deployed yet, so there are no metrics to show."
         ),
     }).toStrictEqual({
       asked: [{ clientId: "acme", period: "month" }],

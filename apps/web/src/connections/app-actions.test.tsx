@@ -169,7 +169,7 @@ const opened = async (
     throw new Error(`No ${id}`);
   }
   const Page = () => {
-    const pageChoices = usePageChoices();
+    const pageChoices = usePageChoices("page");
     return (
       <IntegrationAppPage
         audiences={{

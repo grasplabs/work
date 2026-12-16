@@ -27,13 +27,13 @@ const readLive = async (): Promise<Record<string, LiveStatus> | "failed"> => {
   }
 };
 
+/** No channels: Platform's read of them failed, and nothing is followed. */
+const noChannels: readonly ChannelProgress[] = [];
+
 /**
  * Every company's own Grasp at once (src/admin/platform-overview.tsx).
  * Shared secrets and what staff did are on Maintenance.
  */
-/** No channels: Platform's read of them failed, and nothing is followed. */
-const noChannels: readonly ChannelProgress[] = [];
-
 const OverviewPage = () => {
   const { rows, platform, readiness, spend } = Route.useLoaderData();
   const followed = useFollowDeploys(
@@ -55,7 +55,7 @@ const OverviewPage = () => {
   }, []);
   return (
     <PlatformPage
-      description="Every organization runs its own Grasp and follows a channel: Edge, then Beta, then Stable."
+      description="Each organization runs an isolated Grasp deployment and follows a release channel: Edge, Beta, or Stable."
       title="Platform"
     >
       {followed.live ? null : <NotLive read={followed.read} />}
@@ -93,6 +93,7 @@ export const Route = createFileRoute("/platform/")({
     ]);
     return { rows, platform, readiness, spend };
   },
+  head: () => ({ meta: [{ title: "Platform" }] }),
   component: OverviewPage,
   pendingComponent: PageLoading,
 });

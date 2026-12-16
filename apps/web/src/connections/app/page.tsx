@@ -14,7 +14,7 @@
 // "Settings" under it, each part flat on the page's ground, a hairline between them:
 //   offer     whether it is offered (an admin): Team access, one quiet line, its switch
 //   accounts  a quiet word over a row for each account it is connected with (the account, who
-//             connected it and when, its state, who can use it, and signing in again and
+//             connected it and when, its state, whose it is, and signing in again and
 //             disconnecting, which wrap under the account on a phone)
 //   may do    "What Grasp may do", posture first (permissions-posture.tsx)
 //   host      what the host adds (`children`): its notices, a connection's access
@@ -28,12 +28,6 @@ import {
   ItemSeparator,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import {
-  Select,
-  SelectContent,
-  SelectTrigger,
-  SelectValue,
-} from "@grasp-os/ui/components/select";
 import {
   ChevronRightIcon,
   Icon,
@@ -253,14 +247,6 @@ const styles = stylex.create({
     gap: space["2"],
     gridColumn: { default: "auto", "@container (width < 28rem)": "1 / -1" },
   },
-  // Who can use it, wrapped under the account: its word starts on the account's own start.
-  who: {
-    display: "inline-flex",
-    marginInlineStart: {
-      default: 0,
-      "@container (width < 28rem)": `calc(-1 * ${space["2"]})`,
-    },
-  },
 });
 
 /** Every prop an AppPage takes. */
@@ -298,11 +284,6 @@ export interface AppPageProps extends AppActions {
   onBlock?: (
     changes: readonly { id: string; blocked: boolean }[]
   ) => Promise<unknown>;
-  /** A change of who may use an account: the host keeps it. Without it, who may use it is shown as words. */
-  onForWhomChange?: (
-    forWhom: AppConnection["forWhom"],
-    connection: AppConnection
-  ) => void;
   /**
    * An account row's own actions, in place of Sign in again and Disconnect from `onSignIn` and
    * `onDisconnect`: the host's triggers, so the dialogs they open grow from them.
@@ -397,38 +378,6 @@ const HeadActions = ({
   );
 };
 
-/** Who can use an account, as a quiet Select: where the person may change it and the host keeps it. */
-const WhoSelect = ({
-  connection,
-  words,
-  onChange,
-}: {
-  connection: AppConnection;
-  words: AppIntegrationWords;
-  onChange: (
-    forWhom: AppConnection["forWhom"],
-    connection: AppConnection
-  ) => void;
-}) => (
-  <Select
-    value={connection.forWhom}
-    items={[
-      { value: "everyone", label: words.forEveryone },
-      { value: "you", label: words.forYou },
-    ]}
-    onValueChange={(next) => {
-      if (next === "everyone" || next === "you") {
-        onChange(next, connection);
-      }
-    }}
-  >
-    <SelectTrigger aria-label={words.whoCanUse} size="sm" variant="ghost">
-      <SelectValue />
-    </SelectTrigger>
-    <SelectContent />
-  </Select>
-);
-
 /** What can be done to one account: the host's own, else Sign in again (where it asks) and Disconnect. */
 const AccountActions = ({
   app,
@@ -467,11 +416,10 @@ const AccountActions = ({
   </>
 );
 
-/** One account: who it is, who connected it and when, who can use it, its state, and its actions. */
+/** One account: who it is, who connected it and when, whose it is, its state, and its actions. */
 const AccountRow = ({
   app,
   connection,
-  onForWhomChange,
   actions,
   words,
   own,
@@ -479,7 +427,6 @@ const AccountRow = ({
 }: {
   app: App;
   connection: AppConnection;
-  onForWhomChange: AppPageProps["onForWhomChange"];
   actions: AppActions;
   words: AppIntegrationWords;
   own: ReactNode;
@@ -487,22 +434,7 @@ const AccountRow = ({
 }) => {
   const name = connection.signedInAs ?? connection.account;
   const forWhom =
-    connection.forWhom === "everyone" ? words.forEveryone : words.forYou;
-  // Who can use it: a Select among its actions where it may be changed, else words after when.
-  const who =
-    onForWhomChange === undefined ? null : (
-      <span {...stylex.props(styles.who)}>
-        <WhoSelect
-          connection={connection}
-          words={words}
-          onChange={onForWhomChange}
-        />
-      </span>
-    );
-  const when =
-    who === null
-      ? `${connection.by}, ${connection.on} · ${forWhom}`
-      : `${connection.by}, ${connection.on}`;
+    connection.forWhom === "company" ? words.forCompany : words.forYou;
   const acts = own ?? (
     <AccountActions
       app={app}
@@ -521,7 +453,9 @@ const AccountRow = ({
         <span {...stylex.props(styles.accountName)} title={name}>
           {name}
         </span>
-        <span {...stylex.props(styles.help)}>{when}</span>
+        <span
+          {...stylex.props(styles.help)}
+        >{`${connection.by}, ${connection.on} · ${forWhom}`}</span>
         {note === undefined || note === null ? null : (
           <span {...stylex.props(styles.help)}>{note}</span>
         )}
@@ -532,10 +466,7 @@ const AccountRow = ({
           <StateWord state={connection.state} words={words} />
         )}
       </span>
-      <span {...stylex.props(styles.accountActions)}>
-        {who}
-        {acts}
-      </span>
+      <span {...stylex.props(styles.accountActions)}>{acts}</span>
     </li>
   );
 };
@@ -544,7 +475,6 @@ const AccountRow = ({
 const Accounts = ({
   app,
   accounts,
-  onForWhomChange,
   actions,
   words,
   own,
@@ -552,8 +482,6 @@ const Accounts = ({
 }: {
   app: App;
   accounts: readonly AppConnection[];
-  /** Changed only where the host can keep the change. */
-  onForWhomChange: AppPageProps["onForWhomChange"];
   actions: AppActions;
   words: AppIntegrationWords;
   own: AppPageProps["accountActions"];
@@ -574,7 +502,6 @@ const Accounts = ({
             key={each.id ?? each.signedInAs ?? each.account}
             app={app}
             connection={each}
-            onForWhomChange={onForWhomChange}
             actions={actions}
             words={words}
             own={own?.(each)}
@@ -677,7 +604,6 @@ export const AppPage = ({
   toolsNotes,
   toolsOf,
   onBlock,
-  onForWhomChange,
   accountActions,
   accountNote,
   offered,
@@ -745,7 +671,6 @@ export const AppPage = ({
               <Accounts
                 app={app}
                 accounts={accounts}
-                onForWhomChange={editable ? onForWhomChange : undefined}
                 actions={actions}
                 words={words}
                 own={accountActions}

@@ -664,7 +664,7 @@ export const isNeverPath = (path: string): boolean =>
   literalPieces(path).some(isNeverTool);
 
 /**
- * The input properties a server may dispatch on, as `dispatchKey` reads
+ * The input properties a server may dispatch on, as `isDispatchKey` reads
  * a property's name: a harmless tool that does what its `action` names
  * (`manage({ action: "delete_user_permission" })`).
  */
@@ -679,9 +679,12 @@ const dispatchKeys: ReadonlySet<string> = new Set([
   "verb",
 ]);
 
-/** A property's name, lowercase and without `_` or `-`. */
-const dispatchKey = (name: string): string =>
-  name.toLowerCase().replaceAll(/[_-]/gu, "");
+/**
+ * Whether a server may dispatch on the input property `name`: one of
+ * `dispatchKeys`, lowercase and without `_` or `-`.
+ */
+export const isDispatchKey = (name: string): boolean =>
+  dispatchKeys.has(name.toLowerCase().replaceAll(/[_-]/gu, ""));
 
 /**
  * One plain name: printable ASCII but for whitespace, `/` and `\`, 1 to
@@ -705,7 +708,7 @@ export const isNeverDispatch = (input: Json): boolean =>
   isRecord(input) &&
   Object.entries(input).some(
     ([name, value]) =>
-      dispatchKeys.has(dispatchKey(name)) &&
+      isDispatchKey(name) &&
       (Array.isArray(value) ? value : [value]).some((item) => {
         const text = typeof item === "string" ? item.trim() : undefined;
         return text !== undefined && oneName.test(text) && isNeverTool(text);
@@ -1164,7 +1167,7 @@ const referenced = (root: Json, ref: Json | undefined): Json | undefined => {
  * writes an input (`{$ref: "#/$defs/Input"}`). Each schema is read once,
  * so a `$ref` that names one it is in ends.
  */
-const topProperties = (root: Json): Property[] => {
+export const topProperties = (root: Json): Property[] => {
   const found: Property[] = [];
   const read = new Set<Json>();
   const pending: Json[] = [root];
@@ -1200,7 +1203,7 @@ const topProperties = (root: Json): Property[] => {
  * {type: "null"}]`). Not those of a property within it, which says what
  * a part of it is. Each schema is read once, so a `$ref` loop ends.
  */
-const offeredValues = (schema: Json | undefined, root: Json): Json[] => {
+export const offeredValues = (schema: Json | undefined, root: Json): Json[] => {
   const values: Json[] = [];
   const read = new Set<Json>();
   const pending: Json[] = schema === undefined ? [] : [schema];

@@ -269,7 +269,7 @@ const challengeOf = (response: Response): Record<string, string> =>
 //   refused then rather than failing on every call.
 
 /** Where connect asks DNS: Cloudflare's resolver, over HTTPS. */
-const dnsResolver = "https://cloudflare-dns.com/dns-query";
+export const dnsResolver = "https://cloudflare-dns.com/dns-query";
 
 /** How long one DNS lookup may take. */
 const dnsTimeoutMs = 5000;

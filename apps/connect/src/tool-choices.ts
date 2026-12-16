@@ -22,9 +22,12 @@ import type {
   CompanyToolClass,
   ConnectionPerson,
   ConnectionToolChoice,
+  ConnectionToolChoices,
+  ConnectorTools,
   ConnectorToolView,
   ToolChoice,
   ToolClass,
+  ToolListState,
 } from "@grasp-os/shared/connect";
 import type { CodedError } from "@grasp-os/shared/errors";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
@@ -51,7 +54,8 @@ import {
 } from "./db/schema.ts";
 import {
   blockedToolsOf,
-  keptTools,
+  keptListOf,
+  loadList,
   requireConnector,
 } from "./mcp-connectors.ts";
 import type { McpTool } from "./mcp.ts";
@@ -385,6 +389,17 @@ export const asChosen = (
 };
 
 /**
+ * A connection's tools to choose for, without their choices, and how many
+ * more it offers that Grasp never runs, left out of them.
+ */
+interface Choosable {
+  /** How its list stands: a suite's comes with the release. */
+  list: ToolListState;
+  tools: Omit<ConnectionToolChoice, "choice">[];
+  never: number;
+}
+
+/**
  * Each tool a native `connection` offers to choose for, without its
  * choice, as its connector's `manifest` declares it, and whether an admin
  * blocked it on the suite: refused when there is no manifest, or it is
@@ -394,44 +409,44 @@ const nativeTools = async (
   env: Env,
   connection: Connection,
   manifest: ConnectorManifest | undefined
-): Promise<Omit<ConnectionToolChoice, "choice">[]> => {
+): Promise<Choosable> => {
   if (manifest?.provider !== connection.provider) {
     throw connectErrors.create("connect.server_unavailable");
   }
   const blocked = await suiteBlockedOf(env.DB, connection.provider);
-  return Object.entries(manifest.actions)
+  const declared = Object.entries(manifest.actions);
+  const tools = declared
     .filter(([name]) => !isNeverTool(name))
-    .map(([name, declared]) => {
-      const toolClass = toolClassOf(declared);
+    .map(([name, action]) => {
+      const toolClass = toolClassOf(action);
       return {
         name,
-        description: declared.description,
+        description: action.description,
         readOnly: onlyReads(toolClass),
         class: toolClass,
         blocked: blocked.has(name),
       };
     });
+  return { list: "read", tools, never: declared.length - tools.length };
 };
 
 /**
  * Each tool `connection` offers to choose for, without its choice: a
  * connector's as its list was last kept (none read here), by the rules on
  * a connection of its scope, and whether an admin blocked it on its
- * connector; a suite's as its connector (`manifestFor`) declares it.
+ * connector, read at once with how its list stands
+ * (`keptListOf`); a suite's as its connector (`manifestFor`) declares it.
  */
 const choosableTools = async (
   env: Env,
   connection: Connection
-): Promise<Omit<ConnectionToolChoice, "choice">[]> => {
+): Promise<Choosable> => {
   if (connection.serverKind === "native") {
     const found = await manifestFor(env, connection.server);
     return await nativeTools(env, connection, found?.manifest);
   }
-  const [tools, blocked] = await Promise.all([
-    keptTools(env.DB, connection.id),
-    blockedToolsOf(env.DB, connection.server),
-  ]);
-  return tools.flatMap((tool) => {
+  const { list, tools, blocked } = await keptListOf(env.DB, connection);
+  const choosable = tools.flatMap((tool) => {
     const toolClass = classByRules(tool, connection.scope);
     return toolClass === "never"
       ? []
@@ -445,6 +460,7 @@ const choosableTools = async (
           },
         ];
   });
+  return { list, tools: choosable, never: tools.length - choosable.length };
 };
 
 /**
@@ -483,12 +499,16 @@ const choosableConnection = async (
 /**
  * Each tool of a connection with its choice (`ConnectApi.connectionToolChoices`),
  * for whoever sets them (`choosesFor`): `role.forbidden` for anyone else.
+ * Asked to `load` a connector's list that wasn't read (its read at
+ * connecting failed), it does so first (`loadList`), and answers how that
+ * left it; a suite's comes with its release.
  */
 export const toolChoicesView = async (
   env: Env,
-  request: unknown
-): Promise<ConnectionToolChoice[]> => {
-  const { person, connectionId } = connectionErrors.parse(
+  request: unknown,
+  later: (work: Promise<unknown>) => void
+): Promise<ConnectionToolChoices> => {
+  const { person, connectionId, load } = connectionErrors.parse(
     "connection.invalid",
     connectionToolChoicesRequestSchema,
     request
@@ -497,19 +517,30 @@ export const toolChoicesView = async (
   if (!choosesFor(person, connection)) {
     throw roleErrors.create("role.forbidden");
   }
-  const [tools, chosen] = await Promise.all([
+  if (
+    load === true &&
+    connection.serverKind === "connector" &&
+    connection.toolListReadAt === null
+  ) {
+    await loadList(env, connection, later);
+  }
+  const [{ list, tools, never }, chosen] = await Promise.all([
     choosableTools(env, connection),
     choicesOf(env.DB, [connection.id]),
   ]);
   const choices = chosen.get(connection.id) ?? {};
-  return tools
-    .map((tool) => ({
-      ...tool,
-      choice: Object.hasOwn(choices, tool.name)
-        ? (choices[tool.name] ?? null)
-        : null,
-    }))
-    .toSorted((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name)));
+  return {
+    list,
+    never,
+    tools: tools
+      .map((tool) => ({
+        ...tool,
+        choice: Object.hasOwn(choices, tool.name)
+          ? (choices[tool.name] ?? null)
+          : null,
+      }))
+      .toSorted((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name))),
+  };
 };
 
 /**
@@ -576,7 +607,7 @@ const toolsAsRead = async (
   ) {
     const live = await liveClientManifest(env, connection.server);
     const read = live === undefined || "refused" in live ? undefined : live;
-    const tools = await nativeTools(env, connection, read?.manifest);
+    const { tools } = await nativeTools(env, connection, read?.manifest);
     return {
       server:
         read === undefined
@@ -587,7 +618,8 @@ const toolsAsRead = async (
   }
   // Before its tools: the server they are read for.
   const server = await serverAsRead(env.DB, connection);
-  return { server, tools: await choosableTools(env, connection) };
+  const { tools } = await choosableTools(env, connection);
+  return { server, tools };
 };
 
 /**
@@ -929,7 +961,7 @@ const suiteToolsOf = (
 export const suiteTools = async (
   env: Env,
   request: unknown
-): Promise<ConnectorToolView[]> => {
+): Promise<ConnectorTools> => {
   const { person, provider } = connectionErrors.parse(
     "connection.invalid",
     suiteToolsRequestSchema,
@@ -939,9 +971,16 @@ export const suiteTools = async (
     throw roleErrors.create("role.forbidden");
   }
   const blocked = await suiteBlockedOf(env.DB, provider);
-  return suiteToolsOf(provider)
-    .map((tool) => ({ ...tool, blocked: blocked.has(tool.name) }))
-    .toSorted((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name)));
+  // A suite's tools come with the release: there is no list to read. It
+  // leaves out the tools Grasp never runs (`suiteToolsOf`), where a
+  // connector's view counts them; no suite of the release declares one,
+  // which tool-choices-suite.test.ts holds.
+  return {
+    lists: "read",
+    tools: suiteToolsOf(provider)
+      .map((tool) => ({ ...tool, blocked: blocked.has(tool.name) }))
+      .toSorted((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name))),
+  };
 };
 
 /**

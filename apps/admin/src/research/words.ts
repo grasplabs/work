@@ -13,7 +13,7 @@ export const variantWords: Record<
 > = {
   open: {
     label: "Open",
-    cue: "Shares freely, offers detail without being asked and stays on topic.",
+    cue: "Shares freely, volunteers detail, and stays on topic.",
   },
   reserved: {
     label: "Reserved",
@@ -21,7 +21,7 @@ export const variantWords: Record<
   },
   distracted: {
     label: "Distracted",
-    cue: "Drifts to side topics and needs help coming back to the question.",
+    cue: "Drifts to side topics and needs gentle steering back.",
   },
 };
 
@@ -31,20 +31,20 @@ export const variantWords: Record<
  * is a sign to check, never a judgment of the participant.
  */
 export const estimateNote =
-  "AI estimates from the transcript, for staff only. People play a role in their own way: read these as signs to check, never as a judgment of the participant.";
+  "AI estimates from the transcript, for staff only. People play roles in their own way — use these as prompts to inspect, never to judge a participant.";
 
 /** Whether the participant's manner matched the variant they were given. */
 export const adherenceWords: Record<RoleFit, string> = {
   consistent: "Matched style",
-  mixed: "Partly as assigned",
-  different: "Played differently",
+  mixed: "Partly matched",
+  different: "Different style",
   unclear: "Unclear",
 };
 /** Whether what the participant said fits the persona's background and facts. */
 export const consistencyWords: Record<RoleFit, string> = {
   consistent: "Stayed in role",
   mixed: "Partly in role",
-  different: "Contradicted the persona",
+  different: "Contradicted persona",
   unclear: "Unclear",
 };
 
@@ -127,6 +127,9 @@ export const revisionLabel = (
   persona: Pick<PersonaVersion, "name" | "version">
 ) => `${persona.name} · revision ${persona.version}`;
 
+/** The choice of participants' own work, where a persona revision could be chosen. */
+export const ownWorkLabel = "Own work (no persona)";
+
 /** Interviews that used exactly this persona revision. */
 export const usedRevision = <Row extends Pick<LabRow, "persona">>(
   rows: readonly Row[],
@@ -150,4 +153,4 @@ export const textOf = (value: FormDataEntryValue | null | undefined): string =>
 export const uncheckedNotes = (uncertain: number) =>
   uncertain === 0
     ? "None checked"
-    : `None checked, ${uncertain} uncertain left out`;
+    : `None checked (${uncertain} uncertain excluded)`;

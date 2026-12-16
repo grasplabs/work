@@ -1,13 +1,15 @@
 /**
- * Platform's overview, composed as the product composes a page: four
- * figures that say at a glance how every organization's own Grasp stands
- * (whether anything stops onboarding, how many run their channel's
- * release, how many cores answer, how many need a look), what isn't ready
- * while something isn't, the three channels with what staff do with them,
- * the organizations that need a look beside the latest changes of a
- * channel's release, and what Grasp's own AI costs. Drawn from what the
- * admin recorded and what each account answers live: names and counts,
- * no person and nothing anyone wrote.
+ * Platform's overview, composed as the product composes a page, in the
+ * order staff act on it: four figures that say at a glance how every
+ * organization's own Grasp stands (whether anything stops onboarding, how
+ * many run their channel's release, how many cores answer, how many need
+ * a look); what blocks, first (what isn't ready while something isn't,
+ * then the releases and organizations that need a look, to search and
+ * filter once there are many); then the three channels with what staff
+ * do with them; what Grasp's own AI costs; and the latest changes of a
+ * channel's release. Drawn from what the admin recorded and what each
+ * account answers live: names and counts, no person and nothing anyone
+ * wrote.
  */
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
@@ -36,8 +38,6 @@ import {
 } from "@grasp-os/ui/components/item";
 import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
 import { CircleCheckIcon } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
-import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 
 import type { LiveStatus } from "../clients/org-live.ts";
@@ -46,6 +46,7 @@ import { LoadingLines, UnreadSection } from "./failure.tsx";
 import { LoadingFigure, MissingFigure } from "./figures.tsx";
 import { formatTime } from "./format.ts";
 import { PagePart, PartNote } from "./page-part.tsx";
+import { FindBar, NoMatch, useFind } from "./platform-find.tsx";
 import { channelsId } from "./platform-nav.tsx";
 import { needWords, StandingMark } from "./platform-parts.tsx";
 import type { PlatformSpend } from "./platform-spend-sums.ts";
@@ -59,22 +60,7 @@ import {
 } from "./readiness-parts.tsx";
 import { partValue } from "./settled.tsx";
 import type { Part } from "./settled.tsx";
-import { formatList } from "./words.ts";
-
-const WIDE = "@media (width >= 64rem)";
-
-const styles = stylex.create({
-  // What needs a look beside what changed lately, on a wide window.
-  pair: {
-    display: "grid",
-    gap: space["6"],
-    gridTemplateColumns: {
-      default: "minmax(0, 1fr)",
-      [WIDE]: "minmax(0, 3fr) minmax(0, 2fr)",
-    },
-    alignItems: "start",
-  },
-});
+import { formatList, plural } from "./words.ts";
 
 /** What the live reads gave for each company: null while reading, `failed` if they did. */
 export type Live = Record<string, LiveStatus> | "failed" | null;
@@ -87,20 +73,26 @@ const UpToDateFigure = ({
 }) => {
   const following = channels.reduce((sum, each) => sum + each.following, 0);
   const upToDate = channels.reduce((sum, each) => sum + each.upToDate, 0);
-  const failed = channels.some((each) => each.halted);
+  const failed = channels.some(
+    (each) =>
+      each.halted ||
+      each.clients.some(
+        (client) => client.pinnedReleaseId === null && client.state === "failed"
+      )
+  );
   return (
     <Stat
       change={
         following === 0
-          ? "No organization follows a channel yet"
+          ? "No organizations on a channel"
           : (openWords(
               // Pinned ones aside, as the figure counts them.
               channels
                 .flatMap(({ clients }) => clients)
                 .filter(({ pinnedReleaseId }) => pinnedReleaseId === null)
-            ) ?? "On their channel’s release")
+            ) ?? "Running channel release")
       }
-      label="Up to date"
+      label="On channel release"
       value={`${upToDate} of ${following}`}
       {...(failed ? { variant: "destructive" as const } : {})}
     />
@@ -110,14 +102,14 @@ const UpToDateFigure = ({
 /** How many active companies' cores the router reaches now, once the accounts are read. */
 const CoresFigure = ({ rows, live }: { rows: GridRow[]; live: Live }) => {
   if (live === null) {
-    return <LoadingFigure label="Cores answering" />;
+    return <LoadingFigure label="Cores reachable" />;
   }
   if (live === "failed") {
     return (
       <MissingFigure
-        label="Cores answering"
-        missing="Not read"
-        why="The accounts couldn’t be read just now"
+        label="Cores reachable"
+        missing="Unavailable"
+        why="Could not check core reachability"
       />
     );
   }
@@ -129,13 +121,21 @@ const CoresFigure = ({ rows, live }: { rows: GridRow[]; live: Live }) => {
   ).length;
   const unread = reach.length - answering - silent;
   const parts = [
-    silent > 0 ? `${silent} not answering` : null,
-    unread > 0 ? `${unread} not read` : null,
+    silent > 0 ? `${silent} unreachable` : null,
+    unread > 0 ? `${unread} unchecked` : null,
   ].filter((part) => part !== null);
+  let change = parts.join(" · ");
+  if (parts.length === 0) {
+    if (active.length === 0) {
+      change = "No active organizations";
+    } else {
+      change = active.length === 1 ? "Core reachable" : "All cores reachable";
+    }
+  }
   return (
     <Stat
-      change={parts.length === 0 ? "Every core answers" : parts.join(" · ")}
-      label="Cores answering"
+      change={change}
+      label="Cores reachable"
       value={`${answering} of ${active.length}`}
       {...(silent > 0 ? { variant: "destructive" as const } : {})}
     />
@@ -143,14 +143,16 @@ const CoresFigure = ({ rows, live }: { rows: GridRow[]; live: Live }) => {
 };
 
 /** What a need is, in a word or two, for the figure's line. */
-const needKindWords: Readonly<Record<PlatformNeed["kind"], string>> = {
-  needs_attention: "setup needs a person",
-  not_started: "not set up",
-  stopped: "setup stopped",
-  setup_unread: "setup not read",
-  failed: "deploy failed",
-  drift: "runs another version",
-  unreachable: "not answering",
+const needKindWords: Readonly<
+  Record<PlatformNeed["kind"], readonly [string, string]>
+> = {
+  needs_attention: ["setup needs action", "setups need action"],
+  not_started: ["not provisioned", "not provisioned"],
+  stopped: ["setup stopped", "setups stopped"],
+  setup_unread: ["setup status unavailable", "setup statuses unavailable"],
+  failed: ["failed deploy", "failed deploys"],
+  drift: ["version mismatch", "version mismatches"],
+  unreachable: ["unreachable", "unreachable"],
 };
 
 /** A company that needs a look, how it stands, and what it needs. */
@@ -183,11 +185,14 @@ const needingALook = (rows: readonly GridRow[], live: Live): Looked[] => {
  */
 const NeedsFigure = ({ looked, live }: { looked: Looked[]; live: Live }) => {
   if (live === null) {
-    return <LoadingFigure label="Need a look" />;
+    return <LoadingFigure label="Needs attention" />;
   }
-  const count = (kept: (each: Looked) => boolean, words: string) => {
+  const count = (
+    kept: (each: Looked) => boolean,
+    words: readonly [string, string]
+  ) => {
     const many = looked.filter(kept).length;
-    return many === 0 ? [] : [`${many} ${words}`];
+    return many === 0 ? [] : [`${many} ${plural(many, words[0], words[1])}`];
   };
   const parts = [
     ...Object.entries(needKindWords).flatMap(([kind, words]) =>
@@ -196,25 +201,25 @@ const NeedsFigure = ({ looked, live }: { looked: Looked[]; live: Live }) => {
     // Its version wasn't read (`standingOf` reads drift): its core may well answer.
     ...count(
       ({ needs, standing }) => needs.length === 0 && standing === "unread",
-      "not read"
+      ["status unavailable", "statuses unavailable"]
     ),
     ...count(
       ({ needs, standing }) => needs.length === 0 && standing === "setup",
-      "being set up"
+      ["provisioning", "provisioning"]
     ),
   ];
   const recorded = parts.length === 0 ? null : formatList(parts);
-  let change = recorded ?? "Every organization runs as it should";
+  let change = recorded ?? "All organizations healthy";
   if (live === "failed") {
     change =
       recorded === null
-        ? "The accounts couldn’t be read"
-        : `${recorded}; the accounts couldn’t be read`;
+        ? "Live status unavailable"
+        : `${recorded}. Live status unavailable`;
   }
   return (
     <Stat
       change={change}
-      label="Need a look"
+      label="Needs attention"
       value={String(looked.length)}
       {...(looked.length > 0 || live === "failed"
         ? { variant: "warning" as const }
@@ -226,10 +231,10 @@ const NeedsFigure = ({ looked, live }: { looked: Looked[]; live: Live }) => {
 /** What the list says of its rows while the accounts are read, or when they couldn't be. */
 const lookLine = (live: Live): string | undefined => {
   if (live === null) {
-    return "Each account is being read now: what it runs shows once it answers.";
+    return "Checking live deployment status for each organization.";
   }
   return live === "failed"
-    ? "The accounts couldn’t be read just now, so what they run is left out."
+    ? "Live deployment checks failed, so runtime status is unavailable."
     : undefined;
 };
 
@@ -238,8 +243,8 @@ const lookWords = ({ needs, standing }: Looked): string => {
   const [first] = needs;
   if (first === undefined) {
     return standing === "setup"
-      ? "Being set up."
-      : "What it runs couldn’t be read just now.";
+      ? "Provisioning in progress."
+      : "Could not read running release.";
   }
   return needWords(first);
 };
@@ -257,23 +262,105 @@ const NoneNeedsALook = ({ live }: { live: Live }) => {
     return null;
   }
   return (
-    <Empty>
+    <Empty align="start" size="sm">
       <EmptyHeader>
         <EmptyMedia icon={CircleCheckIcon} />
-        <EmptyTitle>Nothing needs a look</EmptyTitle>
+        <EmptyTitle>Nothing needs attention</EmptyTitle>
         <EmptyDescription>
-          An organization whose deploy failed, whose setting up waits, whose
-          core doesn’t answer or whose account runs another version shows here.
+          Organizations with failed deploys, stalled setup, unreachable cores,
+          or version drift appear here.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>
   );
 };
 
+/** What kind of look a company needs, for the list's filter: a need's kind, or how it stands. */
+const lookKinds = [
+  { value: "deploy", label: "Deploy failed" },
+  { value: "setup", label: "Provisioning" },
+  { value: "version", label: "Version mismatch" },
+  { value: "unreachable", label: "Unreachable" },
+  { value: "unread", label: "Status unavailable" },
+] as const;
+
+const kindOfNeed: Readonly<
+  Record<PlatformNeed["kind"], (typeof lookKinds)[number]["value"]>
+> = {
+  needs_attention: "setup",
+  not_started: "setup",
+  stopped: "setup",
+  setup_unread: "setup",
+  failed: "deploy",
+  drift: "version",
+  unreachable: "unreachable",
+};
+
+/** The kinds of look `each` needs, as the filter names them. */
+const kindsOf = ({ needs, standing }: Looked): string[] => {
+  if (needs.length === 0) {
+    return [standing === "setup" ? "setup" : "unread"];
+  }
+  return [...new Set(needs.map(({ kind }) => kindOfNeed[kind]))];
+};
+
+/** Open Monitoring for reachability issues and Setup for deployment or release issues. */
+const LookRow = ({
+  each,
+  filter,
+}: {
+  each: Looked;
+  filter: string | undefined;
+}) => {
+  // Put the issue the row opens first. Without a specific filter, restore reachability first.
+  const selected =
+    filter === undefined || filter === "all" ? "unreachable" : filter;
+  const first =
+    each.needs.find((need) => kindOfNeed[need.kind] === selected) ??
+    each.needs[0];
+  const issues = first
+    ? [first, ...each.needs.filter((need) => need !== first)]
+    : [];
+  const monitoring = first?.kind === "unreachable";
+  return (
+    <Item asChild size="sm">
+      <Link
+        params={{ clientId: each.row.id }}
+        to={
+          monitoring
+            ? "/organizations/$clientId/monitoring"
+            : "/organizations/$clientId/setup"
+        }
+      >
+        <ItemContent>
+          <ItemTitle>
+            {each.row.name}
+            <ItemDetail>
+              {[
+                channelWords[each.row.channel],
+                each.row.release,
+                each.row.pinnedReleaseId === null ? null : "Pinned",
+              ]
+                .filter((part) => part !== null)
+                .join(" · ")}
+            </ItemDetail>
+          </ItemTitle>
+          <ItemDescription>
+            {issues.length ? issues.map(needWords).join(" ") : lookWords(each)}
+          </ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <StandingMark standing={each.standing} />
+        </ItemActions>
+      </Link>
+    </Item>
+  );
+};
+
 /**
  * What needs a look: releases that didn't import first, each a row to the
  * releases with why and when it's tried again; then the companies, each
- * a row to its Setup: what it needs, its channel and how it stands.
+ * a link to the page for the selected issue. A long list of companies offers a search and a filter by what they need.
  */
 const NeedsALook = ({
   looked,
@@ -284,76 +371,85 @@ const NeedsALook = ({
   live: Live;
   /** Undefined when they couldn't be read: the list is then never said to be empty. */
   failures: readonly ImportFailure[] | undefined;
-}) => (
-  <PagePart description={lookLine(live)} id="needs-a-look" title="Needs a look">
-    {failures === undefined ? (
-      <PartNote>Couldn’t check which releases failed to import.</PartNote>
-    ) : null}
-    {failures?.length === 0 && looked.length === 0 ? (
-      <NoneNeedsALook live={live} />
-    ) : null}
-    {looked.length > 0 || (failures?.length ?? 0) > 0 ? (
-      <ItemGroup aria-labelledby="needs-a-look" separated>
-        {(failures ?? []).map((failure) => (
-          <Item asChild key={failure.releaseId} size="sm">
-            <Link to="/platform/releases">
-              <ItemContent>
-                <ItemTitle>{`${failure.releaseId} didn't import`}</ItemTitle>
-                <ItemDescription>
-                  {`${failure.why} ${failure.nextAttemptAt === null ? "It won't be tried again." : `Tried again from about ${formatTime(failure.nextAttemptAt)} UTC.`}`}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <Badge dot size="sm" variant="warning">
-                  Import failed
-                </Badge>
-              </ItemActions>
-            </Link>
-          </Item>
-        ))}
-        {looked.map((each) => (
-          <Item asChild key={each.row.id} size="sm">
-            <Link
-              params={{ clientId: each.row.id }}
-              to="/organizations/$clientId/setup"
-            >
-              <ItemContent>
-                <ItemTitle>
-                  {each.row.name}
-                  <ItemDetail>
-                    {[
-                      channelWords[each.row.channel],
-                      each.row.release,
-                      each.row.pinnedReleaseId === null ? null : "Pinned",
-                    ]
-                      .filter((part) => part !== null)
-                      .join(" · ")}
-                  </ItemDetail>
-                </ItemTitle>
-                <ItemDescription>
-                  {[
-                    lookWords(each),
-                    ...each.needs.slice(1).map(needWords),
-                  ].join(" ")}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <StandingMark standing={each.standing} />
-              </ItemActions>
-            </Link>
-          </Item>
-        ))}
-      </ItemGroup>
-    ) : null}
-  </PagePart>
-);
+}) => {
+  const find = useFind({
+    rows: looked,
+    textOf: (each) => [
+      each.row.name,
+      channelWords[each.row.channel],
+      each.row.release,
+      lookWords(each),
+      ...each.needs.map(needWords),
+    ],
+    filter: {
+      label: "Show",
+      all: "All issues",
+      kinds: lookKinds,
+      kindsOf,
+    },
+  });
+  const imports = failures ?? [];
+  return (
+    <PagePart
+      description={lookLine(live)}
+      id="needs-a-look"
+      title="Needs attention"
+    >
+      {failures === undefined ? (
+        <PartNote>Could not check release import failures.</PartNote>
+      ) : null}
+      {failures?.length === 0 && looked.length === 0 ? (
+        <NoneNeedsALook live={live} />
+      ) : null}
+      {find.offered ? (
+        <FindBar
+          noun={["organization", "organizations"]}
+          placeholder="Organization, channel, or release"
+          search="Search organizations needing attention"
+          find={find}
+        />
+      ) : null}
+      {looked.length > 0 || imports.length > 0 ? (
+        <ItemGroup aria-labelledby="needs-a-look" separated>
+          {imports.map((failure) => (
+            <Item asChild key={failure.releaseId} size="sm">
+              <Link hash="not-imported" to="/platform/releases">
+                <ItemContent>
+                  <ItemTitle>{`${failure.releaseId} failed to import`}</ItemTitle>
+                  <ItemDescription>
+                    {`${failure.why} ${failure.nextAttemptAt === null ? "Will not retry automatically." : `Next retry around ${formatTime(failure.nextAttemptAt)} UTC.`}`}
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Badge dot size="sm" variant="warning">
+                    Import failed
+                  </Badge>
+                </ItemActions>
+              </Link>
+            </Item>
+          ))}
+          {find.shown.map((each) => (
+            <LookRow
+              each={each}
+              key={each.row.id}
+              filter={find.filter?.value}
+            />
+          ))}
+        </ItemGroup>
+      ) : null}
+      {looked.length > 0 && find.shown.length === 0 ? (
+        <NoMatch>No matching organizations need attention.</NoMatch>
+      ) : null}
+    </PagePart>
+  );
+};
 
 /** A figure whose read failed: said in its place, never a count of nothing. */
 const UnreadFigure = ({ label }: { label: string }) => (
   <MissingFigure
     label={label}
-    missing="Not read"
-    why="Couldn’t be read just now"
+    missing="Unavailable"
+    why="Could not load data"
   />
 );
 
@@ -384,21 +480,21 @@ export const PlatformOverview = ({
   const looked = rows === undefined ? [] : needingALook(rows, live);
   return (
     <>
-      <StatGroup aria-label="How the platform stands" columns={4}>
+      <StatGroup aria-label="Platform summary" columns={4}>
         {readiness === undefined ? (
           <UnreadFigure label="Onboarding" />
         ) : (
           <ReadinessFigure readiness={readiness} />
         )}
         {platform === undefined ? (
-          <UnreadFigure label="Up to date" />
+          <UnreadFigure label="On channel release" />
         ) : (
           <UpToDateFigure channels={channels} />
         )}
         {rows === undefined ? (
           <>
-            <UnreadFigure label="Cores answering" />
-            <UnreadFigure label="Need a look" />
+            <UnreadFigure label="Cores reachable" />
+            <UnreadFigure label="Needs attention" />
           </>
         ) : (
           <>
@@ -412,28 +508,30 @@ export const PlatformOverview = ({
       ) : (
         <ReadinessPart readiness={readiness} />
       )}
+      {rows === undefined ? (
+        <UnreadSection id="needs-a-look" title="Needs attention" />
+      ) : (
+        <NeedsALook
+          failures={platform?.importFailures}
+          live={live}
+          looked={looked}
+        />
+      )}
       {platform === undefined ? (
         <UnreadSection id={channelsId} title="Channels" />
       ) : (
-        <Channels channels={channels} id={channelsId} />
+        <Channels
+          channels={channels}
+          history={platform.history}
+          id={channelsId}
+        />
       )}
-      <div {...stylex.props(styles.pair)}>
-        {rows === undefined ? (
-          <UnreadSection id="needs-a-look" title="Needs a look" />
-        ) : (
-          <NeedsALook
-            failures={platform?.importFailures}
-            live={live}
-            looked={looked}
-          />
-        )}
-        {platform === undefined ? (
-          <UnreadSection id="changes" title="Recent changes" />
-        ) : (
-          <RecentChanges history={platform.history} />
-        )}
-      </div>
       <PlatformSpendPart spend={spend} />
+      {platform === undefined ? (
+        <UnreadSection id="changes" title="Recent changes" />
+      ) : (
+        <RecentChanges history={platform.history} />
+      )}
     </>
   );
 };

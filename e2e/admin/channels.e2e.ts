@@ -47,7 +47,10 @@ const promote = async (
 ): Promise<void> => {
   await visit(page, "/platform");
   const panel = channel(page, name);
-  await panel.getByLabel(`Release for ${name}`).selectOption(releaseId);
+  await panel
+    .getByRole("combobox", { name: `Release for ${name}` })
+    .press("ArrowDown");
+  await page.getByRole("option").filter({ hasText: releaseId }).click();
   await panel.getByRole("button", { name: "Promote" }).click();
   if (name === "Stable") {
     // A move of Stable says first what it does and what is in it.
@@ -101,7 +104,9 @@ test("staff promote a release from Edge to Beta to Stable, and its company takes
   await visit(page, "/platform");
   // Stable takes only what Beta had: the new release isn't offered yet.
   await expect(
-    channel(page, "Stable").getByRole("option", { name: releaseId })
+    channel(page, "Stable").getByRole("combobox", {
+      name: "Release for Stable",
+    })
   ).toHaveCount(0);
 
   await promote(page, "Beta", releaseId);

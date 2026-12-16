@@ -395,7 +395,7 @@ export const DeleteInterview = ({
             {onRemoveRecording === undefined ? null : (
               <AlertDialogDescription>
                 {recordingRequired
-                  ? t`Or stop taking part: the conversation and recording stop, and Grasp deletes every recording. Your transcript stays until you delete your interview.`
+                  ? t`Or stop taking part: the conversation and recording stop, and Grasp deletes every recording. Your transcript stays until the interview expires or you delete it sooner.`
                   : t`Or delete only the recordings: recording stops, and your interview stays.`}
               </AlertDialogDescription>
             )}

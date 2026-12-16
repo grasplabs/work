@@ -102,7 +102,7 @@ const shown = async (
             tools,
             connection: {
               account: "sanne@acme.test",
-              forWhom: "everyone",
+              forWhom: "company",
               by: "Sanne",
               on: "Nov 14",
               state: "works",

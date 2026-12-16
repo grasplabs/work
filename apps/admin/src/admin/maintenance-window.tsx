@@ -31,6 +31,7 @@ import {
 } from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
 import { Checkbox, CheckboxGroup } from "@grasp-os/ui/components/checkbox";
+import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
 import {
   Field,
   FieldDescription,
@@ -38,10 +39,6 @@ import {
   FieldLabel,
 } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
 import {
   RadioGroup,
   RadioGroupItem,
@@ -174,17 +171,17 @@ export const takesWords = (
 ): string => {
   const { window, open, opensAt, closesAt } = maintenance;
   if (window === null) {
-    return "Takes new releases at any time.";
+    return "Deploys new releases at any time.";
   }
-  const takes = `Takes new releases ${windowWords(window)}.`;
+  const takes = `Deploys new releases ${windowWords(window)}.`;
   const until =
     closesAt === null ? window.to : clockWords(closesAt, window.timeZone);
   if (open) {
-    return `${takes} Its window is open now, until ${until}.`;
+    return `${takes} The window is open now, until ${until}.`;
   }
   return opensAt === null
     ? takes
-    : `${takes} It next opens ${localWords(opensAt, window.timeZone)}, ${untilWords(opensAt, now)}, until ${until}.`;
+    : `${takes} Next window opens ${localWords(opensAt, window.timeZone)} (${untilWords(opensAt, now)}), until ${until}.`;
 };
 
 /** The window `choice` makes: a preset's, `custom`'s own, or none. */
@@ -219,14 +216,14 @@ const savable = (chosen: MaintenanceWindow | null): boolean =>
 /** What the choice so far does, in a sentence under the form. */
 const previewWords = (chosen: MaintenanceWindow | null): string => {
   if (chosen === null) {
-    return "It takes each new release in its turn, at any time.";
+    return "New releases deploy in turn at any time.";
   }
   if (chosen.days.length === 0) {
     return "Choose at least one day.";
   }
   return longEnough(chosen)
-    ? `It takes new releases ${windowWords(chosen)}, and waits for the window otherwise. Other organizations don’t wait for it.`
-    : "A window is open at least an hour, so a release gets its chance each week: make it longer.";
+    ? `New releases deploy ${windowWords(chosen)} and wait for the window outside those hours. Other organizations are not delayed.`
+    : "A maintenance window must stay open for at least one hour so releases can deploy each week. Make the window longer.";
 };
 
 /** The time zones the browser knows, its own first. */
@@ -237,6 +234,21 @@ const timeZones = (): string[] => {
     ...Intl.supportedValuesOf("timeZone").filter((zone) => zone !== own),
   ];
 };
+
+/**
+ * The time zones as a list to search, `current` among them even when the
+ * browser doesn't know it: each said as people say it ("Amsterdam time"),
+ * its region and full name ("Europe/Amsterdam") under it and found by.
+ */
+const zoneItems = (current: string) =>
+  [...(timeZones().includes(current) ? [] : [current]), ...timeZones()].map(
+    (zone) => ({
+      value: zone,
+      label: zoneWords(zone),
+      description: zone,
+      keywords: [zone, ...zone.split(/[/_]/u)],
+    })
+  );
 
 /**
  * Setting its maintenance window, or taking it away: any time, weeknights,
@@ -291,7 +303,7 @@ export const MaintenanceWindowChange = ({
         <Field>
           {/* The part's title names the choice: said once, here for screen readers. */}
           <RadioGroup
-            aria-label="When it takes new releases"
+            aria-label="Maintenance window schedule"
             onValueChange={(value) => {
               if (
                 value === "any" ||
@@ -318,14 +330,14 @@ export const MaintenanceWindowChange = ({
             </Field>
             <Field orientation="horizontal">
               <RadioGroupItem value="custom" />
-              <FieldLabel>Days and times of its own</FieldLabel>
+              <FieldLabel>Custom days and times</FieldLabel>
             </Field>
           </RadioGroup>
         </Field>
         {choice === "custom" ? (
           <>
             <Field>
-              <FieldLabel>Days it opens</FieldLabel>
+              <FieldLabel>Days</FieldLabel>
               <CheckboxGroup
                 onValueChange={(value) => {
                   setDays(weekdays.filter((day) => value.includes(day)));
@@ -362,26 +374,32 @@ export const MaintenanceWindowChange = ({
                 value={to}
               />
               <FieldDescription>
-                Earlier than it opens: it closes the next morning.
+                If earlier than the opening time, the window closes the next
+                morning.
               </FieldDescription>
             </Field>
           </>
         ) : null}
         {choice === "any" ? null : (
           <Field>
-            <FieldLabel>Its time zone</FieldLabel>
-            <NativeSelect
-              onChange={(event) => {
-                setTimeZone(event.currentTarget.value);
+            <FieldLabel>Time zone</FieldLabel>
+            <Combobox
+              items={zoneItems(timeZone)}
+              onValueChange={(value) => {
+                // Emptied while searching, it keeps the zone it had.
+                if (value !== null) {
+                  setTimeZone(value);
+                }
               }}
+              placeholder="Search by city or region"
+              triggerLabel="Show time zones"
               value={timeZone}
             >
-              {timeZones().map((zone) => (
-                <NativeSelectOption key={zone} value={zone}>
-                  {zoneWords(zone)}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
+              <ComboboxEmpty>No matching time zone</ComboboxEmpty>
+            </Combobox>
+            <FieldDescription>
+              Organization&apos;s local time zone, chosen by city.
+            </FieldDescription>
           </Field>
         )}
       </FieldGroup>
@@ -419,26 +437,26 @@ export const WaitingForWindow = ({
   refresh: Refresh;
 }) => {
   const { busy, failure, run } = useRolloutAction();
-  const what = secretsOnly ? `${releaseId}'s new shared secrets` : releaseId;
+  const what = secretsOnly ? `new shared secrets for ${releaseId}` : releaseId;
   return (
     <Alert>
       <AlertDescription>
         {secretsOnly
-          ? `New shared secrets for ${releaseId} are waiting for this window.`
-          : `${releaseId} is waiting for this window.`}
+          ? `New shared secrets for ${releaseId} are waiting for this maintenance window.`
+          : `Release ${releaseId} is waiting for this maintenance window.`}
       </AlertDescription>
       <AlertAction>
         <AlertDialog>
           <AlertDialogTrigger asChild>
             <Button disabled={busy} size="xs" variant="outline">
-              Deploy it now anyway
+              Deploy outside window
             </Button>
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>{`Deploy ${what} to ${name} now?`}</AlertDialogTitle>
               <AlertDialogDescription>
-                {`${name} gets ${what} in its turn now, outside its window, while its people may be at work. This is recorded with your name. Only ${releaseId}: later releases wait for the window again.`}
+                {`${name} will receive ${what} right away, outside its maintenance window, while members may be working. Your name will be recorded in the audit log. Later releases will still wait for the window.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -472,7 +490,7 @@ export const WaitingForWindow = ({
 /**
  * When it takes new releases, on its Setup: the sentence, a release that
  * waits for the window and the one thing to do about it, and Set a
- * window, or Change and Remove.
+ * window, or Change and Remove, which asks first.
  */
 export const WhenItTakesReleases = ({
   clientId,
@@ -513,36 +531,51 @@ export const WhenItTakesReleases = ({
               {maintenance.window === null ? "Set a window" : "Change"}
             </Button>
             {maintenance.window === null ? null : (
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  void run(
-                    async () =>
-                      await thenRefresh(
-                        async () =>
-                          await setWindowFn({
-                            data: { clientId, window: null },
-                          }),
-                        refresh
-                      )
-                  );
-                }}
-                size="xs"
-                variant="ghost"
-              >
-                Remove
-              </Button>
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button disabled={busy} size="xs" variant="ghost">
+                    Remove
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>{`Remove maintenance window for ${name}?`}</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      {`${name} will deploy new releases at any time, including during work hours. Currently it deploys ${windowWords(maintenance.window)}.`}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Keep window</AlertDialogCancel>
+                    <AlertDialogAction
+                      onClick={() => {
+                        void run(
+                          async () =>
+                            await thenRefresh(
+                              async () =>
+                                await setWindowFn({
+                                  data: { clientId, window: null },
+                                }),
+                              refresh
+                            )
+                        );
+                      }}
+                    >
+                      Remove window
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
             )}
           </>
         )
       }
       id="window"
-      title="When it takes new releases"
+      title="Maintenance window"
     >
       <Text size="sm">{takesWords(maintenance, now)}</Text>
       {letThrough ? (
         <Text color="muted" size="sm">
-          {`${target} may deploy now, outside the window: someone let it through.`}
+          {`${target} is cleared to deploy now outside the maintenance window.`}
         </Text>
       ) : null}
       {waits ? (

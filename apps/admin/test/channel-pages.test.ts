@@ -20,6 +20,7 @@ import {
   promoteReleaseFn,
   resumeRolloutFn,
 } from "../src/admin/deployer-acts.ts";
+import { fetchChannels } from "../src/admin/deployer-reads.ts";
 import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
 import { platformPage } from "./platform-page.ts";
@@ -34,9 +35,6 @@ mockAccess();
 
 const tags = /<[^>]*>/gu;
 const spaces = /\s+/gu;
-const options =
-  /<option\b[^>]*\bvalue="[^"]+"[^>]*>(?<words>[^<]*)<\/option>/gu;
-
 /** `html` as words, its tags gone. */
 const textOf = (html: string): string =>
   html.replaceAll(tags, " ").replaceAll("&#x27;", "'").replaceAll(spaces, " ");
@@ -44,23 +42,6 @@ const textOf = (html: string): string =>
 /** How many times `text` appears in `html`. */
 const count = (html: string, text: string): number =>
   html.split(text).length - 1;
-
-/**
- * What `channel`'s Promote offers on the page, each option as it reads;
- * null when the channel offers no move at all.
- */
-const offered = (html: string, channel: Channel): string[] | null => {
-  const select = new RegExp(
-    `<select\\b[^>]*\\bid="promote-${channel}"[^>]*>([\\s\\S]*?)</select>`,
-    "u"
-  ).exec(html);
-  if (select === null) {
-    return null;
-  }
-  return [...(select[1] ?? "").matchAll(options)].map((option) =>
-    (option.groups?.words ?? "").trim()
-  );
-};
 
 /** A live client on `releaseId`, following `channel`. */
 const live = async (channel: Channel, releaseId: string): Promise<string> => {
@@ -124,7 +105,7 @@ describe("the release channels on the Platform page", () => {
       stable: html.includes('aria-valuetext="1 of 2 up to date"'),
       edge: html.includes('aria-valuetext="0 of 1 up to date"'),
       // No organization follows Beta: no count, a line that says so.
-      beta: text.includes("No organization follows it."),
+      beta: text.includes("No organizations on this channel."),
       // Each company of a channel, where it stands.
       states: [
         text.includes(`Acme ${current} Up to date`),
@@ -153,24 +134,30 @@ describe("the release channels on the Platform page", () => {
     // Every choice stays offered once newer releases fill the list.
     await crowdTheList();
 
-    const html = await platformPage();
-    const edge = offered(html, "edge") ?? [];
-    const beta = offered(html, "beta") ?? [];
-    const stable = offered(html, "stable") ?? [];
+    // Combobox options mount when opened. Exercise the full list at the
+    // staff endpoint and the interactive picker in the channel journey.
+    const available = await callServerFn(fetchChannels);
+    const offered = (channel: Channel) =>
+      available.find((row) => row.channel === channel)?.promotable ?? [];
+    const edge = offered("edge");
+    const beta = offered("beta");
+    const stable = offered("stable");
 
     expect({
       // Edge set back to the release it had.
-      edgeBack: edge.includes(`${release} (back)`),
+      edgeBack: edge.some((row) => row.back && row.releaseId === release),
       // Beta takes what reached Edge.
-      betaTakesNewest: beta.includes(newest),
+      betaTakesNewest: beta.some((row) => row.releaseId === newest),
       // Stable never takes what Beta hasn't had.
-      stableSkips: stable.includes(newest),
+      stableSkips: stable.some((row) => row.releaseId === newest),
       // Nor does any channel take what was never on the one before it.
       neverOffered: [edge, beta, stable].some((each) =>
-        each.some((words) => words.startsWith(never))
+        each.some((row) => row.releaseId === never)
       ),
       // A channel isn't offered the release it has.
-      current: beta.includes(release) || stable.includes(release),
+      current:
+        beta.some((row) => row.releaseId === release) ||
+        stable.some((row) => row.releaseId === release),
     }).toStrictEqual({
       edgeBack: true,
       betaTakesNewest: true,

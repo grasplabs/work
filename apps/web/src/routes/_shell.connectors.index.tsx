@@ -444,7 +444,7 @@ const Returned = ({
         );
   // Only one that works, and "again" where it took a stopped one's place.
   const returned = returnedOf(connectedTo?.connections ?? [], connection);
-  const pageChoices = usePageChoices();
+  const pageChoices = usePageChoices("connectors");
   const reads = useReadsAllowed(
     pageChoices,
     startedWithReads(returned.connection, returned.again)

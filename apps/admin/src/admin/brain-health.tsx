@@ -18,6 +18,12 @@
  * isn't read through, a step that failed, a way of recall that failed.
  * What is fine is said in a line or folded: the queue's one kind, upkeep
  * that got through, the erasure counters, and the engine's rebuilds.
+ *
+ * For an investigation: the report opens with when its core answered, a
+ * read again (audited as every read is), and every part that needs
+ * someone in one list, each a press away from its part (`Overview`); a
+ * long list of parked items or synced connections narrows by what it
+ * holds, in the page only.
  */
 
 import {
@@ -65,10 +71,12 @@ import { notThroughWords, thenRefresh } from "../use-action.ts";
 import { agoWords } from "./ai-status-words.ts";
 import { BrainErasureLookupSection } from "./brain-erasure-lookup.tsx";
 import type { BrainRead } from "./brain-loads.ts";
+import { Choice } from "./choice.tsx";
 import { EmptyPart, PagePart } from "./page-part.tsx";
 import { PartRow, PartRows } from "./part-rows.tsx";
 import {
   dollars,
+  formatDate,
   formatList,
   formatMonth,
   formatPercent,
@@ -93,6 +101,8 @@ const styles = stylex.create({
   mono: { fontFamily: font.mono, fontSize: font.textXs },
   // A row's badge beside its button.
   pair: { display: "flex", alignItems: "center", gap: space["3"] },
+  // A Choice fills its box (it takes no style of its own): the box sizes it beside a part's title.
+  choice: { width: "12rem", maxWidth: "100%" },
 });
 
 /**
@@ -109,11 +119,11 @@ const FoldedRows = ({ children }: { children: ReactNode }) => (
 
 /** What an action did, as staff read it: its kind's line when done. */
 const doneWords: Readonly<Record<BrainAction["type"], string>> = {
-  requeue: "The item is back in the queue: it runs at the next tick.",
+  requeue: "Item returned to the queue. It will run on the next cycle.",
   rebuild_words:
-    "The word indexes are being rebuilt, a batch a minute; recall goes on meanwhile.",
+    "Word index rebuild started. It processes one batch per minute while recall continues.",
   reembed:
-    "The embedding's rebuild started over: passages without vectors go back on the queue.",
+    "Embedding rebuild restarted. Passages without vectors have been returned to the queue.",
 };
 
 /** What an action that changed nothing answered, as staff read it. */
@@ -121,10 +131,10 @@ const notDoneWords: Readonly<
   Record<Exclude<BrainActionOutcome, "done"> | "not_answered", string>
 > = {
   nothing:
-    "Nothing to do: the item isn't parked any more, a rebuild of the word indexes is under way already, or no embedding model runs.",
+    "No change needed. The item is no longer parked, a word index rebuild is already running, or no embedding model is configured.",
   unavailable:
-    "The Brain is reading its erasure ledger and takes nothing else yet: try again shortly.",
-  not_answered: "The company's Grasp didn't answer: try again.",
+    "The Brain is still replaying its erasure ledger and cannot accept actions yet. Try again shortly.",
+  not_answered: "The organization's workspace did not respond. Try again.",
 };
 
 /** What staff read when the action failed otherwise. */
@@ -146,26 +156,26 @@ const saidOf = (
     : { text: notDoneWords[outcome], wrong: outcome !== "nothing" };
 
 const replayWords: Record<BrainReport["ledger"]["replay"], string> = {
-  through: "Read through",
-  replaying: "Replaying after a restore",
-  unreadable: "Can't be read",
+  through: "Up to date",
+  replaying: "Replaying after restore",
+  unreadable: "Unreadable",
 };
 
 const stepWords: Record<BrainStep, string> = {
   ledger: "Writing erasures to the ledger",
-  erase: "Deleting what erasures hid",
-  sweep: "Sweeping files nothing holds",
+  erase: "Deleting erased data",
+  sweep: "Removing unreferenced files",
   repack: "Repacking vector codes",
-  reindex: "Rebuilding the word indexes",
-  quotes: "Judging memories against their sources",
-  embedding: "Putting passages on the queue to embed",
+  reindex: "Rebuilding word indexes",
+  quotes: "Verifying memories against sources",
+  embedding: "Queueing passages for embedding",
 };
 
 const wayWords: Record<BrainSearchWay, string> = {
   words: "Words",
-  exact: "Exact parts",
+  exact: "Exact match",
   entities: "Entities",
-  meaning: "Meaning",
+  meaning: "Semantic",
 };
 
 const withoutMeaningWords: Record<BrainWithoutMeaningReason, string> = {
@@ -183,16 +193,16 @@ const reasonOrder = [
 ] as const;
 
 const reasonWords: Record<(typeof reasonOrder)[number], string> = {
-  deleted: "deleted for good",
-  retention: "past their retention",
+  deleted: "permanently deleted",
+  retention: "past retention",
   person_erased: "people erased",
   withdrawn: "withdrawn",
 };
 
 const pauseWords: Record<string, string> = {
-  rate_limited: "the model is limiting its calls",
-  unavailable: "the model doesn't answer",
-  account: "the model's account refuses calls",
+  rate_limited: "the model provider is rate-limiting requests",
+  unavailable: "the model provider is not responding",
+  account: "the model provider account is rejecting requests",
 };
 
 const oneDecimal = new Intl.NumberFormat("en", {
@@ -215,6 +225,7 @@ const sizeWords = (bytes: number): string =>
 const useBrainAction = (clientId: string) => {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
   const act = (action: BrainAction) => {
     setBusy(true);
@@ -236,14 +247,101 @@ const useBrainAction = (clientId: string) => {
       setBusy(false);
     })();
   };
-  return { busy, said, act };
+  // The section read again, as opening it reads it: in the company's audit log too.
+  const readAgain = () => {
+    setReading(true);
+    setSaid(null);
+    void (async () => {
+      try {
+        await router.invalidate({ sync: true });
+      } catch {
+        // The read that failed says so where the report shows.
+      }
+      setReading(false);
+    })();
+  };
+  return { busy, reading, said, act, readAgain };
 };
 
 /** What staff may do to the Brain, as the report's parts are given it. */
 interface Acting {
   busy: boolean;
   act: (action: BrainAction) => void;
+  /** While the report is being read again. */
+  reading: boolean;
+  readAgain: () => void;
 }
+
+/** Where each part that can need someone is, for the overview to lead to it. */
+const partIds = {
+  parked: "brain-parked",
+  queue: "brain-queue",
+  synced: "brain-synced",
+  recall: "brain-recall",
+  erasures: "brain-erasures",
+  upkeep: "brain-upkeep",
+  ownStores: "brain-own-stores",
+} as const;
+type PartKey = keyof typeof partIds;
+
+/** Each part's title, as the overview's buttons name it. */
+const partTitles: Record<PartKey, string> = {
+  parked: "Parked items",
+  queue: "Queue",
+  synced: "Synced connections",
+  recall: "Recall",
+  erasures: "Erasures",
+  upkeep: "Upkeep",
+  ownStores: "Personal stores",
+};
+
+/** Moves the focus to part `key`'s title, which brings it into view. */
+const showPart = (key: PartKey) => {
+  const heading = document.querySelector<HTMLElement>(`#${partIds[key]}`);
+  if (heading === null) {
+    return;
+  }
+  // Focusable from here, as a link to it would make it, and not in the tab order.
+  heading.tabIndex = -1;
+  heading.focus();
+};
+
+/** When its core answered: "12 Nov 2026, 10:00 UTC". */
+const readAtWords = (iso: string): string =>
+  `${formatDate(iso.slice(0, 10))}, ${iso.slice(11, 16)} UTC`;
+
+/** A filter's value that keeps every row. */
+const everything = "";
+
+/**
+ * A filter's options over `values`: every row first, then each value
+ * with how many rows hold it, the most first.
+ */
+const optionsOf = (
+  every: string,
+  values: readonly string[]
+): { value: string; label: string }[] => {
+  const counts = new Map<string, number>();
+  for (const value of values) {
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  return [
+    { value: everything, label: every },
+    ...[...counts]
+      .toSorted(([a, one], [b, other]) => other - one || a.localeCompare(b))
+      .map(([value, count]) => ({
+        value,
+        label: `${value} (${whole(count)})`,
+      })),
+  ];
+};
+
+/** `chosen`, while `options` still hold it; else the value that keeps every row. */
+const heldOr = (
+  options: readonly { value: string }[],
+  chosen: string
+): string =>
+  options.some((option) => option.value === chosen) ? chosen : everything;
 
 /** In how long `at` comes after `now`, in a few words: "in 5 min". */
 const inWords = (at: number, now: number): string => {
@@ -269,7 +367,7 @@ const Figures = ({ report }: { report: BrainReport }) => {
   const kind = only === undefined ? "" : `${only.kind}: `;
   return (
     <StatGroup
-      aria-label="The Brain at work"
+      aria-label="Brain status summary"
       items={[
         {
           label: "Waiting",
@@ -284,17 +382,16 @@ const Figures = ({ report }: { report: BrainReport }) => {
           value: whole(queue.parkedCount),
           ...(queue.parkedCount > 0
             ? {
-                change:
-                  "Failed too often: requeue below once the cause is fixed",
+                change: "Exceeded retries. Fix the cause, then requeue below.",
                 variant: "warning" as const,
               }
             : {}),
         },
         {
-          label: "Store",
+          label: "Storage",
           value: sizeWords(store.bytes),
           change: near
-            ? `Near its limit of ${sizeWords(store.limitBytes)}: writes fail once it is full`
+            ? `Near ${sizeWords(store.limitBytes)} limit. Writes fail when full.`
             : `${formatPercent(store.bytes / store.limitBytes)} of ${sizeWords(store.limitBytes)}`,
           variant: near ? "warning" : "default",
         },
@@ -304,12 +401,200 @@ const Figures = ({ report }: { report: BrainReport }) => {
           ...(ledger.replay === "through"
             ? {}
             : {
-                change: "The Brain answers nothing until it is read through",
+                change:
+                  "The Brain rejects all requests until ledger replay finishes",
                 variant: "warning" as const,
               }),
         },
       ]}
     />
+  );
+};
+
+/** Something that needs someone, and the part that shows it, if another part does. */
+interface Need {
+  key: string;
+  label: string;
+  description: string;
+  part?: PartKey;
+}
+
+/** Whether a synced connection needs someone: failing, behind, or its relist past its day. */
+const needsSomeone = (row: BrainSyncConnection): boolean =>
+  row.failing || row.behindSince !== null || row.relistOverdue;
+
+/** The tick's own steps that failed, those the admin knows, in their order. */
+const failedSteps = (report: BrainReport) =>
+  brainSteps.flatMap((step) => {
+    // Not reported (undefined) by a core of an older release: nothing.
+    const failed = report.stepsFailed[step];
+    return failed === null || failed === undefined ? [] : [{ step, failed }];
+  });
+
+/** Everything in the report that needs someone, in the order of the parts. */
+const needsOf = (report: BrainReport): Need[] => {
+  const { queue, ledger } = report;
+  const needs: Need[] = [];
+  if (queue.parkedCount > 0) {
+    needs.push({
+      key: "parked",
+      label: `${whole(queue.parkedCount)} parked ${plural(queue.parkedCount, "item", "items")}`,
+      description: "Exceeded retries. Fix the underlying cause, then requeue.",
+      part: "parked",
+    });
+  }
+  if (queue.paused !== null) {
+    needs.push({
+      key: "paused",
+      label: "Queue paused for model provider",
+      description: `Paused because ${pauseWords[queue.paused.reason] ?? queue.paused.reason}.`,
+      part: "queue",
+    });
+  }
+  if (queue.overdue > 0) {
+    needs.push({
+      key: "overdue",
+      label: `${whole(queue.overdue)} overdue ${plural(queue.overdue, "item", "items")}`,
+      description:
+        "Handlers ran past their timeout and still hold queue slots.",
+      part: "queue",
+    });
+  }
+  if (storeNearLimit(report.store)) {
+    needs.push({
+      key: "store",
+      label: "Brain storage is near its limit",
+      description: "Writes fail once storage is full.",
+    });
+  }
+  if (ledger.replay !== "through") {
+    needs.push({
+      key: "ledger",
+      label: "Erasure ledger is not up to date",
+      description:
+        "The Brain rejects all requests until ledger replay finishes.",
+    });
+  }
+  const attention = (report.sync?.connections ?? []).filter((row) =>
+    needsSomeone(row)
+  );
+  if (attention.length > 0) {
+    needs.push({
+      key: "synced",
+      label: `${whole(attention.length)} synced ${plural(attention.length, "connection needs", "connections need")} attention`,
+      description: "Failing, behind schedule, or overdue for daily relist.",
+      part: "synced",
+    });
+  }
+  const failedRecalls = brainSearchWays.reduce(
+    (sum, way) => sum + (report.recall.ways[way]?.failed ?? 0),
+    0
+  );
+  if (failedRecalls > 0) {
+    needs.push({
+      key: "recall",
+      label: `${whole(failedRecalls)} failed recall ${plural(failedRecalls, "search", "searches")}`,
+      description: "Counted since the Brain store last restarted.",
+      part: "recall",
+    });
+  }
+  if (ledger.source.unwritten > 0) {
+    needs.push({
+      key: "unwritten",
+      label: `${whole(ledger.source.unwritten)} ${plural(ledger.source.unwritten, "erasure", "erasures")} not yet written to ledger`,
+      description: "Already hidden from recall. Retried on each upkeep cycle.",
+      part: "erasures",
+    });
+  }
+  const steps = failedSteps(report).length;
+  if (steps > 0) {
+    needs.push({
+      key: "steps",
+      label: `${whole(steps)} upkeep ${plural(steps, "step", "steps")} failed`,
+      description: "Clears after a later upkeep cycle succeeds.",
+      part: "upkeep",
+    });
+  }
+  const own = report.ownStores;
+  if (own !== undefined && own.failing + own.parked + own.nearLimit > 0) {
+    needs.push({
+      key: "own",
+      label: "Personal stores need attention",
+      description: formatList(
+        [
+          own.failing > 0 ? `${whole(own.failing)} failing` : "",
+          own.parked > 0 ? `${whole(own.parked)} parked` : "",
+          own.nearLimit > 0 ? `${whole(own.nearLimit)} near limit` : "",
+        ].filter((part) => part !== "")
+      ),
+      part: "ownStores",
+    });
+  }
+  return needs;
+};
+
+/**
+ * The report's opening: when its core answered, with a read again; its
+ * figures; and what needs someone, each a press away from its part.
+ */
+const Overview = ({
+  acting: { reading, readAgain },
+  report,
+}: {
+  acting: Acting;
+  report: BrainReport;
+}) => {
+  const needs = needsOf(report);
+  return (
+    <PagePart
+      action={
+        <Button
+          disabled={reading}
+          onClick={() => {
+            readAgain();
+          }}
+          size="sm"
+          variant="outline"
+        >
+          {reading ? "Refreshing…" : "Refresh"}
+        </Button>
+      }
+      description={`Last checked ${readAtWords(report.now)}. Every check is recorded in the organization's audit log under your name.`}
+      title="Brain health"
+    >
+      <Figures report={report} />
+      <PartRows>
+        {needs.length === 0 ? (
+          <PartRow label="No issues found">
+            <Badge variant="success">Healthy</Badge>
+          </PartRow>
+        ) : (
+          needs.map((need) => (
+            <PartRow
+              description={need.description}
+              key={need.key}
+              label={need.label}
+            >
+              {need.part === undefined ? (
+                <Badge variant="warning">Needs attention</Badge>
+              ) : (
+                <Button
+                  onClick={() => {
+                    if (need.part !== undefined) {
+                      showPart(need.part);
+                    }
+                  }}
+                  size="sm"
+                  variant="outline"
+                >
+                  {`Go to ${partTitles[need.part]}`}
+                </Button>
+              )}
+            </PartRow>
+          ))
+        )}
+      </PartRows>
+    </PagePart>
   );
 };
 
@@ -326,21 +611,21 @@ const Waiting = ({ report }: { report: BrainReport }) => {
     return null;
   }
   return (
-    <PagePart title="Queue">
+    <PagePart id={partIds.queue} title="Queue">
       {pause === null && queue.overdue === 0 ? null : (
         <PartRows>
           {pause === null ? null : (
             <PartRow
-              description={`Since ${agoWords(Date.parse(pause.since), now)}: ${pauseWords[pause.reason] ?? pause.reason}. It tries again ${inWords(Date.parse(pause.until), now)}.`}
-              label="Waiting for the model"
+              description={`Since ${agoWords(Date.parse(pause.since), now)}: ${pauseWords[pause.reason] ?? pause.reason}. Next retry ${inWords(Date.parse(pause.until), now)}.`}
+              label="Paused for model provider"
             >
               <Badge variant="warning">Paused</Badge>
             </PartRow>
           )}
           {queue.overdue > 0 ? (
             <PartRow
-              description="Their handlers ran past their time and still hold a slot each."
-              label="Running past their time"
+              description="Handlers ran past their timeout and still hold queue slots."
+              label="Overdue items"
             >
               <Badge variant="warning">{whole(queue.overdue)}</Badge>
             </PartRow>
@@ -348,7 +633,7 @@ const Waiting = ({ report }: { report: BrainReport }) => {
         </PartRows>
       )}
       {kinds ? (
-        <Table aria-label="Waiting by kind">
+        <Table aria-label="Queued items by kind">
           <TableHeader>
             <TableRow>
               <TableHead>Kind</TableHead>
@@ -385,19 +670,66 @@ const Parked = ({
   acting: Acting;
   report: BrainReport;
 }) => {
+  const [kindChosen, setKindChosen] = useState(everything);
+  const [errorChosen, setErrorChosen] = useState(everything);
   const now = Date.parse(report.now);
   const { parked, parkedCount } = report.queue;
   if (parkedCount === 0) {
     return null;
   }
-  const shown =
+  const kinds = optionsOf(
+    "All kinds",
+    parked.map((item) => item.kind)
+  );
+  const errors = optionsOf(
+    "All errors",
+    parked.map((item) => item.error)
+  );
+  // A choice the report read again no longer holds (its last item requeued) keeps every row.
+  const kind = heldOr(kinds, kindChosen);
+  const error = heldOr(errors, errorChosen);
+  const listed = parked.filter(
+    (item) =>
+      (kind === everything || item.kind === kind) &&
+      (error === everything || item.error === error)
+  );
+  const reported =
     parked.length < parkedCount
-      ? ` The latest ${whole(parked.length)} of ${whole(parkedCount)} show.`
+      ? ` Showing the latest ${whole(parked.length)} of ${whole(parkedCount)}.`
       : "";
+  const narrowed =
+    listed.length < parked.length ? ` ${whole(listed.length)} matching.` : "";
   return (
     <PagePart
-      description={`Items that failed too often. Each comes back by itself a day later, up to three times; requeue one to run it now.${shown}`}
-      title="Parked"
+      action={
+        <>
+          {kinds.length > 2 ? (
+            <div {...stylex.props(styles.choice)}>
+              <Choice
+                items={kinds}
+                label="Kind"
+                onValueChange={setKindChosen}
+                size="sm"
+                value={kind}
+              />
+            </div>
+          ) : null}
+          {errors.length > 2 ? (
+            <div {...stylex.props(styles.choice)}>
+              <Choice
+                items={errors}
+                label="Error"
+                onValueChange={setErrorChosen}
+                size="sm"
+                value={error}
+              />
+            </div>
+          ) : null}
+        </>
+      }
+      description={`Items that exceeded retries. Each retries automatically after a day, up to three times. Requeue an item after fixing the cause to run it now.${reported}${narrowed}`}
+      id={partIds.parked}
+      title="Parked items"
     >
       <Table aria-label="Parked items">
         <TableHeader>
@@ -410,7 +742,7 @@ const Parked = ({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {parked.map((item) => (
+          {listed.map((item) => (
             <TableRow key={item.item}>
               <TableCell>
                 <span {...stylex.props(styles.figure)}>{item.kind}</span>
@@ -430,10 +762,10 @@ const Parked = ({
                 <span {...stylex.props(styles.linesEnd)}>
                   <span>{agoWords(Date.parse(item.parkedAt), now)}</span>
                   {item.final ? (
-                    <Badge variant="warning">For good</Badge>
+                    <Badge variant="warning">No auto-retry</Badge>
                   ) : (
                     <span {...stylex.props(styles.small)}>
-                      {`${whole(item.parks)} ${plural(item.parks, "time", "times")}`}
+                      {`Parked ${whole(item.parks)} ${plural(item.parks, "time", "times")}`}
                     </span>
                   )}
                 </span>
@@ -482,19 +814,19 @@ const Engine = ({
             </Button>
           </CollapsibleTrigger>
         }
-        description="Its word indexes and its embedding, and the rebuild of each."
-        title="Engine"
+        description="Word index status, embedding progress, and manual rebuild actions."
+        title="Indexing and embeddings"
       >
         <FoldedRows>
           <PartRow
-            description="What recall finds words by. A rebuild rewrites every passage's words from its text, 200 a minute; recall goes on meanwhile."
+            description="Used for keyword recall. Rebuilding re-indexes all passages at 200 per minute while recall continues."
             label="Word indexes"
           >
             <span {...stylex.props(styles.pair)}>
               {rebuilding ? (
                 <Badge>Rebuilding</Badge>
               ) : (
-                <Badge variant="success">Current</Badge>
+                <Badge variant="success">Up to date</Badge>
               )}
               <Button
                 disabled={busy || rebuilding}
@@ -511,8 +843,8 @@ const Engine = ({
           {embedding.model === null ? (
             <PartRow label="Embedding">
               <span {...stylex.props(styles.muted)}>
-                No embedding model runs yet, so the Brain recalls by words
-                alone.
+                No embedding model is configured. Recall uses keyword matching
+                only.
               </span>
             </PartRow>
           ) : (
@@ -526,9 +858,9 @@ const Engine = ({
                 </span>
               </PartRow>,
               <PartRow
-                description="Passages the model can't embed: found by words only, until a re-embed."
+                description="Passages the model could not embed. Found by keyword matching only until re-embedded."
                 key="passed"
-                label="Passed over"
+                label="Skipped passages"
               >
                 <span {...stylex.props(styles.figure)}>
                   {whole(embedding.passedOver)}
@@ -538,16 +870,16 @@ const Engine = ({
                 key="rebuild"
                 description={
                   embedding.rebuilding && report.queue.parkedCount > 0
-                    ? "It waits on what it put on the queue, parked items included: see Parked above. Once the embedders work again, re-embed to put them back now."
-                    : "A re-embed puts every passage without its vectors back on the queue, those passed over included."
+                    ? "Waiting on queued and parked items (see Parked items above). Once embeddings work again, select Re-embed to re-queue them now."
+                    : "Queues all passages without vectors for embedding, including skipped passages."
                 }
-                label="Embedding's rebuild"
+                label="Embedding rebuild"
               >
                 <span {...stylex.props(styles.pair)}>
                   {embedding.rebuilding ? (
-                    <Badge>Under way</Badge>
+                    <Badge>Running</Badge>
                   ) : (
-                    <Badge variant="success">Done</Badge>
+                    <Badge variant="success">Complete</Badge>
                   )}
                   <Button
                     disabled={busy}
@@ -574,13 +906,14 @@ const Recall = ({ report }: { report: BrainReport }) => {
   const { recall } = report;
   return (
     <PagePart
-      description={`Since the store last started, ${agoWords(Date.parse(recall.since), Date.parse(report.now))}. A recall searches by each way the question has something for.`}
+      description={`Since the Brain store last restarted (${agoWords(Date.parse(recall.since), Date.parse(report.now))}). Each recall runs every search method applicable to the query.`}
+      id={partIds.recall}
       title="Recall"
     >
-      <Table aria-label="Recall by each way">
+      <Table aria-label="Recall by search method">
         <TableHeader>
           <TableRow>
-            <TableHead>Way</TableHead>
+            <TableHead>Method</TableHead>
             <TableHead align="end">Recalls</TableHead>
             <TableHead align="end">Failed</TableHead>
           </TableRow>
@@ -621,8 +954,8 @@ const Recall = ({ report }: { report: BrainReport }) => {
       </Table>
       <PartRows>
         <PartRow
-          description="Recalls that went by words and exact parts alone because the embedding model failed, was too slow or had no files, or gave a vector the Brain couldn't use."
-          label="Without meaning"
+          description="Recalls that fell back to word and exact matching because the embedding model failed, timed out, had no index files, or returned an unusable vector."
+          label="Without semantic search"
         >
           <span {...stylex.props(styles.figure)}>
             {formatList(
@@ -651,7 +984,9 @@ const ModelSpend = ({ report }: { report: BrainReport }) => {
       <PagePart title="Model spend">
         <PartRows>
           <PartRow label="Not available yet">
-            <span>This client’s release doesn’t report model spend yet.</span>
+            <span>
+              This organization&apos;s release does not report model spend yet.
+            </span>
           </PartRow>
         </PartRows>
       </PagePart>
@@ -660,7 +995,7 @@ const ModelSpend = ({ report }: { report: BrainReport }) => {
   const month = formatMonth(spend.month);
   return (
     <PagePart
-      description={`${month}, as the model gateway recorded each answered call, at the providers’ list prices: on the client’s own keys, their provider’s invoice is the bill.`}
+      description={`${month} estimated spend from answered model gateway calls at provider list prices. For organizations using their own keys, the provider's invoice is the authoritative bill.`}
       title="Model spend"
     >
       {spend.purposes.length === 0 ? (
@@ -733,13 +1068,14 @@ const Ledger = ({ report }: { report: BrainReport }) => {
             </Button>
           </CollapsibleTrigger>
         }
-        description="Every erasure, counted: never which, or when."
+        description="Aggregate erasure counts only. Never shows which sources or people were erased, or when."
+        id={partIds.erasures}
         title="Erasures"
       >
         <PartRows>
           <PartRow
-            description="Erased sources, whole, with their ledger entry written."
-            label="In the ledger"
+            description="Fully erased sources with a completed ledger entry."
+            label="Recorded in ledger"
           >
             <span {...stylex.props(styles.pair)}>
               {unwritten > 0 ? (
@@ -755,21 +1091,21 @@ const Ledger = ({ report }: { report: BrainReport }) => {
         </PartRows>
         <FoldedRows>
           <PartRow
-            description="Erased and hidden, their ledger entry still to write: each tick tries again."
+            description="Already hidden from recall, waiting to be written to the ledger. Retried on each upkeep cycle."
             label="Not yet written"
           >
             <span {...stylex.props(styles.figure)}>{whole(unwritten)}</span>
           </PartRow>
           <PartRow
-            description="Hidden already; the tick deletes what they held a batch at a time."
-            label="Still being deleted"
+            description="Already hidden from recall. Underlying data is deleted in batches during upkeep."
+            label="Pending deletion"
           >
             <span {...stylex.props(styles.figure)}>
               {whole(ledger.erasing)}
             </span>
           </PartRow>
           <PartRow
-            description="Sources with versions kept but none current, so nobody can read them: what a replay can leave."
+            description="Sources with historical versions but no active version, so they cannot be read. Can occur after a ledger replay."
             label="Sources without a current version"
           >
             <span {...stylex.props(styles.figure)}>
@@ -795,24 +1131,21 @@ const Ledger = ({ report }: { report: BrainReport }) => {
 /** The tick's own steps that failed since the store started, or one line when none did. */
 const Steps = ({ report }: { report: BrainReport }) => {
   const now = Date.parse(report.now);
-  const failing = brainSteps.flatMap((step) => {
-    // Not reported (undefined) by a core of an older release: nothing.
-    const failed = report.stepsFailed[step];
-    return failed === null || failed === undefined ? [] : [{ step, failed }];
-  });
+  const failing = failedSteps(report);
   return (
     <PagePart
       description={
         failing.length > 0
-          ? "A failure shows until a later tick gets through."
+          ? "Failures clear once a later upkeep cycle succeeds."
           : undefined
       }
+      id={partIds.upkeep}
       title="Upkeep"
     >
       <PartRows>
         {failing.length === 0 ? (
-          <PartRow label="Every step of its upkeep got through">
-            <Badge variant="success">Fine</Badge>
+          <PartRow label="All upkeep steps succeeded">
+            <Badge variant="success">Healthy</Badge>
           </PartRow>
         ) : (
           failing.map(({ step, failed }) => (
@@ -837,15 +1170,20 @@ const OwnStores = ({ report }: { report: BrainReport }) => {
   const now = Date.parse(report.now);
   const own = report.ownStores;
   const description =
-    "What one person alone may read is kept in a store of their own, which runs its own upkeep. Totals across them only: never which person.";
+    "Private content is kept in per-person stores that run independent upkeep. Aggregate totals only, never per-person details.";
   if (own === undefined) {
     // A core of an older release, on a slower channel, doesn't send them.
     return (
-      <PagePart description={description} title="People's own stores">
+      <PagePart
+        description={description}
+        id={partIds.ownStores}
+        title="Personal stores"
+      >
         <PartRows>
           <PartRow label="Not available yet">
             <span>
-              This client’s release doesn’t report people’s own stores yet.
+              This organization&apos;s release does not report personal store
+              totals yet.
             </span>
           </PartRow>
         </PartRows>
@@ -854,11 +1192,15 @@ const OwnStores = ({ report }: { report: BrainReport }) => {
   }
   const people = `${whole(own.stores)} ${plural(own.stores, "person", "people")}`;
   return (
-    <PagePart description={description} title="People's own stores">
+    <PagePart
+      description={description}
+      id={partIds.ownStores}
+      title="Personal stores"
+    >
       <PartRows>
         <PartRow
-          description="Stores holding anything, as their own upkeep last found them."
-          label="Stores"
+          description="Personal stores holding data as of their last upkeep cycle."
+          label="Active stores"
         >
           <span {...stylex.props(styles.figure)}>{people}</span>
         </PartRow>
@@ -873,7 +1215,7 @@ const OwnStores = ({ report }: { report: BrainReport }) => {
           <span {...stylex.props(styles.figure)}>{whole(own.waiting)}</span>
         </PartRow>
         <PartRow
-          description="Failed too often in someone's store; they come back by themselves unless parked for good."
+          description="Items that exceeded retries in personal stores. They retry automatically unless auto-retry is exhausted."
           label="Parked"
         >
           {own.parked > 0 ? (
@@ -883,7 +1225,7 @@ const OwnStores = ({ report }: { report: BrainReport }) => {
           )}
         </PartRow>
         <PartRow
-          description="Stores whose last upkeep failed a step, waits for the model, or hasn't read its erasure ledger through."
+          description="Stores with a failed upkeep step, a model pause, or an incomplete erasure ledger replay."
           label="Failing"
         >
           {own.failing > 0 ? (
@@ -893,14 +1235,14 @@ const OwnStores = ({ report }: { report: BrainReport }) => {
           )}
         </PartRow>
         <PartRow
-          description="Stores whose passages aren't all embedded by the current model yet."
-          label="Embedding not done"
+          description="Stores with passages not yet embedded by the current model."
+          label="Pending embedding"
         >
           <span {...stylex.props(styles.figure)}>{whole(own.notRebuilt)}</span>
         </PartRow>
         <PartRow
-          description="Stores near what one store holds: writes fail once one is full."
-          label="Near the limit"
+          description="Stores close to their storage limit. Writes fail once a store is full."
+          label="Near storage limit"
         >
           {own.nearLimit > 0 ? (
             <Badge variant="warning">{whole(own.nearLimit)}</Badge>
@@ -915,19 +1257,19 @@ const OwnStores = ({ report }: { report: BrainReport }) => {
 
 /** Where a connection's sync stands, in words. */
 const phaseWords: Record<BrainSyncPhase, string> = {
-  listing: "Listing everything",
+  listing: "Initial listing",
   relisting: "Daily relist",
   changes: "Following changes",
 };
 
-/** Whether a synced connection needs someone: failing, behind, or its relist past its day. */
-const needsSomeone = (row: BrainSyncConnection): boolean =>
-  row.failing || row.behindSince !== null || row.relistOverdue;
+/** The feed a synced connection reads, as its filter names it: "google · gmail". */
+const feedOf = (row: BrainSyncConnection): string =>
+  `${row.provider} · ${row.feed}`;
 
 /** Where one synced connection stands: what needs someone in amber, else fine. */
 const SyncState = ({ row, now }: { row: BrainSyncConnection; now: number }) => {
   if (!needsSomeone(row)) {
-    return <Badge variant="success">Fine</Badge>;
+    return <Badge variant="success">Healthy</Badge>;
   }
   return (
     <span {...stylex.props(styles.linesEnd)}>
@@ -938,7 +1280,7 @@ const SyncState = ({ row, now }: { row: BrainSyncConnection; now: number }) => {
         </Badge>
       )}
       {row.relistOverdue ? (
-        <Badge variant="warning">Relist past its day</Badge>
+        <Badge variant="warning">Relist overdue</Badge>
       ) : null}
     </span>
   );
@@ -961,7 +1303,7 @@ const SyncTable = ({
         <TableHead align="end">Items</TableHead>
         <TableHead align="end">Last synced</TableHead>
         <TableHead>Latest error</TableHead>
-        <TableHead align="end">State</TableHead>
+        <TableHead align="end">Status</TableHead>
       </TableRow>
     </TableHeader>
     <TableBody>
@@ -1012,56 +1354,87 @@ const SyncTable = ({
  * is, its account or anything it holds.
  */
 const Synced = ({ report }: { report: BrainReport }) => {
+  const [feedChosen, setFeedChosen] = useState(everything);
   const now = Date.parse(report.now);
   const description =
-    "Each connection synced into the Brain, sync by sync, by a hash of the connection: never whose it is or what it holds.";
-  const connections = report.sync?.connections;
-  if (connections === undefined) {
+    "Connections synced into the Brain, identified by connection hash only. Never shows the account owner or synced content.";
+  const reported = report.sync?.connections;
+  if (reported === undefined) {
     // A core of an older release, on a slower channel, doesn't send them.
     return (
-      <PagePart description={description} title="Synced connections">
+      <PagePart
+        description={description}
+        id={partIds.synced}
+        title="Synced connections"
+      >
         <PartRows>
           <PartRow label="Not available yet">
             <span>
-              This client’s release doesn’t report its synced connections yet.
+              This organization&apos;s release does not report synced
+              connections yet.
             </span>
           </PartRow>
         </PartRows>
       </PagePart>
     );
   }
-  if (connections.length === 0) {
+  if (reported.length === 0) {
     return (
-      <PagePart description={description} title="Synced connections">
+      <PagePart
+        description={description}
+        id={partIds.synced}
+        title="Synced connections"
+      >
         <PartRows>
           <PartRow label="Connections">
-            <span {...stylex.props(styles.muted)}>None syncs yet</span>
+            <span {...stylex.props(styles.muted)}>
+              No synced connections yet
+            </span>
           </PartRow>
         </PartRows>
       </PagePart>
     );
   }
+  const feeds = optionsOf("All feeds", reported.map(feedOf));
+  const feed = heldOr(feeds, feedChosen);
+  const connections = reported.filter(
+    (row) => feed === everything || feedOf(row) === feed
+  );
   const attention = connections.filter((row) => needsSomeone(row));
   const fine = connections.filter((row) => !needsSomeone(row));
   return (
     <Collapsible>
       <PagePart
         action={
-          fine.length > 0 && attention.length > 0 ? (
-            <CollapsibleTrigger asChild>
-              <Button size="sm" variant="outline">
-                Details
-              </Button>
-            </CollapsibleTrigger>
-          ) : undefined
+          <>
+            {feeds.length > 2 ? (
+              <div {...stylex.props(styles.choice)}>
+                <Choice
+                  items={feeds}
+                  label="Feed"
+                  onValueChange={setFeedChosen}
+                  size="sm"
+                  value={feed}
+                />
+              </div>
+            ) : null}
+            {fine.length > 0 && attention.length > 0 ? (
+              <CollapsibleTrigger asChild>
+                <Button size="sm" variant="outline">
+                  Details
+                </Button>
+              </CollapsibleTrigger>
+            ) : null}
+          </>
         }
+        id={partIds.synced}
         description={description}
         title="Synced connections"
       >
         <PartRows>
           <PartRow
-            description="Failing, behind (a run of the clock went by without reading it), or its daily relist past its day."
-            label="Need someone"
+            description="Failing, behind schedule (missed a sync cycle), or overdue for its daily relist."
+            label="Needs attention"
           >
             {attention.length > 0 ? (
               <Badge variant="warning">
@@ -1074,7 +1447,7 @@ const Synced = ({ report }: { report: BrainReport }) => {
         </PartRows>
         {attention.length > 0 ? (
           <SyncTable
-            label="Synced connections that need someone"
+            label="Synced connections needing attention"
             now={now}
             rows={attention}
           />
@@ -1085,7 +1458,7 @@ const Synced = ({ report }: { report: BrainReport }) => {
           <CollapsibleContent asChild>
             <div>
               <SyncTable
-                label="Synced connections that are fine"
+                label="Healthy synced connections"
                 now={now}
                 rows={fine}
               />
@@ -1099,7 +1472,9 @@ const Synced = ({ report }: { report: BrainReport }) => {
 
 /** While the section waits for its core, or hasn't asked it (a preload). */
 const Reading = () => (
-  <EmptyPart>Reading how its Brain is doing from its core…</EmptyPart>
+  <EmptyPart>
+    Loading Brain health from the organization&apos;s workspace…
+  </EmptyPart>
 );
 
 /** The Brain at work, or why it isn't shown. */
@@ -1111,15 +1486,31 @@ const Report = ({ acting, read }: { acting: Acting; read: BrainRead }) => {
   const { report } = read;
   if (report === null) {
     return (
-      <EmptyPart>
-        The company’s Grasp didn’t answer how its Brain is doing. Open the
-        section again to ask once more.
-      </EmptyPart>
+      <PagePart
+        action={
+          <Button
+            disabled={acting.reading}
+            onClick={() => {
+              acting.readAgain();
+            }}
+            size="sm"
+            variant="outline"
+          >
+            {acting.reading ? "Retrying…" : "Try again"}
+          </Button>
+        }
+        title="Brain health"
+      >
+        <EmptyPart>
+          The organization&apos;s workspace did not return Brain health.
+          Retrying is also recorded in its audit log.
+        </EmptyPart>
+      </PagePart>
     );
   }
   return (
     <>
-      <Figures report={report} />
+      <Overview acting={acting} report={report} />
       <Parked acting={acting} report={report} />
       <Waiting report={report} />
       <Synced report={report} />
@@ -1144,7 +1535,7 @@ export const BrainHealth = ({
   clientId: string;
   read: Promise<BrainRead>;
 }) => {
-  const { busy, said, act } = useBrainAction(clientId);
+  const { busy, reading, said, act, readAgain } = useBrainAction(clientId);
   return (
     <>
       {said === null ? null : (
@@ -1156,7 +1547,9 @@ export const BrainHealth = ({
         </Alert>
       )}
       <Await fallback={<Reading />} promise={read}>
-        {(answered) => <Report acting={{ busy, act }} read={answered} />}
+        {(answered) => (
+          <Report acting={{ busy, act, reading, readAgain }} read={answered} />
+        )}
       </Await>
       <BrainErasureLookupSection clientId={clientId} />
     </>

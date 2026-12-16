@@ -2,7 +2,7 @@ import type { LabRow } from "@grasp-os/shared/interview-lab";
 import { Badge } from "@grasp-os/ui/components/badge";
 
 const states = {
-  invited: ["Invited", "default"],
+  invited: ["Unopened", "default"],
   opened: ["Opened", "info"],
   started: ["In progress", "info"],
   completed: ["Completed", "success"],
@@ -20,9 +20,16 @@ export const Status = ({ status }: { status: LabRow["status"] }) => {
   );
 };
 
+export const failedEmail = (row: LabRow) =>
+  row.delivery === "failed" && row.status === "invited";
+
+export const unconfirmedEmail = (row: LabRow) =>
+  row.delivery === "unconfirmed" && row.status === "invited";
+
 const deliveries = {
   pending: ["Email pending", "default"],
   sent: ["Email sent", "secondary"],
+  unconfirmed: ["Email unconfirmed", "warning"],
   failed: ["Email failed", "destructive"],
 } as const;
 

@@ -188,6 +188,8 @@ const styles = stylex.create({
     boxSizing: "border-box",
     height: "100%",
     minHeight: 0,
+    // Keep fragment targets and focused fields below the sticky page bar.
+    scrollPaddingBlockStart: size.appShellBar,
     // Room under the page for what a product lays over the card's foot (a dock), so the page's
     // end scrolls clear of it. AppShellPage keeps its own room below as well.
     paddingBlockEnd: appShellVars.contentRoomBelow,

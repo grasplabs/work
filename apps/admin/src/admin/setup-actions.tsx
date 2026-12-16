@@ -36,6 +36,7 @@ import {
   AlertDialogTrigger,
 } from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
+import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
 import { DatePicker } from "@grasp-os/ui/components/date-picker";
 import {
   Field,
@@ -44,10 +45,6 @@ import {
   FieldLabel,
 } from "@grasp-os/ui/components/field";
 import { Input, SecretInput } from "@grasp-os/ui/components/input";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
 import { Text } from "@grasp-os/ui/components/text";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -55,6 +52,7 @@ import { useEffect, useState } from "react";
 import type { LiveStatus, Reach } from "../clients/org-live.ts";
 import { thenRefresh } from "../use-action.ts";
 import { ChangeDialog } from "./change-dialog.tsx";
+import { Choice } from "./choice.tsx";
 import {
   applySettingsFn,
   rotateSecretsFn,
@@ -72,7 +70,7 @@ import type { Fact } from "./setup-parts.tsx";
 import { SignInFields, signInOf, textOf } from "./sign-in-fields.tsx";
 import { useRolloutAction } from "./use-rollout-action.ts";
 import { useSettingsAction } from "./use-settings-action.ts";
-import { releaseName } from "./version.ts";
+import { releaseTitle } from "./version.ts";
 
 /** Reads the page again after a change: whatever it shows, read anew. */
 export type Refresh = () => Promise<void>;
@@ -165,23 +163,37 @@ export const PinRelease = ({
         }}
       />
       <Field>
-        <FieldLabel>Pin it to</FieldLabel>
-        <NativeSelect
-          defaultValue={pinned ?? releases[0]?.id ?? ""}
+        <FieldLabel>Pin to release</FieldLabel>
+        <Combobox
+          defaultValue={
+            releases.some((release) => release.id === pinned)
+              ? pinned
+              : (releases[0]?.id ?? null)
+          }
+          items={releases.map((release) => {
+            const title = releaseTitle(release.notes);
+            return title === ""
+              ? { value: release.id, label: release.id }
+              : {
+                  value: release.id,
+                  label: release.id,
+                  description: title,
+                  keywords: [title],
+                };
+          })}
           // Keyed by the pin: it starts again from the one read after each change.
           key={pinned ?? ""}
           name="releaseId"
+          placeholder="Search by release number or change"
+          required
+          triggerLabel="Show releases"
         >
-          {releases.map((release) => (
-            <NativeSelectOption key={release.id} value={release.id}>
-              {releaseName(release)}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+          <ComboboxEmpty>No matching releases</ComboboxEmpty>
+        </Combobox>
         <FieldDescription>
           {pinned === null
-            ? "Not pinned: it gets each release promoted to its channel."
-            : `Pinned to ${pinned}: promotions skip it. Unpinned, it goes to its channel's release.`}
+            ? "Not pinned. This organization receives each release promoted to its channel."
+            : `Pinned to ${pinned}. Channel promotions skip this organization until you unpin it.`}
         </FieldDescription>
       </Field>
       <Actions>
@@ -284,22 +296,21 @@ export const ChannelChange = ({
       />
       <Field>
         <FieldLabel>Channel</FieldLabel>
-        <NativeSelect
+        <Choice
           defaultValue={channel}
+          items={channelIds.map((choice) => ({
+            value: choice,
+            label: channelWords[choice],
+          }))}
           // Keyed by the channel: it starts again from the one read after each change.
           key={channel}
+          label="Channel"
           name="channel"
-        >
-          {channelIds.map((choice) => (
-            <NativeSelectOption key={choice} value={choice}>
-              {channelWords[choice]}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+        />
         <FieldDescription>
-          Edge gets every release as it lands, Beta and Stable the release
-          someone at Grasp promotes. Moving it deploys that channel&apos;s
-          release, unless it&apos;s pinned.
+          Edge receives every release as it lands. Beta and Stable receive
+          releases promoted by Grasp staff. Changing the channel deploys that
+          channel&apos;s release unless this organization is pinned.
         </FieldDescription>
       </Field>
       <Actions>
@@ -362,12 +373,12 @@ const pendingWords = (
   pinned: string | null
 ): string => {
   if (!configPending) {
-    return "Its core runs its sign-in as it is. A change reaches it with its next deploy: apply it now, or its next release carries it.";
+    return "Sign-in settings match the live deployment. Future changes take effect on the next deploy, either when you apply settings now or on the next release.";
   }
   if (pinned !== null) {
-    return `Sign-in changed since its last deploy. It's pinned to ${pinned}, so no new release carries it: apply it now.`;
+    return `Sign-in settings changed since the last deploy. Because this organization is pinned to ${pinned}, no channel release will carry them. Apply settings now to make them live.`;
   }
-  return "Sign-in changed since its last deploy: apply it now, or its next release carries it.";
+  return "Sign-in settings changed since the last deploy. Apply settings now, or wait for the next release to carry them.";
 };
 
 /**
@@ -410,7 +421,7 @@ export const ApplySettings = ({
             Apply settings now
           </Button>
           <Text as="span" color="muted" size="sm">
-            Deploys the release it runs, live at once.
+            Redeploys the current release immediately with the saved settings.
           </Text>
           <Failure failure={failure} />
         </Actions>
@@ -461,7 +472,7 @@ export const TeamsBotChange = ({
       {/* Keyed by what was read: the fields start again from it after a save. */}
       <FieldGroup key={JSON.stringify(bot)}>
         <Field>
-          <FieldLabel>App id</FieldLabel>
+          <FieldLabel>App ID</FieldLabel>
           <Input
             autoComplete="off"
             defaultValue={bot?.appId ?? ""}
@@ -471,12 +482,12 @@ export const TeamsBotChange = ({
             spellCheck={false}
           />
           <FieldDescription>
-            The bot app&apos;s Application (client) ID, from its registration in
-            the company&apos;s own Entra.
+            Application (client) ID from the bot registration in this
+            organization&apos;s Entra tenant.
           </FieldDescription>
         </Field>
         <Field>
-          <FieldLabel>Tenant</FieldLabel>
+          <FieldLabel>Tenant ID</FieldLabel>
           <Input
             autoComplete="off"
             defaultValue={bot?.tenantId ?? ""}
@@ -486,7 +497,7 @@ export const TeamsBotChange = ({
             spellCheck={false}
           />
           <FieldDescription>
-            The Directory (tenant) ID the bot app is registered in.
+            Directory (tenant) ID where the bot app is registered.
           </FieldDescription>
         </Field>
         <Field>
@@ -497,7 +508,7 @@ export const TeamsBotChange = ({
             required
           />
           <FieldDescription>
-            As Entra shows it beside the client secret.
+            Expiry date shown beside the client secret in Entra.
           </FieldDescription>
         </Field>
       </FieldGroup>
@@ -506,24 +517,43 @@ export const TeamsBotChange = ({
           Save bot
         </Button>
         {bot === null ? null : (
-          <Button
-            disabled={busy}
-            onClick={() => {
-              void run(
-                async () =>
-                  await thenRefresh(
-                    async () =>
-                      await setTeamsBotFn({ data: { clientId, bot: null } }),
-                    refresh
-                  )
-              );
-            }}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            Remove bot
-          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button disabled={busy} size="sm" type="button" variant="outline">
+                Remove bot
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Remove Teams bot?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Clears the app ID, tenant ID, and secret expiry date. After
+                  the next deploy, Stephen stops answering in Teams for this
+                  organization. The sealed client secret stays stored.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Keep bot</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => {
+                    void run(
+                      async () =>
+                        await thenRefresh(
+                          async () =>
+                            await setTeamsBotFn({
+                              data: { clientId, bot: null },
+                            }),
+                          refresh
+                        )
+                    );
+                  }}
+                  variant="destructive"
+                >
+                  Remove bot
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         )}
         <Failure failure={failure} />
       </Actions>
@@ -583,12 +613,13 @@ export const TeamsPackageDownload = ({ clientId }: { clientId: string }) => {
         Download app package
       </Button>
       <Text as="span" color="muted" size="sm">
-        For its IT to upload in the Teams admin center, under Manage apps.
+        Send this package to the organization&apos;s IT team to upload in the
+        Teams admin center under Manage apps.
       </Text>
       <Failure
         failure={
           failed
-            ? "The package couldn't be made: read the page again and retry."
+            ? "Could not build the Teams app package. Refresh the page and try again."
             : null
         }
       />
@@ -696,16 +727,16 @@ export const RotateSecrets = ({
         </AlertDialogTrigger>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Rotate its secrets?</AlertDialogTitle>
+            <AlertDialogTitle>Rotate deployment secrets?</AlertDialogTitle>
             <AlertDialogDescription>
-              Its people all sign in again once the next deploy makes the new
-              secrets live.
+              Everyone in this organization will need to sign in again once the
+              next deploy makes the new secrets live.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Keep them</AlertDialogCancel>
+            <AlertDialogCancel>Keep current secrets</AlertDialogCancel>
             <AlertDialogAction onClick={rotate} variant="destructive">
-              Rotate them
+              Rotate secrets
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -714,7 +745,7 @@ export const RotateSecrets = ({
       <Failure
         failure={
           notRotated
-            ? "Not rotated: its last rotation isn't live yet, or went live less than a week ago."
+            ? "Secrets were not rotated. The previous rotation is not live yet, or went live less than a week ago."
             : null
         }
       />
@@ -773,11 +804,10 @@ export const MailChange = ({
           required
         />
         <FieldDescription>
-          The most mail it sends in a day (UTC), from 1 to{" "}
-          {mailCapMax.toLocaleString("en")}: its people&apos;s links and
-          reminders, its admin&apos;s updates. Its guests&apos; sign-in codes
-          aren&apos;t counted. What is over it waits for the next day, or goes
-          out when the limit is raised.
+          Maximum emails this organization can send per day (UTC), from 1 to{" "}
+          {mailCapMax.toLocaleString("en")}. Counts member links, reminders, and
+          admin updates, but not guest sign-in codes. Excess mail waits until
+          the next day or sends sooner if you raise the limit.
         </FieldDescription>
       </Field>
       <Actions>
@@ -794,34 +824,34 @@ export const MailChange = ({
             type="button"
             variant="outline"
           >
-            Start its mail again
+            Resume mail
           </Button>
         ) : (
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <Button disabled={busy} size="sm" type="button" variant="outline">
-                Stop its mail
+                Stop mail
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Stop its mail?</AlertDialogTitle>
+                <AlertDialogTitle>Stop outbound mail?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  No mail goes out for it until it is started again: not its
-                  people&apos;s links or reminders, nor its guests&apos; sign-in
-                  codes. What it tries to send meanwhile fails, and its admin is
-                  told to send the links by hand.
+                  Stops all outbound mail for this organization immediately,
+                  including member links, reminders, and guest sign-in codes.
+                  New send attempts fail until you resume mail, and organization
+                  admins are told to share links manually.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>Keep it sending</AlertDialogCancel>
+                <AlertDialogCancel>Keep mail running</AlertDialogCancel>
                 <AlertDialogAction
                   onClick={() => {
                     setStopped(true);
                   }}
                   variant="destructive"
                 >
-                  Stop its mail
+                  Stop mail
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
@@ -837,25 +867,25 @@ export const MailChange = ({
 
 const reachWords: Record<Reach, string> = {
   reachable: "Reachable",
-  unreachable: "Not reachable",
-  no_route: "The router has no route to it",
-  unknown: "Not known",
+  unreachable: "Unreachable",
+  no_route: "No router route configured",
+  unknown: "Unknown",
 };
 
 const liveDriftWords: Record<ClientDriftState, string> = {
   in_sync: "In sync",
   drifted: "Changed outside the admin",
   split: "Traffic split between versions",
-  off_pin: "Not on the release it is pinned to",
-  unknown: "Not known",
+  off_pin: "Not running the pinned release",
+  unknown: "Unknown",
 };
 
 /** Whether it runs the shared secrets in Secrets Store now, in words. */
 const sharedWords = (current: boolean | null): string => {
   if (current === null) {
-    return "Not known";
+    return "Unknown";
   }
-  return current ? "Current" : "Behind: its next deploy brings it up";
+  return current ? "Current" : "Out of date: updates on the next deploy";
 };
 
 /** Its account read live, or not: still reading (null), or it failed. */
@@ -917,7 +947,7 @@ export const LiveNumbers = ({ clientId }: { clientId: string }) => {
   }
   const rows = liveRows(live);
   return rows.some(({ attention }) => attention === true) ? (
-    <Group id="numbers" title="Its platform in numbers">
+    <Group id="numbers" title="Live status checks">
       <Facts rows={rows} />
     </Group>
   ) : null;

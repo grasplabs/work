@@ -112,10 +112,10 @@ const systemEventWords = ({
       return `Started its deploy${on}.`;
     }
     case "deploy.done": {
-      return `Its deploy${on} is live.`;
+      return `Deployment${on} is live.`;
     }
     case "deploy.fail": {
-      return `Its deploy${on} failed.`;
+      return `Deployment${on} failed.`;
     }
     case "provision.start": {
       return `Started setting it up${target === null ? "" : ` on ${target}`}.`;

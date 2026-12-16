@@ -86,13 +86,8 @@ import type { ReactNode } from "react";
 import type { ClientSummary } from "../clients/summary.ts";
 import { PageLoading, useLoadAgain } from "./failure.tsx";
 import { GraspMark } from "./grasp-mark.ts";
-import {
-  billingUnread,
-  billingUnreadLine,
-  needCount,
-  needsOf,
-  summaryNeedsOf,
-} from "./needs.ts";
+import { ListFilters } from "./list-filters.tsx";
+import { needsCoverage, needCount, needsOf, summaryNeedsOf } from "./needs.ts";
 import type { OrgNeed } from "./needs.ts";
 import type { OrgRead } from "./org-reads.ts";
 import { platformCounts } from "./platform.ts";
@@ -357,7 +352,7 @@ const homeGroups = ({
       rows: [
         {
           id: "research",
-          label: "Research",
+          label: "Interviews",
           icon: FlaskConicalIcon,
           render: <Link to="/research" />,
           current: isAt("/research"),
@@ -393,7 +388,7 @@ const inboxGroups = (
             count: needCount(needs),
             rows: needs.map((need, at) => ({
               id: `${id}-${String(at)}`,
-              label: need.text,
+              label: need.sidebar ?? need.text,
               quiet: true,
               render: sectionLink(id, need.section, need.search),
               ...needsCount(need.count),
@@ -547,9 +542,21 @@ const Search = ({
       label: "Places",
       items: [
         { value: "/", label: "Home", icon: HouseIcon },
+        { value: "/inbox", label: "Inbox", icon: BellIcon },
+        { value: "/ask", label: "Ask Grasp", icon: SparklesIcon },
+        {
+          value: "/platform/maintenance",
+          label: "Maintenance",
+          icon: WrenchIcon,
+        },
+        {
+          value: "/platform/offboarded",
+          label: "Offboarded organizations",
+          icon: BuildingIcon,
+        },
         { value: "/platform", label: "Platform", icon: ServerIcon },
         { value: "/platform/releases", label: "Releases", icon: ServerIcon },
-        { value: "/research", label: "Research", icon: FlaskConicalIcon },
+        { value: "/research", label: "Interviews", icon: FlaskConicalIcon },
         { value: "/connectors", label: "Apps asked for", icon: WrenchIcon },
         {
           value: "/new-organization",
@@ -607,7 +614,7 @@ type View = "home" | "inbox";
 
 /** The sidebar's two views: Home, and the Inbox of what needs Grasp, its count as the bell's dot. */
 const viewTabs = (waiting: number): AppShellTab[] => [
-  { value: "home", label: "Home", icon: HouseIcon },
+  { value: "home", label: "Browse", icon: HouseIcon },
   {
     value: "inbox",
     label: "Inbox",
@@ -680,6 +687,23 @@ const Levels = ({
   );
 };
 
+const InboxStatus = ({
+  summaries,
+  waiting,
+}: {
+  summaries: readonly ClientSummary[] | null;
+  waiting: number;
+}) => {
+  if (summaries === null) {
+    return <AppShellNavEmpty>Inbox unavailable</AppShellNavEmpty>;
+  }
+  const { partial, note } = needsCoverage(summaries);
+  if (!partial && waiting === 0) {
+    return <AppShellNavEmpty>No items need attention.</AppShellNavEmpty>;
+  }
+  return partial ? <AppShellNavEmpty>{note}</AppShellNavEmpty> : null;
+};
+
 const SidebarBody = ({
   clients,
   summaries,
@@ -706,8 +730,6 @@ const SidebarBody = ({
   const isAt = (to: string, fuzzy = true) =>
     matchRoute({ to, fuzzy }) !== false;
   const inbox = inboxGroups(organizations);
-  // Stripe unread: the Inbox may lack overdue invoices, so it never says nothing waits.
-  const unsure = summaries?.some(billingUnread) ?? false;
   const waiting = inbox.reduce((sum, group) => sum + (group.count ?? 0), 0);
   const open = useMatch({
     from: "/organizations/$clientId",
@@ -716,7 +738,21 @@ const SidebarBody = ({
   const shown = open?.state === "open" ? open.client : undefined;
   const groups =
     view === "inbox"
-      ? inbox
+      ? [
+          {
+            id: "inbox-overview",
+            rows: [
+              {
+                id: "inbox",
+                label: "Open inbox",
+                icon: BellIcon,
+                render: <Link to="/inbox" />,
+                current: isAt("/inbox"),
+              },
+            ],
+          },
+          ...inbox,
+        ]
       : homeGroups({ clients, organizations, platform, isAt });
   return (
     <>
@@ -745,14 +781,8 @@ const SidebarBody = ({
             aria-label={view === "inbox" ? "Inbox" : "Main"}
             groups={groups}
           >
-            {view === "inbox" && summaries !== null && unsure ? (
-              <AppShellNavEmpty>{billingUnreadLine}</AppShellNavEmpty>
-            ) : null}
-            {view === "inbox" &&
-            summaries !== null &&
-            !unsure &&
-            groups.length === 0 ? (
-              <AppShellNavEmpty>Nothing needs Grasp.</AppShellNavEmpty>
+            {view === "inbox" ? (
+              <InboxStatus summaries={summaries} waiting={waiting} />
             ) : null}
           </AppShellNav>
         </AppShellSwitch>
@@ -853,7 +883,17 @@ export const AdminFrame = ({
   staff: Part<Staff>;
   readiness: Deferred<Readiness | null>;
 }) => {
-  const [view, setView] = useState<View>("home");
+  const atInbox = useLocation({
+    select: (location) => location.pathname === "/inbox",
+  });
+  const [lastInbox, setLastInbox] = useState(atInbox);
+  const [view, setView] = useState<View>(atInbox ? "inbox" : "home");
+  // Follow navigation into and out of Inbox. Staff can still browse either
+  // sidebar tab without leaving the page they are working on.
+  if (lastInbox !== atInbox) {
+    setLastInbox(atInbox);
+    setView(atInbox ? "inbox" : "home");
+  }
   const [searching, setSearching] = useState(false);
   const sidebar = {
     clients: partValue(clients),
@@ -888,7 +928,9 @@ export const AdminFrame = ({
       }
       storageKey={sidebarKey}
     >
-      <Outlet />
+      <ListFilters>
+        <Outlet />
+      </ListFilters>
       <Search
         clients={sidebar.clients}
         onOpenChange={setSearching}

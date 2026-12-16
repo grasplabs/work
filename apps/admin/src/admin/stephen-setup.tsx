@@ -147,7 +147,8 @@ const SetupDialog = ({
         <DialogHeader>
           <DialogTitle>How Stephen is set up</DialogTitle>
           <DialogDescription>
-            For this company only. It holds from the next interview turn on.
+            Changes apply only to this organization, starting with Stephen’s
+            next turn.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -192,8 +193,8 @@ const SetupDialog = ({
                 <FieldLabel>Words he has to know</FieldLabel>
                 <Textarea onValueChange={setTerms} rows={4} value={terms} />
                 <FieldDescription>
-                  One a line: tools, products and the company’s own words, so he
-                  hears them right.
+                  Enter one tool, product or organization-specific term per line
+                  to help Stephen recognize it.
                 </FieldDescription>
               </Field>
               {problem === null ? null : (
