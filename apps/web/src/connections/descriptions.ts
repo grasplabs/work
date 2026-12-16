@@ -330,10 +330,6 @@ export const ownDescriptions: Readonly<
       msg`Search, summarize, and create diagrams`,
       "Search, summarize, and create diagrams"
     ),
-    "beautiful-ai": tagline(
-      msg`Create presentations and search existing ones`,
-      "Create presentations and search existing ones"
-    ),
     brandfetch: tagline(
       msg`Look up any company's logos, colors, and fonts`,
       "Look up any company's logos, colors, and fonts"

@@ -93,17 +93,6 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.avoma.com/mcp", registration: "dcr" },
   },
   {
-    // The address its help center gives for its MCP server (v2), on Google
-    // Cloud's own domain; people sign in at www.beautiful.ai.
-    name: "beautiful-ai",
-    title: "Beautiful.ai",
-    catalog: { group: "Design and media", categories: ["Presentations"] },
-    mcp: {
-      url: "https://agent-mcp-696419881849.us-central1.run.app/mcp",
-      registration: "dcr",
-    },
-  },
-  {
     name: "better-proposals",
     title: "Better Proposals",
     catalog: { group: "Files and documents", categories: ["Proposals"] },

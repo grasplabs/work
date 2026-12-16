@@ -7163,10 +7163,6 @@ msgid "Create issue"
 msgstr "Create issue"
 
 #: src/connections/descriptions.ts
-msgid "Create presentations and search existing ones"
-msgstr "Create presentations and search existing ones"
-
-#: src/connections/descriptions.ts
 msgid "Create presentations from a prompt and refine them"
 msgstr "Create presentations from a prompt and refine them"
 
