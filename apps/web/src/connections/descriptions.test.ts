@@ -1,31 +1,35 @@
 import { i18n } from "@lingui/core";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { vendorServers } from "../../../connect/vendor-servers.ts";
 import { messages as german } from "../locales/de/messages.po";
 import { messages as dutch } from "../locales/nl/messages.po";
 import { promptsOf } from "./connector-prompts.ts";
-import { descriptionOf, matchedDescriptionOf } from "./descriptions.ts";
+import {
+  descriptionOf,
+  matchedDescriptionOf,
+  ownDescriptions,
+} from "./descriptions.ts";
 
 // What an app in the catalog is for: Grasp's own connectors, the suites and
 // the built-ins serving their vendor's MCP server, in a short tagline in the
 // page's language; a connector made from a URL has none.
 
+// The release's: each package under packages/connectors, by its provider as
+// the catalog lists it, and each vendor's server in connect's list.
+const packages = import.meta.glob<{
+  default: { manifest: { provider: string } };
+}>("../../../../packages/connectors/*/src/index.ts", { eager: true });
 const own = [
-  ...["microsoft", "google"].map((id) => ({ source: "native", id })),
-  ...[
-    "attio",
-    "blitz",
-    "granola",
-    "lemlist",
-    "linear",
-    "notion",
-    "sentry",
-    "canva",
-  ].map((id) => ({
-    source: "connector",
-    id,
+  ...Object.values(packages).map(({ default: { manifest } }) => ({
+    source: "native",
+    id: manifest.provider,
   })),
+  ...vendorServers.map(({ name }) => ({ source: "connector", id: name })),
 ];
+/** A catalog entry's source and ID, as one text. */
+const keyOf = ({ source, id }: { source: string; id: string }): string =>
+  `${source}:${id}`;
 const madeFromUrl = { source: "connector", id: `mcp_${"0".repeat(32)}` };
 
 describe(descriptionOf, () => {
@@ -60,6 +64,15 @@ describe(descriptionOf, () => {
         null,
       ],
     });
+  });
+});
+
+describe("Grasp's own taglines", () => {
+  it("are one for each connector of the release, and for nothing else", () => {
+    const worded = Object.entries(ownDescriptions).flatMap(([source, byId]) =>
+      Object.keys(byId ?? {}).map((id) => keyOf({ source, id }))
+    );
+    expect(worded.toSorted()).toStrictEqual(own.map(keyOf).toSorted());
   });
 });
 

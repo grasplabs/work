@@ -19,7 +19,7 @@ interface RecordedTools {
 
 /**
  * By provider, as a skill's `requires.connections` names it. Notion's
- * (packages/connectors/notion, serving https://mcp.notion.com/mcp): every
+ * (connect's vendor-servers.ts, serving https://mcp.notion.com/mcp): every
  * tool name the reference pages of Notion's MCP guide name, those its
  * FAQ's table leaves out included (the meeting-note tools), without the
  * four older names it says only cached lists still call
