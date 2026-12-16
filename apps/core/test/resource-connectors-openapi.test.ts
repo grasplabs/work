@@ -38,7 +38,7 @@ const dealsFiles = (status: string) =>
   testApp(
     {
       bindings: [
-        'binding.connector("crm", {\n  contract: "pipedrive.deals@1",\n  actions: ["list"],\n})',
+        'binding.connector("crm", {\n  contract: "sample-pipedrive.deals@1",\n  actions: ["list"],\n})',
       ],
     },
     {
@@ -82,7 +82,7 @@ const dealsApp = async () => {
   const { connectionId } = await env.CONNECT.connectWithKey({
     classes: await classesOn(env),
     person: await personOf(env, await admin.api.whoami()),
-    provider: "pipedrive",
+    provider: "sample-pipedrive",
     scope: "shared",
     key: token,
   });
@@ -100,7 +100,7 @@ const dealsApp = async () => {
       target: {
         kind: "connector",
         permissionId: requested.id,
-        contract: "pipedrive.deals@1",
+        contract: "sample-pipedrive.deals@1",
       },
       reviewed: { version: 1 },
     }
