@@ -680,7 +680,7 @@ const endedEarly =
 // The player is the only way in: clips are read as they play and let go
 // after (playback.tsx), so say so without promising more than that.
 const privacy = (allowed: boolean) =>
-  `Only Grasp staff can stream clips for research and quality review. Downloads are off. ${
+  `Only Grasp staff can stream clips for research and quality review. The player has no download option. ${
     allowed
       ? "Grasp may also train Stephen on this audio."
       : "Grasp can’t use this audio to train Stephen."

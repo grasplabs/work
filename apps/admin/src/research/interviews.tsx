@@ -679,7 +679,7 @@ const Stages = ({
       size={size}
       items={options.map(({ value, label, count }) => ({
         value,
-        label: `${label} · ${count}`,
+        label: rows.length === 0 ? label : `${label} · ${count}`,
       }))}
       value={stage}
       onValueChange={onChange}
@@ -964,7 +964,7 @@ const FilterPanel = ({
     <>
       <DialogHeader>
         <DialogTitle>Filter interviews</DialogTitle>
-        {filters.query.trim() !== "" || filters.sort !== newest ? (
+        {active && (filters.query.trim() !== "" || filters.sort !== newest) ? (
           <DialogDescription>
             {filters.query.trim() === ""
               ? "“Clear all” keeps the sort order."
@@ -976,7 +976,7 @@ const FilterPanel = ({
         <FilterMenus {...choosing} labelled />
         {empty ? (
           <Text size="sm" color="secondary">
-            No matches. Clear all to see every interview.
+            No interviews match these filters.
           </Text>
         ) : null}
         {/* The list's count is outside the dialog's accessibility tree. */}

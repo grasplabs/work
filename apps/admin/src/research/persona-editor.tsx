@@ -74,6 +74,7 @@ import {
 } from "@grasp-os/ui/components/field";
 import { Form } from "@grasp-os/ui/components/form";
 import { Input } from "@grasp-os/ui/components/input";
+import { ScrollArea } from "@grasp-os/ui/components/scroll-area";
 import {
   Tabs,
   TabsContent,
@@ -149,11 +150,6 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     maxHeight: `calc(var(--available-height, ${size.popupHeight}) - 2 * ${space.popupPadding})`,
-  },
-  topicList: {
-    overflowY: "auto",
-    overscrollBehavior: "contain",
-    minHeight: 0,
   },
   openTopics: { maxHeight: `var(--available-height, ${size.popupHeight})` },
   options: {
@@ -483,7 +479,7 @@ const FactLine = ({
                   Back
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <div {...stylex.props(styles.topicList)}>
+                <ScrollArea type="auto">
                   <DropdownMenuRadioGroup
                     value={guide.topic}
                     onValueChange={(value) => {
@@ -506,7 +502,7 @@ const FactLine = ({
                       </DropdownMenuRadioItem>
                     ))}
                   </DropdownMenuRadioGroup>
-                </div>
+                </ScrollArea>
               </div>
             ) : (
               <>

@@ -148,7 +148,7 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await stages.click();
   await page.getByRole("menuitemradio", { name: /^Completed/u }).click();
   await expect(
-    dialog.getByText("No matches. Clear all to see every interview.")
+    dialog.getByText("No interviews match these filters.")
   ).toBeVisible();
   await expect(
     dialog.getByRole("button", { name: "Back to list" })

@@ -518,7 +518,7 @@ export const roleRows: { title: string; about: string; measures: Figure[] }[] =
           ({ roles }) =>
             fitsCell(roles.adherence, roles.reviewed, {
               ...adherenceWords,
-              different: "Different",
+              different: "Mismatch",
             }),
         ],
         [
