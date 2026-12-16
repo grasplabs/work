@@ -1390,55 +1390,61 @@ describe("a sync source's index", () => {
     expect(recovered.changed).toStrictEqual(["private"]);
   });
 
-  it("reconciles dropped drive IDs from cutover without allowing content reads until a record arrives", async () => {
-    const index = freshSource();
-    const kept = ["missing", "removed", "restored"];
-    const asked = ["present", ...kept];
-    const page = await stage(index, {
-      ...(await listing(index, [await record("present")])),
-      ...brainDrive,
-      kept,
-    });
-    expect({
-      changed: page.changed,
-      complete: page.complete,
-      held: await index().held(index.source, asked, [page.pageId]),
-    }).toStrictEqual({
-      changed: ["present"],
-      complete: true,
-      held: ["present"],
-    });
-    await expect(
-      index().withhold(index.source, { sequence: page.sequence, ids: kept }, [
-        page.pageId,
-      ])
-    ).resolves.toBe("none");
-    await index().commit(page.pageId);
-    await expect(index().held(index.source, asked, [])).resolves.toStrictEqual([
-      "present",
-    ]);
+  it.each([false, true])(
+    "reconciles unknown dropped Brain IDs without granting reads (confirmEmpty=%s)",
+    async (confirmEmpty) => {
+      const index = freshSource();
+      const kept = ["missing", "removed", "restored"];
+      const asked = ["present", ...kept];
+      const page = await stage(index, {
+        ...(await listing(index, [await record("present")])),
+        record: "brainItem",
+        confirmEmpty,
+        kept,
+      });
+      expect({
+        changed: page.changed,
+        complete: page.complete,
+        held: await index().held(index.source, asked, [page.pageId]),
+      }).toStrictEqual({
+        changed: ["present"],
+        complete: true,
+        held: ["present"],
+      });
+      await expect(
+        index().withhold(index.source, { sequence: page.sequence, ids: kept }, [
+          page.pageId,
+        ])
+      ).resolves.toBe("none");
+      await index().commit(page.pageId);
+      await expect(
+        index().held(index.source, asked, [])
+      ).resolves.toStrictEqual(["present"]);
 
-    const update = await apply(index, {
-      ...(await changes(index, [await record("restored")], {
-        checkpoint: "c1",
+      const update = await apply(index, {
+        ...(await changes(index, [await record("restored")], {
+          checkpoint: "c1",
+          deleted: ["removed"],
+        })),
+        record: "brainItem",
+        confirmEmpty,
+      });
+      expect({
+        ...update,
+        held: await index().held(index.source, asked, []),
+      }).toStrictEqual({
+        changed: ["restored"],
         deleted: ["removed"],
-      })),
-      ...brainDrive,
-    });
-    expect({
-      ...update,
-      held: await index().held(index.source, asked, []),
-    }).toStrictEqual({
-      changed: ["restored"],
-      deleted: ["removed"],
-      held: ["present", "restored"],
-    });
-    await apply(index, {
-      ...(await relist(index, await records(["present", "restored"]))),
-      ...brainDrive,
-    });
-    await expect(drainDeletions(index)).resolves.toStrictEqual(["missing"]);
-  });
+        held: ["present", "restored"],
+      });
+      await apply(index, {
+        ...(await relist(index, await records(["present", "restored"]))),
+        record: "brainItem",
+        confirmEmpty,
+      });
+      await expect(drainDeletions(index)).resolves.toStrictEqual(["missing"]);
+    }
+  );
 
   it("agrees at staging and commit that a named drop cannot confirm emptiness", async () => {
     const index = freshSource();
@@ -1790,7 +1796,7 @@ describe("a sync source's index", () => {
             ["relist_failures", 0],
             ["relist_cut", 0],
             ["relist_after", null],
-            ["can_confirm_empty", 0],
+            ["all_verified", 0],
             ["last_listing_empty", 0],
           ],
         ],

@@ -1191,14 +1191,14 @@ export class SyncIndex extends DurableObject<Env> {
         SELECT value, NULL FROM json_each(${JSON.stringify(valid.deleted)})
         WHERE true
         ON CONFLICT (id) DO UPDATE SET hash = NULL, part_of = NULL`);
-      // Brain keeps the ID but must revalidate the readers. The two
-      // migrated feeds can also have IDs that only Core knows about.
+      // Core can retain files across an index reset. Remember every named
+      // Brain drop for later deletion, without granting content access.
       tx.run(sql`
         INSERT INTO ${stagedRecords} (id, hash, part_of)
         SELECT k.value, ${brain ? droppedHash : sql`r.hash`}, r.part_of
         FROM json_each(${JSON.stringify(valid.kept)}) k
         LEFT JOIN ${records} r ON r.id = k.value
-        WHERE r.id IS NOT NULL OR ${drive ? 1 : 0}
+        WHERE r.id IS NOT NULL OR ${brain ? 1 : 0}
         ON CONFLICT (id) DO NOTHING`);
       // A record part of one the page deletes goes with it, as its commit
       // and core have it (`goWithParents`): it is no record of the page.
