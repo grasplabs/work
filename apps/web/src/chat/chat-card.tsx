@@ -37,6 +37,13 @@ const styles = stylex.create({
     animationDuration: duration.ui,
     animationTimingFunction: duration.ease,
   },
+  grouped: {
+    borderWidth: 0,
+    borderRadius: 0,
+    backgroundColor: "transparent",
+    boxShadow: "none",
+    animationName: "none",
+  },
   // Its parts one under another, each across its whole width.
   inside: {
     display: "grid",
@@ -91,16 +98,19 @@ const styles = stylex.create({
 /** The card's own frame, with nothing in it but `children`. */
 export const CardShell = ({
   label,
+  grouped = false,
   children,
 }: {
   /** What it is to a screen reader, where its words don't make it a group by themselves. */
   label?: string;
+  /** A row inside a unified multi-approval surface. */
+  grouped?: boolean;
   children: ReactNode;
 }) => (
   <div
     data-slot="chat-card"
     {...(label === undefined ? {} : { role: "group", "aria-label": label })}
-    {...stylex.props(styles.card)}
+    {...stylex.props(styles.card, grouped && styles.grouped)}
   >
     {children}
   </div>

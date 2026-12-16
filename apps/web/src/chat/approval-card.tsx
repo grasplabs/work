@@ -6,7 +6,13 @@ import {
   CollapsibleContent,
 } from "@grasp-os/ui/components/collapsible";
 import { Text } from "@grasp-os/ui/components/text";
-import { font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  font,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
@@ -42,6 +48,15 @@ const styles = stylex.create({
     gap: space["2"],
     maxWidth: size.confirmationWidth,
   },
+  grouped: {
+    overflow: "hidden",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    borderRadius: radius.xl,
+    backgroundColor: colors.card,
+    boxShadow: "none",
+  },
   over: {
     display: "flex",
     alignItems: "center",
@@ -60,11 +75,18 @@ const styles = stylex.create({
   },
   calls: {
     display: "grid",
-    gap: space["2"],
+    gap: 0,
     margin: 0,
     padding: 0,
     listStyleType: "none",
   },
+  row: {
+    minWidth: 0,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
+  },
+  loneRow: { borderBlockStartWidth: 0 },
   // What a card says however it stands, open or closed.
   said: {
     display: "grid",
@@ -175,10 +197,10 @@ const HeldLine = ({ call, id }: { call: CardCall; id: string }) =>
   call.withheld === undefined ? null : (
     <Text as="p" color="muted" id={id} size="sm">
       {call.withheld === "revoked" ? (
-        <Trans>Its details are withheld, so it can only be declined.</Trans>
+        <Trans>Its details are withheld, so you can only decline it.</Trans>
       ) : (
         <Trans>
-          Its details can&apos;t be shown right now, so it can only be declined.
+          Its details can&apos;t be shown right now, so you can only decline it.
         </Trans>
       )}
     </Text>
@@ -233,6 +255,7 @@ const Call = ({
   onDismiss,
   ids,
   pausedBy,
+  grouped,
 }: {
   call: CardCall;
   look: Look;
@@ -241,6 +264,7 @@ const Call = ({
   onDismiss: (id: string) => void;
   ids: CallIds;
   pausedBy: string | undefined;
+  grouped: boolean;
 }) => {
   const waiting = isWaiting(call);
   const places = waiting ? placesOf(call) : [];
@@ -287,7 +311,7 @@ const Call = ({
       open={open}
     >
       <div>
-        <CardShell>
+        <CardShell grouped={grouped}>
           <CallHead
             call={call}
             editing={editing}
@@ -450,7 +474,7 @@ export const ApprovalCard = ({
     title = t`${count} things wait for your OK`;
   }
   return (
-    <div {...stylex.props(styles.several)}>
+    <div {...stylex.props(styles.several, total > 1 && styles.grouped)}>
       {total === 1 ? null : (
         <div {...stylex.props(styles.over)}>
           <p {...stylex.props(styles.overWords)}>{title}</p>
@@ -475,7 +499,10 @@ export const ApprovalCard = ({
       )}
       <ul {...stylex.props(styles.calls)}>
         {calls.map((call) => (
-          <li key={call.id}>
+          <li
+            key={call.id}
+            {...stylex.props(styles.row, index === 0 && styles.loneRow)}
+          >
             <Call
               call={call}
               ids={idsOf(call)}
@@ -491,6 +518,7 @@ export const ApprovalCard = ({
                 });
               }}
               pausedBy={pausedBy}
+              grouped={total > 1}
             />
           </li>
         ))}

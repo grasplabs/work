@@ -23,8 +23,11 @@ const styles = stylex.create({
   people: {
     display: "flex",
     flexWrap: "wrap",
-    columnGap: space["2"],
+    columnGap: 0,
     rowGap: space["1"],
+    margin: 0,
+    padding: 0,
+    listStyleType: "none",
   },
   person: { overflowWrap: "anywhere", hyphens: "none", minWidth: 0 },
   // A visit's address: whole, on a line of its own, broken anywhere it
@@ -41,14 +44,14 @@ const styles = stylex.create({
 
 /** An email's or an event's people, each address whole. */
 const People = ({ people }: { people: readonly string[] }) => (
-  <div {...stylex.props(styles.people)}>
+  <ul {...stylex.props(styles.people)}>
     {people.map((person, index) => (
       // By place: an address may stand twice.
-      <span key={index} {...stylex.props(styles.person)}>
-        {person}
-      </span>
+      <li key={index} {...stylex.props(styles.person)}>
+        {index === 0 ? null : ", "}{person}
+      </li>
     ))}
-  </div>
+  </ul>
 );
 
 /** A row of people, if there are any, with a press that copies their addresses. */

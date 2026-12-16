@@ -140,8 +140,10 @@ const ConnectionRequest = ({
       <RequestDetails request={request} />
       <FailureLine>{failure}</FailureLine>
       {/* Named for what each decides, so several requests read apart. */}
-      <Collapsible variant="plain">
-        <CardFoot tools={<CollapsibleTrigger>{t`Details`}</CollapsibleTrigger>}>
+      <Collapsible fitContent variant="plain">
+        <CardFoot tools={<CollapsibleTrigger aria-label={t`Details: ${name}`}>
+          {t`Details`}
+        </CollapsibleTrigger>}>
           <DecisionButton
             disabled={busy}
             label={t`Cancel: ${name}`}

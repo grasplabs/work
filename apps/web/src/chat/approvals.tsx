@@ -188,8 +188,8 @@ const useWords = () => {
   const { t } = useLingui();
   return {
     unnamed: t`A connection`,
-    removedApp: t`An app that was removed`,
-    someApp: t({ message: "An app", context: "a held write's App, unnamed" }),
+    removedApp: t`an app that was removed`,
+    someApp: t({ message: "an app", context: "a held write's App, unnamed" }),
     unknown: t`Do something outside Grasp`,
     aVisit: t`Open a web page`,
     visit: (hosts: readonly string[]) => {
