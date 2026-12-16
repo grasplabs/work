@@ -946,6 +946,9 @@ const trayDown = stylex.keyframes({ from: { marginBlockStart: TRAY_HIDDEN } });
 // it stands off the page crisply, never in a haze.
 const cardLift = `0 1px 2px ${colors.shadowColorSoft}, 0 4px 12px color-mix(in oklab, ${colors.shadowColorSoft} 60%, transparent)`;
 
+/** A token's ground, which the wash under its cross ends in. */
+const TOKEN_GROUND = `color-mix(in oklch, ${colors.pine} 8%, ${colors.card})`;
+
 const styles = stylex.create({
   root: {
     display: "grid",
@@ -1407,8 +1410,11 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  // A token in the text: a soft tinted pill with optional leading mark and a quiet cross on hover.
+  // A token in the text: a soft tinted pill with optional leading mark, as snug at its end as at
+  // its start. Its cross lies over that end under the pointer, so it takes no room at rest.
   token: {
+    position: "relative",
+    overflow: "hidden",
     display: "inline-flex",
     alignItems: "center",
     gap: space["1"],
@@ -1416,7 +1422,7 @@ const styles = stylex.create({
     paddingBlock: "1px",
     paddingInline: space["2"],
     borderRadius: radius.full,
-    backgroundColor: `color-mix(in oklch, ${colors.pine} 8%, ${colors.card})`,
+    backgroundColor: TOKEN_GROUND,
     boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.pine} 20%, ${colors.border})`,
     color: colors.pine,
     fontWeight: font.weightMedium,
@@ -1463,17 +1469,39 @@ const styles = stylex.create({
   tokenPending: {
     opacity: size.opacityDisabled,
   },
+  // On touch it stands in the pill's row. With a pointer it lies over the pill's end, inside its
+  // hairline, on a wash of the pill's own colour the label fades into.
   tokenRemove: {
     display: "inline-flex",
+    alignItems: "center",
     alignSelf: "center",
     color: colors.mutedForeground,
     cursor: "pointer",
+    position: { default: "static", [media.hover]: "absolute" },
+    insetBlock: { default: null, [media.hover]: size.hairline },
+    insetInlineEnd: { default: null, [media.hover]: size.hairline },
+    paddingInlineStart: { default: 0, [media.hover]: space["4"] },
+    paddingInlineEnd: { default: 0, [media.hover]: space["1"] },
+    backgroundImage: {
+      default: "none",
+      [media.hover]: `linear-gradient(to right, transparent, ${TOKEN_GROUND} 38%)`,
+    },
     opacity: {
       default: 1,
       [media.hover]: {
         default: 0,
         [stylex.when.ancestor(":hover")]: 1,
+        [stylex.when.ancestor(":focus-within")]: 1,
       },
+    },
+    transitionProperty: { default: "opacity", [media.reducedMotion]: "none" },
+    transitionDuration: duration.hover,
+    transitionTimingFunction: duration.ease,
+  },
+  tokenRemoveSelected: {
+    backgroundImage: {
+      default: "none",
+      [media.hover]: `linear-gradient(to right, transparent, ${colors.inputSelection} 38%)`,
     },
   },
   // The footer stands 24px under the text, its buttons 8px from the card's sides and foot.
@@ -2390,7 +2418,12 @@ const Chip = () => (
             <TokenMark data={state.token.data} />
             {state.token.label}
             {!(state.disabled || state.readOnly) && (
-              <TokenInputTokenRemove {...stylex.props(styles.tokenRemove)}>
+              <TokenInputTokenRemove
+                {...stylex.props(
+                  styles.tokenRemove,
+                  state.selected && styles.tokenRemoveSelected
+                )}
+              >
                 <Icon icon={XIcon} />
               </TokenInputTokenRemove>
             )}

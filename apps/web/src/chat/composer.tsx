@@ -23,7 +23,6 @@ import {
   PromptInputBody,
   PromptInputFooter,
   PromptInputHeader,
-  PromptInputMention,
   PromptInputMenuChip,
   PromptInputNote,
   PromptInputSpeechButton,
@@ -53,6 +52,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useShortcutHint } from "@ui-sdk/react/shortcuts";
 import { createTokenInputController } from "@ui-sdk/react/token-input";
 import type { TokenInputController } from "@ui-sdk/react/token-input";
+import { createTriggerMenuController } from "@ui-sdk/react/trigger-menu";
+import type { TriggerMenuController } from "@ui-sdk/react/trigger-menu";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -70,13 +71,13 @@ import { useOwnComposerLight } from "./composer-light.ts";
 import { ConnectAiProvider } from "./connect-ai-provider.tsx";
 import { useDictation } from "./dictation.ts";
 import type { StopNote } from "./dictation.ts";
+import { MentionPanel } from "./mention-panel.tsx";
 import {
   boxCodec,
   draftOf,
   wordsOf,
   mentionsOf,
   textOf,
-  useMentionTriggers,
   valueFor,
 } from "./mentions.tsx";
 import type { BoxMention, BoxValue } from "./mentions.tsx";
@@ -106,7 +107,7 @@ import { QuotedInBox } from "./quoted.tsx";
 // Stop's place and sends it; stopping waits until the box is empty again,
 // as no key stops an answer. On a phone the model shows only once something is typed, so
 // the placeholder keeps its room, as on #2503. `/` invokes skills and `@` adds
-// context (mentions.tsx). The text is the page's (use-ask.ts):
+// context, each from a panel that rises out of the box (mention-panel.tsx). The text is the page's (use-ask.ts):
 // the box follows it, and tells it each change. Files are the page's too:
 // whatever is picked, pasted or dropped is handed to it, which checks each
 // (a kind it doesn't take is said under the box) and inserts each accepted file at the
@@ -440,20 +441,27 @@ const ModelPicker = ({
  * Puts the caret at the end of the words and starts a mention there, as
  * typing `@` does: after a space, where words come before it.
  */
-const startMention = (controller: TokenInputController, text: string) => {
+const startMention = (
+  controller: TokenInputController,
+  menu: TriggerMenuController,
+  text: string
+) => {
   controller.focus({ at: "end" });
+  // In one edit: the box's text is the page's, which hands back one at a time.
   controller.insert(text === "" || /\s$/u.test(text) ? "@" : " @");
+  void menu.open({ trigger: "@" });
 };
 
 /** Starts a mention from the + menu, where the box mentions. */
 const mentionFrom = (
   mentioning: boolean,
   controller: TokenInputController,
+  menu: TriggerMenuController,
   text: string
 ) =>
   mentioning
     ? () => {
-        startMention(controller, text);
+        startMention(controller, menu, text);
       }
     : undefined;
 
@@ -1014,12 +1022,6 @@ const withFiles = (
   ];
 };
 
-/** What `/` and `@` offer in a box that mentions: read from core only there. */
-const BoxMentions = ({ chatId }: { chatId: string | undefined }) => {
-  const menu = useMentionTriggers(chatId);
-  return <PromptInputMention {...menu} />;
-};
-
 /** Where no model thinks, or nobody picks how hard. */
 const noEfforts: Readonly<Record<string, ModelEfforts>> = {};
 
@@ -1360,6 +1362,8 @@ export const Composer = ({
   };
   // oxlint-disable-next-line react/hook-use-state -- made once, never set
   const [controller] = useState(createTokenInputController);
+  // oxlint-disable-next-line react/hook-use-state -- made once, never set
+  const [menu] = useState(createTriggerMenuController);
   const description = t`Attachment`;
   const [value, setValue] = useBoxValue(
     text,
@@ -1434,81 +1438,86 @@ export const Composer = ({
     );
   }
   return (
-    <PromptInput
-      accent={light}
-      compact={compact}
-      controller={controller}
-      codec={boxCodec}
-      onFiles={(chosen, insert) => {
-        if (onAttach === undefined) {
-          insert([]);
-          return;
-        }
-        onAttach(chosen, (added) => {
-          insert(added.map((each) => fileToken(each, description)));
-        });
-      }}
-      voiceField={loadVoiceHill}
-      maxLength={maxQuestionLength - (whole.length - text.length)}
-      onSubmit={() => {
-        // What this send meets is newer than why dictating stopped before it.
-        dictation.clearProblem();
-        submit();
-      }}
-      onValueChange={(next) => {
-        const draft = draftOf(next);
-        setValue(next);
-        onInlineFiles?.(draft.files);
-        onText(draft.text);
-        onMentions?.(mentionsOf(next));
-      }}
-      status={status.box}
-      {...layout}
-      value={value}
-    >
-      {trayOver(subject, offer)}
-      {overWords({
-        files,
-        quote,
-        busy,
-        onRemoveFile,
-        onRemoveQuote: () => {
-          onWhole(text);
-          controller.focus({ at: "end" });
-        },
-      })}
-      {/* Under the box: why dictating stopped, else why the last question
+    <>
+      <PromptInput
+        accent={light}
+        compact={compact}
+        controller={controller}
+        codec={boxCodec}
+        onFiles={(chosen, insert) => {
+          if (onAttach === undefined) {
+            insert([]);
+            return;
+          }
+          onAttach(chosen, (added) => {
+            insert(added.map((each) => fileToken(each, description)));
+          });
+        }}
+        voiceField={loadVoiceHill}
+        maxLength={maxQuestionLength - (whole.length - text.length)}
+        onSubmit={() => {
+          // What this send meets is newer than why dictating stopped before it.
+          dictation.clearProblem();
+          submit();
+        }}
+        onValueChange={(next) => {
+          const draft = draftOf(next);
+          setValue(next);
+          onInlineFiles?.(draft.files);
+          onText(draft.text);
+          onMentions?.(mentionsOf(next));
+        }}
+        status={status.box}
+        {...layout}
+        value={value}
+      >
+        {trayOver(subject, offer)}
+        {overWords({
+          files,
+          quote,
+          busy,
+          onRemoveFile,
+          onRemoveQuote: () => {
+            onWhole(text);
+            controller.focus({ at: "end" });
+          },
+        })}
+        {/* Under the box: why dictating stopped, else why the last question
           didn't go, else why none can be asked, else that the connection is
           coming back. Each send clears the first, so the newest shows. */}
-      {note === undefined ? null : (
-        <PromptInputNote action={note.action}>{note.words}</PromptInputNote>
-      )}
-      <PromptInputBody>
-        <PromptInputTextarea
-          aria-label={label ?? t`Your question`}
-          {...(placeholder === undefined ? {} : { placeholder })}
-        />
-      </PromptInputBody>
-      <PromptInputFooter>
-        <BoxTools
-          before={before}
-          answerer={answerer}
-          typed={typed}
-          onMention={mentionFrom(mentioning, controller, text)}
-          plan={plan}
-          modeDisabled={!dictates || busy}
-          attaches={onAttach !== undefined}
-          compact={compact}
-          speech={dictation.speech}
-          unavailable={dictation.unavailable}
-          // Stop lets a held question go; else it stops the answer, where one can be.
-          stop={held ? letGo : onStop}
-          status={status.send}
-        >
-          {children}
-        </BoxTools>
-      </PromptInputFooter>
-      {mentioning ? <BoxMentions chatId={chatId} /> : null}
-    </PromptInput>
+        {note === undefined ? null : (
+          <PromptInputNote action={note.action}>{note.words}</PromptInputNote>
+        )}
+        <PromptInputBody>
+          <PromptInputTextarea
+            aria-label={label ?? t`Your question`}
+            {...(placeholder === undefined ? {} : { placeholder })}
+          />
+        </PromptInputBody>
+        <PromptInputFooter>
+          <BoxTools
+            before={before}
+            answerer={answerer}
+            typed={typed}
+            onMention={mentionFrom(mentioning, controller, menu, question)}
+            plan={plan}
+            modeDisabled={!dictates || busy}
+            attaches={onAttach !== undefined}
+            compact={compact}
+            speech={dictation.speech}
+            unavailable={dictation.unavailable}
+            // Stop lets a held question go; else it stops the answer, where one can be.
+            stop={held ? letGo : onStop}
+            status={status.send}
+          >
+            {children}
+          </BoxTools>
+        </PromptInputFooter>
+      </PromptInput>
+      {/* Beside the form, so nothing pressed in it sends the question. */}
+      {mentioning ? (
+        <MentionPanel chatId={chatId} controller={controller} menu={menu} />
+      ) : null}
+    </>
   );
 };

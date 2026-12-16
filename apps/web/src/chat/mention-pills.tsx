@@ -113,7 +113,8 @@ const styles = stylex.create({
   },
   menuOrb: { [iconVars.size]: size.iconSm },
   logo: { width: size.iconSm, height: size.iconSm, objectFit: "contain" },
-  words: { display: "grid", minWidth: 0 },
+  words: { display: "grid", minWidth: 0, flexGrow: 1 },
+  name: { fontWeight: font.weightMedium },
   line: {
     minWidth: 0,
     overflow: "hidden",
@@ -292,7 +293,7 @@ export const MentionRow = ({
   <>
     <MenuMark mention={mention} />
     <span {...stylex.props(styles.words)}>
-      <span {...stylex.props(styles.line)}>{mention.label}</span>
+      <span {...stylex.props(styles.line, styles.name)}>{mention.label}</span>
       {description === undefined ? null : (
         <span {...stylex.props(styles.line, styles.quiet)}>{description}</span>
       )}

@@ -235,6 +235,11 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/components/prompt-input.tsx",
+    "reason": "A token is as snug at its end as at its start: with a pointer its cross lies over that end on a wash of the token's colour, shown on hover or focus within, and takes no room at rest; on touch it stands in the row, always shown.",
+    "since": "2026-12-16"
+  },
+  {
     "path": "src/components/questionnaire.tsx",
     "reason": "A chosen answer has no second tick at its end: its tinted card and filled key say it. The key takes a firm edge (progress-bg) and, in forced colours, the system's Highlight, so the choice still never rests on a faint fill alone.",
     "since": "2026-12-15"

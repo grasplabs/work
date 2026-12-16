@@ -562,6 +562,7 @@ msgstr "{count, plural, one {# remarque sur les outils} other {# remarques sur l
 msgid "{count, plural, one {# requested app} other {# requested apps}}"
 msgstr "{count, plural, one {# app demandée} other {# apps demandées}}"
 
+#: src/chat/mention-panel.tsx
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# result} other {# results}}"
 msgstr "{count, plural, one {# résultat} other {# résultats}}"
@@ -2448,6 +2449,10 @@ msgstr "À propos de {aboutShown}"
 msgid "About {ending} by the end of the month"
 msgstr "Environ {ending} à la fin du mois"
 
+#: src/chat/mention-panel.tsx
+msgid "About {label}"
+msgstr "À propos de {label}"
+
 #: src/brain/brain-lists.tsx
 msgctxt "what a question is about"
 msgid "About {subjects}"
@@ -3294,6 +3299,11 @@ msgstr "Tout"
 msgctxt "skills"
 msgid "All"
 msgstr "Toutes"
+
+#: src/chat/mention-panel.tsx
+msgctxt "what to mention"
+msgid "All"
+msgstr "Tout"
 
 #: src/apps/apps-overview.tsx
 msgid "All apps"
@@ -4953,6 +4963,10 @@ msgstr "A rétabli une discussion archivée"
 msgid "Brought changes from a connected system into the Brain"
 msgstr "A apporté au Brain les changements d’un système connecté"
 
+#: src/chat/mention-panel.tsx
+msgid "Browse all"
+msgstr "Tout voir"
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Brussels"
@@ -6197,6 +6211,7 @@ msgstr "Pointer, demander des congés et trouver des collègues"
 #: src/agents/new-agent-stage.tsx
 #: src/brain/forget.tsx
 #: src/brain/skill-doc-dialog.tsx
+#: src/chat/mention-panel.tsx
 #: src/connections/app/skills.tsx
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
@@ -6337,6 +6352,7 @@ msgid "Company"
 msgstr "Entreprise"
 
 #: src/brain/skill-doc-dialog.tsx
+#: src/chat/mentions.tsx
 msgctxt "a skill's audience"
 msgid "Company"
 msgstr "Entreprise"
@@ -13551,7 +13567,12 @@ msgstr "Chargement de la valeur"
 msgid "Loading your results…"
 msgstr "Chargement de vos résultats…"
 
+#: src/chat/mention-panel.tsx
+msgid "Loading your skills…"
+msgstr "Chargement de vos skills…"
+
 #: src/activity/audit-log.tsx
+#: src/chat/mention-panel.tsx
 #: src/frame/page-states.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/erasures.tsx
@@ -14103,9 +14124,13 @@ msgctxt "one thing the Brain remembers"
 msgid "Memory"
 msgstr "Souvenir"
 
-#: src/chat/mentions.tsx
+#: src/chat/mention-panel.tsx
 msgid "mention"
 msgstr "mention"
+
+#: src/chat/mention-panel.tsx
+msgid "Mention"
+msgstr "Mentionner"
 
 #: src/brain/brain.ts
 msgctxt "folder of the tools named in interviews"
@@ -14690,6 +14715,7 @@ msgstr "Nouvelle option"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
+#: src/chat/mention-panel.tsx
 msgid "New skill"
 msgstr "Nouveau skill"
 
@@ -15190,7 +15216,12 @@ msgstr "Aucun serveur trouvé sur {domain}"
 msgid "No skill is called or described as “{searched}”."
 msgstr "Aucun skill ne s'appelle ni ne se décrit comme « {searched} »."
 
+#: src/chat/mention-panel.tsx
+msgid "No skills match “{query}”"
+msgstr "Aucun skill ne correspond à « {query} »"
+
 #: src/brain/skills-page.tsx
+#: src/chat/mention-panel.tsx
 msgid "No skills yet"
 msgstr "Pas encore de skills"
 
@@ -15897,6 +15928,10 @@ msgstr "Rien n’est encore partagé avec vous"
 msgid "Nothing is shared with you yet."
 msgstr "Rien n’est encore partagé avec vous."
 
+#: src/chat/mention-panel.tsx
+msgid "Nothing matches “{query}”"
+msgstr "Rien ne correspond à « {query} »"
+
 #: src/settings/add-connection/words.ts
 msgid "Nothing matches “{query}”."
 msgstr "Rien ne correspond à « {query} »."
@@ -15976,6 +16011,10 @@ msgstr "Rien à copier dans le Brain pour l’instant"
 #: src/workflows/insert-data.tsx
 msgid "Nothing to insert matches."
 msgstr "Aucune donnée ne correspond."
+
+#: src/chat/mention-panel.tsx
+msgid "Nothing to mention here yet"
+msgstr "Rien à mentionner ici pour le moment"
 
 #: src/error-words.ts
 msgid "Nothing to pick documents from is connected yet."
@@ -21452,6 +21491,10 @@ msgstr "Certains éléments peuvent manquer."
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Certaines de ses connexions sont encore en cours de déconnexion. Grasp termine l’effacement de ses données de lui-même une fois que c’est fait."
 
+#: src/chat/mention-panel.tsx
+msgid "Some of this couldn't be loaded."
+msgstr "Une partie n’a pas pu être chargée."
+
 #: src/connections/connection-tools.tsx
 msgid "Some tools aren't available yet: your company hasn't turned on the kind of access they need."
 msgstr "Certains outils ne sont pas encore disponibles : votre entreprise n’a pas activé le type d’accès dont ils ont besoin."
@@ -22571,6 +22614,7 @@ msgstr "Tâches"
 #: src/brain/interview-links.tsx
 #: src/brain/interview-teams.tsx
 #: src/brain/upload-files-dialog.tsx
+#: src/chat/mentions.tsx
 #: src/interview/role.tsx
 #: src/onboarding/people-add.tsx
 msgid "Team"
@@ -23498,6 +23542,10 @@ msgstr "Le texte du fichier n’a pas pu être lu. Vérifiez qu’il s’ouvre, 
 #: src/apps/apps-overview.tsx
 msgid "The filter hides apps named “{asked}”: choose Any status."
 msgstr "Le filtre masque les apps nommées « {asked} » : choisissez Tous les statuts."
+
+#: src/chat/skill-preview-dialog.tsx
+msgid "The full instructions can't be opened here. Grasp follows them when you use the skill."
+msgstr "Les instructions complètes ne peuvent pas être ouvertes ici. Grasp les suit lorsque vous utilisez le skill."
 
 #: src/connections/connector-form.tsx
 msgid "The header is a name of letters, digits and dashes, and not one Grasp sets itself."
@@ -26038,6 +26086,7 @@ msgstr "Try / En cas d’échec"
 #: src/chat/builds.tsx
 #: src/chat/chat-body.tsx
 #: src/chat/connect-ai-provider.tsx
+#: src/chat/mention-panel.tsx
 #: src/chat/models-unavailable.tsx
 #: src/chat/thread.tsx
 #: src/connections/connection-tools.tsx
@@ -26517,6 +26566,10 @@ msgstr "Utiliser notre système"
 msgid "Use our built-in system, or your own API key."
 msgstr "Utilisez notre système intégré, ou votre propre clé API."
 
+#: src/chat/skill-preview-dialog.tsx
+msgid "Use skill"
+msgstr "Utiliser le skill"
+
 #: src/connections/app/skills.tsx
 msgid "Use the {command} skill."
 msgstr "Utilise le skill {command}."
@@ -26726,6 +26779,7 @@ msgstr "version {version}"
 #: src/brain/brain.ts
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/sources-page.tsx
+#: src/chat/skill-preview-dialog.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
 #: src/workflows/resource-runs.tsx
@@ -27706,6 +27760,10 @@ msgstr "Ce que ceci enverrait a changé depuis que vous l’avez vu. Regardez-le
 #: src/agents/agent-wakes.tsx
 msgid "What to ask it each time"
 msgstr "Ce qu’on lui demande à chaque fois"
+
+#: src/chat/mention-panel.tsx
+msgid "What to mention"
+msgstr "Que mentionner"
 
 #: src/workflows/traces.tsx
 msgid "What to show of the traces"
@@ -29450,6 +29508,10 @@ msgstr "Votre identifiant, que votre admin modifie"
 msgid "Your sign-up didn’t reach Grasp Research. Check your connection and try again."
 msgstr "Votre inscription n’est pas parvenue à Grasp Research. Vérifiez votre connexion et réessayez."
 
+#: src/chat/mention-panel.tsx
+msgid "Your skills couldn't be loaded."
+msgstr "Vos skills n’ont pas pu être chargés."
+
 #: src/onboarding/company-step.tsx
 msgid "Your staff list is in"
 msgstr "Votre liste du personnel est là"
@@ -29533,6 +29595,7 @@ msgstr "Votre carte du travail"
 
 #: src/agents/agents-overview.tsx
 #: src/brain/skill-doc-dialog.tsx
+#: src/chat/mentions.tsx
 msgid "Yours"
 msgstr "Les vôtres"
 

@@ -559,33 +559,14 @@ const Basis = ({ proposal }: { proposal: SkillProposal }) => {
   })}`;
 };
 
-/** The instructions, drawn as Markdown on their page; while they are read, or when they couldn't be, says so. */
-const Instructions = ({
-  entry,
+/** A `SKILL.md`'s instructions, drawn as Markdown on their page; while they are read, or when they couldn't be, says so. */
+export const SkillInstructions = ({
   text,
   retry,
 }: {
   text: Read<string> | undefined;
   retry: () => void;
-  entry: LibrarySkill;
 }) => {
-  if (entry.kind === "team") {
-    return (
-      <Text size="sm" color="muted">
-        <Trans>
-          The instructions of a team&apos;s skill can&apos;t be opened here yet.
-          Its members&apos; agents use them.
-        </Trans>
-      </Text>
-    );
-  }
-  if (entry.kind === "request" || entry.kind === "proposal") {
-    return (
-      <pre {...stylex.props(styles.page, styles.plain)}>
-        {entry.kind === "request" ? entry.request.text : entry.proposal.text}
-      </pre>
-    );
-  }
   if (text === undefined || text.state === "loading") {
     return (
       <Text size="sm" color="muted">
@@ -623,6 +604,36 @@ const Instructions = ({
       )}
     </div>
   );
+};
+
+/** What an entry of the library instructs: its Markdown, or the exact source of one still to decide on. */
+const Instructions = ({
+  entry,
+  text,
+  retry,
+}: {
+  text: Read<string> | undefined;
+  retry: () => void;
+  entry: LibrarySkill;
+}) => {
+  if (entry.kind === "team") {
+    return (
+      <Text size="sm" color="muted">
+        <Trans>
+          The instructions of a team&apos;s skill can&apos;t be opened here yet.
+          Its members&apos; agents use them.
+        </Trans>
+      </Text>
+    );
+  }
+  if (entry.kind === "request" || entry.kind === "proposal") {
+    return (
+      <pre {...stylex.props(styles.page, styles.plain)}>
+        {entry.kind === "request" ? entry.request.text : entry.proposal.text}
+      </pre>
+    );
+  }
+  return <SkillInstructions text={text} retry={retry} />;
 };
 
 /** Who asked to share, and when, in a whole sentence. */
@@ -938,7 +949,7 @@ const FootEnd = ({
 };
 
 /** The bar at the dialog's top: the mark at its start; the "…", when there is one, and the close button at its end. */
-const TopBar = ({
+export const TopBar = ({
   mark,
   more,
   title,
@@ -970,7 +981,7 @@ const TopBar = ({
  * The head of the dialog, as a document's: the title, with "Skill" beside it on its baseline when
  * it is one, and when Grasp uses it under them. No edge under it.
  */
-const DocHeader = ({
+export const DocHeader = ({
   title,
   skill,
   description,
@@ -1132,16 +1143,21 @@ const Reader = ({
 };
 
 /** Writing a skill as fields: its name, when Grasp uses it, and its instructions. */
-const ComposerView = ({
+export const ComposerView = ({
   composer,
   busy,
   failed,
-  on,
+  onCompose,
+  onSave,
+  onEdit,
 }: {
   composer: Composer;
   busy: boolean;
   failed: string | undefined;
-  on: SkillDocActions;
+  onCompose: SkillDocActions["onCompose"];
+  onSave: SkillDocActions["onSave"];
+  /** Reads an own skill into the composer again; a new one has none to read. */
+  onEdit?: SkillDocActions["onEdit"];
 }) => {
   const { t } = useLingui();
   const held = busy || composer.reading;
@@ -1154,11 +1170,11 @@ const ComposerView = ({
       ? isSkillName(finalName) && description.trim() !== ""
       : composer.raw.trim() !== "");
   const change = (fields: Partial<Composer>) => {
-    on.onCompose({ ...composer, ...fields });
+    onCompose({ ...composer, ...fields });
   };
   const save = () => {
     if (ready) {
-      on.onSave({ ...composer, name: finalName });
+      onSave({ ...composer, name: finalName });
     }
   };
   const { editing } = composer;
@@ -1191,7 +1207,7 @@ const ComposerView = ({
               style={styles.start}
               disabled={busy}
               onClick={() => {
-                on.onEdit(editing);
+                onEdit?.(editing);
               }}
             >
               <Trans>Try again</Trans>
@@ -1313,6 +1329,36 @@ export type SkillDocView =
   | { mode: "compose"; composer: Composer }
   | null;
 
+/** The dialog a skill is read or written in: a document's width, its own close button on its bar (TopBar). */
+export const SkillDocFrame = ({
+  open,
+  onClose,
+  finalFocus,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  finalFocus: () => HTMLElement | null | undefined;
+  children: ReactNode;
+}) => (
+  <Dialog
+    onOpenChange={(next) => {
+      if (!next) {
+        onClose();
+      }
+    }}
+    open={open}
+  >
+    <DialogContent
+      finalFocus={finalFocus}
+      showCloseButton={false}
+      style={styles.panel}
+    >
+      {children}
+    </DialogContent>
+  </Dialog>
+);
+
 /** The skill's dialog: a skill read as a document, or written in the composer, over the library. */
 export const SkillDocDialog = ({
   finalFocus,
@@ -1340,43 +1386,43 @@ export const SkillDocDialog = ({
   const doc = text?.state === "ready" ? parseSkillDoc(text.data) : undefined;
   const catalog = useCatalog((doc?.requires.connections.length ?? 0) > 0);
   return (
-    <Dialog
-      onOpenChange={(next) => {
-        if (!next) {
-          on.onClose();
-        }
+    <SkillDocFrame
+      finalFocus={finalFocus}
+      onClose={() => {
+        on.onClose();
       }}
       open={open && view !== null}
     >
-      {/* Its own close button, on the bar with the mark and the "…". */}
-      <DialogContent
-        finalFocus={finalFocus}
-        showCloseButton={false}
-        style={styles.panel}
-      >
-        {view?.mode === "compose" ? (
-          <ComposerView
-            composer={view.composer}
-            busy={busy}
-            failed={failed}
-            on={on}
-          />
-        ) : null}
-        {view?.mode === "read" ? (
-          <Reader
-            catalog={catalog}
-            doc={doc}
-            admin={admin}
-            busy={busy}
-            entry={view.entry}
-            failed={failed}
-            on={on}
-            shares={shares}
-            teams={teams}
-            text={view.text}
-          />
-        ) : null}
-      </DialogContent>
-    </Dialog>
+      {view?.mode === "compose" ? (
+        <ComposerView
+          composer={view.composer}
+          busy={busy}
+          failed={failed}
+          onCompose={(composer) => {
+            on.onCompose(composer);
+          }}
+          onEdit={(name) => {
+            on.onEdit(name);
+          }}
+          onSave={(composer) => {
+            on.onSave(composer);
+          }}
+        />
+      ) : null}
+      {view?.mode === "read" ? (
+        <Reader
+          catalog={catalog}
+          doc={doc}
+          admin={admin}
+          busy={busy}
+          entry={view.entry}
+          failed={failed}
+          on={on}
+          shares={shares}
+          teams={teams}
+          text={view.text}
+        />
+      ) : null}
+    </SkillDocFrame>
   );
 };
