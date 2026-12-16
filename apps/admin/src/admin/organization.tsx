@@ -248,8 +248,8 @@ const useShownSection = (): { section: OrgSection; withoutCore: boolean } => {
 /** A part not read yet, in a sentence: core doesn't hold it, or its system isn't connected. */
 const laterLine = ({ source, what = "This" }: Origin): string =>
   source === "core"
-    ? `${what}: the company’s own Grasp doesn’t hold it yet.`
-    : `${what}: from ${sourceNames[source]}, once it is connected.`;
+    ? `${what}: not available from this workspace yet.`
+    : `${what}: ${sourceNames[source]} data unavailable.`;
 
 /**
  * One quiet line under a section's title, only for a part that isn't read
@@ -297,12 +297,12 @@ const titleOf = (
   const { error } = admin;
   if (error === "not_deployed") {
     return admin.client.state.setup === "returning"
-      ? `${name} is being taken back`
+      ? `${name} is being restored`
       : `${name} isn’t set up yet`;
   }
   return error === "staff_access_off"
     ? `${name} has turned Grasp staff access off`
-    : `${name}’s Grasp didn’t answer`;
+    : `${name}’s workspace is unreachable`;
 };
 
 /** Where its Setup button goes, in words: its setting up, its take-back, or its Setup. */
@@ -310,11 +310,11 @@ const setupWords = (
   admin: Extract<ClientAdmin, { state: "unreachable" }>
 ): string => {
   if (admin.error !== "not_deployed") {
-    return "Open its Setup";
+    return "Open Setup";
   }
   return admin.client.state.setup === "returning"
-    ? "See how taking it back goes"
-    : "See how its setting up goes";
+    ? "View restore progress"
+    : "View setup progress";
 };
 
 /**
@@ -339,7 +339,7 @@ const UnreadSection = ({
         <EmptyTitle level={2}>{titleOf(admin, name)}</EmptyTitle>
         <EmptyDescription>
           {section === "overview"
-            ? `${unreadWhy(admin)} Its Setup shows what the admin itself knows, and what to do.`
+            ? `${unreadWhy(admin)} Check Setup for deployment status and next steps.`
             : unreadWhy(admin)}
         </EmptyDescription>
       </EmptyHeader>
@@ -366,9 +366,7 @@ const UnreadSection = ({
 /** Where a section will be, while its organization's core is read. */
 const SectionLoading = () => (
   <div aria-busy {...stylex.props(styles.loading)}>
-    <span {...stylex.props(visuallyHidden)}>
-      Reading it from the company’s own Grasp…
-    </span>
+    <span {...stylex.props(visuallyHidden)}>Loading workspace data…</span>
     <Skeleton style={styles.skeletonCard} variant="rectangular" />
     <Skeleton style={styles.skeletonTable} variant="rectangular" />
   </div>
@@ -390,7 +388,7 @@ const ReadLine = ({ at }: { at: string }) => {
         Read <Ago at={at} />.
       </Text>
       <Button disabled={busy} onClick={readAgain} size="xs" variant="link">
-        {busy ? "Reading…" : "Read again"}
+        {busy ? "Refreshing…" : "Refresh workspace"}
       </Button>
     </span>
   );
@@ -623,20 +621,20 @@ export const OrganizationPage = ({
  */
 const offboardedWords = (kept: OffboardedClient | null): string => {
   if (kept === null) {
-    return "It was offboarded.";
+    return "The workspace is offline.";
   }
   if (kept.deleted > 0 || kept.emptying.length > 0) {
     return kept.remaining === 0
-      ? "Its Grasp and its data are deleted."
-      : "Deleting its Grasp and its data has begun.";
+      ? "The workspace and its data have been deleted."
+      : "The workspace and its data are being deleted.";
   }
   if (kept.deletable) {
-    return `Its Grasp is stopped, and its ${retentionDays} days are over: its data is kept until someone at Grasp deletes it from Platform's Offboarded page.${kept.wasLive ? " It can't be taken back any more." : ""}`;
+    return `The ${retentionDays}-day retention period has ended. The data remains until staff delete it from Offboarded organizations.${kept.wasLive ? " The workspace can no longer be restored." : ""}`;
   }
   // Never live, it has nothing to take back.
   return kept.wasLive
-    ? `Its Grasp is stopped: its people can't reach it, and nothing of it runs. Its data is kept until ${formatTime(kept.deletableFrom)} UTC, and until then it can be taken back from Platform's Offboarded page. After that, someone at Grasp deletes it there.`
-    : `Its Grasp is stopped: nothing of it runs. It never went live, so there's nothing to take back. Its data is kept until ${formatTime(kept.deletableFrom)} UTC; after that, someone at Grasp deletes it from Platform's Offboarded page.`;
+    ? `The workspace is offline and all activity has stopped. Restore it from Offboarded organizations before ${formatTime(kept.deletableFrom)} UTC. After that, staff can permanently delete its data.`
+    : `This workspace never went live and cannot be restored. Staff can permanently delete its data from Offboarded organizations after ${formatTime(kept.deletableFrom)} UTC.`;
 };
 
 /**
@@ -669,13 +667,4 @@ export const OffboardedPage = ({
       </Empty>
     </AppShellPage>
   </>
-);
-
-/** What a section shows until its content is ported: a line saying so. */
-export const SectionToCome = () => (
-  <Empty>
-    <EmptyHeader>
-      <EmptyDescription>This section isn’t in the admin yet.</EmptyDescription>
-    </EmptyHeader>
-  </Empty>
 );

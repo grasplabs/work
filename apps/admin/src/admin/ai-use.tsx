@@ -1,14 +1,16 @@
 /**
  * What one company takes in AI, and what that costs Grasp, composed as
  * the organization's Overview is, under what staff set for its Grasp's AI
- * (src/admin/grasp-ai.tsx): the figures first (this month against
- * what the contract covers, everything so far, its tokens and minutes),
- * then what it cost over time, split by model or by use, with the line the
- * contract covers, then what each use cost and which model did it, and
- * last what Grasp's own AI features cost on Grasp's keys for it. One month
- * can be looked at alone. Every figure is the model's (`usageOf`,
- * `usageIn`): what core counted as it happened, and what the model works
- * out from what happened before it counted.
+ * (src/admin/grasp-ai.tsx): what it cost first (a month against the month
+ * before and against what the contract covers, and everything so far),
+ * then that over time, split by model or by use, with the line the
+ * contract covers; then what it took (tokens, minutes by voice), each use
+ * with the models that did it, and each model; last what Grasp's own AI
+ * features cost on Grasp's keys for it. Everything so far, or one month
+ * alone. Every figure is the model's (`usageOf`, `usageIn`): what core
+ * counted as it happened, and what the model works out from what happened
+ * before it counted, in euros at the admin's sample prices; a model
+ * without a price says so, never a cost of nothing.
  *
  * Not here yet, as the prototype has it: the numbers workflow by
  * workflow, which need the company's live workflows, and core doesn't send
@@ -28,6 +30,7 @@ import type {
   Use,
   UsePeriod,
 } from "@grasp-os/shared/admin/admin-usage";
+import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -60,13 +63,15 @@ import {
   Section as Part,
   SectionHeader,
 } from "@grasp-os/ui/components/section-header";
-import {
-  Select,
-  SelectContent,
-  SelectTrigger,
-  SelectValue,
-} from "@grasp-os/ui/components/select";
 import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@grasp-os/ui/components/table";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   ToggleGroup,
@@ -82,12 +87,17 @@ import {
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import type { ReactNode } from "react";
 
+import { Choice } from "./choice.tsx";
+import { MissingFigure } from "./figures.tsx";
 import { GraspAiSettings } from "./grasp-ai.tsx";
 import { useOrganization } from "./organization.tsx";
+import { EmptyPart } from "./page-part.tsx";
 import { OrganizationPlatformSpend } from "./platform-spend.tsx";
 import { sectionTo, sectionWords } from "./sections.ts";
 import {
+  allowanceUse,
   euro,
   euros,
   formatDay,
@@ -140,18 +150,13 @@ const toneAt = (index: number) =>
   ];
 
 const styles = stylex.create({
+  modelTable: { display: { default: "none", [media.md]: "block" } },
+  modelCards: { display: { default: "grid", [media.md]: "none" } },
   // The page's parts, a step further apart than the lines within each, as the Overview's.
   parts: { display: "flex", flexDirection: "column", gap: space["10"] },
-  // The line on how the figures were found, and the choice of month, in one row.
-  top: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space["3"],
-  },
-  note: { minWidth: 0, flexGrow: 1, flexBasis: "16rem" },
   month: { width: "12rem", maxWidth: "100%" },
+  // What it took: its figures, each use and its models, then each model.
+  took: { display: "flex", flexDirection: "column", gap: space["6"] },
   // A use's models, as one bar of their shares, and each named with its share.
   shares: {
     display: "flex",
@@ -187,17 +192,17 @@ const styles = stylex.create({
   figure: { fontVariantNumeric: "tabular-nums" },
 });
 
-/** What AI is used for, in a word. */
+/** What AI is used for, in plain staff labels. */
 const purposeWords: Record<Purpose, string> = {
   reading: "Reading",
   interviews: "Interviews",
-  drawing: "Drawing the work",
+  drawing: "Workflow mapping",
   chat: "Chat",
   runs: "Workflows",
   opinions: "Company opinions",
 };
 
-/** What does the work: a model by its own name, Stephen's voice and ears by what they are. */
+/** What does the work: a model by its own name, and Stephen's voice services. */
 const modelWords: Record<Model, string> = {
   opus: MODEL_NAMES.opus,
   sonnet: MODEL_NAMES.sonnet,
@@ -205,7 +210,7 @@ const modelWords: Record<Model, string> = {
   mistralMedium: MODEL_NAMES.mistralMedium,
   mistralSmall: MODEL_NAMES.mistralSmall,
   voice: "Stephen’s voice",
-  ears: "Stephen’s ears",
+  ears: "Stephen’s transcription",
   conversation: "Stephen’s live interviews",
   other: MODEL_NAMES.other,
 };
@@ -275,37 +280,29 @@ const purposePartsOf = (period: UsePeriod): BarPart<Purpose>[] =>
   );
 
 /** The choice of month: every month together, or one of them, the latest first. */
-const MonthSelect = ({
+const MonthChoice = ({
   months,
   value,
   onChange,
 }: {
-  months: string[];
+  months: readonly string[];
   value: string;
   onChange: (value: string) => void;
 }) => (
-  <Select
+  <Choice
     items={[
-      { value: allMonths, label: "Everything so far" },
+      { value: allMonths, label: "All time" },
       ...months.toReversed().map((month) => ({
         value: month,
         label: formatMonth(month),
       })),
     ]}
-    onValueChange={(next) => {
-      onChange(next ?? allMonths);
-    }}
+    label="Period"
+    onValueChange={onChange}
+    size="sm"
+    style={styles.month}
     value={value}
-  >
-    <SelectTrigger
-      aria-label="Which month to show"
-      size="sm"
-      style={styles.month}
-    >
-      <SelectValue />
-    </SelectTrigger>
-    <SelectContent />
-  </Select>
+  />
 );
 
 /** What the bars are split by, as the choice beside them says it. */
@@ -317,7 +314,7 @@ const SplitToggle = ({
   onChange: (value: Split) => void;
 }) => (
   <ToggleGroup
-    aria-label="What the bars are split by"
+    aria-label="Group cost chart by"
     onValueChange={(next) => {
       // A press on the pressed one keeps it: one of the two is always shown.
       if (next[0] === "model" || next[0] === "purpose") {
@@ -357,12 +354,33 @@ const seriesOf = (split: Split, period: UsePeriod): Series[] =>
         onDay: (each) => sumOf(members, (purpose) => each.purposes[purpose]),
       }));
 
+/** The month before `month` ("2026-01" before "2026-02"). */
+const monthBefore = (month: string): string => {
+  const [year = 0, number = 1] = month.split("-").map(Number);
+  const at = new Date(Date.UTC(year, number - 2, 1));
+  return at.toISOString().slice(0, 7);
+};
+
+/**
+ * Every day of `month` up to `until` (the day the view is counted to), in
+ * order: a day nothing was used on is still a day on the axis.
+ */
+const daysOf = (month: string, until: string): string[] => {
+  const [year = 0, number = 1] = month.split("-").map(Number);
+  const last = new Date(Date.UTC(year, number, 0)).getUTCDate();
+  return Array.from(
+    { length: last },
+    (_, index) => `${month}-${String(index + 1).padStart(2, "0")}`
+  ).filter((day) => day <= until);
+};
+
 /**
  * What was spent over time, as bars split by model or by use: month by
- * month over everything so far, with the line the contract covers; day by
- * day inside one month, or while there is only one. Each point is named
- * as people read it ("Oct 2026", "2 Nov"), so the tooltip and the table a
- * screen reader reads say it whole.
+ * month over everything so far, with the line the contract covers; else
+ * every day of one month, up to the day the view is counted to, a day
+ * nothing was used on standing at nothing. Each point is named as people
+ * read it ("Oct 2026", "2 Nov"), so the tooltip and the table a screen
+ * reader reads say it whole.
  */
 const OverTime = ({
   month,
@@ -371,7 +389,8 @@ const OverTime = ({
   covered,
   period,
 }: {
-  month: string | null;
+  /** The month shown day by day, when it is not month by month. */
+  month: string;
   /** Month by month: every month together, while there is more than one. */
   monthly: boolean;
   split: Split;
@@ -381,6 +400,7 @@ const OverTime = ({
   const { view } = useOrganization();
   const { usage } = view;
   const series = seriesOf(split, period);
+  const byDay = new Map(usage.days.map((each) => [each.day, each]));
   // One row a bar: when it is, and what each part cost then.
   const data: Record<string, string | number>[] = monthly
     ? usage.months.map((each) => ({
@@ -389,14 +409,18 @@ const OverTime = ({
           series.map((one) => [one.key, one.inMonth(each)])
         ),
       }))
-    : usage.days
-        .filter((each) => month === null || each.day.startsWith(month))
-        .map((each) => ({
-          at: formatDay(each.day),
+    : daysOf(month, view.asOf.slice(0, 10)).map((day) => {
+        const each = byDay.get(day);
+        return {
+          at: formatDay(day),
           ...Object.fromEntries(
-            series.map((one) => [one.key, one.onDay(each)])
+            series.map((one) => [
+              one.key,
+              each === undefined ? 0 : one.onDay(each),
+            ])
           ),
-        }));
+        };
+      });
   const spentAt = data.map((row) => ({
     at: String(row.at),
     spend: sumOf(series, (one) => Number(row[one.key] ?? 0)),
@@ -411,7 +435,9 @@ const OverTime = ({
   return (
     <ChartContainer
       aria-label={
-        monthly ? "What it cost, month by month" : "What it cost, day by day"
+        monthly
+          ? "Monthly estimated AI cost"
+          : `Daily estimated AI cost in ${formatMonth(month)}`
       }
       config={Object.fromEntries(
         series.map(({ key, label }) => [key, { label }])
@@ -419,8 +445,8 @@ const OverTime = ({
       data={data}
       summary={
         most === undefined || most.spend === 0
-          ? "Nothing spent."
-          : `The most, ${euro(most.spend)}, ${monthly ? "in" : "on"} ${most.at}.`
+          ? "No recorded spend."
+          : `Highest spend: ${euro(most.spend)} ${monthly ? "in" : "on"} ${most.at}.`
       }
       xKey="at"
       xLabel={monthly ? "Month" : "Day"}
@@ -445,9 +471,9 @@ const takenLine = (use: Use): string => {
   const minutes = use.spoken + use.heard;
   return [
     use.tokensIn + use.tokensOut > 0
-      ? `${shortCount(use.tokensIn)} read, ${shortCount(use.tokensOut)} written`
+      ? `${shortCount(use.tokensIn)} input, ${shortCount(use.tokensOut)} output tokens`
       : "",
-    minutes > 0 ? `${whole(minutes)} min by voice` : "",
+    minutes > 0 ? `${whole(minutes)} voice min` : "",
   ]
     .filter((line) => line !== "")
     .join(" · ");
@@ -485,8 +511,8 @@ const ShareBar = ({
 /**
  * Each use of AI that took something, a row each: what it cost, which
  * models did it and their shares, in the tones the bars split by model
- * draw them, and the tokens and minutes by voice it took. A use on a model
- * without a price cost nothing, and still shows what it took.
+ * draw them, and the tokens and minutes by voice it took. A use only on a
+ * model without a price says so, and still shows what it took.
  */
 const WhichModel = ({ period }: { period: UsePeriod }) => {
   const modelParts = modelPartsOf(period);
@@ -511,6 +537,11 @@ const WhichModel = ({ period }: { period: UsePeriod }) => {
           <Item key={purpose}>
             <ItemContent>
               <ItemTitle>{purposeWords[purpose]}</ItemTitle>
+              {of > 0 && taken(period.matrix[purpose].other) ? (
+                <ItemDescription>
+                  Partial cost. Some models have no price.
+                </ItemDescription>
+              ) : null}
               {line === "" ? null : <ItemDescription>{line}</ItemDescription>}
               {models.length === 0 ? null : (
                 <span {...stylex.props(styles.shares)}>
@@ -541,7 +572,8 @@ const WhichModel = ({ period }: { period: UsePeriod }) => {
             <ItemActions>
               <Text as="span" color={of === 0 ? "muted" : "default"}>
                 <span {...stylex.props(styles.figure)}>
-                  {of > 0 ? euro(of) : "No cost"}
+                  {/* Only a model without a price takes something for nothing. */}
+                  {of > 0 ? euro(of) : "Not priced"}
                 </span>
               </Text>
             </ItemActions>
@@ -553,24 +585,161 @@ const WhichModel = ({ period }: { period: UsePeriod }) => {
 };
 
 /**
- * What the month's spend is against what the contract covers, under its
- * figure: nothing to measure it against while the contract isn't known,
- * or isn't signed.
+ * Each model that took anything in `period`, a row each, the costliest
+ * first: what it read and wrote, its minutes by voice, and what that cost;
+ * a model without a price says so rather than costing nothing.
  */
-const coveredLineOf = (
+const ByModel = ({ period }: { period: UsePeriod }) => {
+  const models = MODELS.filter((model) => taken(period.models[model])).toSorted(
+    (one, other) => period.models[other].spend - period.models[one].spend
+  );
+  const total = period.total.spend;
+  return (
+    <>
+      <ItemGroup
+        style={styles.modelCards}
+        aria-label="Model usage and cost"
+        separated
+      >
+        {models.map((model) => {
+          const use = period.models[model];
+          const price =
+            use.spend > 0 && total > 0
+              ? `${euro(use.spend)} · ${formatPercent(use.spend / total)} of estimated cost`
+              : "Not priced";
+          return (
+            <Item key={model}>
+              <ItemContent>
+                <ItemTitle>{modelWords[model]}</ItemTitle>
+                <ItemDescription>
+                  {[takenLine(use), price].filter(Boolean).join(" · ")}
+                </ItemDescription>
+              </ItemContent>
+            </Item>
+          );
+        })}
+      </ItemGroup>
+      <Table
+        style={styles.modelTable}
+        aria-label="AI usage and estimated cost by model"
+      >
+        <TableHeader>
+          <TableRow>
+            <TableHead>Model</TableHead>
+            <TableHead align="end">Input tokens</TableHead>
+            <TableHead align="end">Output tokens</TableHead>
+            <TableHead align="end">Voice min</TableHead>
+            <TableHead align="end">Est. cost (EUR)</TableHead>
+            <TableHead align="end">Share</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {models.map((model) => {
+            const use = period.models[model];
+            const minutes = use.spoken + use.heard;
+            const tokens = use.tokensIn + use.tokensOut > 0;
+            return (
+              <TableRow key={model}>
+                <TableCell rowHeader>{modelWords[model]}</TableCell>
+                <TableCell align="end">
+                  {tokens ? shortCount(use.tokensIn) : "None"}
+                </TableCell>
+                <TableCell align="end">
+                  {tokens ? shortCount(use.tokensOut) : "None"}
+                </TableCell>
+                <TableCell align="end">
+                  {minutes > 0 ? whole(minutes) : "None"}
+                </TableCell>
+                <TableCell align="end">
+                  {use.spend > 0 ? euro(use.spend) : "Not priced"}
+                </TableCell>
+                <TableCell align="end">
+                  {use.spend > 0 && total > 0
+                    ? formatPercent(use.spend / total)
+                    : "None"}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </>
+  );
+};
+
+/**
+ * The month's spend against the month before, under its figure: none to
+ * compare with before the first month anything was used.
+ */
+const changeLineOf = (
   spend: number,
-  covered: number | null,
-  unknown: boolean
-): string => {
-  if (unknown) {
-    return "the contract isn’t known yet";
+  before: { month: string; spend: number } | null
+): string | undefined => {
+  if (before === null) {
+    return "First month with usage";
   }
-  if (covered === null) {
-    return "no signed contract yet";
+  const then = formatMonth(before.month);
+  if (euro(spend) === euro(before.spend)) {
+    return `Same as ${then}`;
   }
-  return spend > covered
-    ? `${euros(spend - covered)} above the ${euros(covered)} covered`
-    : `of ${euros(covered)} the contract covers`;
+  if (before.spend === 0) {
+    return `None in ${then}`;
+  }
+  return `${spend > before.spend ? "Up" : "Down"} from ${euro(before.spend)} in ${then}`;
+};
+
+/**
+ * The month's spend against what the contract covers, as a figure: what
+ * share of it the month took, or why there is nothing to measure it
+ * against (the contract isn't known, isn't signed, or covers no AI).
+ */
+const ContractFigure = ({
+  spend,
+  month,
+  partial,
+}: {
+  spend: number;
+  month: string;
+  partial: boolean;
+}) => {
+  const { view } = useOrganization();
+  const { contract } = view;
+  if (view.unknown.contract) {
+    return (
+      <MissingFigure
+        label="Contract allowance"
+        missing="Not known"
+        why="Contract not recorded in workspace yet"
+      />
+    );
+  }
+  if (contract.status !== "signed") {
+    return (
+      <MissingFigure
+        label="Contract allowance"
+        missing="Not signed"
+        why="No signed monthly allowance to compare against"
+      />
+    );
+  }
+  if (contract.aiIncluded <= 0) {
+    return (
+      <MissingFigure
+        label="Contract allowance"
+        missing="No AI included"
+        why="Signed contract includes no monthly AI allowance"
+      />
+    );
+  }
+  const summary = allowanceUse(spend, contract.aiIncluded, partial);
+  return (
+    <Stat
+      label="Contract allowance"
+      value={summary.value}
+      variant={summary.over ? "warning" : "default"}
+      change={`${summary.detail} in ${formatMonth(month)}`}
+    />
+  );
 };
 
 /** Nothing used yet: what starts it, and the way to it. */
@@ -580,16 +749,16 @@ const NothingUsed = () => {
     <Empty>
       <EmptyHeader>
         <EmptyMedia icon={sectionWords.usage.icon} />
-        <EmptyTitle level={2}>Nothing used yet</EmptyTitle>
+        <EmptyTitle level={2}>No AI usage yet</EmptyTitle>
         <EmptyDescription>
-          It starts when Stephen reads the first conversation, and grows with
-          every interview.
+          Usage starts once Stephen reviews the first conversation and grows
+          with each interview.
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <Button asChild variant="outline">
           <Link params={{ clientId: admin.client.id }} to={sectionTo.steps}>
-            To the first conversation
+            Open Steps
           </Link>
         </Button>
       </EmptyContent>
@@ -597,104 +766,200 @@ const NothingUsed = () => {
   );
 };
 
-/** What it took, what that cost and what did it, once anything is used. */
+/** What a month took against the month before, with that month's spend; none before the first month with use. */
+const beforeOf = (
+  usage: Usage,
+  month: string
+): { month: string; spend: number } | null => {
+  const first = usage.months[0]?.month;
+  const previous = monthBefore(month);
+  return first === undefined || previous < first
+    ? null
+    : {
+        month: previous,
+        spend:
+          usage.months.find((each) => each.month === previous)?.use.spend ?? 0,
+      };
+};
+
+/** What the contract covers of AI a month: none while it isn't known, isn't signed, or covers none. */
+const coveredOf = ({ unknown, contract }: AdminView): number | null =>
+  !unknown.contract && contract.status === "signed" && contract.aiIncluded > 0
+    ? contract.aiIncluded
+    : null;
+
+/** The spend in short: a month against the one before and the contract, and everything so far. */
+const Spend = ({
+  month,
+  choice,
+}: {
+  /** The month picked; none for everything so far. */
+  month: string | null;
+  choice: ReactNode;
+}) => {
+  const { view } = useOrganization();
+  const { usage } = view;
+  const covered = coveredOf(view);
+  // The month the figures are about: the one picked, or the one the view
+  // is counted to, which `thisMonth` is, used in or not.
+  const shown = month ?? view.asOf.slice(0, 7);
+  const selected = usageIn(usage, shown);
+  const inMonth = selected.total;
+  const partial = taken(selected.models.other);
+  const partialTotal = taken(usage.models.other);
+  const priorPartial = taken(usageIn(usage, monthBefore(shown)).models.other);
+  const first = usage.months[0]?.month;
+  const since = first === undefined ? undefined : `Since ${formatMonth(first)}`;
+  const comparison = priorPartial
+    ? "Previous estimate incomplete"
+    : changeLineOf(inMonth.spend, beforeOf(usage, shown));
+  const basis = partialTotal
+    ? "Costs exclude unpriced models. Token counts include them."
+    : "Estimates use sample prices.";
+  return (
+    <Part aria-labelledby="spend">
+      <SectionHeader
+        actions={choice}
+        description={
+          usage.counted
+            ? `${basis} Earlier usage is inferred from activity.`
+            : "Sample prices estimate costs for interviews, participants and workflow runs. These cover different activities from the USD budget."
+        }
+        id="spend"
+        title="Estimated usage cost (EUR)"
+        variant="group"
+      />
+      <StatGroup aria-label="Estimated AI cost summary" columns={3}>
+        <Stat
+          change={partial ? "Excludes unpriced usage" : comparison}
+          label={formatMonth(shown)}
+          value={
+            partial && inMonth.spend === 0 ? "Not priced" : euro(inMonth.spend)
+          }
+          variant={
+            covered !== null && inMonth.spend > covered ? "warning" : "default"
+          }
+        />
+        <ContractFigure month={shown} partial={partial} spend={inMonth.spend} />
+        <Stat
+          change={partialTotal ? "Excludes unpriced usage" : since}
+          label="Total to date"
+          value={
+            partialTotal && usage.total.spend === 0
+              ? "Not priced"
+              : euro(usage.total.spend)
+          }
+        />
+      </StatGroup>
+    </Part>
+  );
+};
+
+/** What `period` took: its tokens and minutes by voice, each use with its models, and each model. */
+const Took = ({ period, scope }: { period: UsePeriod; scope: string }) => {
+  const minutes = period.total.spoken + period.total.heard;
+  return (
+    <Part aria-labelledby="which-model">
+      <SectionHeader
+        description={`Tokens, voice minutes, and estimated cost by activity and model ${scope}.${taken(period.models.other) ? " Cost shares exclude unpriced usage." : ""}`}
+        id="which-model"
+        size="sm"
+        title="Usage breakdown"
+        variant="group"
+      />
+      {taken(period.total) ? (
+        <div {...stylex.props(styles.took)}>
+          <StatGroup aria-label={`Usage summary ${scope}`} columns={2}>
+            <Stat
+              change={`${shortCount(period.total.tokensIn)} input, ${shortCount(period.total.tokensOut)} output`}
+              label="Tokens"
+              value={shortCount(period.total.tokensIn + period.total.tokensOut)}
+            />
+            <Stat
+              change={`${whole(period.total.spoken)} spoken, ${whole(period.total.heard)} transcribed`}
+              label="Voice minutes"
+              value={minutes === 0 ? "None" : whole(minutes)}
+            />
+          </StatGroup>
+          <WhichModel period={period} />
+          <ByModel period={period} />
+        </div>
+      ) : (
+        <EmptyPart>{`No AI usage recorded ${scope}.`}</EmptyPart>
+      )}
+    </Part>
+  );
+};
+
+/**
+ * What it took, what that cost and what did it, once anything is used:
+ * the spend first (a month against the one before and the contract, and
+ * everything so far), then the spend over time, then what it took by use
+ * and by model. Everything so far, or one month alone.
+ */
 const Used = () => {
   const { view } = useOrganization();
-  const { usage, contract } = view;
+  const { usage } = view;
   const [period, setPeriod] = useState(allMonths);
   const [split, setSplit] = useState<Split>("model");
 
   const month = period === allMonths ? null : period;
   const monthly = month === null && usage.months.length > 1;
   const now = usageIn(usage, month);
-  const covered =
-    contract.status === "signed" && contract.aiIncluded > 0
-      ? contract.aiIncluded
-      : null;
-  // The month the figure on the contract is about: the one picked, or the
-  // one the view is counted to, which `thisMonth` is, used in or not.
-  const shown = month ?? view.asOf.slice(0, 7);
-  const inMonth = month === null ? usage.thisMonth : now.total;
-  const over = covered !== null && inMonth.spend > covered;
-  const first = usage.months[0]?.month;
+  const partial = taken(now.models.other);
+  const covered = partial ? null : coveredOf(view);
+  const allowance =
+    covered !== null && monthly
+      ? `Compared against the ${euros(covered)} monthly contract allowance.`
+      : undefined;
+  // Day by day: the month picked, or the one month there is.
+  const daily = month ?? usage.months[0]?.month ?? view.asOf.slice(0, 7);
 
   return (
     <>
-      <div {...stylex.props(styles.top)}>
-        {/* What these figures are: the admin's estimate in euros, apart from
-            the US dollars its core records for Grasp's own AI features. */}
-        <Text color="muted" style={styles.note}>
-          {usage.counted
-            ? "The admin’s estimate, in euros at its sample prices: what the Worker counted, and what is worked out for the time before it counted."
-            : "The admin’s estimate, in euros at its sample prices, worked out from what happened: every interview, who is in, and each workflow that runs."}
-        </Text>
-        <MonthSelect
-          months={usage.months.map((each) => each.month)}
-          onChange={setPeriod}
-          value={period}
-        />
-      </div>
+      <Spend
+        choice={
+          <MonthChoice
+            months={usage.months.map((each) => each.month)}
+            onChange={setPeriod}
+            value={period}
+          />
+        }
+        month={month}
+      />
 
-      <StatGroup aria-label="AI use in short" columns={4}>
-        <Stat
-          change={coveredLineOf(inMonth.spend, covered, view.unknown.contract)}
-          label={formatMonth(shown)}
-          value={euro(inMonth.spend)}
-          variant={over ? "warning" : "default"}
-        />
-        <Stat
-          change={
-            first === undefined ? undefined : `since ${formatMonth(first)}`
-          }
-          label="In all, so far"
-          value={euro(usage.total.spend)}
-        />
-        <Stat
-          change={`${shortCount(now.total.tokensIn)} read, ${shortCount(now.total.tokensOut)} written`}
-          label="Tokens"
-          value={shortCount(now.total.tokensIn + now.total.tokensOut)}
-        />
-        <Stat
-          change={`${whole(now.total.spoken)} spoken, ${whole(now.total.heard)} heard`}
-          label="Minutes by voice"
-          value={whole(now.total.spoken + now.total.heard)}
-        />
-      </StatGroup>
-
-      <Part aria-labelledby="over-time">
-        <SectionHeader
-          actions={<SplitToggle onChange={setSplit} value={split} />}
-          description={
-            covered !== null && monthly
-              ? `Against the ${euros(covered)} of AI use a month the contract covers`
-              : undefined
-          }
-          id="over-time"
-          size="sm"
-          title="What it cost, over time"
-          variant="group"
-        />
-        <OverTime
-          covered={covered}
-          month={month}
-          monthly={monthly}
-          period={now}
-          split={split}
-        />
-      </Part>
-
-      {taken(now.total) ? (
-        <Part aria-labelledby="which-model">
+      {partial && now.total.spend === 0 ? null : (
+        <Part aria-labelledby="over-time">
           <SectionHeader
-            description="What each use cost, and the models that did it"
-            id="which-model"
+            actions={<SplitToggle onChange={setSplit} value={split} />}
+            description={
+              partial
+                ? "Estimated costs include only models with a price."
+                : allowance
+            }
+            id="over-time"
             size="sm"
-            title="Which model does what"
+            title={
+              monthly
+                ? "Monthly estimated cost"
+                : `Daily estimated cost in ${formatMonth(daily)}`
+            }
             variant="group"
           />
-          <WhichModel period={now} />
+          <OverTime
+            covered={covered}
+            month={daily}
+            monthly={monthly}
+            period={now}
+            split={split}
+          />
         </Part>
-      ) : null}
+      )}
+
+      <Took
+        period={now}
+        scope={month === null ? "to date" : `in ${formatMonth(month)}`}
+      />
     </>
   );
 };

@@ -2,7 +2,10 @@ import type { BrainConnectedSource } from "@grasp-os/shared/brain-sources";
 import type {
   ConnectionAudienceSetting,
   ConnectionToolChoice,
+  ConnectionToolChoices,
+  ConnectorTools,
   ConnectorToolView,
+  ToolListState,
   ListedConnection,
   OfferedCatalog,
   RevocationToDo,
@@ -99,6 +102,19 @@ const microsoft: OfferedCatalog["entries"][number] = {
   offered: true,
 };
 
+/** A built-in serving its vendor's own MCP server: a connector, under its release's ID. */
+const canva: OfferedCatalog["entries"][number] = {
+  source: "connector",
+  id: "canva",
+  name: "Canva",
+  categories: [],
+  toolCount: null,
+  logo: null,
+  group: "Design and media",
+  auth: "managed",
+  offered: true,
+};
+
 /** A connector made from a URL whose server signs people in at its own host. */
 const linear: OfferedCatalog["entries"][number] = {
   source: "connector",
@@ -127,7 +143,13 @@ const toolAsks: {
   refusal: Error | undefined;
   /** Core can't be reached: a change gives up before anything is sent. */
   unreachable: boolean;
+  /** What the lists read hold in place of Linear's tools, when a test sets it. */
+  listed: ConnectorToolView[] | undefined;
+  /** Whether a list holds them: one is read unless a test says otherwise. */
+  lists: ConnectorTools["lists"];
 } = {
+  listed: undefined,
+  lists: "read",
   blocks: [],
   calls: 0,
   reads: 0,
@@ -135,6 +157,35 @@ const toolAsks: {
   blocking: Promise.resolve(),
   refusal: undefined,
   unreachable: false,
+};
+
+/** The lists a page had core load, and what loading one comes to. */
+const listLoads: {
+  /** The connection of each, or the connector for the block view. */
+  asked: string[];
+  /** What loading waits for: nothing unless a test holds it. */
+  held: Promise<unknown>;
+  /**
+   * How it leaves the list: as it was, as a try too soon does, unless a
+   * test says, or as a test says for the nth load of `of`.
+   */
+  leaves:
+    | ToolListState
+    | ((of: string, nth: number) => ToolListState)
+    | undefined;
+} = { asked: [], held: Promise.resolve(), leaves: undefined };
+
+/** Loads the list of `of`, which stood as `was`: how it stands then. */
+const listLoaded = async (
+  of: string,
+  was: ToolListState
+): Promise<ToolListState> => {
+  listLoads.asked.push(of);
+  await listLoads.held;
+  const { leaves } = listLoads;
+  return typeof leaves === "function"
+    ? leaves(of, listLoads.asked.filter((each) => each === of).length)
+    : (leaves ?? was);
 };
 
 const blockedNow = (tool: string, before: boolean): boolean =>
@@ -183,7 +234,16 @@ const choiceAsks: {
   saving: Promise<unknown>;
   /** What a read of the choices waits for on its way back: nothing unless a test holds it. */
   held: Promise<unknown>;
+  /** How the connection's list stands: read unless a test says not. */
+  list: ToolListState;
+  /** How many tools its list holds that Grasp never runs. */
+  never: number;
+  /** Its list holds none Grasp runs, so none is shown. */
+  none: boolean;
 } = {
+  list: "read",
+  never: 0,
+  none: false,
   sets: [],
   allows: [],
   reads: [],
@@ -434,10 +494,19 @@ const coreOf = (
               ]
         ),
       audiences: async () => await Promise.resolve(choiceAsks.audiences),
-      connectorTools: async (): Promise<ConnectorToolView[]> => {
+      connectorTools: async (
+        connector: string,
+        load?: boolean
+      ): Promise<ConnectorTools> => {
+        if (load === true && toolAsks.lists !== "unconnected") {
+          toolAsks.lists = await listLoaded(connector, toolAsks.lists);
+        }
         toolAsks.reads += 1;
         await toolAsks.held;
-        return linearTools();
+        return {
+          lists: toolAsks.lists,
+          tools: toolAsks.listed ?? linearTools(),
+        };
       },
       blockConnectorTools: async (request: {
         connector: string;
@@ -456,13 +525,21 @@ const coreOf = (
         );
       },
       connectionToolChoices: async (
-        connectionId: string
-      ): Promise<ConnectionToolChoice[]> => {
-        choiceAsks.reads.push(connectionId);
+        connectionId: string,
+        load?: boolean
+      ): Promise<ConnectionToolChoices> => {
+        if (load === true) {
+          choiceAsks.list = await listLoaded(connectionId, choiceAsks.list);
+        } else {
+          choiceAsks.reads.push(connectionId);
+        }
         // What core holds when asked; held on its way back.
-        const tools = chosenTools(choiceAsks.apart.get(connectionId));
+        const tools =
+          choiceAsks.list === "read" && !choiceAsks.none
+            ? chosenTools(choiceAsks.apart.get(connectionId))
+            : [];
         await choiceAsks.held;
-        return tools;
+        return { list: choiceAsks.list, never: choiceAsks.never, tools };
       },
       setToolChoices: async (request: {
         connectionId: string;
@@ -643,6 +720,12 @@ const rows = (): string[] =>
     (each) => each.textContent
   );
 
+/** Under how many shared connections the page says opening it gives its one read. */
+const readsGiven = (): number =>
+  document.body.textContent.split(
+    "Everyone you open it to can use its 1 tool that only reads."
+  ).length - 1;
+
 const notice =
   "A connection that works has taken its place, so this one can be disconnected now.";
 
@@ -670,6 +753,14 @@ const unmounted = (): void => {
   toolAsks.blocking = Promise.resolve();
   toolAsks.refusal = undefined;
   toolAsks.unreachable = false;
+  toolAsks.listed = undefined;
+  toolAsks.lists = "read";
+  choiceAsks.list = "read";
+  listLoads.asked = [];
+  listLoads.held = Promise.resolve();
+  listLoads.leaves = undefined;
+  choiceAsks.never = 0;
+  choiceAsks.none = false;
   choiceAsks.sets = [];
   choiceAsks.allows = [];
   choiceAsks.reads = [];
@@ -711,11 +802,17 @@ const cardHead = (): string | undefined => {
   return `${head.querySelector("h3")?.textContent ?? ""}${head.children[1]?.textContent ?? ""}`;
 };
 
+/** The facts under a connector's name, each term with what it says. */
+const factsShown = (): Record<string, string | undefined> =>
+  Object.fromEntries(
+    [...document.querySelectorAll("dl dt")].map((term) => [
+      term.textContent,
+      term.nextElementSibling?.textContent,
+    ])
+  );
+
 /** What a connector's page says among its facts of how Grasp may use it. */
-const permissionsFact = (): string | undefined =>
-  [...document.querySelectorAll("dl dt")].find(
-    (term) => term.textContent === "Permissions"
-  )?.nextElementSibling?.textContent;
+const permissionsFact = (): string | undefined => factsShown().Permissions;
 
 /** The quiet line under the section's title: how its tools stand, where it has one. */
 const cardLine = (): string | undefined =>
@@ -772,6 +869,42 @@ const pick = async (label: string, choice: string): Promise<void> => {
       wordsOf(each).startsWith(choice)
     )
   );
+};
+
+/** Why Grasp leaves a tool out, as the card says it after the count. */
+const why =
+  "Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, or deals with payments.";
+
+/** What the card says of Ada's own connection, with its list as connect answers it. */
+const notesWith = async (
+  listed: Pick<typeof choiceAsks, "list" | "never" | "none">
+): Promise<string[]> => {
+  Object.assign(choiceAsks, listed);
+  await shown(
+    `/connectors/connector:${linear.id}?tab=settings`,
+    [ownLinear],
+    person({ role: "user" })
+  );
+  const said = notes();
+  unmounted();
+  return said;
+};
+
+/** What the block view says, as connect answers its lists. */
+const blockNotesWith = async (
+  lists: ConnectorTools["lists"],
+  listed: ConnectorToolView[],
+  connections: ListedConnection[]
+): Promise<string[]> => {
+  toolAsks.lists = lists;
+  toolAsks.listed = listed;
+  await shown(`/connectors/connector:${linear.id}?tab=settings`, connections);
+  if (connections.length > 0) {
+    await pick("Connection shown", "Block tools");
+  }
+  const said = notes();
+  unmounted();
+  return said;
 };
 
 /** The section's services, each as a reader hears it: its name, its state and its mode. */
@@ -842,6 +975,29 @@ const sharedLinear = linearConnection({
   accountName: "acme",
 });
 
+/** Linear's Settings as an admin opens them, on its shared connection or on the block view. */
+const unreadShown = async (
+  through: "the card" | "the block view"
+): Promise<void> => {
+  await shown(`/connectors/connector:${linear.id}?tab=settings`, [
+    sharedLinear,
+  ]);
+  if (through === "the block view") {
+    await pick("Connection shown", "Block tools");
+  }
+};
+
+/** What the overview says of how Grasp may use the app, with its only connection's list as connect answers it. */
+const factWith = async (
+  listed: Pick<typeof choiceAsks, "list" | "never" | "none">
+): Promise<string | undefined> => {
+  Object.assign(choiceAsks, listed);
+  await shown(`/connectors/connector:${linear.id}`, [sharedLinear]);
+  const fact = permissionsFact();
+  unmounted();
+  return fact;
+};
+
 /** What Grasp may do with Linear's Issues, as its menu says it. */
 const issues = () => standing("What Grasp may do: Issues");
 
@@ -874,6 +1030,22 @@ const appsIn = (label: string): string[] =>
   [...document.querySelectorAll(`ul[aria-label="${label}"] li a`)].map(
     (each) => each.textContent.split(",")[0] ?? ""
   );
+
+/** Whether the run of connectors named `label` holds each app of `names`. */
+const holds = (label: string, names: readonly string[]): boolean[] =>
+  // Each row's words begin with its mark's letter, then its name.
+  names.map((name) => appsIn(label).some((each) => each.includes(name)));
+
+/** The line under Linear's name and its Access fact, with `connections` listed, then gone. */
+const linearSeen = async (connections: ListedConnection[]) => {
+  await shown(`/connectors/connector:${linear.id}`, connections);
+  const said = {
+    head: document.querySelector("header p")?.textContent,
+    access: factsShown().Access,
+  };
+  unmounted();
+  return said;
+};
 
 /** What the page shows of itself, as a reader goes through it. */
 const view = () => ({
@@ -920,6 +1092,14 @@ const adminConnectsSaid = async (
   unmounted();
   return said;
 };
+
+/** What the page says where it shows no app: its title, its line and its button. */
+const empty = (): string[] =>
+  [
+    ...document.querySelectorAll(
+      '[data-slot="empty-title"], [data-slot="empty-description"], [data-slot="empty"] button'
+    ),
+  ].map((each) => wordsOf(each));
 
 describe("the Connectors pages, back from a sign-in", () => {
   afterEach(unmounted);
@@ -1045,6 +1225,49 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
+  it("says on Connected that nothing is connected yet and leads to every app, apart from a search that finds nothing, which asks an admin only of a member", async () => {
+    await shown("/connectors?show=connected", [], person(), kindsCatalog);
+    const nothingYet = empty();
+    await press(button("See all connectors"));
+    const all = document
+      .querySelector('[role="tab"][aria-selected="true"]')
+      ?.textContent.trim();
+    unmounted();
+    await shown(
+      "/connectors?show=connected&q=nowhere",
+      [],
+      person(),
+      kindsCatalog
+    );
+    const admin = empty();
+    unmounted();
+    await shown(
+      "/connectors?show=connected&q=nowhere",
+      [],
+      person({ role: "user" }),
+      kindsCatalog
+    );
+
+    expect({ nothingYet, all, admin, member: empty() }).toStrictEqual({
+      nothingYet: [
+        "Nothing connected yet",
+        "Apps connected for you or your company show here.",
+        "See all connectors",
+      ],
+      all: "All",
+      admin: [
+        "No apps match your search",
+        "Ask for the app you need, and Grasp checks what it takes to connect it.",
+        "Request app",
+      ],
+      member: [
+        "No apps match your search",
+        "Ask for the app you need, and an admin can add it.",
+        "Request app",
+      ],
+    });
+  });
+
   it("stands kinds of one app together under one title, and gives an admin one Add menu where anyone else asks for an app", async () => {
     await shown("/connectors", [], person(), kindsCatalog);
     const kinds = {
@@ -1071,6 +1294,45 @@ describe("the Connectors pages, back from a sign-in", () => {
       kinds: { sections: ["Chat", "More connectors"], chat: 2, more: 2 },
       admin: { asks: false, menu: ["Add custom MCP", "Request an app"] },
       member: { asks: true, adds: false },
+    });
+  });
+
+  it("opens a kind whole, what of it is connected first, and heads what a search finds as its results", async () => {
+    const slack: ListedConnection = {
+      ...made,
+      id: "c-slack",
+      provider: "slack",
+      name: "slack",
+    };
+    await shown("/connectors?group=Chat", [slack], person(), kindsCatalog);
+    const kind = {
+      sections: sections(),
+      connected: holds("Connected", ["Slack", "Teams"]),
+      rest: holds("Chat", ["Slack", "Teams"]),
+    };
+    unmounted();
+    // The pills are the overview's: a kind's page shows the kind whole.
+    await shown(
+      "/connectors?group=Chat&show=connected",
+      [],
+      person(),
+      kindsCatalog
+    );
+    const pillsLeft = {
+      sections: sections(),
+      nothing: document.body.textContent.includes("No apps match your search"),
+    };
+    unmounted();
+    await shown("/connectors?q=pipe", [], person(), kindsCatalog);
+
+    expect({ kind, pillsLeft, searched: sections() }).toStrictEqual({
+      kind: {
+        sections: ["Connected", "Chat"],
+        connected: [true, false],
+        rest: [false, true],
+      },
+      pillsLeft: { sections: ["Chat"], nothing: false },
+      searched: ["Search results"],
     });
   });
 
@@ -1356,6 +1618,50 @@ describe("the Connectors pages, back from a sign-in", () => {
       notice: false,
       disconnectIt: undefined,
       signInAgain: true,
+    });
+  });
+
+  it("says a new shared connection's reads are allowed, in the toast it ends on and under who may use it, and stands it at Read only", async () => {
+    // What connecting allowed: the one read it could.
+    choiceAsks.choices.set("list_issues", "read");
+    const fresh = mailbox("sales@example.com", "active");
+    await shown(
+      `/connectors/native:microsoft?connection=${fresh.id}&tab=settings`,
+      [fresh]
+    );
+    const postures = [
+      ...document.querySelectorAll<HTMLInputElement>(
+        '[data-slot="postures"] input[type="radio"]'
+      ),
+    ].flatMap((each) =>
+      each.checked
+        ? [
+            each
+              .closest("label")
+              ?.querySelector("span span:nth-child(2)")
+              ?.textContent.trim(),
+          ]
+        : []
+    );
+
+    expect({
+      toast:
+        /Microsoft 365 is connected.*Its tools that only read are allowed; choose who may use it\./u.test(
+          document.querySelector('[data-slot="toast"]:not([inert])')
+            ?.textContent ?? ""
+        ),
+      audience: document.body.textContent.includes(
+        "Everyone you open it to can use its 1 tool that only reads."
+      ),
+      nothingYet: notes().some((each) =>
+        each.startsWith("Nothing here can be used in chats yet")
+      ),
+      postures,
+    }).toStrictEqual({
+      toast: true,
+      audience: true,
+      nothingYet: false,
+      postures: ["Read only"],
     });
   });
 
@@ -1861,12 +2167,40 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
+  it("says under each shared connection how many reads opening it gives, as they stand once one is turned off on it or blocked over all of them", async () => {
+    choiceAsks.only = ["create_issue", "list_issues"];
+    choiceAsks.apart.set("c-shared", new Map([["list_issues", "read"]]));
+    choiceAsks.apart.set("c-second", new Map([["list_issues", "read"]]));
+    await shown(`/connectors/connector:${linear.id}?tab=settings`, [
+      sharedLinear,
+      { ...sharedLinear, id: "c-second", accountName: "second@example.com" },
+    ]);
+    const before = readsGiven();
+    await pick("Connection shown", "Block tools");
+    await press(control("Allow List issues"));
+    const blocked = readsGiven();
+    await press(control("Allow List issues"));
+    const unblocked = readsGiven();
+    // Core holds it off on one of them now, as a press there leaves it.
+    choiceAsks.apart.set("c-second", new Map());
+    await pick("Connection shown", "second@example.com");
+    await press(control("Allow Create issue"));
+
+    expect({ before, blocked, unblocked, off: readsGiven() }).toStrictEqual({
+      before: 2,
+      blocked: 0,
+      unblocked: 2,
+      off: 1,
+    });
+  });
+
   it("tells an admin a shared connection open to nobody can't be used in chats, once something is allowed, and not once it's open to a team", async () => {
     choiceAsks.choices.set("list_issues", "read");
     await shown(`/connectors/connector:${linear.id}?tab=settings`, [
       sharedLinear,
     ]);
     const nobody = notes();
+    const nobodyRow = rows();
     unmounted();
     choiceAsks.choices.set("list_issues", "read");
     choiceAsks.audiences = [
@@ -1887,7 +2221,338 @@ describe("the Connectors pages, back from a sign-in", () => {
         "No one can use this connection in chats yet: it's open to nobody. Choose who may use it below, under Who may use this connection."
       ),
       team: notes().some((each) => each.startsWith("No one can use")),
-    }).toStrictEqual({ nobody: true, team: false });
+      // Its row says whose it is, never who may use it.
+      rows: [nobodyRow, rows()],
+    }).toStrictEqual({
+      nobody: true,
+      team: false,
+      rows: [
+        ["acmeYou, Oct 1, 2026 · For the companyDisconnect"],
+        ["acmeYou, Oct 1, 2026 · For the companyDisconnect"],
+      ],
+    });
+  });
+
+  it("tells a list still to be read apart from one read with nothing Grasp runs, saying how many it never runs and why, or that it offers none", async () => {
+    // Below the count, what to allow first: only its first note is the list's.
+    const some = await notesWith({ list: "read", never: 2, none: false });
+
+    expect({
+      unread: await notesWith({ list: "unread", never: 3, none: true }),
+      empty: await notesWith({ list: "read", never: 0, none: true }),
+      one: await notesWith({ list: "read", never: 1, none: true }),
+      none: await notesWith({ list: "read", never: 8, none: true }),
+      some: some[0],
+    }).toStrictEqual({
+      unread: ["Its tools show here once Grasp has loaded them."],
+      empty: ["Linear offers no tools."],
+      one: [`Grasp doesn't use the one tool Linear offers. ${why}`],
+      none: [`Grasp uses none of the 8 tools Linear offers. ${why}`],
+      some: `Linear offers 2 more tools that Grasp doesn't use. ${why}`,
+    });
+  });
+
+  it("tells an admin in the block view whether nobody connected it, its lists aren't read yet, it offers no tools or Grasp runs none of them, of the tools it still offers", async () => {
+    const neverTools = ["delete_invoice", "send_payment"].map((name) => ({
+      name,
+      description: null,
+      class: "never" as const,
+      blocked: false,
+    }));
+    // A name an admin blocked that its server no longer offers.
+    const gone = {
+      name: "archive_invoice",
+      description: null,
+      class: null,
+      blocked: true,
+    };
+
+    expect({
+      unconnected: await blockNotesWith("unconnected", [], []),
+      unread: await blockNotesWith("unread", [], [sharedLinear]),
+      empty: await blockNotesWith("read", [], [sharedLinear]),
+      emptyButGone: await blockNotesWith("read", [gone], [sharedLinear]),
+      never: await blockNotesWith("read", neverTools, [sharedLinear]),
+      neverAndGone: await blockNotesWith(
+        "read",
+        [...neverTools, gone],
+        [sharedLinear]
+      ),
+    }).toStrictEqual({
+      unconnected: ["Its tools show here once someone connects it."],
+      unread: ["Its tools show here once Grasp has loaded them."],
+      empty: ["Linear offers no tools."],
+      emptyButGone: ["Linear offers no tools."],
+      never: [`Grasp uses none of the 2 tools Linear offers. ${why}`],
+      neverAndGone: [`Grasp uses none of the 2 tools Linear offers. ${why}`],
+    });
+  });
+
+  it.each(["the card", "the block view"] as const)(
+    "shows a list's tools in %s once Grasp has loaded them, without the page being opened again",
+    async (through) => {
+      const release = Promise.withResolvers<boolean>();
+      choiceAsks.list = "unread";
+      toolAsks.lists = "unread";
+      toolAsks.listed = [];
+      listLoads.held = release.promise;
+      listLoads.leaves = "read";
+      await unreadShown(through);
+      const waiting = { notes: notes(), lines: toolLines() };
+      toolAsks.listed = undefined;
+      await act(async () => {
+        release.resolve(true);
+        await release.promise;
+      });
+      await settled();
+
+      expect({
+        waiting,
+        loaded: {
+          waits: notes().some((each) => each.startsWith("Its tools show")),
+          some: toolLines().length > 0,
+        },
+      }).toStrictEqual({
+        waiting: {
+          notes: ["Its tools show here once Grasp has loaded them."],
+          lines: [],
+        },
+        loaded: { waits: false, some: true },
+      });
+    }
+  );
+
+  it.each(["the card", "the block view"] as const)(
+    "says in %s that Grasp couldn't load a list and what to do, tries again when asked, says when that changed nothing, and shows the tools once it worked",
+    async (through) => {
+      choiceAsks.list = "unread";
+      toolAsks.lists = "unread";
+      toolAsks.listed = [];
+      listLoads.leaves = "failed";
+      await unreadShown(through);
+      const failed = { notes: notes(), toast: toastTitle() };
+      const loadsBefore = listLoads.asked.length;
+      await press(button("Try again"));
+      const again = {
+        notes: notes(),
+        toast: toastTitle(),
+        tries: listLoads.asked.length - loadsBefore,
+      };
+      listLoads.leaves = "read";
+      toolAsks.listed = undefined;
+      await press(button("Try again"));
+
+      const said = [
+        "Grasp hasn't been able to load the tools from Linear yet. Check that Linear is working, then try again.Try again",
+      ];
+      expect({
+        failed,
+        again,
+        worked: {
+          says: notes().some((each) => each.startsWith("Grasp hasn't")),
+          some: toolLines().length > 0,
+        },
+      }).toStrictEqual({
+        failed: { notes: said, toast: undefined },
+        again: {
+          notes: said,
+          toast:
+            "Grasp still couldn't load the tools from Linear. It asks Linear for them once every few minutes at most, so try again later.",
+          tries: 1,
+        },
+        worked: { says: false, some: true },
+      });
+    }
+  );
+
+  it("waits for a list still loading when the page is left and opened again, rather than say it couldn't be loaded", async () => {
+    const release = Promise.withResolvers<boolean>();
+    choiceAsks.list = "unread";
+    toolAsks.lists = "unread";
+    listLoads.held = release.promise;
+    listLoads.leaves = "read";
+    await unreadShown("the card");
+    await goTo?.("/connectors");
+    // Tried, as connect marks it from the start of its read.
+    choiceAsks.list = "failed";
+    toolAsks.lists = "failed";
+    await goTo?.(`/connectors/connector:${linear.id}?tab=settings`);
+    const back = notes();
+    await act(async () => {
+      release.resolve(true);
+      await release.promise;
+    });
+    await settled();
+
+    expect({
+      back,
+      loads: listLoads.asked,
+      waits: notes().some((each) => each.startsWith("Its tools show")),
+      some: toolLines().length > 0,
+    }).toStrictEqual({
+      back: ["Its tools show here once Grasp has loaded them."],
+      loads: ["c-shared"],
+      waits: false,
+      some: true,
+    });
+  });
+
+  it("loads a list for the block view once by itself, however often it is picked, and keeps the tools that came", async () => {
+    choiceAsks.list = "unread";
+    toolAsks.lists = "unread";
+    listLoads.leaves = "read";
+    await unreadShown("the block view");
+    const lines = toolLines();
+    const loads = listLoads.asked.length;
+    // A load again would come to nothing.
+    listLoads.leaves = "failed";
+    await pick("Connection shown", "Allowed tools");
+    await pick("Connection shown", "Block tools");
+
+    expect({
+      some: lines.length > 0,
+      again: listLoads.asked.length - loads,
+      lines: toolLines(),
+      notes: notes(),
+    }).toStrictEqual({ some: true, again: 0, lines, notes: [] });
+  });
+
+  it("loads a list for the block view once while the connection's own load is on its way, which reads it", async () => {
+    const release = Promise.withResolvers<boolean>();
+    choiceAsks.list = "unread";
+    toolAsks.lists = "unread";
+    listLoads.held = release.promise;
+    listLoads.leaves = "read";
+    await unreadShown("the card");
+    await pick("Connection shown", "Block tools");
+    await act(async () => {
+      release.resolve(true);
+      await release.promise;
+    });
+    await settled();
+
+    expect({
+      loads: listLoads.asked,
+      notes: notes(),
+      some: toolLines().length > 0,
+    }).toStrictEqual({
+      loads: ["c-shared", linear.id],
+      notes: [],
+      some: true,
+    });
+  });
+
+  it("keeps the block view's tools once they came, when the connection's list is read on another try and a load again would fail", async () => {
+    choiceAsks.list = "unread";
+    toolAsks.lists = "unread";
+    // The connection's first load fails and the block view's reads a list;
+    // then the connection's works, and the block view's would fail.
+    listLoads.leaves = (of, nth) =>
+      (of === linear.id) === nth > 1 ? "failed" : "read";
+    await unreadShown("the block view");
+    toolAsks.listed = [];
+    await pick("Connection shown", "Allowed tools");
+    await press(button("Try again"));
+    await pick("Connection shown", "Block tools");
+
+    expect({
+      blockLoads: listLoads.asked.filter((each) => each === linear.id).length,
+      notes: notes(),
+      some: toolLines().length > 0,
+    }).toStrictEqual({ blockLoads: 1, notes: [], some: true });
+  });
+
+  it("says Grasp couldn't load a list when core refuses the load, and reads it as it stands when the page is opened again", async () => {
+    choiceAsks.list = "unread";
+    listLoads.leaves = () => {
+      throw new Error("Grasp can't load this right now.");
+    };
+    await unreadShown("the card");
+    const refused = notes();
+    await goTo?.("/connectors");
+    listLoads.leaves = undefined;
+    choiceAsks.list = "read";
+    await goTo?.(`/connectors/connector:${linear.id}?tab=settings`);
+
+    expect({
+      refused,
+      again: notes().some(
+        (each) =>
+          each.startsWith("Its tools show") || each.startsWith("Grasp hasn't")
+      ),
+      some: toolLines().length > 0,
+    }).toStrictEqual({
+      refused: [
+        "Grasp hasn't been able to load the tools from Linear yet. Check that Linear is working, then try again.Try again",
+      ],
+      again: false,
+      some: true,
+    });
+  });
+
+  it("shows the block view's tools once a connection's list was loaded on another try, though loading it for the view had failed", async () => {
+    choiceAsks.list = "unread";
+    toolAsks.lists = "unread";
+    toolAsks.listed = [];
+    listLoads.leaves = "failed";
+    await unreadShown("the block view");
+    const failed = notes().some((each) => each.startsWith("Grasp hasn't"));
+    await pick("Connection shown", "Allowed tools");
+    listLoads.leaves = "read";
+    toolAsks.listed = undefined;
+    await press(button("Try again"));
+    await pick("Connection shown", "Block tools");
+
+    expect({
+      failed,
+      notes: notes(),
+      some: toolLines().length > 0,
+    }).toStrictEqual({ failed: true, notes: [], some: true });
+  });
+
+  it("says in the overview that there is nothing to allow yet while the only connection's list isn't loaded, or holds nothing Grasp runs, as its Settings do", async () => {
+    expect({
+      unread: await factWith({ list: "unread", never: 0, none: true }),
+      failed: await factWith({ list: "failed", never: 0, none: true }),
+      empty: await factWith({ list: "read", never: 0, none: true }),
+      never: await factWith({ list: "read", never: 3, none: true }),
+      some: await factWith({ list: "read", never: 3, none: false }),
+    }).toStrictEqual({
+      unread: "Tools not loaded yetManage in Settings",
+      failed: "Tools not loaded yetManage in Settings",
+      empty: "No tools Grasp can useManage in Settings",
+      never: "No tools Grasp can useManage in Settings",
+      some: "Off · nothing is allowed yetManage in Settings",
+    });
+  });
+
+  it("tells a member outside a shared connection's audience whose it is, and nothing of who may use it", async () => {
+    choiceAsks.audiences = [
+      {
+        connectionId: "c-shared",
+        audience: { kind: "team", teamId: "t-sales" },
+        erasing: false,
+        changedBy: "u2",
+        changedAt: "2026-11-30T09:00:00.000Z",
+      },
+    ];
+    await shown(
+      `/connectors/connector:${linear.id}?tab=settings`,
+      [{ ...sharedLinear, connectedBy: "u2", connectedByName: "Ben" }],
+      person({ role: "user" })
+    );
+
+    expect({
+      rows: rows(),
+      namesTeam: document.body.textContent.includes("Sales"),
+      asked: coreAsks.sent
+        .map(({ asked }) => asked)
+        .filter((asked) => asked === "connections.audiences"),
+    }).toStrictEqual({
+      rows: ["acmeBen, Oct 1, 2026 · For the company"],
+      namesTeam: false,
+      asked: [],
+    });
   });
 
   it("gives an admin a block view set apart in the card's head, a switch on for each tool it allows and off for each it blocks over every connection, read again from core", async () => {
@@ -2191,7 +2856,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     expect({ overview, settings, back }).toStrictEqual({
       overview: {
         headings: ["HubSpot"],
-        under: "Custom MCP server·Other",
+        under: "Built-in·Other",
         accounts: 0,
         tools: false,
         hero: true,
@@ -2206,7 +2871,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       },
       back: {
         headings: ["HubSpot"],
-        under: "Custom MCP server·Other",
+        under: "Built-in·Other",
         accounts: 0,
         tools: false,
         hero: true,
@@ -2225,7 +2890,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     ).toBeTruthy();
   });
 
-  it("says among a connector's facts how Grasp may use it, who connects it and what the Brain keeps of it, and three questions to ask of it", async () => {
+  it("says among a connector's facts how Grasp may use it, how this person is connected to it and what the Brain keeps of it, and three questions to ask of it", async () => {
     brainKept.sources = [
       {
         connectionId: "c-support@example.com",
@@ -2246,12 +2911,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     await shown("/connectors/native:microsoft", [
       mailbox("support@example.com", "active"),
     ]);
-    const facts = Object.fromEntries(
-      [...document.querySelectorAll("dl dt")].map((term) => [
-        term.textContent,
-        term.nextElementSibling?.textContent,
-      ])
-    );
+    const facts = factsShown();
     const questions = [
       ...document.querySelectorAll(
         '[aria-label="Ask Grasp with Microsoft 365"] li'
@@ -2281,11 +2941,11 @@ describe("the Connectors pages, back from a sign-in", () => {
       member: permissionsFact(),
       questions: questions.map((each) => each.slice(0, 40)),
     }).toStrictEqual({
-      head: "Built-in·Outlook, OneDrive, and SharePoint",
+      head: "Built-in·Other",
       // As the connection's Settings stand: nothing allowed yet.
       facts: {
         Permissions: "Off · nothing is allowed yetManage in Settings",
-        Access: "Personal or company-wide",
+        Access: "Company-wide, connected by an admin",
         "Brain sync": "1,240 records · Apr 2",
       },
       reads: "Reads only, and they run on their ownManage in Settings",
@@ -2295,6 +2955,41 @@ describe("the Connectors pages, back from a sign-in", () => {
         "Microsoft 365Find the latest documents o",
         "Microsoft 365Brief me on my next meeting",
       ],
+    });
+  });
+
+  it("names a connector made from a URL a custom one and a vendor's MCP server Grasp builds in a built-in, and says who a person's connections to it are for", async () => {
+    await shown("/connectors/connector:canva", [], person(), async () => {
+      await Promise.resolve();
+      return { entries: [canva, linear] };
+    });
+    const builtIn = document.querySelector("header p")?.textContent;
+    unmounted();
+    const none = await linearSeen([]);
+    const own = await linearSeen([ownLinear]);
+    const someoneElses = await linearSeen([
+      linearConnection({ ownerUserId: "u2" }),
+    ]);
+    const ownAndShared = await linearSeen([ownLinear, sharedLinear]);
+
+    expect({ builtIn, none, own, someoneElses, ownAndShared }).toStrictEqual({
+      builtIn: "Built-in·Design and media",
+      none: {
+        head: "Custom MCP server·Other",
+        access: "Personal or company-wide",
+      },
+      own: {
+        head: "Custom MCP server·Other",
+        access: "Personal, connected by you",
+      },
+      someoneElses: {
+        head: "Custom MCP server·Other",
+        access: "Personal or company-wide",
+      },
+      ownAndShared: {
+        head: "Custom MCP server·Other",
+        access: "Personal and company-wide",
+      },
     });
   });
 });

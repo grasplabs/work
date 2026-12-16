@@ -25,7 +25,11 @@ import { reachFakeInterview } from "./test-interview.ts";
 const bodySchema = z.looseObject({ text: z.string() });
 
 /** What the page asked the voice to say, in turn, each answered once the test lets it. */
-let asked: { text: string; answer: PromiseWithResolvers<Response> }[] = [];
+let asked: {
+  text: string;
+  inviteId: string | null;
+  answer: PromiseWithResolvers<Response>;
+}[] = [];
 
 class FakeAudioContext {
   state = "suspended";
@@ -66,7 +70,11 @@ describe("a line said in pieces", () => {
           JSON.parse(typeof init?.body === "string" ? init.body : "{}")
         );
         const answer = Promise.withResolvers<Response>();
-        asked.push({ text, answer });
+        asked.push({
+          text,
+          inviteId: new Headers(init?.headers).get("x-interview-id"),
+          answer,
+        });
         return await answer.promise;
       })
     );
@@ -114,6 +122,9 @@ describe("a line said in pieces", () => {
     await settled();
     const thenAsked = asked.map(({ text }) => text);
 
+    for (const { inviteId } of asked) {
+      expect(inviteId).toBeNull();
+    }
     expect({ atOnce, thenAsked }).toStrictEqual({
       atOnce: ["One.", "Two."],
       thenAsked: ["One.", "Two.", "Three."],

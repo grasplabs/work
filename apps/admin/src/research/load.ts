@@ -18,6 +18,8 @@ export interface ResearchSetup {
   interviewers: InterviewerVersion[];
   /** Whether public sign-ups could open: verification, mail, voice and storage. */
   enrollmentConfigured: boolean;
+  /** Which services this environment has for staff invitations: voice, audio storage and mail. */
+  invitationSetup: Extract<LabResult, { type: "research" }>["invitationSetup"];
   /** Every persona revision, archived ones included, newest first per persona. */
   personas: PersonaVersion[];
   settings: ResearchSettings;
@@ -36,7 +38,8 @@ export type Loaded<Data = ResearchData> =
 
 const failure = (result: LabResult): { type: "error"; message: string } => ({
   type: "error",
-  message: result.type === "error" ? result.message : "Couldn’t load Research.",
+  message:
+    result.type === "error" ? result.message : "Couldn’t load Interviews.",
 });
 
 /** How Research is set up, for the Settings page: no interview is read. */
@@ -53,6 +56,7 @@ export const loadSetup = async (): Promise<Loaded<ResearchSetup>> => {
         .map(({ label }) => label),
       interviewers: research.versions,
       enrollmentConfigured: research.enrollmentConfigured,
+      invitationSetup: research.invitationSetup,
       personas: research.personas,
       settings: research.settings,
       benchmarks: research.benchmarks,

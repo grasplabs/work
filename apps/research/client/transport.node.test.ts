@@ -104,6 +104,32 @@ describe("Interview lab transport", () => {
     );
   });
 
+  it("sends a staff invitation's choice once and answers the claim as it stands, or the refusal", async () => {
+    const { chooseInterview, request } = setup();
+    const chosen = { locale: "nl", expiresAt: 1, recordingRequired: true };
+    request.mockResolvedValueOnce(Response.json(chosen));
+    request.mockResolvedValueOnce(
+      Response.json({ code: "interview.invalid" }, { status: 400 })
+    );
+    const choice = { locale: "nl", role: "random" } as const;
+    await expect(chooseInterview(choice)).resolves.toStrictEqual(chosen);
+    await expect(chooseInterview(choice)).rejects.toMatchObject({
+      code: "interview.invalid",
+    });
+    expect(
+      request.mock.calls.map(([path, options]) => [path, options?.body])
+    ).toStrictEqual([
+      [
+        "/api/interview",
+        JSON.stringify({ action: "chooseInterview", input: choice }),
+      ],
+      [
+        "/api/interview",
+        JSON.stringify({ action: "chooseInterview", input: choice }),
+      ],
+    ]);
+  });
+
   it("leaves a damaged fragment out of a session request so the cookie can resume it", async () => {
     const { claim, request } = setup();
     const token = "x".repeat(43);
@@ -166,6 +192,24 @@ describe("Interview lab transport", () => {
       "/api/results",
       { "content-type": "application/json", "x-interview-id": "test" },
       "{}",
+    ]);
+  });
+
+  it("sends both permissions for the new notice and allows training withdrawal", async () => {
+    const { request, participate, withdrawTraining } = setup();
+    await participate(14, true, false);
+    await participate(17, true, true);
+    request.mockResolvedValueOnce(Response.json(null));
+    await expect(withdrawTraining()).resolves.toBeNull();
+    expect(bodiesOf(request)).toStrictEqual([
+      JSON.stringify({ action: "participate", input: 14, record: true }),
+      JSON.stringify({
+        action: "participate",
+        input: 17,
+        record: true,
+        training: true,
+      }),
+      JSON.stringify({ action: "withdrawTraining" }),
     ]);
   });
 

@@ -10,18 +10,24 @@ import {
   blockSuiteToolsSchema,
   clientConnectorIdSchema,
   connectionToolChoicesRequestSchema,
+  mailboxOf,
   setToolChoicesSchema,
   suiteToolsRequestSchema,
+  switchedClassOf,
   toolChoiceSchema,
   toolClassOf,
+  withdrawStartedReadsSchema,
 } from "@grasp-os/shared/connect";
 import type {
   CompanyToolClass,
   ConnectionPerson,
   ConnectionToolChoice,
+  ConnectionToolChoices,
+  ConnectorTools,
   ConnectorToolView,
   ToolChoice,
   ToolClass,
+  ToolListState,
 } from "@grasp-os/shared/connect";
 import type { CodedError } from "@grasp-os/shared/errors";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
@@ -48,7 +54,8 @@ import {
 } from "./db/schema.ts";
 import {
   blockedToolsOf,
-  keptTools,
+  keptListOf,
+  loadList,
   requireConnector,
 } from "./mcp-connectors.ts";
 import type { McpTool } from "./mcp.ts";
@@ -60,11 +67,61 @@ import type { McpTool } from "./mcp.ts";
 // sets it for a shared connection, its owner for a personal one: Never,
 // Read (a tool that only reads) or Write (a change, held for its person).
 //
-// The ways it can fail, which the tests start from: a tool nobody chose
-// runs (the default is refused, and no migration chose any); a Read runs a
-// tool that changes something, because it was chosen when the tool only
-// read, or its server or release says otherwise now; a tool an admin
-// blocked on its connector runs because its connection's owner chose it;
+// What a connection starts with: a new connection to a native suite or
+// app, or a client's connector, whose tools its manifest declares, starts
+// Read only: connecting allows as Read each tool that only reads, but
+// those whose class is off for everyone, in the batch that stores it
+// (`readsAllowedAtFirst`); a connection to a connector, whose list is read
+// only once it is stored, starts with none. Nothing else writes a choice
+// by itself: signing in again, reconnecting, renewing in place and a new
+// key keep the choices as they are, and a tool a later release or list
+// adds, or a class turned on later, starts with none.
+//
+// The ways it can fail, which the tests start from: a tool runs that
+// nobody allowed and connecting didn't start allowed (a tool without a
+// row is refused, and no migration chose any). What connecting starts
+// allowed, case by case:
+//
+// - A server's claim that a tool only reads: none is taken. A suite's or
+//   client connector's tool reads only as its manifest declares it, by
+//   the class rules (`toolClassOf`), which the build checks against its
+//   routes (a read-only tool whose path changes or delivers is refused),
+//   and connect's egress holds each call to the routes it declares; a
+//   connector's tools, which its server lists, start with nothing.
+// - A tool that changes later (a release, a new version): its Read is
+//   checked against the tool as declared now at every call (`asChosen`),
+//   and core checks its live class before it signs the call.
+// - A prompt in content a read brings back: a change it asks for is
+//   still held for its person, as every Write is. Content others wrote
+//   (mail, shared files) now reaches the model without a press: accepted,
+//   as the reason to connect.
+// - Other people's content: the class switches still gate it. A read of
+//   the company's things or of others' conversations (`read-company`,
+//   `read-others`) starts allowed only while its class is on for anyone,
+//   and core refuses it while it is off. Only a release's mail tool whose
+//   resource is its mailbox counts as in its person's own mailbox
+//   (`switchedClassOf`), never a client's connector's (`readsOfClasses`).
+// - A class switched while connecting: core sends the classes on before
+//   connect makes its outside calls, and reads the settings again once
+//   connect stored the connection; the Reads of a class changed in
+//   between are taken back (`withdrawStartedReads`, as the system, with
+//   its own counted event), so a class off as the Reads were written
+//   allows nothing once it is on again. Should taking them back fail,
+//   the person is told connecting failed, and the Reads stay: accepted,
+//   as the window is a few outside calls long.
+// - A shared connection: its audience starts at nobody (core), so the
+//   admin's choice of who may use it is what opens its reads.
+// - A block landing as connecting writes: the write's guard
+//   (`unblocked`) is in the same statement, so the block stands. A flow
+//   that no longer stands, or an owner whose erasure began, stores no
+//   connection, choice or event: they are one batch with its row.
+// - Workflows and Apps: unaffected, their calls go by their grants.
+// - Connections made before: untouched, nothing is written for them.
+//
+// And: a Read runs a tool that changes something, because it was chosen
+// when the tool only read, or its server or release says otherwise now;
+// a tool an admin blocked on its connector runs because its connection's
+// owner chose it;
 // someone other than the admin of a shared connection, or the owner of a
 // personal one, sets a choice; a choice outlives its tool, kept for a tool
 // its server lists again by that name, which may be another tool: every
@@ -332,6 +389,17 @@ export const asChosen = (
 };
 
 /**
+ * A connection's tools to choose for, without their choices, and how many
+ * more it offers that Grasp never runs, left out of them.
+ */
+interface Choosable {
+  /** How its list stands: a suite's comes with the release. */
+  list: ToolListState;
+  tools: Omit<ConnectionToolChoice, "choice">[];
+  never: number;
+}
+
+/**
  * Each tool a native `connection` offers to choose for, without its
  * choice, as its connector's `manifest` declares it, and whether an admin
  * blocked it on the suite: refused when there is no manifest, or it is
@@ -341,44 +409,44 @@ const nativeTools = async (
   env: Env,
   connection: Connection,
   manifest: ConnectorManifest | undefined
-): Promise<Omit<ConnectionToolChoice, "choice">[]> => {
+): Promise<Choosable> => {
   if (manifest?.provider !== connection.provider) {
     throw connectErrors.create("connect.server_unavailable");
   }
   const blocked = await suiteBlockedOf(env.DB, connection.provider);
-  return Object.entries(manifest.actions)
+  const declared = Object.entries(manifest.actions);
+  const tools = declared
     .filter(([name]) => !isNeverTool(name))
-    .map(([name, declared]) => {
-      const toolClass = toolClassOf(declared);
+    .map(([name, action]) => {
+      const toolClass = toolClassOf(action);
       return {
         name,
-        description: declared.description,
+        description: action.description,
         readOnly: onlyReads(toolClass),
         class: toolClass,
         blocked: blocked.has(name),
       };
     });
+  return { list: "read", tools, never: declared.length - tools.length };
 };
 
 /**
  * Each tool `connection` offers to choose for, without its choice: a
  * connector's as its list was last kept (none read here), by the rules on
  * a connection of its scope, and whether an admin blocked it on its
- * connector; a suite's as its connector (`manifestFor`) declares it.
+ * connector, read at once with how its list stands
+ * (`keptListOf`); a suite's as its connector (`manifestFor`) declares it.
  */
 const choosableTools = async (
   env: Env,
   connection: Connection
-): Promise<Omit<ConnectionToolChoice, "choice">[]> => {
+): Promise<Choosable> => {
   if (connection.serverKind === "native") {
     const found = await manifestFor(env, connection.server);
     return await nativeTools(env, connection, found?.manifest);
   }
-  const [tools, blocked] = await Promise.all([
-    keptTools(env.DB, connection.id),
-    blockedToolsOf(env.DB, connection.server),
-  ]);
-  return tools.flatMap((tool) => {
+  const { list, tools, blocked } = await keptListOf(env.DB, connection);
+  const choosable = tools.flatMap((tool) => {
     const toolClass = classByRules(tool, connection.scope);
     return toolClass === "never"
       ? []
@@ -392,6 +460,7 @@ const choosableTools = async (
           },
         ];
   });
+  return { list, tools: choosable, never: tools.length - choosable.length };
 };
 
 /**
@@ -430,12 +499,16 @@ const choosableConnection = async (
 /**
  * Each tool of a connection with its choice (`ConnectApi.connectionToolChoices`),
  * for whoever sets them (`choosesFor`): `role.forbidden` for anyone else.
+ * Asked to `load` a connector's list that wasn't read (its read at
+ * connecting failed), it does so first (`loadList`), and answers how that
+ * left it; a suite's comes with its release.
  */
 export const toolChoicesView = async (
   env: Env,
-  request: unknown
-): Promise<ConnectionToolChoice[]> => {
-  const { person, connectionId } = connectionErrors.parse(
+  request: unknown,
+  later: (work: Promise<unknown>) => void
+): Promise<ConnectionToolChoices> => {
+  const { person, connectionId, load } = connectionErrors.parse(
     "connection.invalid",
     connectionToolChoicesRequestSchema,
     request
@@ -444,19 +517,30 @@ export const toolChoicesView = async (
   if (!choosesFor(person, connection)) {
     throw roleErrors.create("role.forbidden");
   }
-  const [tools, chosen] = await Promise.all([
+  if (
+    load === true &&
+    connection.serverKind === "connector" &&
+    connection.toolListReadAt === null
+  ) {
+    await loadList(env, connection, later);
+  }
+  const [{ list, tools, never }, chosen] = await Promise.all([
     choosableTools(env, connection),
     choicesOf(env.DB, [connection.id]),
   ]);
   const choices = chosen.get(connection.id) ?? {};
-  return tools
-    .map((tool) => ({
-      ...tool,
-      choice: Object.hasOwn(choices, tool.name)
-        ? (choices[tool.name] ?? null)
-        : null,
-    }))
-    .toSorted((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name)));
+  return {
+    list,
+    never,
+    tools: tools
+      .map((tool) => ({
+        ...tool,
+        choice: Object.hasOwn(choices, tool.name)
+          ? (choices[tool.name] ?? null)
+          : null,
+      }))
+      .toSorted((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name))),
+  };
 };
 
 /**
@@ -523,7 +607,7 @@ const toolsAsRead = async (
   ) {
     const live = await liveClientManifest(env, connection.server);
     const read = live === undefined || "refused" in live ? undefined : live;
-    const tools = await nativeTools(env, connection, read?.manifest);
+    const { tools } = await nativeTools(env, connection, read?.manifest);
     return {
       server:
         read === undefined
@@ -534,7 +618,8 @@ const toolsAsRead = async (
   }
   // Before its tools: the server they are read for.
   const server = await serverAsRead(env.DB, connection);
-  return { server, tools: await choosableTools(env, connection) };
+  const { tools } = await choosableTools(env, connection);
+  return { server, tools };
 };
 
 /**
@@ -589,17 +674,204 @@ const connectionToChoose = async (
 };
 
 /**
+ * The one statement that allows as Read, by `chosenBy`, each of `names`
+ * of `connection` still missing a row, still unblocked over it
+ * (`unblocked`) and still on its list (`listed`), while it is as read
+ * (`connectionAsRead`) and what its tools were read from still stands
+ * (`server`): a choice someone made, Never included, and a block landing
+ * at the same moment, each stay. One statement for every tool, so that
+ * an event right after it counts exactly the rows it inserted. What one
+ * press allows (`allowReadTools`), at the time of the press, and what
+ * connecting starts allowed (`readsAllowedAtFirst`), at the time the
+ * connection was made, alike.
+ */
+const allowAsRead = (
+  db: D1Database,
+  connection: Pick<
+    Connection,
+    "id" | "scope" | "ownerUserId" | "server" | "serverKind" | "provider"
+  >,
+  names: readonly string[],
+  server: SQL,
+  chosenBy: string,
+  chosenAt: Date
+) => {
+  const tool = sql`"candidate"."value"`;
+  return drizzle(db)
+    .insert(connectionToolChoices)
+    .select(
+      sql`SELECT ${connection.id}, ${tool}, 'read', ${chosenBy}, ${chosenAt.getTime()} FROM json_each(${JSON.stringify(names)}) AS "candidate" WHERE ${connectionAsRead(connection)} AND ${server} AND ${unblocked(connection, tool)} AND ${listed(connection, tool)}`
+    )
+    .onConflictDoNothing()
+    .returning({ tool: connectionToolChoices.tool });
+};
+
+/**
+ * The tools of `manifest` whose switched class is among `classes`: each
+ * that only reads, but those Grasp never runs. A release's mail tool whose
+ * resource is its mailbox counts as in its person's own mailbox, as core
+ * checks its calls (`switchedClassOf`). None of a client's connector's
+ * tools is taken as one: a proposal declaring `mail` is refused
+ * (client-connectors.ts), and a version approved before that was keeps
+ * its tools' own classes.
+ */
+const readsOfClasses = (
+  manifest: ConnectorManifest,
+  server: string,
+  classes: readonly CompanyToolClass[]
+): string[] => {
+  const of = new Set(classes);
+  const ofRelease = !clientConnectorIdSchema.safeParse(server).success;
+  return Object.entries(manifest.actions)
+    .filter(([name, declared]) => {
+      const toolClass = toolClassOf(declared);
+      return (
+        !isNeverTool(name) &&
+        onlyReads(toolClass) &&
+        of.has(
+          switchedClassOf(
+            toolClass,
+            ofRelease ? mailboxOf(declared) : undefined
+          )
+        )
+      );
+    })
+    .map(([name]) => name)
+    .toSorted();
+};
+
+/**
+ * What a new native connection starts with (oauth.ts `storeConnection`,
+ * the act of connecting and nothing else): the write, for the batch that
+ * stores it, that allows as Read each tool its connector's manifest
+ * declares that only reads, but those Grasp never runs and those whose
+ * class (`readsOfClasses`) is off for everyone (`classes`, the classes
+ * on for anyone as core sent them with the consent or the key): what one
+ * press of "Allow the tools that only read" allows on it right after
+ * (`allowReadTools`), blocks included, which the write's guard leaves
+ * out. Whether a tool only reads is its manifest's declaration, by the
+ * class rules, never a server's word. A client's connector's tools are
+ * those of its version live as read, written only while that version is
+ * still live. None for a connection to a connector, whose list is read
+ * only once it is stored, or one whose server declares no tools of its
+ * provider (an admin connection's extra grant, the HR platform's).
+ * Chosen at `madeAt`, the connection's `created_at`, which tells them from
+ * every Read chosen since (`withdrawStartedReads`).
+ */
+export const readsAllowedAtFirst = async (
+  env: Env,
+  connection: Pick<
+    Connection,
+    "id" | "scope" | "ownerUserId" | "server" | "serverKind" | "provider"
+  >,
+  classes: readonly CompanyToolClass[],
+  chosenBy: string,
+  madeAt: Date
+): Promise<BatchItem<"sqlite">[]> => {
+  if (connection.serverKind !== "native") {
+    return [];
+  }
+  const found = await manifestFor(env, connection.server);
+  if (found?.manifest.provider !== connection.provider) {
+    return [];
+  }
+  const names = readsOfClasses(found.manifest, connection.server, classes);
+  if (names.length === 0) {
+    return [];
+  }
+  const server =
+    found.liveVersion === undefined
+      ? sql`1`
+      : sql`EXISTS (SELECT 1 FROM ${clientConnectors} WHERE ${clientConnectors.id} = ${connection.server} AND ${clientConnectors.liveVersion} = ${found.liveVersion})`;
+  return [allowAsRead(env.DB, connection, names, server, chosenBy, madeAt)];
+};
+
+/**
+ * Takes back, as the system, the Reads connecting started the new native
+ * connection `connectionId` with (`readsAllowedAtFirst`) for its tools of
+ * `classes` (`ConnectApi.withdrawStartedReads`): core sends the classes it
+ * sent with the consent or the key that changed before it read them
+ * again, once connect stored the connection (core's tool-classes.ts
+ * `withdrawReadsChangedSince`). Turned off meanwhile, a class's reads
+ * would otherwise start allowed though it was off, and run once it is on
+ * again; turned on again, they would be allowed by that. Only a Read that
+ * connecting wrote goes (chosen at the connection's `created_at`), in one
+ * statement: Never, Write, a block, and a Read someone chose since, by
+ * hand or with one press, stay. One counted event says
+ * how many it took back; none when it took back none.
+ */
+export const withdrawStartedReads = async (
+  env: Env,
+  request: unknown
+): Promise<{ withdrawn: number }> => {
+  const { connectionId, classes } = connectionErrors.parse(
+    "connection.invalid",
+    withdrawStartedReadsSchema,
+    request
+  );
+  const db = drizzle(env.DB);
+  const connection = await db
+    .select()
+    .from(connections)
+    .where(eq(connections.id, connectionId))
+    .get();
+  if (connection?.serverKind !== "native") {
+    return { withdrawn: 0 };
+  }
+  const found = await manifestFor(env, connection.server);
+  if (found?.manifest.provider !== connection.provider) {
+    return { withdrawn: 0 };
+  }
+  const names = readsOfClasses(found.manifest, connection.server, classes);
+  if (names.length === 0) {
+    return { withdrawn: 0 };
+  }
+  const {
+    written: [rows],
+  } = await recordEventWith(
+    env,
+    [
+      db
+        .delete(connectionToolChoices)
+        .where(
+          and(
+            eq(connectionToolChoices.connectionId, connection.id),
+            eq(connectionToolChoices.choice, "read"),
+            eq(connectionToolChoices.chosenAt, connection.createdAt),
+            // One parameter however many: D1 takes at most 100.
+            sql`${connectionToolChoices.tool} IN (SELECT value FROM json_each(${JSON.stringify(names)}))`
+          )
+        )
+        .returning({ tool: connectionToolChoices.tool }),
+    ],
+    connectionEvent(null, "connection.tool.chosen", connection.id, {
+      bulk: "reads",
+      provider: connection.provider,
+      // Which classes changed while it connected, as core sent them.
+      classes: classes.toSorted().join(" "),
+      outcome: "ok",
+      reason: "class_changed",
+    }),
+    {
+      from: connections,
+      where: sql`${connections.id} = ${connection.id} AND changes() > 0`,
+      counted: { withdrawn: sql`SELECT changes()` },
+    }
+  );
+  return { withdrawn: Array.isArray(rows) ? rows.length : 0 };
+};
+
+/**
  * Allows in chats, as Read, every tool of a connection that only reads,
  * that nobody chose for yet and no admin blocked, but those core leaves
  * out (`except`: a suite's tools whose class is off for everyone)
  * (`ConnectApi.allowReadTools`): what its admin or owner does in one go
- * after connecting, as every tool starts with no choice. A choice someone
- * made, Never included, stays, and so does one made, or a block, landing
- * as this runs: each tool is written only where its row is still missing,
- * it is still unblocked and its connection's list still holds it. One
- * event records how many it wrote, counted right after its one write in
- * the same transaction; none when it wrote none. How many it allowed, as
- * written.
+ * for a connection to a connector, which starts with no choice, or for a
+ * read listed or turned on since connecting. A choice someone made, Never
+ * included, stays, and so does one made, or a block, landing as this runs
+ * (`allowAsRead`). One event records how many it wrote, counted right
+ * after its one write in the same transaction; none when it wrote none.
+ * How many it allowed, as written.
  */
 export const allowReadTools = async (
   env: Env,
@@ -630,22 +902,11 @@ export const allowReadTools = async (
   if (names.length === 0) {
     return { allowed: 0 };
   }
-  const db = drizzle(env.DB);
-  const tool = sql`"candidate"."value"`;
-  // One statement for every tool, so that the event right after it counts
-  // exactly the rows it inserted (`changes()`), and no other.
-  const write = db
-    .insert(connectionToolChoices)
-    .select(
-      sql`SELECT ${connection.id}, ${tool}, 'read', ${person.userId}, ${Date.now()} FROM json_each(${JSON.stringify(names)}) AS "candidate" WHERE ${connectionAsRead(connection)} AND ${server} AND ${unblocked(connection, tool)} AND ${listed(connection, tool)}`
-    )
-    .onConflictDoNothing()
-    .returning({ tool: connectionToolChoices.tool });
   const {
     written: [rows],
   } = await recordEventWith(
     env,
-    [write],
+    [allowAsRead(env.DB, connection, names, server, person.userId, new Date())],
     connectionEvent(person, "connection.tool.chosen", connection.id, {
       choice: "read",
       bulk: "reads",
@@ -698,7 +959,7 @@ const suiteToolsOf = (
 export const suiteTools = async (
   env: Env,
   request: unknown
-): Promise<ConnectorToolView[]> => {
+): Promise<ConnectorTools> => {
   const { person, provider } = connectionErrors.parse(
     "connection.invalid",
     suiteToolsRequestSchema,
@@ -708,9 +969,16 @@ export const suiteTools = async (
     throw roleErrors.create("role.forbidden");
   }
   const blocked = await suiteBlockedOf(env.DB, provider);
-  return suiteToolsOf(provider)
-    .map((tool) => ({ ...tool, blocked: blocked.has(tool.name) }))
-    .toSorted((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name)));
+  // A suite's tools come with the release: there is no list to read. It
+  // leaves out the tools Grasp never runs (`suiteToolsOf`), where a
+  // connector's view counts them; no suite of the release declares one,
+  // which tool-choices-suite.test.ts holds.
+  return {
+    lists: "read",
+    tools: suiteToolsOf(provider)
+      .map((tool) => ({ ...tool, blocked: blocked.has(tool.name) }))
+      .toSorted((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name))),
+  };
 };
 
 /**

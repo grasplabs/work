@@ -3,22 +3,25 @@
  * from Cloudflare's own analytics over the last 24 hours, 7 days or 30
  * days (the deployer's src/clients/monitoring.ts). Composed as the
  * product composes a page, to answer at a glance whether it is healthy,
- * what it uses, what is growing and what goes wrong: four figures, each
- * with its trend and its change against the period before; what it costs
- * and which part costs it; then a part each for its requests and errors,
- * how fast it answers, its stores (Durable Objects), its databases and
- * its files, each its figures in a small table and one or two charts.
+ * what it uses, what is growing and what goes wrong: the span read and
+ * which figures Cloudflare couldn't give, and what is worth a look, each
+ * a link to its part; four figures, each with its trend and its change
+ * against the period before; what it costs and what each resource is
+ * priced on; then a part each for its requests and errors, how fast it
+ * answers, its stores (Durable Objects), its databases and its files,
+ * each its figures in a small table and one or two charts.
  *
  * Each part stands on what it reads: one Cloudflare couldn't answer says
  * so in its place, and never shows a zero that reads as no use. A count of
- * zero is one Cloudflare answered.
+ * zero is one Cloudflare answered. The estimate is the period's use at
+ * list prices, never carried forward to a month it didn't cover.
  *
  * Damsko's charts draw a series in its value colour. Most charts here
  * draw one thing over time (requests, the share that failed); the speed
  * charts draw core as the value and connect as its peer, in the peer
  * colour and dashed, each named at its end. What splits a total (by
- * Worker, database, bucket or kind) stands in a table or a bar list,
- * with its numbers.
+ * Worker, kind, database, bucket or reason) stands in a table or a bar
+ * list, with its numbers.
  *
  * Every chart has a point for every bucket of the period, so the days and
  * hours along the bottom are always there; a bucket nothing ran in has no
@@ -33,6 +36,11 @@ import type {
   SpeedRow,
 } from "@grasp-os/shared/deployer/monitoring";
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@grasp-os/ui/components/alert";
+import {
   ChartArea,
   ChartBar,
   ChartBarList,
@@ -45,6 +53,7 @@ import {
   ChartXAxis,
   ChartYAxis,
 } from "@grasp-os/ui/components/chart";
+import { Link } from "@grasp-os/ui/components/link";
 import { Progress } from "@grasp-os/ui/components/progress";
 import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
 import {
@@ -79,7 +88,9 @@ import {
   byteSize,
   dollars,
   duration,
+  formatList,
   formatPercent,
+  plural,
   shortCount,
   whole,
 } from "./words.ts";
@@ -109,6 +120,14 @@ const styles = stylex.create({
   // A volume chart and the share under it, read as one.
   stacked: { display: "flex", flexDirection: "column", gap: space["2"] },
   block: { display: "flex", flexDirection: "column", gap: space["2"] },
+  // What stands out, a line each.
+  flags: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["1"],
+    margin: 0,
+    paddingInlineStart: space["4"],
+  },
   // A share beside its bar, on one line.
   share: {
     display: "grid",
@@ -126,32 +145,32 @@ const periodWords: Readonly<
   day: {
     choice: "24 hours",
     last: "the last 24 hours",
-    before: "the 24 hours before",
+    before: "the previous 24 hours",
   },
   week: {
     choice: "7 days",
     last: "the last 7 days",
-    before: "the 7 days before",
+    before: "the previous 7 days",
   },
   month: {
     choice: "30 days",
     last: "the last 30 days",
-    before: "the 30 days before",
+    before: "the previous 30 days",
   },
 };
 
-/** How Cloudflare says a request ended, in words. */
+/** How Cloudflare says a request ended, in plain staff wording. */
 const statusWords: Readonly<Record<string, string>> = {
-  success: "Worked",
-  scriptThrewException: "Threw an error",
-  exceededCpu: "Ran out of CPU time",
-  exceededMemory: "Ran out of memory",
-  exceededResources: "Went over a limit",
+  success: "Succeeded",
+  scriptThrewException: "Uncaught exception",
+  exceededCpu: "Exceeded CPU limit",
+  exceededMemory: "Exceeded memory limit",
+  exceededResources: "Exceeded resource limit",
   canceled: "Cancelled",
-  clientDisconnected: "Caller went away",
-  responseStreamDisconnected: "Answer cut off",
-  loadShed: "Turned away by Cloudflare",
-  internal: "Cloudflare’s own error",
+  clientDisconnected: "Client disconnected",
+  responseStreamDisconnected: "Response stream disconnected",
+  loadShed: "Load shed by Cloudflare",
+  internal: "Cloudflare internal error",
   scriptNotFound: "Worker not found",
 };
 
@@ -164,7 +183,7 @@ const workerOrder: readonly MonitoredWorker[] = ["core", "connect"];
 
 const resourceWords: Readonly<Record<Resource, string>> = {
   workers: "Workers",
-  objects: "Stores",
+  objects: "Durable Objects",
   databases: "Databases",
   files: "Files",
 };
@@ -308,7 +327,7 @@ const share = (value: number): string =>
 /** A part that couldn't be read now, in a line. */
 const Unread = () => (
   <EmptyPart>
-    Cloudflare couldn’t give these figures now. Reload to try again.
+    Cloudflare did not return these metrics right now. Reload to try again.
   </EmptyPart>
 );
 
@@ -326,7 +345,7 @@ const PartCost = ({
   }
   return (
     <Text as="span" color="muted" size="sm">
-      {`Estimate ${dollars(cost.dollars)}${cost.partial ? ", in part" : ""}`}
+      {`Est. ${dollars(cost.dollars)}${cost.partial ? " (partial)" : ""}`}
     </Text>
   );
 };
@@ -355,16 +374,22 @@ const Figures = ({
   label,
   heads,
   rows,
+  words,
 }: {
   label: string;
   heads: readonly string[];
   rows: readonly { key: string; cells: readonly ReactNode[] }[];
+  /** The column, by its place, that holds words rather than a figure: its cells wrap, at the start. */
+  words?: number;
 }) => (
   <Table aria-label={label}>
     <TableHeader>
       <TableRow>
         {heads.map((head, index) => (
-          <TableHead align={index === 0 ? "start" : "end"} key={head}>
+          <TableHead
+            align={index === 0 || index === words ? "start" : "end"}
+            key={head}
+          >
             {head}
           </TableHead>
         ))}
@@ -375,7 +400,8 @@ const Figures = ({
         <TableRow key={key}>
           {cells.map((cell, index) => (
             <TableCell
-              align={index === 0 ? "start" : "end"}
+              align={index === 0 || index === words ? "start" : "end"}
+              wrap={index === words}
               // The cells keep their order: their place names them.
               key={index}
               rowHeader={index === 0}
@@ -415,13 +441,13 @@ const changeWords = (
 ): string => {
   const against = periodWords[period].before;
   if (before === 0 && now > 0) {
-    return `none ${against}`;
+    return `None in ${against}`;
   }
   // Said as it is shown: two figures that read alike are the same.
   if (format(now) === format(before)) {
-    return `the same as ${against}`;
+    return `Same as ${against}`;
   }
-  return `${now > before ? "up" : "down"} from ${format(before)} ${against}`;
+  return `${now > before ? "Up" : "Down"} from ${format(before)} in ${against}`;
 };
 
 /** Whether a rise from `before` to `now` is one worth a look: more than a tenth up. */
@@ -447,7 +473,7 @@ const Sparkline = ({
   ) : undefined;
 
 const notRead = (label: string) => (
-  <Stat key={label} label={label} value="Not read" />
+  <Stat key={label} label={label} value="Unavailable" />
 );
 
 /** Its requests and errors, bucket by bucket, and in all; null when not read. */
@@ -488,7 +514,7 @@ const RequestsFigure = ({ read }: { read: MonitoringRead }) => {
       }
       change={
         previous === undefined
-          ? `${periodWords[read.period].before} not read`
+          ? "Previous period unavailable"
           : changeWords(
               counts.requests,
               previous.requests,
@@ -505,7 +531,7 @@ const RequestsFigure = ({ read }: { read: MonitoringRead }) => {
 const FailedFigure = ({ read }: { read: MonitoringRead }) => {
   const counts = requestsOf(read);
   if (counts === null) {
-    return notRead("Failed");
+    return notRead("Failed requests");
   }
   const previous =
     read.previous.state === "read" ? read.previous.value : undefined;
@@ -519,7 +545,7 @@ const FailedFigure = ({ read }: { read: MonitoringRead }) => {
     <Stat
       chart={
         <Sparkline
-          label={`Share that failed over ${periodWords[read.period].last}`}
+          label={`Error rate over ${periodWords[read.period].last}`}
           summary={`${share(counts.rate)} failed`}
           values={counts.perBucket.map((row) =>
             Number(row.requests) === 0
@@ -530,10 +556,10 @@ const FailedFigure = ({ read }: { read: MonitoringRead }) => {
       }
       change={
         before === undefined
-          ? `${shortCount(counts.errors)} of ${shortCount(counts.requests)}`
+          ? `${shortCount(counts.errors)} of ${shortCount(counts.requests)} requests`
           : changeWords(counts.rate, before, read.period, share)
       }
-      label="Failed"
+      label="Failed requests"
       value={counts.errors === 0 ? "None" : share(counts.rate)}
       variant={flagged ? "warning" : "default"}
     />
@@ -542,14 +568,18 @@ const FailedFigure = ({ read }: { read: MonitoringRead }) => {
 
 const SpeedFigure = ({ read }: { read: MonitoringRead }) => {
   if (read.workerSpeed.state === "unread") {
-    return notRead("Time to answer");
+    return notRead("Core response time");
   }
   const median = read.workerSpeed.value.find(
     ({ worker }) => worker === "core"
   )?.wallP50;
   if (median === undefined) {
     return (
-      <Stat change="No requests to time" label="Time to answer" value="None" />
+      <Stat
+        change="No requests recorded"
+        label="Core response time"
+        value="None"
+      />
     );
   }
   const before =
@@ -562,7 +592,7 @@ const SpeedFigure = ({ read }: { read: MonitoringRead }) => {
         // Its hours where core ran something: an hour it didn't is no time at all, not a fast one.
         speed === null ? undefined : (
           <Sparkline
-            label={`Core’s median time to answer over ${periodWords[read.period].last}`}
+            label={`Core median response time over ${periodWords[read.period].last}`}
             summary={`Median ${duration(median)}`}
             values={core
               .toSorted((one, other) => one.at.localeCompare(other.at))
@@ -572,17 +602,17 @@ const SpeedFigure = ({ read }: { read: MonitoringRead }) => {
       }
       change={
         before === null
-          ? "median, core"
-          : changeWords(median, before, read.period, duration)
+          ? "Median (p50)"
+          : `Median · ${changeWords(median, before, read.period, duration).toLowerCase()}`
       }
-      label="Time to answer"
+      label="Core response time"
       value={duration(median)}
       variant={before !== null && worse(median, before) ? "warning" : "default"}
     />
   );
 };
 
-/** The four figures: requests, the share that failed, core's time to answer, and the estimate. */
+/** The four figures: requests, the share that failed, core's response time, and the estimate. */
 const Summary = ({
   read,
   estimate,
@@ -590,7 +620,7 @@ const Summary = ({
   read: MonitoringRead;
   estimate: CostEstimate;
 }) => (
-  <StatGroup aria-label="How it runs, in short" columns={4}>
+  <StatGroup aria-label="Monitoring summary" columns={4}>
     <RequestsFigure read={read} />
     <FailedFigure read={read} />
     <SpeedFigure read={read} />
@@ -599,20 +629,168 @@ const Summary = ({
         // Only while what it used could be read: the trend of the rest is flat.
         read.workers.state === "read" ? (
           <Sparkline
-            label={`Estimated cost of what it used over ${periodWords[read.period].last}`}
+            label={`Estimated usage cost over ${periodWords[read.period].last}`}
             summary={dollars(estimate.total)}
             values={usageCostByBucket(read)}
           />
         ) : undefined
       }
-      change={`${read.period === "month" ? periodWords.month.last : `about ${dollars(estimate.perMonth)} a month`}${estimate.partial ? ", in part" : ""}`}
+      change={`List prices (USD), before allowances${estimate.partial ? " (partial)" : ""}`}
       label="Estimated cost"
       value={dollars(estimate.total)}
     />
   </StatGroup>
 );
 
-// ---- What it costs -------------------------------------------------------------
+// ---- What stands out, and what was read -----------------------------------------
+
+/** Each dataset of a read, in words, as a line of what couldn't be read names it, in the page's order. */
+const datasets = [
+  ["workers", "Worker requests and errors"],
+  ["speed", "hourly response times"],
+  ["workerSpeed", "response times by Worker"],
+  ["previous", "previous period comparison"],
+  ["objects", "Durable Object requests"],
+  ["objectUse", "Durable Object active time and rows"],
+  ["objectStorage", "Durable Object storage"],
+  ["databases", "D1 queries and rows"],
+  ["databaseSize", "D1 database sizes"],
+  ["fileStorage", "R2 bucket storage"],
+  ["fileOperations", "R2 bucket operations"],
+] as const;
+
+/** The datasets Cloudflare couldn't give, in words. */
+const unreadOf = (read: MonitoringRead): string[] =>
+  datasets.flatMap(([key, words]) =>
+    read[key].state === "unread" ? [words] : []
+  );
+
+/** How Cloudflare says a request ran out of what a Worker may use, in words after a count of requests. */
+const limitWords: Readonly<Record<string, string>> = {
+  exceededCpu: "exceeded the CPU limit",
+  exceededMemory: "exceeded the memory limit",
+  exceededResources: "exceeded a resource limit",
+};
+
+const spanFormat = timeFormat({
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** One thing worth a look: what it is, and the part it is in. */
+interface Flag {
+  key: string;
+  words: string;
+  part: string;
+}
+
+/**
+ * What stands out in the period, each in a line that leads to its part:
+ * a share of failures of 1% or more, or more than a tenth up on the period
+ * before; requests that ran out of what a Worker may use; core answering
+ * more than a tenth slower than before.
+ */
+const flagsOf = (read: MonitoringRead): Flag[] => {
+  const flags: Flag[] = [];
+  const counts = requestsOf(read);
+  const previous =
+    read.previous.state === "read" ? read.previous.value : undefined;
+  if (counts !== null && counts.errors > 0) {
+    const before =
+      previous === undefined || previous.requests === 0
+        ? undefined
+        : previous.errors / previous.requests;
+    if (
+      counts.rate >= 0.01 ||
+      (before !== undefined && worse(counts.rate, before))
+    ) {
+      flags.push({
+        key: "failed",
+        words: `${share(counts.rate)} of requests failed (${shortCount(counts.errors)} of ${shortCount(counts.requests)})${before === undefined ? "" : `, ${changeWords(counts.rate, before, read.period, share).toLowerCase()}`}.`,
+        part: "requests",
+      });
+    }
+  }
+  const limited = (rowsOf(read.workers) ?? []).filter(
+    ({ status }) => limitWords[status] !== undefined
+  );
+  if (limited.length > 0) {
+    const byStatus = [...Map.groupBy(limited, ({ status }) => status)];
+    flags.push({
+      key: "limits",
+      words: `${byStatus
+        .map(
+          ([status, rows]) =>
+            `${shortCount(sum(rows, (row) => row.requests))} ${plural(
+              sum(rows, (row) => row.requests),
+              "request",
+              "requests"
+            )} ${limitWords[status] ?? status}`
+        )
+        .join(", ")}.`,
+      part: "requests",
+    });
+  }
+  const median =
+    read.workerSpeed.state === "read"
+      ? read.workerSpeed.value.find(({ worker }) => worker === "core")?.wallP50
+      : undefined;
+  const before = previous?.coreWallP50 ?? null;
+  if (median !== undefined && before !== null && worse(median, before)) {
+    flags.push({
+      key: "speed",
+      words: `Core median response time is ${duration(median)}, up from ${duration(before)} in ${periodWords[read.period].before}.`,
+      part: "speed",
+    });
+  }
+  return flags;
+};
+
+/**
+ * Over the figures: the span they cover, in UTC, and which of them
+ * Cloudflare couldn't give now; then, when anything stands out, what,
+ * each a link to its part.
+ */
+const ReadNote = ({ read }: { read: MonitoringRead }) => {
+  const unread = unreadOf(read);
+  const flags = flagsOf(read);
+  const total = datasets.length;
+  return (
+    <div {...stylex.props(styles.block)}>
+      <Text color="muted" size="sm">
+        {`${spanFormat.format(new Date(read.since))} to ${spanFormat.format(new Date(read.until))} UTC. ${
+          unread.length === 0
+            ? "All metrics loaded."
+            : `Loaded ${total - unread.length} of ${total} metric sets. Unavailable from Cloudflare right now: ${unread.join(", ")}.`
+        }`}
+      </Text>
+      {flags.length === 0 ? null : (
+        <Alert variant="warning">
+          <AlertTitle>Attention needed</AlertTitle>
+          <AlertDescription>
+            <ul {...stylex.props(styles.flags)}>
+              {flags.map((flag) => (
+                <li key={flag.key}>
+                  {`${flag.words} `}
+                  <Link href={`#${flag.part}`}>
+                    {flag.part === "speed"
+                      ? "View response times"
+                      : "View requests and errors"}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
+    </div>
+  );
+};
+
+// ---- Estimated Cloudflare cost -------------------------------------------------
 
 const Costs = ({ estimate }: { estimate: CostEstimate }) => {
   const priced = estimate.resources
@@ -621,33 +799,44 @@ const Costs = ({ estimate }: { estimate: CostEstimate }) => {
   const missing = estimate.resources.flatMap(({ resource, parts }) =>
     parts.flatMap(({ label, dollars: each, missing: unknown }) => {
       if (each === null) {
-        return [`${resourceWords[resource]}: ${label}`];
+        return [`${resourceWords[resource]} ${label.toLowerCase()}`];
       }
       return unknown === undefined
         ? []
         : [
-            `${resourceWords[resource]}: ${label} of ${unknown.map(storeWords).join(", ")}`,
+            `${resourceWords[resource]} ${label.toLowerCase()} for ${formatList(unknown.map(storeWords))}`,
           ];
     })
   );
   const total = estimate.total === 0 ? 1 : estimate.total;
   return (
     <Section
-      description="Cloudflare’s list prices for its Workers, stores, databases and files, before the account’s monthly allowances. Logs, traces and connector isolates are not included."
+      description="Estimated USD cost for the selected period at Cloudflare’s list prices, before account-wide monthly allowances. This is not the actual bill, and excludes logs, traces, and connector isolates."
       id="cost"
-      title="What it costs"
+      title="Estimated Cloudflare cost"
     >
       <Figures
-        heads={["Resource", "Estimate", "Share"]}
+        heads={["Resource", "Cost breakdown", "Estimate (USD)", "Share"]}
         label="Estimated cost by resource"
-        rows={priced.map(({ resource, dollars: each, partial }) => ({
+        words={1}
+        rows={priced.map(({ resource, dollars: each, partial, parts }) => ({
           key: resource,
           cells: [
-            `${resourceWords[resource]}${partial ? " (in part)" : ""}`,
+            `${resourceWords[resource]}${partial ? " (partial)" : ""}`,
+            // What it is priced on, the costliest first; a part not read is named below.
+            <Text as="span" color="muted" key="parts" size="sm">
+              {parts
+                .filter((part) => part.dollars !== null)
+                .toSorted(
+                  (one, other) => (other.dollars ?? 0) - (one.dollars ?? 0)
+                )
+                .map((part) => `${part.label} ${dollars(part.dollars ?? 0)}`)
+                .join(" · ")}
+            </Text>,
             dollars(each ?? 0),
             <span key="share" {...stylex.props(styles.share)}>
               <Progress
-                aria-label={`${resourceWords[resource]}: its share of the estimate`}
+                aria-label={`${resourceWords[resource]} share of estimated cost`}
                 value={Math.round(((each ?? 0) / total) * 100)}
               />
               <span>{formatPercent((each ?? 0) / total)}</span>
@@ -657,7 +846,7 @@ const Costs = ({ estimate }: { estimate: CostEstimate }) => {
       />
       {missing.length === 0 ? null : (
         <Text color="muted" size="sm">
-          {`Not included, as Cloudflare couldn’t give it now: ${missing.join("; ")}.`}
+          {`Excluded because Cloudflare did not return metrics right now: ${missing.join(", ")}.`}
         </Text>
       )}
     </Section>
@@ -710,7 +899,7 @@ const Requests = ({
   return (
     <Section
       actions={<PartCost estimate={estimate} resource="workers" />}
-      description="What its two Workers ran, and what failed."
+      description="Traffic and failures across the Core and Connect Workers."
       id="requests"
       title="Requests and errors"
     >
@@ -737,16 +926,16 @@ const Requests = ({
               <Volume dataKey="requests" read={read} />
               <ChartTooltip valueFormatter={whole} />
             </ChartContainer>
-            <ChartTitle>Share that failed</ChartTitle>
+            <ChartTitle>Error rate</ChartTitle>
             {worst.failed === 0 ? (
-              <EmptyPart>{`None failed in ${periodWords[read.period].last}.`}</EmptyPart>
+              <EmptyPart>{`No failed requests in ${periodWords[read.period].last}.`}</EmptyPart>
             ) : (
               <ChartContainer
-                aria-label="Share of requests that failed"
+                aria-label="Request error rate"
                 config={{ failed: { label: "Failed" } }}
                 data={rates}
                 height={120}
-                summary={`At most ${share(worst.failed)}, at ${worst.at}.`}
+                summary={`Peak error rate: ${share(worst.failed)} at ${worst.at}.`}
                 xKey="at"
                 xLabel={bucketHead(read)}
               >
@@ -766,13 +955,13 @@ const Requests = ({
           <div {...stylex.props(styles.pair)}>
             {byStatus.length === 0 ? null : (
               <div {...stylex.props(styles.block)}>
-                <ChartTitle>Why requests failed</ChartTitle>
+                <ChartTitle>Failure reasons</ChartTitle>
                 <ChartBarList
-                  aria-label="Failed requests by why"
+                  aria-label="Failed requests by reason"
                   config={{ requests: { label: "Requests" } }}
                   data={byStatus}
                   nameKey="status"
-                  summary={`${byStatus.toSorted((one, other) => other.requests - one.requests)[0]?.status ?? ""} is the most common.`}
+                  summary={`Most common: ${byStatus.toSorted((one, other) => other.requests - one.requests)[0]?.status ?? ""}.`}
                   valueFormatter={shortCount}
                 />
               </div>
@@ -780,7 +969,13 @@ const Requests = ({
             <div {...stylex.props(styles.block)}>
               <ChartTitle>By Worker</ChartTitle>
               <Figures
-                heads={["Worker", "Requests", "Failed", "Calls out"]}
+                heads={[
+                  "Worker",
+                  "Requests",
+                  "Failed",
+                  "CPU time",
+                  "Subrequests",
+                ]}
                 label="Requests by Worker"
                 rows={workerOrder.flatMap((worker) => {
                   const own = rows.filter((row) => row.worker === worker);
@@ -795,6 +990,7 @@ const Requests = ({
                             workerWords[worker],
                             shortCount(requests),
                             `${shortCount(errors)} (${share(requests === 0 ? 0 : errors / requests)})`,
+                            duration(sum(own, (row) => row.cpuMs)),
                             shortCount(sum(own, (row) => row.subrequests)),
                           ],
                         },
@@ -837,14 +1033,14 @@ const SpeedChart = ({
     <div {...stylex.props(styles.block)}>
       <ChartTitle>{title}</ChartTitle>
       <ChartContainer
-        aria-label={`Time to answer, ${title.toLowerCase()}`}
+        aria-label={`Response time, ${title}`}
         config={{
           core: { label: workerWords.core },
           connect: { label: workerWords.connect },
         }}
         data={data}
         height={200}
-        summary={`Up to ${duration(Math.max(...rows.map(field)))}.`}
+        summary={`Peak: ${duration(Math.max(...rows.map(field)))}.`}
         xKey="at"
         xLabel={bucketHead(read)}
       >
@@ -869,13 +1065,13 @@ const Speed = ({ read }: { read: MonitoringRead }) => {
   const workers = rowsOf(read.workerSpeed) ?? [];
   return (
     <Section
-      description="Time to answer, waits included: connect waits on the services it calls."
+      description="End-to-end Worker response time including wait time. Connect waits on external services it calls."
       id="speed"
-      title="How fast it answers"
+      title="Response times"
     >
       {rows === null ? <Unread /> : null}
       {rows !== null && rows.length === 0 ? (
-        <EmptyPart>{`No requests to time in ${periodWords[read.period].last}.`}</EmptyPart>
+        <EmptyPart>{`No requests recorded in ${periodWords[read.period].last}.`}</EmptyPart>
       ) : null}
       {rows !== null && rows.length > 0 ? (
         <div {...stylex.props(styles.pair)}>
@@ -883,21 +1079,21 @@ const Speed = ({ read }: { read: MonitoringRead }) => {
             field={(row) => row.wallP50}
             read={read}
             rows={rows}
-            title="Median"
+            title="Median (p50)"
           />
           <SpeedChart
             field={(row) => row.wallP99}
             read={read}
             rows={rows}
-            title="Slowest 1%"
+            title="Slowest 1% (p99)"
           />
         </div>
       ) : null}
       {read.workerSpeed.state === "unread" && rows !== null ? <Unread /> : null}
       {workers.length === 0 ? null : (
         <Figures
-          heads={["Worker", "Median", "Slowest 1%", "CPU, median"]}
-          label="Time to answer and CPU time by Worker"
+          heads={["Worker", "Median (p50)", "Slowest 1% (p99)", "Median CPU"]}
+          label="Response time and CPU time by Worker"
           rows={workerOrder.flatMap((worker) => {
             const each = workers.find((row) => row.worker === worker);
             return each === undefined
@@ -920,9 +1116,13 @@ const Speed = ({ read }: { read: MonitoringRead }) => {
   );
 };
 
-// ---- Stores (Durable Objects) ------------------------------------------------
+/** A size as a table says it: "Unavailable" when Cloudflare gave none for the period. */
+const sizeOf = (bytes: number | undefined): string =>
+  bytes === undefined ? "Unavailable" : byteSize(bytes);
 
-/** Its stores' figures: requests, time awake, rows and what they hold now. */
+// ---- Durable Objects ---------------------------------------------------------
+
+/** Durable Objects figures: requests, active time, rows and current storage. */
 const StoreFigures = ({ read }: { read: MonitoringRead }) => {
   const requests = rowsOf(read.objects);
   const use = rowsOf(read.objectUse);
@@ -931,17 +1131,17 @@ const StoreFigures = ({ read }: { read: MonitoringRead }) => {
   const storedNow =
     storage === null ? null : sum(lastOf(storage, kindKey), (row) => row.bytes);
   return (
-    <StatGroup aria-label="Its stores, in short" columns={4}>
+    <StatGroup aria-label="Durable Objects summary" columns={4}>
       {requests === null ? (
         notRead("Requests")
       ) : (
         <Stat label="Requests" value={shortCount(total)} />
       )}
       {use === null ? (
-        notRead("Time awake")
+        notRead("Active time")
       ) : (
         <Stat
-          label="Time awake"
+          label="Active time"
           value={duration(sum(use, (row) => row.activeMs))}
         />
       )}
@@ -955,11 +1155,72 @@ const StoreFigures = ({ read }: { read: MonitoringRead }) => {
         />
       )}
       {storedNow === null ? (
-        notRead("Stored now")
+        notRead("Stored")
       ) : (
-        <Stat label="Stored now" value={byteSize(storedNow)} />
+        <Stat label="Stored" value={byteSize(storedNow)} />
       )}
     </StatGroup>
+  );
+};
+
+/**
+ * Each kind of store, a row each, the longest awake first: its requests,
+ * time awake, rows read and written, and what it holds at the end of the
+ * period. A figure Cloudflare couldn't give says so in its cell.
+ */
+const KindFigures = ({ read }: { read: MonitoringRead }) => {
+  const requests = rowsOf(read.objects);
+  const use = rowsOf(read.objectUse);
+  const storage = rowsOf(read.objectStorage);
+  const all = [...(requests ?? []), ...(use ?? []), ...(storage ?? [])];
+  if (all.length === 0) {
+    return null;
+  }
+  const named = kindNames(all);
+  const heldNow = new Map(
+    lastOf(storage ?? [], kindKey).map((row) => [kindKey(row), row.bytes])
+  );
+  const unreadCell = "Unavailable";
+  const rows = [...new Set(all.map(kindKey))].map((key) => {
+    const own = (use ?? []).filter((row) => kindKey(row) === key);
+    const awake = sum(own, (row) => row.activeMs);
+    return {
+      key,
+      awake,
+      cells: [
+        named.get(key) ?? "Other",
+        requests === null
+          ? unreadCell
+          : shortCount(
+              sum(
+                requests.filter((row) => kindKey(row) === key),
+                (row) => row.requests
+              )
+            ),
+        use === null ? unreadCell : duration(awake),
+        use === null ? unreadCell : shortCount(sum(own, (row) => row.rowsRead)),
+        use === null
+          ? unreadCell
+          : shortCount(sum(own, (row) => row.rowsWritten)),
+        storage === null ? unreadCell : sizeOf(heldNow.get(key)),
+      ],
+    };
+  });
+  return (
+    <Figures
+      heads={[
+        "Class",
+        "Requests",
+        "Active time",
+        "Rows read",
+        "Rows written",
+        "Stored",
+      ]}
+      label="Durable Objects by class"
+      rows={rows
+        .toSorted((one, other) => other.awake - one.awake)
+        .map(({ key, cells }) => ({ key, cells }))}
+    />
   );
 };
 
@@ -981,9 +1242,9 @@ const Stores = ({
   return (
     <Section
       actions={<PartCost estimate={estimate} resource="objects" />}
-      description="The Durable Objects behind its chats, Brain, Apps and workflows."
+      description="Durable Objects backing this organization’s chats, Brain, Apps, and workflows."
       id="stores"
-      title="Chats, Brain and other stores"
+      title="Durable Objects"
     >
       <StoreFigures read={read} />
       <div {...stylex.props(styles.pair)}>
@@ -991,11 +1252,11 @@ const Stores = ({
           <ChartTitle>Requests</ChartTitle>
           {requests === null ? <Unread /> : null}
           {requests !== null && total === 0 ? (
-            <EmptyPart>{`None in ${periodWords[read.period].last}.`}</EmptyPart>
+            <EmptyPart>{`No requests in ${periodWords[read.period].last}.`}</EmptyPart>
           ) : null}
           {requests !== null && total > 0 ? (
             <ChartContainer
-              aria-label="Requests to its stores"
+              aria-label="Durable Object requests"
               config={{ requests: { label: "Requests" } }}
               data={seriesOf(read, requests, {
                 requests: (row) => row.requests,
@@ -1014,23 +1275,24 @@ const Stores = ({
           ) : null}
         </div>
         <div {...stylex.props(styles.block)}>
-          <ChartTitle>Time awake, by kind</ChartTitle>
+          <ChartTitle>Active time by class</ChartTitle>
           {use === null ? <Unread /> : null}
           {use !== null && byKind.every(({ hours }) => hours === 0) ? (
-            <EmptyPart>None stayed awake.</EmptyPart>
+            <EmptyPart>No active time recorded.</EmptyPart>
           ) : null}
           {use !== null && byKind.some(({ hours }) => hours > 0) ? (
             <ChartBarList
-              aria-label="Time awake by kind"
-              config={{ hours: { label: "Time awake" } }}
+              aria-label="Active time by Durable Object class"
+              config={{ hours: { label: "Active time" } }}
               data={byKind}
               nameKey="kind"
-              summary={`${byKind.toSorted((one, other) => other.hours - one.hours)[0]?.kind ?? ""} stays awake the longest.`}
+              summary={`Longest active time: ${byKind.toSorted((one, other) => other.hours - one.hours)[0]?.kind ?? ""}.`}
               valueFormatter={(hours) => duration(hours * 3_600_000)}
             />
           ) : null}
         </div>
       </div>
+      <KindFigures read={read} />
     </Section>
   );
 };
@@ -1060,7 +1322,7 @@ const RowsChart = ({
           config={{ rows: { label: title } }}
           data={seriesOf(read, rows, { rows: field })}
           height={200}
-          summary={`${shortCount(total)} in all.`}
+          summary={`${shortCount(total)} total.`}
           xKey="at"
           xLabel={bucketHead(read)}
         >
@@ -1074,10 +1336,6 @@ const RowsChart = ({
     </div>
   );
 };
-
-/** A size as a table says it: "Not read" when Cloudflare gave none for the period. */
-const sizeOf = (bytes: number | undefined): string =>
-  bytes === undefined ? "Not read" : byteSize(bytes);
 
 const Databases = ({
   read,
@@ -1096,19 +1354,21 @@ const Databases = ({
       row.bytes,
     ])
   );
-  const unreadCell = "Not read";
+  const unreadCell = "Unavailable";
   return (
     <Section
       actions={<PartCost estimate={estimate} resource="databases" />}
-      description="Its D1 databases: the rows its queries read and wrote, and their size."
+      description="D1 databases for this organization: query volume, rows read and written, and current size."
       id="databases"
       title="Databases"
     >
-      {names.length === 0 ? <EmptyPart>It has no database.</EmptyPart> : null}
+      {names.length === 0 ? (
+        <EmptyPart>No D1 databases provisioned.</EmptyPart>
+      ) : null}
       {names.length === 0 ? null : (
         <Figures
-          heads={["Database", "Size", "Queries", "Read", "Written"]}
-          label="Its databases"
+          heads={["Database", "Size", "Queries", "Rows read", "Rows written"]}
+          label="D1 databases"
           rows={names
             .map((name) => {
               const own = (rows ?? []).filter((row) => row.database === name);
@@ -1179,7 +1439,7 @@ const Files = ({
   const now = new Map(
     lastOf(storage ?? [], (row) => row.store).map((row) => [row.store, row])
   );
-  const unreadCell = "Not read";
+  const unreadCell = "Unavailable";
   const opsOf = (store: string, kind: "a" | "b" | "free") =>
     operations === null
       ? unreadCell
@@ -1192,15 +1452,17 @@ const Files = ({
   return (
     <Section
       actions={<PartCost estimate={estimate} resource="files" />}
-      description="Its R2 buckets: what they hold, and how often they are used."
+      description="R2 buckets for this organization: storage used and operation counts."
       id="files"
       title="Files"
     >
-      {stores.length === 0 ? <EmptyPart>It has no bucket.</EmptyPart> : null}
+      {stores.length === 0 ? (
+        <EmptyPart>No R2 buckets provisioned.</EmptyPart>
+      ) : null}
       {stores.length === 0 ? null : (
         <Figures
           heads={["Bucket", "Stored", "Files", "Reads", "Writes", "Deletes"]}
-          label="Its buckets"
+          label="R2 buckets"
           rows={stores.map((store) => {
             const held = now.get(store);
             return {
@@ -1223,11 +1485,11 @@ const Files = ({
             <ChartTitle>Stored</ChartTitle>
             {storage === null ? <Unread /> : null}
             {storage !== null && storage.length === 0 ? (
-              <EmptyPart>{`Cloudflare has no figures for ${periodWords[read.period].last}.`}</EmptyPart>
+              <EmptyPart>{`Cloudflare returned no storage metrics for ${periodWords[read.period].last}.`}</EmptyPart>
             ) : null}
             {storage === null || storage.length === 0 ? null : (
               <ChartContainer
-                aria-label="What its buckets hold"
+                aria-label="R2 bucket storage over time"
                 config={{ bytes: { label: "Stored" } }}
                 data={read.buckets.map((at) => {
                   const inIt = storage.filter((row) => row.at === at);
@@ -1239,7 +1501,7 @@ const Files = ({
                   };
                 })}
                 height={200}
-                summary={`${byteSize(sum([...now.values()], (row) => row.bytes))} now.`}
+                summary={`Currently stored: ${byteSize(sum([...now.values()], (row) => row.bytes))}.`}
                 xKey="at"
                 xLabel={bucketHead(read)}
               >
@@ -1260,11 +1522,11 @@ const Files = ({
             <ChartTitle>Operations</ChartTitle>
             {operations === null ? <Unread /> : null}
             {operations !== null && total === 0 ? (
-              <EmptyPart>{`None in ${periodWords[read.period].last}.`}</EmptyPart>
+              <EmptyPart>{`No operations in ${periodWords[read.period].last}.`}</EmptyPart>
             ) : null}
             {operations !== null && total > 0 ? (
               <ChartContainer
-                aria-label="Operations on its buckets"
+                aria-label="R2 bucket operations"
                 config={{ operations: { label: "Operations" } }}
                 data={seriesOf(read, operations, {
                   operations: (row) => row.requests,
@@ -1320,20 +1582,22 @@ export const PeriodChoice = ({
 
 /** The line over the page: what the figures are. */
 export const monitoringNote =
-  "Cloudflare’s own figures for its Workers, Durable Objects, databases and files: estimates from samples, a few minutes behind, in UTC.";
+  "Cloudflare analytics for this organization’s Workers, Durable Objects, databases, and files. Sampled estimates in UTC, delayed by a few minutes.";
 
 /** An organization's Monitoring, once read: null for one with nothing deployed. */
 export const Monitoring = ({ read }: { read: MonitoringRead | null }) => {
   if (read === null) {
     return (
       <EmptyPart>
-        Nothing of it is deployed yet, so there is nothing to measure.
+        This organization has not been deployed yet, so there are no metrics to
+        show.
       </EmptyPart>
     );
   }
   const estimate = costOf(read);
   return (
     <div {...stylex.props(styles.page)}>
+      <ReadNote read={read} />
       <Summary estimate={estimate} read={read} />
       <Costs estimate={estimate} />
       <Requests estimate={estimate} read={read} />

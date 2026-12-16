@@ -3,17 +3,15 @@ import type { McpConnectorFields } from "@grasp-os/compiler/connector-source";
 import {
   classByRules,
   connectorManifestSchema,
-  isJsonArray,
   readsMailByRules,
   topNames,
 } from "@grasp-os/runtime/connector";
-import type { ConnectorManifest, ToolHints } from "@grasp-os/runtime/connector";
+import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import {
   addBuiltConnectorSchema,
   connectErrors,
   connectionErrors,
   connectionOwnersSchema,
-  connectorToolNameSchema,
   connectorToolsRequestSchema,
 } from "@grasp-os/shared/connect";
 import type {
@@ -21,16 +19,29 @@ import type {
   ConnectorContract,
   ConnectorContractAction,
   ConnectorExists,
-  ConnectorToolView,
+  ConnectorTools,
   ToolClass,
+  ToolListState,
 } from "@grasp-os/shared/connect";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
-import { canonicalJson, isRecord } from "@grasp-os/shared/json";
+import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { waitUntil } from "cloudflare:workers";
-import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -46,9 +57,9 @@ import {
   connectorRow,
   isDuplicate,
   keyRow,
-  maxListedTools,
   networkAddressOf,
   sameServer,
+  serverOf,
   serverColumns,
   signInRow,
 } from "./connector-providers.ts";
@@ -62,24 +73,23 @@ import {
   connectorVersions,
 } from "./db/schema.ts";
 import { ownerErased } from "./erased-people.ts";
-import { isPublicName } from "./mcp-discovery.ts";
+import {
+  maxListedTools,
+  paramHeadersOf,
+  readableTools,
+} from "./listed-tools.ts";
+import type { ConnectorTool } from "./listed-tools.ts";
+import { enteredClient, isPublicName } from "./mcp-discovery.ts";
 import {
   handshakeMethods,
   McpError,
   mcpHeaderValue,
   modernMcpServer,
 } from "./mcp.ts";
-import type {
-  ListedServerTool,
-  McpServer,
-  McpTool,
-  McpToolResult,
-} from "./mcp.ts";
+import type { McpServer, McpTool, McpToolResult } from "./mcp.ts";
 import { pauseAsked } from "./pause.ts";
 import {
   actionNamePattern,
-  isShallowJson,
-  maxSchemaBytes,
   servedSchema,
   textAnswer,
 } from "./served-schemas.ts";
@@ -129,9 +139,6 @@ import { vaultFor } from "./vault.ts";
 //   nothing, what it changed) isn't taken: a remote write that failed is
 //   of unknown outcome (policy.ts).
 
-/** Longest description kept, in characters: the rest is cut off. */
-const maxDescriptionLength = 4096;
-
 /** Longest a tool list is fresh, whatever the server says. */
 const maxListTtlMs = 60 * 60 * 1000;
 
@@ -156,25 +163,6 @@ const laterReadGapMs = 5 * 60 * 1000;
  */
 const toolsPerInsert = 14;
 
-/** An `x-mcp-header` name: an HTTP token (RFC 9110). */
-const paramHeaderPattern = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/u;
-
-/** What may go in an `x-mcp-header` parameter. */
-const paramHeaderTypes: ReadonlySet<unknown> = new Set([
-  "string",
-  "integer",
-  "boolean",
-]);
-
-/** A tool of a connector's server, as connect keeps it. */
-export interface ConnectorTool {
-  name: string;
-  description: string | null;
-  inputSchema: Json;
-  outputSchema: Json | undefined;
-  annotations: ToolHints;
-}
-
 /**
  * The fields of the connector `manifest` describes when it is exactly a
  * connector made from a URL with ID `id`: one `defineConnector` of its
@@ -186,8 +174,14 @@ const generatedFields = (
   id: string
 ): McpConnectorFields | undefined => {
   const { name, title, mcp } = manifest;
-  return name === id && title !== undefined && mcp !== undefined
-    ? { name, title, mcp }
+  const registration = mcp?.registration;
+  // Grasp's own app is a built-in's alone (connector-providers.ts).
+  return name === id &&
+    title !== undefined &&
+    mcp !== undefined &&
+    registration !== undefined &&
+    registration !== "grasp"
+    ? { name, title, mcp: { ...mcp, registration } }
     : undefined;
 };
 
@@ -307,7 +301,13 @@ export const addConnector = async (
     ...serverColumns(server.href),
     version,
     ...(header === null
-      ? await signInRow(vault, id, server, new URL(origin).origin, client)
+      ? await signInRow(
+          vault,
+          id,
+          server,
+          new URL(origin).origin,
+          enteredClient(client)
+        )
       : keyRow(header)),
     createdBy: person.userId,
     createdAt: now,
@@ -351,105 +351,6 @@ export const addConnector = async (
   return { id };
 };
 
-/** `value` as a JSON Schema connect keeps: an object, shallow and small. */
-const schemaOf = (value: unknown): Json | undefined =>
-  isShallowJson(value) &&
-  isRecord(value) &&
-  new TextEncoder().encode(JSON.stringify(value)).byteLength <= maxSchemaBytes
-    ? value
-    : undefined;
-
-/** How many objects in `value` have `key` of their own, at any depth. */
-const keyCount = (value: Json, key: string): number => {
-  let count = 0;
-  const pending: Json[] = [value];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    if (isJsonArray(next)) {
-      for (const each of next) {
-        pending.push(each);
-      }
-    } else if (isRecord(next)) {
-      count += Object.hasOwn(next, key) ? 1 : 0;
-      for (const each of Object.values(next)) {
-        if (each !== undefined) {
-          pending.push(each);
-        }
-      }
-    }
-  }
-  return count;
-};
-
-/**
- * The `x-mcp-header` parameters of an input schema, by property: only on
- * its own properties, each a primitive, named as a header may be, and
- * each name once whatever its case. Undefined when the schema asks for
- * one anywhere else or any other way: connect couldn't send that tool's
- * calls as the server expects them.
- */
-const paramHeadersOf = (inputSchema: Json): Map<string, string> | undefined => {
-  const headers = new Map<string, string>();
-  const names = new Set<string>();
-  const properties =
-    isRecord(inputSchema) && isRecord(inputSchema.properties)
-      ? inputSchema.properties
-      : {};
-  for (const [property, schema] of Object.entries(properties)) {
-    if (!isRecord(schema) || !Object.hasOwn(schema, "x-mcp-header")) {
-      continue;
-    }
-    const header = schema["x-mcp-header"];
-    if (
-      typeof header !== "string" ||
-      !paramHeaderPattern.test(header) ||
-      names.has(header.toLowerCase()) ||
-      !paramHeaderTypes.has(schema.type)
-    ) {
-      return undefined;
-    }
-    names.add(header.toLowerCase());
-    headers.set(property, header);
-  }
-  return keyCount(inputSchema, "x-mcp-header") === headers.size
-    ? headers
-    : undefined;
-};
-
-/** A listed tool as connect keeps it, or undefined if it isn't kept. */
-const toolOf = (listed: ListedServerTool): ConnectorTool | undefined => {
-  const inputSchema = schemaOf(listed.inputSchema);
-  const outputSchema =
-    listed.outputSchema === undefined
-      ? undefined
-      : schemaOf(listed.outputSchema);
-  if (
-    !connectorToolNameSchema.safeParse(listed.name).success ||
-    inputSchema === undefined ||
-    (listed.outputSchema !== undefined && outputSchema === undefined) ||
-    paramHeadersOf(inputSchema) === undefined
-  ) {
-    return undefined;
-  }
-  const hints = isRecord(listed.annotations) ? listed.annotations : {};
-  return {
-    name: listed.name,
-    description:
-      typeof listed.description === "string"
-        ? listed.description.slice(0, maxDescriptionLength)
-        : null,
-    inputSchema,
-    outputSchema,
-    annotations: {
-      ...(typeof hints.readOnlyHint === "boolean"
-        ? { readOnlyHint: hints.readOnlyHint }
-        : {}),
-      ...(typeof hints.destructiveHint === "boolean"
-        ? { destructiveHint: hints.destructiveHint }
-        : {}),
-    },
-  };
-};
-
 /**
  * A client for `connection`'s server that sends only what `allows` lets
  * through, an older server's handshake, and the bodyless DELETE ending
@@ -475,7 +376,7 @@ const serverFor = async (
   if (
     row === undefined ||
     mcp === undefined ||
-    (admitted !== undefined && !sameServer(row, admitted))
+    (admitted !== undefined && !sameServer(row, serverOf(admitted)))
   ) {
     throw connectErrors.create("connect.server_unavailable");
   }
@@ -487,7 +388,7 @@ const serverFor = async (
   // and the credential read since be the new server's: it goes only to
   // the server the row still names.
   const still = await connectorRow(env.DB, connection.server);
-  if (!sameServer(still, row)) {
+  if (!sameServer(still, serverOf(row))) {
     throw connectErrors.create("connect.server_unavailable");
   }
   // Its credential goes only the way its manifest says the server is
@@ -524,7 +425,9 @@ const serverFor = async (
         throw new McpError("Connect doesn't send that request");
       }
       const headers = new Headers(request.headers);
-      headers.set(credential.header, credential.value);
+      for (const [name, value] of Object.entries(credential.headers)) {
+        headers.set(name, value);
+      }
       const response = await send(
         new Request(request, { headers, redirect: "manual" })
       );
@@ -560,6 +463,65 @@ const keptTool = (row: typeof connectionTools.$inferSelect): ConnectorTool => ({
     row.outputSchema === null ? undefined : storedSchema(row.outputSchema),
   annotations: row.annotations,
 });
+
+/**
+ * How the list of a connection marked as `marks` stands: read, else tried
+ * without one kept (that read failed, or is still on its way), else not
+ * read yet. A read at connecting that failed leaves no mark (`readToolList`),
+ * so its list is one not read yet.
+ */
+const listStateOf = (
+  marks: Pick<Connection, "toolListReadAt" | "toolListTriedAt">
+): ToolListState => {
+  if (marks.toolListReadAt !== null) {
+    return "read";
+  }
+  return marks.toolListTriedAt === null ? "unread" : "failed";
+};
+
+/**
+ * `connection`'s list as kept, read in one batch so the three belong
+ * together: how it stands (`listStateOf`), the tools it holds, and the
+ * names an admin blocked on its connector. `connect.connection_not_found`
+ * for one disconnected since `connection` was read: while its list loaded,
+ * say.
+ */
+export const keptListOf = async (
+  d1: D1Database,
+  connection: Pick<Connection, "id" | "server">
+): Promise<{
+  list: ToolListState;
+  tools: ConnectorTool[];
+  blocked: Set<string>;
+}> => {
+  const db = drizzle(d1);
+  const [[marks], rows, blocked] = await db.batch([
+    db
+      .select({
+        status: connections.status,
+        toolListReadAt: connections.toolListReadAt,
+        toolListTriedAt: connections.toolListTriedAt,
+      })
+      .from(connections)
+      .where(eq(connections.id, connection.id)),
+    db
+      .select()
+      .from(connectionTools)
+      .where(eq(connectionTools.connectionId, connection.id)),
+    db
+      .select({ name: connectorBlockedTools.name })
+      .from(connectorBlockedTools)
+      .where(eq(connectorBlockedTools.connectorId, connection.server)),
+  ]);
+  if (marks === undefined || marks.status === "disconnected") {
+    throw connectErrors.create("connect.connection_not_found");
+  }
+  return {
+    list: listStateOf(marks),
+    tools: rows.map(keptTool),
+    blocked: new Set(blocked.map(({ name }) => name)),
+  };
+};
 
 /** The tools kept for `connectionId` at its last read. */
 export const keptTools = async (
@@ -702,14 +664,7 @@ const currentList = async (
     }
     throw error;
   }
-  const counts = new Map<string, number>();
-  for (const { name } of listed.tools) {
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-  const tools = listed.tools.flatMap((each) => {
-    const tool = counts.get(each.name) === 1 ? toolOf(each) : undefined;
-    return tool === undefined ? [] : [tool];
-  });
+  const tools = readableTools(listed.tools);
   // Kept only for the connection as it was when the list was asked for:
   // still active, not changed since (signed in again, disconnected), its
   // person not being erased, and its list not kept since by another read,
@@ -933,6 +888,13 @@ const readToolList = async (
   }
 };
 
+/** Whether no read of a list after an answer started in the last `laterReadGapMs`. */
+const readGapPassed = (now: number): SQL | undefined =>
+  or(
+    isNull(connections.toolListTriedAt),
+    lte(connections.toolListTriedAt, new Date(now - laterReadGapMs))
+  );
+
 /**
  * Reads `connection`'s tool list if no read after an answer started in
  * the last `laterReadGapMs`: the read it marks started is the only one,
@@ -958,10 +920,7 @@ const readOnceLater = async (
             isNull(connections.toolListFreshUntil),
             lte(connections.toolListFreshUntil, new Date(now))
           ),
-          or(
-            isNull(connections.toolListTriedAt),
-            lte(connections.toolListTriedAt, new Date(now - laterReadGapMs))
-          )
+          readGapPassed(now)
         )
       )
       .returning({ id: connections.id });
@@ -997,6 +956,25 @@ const refreshLater = (
   ) {
     later(readOnceLater(env, connection, now));
   }
+};
+
+/**
+ * Loads `connection`'s list while someone waits for it, unless one read of
+ * it started in the last while (`refreshLater`, which keeps that gap). It
+ * ends with the read, worked or not, which goes on (`later`) when whoever
+ * waits leaves.
+ */
+export const loadList = async (
+  env: Env,
+  connection: Connection,
+  later: (work: Promise<unknown>) => void
+): Promise<void> => {
+  const reads: Promise<unknown>[] = [];
+  refreshLater(env, connection, (read) => {
+    later(read);
+    reads.push(read);
+  });
+  await Promise.all(reads);
 };
 
 /**
@@ -1356,29 +1334,78 @@ export const requireConnector = async (env: Env, id: string): Promise<void> => {
   }
 };
 
-/**
- * A connector's tools for an admin (`ConnectApi.connectorTools`): each
- * tool its active connections' lists hold as last read, by name, as the
- * list read last holds it, with its class by the rules on a shared
- * connection; and each name an admin blocked, held or not.
- */
-export const connectorTools = async (
-  env: Env,
-  request: unknown
-): Promise<ConnectorToolView[]> => {
-  const { person, connector } = connectionErrors.parse(
-    "connection.invalid",
-    connectorToolsRequestSchema,
-    request
+/** Connector `id`'s active connections. */
+const activeOf = (id: string): SQL | undefined =>
+  and(
+    eq(connections.server, id),
+    eq(connections.serverKind, "connector"),
+    eq(connections.status, "active")
   );
-  if (!isAdmin(person.role)) {
-    throw roleErrors.create("role.forbidden");
+
+/**
+ * Those of them admin `userId` may have a list loaded through: the shared
+ * ones and their own. A person's own connection is used only acting for
+ * them (`connections`), so another member's is left for them to be read
+ * through.
+ */
+const loadableOf = (id: string, userId: string): SQL | undefined =>
+  and(
+    activeOf(id),
+    or(eq(connections.scope, "shared"), eq(connections.ownerUserId, userId))
+  );
+
+/**
+ * Loads one of connector `id`'s lists for admin `userId` while none was
+ * read: through the connection tried longest ago, so one that keeps
+ * failing never keeps the next from its turn. It is picked and marked
+ * tried in one statement, so of two loads at once the second takes the
+ * next connection, never the one the first is still reading. None is read
+ * where each was tried in the last while (`laterReadGapMs`).
+ */
+const loadAnyList = async (
+  env: Env,
+  id: string,
+  userId: string
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  const now = Date.now();
+  const read = db
+    .select({ id: connections.id })
+    .from(connections)
+    .where(and(activeOf(id), isNotNull(connections.toolListReadAt)));
+  // SQLite sorts null first: one never tried goes before any tried.
+  const next = db
+    .select({ id: connections.id })
+    .from(connections)
+    .where(
+      and(
+        loadableOf(id, userId),
+        isNull(connections.toolListReadAt),
+        readGapPassed(now),
+        notExists(read)
+      )
+    )
+    .orderBy(asc(connections.toolListTriedAt), asc(connections.id))
+    .limit(1);
+  const [claimed] = await db
+    .update(connections)
+    .set({ toolListTriedAt: new Date(now) })
+    .where(inArray(connections.id, next))
+    .returning();
+  if (claimed !== undefined) {
+    await readToolList(env, claimed);
   }
-  // A built-in has its row only once someone connects it: until then it
-  // has no connections, and so no tools, to show.
-  if (builtIn(connector) === undefined) {
-    await requireConnector(env, connector);
-  }
+};
+
+/**
+ * Connector `id`'s tools as `connectorTools` answers them, read in one
+ * batch for admin `userId`.
+ */
+const connectorToolsNow = async (
+  env: Env,
+  id: string,
+  userId: string
+): Promise<ConnectorTools> => {
   const db = drizzle(env.DB);
   // One row a name, as the list read last holds it, however many people
   // connected: what is read grows with the connector's tools alone.
@@ -1394,36 +1421,97 @@ export const connectorTools = async (
     })
     .from(connectionTools)
     .innerJoin(connections, eq(connections.id, connectionTools.connectionId))
-    .where(
-      and(
-        eq(connections.server, connector),
-        eq(connections.serverKind, "connector"),
-        eq(connections.status, "active")
-      )
-    )
+    .where(activeOf(id))
     .as("newest");
-  const [rows, blocked] = await Promise.all([
+  const [rows, blockedRows, [first], [tried]] = await db.batch([
     db.select().from(newest).where(eq(newest.rank, 1)),
-    blockedToolsOf(env.DB, connector),
+    db
+      .select({ name: connectorBlockedTools.name })
+      .from(connectorBlockedTools)
+      .where(eq(connectorBlockedTools.connectorId, id)),
+    // One whose list was read, if any was.
+    db
+      .select({ readAt: connections.toolListReadAt })
+      .from(connections)
+      .where(activeOf(id))
+      .orderBy(desc(connections.toolListReadAt))
+      .limit(1),
+    // Whether one was tried: then loading failed, whichever is next.
+    db
+      .select({ id: connections.id })
+      .from(connections)
+      .where(
+        and(loadableOf(id, userId), isNotNull(connections.toolListTriedAt))
+      )
+      .limit(1),
   ]);
+  let lists: ConnectorTools["lists"] =
+    tried === undefined ? "unread" : "failed";
+  if (first === undefined) {
+    lists = "unconnected";
+  } else if (first.readAt !== null) {
+    lists = "read";
+  }
+  const blocked = new Set(blockedRows.map(({ name }) => name));
   const listed = new Map(rows.map((row) => [row.name, row]));
-  return [...new Set([...listed.keys(), ...blocked])].toSorted().map((name) => {
-    const tool = listed.get(name);
-    return {
-      name,
-      description: tool?.description ?? null,
-      class:
-        tool === undefined
-          ? null
-          : classByRules(
-              {
-                name,
-                inputSchema: storedSchema(tool.inputSchema),
-                annotations: tool.annotations,
-              },
-              "shared"
-            ),
-      blocked: blocked.has(name),
-    };
-  });
+  const tools = [...new Set([...listed.keys(), ...blocked])]
+    .toSorted()
+    .map((name) => {
+      const tool = listed.get(name);
+      return {
+        name,
+        description: tool?.description ?? null,
+        class:
+          tool === undefined
+            ? null
+            : classByRules(
+                {
+                  name,
+                  inputSchema: storedSchema(tool.inputSchema),
+                  annotations: tool.annotations,
+                },
+                "shared"
+              ),
+        blocked: blocked.has(name),
+      };
+    });
+  return { lists, tools };
+};
+
+/**
+ * A connector's tools for an admin (`ConnectApi.connectorTools`): each
+ * tool its active connections' lists hold as last read, by name, as the
+ * list read last holds it, with its class by the rules on a shared
+ * connection; each name an admin blocked, held or not; and how those
+ * lists stand (`lists`). Asked to `load` while none was read (each read at
+ * connecting failed), it loads one first (`loadAnyList`), as one is
+ * enough for the block view to show.
+ */
+export const connectorTools = async (
+  env: Env,
+  request: unknown,
+  later: (work: Promise<unknown>) => void
+): Promise<ConnectorTools> => {
+  const { person, connector, load } = connectionErrors.parse(
+    "connection.invalid",
+    connectorToolsRequestSchema,
+    request
+  );
+  if (!isAdmin(person.role)) {
+    throw roleErrors.create("role.forbidden");
+  }
+  // A built-in has its row only once someone connects it: until then it
+  // has no connections, and so no tools, to show.
+  if (builtIn(connector) === undefined) {
+    await requireConnector(env, connector);
+  }
+  const answer = await connectorToolsNow(env, connector, person.userId);
+  if (load !== true || answer.lists === "read") {
+    return answer;
+  }
+  // It goes on when whoever waits for it leaves.
+  const loading = loadAnyList(env, connector, person.userId);
+  later(loading);
+  await loading;
+  return await connectorToolsNow(env, connector, person.userId);
 };

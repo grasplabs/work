@@ -94,6 +94,10 @@ export interface ConnectCalls {
   personalConnections: (
     request: Parameters<Env["CONNECT"]["personalConnections"]>[0]
   ) => Promise<unknown>;
+  brainSyncStates: () => Promise<unknown>;
+  connectionOwners: (
+    request: Parameters<Env["CONNECT"]["connectionOwners"]>[0]
+  ) => Promise<unknown>;
 }
 
 /** Core's env with connect's calls `calls` names answered by them, the rest by connect. */

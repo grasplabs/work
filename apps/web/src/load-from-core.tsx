@@ -91,7 +91,8 @@ const failed = new WeakSet<Promise<unknown>>();
  * page's signal that it was left, a read still waiting for a connection
  * then is never sent. `read` gets the read's signal too, which ends with
  * its deadline or `left`, to end a request of its own (a `fetch`). One
- * that didn't load is marked so (`hasNotLoaded`).
+ * that didn't load is marked so (`hasNotLoaded`). A read core itself waits on
+ * another server for may take longer: as long as `within`.
  */
 // Not async: an async wrapper would hand back a promise of its own, and a
 // read that didn't load marks the very one a loader hands on.
@@ -99,10 +100,11 @@ const failed = new WeakSet<Promise<unknown>>();
 export const loadFromCore = <T,>(
   core: Pick<CoreConnection, "withSession">,
   read: (session: Session, signal: AbortSignal) => Promise<T>,
-  left?: AbortSignal
+  left?: AbortSignal,
+  within?: number
 ): Promise<Loaded<T>> => {
-  const signal =
-    left === undefined ? deadline() : AbortSignal.any([deadline(), left]);
+  const ends = deadline(within);
+  const signal = left === undefined ? ends : AbortSignal.any([ends, left]);
   const { promise, resolve } = Promise.withResolvers<Loaded<T>>();
   reads.add(promise);
   void (async () => {

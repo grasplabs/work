@@ -19,17 +19,17 @@ export const clientStateWords: Record<ClientProgress["state"], string> = {
   up_to_date: "Up to date",
   deploying: "Deploying",
   waiting: "Waiting",
-  window: "Waiting for its window",
+  window: "Waiting for maintenance window",
   set_aside: "Set aside",
   failed: "Failed",
   pinned: "Pinned",
-  no_release: "No release yet",
+  no_release: "No release",
 };
 
 export const standingWords: Record<Standing, string> = {
-  attention: "Needs a look",
-  setup: "Being set up",
-  unread: "Not read",
+  attention: "Needs attention",
+  setup: "Provisioning",
+  unread: "Status unavailable",
   healthy: "Healthy",
   offboarded: "Offboarded",
 };
@@ -38,25 +38,26 @@ const driftWords: Record<
   Extract<PlatformNeed, { kind: "drift" }>["drift"],
   string
 > = {
-  drifted: "Runs another version than the admin made live",
-  split: "Runs two versions at once",
-  off_pin: "Runs another release than it is pinned to",
+  drifted: "Running a different release than expected",
+  split: "Running two releases at once",
+  off_pin: "Running a different release than the pinned release",
 };
 
 /** Why setting a company up hasn't started, in a line with the next step. */
 const notStartedLine: Record<NotStarted | "ready", string> = {
-  no_destination: "Not started: no hosting destination ready.",
-  no_release: "Not started: promote a release to its channel first.",
-  on_prem: "On-premises: on-prem setup arrives with GRA-1291.",
-  ready: "Not started: provision it from its Setup.",
+  no_destination: "Not started: no hosting destination is ready.",
+  no_release:
+    "Not started: promote a release to this organization's channel first.",
+  on_prem: "On-premises: on-prem setup is not yet available (GRA-1291).",
+  ready: "Not started: provision this organization from its Setup page.",
 };
 
 /** Why setting a company up needs a person, in a line with the next step. */
 export const attentionWords: Record<AttentionReason, string> = {
   stuck:
-    "Needs attention: Grasp's automatic retries haven't finished setting it up. Retry now from its Setup once it's fixed.",
+    "Needs attention: automatic provisioning retries did not finish. Fix the issue, then select Retry now on the Setup page.",
   needs_person:
-    "Needs attention: setting it up stopped for something Grasp can't fix by itself. Retry now from its Setup once it's fixed.",
+    "Needs attention: provisioning stopped due to an issue requiring manual action. Fix the issue, then select Retry now on the Setup page.",
 };
 
 /** What a company needs, in a line. */
@@ -69,19 +70,19 @@ export const needWords = (need: PlatformNeed): string => {
       return attentionWords[need.reason];
     }
     case "stopped": {
-      return "Stopped: Grasp is retrying it by itself.";
+      return "Provisioning stopped: automatic retries are running.";
     }
     case "setup_unread": {
-      return "Being set up: status unavailable just now. Its Setup reads it again.";
+      return "Provisioning: status is currently unavailable. Open the Setup page to check again.";
     }
     case "failed": {
-      return `Its last deploy failed (${need.releaseId}).`;
+      return `Last deploy failed (${need.releaseId}).`;
     }
     case "drift": {
       return `${driftWords[need.drift]}.`;
     }
     case "unreachable": {
-      return "Its core doesn't answer.";
+      return "Core unreachable.";
     }
     default: {
       return "";
@@ -101,25 +102,25 @@ export const eventWords = (
   const target = event.target ?? "";
   const what: Record<StaffEvent["action"], string> = {
     "channel.promote": `set a channel to ${target}`,
-    "channel.retry": "retried a channel's failed deploys",
+    "channel.retry": "retried failed deploys on a channel",
     "client.retry": `retried ${company}'s failed deploy`,
     "client.create": `added ${company}`,
-    "client.discard": `discarded ${company}, which was never placed`,
-    "client.channel": `moved ${company} to another channel`,
+    "client.discard": `discarded unprovisioned organization ${company}`,
+    "client.channel": `changed ${company}'s release channel`,
     "client.pin": `pinned ${company} to ${target}`,
     "client.unpin": `unpinned ${company}`,
-    "client.maintenance_window": `changed ${company}'s maintenance window`,
-    "client.outside_window": `let ${company} take ${target} outside its maintenance window`,
+    "client.maintenance_window": `updated ${company}'s maintenance window`,
+    "client.outside_window": `deployed ${target} to ${company} outside its maintenance window`,
     "client.rotate_secrets": `rotated ${company}'s secrets`,
     "client.apply_settings": `applied ${company}'s settings`,
-    "client.sign_in": `changed how ${company}'s people sign in`,
-    "client.sealed_secret": `set one of ${company}'s secrets`,
-    "client.teams_bot": `changed ${company}'s Teams bot`,
-    "client.mail_cap": `changed ${company}'s daily mail limit`,
-    "client.mail_stop": `stopped ${company}'s mail`,
-    "client.mail_start": `started ${company}'s mail again`,
-    "alerts.on": `switched the alerts to ${target} on`,
-    "alerts.off": `switched the alerts to ${target} off`,
+    "client.sign_in": `updated ${company}'s sign-in settings`,
+    "client.sealed_secret": `updated a secret for ${company}`,
+    "client.teams_bot": `updated ${company}'s Teams bot`,
+    "client.mail_cap": `updated ${company}'s daily mail limit`,
+    "client.mail_stop": `paused mail for ${company}`,
+    "client.mail_start": `resumed mail for ${company}`,
+    "alerts.on": `enabled ${target} alerts`,
+    "alerts.off": `disabled ${target} alerts`,
     "alerts.test": `sent a test alert to ${target}`,
   };
   return `${event.actor} ${what[event.action]}`;

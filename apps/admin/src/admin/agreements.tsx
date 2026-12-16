@@ -25,23 +25,19 @@ import {
   FieldDescription,
   FieldLabel,
 } from "@grasp-os/ui/components/field";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
 import { Switch } from "@grasp-os/ui/components/switch";
 import { Icon, PencilIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { Choice } from "./choice.tsx";
 import { CommandFailure, useCommand } from "./commands.tsx";
 
 const styles = stylex.create({
   form: { display: "flex", flexDirection: "column", gap: space["5"] },
   // A day's field, as wide as a date.
   day: { width: "12rem" },
-  council: { width: "14rem" },
 });
 
 /** The agreements as the snapshot has them; null before staff said anything. */
@@ -237,24 +233,19 @@ const AgreementsDialog = ({
               ) : null}
               <Field>
                 <FieldLabel>Works council</FieldLabel>
-                <NativeSelect
-                  style={styles.council}
-                  onChange={(event) => {
+                <Choice
+                  items={councils}
+                  label="Works council"
+                  onValueChange={(value) => {
                     const council = councils.find(
-                      (each) => each.value === event.target.value
+                      (each) => each.value === value
                     )?.value;
                     if (council !== undefined) {
                       setDraft(withCouncil(draft, council));
                     }
                   }}
                   value={draft.council}
-                >
-                  {councils.map((each) => (
-                    <NativeSelectOption key={each.value} value={each.value}>
-                      {each.label}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                />
                 <FieldDescription>
                   Only the works council can agree to this, not the sponsor.
                 </FieldDescription>

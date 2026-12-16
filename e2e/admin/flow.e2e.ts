@@ -50,7 +50,7 @@ test("staff move a step of a company's flow from the keyboard, save it, and read
   // Saved, it is what the company's Grasp keeps, and it reads back so.
   await save.click();
   await expect(
-    main.getByText("This is what the company’s Grasp keeps.")
+    main.getByText("Saved in the organization’s Grasp.")
   ).toBeVisible();
   await page.reload({ waitUntil: "networkidle" });
   await expect.poll(order).toStrictEqual(after);

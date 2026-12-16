@@ -20,6 +20,7 @@ import { Button } from "@grasp-os/ui/components/button";
 import {
   Field,
   FieldContent,
+  FieldDescription,
   FieldGroup,
   FieldLabel,
   FieldStatus,
@@ -32,6 +33,7 @@ import {
   SelectValue,
 } from "@grasp-os/ui/components/select";
 import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -44,6 +46,8 @@ import { useCore } from "../use-core.ts";
 import { useTabShown } from "../use-tab-shown.ts";
 import { RowAlert } from "./app/rows.tsx";
 import { SyncPlaces } from "./sync-places.tsx";
+import { useReadsAllowed } from "./tool-choice-reads.ts";
+import type { PageChoices } from "./tool-choice-reads.ts";
 import { useChange } from "./use-change.ts";
 
 // For an admin, on a shared connection's card: its one audience (GRA-2322),
@@ -527,15 +531,24 @@ export const AudienceChoice = ({
   connection,
   label,
   audiences,
+  pageChoices,
   onChanged,
 }: {
   connection: ListedConnection;
   label: string;
   audiences: AudiencesRead;
+  /** The connections' tool choices, read once for the page. */
+  pageChoices: PageChoices;
   onChanged: () => void;
 }) => {
   const { t } = useLingui();
   const { busy, failure, change } = useChange();
+  // Its reads the chat may use: what opening it gives those it opens to.
+  // One signed out gives nothing until it is signed in to again.
+  const reads = useReadsAllowed(
+    pageChoices,
+    connection.status === "active" ? connection.id : undefined
+  );
   // The widening asked about, and the audience it was asked from: what
   // core is told the choice was made from, so another admin's change
   // meanwhile is refused, not overwritten.
@@ -619,6 +632,11 @@ export const AudienceChoice = ({
                 </InfoTip>
               </span>
             </div>
+            {reads === null || reads === undefined || reads === 0 ? null : (
+              <FieldDescription>
+                {t`${plural(reads, { one: "Everyone you open it to can use its # tool that only reads.", other: "Everyone you open it to can use its # tools that only read." })}`}
+              </FieldDescription>
+            )}
           </FieldContent>
           <Select
             disabled={busy || erasing}

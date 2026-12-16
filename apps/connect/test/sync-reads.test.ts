@@ -292,6 +292,7 @@ const connected = async (scope: "shared" | "personal" = "shared") => {
     ...(scope === "personal" ? { email: "sales@acme.test" } : {}),
   };
   const { connectionId } = await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person,
     provider: "pipedrive",
     scope,
@@ -3387,7 +3388,7 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("tells its owner once at a source's 48th failure in a row, then reads it only daily, telling nothing more, until a page of its changes is kept", async () => {
+  it("tells its owner once at a source's 48th failure in a row, then reads it only daily, telling nothing more, until a page of its changes is kept, and tells a second stretch again", async () => {
     const { id, listener } = await connected();
     putEach(1, 3);
     /** A read Pipedrive fails, then the wait out to the next. */
@@ -3434,6 +3435,14 @@ describe("a sync connect reads where a listener names it", () => {
     )
       .bind(id)
       .first("failing_told_at");
+    const toldOnce = await failedAudited();
+    // Then Pipedrive fails it again, as long, from its next read a minute
+    // on: another stretch.
+    later();
+    for (let failure = 0; failure < syncFailedLimit; failure += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one failure a sync
+      await failing();
+    }
     expect({
       beforeLast: [beforeLast.source.failures, beforeLast.told],
       failed: [failed.failures, failed.poll_at],
@@ -3442,7 +3451,8 @@ describe("a sync connect reads where a listener names it", () => {
       read,
       listed: listed.failures,
       kept: [kept.failures, told2],
-      told: await failedAudited(),
+      told: toldOnce,
+      second: await failedAudited(),
     }).toStrictEqual({
       // The 47th failure tells nothing.
       beforeLast: [47, []],
@@ -3455,6 +3465,10 @@ describe("a sync connect reads where a listener names it", () => {
       listed: syncFailedLimit + 1,
       kept: [0, null],
       told: [["connection.events.failed", { type, failures: 48 }]],
+      second: [
+        ["connection.events.failed", { type, failures: 48 }],
+        ["connection.events.failed", { type, failures: 48 }],
+      ],
     });
   });
 
@@ -3505,6 +3519,7 @@ describe("a sync connect reads where a listener names it", () => {
       later();
       sameAccount = true;
       await exports.default.connectWithKey({
+        classes: classesNow.classes,
         person,
         provider: "pipedrive",
         scope: "shared",
@@ -3551,6 +3566,7 @@ describe("a sync connect reads where a listener names it", () => {
     await sync([listener]);
     sameAccount = true;
     await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider: "pipedrive",
       scope: "shared",
@@ -3682,6 +3698,7 @@ describe("a sync connect reads where a listener names it", () => {
     later();
     sameAccount = true;
     await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider: "pipedrive",
       scope: "shared",
@@ -3716,6 +3733,7 @@ describe("a sync connect reads where a listener names it", () => {
     instead = async () => {
       sameAccount = true;
       await exports.default.connectWithKey({
+        classes: classesNow.classes,
         person,
         provider: "pipedrive",
         scope: "shared",
@@ -3757,6 +3775,7 @@ describe("a sync connect reads where a listener names it", () => {
     later();
     sameAccount = true;
     await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider: "pipedrive",
       scope: "shared",
@@ -5181,6 +5200,7 @@ describe("a sync connect reads where a listener names it", () => {
     changesDown = false;
     sameAccount = true;
     await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider: "pipedrive",
       scope: "shared",

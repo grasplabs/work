@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { outbound } from "../src/company-network.ts";
+import { headerCredential } from "../src/credential.ts";
 import { connections } from "../src/db/schema.ts";
 import { addConnector } from "../src/mcp-connectors.ts";
 import { connectWithKey } from "../src/oauth.ts";
@@ -17,7 +18,7 @@ import {
   systemOfItsOwn,
 } from "./company-network-fake.ts";
 import type { CompanyRequest } from "./company-network-fake.ts";
-import { auditEvents, outcome, someone } from "./connect.ts";
+import { auditEvents, outcome, someone, classesNow } from "./connect.ts";
 import { egressProps } from "./connectors-harness.ts";
 import { sampleErpHost } from "./fixtures/sample-erp-connector.ts";
 import { fakeInternet, json } from "./internet.ts";
@@ -138,6 +139,7 @@ const connectErp = async (
   fields: { scope?: "personal" | "shared"; companyNetwork?: string } = {}
 ) =>
   await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person,
     provider: "sample-erp",
     scope: fields.scope ?? "shared",
@@ -298,11 +300,7 @@ describe("a shared connection reached through the company network", () => {
           redirects: ["*.storage.test"],
         },
       ],
-      credential: {
-        header: "x-api-key",
-        value: companyNetworkKey,
-        secret: companyNetworkKey,
-      },
+      credential: headerCredential("x-api-key", companyNetworkKey),
       companyNetwork: address,
     });
     const downloaded = await exports
@@ -415,6 +413,7 @@ describe("a shared connection reached through the company network", () => {
       called,
       app: await outcome(
         connectWithKey(hosted, {
+          classes: classesNow.classes,
           person,
           provider: "sample-erp",
           scope: "shared",
@@ -449,6 +448,7 @@ describe("a session login reached through the company network", () => {
   it("logs in there with its form, sends the session as its cookie there alone, and is audited once", async () => {
     const person = admin();
     const { connectionId } = await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider: "sample-cookie",
       scope: "shared",
@@ -494,6 +494,8 @@ describe("a session login reached through the company network", () => {
             scope: "shared",
             companyNetwork: address,
             outcome: "ok",
+            // Its one read, which connecting started allowed.
+            readsAllowed: 1,
           },
         },
       ],
@@ -533,6 +535,7 @@ describe("a connector made from the URL of a server inside the network", () => {
     const { id: provider } = await addServer();
     const person = admin();
     const { connectionId } = await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider,
       scope: "shared",
@@ -546,6 +549,7 @@ describe("a connector made from the URL of a server inside the network", () => {
     expect({
       personal: await outcome(
         exports.default.connectWithKey({
+          classes: classesNow.classes,
           person: someone(),
           provider,
           scope: "personal",
@@ -555,6 +559,7 @@ describe("a connector made from the URL of a server inside the network", () => {
       // The server's own address alone, never one the admin names.
       elsewhere: await outcome(
         exports.default.connectWithKey({
+          classes: classesNow.classes,
           person,
           provider,
           scope: "shared",

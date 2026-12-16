@@ -216,8 +216,8 @@ describe("what Grasp's own AI features cost", () => {
       // This month's and last month's in all, as figures.
       inAll: words(
         html.slice(
-          html.indexOf('aria-label="Grasp’s own AI features in short"'),
-          html.indexOf("</ul>", html.indexOf("own AI features in short"))
+          html.indexOf('aria-label="Platform AI spend summary"'),
+          html.indexOf("</ul>", html.indexOf("Platform AI spend summary"))
         )
       )
         .replace(/^[^>]*>/u, "")
@@ -227,7 +227,7 @@ describe("what Grasp's own AI features cost", () => {
       dollars: html.includes("US dollars at list prices"),
       // Nothing to cap or change.
       controls: ["<input", "<select", "<button"].some((tag) =>
-        html.slice(html.indexOf("Grasp’s own AI features")).includes(tag)
+        html.slice(html.indexOf("Platform AI spend")).includes(tag)
       ),
     }).toStrictEqual({
       inAll: `${thisMonth} $3.55 ${lastMonth} $0.50`,
@@ -262,7 +262,7 @@ describe("what Grasp's own AI features cost", () => {
       unread: spend.unread.map(({ name }) => name),
       unreported: spend.unreported.map(({ name }) => name),
       platformSays: platform.html.includes(
-        "Not reported by their release, so not in these sums: Oudegracht."
+        "Excluded because the running release does not report platform AI spend: Oudegracht."
       ),
     }).toStrictEqual({
       saysUnreported: true,

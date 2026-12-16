@@ -1,5 +1,5 @@
 import type { BrainConnectedSource } from "@grasp-os/shared/brain-sources";
-import type { CatalogTool, ConnectorToolView } from "@grasp-os/shared/connect";
+import type { CatalogTool, ConnectorTools } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
@@ -43,7 +43,7 @@ import { useAppOf } from "./app-of.tsx";
 import { ConnectedButton } from "./app/connected-button.tsx";
 import type { App, AppState } from "./app/model.ts";
 import { AppPage } from "./app/page.tsx";
-import { headSaysAdminConnects, StateWord } from "./app/parts.tsx";
+import { headSaysAdminConnects, needingLine, StateWord } from "./app/parts.tsx";
 import type { AppActions } from "./app/parts.tsx";
 import { useAppIntegrationWords } from "./app/words.ts";
 import { membersConnect, waitsForAdmin } from "./connect-dialog.tsx";
@@ -61,6 +61,7 @@ import { ConnectorFacts, useConnectorMeta } from "./connector-information.tsx";
 import { FollowLinks } from "./follow-links.tsx";
 import { connectionLabel } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
+import type { PageChoices } from "./tool-choice-reads.ts";
 import { useChange } from "./use-change.ts";
 
 // An app's own page, as its app page (app/page.tsx) draws it, in one column
@@ -72,7 +73,7 @@ import { useChange } from "./use-change.ts";
 // a strip of its few facts (connector-information.tsx). The sidebar leads back to
 // Connectors, so the column has no way back of its own. Its settings
 // (`?tab=settings`, from Settings in the head), under the way back to the
-// overview: a row for each account (who connected it and when, who can use it, where
+// overview: a row for each account (who connected it and when, whose it is, where
 // it stands, where one reached through the company network goes, and
 // signing in again and disconnecting from its own buttons), what Grasp may
 // do with each group of its tools, and under them what the host adds. A
@@ -279,17 +280,21 @@ const ConnectedControl = ({
   );
 };
 
-/** The line under an app's name: its facts, plus any attention state (healthy "Connected" lives in the head action pill). */
+/**
+ * The line under an app's name: its facts, plus any attention state (healthy "Connected" lives in
+ * the head action pill). Where an account needs someone beside one that works, which one and how it
+ * stands, in the words its row in the settings says.
+ */
 const ConnectorMetaLine = ({
   integration,
-  state,
+  app,
 }: {
   integration: Integration;
-  /** How this person's connection stands; none when there is none. */
-  state: AppState | undefined;
+  app: App;
 }) => {
   const words = useAppIntegrationWords();
   const metaOf = useConnectorMeta();
+  const state = app.connection?.state;
   const showState = state !== undefined && state !== "works";
   return (
     <>
@@ -302,7 +307,11 @@ const ConnectorMetaLine = ({
       {showState ? (
         <>
           <span aria-hidden="true">·</span>
-          <StateWord state={state} words={words} />
+          <StateWord
+            label={needingLine(app, words)}
+            state={state}
+            words={words}
+          />
         </>
       ) : null}
     </>
@@ -381,6 +390,7 @@ export const IntegrationAppPage = ({
   uses,
   blockable,
   audiences,
+  pageChoices,
   brain,
   notices,
   children,
@@ -392,9 +402,11 @@ export const IntegrationAppPage = ({
   /** The read of its tools; none for an app the catalog doesn't list. */
   tools: Loaded<CatalogTool[]> | undefined;
   /** A connector's or a suite's tools as its admin blocks them; none for anyone else. */
-  blockable: Loaded<ConnectorToolView[]> | undefined;
+  blockable: Loaded<ConnectorTools> | undefined;
   /** The shared connections' audiences, read once for the page. */
   audiences: PageAudiences;
+  /** Its connections' tool choices, read once for the page. */
+  pageChoices: PageChoices;
   /** Which workflows use each connection, once read. */
   uses: Loaded<ConnectionWorkflows[]> | undefined;
   /** What the Brain keeps of the shared connections this person may read, once read; none if it can't be. */
@@ -419,6 +431,7 @@ export const IntegrationAppPage = ({
     identity,
     blockable,
     audiences,
+    pageChoices,
   });
   const { onToolsChange, onBlock } = chosen;
   // In the catalog's order, as the card shows them before anything is
@@ -511,6 +524,7 @@ export const IntegrationAppPage = ({
             integration={integration}
             settingsLink={settingsLinkOf(integration, offers, shown.tools)}
             tools={app.tools}
+            userId={identity.userId}
           />
         }
         back={<BackToOverview name={integration.name} />}
@@ -537,12 +551,7 @@ export const IntegrationAppPage = ({
         settingsLink={settingsLink}
         view={view}
         hero={<ConnectorHero integration={integration} />}
-        meta={
-          <ConnectorMetaLine
-            integration={integration}
-            state={app.connection?.state}
-          />
-        }
+        meta={<ConnectorMetaLine app={app} integration={integration} />}
         primary={
           <ConnectedControl
             identity={identity}

@@ -21,6 +21,7 @@ export interface McpConnectorFields {
   title: string;
   mcp: {
     url: string;
+    /** Never Grasp's own app (`grasp`), which is a built-in's alone. */
     registration: "dcr" | "client" | { header: string };
     network?: "company";
   };

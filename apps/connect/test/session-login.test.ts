@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { endRun, openRun } from "../src/call-writes.ts";
+import { bearer } from "../src/credential.ts";
 import { connections, connectionTokens } from "../src/db/schema.ts";
 import type { EgressProps } from "../src/egress.ts";
 import { connectorCredentialFor } from "../src/tokens.ts";
@@ -19,6 +20,7 @@ import {
   connectWith,
   outcome,
   someone,
+  classesNow,
 } from "./connect.ts";
 import {
   sampleCookieHost,
@@ -191,6 +193,7 @@ const give = async (
   }: { provider?: App; companyNetwork?: string } = {}
 ): Promise<string> => {
   const { connectionId } = await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person,
     provider,
     scope: "shared",
@@ -508,6 +511,7 @@ const loginAsked = async (
 ) =>
   await outcome(
     exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider: "sample-login",
       scope,
@@ -1291,11 +1295,7 @@ describe("a connector's sign-in with a call", () => {
         { method: "GET", host: sampleLoginApiHost, path: "/api/orders" },
       ],
       values: {},
-      credential: {
-        header: "authorization",
-        value: `Bearer ${first}`,
-        secret: first,
-      },
+      credential: bearer(first),
       session: generation,
       expiresAt: Date.now() + 30_000,
       ...(companyNetwork === undefined ? {} : { companyNetwork }),
@@ -1317,11 +1317,7 @@ describe("a connector's sign-in with a call", () => {
       .ConnectorEgress({
         props: {
           ...props(),
-          credential: {
-            header: "authorization",
-            value: `Bearer ${second}`,
-            secret: second,
-          },
+          credential: bearer(second),
           session: current,
         },
       })
@@ -1372,11 +1368,7 @@ describe("a connector's sign-in with a call", () => {
             { method: "POST", host: sampleLoginApiHost, path: "/api/orders" },
           ],
           values: {},
-          credential: {
-            header: "authorization",
-            value: `Bearer ${session}`,
-            secret: session,
-          },
+          credential: bearer(session),
           session: connected?.generation ?? 0,
           expiresAt,
         },

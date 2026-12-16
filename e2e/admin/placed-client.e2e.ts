@@ -79,7 +79,10 @@ test("staff pin a placed client, unpin it and offboard it", async ({
     if (releaseId === null) {
       await page.getByRole("button", { name: "Unpin" }).click();
     } else {
-      await page.getByLabel("Pin it to").selectOption(releaseId);
+      await page
+        .getByRole("combobox", { name: "Pin to release" })
+        .press("ArrowDown");
+      await page.getByRole("option").filter({ hasText: releaseId }).click();
       await page.getByRole("button", { name: "Pin", exact: true }).click();
     }
     // It follows Stable: the change says first what it does.
@@ -122,14 +125,16 @@ test("staff pin a placed client, unpin it and offboard it", async ({
   // apps/admin/test/client-hosting.test.ts).
   await expect(
     listed.getByRole("checkbox", {
-      name: "No export of it was made, and I delete its resources without one",
+      name: "I confirm no data export was made and want to permanently delete this organization's resources without one",
     })
   ).toBeDisabled();
   await expect(
-    listed.getByRole("button", { name: "Delete its resources" })
+    listed.getByRole("button", { name: "Delete resources" })
   ).toBeDisabled();
-  await expect(listed).toContainText(`once its ${retentionDays} days are over`);
+  await expect(listed).toContainText(
+    `after the ${retentionDays}-day retention period ends`
+  );
   await expect(
-    listed.getByRole("button", { name: "Take it back" })
+    listed.getByRole("button", { name: "Restore organization" })
   ).toBeEnabled();
 });

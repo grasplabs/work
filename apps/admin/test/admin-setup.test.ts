@@ -99,20 +99,20 @@ describe("an organization's Setup", () => {
         "Healthy",
         acme.release,
         "Stable",
-        "Open its Grasp",
-        "Its activity",
+        "Open Grasp",
+        "Audit log",
       ].map((text) => header.includes(text)),
-      // Its activity is the audit trail in its own Grasp.
+      // Audit log is the audit trail in its own Grasp.
       activity: toItsAuditTrail.test(sectionOf(status.html, "stands")),
       // Nothing of it is left to the old client pages.
       toOldPages: status.html.includes('href="/clients/'),
       // Nothing needs a look on a company that runs the newest release.
-      needs: status.html.includes("What needs a look"),
+      needs: status.html.includes("Needs attention"),
       // Its account's numbers are said only once read, and only when
       // something is off: nothing of them before.
-      numbers: status.html.includes("Its platform in numbers"),
+      numbers: status.html.includes("Live status checks"),
       // What runs in its account, and under it what its deploys keep there.
-      workers: workers.includes("Read what runs"),
+      workers: workers.includes("Check live versions"),
       kept: [
         "grasp-os-core",
         "grasp-os-connect",
@@ -126,10 +126,10 @@ describe("an organization's Setup", () => {
         settingUp: history.html.includes("Setting it up"),
       },
       releases: {
-        follows: releases.html.includes("Follows its channel"),
+        follows: releases.html.includes("Follows channel"),
         runs: textOf(sectionOf(releases.html, "recent")).includes(acme.release),
-        runsThis: releases.html.includes("Runs this"),
-        shouldRun: releases.html.includes("No release on its channel yet"),
+        runsThis: releases.html.includes("Running"),
+        shouldRun: releases.html.includes("No release on this channel yet"),
         lastDeploy: releases.html.includes("None yet"),
         // Only the newest are listed, and the whole list is a link away.
         allReleases: sectionOf(releases.html, "recent").includes(
@@ -145,7 +145,7 @@ describe("an organization's Setup", () => {
         "StatusSending",
         "Daily limit",
         "Set limit",
-        "Stop its mail",
+        "Stop mail",
       ].map((text) => textOf(sectionOf(settings.html, "mail")).includes(text)),
     }).toStrictEqual({
       header: [true, true, true, true, true, true],
@@ -180,7 +180,7 @@ describe("an organization's Setup", () => {
       clientId: acme.clientId,
       channel: "beta",
     });
-    // Its deploy of Beta's release failed, as Beta's rollout records it.
+    // Deploy of Beta's release failed, as Beta's rollout records it.
     const now = new Date();
     await db.insert(clientDeploys).values({
       clientId: acme.clientId,
@@ -199,14 +199,14 @@ describe("an organization's Setup", () => {
     };
     const needs = textOf(sectionOf(status.html, "needs"));
     const lines = [
-      `Its deploy of ${beta.id} failed`,
-      "New secrets wait to reach it",
+      `Deploy of ${beta.id} failed`,
+      "Rotated secrets are waiting for the next deploy to take effect.",
     ];
     const done = textOf(sectionOf(history.html, "history"));
 
     expect({
       standing: textOf(sectionOf(status.html, "stands")).includes(
-        "Needs a look"
+        "Needs attention"
       ),
       needs: lines.map((line) => needs.includes(line)),
       inOrder: lines
@@ -350,11 +350,11 @@ describe("an organization's Setup", () => {
     }
     const lines = sections.map(textOf);
     const expected = [
-      "Its own providerOpenAI connected · working · last used 5 min ago",
-      "Its own providerOpenAI connected · refusing the key since ",
-      "Its own providerOpenAI connected · not answering since ",
-      "Its own providerOpenAI connected · limiting requests since ",
-      "Its own providernot connected yet",
+      "Organization providerOpenAI connected · working · last used 5 min ago",
+      "Organization providerOpenAI connected · refusing the key since ",
+      "Organization providerOpenAI connected · not answering since ",
+      "Organization providerOpenAI connected · limiting requests since ",
+      "Organization providerNot connected yet",
     ];
 
     expect({
@@ -388,7 +388,7 @@ describe("an organization's Setup", () => {
     const html = (await setupPage(client.clientId)) ?? "";
 
     expect(textOf(sectionOf(html, "ai"))).toContain(
-      "Its own providerOpenAI connected · working · last used 5 min ago"
+      "Organization providerOpenAI connected · working · last used 5 min ago"
     );
   });
 
@@ -399,7 +399,7 @@ describe("an organization's Setup", () => {
     const html = (await setupPage(client.clientId)) ?? "";
 
     expect(textOf(sectionOf(html, "ai"))).toContain(
-      "Its own providercouldn’t be read just now."
+      "Organization providerUnavailable"
     );
   });
 

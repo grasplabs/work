@@ -110,7 +110,7 @@ const ChannelRow = ({ state }: { state: AlertChannelState }) => {
         />
       </Field>
       <Button
-        disabled={testing}
+        disabled={!state.ready || testing}
         onClick={() => {
           void test();
         }}

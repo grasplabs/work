@@ -42,6 +42,7 @@ import type { PageAudiences } from "./connection-audience.tsx";
 import { connectionLabel } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
 import { SectionCard } from "./section-card.tsx";
+import type { PageChoices } from "./tool-choice-reads.ts";
 import { useChange } from "./use-change.ts";
 
 // What an app's page says of each connection beyond its row (its app page,
@@ -511,6 +512,7 @@ export const ConnectionsAccess = ({
   held,
   identity,
   audiences: audiencesRead,
+  pageChoices,
 }: {
   integration: Integration;
   /** Undefined for someone who can't list permissions. */
@@ -518,6 +520,8 @@ export const ConnectionsAccess = ({
   identity: Identity;
   /** The audiences, read once for the page (`useConnectionAudiences`). */
   audiences: PageAudiences;
+  /** The tool choices, read once for the page (`usePageChoices`). */
+  pageChoices: PageChoices;
 }) => {
   const { t } = useLingui();
   const { read: audiences, onChanged } = audiencesRead;
@@ -558,6 +562,7 @@ export const ConnectionsAccess = ({
             connection={connection}
             label={label}
             onChanged={onChanged}
+            pageChoices={pageChoices}
           />
         ) : null}
         {holders === undefined || holding.length === 0 ? null : (

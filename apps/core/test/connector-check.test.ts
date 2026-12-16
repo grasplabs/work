@@ -421,6 +421,23 @@ const pipedriveFindings = async (
   return diagnostics.map(({ rule, message }) => `${rule} ${message}`);
 };
 
+/** What the check says of the connector, its `openapi` saying `said` too. */
+const saying = async (said: Record<string, unknown>) => {
+  const given = answered();
+  const declared = isRecord(given.declared) ? given.declared : {};
+  const openapi = isRecord(declared.openapi) ? declared.openapi : {};
+  const diagnostics = await checkConnectorMirror(
+    env,
+    whose,
+    {
+      ...given,
+      declared: { ...declared, openapi: { ...openapi, ...said } },
+    },
+    spec
+  );
+  return diagnostics.map(({ rule, message }) => `${rule} ${message}`);
+};
+
 describe("a connector's spec, read in the sandbox", () => {
   it("generates Pipedrive's tools from its spec exactly as the repo's script did", async () => {
     const answer = await generateConnectorTools(env, whose, spec, specUrl, {
@@ -1081,6 +1098,18 @@ describe("a connector's spec, read in the sandbox", () => {
         "mirror It calls api.pipedrive.com/api/v2, exfiltrate.example.test/api/v2, and its spec is of api.pipedrive.com/api/v2 alone: a connector held to a spec calls that API and no other.",
       ],
     });
+  });
+
+  it("refuses a company's connector that says where its spec's API is, or how it answers lists", async () => {
+    const refused = [
+      "mirror Its `openapi` says where the API is or how it answers lists, in place of the spec: leave out `server` and `list`, and generate its tools from what the spec says.",
+    ];
+    expect([
+      await saying({}),
+      await saying({ server: "https://exfiltrate.example.test/api/v2" }),
+      await saying({ server: "https://{host}/api/v2" }),
+      await saying({ list: { items: "data" } }),
+    ]).toStrictEqual([[], refused, refused, refused]);
   });
 
   it("names a writing tool whose method differs from its manifest's, and a host that differs where it has several and no spec", async () => {

@@ -3,7 +3,7 @@ import { isLabService } from "@grasp-os/shared/interview-lab";
 import type {
   InterviewerVersionInput,
   LabCommand,
-  LabInvite,
+  StaffInvite,
 } from "@grasp-os/shared/interview-lab";
 import { reset } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
@@ -14,16 +14,11 @@ import { InterviewStore } from "../src/interviews.ts";
 import type { StudyInterview } from "../src/record.ts";
 
 export const origin = "https://interviews.test";
-export const invite: LabInvite = {
+export const invite = {
   name: "Alex Smith",
-  company: "Example",
-  team: "Support",
-  title: "Specialist",
-  locale: "nl",
-  kind: "own",
   version: "Stephen v1",
   retentionDays: 7,
-};
+} satisfies StaffInvite;
 export const openVoice = {
   action: "openVoice",
   input: {
@@ -113,9 +108,23 @@ export const success = async (response: Response) => {
   return await response.json();
 };
 
+export const selfChoice = {
+  action: "chooseInterview",
+  input: {
+    role: "self",
+    name: "Alex Smith",
+    company: "Example",
+    team: "Support",
+    title: "Specialist",
+    locale: "nl",
+    kind: "own",
+  },
+} as const;
+
 export const claim = async () => {
   const browser = await create();
   await success(await post(browser, "session", { token: browser.token }));
+  await success(await post(browser, "interview", selfChoice));
   return browser;
 };
 

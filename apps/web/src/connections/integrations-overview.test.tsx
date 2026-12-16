@@ -330,7 +330,7 @@ describe("the Connectors overview", () => {
     expect(host.querySelector('ul[aria-label="Recommended"]')).toBeNull();
   });
 
-  it("says beside a name only what needs someone, and what it is for under it", async () => {
+  it("says beside a name only what needs someone, and under it which account does, else what it is for", async () => {
     const { host } = await opened([
       connection("microsoft", { id: "c-ms-shared" }),
       connection("microsoft", {
@@ -338,12 +338,15 @@ describe("the Connectors overview", () => {
         scope: "personal",
         ownerUserId: "u1",
         status: "needs_reauth",
+        accountName: "ada@acme.test",
       }),
       connection("google", { id: "c-g-shared", status: "needs_reauth" }),
     ]);
     expect(rowsOf(host, "Apps").map((row) => heard(row))).toStrictEqual([
+      // One account beside one that works: which, and how it stands, in
+      // its settings' word, in place of what the app is for.
+      "Microsoft 365Needs youada@acme.test is signed out.",
       // One of Grasp's own says what it is for; any other, its category.
-      "Microsoft 365Needs youOutlook email, calendar, and OneDrive files",
       "Google WorkspaceNeeds sign-inGmail, Google Calendar, and Drive files",
       "Acme CRMchat",
       "Ledgerchat",

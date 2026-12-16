@@ -66,8 +66,12 @@ type Records = string[] | "unavailable" | "servfail";
  */
 export const dns = new Map<string, string[] | { A: Records; AAAA: Records }>();
 
-/** Every request that left connect but the DNS lookups, as sent. */
-export const sent: { url: string; headers: Record<string, string> }[] = [];
+/** Every request that left connect but the DNS lookups, as sent, its body as text. */
+export const sent: {
+  url: string;
+  headers: Record<string, string>;
+  body: string;
+}[] = [];
 
 /** The DNS resolver's JSON answer for `url`'s name and type. */
 const resolve = (url: URL): Response => {
@@ -122,6 +126,7 @@ export const mcpInternet = (): void => {
       sent.push({
         url: url.href,
         headers: Object.fromEntries(request.headers),
+        body: await request.clone().text(),
       });
       const fake = [linear, linearItself].find(
         (each) => each.origin === url.origin
@@ -214,21 +219,16 @@ export const generatedConnector = (
     throw connectionErrors.create("connection.invalid");
   }
   const fields = urlConnectorFields(urlConnectorId(), parsed.data);
-  const mcp = mcpManifestSchema.safeParse(fields.mcp);
-  if (!mcp.success) {
+  if (!mcpManifestSchema.safeParse(fields.mcp).success) {
     throw connectionErrors.create("connection.invalid");
   }
   const { auth } = parsed.data;
-  return builtConnector(
-    person,
-    { ...fields, mcp: mcp.data },
-    {
-      origin,
-      ...(auth.kind === "oauth" && auth.client !== undefined
-        ? { client: auth.client }
-        : {}),
-    }
-  );
+  return builtConnector(person, fields, {
+    origin,
+    ...(auth.kind === "oauth" && auth.client !== undefined
+      ? { client: auth.client }
+      : {}),
+  });
 };
 
 /** Adds Linear's server as a connector, as `person` would: its ID. */

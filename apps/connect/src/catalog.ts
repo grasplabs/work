@@ -23,6 +23,8 @@ import { manifestFor } from "./connector-lookup.ts";
 import type { ConnectorManifestOf } from "./connector-lookup.ts";
 import {
   builtIns,
+  graspClientOf,
+  holdsServer,
   manifestOf,
   networkAddressOf,
   storedManifest,
@@ -110,7 +112,7 @@ const signInOf = (
     const provider = appProvider(record);
     return {
       auth: "key",
-      ...(signIn.kind === "login" && {
+      ...(signIn.kind !== "api_key" && {
         login: { fields: [...signIn.fields], account: signIn.account },
       }),
       ...(hosts.length > 0 && { hosts }),
@@ -178,11 +180,12 @@ const nativeEntries = async (env: Env): Promise<CatalogEntry[]> => {
  * page is on. A built-in that signs in with a client each company
  * registers needs an admin's client while its row isn't for the server
  * it names, and has one entered once it is (connector-providers.ts
- * `prepareBuiltIn`). Its tools are listed only to a connection, so none
- * are counted here. The web words the built-ins in each of its languages,
- * by their ids. A built-in has no logo, as the web draws its mark; one made
- * from a URL has its server's domain's, where that is a public one
- * (src/logo-dev.ts).
+ * `prepareBuiltIn`); one that signs in with Grasp's app needs none while
+ * the deployment has that app, unless its row keeps the company's. Its
+ * tools are listed only to a connection, so none are counted here. The web
+ * words the built-ins in each of its languages, by their ids. A built-in has
+ * no logo, as the web draws its mark; one made from a URL has its server's
+ * domain's, where that is a public one (src/logo-dev.ts).
  */
 const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
   // A built-in's row is its state, with no version: listed as the built-in.
@@ -191,8 +194,13 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       id: connectors.id,
       url: connectors.url,
       auth: connectors.auth,
+      header: connectors.header,
       registration: connectors.registration,
+      clientId: connectors.clientId,
+      issuer: connectors.issuer,
       authorizationEndpoint: connectors.authorizationEndpoint,
+      tokenEndpoint: connectors.tokenEndpoint,
+      revocationEndpoint: connectors.revocationEndpoint,
       manifest: connectorVersions.manifest,
     })
     .from(connectors)
@@ -215,15 +223,14 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
     const network = networkAddressOf(mcp);
     const auth = typeof mcp.registration === "object" ? "header" : "oauth";
     const row = rowOf.get(name);
+    const grasp = isBuiltIn ? graspClientOf(env, name) : undefined;
     // Its row's sign-in only while the row is for the server it names:
     // a release's move learns the new one on its next connection.
     // One that signs in with the company's client holds it only as one
     // an admin entered (`holdsServer`).
-    const current =
-      row?.url === mcp.url &&
-      row.auth === auth &&
-      (mcp.registration !== "client" || row.registration === "preregistered");
+    const current = row !== undefined && holdsServer(row, mcp, grasp);
     const authorizationEndpoint = current ? row.authorizationEndpoint : null;
+    const entered = current && row.registration === "preregistered";
     const signInHost =
       authorizationEndpoint === null
         ? undefined
@@ -242,9 +249,14 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       ...(network !== undefined && { companyNetwork: network }),
       // A built-in's alone: one made from a URL keeps the client it was
       // added with, which nobody enters again.
+      // One that signs in with Grasp's app asks only where the deployment
+      // has none, or its row keeps the company's client.
       ...(isBuiltIn &&
-        mcp.registration === "client" && {
-          companyClient: current ? ("entered" as const) : ("needed" as const),
+        (mcp.registration === "client" ||
+          (mcp.registration === "grasp" &&
+            (grasp === undefined ||
+              row?.registration === "preregistered"))) && {
+          companyClient: entered ? ("entered" as const) : ("needed" as const),
         }),
       ...(signInHost === undefined ? {} : { signInHost }),
     };

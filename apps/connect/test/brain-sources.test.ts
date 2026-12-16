@@ -32,6 +32,7 @@ import {
   heldPicks,
   someone,
   steeredIndexes,
+  classesNow,
 } from "./connect.ts";
 import {
   samplePlacesHeader,
@@ -104,6 +105,12 @@ let sharedNotes: Record<string, string[]> = {};
 /** Whether the app rate limits its notes, for an hour, as an hour's quota spent. */
 let notesLimited = false;
 
+/** The key of an account whose every read of its notes fails, the app saying whose they are. */
+const failingKey = "fail-key";
+
+/** The key of an account whose notes the app rate limits, for an hour. */
+const limitedKey = "limit-key";
+
 /** The key of an account whose notes are its own, `b1` for `n1`. */
 const otherKey = "b-key";
 
@@ -113,17 +120,36 @@ const otherKey = "b-key";
  */
 let beforeSiteItems: ((site: string) => Promise<void>) | undefined;
 
+/**
+ * How the app refuses a read of the notes of the account `key` signs in
+ * to, if it does: rate limited, for an hour, while all its notes are
+ * (`notesLimited`) or for `limitedKey`; failing, saying whose they are,
+ * for `failingKey`.
+ */
+const notesRefusal = (key: string | null): Response | undefined => {
+  if (notesLimited || key === limitedKey) {
+    return Response.json(
+      { error: "Too many requests" },
+      { status: 429, headers: { "retry-after": "3600" } }
+    );
+  }
+  return key === failingKey
+    ? Response.json(
+        { error: "The notes of jane.doe@acme.test are locked" },
+        { status: 500 }
+      )
+    : undefined;
+};
+
 const { sent } = fakeInternet(async (request, url) => {
   if (url.hostname === samplePlacesHost && url.pathname === "/v1/me") {
     accounts += 1;
     return Response.json({ id: `account-${accounts}`, email: signingIn });
   }
   if (url.hostname === samplePlacesHost && url.pathname === "/v1/notes") {
-    if (notesLimited) {
-      return Response.json(
-        { error: "Too many requests" },
-        { status: 429, headers: { "retry-after": "3600" } }
-      );
+    const refused = notesRefusal(request.headers.get(samplePlacesHeader));
+    if (refused !== undefined) {
+      return refused;
     }
     const own = request.headers.get(samplePlacesHeader) === otherKey;
     const page = notePages[url.searchParams.get("from") ?? "first"];
@@ -187,6 +213,7 @@ const connected = async (
 ): Promise<string> => {
   signingIn = person.email;
   const { connectionId } = await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person,
     provider: "sample-places",
     scope,
@@ -1904,6 +1931,86 @@ describe("the Brain's sources", () => {
         parts: [["changes", false, ["n5"], []]],
         behind: [],
       },
+    });
+  });
+
+  it("answers where each source of the Brain's stands in one call, its failures, its connection to connect again, rate limit and next read, never what the app said, nor a workflow's source or a disconnected connection's", async () => {
+    const began = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: began });
+    const listed = await connected("personal");
+    const failing = await connected("personal", owner, failingKey);
+    const limited = await connected("personal", owner, limitedKey);
+    const gone = await connected("personal");
+    const signedOut = await connected("personal");
+    // Three runs of core's clock: the listing, on two pages, read and
+    // committed to its end; the others failing, or rate limited, all along.
+    for (let at = 0; at < 3; at += 1) {
+      vi.setSystemTime(Date.now() + pollIntervalMs);
+      // oxlint-disable-next-line no-await-in-loop -- a run at a time
+      await syncBrain([listed, failing, limited, gone, signedOut]);
+      // oxlint-disable-next-line no-await-in-loop -- a run at a time
+      const taken = await exports.default.takeBrainPages();
+      // oxlint-disable-next-line no-await-in-loop -- a run at a time
+      await exports.default.ackBrainPages({
+        done: idsOf(taken),
+        failed: [],
+        triggered: [],
+        expired: [],
+        rejected: [],
+      });
+    }
+    const read = Date.now();
+    await readBefore("workflows", listed, notesPages, []);
+    await exports.default.disconnect({ person: owner, connectionId: gone });
+    // Marked as tokens.ts `markDead` marks it; then read on as before.
+    await env.DB.prepare(
+      "UPDATE connections SET status = 'needs_reauth', updated_at = ? WHERE id = ?"
+    )
+      .bind(read, signedOut)
+      .run();
+    vi.setSystemTime(Date.now() + pollIntervalMs);
+    await syncBrain([listed, failing, limited, signedOut]);
+
+    const states = await exports.default.brainSyncStates();
+    const within = (time: number | null) =>
+      time !== null && time > began && time <= read + pollIntervalMs;
+    const of = (connection: string) =>
+      states
+        .filter(({ connectionId }) => connectionId === connection)
+        .map((state) => ({
+          provider: state.provider,
+          feed: state.feed,
+          place: state.place,
+          failedAt: state.failedAt === null ? null : within(state.failedAt),
+          inactiveAt: state.inactiveAt,
+          limitedSince:
+            state.limitedSince === null ? null : within(state.limitedSince),
+          pollAt: typeof state.pollAt,
+        }));
+    const source = {
+      provider: "sample-places",
+      feed: "brain-notes",
+      place: "",
+      failedAt: null,
+      inactiveAt: null,
+      limitedSince: null,
+      pollAt: "number",
+    };
+
+    expect({
+      listed: of(listed),
+      failing: of(failing),
+      limited: of(limited),
+      gone: of(gone),
+      signedOut: of(signedOut),
+      said: JSON.stringify(states).includes("jane.doe"),
+    }).toStrictEqual({
+      listed: [source],
+      failing: [{ ...source, failedAt: true }],
+      limited: [{ ...source, limitedSince: true }],
+      gone: [],
+      signedOut: [{ ...source, inactiveAt: read }],
+      said: false,
     });
   });
 });

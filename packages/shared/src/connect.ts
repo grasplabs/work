@@ -28,6 +28,7 @@ import {
 import type { PackageRegistryApi } from "./packages.ts";
 import { codeSubjectSchema, permissionActionSchema } from "./permissions.ts";
 import type { CodeSubject, HeldContext, WorkContext } from "./permissions.ts";
+import { isRoutingHeader } from "./request-headers.ts";
 import { isAdmin, roleSchema } from "./roles.ts";
 import type { StephenReachApi } from "./stephen-reach.ts";
 import { eventTypeSchema, recordsChangedSchema } from "./workflows.ts";
@@ -251,18 +252,14 @@ export const connectorClientMetadataPath =
 /** Longest server URL an admin may enter. */
 export const connectorUrlMaxLength = 2048;
 
-/** Headers a connector's key may not go in: connect and HTTP set them. */
+/**
+ * Headers a connector's key may not go in, beside those that route a
+ * request (`isRoutingHeader`): connect sets them, as it does every `mcp-*`.
+ */
 const forbiddenKeyHeaders: ReadonlySet<string> = new Set([
   "accept",
-  "connection",
   "content-length",
   "content-type",
-  "cookie",
-  "host",
-  "mcp-method",
-  "mcp-name",
-  "mcp-protocol-version",
-  "transfer-encoding",
 ]);
 
 /**
@@ -285,7 +282,10 @@ export const connectorKeyHeaderSchema = z
   .regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/u)
   .transform((header) => header.toLowerCase())
   .refine(
-    (header) => !forbiddenKeyHeaders.has(header) && !header.startsWith("mcp-"),
+    (header) =>
+      !forbiddenKeyHeaders.has(header) &&
+      !header.startsWith("mcp-") &&
+      !isRoutingHeader(header),
     "A header connect sets itself"
   );
 
@@ -359,10 +359,19 @@ export const connectorToolNameSchema = z
   .string()
   .regex(/^[A-Za-z0-9_.-]{1,128}$/u);
 
+/**
+ * Whether to first load a tool list that wasn't read yet, and answer once
+ * that is over: at most one read every few minutes for a connection, so
+ * an ask made sooner is answered as it stands. Without it, nothing is
+ * asked of the server.
+ */
+const loadListSchema = z.boolean().optional();
+
 /** An admin reading a connector's tools (`ConnectApi.connectorTools`). */
 export const connectorToolsRequestSchema = z.strictObject({
   person: connectionPersonSchema,
   connector: connectorIdSchema,
+  load: loadListSchema,
 });
 export type ConnectorToolsRequest = z.input<typeof connectorToolsRequestSchema>;
 
@@ -404,6 +413,25 @@ export interface ConnectorToolView {
   description: string | null;
   class: ToolClass | null;
   blocked: boolean;
+}
+
+/**
+ * How a connection's tool list stands, as connect stored it: no read of it
+ * kept or tried since it was connected (`unread`), tried without one kept
+ * (`failed`, or still on its way), or `read`.
+ */
+export type ToolListState = "unread" | "failed" | "read";
+
+/**
+ * A connector's or a suite's tools as an admin blocks them
+ * (`ConnectorToolView`), and how the lists holding them stand (`lists`):
+ * no active connection to it, else `read` once one was, `failed` once one
+ * this admin may load was tried, and `unread` until then. A suite's come
+ * with its release, so its lists are always `read`.
+ */
+export interface ConnectorTools {
+  lists: "unconnected" | ToolListState;
+  tools: ConnectorToolView[];
 }
 
 /**
@@ -468,13 +496,17 @@ export type SuiteToolsRequest = z.input<typeof suiteToolsRequestSchema>;
 export const connectionToolChoicesRequestSchema = z.strictObject({
   person: connectionPersonSchema,
   connectionId: connectionIdSchema,
+  load: loadListSchema,
 });
 
 /**
  * The connection whose read-only tools nobody chose for yet a person
  * allows as Read in one go (`ConnectApi.allowReadTools`), but those core
  * leaves out (`except`): a suite's tools whose class is off for everyone,
- * of a suite's own fixed list. Connect finds the rest itself.
+ * of a suite's own fixed list. Connect finds the rest itself. A new native
+ * connection starts with these allowed already (connect's oauth.ts
+ * `storeConnection`); this is for a connector's, and for reads listed or
+ * turned on since.
  */
 export const allowReadToolsSchema = z.strictObject({
   person: connectionPersonSchema,
@@ -507,6 +539,19 @@ export interface ConnectionToolChoice {
    * allowed until that class is on (`connection.tool_class_off`).
    */
   classOff?: CompanyToolClass;
+}
+
+/**
+ * A connection's tools as whoever sets their choices sees them
+ * (`ConnectApi.connectionToolChoices`): how their list stands (a
+ * suite's is always `read`, from its release), how many it
+ * offers that Grasp never runs, left out of `tools`, and the others with
+ * their choices.
+ */
+export interface ConnectionToolChoices {
+  list: ToolListState;
+  never: number;
+  tools: ConnectionToolChoice[];
 }
 
 /** Longest source core generates for a connector made from a URL. */
@@ -657,7 +702,9 @@ export const startConnectionSchema = z.strictObject({
   sharedMailbox: z.boolean().optional(),
   /**
    * For a built-in that signs in with a client each company registers
-   * (`registration: "client"`), the one an admin entered: on its first
+   * (`registration: "client"`, or `"grasp"` where the deployment has no
+   * app of Grasp's at its vendor or the admin prefers the company's own),
+   * the one an admin entered: on its first
    * connection in the deployment, once a release moved its server
    * (`CatalogEntry.companyClient` "needed"), or in place of the one it
    * holds, when everyone signed in through that one signs in again. Kept
@@ -722,13 +769,14 @@ export const releaseNameSchema = z.string().regex(/^\d{2}\.\d{2}\.\d{1,6}$/u);
 /** Longest API key connect takes. */
 export const apiKeyMaxLength = 4096;
 
-/** Longest value a person gives a login's field (a user name, a password). */
+/** Longest value a person gives a sign-in's field (a user name, a password). */
 export const loginFieldMaxLength = 1024;
 
 /**
  * Connects an app that signs in with what the person typed: an API key,
  * which connect checks with the app (its provider record's account
- * lookup), or a login's fields, which connect logs in with. Either is
+ * lookup), or a sign-in's fields, which connect logs in with or sends in
+ * headers as a key. Either is
  * sealed in the token vault, as OAuth tokens are, never comes back out,
  * and never reaches the connector's code.
  */
@@ -755,9 +803,9 @@ export const connectWithKeySchema = z
       .regex(/^[\u0021-\u007E]+$/u, "Not an API key")
       .optional(),
     /**
-     * For an app that signs in with a call (`auth.login`), in place of a
-     * key: each field its login asks for, by name, as the person gave it.
-     * Sealed, and sent only in its login.
+     * For an app that signs in with fields (`auth.login`, `auth.fields`),
+     * in place of a key: each it asks for, by name, as the person gave it.
+     * Sealed, and sent only in its login, or in the headers it names.
      */
     fields: z
       .record(z.string().max(64), z.string().min(1).max(loginFieldMaxLength))
@@ -782,12 +830,40 @@ export const connectWithKeySchema = z
     hosts: z
       .record(z.string().max(253), z.string().max(connectorUrlMaxLength))
       .optional(),
+    /**
+     * The classes the company turned on for anyone (core's
+     * tool-classes.ts), as for a consent (`consentAskedSchema`): which of
+     * a new native connection's tools that only read it starts allowed.
+     */
+    classes: consentAskedSchema.shape.classes,
   })
   .refine(
     ({ key, fields }) => (key === undefined) !== (fields === undefined),
-    "A key or a login's fields, one of them"
+    "A key or a sign-in's fields, one of them"
   );
 export type ConnectWithKey = z.input<typeof connectWithKeySchema>;
+
+/**
+ * A connection a flow or a key made or mended: its ID, and whether
+ * connecting stored it new with Reads it starts allowed (connect's
+ * oauth.ts `storeConnection`), which core takes back for a class that
+ * changed meanwhile (`ConnectApi.withdrawStartedReads`). Never for one
+ * signed in to again, reconnected, renewed in place or given a new key.
+ */
+export interface Connected {
+  connectionId: string;
+  startedReads: boolean;
+}
+
+/** `ConnectApi.withdrawStartedReads`'s request. */
+export const withdrawStartedReadsSchema = z.strictObject({
+  connectionId: connectionIdSchema,
+  classes: z
+    .array(companyToolClassSchema)
+    .min(1)
+    .max(companyToolClasses.length),
+});
+export type WithdrawStartedReads = z.input<typeof withdrawStartedReadsSchema>;
 
 export const disconnectSchema = z.strictObject({
   person: connectionPersonSchema,
@@ -1197,7 +1273,11 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * with their classes, and the names an admin blocked
    * (`ConnectorToolView`). Admins only.
    */
-  connectorTools: (connector: string) => Promise<ConnectorToolView[]>;
+  connectorTools: (
+    connector: string,
+    /** Loads a list first while none was read. */
+    load?: boolean
+  ) => Promise<ConnectorTools>;
   /**
    * Blocks some of a connector's tools by their names, or lets them
    * through again, all or none: a blocked tool is offered to nobody and
@@ -1214,8 +1294,10 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * connection, its owner's for a personal one.
    */
   connectionToolChoices: (
-    connectionId: string
-  ) => Promise<ConnectionToolChoice[]>;
+    connectionId: string,
+    /** Loads its list first while it wasn't read. */
+    load?: boolean
+  ) => Promise<ConnectionToolChoices>;
   /**
    * Sets what some tools of such a connection may do in chats, all or
    * none: Never, Read (a tool that only reads) or Write (held for its
@@ -1231,15 +1313,17 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
   /**
    * Allows as Read, in one go, every tool of such a connection that only
    * reads and nobody chose for yet: what its admin (or, for a personal
-   * one, its owner) does first, as nothing is allowed until someone
-   * chooses. A choice made, Never included, stays. Audited once.
+   * one, its owner) does first on a connection to a connector, which
+   * starts with nothing allowed, and later on any connection for a read
+   * a release added or a class turned on since connecting. A choice made,
+   * Never included, stays. Audited once.
    */
   allowReadTools: (connectionId: string) => Promise<{ allowed: number }>;
   /**
    * Google Workspace's or Microsoft 365's tools (`provider`), with their
    * classes and whether an admin blocked them. Admins only.
    */
-  suiteTools: (provider: string) => Promise<ConnectorToolView[]>;
+  suiteTools: (provider: string) => Promise<ConnectorTools>;
   /**
    * Blocks some of a suite's tools by their names for every connection to
    * it, or lets them through again, all or none: no choice on any
@@ -1521,11 +1605,13 @@ export interface CatalogEntry {
 
   /**
    * For a built-in that signs in with a client each company registers at
-   * its vendor (`registration: "client"`): "needed" while the deployment
-   * has none for the server it names now, when an admin enters it as they
-   * connect it (`ConnectionsApi.start`'s `client`) and nobody else can
-   * connect it before that; "entered" once one is kept, which an admin can
-   * enter again in its place.
+   * its vendor (`registration: "client"`), or with Grasp's own app where
+   * the deployment has none or keeps the company's (`"grasp"`): "needed"
+   * while the deployment has none for the server it names now, when an
+   * admin enters it as they connect it (`ConnectionsApi.start`'s `client`)
+   * and nobody else can connect it before that; "entered" once one is
+   * kept, which an admin can enter again in its place. Absent where
+   * Grasp's app signs everyone in.
    */
   companyClient?: "needed" | "entered";
   /**
@@ -1535,7 +1621,8 @@ export interface CatalogEntry {
    */
   signInHost?: string;
   /**
-   * For a native app that signs in with a login (`auth.login`), the fields
+   * For a native app that signs in with a login (`auth.login`), or with
+   * fields sent in headers as a key is (`auth.fields`), the fields
    * it asks for, by the names its connector declares, and the one of them
    * that names the account, which is shown as it is typed; every other is
    * secret. Only an admin connects it, as a shared connection, with
@@ -1567,7 +1654,7 @@ export interface CatalogHost {
   under: string | null;
 }
 
-/** A login's fields, by name, and the one that names the account. */
+/** A sign-in's fields, by name, and the one that names the account. */
 export interface CatalogLogin {
   fields: string[];
   account: string;
@@ -1717,6 +1804,17 @@ export const specSchemeSchema = z
   .regex(specSchemePattern);
 
 /**
+ * How an API whose spec doesn't say it answers its lists: the property of
+ * an answer that holds them (`items`), and the query parameter, if it has
+ * one, that counts their pages from 1 (`page`).
+ */
+export const specListSchema = z.strictObject({
+  items: z.string().min(1).max(64),
+  page: z.string().min(1).max(64).optional(),
+});
+export type SpecList = z.infer<typeof specListSchema>;
+
+/**
  * The classes a company turns on or off, rather than tool by tool. `never`
  * is the platform's own rule, for what Grasp never does whatever a company
  * turns on: no tool's reach makes one.
@@ -1761,6 +1859,45 @@ export const toolClassOf = ({
   }
   return reach === "own" ? "change-own" : "change-company";
 };
+
+/** A mail tool's class in its person's own mailbox (`switchedClassOf`). */
+const inOwnMailbox: Readonly<Record<CompanyToolClass, CompanyToolClass>> = {
+  "read-own": "read-own",
+  "read-company": "read-own",
+  "change-own": "change-own",
+  "change-company": "change-own",
+  "reach-others": "reach-others",
+  "read-others": "read-others",
+};
+
+/**
+ * The input property a release's native mail tool's mailbox is in: its
+ * manifest's `resource` for a tool that reads, changes or sends email (its
+ * `mail`), null for one that takes no mailbox, undefined for a tool that
+ * isn't a mail tool. Only for a release's connectors: a client's new
+ * version may not declare `mail`, and one approved before that has no
+ * class lowered by it (connect's client-connectors.ts, tool-choices.ts).
+ */
+export const mailboxOf = (declared: {
+  mail?: unknown;
+  resource: string | null;
+}): string | null | undefined =>
+  declared.mail === undefined ? undefined : declared.resource;
+
+/**
+ * The class whose switch decides a release's native tool: its class, but
+ * a mail tool's whose resource is its mailbox (`mailbox`, `mailboxOf`)
+ * counts as in its person's own mailbox. Core checks a chat's call against
+ * it (tool-classes.ts `checkedClassOf`), and connect decides by it whether
+ * connecting starts the tool allowed (tool-choices.ts). The mailbox a call
+ * reaches is checked in connect, which knows it: its own, or one the
+ * company pointed the agent at.
+ */
+export const switchedClassOf = (
+  toolClass: CompanyToolClass,
+  mailbox: string | null | undefined
+): CompanyToolClass =>
+  typeof mailbox === "string" ? inOwnMailbox[toolClass] : toolClass;
 
 /** Most teams one class may be on for. */
 export const toolClassTeamsMax = 20;
@@ -2701,6 +2838,30 @@ export interface BrainSourcesHeld {
 }
 
 /**
+ * Where one source of the Brain's stands at connect (`brainSyncStates`),
+ * as connect keeps it: the connection, its provider, the sync (`feed`, as
+ * core keeps it) and the place (`''` for the whole connection). Counts
+ * and times alone (ms since the epoch), never what a vendor said: when
+ * the latest of its failed reads in a row was (`failedAt`, null while
+ * none); when its connection came to need connecting again
+ * (`inactiveAt`, null while it doesn't), which connect counts as no
+ * failed read of the source's; since when the vendor's rate limit has had it wait
+ * (`limitedSince`); and when it is read next (`pollAt`).
+ * Never when its daily relist was due: connect keeps that in each
+ * source's own index, and one answer for every source reads none of them.
+ */
+export interface BrainSyncState {
+  connectionId: string;
+  provider: string;
+  feed: string;
+  place: string;
+  failedAt: number | null;
+  inactiveAt: number | null;
+  limitedSince: number | null;
+  pollAt: number;
+}
+
+/**
  * Which stream of its source a page of the Brain's was read from, as its
  * parts say (`brainPagePartSchema`): a listing from the start
  * (`listing`), the daily relist included, which reads the source in full
@@ -2906,15 +3067,24 @@ export interface ConnectApi
    */
   finishConnection: (
     request: FinishConnection
-  ) => Promise<{ connectionId: string; returnTo: string }>;
+  ) => Promise<Connected & { returnTo: string }>;
   /**
    * Connects an app that signs in with an API key, once the app accepted
    * the key: the new connection, or the one that needed connecting again
    * and holds the same account, as `finishConnection` has it.
    */
-  connectWithKey: (
-    request: ConnectWithKey
-  ) => Promise<{ connectionId: string }>;
+  connectWithKey: (request: ConnectWithKey) => Promise<Connected>;
+  /**
+   * Takes back, as the system, the Reads connecting started the new native
+   * connection `connectionId` with for its tools of `classes`: those core
+   * found changed while it connected (tool-classes.ts
+   * `withdrawReadsChangedSince`), which the classes it sent no longer
+   * say. Only a Read: a choice made since otherwise stays. One counted
+   * `connection.tool.chosen` (`withdrawn`), none when it took back none.
+   */
+  withdrawStartedReads: (
+    request: WithdrawStartedReads
+  ) => Promise<{ withdrawn: number }>;
   /** The person's own connections and the shared ones. */
   listConnections: (person: ConnectionPerson) => Promise<ConnectionSummary[]>;
   /**
@@ -2961,9 +3131,7 @@ export interface ConnectApi
    * A connector's tools for an admin (`ConnectorToolView`): each its
    * connections' lists hold now, by name, and each name blocked.
    */
-  connectorTools: (
-    request: ConnectorToolsRequest
-  ) => Promise<ConnectorToolView[]>;
+  connectorTools: (request: ConnectorToolsRequest) => Promise<ConnectorTools>;
   /**
    * Blocks some of a connector's tools by name for every connection to it,
    * or lets them through again, for an admin, in one transaction; audited
@@ -3011,7 +3179,7 @@ export interface ConnectApi
    */
   connectionToolChoices: (
     request: ConnectionToolChoicesRequest
-  ) => Promise<ConnectionToolChoice[]>;
+  ) => Promise<ConnectionToolChoices>;
   /**
    * Sets what some tools of a connection to a connector or a native suite
    * may do when the chat's agent calls them, all or none: an admin for a
@@ -3034,7 +3202,7 @@ export interface ConnectApi
    * A native suite's tools for an admin (`ConnectorToolView`), as this
    * release declares them, each with its class and whether it is blocked.
    */
-  suiteTools: (request: SuiteToolsRequest) => Promise<ConnectorToolView[]>;
+  suiteTools: (request: SuiteToolsRequest) => Promise<ConnectorTools>;
   /**
    * Blocks some of a native suite's tools by name for every connection to
    * it, or lets them through again, for an admin, in one transaction: no
@@ -3375,6 +3543,13 @@ export interface ConnectApi
    */
   syncBrainDelta: (request: BrainDeltaRequest) => Promise<BrainDeltaResult>;
   /**
+   * Where each source of the Brain's stands, every one of them in one
+   * call (`BrainSyncState`), for the staff's view of the Brain (core's
+   * brain-sync.ts `syncForStaff`): never a workflow's source, nor one of
+   * a disconnected connection.
+   */
+  brainSyncStates: () => Promise<BrainSyncState[]>;
+  /**
    * The oldest events of the Brain's sources' pages that are due, at most
    * `connectorEventsTakeMax`, never a workflow's. Taking removes nothing:
    * core settles them with `ackBrainPages`, and the ack of a page's last
@@ -3462,6 +3637,8 @@ export const connectionErrors = defineErrorFamily({
    */
   "connection.host_invalid":
     "Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used.",
+  "connection.field_invalid":
+    "Grasp can't use one of the values you entered. Check each for spaces before or after it, line breaks and accented letters.",
   /** Core's clock asks again until no revoke of theirs is owed. */
   "connection.erase_pending":
     "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done.",

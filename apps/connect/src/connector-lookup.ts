@@ -81,7 +81,11 @@ export const connectorFor = async (
 };
 
 /** A connector's manifest, without its code. */
-export type ConnectorManifestOf = Pick<NativeConnector, "manifest">;
+export interface ConnectorManifestOf {
+  manifest: ConnectorManifest;
+  /** A client's connector's alone: the ID of its live version, whose manifest this is. */
+  liveVersion?: string;
+}
 
 /**
  * The manifest of the connector named `id`, for what runs none of its
@@ -99,7 +103,7 @@ export const manifestFor = async (
     const live = await liveClientManifest(env, id);
     return live === undefined || "refused" in live
       ? undefined
-      : { manifest: live.manifest };
+      : { manifest: live.manifest, liveVersion: live.release };
   }
   const manifest = releaseManifest(id);
   return manifest === undefined ? undefined : { manifest };

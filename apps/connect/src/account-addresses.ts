@@ -7,9 +7,9 @@ import { z } from "zod";
 
 import { connectorFor } from "./connector-lookup.ts";
 import { addressesServer } from "./connectors.ts";
+import { bearer } from "./credential.ts";
 import { McpError } from "./mcp.ts";
 import type { TokenSet } from "./oauth-client.ts";
-import { bearer } from "./providers.ts";
 import type { OAuthProviderConfig } from "./providers.ts";
 
 // A connected account's addresses besides its sign-in name, two lists,
@@ -100,7 +100,7 @@ export const accountAddressesOf = async (
       env,
       connector,
       routes,
-      { ...bearer(accessToken), secret: accessToken },
+      bearer(accessToken),
       hosts
     );
     const { receives, sends } = answerSchema.parse(

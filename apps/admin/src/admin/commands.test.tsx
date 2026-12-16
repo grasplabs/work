@@ -107,23 +107,23 @@ describe("a command that can't be undone", () => {
 
   it("closes the company's Grasp once staff confirm it in its dialog", async () => {
     const page = await openAcme(atGate, opened());
-    await press(() => page.container, "Close it for the onboarding");
+    await press(() => page.container, "Close for onboarding");
     const asked = dialog()?.textContent ?? "";
-    await press(() => dialog() ?? document, "Close it");
+    await press(() => dialog() ?? document, "Close Grasp");
     await until(() => page.given().length > 0);
 
     expect({
-      asked: asked.includes("Close the company’s Grasp?"),
+      asked: asked.includes("Close Grasp for this organization?"),
       given: page.given(),
     }).toStrictEqual({ asked: true, given: [close] });
   });
 
   it("gives nothing when staff cancel the close, or press Escape", async () => {
     const page = await openAcme(atGate, opened());
-    await press(() => page.container, "Close it for the onboarding");
+    await press(() => page.container, "Close for onboarding");
     await press(() => dialog() ?? document, "Cancel");
     const cancelled = { open: dialog() !== null, given: page.given() };
-    await press(() => page.container, "Close it for the onboarding");
+    await press(() => page.container, "Close for onboarding");
     await escape();
 
     expect({
@@ -137,18 +137,18 @@ describe("a command that can't be undone", () => {
 
   it("gives the go before the gate is ready once staff confirm it, told how much is known against where it opens", async () => {
     const page = await openAcme(atGate, closedAt(42, false));
-    await press(() => page.container, "Give the go");
+    await press(() => page.container, "Open Grasp");
     const asked = dialog()?.textContent ?? "";
     await press(() => dialog() ?? document, "Cancel");
     const cancelled = page.given();
-    await press(() => page.container, "Give the go");
-    await press(() => dialog() ?? document, "Give the go");
+    await press(() => page.container, "Open Grasp");
+    await press(() => dialog() ?? document, "Open Grasp");
     await until(() => page.given().length > 0);
 
     expect({
       asked: [
-        "Give the go before it is ready?",
-        "Grasp knows 42% of the company, short of the 80% it opens at.",
+        "Open Grasp before it’s ready?",
+        "Grasp knows 42% of the organization, below the 80% target.",
       ].map((words) => asked.includes(words)),
       cancelled,
       given: page.given(),
@@ -157,7 +157,7 @@ describe("a command that can't be undone", () => {
 
   it("gives the go at once, asking nothing, where the gate is ready", async () => {
     const page = await openAcme(atGate, closedAt(85, true));
-    await press(() => page.container, "Give the go");
+    await press(() => page.container, "Open Grasp");
     await until(() => page.given().length > 0);
 
     expect({ asked: dialog() !== null, given: page.given() }).toStrictEqual({
@@ -172,24 +172,24 @@ describe("a command that can't be undone", () => {
 
   it("gives a person a new start from their row's menu once staff confirm it", async () => {
     const page = await openAcme(people, interviewingSnapshot());
-    await press(() => page.container, `More for ${sent.name}`);
+    await press(() => page.container, `More actions for ${sent.name}`);
     await until(() =>
       [...document.querySelectorAll('[role="menuitem"]')].some(
-        (item) => item.textContent?.trim() === "New start"
+        (item) => item.textContent?.trim() === "Reset interview"
       )
     );
     await act(() => {
       [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-        .find((item) => item.textContent?.trim() === "New start")
+        .find((item) => item.textContent?.trim() === "Reset interview")
         ?.click();
     });
     await settle();
     const asked = dialog()?.textContent ?? "";
-    await press(() => dialog() ?? document, "Delete and start over");
+    await press(() => dialog() ?? document, "Delete and reset");
     await until(() => page.given().length > 0);
 
     expect({
-      asked: asked.includes(`Give ${sent.name} a new start?`),
+      asked: asked.includes(`Reset ${sent.name}’s interview?`),
       given: page.given(),
     }).toStrictEqual({
       asked: true,
@@ -205,17 +205,17 @@ describe("a command that can't be undone", () => {
     });
   });
 
-  /** Opens Ana's row menu and picks New start, which asks first. */
+  /** Opens Ana's row menu and picks Reset interview, which asks first. */
   const askNewStart = async (page: { container: HTMLElement }) => {
-    await press(() => page.container, `More for ${sent.name}`);
+    await press(() => page.container, `More actions for ${sent.name}`);
     await until(() =>
       [...document.querySelectorAll('[role="menuitem"]')].some(
-        (item) => item.textContent?.trim() === "New start"
+        (item) => item.textContent?.trim() === "Reset interview"
       )
     );
     await act(() => {
       [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-        .find((item) => item.textContent?.trim() === "New start")
+        .find((item) => item.textContent?.trim() === "Reset interview")
         ?.click();
     });
     await settle();
@@ -223,7 +223,8 @@ describe("a command that can't be undone", () => {
 
   it("gives no new start when staff cancel it, or press Escape, and focus goes back to the row's menu", async () => {
     const page = await openAcme(people, interviewingSnapshot());
-    const trigger = () => buttonNamed(page.container, `More for ${sent.name}`);
+    const trigger = () =>
+      buttonNamed(page.container, `More actions for ${sent.name}`);
     await askNewStart(page);
     const shown = dialog() !== null;
     await press(() => dialog() ?? document, "Cancel");

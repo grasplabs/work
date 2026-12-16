@@ -33,6 +33,7 @@ import type {
 import { hangUp, muteMic, reachMic } from "./mic.ts";
 import { freshProgress } from "./progress.ts";
 import { configureRecording } from "./research-audio.ts";
+import { ClipRefusedError } from "./research-clip.ts";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
 import {
   askedNames,
@@ -176,6 +177,9 @@ const joined = async (textOnly = false, opening?: AgentOpening) => {
 const AudioRunning = function AudioRunning() {
   return {
     state: "running",
+    get currentTime() {
+      return performance.now() / 1000;
+    },
     sampleRate: 48_000,
     destination: {},
     audioWorklet: {
@@ -249,10 +253,13 @@ const recordable = async () => {
     }),
   };
   Object.setPrototypeOf(connection, WebRTCConnection.prototype);
-  const batch = () => {
+  const batch = (agent: number | Float32Array = 0, person = 0) => {
     port.dispatchEvent(
       new MessageEvent("message", {
-        data: [new Float32Array(960), new Float32Array(960)],
+        data: [
+          new Float32Array(960).fill(person),
+          typeof agent === "number" ? new Float32Array(960).fill(agent) : agent,
+        ],
       })
     );
   };
@@ -659,11 +666,16 @@ describe("the live interview with the ElevenLabs agent", () => {
     const erased: { pass: string; ends: string[] }[] = [];
     // Spoken, with nothing ever recorded of it.
     const lab = await joined();
-    reachLab(fakeInterview({}).api, 1, async (pass) => {
-      erased.push({ pass, ends: [...lab.ends] });
-      // Offline: the page goes on all the same.
-      await Promise.reject(new TypeError("offline"));
-    });
+    reachLab(
+      fakeInterview({}).api,
+      "92bd154f-635d-49b0-845f-9543f09d3496",
+      1,
+      async (pass) => {
+        erased.push({ pass, ends: [...lab.ends] });
+        // Offline: the page goes on all the same.
+        await Promise.reject(new TypeError("offline"));
+      }
+    );
     lab.options.onMessage?.(lineOf("agent", "Hi Tim."));
     await lab.options.clientTools?.[notThemFunction]?.({});
     await lab.options.clientTools?.[notThemFunction]?.({});
@@ -1015,6 +1027,153 @@ describe("the live interview with the ElevenLabs agent", () => {
       poses: ["speaking"],
     });
   });
+
+  it("does not accept a transcript when recording consent is withdrawn", async () => {
+    const { connection, batch } = await recordable();
+    configureRecording(async () => {
+      await Promise.resolve();
+    }, true);
+    const { joining, started, ends, hungUp } = spokenWith(connection);
+    await vi.advanceTimersByTimeAsync(200);
+    batch();
+    const live = await joining;
+    started.options?.onMessage?.(lineOf("agent", "Hallo?"));
+    configureRecording(null);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ends).toStrictEqual(["failed"]);
+    expect(hungUp.times).toBe(1);
+    await live?.close();
+  });
+
+  it("keeps playback muted if consent changes before the first batch", async () => {
+    const { connection } = await recordable();
+    configureRecording(async () => {
+      await Promise.resolve();
+    }, true);
+    const { joining, started, hungUp } = spokenWith(connection);
+    await vi.advanceTimersByTimeAsync(200);
+    started.options?.onMessage?.(lineOf("agent", "Hallo."));
+    configureRecording(null);
+    await expect(joining).resolves.toBeNull();
+    expect(started.sound).toStrictEqual(["muted", "volume 0"]);
+    expect(hungUp.times).toBe(1);
+  });
+
+  it("keeps a resumed call when the previous clip fills the recording before the first batch", async () => {
+    const { connection, batch } = await recordable();
+    const previous = Promise.withResolvers<never>();
+    configureRecording(async () => {
+      await previous.promise;
+    }, true);
+    const first = spokenWith(connection);
+    await vi.advanceTimersByTimeAsync(200);
+    batch();
+    const initial = await first.joining;
+    await initial?.close();
+
+    const { joining, started, ends, hungUp } = spokenWith(connection);
+    await vi.advanceTimersByTimeAsync(200);
+    started.options?.onMessage?.(lineOf("agent", "Welkom terug."));
+    previous.reject(new ClipRefusedError(429));
+    await vi.advanceTimersByTimeAsync(0);
+    const live = await joining;
+    expect(live).not.toBeNull();
+    expect(started.sound).toStrictEqual([
+      "muted",
+      "volume 0",
+      "unmuted",
+      "volume 1",
+    ]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ends).toStrictEqual([]);
+    expect(hungUp.times).toBe(0);
+    await live?.close();
+  });
+
+  it.each([
+    { timing: "before", revoke: false, accepted: true },
+    { timing: "after", revoke: false, accepted: true },
+    { timing: "missing", revoke: false, accepted: false },
+    { timing: "blank", revoke: false, accepted: false },
+    { timing: "before", revoke: true, accepted: true },
+    { timing: "after", revoke: true, accepted: true },
+    { timing: "revoked before line", revoke: true, accepted: false },
+  ])(
+    "checks the opening against consent when a clip fills the recording: %j",
+    async ({ timing, revoke, accepted }) => {
+      const { connection, batch } = await recordable();
+      configureRecording(async () => {
+        await Promise.reject(new ClipRefusedError(429));
+      }, true);
+      const { joining, started, ends, hungUp } = spokenWith(connection);
+      await vi.advanceTimersByTimeAsync(200);
+      const transcript = (message: string) =>
+        started.options?.onMessage?.(lineOf("agent", message));
+      if (timing === "before") {
+        transcript("Goedemorgen.");
+      }
+      batch();
+      const live = await joining;
+      expect(live).not.toBeNull();
+      const visibility = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockReturnValue("hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
+      visibility.mockRestore();
+      await vi.advanceTimersByTimeAsync(0);
+      if (timing === "revoked before line") {
+        configureRecording(null);
+        transcript("Too late.");
+      }
+      if (timing === "after" || timing === "blank") {
+        transcript(timing === "after" ? "Hallo?" : "  ");
+      }
+      if (revoke && timing !== "revoked before line") {
+        configureRecording(null);
+      }
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(ends).toStrictEqual(accepted ? [] : ["failed"]);
+      expect(hungUp.times).toBe(accepted ? 0 : 1);
+      await live?.close();
+    }
+  );
+
+  it.each(["speech", "silence", "click"])(
+    "requires agent audio after unmute even when the opening arrived during setup (audio afterwards: %s)",
+    async (signal) => {
+      const { connection, batch } = await recordable();
+      configureRecording(async () => {
+        await Promise.resolve();
+      }, true);
+      const { joining, started, ends, hungUp } = spokenWith(connection);
+      await vi.advanceTimersByTimeAsync(200);
+      started.options?.onMessage?.(lineOf("agent", "Goedemorgen."));
+      started.options?.onModeChange?.({ mode: "speaking" });
+      batch(0.2);
+      const live = await joining;
+      expect(live).not.toBeNull();
+      // The remaining nine batches from the first 200 ms arrive after unmute.
+      for (let queued = 0; queued < 9; queued += 1) {
+        batch(0.2);
+      }
+      started.options?.onMessage?.(lineOf("agent", "Hallo?"));
+      const speaks = signal === "speech";
+      const samples = new Float32Array(960).fill(speaks ? -0.1 : 0);
+      if (signal === "click") {
+        samples[480] = 1;
+      }
+      batch(samples, 0.3);
+      await vi.advanceTimersByTimeAsync(5000);
+      // Keep the recorder running even when the agent track is silent.
+      batch();
+      expect(ends).toStrictEqual([]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(ends).toStrictEqual(speaks ? [] : ["failed"]);
+      expect(hungUp.times).toBe(speaks ? 0 : 1);
+      await live?.close();
+      expect(hungUp.times).toBe(1);
+    }
+  );
 
   it("keeps their microphone muted once the recording runs when they joined muted", async () => {
     const { connection, batch } = await recordable();

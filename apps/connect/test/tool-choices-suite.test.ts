@@ -2,6 +2,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
+import { releaseManifests, suiteRecords } from "../src/bundled-connectors.ts";
 import {
   agentFor,
   appFor,
@@ -17,11 +18,13 @@ import { racingDb } from "./racing-db.ts";
 
 // What each tool of a connection to a native suite may do when the chat's
 // agent calls it (GRA-2383), as its owner (or, for a shared one, its
-// admin) chose: Never, Read or Write, and nothing until someone chose. The
-// threat model is in src/tool-choices.ts: a tool nobody chose runs; a Read
-// runs a tool that changes something; someone who may not sets a choice;
-// a change leaves no trace. A connector's are in
-// tool-choices-connector.test.ts.
+// admin) chose: Never, Read or Write, and nothing for a tool without a
+// choice. These start from a connection with nothing chosen
+// (`connectionTo`); what connecting starts allowed is in
+// tool-choices-connecting.test.ts. The threat model is in
+// src/tool-choices.ts: a tool runs that nobody allowed; a Read runs a tool
+// that changes something; someone who may not sets a choice; a change
+// leaves no trace. A connector's are in tool-choices-connector.test.ts.
 
 const audit = auditEvents();
 
@@ -77,7 +80,7 @@ const choicesHeld = async (tool: string): Promise<number | null> =>
     .first<number>("count");
 
 describe("a suite connection's tool, called by the chat's agent", () => {
-  it("is refused before anything goes out until someone chooses it, and while it is Never", async () => {
+  it("is refused before anything goes out while nobody allowed it, and while it is Never", async () => {
     const connection = await connectionTo("sample");
     const agent = agentFor(connection.person.userId);
     const read = async () =>
@@ -421,11 +424,11 @@ describe("a tool's choice", () => {
     });
   });
 
-  it("is Read for every read nobody chose yet in one go, one event counting what it wrote, leaving Never, changes and what core leaves out", async () => {
+  it("is Read for every read nobody chose yet in one go (a read listed or turned on since connecting), one event counting what it wrote, leaving Never, changes and what core leaves out", async () => {
     const connection = await connectionTo("sample");
     const owner = connection.person;
     await set(owner, connection.id, "probe.fetch", "never");
-    const tools = await exports.default.connectionToolChoices({
+    const { tools } = await exports.default.connectionToolChoices({
       person: owner,
       connectionId: connection.id,
     });
@@ -577,7 +580,7 @@ describe("a suite's tool an admin blocked", () => {
     const allowAgain = await set(owner, connection.id, "items.list", "write");
     const sent = sentSince(before);
     const offered = await stored(connection.id);
-    const shown = await exports.default.connectionToolChoices({
+    const { tools: shown } = await exports.default.connectionToolChoices({
       person: owner,
       connectionId: connection.id,
     });
@@ -711,7 +714,7 @@ describe("a suite's tool an admin blocked", () => {
         exports.default.suiteTools({ person: someone(), provider: "microsoft" })
       ),
     };
-    const tools = await exports.default.suiteTools({
+    const { tools } = await exports.default.suiteTools({
       person: anAdmin,
       provider: "microsoft",
     });
@@ -780,7 +783,7 @@ describe("a suite's tool an admin blocked", () => {
       { tool: "probe.cache", blocked: true },
       { tool: "items.send", blocked: false },
     ]);
-    const tools = await exports.default.suiteTools({
+    const { tools } = await exports.default.suiteTools({
       person: anAdmin,
       provider: "microsoft",
     });
@@ -805,6 +808,38 @@ describe("a suite's tool an admin blocked", () => {
         { name: "probe.cache", blocked: true },
       ],
       recorded: [{ blocked: 1, unblocked: 1 }],
+    });
+  });
+});
+
+/** The tools `provider`'s suite declares in this release, by name. */
+const declared = (provider: string): string[] =>
+  releaseManifests()
+    .filter((each) => each.provider === provider && each.mcp === undefined)
+    .flatMap(({ actions }) => Object.keys(actions))
+    .toSorted();
+
+describe("a suite's tools in an admin's block view", () => {
+  it("are every tool each suite of the release declares, as none declares one Grasp never runs, which the view would leave out", async () => {
+    const anAdmin = someone("admin");
+    const suites = suiteRecords().map(({ provider }) => provider);
+    const shown = async (provider: string): Promise<string[]> => {
+      const { tools } = await exports.default.suiteTools({
+        person: anAdmin,
+        provider,
+      });
+      return tools.map(({ name }) => name).toSorted();
+    };
+
+    expect({
+      suites: {
+        google: suites.includes("google"),
+        microsoft: suites.includes("microsoft"),
+      },
+      shown: await Promise.all(suites.map(shown)),
+    }).toStrictEqual({
+      suites: { google: true, microsoft: true },
+      shown: suites.map(declared),
     });
   });
 });

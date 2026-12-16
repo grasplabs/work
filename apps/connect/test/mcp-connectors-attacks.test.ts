@@ -552,6 +552,7 @@ describe("a connector's server", () => {
     );
     const connect = async () =>
       await exports.default.connectWithKey({
+        classes: classesNow.classes,
         person: bob,
         provider,
         scope: "personal",
@@ -621,6 +622,7 @@ describe("a connector's server", () => {
     );
     const { connectionId: notesConnection } =
       await exports.default.connectWithKey({
+        classes: classesNow.classes,
         person: bob,
         provider: notesConnector,
         scope: "personal",

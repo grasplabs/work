@@ -3,8 +3,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { personOf } from "../src/connections.ts";
-import { drainAuditOutboxesNoticing } from "../src/connector-source-notices.ts";
 import { classesOn } from "../src/tool-classes.ts";
 import { listenersOf } from "../src/workflows/connector-events.ts";
 import { delivered, minute, ownOutbox } from "./connector-outbox.ts";
@@ -98,6 +98,7 @@ const crm = async () => {
   // Core has no route yet that connects an app signing in with an API
   // key: the admin's connection is made at connect, as core would ask it.
   const { connectionId } = await env.CONNECT.connectWithKey({
+    classes: await classesOn(env),
     person: await personOf(env, await admin.api.whoami()),
     provider: "sample-deals",
     scope: "shared",
@@ -482,7 +483,7 @@ describe("connector triggers on a connector's declared events", () => {
       await setDeals(at.key, deals);
       await aMinuteLater();
       await readByConnect(at.connectionId);
-      await drainAuditOutboxesNoticing(env);
+      await drainAuditOutboxes(env);
     };
     await polled([unfit(5)]);
     const ben = await signedIn("builder");

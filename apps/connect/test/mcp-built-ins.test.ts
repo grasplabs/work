@@ -21,6 +21,7 @@ import { vendorServers } from "../vendor-servers.ts";
 import {
   auditEvents,
   callAs,
+  callAsIs,
   choose,
   classesNow,
   clientOrigin,
@@ -34,6 +35,7 @@ import { sampleTrackerOrigin } from "./fixtures/sample-mcp-key-connector.ts";
 import { linearMcpFake } from "./linear-mcp-fake.ts";
 import type { LinearMcpFake } from "./linear-mcp-fake.ts";
 import {
+  addLinear,
   admin,
   generatedConnector,
   chatAgent,
@@ -202,7 +204,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     // No one connected Notion, so it has no row yet, and no tools.
     await expect(
       exports.default.connectorTools({ person: admin(), connector: "notion" })
-    ).resolves.toStrictEqual([]);
+    ).resolves.toStrictEqual({ lists: "unconnected", tools: [] });
   });
 
   it("registers at its server on its first connection, once, and its tools are classed by the rules", async () => {
@@ -241,6 +243,35 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       tokenResource: linearItself.url,
       read: true,
       classes: { list_issues: "read-own", save_issue: "reach-others" },
+    });
+  });
+
+  it("starts with nothing allowed, as one made from a URL does: its tools are listed only once it is stored", async () => {
+    const person = someone();
+    const builtIn = await connectLinear(
+      "linear",
+      person,
+      "personal",
+      linearItself
+    );
+    const fromUrl = await connectLinear(await addLinear(), person);
+    const read = async (connectionId: string): Promise<string> =>
+      await outcome(
+        callAsIs(chatAgent(person), {
+          connectionId,
+          action: "list_issues",
+          input: {},
+        })
+      );
+
+    expect({
+      choices: await exports.default.toolChoices([builtIn, fromUrl]),
+      builtIn: await read(builtIn),
+      fromUrl: await read(fromUrl),
+    }).toStrictEqual({
+      choices: { [builtIn]: {}, [fromUrl]: {} },
+      builtIn: "connect.tool_off",
+      fromUrl: "connect.tool_off",
     });
   });
 
@@ -1009,6 +1040,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     expect({
       keyed: await outcome(
         exports.default.connectWithKey({
+          classes: classesNow.classes,
           person: someone(),
           provider: "linear",
           scope: "personal",
@@ -1053,6 +1085,7 @@ describe("a built-in serving its vendor's MCP server with a person's key", () =>
     const { entries } = await exports.default.catalog();
     const connectWith = async (key: string) =>
       await exports.default.connectWithKey({
+        classes: classesNow.classes,
         person: anna,
         provider: "sample-tracker",
         scope: "personal",
@@ -1098,6 +1131,7 @@ describe("a built-in serving its vendor's MCP server with a person's key", () =>
       const anna = someone();
       const connectWith = async () =>
         await exports.default.connectWithKey({
+          classes: classesNow.classes,
           person: anna,
           provider: "sample-tracker",
           scope: "personal",

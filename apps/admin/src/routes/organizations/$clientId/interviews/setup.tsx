@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { InterviewersSetup } from "../../../../admin/interviewers.tsx";
 import { useOrganization } from "../../../../admin/organization.tsx";
 
-/** Interviews › His setup: how Stephen is set up here. */
+/** Interviews › Stephen’s setup: how Stephen is set up here. */
 const Setup = () => {
   const { view, admin } = useOrganization();
   return (

@@ -42,6 +42,7 @@ const begin = async (record = true) => {
           action: "participate",
           input: labNotice,
           record: true,
+          training: true,
         })
       )
     : runInDurableObject(store(), (_, ctx) => {
@@ -159,8 +160,8 @@ describe("Research recordings", () => {
   });
 
   it("requires a bound bucket before accepting recording consent", async () => {
-    await bucket();
     const other = await claim();
+    await bucket();
     await expect(
       success(await post(other, "session", {}))
     ).resolves.toMatchObject({
@@ -171,6 +172,7 @@ describe("Research recordings", () => {
       action: "participate",
       input: labNotice,
       record: true,
+      training: true,
     });
     expect(refused.status).toBe(403);
     await refused.json();
@@ -262,6 +264,9 @@ describe("Research recordings", () => {
         throw new Error("Missing interview");
       }
       record.notice = optionalNotice;
+      if (record.configuration) {
+        record.configuration.trainingAllowed = false;
+      }
       storeInterview(ctx, record);
     });
     await expect(upload(browser, wave(1))).resolves.toBe(400);
@@ -308,7 +313,7 @@ describe("Research recordings", () => {
       interview: {
         recordingRequired: true,
         recordedMs: 100,
-        configuration: { recordingEnabled: true, trainingAllowed: false },
+        configuration: { recordingEnabled: true, trainingAllowed: true },
         access: [{ action: "read" }, { action: "audio" }, { action: "create" }],
         recording: {
           consentedAt: browser.at,
@@ -369,6 +374,9 @@ describe("Research recordings", () => {
       const previous = storedInterview(ctx, id);
       if (!previous) {
         throw new Error("Missing interview");
+      }
+      if (previous.configuration) {
+        previous.configuration.trainingAllowed = false;
       }
       storeInterview(ctx, { ...previous, notice: optionalNotice });
     });

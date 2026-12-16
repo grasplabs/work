@@ -28,6 +28,9 @@ export const HostingChoice = ({
   return (
     <Field>
       <FieldLabel>Hosting</FieldLabel>
+      <FieldDescription>
+        Where Grasp runs for it. This can&apos;t change once it&apos;s created.
+      </FieldDescription>
       <RadioGroup
         name="hosting"
         onValueChange={(next) => {
@@ -63,15 +66,15 @@ export const HostingChoice = ({
             <FieldLabel>Keep data in the EU</FieldLabel>
             <FieldDescription>
               {keepInEu
-                ? "Its databases, files and Durable Objects are created in the EU. This can't change later."
-                : "Data can be stored anywhere in Cloudflare's network. This can't change later."}
+                ? "Its databases, files and Durable Objects are created in the EU."
+                : "Its data can be stored anywhere in Cloudflare’s network, outside the EU too."}
             </FieldDescription>
           </FieldContent>
         </Field>
       ) : (
         <FieldDescription>
-          Grasp runs on the organization&apos;s own servers. On-prem setup
-          arrives with GRA-1291.
+          Grasp runs on the organization&apos;s own servers. Nothing is deployed
+          from here: its Setup page says what comes next.
         </FieldDescription>
       )}
     </Field>

@@ -50,7 +50,7 @@ export type OrgSection = (typeof orgSections)[number];
 
 /** The column's groups, in order. The overview stands above them, on its own. */
 export const sectionGroups = [
-  { id: "company", label: "Company", sections: ["details"] },
+  { id: "company", label: "Organization", sections: ["details"] },
   {
     id: "onboarding",
     label: "Onboarding",
@@ -95,65 +95,60 @@ export const sectionWords: Record<
   overview: { title: "Overview", about: "", icon: LayoutDashboardIcon },
   details: {
     title: "Details",
-    about:
-      "The company as its own papers have it, who Grasp deals with there, its contract and its members.",
+    about: "Review contacts, legal details, contract terms and members.",
     icon: BuildingIcon,
   },
   steps: {
     title: "Steps",
-    about:
-      "From the first conversation until Grasp opens, and how much of that onboarding this company goes through.",
+    about: "Track onboarding milestones and decide when to open Grasp.",
     icon: ListChecksIcon,
   },
   interviews: {
     title: "Interviews",
-    about: "Where every team stands, everyone by name, and how Stephen did.",
+    about:
+      "Check team progress, review interviews and see how Stephen performed.",
     icon: MessageSquareIcon,
   },
   workflows: {
     title: "Workflows",
-    about: "How far each piece of work is known, and the rules that decide it.",
+    about: "Review progress and resolve conflicting descriptions.",
     icon: WorkflowIcon,
   },
   setup: {
     title: "Setup",
     about:
-      "The company’s own Grasp: what is in place for it, from the contract to its platform.",
+      "Check deployment, sign-in and release settings for this organization.",
     icon: ServerIcon,
   },
   monitoring: {
     title: "Monitoring",
     about:
-      "How its own Grasp runs on Cloudflare: its requests and errors, how fast it answers, what it stores, and what that costs.",
+      "Track requests, errors, response times, storage and Cloudflare costs.",
     icon: ChartLineIcon,
   },
   integrations: {
     title: "Connectors",
-    about:
-      "What the company connected, who connected it, and what Grasp may do there.",
+    about: "Review connected apps, account owners and permissions.",
     icon: CableIcon,
   },
   usage: {
     title: "AI use",
-    about: "What this company takes in AI, and what that costs Grasp.",
+    about: "USD limits apply to requests. EUR estimates also cover interviews.",
     icon: CoinsIcon,
   },
   value: {
     title: "Hours",
-    about:
-      "The hours in the work that is known, and what the workflows free of them.",
+    about: "Review time estimates for the work teams describe.",
     icon: ClockIcon,
   },
   brain: {
     title: "Brain",
-    about:
-      "What the company’s brain stands on and how it runs, and what Grasp keeps of the interviews.",
+    about: "Check knowledge sources, indexing health and erasure status.",
     icon: BrainIcon,
   },
   log: {
     title: "Log",
-    about:
-      "Everything that happened here, and everything a person at Grasp did by hand.",
+    about: "Review workspace activity by day and follow up in Setup history.",
     icon: ClipboardListIcon,
   },
 };
@@ -167,9 +162,9 @@ const needSections: Record<Need["kind"], OrgSection> = {
   transcript: "steps",
   ask: "steps",
   conflict: "steps",
-  agreement: "steps",
-  lead: "steps",
-  quiet: "steps",
+  agreement: "details",
+  lead: "interviews",
+  quiet: "interviews",
   go: "steps",
   short: "steps",
   blocked: "workflows",
@@ -195,6 +190,7 @@ export const needWhere = (
 ): { section: OrgSection; search: { tab: "contract" } | undefined } => ({
   section: needSection(need),
   search:
+    need.kind === "agreement" ||
     need.kind === "contract" ||
     need.kind === "ending" ||
     need.kind === "overdue"
@@ -207,8 +203,8 @@ export type OrgSource = "core" | "admin" | "attio" | "stripe" | "cloudflare";
 
 /** Each source by name, as a section's line says it. */
 export const sourceNames: Record<OrgSource, string> = {
-  core: "the company’s own Grasp",
-  admin: "this admin",
+  core: "the organization’s workspace",
+  admin: "Grasp admin",
   attio: "Attio",
   stripe: "Stripe",
   cloudflare: "Cloudflare",
@@ -238,32 +234,31 @@ export const originsOf = (
   /** Attio was read for the company now. */
   attio = false
 ): Record<OrgSection, Origin[]> => {
-  const contacts = snapshot.contacts !== null;
   const works = snapshot.works !== null;
   const integrations = snapshot.integrations !== null;
   return {
     overview: [fromCore],
     details: [
       fromCore,
-      { source: "attio", what: "Who Grasp deals with there", read: contacts },
+
       {
         source: "attio",
-        what: "The company, its people and its deals",
+        what: "Organization profile, contacts, and deals",
         read: attio,
       },
-      { source: "stripe", what: "Its billing and invoices", read: stripe },
+      { source: "stripe", what: "Billing and invoices", read: stripe },
     ],
     steps: [fromCore],
     interviews: [fromCore],
     workflows: [
       {
         source: "core",
-        what: "The work drawn from the interviews",
+        what: "Workflows mapped from interviews",
         read: works,
       },
       {
         source: "core",
-        what: "What its workflows still need connected",
+        what: "Connector status",
         read: integrations,
       },
     ],
@@ -272,13 +267,17 @@ export const originsOf = (
     integrations: [
       {
         source: "core",
-        what: "What the company connected, and what its workflows still need connected",
+        what: "Connected apps and missing workflow connectors",
         read: integrations,
       },
     ],
     usage: [fromCore],
     value: [
-      { source: "core", what: "The hours in the drawn work", read: works },
+      {
+        source: "core",
+        what: "Estimated hours for mapped workflows",
+        read: works,
+      },
     ],
     brain: [fromCore],
     log: [fromCore],

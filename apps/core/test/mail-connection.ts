@@ -14,6 +14,7 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 
 import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
+import { classesOn } from "../src/tool-classes.ts";
 import {
   appServerKeyHeader,
   appServerUrl,
@@ -432,6 +433,7 @@ export const appConnection = async (
   // Connecting reads its tools with the key, before the server answers
   // as planned.
   const { connectionId: id } = await env.CONNECT.connectWithKey({
+    classes: await classesOn(env),
     person: connectingPerson(owner),
     provider: connector,
     scope,
@@ -446,7 +448,7 @@ export const appConnection = async (
    * not listed yet is chosen once a test serves it.
    */
   const choose = async (): Promise<void> => {
-    const offered = await env.CONNECT.connectionToolChoices({
+    const { tools: offered } = await env.CONNECT.connectionToolChoices({
       person,
       connectionId: id,
     });

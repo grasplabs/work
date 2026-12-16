@@ -116,8 +116,8 @@ type Metadata = Pick<
   InterviewerVersion,
   "promptVersion" | "model" | "voice" | "conversationSettings"
 >;
-// Provider recording stays off. Only a separate, current opt-in can
-// authorize local capture for review. Training is always excluded.
+// Provider recording and training stay off. Only a participant’s explicit
+// choice can authorize Grasp to use recorded audio for training.
 export const unknownConfiguration: Configuration = {
   promptVersion: "unspecified",
   model: "unspecified",

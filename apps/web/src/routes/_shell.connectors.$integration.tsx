@@ -1,4 +1,4 @@
-import type { ConnectorToolView } from "@grasp-os/shared/connect";
+import type { ConnectorTools } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import { AlertTitle } from "@grasp-os/ui/components/alert";
 import { useLingui } from "@lingui/react/macro";
@@ -6,7 +6,11 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import { useSettled } from "../connections/app-of.tsx";
 import { IntegrationAppPage } from "../connections/app-page.tsx";
-import { ConnectedToast, returnedOf } from "../connections/connected-toast.tsx";
+import {
+  ConnectedToast,
+  returnedOf,
+  startedWithReads,
+} from "../connections/connected-toast.tsx";
 import { useConnectionAudiences } from "../connections/connection-audience.tsx";
 import {
   choosesAudience,
@@ -21,6 +25,10 @@ import {
   parseIntegrationKey,
 } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
+import {
+  usePageChoices,
+  useReadsAllowed,
+} from "../connections/tool-choice-reads.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { IntegrationsIcon } from "../frame/integrations-icon.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
@@ -132,12 +140,20 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
   // a link. "Again" where it signed in again (`again`), or took the place
   // of one that stopped working (`returnedOf`).
   const returned = returnedOf(integration.connections, connection);
+  const pageChoices = usePageChoices(integration.key);
+  const reads = useReadsAllowed(
+    pageChoices,
+    startedWithReads(returned.connection, again || returned.again)
+      ? returned.connection.id
+      : undefined
+  );
   return (
     <CalmPage>
       <ConnectedToast
         again={again || returned.again}
         app={integration.name}
         connection={returned.connection}
+        reads={reads}
         onShown={() => {
           void navigate({
             replace: true,
@@ -155,6 +171,7 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
         brain={kept?.state === "ready" ? kept.data : undefined}
         identity={identity}
         integration={integration}
+        pageChoices={pageChoices}
         notices={
           <Notices catalog={catalog} integration={integration} tools={read} />
         }
@@ -168,6 +185,7 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
           held={held}
           identity={identity}
           integration={integration}
+          pageChoices={pageChoices}
         />
         {blockable === undefined ? null : (
           <PartNotLoaded page={blockable} what={t`Which tools are blocked`} />
@@ -251,7 +269,7 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
     // The tools as an admin blocks them, not awaited either, and sent with
     // the rest: a connector's (connection-tools.tsx), or a native app's over
     // every connection to it, a person's own too (GRA-2383).
-    let blockable: Promise<Loaded<ConnectorToolView[]>> | undefined;
+    let blockable: Promise<Loaded<ConnectorTools>> | undefined;
     if (parsed !== undefined && isAdmin(identity.role)) {
       if (parsed.source === "connector") {
         blockable = loadFromCore(

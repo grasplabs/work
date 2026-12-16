@@ -89,6 +89,7 @@ import {
   recordingHold,
   RecordingSign,
   ResearchConsent,
+  TrainingWithdrawal,
   useResearch,
 } from "./research.tsx";
 import type { Research } from "./research.tsx";
@@ -462,10 +463,13 @@ let readying: "role" | "check" | null = null;
 // A language change remounts the page with the same API. A different
 // invitation must start with its own language, role and consent.
 let currentVisit: object | undefined;
-export const enterResearchVisit = (visit: object): void => {
+export const enterResearchVisit = (
+  visit: object,
+  languageChosen = false
+): void => {
   if (visit !== currentVisit) {
     currentVisit = visit;
-    languagePicked = false;
+    languagePicked = languageChosen;
     readying = null;
   }
 };
@@ -525,7 +529,7 @@ const BeforeTalk = ({
   // still reads as before: a double click agrees once.
   const agreeing = useRef(false);
   /** Core keeps that they take part, then they talk; or it says why not. */
-  const agree = async (record = false): Promise<void> => {
+  const agree = async (record = false, training = false): Promise<void> => {
     // Their press lets his voice be heard: asked for now, not once core answered.
     unlockAudio();
     if (!isHeld() || agreeing.current) {
@@ -546,7 +550,7 @@ const BeforeTalk = ({
     // Recording is asked for beside taking part, and only where it is offered.
     const answer =
       research?.recording?.available === true
-        ? await research.recording.participate(record)
+        ? await research.recording.participate(record, training)
         : await participate();
     agreeing.current = false;
     setAsking(false);
@@ -657,8 +661,8 @@ const BeforeTalk = ({
             recordingRequired={research.recordingRequired === true}
             asking={asking}
             refusal={refusal}
-            onAgree={(record) => {
-              void agree(record);
+            onAgree={(record, training) => {
+              void agree(record, training);
             }}
           />
         );
@@ -1264,6 +1268,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
     actions = (
       <>
         {actions}
+        <TrainingWithdrawal />
         <DeleteInterview
           onDelete={() => {
             void remove();

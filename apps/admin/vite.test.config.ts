@@ -114,6 +114,9 @@ export default defineProject({
           TSS_SERVER_FN_BASE: "/_serverFn/",
           ADMIN_MIGRATIONS: migrations,
         },
+        r2Buckets: Array.isArray(deployer.r2Buckets)
+          ? [...deployer.r2Buckets, "RESEARCH_AUDIO"]
+          : { ...deployer.r2Buckets, RESEARCH_AUDIO: "research-audio" },
         durableObjects: {
           ...deployer.durableObjects,
           LAB: { className: "InterviewLab", useSQLite: true },

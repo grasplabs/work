@@ -419,6 +419,7 @@ describe("a declared poll the vendor refuses for the connection's access", () =>
     answering = "refused";
     const person = someone("admin");
     const { connectionId } = await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider: "sample-deals",
       scope: "shared",

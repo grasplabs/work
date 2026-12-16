@@ -14,10 +14,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import {
-  drainAuditOutboxesNoticing,
-  noticeSources,
-} from "../src/connector-source-notices.ts";
+import { drainAuditOutboxes } from "../src/audit-drains.ts";
+import { noticeSources } from "../src/connector-source-notices.ts";
 import {
   listNotifications,
   markNotificationsRead,
@@ -328,11 +326,12 @@ const fillHour = async (id: string, left = 0): Promise<void> => {
   );
 };
 
-/** The sources connect stopped hearing that `who` is told of, as listed. */
+/** The sources connect stopped hearing that `who` is told of for their triggers, as listed. */
 const stopsToldTo = async (who: Identity) => {
   const { notifications } = await listNotifications(env, who);
   return notifications.flatMap((notification) =>
-    notification.type === "events_stopped"
+    notification.type === "events_stopped" &&
+    notification.readFor === "triggers"
       ? [{ ...notification, id: "", at: "" }]
       : []
   );
@@ -517,7 +516,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       failed({}, 500),
     ];
     await Promise.all([stopped, ...failures].map(inConnectOutbox));
-    await drainAuditOutboxesNoticing(env);
+    await drainAuditOutboxes(env);
     // A drain cut short hands the same events over again.
     await noticeSources(env, [stopped, ...failures]);
     // The same action recorded by anyone but connect tells nobody.
@@ -533,7 +532,9 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       ),
     ]);
     // Nor does connect's record of a source the Brain reads at the same
-    // place (events.ts `consumerOf`), a trigger listening there or not.
+    // place (events.ts `consumerOf`), a trigger listening there or not:
+    // that tells the connection's admins, as the Brain's
+    // (brain-sync-health.test.ts).
     await noticeSources(env, [
       createAuditEvent(
         {
@@ -557,6 +558,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const notice = {
       id: "",
       type: "events_stopped",
+      readFor: "triggers",
       connection: shared,
       event: "m365.mail.received",
       resource: "mailbox-ben",
@@ -623,7 +625,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const began = poll(first, 1);
     await inConnectOutbox(began);
     await inConnectOutbox(poll(first));
-    await drainAuditOutboxesNoticing(env);
+    await drainAuditOutboxes(env);
     // A source whose records fit and don't by turns begins again while it
     // is unread.
     await noticeSources(env, [poll(second)]);

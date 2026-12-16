@@ -63,11 +63,11 @@ describe("getting a company started", () => {
         paused: true,
       }),
     ]).toStrictEqual([
-      "Wait for the staff list.",
-      "Wait for the plan.",
-      "Wait for the agreements: they go out the moment those are in.",
-      "Each goes out by email on its day.",
-      "The interviews are paused: no link goes out until they run again.",
+      "Waiting for the staff list.",
+      "Waiting for the interview schedule.",
+      "Record the agreements to release scheduled invitations.",
+      "Invitations go out by email on the scheduled dates.",
+      "Invitations are on hold until interviews resume.",
     ]);
   });
 

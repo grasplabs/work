@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { wait } from "../core.ts";
 import { readingSeconds } from "../onboarding/setup.ts";
-import { inLab, interviewCall } from "./api.ts";
+import { interviewCall, labInviteId } from "./api.ts";
 import { scheduleOf, wordsOf } from "./spoken.tsx";
 
 // The interviewer's voice in the interview (prototype `data/voice.ts`):
@@ -340,16 +340,12 @@ const fetchClip = async (text: string, voicing: Voicing): Promise<Clip> => {
     return reading;
   }
   try {
-    const interviewId = inLab()
-      ? new URLSearchParams(location.search).get("i")
-      : null;
+    const interviewId = labInviteId();
     const response = await fetch(speechPath, {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        ...(interviewId !== null && interviewId !== ""
-          ? { "x-interview-id": interviewId }
-          : {}),
+        ...(interviewId === null ? {} : { "x-interview-id": interviewId }),
       },
       body: JSON.stringify({
         text,

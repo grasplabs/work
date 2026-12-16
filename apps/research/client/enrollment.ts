@@ -1,13 +1,17 @@
-import type { PublicEnrollment } from "@grasp-os/shared/interview-lab";
+import type {
+  InterviewChoice,
+  PublicEnrollment,
+} from "@grasp-os/shared/interview-lab";
 import { interviewKinds, interviewLocales } from "@grasp-os/shared/onboarding";
 import type {
   InterviewKind,
   InterviewLocale,
 } from "@grasp-os/shared/onboarding";
 
-// What a sign-up form sends: only the fields its role takes. Someone who
-// talks about their own work names themselves; someone who plays a
-// fictional person sends no profile at all, since the Worker pins the person.
+// What a sign-up form, or a staff invitation's first screen, sends: only
+// the fields its role takes. Someone who talks about their own work names
+// themselves; someone who plays a fictional person sends no profile at all,
+// since the Worker pins the person.
 
 export type Role = PublicEnrollment["role"];
 
@@ -27,17 +31,20 @@ const pick = <T extends string>(
   fallback: T
 ): T => options.find((option) => option === value) ?? fallback;
 
-export const enrollmentOf = (
+/** The interview's language picked in the form: English for anything else. */
+export const localeOf = (form: FormData): InterviewLocale =>
+  pick(interviewLocales, textOf(form, "locale"), "en");
+
+/**
+ * Who someone will be in the interview, and its language, from the fields
+ * their role shows: what a sign-up and a staff invitation's first screen
+ * share.
+ */
+export const choiceOf = (
   form: FormData,
-  role: Role,
-  turnstileToken: string
-): PublicEnrollment => {
-  const locale: InterviewLocale = pick(
-    interviewLocales,
-    textOf(form, "locale"),
-    "en"
-  );
-  const common = { email: textOf(form, "email"), locale, turnstileToken };
+  role: Role
+): Exclude<InterviewChoice, { role: "assigned" }> => {
+  const locale = localeOf(form);
   if (role === "self") {
     const kind: InterviewKind = pick(
       interviewKinds,
@@ -45,7 +52,7 @@ export const enrollmentOf = (
       "own"
     );
     return {
-      ...common,
+      locale,
       role,
       name: textOf(form, "name"),
       kind,
@@ -55,7 +62,17 @@ export const enrollmentOf = (
     };
   }
   if (role === "persona") {
-    return { ...common, role, personaId: textOf(form, "personaId") };
+    return { locale, role, personaId: textOf(form, "personaId") };
   }
-  return { ...common, role };
+  return { locale, role };
 };
+
+export const enrollmentOf = (
+  form: FormData,
+  role: Role,
+  turnstileToken: string
+): PublicEnrollment => ({
+  email: textOf(form, "email"),
+  turnstileToken,
+  ...choiceOf(form, role),
+});

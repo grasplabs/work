@@ -140,12 +140,14 @@ export const suiteRecords = (): readonly AppRecord[] =>
 
 /**
  * Whether an app signs in with what an admin or a person types: an API
- * key, or a login's fields.
+ * key, or fields.
  */
 export const signsInTyped = (
   signIn: AppRecord["signIn"]
-): signIn is Extract<AppRecord["signIn"], { kind: "login" | "api_key" }> =>
-  signIn.kind === "login" || signIn.kind === "api_key";
+): signIn is Extract<
+  AppRecord["signIn"],
+  { kind: "login" | "api_key" | "fields" }
+> => signIn.kind !== "oauth2";
 
 /**
  * Whether the catalog lists `record`, an app that isn't a suite: one that

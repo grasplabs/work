@@ -573,22 +573,25 @@ describe("a client connector's versions", () => {
     const actions = z
       .object({ "items.list": z.looseObject({}) })
       .parse(manifest.actions);
-    /** The manifest, its one action described in `length` characters. */
-    const described = (length: number) => ({
+    /** The manifest with `count` more of its action, each 2 KiB or so. */
+    const described = (count: number) => ({
       ...manifest,
       actions: {
-        "items.list": {
-          ...actions["items.list"],
-          description: "x".repeat(length),
-        },
+        ...actions,
+        ...Object.fromEntries(
+          Array.from({ length: count }, (_, at) => [
+            `items.list${String(at)}`,
+            { ...actions["items.list"], description: "x".repeat(2000) },
+          ])
+        ),
       },
     });
 
     const refusal = await errorOf(
-      async () => await propose(builder, id, answering(described(600 * 1024)))
+      async () => await propose(builder, id, answering(described(300)))
     );
     const keptBefore = await numbersOf(id);
-    const within = await propose(builder, id, answering(described(400 * 1024)));
+    const within = await propose(builder, id, answering(described(200)));
 
     expect({ refusal, keptBefore, within: within.number }).toStrictEqual({
       refusal: {
@@ -661,6 +664,26 @@ describe("a client connector's versions", () => {
       { ...manifest, provider: "microsoft" },
       { ...manifest, provider: `mcp_${"a".repeat(32)}` },
       { ...manifest, mcp: { url: "https://mcp.acme.test/mcp" } },
+      // Grasp's own app at a vendor, pinned as a built-in's is, with
+      // nothing else a server's connector may not have.
+      {
+        name: id,
+        title: "Acme CRM",
+        provider: id,
+        scopes: [],
+        hosts: [],
+        credentialHosts: [],
+        actions: {},
+        mcp: {
+          url: "https://mcp.acme.test/mcp",
+          registration: "grasp",
+          oauth: {
+            issuer: "https://mcp.acme.test",
+            authorizationEndpoint: "https://mcp.acme.test/authorize",
+            tokenEndpoint: "https://mcp.acme.test/token",
+          },
+        },
+      },
       { ...manifest, catalog: { group: "crm" } },
       // Events as the schema doesn't take them.
       { ...manifest, events: { "item.created": { action: "items.list" } } },
@@ -706,10 +729,14 @@ describe("a client connector's versions", () => {
     });
   });
 
-  it("holds a client connector to v1's sign-in: refuses one taking a suite's name, signing in with a login, sending its key off its own hosts, or reading the account's email as proof, keeping nothing of them", async () => {
+  it("holds a client connector to v1's sign-in: refuses one taking a suite's name, signing in with a login, sending its key off its own hosts, reading the account's email as proof, or declaring a mail tool, keeping nothing of them", async () => {
     const builder = someone("builder");
     const id = clientConnectorId();
     const manifest = await manifestOf(id);
+    const actions = z
+      .record(z.string(), z.looseObject({ input: z.array(z.string()) }))
+      .parse(manifest.actions);
+    const [tool] = Object.entries(actions);
     const signIn = z
       .looseObject({ name: z.string(), account: z.looseObject({}) })
       .parse(manifest.signIn);
@@ -755,6 +782,23 @@ describe("a client connector's versions", () => {
           ...signIn,
           account: { ...signIn.account, email: "/email" },
         },
+      },
+      // A tool declared as a mail tool in a mailbox, which would count as
+      // in its person's own mailbox: a read of the company's would start
+      // allowed while Read the company's is off.
+      mailTool: {
+        ...manifest,
+        actions:
+          tool === undefined
+            ? actions
+            : {
+                ...actions,
+                [tool[0]]: {
+                  ...tool[1],
+                  mail: true,
+                  resource: tool[1].input[0] ?? null,
+                },
+              },
       },
     };
 
@@ -805,6 +849,14 @@ describe("a client connector's versions", () => {
           details: {
             issues: [
               "manifest.signIn.account.email: A connector built in Grasp can't read the account's email address: Grasp doesn't go by an address its lookup answers. Leave it out.",
+            ],
+          },
+        },
+        mailTool: {
+          code: "connection.invalid",
+          details: {
+            issues: [
+              "manifest.actions: A connector built in Grasp can't declare a tool as reading, changing or sending email: Grasp holds only its own connectors' mail tools to its mail rules. Leave mail out.",
             ],
           },
         },

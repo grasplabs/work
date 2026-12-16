@@ -3,7 +3,8 @@ import { jsonSchemaOf, ruledDeclaration } from "@grasp-os/runtime/connector";
 import type { ToolReach } from "@grasp-os/shared/connect";
 
 import { readSpec } from "./openapi.ts";
-import type { Spec, SpecAuth, SpecOperation } from "./openapi.ts";
+import type { Spec, SpecAuth, SpecOperation, SpecReading } from "./openapi.ts";
+import type { HttpMethod } from "./tool-names.ts";
 
 // The OpenAPI generator's writing (GRA-2319): a spec's tools as ordinary
 // `@grasp-os/sdk/connector` source, one `tool` per operation, in a file of
@@ -150,10 +151,15 @@ const handlerOf = (operation: SpecOperation, indent: string): string => {
   const { page } = operation;
   if (page !== undefined) {
     const items = page.items.map((name) => read(name, false)).join("");
-    const next =
-      page.next === undefined
-        ? "null"
-        : `answer${page.next.map((name, index) => read(name, index > 0)).join("")} ?? null`;
+    let next = "null";
+    if (page.next !== undefined) {
+      next = `answer${page.next.map((name, index) => read(name, index > 0)).join("")} ?? null`;
+    } else if (page.counted !== undefined) {
+      // The last page is the one that holds nothing: how many items a full
+      // one holds is the vendor's to change, so a short one says nothing.
+      const after = `pageAfter(args${read(page.counted.name, false)})`;
+      next = `(answer${items} ?? []).length === 0 ? null : ${page.counted.number ? after : `${after}?.toString() ?? null`}`;
+    }
     return [
       `async (${takes}, api) => {`,
       `${indent}  const answer = await ${call};`,
@@ -169,7 +175,9 @@ const handlerOf = (operation: SpecOperation, indent: string): string => {
       `${indent}}`,
     ].join("\n");
   }
-  return `async (${takes}, api) => await ${call}`;
+  return operation.wrapped
+    ? `async (${takes}, api) => ({ answer: await ${call} })`
+    : `async (${takes}, api) => await ${call}`;
 };
 
 const toolOf = (
@@ -187,9 +195,12 @@ const toolOf = (
   const name = json(operation.name);
   let returns = "schema";
   if (operation.page !== undefined) {
-    returns = `page(items[${name}])`;
+    const counted = operation.page.counted?.number === true;
+    returns = `${counted ? "countedPage" : "page"}(items[${name}])`;
   } else if (operation.answer === undefined) {
     returns = "v.object({})";
+  } else if (operation.wrapped) {
+    returns = "v.object({ answer: schema })";
   }
   const args = operation.args.kind === "object" ? operation.args.fields : {};
   const route = `${operation.method} ${operation.path}`;
@@ -225,13 +236,13 @@ const signInOf = (auth: SpecAuth): object => {
   return prefix === undefined ? { header } : { header, prefix };
 };
 
-/** How the generated connector reads its spec. */
-export interface GenerateOptions {
-  /**
-   * The spec's name for the security scheme the connector signs in with,
-   * where it offers several; else the one people sign in with most easily.
-   */
-  readonly scheme?: string;
+/**
+ * How a connector's tools are made from its spec: what it is read with
+ * (`SpecReading`, which the generated file records), and which tools.
+ */
+export interface GenerateOptions extends SpecReading {
+  /** The methods tools are made of: every one a connector may call, unless said. */
+  readonly methods?: readonly HttpMethod[];
   /**
    * Whom its tools reach, which no spec says: `others` unless the
    * connector says less, so a tool is never classed below what it may do.
@@ -241,11 +252,22 @@ export interface GenerateOptions {
   readonly reach?: ToolReach;
 }
 
+/** What a generated file says of the page after one, where lists count theirs. */
+const pageAfter = [
+  "/** The page after `page`, counted from 1, the first unless given; none after what isn't a page. */",
+  "const pageAfter = (page: unknown): number | null => {",
+  '  const given = String(page ?? "") || "1";',
+  "  const at = Number(given);",
+  "  return /^[1-9][0-9]*$/u.test(given) && at < Number.MAX_SAFE_INTEGER ? at + 1 : null;",
+  "};",
+  "",
+];
+
 /** A spec's tools as source; `url` is the address it was read from. */
 const sourceOf = (
   spec: Spec,
   url: string,
-  { scheme, reach = "others" }: GenerateOptions = {}
+  { scheme, server, list, reach = "others" }: GenerateOptions = {}
 ): string => {
   const pages = spec.operations.flatMap((operation) =>
     operation.page === undefined ? [] : [{ operation, page: operation.page }]
@@ -258,20 +280,28 @@ const sourceOf = (
       ])
     )
   );
-  const imports = [...(pages.length > 0 ? ["page"] : []), "tool", "v"];
+  const numbered = pages.filter(({ page }) => page.counted?.number === true);
+  const imports = [
+    ...(numbered.length > 0 ? ["countedPage"] : []),
+    ...(pages.length > numbered.length ? ["page"] : []),
+    "tool",
+    "v",
+  ];
   const recorded = [
     `url: ${json(url)}`,
     `sha256: ${json(spec.sha256)}`,
-    ...(scheme === undefined ? [] : [`scheme: ${json(scheme)}`]),
+    ...Object.entries({ scheme, server, list }).flatMap(([name, value]) =>
+      value === undefined ? [] : [`${name}: ${json(value)}`]
+    ),
   ];
   const openapi = `{ ${recorded.join(", ")} }`;
   // Each a getter, so a connector's isolate, which serves one call, builds
   // only the schemas and tool that call reads (the runtime's define.ts,
   // `serveDeclared`).
   const entries = (
-    list: readonly { name: string; value: string }[]
+    getters: readonly { name: string; value: string }[]
   ): string[] =>
-    list.map(
+    getters.map(
       ({ name, value }) => `  get ${json(name)}() {\n    return ${value};\n  },`
     );
   return [
@@ -290,6 +320,7 @@ const sourceOf = (
     ...(spec.auth === undefined
       ? []
       : [`export const signIn = ${json(signInOf(spec.auth))} as const;`, ""]),
+    ...(pages.some(({ page }) => page.counted !== undefined) ? pageAfter : []),
     "const items = {",
     ...entries(
       pages.map(({ operation, page }) => ({
@@ -328,6 +359,6 @@ export const generateConnector = async (
   url: string,
   options: GenerateOptions = {}
 ): Promise<{ source: string; spec: Spec }> => {
-  const spec = await readSpec(input, url, options.scheme);
+  const spec = await readSpec(input, url, options, options.methods);
   return { source: sourceOf(spec, url, options), spec };
 };

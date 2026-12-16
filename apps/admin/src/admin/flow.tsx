@@ -78,10 +78,10 @@ const styles = stylex.create({
 /** Each of the admin's steps, as staff read it. */
 const stepWords: Record<FlowStep, string> = {
   welcome: "Welcome",
-  ai: "Its AI",
-  about: "How this works",
+  ai: "AI setup",
+  about: "How Grasp works",
   company: "Who’s who",
-  sources: "Where the work is written down",
+  sources: "Document sources",
   documents: "Documents",
   leads: "Team leads",
   interviews: "Interviews",
@@ -89,8 +89,8 @@ const stepWords: Record<FlowStep, string> = {
 
 /** Each agreement Grasp can ask for, as the Steps page names them. */
 const agreementWords: Record<FlowAgreement, string> = {
-  processing: "Agreement on handling data",
-  assessment: "The company’s look at the risks",
+  processing: "Data processing agreement",
+  assessment: "Risk assessment",
   council: "Works council",
 };
 
@@ -104,15 +104,15 @@ const presets: { id: FlowPreset; name: string }[] = [
 
 /** Why a flow can't be saved, in words. */
 const problemWords: Record<FlowProblem, string> = {
-  steps: "A step is missing from the list.",
+  steps: "At least one step is missing from the list.",
   staff_list:
-    "Team leads and the interviews go by the staff list: switch Who’s who on, and keep it above them.",
+    "Team leads and Interviews depend on the staff list: turn on Who’s who and place it above them.",
 };
 
 /** Each way the company's Grasp can open, as staff choose it. */
 const opensWords: Record<FlowOpens, string> = {
-  finished: "When its admin finishes",
-  go: "On Grasp’s go",
+  finished: "When the admin finishes",
+  go: "When Grasp approves",
 };
 
 /**
@@ -121,20 +121,20 @@ const opensWords: Record<FlowOpens, string> = {
  */
 const opensNote = (flow: OnboardingFlow): string => {
   if (!flow.on) {
-    return "No onboarding: everyone signs in straight to the platform.";
+    return "No onboarding: everyone signs in directly to the platform.";
   }
   return flowOpening(flow) === "at_once"
-    ? "None of the admin’s steps is on: everyone signs in straight to the platform."
-    : "Until then, only its admins and Grasp’s staff come in, and the people invited to an interview reach their interview alone.";
+    ? "No admin steps are enabled: everyone signs in directly to the platform."
+    : "Until then, only organization admins and Grasp staff can sign in, and invited people can only access their interview.";
 };
 
 /** How the company's Grasp opens in a flow, in a sentence. */
 const openingWords: Record<ReturnType<typeof flowOpening>, string> = {
   finished:
-    "Its Grasp opens when its admin finishes the last step, or as this is saved if they already have.",
-  go: "Its Grasp opens only on Grasp’s go. Once its admin finishes the last step, they wait for it too.",
+    "Grasp opens when the organization’s admin finishes the last step, or immediately on save if they already have.",
+  go: "Grasp opens only when Grasp staff approve it. After finishing the last step, the organization’s admin also waits for approval.",
   at_once:
-    "Its Grasp opens at once: everyone signs in straight to the platform.",
+    "Grasp opens immediately: everyone signs in directly to the platform.",
 };
 
 /** A setting turned on or off: its words, and the switch at the row's end. */
@@ -166,7 +166,7 @@ const Steps = ({
   onChange: (flow: OnboardingFlow) => void;
 }) => (
   <SortableList
-    aria-label="The admin’s steps, in order"
+    aria-label="Admin onboarding steps, in order"
     disabled={disabled}
     onValueChange={(order) => {
       onChange({
@@ -235,10 +235,11 @@ export const OrgFlow = ({
     return (
       <Empty align="start" size="sm">
         <EmptyHeader>
-          <EmptyTitle>No flow kept yet</EmptyTitle>
+          <EmptyTitle>Custom flow not supported yet</EmptyTitle>
           <EmptyDescription>
-            This company’s Grasp keeps no flow yet: it goes through the whole
-            onboarding. Update its Grasp from Setup to set one.
+            This organization’s Grasp doesn’t support custom onboarding flows
+            yet, so it runs the full onboarding. Deploy a newer release from
+            Setup to configure it.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -260,15 +261,15 @@ export const OrgFlow = ({
         <SectionHeader
           description={
             flow.on
-              ? "Start from one of these, then change the steps below."
-              : "No onboarding: pick another to switch the steps back on."
+              ? "Start from a preset, then customize the steps below."
+              : "Onboarding is off. Pick a preset to turn steps back on."
           }
           id="how-much"
-          title="How much onboarding"
+          title="Onboarding preset"
           variant="group"
         />
         <ToggleGroup
-          aria-label="How much onboarding"
+          aria-label="Onboarding preset"
           disabled={busy}
           onValueChange={(next) => {
             const chosen = presets.find(({ id }) => id === next[0]);
@@ -289,25 +290,29 @@ export const OrgFlow = ({
       </Part>
       <Part aria-labelledby="admin-steps">
         <SectionHeader
-          description="What the company’s admin goes through, in this order."
+          description={
+            flow.on
+              ? `${flow.steps.filter((step) => step.on).length} of ${flow.steps.length} enabled. The organization’s admin completes them in this order.`
+              : "None enabled. The organization’s admin skips onboarding."
+          }
           id="admin-steps"
-          title="The admin’s steps"
+          title="Organization admin steps"
           variant="group"
         />
         <Steps disabled={busy || !flow.on} flow={flow} onChange={setDraft} />
       </Part>
       <Part aria-labelledby="grasp-steps">
         <SectionHeader
-          description="Interview links wait for each agreement that is on."
+          description="Interview links are held until every enabled agreement is complete."
           id="grasp-steps"
-          title="Grasp’s steps"
+          title="Grasp steps"
           variant="group"
         />
         <div {...stylex.props(styles.switches)}>
           <Switched
             checked={flow.grasp.kickoff}
             disabled={busy || !flow.on}
-            label="The first conversation"
+            label="First conversation"
             onChange={(kickoff) => {
               setDraft({ ...flow, grasp: { ...flow.grasp, kickoff } });
             }}
@@ -335,11 +340,11 @@ export const OrgFlow = ({
         <SectionHeader
           description={opensNote(flow)}
           id="opens"
-          title="How its Grasp opens"
+          title="When Grasp opens"
           variant="group"
         />
         <ToggleGroup
-          aria-label="How its Grasp opens"
+          aria-label="When Grasp opens"
           disabled={busy || flowOpening(flow) === "at_once"}
           onValueChange={(next) => {
             const opens = flowOpenings.find((each) => each === next[0]);
@@ -382,7 +387,7 @@ export const OrgFlow = ({
               }}
               variant="outline"
             >
-              Leave it as it was
+              Discard changes
             </Button>
           ) : null}
           {kept.changed && !changed ? (
@@ -393,13 +398,13 @@ export const OrgFlow = ({
               }}
               variant="outline"
             >
-              Take the whole onboarding back
+              Reset to default flow
             </Button>
           ) : null}
           <Text color="muted" size="sm">
             {changed
-              ? "Not saved yet: nothing has reached the company’s Grasp."
-              : "This is what the company’s Grasp keeps."}
+              ? "Not saved yet: changes haven’t been sent to the organization’s Grasp."
+              : "Saved in the organization’s Grasp."}
           </Text>
         </div>
         <Text color="muted" size="sm">

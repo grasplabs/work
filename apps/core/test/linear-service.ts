@@ -3,8 +3,9 @@
  * connect's own faithful fake (connect's test/linear-mcp-fake.ts), run in
  * Node behind the `LINEAR` service of the outside systems' Worker
  * (test/connect-providers.ts), which sends it every request to its
- * origins: Linear's own, which the built-in Linear serves, and the copy's
- * (`linearCopyOrigin`), which a test adds by its URL. Their state lives in
+ * origins: Linear's own, which the built-in Linear serves, the copy's
+ * (`linearCopyOrigin`), which a test adds by its URL, and the one connect's
+ * `sample-notes` fixture serves (`sampleNotesOrigin`). Their state lives in
  * this process for the whole run, so a test file adds its own connector
  * and never resets it under another. Tests stand in for the person
  * approving the sign-in through `linearConsentUrl`. Imported by
@@ -32,11 +33,18 @@ export const linearConsentUrl = "https://linear-control.test/consent";
  */
 export const linearPressOrigin = "https://mcp.linear-press.example";
 
+/**
+ * Where connect's `sample-notes` fixture says its vendor's server is: the
+ * built-in that signs in with Grasp's own app.
+ */
+const sampleNotesOrigin = "https://mcp.sample-notes.test";
+
 /** The origins the `LINEAR` service answers. */
 export const linearOrigins = [
   linearOrigin,
   linearCopyOrigin,
   linearPressOrigin,
+  sampleNotesOrigin,
 ];
 
 /**

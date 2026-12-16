@@ -22,6 +22,8 @@ import {
   serverStands,
   stillServes,
 } from "./connector-providers.ts";
+import { bearer } from "./credential.ts";
+import type { Credential } from "./credential.ts";
 import {
   connections,
   connectionTokens,
@@ -43,15 +45,14 @@ import {
   rightsLost,
 } from "./provider-rights.ts";
 import {
-  bearer,
   providerFor,
   scopesLacking,
   renewalHolds,
   renewedAsGranted,
+  takesFields,
 } from "./providers.ts";
 import type {
   ConnectorServer,
-  Credential,
   LoginProviderConfig,
   OAuthClientCredentials,
   OAuthProviderConfig,
@@ -61,8 +62,8 @@ import { minSessionMs } from "./session-login.ts";
 import { resealBatchSize, VaultError, vaultFor } from "./vault.ts";
 import type { Vault } from "./vault.ts";
 
-// The token vault: each connection's tokens, its API key, or its login's
-// fields and session, sealed (src/vault.ts), in connect's D1. Nothing
+// The token vault: each connection's tokens, its API key, its sign-in's
+// fields, or its login's fields and session, sealed (src/vault.ts), in connect's D1. Nothing
 // here is reachable over RPC: tokens and keys never leave connect, except
 // as the credential of one call, which a connector's egress handler adds
 // to the call's requests (threat model R1). A refresh token never leaves
@@ -77,7 +78,7 @@ import type { Vault } from "./vault.ts";
 const connectionHostsSchema = z.record(z.string(), z.string()).optional();
 
 /**
- * What a connection's sealed value holds: OAuth tokens, or an API key and,
+ * What a connection's sealed value holds: OAuth tokens, or a key, fields or a login and,
  * for a shared connection reached through the company network, the one
  * address its requests go to (company-network.ts): sealed with the key,
  * so the address can't be changed apart from it.
@@ -90,6 +91,12 @@ const storedTokensSchema = z.union([
   }),
   z.strictObject({
     apiKey: z.string().min(1),
+    companyNetwork: z.string().min(1).optional(),
+    hosts: connectionHostsSchema,
+  }),
+  // A sign-in's several fields, by name, as the person gave them.
+  z.strictObject({
+    fields: z.record(z.string(), z.string().min(1)),
     companyNetwork: z.string().min(1).optional(),
     hosts: connectionHostsSchema,
   }),
@@ -167,6 +174,10 @@ const sealedOf = (tokens: StoredTokens): StoredTokens => {
   if ("apiKey" in tokens) {
     const { apiKey, companyNetwork } = tokens;
     return { apiKey, companyNetwork, hosts };
+  }
+  if ("fields" in tokens) {
+    const { fields, companyNetwork } = tokens;
+    return { fields, companyNetwork, hosts };
   }
   if ("login" in tokens) {
     const { login, session, companyNetwork } = tokens;
@@ -1016,7 +1027,7 @@ interface Session {
 
 /** A session as a call's requests carry it, and which it is (egress.ts). */
 export interface SessionCredential {
-  credential: Credential & { secret: string };
+  credential: Credential;
   generation: number;
 }
 
@@ -1253,10 +1264,7 @@ export const sessionAfterRefusal = async (
       return undefined;
     }
     return {
-      credential: {
-        ...provider.credential(renewed.session),
-        secret: renewed.session,
-      },
+      credential: provider.credential(renewed.session),
       generation: renewed.generation,
     };
   } catch (error) {
@@ -1294,10 +1302,7 @@ export const sessionSince = async (
       return "refused";
     }
     return {
-      credential: {
-        ...provider.credential(now.session),
-        secret: now.session,
-      },
+      credential: provider.credential(now.session),
       generation: now.generation,
     };
   } catch (error) {
@@ -1351,7 +1356,7 @@ export const accessTokenFor = async (
 /**
  * What one call of an active connection's connector sends its requests
  * with: a fresh access token, or the API key, in the header the provider
- * takes it in, with the token or key itself (`secret`); the host the
+ * takes it in, or the headers its fields go in; the host the
  * connection signed in with for each of its connector's host templates,
  * which its egress fills them with; and, for a connection reached through
  * the company network, the address sealed with its key, which its
@@ -1365,7 +1370,7 @@ export const connectorCredentialFor = async (
   connectionId: string,
   connector?: NativeConnector
 ): Promise<{
-  credential: Credential & { secret: string };
+  credential: Credential;
   connectionHosts: Record<string, string>;
   companyNetwork: string | undefined;
   /** A session login's: which session the credential is (`sessionAfterRefusal`). */
@@ -1390,7 +1395,7 @@ export const connectorCredentialFor = async (
         }
       : await freshSession({ env, vault, provider }, connectionId);
     return {
-      credential: { ...provider.credential(session), secret: session },
+      credential: provider.credential(session),
       connectionHosts: route.connectionHosts,
       companyNetwork: route.companyNetwork,
       session: generation,
@@ -1399,19 +1404,29 @@ export const connectorCredentialFor = async (
   if (provider.kind === "oauth") {
     const accessToken = await freshAccessToken(env, active);
     return {
-      credential: { ...bearer(accessToken), secret: accessToken },
+      credential: bearer(accessToken),
       connectionHosts,
       companyNetwork: undefined,
+    };
+  }
+  if (provider.kind === "fields") {
+    // Held to what the sign-in asks for now: a release may have changed it
+    // since they were given, and fields it doesn't put in a header would
+    // leave one without its value.
+    if (!("fields" in tokens) || !takesFields(provider, tokens.fields)) {
+      throw connectErrors.create("connect.connection_inactive");
+    }
+    return {
+      credential: provider.credential(tokens.fields),
+      connectionHosts,
+      companyNetwork: tokens.companyNetwork,
     };
   }
   if (!("apiKey" in tokens)) {
     throw connectErrors.create("connect.connection_inactive");
   }
   return {
-    credential: {
-      ...provider.credential(tokens.apiKey),
-      secret: tokens.apiKey,
-    },
+    credential: provider.credential(tokens.apiKey),
     connectionHosts,
     companyNetwork: tokens.companyNetwork,
   };

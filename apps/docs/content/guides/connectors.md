@@ -91,7 +91,7 @@ A connector of the release says how the catalog shows it with `catalog`: its `gr
 
 `tool` declares one tool:
 
-- `description`: what it does, for whoever picks a tool.
+- `description`: what it does, for whoever picks a tool, in at most 2000 characters.
 - `args`: its arguments, in `v`'s words, as a strict object: a call with any other argument is refused.
 - `returns`: what it answers, an object. The answer is checked against it before anyone sees it: one that doesn't fit fails the call, and its caller gets the failure, never the answer.
 - `readOnly`: `true` for a tool that only reads, `false` for one that changes something at the vendor.
@@ -442,6 +442,7 @@ Connect runs the sign-in the connector declares, and keeps the token or key:
 - `auth.apiKey({ header, prefix, account })`: a key the person pastes, sent in `header` on every request, after `prefix` (such as `"Bearer "`) if there is one.
 - `auth.oauth2({ authorizeUrl, tokenUrl, revokeUrl, scopes, account })`: OAuth 2.0 with the authorization code, PKCE and refresh. `scopes` maps each scope it may ask for to what it allows, and its tools' `scopes` are among them. Without `revokeUrl`, disconnecting deletes the tokens only. `revokeByHand` is the page where an account's owner removes Grasp's access themselves, where the vendor has one place for it (its list of connected apps): admins are sent there when connect couldn't revoke a grant. Without it, they are told to look in the app's settings.
 - `auth.login({ fields, account, request, token, expiresIn })`: a sign-in with a call, for a system with no API key or OAuth, such as an ERP that takes a user name and a password and answers with a session. See [Session logins](#session-logins).
+- `auth.fields({ fields, account, headers, check })`: several fields the person gives, sent in headers on every request, for a system whose key has a secret beside it, or an account number, or that takes a user name and a password as HTTP Basic. See [Sign-ins with several fields](#sign-ins-with-several-fields).
 
 ```ts oauth.ts
 import { auth } from "@grasp-os/sdk/connector";
@@ -462,7 +463,7 @@ export const billingSignIn = auth.oauth2({
 });
 ```
 
-Both name an `account` lookup: a GET to a URL on one of the hosts the credential goes to, sent with the new token or key, and JSON Pointers into its answer for the account's stable `id` and, if the vendor has them, its `name` and `email`. The email, as the vendor vouches for it, is what lets a person connect their own account. Without it, the vendor's accounts are connected only as shared ones, by an admin.
+`auth.apiKey` and `auth.oauth2` name an `account` lookup: a GET to a URL on one of the hosts the credential goes to, sent with the new token or key, and JSON Pointers into its answer for the account's stable `id` and, if the vendor has them, its `name` and `email`. The email, as the vendor vouches for it, is what lets a person connect their own account. Without it, the vendor's accounts are connected only as shared ones, by an admin.
 
 Grasp's client at the vendor, its ID and secret, is the deployment's, found by the provider's name: a connector never names one.
 
@@ -492,7 +493,7 @@ Before the connector's code reads an answer, connect drops its `Set-Cookie` and 
 A host that differs from one connection to the next is a template in `hosts`:
 
 - `{name}.<host>`: one DNS label in front of a fixed name, such as `{company}.acme-billing.test`.
-- `{name}` alone: a whole host, such as a company's own server, with `auth.apiKey` or `auth.login` only. Only an admin gives it: its connections are shared ones.
+- `{name}` alone: a whole host, such as a company's own server, with `auth.apiKey`, `auth.fields` or `auth.login` only. Only an admin gives it: its connections are shared ones.
 
 Routes name a template like any other host, and the connector's code never learns the host it stands for: connect fills it in as each request leaves. Code that calls `fetch` itself sends to the template's stand-in, `company.acme-billing.test.invalid` for `{company}.acme-billing.test` and `host.invalid` for `{host}`. With `auth.apiKey`, whoever connects gives each template's host along with the key: the connect form in Grasp's Connectors asks for one address per template, and says that the key goes to a whole host's server. An address is typed as a bare host name, ASCII letters, digits, hyphens and dots, with an internationalized name in its `xn--` form. One that doesn't fit its template is refused with words that say what to enter: an IP address, one with a scheme, a port or a path, one not under the template's fixed name, or a name that can't be a vendor's server (a private network's, a cloud metadata service's, a wildcard DNS name that carries an address, or Grasp's own). Connect checks the host again on every request. The same account at two hosts is two connections. With `auth.oauth2`, the token response names the host. `hostsFrom` maps each template to a JSON Pointer into that response, pointing at a host or an HTTPS origin, and the account is read with a lookup, never from an ID token:
 
@@ -514,6 +515,42 @@ export const companySignIn = auth.oauth2({
 ```
 
 A filled host is read as a URL parser reads it, in lower case, and must fit its template: a DNS name with no address, port, userinfo or path, and for `{name}.<host>` one label in front of the fixed name. Connect checks this before anything is sent there, the account lookup included. A sign-in whose host doesn't fit connects nothing. The hosts are sealed with the credential, so a connection's host never changes: the same account at another host is another connection, and moving to another host means connecting again.
+
+### Sign-ins with several fields
+
+`auth.fields` asks for each field by name and puts them in the headers it names. Connect adds them as each request leaves, so the connector's code never sees a field or a header made of one.
+
+```ts fields.ts
+import { auth, v } from "@grasp-os/sdk/connector";
+
+// The connector's hosts are ["{company}.acme-billing.test"].
+export const billingFields = auth.fields({
+  fields: {
+    administration: v.string(),
+    key: v.string(),
+    secret: v.string(),
+  },
+  account: "administration",
+  headers: {
+    authorization: { prefix: "Basic ", base64: "{key}:{secret}" },
+    "x-administration": "{administration}",
+    "user-agent": "Grasp (joingrasp.com)",
+  },
+  check: {
+    url: "https://{company}.acme-billing.test/v1/administrations",
+    holds: "/data/0/id",
+  },
+});
+```
+
+- `fields`: what the person gives, each a plain `v.string()`. `account` names the one that names the account, which is shown; every other field is a secret. The account is that field's value, so the same administration at the same host is the same connection.
+- `headers`: what every request carries, by lowercase header name. A value is a field's placeholder, such as `"{administration}"`, replaced by the whole of what the person gave; a constant without braces, such as the name a vendor asks its callers to give in `user-agent`; or `{ prefix, base64 }`, text with fields in it, sent as base64 (of its UTF-8) after `prefix`. Every field is in some header, and there are at most 16. None may be a header that routes a request or describes its body, such as `x-http-method-override`, `x-original-url`, `host` or `content-type`; the same goes for the `header` of `auth.apiKey`. A field is never spliced into a header as plain text. A request of the connector's that sets one of these headers itself goes with connect's. Without a `user-agent` here, a connector's own requests may set one; connect adds none.
+
+  What a person types for a field that is a header as it is, or that names the account, must be visible ASCII, with spaces only inside it: Grasp refuses anything else before it sends a request, and says so. A field that only goes out in `base64` may be any text.
+
+- `check`: one GET with those headers, to a URL on a host the credential goes to, made as the admin connects. The connection is kept only if the vendor answers it with a success whose JSON holds text or a number at `holds`. Point it at something only an answer to a signed-in caller has: some vendors answer a wrong key with a `200` and an error in it.
+
+Its connections are shared ones, made by an admin on the app's page in Grasp's Connectors, in the same form as a [session login](#session-logins)'s: an input for each [host template](#hosts-set-per-connection)'s host, then one per field, labelled with its name as declared. A vendor that later answers `401` refuses that call. The fields stay until an admin gives new ones.
 
 ### Session logins
 
@@ -626,9 +663,40 @@ export default defineConnector({
 
 - `"dcr"`: the server registers Grasp itself, on the first connection in a deployment.
 - `"client"`: for a server that registers no clients itself. Each company registers an app at the vendor, with the deployment's redirect URL, and its admin enters that app's client ID and secret as they connect it the first time; Grasp keeps them sealed, never in the connector's source, and everyone who connects it signs in through that client. Until then, only an admin can connect it. An admin can enter the client again from the connector's page, when the vendor turns it down or its secret is rotated there; everyone signed in through the old one then signs in again. Grasp drops their tokens without revoking them at the vendor, as the old client's secret may be what no longer works: access given through the old app stays valid there until that app or its secret is turned off at the vendor. A release that changes the server's `url` asks for the client again too.
+- `"grasp"`: for a server that registers no clients itself, where Grasp registered its own app at the vendor. It names the vendor's sign-in in `oauth`, each URL exactly as the vendor's metadata names it: `issuer`, `authorizationEndpoint`, `tokenEndpoint`, and `revocationEndpoint` where the vendor has one. Each is an `https` URL on a DNS name, as the URL parser writes it, with no credentials, port, query or fragment. Grasp's secret goes only there: where the server's metadata names any other issuer or endpoint, nobody can connect it, and nothing is sent with Grasp's app, until a release names the new ones. Grasp registers one redirect URL for it, its OAuth relay's, which sends each sign-in back to the deployment that started it, so everyone connects at once and no admin enters anything. Grasp's client ID and secret are the deployment's environment, never its database: in `APP_OAUTH_CLIENTS`, under the key `connector:<name>` (`connector:tracker` for the connector above), read at every sign-in and renewal, so a secret Grasp replaces at the vendor is the one the next request sends, and nobody signs in again. Where the deployment has no such entry (an on-prem install, or a hosted one before the vendor approved Grasp's app), it signs in as `"client"` does: an admin enters the company's own client first. A connector that holds the company's client keeps it, even once Grasp's app is there: only an admin entering a client changes the one it signs in with, and everyone signed in through the old one then signs in again. Should Grasp replace its app with another, everyone signed in through the old one signs in again too.
 - `{ header: "X-Api-Key" }`: each person types a key, which goes in that header.
 
+A server signed in to with Grasp's app names its vendor's sign-in beside it:
+
+```ts notes.ts
+import { defineConnector } from "@grasp-os/sdk/connector";
+
+export default defineConnector({
+  name: "notes",
+  title: "Notes",
+  catalog: { group: "Files and documents" },
+  mcp: {
+    url: "https://mcp.notes.example/mcp",
+    registration: "grasp",
+    oauth: {
+      issuer: "https://auth.notes.example",
+      authorizationEndpoint: "https://auth.notes.example/authorize",
+      tokenEndpoint: "https://auth.notes.example/token",
+      revocationEndpoint: "https://auth.notes.example/revoke",
+    },
+  },
+});
+```
+
 `network: "company"` says the server sits inside the company's own network: Grasp reaches it through the deployment's company network at the URL's origin alone, never over the internet, and its connections are shared ones only. Such a server may take plain `http`, and takes a key in a header (`registration: { header }`), as its sign-in can't be learned from outside. Only a connector made from a server's URL in Connectors takes it.
+
+Before adding one to Grasp's release, check what the server says of itself, in Grasp's repository, from its root:
+
+```sh
+node scripts/connector-entry-check.ts https://mcp.tracker.example/mcp
+```
+
+It reports how the server signs in and which `registration` that comes to, without registering a client or signing in. With the server's credential in the environment (`MCP_CHECK_TOKEN`, or `MCP_CHECK_HEADER` as `Name: value`), it also lists each tool with the class Grasp's rules give it.
 
 An MCP server an admin adds by its URL in Connectors becomes this same one-line connector, without `catalog`: Grasp generates it from the URL and the name the admin typed, builds it, and keeps that as the connector's version. The catalog lists it by its name alone.
 
@@ -656,22 +724,32 @@ node scripts/connector-openapi.ts packages/connectors/acme-billing/src \
   https://api.acme-billing.test/openapi.yaml --reach company
 ```
 
-`--scheme` names the spec's security scheme to sign in with, where it offers several; without it, the generator prefers OAuth 2.0. `--reach` says whom the tools reach, `own`, `company` or `others`. No spec says, so it is `others` unless you say less, and the rules can still find more. The generator keeps the spec beside the connector as it was fetched (`openapi.yaml` or `openapi.json`) and writes `tools.gen.ts`, which exports:
+`--scheme` names the spec's security scheme to sign in with, where it offers several; without it, the generator prefers OAuth 2.0. `--reach` says whom the tools reach, `own`, `company` or `others`. No spec says, so it is `others` unless you say less, and the rules can still find more. `--methods GET` makes tools of those methods alone, such as for a connector that only reads; separate several with commas.
 
-- `openapi`: the spec's URL, the SHA-256 of its text, and the `--scheme` it was given.
-- `hosts` and `base`: from the first server the spec names.
+Where a spec can't be fetched, or leaves something out, say it:
+
+- `--file <path>`: the spec, already downloaded, for one published behind a sign-in. Nothing is fetched. The URL is still the address it is published at; its query, its fragment and a user name and password in it are never recorded, as they may be a key.
+- `--server <URL>`: the API's address, in place of the spec's servers. Its host may be a [template](#hosts-set-per-connection), such as `'https://{company}.acme-billing.test/v1'`, under the vendor's own name: a whole host (`{host}`) is refused. Where every path in the spec starts with the server's path, that path is taken as the base, and isn't in the tools' names.
+- `--list <property>`: where the API's answers hold a list, such as `entries`, when the spec gives an answer no shape or names no cursor in it. A GET on a collection whose answer has no shape, or has a list there, then answers a [page](#lists) of it.
+- `--page <parameter>`: with `--list`, the query parameter that counts pages from 1. `next` is then the number of the page after this one, until a page holds nothing, as text or a number, whichever the parameter takes. An argument that isn't a page number gets no `next`, and a parameter that is neither text nor a number, or is text in a format such as a date, counts no pages.
+- `--scheme` with an HTTP scheme other than `bearer`, such as `basic` or one of the vendor's own: the spec can't say in full what goes in its header, so there is no `signIn`, and the connector declares its own, often [`auth.fields`](#sign-ins-with-several-fields).
+
+The generator keeps the spec beside the connector as it was fetched (`openapi.yaml` or `openapi.json`) and writes `tools.gen.ts`, which exports:
+
+- `openapi`: the spec's URL, the SHA-256 of its text, and the `--scheme`, `--server`, `--list` and `--page` it was given, with which connect's build reads the spec again. A connector a company builds in Grasp can't declare `server` or `list`: it is held to what its spec says itself.
+- `hosts` and `base`: from `--server`, or the first server the spec names.
 - `signIn`: OAuth 2.0's authorization code, asking only for the scopes its tools need; a key in a header; or a bearer token, sent as a key in `authorization` after `Bearer `. A spec whose key goes in a query or a cookie gets no `signIn`, and the operations that need that key are skipped.
-- `tools`: one getter per operation. A GET or a HEAD reads only, unless the rules find a change in it. A generated tool declares no `resource`.
+- `tools`: one getter per operation. A GET or a HEAD reads only, unless the rules find a change in it. A generated tool declares no `resource`. Its description is the operation's summary and what the spec says of its parameters, such as how a date is written.
 
 The connector's entry passes these to `defineConnector` as they are, with `auth: auth.apiKey({ ...signIn, account })` or `auth.oauth2({ ...signIn, account })`, and adds what no spec says: its `name`, its `title`, the `account` lookup and its `events`. It adds no tools: with `openapi` declared, every route of every tool must be one of the spec's operations. Never edit `tools.gen.ts`: run the generator again, which replaces it.
 
 Connect's build holds such a connector to its spec. The spec beside its entry must hash to `openapi.sha256`, its `base` and one of its hosts must be the spec's, and each tool is checked against its operation field by field. So a changed spec means generating the tools again, and a review.
 
-The generator skips an operation it can't type or name, or one Grasp never runs (any DELETE, or payments), and prints each one it skipped with why. It drops an answer field it can't type, and a field with no fixed shape becomes `v.json()`. It refuses a whole spec that isn't valid OpenAPI, is larger than 16 MiB, has a reference it can't resolve or names no plain HTTPS server, and says why.
+The generator skips an operation it can't type or name, or one Grasp never runs (any DELETE, or payments), and prints each one it skipped with why. It drops an answer field it can't type, and a field with no fixed shape becomes `v.json()`. A whole answer with no fixed shape is given as `{ answer }`. It refuses a whole spec that isn't valid OpenAPI, is larger than 16 MiB, has a reference it can't resolve or names no plain HTTPS server, and says why.
 
 ## Lists
 
-`page(Item)` is what a list answers, one page at a time: `{ items, next }`, where `next` is where the next page starts, or `null` after the last. `customers.contacts.list` above takes the next page's start as its `cursor` argument.
+`page(Item)` is what a list answers, one page at a time: `{ items, next }`, where `next` is where the next page starts, or `null` after the last. `customers.contacts.list` above takes the next page's start as its `cursor` argument. `next` is text; where the vendor counts its pages in a number, `countedPage(Item)` is the same with `next` a number, so it can be given back as it is.
 
 ## Recorded answers
 
@@ -715,7 +793,7 @@ A call that doesn't end as its case says, one that fails in a case without `erro
 Nothing secret or personal may be kept. The first guard is how you record: only tools that read, from an account Grasp owns that holds only made-up data, and a person reading the plain-text recording in review, like code. The rules below are the second guard. They find only what they know of, so they catch a slip but can't make an account with real people's data safe to record: an encoding they don't know of gets past them.
 
 - Requests keep no headers, and answers keep only `content-type`, `link` and `retry-after`.
-- The connection's own credentials are never replaced: its key or token, or, for a session login, every field but the account (the password) and every session (each one a request carried, and for a cookie, each one the vendor set). A recording that would carry one anywhere, as is, percent-encoded, escaped in JSON or in base64, isn't written, and the run names the case, or the account lookup, that carried it. A vendor whose answers echo one, its account lookup's too, can't be recorded. The account field, such as a user name, isn't a credential, and is kept where the vendor repeats it.
+- The connection's own credentials are never replaced: its key or token, or, for a sign-in with fields, every field but the account (the password) and each header made of one, and, for a session login, every session (each one a request carried, and for a cookie, each one the vendor set). A recording that would carry one anywhere, as is, percent-encoded, escaped in JSON or in base64, isn't written, and the run names the case, or the account lookup, that carried it. A vendor whose answers echo one, its account lookup's too, can't be recorded. The account field, such as a user name, isn't a credential, and is kept where the vendor repeats it.
 - A recording during which connect signed in again, because the session ran out or the vendor refused it, isn't written: its case would hold the login itself. Record it again.
 - Every value under a field `secret` names is replaced by `[credential]` wherever it shows, in the same forms. A secret shorter than 8 characters, more likely a placeholder such as `hidden`, is replaced only where a whole JSON value is it.
 - Every string under a field `personal` names, and every email address anywhere, is replaced by a stand-in (`person-1`, or `person-1@example.com` for an address). The same value gets the same stand-in wherever it shows: as a whole value in JSON, and within any text (a URL, a header, a longer string), as a word, when it's at least 4 characters long. So the recording still links what the vendor linked. Personal fields are found in JSON: in an answer that isn't JSON, only email addresses are.
@@ -728,11 +806,11 @@ Record on an account of Grasp's own that holds only made-up data, never a client
 ```sh
 RECORD_MADE_UP_DATA=yes \
 RECORD_CONNECTOR=packages/connectors/acme-billing/src/index.ts \
-RECORD_CREDENTIAL=<the API key, an access token with the tools' scopes, or a login's fields as JSON> \
+RECORD_CREDENTIAL=<the API key, an access token with the tools' scopes, or a sign-in's fields as JSON> \
 vp test run --project @grasp-os/connect test/fixtures.live.test.ts -u
 ```
 
-For a connector that signs in with `auth.login`, `RECORD_CREDENTIAL` is the login's fields as a JSON object, such as `{"userName": "…", "password": "…"}`. Pass it from an env file or a secret manager rather than typing it on the command line, where your shell's history keeps it.
+For a connector that signs in with `auth.login` or `auth.fields`, `RECORD_CREDENTIAL` is its fields as a JSON object, such as `{"userName": "…", "password": "…"}`. Pass it from an env file or a secret manager rather than typing it on the command line, where your shell's history keeps it.
 
 The run makes each call through connect, as any call goes, and writes `fixtures.json` with what it recorded. Run it again when the vendor's answers change, and review the difference like code.
 
@@ -742,7 +820,7 @@ An event is what a workflow can start on, such as a deal won or a contact added.
 
 `event` declares one event:
 
-- `description`: what happened, in a short English sentence, such as "A deal is won". A builder picks the event by it when they add a trigger, and the trigger keeps it as it was then, so its row and an admin's request show those words.
+- `description`: what happened, in a short English sentence, such as "A deal is won", of at most 2000 characters. A builder picks the event by it when they add a trigger, and the trigger keeps it as it was then, so its row and an admin's request show those words.
 - `action`: one of the connector's own read-only tools, which carries the event. Only a workflow's trigger whose permission allows that tool hears the event, as it could read what the event says with it. A poll sends only that tool's requests, and the connection's credential goes where that tool's calls get it. An event carried by a write, or by a tool the connector doesn't have, isn't built. A trigger keeps the tool its event had when it was made: a release that gives the event another tool, or drops the event, leaves that trigger hearing nothing, and its row says it no longer listens until someone adds it again.
 - `args`: its arguments, in `v`'s words, as a strict object, such as a filter. Optional. When the tool has a `resource`, the event requires it too, as a string argument, so a permission held to one customer holds every poll of the event to it. A poll is sent that resource only: any other argument must be optional, and an event that requires one isn't built.
 - `payload`: what each occurrence says, a strict object that spells out every field: no free-form `v.json()`. Keep it small: enough to tell what happened and name the record, which a run reads in full with the tools. An occurrence's data is at most 16 KiB of JSON.
@@ -881,7 +959,7 @@ A sync keeps the records of one kind in step with the vendor's, such as a custom
 
 `sync` declares one sync:
 
-- `description`: what it keeps, for whoever reads the connector's manifest.
+- `description`: what it keeps, for whoever reads the connector's manifest, in at most 2000 characters.
 - `action`: one of the connector's own read-only tools, which carries the sync, as an event's does: its permission is the sync's, a read sends that tool's requests, and the connection's credential goes where that tool's calls get it. A sync carried by a write, or by a tool the connector doesn't have, isn't built.
 - `routes`: reads of its own besides the tool's, such as a change feed the tool doesn't read, as `"GET /path"`: GETs and HEADs only, on the connector's hosts, never one that delivers to people. Where the tool has a `resource`, each names it as its only path parameter (`{customer}`), and connect's egress holds that parameter to the sync's place, as it holds the tool's own routes. Where the tool has routes and none of them names its resource in the path, because the vendor takes it elsewhere (Google Drive takes a shared drive in the query: `?driveId=...`), the egress can't hold the tool to it, and the tool's code does. The sync's routes then need not name it either, name no other path parameter, and a route that leaves it out stays on the hosts the tool's own routes are on. On such a route the egress ties nothing to the place or to the tool's paths: only the sync's code holds each request to its place, and the manifest, which lists the route, is what whoever reviews or approves the connector relies on. Where the tool has no `resource`, they name no parameter, and nothing ties them to what the tool reads: they are any reads on the connector's hosts, which its manifest shows whoever reviews or approves the connector, so declare only what the sync reads. The one exception reads under one of the tool's `GET` routes: its path is that route's, letter for letter, and then fixed segments alone, on the same host, such as `GET /files/{file}/permissions` under the tool's `GET /files/{file}`. The egress lets `{file}` through there as it does on the tool's route, so the sync reaches by it only fixed parts of what the tool reaches. A read sends the tool's routes and these, and nothing else. A route that writes, or that names another parameter than the place's (or, without a place, any parameter beyond such a route under the tool's), isn't built.
 - `place`: which of the tool's resources it reads, such as a customer, as `v.string()`. Declared exactly when the tool has a `resource`, and never otherwise, so a permission held to one customer holds every page to it. A read gets it as `args.place`. A sync takes no other argument: it reads all of its place.

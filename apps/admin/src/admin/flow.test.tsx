@@ -129,26 +129,28 @@ describe("a company's Flow", () => {
     const atFirst = {
       saveOff: named("button", "Save flow")?.hasAttribute("disabled"),
       full: named("button", "Full")?.getAttribute("aria-pressed"),
-      opens: says("Its Grasp opens when its admin finishes the last step"),
+      opens: says(
+        "Grasp opens when the organization’s admin finishes the last step"
+      ),
     };
 
     await press(named("button", "No onboarding"));
     const none = {
-      opens: says("Its Grasp opens at once"),
+      opens: says("Grasp opens immediately"),
       held: step("Welcome").disabled,
     };
 
     await press(named("button", "Setup only"));
     const setupOnly = {
       held: step("Welcome").disabled,
-      howThisWorks: step("How this works").on,
+      howThisWorks: step("How Grasp works").on,
       draft: says("Not saved yet"),
     };
 
     await press(step("Team leads").control);
     await press(step("Who’s who").control);
     const cantWork = {
-      said: says("Team leads and the interviews go by the staff list"),
+      said: says("Team leads and Interviews depend on the staff list"),
       saveOff: named("button", "Save flow")?.hasAttribute("disabled"),
     };
     await press(step("Who’s who").control);
@@ -168,11 +170,11 @@ describe("a company's Flow", () => {
 
     await press(named("button", "Save flow"));
     const saved = {
-      keeps: says("This is what the company’s Grasp keeps."),
+      keeps: says("Saved in the organization’s Grasp."),
       leads: step("Team leads").on,
       order: order(),
     };
-    await press(named("button", "Take the whole onboarding back"));
+    await press(named("button", "Reset to default flow"));
 
     const at = before.indexOf("Move Team leads");
     expect({
@@ -224,24 +226,24 @@ describe("a company's Flow", () => {
 
   it("sets that its Grasp opens only on Grasp's go, keeps that through a preset, and saves it in the one command", async () => {
     const page = await openFlow();
-    await until(() => named("button", "On Grasp’s go") !== undefined);
-    await press(named("button", "On Grasp’s go"));
+    await until(() => named("button", "When Grasp approves") !== undefined);
+    await press(named("button", "When Grasp approves"));
     const chosen = {
-      go: named("button", "On Grasp’s go")?.getAttribute("aria-pressed"),
-      says: says("Its Grasp opens only on Grasp’s go."),
+      go: named("button", "When Grasp approves")?.getAttribute("aria-pressed"),
+      says: says("Grasp opens only when Grasp staff approve it."),
       // Still the whole onboarding, however it opens.
       full: named("button", "Full")?.getAttribute("aria-pressed"),
     };
     await press(named("button", "Short"));
     const short = {
-      go: named("button", "On Grasp’s go")?.getAttribute("aria-pressed"),
+      go: named("button", "When Grasp approves")?.getAttribute("aria-pressed"),
       short: named("button", "Short")?.getAttribute("aria-pressed"),
     };
     await press(named("button", "Save flow"));
     await press(named("button", "No onboarding"));
     const none = {
-      off: outOfUse(named("button", "On Grasp’s go")),
-      says: says("Its Grasp opens at once"),
+      off: outOfUse(named("button", "When Grasp approves")),
+      says: says("Grasp opens immediately"),
     };
 
     expect({
@@ -259,16 +261,16 @@ describe("a company's Flow", () => {
 
   it("leaves nothing to choose of how its Grasp opens where none of the admin's steps is on, and says it opens at once", async () => {
     await openFlow();
-    await until(() => named("button", "On Grasp’s go") !== undefined);
-    const before = outOfUse(named("button", "On Grasp’s go"));
+    await until(() => named("button", "When Grasp approves") !== undefined);
+    const before = outOfUse(named("button", "When Grasp approves"));
     for (const name of [
       "Interviews",
       "Team leads",
-      "How this works",
+      "How Grasp works",
       "Documents",
-      "Where the work is written down",
+      "Document sources",
       "Who’s who",
-      "Its AI",
+      "AI setup",
       "Welcome",
     ]) {
       // oxlint-disable-next-line no-await-in-loop -- each switch waits for the one before
@@ -277,11 +279,11 @@ describe("a company's Flow", () => {
 
     expect({
       before,
-      off: outOfUse(named("button", "On Grasp’s go")),
+      off: outOfUse(named("button", "When Grasp approves")),
       says: says(
-        "None of the admin’s steps is on: everyone signs in straight to the platform."
+        "No admin steps are enabled: everyone signs in directly to the platform."
       ),
-      atOnce: says("Its Grasp opens at once"),
+      atOnce: says("Grasp opens immediately"),
     }).toStrictEqual({ before: false, off: true, says: true, atOnce: true });
   });
 });

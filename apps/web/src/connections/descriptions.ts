@@ -33,8 +33,8 @@ export const ownDescriptions: Readonly<
 > = {
   native: {
     microsoft: tagline(
-      msg`Outlook email, calendar, and OneDrive files`,
-      "Outlook email, calendar, and OneDrive files"
+      msg`Outlook email and calendar, OneDrive and SharePoint files`,
+      "Outlook email and calendar, OneDrive and SharePoint files"
     ),
     google: tagline(
       msg`Gmail, Google Calendar, and Drive files`,
