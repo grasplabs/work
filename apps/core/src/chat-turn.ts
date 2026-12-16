@@ -148,7 +148,13 @@ export const questionSchema = z.strictObject({
     .array(
       z.discriminatedUnion("kind", [
         z.strictObject({
-          kind: z.enum(["app", "workflow", "agent"]),
+          kind: z.enum(["app", "workflow"]),
+          id: z.string().min(1),
+          name: z.string().min(1),
+        }),
+        z.strictObject({
+          kind: z.literal("agent"),
+          face: z.string().optional(),
           id: z.string().min(1),
           name: z.string().min(1),
         }),

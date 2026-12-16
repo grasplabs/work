@@ -853,6 +853,9 @@ const questionInput = (
               ...("provider" in mention && mention.provider !== undefined
                 ? { provider: mention.provider }
                 : {}),
+              ...(mention.kind === "agent" && mention.face !== undefined
+                ? { face: mention.face }
+                : {}),
               ...(mention.kind === "connector" && mention.hasLogo
                 ? { hasLogo: true }
                 : {}),
