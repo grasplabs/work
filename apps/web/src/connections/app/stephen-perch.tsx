@@ -1,3 +1,5 @@
+import { Button } from "@grasp-os/ui/components/button";
+import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
@@ -7,10 +9,11 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
-import { Trans } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 import {
   clamp,
@@ -25,97 +28,92 @@ import { orbColours, stephensPalette } from "../../agents/orb/palette.ts";
 import { createOrbStamp } from "../../agents/orb/stage.ts";
 import type { OrbStamp } from "../../agents/orb/stage.ts";
 
+const speak = stylex.keyframes({
+  "0%, 65%": { opacity: 0 },
+  "100%": { opacity: 1 },
+});
+
 const styles = stylex.create({
   perch: {
     position: "relative",
     display: "flex",
-    alignItems: "end",
-    justifyContent: "end",
-    minHeight: "56px",
+    alignItems: "center",
     minWidth: 0,
-    paddingInlineEnd: "86px",
-    pointerEvents: "none",
-    zIndex: 1,
+    height: "44px",
+    marginBlockStart: "22px",
+    marginInlineEnd: "28px",
+    paddingBlock: 0,
+    paddingInlineStart: 0,
+    paddingInlineEnd: "56px",
+    borderWidth: 0,
+    borderRadius: radius.full,
+    backgroundColor: "transparent",
+    cursor: "pointer",
+    fontFamily: font.sans,
   },
   canvas: {
     position: "absolute",
-    insetInlineEnd: `calc(-1 * ${space["6"]})`,
-    insetBlockEnd: "-6px",
-    width: "148px",
-    height: "150px",
+    insetInlineEnd: "-52px",
+    insetBlockEnd: 0,
+    width: "108px",
+    height: "96px",
+    pointerEvents: "none",
   },
   speech: {
-    opacity: { default: 0, [media.reducedMotion]: 1 },
-    transitionProperty: "opacity",
-    transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
-    transitionTimingFunction: duration.ease,
-    marginBlockEnd: space["3"],
+    animationName: { default: speak, [media.reducedMotion]: "none" },
+    animationDuration: duration.open,
+    animationTimingFunction: duration.ease,
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+    textOverflow: "ellipsis",
     paddingInline: space["3"],
     paddingBlock: space["1"],
-    backgroundColor: colors.muted,
+    backgroundColor: { default: colors.muted, ":hover": colors.accent },
+    transitionProperty: "background-color",
+    transitionDuration: duration.hover,
     borderRadius: radius.xl,
     border: `${size.hairline} solid ${colors.border}`,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
     color: colors.bodyForeground,
-    overflowWrap: "anywhere",
   },
-  visible: { opacity: 1 },
 });
 
 const resting = orbMotion(0).step(0, true).frame;
 const evergreen = rgbOf(orbColours[stephensPalette]);
-const landing = 1.24;
-const settled = 1.65;
 
-// The canvas ends six pixels below the paper. Keep his feet on its edge
-// through the squash, then let the stage sleep between blinks.
+// The canvas ends on the border, 52px past the button. A landing at x=34
+// puts the sphere in the centre of its 44px target.
 const paint = (
   ctx: CanvasRenderingContext2D,
   stamp: OrbStamp,
-  t: number,
+  progress: number,
   blink: number
 ) => {
-  const peek = ease(0, 0.34, t);
-  const pull = ease(0.45, 0.86, t);
-  const hop = clamp((t - 0.86) / (landing - 0.86));
+  const hop = clamp(progress / 0.65);
   const arc = 4 * hop * (1 - hop);
-  const land = ease(landing, 1.32, t) - ease(1.32, 1.49, t);
-  const rebound = ease(1.32, 1.49, t) - ease(1.49, settled, t);
-  const stretch =
-    1 +
-    0.12 * Math.sin(Math.PI * pull) +
-    0.07 * arc -
-    0.16 * land +
-    0.04 * rebound;
-  const x = 172 - 27 * peek - 19 * pull - 50 * ease(0, 1, hop);
-  const floor = 48 + 14 * peek + 68 * pull + 14 * hop - 34 * arc;
+  const land = ease(0.65, 0.76, progress) - ease(0.76, 0.9, progress);
+  const rebound = ease(0.76, 0.9, progress) - ease(0.9, 1, progress);
+  const stretch = 1 + 0.1 * arc - 0.17 * land + 0.045 * rebound;
+  const x = mix(122, 34, hop);
+  const floor = mix(90, 96, hop) - 27 * arc;
+  const glance = ease(0.32, 0.7, progress) - ease(0.78, 1, progress);
   const frame = {
     ...resting,
     blink,
-    yaw: mix(-0.49, -0.07, ease(1.22, settled, t)),
-    pitch: mix(0.31, 0.1, ease(1.36, settled, t)) + 0.12 * land,
+    yaw: mix(-0.54, -0.08, ease(0.7, 1, progress)),
+    pitch: 0.09 + 0.39 * glance,
   };
   const body = orbParts(pose(0, frame), frame, 0, evergreen);
-  ctx.clearRect(0, 0, 148, 150);
-  ctx.save();
-  ctx.translate(x, 144);
-  ctx.scale(1, 0.17);
-  const shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, 25);
-  shadow.addColorStop(0, "rgba(0, 0, 0, 0.24)");
-  shadow.addColorStop(1, "transparent");
-  ctx.globalAlpha = ease(105, 144, floor);
-  ctx.fillStyle = shadow;
-  ctx.fillRect(-25, -25, 50, 50);
-  ctx.restore();
-
+  ctx.clearRect(0, 0, 108, 96);
   ctx.save();
   ctx.translate(x, floor - 22 * stretch);
-  ctx.rotate(-0.29 * (peek - pull) + 0.14 * arc);
+  ctx.rotate(-0.28 * (1 - hop) + 0.24 * arc);
   ctx.scale(1 / Math.sqrt(stretch), stretch);
-  // Inset the sample to avoid interpolating an earlier stamp at its edges.
+  // Keep the sphere's antialiased edge but leave the stage's floor shadow
+  // outside the cut, in flight as well as on the paper.
   ctx.beginPath();
-  ctx.rect(-32, -32, 64, 64);
+  ctx.arc(0, 0, 22.75, 0, 2 * Math.PI);
   ctx.clip();
   stamp.paint(body, 44, 132, ctx, -33, -33, 66, 66);
   ctx.restore();
@@ -131,10 +129,16 @@ const watchPerch = (changed: () => void) => {
   };
 };
 
-const Perch = ({ connector }: { connector: string }) => {
+interface PerchProps {
+  command: string;
+  onTry: () => void;
+}
+
+const Perch = ({ command, onTry }: PerchProps) => {
+  const { t } = useLingui();
+  const prompt = t`Click me to try ${command} in chat.`;
   const canvas = useRef<HTMLCanvasElement>(null);
   const still = useReducedMotion();
-  const [landed, setLanded] = useState(false);
   useLayoutEffect(() => {
     const element = canvas.current;
     const ctx = element?.getContext("2d");
@@ -147,21 +151,11 @@ const Perch = ({ connector }: { connector: string }) => {
     let timer = 0;
     const start = performance.now();
     let blinkAt = 0;
-    let arrived = false;
     const step = (now: number) => {
-      const t = (now - start) / 1000;
-      const progress = blinkAt === 0 ? 1 : clamp((now - blinkAt) / 190);
-      paint(
-        ctx,
-        stamp,
-        Math.min(t, settled),
-        Math.sin(Math.PI * progress) ** 2
-      );
-      if (!arrived && t >= landing) {
-        arrived = true;
-        setLanded(true);
-      }
-      if (t < settled || progress < 1) {
+      const entrance = clamp((now - start) / durations.open);
+      const blink = blinkAt === 0 ? 1 : clamp((now - blinkAt) / durations.mark);
+      paint(ctx, stamp, entrance, Math.sin(Math.PI * blink) ** 2);
+      if (entrance < 1 || blink < 1) {
         frame = requestAnimationFrame(step);
       } else {
         timer = window.setTimeout(() => {
@@ -171,7 +165,7 @@ const Perch = ({ connector }: { connector: string }) => {
       }
     };
     if (still) {
-      paint(ctx, stamp, settled, 0);
+      paint(ctx, stamp, 1, 0);
     } else {
       frame = requestAnimationFrame(step);
     }
@@ -182,25 +176,35 @@ const Perch = ({ connector }: { connector: string }) => {
     };
   }, [still]);
   return (
-    <div aria-hidden="true" {...stylex.props(styles.perch)}>
-      <span {...stylex.props(styles.speech, landed && styles.visible)}>
-        <Trans>My little cheat sheet for {connector}.</Trans>
-      </span>
+    <button
+      type="button"
+      title={prompt}
+      onClick={onTry}
+      {...stylex.props(styles.perch, focusRing)}
+    >
+      <span {...stylex.props(styles.speech)}>{prompt}</span>
       <canvas
+        aria-hidden="true"
         ref={canvas}
-        width={296}
-        height={300}
+        width={216}
+        height={192}
         {...stylex.props(styles.canvas)}
       />
-    </div>
+    </button>
   );
 };
 
-export const StephenPerch = ({ connector }: { connector: string }) => {
+export const StephenPerch = (props: PerchProps) => {
   const hidden = useSyncExternalStore(
     watchPerch,
     () => window.matchMedia(hidePerch).matches,
     () => true
   );
-  return hidden ? null : <Perch connector={connector} />;
+  return hidden ? (
+    <Button size="sm" variant="ghost" onClick={props.onTry}>
+      <Trans>Try in chat</Trans>
+    </Button>
+  ) : (
+    <Perch {...props} />
+  );
 };

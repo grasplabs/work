@@ -5986,6 +5986,10 @@ msgstr "Borra tu borrador para usar un ejemplo."
 msgid "Cleared"
 msgstr "Borrado"
 
+#: src/connections/app/stephen-perch.tsx
+msgid "Click me to try {command} in chat."
+msgstr "Haz clic en mí para probar {command} en el chat."
+
 #: src/frame/ui-words.tsx
 msgid "Click or drop a picture."
 msgstr "Haz clic o suelta una imagen."
@@ -13882,10 +13886,6 @@ msgstr "Mis agentes"
 #: src/apps/apps-overview.tsx
 msgid "My apps"
 msgstr "Mis apps"
-
-#: src/connections/app/stephen-perch.tsx
-msgid "My little cheat sheet for {connector}."
-msgstr "Mi pequeña guía para {connector}."
 
 #: ../research/client/enroll.tsx
 msgid "My own work"
@@ -25089,6 +25089,7 @@ msgid "Try another role"
 msgstr "Prueba otro rol"
 
 #: src/brain/skill-doc-dialog.tsx
+#: src/connections/app/stephen-perch.tsx
 msgid "Try in chat"
 msgstr "Probar en el chat"
 

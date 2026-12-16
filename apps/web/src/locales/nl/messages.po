@@ -5986,6 +5986,10 @@ msgstr "Maak je concept leeg om een voorbeeld te gebruiken."
 msgid "Cleared"
 msgstr "Gewist"
 
+#: src/connections/app/stephen-perch.tsx
+msgid "Click me to try {command} in chat."
+msgstr "Klik op me om {command} in de chat te proberen."
+
 #: src/frame/ui-words.tsx
 msgid "Click or drop a picture."
 msgstr "Klik of sleep een afbeelding hierheen."
@@ -13882,10 +13886,6 @@ msgstr "Mijn agents"
 #: src/apps/apps-overview.tsx
 msgid "My apps"
 msgstr "Mijn apps"
-
-#: src/connections/app/stephen-perch.tsx
-msgid "My little cheat sheet for {connector}."
-msgstr "Mijn spiekbriefje voor {connector}."
 
 #: ../research/client/enroll.tsx
 msgid "My own work"
@@ -25089,6 +25089,7 @@ msgid "Try another role"
 msgstr "Probeer een andere rol"
 
 #: src/brain/skill-doc-dialog.tsx
+#: src/connections/app/stephen-perch.tsx
 msgid "Try in chat"
 msgstr "Probeer in chat"
 

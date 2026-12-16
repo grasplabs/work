@@ -37,6 +37,8 @@ import {
   parseSkillDoc,
   skillTitleOf,
 } from "../../brain/skill-card/parse-skill-doc.ts";
+import { useGoToChat } from "../../chat/chat-link.ts";
+import { draftFor, keepDraft } from "../../chat/drafts.ts";
 import { formatList } from "../../format.ts";
 import type { Integration } from "../integrations.ts";
 import { ProviderMark } from "../provider-mark.tsx";
@@ -91,11 +93,14 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
     fontWeight: font.weightMedium,
   },
-  // Offset the body's focus gutter so the top border meets Stephen's feet.
-  body: { marginBlockStart: `calc(-1 * ${space["2"]})` },
+  // The frame stays still. The body's scroll hints and content are clipped
+  // together inside its border, directly below Stephen.
   paper: {
-    minWidth: 0,
-    padding: space["5"],
+    display: "flex",
+    flexDirection: "column",
+    minHeight: 0,
+    overflow: "hidden",
+    marginInline: space["6"],
     borderWidth: size.hairline,
     borderStyle: "solid",
     borderColor: colors.border,
@@ -103,6 +108,8 @@ const styles = stylex.create({
     cornerShape: radius.shape,
     backgroundColor: colors.card,
   },
+  body: { marginBlockStart: 0, marginBlockEnd: 0 },
+  instructions: { minWidth: 0, paddingBlock: space["3"] },
 });
 
 const titleOf = ({ name, team }: ConnectorSkill, provider: string) => {
@@ -115,7 +122,7 @@ const titleOf = ({ name, team }: ConnectorSkill, provider: string) => {
 const Instructions = ({ text }: { text: string }) => {
   const { body } = parseSkillDoc(text);
   return (
-    <div {...stylex.props(styles.paper)}>
+    <div {...stylex.props(styles.instructions)}>
       {body === "" ? (
         <Text size="sm" color="muted">
           <Trans>This skill has no instructions yet.</Trans>
@@ -132,12 +139,15 @@ const Instructions = ({ text }: { text: string }) => {
 const SkillRow = ({
   skill,
   integration,
+  onTry,
 }: {
+  onTry: (command: string) => void;
   skill: ConnectorSkill;
   integration: Integration;
 }) => {
   const [open, setOpen] = useState(false);
   const title = titleOf(skill, integration.id);
+  const command = `/${skill.name}`;
   const { id, name, logo } = integration;
   return (
     <>
@@ -147,7 +157,7 @@ const SkillRow = ({
         }}
         size="xs"
       >
-        <ItemMedia>
+        <ItemMedia align="center">
           <ProviderMark id={id} logo={logo} name={name} size="sm" />
         </ItemMedia>
         <ItemContent>
@@ -178,12 +188,20 @@ const SkillRow = ({
               <h2 {...stylex.props(styles.kind)}>
                 <Trans>Skill</Trans>
               </h2>
-              <StephenPerch connector={name} />
+              <StephenPerch
+                command={command}
+                onTry={() => {
+                  setOpen(false);
+                  onTry(command);
+                }}
+              />
             </div>
           </DialogHeader>
-          <DialogBody style={styles.body}>
-            <Instructions text={skill.text} />
-          </DialogBody>
+          <div {...stylex.props(styles.paper)}>
+            <DialogBody style={styles.body}>
+              <Instructions text={skill.text} />
+            </DialogBody>
+          </div>
           <DialogFooter>
             <DialogClose>
               <Trans>Close</Trans>
@@ -200,11 +218,27 @@ const initialCount = 5;
 export const ConnectorSkills = ({
   skills,
   integration,
+  userId,
 }: {
+  userId: string;
   skills: readonly ConnectorSkill[];
   integration: Integration;
 }) => {
   const { t } = useLingui();
+  const goToChat = useGoToChat();
+  const tryInChat = (command: string) => {
+    // Chat's start shares the new-chat draft with the dock. Keep any
+    // unsent words and mentions, even if another chat is open beside us.
+    const draft = draftFor(userId, undefined, "chat");
+    const prefix = `${command} `;
+    if (!draft.text.startsWith(prefix)) {
+      keepDraft(userId, undefined, "chat", {
+        ...draft,
+        text: prefix + draft.text,
+      });
+    }
+    goToChat();
+  };
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? skills : skills.slice(0, initialCount);
   const hidden = skills.slice(shown.length);
@@ -222,7 +256,11 @@ export const ConnectorSkills = ({
         {shown.map((skill, index) => (
           <Fragment key={`${skill.team?.id ?? skill.source}:${skill.name}`}>
             {index > 0 && <ItemSeparator />}
-            <SkillRow integration={integration} skill={skill} />
+            <SkillRow
+              integration={integration}
+              skill={skill}
+              onTry={tryInChat}
+            />
           </Fragment>
         ))}
         {hidden.length > 0 ? (

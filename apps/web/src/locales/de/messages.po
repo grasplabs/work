@@ -5986,6 +5986,10 @@ msgstr "Leeren Sie Ihren Entwurf, um ein Beispiel zu verwenden."
 msgid "Cleared"
 msgstr "Geleert"
 
+#: src/connections/app/stephen-perch.tsx
+msgid "Click me to try {command} in chat."
+msgstr "Klick mich an, um {command} im Chat auszuprobieren."
+
 #: src/frame/ui-words.tsx
 msgid "Click or drop a picture."
 msgstr "Klicken oder ein Bild hierher ziehen."
@@ -13882,10 +13886,6 @@ msgstr "Meine Agenten"
 #: src/apps/apps-overview.tsx
 msgid "My apps"
 msgstr "Meine Apps"
-
-#: src/connections/app/stephen-perch.tsx
-msgid "My little cheat sheet for {connector}."
-msgstr "Mein kleiner Spickzettel für {connector}."
 
 #: ../research/client/enroll.tsx
 msgid "My own work"
@@ -25089,6 +25089,7 @@ msgid "Try another role"
 msgstr "Probier eine andere Rolle"
 
 #: src/brain/skill-doc-dialog.tsx
+#: src/connections/app/stephen-perch.tsx
 msgid "Try in chat"
 msgstr "Im Chat ausprobieren"
 

@@ -22,6 +22,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { draftFor, emptyDraft, keepDraft } from "../chat/drafts.ts";
 import { formatDate } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { messages as dutch } from "../locales/nl/messages.po";
@@ -395,11 +396,63 @@ describe("a connected app's page", () => {
       instruction: "file-report",
       body: "Next stepsRead the file-report notes.",
     });
-    expect(dialog?.textContent).toContain("My little cheat sheet for HubSpot.");
+    expect(dialog?.textContent).toContain(
+      "Click me to try /hubspot-file-report in chat."
+    );
     await press(dialog?.querySelector('[data-slot="dialog-footer"] button'));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(rows()).toHaveLength(8);
   });
+
+  it.each([
+    emptyDraft,
+    {
+      text: "Summarize @Sales",
+      mentions: [{ kind: "app", id: "sales", label: "Sales", trigger: "@" }],
+    },
+  ])(
+    "opens a new chat with the skill command ahead of any unsent words ($text)",
+    async (draft) => {
+      const identity = person({ role: "user" });
+      keepDraft(identity.userId, undefined, "chat", draft);
+      try {
+        await shown(connection, {
+          address: "/connectors/connector:hubspot",
+          view: "overview",
+          identity,
+          skills: [
+            {
+              name: "hubspot-file-report",
+              source: "company",
+              version: 1,
+              description: "Follow the sales playbook.",
+              text: "Read the notes.",
+            },
+          ],
+        });
+        await press(document.querySelector('[aria-label="Skills"] button'));
+        const dialog = document.querySelector('[role="dialog"]');
+        await press(
+          [...(dialog?.querySelectorAll("button") ?? [])].find(
+            (button) =>
+              wordsOf(button) ===
+              "Click me to try /hubspot-file-report in chat."
+          )
+        );
+        expect({
+          at: history?.location.pathname,
+          dialog: document.querySelector('[role="dialog"]'),
+          draft: draftFor(identity.userId, undefined, "chat"),
+        }).toStrictEqual({
+          at: "/",
+          dialog: null,
+          draft: { ...draft, text: `/hubspot-file-report ${draft.text}` },
+        });
+      } finally {
+        keepDraft(identity.userId, undefined, "chat", emptyDraft);
+      }
+    }
+  );
 
   it("says which workflows use it couldn't be read, rather than show none", async () => {
     await shown(connection, {

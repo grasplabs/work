@@ -527,6 +527,7 @@ export const IntegrationAppPage = ({
                 integration={integration}
                 key={integration.key}
                 skills={skills.data}
+                userId={identity.userId}
               />
             ) : null}
             <ConnectorFacts
