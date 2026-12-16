@@ -1,6 +1,9 @@
+import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import { Text } from "@grasp-os/ui/components/text";
-import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { colors, space, radius, font } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
@@ -8,7 +11,8 @@ import { formatDraftEventTime, formatDue, formatList } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
 import { Facts, RowValue } from "./approval-parts.tsx";
 import type { CardCall, Fact } from "./approval-parts.tsx";
-import type { HeldDraft } from "./held-drafts.ts";
+import type { ChatDraft } from "./held-drafts.ts";
+import { cutOf } from "./held-summary.ts";
 import { HeldText } from "./held-text.tsx";
 import type { Editing } from "./held-text.tsx";
 
@@ -23,10 +27,45 @@ const styles = stylex.create({
   people: {
     display: "flex",
     flexWrap: "wrap",
-    columnGap: space["2"],
+    listStyleType: "none",
+    margin: 0,
+    padding: 0,
+    columnGap: space["1"],
     rowGap: space["1"],
   },
-  person: { overflowWrap: "anywhere", hyphens: "none", minWidth: 0 },
+  person: {
+    display: "flex",
+    alignItems: "center",
+    minWidth: 0,
+    gap: space["1"],
+    borderRadius: radius.full,
+    backgroundColor: colors.muted,
+    paddingInlineStart: space["1"],
+    paddingInlineEnd: space["2"],
+    paddingBlock: `calc(${space["1"]} / 2)`,
+    overflowWrap: "anywhere",
+    hyphens: "none",
+  },
+  strip: {
+    display: "flex",
+    alignItems: "baseline",
+    flexWrap: "wrap",
+    gap: space["2"],
+    color: colors.mutedForeground,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    overflowWrap: "anywhere",
+  },
+  location: { flex: "1 1 8rem", minWidth: 0 },
+  meta: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: space["1"],
+    minWidth: 0,
+    margin: 0,
+  },
+  entry: { minWidth: 0, margin: 0 },
+
   // A visit's address: whole, on a line of its own, broken anywhere it
   // must be. What follows the host is where what it sends would sit, so
   // it is never cut.
@@ -41,14 +80,20 @@ const styles = stylex.create({
 
 /** An email's or an event's people, each address whole. */
 const People = ({ people }: { people: readonly string[] }) => (
-  <div {...stylex.props(styles.people)}>
+  <ul {...stylex.props(styles.people)}>
     {people.map((person, index) => (
-      // By place: an address may stand twice.
-      <span key={index} {...stylex.props(styles.person)}>
-        {person}
-      </span>
+      // Addresses can repeat. Keep punctuation for plain text and assistive technology.
+      <li key={index} {...stylex.props(styles.person)}>
+        <Avatar decorative name={person} size="2xs">
+          <AvatarFallback />
+        </Avatar>
+        <bdi>{person}</bdi>
+        {index === people.length - 1 ? null : (
+          <span {...stylex.props(visuallyHidden)}>{", "}</span>
+        )}
+      </li>
     ))}
-  </div>
+  </ul>
 );
 
 /** A row of people, if there are any, with a press that copies their addresses. */
@@ -77,7 +122,7 @@ const peopleFact = (
 
 /** An email's rows: who it is to, and its subject. */
 const useEmailFacts = (
-  draft: Extract<HeldDraft, { kind: "email" }>,
+  draft: Extract<ChatDraft, { kind: "email" }>,
   editing: Editing
 ): Fact[] => {
   const { t } = useLingui();
@@ -116,106 +161,13 @@ const useEmailFacts = (
   ];
 };
 
-/** An event's or a task's rows: its title, when it is, who comes, where, and its notes. */
-const usePlanFacts = (
-  draft: Exclude<HeldDraft, { kind: "email" }>,
-  editing: Editing
-): Fact[] => {
-  const { t } = useLingui();
-  const now = useMinute();
-  const text = (
-    id: "location" | "notes" | "title",
-    label: string,
-    held: string | undefined
-  ): Fact[] =>
-    held === undefined
-      ? []
-      : [
-          {
-            id,
-            label,
-            value: (
-              <HeldText
-                editing={editing}
-                held={held}
-                lines={id === "notes"}
-                name={label}
-                place={draft.places[id]}
-              />
-            ),
-          },
-        ];
-  const title = text(
-    "title",
-    t({ message: "Title", context: "an event's or a task's field" }),
-    draft.title
-  );
-  const notes = text(
-    "notes",
-    t({ message: "Notes", context: "an event's or a task's field" }),
-    draft.notes
-  );
-  if (draft.kind === "task") {
-    return [
-      ...title,
-      ...(draft.due === undefined
-        ? []
-        : [
-            {
-              id: "due",
-              label: t({ message: "Due", context: "a task's field" }),
-              value: formatDue(draft.due, now),
-            },
-          ]),
-      ...notes,
-    ];
-  }
-  const { when, zone } = formatDraftEventTime(
-    draft.start,
-    draft.end,
-    draft.allDay,
-    draft.timeZone,
-    now
-  );
-  return [
-    ...title,
-    {
-      id: "when",
-      label: t({ message: "When", context: "an event's field" }),
-      value: (
-        <>
-          {when}
-          {zone === undefined ? null : (
-            <Text as="span" color="muted" size="sm">
-              {" "}
-              {zone}
-            </Text>
-          )}
-        </>
-      ),
-    },
-    ...peopleFact(
-      "attendees",
-      t({ message: "Invited", context: "an event's guests" }),
-      draft.attendees.length === 1 ? t`Copy email` : t`Copy emails`,
-      draft.attendees
-    ),
-    ...text(
-      "location",
-      t({ message: "Where", context: "an event's place" }),
-      draft.location
-    ),
-    ...notes,
-  ];
-};
-
 /** The values no draft shows, by their own names, the words among them its person's to change. */
 const useRows = (call: CardCall, editing: Editing): Fact[] => {
   const { t } = useLingui();
   return (call.summary?.rows ?? []).map(({ key, label, value, place }) => {
     const name = label ?? t`What it sends`;
     return {
-      id: `row:${key}`,
+      id: key,
       label: name,
       value:
         value.kind === "text" && place !== undefined ? (
@@ -239,7 +191,7 @@ const EmailBody = ({
   editing,
 }: {
   call: CardCall;
-  draft: Extract<HeldDraft, { kind: "email" }>;
+  draft: Extract<ChatDraft, { kind: "email" }>;
   editing: Editing;
 }) => {
   const { t } = useLingui();
@@ -247,7 +199,8 @@ const EmailBody = ({
   const rows = useRows(call, editing);
   return (
     <>
-      <Facts items={[...facts, ...rows]} />
+      <Facts items={facts} />
+      {rows.length === 0 ? null : <Facts items={rows} />}
       <div {...stylex.props(styles.letter)}>
         <HeldText
           editing={editing}
@@ -262,18 +215,162 @@ const EmailBody = ({
   );
 };
 
+const EventStrip = ({
+  draft,
+  editing,
+}: {
+  draft: Extract<ChatDraft, { kind: "event" }>;
+  editing: Editing;
+}) => {
+  const { t } = useLingui();
+  const { when, zone } = formatDraftEventTime(
+    draft.start,
+    draft.end,
+    draft.allDay,
+    draft.timeZone,
+    useMinute()
+  );
+  const guests = peopleFact(
+    "attendees",
+    t({ message: "Guests", context: "an event's guests" }),
+    draft.attendees.length === 1 ? t`Copy email` : t`Copy emails`,
+    draft.attendees
+  );
+  return (
+    <>
+      <div {...stylex.props(styles.strip)}>
+        <span>
+          {when}
+          {zone === undefined ? null : ` ${zone}`}
+        </span>
+        {draft.location === undefined ? null : (
+          <>
+            <span aria-hidden="true">·</span>
+            <div {...stylex.props(styles.location)}>
+              <HeldText
+                editing={editing}
+                held={draft.location}
+                name={t({ message: "Where", context: "an event's place" })}
+                place={draft.places.location}
+              />
+            </div>
+          </>
+        )}
+      </div>
+      {guests.length === 0 ? null : <Facts items={guests} />}
+    </>
+  );
+};
+
+const metadata = new Set([
+  "team",
+  "project",
+  "priority",
+  "status",
+  "state",
+  "assignee",
+  "owner",
+  "repo",
+  "repository",
+  "labels",
+]);
+
+const TaskMeta = ({
+  draft,
+  rows,
+  call,
+}: {
+  call: CardCall;
+  draft: Extract<ChatDraft, { kind: "issue" | "task" }>;
+  rows: Fact[];
+}) => {
+  const { t } = useLingui();
+  const now = useMinute();
+  // Badges take plain words. Lists and expandable values keep their full controls.
+  const pills: Fact[] = [];
+  const other: Fact[] = [];
+  for (const [index, row] of rows.entries()) {
+    const value = call.summary?.rows[index]?.value;
+    if (
+      metadata.has(row.id) &&
+      value?.kind === "text" &&
+      !cutOf(value.text).cut &&
+      !value.text.includes("\n")
+    ) {
+      pills.push({ ...row, value: value.text });
+    } else {
+      other.push(row);
+    }
+  }
+  if (draft.kind === "task" && draft.due !== undefined) {
+    pills.push({
+      id: "due",
+      label: t({ message: "Due", context: "a task's field" }),
+      value: formatDue(draft.due, now),
+    });
+  }
+  return (
+    <>
+      {pills.length === 0 ? null : (
+        <dl {...stylex.props(styles.meta)}>
+          {pills.map(({ id, label, value }) => (
+            <div key={id} {...stylex.props(styles.entry)}>
+              <dt {...stylex.props(visuallyHidden)}>{label}</dt>
+              <dd {...stylex.props(styles.entry)}>
+                <Badge variant="secondary">{value}</Badge>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {other.length === 0 ? null : <Facts items={other} />}
+    </>
+  );
+};
+
 const PlanBody = ({
   call,
   draft,
   editing,
 }: {
   call: CardCall;
-  draft: Exclude<HeldDraft, { kind: "email" }>;
+  draft: Exclude<ChatDraft, { kind: "email" | "message" }>;
   editing: Editing;
 }) => {
-  const facts = usePlanFacts(draft, editing);
+  const { t } = useLingui();
   const rows = useRows(call, editing);
-  return <Facts items={[...facts, ...rows]} />;
+  return (
+    <>
+      <HeldText
+        editing={editing}
+        held={draft.title}
+        size="base"
+        name={t({ message: "Title", context: "an event's or a task's field" })}
+        place={draft.places.title}
+      />
+      {draft.kind === "event" ? (
+        <>
+          <EventStrip draft={draft} editing={editing} />
+          {rows.length === 0 ? null : <Facts items={rows} />}
+        </>
+      ) : (
+        <TaskMeta call={call} draft={draft} rows={rows} />
+      )}
+      {draft.notes === undefined ? null : (
+        <HeldText
+          editing={editing}
+          held={draft.notes}
+          lines
+          name={
+            draft.kind === "issue"
+              ? t`Description`
+              : t({ message: "Notes", context: "an event's or a task's field" })
+          }
+          place={draft.places.notes}
+        />
+      )}
+    </>
+  );
 };
 
 const ValuesBody = ({
@@ -309,9 +406,28 @@ export const CallBody = ({
   call: CardCall;
   editing: Editing;
 }) => {
+  const { t } = useLingui();
   const { draft } = call;
   if (draft === undefined) {
     return <ValuesBody call={call} editing={editing} />;
+  }
+  if (draft.kind === "message") {
+    return (
+      <>
+        <Text size="sm" wrap="anywhere">
+          {draft.target}
+        </Text>
+        <ValuesBody call={call} editing={editing} />
+        <HeldText
+          editing={editing}
+          held={draft.body}
+          lines
+          name={t`Message`}
+          place={draft.places.body}
+          size="base"
+        />
+      </>
+    );
   }
   return draft.kind === "email" ? (
     <EmailBody call={call} draft={draft} editing={editing} />
@@ -326,7 +442,7 @@ export const CallBody = ({
  */
 export const copyOf = (call: CardCall, editing: Editing): string => {
   const { draft, summary, addresses } = call;
-  if (draft?.kind === "email") {
+  if (draft?.kind === "email" || draft?.kind === "message") {
     return editing.now(draft.places.body, draft.body);
   }
   if (draft !== undefined) {

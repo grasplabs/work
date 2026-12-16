@@ -1,3 +1,5 @@
+import { Badge } from "@grasp-os/ui/components/badge";
+import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { CollapsibleTrigger } from "@grasp-os/ui/components/collapsible";
 import { ChevronDownIcon, Icon, ShieldAlertIcon } from "@grasp-os/ui/lib/icons";
 import { focusRingInset, visuallyHidden } from "@grasp-os/ui/lib/styles";
@@ -15,16 +17,17 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
+import { JiraLogo } from "../connections/brand-logos.ts";
+import { brands, isBrand } from "../connections/brands.ts";
 import { productOf } from "../connections/products.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { formatDraftEventTime, formatDue, formatList } from "../format.ts";
+import { BrandGitHub, BrandSlack, BrandTeams } from "../frame/brands.ts";
 import { useMinute } from "../use-minute.ts";
 import type { CardCall } from "./approval-parts.tsx";
 import { tellingOf } from "./held-summary.ts";
 import type { Editing } from "./held-text.tsx";
 
-// Show the action and account above the open draft. When collapsed,
-// identify it by recipient and subject, event time or most telling value.
 const styles = stylex.create({
   head: {
     [iconVars.size]: size.iconSm,
@@ -33,8 +36,10 @@ const styles = stylex.create({
     alignItems: "center",
     boxSizing: "border-box",
     minHeight: space["12"],
-    paddingInlineEnd: space["2"],
+    position: "relative",
+    paddingInlineEnd: space["3"],
   },
+  separated: { borderBlockEnd: `1px solid ${colors.border}` },
   // The line, the whole of it a press where there is something to open.
   line: {
     display: "flex",
@@ -57,7 +62,10 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
     textAlign: "start",
   },
-  press: { cursor: "pointer" },
+  press: {
+    cursor: "pointer",
+    "::after": { content: '""', position: "absolute", inset: 0 },
+  },
   words: {
     flexShrink: 1,
     minWidth: 0,
@@ -87,48 +95,58 @@ const styles = stylex.create({
     display: "inline-flex",
     flexShrink: 0,
     alignItems: "center",
-    paddingInlineEnd: {
-      default: 0,
-      ":has(output)": space["1"],
-    },
   },
 });
 
-/** The mark of where a call acts, named even when closed. */
-const WhereMark = ({ call: { where, makes } }: { call: CardCall }) => {
-  const product = productOf(where.provider, makes);
-  return (
-    <span {...stylex.props(styles.mark)}>
-      <ProviderMark
-        decorative={false}
-        id={product?.brand ?? where.provider}
-        logo={product === undefined ? where.logo : null}
-        name={where.name}
-        size="xs"
-      />
-    </span>
+// Use local vector artwork at its natural contrast, including the marks
+// shared with sign-in and chat. Catalog artwork covers other connectors.
+const suites = new Map([
+  ["microsoft 365", "microsoft"],
+  ["google workspace", "google"],
+]);
+const chatMarks = new Map([
+  ["slack", BrandSlack],
+  ["teams", BrandTeams],
+  ["microsoft-teams", BrandTeams],
+  ["microsoftteams", BrandTeams],
+  ["github", BrandGitHub],
+  ["jira", JiraLogo],
+  ["microsoft teams", BrandTeams],
+]);
+
+export const DraftMark = ({
+  where,
+  makes,
+}: {
+  where: CardCall["where"];
+  makes?: CardCall["makes"];
+}) => {
+  const idOfProvider = where.provider.toLowerCase();
+  const provider = suites.get(idOfProvider) ?? idOfProvider;
+  const product = productOf(provider, makes);
+  const id = product?.brand ?? provider;
+  const logo = isBrand(id) ? brands[id].logo : chatMarks.get(id);
+  return logo === undefined ? (
+    <ProviderMark
+      decorative={false}
+      id={id}
+      logo={where.logo}
+      name={where.name}
+      size="xs"
+    />
+  ) : (
+    <BrandIcon logo={logo} name={where.name} tile={false} />
   );
 };
 
 /** A call on one line: what it is first, then what tells it from another like it. */
 const useLine = (
   call: CardCall,
-  editing: Editing,
-  open: boolean
+  editing: Editing
 ): { lead: string; rest: string | undefined } => {
   const { t } = useLingui();
   const minute = useMinute();
   const { draft } = call;
-  if (open) {
-    return {
-      lead: call.what,
-      rest:
-        call.where.provider === "" || call.appWrite === true
-          ? undefined
-          : (productOf(call.where.provider, call.makes)?.name ??
-            call.where.name),
-    };
-  }
   if (draft === undefined) {
     return {
       lead: call.what,
@@ -155,6 +173,9 @@ const useLine = (
     };
   }
   const { places } = draft;
+  if (draft.kind === "message") {
+    return { lead: draft.target, rest: editing.now(places.body, draft.body) };
+  }
   if (draft.kind === "email") {
     const [first = ""] = draft.to;
     const others = draft.to.length + draft.cc.length + draft.bcc.length - 1;
@@ -176,36 +197,42 @@ const useLine = (
     };
   }
   const due =
-    draft.due === undefined ? undefined : formatDue(draft.due, minute);
+    draft.kind === "task" && draft.due !== undefined
+      ? formatDue(draft.due, minute)
+      : undefined;
+  const team = call.summary?.rows.find(
+    (row) => row.key === "team" || row.key === "project"
+  )?.value;
+  const when = due === undefined ? undefined : t`Due ${due}`;
   return {
     lead: editing.now(places.title, draft.title),
-    rest: due === undefined ? undefined : t`Due ${due}`,
+    rest: team?.kind === "text" ? team.text : when,
   };
 };
 
-/**
- * The head of `call`'s card. `open`: whether the card is, where there is
- * something to open (`opens`); `end`: the press it takes while closed, or
- * how it stands.
- */
-export const CallHead = ({
-  call,
-  editing,
-  opens,
+export const DraftHead = ({
+  lead,
+  rest,
+  mark,
+  name,
+  warning = false,
+  opens = true,
   open,
   end,
 }: {
-  call: CardCall;
-  editing: Editing;
-  opens: boolean;
+  lead: string;
+  rest?: string | undefined;
+  mark: ReactNode;
+  name?: string | undefined;
+  warning?: boolean;
+  opens?: boolean;
   open: boolean;
   end?: ReactNode;
 }) => {
   const { t } = useLingui();
-  const { lead, rest } = useLine(call, editing, open);
   const line = (
     <>
-      <WhereMark call={call} />
+      <span {...stylex.props(styles.mark)}>{mark}</span>
       <span {...stylex.props(styles.words)}>
         <span {...stylex.props(styles.lead)}>{lead}</span>
         {rest === undefined || rest === "" ? null : (
@@ -216,13 +243,13 @@ export const CallHead = ({
         )}
       </span>
       {/* Two calls that read alike are told apart by their place. */}
-      {call.name === undefined ? null : (
-        <span {...stylex.props(visuallyHidden)}>{call.name}</span>
+      {name === undefined ? null : (
+        <span {...stylex.props(visuallyHidden)}>{name}</span>
       )}
     </>
   );
   return (
-    <div {...stylex.props(styles.head)}>
+    <div {...stylex.props(styles.head, open && styles.separated)}>
       {opens ? (
         <CollapsibleTrigger asChild>
           <button
@@ -230,7 +257,7 @@ export const CallHead = ({
             {...stylex.props(styles.line, styles.press, focusRingInset)}
           >
             {line}
-            {open || call.warning === undefined ? null : (
+            {open || !warning ? null : (
               <span {...stylex.props(styles.warning)}>
                 <Icon icon={ShieldAlertIcon} />
                 <span
@@ -249,7 +276,37 @@ export const CallHead = ({
       ) : (
         <div {...stylex.props(styles.line)}>{line}</div>
       )}
-      <span {...stylex.props(styles.end)}>{end}</span>
+      <span {...stylex.props(styles.end)}>
+        {end ?? <Badge>{t`Draft`}</Badge>}
+      </span>
     </div>
+  );
+};
+
+export const CallHead = ({
+  call,
+  editing,
+  opens,
+  open,
+  end,
+}: {
+  call: CardCall;
+  editing: Editing;
+  opens: boolean;
+  open: boolean;
+  end: ReactNode;
+}) => {
+  const { lead, rest } = useLine(call, editing);
+  return (
+    <DraftHead
+      lead={lead || call.what}
+      rest={rest}
+      open={open}
+      opens={opens}
+      mark={<DraftMark where={call.where} makes={call.makes} />}
+      name={call.name}
+      warning={call.warning !== undefined || call.withheld !== undefined}
+      end={end}
+    />
   );
 };

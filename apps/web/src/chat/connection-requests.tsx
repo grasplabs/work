@@ -2,11 +2,6 @@ import type {
   ChatConnectionRequest,
   ChatWaitsPart,
 } from "@grasp-os/shared/chat";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@grasp-os/ui/components/collapsible";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -16,16 +11,17 @@ import { useId, useState } from "react";
 
 import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
-import { ProviderMark } from "../connections/provider-mark.tsx";
 import { toolWords } from "../connections/tool-choices.ts";
 import type { Session } from "../core.ts";
 import { failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { Facts } from "./approval-parts.tsx";
-import { CardFoot, CardHead, ChatCard } from "./chat-card.tsx";
+import { DraftFoot } from "./call-foot.tsx";
+import { DraftMark } from "./call-head.tsx";
 import { DecisionButton } from "./decision-button.tsx";
 import { FailureLine } from "./failure-line.tsx";
+import { RequestCard, useRequestNames } from "./request-card.tsx";
 import type { SourceName } from "./sources.tsx";
 
 // The connections the chat's agent asked to use in this chat (core's
@@ -79,11 +75,13 @@ const RequestDetails = ({ request }: { request: ChatConnectionRequest }) => {
 const ConnectionRequest = ({
   chatId,
   request,
+  name,
   source,
   pause,
   onDecided,
 }: {
   chatId: string;
+  name: string;
   request: ChatConnectionRequest;
   source: SourceName | undefined;
   /** Held a moment after an answer in the chat moved this card into place. */
@@ -95,6 +93,7 @@ const ConnectionRequest = ({
   const { busy, failure, run } = useCoreAction();
   const router = useRouter();
   const pauseId = useId();
+  const [details, setDetails] = useState(false);
   const pausedBy = pause.held ? pauseId : undefined;
   const note = pause.held ? <PauseNote id={pauseId} /> : null;
   const decide = async (
@@ -109,7 +108,6 @@ const ConnectionRequest = ({
     // list: the list is read again so it shows under its new time.
     await router.invalidate();
   };
-  const name = nameOf(request);
   const titleOf = (app: string) => t`Allow ${app} in this chat`;
   const deny = async (): Promise<void> => {
     await decide(async (session) => {
@@ -117,31 +115,35 @@ const ConnectionRequest = ({
     });
   };
   return (
-    <ChatCard label={titleOf(name)}>
+    <RequestCard
+      label={titleOf(name)}
+      lead={titleOf(request.name ?? name)}
+      rest={
+        request.name === null ? undefined : (request.accountName ?? undefined)
+      }
+      mark={
+        <DraftMark
+          where={{
+            name: request.name ?? name,
+            provider: source?.provider ?? request.name ?? "",
+            logo: source?.logo ?? null,
+          }}
+        />
+      }
+    >
       {note}
-      <CardHead
-        mark={
-          <ProviderMark
-            size="xs"
-            id={source?.provider ?? ""}
-            name={request.name ?? name}
-            logo={source?.logo ?? null}
-          />
-        }
-      >
-        {titleOf(request.name ?? name)}
-        {request.name === null || request.accountName === null ? null : (
-          <Text as="span" size="sm" color="muted" wrap="anywhere">
-            {" · "}
-            {request.accountName}
-          </Text>
-        )}
-      </CardHead>
+      {request.accountName === null ? null : (
+        <Text size="sm" wrap="anywhere">
+          {request.accountName}
+        </Text>
+      )}
       <RequestDetails request={request} />
       <FailureLine>{failure}</FailureLine>
-      {/* Named for what each decides, so several requests read apart. */}
-      <Collapsible variant="plain">
-        <CardFoot tools={<CollapsibleTrigger>{t`Details`}</CollapsibleTrigger>}>
+      <DraftFoot
+        name={name}
+        copy={formatList(request.actions)}
+        details={{ open: details, onChange: setDetails }}
+        cancel={
           <DecisionButton
             disabled={busy}
             label={t`Cancel: ${name}`}
@@ -151,6 +153,8 @@ const ConnectionRequest = ({
           >
             {t`Cancel`}
           </DecisionButton>
+        }
+        primary={
           <DecisionButton
             disabled={busy}
             label={t`Allow ${name}`}
@@ -163,21 +167,20 @@ const ConnectionRequest = ({
           >
             {t`Allow`}
           </DecisionButton>
-        </CardFoot>
-        <CollapsibleContent>
-          <Facts
-            items={[
-              {
-                id: "tools",
-                label: t`Tools`,
-                value: formatList(request.actions),
-              },
-              { id: "binding", label: t`As`, value: request.binding },
-            ]}
-          />
-        </CollapsibleContent>
-      </Collapsible>
-    </ChatCard>
+        }
+      >
+        <Facts
+          items={[
+            {
+              id: "tools",
+              label: t`Tools`,
+              value: formatList(request.actions),
+            },
+            { id: "binding", label: t`As`, value: request.binding },
+          ]}
+        />
+      </DraftFoot>
+    </RequestCard>
   );
 };
 
@@ -198,6 +201,7 @@ export const ConnectionRequests = ({
   pause: AnswersPause;
 }) => {
   const { t } = useLingui();
+  const named = useRequestNames();
   // Decided here: gone at once, whether or not core sends so.
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   if (requests !== undefined && "refused" in requests) {
@@ -210,10 +214,11 @@ export const ConnectionRequests = ({
   }
   return (
     <section aria-label={t`Connection requests`} {...stylex.props(styles.list)}>
-      {shown.map((request) => (
+      {named(shown, nameOf).map(({ request, name }) => (
         <ConnectionRequest
           chatId={chatId}
           key={request.id}
+          name={name}
           onDecided={(taken) => {
             pause.hold();
             if (taken) {

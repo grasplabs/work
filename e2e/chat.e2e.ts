@@ -248,13 +248,23 @@ test("a person grants their Microsoft 365 to a chat, reads the event and then th
   await expect(messages.getByText(reviewAsked)).toBeVisible({
     timeout: 30_000,
   });
-  await chat.getByRole("button", { name: /^Allow /u }).click();
+  const requests = chat.getByRole("region", { name: "Connection requests" });
+  await requests
+    .getByRole("button", { expanded: false, name: /in this chat/u })
+    .click();
+  await requests
+    .getByRole("button", { name: /^Allow /u })
+    .filter({ hasText: /^Allow$/u })
+    .click();
   const box = chat.getByRole("textbox", { name: "Ask Grasp" });
   await box.fill("Go ahead.");
   await box.press("Enter");
 
   // The step's change waits on a card, as the thing it makes, all of it;
   // exactly what it sends is one press away.
+  await chat
+    .getByRole("button", { name: reviewEvent.subject, expanded: false })
+    .click({ timeout: 30_000 });
   const title = chat.getByRole("textbox", { name: "Title", exact: true });
   await expect(title).toHaveValue(reviewEvent.subject, { timeout: 30_000 });
   await expect(chat.getByRole("textbox", { name: "Where" })).toHaveValue(
@@ -284,6 +294,9 @@ test("a person grants their Microsoft 365 to a chat, reads the event and then th
   // waits, what matters after the blank lines too, and once that is
   // declined too, it says neither was added.
   await chat.getByRole("button", { name: `Cancel: ${event}` }).click();
+  await chat
+    .getByRole("button", { name: reviewTask.title, expanded: false })
+    .click({ timeout: 30_000 });
   await expect(title).toHaveValue(reviewTask.title, { timeout: 30_000 });
   const notes = chat.getByRole("textbox", { name: "Notes" });
   await expect(notes).toBeVisible();

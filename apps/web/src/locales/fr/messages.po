@@ -729,10 +729,6 @@ msgstr "{count, plural, other {# pas encore comptés}}"
 msgid "{count} of {total} chosen"
 msgstr "{count} sur {total} choisis"
 
-#: src/chat/approval-card.tsx
-msgid "{count} things wait for your OK"
-msgstr "{count} éléments attendent votre accord"
-
 #: src/settings/team-members-dialog.tsx
 msgid "{current} couldn't be saved. Try again."
 msgstr "{current} n'a pas pu être enregistré. Réessayez."
@@ -1949,6 +1945,7 @@ msgid "{went, plural, one {# link sent.} other {# links sent.}}"
 msgstr "{went, plural, one {# lien envoyé.} other {# liens envoyés.}}"
 
 #: src/chat/approval-card.tsx
+#: src/chat/request-card.tsx
 msgid "{what}, {place} of {total}"
 msgstr "{what}, {place} sur {total}"
 
@@ -3464,8 +3461,8 @@ msgstr "Un montant dans une devise"
 
 #: src/chat/approvals.tsx
 msgctxt "a held write's App, unnamed"
-msgid "An app"
-msgstr "Une app"
+msgid "an app"
+msgstr "une application"
 
 #: src/brain/opportunities-page.tsx
 msgctxt "what an opportunity could become"
@@ -3485,8 +3482,8 @@ msgid "An App read the organization's people"
 msgstr "Une application a lu les personnes de l’organisation"
 
 #: src/chat/approvals.tsx
-msgid "An app that was removed"
-msgstr "Une app supprimée"
+msgid "an app that was removed"
+msgstr "une application supprimée"
 
 #: src/apps/app-start.tsx
 msgid "An App that… (what it shows, and for whom)"
@@ -3913,10 +3910,6 @@ msgstr "Approuver {bindingName}"
 #: src/apps/unbound-resources-banner.tsx
 msgid "Approve AI"
 msgstr "Approuver l'IA"
-
-#: src/chat/approval-card.tsx
-msgid "Approve all"
-msgstr "Tout approuver"
 
 #: src/binding-approvals.tsx
 msgid "Approve it on the App's settings"
@@ -4425,10 +4418,6 @@ msgstr "A demandé une app qui n’est pas encore proposée"
 #: src/inbox/request-details.tsx
 msgid "asked for by the agent, in their chat"
 msgstr "demandé par l’agent, dans son chat"
-
-#: src/chat/approval-card.tsx
-msgid "Asked for your OK"
-msgstr "Votre accord a été demandé"
 
 #: src/activity/audit-words.ts
 msgid "Asked Grasp which Apps an agent needs"
@@ -5147,6 +5136,10 @@ msgstr "Annuler : {name}"
 #: src/chat/call-foot.tsx
 msgid "Cancel: {what}"
 msgstr "Annuler : {what}"
+
+#: src/chat/approval-parts.tsx
+msgid "Cancelled"
+msgstr "Annulé"
 
 #: src/home/home-page.tsx
 msgid "Cards"
@@ -6887,8 +6880,8 @@ msgid "Copy the URL of {name}"
 msgstr "Copier l’URL de {name}"
 
 #: src/chat/call-foot.tsx
-msgid "Copy: {what}"
-msgstr "Copier : {what}"
+msgid "Copy: {name}"
+msgstr "Copier : {name}"
 
 #: src/apps/app-tiles.tsx
 #: src/brain/interview-links.tsx
@@ -7058,6 +7051,10 @@ msgstr "Échec de l'envoi"
 #: src/chat/approval-parts.tsx
 msgid "Create event"
 msgstr "Créer l'événement"
+
+#: src/chat/approval-parts.tsx
+msgid "Create issue"
+msgstr "Créer un ticket"
 
 #: src/apps/app-data-model.tsx
 msgid "Create table"
@@ -7337,11 +7334,6 @@ msgstr "Refusé"
 msgctxt "an invitation's answer"
 msgid "Declined"
 msgstr "Refusée"
-
-#: src/chat/approval-parts.tsx
-msgctxt "how a held call stands"
-msgid "Declined"
-msgstr "Refusé"
 
 #: src/home/home-card-head.tsx
 msgid "Declined · {time}"
@@ -7653,6 +7645,10 @@ msgstr "Décrit dans les entretiens de l'équipe."
 msgid "Described, but not seen: {toldOnly}."
 msgstr "Décrit, mais pas vu : {toldOnly}."
 
+#: src/chat/call-body.tsx
+msgid "Description"
+msgstr "Description"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Description"
@@ -7675,7 +7671,6 @@ msgstr "Ordinateur"
 #: src/activity/audit-event.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
-#: src/chat/connection-requests.tsx
 #: src/home/home-yes-no.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 #: src/settings/identity-card.tsx
@@ -7720,20 +7715,14 @@ msgid "Details shown"
 msgstr "Détails affichés"
 
 #: src/chat/approval-parts.tsx
+#: src/chat/call-foot.tsx
 msgid "Details: {name}"
 msgstr "Détails : {name}"
 
 #: src/chat/approval-parts.tsx
+#: src/chat/call-foot.tsx
 msgid "Details: {name}, {more} more"
 msgstr "Détails : {name}, {more} de plus"
-
-#: src/chat/call-foot.tsx
-msgid "Details: {what}"
-msgstr "Détails : {what}"
-
-#: src/chat/call-foot.tsx
-msgid "Details: {what}, {more} more"
-msgstr "Détails : {what}, {more} de plus"
 
 #. A toggle that shows each tool's own id, as the app's API names it, beside its name.
 #: src/connections/app/words.ts
@@ -8116,11 +8105,6 @@ msgctxt "a task in a list"
 msgid "Done"
 msgstr "Fait"
 
-#: src/chat/approval-parts.tsx
-msgctxt "how a held call stands"
-msgid "Done"
-msgstr "Terminé"
-
 #: src/workflows/run-status.ts
 msgctxt "status of a workflow run"
 msgid "Done"
@@ -8235,6 +8219,8 @@ msgstr "A téléchargé l’export de son propre Brain"
 #: src/apps/app-tiles.tsx
 #: src/apps/app-workspace.tsx
 #: src/apps/apps-overview.tsx
+#: src/chat/approval-parts.tsx
+#: src/chat/call-head.tsx
 #: src/workflows/workflow-rows.tsx
 #: src/workflows/workflow-settings.tsx
 msgid "Draft"
@@ -8529,10 +8515,6 @@ msgstr "Modifier le nom"
 #: src/interview/transcript-looks.tsx
 msgid "Edit your message: {words}"
 msgstr "Modifier votre message : {words}"
-
-#: src/chat/call-foot.tsx
-msgid "Edit: {what}"
-msgstr "Modifier : {what}"
 
 #: src/chat/thread.tsx
 msgid "Edited {path}"
@@ -11049,6 +11031,11 @@ msgstr "Invité"
 msgid "Guest accounts can't sign in here. Sign in with your work account."
 msgstr "Les comptes invités ne peuvent pas se connecter ici. Connectez-vous avec votre compte professionnel."
 
+#: src/chat/call-body.tsx
+msgctxt "an event's guests"
+msgid "Guests"
+msgstr "Invités"
+
 #: src/error-words.ts
 msgid "Guests sign in with a code sent by email, and Grasp sends no email here, so nobody can be invited as a guest."
 msgstr "Les invités se connectent avec un code reçu par e-mail, et Grasp n’envoie pas d’e-mail ici : personne ne peut donc être invité."
@@ -11894,7 +11881,6 @@ msgstr "Invitez-les d’abord depuis la liste des personnes."
 msgid "Invited"
 msgstr "Invité"
 
-#: src/chat/call-body.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an event's guests"
 msgid "Invited"
@@ -12315,12 +12301,12 @@ msgid "Its definition to keep or move, and a blueprint others can start from."
 msgstr "Sa définition à conserver ou à déplacer, et un modèle dont d'autres peuvent partir."
 
 #: src/chat/approval-card.tsx
-msgid "Its details are withheld, so it can only be declined."
-msgstr "Ses détails sont retenus, il ne peut donc qu'être refusé."
+msgid "Its details are withheld, so you can only cancel this request."
+msgstr "Les détails sont masqués. Vous pouvez uniquement annuler cette demande."
 
 #: src/chat/approval-card.tsx
-msgid "Its details can't be shown right now, so it can only be declined."
-msgstr "Ses détails ne peuvent pas être affichés pour l'instant, il ne peut donc qu'être refusé."
+msgid "Its details can't be shown right now, so you can only cancel this request."
+msgstr "Les détails sont indisponibles pour le moment. Vous pouvez uniquement annuler cette demande."
 
 #: src/connections/connector-form.tsx
 msgid "Its host and port are the one address Grasp reaches inside your network, and plain HTTP is allowed there. An IP address is safer than a name, which trusts your company's own DNS. It signs in with a key in a header, and only admins connect it, as a shared connection."
@@ -13542,6 +13528,10 @@ msgstr "Cités"
 #: src/frame/ui-words.tsx
 msgid "Mermaid diagram"
 msgstr "Diagramme Mermaid"
+
+#: src/chat/call-body.tsx
+msgid "Message"
+msgstr "Message"
 
 #: src/chat/call-body.tsx
 msgctxt "an email's field"
@@ -16391,6 +16381,10 @@ msgid "Package"
 msgstr "Paquet"
 
 #: src/chat/package-requests.tsx
+msgid "Package graph hash"
+msgstr "Empreinte du graphe des paquets"
+
+#: src/chat/package-requests.tsx
 msgid "Package requests"
 msgstr "Demandes de paquets"
 
@@ -17916,6 +17910,10 @@ msgstr "A refusé un événement destiné à un workflow"
 #: src/activity/audit-words.ts
 msgid "Refused to start a run"
 msgstr "A refusé de démarrer une exécution"
+
+#: src/chat/package-requests.tsx
+msgid "Registry"
+msgstr "Registre"
 
 #: src/frame/ui-words.tsx
 msgid "Reject"
@@ -19639,6 +19637,10 @@ msgstr "L'envoyer quand"
 #: src/brain/interview-teams.tsx
 msgid "Send links"
 msgstr "Envoyer les liens"
+
+#: src/chat/approval-parts.tsx
+msgid "Send message"
+msgstr "Envoyer le message"
 
 #: src/chat/thread.tsx
 msgid "Send now"
@@ -25219,8 +25221,8 @@ msgid "Undo forgetting: {statement}"
 msgstr "Annuler l’oubli : {statement}"
 
 #: src/chat/call-foot.tsx
-msgid "Undo your changes: {what}"
-msgstr "Annuler vos modifications : {what}"
+msgid "Undo your changes: {name}"
+msgstr "Annuler vos modifications : {name}"
 
 #: src/frame/ui-words.tsx
 msgid "Undone"
@@ -25859,7 +25861,6 @@ msgstr "Attendre un événement"
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Attendez la fin de la vérification que vous êtes une personne."
 
-#: src/chat/approval-parts.tsx
 #: src/home/home-item-details.ts
 #: src/interview/words.ts
 #: src/workflows/workflow-diagram.tsx
@@ -25957,10 +25958,6 @@ msgstr "En attente de votre approbation"
 #: src/interview/sound-check.tsx
 msgid "Waiting for your browser…"
 msgstr "En attente de votre navigateur…"
-
-#: src/chat/approval-card.tsx
-msgid "Waiting for your OK"
-msgstr "En attente de votre accord"
 
 #: src/routes/_shell.workflows.runs.tsx
 msgctxt "a filter of runs"
@@ -26757,11 +26754,6 @@ msgstr "Quand"
 
 #: src/workflows/step-inspector.tsx
 msgctxt "a workflow step"
-msgid "When"
-msgstr "Quand"
-
-#: src/chat/call-body.tsx
-msgctxt "an event's field"
 msgid "When"
 msgstr "Quand"
 

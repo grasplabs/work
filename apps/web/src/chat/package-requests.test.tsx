@@ -110,7 +110,7 @@ const settled = async (): Promise<void> => {
  * once one is taken.
  */
 const shown = async (refuse = false, asked = [request]) => {
-  const decided: { approved: boolean }[] = [];
+  const decided: DependencyDecision[] = [];
   const decidedIds: string[] = [];
   let carriedOn = 0;
   const left = (): ChatWaitsPart<DependencyRequest[]> => ({
@@ -127,7 +127,7 @@ const shown = async (refuse = false, asked = [request]) => {
         if (refuse) {
           throw new Error("Someone decided meanwhile.");
         }
-        decided.push({ approved: decision.approved });
+        decided.push(decision);
         decidedIds.push(id);
         send(left());
         return request;
@@ -164,7 +164,21 @@ const shown = async (refuse = false, asked = [request]) => {
     await router.load();
   });
   await settled();
-  return { decided, carriedOn: () => carriedOn };
+  const initiallyOpen = [
+    ...document.querySelectorAll("[data-slot=chat-card]"),
+  ].map((card) => card.querySelector("button")?.getAttribute("aria-expanded"));
+  await act(async () => {
+    for (const card of document.querySelectorAll("[data-slot=chat-card]")) {
+      const head = card.querySelector<HTMLButtonElement>(
+        "button[aria-expanded]"
+      );
+      if (head?.getAttribute("aria-expanded") === "false") {
+        head.click();
+      }
+    }
+    await Promise.resolve();
+  });
+  return { decided, initiallyOpen, carriedOn: () => carriedOn };
 };
 
 const press = async (label: string): Promise<void> => {
@@ -225,13 +239,40 @@ describe("the chat's package requests", () => {
     document.body.replaceChildren();
   });
 
+  it("opens a warning immediately and shows the graph sent for approval", async () => {
+    const { initiallyOpen } = await shown(false, [
+      request,
+      {
+        ...request,
+        id: "request-2",
+        subject: { ...request.subject, name: "Expenses" },
+        findings: [
+          {
+            kind: "security",
+            package: { name: "date-fns", version: "4.1.0" },
+            severity: "high",
+            id: "advisory-1",
+            summary: "Check this release",
+          },
+        ],
+      },
+    ]);
+    expect(initiallyOpen).toStrictEqual(["false", "true"]);
+    await press("Details: Packages for Expenses");
+    expect(
+      [...document.querySelectorAll("dd")]
+        .filter((each) => each.closest("[hidden]") === null)
+        .map((each) => each.textContent)
+    ).toContain(request.graphHash);
+  });
+
   it("carries the work on once the packages are approved", async () => {
     const { decided, carriedOn } = await shown();
 
     await press("Approve the packages for Invoice Manager");
 
     expect({ decided, carriedOn: carriedOn() }).toStrictEqual({
-      decided: [{ approved: true }],
+      decided: [{ approved: true, graphHash: request.graphHash }],
       carriedOn: 1,
     });
   });
@@ -276,7 +317,7 @@ describe("the chat's package requests", () => {
       deniedOn,
       refusedOn: refused.carriedOn(),
     }).toStrictEqual({
-      denied: [{ approved: false }],
+      denied: [{ approved: false, graphHash: request.graphHash }],
       deniedOn: 0,
       refusedOn: 0,
     });

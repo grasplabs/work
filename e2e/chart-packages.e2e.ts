@@ -65,6 +65,13 @@ test("a builder approves the packages the agent asked for, a page draws and coun
     const card = page
       .getByRole("region", { name: "Package requests" })
       .filter({ hasText: "react-minimal-pie-chart@8.4.0" });
+    const heading = card
+      .getByRole("button")
+      .filter({ hasText: `Packages for ${name}` });
+    await expect(heading).toBeVisible(drawn);
+    if ((await heading.getAttribute("aria-expanded")) === "false") {
+      await heading.click(drawn);
+    }
     await card
       .getByRole("button", { name: `Approve the packages for ${name}` })
       .click(drawn);

@@ -45,7 +45,7 @@ import { useWaitingForYou } from "./waiting-for-you.tsx";
 // sends them with the chat and takes their decisions over RPC, faked:
 // each shows as one row (or as the email it sends), what it
 // sends one press away, decided by one `chats.decide` for a press or for
-// Approve all, flipped at once and back with core's reason when core
+// individual decisions, flipped at once and back with core's reason when core
 // refuses it.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -602,7 +602,9 @@ const visibleButtons = () =>
 
 const openCards = async () => {
   for (const head of visibleButtons().filter(
-    (each) => each.getAttribute("aria-expanded") === "false"
+    (each) =>
+      each.getAttribute("aria-expanded") === "false" &&
+      each.closest("[data-slot=collapsible-content]") === null
   )) {
     // oxlint-disable-next-line no-await-in-loop -- open each card before reading its fields
     await act(async () => {
@@ -616,7 +618,7 @@ const peopleIn = (...labels: string[]) =>
   [...document.querySelectorAll("dt")]
     .filter((term) => labels.includes(term.textContent))
     .flatMap((term) => [
-      ...(term.nextElementSibling?.querySelectorAll("div > div > span") ?? []),
+      ...(term.nextElementSibling?.querySelectorAll("li > bdi") ?? []),
     ]);
 
 const pageText = (): string => document.body.textContent ?? "";
@@ -663,7 +665,9 @@ const isCut = (element: HTMLElement): boolean => {
 const approves = (): { name: string; usable: boolean }[] =>
   visibleButtons()
     .filter((each) =>
-      /^(?:Apply|Approve|Send):/u.test(each.getAttribute("aria-label") ?? "")
+      /^(?:Apply|Approve|Create issue|Send):/u.test(
+        each.getAttribute("aria-label") ?? ""
+      )
     )
     .map((each) => ({
       name: each.getAttribute("aria-label") ?? "",
@@ -678,7 +682,9 @@ const focused = (): string | null | undefined =>
 const answersOf = (): string[] =>
   visibleButtons()
     .map((each) => each.getAttribute("aria-label") ?? "")
-    .filter((label) => /^(?:Cancel|Apply|Approve|Send): /u.test(label));
+    .filter((label) =>
+      /^(?:Cancel|Apply|Approve|Create issue|Send): /u.test(label)
+    );
 
 /** Presses `name` at once, as the second press of a double click does. */
 const pressAtOnce = async (name: string | RegExp): Promise<void> => {
@@ -701,7 +707,9 @@ const tab = (at: number) => {
   return {
     answers: [...(found?.querySelectorAll("button") ?? [])]
       .map((each) => each.getAttribute("aria-label") ?? "")
-      .filter((label) => /^(?:Cancel|Apply|Approve|Send): /u.test(label)),
+      .filter((label) =>
+        /^(?:Cancel|Apply|Approve|Create issue|Send): /u.test(label)
+      ),
     status: found?.querySelector("output")?.getAttribute("aria-label"),
   };
 };
@@ -771,11 +779,13 @@ describe("a step's held calls", () => {
   it("show a change as one row, its sentence, its connection and the value that says most, with no input until Details is opened, which says how many values only the exact input shows", async () => {
     await shown([issue]);
 
+    await openCards();
     const before = { text: pageText(), exact: exactShown() };
     // The mark is all of the row that says where it acts: named by it.
     const [where] = marks();
     const details = button("Details: Create issue, 2 more");
     const closed = details.getAttribute("aria-expanded");
+    await openCards();
     await press("Details: Create issue, 2 more");
 
     expect({
@@ -792,7 +802,7 @@ describe("a step's held calls", () => {
       values: pageText().includes("Team"),
       answers: [
         button("Cancel: Create issue").textContent,
-        button("Approve: Create issue").textContent,
+        button("Create issue: Send the invoice").textContent,
       ],
     }).toStrictEqual({
       sentence: true,
@@ -804,7 +814,7 @@ describe("a step's held calls", () => {
       control: "Details · 2 more",
       exact: JSON.stringify(JSON.parse(issue.input), null, 2),
       values: false,
-      answers: ["Cancel", "Approve"],
+      answers: ["Cancel", "Create issue"],
     });
   });
 
@@ -853,7 +863,10 @@ describe("a step's held calls", () => {
 
   it("shows the edited message in Details and approves only that change against the original input", async () => {
     const { decides } = await shown([email]);
-    await press("Edit: Send an email");
+    expect(visibleButtons().map((each) => each.textContent)).toStrictEqual([
+      "To ben@acme.test · Invoice INV-7",
+    ]);
+    await openCards();
     const field = document.querySelector('textarea[aria-label="Message"]');
     if (!(field instanceof HTMLTextAreaElement)) {
       throw new TypeError("No email message");
@@ -883,6 +896,76 @@ describe("a step's held calls", () => {
     ]);
   });
 
+  it("keeps an edited message through collapse, undoes it and sends only allowed paths", async () => {
+    const slack = action({
+      connectionName: "Slack",
+      action: "SLACK_CHAT_POST_MESSAGE",
+      input: JSON.stringify({ channel: "#finance", text: "Read only" }),
+    });
+    const teams = action({
+      id: "pending-8",
+      connectionName: "Teams",
+      action: "send_message",
+      input: JSON.stringify({
+        recipient: "@Ben",
+        body: { content: "Draft text" },
+      }),
+    });
+    const { decides } = await shown([slack, teams]);
+    expect(visibleButtons().map((each) => each.textContent)).toStrictEqual([
+      "#finance · Read only",
+      "@Ben · Draft text",
+    ]);
+    await openCards();
+    const fields = document.querySelectorAll<HTMLTextAreaElement>("textarea");
+    expect([...fields].map((field) => field.value)).toStrictEqual([
+      "Draft text",
+    ]);
+    const field = fields.item(0);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value"
+      )?.set?.call(field, "New text");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await press("@Ben · New text");
+    await press("@Ben · New text");
+    await press("Undo your changes: Send message");
+    expect(field.value).toBe("Draft text");
+    await press("Send message: @Ben");
+    expect(decides).toStrictEqual([
+      [{ id: teams.id, decision: "approve", inputHash: teams.inputHash }],
+    ]);
+  });
+
+  it("shows a title and team together with the original issue metadata and description", async () => {
+    await shown([
+      action({
+        input: JSON.stringify({
+          title: "Send the invoice",
+          team: "Finance",
+          priority: "High",
+          description: "Send to Ben",
+        }),
+      }),
+    ]);
+    await press("Send the invoice · Finance");
+    expect(
+      [...document.querySelectorAll("dd")].map((each) => each.textContent)
+    ).toStrictEqual(["Finance", "High"]);
+    expect(
+      [...document.querySelectorAll("textarea")].map((field) => [
+        field.getAttribute("aria-label"),
+        field.value,
+      ])
+    ).toStrictEqual([
+      ["Title", "Send the invoice"],
+      ["Description", "Send to Ben"],
+    ]);
+  });
+
   it("show an email as itself, every value it has no place for beside it, those its tool doesn't describe too, say how many only the exact input shows and when it ends unanswered, every recipient whole, and send it for exactly the input shown", async () => {
     const endsAt = "2026-11-15T23:00:00.000Z";
     const long = "jan.devries@noordkade-holding.example-mail-relay.test";
@@ -897,6 +980,7 @@ describe("a step's held calls", () => {
       }),
     });
     const { decides } = await shown([more]);
+    await openCards();
 
     const text = pageText();
     const seen = {
@@ -1111,7 +1195,7 @@ describe("a step's held calls", () => {
       place: document.querySelector<HTMLTextAreaElement>(
         'textarea[aria-label="Where"]'
       )?.value,
-      invited: peopleIn("Invited").map((each) => each.textContent),
+      invited: peopleIn("Guests").map((each) => each.textContent),
       // All-day range formatted via Intl.DateTimeFormat#formatRange.
       allDay: /Tue, Jan 12\s*–\s*Thu, Jan 14, 2027/u.test(text),
       task: text.includes("Chase Kestrel"),
@@ -1151,6 +1235,7 @@ describe("a step's held calls", () => {
         input: JSON.stringify({ title: "Invoice", reference: long }),
       }),
     ]);
+    await openCards();
     await press(/^Details: /u);
 
     const cut = {
@@ -1210,9 +1295,9 @@ describe("a step's held calls", () => {
     }).toStrictEqual({
       cut: [false, false],
       order: [
-        "Details: Update Notes",
-        "Cancel: Update Notes",
         "Apply: Update Notes",
+        "Cancel: Update Notes",
+        "Details: Update Notes",
         "exact",
       ],
     });
@@ -1382,6 +1467,7 @@ describe("a step's held calls", () => {
     page.begin();
     await later(pauseMs);
     await page.changed();
+    await openCards();
     const arrived = emailAnswersUsable();
     await later(pauseMs);
 
@@ -1402,23 +1488,34 @@ describe("a step's held calls", () => {
     }).toStrictEqual({ why: true, sharing: false });
   });
 
-  it("approve every waiting call with one decision, each for the input it was shown", async () => {
-    const { decides } = await shown([issue, visit, email]);
-    await press("Approve all");
-
+  it("offers one review per draft and decides only the draft opened", async () => {
+    const { decides } = await shown([issue, email]);
+    const heads = visibleButtons();
+    expect(
+      heads.map((head) => [
+        head.textContent,
+        head.getAttribute("aria-expanded"),
+      ])
+    ).toStrictEqual([
+      ["Send the invoice", "false"],
+      ["To ben@acme.test · Invoice INV-7", "false"],
+    ]);
+    await press("To ben@acme.test · Invoice INV-7");
+    expect(answersOf()).toStrictEqual([
+      "Send: Send an email",
+      "Cancel: Send an email",
+    ]);
+    await press("Send: Send an email");
     expect(decides).toStrictEqual([
-      [
-        { id: issue.id, decision: "approve", inputHash: issue.inputHash },
-        { id: visit.id, decision: "approve", inputHash: visit.inputHash },
-        { id: email.id, decision: "approve", inputHash: email.inputHash },
-      ],
+      [{ id: email.id, decision: "approve", inputHash: email.inputHash }],
     ]);
   });
 
   it("flip a call as it is pressed, before core answers, and leave the others to answer", async () => {
     const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
     await shown([issue, visit], { answer: async () => await promise });
-    await press("Approve: Create issue");
+    await openCards();
+    await press("Create issue: Send the invoice");
 
     const flipped = {
       status: document.querySelector("output")?.getAttribute("aria-label"),
@@ -1440,7 +1537,8 @@ describe("a step's held calls", () => {
     const { move } = await shown([issue, visit], {
       answer: async () => await promise,
     });
-    await press("Approve: Create issue");
+    await openCards();
+    await press("Create issue: Send the invoice");
     // A question sent meanwhile: the card moves from the answer to a row of its own.
     await move();
     const moved = document.querySelector("output")?.getAttribute("aria-label");
@@ -1450,8 +1548,8 @@ describe("a step's held calls", () => {
     expect({
       moved,
       // Core's answer reaches the card where it is now.
-      back: button(/^Approve: Create issue/u).textContent,
-    }).toStrictEqual({ moved: "Create issue: Approved", back: "Approve" });
+      back: button(/^Create issue: Send the invoice/u).textContent,
+    }).toStrictEqual({ moved: "Create issue: Approved", back: "Create issue" });
   });
 
   it("put a call connect refused back to waiting, with its reason in the page's words", async () => {
@@ -1461,14 +1559,15 @@ describe("a step's held calls", () => {
           { id: issue.id, outcome: "refused", reason: "permission.denied" },
         ]),
     });
-    await press("Approve: Create issue");
+    await openCards();
+    await press("Create issue: Send the invoice");
 
     expect({
       reason: pageText().includes(
         "Grasp doesn't have access to do this, so nothing was done."
       ),
-      approve: button("Approve: Create issue").textContent,
-    }).toStrictEqual({ reason: true, approve: "Approve" });
+      approve: button("Create issue: Send the invoice").textContent,
+    }).toStrictEqual({ reason: true, approve: "Create issue" });
   });
 
   it("show an Approve that was sent with no word of whether it took effect as of unknown outcome, saying it may or may not have been made, never as not done", async () => {
@@ -1476,7 +1575,8 @@ describe("a step's held calls", () => {
       answer: async () =>
         await Promise.resolve([{ id: issue.id, outcome: "unknown" as const }]),
     });
-    await press("Approve: Create issue");
+    await openCards();
+    await press("Create issue: Send the invoice");
     decidedIn(page.step, [issue]);
     page.end();
     await settled();
@@ -1500,7 +1600,8 @@ describe("a step's held calls", () => {
       answer: async () =>
         await Promise.resolve([{ id: issue.id, outcome: "decided" as const }]),
     });
-    await press("Approve: Create issue");
+    await openCards();
+    await press("Create issue: Send the invoice");
     // A read that began before the decision: it still waits there.
     await page.again();
     const kept = { statuses: statuses(), answers: answersOf() };
@@ -1508,8 +1609,8 @@ describe("a step's held calls", () => {
     decidedIn(page.step, [issue]);
     await page.changed();
     const visitAnswers = [
-      "Cancel: Open a web page on example.com",
       "Approve: Open a web page on example.com",
+      "Cancel: Open a web page on example.com",
     ];
 
     expect({
@@ -1527,7 +1628,8 @@ describe("a step's held calls", () => {
       tabs: 2,
       answer: async () => await promise,
     });
-    await press("Approve: Create issue");
+    await openCards();
+    await press("Create issue: Send the invoice");
     const pressed = [tab(1), tab(2)];
     decidedIn(page.step, [issue]);
     page.end();
@@ -1538,12 +1640,12 @@ describe("a step's held calls", () => {
       pressed: [
         { answers: [], status: "Create issue: In progress" },
         {
-          answers: ["Cancel: Create issue", "Approve: Create issue"],
+          answers: ["Create issue: Send the invoice", "Cancel: Create issue"],
           status: undefined,
         },
       ],
       sent: [
-        { answers: [], status: "Create issue: Done" },
+        { answers: [], status: "Create issue: Created" },
         { answers: [], status: "Create issue: Decided" },
       ],
     });
@@ -1556,8 +1658,8 @@ describe("a step's held calls", () => {
     await later(pauseMs);
 
     expect(answersOf()).toStrictEqual([
-      "Cancel: Update Notes",
       "Apply: Update Notes",
+      "Cancel: Update Notes",
     ]);
   });
 
@@ -1587,10 +1689,10 @@ describe("a step's held calls", () => {
       {
         before: {
           answers: [
-            "Cancel: Start Month-end close?, 1 of 2",
             "Approve: Start Month-end close?, 1 of 2",
-            "Cancel: Start Month-end close?, 2 of 2",
+            "Cancel: Start Month-end close?, 1 of 2",
             "Approve: Start Month-end close?, 2 of 2",
+            "Cancel: Start Month-end close?, 2 of 2",
           ],
           where: ["Month-end close", "Month-end close"],
           what: true,
@@ -1626,16 +1728,17 @@ describe("a step's held calls", () => {
       expiresAt: tomorrow(),
     };
     const page = await shown([], { starts: [start] });
+    await openCards();
     const before = answersOf();
     page.holdStarts([{ ...start, workflowName: "Quarter close" }]);
     await page.changed();
 
     expect({ before, after: answersOf() }).toStrictEqual({
       before: [
-        "Cancel: Start Month-end close?",
         "Approve: Start Month-end close?",
+        "Cancel: Start Month-end close?",
       ],
-      after: ["Cancel: Start Quarter close?", "Approve: Start Quarter close?"],
+      after: ["Approve: Start Quarter close?", "Cancel: Start Quarter close?"],
     });
   });
 
@@ -1647,16 +1750,17 @@ describe("a step's held calls", () => {
 
   it("read nothing of its own: it shows what core sends, and never reads again on a timer", async () => {
     await shown([issue], { apps: [note] });
+    await openCards();
     await later(60_000);
 
     expect({
       shown: answersOf(),
     }).toStrictEqual({
       shown: [
+        "Create issue: Send the invoice",
         "Cancel: Create issue",
-        "Approve: Create issue",
-        "Cancel: Update Notes",
         "Apply: Update Notes",
+        "Cancel: Update Notes",
       ],
     });
   });
@@ -1666,20 +1770,23 @@ describe("a step's held calls", () => {
       issue,
       action({ id: "pending-8", inputHash: "a".repeat(64) }),
     ]);
+    await openCards();
     const names = visibleButtons()
       .map((each) => each.getAttribute("aria-label") ?? "")
-      .filter((label) => label.startsWith("Approve:"));
+      .filter((label) => label.startsWith("Create issue:"));
 
     expect(names).toStrictEqual([
-      "Approve: Create issue, 1 of 2",
-      "Approve: Create issue, 2 of 2",
+      "Create issue: Send the invoice, 1 of 2",
+      "Create issue: Send the invoice, 2 of 2",
     ]);
   });
 
   it("keep focus on how a pressed call stands while connect sends it", async () => {
     const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
     await shown([issue], { answer: async () => await promise });
-    await press("Approve: Create issue");
+    await openCards();
+    button("Create issue: Send the invoice").focus();
+    await press("Create issue: Send the invoice");
     const onStatus = document.activeElement?.getAttribute("aria-label");
     resolve([{ id: issue.id, outcome: "decided" }]);
     await settled();
@@ -1694,12 +1801,14 @@ describe("a step's held calls", () => {
         throw new Error("Grasp can't be reached right now.");
       },
     });
-    await press("Approve all");
+    await openCards();
+    await press("Create issue: Send the invoice");
+    await press(/^Approve: Open a web page/u);
 
     expect({
       reasons: pageText().split("Grasp can't be reached right now.").length - 1,
-      all: button("Approve all").textContent,
-    }).toStrictEqual({ reasons: 2, all: "Approve all" });
+      usable: approves().length,
+    }).toStrictEqual({ reasons: 2, usable: 2 });
   });
 
   it("keep why a decision didn't go through on its card once nothing of it waits any more, the turn that held it over too, until the next turn ends or it is dismissed: an App write core took as it failed, a step that ended", async () => {
@@ -1715,7 +1824,8 @@ describe("a step's held calls", () => {
       },
     });
     await press("Apply: Update Notes");
-    await press("Approve: Create issue");
+    await openCards();
+    await press("Create issue: Send the invoice");
     await page.changed();
     await page.run(false);
 
@@ -1740,7 +1850,7 @@ describe("a step's held calls", () => {
           answers: [],
           // Neither listed any more: the App's name goes with the rest of
           // what it held, the connection is the chat's.
-          where: ["Linear", "An app"],
+          where: ["Linear", "an app"],
           carriedOn: [],
         },
         dismissed: [true, false],
@@ -1763,6 +1873,7 @@ describe("a step's held calls", () => {
 
   it("keep a declined call as one line that says so", async () => {
     await shown([issue]);
+    await openCards();
     await press("Cancel: Create issue");
 
     expect({
@@ -1771,7 +1882,7 @@ describe("a step's held calls", () => {
         (each.getAttribute("aria-label") ?? "").startsWith("Approve:")
       ),
     }).toStrictEqual({
-      status: "Create issue: Declined",
+      status: "Create issue: Cancelled",
       answers: false,
     });
   });
@@ -1785,6 +1896,7 @@ describe("a step's held calls", () => {
         return decisions.map(({ id }) => ({ id, outcome: "duplicate" }));
       },
     });
+    await openCards();
     await press("Cancel: Create issue");
     await page.changed();
 
@@ -1793,8 +1905,8 @@ describe("a step's held calls", () => {
 
   it.each([
     ["sending", "In progress"],
-    ["done", "Done"],
-    ["declined", "Declined"],
+    ["done", "Approved"],
+    ["declined", "Cancelled"],
     ["expired", "Expired"],
     ["failed", "Not done"],
     ["unknown", "Outcome unknown"],
@@ -1850,7 +1962,7 @@ describe("a step's held calls", () => {
 
   it.each([
     ["Send", "done", "Sent", undefined],
-    ["Cancel", "declined", "Declined", undefined],
+    ["Cancel", "declined", "Cancelled", undefined],
     ["Send", "failed", "Not done", "This action didn't work."],
     [
       "Send",
@@ -1871,6 +1983,7 @@ describe("a step's held calls", () => {
           return decisions.map(({ id }) => ({ id, outcome: "decided" }));
         },
       });
+      await openCards();
       await press(`${choice}: Send an email`);
       const seen = () => ({
         statuses: statuses(),
@@ -1903,10 +2016,11 @@ describe("a step's held calls", () => {
 
   it("draw a call connect's record says waits with its answers, nothing pressed here", async () => {
     await shown([issue], { states: { [issue.id]: "waiting" } });
+    await openCards();
 
     expect({ statuses: statuses(), answers: answersOf() }).toStrictEqual({
       statuses: [],
-      answers: ["Cancel: Create issue", "Approve: Create issue"],
+      answers: ["Create issue: Send the invoice", "Cancel: Create issue"],
     });
   });
 
@@ -1916,7 +2030,8 @@ describe("a step's held calls", () => {
       tabs: 2,
       answer: async () => await promise,
     });
-    await press("Approve: Create issue");
+    await openCards();
+    await press("Create issue: Send the invoice");
     // Connect took it and sends it: what waits changed, read afresh.
     page.stand(issue.id, "sending");
     await page.changed();
@@ -1943,7 +2058,8 @@ describe("a step's held calls", () => {
     const { step, changed } = await shown([issue, visit], {
       answer: async () => await promise,
     });
-    await press("Approve: Create issue");
+    await openCards();
+    await press("Create issue: Send the invoice");
     document.querySelector("input")?.focus();
     // Refused: the call waits again, its answers back.
     resolve([
@@ -1952,7 +2068,7 @@ describe("a step's held calls", () => {
     await changed();
     const refused = {
       focus: focused(),
-      back: button("Approve: Create issue").textContent,
+      back: button("Create issue: Send the invoice").textContent,
     };
     // Decided in another tab.
     decidedIn(step, [visit]);
@@ -1964,7 +2080,7 @@ describe("a step's held calls", () => {
     await changed();
 
     expect({ refused, elsewhere, reshaped: focused() }).toStrictEqual({
-      refused: { focus: "Ask Grasp", back: "Approve" },
+      refused: { focus: "Ask Grasp", back: "Create issue" },
       elsewhere: "Ask Grasp",
       reshaped: "Ask Grasp",
     });
@@ -1976,7 +2092,8 @@ describe("a step's held calls", () => {
       answer: async () => await refusing.promise,
     });
     const reason = "Grasp doesn't have access to do this, so nothing was done.";
-    await press("Approve: Create issue");
+    await openCards();
+    await press("Create issue: Send the invoice");
     refusing.resolve([
       { id: issue.id, outcome: "refused", reason: "permission.denied" },
     ]);
@@ -1984,11 +2101,13 @@ describe("a step's held calls", () => {
     await later(pauseMs);
     const before = {
       reason: pageText().includes(reason),
-      approve: approves().find(({ name }) => name === "Approve: Create issue")
-        ?.usable,
+      approve: approves().find(
+        ({ name }) => name === "Create issue: Send the invoice"
+      )?.usable,
     };
     refusing = Promise.withResolvers<ChatHeldDecided[]>();
-    await press("Approve: Create issue");
+    await openCards();
+    await press("Create issue: Send the invoice");
     const pressed = {
       status: document.querySelector("output")?.getAttribute("aria-label"),
       reason: pageText().includes(reason),
@@ -2006,8 +2125,9 @@ describe("a step's held calls", () => {
       decides: decides.length,
       after: {
         reason: pageText().includes(reason),
-        approve: approves().find(({ name }) => name === "Approve: Create issue")
-          ?.usable,
+        approve: approves().find(
+          ({ name }) => name === "Create issue: Send the invoice"
+        )?.usable,
       },
     }).toStrictEqual({
       before: { reason: true, approve: true },
@@ -2023,7 +2143,8 @@ describe("a step's held calls", () => {
 
   it("hold every answer a moment once a press changes the card, so the second press of a double click sends nothing, and let them be pressed after", async () => {
     const { decides } = await shown([issue, visit]);
-    await press("Approve: Create issue");
+    await openCards();
+    await press("Create issue: Send the invoice");
     const next = /^Approve: Open a web page/u;
     const held = approves().find(({ name }) =>
       name.startsWith("Approve: Open a web page")
@@ -2064,7 +2185,7 @@ describe("a step's held calls", () => {
     }).toStrictEqual({
       before: [true, true],
       after: [false, false],
-      waits: ["Cancel: Update Tasks", "Apply: Update Tasks"],
+      waits: ["Apply: Update Tasks", "Cancel: Update Tasks"],
     });
   });
 
@@ -2112,7 +2233,7 @@ describe("a step's held calls", () => {
       before,
       after: pageText().includes("Send the invoice"),
       withheld: pageText().includes(
-        "Its details are withheld, so it can only be declined."
+        "Its details are withheld, so you can only cancel this request."
       ),
       details: [...document.querySelectorAll("button")].some((each) =>
         (each.getAttribute("aria-label") ?? "").startsWith("Details")
@@ -2139,7 +2260,7 @@ describe("a step's held calls", () => {
     const refused = {
       content: content(),
       unshown: pageText().includes(
-        "Its details can't be shown right now, so it can only be declined."
+        "Its details can't be shown right now, so you can only cancel this request."
       ),
       answers: answersOf(),
       approves: approves().map(({ usable }) => usable),
@@ -2147,6 +2268,7 @@ describe("a step's held calls", () => {
     refuse("actions");
     await changed();
     const after = content();
+    await openCards();
     await press("Send: Send an email");
 
     expect({ before, refused, after, decides }).toStrictEqual({
@@ -2154,7 +2276,7 @@ describe("a step's held calls", () => {
       refused: {
         content: false,
         unshown: true,
-        answers: ["Cancel: Send an email", "Send: Send an email"],
+        answers: ["Send: Send an email", "Cancel: Send an email"],
         approves: [false],
       },
       after: true,
@@ -2188,7 +2310,8 @@ describe("a step's held calls", () => {
         throw new Error("This step has ended.");
       },
     });
-    await press("Approve: Create issue");
+    await openCards();
+    await press("Create issue: Send the invoice");
     page.step.step = "call-2";
     page.step.calls = [{ id: visit.id, state: "waiting" }];
     page.hold([visit]);
@@ -2216,8 +2339,8 @@ describe("a step's held calls", () => {
         statuses: ["Create issue: Not done"],
         input: false,
         answers: [
-          "Cancel: Open a web page on example.com",
           "Approve: Open a web page on example.com",
+          "Cancel: Open a web page on example.com",
         ],
       },
       dismissed: { reason: false, statuses: [] },
@@ -2231,6 +2354,7 @@ describe("a step's held calls", () => {
     // core sends the step.
     await later(pauseMs);
     await page.changed();
+    await openCards();
     const arrived = approves().map(({ usable }) => usable);
     await later(pauseMs);
 
@@ -2278,7 +2402,8 @@ describe("a step's held calls", () => {
   it("keep a call whose decision core hasn't answered when the turn ends, and the reason core's answer brings", async () => {
     const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
     const page = await shown([issue], { answer: async () => await promise });
-    await press("Approve: Create issue");
+    await openCards();
+    await press("Create issue: Send the invoice");
     page.end();
     await page.changed();
     await page.run(false);
@@ -2293,7 +2418,7 @@ describe("a step's held calls", () => {
     expect({
       meanwhile,
       reason: pageText().includes("This step has ended."),
-    }).toStrictEqual({ meanwhile: "Create issue: Done", reason: true });
+    }).toStrictEqual({ meanwhile: "Create issue: Created", reason: true });
   });
 
   it("keep an App write whose decline core hasn't answered when the turn ends, and why it didn't go through", async () => {
@@ -2319,13 +2444,14 @@ describe("a step's held calls", () => {
       meanwhile,
       reason: pageText().includes("Grasp can't be reached right now."),
     }).toStrictEqual({
-      meanwhile: "Update Notes: Declined",
+      meanwhile: "Update Notes: Cancelled",
       reason: true,
     });
   });
 
   it("open a lone call's Details closed, whatever the one before it had open", async () => {
     const page = await shown([issue]);
+    await openCards();
     await press("Details: Create issue, 2 more");
     const before = exactShown() !== undefined;
     const next = action({ id: "pending-8", inputHash: "a".repeat(64) });
@@ -2378,6 +2504,7 @@ describe("a step's held calls", () => {
       }
     );
     await shown([issue]);
+    await openCards();
     await press("Details: Create issue, 2 more");
     const block = document.querySelector("pre");
 

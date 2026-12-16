@@ -26,6 +26,7 @@ import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { integrationKey } from "../connections/integrations.ts";
@@ -162,6 +163,7 @@ export const PlanCard = ({
   plan: ChatPlanned;
   unmet?: readonly ChatPlanNeed[];
   actions: {
+    busy: boolean;
     disabled: boolean;
     reason: string | undefined;
     failure: string | undefined;
@@ -175,10 +177,17 @@ export const PlanCard = ({
   );
   const title = formatList(parts.map((part) => part.name));
   const preview = parts.map((part) => part.does).join(" ");
+  const reasonId = useId();
+  const [open, setOpen] = useState(false);
   const build =
     actions === null ? null : (
       <Button
         size="sm"
+        aria-describedby={
+          actions.disabled && actions.reason !== undefined
+            ? reasonId
+            : undefined
+        }
         disabled={actions.disabled}
         onClick={async () => {
           await actions.onBuild();
@@ -188,7 +197,14 @@ export const PlanCard = ({
       </Button>
     );
   return (
-    <Sheet>
+    <Sheet
+      open={open}
+      onOpenChange={(next) => {
+        if (actions?.busy !== true) {
+          setOpen(next);
+        }
+      }}
+    >
       <MakeCard
         label={t`Here's what Grasp will make`}
         waiting={actions !== null}
@@ -205,7 +221,7 @@ export const PlanCard = ({
         {actions === null ? null : (
           <>
             {actions.reason === undefined ? null : (
-              <Text size="sm" color="muted" wrap="anywhere">
+              <Text id={reasonId} size="sm" color="muted" wrap="anywhere">
                 {actions.reason}
               </Text>
             )}

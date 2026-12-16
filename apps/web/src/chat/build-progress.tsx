@@ -87,6 +87,7 @@ const usePlanActions = ({
   }
   const { model, effort, onChangePlan } = build;
   return {
+    busy,
     disabled: !ready || busy || model === undefined,
     reason: unmet.length === 0 ? undefined : t`Connect ${missing} first`,
     failure,

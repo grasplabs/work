@@ -22,9 +22,11 @@ import { failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { Facts } from "./approval-parts.tsx";
-import { CardDisc, CardFoot, CardHead, ChatCard } from "./chat-card.tsx";
+import { DraftFoot } from "./call-foot.tsx";
+import { CardDisc } from "./chat-card.tsx";
 import { DecisionButton } from "./decision-button.tsx";
 import { FailureLine } from "./failure-line.tsx";
+import { RequestCard, useRequestNames } from "./request-card.tsx";
 
 const styles = stylex.create({
   findings: {
@@ -93,10 +95,12 @@ const Findings = ({ findings }: { findings: readonly DependencyFinding[] }) => {
 
 const PackageRequest = ({
   request,
+  name: subject,
   pause,
   onDecided,
   onApproved,
 }: {
+  name: string;
   request: DependencyRequest;
   /** Held a moment after an answer in the chat moved this card into place. */
   pause: AnswersPause;
@@ -108,6 +112,7 @@ const PackageRequest = ({
   const { busy, failure, run } = useCoreAction();
   const router = useRouter();
   const pauseId = useId();
+  const [details, setDetails] = useState(false);
   const pausedBy = pause.held ? pauseId : undefined;
   const decide = async (approved: boolean): Promise<void> => {
     const decided = await run(async (session) => {
@@ -123,7 +128,6 @@ const PackageRequest = ({
     }
     await router.invalidate();
   };
-  const subject = request.subject.name;
   const direct = formatList(
     Object.entries(request.lock.direct).map(([name, edge]) => {
       // An npm alias, as npm writes one: its own name, and its target's.
@@ -136,17 +140,18 @@ const PackageRequest = ({
   const count = Object.keys(request.lock.packages).length;
   const removed = formatList(request.removed);
   return (
-    <ChatCard label={t`Packages for ${subject}`}>
+    <RequestCard
+      label={t`Packages for ${subject}`}
+      lead={t`Packages for ${subject}`}
+      rest={direct}
+      warning={request.findings.length > 0}
+      mark={
+        <CardDisc>
+          <Icon icon={CubeIcon} />
+        </CardDisc>
+      }
+    >
       {pause.held ? <PauseNote id={pauseId} /> : null}
-      <CardHead
-        mark={
-          <CardDisc>
-            <Icon icon={CubeIcon} />
-          </CardDisc>
-        }
-      >
-        <Trans>Packages for {subject}</Trans>
-      </CardHead>
       <Text size="sm" wrap="anywhere">
         {request.purpose}
       </Text>
@@ -171,30 +176,52 @@ const PackageRequest = ({
       />
       <Findings findings={request.findings} />
       <FailureLine>{failure}</FailureLine>
-      <CardFoot>
-        <DecisionButton
-          disabled={busy}
-          label={t`Cancel the package request for ${subject}`}
-          onPress={async () => {
-            await decide(false);
-          }}
-          pausedBy={pausedBy}
-          variant="ghost"
-        >
-          <Trans>Cancel</Trans>
-        </DecisionButton>
-        <DecisionButton
-          disabled={busy}
-          label={t`Approve the packages for ${subject}`}
-          onPress={async () => {
-            await decide(true);
-          }}
-          pausedBy={pausedBy}
-        >
-          <Trans>Approve</Trans>
-        </DecisionButton>
-      </CardFoot>
-    </ChatCard>
+      <DraftFoot
+        name={t`Packages for ${subject}`}
+        copy={direct}
+        details={{ open: details, onChange: setDetails }}
+        cancel={
+          <DecisionButton
+            disabled={busy}
+            label={t`Cancel the package request for ${subject}`}
+            onPress={async () => {
+              await decide(false);
+            }}
+            pausedBy={pausedBy}
+            variant="ghost"
+          >
+            <Trans>Cancel</Trans>
+          </DecisionButton>
+        }
+        primary={
+          <DecisionButton
+            disabled={busy}
+            label={t`Approve the packages for ${subject}`}
+            onPress={async () => {
+              await decide(true);
+            }}
+            pausedBy={pausedBy}
+          >
+            <Trans>Approve</Trans>
+          </DecisionButton>
+        }
+      >
+        <Facts
+          items={[
+            {
+              id: "registry",
+              label: t`Registry`,
+              value: request.lock.registry,
+            },
+            {
+              id: "graphHash",
+              label: t`Package graph hash`,
+              value: request.graphHash,
+            },
+          ]}
+        />
+      </DraftFoot>
+    </RequestCard>
   );
 };
 
@@ -217,6 +244,7 @@ export const PackageRequests = ({
   onApproved: () => void;
 }) => {
   const { t } = useLingui();
+  const named = useRequestNames();
   // Decided here: gone at once, whether or not core sends so.
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   if (requests !== undefined && "refused" in requests) {
@@ -229,9 +257,10 @@ export const PackageRequests = ({
   }
   return (
     <section aria-label={t`Package requests`} {...stylex.props(styles.list)}>
-      {shown.map((request) => (
+      {named(shown, (each) => each.subject.name).map(({ request, name }) => (
         <PackageRequest
           key={request.id}
+          name={name}
           onApproved={onApproved}
           onDecided={(taken) => {
             pause.hold();

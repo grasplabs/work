@@ -81,9 +81,7 @@ export interface Editing {
   /** What the text at `place` says now: as held, or as they changed it. */
   now: (place: Place | undefined, held: string) => string;
   /** Changes the text at `place`; none once the call is decided. */
-  change?: (place: Place, text: string) => void;
-  /** The ID of the field the card's Edit goes to, and the place it holds. */
-  first?: { id: string; key: string };
+  change?: (place: Place, text: string, held: string) => void;
 }
 
 /** Line ends, which a text of one line takes as a space. */
@@ -108,7 +106,7 @@ export const HeldText = ({
   lines?: boolean;
   size?: "sm" | "base";
 }) => {
-  const { change, first, now } = editing;
+  const { change, now } = editing;
   const text = now(place, held);
   if (change === undefined || place === undefined) {
     return <p {...stylex.props(styles.text, styles[textSize])}>{text}</p>;
@@ -129,9 +127,8 @@ export const HeldText = ({
       </div>
       <textarea
         aria-label={name}
-        id={first?.key === keyOfPlace(place) ? first.id : undefined}
         onChange={({ currentTarget: { value } }) => {
-          change(place, lines ? value : value.replaceAll(lineEnds, " "));
+          change(place, lines ? value : value.replaceAll(lineEnds, " "), held);
         }}
         rows={1}
         spellCheck

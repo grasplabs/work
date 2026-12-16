@@ -118,7 +118,9 @@ const Probe = ({ requests }: { requests: unknown }) => {
     if (requests !== undefined) {
       commits.push(
         buttonNames()
-          .filter((label) => label !== "Details")
+          .filter((label) =>
+            /^(?:Cancel: |Allow (?:Gmail|Outlook),)/u.test(label)
+          )
           .map((label) => ({ label, held: holding(label).held }))
       );
     }
@@ -270,6 +272,14 @@ const shown = async (
     await router.load();
   });
   await settled();
+  await act(async () => {
+    for (const card of document.querySelectorAll("[data-slot=chat-card]")) {
+      card
+        .querySelector<HTMLButtonElement>("button[aria-expanded=false]")
+        ?.click();
+    }
+    await Promise.resolve();
+  });
   return { decided, calls };
 };
 
@@ -337,8 +347,8 @@ describe("the chat's connection requests", () => {
     expect(card?.textContent).toContain("sanne@acme.test");
     expect(card?.textContent).toContain("Send email");
     expect(card?.textContent).toContain("Invoices");
-    await press("Details");
-    const details = card?.querySelector('[aria-expanded="true"]');
+    await press("Details: Gmail, sanne@acme.test");
+    const details = card?.querySelector('[aria-label^="Details:"]');
     const id = details?.getAttribute("aria-controls") ?? "";
     const panel = document.querySelector(`#${CSS.escape(id)}`);
     expect(panel?.textContent).toContain("GMAIL_SEND_EMAIL");
@@ -364,21 +374,29 @@ describe("the chat's connection requests", () => {
     await shown([own, other]);
 
     expect({
-      names: buttonNames(),
-      words: [...document.querySelectorAll("button")].map((button) =>
-        button.textContent.trim()
-      ),
+      names: buttonNames().filter((label) => label.includes(", sanne@")),
     }).toStrictEqual({
       names: [
-        "Details",
-        "Cancel: Gmail, sanne@acme.test",
         "Allow Gmail, sanne@acme.test",
-        "Details",
-        "Cancel: Outlook, sanne@acme.test",
+        "Copy: Gmail, sanne@acme.test",
+        "Cancel: Gmail, sanne@acme.test",
+        "Details: Gmail, sanne@acme.test",
         "Allow Outlook, sanne@acme.test",
+        "Copy: Outlook, sanne@acme.test",
+        "Cancel: Outlook, sanne@acme.test",
+        "Details: Outlook, sanne@acme.test",
       ],
-      words: ["Details", "Cancel", "Allow", "Details", "Cancel", "Allow"],
     });
+  });
+
+  it("distinguishes Details for two requests on one account", async () => {
+    await shown([own, { ...own, id: "request-2", binding: "billing" }]);
+    expect(
+      buttonNames().filter((label) => label.startsWith("Details:"))
+    ).toStrictEqual([
+      "Details: Gmail, sanne@acme.test, 1 of 2",
+      "Details: Gmail, sanne@acme.test, 2 of 2",
+    ]);
   });
 
   it("grants the person's own connection, naming only the request, and the card goes", async () => {

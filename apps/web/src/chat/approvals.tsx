@@ -38,7 +38,7 @@ import { useCore } from "../use-core.ts";
 import { ApprovalCard } from "./approval-card.tsx";
 import type { CallDecision, CallState, CardCall } from "./approval-parts.tsx";
 import { FailureLine } from "./failure-line.tsx";
-import { draftOf } from "./held-drafts.ts";
+import { chatDraftOf } from "./held-drafts.ts";
 import { summaryOf } from "./held-summary.ts";
 import type { SourceName } from "./sources.tsx";
 
@@ -188,8 +188,8 @@ const useWords = () => {
   const { t } = useLingui();
   return {
     unnamed: t`A connection`,
-    removedApp: t`An app that was removed`,
-    someApp: t({ message: "An app", context: "a held write's App, unnamed" }),
+    removedApp: t`an app that was removed`,
+    someApp: t({ message: "an app", context: "a held write's App, unnamed" }),
     unknown: t`Do something outside Grasp`,
     aVisit: t`Open a web page`,
     visit: (hosts: readonly string[]) => {
@@ -221,7 +221,7 @@ const connectCall = (
 ): CardCall => {
   const where = whereOf(keptOf(action), sourceNames, words.unnamed);
   const { visits } = action;
-  const draft = draftOf(action);
+  const draft = chatDraftOf(action, where.provider);
   const what =
     visits === undefined
       ? shownVisibly(
@@ -236,7 +236,11 @@ const connectCall = (
     id: action.id,
     where,
     what,
-    ...makesOf(draft?.kind),
+    ...makesOf(
+      draft?.kind === "issue" || draft?.kind === "message"
+        ? undefined
+        : draft?.kind
+    ),
     editable: visits === undefined,
     ...(visits === undefined ? {} : { addresses: visits.map(shownVisibly) }),
     ...(action.warning === undefined ? {} : { warning: action.warning }),

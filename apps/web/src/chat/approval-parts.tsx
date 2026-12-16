@@ -22,7 +22,7 @@ import type { ReactNode } from "react";
 
 import type { Makes } from "../connections/products.ts";
 import { formatDate, formatList, formatTime } from "../format.ts";
-import type { HeldDraft } from "./held-drafts.ts";
+import type { ChatDraft } from "./held-drafts.ts";
 import { cutItems, cutOf } from "./held-summary.ts";
 import type { Summary, SummaryValue } from "./held-summary.ts";
 import { ExactText } from "./held-writes.tsx";
@@ -188,7 +188,7 @@ export interface CardCall {
   /** Its values, those a draft shows left out; none while its input is withheld. */
   summary?: Summary;
   /** The thing it makes, when its tool says it makes one (held-drafts.ts). */
-  draft?: HeldDraft;
+  draft?: ChatDraft;
   /**
    * Whether its person may change its texts before they approve it
    * (`HeldEdits`): connect takes them for a step's own write, never for a
@@ -454,7 +454,7 @@ export const SummaryList = ({
 };
 
 /** The words a call's button says, by what it makes. */
-export const useMake = (makes: Makes | undefined): string => {
+export const useMake = (makes: ChatDraft["kind"] | undefined): string => {
   const { t } = useLingui();
   if (makes === "email") {
     return t`Send`;
@@ -462,33 +462,39 @@ export const useMake = (makes: Makes | undefined): string => {
   if (makes === "event") {
     return t`Create event`;
   }
+  if (makes === "message") {
+    return t`Send message`;
+  }
+  if (makes === "issue") {
+    return t`Create issue`;
+  }
   return makes === "task" ? t`Add task` : t`Approve`;
 };
 
 /** How a call that was carried out stands, by what it made. */
-const useDone = (makes: Makes | undefined): string => {
+const useDone = (makes: ChatDraft["kind"] | undefined): string => {
   const { t } = useLingui();
-  if (makes === "email") {
+  if (makes === "email" || makes === "message") {
     return t({ message: "Sent", context: "how a held call stands" });
   }
-  if (makes === "event") {
+  if (makes === "event" || makes === "issue") {
     return t({ message: "Created", context: "how a held call stands" });
   }
   return makes === "task"
     ? t({ message: "Added", context: "how a held call stands" })
-    : t({ message: "Done", context: "how a held call stands" });
+    : t`Approved`;
 };
 
 /** How a decided call stands, in a word. */
-const useStanding = ({ state: { is }, makes }: CardCall): string => {
+const useStanding = ({ state: { is }, makes, draft }: CardCall): string => {
   const { t } = useLingui();
-  const done = useDone(makes);
+  const done = useDone(draft?.kind ?? makes);
   const words: Record<CallState["is"], string> = {
-    waiting: t`Waiting`,
+    waiting: t`Draft`,
     approved: t`Approved`,
     running: t`In progress`,
     done,
-    declined: t({ message: "Declined", context: "how a held call stands" }),
+    declined: t`Cancelled`,
     expired: t`Expired`,
     ended: t`Not done`,
     // Whether it was made, its line says.
@@ -500,6 +506,7 @@ const useStanding = ({ state: { is }, makes }: CardCall): string => {
 
 /** The look of the pill that says how a call stands; quiet but for these. */
 const looks: Partial<Record<CallState["is"], "success" | "warning">> = {
+  approved: "success",
   done: "success",
   unknown: "warning",
 };

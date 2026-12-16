@@ -15,7 +15,6 @@ import {
   ArrowUpRightIcon,
   ChevronDownIcon,
   Icon,
-  PencilIcon,
   UndoIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
@@ -27,12 +26,11 @@ import type { ReactNode } from "react";
 import { productOf } from "../connections/products.ts";
 import { DetailsPanel, EndsAt, nameOf, useMake } from "./approval-parts.tsx";
 import type { CardCall } from "./approval-parts.tsx";
-import { CardFoot } from "./chat-card.tsx";
 
 // Keep editing and disclosure controls apart from the decision. Opening
 // Details below them keeps focus and the answers in place.
 const styles = stylex.create({
-  root: { display: "grid", minWidth: 0 },
+  more: { marginInlineStart: "auto" },
   tools: {
     display: "flex",
     flexWrap: "wrap",
@@ -52,22 +50,23 @@ const styles = stylex.create({
 });
 
 /** The yes of a waiting call, in the words of what it makes. */
-export const ApproveButton = ({
+const ApproveButton = ({
   call,
   onApprove,
+  what,
   heldId,
   pausedBy,
 }: {
   call: CardCall;
   onApprove: () => void;
+  what: string;
   /** The line that says why it can only be declined, while it can. */
   heldId?: string;
   pausedBy: string | undefined;
 }) => {
   const { t } = useLingui();
-  const action = useMake(call.makes);
+  const action = useMake(call.draft?.kind ?? call.makes);
   const make = call.appWrite === true ? t`Apply` : action;
-  const what = nameOf(call);
   const off = call.withheld !== undefined || pausedBy !== undefined;
   const why = [
     call.withheld === undefined ? undefined : heldId,
@@ -166,56 +165,48 @@ const OpenProduct = ({ call }: { call: CardCall }) => {
   );
 };
 
-/** What the person does with a call's texts while they can: go to them, and take back what they changed. */
-export interface FootEditing {
-  onEdit?: () => void;
-  onUndo?: () => void;
-}
-
 /** The answers to a waiting call, and what keeps them from being pressed. */
 interface Answers {
   onApprove: () => void;
+  what: string;
   onDecline: () => void;
   /** The line that says why it can only be declined, while it can. */
   heldId: string;
   pausedBy: string | undefined;
 }
 
-/**
- * The foot of `call`'s card: while it waits, its yes and its no
- * (`answers`); once decided, the way to what was made. `copy`: its words
- * to take elsewhere; `exact`: exactly what it sends, behind Details, open
- * or not as the card keeps it.
- */
-export const CallFoot = ({
-  call,
-  answers,
+/** The decision comes first. Opening Details leaves it in place. */
+export const DraftFoot = ({
+  primary,
+  cancel,
   copy,
-  editing,
-  exact,
+  name,
+  children,
+  more = 0,
+  onUndo,
   details,
 }: {
-  call: CardCall;
-  answers?: Answers;
+  primary: ReactNode;
+  cancel: ReactNode;
   copy: string;
-  editing: FootEditing;
-  exact: string | undefined;
+  name: string;
+  children: ReactNode;
+  more?: number;
+  onUndo?: (() => void) | undefined;
   details: { open: boolean; onChange: (open: boolean) => void };
 }) => {
   const { t } = useLingui();
   const { open, onChange } = details;
-  const what = nameOf(call);
-  const more = call.summary?.more ?? 0;
-  const { onEdit, onUndo } = editing;
   let toggle: ReactNode = null;
-  if (exact !== undefined) {
+  if (children !== null) {
     toggle = (
       <CollapsibleTrigger asChild>
         <Button
           aria-label={
-            more > 0 ? t`Details: ${what}, ${more} more` : t`Details: ${what}`
+            more > 0 ? t`Details: ${name}, ${more} more` : t`Details: ${name}`
           }
           size="sm"
+          style={styles.more}
           variant="ghost"
         >
           {more > 0 ? t`Details · ${more} more` : t`Details`}
@@ -226,59 +217,76 @@ export const CallFoot = ({
       </CollapsibleTrigger>
     );
   }
+
   return (
-    <Collapsible onOpenChange={onChange} open={open}>
-      <div {...stylex.props(styles.root)}>
-        {call.endsAt === undefined || answers === undefined ? null : (
-          <Text as="span" color="muted" size="xs" style={styles.ends}>
-            <EndsAt at={call.endsAt} />
-          </Text>
+    <Collapsible fitContent variant="plain" onOpenChange={onChange} open={open}>
+      <div {...stylex.props(styles.tools)}>
+        {primary}
+        {copy === "" ? null : (
+          <CopyButton aria-label={t`Copy: ${name}`} value={copy} />
         )}
-        <CardFoot
-          tools={
-            <span {...stylex.props(styles.tools)}>
-              {copy === "" ? null : (
-                <CopyButton
-                  aria-label={t`Copy: ${what}`}
-                  value={copy}
-                  variant="ghost"
-                />
-              )}
-              {onEdit === undefined ? null : (
-                <MarkButton
-                  icon={PencilIcon}
-                  label={t`Edit: ${what}`}
-                  onPress={onEdit}
-                />
-              )}
-              {onUndo === undefined ? null : (
-                <MarkButton
-                  icon={UndoIcon}
-                  label={t`Undo your changes: ${what}`}
-                  onPress={onUndo}
-                />
-              )}
-              {toggle}
-            </span>
-          }
-        >
-          {answers === undefined ? (
-            <OpenProduct call={call} />
-          ) : (
-            <>
-              <DeclineButton call={call} {...answers} />
-              <ApproveButton call={call} {...answers} />
-            </>
-          )}
-        </CardFoot>
-        {exact === undefined ? null : (
-          <CollapsibleContent>
-            <div {...stylex.props(styles.panel)}>
-              <DetailsPanel exact={exact} technical={call.technical} />
-            </div>
-          </CollapsibleContent>
+        {onUndo === undefined ? null : (
+          <MarkButton
+            icon={UndoIcon}
+            label={t`Undo your changes: ${name}`}
+            onPress={onUndo}
+          />
         )}
+        {cancel}
+        {toggle}
       </div>
+      {children === null ? null : (
+        <CollapsibleContent>
+          <div {...stylex.props(styles.panel)}>{children}</div>
+        </CollapsibleContent>
+      )}
     </Collapsible>
   );
 };
+
+export const CallFoot = ({
+  call,
+  answers,
+  copy,
+  onUndo,
+  exact,
+  details,
+}: {
+  call: CardCall;
+  answers?: Answers;
+  copy: string;
+  onUndo: (() => void) | undefined;
+  exact: string | undefined;
+  details: { open: boolean; onChange: (open: boolean) => void };
+}) => (
+  <>
+    {call.endsAt === undefined || answers === undefined ? null : (
+      <Text as="span" color="muted" size="xs" style={styles.ends}>
+        <EndsAt at={call.endsAt} />
+      </Text>
+    )}
+    <DraftFoot
+      name={nameOf(call)}
+      primary={
+        answers === undefined ? (
+          <OpenProduct call={call} />
+        ) : (
+          <ApproveButton call={call} {...answers} />
+        )
+      }
+      cancel={
+        answers === undefined ? null : (
+          <DeclineButton call={call} {...answers} />
+        )
+      }
+      copy={copy}
+      more={call.summary?.more ?? 0}
+      details={details}
+      onUndo={onUndo}
+    >
+      {exact === undefined ? null : (
+        <DetailsPanel exact={exact} technical={call.technical} />
+      )}
+    </DraftFoot>
+  </>
+);
