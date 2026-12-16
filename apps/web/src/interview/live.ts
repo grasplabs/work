@@ -24,6 +24,7 @@ import {
   recordable,
   recordingRequired,
   recordVoice,
+  requiredCapture,
 } from "./research-audio.ts";
 import { leadsIn, summaryChars } from "./summary-words.ts";
 
@@ -321,7 +322,8 @@ export const joinAgent = async (
   start?: StartAgent,
   opening: AgentOpening = noOpening
 ): Promise<Live | null> => {
-  const recorded = !textOnly && recordingRequired();
+  const capture = textOnly ? null : requiredCapture();
+  const recorded = capture !== null;
   /** What the page is told while the recording it needs doesn't run yet: told once it does, never if it doesn't. */
   let unrecorded: (() => void)[] | null = recorded ? [] : null;
   const later =
@@ -365,8 +367,15 @@ export const joinAgent = async (
   let hisCount = 0;
   /** What they typed last, not yet heard back from the agent, if it echoes it. */
   let typed: string | null = null;
-  /** Whether his first line came. */
-  let begun = false;
+  let heardAgent = false;
+  let receivedLine = false;
+  const receiveLine = (message: string) => {
+    receivedLine ||= !recorded || (capture.current() && message.trim() !== "");
+  };
+  // A queued clip can fill the recording after his line arrived. Only then
+  // does its transcript suffice for a call that required audio at setup.
+  const begun = () =>
+    heardAgent || (receivedLine && (!recorded || capture.reachedLimit()));
   /**
    * Their turns as he asks about his summary, and again at
    * every summary he says (a long line of his, well into the conversation, ending in a question
@@ -452,6 +461,13 @@ export const joinAgent = async (
   let quietTurns = 0;
   let heardAt = performance.now();
   let quietWatch: number | undefined;
+  let firstLineTimer: number | undefined;
+  const listenForAgent = () => {
+    recording?.onFirstAgentAudio(() => {
+      window.clearTimeout(firstLineTimer);
+      heardAgent = true;
+    });
+  };
   const heardThem = (): void => {
     quietTurns = 0;
     heardAt = performance.now();
@@ -683,7 +699,7 @@ export const joinAgent = async (
           on.doing("thinking");
           return;
         }
-        begun = true;
+        receiveLine(message);
         if (asksAboutSummary(message.trim())) {
           summaryAt = turns;
         }
@@ -727,12 +743,13 @@ export const joinAgent = async (
       onError: () => {
         // Provider errors can contain what was said.
         console.warn("[interview] Conversation error");
-        if (!begun) {
+        if (!begun()) {
           fail?.();
         }
       },
       onDisconnect: (details) => {
         recording?.stop();
+        window.clearTimeout(firstLineTimer);
         window.clearInterval(quietWatch);
         if (!closed) {
           closed = true;
@@ -742,12 +759,12 @@ export const joinAgent = async (
             endAs(ending);
             return;
           }
-          if (begun && quietTurns > 0) {
+          if (begun() && quietTurns > 0) {
             // He hung up on a silence (the agent's own "nobody there"): stopped for now, never the end.
             endAs("stopped");
             return;
           }
-          if (begun && details.reason === "agent") {
+          if (begun() && details.reason === "agent") {
             if (summaryAt !== null && turns > summaryAt) {
               // He summed it up, they answered, he said goodbye and ended it: the interview is through.
               on.finished();
@@ -773,6 +790,7 @@ export const joinAgent = async (
     let closing: Promise<void> | undefined;
     const close = async (): Promise<void> => {
       recording?.stop();
+      window.clearTimeout(firstLineTimer);
       window.clearInterval(quietWatch);
       if (!closed) {
         closed = true;
@@ -784,10 +802,11 @@ export const joinAgent = async (
     };
     if (recorded) {
       // Dropped as it started: nothing to record.
-      if (closed) {
+      if (closed || !capture.current()) {
+        await close();
         return null;
       }
-      // Nothing is heard, either way, until it records.
+      // Nothing is heard, either way, until it records or reaches its limit.
       conversation.setMicMuted(true);
       conversation.setVolume({ volume: 0 });
       recording = recordVoice(conversation, join.pass, micMuted(), () => {
@@ -795,12 +814,14 @@ export const joinAgent = async (
           void close();
         }
       });
-      if ((await recording?.started) !== true) {
+      const started = await recording?.started;
+      if (closed || !capture.canUnmute(started)) {
         await close();
         return null;
       }
       conversation.setMicMuted(micMuted());
       conversation.setVolume({ volume: 1 });
+      listenForAgent();
       const told = unrecorded ?? [];
       unrecorded = null;
       for (const tell of told) {
@@ -830,14 +851,14 @@ export const joinAgent = async (
     }
     // Begun, but without his first line, it is no conversation: closed, and the page goes on without it.
     fail = () => {
-      if (closed || begun || ending !== null) {
+      if (closed || begun() || ending !== null) {
         return;
       }
       console.warn("[interview] Stephen's first line never came");
       void close();
       on.failed();
     };
-    window.setTimeout(() => {
+    firstLineTimer = window.setTimeout(() => {
       fail?.();
     }, firstLineMs);
     return {
