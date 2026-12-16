@@ -34,8 +34,11 @@ import { loadFromCore } from "../load-from-core.tsx";
 import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { wordsOf } from "../test-words.ts";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
+import { closeChat, openChat } from "./chat-layout.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
+import { ChatPanel } from "./chat-panel.tsx";
 import { openedStarting, starting } from "./chat-starts.ts";
+import { forgetKeptViews } from "./chat-watch.ts";
 import {
   askOfferOf,
   GlobalChatProvider,
@@ -159,7 +162,11 @@ const opened = async (
   const rename = vi.fn<(id: string, title: string) => Promise<void>>();
   /** Core's push of the person's list, once the page follows it. */
   let pushList: ((update: ChatListUpdate) => void) | undefined;
+  const markRead = vi
+    .fn<(id: string, upTo?: number) => Promise<number>>()
+    .mockResolvedValue(0);
   const chats = {
+    markRead,
     rename,
     offered: async () =>
       await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
@@ -240,8 +247,13 @@ const opened = async (
     }),
     component: () => <Page />,
   });
+  const apps = createRoute({
+    getParentRoute: () => shell,
+    path: "/apps",
+    component: ChatPanel,
+  });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([shell.addChildren([page])]),
+    routeTree: rootRoute.addChildren([shell.addChildren([page, apps])]),
     history: createMemoryHistory({ initialEntries: [`/chats/${first}`] }),
     context: { core },
   });
@@ -269,7 +281,7 @@ const opened = async (
       });
     });
   };
-  return { asked, attachedWith, named, rename, router, listChanged };
+  return { asked, attachedWith, named, rename, router, listChanged, markRead };
 };
 
 /** The box to ask in, if the page has one. */
@@ -470,6 +482,145 @@ const message = (id: number, role: "user" | "assistant"): ChatMessage =>
         at: "2026-11-01T08:01:00.000Z",
       };
 
+/** A log with a second turn taller than the viewport, starting 400px down. */
+const tallThread = () => {
+  const style = document.createElement("style");
+  style.textContent = '[role="log"] { scroll-padding-top: 16px; }';
+  document.body.append(style);
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(1600);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function bounds(this: HTMLElement) {
+      const log = this.closest('[role="log"]');
+      if (this.dataset.messageId === undefined || log === null) {
+        return new DOMRect(0, 0, 600, 600);
+      }
+      let top = 0;
+      if (this.textContent.includes("Question 5")) {
+        top = 800;
+      } else if (this.textContent.includes("Question 3")) {
+        top = 400;
+      }
+      return new DOMRect(0, top - log.scrollTop, 600, 60);
+    }
+  );
+};
+
+const threadLog = () => {
+  const log = document.querySelector<HTMLElement>('[role="log"]');
+  if (log === null) {
+    throw new Error("Missing message log");
+  }
+  return log;
+};
+
+const measureThread = () => {
+  // Let the browser finish measuring the opening and the restored row.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class extends ResizeObserver {
+      constructor(heard: ResizeObserverCallback) {
+        super(heard);
+        this.observe = (target) => {
+          if (target.closest('[role="log"]') !== null) {
+            queueMicrotask(() => {
+              heard([], this);
+            });
+          }
+        };
+      }
+    }
+  );
+};
+
+const scrollThread = async (top: number) => {
+  const log = threadLog();
+  await act(async () => {
+    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+    log.scrollTop = top;
+    log.dispatchEvent(new Event("scroll"));
+    const frame = Promise.withResolvers<number>();
+    requestAnimationFrame(frame.resolve);
+    await frame.promise;
+  });
+  expect(log.scrollTop).toBe(top);
+};
+
+/** One watch across the chat page and the dock on Apps. */
+const followedThread = async (
+  chatId: string,
+  initial: "running" | "answered" | "backlog"
+) => {
+  tallThread();
+  const update: ChatUpdate = {
+    messages: [message(4, "assistant")],
+    partial: null,
+    running: false,
+    stopped: null,
+    cutOff: false,
+  };
+  const first = [
+    message(1, "user"),
+    message(2, "assistant"),
+    message(3, "user"),
+  ];
+  if (initial === "answered") {
+    first.push(message(4, "assistant"));
+  }
+  const watching = Promise.withResolvers<(next: ChatUpdate) => void>();
+  const { router, markRead } = await opened(
+    chatId,
+    undefined,
+    async (_id, _after, onUpdate) => {
+      watching.resolve(onUpdate);
+      onUpdate({
+        ...update,
+        messages: first,
+        seenUpTo: 2,
+        running: initial === "running",
+        more: initial === "backlog",
+      });
+      return await Promise.withResolvers<never>().promise;
+    }
+  );
+  const push = await watching.promise;
+  return {
+    markRead,
+    answer: async () => {
+      await act(async () => {
+        push(update);
+        await Promise.resolve();
+      });
+      await settled();
+    },
+    turn: async (questionId: number, answerId: number) => {
+      await act(async () => {
+        push({
+          ...update,
+          messages: [
+            message(questionId, "user"),
+            message(answerId, "assistant"),
+          ],
+        });
+        await Promise.resolve();
+      });
+      await settled();
+    },
+    leave: async () => {
+      await act(async () => {
+        await router.navigate({ to: "/apps" });
+      });
+      await settled();
+    },
+    back: async () => {
+      await act(async () => {
+        await router.navigate({ to: "/chats/$chatId", params: { chatId } });
+      });
+      await settled();
+    },
+  };
+};
+
 /**
  * A watch that sends France? and an answer that ended as `reply` says,
  * the turn cut off or not as core says (`cutOff`), with why core stopped
@@ -555,6 +706,8 @@ describe("a chat's own page", () => {
     // Its chat's watch stops a moment after.
     await settled();
     root = undefined;
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     document.body.replaceChildren();
     localStorage.clear();
     sessionStorage.clear();
@@ -1052,12 +1205,186 @@ describe("a chat's own page", () => {
     }).toStrictEqual({ box: true, named: true });
   });
 
+  it("opens at the question when an answer finished on Apps and the person returns to the same chat", async () => {
+    const chat = await followedThread("away", "running");
+    await chat.leave();
+    await chat.answer();
+    expect(chat.markRead.mock.calls).toStrictEqual([["away", 3]]);
+    await chat.back();
+    expect(threadLog().scrollTop).toBe(384);
+    expect(chat.markRead).toHaveBeenLastCalledWith("away", 4);
+  });
+
+  it("restores where the person scrolled after reading an unread answer and going to Apps", async () => {
+    measureThread();
+    const chat = await followedThread("read", "answered");
+    expect(chat.markRead).toHaveBeenCalledWith("read", 4);
+    const log = threadLog();
+    expect(log.scrollTop).toBe(384);
+    await scrollThread(32);
+    await chat.leave();
+    await chat.back();
+    expect(threadLog().scrollTop).toBe(32);
+  });
+
+  it.each([
+    { cached: true, scroll: false },
+    { cached: true, scroll: true },
+    { cached: false, scroll: false },
+    { cached: false, scroll: true },
+  ])(
+    "keeps the reading place across a return to chat while the watch catches up (cached $cached, scrolled $scroll)",
+    async ({ cached, scroll }) => {
+      tallThread();
+      measureThread();
+      const chatId = `return-${cached}-${scroll}`;
+      const snapshot: ChatUpdate = {
+        messages: [
+          message(1, "user"),
+          message(2, "assistant"),
+          message(3, "user"),
+          message(4, "assistant"),
+        ],
+        partial: null,
+        running: false,
+        stopped: null,
+        cutOff: false,
+        seenUpTo: 4,
+      };
+      const again = Promise.withResolvers<(update: ChatUpdate) => void>();
+      let first = true;
+      const { router, markRead } = await opened(
+        chatId,
+        undefined,
+        async (id, _after, push) => {
+          if (id === chatId) {
+            if (first) {
+              first = false;
+              push(snapshot);
+            } else {
+              again.resolve(push);
+            }
+          }
+          return await Promise.withResolvers<never>().promise;
+        }
+      );
+      const go = async (id: string) => {
+        await act(async () => {
+          await router.navigate({
+            to: "/chats/$chatId",
+            params: { chatId: id },
+          });
+        });
+        await settled();
+      };
+      await scrollThread(416);
+      await go("chat-b");
+      if (!cached) {
+        // The view was evicted, and the saved question is in the last frame.
+        forgetKeptViews();
+      }
+      await go(chatId);
+      const push = await again.promise;
+      if (!cached) {
+        act(() => {
+          push({
+            ...snapshot,
+            messages: snapshot.messages.slice(0, 2),
+            more: true,
+          });
+        });
+        await settled();
+      }
+      expect(threadLog().scrollTop).toBe(cached ? 416 : 1000);
+      expect(markRead).toHaveBeenCalledOnce();
+      if (scroll) {
+        await scrollThread(32);
+      }
+      act(() => {
+        push(
+          cached
+            ? snapshot
+            : { ...snapshot, messages: snapshot.messages.slice(2) }
+        );
+      });
+      await settled();
+      expect(markRead).toHaveBeenCalledTimes(2);
+      expect(threadLog().scrollTop).toBe(scroll ? 32 : 416);
+    }
+  );
+
+  it("opens the dock at the question when the answer arrived while it was closed", async () => {
+    const chat = await followedThread("docked", "running");
+    await chat.leave();
+    act(() => {
+      openChat("docked");
+    });
+    act(() => {
+      closeChat();
+    });
+    await chat.answer();
+    expect(chat.markRead).toHaveBeenLastCalledWith("docked", 3);
+    act(() => {
+      openChat("docked");
+    });
+    await settled();
+    expect(threadLog().scrollTop).toBe(384);
+    expect(chat.markRead).toHaveBeenLastCalledWith("docked", 4);
+    const log = threadLog();
+    act(() => {
+      closeChat();
+    });
+    expect({
+      sameLog: threadLog() === log,
+      closedTop: log.scrollTop,
+    }).toStrictEqual({ sameLog: true, closedTop: 384 });
+    await chat.turn(5, 6);
+    act(() => {
+      openChat("docked");
+    });
+    await settled();
+    expect({
+      reopenedTop: threadLog().scrollTop,
+      lastMarkRead: chat.markRead.mock.calls.at(-1),
+    }).toStrictEqual({ reopenedTop: 784, lastMarkRead: ["docked", 6] });
+  });
+
+  it("waits for the last frame of the opening snapshot before placing and reading the answer", async () => {
+    const chat = await followedThread("backlog", "backlog");
+    expect(chat.markRead).not.toHaveBeenCalled();
+    await chat.answer();
+    expect(threadLog().scrollTop).toBe(384);
+    expect(chat.markRead.mock.calls).toStrictEqual([["backlog", 4]]);
+  });
+
+  it("leaves the reader in place when an answer finishes in the open chat", async () => {
+    const chat = await followedThread("reading", "running");
+    threadLog().scrollTop = 32;
+    await chat.answer();
+    expect(threadLog().scrollTop).toBe(32);
+    expect(chat.markRead).toHaveBeenLastCalledWith("reading", 4);
+  });
+
+  it("still opens at the unread answer when core failed to mark it read", async () => {
+    const chat = await followedThread("offline", "running");
+    chat.markRead.mockRejectedValueOnce(new Error("Offline"));
+    await chat.answer();
+    await chat.leave();
+    await chat.back();
+    expect(threadLog().scrollTop).toBe(384);
+    expect(chat.markRead.mock.calls).toStrictEqual([
+      ["offline", 3],
+      ["offline", 4],
+      ["offline", 4],
+    ]);
+  });
+
   it("shows a chat it showed before at once on coming back, never its skeleton, then as core has it now, and forgets it once the person signs out", async () => {
     // Chat A's first watch sends two messages at once; the second waits
     // until the test lets it go, then sends four; any after, nothing.
     let opens = 0;
     const later = Promise.withResolvers<boolean>();
-    const { router } = await opened(
+    const { router, markRead } = await opened(
       "chat-a",
       undefined,
       async (chatId, _after, onUpdate) => {
@@ -1098,12 +1425,20 @@ describe("a chat's own page", () => {
     await go("chat-b");
     await go("chat-a");
     const back = shows();
+    // The cached chat was read. The fresh window brings a turn taller than
+    // the log. Give happy-dom the geometry the browser would measure.
+    tallThread();
     await act(async () => {
       later.resolve(true);
       await later.promise;
     });
     await settled();
     const now = shows();
+    expect(document.querySelector('[role="log"]')?.scrollTop).toBe(384);
+    expect(markRead.mock.calls).toStrictEqual([
+      ["chat-a", 2],
+      ["chat-a", 4],
+    ]);
     await go("chat-b");
     act(() => {
       forgetActiveChats();

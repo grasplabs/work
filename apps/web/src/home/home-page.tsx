@@ -20,13 +20,16 @@ import { notLoadedText } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { useTabShown } from "../use-tab-shown.ts";
+import { CollapsibleSection } from "./collapsible-section.tsx";
 import { FirstAccount } from "./first-account.tsx";
+import type { CardOutcome, MailAction } from "./home-card.tsx";
 import { HomeCard } from "./home-card.tsx";
 import { HomeConnectMore } from "./home-connect-more.tsx";
 import { useDeparted } from "./home-departed.ts";
 import type { DepartStage } from "./home-departed.ts";
 import { HomeDoneShutter } from "./home-done-shutter.tsx";
 import type { ShutterMode } from "./home-done-shutter.tsx";
+import { DraftBundle } from "./home-draft-bundle.tsx";
 import { HomeGreeting } from "./home-greeting.tsx";
 import { openWaitingItems } from "./home-items.ts";
 import type { HomeItem } from "./home-items.ts";
@@ -44,7 +47,7 @@ import { TuneButton } from "./home-tune.tsx";
 // the left the greeting, which says how many things wait, the list of
 // them, and under it Show all and what waits for later; on the right a
 // card each, in the same order, to act on in place, but for the mail,
-// which is one card that shows one mail at a time (home-mail-stack.ts). A
+// which pages through questions and a bundle of ready drafts. A
 // card the person settles, puts off or marks done stays where it was for a
 // while, saying what became of it, while Home reads again
 // (home-departed.ts), a mail under the next one, which takes its place at
@@ -129,6 +132,24 @@ const stageOf = (
 ): DepartStage | undefined =>
   stage === "striking" && isMail(item) ? "done" : stage;
 
+// A keyboard action only hands off focus it still owns. In particular,
+// a late response must leave a different editor or the chat box alone.
+const ownsFocus = (from: HTMLElement) =>
+  document.activeElement === document.body ||
+  from.contains(document.activeElement);
+
+const draftTrigger = (stream: HTMLElement | null) => {
+  const triggers = [
+    ...(stream?.querySelectorAll<HTMLButtonElement>(
+      "[data-home-draft] button[aria-expanded]"
+    ) ?? []),
+  ].filter((node) => node.closest("[inert]") === null);
+  return (
+    triggers.find((node) => node.getAttribute("aria-expanded") === "true") ??
+    triggers[0]
+  );
+};
+
 export const HomePage = ({
   read: loaded,
   suites,
@@ -155,7 +176,7 @@ export const HomePage = ({
   };
   const {
     cards,
-    rows,
+    rows: allRows,
     outcomes,
     stages,
     later,
@@ -171,8 +192,47 @@ export const HomePage = ({
     chosen,
     canPrepare: read.feed.brief?.canMake === true,
   });
+  const rows = mail.rowsOf(allRows);
+  const { bundle } = mail;
+  const regroupFocus = useRef<string | undefined>(undefined);
+  const advanceFocus = useRef<{ from: HTMLElement; id: string } | null>(null);
   const mailLabel = useRef<HTMLSpanElement>(null);
-  const { selected, flash, pick } = useLookedAt(stream, chosen);
+  const { selected, flash, pick } = useLookedAt(stream, mail.litFor(chosen));
+  useLayoutEffect(() => {
+    const pending = advanceFocus.current;
+    const single = regroupFocus.current;
+    advanceFocus.current = null;
+    regroupFocus.current = undefined;
+    if (pending === null) {
+      if (
+        single !== undefined &&
+        single === bundle?.expanded &&
+        document.activeElement === document.body
+      ) {
+        draftTrigger(stream.current)?.focus();
+      }
+      return;
+    }
+    if (!ownsFocus(pending.from)) {
+      return;
+    }
+    const cardsNow = [
+      ...(stream.current?.querySelectorAll<HTMLElement>("[data-home-item]") ??
+        []),
+    ];
+    const start = cardsNow.findIndex(
+      (card) => card.dataset.homeItem === pending.id
+    );
+    const open = (card: HTMLElement) => card.dataset.homeCardStage === "open";
+    const following =
+      cardsNow.slice(start + 1).find(open) ?? cardsNow.find(open);
+    (
+      draftTrigger(stream.current) ??
+      mailLabel.current ??
+      following?.querySelector<HTMLElement>('[tabindex="-1"]') ??
+      leftCol.current
+    )?.focus();
+  });
   const pickRow = (id: string) => {
     // A mail's card has to be on the page before it comes into view.
     flushSync(() => {
@@ -180,11 +240,26 @@ export const HomePage = ({
     });
     pick(id);
   };
-  const left: typeof onOutcome = async (item, outcome, words) => {
+  const left = async (
+    item: HomeItem,
+    outcome: CardOutcome | undefined,
+    words: string,
+    action?: MailAction
+  ) => {
     const back = outcome === undefined && outcomes.has(item.id);
-    await onOutcome(item, outcome, words);
+    const from = action?.focusFrom;
+    if (outcome !== undefined && from && ownsFocus(from)) {
+      advanceFocus.current = { from, id: item.id };
+    }
+    await onOutcome(item, outcome, words, action?.bundled);
     if (back && isMail(item)) {
-      mail.show(item.id);
+      if (from) {
+        if (!ownsFocus(from)) {
+          return;
+        }
+        advanceFocus.current = { from, id: item.id };
+      }
+      mail.toggle(item.id, true);
     }
   };
   const look = useLookAgain(read.feed.brief?.making === true);
@@ -305,7 +380,8 @@ export const HomePage = ({
               {cards.length > 0 && (
                 <ul aria-label={t`Cards`} {...stylex.props(homeStyles.stream)}>
                   {mail.onPage.flatMap((item) => [
-                    item === mail.shown ? (
+                    item === mail.shown &&
+                    (bundle === undefined || mail.total > 1) ? (
                       <MailBar
                         key="mail"
                         label={mailLabel}
@@ -316,20 +392,54 @@ export const HomePage = ({
                         total={mail.total}
                       />
                     ) : null,
-                    <HomeCard
-                      directory={read.directory}
-                      flash={item.id === flash}
-                      focusNext={isMail(item) ? mailLabel : undefined}
-                      item={item}
-                      key={item.id}
-                      muteFull={muteFull}
-                      onHold={onHold}
-                      onOutcome={left}
-                      outcome={outcomes.get(item.id)}
-                      pile={item === mail.shown ? mail.total - 1 : 0}
-                      reply={isMail(item) ? mail.replyOf(item) : undefined}
-                      stage={stageOf(item, stages.get(item.id))}
-                    />,
+                    item === mail.shown && bundle !== undefined ? (
+                      <DraftBundle
+                        key="drafts"
+                        first={item}
+                        flash={item.id === flash}
+                        title={bundle.title}
+                      >
+                        {bundle.drafts.map((draft) => (
+                          <CollapsibleSection
+                            key={draft.id}
+                            open={!outcomes.has(draft.id)}
+                          >
+                            <HomeCard
+                              directory={read.directory}
+                              disclosure={{
+                                open: bundle.expanded === draft.id,
+                                onChange: (open) => {
+                                  mail.toggle(draft.id, open);
+                                },
+                              }}
+                              flash={false}
+                              item={draft}
+                              muteFull={muteFull}
+                              onOutcome={left}
+                              outcome={undefined}
+                              reply={mail.replyOf(draft)}
+                            />
+                          </CollapsibleSection>
+                        ))}
+                      </DraftBundle>
+                    ) : (
+                      <HomeCard
+                        directory={read.directory}
+                        flash={item.id === flash}
+                        regroupFocus={
+                          item === mail.shown ? regroupFocus : undefined
+                        }
+                        item={item}
+                        key={item.id}
+                        muteFull={muteFull}
+                        onHold={onHold}
+                        onOutcome={left}
+                        outcome={outcomes.get(item.id)}
+                        pile={item === mail.shown ? mail.total - 1 : 0}
+                        reply={isMail(item) ? mail.replyOf(item) : undefined}
+                        stage={stageOf(item, stages.get(item.id))}
+                      />
+                    ),
                   ])}
                 </ul>
               )}

@@ -6,6 +6,7 @@ import { test } from "./csp.ts";
 import {
   closeAsked,
   modelScripts,
+  monthEndCloseFirst,
   monthEndCloseLast,
   reviewAsked,
   reviewDeclined,
@@ -26,7 +27,7 @@ import { e2eModel } from "./stack.ts";
 // code holds for their OK, one at a time; and what only a browser shows: an
 // answer's blocks drawn under the page's own policy, a long chat read back
 // with nothing moving, an unread chat taller than the window opening at
-// its New line, the log following an answer as it comes, and the chat
+// its end, the log following an answer as it comes, and the chat
 // beside every other page. The stack's provider answers only a
 // scripted chat (e2e/model-scripts.ts) and refuses the key of any other,
 // so that answer is the gateway's failure; streaming, queueing, titles,
@@ -378,7 +379,7 @@ test("a person reads an answer in blocks: a table, a formula, code and a diagram
   ).toBeVisible();
 });
 
-test("a person comes back to a chat that answered while they were away, sees its dot, opens it and lands at the New line", async ({
+test("a person comes back to a chat that answered while they were away, sees its dot, opens it and lands at the start of the unread turn", async ({
   pageOf,
 }) => {
   const { user } = peopleIn("chat");
@@ -409,15 +410,14 @@ test("a person comes back to a chat that answered while they were away, sees its
   await expect(unread).toHaveCSS("font-weight", "600");
   await unread.click();
 
-  // The chat opens at the New line, near the top, with room over it: the
-  // answer is longer than the window, so its end is below, to scroll to.
   const messages = page.getByRole("log", { name: "Messages" });
-  const line = messages.getByRole("separator", { name: "New" });
-  await expect(line).toBeInViewport();
-  await expect(messages.getByText(monthEndCloseLast)).not.toBeInViewport();
   await expect(
     page.getByRole("button", { name: "Jump to latest" })
   ).toBeVisible();
+  await expect(
+    messages.getByText(modelScripts.answersAtLength.opener)
+  ).toBeInViewport();
+  await expect(messages.getByText(monthEndCloseFirst)).toBeInViewport();
 
   // Read now, on core: back on Chat's start, the row has no dot, and its
   // title is in the sections' weight again.
@@ -480,9 +480,6 @@ const readsBack = async (
           const rows = [
             ...log.querySelectorAll<HTMLElement>("[data-message-id]"),
           ];
-          // A message's row (a question or an answer), what the reader
-          // reads: never a day line, which a page of its day that comes in
-          // under it leaves where it is.
           const row =
             asked.id === null
               ? rows.find(
@@ -561,7 +558,6 @@ const readsBack = async (
     const read = () => {
       const { top } = log.getBoundingClientRect();
       const rows = [...log.querySelectorAll<HTMLElement>("[data-message-id]")];
-      // The first message's row in view, never a day line's (above).
       const row = rows.find(
         (each) =>
           each.querySelector("article") !== null &&
@@ -696,9 +692,7 @@ test("a person reads a long chat that started the day before yesterday back to i
   pageOf,
 }) => {
   test.setTimeout(150_000);
-  // From 22:30 the day before yesterday, over midnight: a page that comes
-  // in brings the earlier day's line with it, above the day line that was
-  // first, and the rest of each day's page comes in under its day line.
+  // From 22:30 the day before yesterday, across midnight.
   await readsBackFrom(pageOf, -90);
 });
 
@@ -716,8 +710,7 @@ test("a person opens a chat begun on an earlier day whose new answer fits the wi
       .toMatchObject({ running: false });
   };
   try {
-    // Begun at noon the day before, where the reader is: a day line over
-    // its first message, and Today over what was asked since.
+    // Begun at noon the day before, where the reader is.
     const start = await page.evaluate(() => {
       const now = new Date();
       return new Date(
@@ -751,13 +744,12 @@ test("a person opens a chat begun on an earlier day whose new answer fits the wi
     core[Symbol.dispose]();
   }
 
-  // What is new fits the window: the chat opens at its end, under the New
-  // line, with nothing below to jump to.
+  // The chat opens at its end, with nothing below to jump to.
   await page.goto(`/chats/${chatId}`);
   const messages = page.getByRole("log", { name: "Messages" });
   const jump = page.getByRole("button", { name: "Jump to latest" });
-  await expect(messages.getByRole("separator", { name: "New" })).toBeVisible();
-  await expect(messages.getByText("Today", { exact: true })).toBeVisible();
+  await expect(messages.getByText(opener, { exact: true })).toBeVisible();
+  await expect(messages.locator("time").first()).toHaveText("yesterday");
   const toEnd = async () =>
     await messages.evaluate(
       (log) => log.scrollHeight - log.clientHeight - log.scrollTop

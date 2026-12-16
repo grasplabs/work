@@ -189,7 +189,11 @@ const homeItemOf = (
     body: bodyKinds[subject.kind],
     ...itemText(subject, directory),
     at: subject.at ?? feed.readAt,
-    urgent: subject.urgent,
+    urgent:
+      subject.urgent ||
+      (subject.kind === "brief" &&
+        subject.entry.kind === "reply" &&
+        subject.entry.priority === 1),
     source: inFeed ? subject.source : undefined,
     snoozable: inFeed,
     dismissible: inFeed && dismissibleWaitingKinds.has(subject.kind),

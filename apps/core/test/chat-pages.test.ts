@@ -20,8 +20,8 @@ import { startedChat } from "./started-chats.ts";
 // its newest turns and loads earlier ones on request. The ways it can
 // fail come first: a page skips or repeats a message, starts in the
 // middle of an answer, or misses one stored while it was read; a watch
-// taken up again sends the whole chat again; the New line lies in a page
-// the person never got; someone reads a chat that isn't theirs.
+// taken up again sends the whole chat again; someone reads a chat that
+// isn't theirs.
 
 const idp = mockIdp();
 
@@ -382,7 +382,7 @@ describe("a long chat read newest page first", () => {
     }).toStrictEqual({ older: undefined, said: turnsSaid(61, 61) });
   });
 
-  it("opens with everything its person hadn't seen when that goes back further than a page, from the question of the first", async () => {
+  it("opens on the newest page with the person's read position even when they missed several pages", async () => {
     const ann = await person();
     const chat = await startedChat(ann, "Away");
     await kept(ann, chat.id, 10);
@@ -395,19 +395,13 @@ describe("a long chat read newest page first", () => {
     await kept(ann, chat.id, 60, { from: 11 });
     const back = await follow(ann.api.chats, chat.id);
 
-    expect({
-      first: said(seen).length,
-      seenUpTo: back.updates[0]?.seenUpTo,
-      lastSeen: seen.at(-1)?.id,
-      older: back.updates[0]?.older,
-      said: said(back.messages()),
-    }).toStrictEqual({
-      first: 20,
+    expect(back.updates[0]).toMatchObject({
       seenUpTo: seen.at(-1)?.id,
-      lastSeen: seen.at(-1)?.id,
       older: true,
-      said: turnsSaid(11, 70),
     });
+    expect(said(back.messages())).toStrictEqual(
+      turnsSaid(71 - chatHistoryPage / 2, 70)
+    );
   });
 
   it("is read by its person alone, and only before a message that is one", async () => {
@@ -490,13 +484,13 @@ describe("a long chat read newest page first", () => {
     const ids = all.map(({ id }) => id);
 
     expect({
-      window: { older: first?.older, unreadBefore: first?.unreadBefore },
+      older: first?.older,
       newest: opened.length > 0 && opened.length < 6,
       answers: answersIn(all),
       once: new Set(ids).size === ids.length,
       inOrder: ids.every((id, at) => at === 0 || id > (ids[at - 1] ?? 0)),
     }).toStrictEqual({
-      window: { older: true, unreadBefore: true },
+      older: true,
       newest: true,
       answers: [1, 2, 3, 4, 5, 6].map((n) => `Answer ${n}`),
       once: true,
@@ -515,8 +509,6 @@ describe("a long chat read newest page first", () => {
       someone.userId,
       largeTurns(24).map((message) => ({ message }))
     );
-    // Read to its end, so it opens on its newest page.
-    await someone.api.chats.markRead(chat.id);
     const followed = await follow(someone.api.chats, chat.id);
 
     const read = await readBack(

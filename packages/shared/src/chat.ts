@@ -1429,11 +1429,12 @@ export const waitingOf = <K extends ChatWaitingKind>(
  * named, what the agent is writing then, and the chat's provenance. When
  * those don't fit one update (a long absence), and for a watch from the
  * start (`after` null), it is a window instead (`older` set): the newest
- * page of the chat (`chatHistoryPage`), or everything the person hasn't
- * seen if that goes further back and fits, in place of every message the
- * page had; `history` reads what is before it a page at a time.
+ * page of the chat (`chatHistoryPage`) in place of every message the page
+ * had. `history` reads what is before it a page at a time.
  */
 export interface ChatUpdate {
+  /** More of this snapshot follows. Wait for it before opening or marking the chat read. */
+  more?: boolean;
   /**
    * The messages after the last the page has, oldest first; in a window
    * (`older` set), the window's, in place of every message it had.
@@ -1471,19 +1472,11 @@ export interface ChatUpdate {
    */
   queued?: ChatQueued[];
   /**
-   * In a watch's first update from the start only: the last message the
-   * person had seen as they began to follow the chat, as `markRead` answers it (0 for
-   * none, null for a chat made before chats kept it), so the page draws
-   * its New line at once, without asking.
+   * The last message seen before opening the chat, sent with the first
+   * window so the page can open at the latest unread turn. Zero means
+   * nothing seen yet, null counts as read.
    */
   seenUpTo?: number | null;
-  /**
-   * In a watch's first update from the start only, when so: the person
-   * hadn't read messages before its window either (more were unread than
-   * one update carries), so everything it shows is new; the page reads
-   * what is before it as ever (`history`).
-   */
-  unreadBefore?: true;
   /** The chat's provenance: in the first update, and whenever it changes. */
   provenance?: ChatProvenance;
   /**
@@ -1792,11 +1785,10 @@ export interface ChatsApi {
    * what came since, the page hasn't shown yet (it is following the chat
    * again after a dropped connection). While it is open in front of them:
    * no answer it showed is `unread` then. Answers the last message they
-   * had seen before, which the page draws its New line after: 0 when they
-   * had seen none, null for a chat made before chats kept it, which counts
-   * as read. It only moves forward, so a device that shows less never
-   * takes it back. Not audited: it changes nothing but where the person
-   * has read to.
+   * had seen before: 0 when they had seen none, null for a chat made
+   * before chats kept it, which counts as read. It only moves forward, so
+   * a device that shows less never takes it back. Not audited: it changes
+   * nothing but where the person has read to.
    */
   markRead: (chatId: string, upTo?: number) => Promise<number | null>;
   /**

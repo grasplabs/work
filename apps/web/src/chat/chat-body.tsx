@@ -52,7 +52,7 @@ import { ChatSources } from "./sources.tsx";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
 import { useSubjectBar } from "./subject-bar.tsx";
 import type { ChatThread as ChatThreadType } from "./thread.tsx";
-import { useNewLine } from "./unread.ts";
+import { useMarkRead } from "./unread.ts";
 import { useWaitingForYou } from "./waiting-for-you.tsx";
 
 // One chat's conversation and the box to ask in under it, as the chat
@@ -345,10 +345,6 @@ const useForYou = ({
   });
 };
 
-/** Whether nothing in the open chat is unread, as the person's list has it. */
-const allReadIn = ({ summary }: GlobalChat): boolean =>
-  summary?.unread !== true;
-
 /**
  * Puts words picked in an answer over the question in the box, in the
  * place of any there before, the person's own words kept, and takes them
@@ -394,7 +390,7 @@ const useThreadPlan = ({
 /**
  * The conversation, or what to ask before there is one; `focusBox` takes
  * the person to the box. One chat a mount: its caller keys it by chat, so
- * each chat opens afresh, with its own New line.
+ * each chat opens afresh.
  */
 export const ChatConversation = ({
   chat,
@@ -429,8 +425,7 @@ export const ChatConversation = ({
     composer,
     sourceNames,
   } = chat;
-  // Read as it opens here; the New line over what the person hadn't seen.
-  const newLine = useNewLine(chatId, view, seen);
+  const opening = useMarkRead(chatId, view, seen);
   // Its earlier messages, read as the person scrolls back to them.
   const older = useOlder(chatId);
   // The question on its way here, drawn at once.
@@ -479,19 +474,10 @@ export const ChatConversation = ({
       <ChatThread
         chatId={chatId}
         compact={compact}
-        // As soon as the chat's view is there: kept from before, its line
-        // comes as core says where they read to; else the watch's first
-        // update says it at once (unread.ts). Or a question sent from here
-        // is on its way: drawn at once.
-        loaded={
-          newLine.decided ||
-          view.loaded ||
-          failure !== undefined ||
-          pending !== undefined
-        }
+        loaded={view.loaded || failure !== undefined || pending !== undefined}
         messages={view.messages}
-        newLineBefore={newLine.before}
-        allRead={allReadIn(chat)}
+        openedUnread={opening.unread}
+        unreadOpen={opening.unreadOpen}
         older={older}
         pending={pending}
         // Ask again goes as its answer is drawn anew: the person is taken

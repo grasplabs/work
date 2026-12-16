@@ -16,12 +16,11 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { deadline, unlessAborted } from "../core.ts";
 import { useFollowedChat } from "./chat-watch.ts";
-import { useNewLine } from "./unread.ts";
+import { useMarkRead } from "./unread.ts";
 
 // A chat open in a tab the person leaves (a phone locked, a laptop shut):
 // the connection drops, an answer ends meanwhile, and they come back. The
-// answer is read only once the tab has it again, with the New line over
-// it; nothing is marked read past what the tab shows.
+// answer is read only once the tab has it again. Nothing is marked read past what the tab shows.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -77,16 +76,9 @@ const delivered = async (): Promise<void> => {
   }
 };
 
-/** Every line the chat drew. */
-const lines: ReturnType<typeof useNewLine>[] = [];
-
-const drew = (line: ReturnType<typeof useNewLine>): void => {
-  lines.push(line);
-};
-
 const Page = () => {
   const { view } = useFollowedChat("chat-1");
-  drew(useNewLine("chat-1", view, true));
+  useMarkRead("chat-1", view, true);
   return null;
 };
 
@@ -99,7 +91,7 @@ describe("a chat in a tab the person left", () => {
     showTab(true);
   });
 
-  it("draws the New line over an answer that ended while the tab was hidden and its connection dropped, reading it only once the tab has it", async () => {
+  it("reads an answer that ended while disconnected only once the tab has it", async () => {
     showTab(true);
     // Core: its messages, and where the person has read to.
     let stored = [message(1), message(2)];
@@ -163,7 +155,7 @@ describe("a chat in a tab the person left", () => {
       await router.load();
     });
     await vi.waitFor(() => {
-      expect(lines.at(-1)).toStrictEqual({ decided: true, before: 2 });
+      expect(reads.at(-1)).toBe(2);
     });
 
     // The tab hides; its connection drops; an answer ends meanwhile.
@@ -195,7 +187,7 @@ describe("a chat in a tab the person left", () => {
       await delivered();
     });
     await vi.waitFor(() => {
-      expect(lines.at(-1)).toStrictEqual({ decided: true, before: 4 });
+      expect(reads.at(-1)).toBe(4);
     });
 
     expect({ beforeAnswered, reads }).toStrictEqual({

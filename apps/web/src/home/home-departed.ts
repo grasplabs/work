@@ -34,6 +34,7 @@ export type DepartStage = "striking" | "done" | "leaving";
 
 /** A card that left what waits this visit, kept in place until it fades out. */
 interface Departed {
+  bundled: boolean;
   item: HomeItem;
   outcome: CardOutcome;
   /** The read it left in: a later read that lists it open again wins. */
@@ -185,11 +186,18 @@ export const useDeparted = (
   ].toSorted(homeOrder);
   const outcomes = new Map(kept.map((left) => [left.item.id, outcomeOf(left)]));
   const stages = new Map(kept.map((left) => [left.item.id, left.stage]));
-  const rows: HomeRow[] = cards.map((item) => ({
-    item,
-    outcome: outcomes.get(item.id),
-    stage: stages.get(item.id),
-  }));
+  // Only a bundle's own departures omit a struck row. Undo and expiry
+  // remove this fact with the receipt it belongs to.
+  const bundledIds = new Set(
+    kept.filter((each) => each.bundled).map((each) => each.item.id)
+  );
+  const rows: HomeRow[] = cards
+    .filter((item) => !bundledIds.has(item.id))
+    .map((item) => ({
+      item,
+      outcome: outcomes.get(item.id),
+      stage: stages.get(item.id),
+    }));
   const readAgain = async () => {
     // `sync` waits for the read: the sidebar's frame read follows it.
     await router.invalidate({ sync: true });
@@ -198,7 +206,8 @@ export const useDeparted = (
   const onOutcome = async (
     item: HomeItem,
     outcome: CardOutcome | undefined,
-    words: string
+    words: string,
+    bundled = false
   ): Promise<void> => {
     const { readAt } = read.feed;
     const now = clock();
@@ -209,6 +218,7 @@ export const useDeparted = (
         : [
             {
               item,
+              bundled,
               outcome,
               readAt,
               stage: still ? ("done" as const) : ("striking" as const),

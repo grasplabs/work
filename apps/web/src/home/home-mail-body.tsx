@@ -10,6 +10,7 @@ import {
 } from "@grasp-os/shared/home-skills";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
+import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
@@ -28,6 +29,7 @@ import { HomeAnswers } from "./home-answers.tsx";
 import type { Answer } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
+import { DraftFields } from "./home-draft-bundle.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { MailDetails } from "./home-mail-details.tsx";
 import { answersOf, isMail, pickedOf } from "./home-mail-stack.ts";
@@ -73,6 +75,7 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
     color: colors.foreground,
   },
+  letter: { paddingInline: 0 },
   gap: {
     backgroundColor: colors.warningSubtle,
     color: colors.foreground,
@@ -82,6 +85,7 @@ const styles = stylex.create({
     width: `calc(100% - 2 * ${space["3"]})`,
     margin: space["3"],
   },
+  bundledEdit: { width: "100%", marginBlock: space["3"] },
   followUp: {
     display: "flex",
     flexWrap: "wrap",
@@ -133,7 +137,7 @@ export const useMailQuestion = (
 };
 
 /** `text` with each gap left to fill marked. */
-const Marked = ({ text }: { text: string }) => {
+const Marked = ({ text, bundled }: { text: string; bundled: boolean }) => {
   const parts: { key: number; words: string; gap: boolean }[] = [];
   let from = 0;
   for (const { 0: words, index } of text.matchAll(
@@ -146,7 +150,7 @@ const Marked = ({ text }: { text: string }) => {
     from = index + words.length;
   }
   return (
-    <p {...stylex.props(styles.text)}>
+    <p {...stylex.props(styles.text, bundled && styles.letter)}>
       {parts.map(({ key, words, gap }) =>
         gap ? (
           <mark key={`gap-${key}`} {...stylex.props(styles.gap)}>
@@ -321,14 +325,45 @@ const AnswerPart = ({
   act,
   prepared,
   reply: { work, onWork },
+  bundled,
 }: {
   act: CardAct;
   prepared: HomePrepared;
+  bundled: boolean;
   reply: MailReply;
 }) => {
   const { t } = useLingui();
   const choices = answersOf(prepared);
   const { choice, text } = pickedOf(prepared, work);
+  const letter = work.editing ? (
+    <Textarea
+      aria-label={t`Your reply`}
+      disabled={act.busy}
+      maxLength={homeBriefLimits.maxReplyLength}
+      onValueChange={(words) => {
+        onWork({
+          choice,
+          texts: { ...work.texts, [choice]: words },
+          revision: prepared.revision,
+        });
+      }}
+      rows={6}
+      style={bundled ? styles.bundledEdit : styles.edit}
+      value={text}
+    />
+  ) : (
+    <Marked bundled={bundled} text={text} />
+  );
+  const preview = bundled ? (
+    <div {...stylex.props(cardStyles.under)}>{letter}</div>
+  ) : (
+    <Card padding="none" size="sm" variant="outline">
+      {prepared.recipients === null ? null : (
+        <Recipients recipients={prepared.recipients} />
+      )}
+      {letter}
+    </Card>
+  );
   // Words written on another draft stay, said to be so: a newer message came since.
   return (
     <>
@@ -348,7 +383,7 @@ const AnswerPart = ({
               disabled={act.busy}
               key={label ?? String(no)}
               onPressedChange={() => {
-                onWork({ ...work, choice: index });
+                onWork({ choice: index });
               }}
               pressed={index === choice}
               size="sm"
@@ -359,33 +394,7 @@ const AnswerPart = ({
           ))}
         </fieldset>
       )}
-      {choices.length === 0 || (text === "" && !work.editing) ? null : (
-        <Card padding="none" size="sm" variant="outline">
-          {prepared.recipients === null ? null : (
-            <Recipients recipients={prepared.recipients} />
-          )}
-          {work.editing ? (
-            <Textarea
-              aria-label={t`Your reply`}
-              disabled={act.busy}
-              maxLength={homeBriefLimits.maxReplyLength}
-              onValueChange={(words) => {
-                onWork({
-                  ...work,
-                  choice,
-                  texts: { ...work.texts, [choice]: words },
-                  revision: prepared.revision,
-                });
-              }}
-              rows={6}
-              style={styles.edit}
-              value={text}
-            />
-          ) : (
-            <Marked text={text} />
-          )}
-        </Card>
-      )}
+      {choices.length === 0 || (text === "" && !work.editing) ? null : preview}
       {choices.length > 0 &&
       Object.keys(work.texts).length > 0 &&
       work.revision !== prepared.revision ? (
@@ -398,93 +407,25 @@ const AnswerPart = ({
   );
 };
 
-/** The body of a mail that needs the person. */
-export const HomeMailBody = ({
+const MailTools = ({
   act,
-  item,
-  reply,
+  prepared,
   muteFull,
   onMute,
+  copy,
 }: {
   act: CardAct;
-  item: MailItem;
-  /** What was prepared for it, and what the person did to it. */
-  reply: MailReply;
-  /** True when the person already keeps 20 "Don't show me" topics. */
+  prepared: HomePrepared | null;
   muteFull: boolean;
-  /** Asks core to add a rule for this entry to "Don't show me" and set the card aside. */
   onMute: () => void;
+  copy: string;
 }) => {
   const { t } = useLingui();
-  const heldId = useId();
-  const { title, subject } = item;
-  const { entry } = subject;
-  const { prepared, work, onWork } = reply;
-  const { choice, text, declines } = pickedOf(prepared, work);
-  const held = useHeld({ item, prepared, text, refused: act.refused });
   const muteLabel = t`Don't show similar`;
   const muteWhy = muteFull
     ? t`Your Don't show me list is full. Remove one in Home preferences.`
     : muteLabel;
 
-  const send = async (anyway: boolean) => {
-    if (prepared === null) {
-      return;
-    }
-    const { revision } = prepared;
-    const refused = await act.settle(
-      async (session) =>
-        await session.home.sendReply({
-          itemId: item.id,
-          revision,
-          body: text,
-          declines,
-          anyway,
-        }),
-      t`Sent your reply: ${title}`,
-      "sent"
-    );
-    if (refused === "home.thread_moved") {
-      reply.onStale(revision);
-    }
-  };
-  const answers: Answer[] =
-    prepared === null || !hasDraft(prepared)
-      ? []
-      : [
-          {
-            label: t({ message: "Send", context: "sends a mail reply" }),
-            primary: true,
-            filled: true,
-            disabled: held !== undefined || act.refused === "home.send_unknown",
-            ...(held === undefined ? {} : { describedBy: heldId }),
-            onPress: () => {
-              void send(false);
-            },
-          },
-          ...(act.refused === "home.slot_taken" ||
-          act.refused === "home.calendar_unread" ||
-          act.refused === "home.times_changed"
-            ? [
-                {
-                  label: t`Send anyway`,
-                  disabled: held !== undefined,
-                  onPress: () => {
-                    void send(true);
-                  },
-                },
-              ]
-            : []),
-          {
-            label: work.editing ? t`Preview` : t`Edit`,
-            onPress: () => {
-              onWork({ ...work, choice, editing: !work.editing });
-            },
-          },
-        ];
-  const related = formatList(
-    entry.related.flatMap(({ from, subject: about }) => about ?? from ?? [])
-  );
   const mute = (
     <Why why={muteWhy}>
       <Button
@@ -513,20 +454,139 @@ export const HomeMailBody = ({
       </>
     );
   return (
+    <>
+      {tools}
+      {copy === "" ? null : <CopyButton value={copy} />}
+    </>
+  );
+};
+
+/** The body of a mail that needs the person. */
+export const HomeMailBody = ({
+  bundled = false,
+  act,
+  item,
+  reply,
+  muteFull,
+  onMute,
+}: {
+  act: CardAct;
+  item: MailItem;
+  bundled?: boolean;
+  /** What was prepared for it, and what the person did to it. */
+  reply: MailReply;
+  /** True when the person already keeps 20 "Don't show me" topics. */
+  muteFull: boolean;
+  /** Asks core to add a rule for this entry to "Don't show me" and set the card aside. */
+  onMute: () => void;
+}) => {
+  const { t } = useLingui();
+  const heldId = useId();
+  const { title, subject } = item;
+  const { entry } = subject;
+  const { prepared, work, onWork } = reply;
+  const { choice, text, declines } = pickedOf(prepared, work);
+  const uncertain = prepared !== null && work.uncertain === prepared.revision;
+  const held = useHeld({ item, prepared, text, refused: act.refused });
+  const send = async (anyway: boolean) => {
+    if (prepared === null) {
+      return;
+    }
+    const { revision } = prepared;
+    const refused = await act.settle(
+      async (session) =>
+        await session.home.sendReply({
+          itemId: item.id,
+          revision,
+          body: text,
+          declines,
+          anyway,
+        }),
+      t`Sent your reply: ${title}`,
+      "sent"
+    );
+    if (refused === "home.send_unknown") {
+      onWork({ uncertain: revision });
+    }
+    if (refused === "home.thread_moved") {
+      reply.onStale(revision);
+    }
+  };
+  const answers: Answer[] =
+    prepared === null || !hasDraft(prepared)
+      ? []
+      : [
+          {
+            label: t({ message: "Send", context: "sends a mail reply" }),
+            primary: true,
+            filled: true,
+            disabled: held !== undefined || uncertain,
+            ...(held === undefined ? {} : { describedBy: heldId }),
+            onPress: () => {
+              void send(false);
+            },
+          },
+          ...(act.refused === "home.slot_taken" ||
+          act.refused === "home.calendar_unread" ||
+          act.refused === "home.times_changed"
+            ? [
+                {
+                  label: t`Send anyway`,
+                  disabled: held !== undefined,
+                  onPress: () => {
+                    void send(true);
+                  },
+                },
+              ]
+            : []),
+          {
+            label: work.editing ? t`Preview` : t`Edit`,
+            onPress: () => {
+              onWork({ choice, editing: !work.editing });
+            },
+          },
+        ];
+  const related = formatList(
+    entry.related.flatMap(({ from, subject: about }) => about ?? from ?? [])
+  );
+  return (
     <div {...stylex.props(cardStyles.parts)}>
-      <MailDetails entry={entry} fallbackTitle={title} />
+      {bundled ? (
+        <DraftFields item={item} reply={reply} />
+      ) : (
+        <MailDetails entry={entry} fallbackTitle={title} />
+      )}
       {related === "" ? null : (
         <Text color="muted" size="sm">{t`Also covers ${related}`}</Text>
       )}
       <ReplyPart act={act} prepared={prepared} reply={reply} />
       {prepared === null ? null : (
         <>
-          <AnswerPart act={act} prepared={prepared} reply={reply} />
+          <AnswerPart
+            bundled={bundled}
+            act={act}
+            prepared={prepared}
+            reply={reply}
+          />
           <FollowUps act={act} item={item} prepared={prepared} />
         </>
       )}
       <HomeAnswers
-        act={{ ...act, tools }}
+        act={{
+          ...act,
+          problem:
+            act.problem ??
+            (uncertain ? codeText("home.send_unknown", "") : undefined),
+          tools: (
+            <MailTools
+              act={act}
+              prepared={prepared}
+              muteFull={muteFull}
+              onMute={onMute}
+              copy={subject.sending === "on" ? "" : text}
+            />
+          ),
+        }}
         answers={answers}
         held={held === undefined ? undefined : { id: heldId, text: held }}
       />

@@ -1,3 +1,4 @@
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
@@ -19,6 +20,7 @@ import { CompletionCheckmark } from "./completion-checkmark.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardOutcome } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
+import { isMail } from "./home-mail-stack.ts";
 import { HomeSourceMark } from "./home-source-badge.tsx";
 
 // A card's head: its source's mark and its title, what to do. The mark
@@ -183,10 +185,7 @@ export const CardHead = ({
 }) => {
   const { t } = useLingui();
   const open = outcome === undefined;
-  const mailUrl =
-    open && item.subject.kind === "brief" && item.subject.entry.kind === "reply"
-      ? item.subject.entry.mailUrl
-      : null;
+  const mailUrl = open && isMail(item) ? item.subject.entry.mailUrl : null;
   const title = (
     <Text as="span" color={open ? "default" : "muted"} size="lg">
       <span {...stylex.props(open ? cardStyles.title : cardStyles.titleDone)}>
@@ -236,6 +235,9 @@ export const CardHead = ({
           )}
         </span>
       </span>
+      {open && item.urgent && isMail(item) ? (
+        <Badge size="sm" variant="warning">{t`Urgent`}</Badge>
+      ) : null}
       {/* Only what was put off, marked done or left out is undone: a verdict acted already. */}
       {outcome?.kind === "setAside" || outcome?.kind === "muted" ? (
         <span {...stylex.props(cardStyles.undo, arrival.fade)}>
