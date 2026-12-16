@@ -268,6 +268,7 @@ describe(checkServer, () => {
         `  Issuer: ${issuer}`,
         `  Authorization endpoint: ${issuer}/authorize`,
         `  Token endpoint: ${issuer}/token`,
+        "  Revocation endpoint: none named",
         `  Client: registers clients by itself at ${issuer}/register (its metadata offers it; not exercised)`,
         "  Scopes: read write",
         "  PKCE with S256: yes",

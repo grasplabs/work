@@ -8,6 +8,7 @@ import {
   clientFor,
   discoverSignIn,
   dnsResolver,
+  enteredClient,
   isPublicName,
 } from "../apps/connect/src/mcp-discovery.ts";
 import type { SignIn } from "../apps/connect/src/mcp-discovery.ts";
@@ -85,6 +86,7 @@ export interface SignInFacts {
   issuer: string | undefined;
   authorizationEndpoint: string | undefined;
   tokenEndpoint: string | undefined;
+  revocationEndpoint: string | undefined;
   /** Where clients register themselves (RFC 7591), if they may. */
   registrationEndpoint: string | undefined;
   clientIdMetadataDocuments: boolean;
@@ -276,6 +278,7 @@ const signInFactsOf = (
       textOf(issuer?.issuer) ?? textsOf(resource?.authorization_servers)[0],
     authorizationEndpoint: textOf(issuer?.authorization_endpoint),
     tokenEndpoint: textOf(issuer?.token_endpoint),
+    revocationEndpoint: textOf(issuer?.revocation_endpoint),
     registrationEndpoint: textOf(issuer?.registration_endpoint),
     clientIdMetadataDocuments:
       issuer?.client_id_metadata_document_supported === true,
@@ -392,7 +395,7 @@ const clientOf = async (
     secret: string;
   }): Promise<boolean> => {
     try {
-      await clientFor(unregistered, placeholderOrigin, entered);
+      await clientFor(unregistered, placeholderOrigin, enteredClient(entered));
       return true;
     } catch {
       return false;
@@ -703,6 +706,7 @@ const signInLines = (signIn: SignInFacts | undefined): string[] => {
     `Issuer: ${signIn.issuer ?? "none named"}`,
     `Authorization endpoint: ${signIn.authorizationEndpoint ?? "none found"}`,
     `Token endpoint: ${signIn.tokenEndpoint ?? "none found"}`,
+    `Revocation endpoint: ${signIn.revocationEndpoint ?? "none named"}`,
     `Client: ${registrationText(signIn)}`,
     `Scopes: ${signIn.scopes.length === 0 ? "none named" : signIn.scopes.join(" ")}`,
     `PKCE with S256: ${signIn.pkceS256 ? "yes" : "no"}`,
