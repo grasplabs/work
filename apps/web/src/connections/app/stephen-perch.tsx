@@ -5,7 +5,6 @@ import {
   duration,
   font,
   radius,
-  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
@@ -17,7 +16,6 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { wordsOf } from "../../voice/timing.ts";
 import { perform } from "./stephen-performance.ts";
 
-// An opaque fill lets the tail cover the hairline where it joins the bubble.
 const highlighted = `color-mix(in oklch, ${colors.pine} 9%, ${colors.muted})`;
 
 const styles = stylex.create({
@@ -51,34 +49,27 @@ const styles = stylex.create({
     minWidth: 0,
     paddingInline: space["3"],
     paddingBlock: space["1"],
-    backgroundColor: {
+    // The bubble and its overlapping tail share one color through the transition.
+    backgroundColor: "currentColor",
+    color: {
       default: colors.muted,
       [stylex.when.ancestor(":hover")]: highlighted,
       [stylex.when.ancestor(":focus-visible")]: highlighted,
     },
-    transitionProperty: "background-color, opacity",
+    transitionProperty: "color, opacity",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
     borderRadius: radius.xl,
-    border: `${size.hairline} solid ${colors.border}`,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
-    color: colors.bodyForeground,
-    // The two outer sides of the diamond continue the cloud's outline.
-    "::after": {
-      content: '""',
-      position: "absolute",
-      insetInlineEnd: "-5px",
-      insetBlockStart: "50%",
-      width: "8px",
-      height: "8px",
-      backgroundColor: "inherit",
-      borderBlockStart: `${size.hairline} solid ${colors.border}`,
-      borderInlineEnd: `${size.hairline} solid ${colors.border}`,
-      transform: "translateY(-50%) rotate(45deg)",
-    },
+  },
+  tail: {
+    position: "absolute",
+    insetInlineEnd: "-4px",
+    insetBlockEnd: 0,
   },
   line: {
+    color: colors.bodyForeground,
     display: "block",
     overflow: "hidden",
     whiteSpace: "nowrap",
@@ -155,6 +146,16 @@ const Perch = ({ command, onTry }: PerchProps) => {
             </span>
           ))}
         </span>
+        <svg
+          aria-hidden="true"
+          width="12"
+          height="14"
+          viewBox="0 0 12 14"
+          fill="currentColor"
+          {...stylex.props(styles.tail)}
+        >
+          <path d="M0 0H8C8 6.4 8.3 10.1 11.6 13.2C11.9 13.5 11.7 14 11.2 14C6.5 13.9 2.4 12.2 0 9Z" />
+        </svg>
       </span>
       <canvas
         aria-hidden="true"
