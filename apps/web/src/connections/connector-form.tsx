@@ -476,10 +476,18 @@ export const useConnectorForm = (
     }
   };
 
-  /** What the button does where the server wasn't asked yet. */
+  const named = start.name !== "";
+
+  /**
+   * What the button does where the server wasn't asked yet. It also adds one
+   * with nothing left to enter only where the form was `named` from the
+   * start, and so said from the start that Grasp hasn't reviewed it. Any
+   * other form shows that and what was found first, whatever was typed into
+   * it before, and adds on the next press.
+   */
   const checkOrAdd = async (): Promise<void> => {
     const ready = await check(typed);
-    if (ready !== undefined && typed.name.trim() !== "") {
+    if (named && ready !== undefined && typed.name.trim() !== "") {
       await addOrAsk(ready, "registers");
     }
   };
@@ -530,7 +538,7 @@ export const useConnectorForm = (
     /** Whether the button adds the server, rather than asks it first. */
     checked,
     /** Whether a name was given from the start, so its field always shows. */
-    named: start.name !== "",
+    named,
     signIn: typed.companyNetwork ? undefined : signIn,
     hosts,
     advanced,

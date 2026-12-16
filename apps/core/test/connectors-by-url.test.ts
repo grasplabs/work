@@ -544,6 +544,12 @@ describe("a connector made from a URL", slow, () => {
       memberToken: await outcome(
         member.api.connections.findServer("aaa.bbb.ccc")
       ),
+      memberPath: await outcome(
+        member.api.connections.findServer(
+          ["https://me:secret", "example.com/a"].join("@")
+        )
+      ),
+      memberNothing: await outcome(member.api.connections.findServer("")),
       key: await outcome(
         admin.api.connections.findServer("sk_live_AbCdEf0123456789")
       ),
@@ -564,6 +570,8 @@ describe("a connector made from a URL", slow, () => {
       memberKey: "role.forbidden",
       memberKeyUnderSuffix: "role.forbidden",
       memberToken: "role.forbidden",
+      memberPath: "role.forbidden",
+      memberNothing: "role.forbidden",
       key: "connection.website_refused",
       token: "connection.website_refused",
       path: "connection.website_refused",
@@ -603,7 +611,10 @@ describe("a connector made from a URL", slow, () => {
         outcome: "refused",
         reason: "role.forbidden",
       },
-      // Nothing of a text that may be a key, a token or hold a password.
+      // Nothing of a text that may be a key, a token or hold a password:
+      // the member's three, then their two that are no website at all.
+      { outcome: "refused", reason: "role.forbidden" },
+      { outcome: "refused", reason: "role.forbidden" },
       { outcome: "refused", reason: "role.forbidden" },
       { outcome: "refused", reason: "role.forbidden" },
       { outcome: "refused", reason: "role.forbidden" },

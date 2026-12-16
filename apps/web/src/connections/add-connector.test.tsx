@@ -321,6 +321,95 @@ describe("adding a custom MCP", () => {
     });
   });
 
+  it.each<{ after: string; core?: Core; edit: () => Promise<void> }>([
+    {
+      after: "another address typed under a name of the admin's own",
+      edit: async () => {
+        await type(field("Server URL"), "https://first.example/mcp");
+        await press(button("Continue"));
+        await type(field("Name"), "Meeting notes");
+        await type(field("Server URL"), url);
+      },
+    },
+    {
+      after: "the address cleared and typed again",
+      edit: async () => {
+        await type(field("Server URL"), url, "insertFromPaste");
+        await type(field("Name"), "Meeting notes");
+        await type(field("Server URL"), "");
+        await type(field("Server URL"), url);
+      },
+    },
+    {
+      after: "half an address pasted over it and completed",
+      edit: async () => {
+        await type(field("Server URL"), url, "insertFromPaste");
+        await type(field("Name"), "Meeting notes");
+        await type(field("Server URL"), "mcp.granola.ai", "insertFromPaste");
+        await type(field("Server URL"), url);
+      },
+    },
+    {
+      after: "the company network ticked, a name typed, and unticked",
+      edit: async () => {
+        await type(field("Server URL"), url);
+        await press(button("Advanced options"));
+        await press(dialog()?.querySelector('[role="checkbox"]'));
+        await type(field("Name"), "Meeting notes");
+        await press(dialog()?.querySelector('[role="checkbox"]'));
+      },
+    },
+    {
+      after: "a key chosen for another server",
+      core: { check: { ...ready, signIn: "unknown" }, later: ready },
+      edit: async () => {
+        await type(field("Server URL"), "https://first.example/mcp");
+        await press(button("Continue"));
+        await signInWith("API key (HTTP header)");
+        await type(field("Header name"), "x-api-key");
+        await type(field("Name"), "Meeting notes");
+        await type(field("Server URL"), url);
+      },
+    },
+    {
+      after: "the server naming another sign-in as it is added",
+      core: {
+        check: { ...ready, signIn: "client" },
+        later: ready,
+        adds: [connectionErrors.create("connection.sign_in_changed")],
+      },
+      edit: async () => {
+        await type(field("Server URL"), url, "insertFromPaste");
+        await type(field("Name"), "Meeting notes");
+        await type(field("Client ID"), "grasp-client");
+        await press(button("Add MCP"));
+      },
+    },
+  ])(
+    "adds nothing on the press that asks the server, only on the next, with what it found and that it isn't reviewed in view: after $after",
+    async ({ core, edit }) => {
+      const { asked, sent } = await opened(core);
+      await edit();
+      const before = { asked: asked.length, sent: sent.length };
+      await press(button("Continue"));
+      const shown = {
+        asked: asked.slice(before.asked),
+        sent: sent.slice(before.sent),
+        notes: notes(),
+      };
+      await press(button("Add MCP"));
+
+      expect({ shown, sent: sent.slice(before.sent) }).toStrictEqual({
+        shown: {
+          asked: [url],
+          sent: [],
+          notes: [unreviewed, "This server is ready to add"],
+        },
+        sent: [{ name: "Meeting notes", url, auth: { kind: "oauth" } }],
+      });
+    }
+  );
+
   it("holds every field still while it asks the server, and drops an answer that comes after the address changed", async () => {
     const { promise: check, resolve: answer } =
       Promise.withResolvers<ServerCheck>();
