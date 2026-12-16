@@ -29,6 +29,20 @@ export type VendorServer = Extract<
  */
 export const vendorServers: readonly VendorServer[] = [
   {
+    // Its tools work for the AfterShip products the company has a plan for,
+    // Tracking and Returns.
+    name: "aftership",
+    title: "AfterShip",
+    catalog: {
+      group: "Commerce",
+      categories: ["Shipment tracking", "Returns"],
+    },
+    mcp: {
+      url: "https://mcp.aftership.com/post-purchase",
+      registration: "dcr",
+    },
+  },
+  {
     name: "agentmail",
     title: "AgentMail",
     catalog: { group: "Email and calendar", categories: ["Email"] },
@@ -97,6 +111,14 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Better Proposals",
     catalog: { group: "Files and documents", categories: ["Proposals"] },
     mcp: { url: "https://mcp.betterproposals.io/mcp", registration: "dcr" },
+  },
+  {
+    // The store's owner turns on its Management MCP first, and an
+    // administrator chooses what each person may reach with it.
+    name: "bigcommerce",
+    title: "BigCommerce",
+    catalog: { group: "Commerce", categories: ["Online store"] },
+    mcp: { url: "https://api.bigcommerce.com/mcp", registration: "dcr" },
   },
   {
     // Bird bills what it sends, and each phone number or email address it
@@ -255,6 +277,19 @@ export const vendorServers: readonly VendorServer[] = [
       categories: ["Product management"],
     },
     mcp: { url: "https://mcp.craft.io/mcp", registration: "dcr" },
+  },
+  {
+    // Text and documents it translates count against the characters and files
+    // of the company's DeepL plan. DeepL's pages don't say which tools cost
+    // nothing, so none is named as such.
+    name: "deepl",
+    title: "DeepL",
+    catalog: { group: "Other", categories: ["Translation"] },
+    mcp: {
+      url: "https://mcp.deepl.com/v1/mcp",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     // Needs the Standard plan or higher, with MCP on in DocSend's company
@@ -545,6 +580,19 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.linear.app/mcp", registration: "dcr" },
   },
   {
+    // Lokalise Expert's server for project management, on plans with API
+    // access. It has another for software development, and an entry holds one
+    // address. Only writes cost: automatic translation, uploads and translation
+    // orders, by Lokalise's pages on its server and on processed words.
+    name: "lokalise",
+    title: "Lokalise",
+    catalog: { group: "Other", categories: ["Localization"] },
+    mcp: {
+      url: "https://mcp.lokalise.com/mcp/project-management",
+      registration: "dcr",
+    },
+  },
+  {
     // On Team and Enterprise plans a Lucid admin turns MCP on first.
     name: "lucid",
     title: "Lucid",
@@ -666,6 +714,12 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.pandadoc.com/v1/mcp", registration: "dcr" },
   },
   {
+    name: "pipe17",
+    title: "Pipe17",
+    catalog: { group: "Commerce", categories: ["Order management"] },
+    mcp: { url: "https://mcp.pipe17.com/mcp", registration: "dcr" },
+  },
+  {
     name: "pipedrive",
     title: "Pipedrive",
     catalog: { group: "CRM", categories: ["CRM"] },
@@ -777,16 +831,46 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // The US region's server. The EU and Canada have their own, and an entry
+    // holds one address. Samsara's announcement of it names no charge today
+    // and plans to charge by use later.
+    name: "samsara",
+    title: "Samsara",
+    catalog: { group: "Other", categories: ["Fleet management"] },
+    mcp: { url: "https://mcp.samsara.com/v2/mcp", registration: "dcr" },
+  },
+  {
     name: "savvycal",
     title: "SavvyCal",
     catalog: { group: "Email and calendar", categories: ["Scheduling"] },
     mcp: { url: "https://savvycal.com/mcp", registration: "dcr" },
   },
   {
+    // The US region's server. The UK region has its own,
+    // mcp-uk.secureframe.com, and an entry holds one address. Who connects is
+    // an admin, or may create API keys in Secureframe.
+    name: "secureframe",
+    title: "Secureframe",
+    catalog: { group: "Other", categories: ["Compliance"] },
+    mcp: { url: "https://mcp.secureframe.com/", registration: "dcr" },
+  },
+  {
     name: "sentry",
     title: "Sentry",
     catalog: { group: "Developer tools", categories: ["Error monitoring"] },
     mcp: { url: "https://mcp.sentry.dev/mcp", registration: "dcr" },
+  },
+  {
+    // A ShipBob admin gives each person its MCP permissions first. The server
+    // is free by ShipBob's own FAQ; what costs is fulfilling the orders
+    // created with it.
+    name: "shipbob",
+    title: "ShipBob",
+    catalog: { group: "Commerce", categories: ["Order fulfillment"] },
+    mcp: {
+      url: "https://api.shipbob.com/developer-api/mcp",
+      registration: "dcr",
+    },
   },
   {
     // Sleekplan's paid plans have it.
@@ -963,6 +1047,20 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // The US region's server. The EU, India and Australia have their own, and
+    // an entry holds one address. A Sprinto admin turns it on first, and only
+    // admins connect. Sprinto's docs don't say whether calls cost, so every
+    // tool counts as paid.
+    name: "sprinto",
+    title: "Sprinto",
+    catalog: { group: "Other", categories: ["Compliance"] },
+    mcp: {
+      url: "https://mcp.sprinto.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     // Needs Storylane's Starter plan or above.
     name: "storylane",
     title: "Storylane",
@@ -1066,6 +1164,18 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://home.tana.inc/mcp", registration: "dcr" },
   },
   {
+    // Searching, reading, crawling, mapping and researching each spend API
+    // credits, by Tavily's credits page.
+    name: "tavily",
+    title: "Tavily",
+    catalog: { group: "AI", categories: ["Web search"] },
+    mcp: {
+      url: "https://mcp.tavily.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     // A Teamtailor company admin turns MCP on first, among its add-on features.
     name: "teamtailor",
     title: "Teamtailor",
@@ -1093,6 +1203,12 @@ export const vendorServers: readonly VendorServer[] = [
       categories: ["Calendar", "Scheduling"],
     },
     mcp: { url: "https://mcp.vimcal.com/mcp", registration: "dcr" },
+  },
+  {
+    name: "weglot",
+    title: "Weglot",
+    catalog: { group: "Other", categories: ["Website translation"] },
+    mcp: { url: "https://mcp.weglot.com/", registration: "dcr" },
   },
   {
     name: "workable",

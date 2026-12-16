@@ -5743,6 +5743,10 @@ msgstr "Chats with Grasp"
 msgid "Check again"
 msgstr "Check again"
 
+#: src/connections/descriptions.ts
+msgid "Check compliance controls, evidence, and policies"
+msgstr "Check compliance controls, evidence, and policies"
+
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Check now"
@@ -9959,6 +9963,14 @@ msgstr "Float over the page"
 msgid "Follow"
 msgstr "Follow"
 
+#: src/connections/descriptions.ts
+msgid "Follow orders, inventory, and warehouse shipments"
+msgstr "Follow orders, inventory, and warehouse shipments"
+
+#: src/connections/descriptions.ts
+msgid "Follow orders, stock, and fulfillment across channels"
+msgstr "Follow orders, stock, and fulfillment across channels"
+
 #: src/agents/agent-templates.ts
 msgid "Follow up on leads"
 msgstr "Follow up on leads"
@@ -12705,6 +12717,10 @@ msgstr "Keep this one: {statement}"
 msgid "Keep track of contacts and relationships"
 msgstr "Keep track of contacts and relationships"
 
+#: src/connections/descriptions.ts
+msgid "Keep track of controls, tests, risks, and vendors"
+msgstr "Keep track of controls, tests, risks, and vendors"
+
 #: src/activity/audit-words.ts
 msgid "Keeping what an agent read through a connection failed"
 msgstr "Keeping what an agent read through a connection failed"
@@ -13444,6 +13460,10 @@ msgstr "Look up meetings, notes, and call insights"
 msgid "Look up training, processes, and who completed them"
 msgstr "Look up training, processes, and who completed them"
 
+#: src/connections/descriptions.ts
+msgid "Look up vehicles, drivers, and safety events"
+msgstr "Look up vehicles, drivers, and safety events"
+
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"
 msgstr "Looked at the access to remove by hand"
@@ -13680,6 +13700,10 @@ msgid "Manage jobs, candidates, and employee records"
 msgstr "Manage jobs, candidates, and employee records"
 
 #: src/connections/descriptions.ts
+msgid "Manage products, stock, and promotions"
+msgstr "Manage products, stock, and promotions"
+
+#: src/connections/descriptions.ts
 msgid "Manage roadmaps, product plans, and customer feedback"
 msgstr "Manage roadmaps, product plans, and customer feedback"
 
@@ -13695,6 +13719,10 @@ msgstr "Manage support issues, accounts, and help articles"
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
 msgstr "Manage the connection to {tool}"
+
+#: src/connections/descriptions.ts
+msgid "Manage translation projects, tasks, and keys"
+msgstr "Manage translation projects, tasks, and keys"
 
 #: src/settings/ai-providers.tsx
 msgid "Managed by Grasp. No provider keys needed."
@@ -18970,6 +18998,10 @@ msgid "Review and add"
 msgstr "Review and add"
 
 #: src/connections/descriptions.ts
+msgid "Review and correct website translations"
+msgstr "Review and correct website translations"
+
+#: src/connections/descriptions.ts
 msgid "Review and search meeting notes"
 msgstr "Review and search meeting notes"
 
@@ -19853,6 +19885,10 @@ msgstr "Search the archive"
 #: src/brain/sources-page.tsx
 msgid "Search the Brain"
 msgstr "Search the Brain"
+
+#: src/connections/descriptions.ts
+msgid "Search the web and read pages"
+msgstr "Search the web and read pages"
 
 #: src/brain/brain-list.tsx
 msgid "Search this list"
@@ -25464,6 +25500,10 @@ msgid "Track product feedback, ideas, and changelogs"
 msgstr "Track product feedback, ideas, and changelogs"
 
 #: src/connections/descriptions.ts
+msgid "Track shipments and handle returns"
+msgstr "Track shipments and handle returns"
+
+#: src/connections/descriptions.ts
 msgid "Track support tickets from Slack and Teams"
 msgstr "Track support tickets from Slack and Teams"
 
@@ -25476,6 +25516,10 @@ msgstr "Transcript"
 msgctxt "a source of the Brain"
 msgid "Transcript"
 msgstr "Transcript"
+
+#: src/connections/descriptions.ts
+msgid "Translate text and documents"
+msgstr "Translate text and documents"
 
 #: src/workflows/run-panel.tsx
 msgid "Tries a step"

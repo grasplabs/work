@@ -5743,6 +5743,10 @@ msgstr "Chats mit Grasp"
 msgid "Check again"
 msgstr "Erneut prüfen"
 
+#: src/connections/descriptions.ts
+msgid "Check compliance controls, evidence, and policies"
+msgstr "Compliance-Kontrollen, Nachweise und Richtlinien prüfen"
+
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Jetzt prüfen"
@@ -9959,6 +9963,14 @@ msgstr "Über der Seite schweben lassen"
 msgid "Follow"
 msgstr "Verfolgen"
 
+#: src/connections/descriptions.ts
+msgid "Follow orders, inventory, and warehouse shipments"
+msgstr "Bestellungen, Bestände und Lagerversand verfolgen"
+
+#: src/connections/descriptions.ts
+msgid "Follow orders, stock, and fulfillment across channels"
+msgstr "Bestellungen, Bestände und Versand über alle Kanäle verfolgen"
+
 #: src/agents/agent-templates.ts
 msgid "Follow up on leads"
 msgstr "Bei Leads nachfassen"
@@ -12705,6 +12717,10 @@ msgstr "Diese behalten: {statement}"
 msgid "Keep track of contacts and relationships"
 msgstr "Kontakte und Beziehungen im Blick behalten"
 
+#: src/connections/descriptions.ts
+msgid "Keep track of controls, tests, risks, and vendors"
+msgstr "Kontrollen, Tests, Risiken und Anbieter im Blick behalten"
+
 #: src/activity/audit-words.ts
 msgid "Keeping what an agent read through a connection failed"
 msgstr "Das Behalten dessen, was ein Agent über eine Verbindung gelesen hat, ist fehlgeschlagen"
@@ -13444,6 +13460,10 @@ msgstr "Besprechungen, Notizen und Gesprächsanalysen nachschlagen"
 msgid "Look up training, processes, and who completed them"
 msgstr "Schulungen, Prozesse und deren Abschluss nachschlagen"
 
+#: src/connections/descriptions.ts
+msgid "Look up vehicles, drivers, and safety events"
+msgstr "Fahrzeuge, Fahrer und Sicherheitsereignisse nachschlagen"
+
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"
 msgstr "Den von Hand zu entfernenden Zugriff angesehen"
@@ -13680,6 +13700,10 @@ msgid "Manage jobs, candidates, and employee records"
 msgstr "Stellen, Kandidaten und Mitarbeiterdaten verwalten"
 
 #: src/connections/descriptions.ts
+msgid "Manage products, stock, and promotions"
+msgstr "Produkte, Bestände und Aktionen verwalten"
+
+#: src/connections/descriptions.ts
 msgid "Manage roadmaps, product plans, and customer feedback"
 msgstr "Roadmaps, Produktpläne und Kundenfeedback verwalten"
 
@@ -13695,6 +13719,10 @@ msgstr "Supportanfragen, Accounts und Hilfeartikel verwalten"
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
 msgstr "Verbindung zu {tool} verwalten"
+
+#: src/connections/descriptions.ts
+msgid "Manage translation projects, tasks, and keys"
+msgstr "Übersetzungsprojekte, Aufgaben und Schlüssel verwalten"
 
 #: src/settings/ai-providers.tsx
 msgid "Managed by Grasp. No provider keys needed."
@@ -18970,6 +18998,10 @@ msgid "Review and add"
 msgstr "Prüfen und hinzufügen"
 
 #: src/connections/descriptions.ts
+msgid "Review and correct website translations"
+msgstr "Website-Übersetzungen prüfen und korrigieren"
+
+#: src/connections/descriptions.ts
 msgid "Review and search meeting notes"
 msgstr "Besprechungsnotizen prüfen und durchsuchen"
 
@@ -19853,6 +19885,10 @@ msgstr "Archiv durchsuchen"
 #: src/brain/sources-page.tsx
 msgid "Search the Brain"
 msgstr "Das Gehirn durchsuchen"
+
+#: src/connections/descriptions.ts
+msgid "Search the web and read pages"
+msgstr "Im Web suchen und Seiten lesen"
 
 #: src/brain/brain-list.tsx
 msgid "Search this list"
@@ -25464,6 +25500,10 @@ msgid "Track product feedback, ideas, and changelogs"
 msgstr "Produktfeedback, Ideen und Änderungsprotokolle verfolgen"
 
 #: src/connections/descriptions.ts
+msgid "Track shipments and handle returns"
+msgstr "Sendungen verfolgen und Retouren bearbeiten"
+
+#: src/connections/descriptions.ts
 msgid "Track support tickets from Slack and Teams"
 msgstr "Supporttickets aus Slack und Teams verfolgen"
 
@@ -25476,6 +25516,10 @@ msgstr "Transkript"
 msgctxt "a source of the Brain"
 msgid "Transcript"
 msgstr "Transkript"
+
+#: src/connections/descriptions.ts
+msgid "Translate text and documents"
+msgstr "Texte und Dokumente übersetzen"
 
 #: src/workflows/run-panel.tsx
 msgid "Tries a step"
