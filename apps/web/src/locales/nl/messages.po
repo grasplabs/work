@@ -3646,6 +3646,10 @@ msgstr "Een upload"
 msgid "An upload into the Brain failed"
 msgstr "Een upload naar het Brain is mislukt"
 
+#: src/connections/descriptions.ts
+msgid "Analyze errors, logs, alerts, and performance"
+msgstr "Analyseer fouten, logs, meldingen en prestaties"
+
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
 msgstr "en nog {more}"
@@ -5743,6 +5747,10 @@ msgstr "Chats met Grasp"
 msgid "Check again"
 msgstr "Opnieuw controleren"
 
+#: src/connections/descriptions.ts
+msgid "Check builds, logs, and test failures"
+msgstr "Bekijk builds, logs en mislukte tests"
+
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Nu controleren"
@@ -5750,6 +5758,10 @@ msgstr "Nu controleren"
 #: src/frame/ai-key-banner.tsx
 msgid "Check or replace it in Settings › AI and spend."
 msgstr "Controleer of vervang hem in Instellingen › AI en kosten."
+
+#: src/connections/descriptions.ts
+msgid "Check search results, rankings, and analytics"
+msgstr "Bekijk zoekresultaten, rangschikking en zoekstatistieken"
 
 #: src/connections/find-server.tsx
 msgid "Check that {domain} is exactly the website you know. Grasp can't tell who owns it."
@@ -9802,6 +9814,10 @@ msgid "Find candidates and run outreach sequences with plan credits"
 msgstr "Kandidaten vinden en outreach-campagnes uitvoeren, met credits van je abonnement"
 
 #: src/connections/descriptions.ts
+msgid "Find failed runs and rerun workflows"
+msgstr "Vind mislukte runs en start workflows opnieuw"
+
+#: src/connections/descriptions.ts
 msgid "Find free time and schedule across time zones"
 msgstr "Vrije tijd vinden en plannen over tijdzones heen"
 
@@ -13417,12 +13433,20 @@ msgid "Look up and update accounts and opportunities"
 msgstr "Accounts en verkoopkansen opzoeken en bijwerken"
 
 #: src/connections/descriptions.ts
+msgid "Look up API collections, requests, and environments"
+msgstr "Zoek API-collecties, verzoeken en omgevingen op"
+
+#: src/connections/descriptions.ts
 msgid "Look up calls, voicemail, and faxes, and send texts"
 msgstr "Gesprekken, voicemails en faxen opzoeken en sms-berichten versturen"
 
 #: src/connections/descriptions.ts
 msgid "Look up companies and contacts, billed per record"
 msgstr "Bedrijven en contacten opzoeken, betaald per record"
+
+#: src/connections/descriptions.ts
+msgid "Look up current docs for code libraries"
+msgstr "Zoek actuele documentatie van codebibliotheken op"
 
 #: src/connections/descriptions.ts
 msgid "Look up goals, reviews, feedback, and absences"
@@ -13662,6 +13686,10 @@ msgstr "Deals en pipelines vanuit Gmail beheren"
 #: src/connections/descriptions.ts
 msgid "Manage employee records, time off, and documents"
 msgstr "Personeelsgegevens, verlof en documenten beheren"
+
+#: src/connections/descriptions.ts
+msgid "Manage feature flags, rollouts, and experiments"
+msgstr "Beheer featureflags, uitrol en experimenten"
 
 #: src/connections/descriptions.ts
 msgid "Manage feedback, support conversations, and help articles"
@@ -17655,6 +17683,18 @@ msgstr "Queries van {app}"
 msgid "Queries, mutations and actions of {app}"
 msgstr "Queries, mutaties en acties van {app}"
 
+#: src/connections/descriptions.ts
+msgid "Query databases and check service costs"
+msgstr "Bevraag databases en bekijk de kosten van services"
+
+#: src/connections/descriptions.ts
+msgid "Query logs, traces, and metrics"
+msgstr "Doorzoek logs, traces en metrics"
+
+#: src/connections/descriptions.ts
+msgid "Query production data and review SLOs"
+msgstr "Doorzoek productiegegevens en bekijk SLO’s"
+
 #: src/workflows/step-inspector.tsx
 msgid "Question"
 msgstr "Vraag"
@@ -18964,6 +19004,10 @@ msgstr "Beoordelen"
 #: src/apps/unbound-resources-banner.tsx
 msgid "Review access"
 msgstr "Toegang bekijken"
+
+#: src/connections/descriptions.ts
+msgid "Review AI assets, policies, and security issues"
+msgstr "Bekijk AI-middelen, beleid en beveiligingsproblemen"
 
 #: src/connections/find-server.tsx
 msgid "Review and add"
@@ -27846,6 +27890,10 @@ msgstr "Werk van het team"
 #: src/connections/descriptions.ts
 msgid "Work through customer support threads"
 msgstr "Supportthreads van klanten afhandelen"
+
+#: src/connections/descriptions.ts
+msgid "Work with issues, merge requests, and pipelines"
+msgstr "Werk met issues, mergerequests en pipelines"
 
 #: src/workflows/step-inspector.tsx
 msgid "Worked out from the run"

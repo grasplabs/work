@@ -3646,6 +3646,10 @@ msgstr "Un fichier importé"
 msgid "An upload into the Brain failed"
 msgstr "Un import dans le Brain a échoué"
 
+#: src/connections/descriptions.ts
+msgid "Analyze errors, logs, alerts, and performance"
+msgstr "Analyser les erreurs, les logs, les alertes et les performances"
+
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
 msgstr "et {more} de plus"
@@ -5743,6 +5747,10 @@ msgstr "Échanges avec Grasp"
 msgid "Check again"
 msgstr "Vérifier à nouveau"
 
+#: src/connections/descriptions.ts
+msgid "Check builds, logs, and test failures"
+msgstr "Consulter les builds, les logs et les tests en échec"
+
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Vérifier maintenant"
@@ -5750,6 +5758,10 @@ msgstr "Vérifier maintenant"
 #: src/frame/ai-key-banner.tsx
 msgid "Check or replace it in Settings › AI and spend."
 msgstr "Vérifiez-la ou remplacez-la dans Paramètres › IA et dépenses."
+
+#: src/connections/descriptions.ts
+msgid "Check search results, rankings, and analytics"
+msgstr "Consulter les résultats de recherche, leur classement et les statistiques"
 
 #: src/connections/find-server.tsx
 msgid "Check that {domain} is exactly the website you know. Grasp can't tell who owns it."
@@ -9802,6 +9814,10 @@ msgid "Find candidates and run outreach sequences with plan credits"
 msgstr "Trouver des candidats et gérer des séquences de prise de contact, avec les crédits du forfait"
 
 #: src/connections/descriptions.ts
+msgid "Find failed runs and rerun workflows"
+msgstr "Repérer les exécutions en échec et relancer des workflows"
+
+#: src/connections/descriptions.ts
 msgid "Find free time and schedule across time zones"
 msgstr "Trouver des créneaux et planifier entre fuseaux horaires"
 
@@ -13417,12 +13433,20 @@ msgid "Look up and update accounts and opportunities"
 msgstr "Consulter et mettre à jour comptes et opportunités"
 
 #: src/connections/descriptions.ts
+msgid "Look up API collections, requests, and environments"
+msgstr "Consulter les collections d’API, les requêtes et les environnements"
+
+#: src/connections/descriptions.ts
 msgid "Look up calls, voicemail, and faxes, and send texts"
 msgstr "Consulter appels, messages vocaux et fax, et envoyer des SMS"
 
 #: src/connections/descriptions.ts
 msgid "Look up companies and contacts, billed per record"
 msgstr "Rechercher des entreprises et des contacts, facturés par fiche"
+
+#: src/connections/descriptions.ts
+msgid "Look up current docs for code libraries"
+msgstr "Consulter la documentation à jour des bibliothèques de code"
 
 #: src/connections/descriptions.ts
 msgid "Look up goals, reviews, feedback, and absences"
@@ -13662,6 +13686,10 @@ msgstr "Gérer affaires et pipelines depuis Gmail"
 #: src/connections/descriptions.ts
 msgid "Manage employee records, time off, and documents"
 msgstr "Gérer dossiers du personnel, congés et documents"
+
+#: src/connections/descriptions.ts
+msgid "Manage feature flags, rollouts, and experiments"
+msgstr "Gérer les feature flags, les déploiements et les expériences"
 
 #: src/connections/descriptions.ts
 msgid "Manage feedback, support conversations, and help articles"
@@ -17655,6 +17683,18 @@ msgstr "Requêtes de {app}"
 msgid "Queries, mutations and actions of {app}"
 msgstr "Requêtes, mutations et actions de {app}"
 
+#: src/connections/descriptions.ts
+msgid "Query databases and check service costs"
+msgstr "Interroger les bases de données et suivre le coût des services"
+
+#: src/connections/descriptions.ts
+msgid "Query logs, traces, and metrics"
+msgstr "Interroger les logs, les traces et les métriques"
+
+#: src/connections/descriptions.ts
+msgid "Query production data and review SLOs"
+msgstr "Interroger les données de production et suivre les SLO"
+
 #: src/workflows/step-inspector.tsx
 msgid "Question"
 msgstr "Question"
@@ -18964,6 +19004,10 @@ msgstr "Examiner"
 #: src/apps/unbound-resources-banner.tsx
 msgid "Review access"
 msgstr "Examiner l'accès"
+
+#: src/connections/descriptions.ts
+msgid "Review AI assets, policies, and security issues"
+msgstr "Examiner les ressources d’IA, les règles et les failles de sécurité"
 
 #: src/connections/find-server.tsx
 msgid "Review and add"
@@ -27846,6 +27890,10 @@ msgstr "Travail de l’équipe"
 #: src/connections/descriptions.ts
 msgid "Work through customer support threads"
 msgstr "Traiter les fils d'assistance des clients"
+
+#: src/connections/descriptions.ts
+msgid "Work with issues, merge requests, and pipelines"
+msgstr "Travailler avec les tickets, les merge requests et les pipelines"
 
 #: src/workflows/step-inspector.tsx
 msgid "Worked out from the run"
