@@ -120,6 +120,15 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.avoma.com/mcp", registration: "dcr" },
   },
   {
+    name: "baremetrics",
+    title: "Baremetrics",
+    catalog: {
+      group: "Finance and accounting",
+      categories: ["Subscription analytics"],
+    },
+    mcp: { url: "https://app.baremetrics.com/mcp", registration: "dcr" },
+  },
+  {
     name: "basecamp",
     title: "Basecamp",
     catalog: {
@@ -203,6 +212,16 @@ export const vendorServers: readonly VendorServer[] = [
       registration: "dcr",
       paid: true,
     },
+  },
+  {
+    // It only reads. A ChartMogul admin can turn MCP off for the whole company.
+    name: "chartmogul",
+    title: "ChartMogul",
+    catalog: {
+      group: "Finance and accounting",
+      categories: ["Subscription analytics"],
+    },
+    mcp: { url: "https://mcp.chartmogul.com/", registration: "dcr" },
   },
   {
     // Needs a paid Chatbase plan. Of the tools in its MCP server's reference,
@@ -347,6 +366,14 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.craft.io/mcp", registration: "dcr" },
   },
   {
+    // It pays no bill and sends no invoice. Every Digits plan includes it, by
+    // its pricing page.
+    name: "digits",
+    title: "Digits",
+    catalog: { group: "Finance and accounting", categories: ["Accounting"] },
+    mcp: { url: "https://api.digits.com/mcp", registration: "dcr" },
+  },
+  {
     // Needs the Standard plan or higher, with MCP on in DocSend's company
     // settings (AI use).
     name: "docsend",
@@ -376,6 +403,13 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Everhour",
     catalog: { group: "Projects and tasks", categories: ["Time tracking"] },
     mcp: { url: "https://api.everhour.com/mcp", registration: "dcr" },
+  },
+  {
+    // It only reads, with one search tool.
+    name: "expensify",
+    title: "Expensify",
+    catalog: { group: "Finance and accounting", categories: ["Expenses"] },
+    mcp: { url: "https://www.expensify.com/mcp", registration: "dcr" },
   },
   {
     // A question handed to Factorial One, its AI assistant, spends the company's
@@ -545,6 +579,21 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // Every call, a read too, uses a request of the monthly API quota of the
+    // company's Holded plan, by its pricing page, and what goes over is billed.
+    name: "holded",
+    title: "Holded",
+    catalog: {
+      group: "Finance and accounting",
+      categories: ["Accounting", "ERP"],
+    },
+    mcp: {
+      url: "https://mcp.holded.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     name: "humaans",
     title: "Humaans",
     catalog: { group: "HR", categories: ["HR"] },
@@ -580,6 +629,14 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Jamie",
     catalog: { group: "Files and documents", categories: ["Meeting notes"] },
     mcp: { url: "https://mcp.meetjamie.ai/mcp", registration: "dcr" },
+  },
+  {
+    // Needs the jortt MKB or Plus plan, and who connects is an administrator or
+    // bookkeeper there.
+    name: "jortt",
+    title: "Jortt",
+    catalog: { group: "Finance and accounting", categories: ["Accounting"] },
+    mcp: { url: "https://mcp.jortt.nl/mcp", registration: "dcr" },
   },
   {
     // Needs a paid Juicebox plan. Leads its agents find, full profiles and
@@ -936,6 +993,13 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.pandadoc.com/v1/mcp", registration: "dcr" },
   },
   {
+    // It only reads. A company needs the Essentiel plan or above.
+    name: "pennylane",
+    title: "Pennylane",
+    catalog: { group: "Finance and accounting", categories: ["Accounting"] },
+    mcp: { url: "https://mcp.pennylane.com/mcp", registration: "dcr" },
+  },
+  {
     // Making media spends the account's Picsart credits. Its public pages don't
     // name its tools, so none is named as free.
     name: "picsart",
@@ -1064,6 +1128,12 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Richpanel",
     catalog: { group: "Support", categories: ["Help desk"] },
     mcp: { url: "https://mcp.richpanel.com/mcp", registration: "dcr" },
+  },
+  {
+    name: "rillet",
+    title: "Rillet",
+    catalog: { group: "Finance and accounting", categories: ["Accounting"] },
+    mcp: { url: "https://api.rillet.com/mcp", registration: "dcr" },
   },
   {
     // RingCentral calls this server a preview. The versioned address is the
@@ -1333,6 +1403,14 @@ export const vendorServers: readonly VendorServer[] = [
       registration: "dcr",
       paid: true,
     },
+  },
+  {
+    // Its tools that change something (beta) stay off until a Spendesk admin or
+    // account owner turns them on for the connection.
+    name: "spendesk",
+    title: "Spendesk",
+    catalog: { group: "Finance and accounting", categories: ["Expenses"] },
+    mcp: { url: "https://public-api.spendesk.com/v1/mcp", registration: "dcr" },
   },
   {
     // Needs Storylane's Starter plan or above.

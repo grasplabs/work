@@ -3647,6 +3647,14 @@ msgid "An upload into the Brain failed"
 msgstr "Een upload naar het Brain is mislukt"
 
 #: src/connections/descriptions.ts
+msgid "Analyze recurring revenue, retention, and customers"
+msgstr "Terugkerende omzet, klantbehoud en klanten analyseren"
+
+#: src/connections/descriptions.ts
+msgid "Analyze spending, suppliers, and card transactions"
+msgstr "Uitgaven, leveranciers en kaarttransacties analyseren"
+
+#: src/connections/descriptions.ts
 msgid "Analyze your social media accounts and competitors"
 msgstr "Je socialmedia-accounts en concurrenten analyseren"
 
@@ -13485,6 +13493,10 @@ msgid "Look up company financials, estimates, and ownership"
 msgstr "Bedrijfscijfers, prognoses en eigendomsgegevens opzoeken"
 
 #: src/connections/descriptions.ts
+msgid "Look up contracts, bills, and journal entries"
+msgstr "Contracten, inkoopfacturen en journaalposten opzoeken"
+
+#: src/connections/descriptions.ts
 msgid "Look up credit ratings, outlooks, and research"
 msgstr "Kredietbeoordelingen, vooruitzichten en analyses opzoeken"
 
@@ -13515,6 +13527,10 @@ msgstr "Vergaderingen, notities en gespreksinzichten opzoeken"
 #: src/connections/descriptions.ts
 msgid "Look up stock prices, filings, and insider trades"
 msgstr "Aandelenkoersen, beursdocumenten en transacties van insiders opzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Look up the books and record expenses"
+msgstr "De boekhouding raadplegen en uitgaven boeken"
 
 #: src/connections/descriptions.ts
 msgid "Look up training, processes, and who completed them"
@@ -13730,6 +13746,10 @@ msgstr "Agenda-afspraken, to-do's en vergadernotities beheren"
 #: src/connections/descriptions.ts
 msgid "Manage contacts, deals, and pipelines"
 msgstr "Contacten, deals en pipelines beheren"
+
+#: src/connections/descriptions.ts
+msgid "Manage contacts, estimates, stock, and projects"
+msgstr "Contacten, offertes, voorraad en projecten beheren"
 
 #: src/connections/descriptions.ts
 msgid "Manage deals and pipelines from Gmail"
@@ -17920,6 +17940,10 @@ msgstr "Entiteiten uit het Brein gelezen"
 msgid "Read everyone's calls of unknown outcome"
 msgstr "De aanroepen met onbekende uitkomst van iedereen gelezen"
 
+#: src/connections/descriptions.ts
+msgid "Read financial statements and categorize transactions"
+msgstr "Financiële overzichten lezen en transacties categoriseren"
+
 #: src/activity/audit-event.tsx
 msgid "Read from"
 msgstr "Gelezen uit"
@@ -17949,6 +17973,10 @@ msgstr "Gelezen uit een gedeelde verbinding, versie {version}"
 #: src/activity/audit-words.ts
 msgid "Read how knowledge is used"
 msgstr "Gelezen hoe kennis wordt gebruikt"
+
+#: src/connections/descriptions.ts
+msgid "Read ledgers, bank transactions, and tax returns"
+msgstr "Grootboek, banktransacties en belastingaangiften inzien"
 
 #: src/connections/descriptions.ts
 msgid "Read meeting summaries, highlights, and analytics"
@@ -19886,6 +19914,10 @@ msgstr "Je nieuwste berichten zijn nog niet doorzoekbaar. Verwijder chats die je
 #: src/activity/audit-log.tsx
 msgid "Search events by person or ID"
 msgstr "Gebeurtenissen zoeken op persoon of ID"
+
+#: src/connections/descriptions.ts
+msgid "Search expenses and reports, and summarize spending"
+msgstr "Uitgaven en declaraties doorzoeken en samenvatten"
 
 #: ../research/client/enroll.tsx
 msgid "Search fictional people"
@@ -25598,6 +25630,10 @@ msgstr "Openstaande offertes volgen"
 #: src/connections/descriptions.ts
 msgid "Track product feedback, ideas, and changelogs"
 msgstr "Productfeedback, ideeën en changelogs bijhouden"
+
+#: src/connections/descriptions.ts
+msgid "Track recurring revenue, trials, and churn"
+msgstr "Terugkerende omzet, proefperiodes en klantverloop volgen"
 
 #: src/connections/descriptions.ts
 msgid "Track stories, epics, and docs"
