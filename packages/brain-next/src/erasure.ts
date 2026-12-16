@@ -211,8 +211,7 @@ const ledgerPageSize = 1000;
  * for: a read or listing started just before it may take its own 10 s
  * (`ledgerWaitMs`), and applying an entry is checked against it too, so a
  * step's I/O ends within 20 s, leaving 10 s of the 30 s the store may be
- * held for the rest of a start (`migrate`, and `keepMissingSubjects` once
- * after migration 0006).
+ * held for the rest of each start (`migrate` and `keepMissingSubjects`).
  */
 const replayStepMs = 10_000;
 
