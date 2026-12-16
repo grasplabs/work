@@ -1,4 +1,8 @@
+import { agentErrors } from "@grasp-os/shared/agent";
+import { chatIdSchema } from "@grasp-os/shared/ids";
+import type { ChatId } from "@grasp-os/shared/ids";
 import type {
+  ChatSkill,
   ConnectorSkill,
   ListedSkill,
   SkillAudienceAsked,
@@ -9,7 +13,10 @@ import type {
   SkillText,
 } from "@grasp-os/shared/skills";
 
-import { connectorSkillsFor } from "./brain-skills.ts";
+import { chatAgentId, chatAuthority } from "./agent-scope.ts";
+import { heldIn } from "./agent-skills.ts";
+import { chatSkillsFor, connectorSkillsFor } from "./brain-skills.ts";
+import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -35,6 +42,27 @@ import {
 // send; skill-shares.ts holds every rule, admins' included. No agent
 // reaches this: agents only read skills (agent-skills.ts).
 
+/** Use the same reach, active connections and granted tools as the personal turn.
+ * No grants are inferred from the page's list of connections. */
+export const chatSkills = async (
+  env: Env,
+  personId: string,
+  chatId: ChatId
+): Promise<ChatSkill[]> => {
+  const scope = {
+    agentId: chatAgentId,
+    personId,
+    ownChat: true,
+    workspaceId: personalWorkspaceId(personId),
+    chatId,
+  };
+  return await chatSkillsFor(
+    env,
+    chatAuthority(scope),
+    heldIn(env, scope, "person")
+  );
+};
+
 export class SkillsRpc extends CoreRpcTarget implements SkillsApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
@@ -51,6 +79,17 @@ export class SkillsRpc extends CoreRpcTarget implements SkillsApi {
       async (person) =>
         await connectorSkillsFor(this.#env, person.userId, connectorId)
     );
+  }
+
+  // A fresh chat has no grants scoped to an existing conversation.
+  async forChat(chatId: string = crypto.randomUUID()): Promise<ChatSkill[]> {
+    return await withPerson(this.#check, async ({ userId }) => {
+      const parsed = chatIdSchema.safeParse(chatId);
+      if (!parsed.success) {
+        throw agentErrors.create("agent.chat_not_found");
+      }
+      return await chatSkills(this.#env, userId, parsed.data);
+    });
   }
 
   async overview(): Promise<SkillsOverview> {

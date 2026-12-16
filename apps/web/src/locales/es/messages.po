@@ -2732,6 +2732,10 @@ msgstr "Añadir un objetivo"
 msgid "Add a logo"
 msgstr "Añadir un logo"
 
+#: src/chat/composer.tsx
+msgid "Add a mention"
+msgstr "Añadir una mención"
+
 #: src/frame/ui-words.tsx
 msgid "Add a picture"
 msgstr "Añadir una imagen"
@@ -3178,6 +3182,7 @@ msgstr "Agente no encontrado"
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
 #: src/agents/tabs.tsx
+#: src/chat/mentions.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.agents.$agent.tsx
 #: src/routes/_shell.agents.index.tsx
@@ -6629,6 +6634,7 @@ msgstr "Servicio de conexiones"
 msgid "Connector"
 msgstr "Conector"
 
+#: src/chat/mentions.tsx
 #: src/connections/integrations-sidebar.tsx
 #: src/connections/integrations-skeleton.tsx
 #: src/frame/app-sidebar.tsx
@@ -13531,10 +13537,6 @@ msgstr "Recuerdo"
 #: src/chat/mentions.tsx
 msgid "mention"
 msgstr "mención"
-
-#: src/chat/composer.tsx
-msgid "Mention an App, workflow or person"
-msgstr "Mencionar una App, un flujo de trabajo o una persona"
 
 #: src/brain/brain.ts
 msgctxt "folder of the tools named in interviews"
@@ -20447,6 +20449,7 @@ msgid "Skill · v{version}"
 msgstr "Skill · v{version}"
 
 #: src/brain/skills-page.tsx
+#: src/chat/mentions.tsx
 #: src/connections/app-page.tsx
 #: src/connections/app/skills.tsx
 msgid "Skills"

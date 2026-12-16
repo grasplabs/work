@@ -5571,6 +5571,26 @@ export const skillProbes = {
         await brainSkills.connectorSkillsFor(env, stranger(), "notion")
     ),
   ],
+  chatSkillsFor: async ({ personId, markers }) => [
+    await answer(
+      "the reader's own chat",
+      async () =>
+        await brainSkills.chatSkillsFor(
+          env,
+          readersAgent(personId),
+          holding({ connections: [...markers], tools: [...markers] })
+        )
+    ),
+    await answer(
+      "someone who isn't a member",
+      async () =>
+        await brainSkills.chatSkillsFor(
+          env,
+          readersAgent(stranger()),
+          holdsNothing
+        )
+    ),
+  ],
   skillsFor: async ({ personId, personal, markers }) => [
     await answer(
       "the reader's agent",

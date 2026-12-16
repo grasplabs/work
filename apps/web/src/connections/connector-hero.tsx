@@ -300,11 +300,10 @@ const Question = ({
 /**
  * Starts a question about a connector in Grasp's chat, after its name as a mention token, to finish
  * and send (an empty question leaves the name alone, to go on from); none where the chat isn't on
- * the page. The token is the page's own: it names the connector to the person, and core, which
- * takes mentions of Apps, workflows and people alone, is sent only its words (`chatMentionsOf`).
+ * the page. Core resolves the connector key against the person's catalog when sent.
  */
 const useAskAbout = (
-  integration: Pick<Integration, "key" | "name">
+  integration: Pick<Integration, "key" | "name" | "logo">
 ): ((question: string) => void) | undefined => {
   const ask = useAskInChat();
   if (ask === undefined) {
@@ -313,7 +312,13 @@ const useAskAbout = (
   const { key, name } = integration;
   return (question) => {
     ask(`@${name} ${question}`, question, [
-      { kind: "connector", id: key, label: name, trigger: "@" },
+      {
+        kind: "connector",
+        id: key,
+        label: name,
+        trigger: "@",
+        hasLogo: integration.logo !== null,
+      },
     ]);
   };
 };

@@ -103,15 +103,7 @@ export const serializeSkillDoc = (
   return `---\n${head}---\n${body === "" ? "" : `\n${body}\n`}`;
 };
 
-/**
- * A skill's name as people read it on its card: its hyphens as spaces and
- * its first letter a capital ("chase-missing-documents" reads "Chase
- * missing documents"). The name itself stays what is searched and edited.
- */
-export const skillTitleOf = (name: string): string => {
-  const words = name.replaceAll(/[-_]+/gu, " ").trim();
-  return `${words.charAt(0).toLocaleUpperCase()}${words.slice(1)}`;
-};
+export { skillTitleOf } from "@grasp-os/shared/skills";
 
 /** One line of a skill's miniature sheet. */
 export interface MiniatureLine {

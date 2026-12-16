@@ -28,6 +28,7 @@ import type {
   ChatSummary,
   ChatListUpdate,
   ChatUpdate,
+  MentionableConnector,
   MentionablePerson,
 } from "@grasp-os/shared/chat";
 import { wasTaken } from "@grasp-os/shared/connect";
@@ -51,7 +52,11 @@ import { createApp, editableApp } from "./apps.ts";
 import { decideInChat } from "./chat-connections.ts";
 import { deleteChatFile, putChatFile } from "./chat-file-store.ts";
 import { readChatFile, readChatPicture } from "./chat-files.ts";
-import { mentionablePeople, mentionsOf } from "./chat-mentions.ts";
+import {
+  mentionableConnectors,
+  mentionablePeople,
+  mentionsOf,
+} from "./chat-mentions.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
 import { personOf } from "./connections.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
@@ -556,6 +561,13 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     });
   }
 
+  async connectors(): Promise<MentionableConnector[]> {
+    return await withPerson(
+      this.#check,
+      async (person) => await mentionableConnectors(this.#env, person)
+    );
+  }
+
   async people(): Promise<MentionablePerson[]> {
     return await withPerson(
       this.#check,
@@ -804,7 +816,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             named === undefined ? undefined : this.#subjectOf(person, named),
             picked === undefined || picked.length === 0
               ? undefined
-              : mentionsOf(this.#env, person, picked),
+              : mentionsOf(this.#env, person, id, picked),
           ]);
           await chats.send(
             id,

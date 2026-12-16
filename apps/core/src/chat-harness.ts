@@ -48,7 +48,9 @@ import type {
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { delegateActorOf } from "@grasp-os/shared/audit";
+import { shownMentionSchema } from "@grasp-os/shared/chat";
 import type {
+  ShownMention,
   ChatMake,
   ChatPartial,
   ChatPictureType,
@@ -58,6 +60,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { ModelEffort, ModelWait } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
+import { chatSkillTitle } from "@grasp-os/shared/skills";
 import { z } from "zod";
 
 import { apisFor } from "./agent-apis.ts";
@@ -834,6 +837,25 @@ const questionInput = (
     kind: questionKind,
     data: {
       files: question.files.map(({ id }) => id),
+      // Keep only the presentation, never a member's role or teams.
+      ...(question.mentions !== undefined && question.mentions.length > 0
+        ? {
+            mentions: question.mentions.map((mention) => ({
+              kind: mention.kind,
+              id: mention.id,
+              label:
+                mention.kind === "skill"
+                  ? chatSkillTitle(mention.name, mention.provider)
+                  : mention.name,
+              ...("provider" in mention && mention.provider !== undefined
+                ? { provider: mention.provider }
+                : {}),
+              ...(mention.kind === "connector" && mention.hasLogo
+                ? { hasLogo: true }
+                : {}),
+            })),
+          }
+        : {}),
       // Its page's key: with the question, never in its content.
       ...(question.key === undefined ? {} : { key: question.key }),
       // Shown with the question, as asked in Plan mode.
@@ -865,6 +887,7 @@ const questionRecallSchema = z.object({
 });
 type QuestionRecall = z.infer<typeof questionRecallSchema>;
 
+const shownMentionsSchema = z.array(shownMentionSchema);
 const questionFilesSchema = z.array(z.string());
 
 const questionKeySchema = z.string();
@@ -881,6 +904,7 @@ export const questionDataOf = (
   data: unknown
 ): {
   files: string[];
+  mentions?: ShownMention[];
   built?: ShownBuilt;
   recall?: QuestionRecall;
   queued?: true;
@@ -891,12 +915,14 @@ export const questionDataOf = (
     typeof data === "object" && data !== null
       ? Reflect.get(data, key)
       : undefined;
+  const mentions = shownMentionsSchema.safeParse(field("mentions"));
   const files = questionFilesSchema.safeParse(field("files"));
   const built = shownBuiltSchema.safeParse(field("built"));
   const recall = questionRecallSchema.safeParse(field("recall"));
   const key = questionKeySchema.safeParse(field("key"));
   return {
     files: files.success ? files.data : [],
+    ...(mentions.success ? { mentions: mentions.data } : {}),
     ...(built.success ? { built: built.data } : {}),
     ...(recall.success ? { recall: recall.data } : {}),
     ...(field("queued") === true ? { queued: true as const } : {}),
@@ -1098,10 +1124,14 @@ const inboxQuestionsOf = (inbox: unknown): InboxQuestion[] => {
 };
 
 /** A queued question as the chat shows it: its person's own words. */
-const queuedOf = ({ id, content }: InboxQuestion): ChatQueued => ({
-  id: String(id),
-  text: questionText({ role: "user", content, timestamp: 0 }),
-});
+const queuedOf = ({ id, content, data }: InboxQuestion): ChatQueued => {
+  const { mentions } = questionDataOf(data);
+  return {
+    id: String(id),
+    text: questionText({ role: "user", content, timestamp: 0 }),
+    ...(mentions === undefined ? {} : { mentions }),
+  };
+};
 
 /**
  * The entry that ends a turn stopped before the model said anything: no
@@ -1129,6 +1159,7 @@ const unansweredKind = "grasp.unanswered";
 
 /** A question a stop withdrew, as its entry keeps it (`unansweredKind`). */
 const unansweredDataSchema = z.object({
+  mentions: shownMentionsSchema.optional(),
   text: z.string(),
   files: z.array(z.string()),
   key: z.string().optional(),
@@ -1217,6 +1248,9 @@ const unansweredShown = (entry: EntryRecord): ShownMessage[] => {
             timestamp: unanswered.data.at,
           },
           files: unanswered.data.files,
+          ...(unanswered.data.mentions === undefined
+            ? {}
+            : { mentions: unanswered.data.mentions }),
           ...(unanswered.data.key === undefined
             ? {}
             : { key: unanswered.data.key }),
@@ -1264,18 +1298,12 @@ const shownOf = (entry: EntryRecord): ShownMessage[] => {
     return [];
   }
   if (entry.kind === questionKind && message.role === "user") {
-    const { files, built, recall, queued, key, plan } = questionDataOf(
-      entry.data
-    );
+    const { recall, ...details } = questionDataOf(entry.data);
     const recalled = recall === undefined ? undefined : recallTextOf(message);
     return [
       {
         message: { ...message, content: questionText(message) },
-        files,
-        ...(built === undefined ? {} : { built }),
-        ...(queued === undefined ? {} : { queued }),
-        ...(key === undefined ? {} : { key }),
-        ...(plan === undefined ? {} : { plan }),
+        ...details,
       },
       ...(recall === undefined || recalled === undefined
         ? []
@@ -3325,7 +3353,7 @@ export class ChatHarness {
    */
   async #keepUnanswered(): Promise<void> {
     for (const question of this.#inbox) {
-      const { files, key } = questionDataOf(question.data);
+      const { files, key, mentions } = questionDataOf(question.data);
       // oxlint-disable-next-line no-await-in-loop -- in the order sent
       const kept = await this.#conversation.submit(
         {
@@ -3335,6 +3363,7 @@ export class ChatHarness {
             kind: unansweredKind,
             data: {
               text: queuedOf(question).text,
+              ...(mentions === undefined ? {} : { mentions }),
               files,
               // Its page's key, so the page knows it by it.
               ...(key === undefined ? {} : { key }),

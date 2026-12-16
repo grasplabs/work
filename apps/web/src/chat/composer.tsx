@@ -50,8 +50,6 @@ import type { TokenInputController } from "@ui-sdk/react/token-input";
 import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
-import { brands, isBrand } from "../connections/brands.ts";
-import { parseIntegrationKey } from "../connections/integrations.ts";
 import { makerMark } from "../frame/brands.ts";
 import { useNarrow } from "../onboarding/use-narrow.ts";
 import { useAdmin } from "../use-admin.ts";
@@ -69,8 +67,8 @@ import type { StopNote } from "./dictation.ts";
 import {
   mentionsOf,
   textOf,
-  useMentionables,
   useMentionTriggers,
+  valueFor,
 } from "./mentions.tsx";
 import type { BoxMention, BoxValue } from "./mentions.tsx";
 import { isEffort } from "./model-choice.ts";
@@ -97,8 +95,8 @@ import { QuotedInBox } from "./quoted.tsx";
 // (`ChatsApi.send`): once something is typed or attached, Send takes
 // Stop's place and sends it; stopping waits until the box is empty again,
 // as no key stops an answer. On a phone the model shows only once something is typed, so
-// the placeholder keeps its room, as on #2503. `@` mentions the Apps,
-// workflows and people (mentions.tsx). The text is the page's (use-ask.ts):
+// the placeholder keeps its room, as on #2503. `/` invokes skills and `@` adds
+// context (mentions.tsx). The text is the page's (use-ask.ts):
 // the box follows it, and tells it each change. Files are the page's too:
 // whatever is picked, pasted or dropped is handed to it, which checks each
 // (a kind it doesn't take is said under the box) and shows each in the box,
@@ -448,7 +446,7 @@ const AddMenu = ({
               onMention();
             }}
           >
-            {t`Mention an App, workflow or person`}
+            {t`Add a mention`}
           </DropdownMenuItem>
         )}
       </PromptInputActionMenuContent>
@@ -818,10 +816,10 @@ const FilesToPage = ({
   return null;
 };
 
-/** What `@` offers in a box that mentions: read from core only there. */
-const BoxMentions = () => {
-  const triggers = useMentionTriggers(useMentionables());
-  return <PromptInputMention triggers={triggers} />;
+/** What `/` and `@` offer in a box that mentions: read from core only there. */
+const BoxMentions = ({ chatId }: { chatId: string | undefined }) => {
+  const menu = useMentionTriggers(chatId);
+  return <PromptInputMention {...menu} />;
 };
 
 /** Where no model thinks, or nobody picks how hard. */
@@ -832,44 +830,6 @@ const noMentions: readonly BoxMention[] = [];
 
 /** Where no file waits for the question. */
 const noFiles: readonly CardFile[] = [];
-
-/** The leading mark a mention token carries, when its kind has one (connector brand logo). */
-const mentionTokenData = (
-  mention: BoxMention
-): Record<string, unknown> | undefined => {
-  if (mention.kind === "connector") {
-    const parsed = parseIntegrationKey(mention.id);
-    if (parsed !== undefined && isBrand(parsed.id)) {
-      return { icon: brands[parsed.id].logo };
-    }
-  }
-  return undefined;
-};
-
-/**
- * The box's value for words the page set: plain words, each of the page's
- * mentions a token where its `@` and name stand.
- */
-const valueFor = (text: string, mentions: readonly BoxMention[]): BoxValue => {
-  const value: BoxValue = [];
-  let rest = text;
-  for (const mention of mentions) {
-    const written = `${mention.trigger}${mention.label}`;
-    const at = rest.indexOf(written);
-    if (at !== -1) {
-      const data = mentionTokenData(mention);
-      value.push(rest.slice(0, at), {
-        type: "mention",
-        value: `${mention.kind}:${mention.id}`,
-        label: mention.label,
-        ...(data === undefined ? {} : { data }),
-      });
-      rest = rest.slice(at + written.length);
-    }
-  }
-  value.push(rest);
-  return value.filter((segment) => segment !== "");
-};
 
 /**
  * Sending from the box: at once where it can; asked before core has said
@@ -1058,6 +1018,7 @@ export const Composer = ({
   text: whole,
   onText: onWhole,
   stopNote,
+  chatId,
   mentions = noMentions,
   onMentions,
   models: offered,
@@ -1097,6 +1058,7 @@ export const Composer = ({
   stopNote?: StopNote;
   /** The mentions the page holds: where it sets words, they stand as tokens. */
   mentions?: readonly BoxMention[];
+  chatId?: string | undefined;
   /** The mentions in what is typed, as they change. */
   onMentions?: (mentions: readonly BoxMention[]) => void;
   /**
@@ -1299,7 +1261,7 @@ export const Composer = ({
           {children}
         </BoxTools>
       </PromptInputFooter>
-      {mentioning ? <BoxMentions /> : null}
+      {mentioning ? <BoxMentions chatId={chatId} /> : null}
       {/* Without a way to attach, what is dropped or pasted goes nowhere. */}
       <FilesToPage onAttach={onAttach} />
     </PromptInput>

@@ -141,14 +141,30 @@ export const questionSchema = z.strictObject({
   /** What it is about, as core found it (`ChatsApi.send`): never the page's word alone. */
   subject: chatSubjectSchema.extend({ name: z.string().min(1) }).optional(),
   /**
-   * What the person picked with `@` in it, as core found each for them
+   * What the person picked with `/` or `@` in it, as core found each for them
    * (`ChatsApi.send`), by name: never the page's word for a name.
    */
   mentions: z
     .array(
       z.discriminatedUnion("kind", [
         z.strictObject({
-          kind: z.enum(["app", "workflow"]),
+          kind: z.enum(["app", "workflow", "agent"]),
+          id: z.string().min(1),
+          name: z.string().min(1),
+        }),
+        z.strictObject({
+          kind: z.literal("connector"),
+          provider: z.string(),
+          hasLogo: z.boolean(),
+          id: z.string().min(1),
+          name: z.string().min(1),
+        }),
+        z.strictObject({
+          kind: z.literal("skill"),
+          scope: z.enum(["grasp", "person", "company", "team"]),
+          team: z.string().optional(),
+          version: z.number().int().positive(),
+          provider: z.string().optional(),
           id: z.string().min(1),
           name: z.string().min(1),
         }),
