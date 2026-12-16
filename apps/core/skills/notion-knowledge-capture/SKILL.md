@@ -1,6 +1,6 @@
 ---
 name: notion-knowledge-capture
-description: Saves what a conversation or notes settled into Notion as a wiki page, how-to guide, decision record, FAQ entry or lesson learned, in the right database and linked to related pages. Use when your person asks to capture, document, record or file something in Notion.
+description: Turn notes into structured Notion docs.
 license: MIT, Copyright 2025 Notion Labs, Inc. Adapted by Grasp; the full notice is in LICENSE.txt beside its source.
 requires:
   connections: [notion]

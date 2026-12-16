@@ -46,11 +46,11 @@ import { PageSection } from "./page.tsx";
 import { StephenPerch } from "./stephen-perch.tsx";
 
 const styles = stylex.create({
-  line: {
-    display: "block",
+  summary: {
+    display: "-webkit-box",
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: 2,
     overflow: "hidden",
-    whiteSpace: "nowrap",
-    textOverflow: "ellipsis",
   },
   // Keep the full description readable without crowding out the instructions.
   description: {
@@ -137,13 +137,15 @@ const SkillHeading = ({
   command,
   connector,
   usable,
+  onDock,
 }: {
+  onDock: () => void;
   command: string;
   connector: string;
   usable: boolean;
 }) => {
   const { t } = useLingui();
-  const { start, composer } = useNewChat("page");
+  const { start, composer } = useNewChat({ onDock });
   return (
     <>
       {usable && <ErrorText>{composer.failure}</ErrorText>}
@@ -193,7 +195,7 @@ const SkillRow = ({
         <ItemContent>
           <ItemTitle>{title}</ItemTitle>
           <ItemDescription>
-            <span {...stylex.props(styles.line)}>{skill.description}</span>
+            <span {...stylex.props(styles.summary)}>{skill.description}</span>
           </ItemDescription>
         </ItemContent>
       </Item>
@@ -211,7 +213,14 @@ const SkillRow = ({
                 </span>
               </DialogDescription>
             </div>
-            <SkillHeading command={command} connector={name} usable={usable} />
+            <SkillHeading
+              command={command}
+              connector={name}
+              usable={usable}
+              onDock={() => {
+                setOpen(false);
+              }}
+            />
           </DialogHeader>
           <div {...stylex.props(styles.paper)}>
             <DialogBody style={styles.body}>

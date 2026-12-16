@@ -17,6 +17,7 @@ import { chatAgentId, chatAuthority } from "./agent-scope.ts";
 import { signedHomeCall } from "./bindings.ts";
 import { midnight } from "./company-day.ts";
 import { connectionOwnersOf } from "./connections.ts";
+import type { ReplyFiles } from "./home-attachments.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
 import type { HomeConnections } from "./home-choices.ts";
 import { heldOn } from "./skill-needs.ts";
@@ -244,12 +245,14 @@ export const homeCall = async (
     connectionId,
     action,
     input,
+    files,
     press,
   }: {
     personId: string;
     connectionId: ConnectionId;
     action: string;
     input: Record<string, unknown>;
+    files?: ReplyFiles | undefined;
     /** The key of what the person pressed; null for a lookup. */
     press: string | null;
   }
@@ -264,7 +267,10 @@ export const homeCall = async (
     capability,
     connectionId,
     ...call,
-    input: z.json().parse(input),
+    input: z
+      .json()
+      .parse(files ? { ...input, attachments: files.entries } : input),
+    ...(files ? { attachments: files.bytes } : {}),
   });
   if (pending !== undefined) {
     // Connect holds nothing of Home's: an answer that says so did nothing.
@@ -582,12 +588,14 @@ export const sendInThread = async (
     latest,
     recipients,
     body,
+    files,
     attempt,
   }: {
     thread: string;
     latest: LatestMessage;
     recipients: HomeRecipients;
     body: string;
+    files: ReplyFiles | undefined;
     attempt: number;
   }
 ): Promise<void> => {
@@ -603,6 +611,7 @@ export const sendInThread = async (
       personId,
       connectionId,
       action: sendActionOf(suite),
+      files,
       input: {
         userId: mailbox,
         subject: /^re\s?:/iu.test(latest.subject)
@@ -626,6 +635,7 @@ export const sendInThread = async (
     personId,
     connectionId,
     action: sendActionOf(suite),
+    files,
     input: {
       mailbox,
       message: latest.id,

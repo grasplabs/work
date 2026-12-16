@@ -12,11 +12,12 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 
-import { useFrameRead } from "../frame/frame-read.ts";
+import { readUnlessFresh, useFrameRead, useKept } from "../frame/frame-read.ts";
 import type { FrameRead } from "../frame/frame-read.ts";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { isShortcut } from "../shortcuts.ts";
+import { useCore } from "../use-core.ts";
 import {
   setActiveChat,
   showSlot,
@@ -510,6 +511,25 @@ export const useGlobalChat = (): GlobalChat => {
     throw new Error("useGlobalChat must be used within a GlobalChatProvider.");
   }
   return chat;
+};
+
+/** A starter can still open a chat page outside the frame's chat provider. */
+export const useStarterChat = () => {
+  const chat = use(GlobalChatContext);
+  const core = useCore();
+  const models = useKept(core, offeredModels);
+  const standalone = chat === null;
+  useEffect(() => {
+    if (standalone) {
+      void readUnlessFresh(core, offeredModels);
+    }
+  }, [core, standalone]);
+  return {
+    canDock: chat?.slot === "chat" && allows(chat.presence, "docked"),
+    offered: models?.state === "ready" ? models.data : undefined,
+    modelsUnavailable: useModelsUnavailable(models),
+    retry: chat?.retry,
+  };
 };
 
 /**

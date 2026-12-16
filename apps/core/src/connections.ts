@@ -37,6 +37,7 @@ import {
   suiteToolsRequestSchema,
   releaseNameSchema,
   returnPathMaxLength,
+  websiteSchema,
 } from "@grasp-os/shared/connect";
 import type {
   AppRequest,
@@ -54,6 +55,7 @@ import type {
   ConnectionToolChoices,
   ConnectorTools,
   ServerCheck,
+  ServerSearch,
   ListedConnection,
   RevocationToDo,
   OfferedCatalog,
@@ -933,25 +935,81 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   async checkServer(url: unknown): Promise<ServerCheck> {
     const person = await this.#person();
     const parsed = publicServerUrlSchema.safeParse(url);
-    const refuse = async (refusal: CodedError): Promise<never> => {
-      await keepAuditEvent(this.#env, drizzle(this.#env.DB), {
-        actor: actorOf(person),
-        action: "connector.checked",
-        detail: {
-          ...(parsed.success && { host: new URL(parsed.data).host }),
-          outcome: "refused",
-          reason: refusal.code,
-        },
-      });
-      throw refusal;
-    };
+    const host = parsed.success ? new URL(parsed.data).host : undefined;
     if (!isAdmin(person.role)) {
-      return await refuse(roleErrors.create("role.forbidden"));
+      return await this.#refuseServer(
+        person,
+        "connector.checked",
+        host,
+        roleErrors.create("role.forbidden")
+      );
     }
     if (!parsed.success) {
-      return await refuse(connectionErrors.create("connection.invalid"));
+      return await this.#refuseServer(
+        person,
+        "connector.checked",
+        host,
+        connectionErrors.create("connection.invalid")
+      );
     }
     return await this.#env.CONNECT.checkServer({ person, url: parsed.data });
+  }
+
+  /**
+   * The MCP server of the app whose website is `website`, looked for by the
+   * signed-in person (connect's src/server-lookup.ts): connect checks the
+   * role again, looks, keeps nothing and audits it; what core refuses
+   * first, it audits itself, with nothing typed that may be a secret
+   * (`recordedHostOf`).
+   */
+  async findServer(website: unknown): Promise<ServerSearch> {
+    const person = await this.#person();
+    const parsed = websiteSchema.safeParse(website);
+    if (!isAdmin(person.role)) {
+      let host: string | undefined;
+      if (parsed.success) {
+        // The Public Suffix List, loaded for this alone.
+        const { recordedHostOf } = await import("@grasp-os/shared/website");
+        host = recordedHostOf(parsed.data);
+      }
+      return await this.#refuseServer(
+        person,
+        "connector.looked_up",
+        host,
+        roleErrors.create("role.forbidden")
+      );
+    }
+    if (!parsed.success) {
+      return await this.#refuseServer(
+        person,
+        "connector.looked_up",
+        undefined,
+        connectionErrors.create("connection.website_refused")
+      );
+    }
+    return await this.#env.CONNECT.findServer({
+      person,
+      website: parsed.data,
+    });
+  }
+
+  /** Refuses `person` asking about a server, at `host` if they named one, and audits it. */
+  async #refuseServer(
+    person: ConnectionPerson,
+    action: "connector.checked" | "connector.looked_up",
+    host: string | undefined,
+    refusal: CodedError
+  ): Promise<never> {
+    await keepAuditEvent(this.#env, drizzle(this.#env.DB), {
+      actor: actorOf(person),
+      action,
+      detail: {
+        ...(host !== undefined && { host }),
+        outcome: "refused",
+        reason: refusal.code,
+      },
+    });
+    throw refusal;
   }
 
   /**

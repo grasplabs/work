@@ -16,13 +16,13 @@ import type {
   ToolArgs,
   ToolCall,
 } from "@grasp-os/sdk/connector";
+import { isMessageId } from "@grasp-os/sdk/connector/formats";
 
 import { checkAddressed, gmailHost, googleScope, nextOf } from "./google.ts";
 import {
   attachmentsOf,
   bodyPartOf,
   headerSchema,
-  isMessageId,
   partSchema,
   rawMessage,
   textOf,

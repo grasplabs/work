@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -107,6 +108,25 @@ const write = async (text: string) => {
     await Promise.resolve();
   });
 };
+
+const pickFiles = async (area: ParentNode, ...files: File[]) => {
+  const picker = area.querySelector<HTMLInputElement>(
+    'input[type="file"][multiple]'
+  );
+  if (!picker) {
+    throw new Error("Missing file picker");
+  }
+  await act(async () => {
+    Object.defineProperty(picker, "files", {
+      value: files,
+      configurable: true,
+    });
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    await Promise.resolve();
+  });
+};
+const notes = (name: string) =>
+  new File(["Paid"], name, { type: "text/plain" });
 
 const canMake = { canMake: true };
 
@@ -833,6 +853,135 @@ describe("Home's mail", () => {
         body: "Hi Lena,\n\nFees: 500 and 200. Start Monday. See [terms](https://a.test).\n\nBest, Ruben",
       },
     ]);
+  });
+
+  it("keeps uploads on the right draft through collapse, editing and removal", async () => {
+    const [first, second] = pair();
+    const gate = Promise.withResolvers<null>();
+    const { asked } = await openHome({
+      items: [{ ...first, hasSignature: true }, second],
+      brief: canMake,
+      beforeUpload: gate.promise,
+    });
+    const [one, two] = draftRows();
+    await press(toggle(one));
+    const area = one ?? document;
+    await press(buttonIn(area, "Attach files"));
+    await pickFiles(area, notes("first.txt"), notes("second.txt"));
+    const pending = {
+      busy: one?.textContent.includes("Uploading…"),
+      held: isOff(buttonIn(area, "Send")),
+    };
+    await press(toggle(two));
+    const other = {
+      file: two?.textContent.includes("first.txt"),
+      held: isOff(buttonIn(two ?? document, "Send")),
+    };
+    await release(gate);
+    await press(toggle(one));
+    const ready = {
+      ready: one?.textContent.includes("Ready"),
+      held: isOff(buttonIn(area, "Send")),
+    };
+    expect({ pending, other, ready }).toStrictEqual({
+      pending: { busy: true, held: true },
+      other: { file: false, held: false },
+      ready: { ready: true, held: false },
+    });
+    await press(buttonIn(area, "Edit"));
+    await write("Attached.");
+    await press(buttonIn(area, "Preview"));
+    await press(buttonIn(area, "Remove first.txt"));
+    expect(one?.textContent).not.toContain("first.txt");
+    expect(asked.removed).toStrictEqual([
+      { itemId: first.id, revision: "one", attachmentId: "file-1" },
+    ]);
+    await press(buttonIn(area, "Send"));
+    await press(buttonIn(two ?? document, "Send"));
+    expect(asked.replies[0]).toMatchObject({
+      body: "Attached.",
+      itemId: first.id,
+      includeSignature: true,
+      attachmentIds: ["file-2"],
+    });
+    expect(asked.replies[1]?.attachmentIds).toBeUndefined();
+  });
+
+  it("explains the combined limit before upload and holds both sends until retry", async () => {
+    const [first] = pair();
+    const { asked } = await openHome({
+      items: [first],
+      brief: canMake,
+      sendRefusals: ["home.slot_taken"],
+    });
+    await press(buttonIn(shown(), "Send"));
+    const full = new File(
+      [new Uint8Array(attachmentLimits.totalBytes)],
+      "full.txt",
+      { type: "text/plain" }
+    );
+    await pickFiles(shown(), full, notes("more.txt"));
+    expect(whyHeld()).toContain("2.75 MiB");
+    expect(asked.uploads.map((file) => file.name)).toStrictEqual(["full.txt"]);
+    expect(isOff(buttonIn(shown(), "Send anyway"))).toBeTruthy();
+    await press(buttonIn(shown(), "Remove full.txt"));
+    await press(buttonIn(shown(), "Retry uploading more.txt"));
+    expect(whyHeld()).toBeUndefined();
+    await press(buttonIn(shown(), "Send anyway"));
+    expect(asked.replies[1]).toMatchObject({
+      attachmentIds: ["file-2"],
+      anyway: true,
+    });
+  });
+
+  it("uploads smaller files picked alongside and after an oversized file", async () => {
+    const [first] = pair();
+    const { asked } = await openHome({ items: [first], brief: canMake });
+    await pickFiles(
+      shown(),
+      new File([new Uint8Array(attachmentLimits.fileBytes + 1)], "large.pdf"),
+      notes("small.txt")
+    );
+    await pickFiles(shown(), notes("more.md"));
+    expect(whyHeld()).toContain("2.75 MiB");
+    expect(asked.uploads).toMatchObject([
+      { name: "small.txt", type: "text/plain" },
+      { name: "more.md", type: "text/markdown" },
+    ]);
+    expect(isOff(buttonIn(shown(), "Send"))).toBeTruthy();
+    await press(buttonIn(shown(), "Remove large.pdf"));
+    expect(isOff(buttonIn(shown(), "Send"))).toBeFalsy();
+  });
+
+  it("keeps attached files removable in Preview after clearing the reply", async () => {
+    const [first] = pair();
+    const { asked } = await openHome({ items: [first], brief: canMake });
+    await pickFiles(shown(), notes("notes.txt"));
+    await press(buttonIn(shown(), "Edit"));
+    await write("");
+    await press(buttonIn(shown(), "Preview"));
+    await press(buttonIn(shown(), "Remove notes.txt"));
+    expect(asked.removed).toStrictEqual([
+      { itemId: first.id, revision: "one", attachmentId: "file-1" },
+    ]);
+  });
+
+  it("removes a late upload without adding it back to the draft", async () => {
+    const [first] = pair();
+    const gate = Promise.withResolvers<null>();
+    const { asked } = await openHome({
+      items: [first],
+      brief: canMake,
+      beforeUpload: gate.promise,
+    });
+    await pickFiles(shown(), notes("cancel.txt"));
+    expect(whyHeld()).toContain("finish uploading");
+    await press(buttonIn(shown(), "Remove cancel.txt"));
+    await release(gate);
+    expect(asked.removed).toMatchObject([{ attachmentId: "file-1" }]);
+    expect(whyHeld()).toBeUndefined();
+    await press(buttonIn(shown(), "Send"));
+    expect(asked.replies[0]?.attachmentIds).toBeUndefined();
   });
 
   it("keeps the signature override on its own draft through collapse and advancement", async () => {

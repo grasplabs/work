@@ -675,6 +675,10 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Asked a server what adding it as a connector needs`,
   },
   {
+    action: "connector.looked_up",
+    text: msg`Looked for an app's MCP server by its website`,
+  },
+  {
     action: "connector.client_entered",
     text: msg`Entered the company's own sign-in client for a connector`,
   },

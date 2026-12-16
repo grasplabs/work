@@ -17,14 +17,11 @@ import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouteContext } from "@tanstack/react-router";
-import { useEffect } from "react";
 import type { ReactNode } from "react";
 
 import { useOwnSidebarTrigger } from "../frame/header-presence.tsx";
-import { useCodeAhead } from "../navigation.ts";
 import { useMinute } from "../use-minute.ts";
 import { Backdrop } from "./backdrop/backdrop.tsx";
-import { preloadThread } from "./chat-body.tsx";
 import { useChatList } from "./chat-list.ts";
 import { Composer } from "./composer.tsx";
 import { useFirstStarters } from "./home-first-run.ts";
@@ -330,13 +327,6 @@ export const ChatStart = () => {
   const { state, isMobile } = useSidebar();
   const away = isMobile || state === "collapsed";
   const unavailable = unavailableText(modelsUnavailable);
-  // The chat's page, which a question here opens, is loaded ahead: its
-  // route's code and the conversation's, so the question shows the moment
-  // its chat is made.
-  useCodeAhead("/_shell/chats/$chatId");
-  useEffect(() => {
-    void preloadThread();
-  }, []);
   // The frame's control, outside the backdrop, as #2503's frame draws its
   // menu button over the page.
   const trigger = (

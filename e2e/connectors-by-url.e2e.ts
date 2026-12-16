@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 
 import { linearCopyOrigin } from "../apps/connect/test/linear-mcp-fake.ts";
+import { linearFoundOrigin } from "../apps/core/test/linear-service.ts";
 import { execute } from "./connections-seed.ts";
 import { test } from "./csp.ts";
 import { consentCodeOf } from "./linear-consent.ts";
@@ -175,4 +176,25 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
       .filter({ hasText: "List issues" })
       .getByRole("button", { name: "Blocked for your company" })
   ).toBeVisible();
+});
+
+test("an admin whose search finds no app has Grasp look for its server by its website, and adds what is found", async ({
+  pageOf,
+}) => {
+  const { admin } = peopleIn("connectorsByUrl");
+  const found = `${linearFoundOrigin}/mcp`;
+  await execute(`DELETE FROM connectors WHERE url = '${found}'`);
+
+  const page = await pageOf(admin);
+  await page.goto("/connectors?q=nothing-called-this");
+  await page.getByLabel("The app's website").fill("www.example.com");
+  await page.getByRole("button", { name: "Look for it" }).click();
+  const offer = page.getByRole("region", { name: "mcp.example.com" });
+  await expect(offer.getByText("Not reviewed by Grasp")).toBeVisible();
+  await expect(offer.getByText(found, { exact: true })).toBeVisible();
+  await offer.getByRole("button", { name: "Review and add" }).click();
+  const adding = page.getByRole("dialog", { name: "Add a custom MCP" });
+  await expect(adding.getByLabel("Server URL")).toHaveValue(found);
+  await adding.getByRole("button", { name: "Add MCP" }).click();
+  await expect(page).toHaveURL(/\/connectors\/connector%3Amcp_[0-9a-f]{32}$/u);
 });

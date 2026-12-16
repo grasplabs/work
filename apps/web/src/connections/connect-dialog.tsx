@@ -2,6 +2,7 @@ import {
   canConnect,
   canSignInAgain,
   connectionErrors,
+  urlConnectorIdSchema,
 } from "@grasp-os/shared/connect";
 import type {
   CatalogHost,
@@ -1021,6 +1022,11 @@ const NativeConnect = ({
       title={titleOf()}
       trust={<TrustLine words={trust()} />}
     >
+      {urlConnectorIdSchema.safeParse(integration.id).success ? (
+        <Alert variant="warning">
+          <AlertTitle>{t`Your company added this server itself, and Grasp hasn't reviewed it.`}</AlertTitle>
+        </Alert>
+      ) : null}
       {again === undefined && mayOwn && isAdmin(identity.role) ? (
         <ScopeCards
           integration={integration}

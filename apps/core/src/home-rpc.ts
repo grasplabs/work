@@ -1,4 +1,9 @@
 import { actorOf } from "@grasp-os/shared/audit";
+import {
+  attachmentEntrySchema,
+  attachmentLimits,
+} from "@grasp-os/shared/connector-attachments";
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { authErrors, isExpectedError } from "@grasp-os/shared/errors";
 import {
   homePreferencesErrors,
@@ -10,6 +15,8 @@ import {
   noHomePreferences,
   prepareCardsSchema,
   sendReplySchema,
+  uploadAttachmentSchema,
+  removeAttachmentSchema,
 } from "@grasp-os/shared/home-preferences";
 import type {
   ChoosableConnection,
@@ -23,6 +30,10 @@ import type {
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
+import {
+  runFileAttachmentName,
+  runFileTextTypes,
+} from "@grasp-os/shared/run-files";
 import { waitingErrors } from "@grasp-os/shared/waiting";
 import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
@@ -42,7 +53,7 @@ import {
 } from "./home-brief.ts";
 import { homeChoicesOf, usableBy } from "./home-choices.ts";
 import { prepareCards } from "./home-drafts.ts";
-import { runFollowUp, sendReply } from "./home-send.ts";
+import { clearReplyFiles, runFollowUp, sendReply } from "./home-send.ts";
 import { modelSettings } from "./models.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -50,6 +61,8 @@ import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import { outOfSubrequests } from "./subrequests.ts";
 import { ownedBy } from "./ungranted-reads.ts";
+import { runFileTypeShown } from "./workflows/office-files.ts";
+import { isRunFileText } from "./workflows/run-files.ts";
 
 // A person's own Home (@grasp-os/shared/home-preferences): what they chose
 // it shows and reads, kept in their own Workspace object, never in core's
@@ -459,6 +472,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       if (!(await this.#finish(person, parsed.data.itemId, now, "dismissed"))) {
         throw authErrors.create("auth.unauthenticated");
       }
+      await clearReplyFiles(this.#env, person.userId, parsed.data.itemId);
       log.info("home.brief_muted", {
         userId: person.userId,
         added: muted.added ? 1 : 0,
@@ -483,6 +497,71 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       }
       await this.#requireStanding(person);
       return await prepareCards(this.#env, person, data);
+    });
+  }
+
+  async uploadAttachment(
+    input: z.input<typeof uploadAttachmentSchema>
+  ): ReturnType<HomeApi["uploadAttachment"]> {
+    return await withPerson(this.#check, async (person) => {
+      const { data } = uploadAttachmentSchema.safeParse(input);
+      if (!data) {
+        throw homePreferencesErrors.create("home.invalid_attachment");
+      }
+      const { itemId, revision, bytes, type, name } = data;
+      if (bytes.byteLength > attachmentLimits.fileBytes) {
+        throw homePreferencesErrors.create("home.attachment_limit");
+      }
+      await this.#requireStanding(person);
+      const shown = await runFileTypeShown(bytes, type);
+      if (
+        !shown ||
+        shown !== type ||
+        (runFileTextTypes.has(shown) && !isRunFileText(bytes))
+      ) {
+        throw homePreferencesErrors.create("home.invalid_attachment");
+      }
+      const entry = attachmentEntrySchema.safeParse({
+        name: runFileAttachmentName(name, shown),
+        type: shown,
+        size: bytes.byteLength,
+        sha256: await sha256HexOfBytes(bytes),
+      });
+      if (!entry.success) {
+        throw homePreferencesErrors.create("home.invalid_attachment");
+      }
+      const uploaded = await this.#own(person).addHomeAttachment(
+        person.userId,
+        { itemId, revision },
+        entry.data,
+        bytes
+      );
+      await this.#unlessErased(person, async (fresh) => {
+        await fresh.removeHomeAttachments(
+          person.userId,
+          { itemId, revision },
+          uploaded.attachmentId
+        );
+      });
+      return { attachmentId: uploaded.attachmentId, name: uploaded.name };
+    });
+  }
+
+  async removeAttachment(
+    input: z.input<typeof removeAttachmentSchema>
+  ): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      const { data } = removeAttachmentSchema.safeParse(input);
+      if (!data) {
+        throw homePreferencesErrors.create("home.attachment_missing");
+      }
+      await this.#requireStanding(person);
+      const { itemId, revision, attachmentId } = data;
+      await this.#own(person).removeHomeAttachments(
+        person.userId,
+        { itemId, revision },
+        attachmentId
+      );
     });
   }
 

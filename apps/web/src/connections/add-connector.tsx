@@ -1,3 +1,4 @@
+import type { ServerSearch } from "@grasp-os/shared/connect";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -40,15 +41,21 @@ const blank: TypedConnector = {
 
 /** The form in the dialog, with its buttons in the footer. */
 const AddConnectorForm = ({
+  found,
   onAdded,
   onOpenExisting,
 }: {
+  found: ServerSearch["found"];
   onAdded: (connectorId: string) => void;
   onOpenExisting: (connectorId: string) => void;
 }) => {
   const { t } = useLingui();
   const id = useId();
-  const form = useConnectorForm(blank, onAdded);
+  const form = useConnectorForm(
+    { ...blank, url: found?.url ?? "" },
+    onAdded,
+    found ?? undefined
+  );
   return (
     <>
       <DialogBody>
@@ -66,14 +73,17 @@ const AddConnectorForm = ({
 
 /**
  * Adding a custom MCP, in a dialog the page opens from its head's Add
- * menu: for the company's admins, as the page decides.
+ * menu, or from a search for an app (`find-server.tsx`), with the server
+ * it `found` filled in: for the company's admins, as the page decides.
  */
 export const AddConnector = ({
   open,
   onOpenChange,
+  found = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  found?: ServerSearch["found"];
 }) => {
   const { t } = useLingui();
   // One more each time it opens: the form mounts anew, with nothing of
@@ -111,6 +121,7 @@ export const AddConnector = ({
           </DialogDescription>
         </DialogHeader>
         <AddConnectorForm
+          found={found}
           key={opened}
           onAdded={(connectorId) => {
             if (showing.current !== opened) {

@@ -68,6 +68,7 @@ import type { HeldStartsRpc } from "./held-starts-rpc.ts";
 import { expired } from "./home-brief.ts";
 import { shownEntry, shownPrepared } from "./home-choices.ts";
 import { withMeetingPrep } from "./home-meeting-prep.ts";
+import { clearReplyFiles } from "./home-send.ts";
 import { modelSettings } from "./models.ts";
 import { waitingNotifications, withinRole } from "./notifications.ts";
 import type { NotificationsRpc } from "./notifications.ts";
@@ -1568,6 +1569,7 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
           throw waitingErrors.create("waiting.invalid_item");
         }
         await this.#set(userId, itemId, now, "brief");
+        await clearReplyFiles(this.#env, userId, itemId);
         log.info("home.item_dismissed", { userId, itemKind: kind });
         return { status: "dismissed", updatedAt: new Date(now).toISOString() };
       }

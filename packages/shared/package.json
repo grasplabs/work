@@ -250,6 +250,7 @@
     "./workflow-durations": "./src/workflow-durations.ts",
     "./workflow-resources": "./src/workflow-resources.ts",
     "./workflow-triggers": "./src/workflow-triggers.ts",
+    "./website": "./src/website.ts",
     "./work-knowledge": "./src/work-knowledge.ts",
     "./workflows": "./src/workflows.ts"
   },
@@ -261,6 +262,7 @@
     "entities": "catalog:",
     "es-module-lexer": "catalog:",
     "jose": "catalog:",
+    "tldts": "catalog:",
     "zod": "catalog:"
   }
 }

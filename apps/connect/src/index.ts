@@ -37,6 +37,7 @@ import type {
   ConnectionOwner,
   ConnectorTools,
   ServerCheck,
+  ServerSearch,
   ConnectionToolChoices,
   StandingToolChoice,
   PersonalAccount,
@@ -223,6 +224,7 @@ import { beginErasure, erasePersonal } from "./person-erasure.ts";
 import { probeBindings } from "./probe.ts";
 import { readReaderGroups } from "./reader-groups.ts";
 import { revocationsByHand } from "./revocations-by-hand.ts";
+import { findServer } from "./server-lookup.ts";
 import {
   listPersonalConnections,
   listSyncPlaces,
@@ -687,6 +689,12 @@ export default class Connect
 
   async checkServer(request: unknown): Promise<ServerCheck> {
     return await checkServer(this.env, request);
+  }
+
+  // An app that isn't in the catalog, looked for by its website
+  // (src/server-lookup.ts): what is found is then added as any other.
+  async findServer(request: unknown): Promise<ServerSearch> {
+    return await findServer(this.env, request);
   }
 
   async addConnector(request: unknown): Promise<{ id: string }> {

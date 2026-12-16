@@ -1,6 +1,6 @@
 ---
 name: chat-research
-description: Synthesizes Brain and connected-source evidence for research, comparisons or decisions. Use when an answer needs evidence from more than one source.
+description: Synthesize answers across Brain and tools.
 home:
   exclude: true
 ---

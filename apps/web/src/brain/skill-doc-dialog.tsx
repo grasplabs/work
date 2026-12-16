@@ -1245,18 +1245,18 @@ const ComposerView = ({
             </Field>
             <Field disabled={held}>
               <FieldLabel>
-                <Trans>When Grasp uses this</Trans>
+                <Trans>What the skill does</Trans>
               </FieldLabel>
               <Input
                 onValueChange={(value: string) => {
                   change({ description: value });
                 }}
-                placeholder={t`When to use it, in one sentence.`}
+                placeholder={t`Draft a quote for a tender.`}
                 value={description}
               />
               <FieldDescription>
                 <Trans>
-                  One sentence. Grasp reads it to decide when the skill applies.
+                  Describe what it does in one sentence of 5–7 words.
                 </Trans>
               </FieldDescription>
             </Field>
@@ -1268,7 +1268,7 @@ const ComposerView = ({
                 onValueChange={(value: string) => {
                   change({ body: value });
                 }}
-                placeholder={t`The steps, in Markdown.`}
+                placeholder={t`In Markdown, explain when to use the skill and list the steps.`}
                 rows={12}
                 value={body}
               />

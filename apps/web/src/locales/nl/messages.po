@@ -2824,6 +2824,10 @@ msgstr "Voeg ten minste één ontvanger toe."
 msgid "Add branch"
 msgstr "Tak toevoegen"
 
+#: src/connections/find-server.tsx
+msgid "Add by address"
+msgstr "Op adres toevoegen"
+
 #: src/routes/_shell.connectors.index.tsx
 msgid "Add custom MCP"
 msgstr "Eigen MCP toevoegen"
@@ -3533,6 +3537,10 @@ msgstr "Een gearchiveerde App blijft zoals hij is en gaat offline: niemand opent
 #: src/apps/app-settings.tsx
 msgid "An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft."
 msgstr "Een gearchiveerde app blijft zoals hij was en gaat offline: niemand opent hem, de triggers stoppen en onvoltooide runs worden geannuleerd. Een bouwer kan hem herstellen, als concept."
+
+#: src/error-words.ts
+msgid "An attachment is no longer available. Remove it and attach it again."
+msgstr "Een bijlage is niet meer beschikbaar. Verwijder de bijlage en voeg deze opnieuw toe."
 
 #: src/interview/start.tsx
 msgid "An automated check rates how the interviewer did its job, for example whether it covered your work or went in circles, in fixed categories. Grasp sees those ratings only for your company as a whole, never what anyone said."
@@ -4306,10 +4314,6 @@ msgstr "Toegang vragen voor deze app"
 msgid "Ask for the app you need, and an admin can add it."
 msgstr "Vraag de app aan die je nodig hebt, dan kan een beheerder hem toevoegen."
 
-#: src/routes/_shell.connectors.index.tsx
-msgid "Ask for the app you need, and Grasp checks what it takes to connect it."
-msgstr "Vraag de app aan die je nodig hebt, dan zoekt Grasp uit wat er nodig is om hem te koppelen."
-
 #: src/chat/global-chat.tsx
 #: src/settings/chat-look-settings.tsx
 msgid "Ask Grasp"
@@ -4562,6 +4566,14 @@ msgstr "Aan het eind van de zoekopdracht maakt de pijl naar het eind van de rege
 #: src/settings/time-zone-field.tsx
 msgid "Athens"
 msgstr "Athene"
+
+#: src/home/home-mail-files.tsx
+msgid "Attach files"
+msgstr "Bestanden bijvoegen"
+
+#: src/error-words.ts
+msgid "Attach up to {filesPerReply} files totalling {replyMiB} MiB or less."
+msgstr "Je kunt maximaal {filesPerReply} bestanden bijvoegen van samen hooguit {replyMiB} MiB."
 
 #: src/activity/audit-words.ts
 msgid "Attached a file to a chat"
@@ -5637,10 +5649,6 @@ msgstr "Type grafiek"
 msgid "Chase unpaid invoices"
 msgstr "Openstaande facturen najagen"
 
-#: src/agents/agent-form.tsx
-msgid "Chases unpaid invoices"
-msgstr "Volgt onbetaalde facturen op"
-
 #: src/agents/new-agent-chat.tsx
 #: src/chat/chat-edge.tsx
 #: src/chat/chat-page.tsx
@@ -5718,6 +5726,10 @@ msgstr "Nu controleren"
 msgid "Check or replace it in Settings › AI and spend."
 msgstr "Controleer of vervang hem in Instellingen › AI en kosten."
 
+#: src/connections/find-server.tsx
+msgid "Check that {domain} is exactly the website you know. Grasp can't tell who owns it."
+msgstr "Controleer of {domain} precies de website is die je kent. Grasp kan niet zien van wie die is."
+
 #: ../research/client/pages.tsx
 msgid "Check the address, or sign up for an interview."
 msgstr "Controleer het adres of meld je aan voor een interview."
@@ -5729,6 +5741,10 @@ msgstr "Controleer de factuurgegevens: een geldig e-mailadres, de bedrijfsnaam o
 #: src/frame/ui-words.tsx
 msgid "Check the connection, then try again."
 msgstr "Controleer de verbinding en probeer het opnieuw."
+
+#: src/error-words.ts
+msgid "Check the file name and format, then try again."
+msgstr "Controleer de bestandsnaam en het formaat en probeer het opnieuw."
 
 #: src/agents/agent-page.tsx
 msgid "Check the instructions."
@@ -7666,6 +7682,12 @@ msgstr "Afhankelijkheden"
 msgid "Describe the App"
 msgstr "Beschrijf de App"
 
+#: src/agents/agent-form.tsx
+#: src/apps/app-settings.tsx
+#: src/brain/skill-doc-dialog.tsx
+msgid "Describe what it does in one sentence of 5–7 words."
+msgstr "Beschrijf de taak in één zin van 5–7 woorden."
+
 #: src/chat/global-chat.tsx
 msgid "Describe your app"
 msgstr "Beschrijf je app"
@@ -8297,6 +8319,10 @@ msgstr "Schrijf een eerste versie van de klantnieuwsbrief van deze week"
 msgid "Draft a friendly reminder for everyone who hasn't signed yet"
 msgstr "Schrijf een vriendelijke herinnering voor iedereen die nog niet heeft getekend"
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "Draft a quote for a tender."
+msgstr "Stel een offerte voor een aanbesteding op."
+
 #: src/connections/connector-prompts.ts
 msgid "Draft a short cash update for the leadership team"
 msgstr "Schrijf een korte cashupdate voor het managementteam"
@@ -8803,6 +8829,10 @@ msgstr "Vul de client-ID en het geheim in van de app die je bedrijf bij {app} he
 #: src/settings/invitations.tsx
 msgid "Enter the email of at least one person to invite."
 msgstr "Vul het e-mailadres in van minstens één persoon om uit te nodigen."
+
+#: src/connections/find-server.tsx
+msgid "Enter the website you use the app on, and Grasp looks for its server there."
+msgstr "Vul de website in waarop je de app gebruikt, dan zoekt Grasp daar naar de server ervan."
 
 #: src/brain/interview-links.tsx
 msgid "Enter their email address."
@@ -9577,6 +9607,7 @@ msgstr "Bestand {where}: {message}"
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-item-text.ts
+#: src/home/home-mail-files.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Files"
 msgstr "Bestanden"
@@ -10414,6 +10445,14 @@ msgstr "Grasp"
 msgid "Grasp access"
 msgstr "Toegang van Grasp"
 
+#: src/connections/find-server.tsx
+msgid "Grasp already has a connector for this website: {name}."
+msgstr "Grasp heeft al een connector voor deze website: {name}."
+
+#: src/connections/find-server.tsx
+msgid "Grasp already has a connector for this website."
+msgstr "Grasp heeft al een connector voor deze website."
+
 #: src/workflows/step-inspector.tsx
 msgid "Grasp App"
 msgstr "Grasp-App"
@@ -10485,6 +10524,10 @@ msgstr "Grasp kan dit adres niet vinden op het openbare internet. Controleer het
 #: src/error-words.ts
 msgid "Grasp can't find this person. Reload the page."
 msgstr "Grasp kan deze persoon niet vinden. Laad de pagina opnieuw."
+
+#: src/error-words.ts
+msgid "Grasp can't look for an app there. Enter only the domain of the app's website, such as acme.com. If you know the address of its MCP server, add it by address instead."
+msgstr "Grasp kan daar niet naar een app zoeken. Vul alleen het domein van de website van de app in, zoals acme.com. Weet je het adres van de MCP-server, voeg de app dan op adres toe."
 
 #: src/error-words.ts
 msgid "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support."
@@ -10708,6 +10751,10 @@ msgstr "Grasp heeft de tools van {name} nog niet kunnen laden. Controleer of {na
 #: src/brain/opportunities-page.tsx
 msgid "Grasp hasn't proposed how to build this yet."
 msgstr "Grasp heeft nog niet voorgesteld hoe je dit kunt bouwen."
+
+#: src/connections/connector-form.tsx
+msgid "Grasp hasn't tested this server and can't vouch for what its tools do or answer. Every tool starts off: you choose what Grasp may use once it is connected."
+msgstr "Grasp heeft deze server niet getest en kan niet instaan voor wat de tools doen of antwoorden. Elke tool staat eerst uit: na het verbinden kies je wat Grasp mag gebruiken."
 
 #: src/apps/app-workspace.tsx
 msgid "Grasp is building"
@@ -11496,10 +11543,6 @@ msgstr "Zo antwoord je"
 msgid "How was talking to {who}?"
 msgstr "Hoe was het om met {who} te praten?"
 
-#: src/brain/opportunity-drafts.ts
-msgid "How we handle “{title}”, step by step."
-msgstr "Hoe we ‘{title}’ aanpakken, stap voor stap."
-
 #: src/brain/goals-editor.tsx
 msgid "How we notice it"
 msgstr "Hoe we het merken"
@@ -11756,6 +11799,10 @@ msgstr "In documenten van {teams}"
 #: src/home/home-card-tools.tsx
 msgid "In an hour"
 msgstr "Over een uur"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "In Markdown, explain when to use the skill and list the steps."
+msgstr "Leg in Markdown uit wanneer je de skill gebruikt en geef de stappen aan."
 
 #: src/inbox/request-details.tsx
 msgid "In one chat only, for {requester}"
@@ -13248,6 +13295,10 @@ msgstr "Opnieuw kijken"
 msgid "Look at my calendar for tomorrow and plan a realistic day, with focus blocks and the meetings to prepare first"
 msgstr "Bekijk mijn agenda voor morgen en plan een realistische dag, met focusblokken en de meetings om eerst voor te bereiden"
 
+#: src/connections/find-server.tsx
+msgid "Look for it"
+msgstr "Zoeken"
+
 #: src/agents/agent-wakes.tsx
 msgid "Look for overdue invoices and say which."
 msgstr "Zoek achterstallige facturen en zeg welke."
@@ -13267,6 +13318,10 @@ msgstr "Heeft de uploads bekeken die met een team of iedereen gedeeld zijn"
 #: src/chat/thread.tsx
 msgid "Looked at this chat"
 msgstr "Deze chat bekeken"
+
+#: src/activity/audit-words.ts
+msgid "Looked for an app's MCP server by its website"
+msgstr "Zocht de MCP-server van een app via de website"
 
 #: src/chat/thread.tsx
 msgid "Looked in the brain"
@@ -14356,6 +14411,7 @@ msgstr "Geen app hier heet ‘{asked}’."
 msgid "No app here matches this filter."
 msgstr "Geen app hier past bij dit filter."
 
+#: src/connections/find-server.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "No apps match your search"
 msgstr "Geen apps gevonden voor je zoekopdracht"
@@ -14662,6 +14718,10 @@ msgstr "Nog niet gedraaid; de eerste keer is {when}."
 #: src/workflows/runs-panel.tsx
 msgid "No runs yet."
 msgstr "Nog geen runs."
+
+#: src/connections/find-server.tsx
+msgid "No server found at {domain}"
+msgstr "Geen server gevonden op {domain}"
 
 #: src/brain/skills-page.tsx
 msgid "No skill is called or described as “{searched}”."
@@ -15142,6 +15202,10 @@ msgstr "Nog niet aangevraagd"
 #: src/workflows/kept-state.tsx
 msgid "Not reset"
 msgstr "Niet teruggezet"
+
+#: src/connections/connector-form.tsx
+msgid "Not reviewed by Grasp"
+msgstr "Niet beoordeeld door Grasp"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Not revoked"
@@ -15794,10 +15858,6 @@ msgstr "Een van deze codepakketten staat bekend als schadelijk, dus Grasp blokke
 #: src/connections/app/words.ts
 msgid "One rule for {app}, applied across every connection in your company."
 msgstr "Eén regel voor {app}, die geldt voor elke koppeling in je bedrijf."
-
-#: src/brain/skill-doc-dialog.tsx
-msgid "One sentence. Grasp reads it to decide when the skill applies."
-msgstr "Eén zin. Grasp leest die om te bepalen wanneer de skill van toepassing is."
 
 #: src/chat/connection-requests.tsx
 msgid "Only"
@@ -16754,6 +16814,7 @@ msgid "People outside your organization, invited to what is shared with them. Th
 msgstr "Mensen buiten je organisatie, uitgenodigd voor wat met hen gedeeld wordt. Verder bereiken ze niets."
 
 #: src/connections/connector-form.tsx
+#: src/connections/find-server.tsx
 msgid "People sign in at"
 msgstr "Mensen loggen in op"
 
@@ -17799,6 +17860,10 @@ msgstr "Leest wat binnenkwam en antwoordt in de velden die je noemt."
 msgid "Reads your organization's people: names, emails and teams."
 msgstr "Leest de mensen van je organisatie: namen, e-mailadressen en teams."
 
+#: src/home/home-mail-files.tsx
+msgid "Ready"
+msgstr "Klaar"
+
 #: src/onboarding/ai-choice.tsx
 msgid "Ready right away, nothing to configure."
 msgstr "Direct klaar, niets in te stellen."
@@ -18107,6 +18172,7 @@ msgstr "{model} uit favorieten verwijderen"
 #: src/brain/upload-files-dialog.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
 #: src/workflows/output-fields.tsx
 msgid "Remove {name}"
@@ -18415,6 +18481,7 @@ msgstr "Opnieuw aanvragen"
 msgid "Request an app"
 msgstr "Een app aanvragen"
 
+#: src/connections/find-server.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Request app"
 msgstr "App aanvragen"
@@ -18653,6 +18720,10 @@ msgstr "Wordt uit gebruik genomen"
 msgid "Retried"
 msgstr "Opnieuw geprobeerd"
 
+#: src/home/home-mail-files.tsx
+msgid "Retry uploading {name}"
+msgstr "{name} opnieuw uploaden"
+
 #: src/workflows/step-inspector.tsx
 msgid "Returned fields"
 msgstr "Teruggegeven velden"
@@ -18672,6 +18743,10 @@ msgstr "Beoordelen"
 #: src/apps/unbound-resources-banner.tsx
 msgid "Review access"
 msgstr "Toegang bekijken"
+
+#: src/connections/find-server.tsx
+msgid "Review and add"
+msgstr "Controleren en toevoegen"
 
 #: src/connections/descriptions.ts
 msgid "Review and search meeting notes"
@@ -19758,6 +19833,10 @@ msgstr "Eén event sturen"
 msgid "Send reminder"
 msgstr "Stuur herinnering"
 
+#: src/agents/agent-form.tsx
+msgid "Send reminders for overdue invoices."
+msgstr "Stuur herinneringen voor achterstallige facturen."
+
 #: src/connections/request-app-dialog.tsx
 msgid "Send request"
 msgstr "Aanvraag versturen"
@@ -19856,6 +19935,7 @@ msgid "Server address"
 msgstr "Serveradres"
 
 #: src/connections/connector-form.tsx
+#: src/connections/find-server.tsx
 msgid "Server URL"
 msgstr "Server-URL"
 
@@ -22242,6 +22322,10 @@ msgstr "De app is niet gekoppeld"
 msgid "The App has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always."
 msgstr "De app heeft te veel connectoren om ze op deze pagina allemaal te controleren, dus deze koppeling is niet gecontroleerd. Het volgende verzoek wordt zoals altijd gecontroleerd."
 
+#: src/connections/find-server.tsx
+msgid "The app may still have one at another address. Look for \"MCP\" in its documentation and add that address, or request the app."
+msgstr "De app kan er nog een op een ander adres hebben. Zoek in de documentatie naar \"MCP\" en voeg dat adres toe, of vraag de app aan."
+
 #: src/error-words.ts
 msgid "The App ran into a problem with this change, so it may not have been made. Check the App."
 msgstr "De app liep bij deze wijziging tegen een probleem aan, dus mogelijk is ze niet doorgevoerd. Controleer de app."
@@ -22290,6 +22374,10 @@ msgstr "De pagina’s van de app worden nog voorbereid. Probeer het zo opnieuw."
 #: src/error-words.ts
 msgid "The App's tests fail, so it wasn't published. Ask Grasp in the chat to fix them."
 msgstr "De tests van de app slagen niet, dus de app is niet gepubliceerd. Vraag Grasp in de chat om ze te verbeteren."
+
+#: src/connections/find-server.tsx
+msgid "The app's website"
+msgstr "Website van de app"
 
 #: src/home/home-preferences-parts.tsx
 msgid "The apps Grasp reads for you."
@@ -22994,10 +23082,6 @@ msgstr "De ruimtes zijn veranderd sinds je ze opende. Laad ze opnieuw en breng j
 #: src/error-words.ts
 msgid "The step did its work, then failed. What it already did stays done."
 msgstr "De stap heeft zijn werk gedaan en is daarna mislukt. Wat hij al heeft gedaan, blijft gedaan."
-
-#: src/brain/skill-doc-dialog.tsx
-msgid "The steps, in Markdown."
-msgstr "De stappen, in Markdown."
 
 #: src/settings/stephen-settings.tsx
 msgid "The systems he acts in, with each person's own sign-in, and how his actions there went when he was asked in chat apps, not in Grasp's own chat."
@@ -24632,6 +24716,10 @@ msgstr "Deze webhook kan niet worden toegevoegd. Controleer de naam en probeer h
 msgid "This webhook no longer exists."
 msgstr "Deze webhook bestaat niet meer."
 
+#: src/connections/find-server.tsx
+msgid "This website's name has letters outside a to z, so it may not be the one it looks like. Browsers read it as {punycode}. If that is the website you mean, add the app by its server's address."
+msgstr "De naam van deze website bevat andere letters dan a tot en met z, dus het is misschien niet de website waar het op lijkt. Browsers lezen de naam als {punycode}. Bedoel je die website, voeg de app dan toe via het adres van de server."
+
 #: src/error-words.ts
 msgid "This work is no longer in the Brain."
 msgstr "Dit werk staat niet meer in het Brain."
@@ -25546,6 +25634,7 @@ msgstr "Uploaden, {percent}%"
 
 #: src/brain/sources-page.tsx
 #: src/brain/upload-files-dialog.tsx
+#: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
 msgid "Uploading…"
 msgstr "Wordt geüpload…"
@@ -25994,6 +26083,10 @@ msgstr "Wachten op een gebeurtenis"
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Wacht tot de controle of je een mens bent klaar is."
 
+#: src/home/home-mail-files.tsx
+msgid "Wait for your files to finish uploading before sending."
+msgstr "Wacht met verzenden tot je bestanden zijn geüpload."
+
 #: src/home/home-item-details.ts
 #: src/interview/words.ts
 #: src/workflows/workflow-diagram.tsx
@@ -26153,6 +26246,10 @@ msgstr "Wacht tot"
 #: src/workflows/canvas/action-picker.tsx
 msgid "Waits until something happens, at most so long."
 msgstr "Wacht tot er iets gebeurt, maximaal zo lang."
+
+#: src/brain/opportunity-drafts.ts
+msgid "Walk through “{title}”."
+msgstr "Leg ‘{title}’ stap voor stap uit."
 
 #: src/frame/ui-words.tsx
 msgctxt "a badge's dot"
@@ -26729,6 +26826,10 @@ msgstr "Wat de run van versie {version} deed"
 msgid "What the sender needs: the URL, and the secret it signs with."
 msgstr "Wat de afzender nodig heeft: de URL, en het geheim waarmee hij ondertekent."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "What the skill does"
+msgstr "Wat de skill doet"
+
 #: src/workflows/step-inspector.tsx
 msgid "What they see with the question, as JSON."
 msgstr "Wat ze bij de vraag zien, als JSON."
@@ -26906,10 +27007,6 @@ msgstr "Als er een e-mail binnenkomt"
 msgid "When an email arrives at its own address"
 msgstr "Wanneer er een e-mail op zijn eigen adres binnenkomt"
 
-#: src/brain/skill-doc-dialog.tsx
-msgid "When Grasp uses this"
-msgstr "Wanneer Grasp dit gebruikt"
-
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/step-inspector.tsx
 msgid "When it fails"
@@ -26951,10 +27048,6 @@ msgstr "Als het gelinkte record wordt verwijderd"
 #: src/interview/role.tsx
 msgid "When things go differently"
 msgstr "Als het anders loopt"
-
-#: src/brain/skill-doc-dialog.tsx
-msgid "When to use it, in one sentence."
-msgstr "Wanneer je hem gebruikt, in één zin."
 
 #: src/interview/start.tsx
 msgid "When works better for you?"
@@ -28181,6 +28274,10 @@ msgstr "Je bedrijf"
 msgctxt "the person interviewed"
 msgid "Your company"
 msgstr "Je bedrijf"
+
+#: src/connections/connect-dialog.tsx
+msgid "Your company added this server itself, and Grasp hasn't reviewed it."
+msgstr "Je bedrijf heeft deze server zelf toegevoegd, en Grasp heeft hem niet beoordeeld."
 
 #: src/error-words.ts
 msgid "Your company directory didn't respond. Try again in a few minutes."
