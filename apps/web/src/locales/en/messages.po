@@ -1063,6 +1063,14 @@ msgstr "{max, plural, one {The limit of # character is reached} other {The limit
 msgid "{max, plural, one {What was added was cut at the limit of # character} other {What was added was cut at the limit of # characters}}"
 msgstr "{max, plural, one {What was added was cut at the limit of # character} other {What was added was cut at the limit of # characters}}"
 
+#: src/home/home-greeting.tsx
+msgid "{meetings, plural, one {You have mail to answer and a meeting ahead.} other {You have mail to answer and meetings ahead.}}"
+msgstr "{meetings, plural, one {You have mail to answer and a meeting ahead.} other {You have mail to answer and meetings ahead.}}"
+
+#: src/home/home-greeting.tsx
+msgid "{meetings, plural, one {You have one meeting coming up.} other {You have # meetings coming up.}}"
+msgstr "{meetings, plural, one {You have one meeting coming up.} other {You have # meetings coming up.}}"
+
 #: src/brain/learned-section.tsx
 msgid "{memories, plural, one {# memory from an earlier version is no longer in this source.} other {# memories from earlier versions are no longer in this source.}}"
 msgstr "{memories, plural, one {# memory from an earlier version is no longer in this source.} other {# memories from earlier versions are no longer in this source.}}"
@@ -1561,6 +1569,10 @@ msgstr "{removed, plural, =0 {none removed} other {# removed}}"
 #: src/frame/ui-words.tsx
 msgid "{removed} removed"
 msgstr "{removed} removed"
+
+#: src/home/home-greeting.tsx
+msgid "{replies, plural, one {One email needs a reply.} other {# emails need a reply.}}"
+msgstr "{replies, plural, one {One email needs a reply.} other {# emails need a reply.}}"
 
 #: src/apps/app-settings.tsx
 #: src/connections/connector-row.tsx
@@ -7859,6 +7871,7 @@ msgid "Disconnecting"
 msgstr "Disconnecting"
 
 #: src/agents/agents-off.tsx
+#: src/home/home-card-tools.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Dismiss"
@@ -9904,6 +9917,10 @@ msgstr "From how a team works, version {version}"
 msgid "From SharePoint or OneDrive. I read only the files you add."
 msgstr "From SharePoint or OneDrive. I read only the files you add."
 
+#: src/home/home-meeting-body.tsx
+msgid "From the Brain"
+msgstr "From the Brain"
+
 #: src/brain/memory-words.tsx
 msgid "From the company's teams, version {version}"
 msgstr "From the company's teams, version {version}"
@@ -11069,6 +11086,10 @@ msgstr "Hide for every admin"
 #: src/settings/add-connection/words.ts
 msgid "Hide key"
 msgstr "Hide key"
+
+#: src/home/home-card-tools.tsx
+msgid "Hide meeting"
+msgstr "Hide meeting"
 
 #: src/frame/ui-words.tsx
 msgid "Hide password"
@@ -13083,6 +13104,10 @@ msgstr "Looked up whether something was erased from the Brain"
 msgctxt "searching for suggestions"
 msgid "Looking"
 msgstr "Looking"
+
+#: src/home/home-greeting.tsx
+msgid "Looking for new items."
+msgstr "Looking for new items."
 
 #: src/workflows/step-inspector.tsx
 msgctxt "a workflow step that repeats"
@@ -20292,6 +20317,10 @@ msgstr ""
 msgid "Some events there didn't fit what the connection's connector expects, so Grasp left them out and your triggers started nothing for them. Grasp keeps reading new events but won't go back for these: check the account for what your triggers missed, and handle it by hand."
 msgstr "Some events there didn't fit what the connection's connector expects, so Grasp left them out and your triggers started nothing for them. Grasp keeps reading new events but won't go back for these: check the account for what your triggers missed, and handle it by hand."
 
+#: src/home/home-greeting.tsx
+msgid "Some items may be missing."
+msgstr "Some items may be missing."
+
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
@@ -22836,10 +22865,6 @@ msgstr "There are no apps yet."
 #: src/error-words.ts
 msgid "There are no changes to publish."
 msgstr "There are no changes to publish."
-
-#: src/home/home-greeting.tsx
-msgid "There are no open tasks at the moment."
-msgstr "There are no open tasks at the moment."
 
 #: src/brain/goals-editor.tsx
 msgid "There are no workflows to link yet."
@@ -27642,6 +27667,10 @@ msgstr "You’ll read their background and facts after you agree to take part."
 #: src/chat/answer-words.tsx
 msgid "You’re about to visit an external website."
 msgstr "You’re about to visit an external website."
+
+#: src/home/home-greeting.tsx
+msgid "You're all caught up."
+msgstr "You're all caught up."
 
 #: src/error-words.ts
 msgid "You're going a bit fast. Wait a minute, then continue."

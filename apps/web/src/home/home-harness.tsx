@@ -770,13 +770,20 @@ export const press = async (button: HTMLElement | undefined) => {
 /** What Home's greeting says waits, and the sidebar's count. */
 export const counts = () => {
   const text = document.body.textContent;
-  const many = /(?<count>\d+) things are waiting for you\./u.exec(text);
+  const many =
+    /(?<count>\d+) (?:things are waiting for you|emails need a reply|meetings coming up)\./u.exec(
+      text
+    );
   let home: number | undefined;
   if (many?.groups?.count !== undefined) {
     home = Number(many.groups.count);
-  } else if (text.includes("One thing is waiting for you.")) {
+  } else if (
+    text.includes("One thing is waiting for you.") ||
+    text.includes("One email needs a reply.") ||
+    text.includes("You have one meeting coming up.")
+  ) {
     home = 1;
-  } else if (text.includes("There are no open tasks at the moment.")) {
+  } else if (text.includes("You're all caught up.")) {
     home = 0;
   }
   const sidebar = document.querySelector("[data-sidebar-count]")?.textContent;

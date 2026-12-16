@@ -245,7 +245,11 @@ const HomeCardBody = ({
     ) : null}
     {item.body === "notice" ? <HomeNoticeBody act={act} item={item} /> : null}
     {item.subject.kind === "brief" && item.subject.entry.kind === "meeting" ? (
-      <HomeMeetingBody act={act} entry={item.subject.entry} />
+      <HomeMeetingBody
+        act={act}
+        entry={item.subject.entry}
+        prep={item.subject.meetingPrep}
+      />
     ) : null}
     {isMail(item) && reply !== undefined ? (
       <HomeMailBody

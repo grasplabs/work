@@ -75,6 +75,9 @@ export const brainModules = {
   // again with core's ownSyncedReaderAs, as the brief does, for the same
   // person's model call and Workspace object alone.
   "apps/core/src/home-drafts.ts": "core",
+  // Meeting cards show a subset of recallAs's company-visible fact
+  // statements, verbatim, only to the person whose calendar listed them.
+  "apps/core/src/home-meeting-prep.ts": "core",
   // Adds what a chat's agent read through a connection with core's
   // addSource, for the chat's person alone, and hands nothing on.
   "apps/core/src/connection-capture.ts": "core",
