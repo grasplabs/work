@@ -31,6 +31,7 @@ import { defaultTreeAdapter, parse } from "parse5";
 import type { DefaultTreeAdapterTypes, TreeAdapter } from "parse5";
 import { z } from "zod";
 
+import { signInConfig } from "./auth/config.ts";
 import { activeMember } from "./auth/membership-sql.ts";
 import { ownSyncedReaderAs } from "./brain-next.ts";
 import type {
@@ -170,7 +171,7 @@ import { ownedBy } from "./ungranted-reads.ts";
 //   last brief stays as it was.
 
 /** Version of the mail-triage prompt and output shape; bump to invalidate cached verdicts. */
-const briefPromptVersion = 2;
+const briefPromptVersion = 3;
 
 /**
  * Most threads the model is asked about in one run: the most recent it
@@ -612,7 +613,7 @@ const namesAddress = (text: string): boolean => {
 };
 
 /** `text` as a line a brief may show, or null when none is left or it names an address. */
-const shownLine = (
+export const shownLine = (
   text: string,
   most: number = homeBriefLimits.maxEntryLength
 ): string | null => {
@@ -745,7 +746,10 @@ const maxAttendeeLines = homeBriefLimits.maxAttendees * 4;
 const trailingStatus = /\s+\((?<status>[^()]{1,40})\)$/u;
 
 /** Parses one bounded v2 attendee entry, stripping only the connector's trailing `(<status>)`. */
-const parseAttendee = (raw: string): BriefAttendee | null => {
+const parseAttendee = (
+  raw: string,
+  internal: readonly string[]
+): BriefAttendee | null => {
   const bounded = raw.slice(0, maxRawAttendeeLength).trim();
   if (bounded === "") {
     return null;
@@ -760,7 +764,23 @@ const parseAttendee = (raw: string): BriefAttendee | null => {
   if (name === null) {
     return null;
   }
-  return { name, response: mapped ?? null };
+  // Only a complete, connector-written address can seed a lookup. Don't
+  // match a truncated name, a forged second address or a description line.
+  const mailbox = /^[^<>]*<(?<address>[^<>]+)>$/u.exec(withoutStatus)?.groups
+    ?.address;
+  const domain =
+    match !== null && raw.length <= maxRawAttendeeLength
+      ? addressOf(mailbox ?? withoutStatus)?.split("@")[1]
+      : undefined;
+  const external =
+    domain !== undefined &&
+    z.hostname().safeParse(domain).success &&
+    !internal.some((own) => domain === own || domain.endsWith(`.${own}`));
+  return {
+    name,
+    response: mapped ?? null,
+    ...(external ? { externalDomain: domain } : {}),
+  };
 };
 
 /**
@@ -769,7 +789,10 @@ const parseAttendee = (raw: string): BriefAttendee | null => {
  * Hard cut: older stored items with comma-separated `Attendees:` show no
  * attendees until the event changes and re-syncs.
  */
-const attendeesOf = (text: string): BriefAttendee[] => {
+const attendeesOf = (
+  text: string,
+  internal: readonly string[]
+): BriefAttendee[] => {
   const rawParts = headerLinesOf(text)
     .filter((line) => line.startsWith("Attendee: "))
     .slice(0, maxAttendeeLines)
@@ -780,7 +803,7 @@ const attendeesOf = (text: string): BriefAttendee[] => {
   const seen = new Set<string>();
   const list: BriefAttendee[] = [];
   for (const part of rawParts) {
-    const attendee = parseAttendee(part);
+    const attendee = parseAttendee(part, internal);
     if (attendee !== null) {
       const lower = attendee.name.toLowerCase();
       if (!seen.has(lower)) {
@@ -1493,6 +1516,7 @@ const meetingsOf = async (
   reader: OwnSyncedReader,
   connection: BriefConnection,
   day: { from: Date; until: Date },
+  internal: readonly string[],
   budget: Budget
 ): Promise<{ entries: MeetingBriefEntry[]; events: number; left: number }> => {
   const listed: AboutSource[] = [];
@@ -1569,7 +1593,7 @@ const meetingsOf = async (
             at: startIso,
             end: endOf(payload, startIso),
             organizer: organizerOf(payload),
-            attendees: attendeesOf(payload),
+            attendees: attendeesOf(payload, internal),
             myResponse: myResponseOf(payload, about.pending),
             pending: about.pending,
             location: locationOf(payload, joinUrl),
@@ -2222,6 +2246,7 @@ const entryOf = (
     declineSuitable: card.declineSuitable,
     ...messageOf(item, own),
     related: [],
+    dismissLabel: unchanged ? prior.dismissLabel : card.dismissLabel,
     text: unchanged ? prior.text : card.title,
     summary: unchanged ? prior.summary : summary,
   };
@@ -2890,6 +2915,14 @@ export const makeHomeBrief = async (
     muteRules: preferences.muteRules,
     suite,
   };
+  const internal = [
+    ...(signInConfig(env)?.domains ?? []),
+    ...[
+      person.email,
+      ...context.own,
+      ...chosen.map(({ account }) => account),
+    ].flatMap((email) => addressOf(email)?.split("@")[1] ?? []),
+  ];
   const weighing = weighingOf(
     await triageContextHashOf(context),
     cachedThreads
@@ -2916,6 +2949,7 @@ export const makeHomeBrief = async (
         reader,
         connection,
         { from: days.today, until: days.after },
+        internal,
         budget
       ),
       threadsOf(reader, connection, { since, now }, budget, weighing),

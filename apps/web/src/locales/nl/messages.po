@@ -1063,6 +1063,14 @@ msgstr "{max, plural, one {De grens van # teken is bereikt} other {De grens van 
 msgid "{max, plural, one {What was added was cut at the limit of # character} other {What was added was cut at the limit of # characters}}"
 msgstr "{max, plural, one {Wat erbij kwam, is afgekapt op de grens van # teken} other {Wat erbij kwam, is afgekapt op de grens van # tekens}}"
 
+#: src/home/home-greeting.tsx
+msgid "{meetings, plural, one {You have mail to answer and a meeting ahead.} other {You have mail to answer and meetings ahead.}}"
+msgstr "{meetings, plural, one {Je hebt mail te beantwoorden en nog een afspraak.} other {Je hebt mail te beantwoorden en nog afspraken.}}"
+
+#: src/home/home-greeting.tsx
+msgid "{meetings, plural, one {You have one meeting coming up.} other {You have # meetings coming up.}}"
+msgstr "{meetings, plural, one {Je hebt nog één afspraak.} other {Je hebt nog # afspraken.}}"
+
 #: src/brain/learned-section.tsx
 msgid "{memories, plural, one {# memory from an earlier version is no longer in this source.} other {# memories from earlier versions are no longer in this source.}}"
 msgstr "{memories, plural, one {# herinnering uit een eerdere versie staat niet meer in deze bron.} other {# herinneringen uit eerdere versies staan niet meer in deze bron.}}"
@@ -1561,6 +1569,10 @@ msgstr "{removed, plural, =0 {geen verwijderd} other {# verwijderd}}"
 #: src/frame/ui-words.tsx
 msgid "{removed} removed"
 msgstr "{removed} verwijderd"
+
+#: src/home/home-greeting.tsx
+msgid "{replies, plural, one {One email needs a reply.} other {# emails need a reply.}}"
+msgstr "{replies, plural, one {Eén mail wacht op je antwoord.} other {# mails wachten op je antwoord.}}"
 
 #: src/apps/app-settings.tsx
 #: src/connections/connector-row.tsx
@@ -7851,6 +7863,7 @@ msgid "Disconnecting"
 msgstr "Ontkoppelen"
 
 #: src/agents/agents-off.tsx
+#: src/home/home-card-tools.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Dismiss"
@@ -9895,6 +9908,10 @@ msgstr "Uit hoe een team werkt, versie {version}"
 msgid "From SharePoint or OneDrive. I read only the files you add."
 msgstr "Uit SharePoint of OneDrive. Ik lees alleen de bestanden die je toevoegt."
 
+#: src/home/home-meeting-body.tsx
+msgid "From the Brain"
+msgstr "Uit het Brein"
+
 #: src/brain/memory-words.tsx
 msgid "From the company's teams, version {version}"
 msgstr "Uit de teams van het bedrijf, versie {version}"
@@ -11056,6 +11073,10 @@ msgstr "Verbergen voor alle beheerders"
 #: src/settings/add-connection/words.ts
 msgid "Hide key"
 msgstr "Sleutel verbergen"
+
+#: src/home/home-card-tools.tsx
+msgid "Hide meeting"
+msgstr "Afspraak verbergen"
 
 #: src/frame/ui-words.tsx
 msgid "Hide password"
@@ -13069,6 +13090,10 @@ msgstr "Opgezocht of iets uit het Brain is gewist"
 msgctxt "searching for suggestions"
 msgid "Looking"
 msgstr "Zoekt"
+
+#: src/home/home-greeting.tsx
+msgid "Looking for new items."
+msgstr "Ik kijk of er iets nieuws is."
 
 #: src/workflows/step-inspector.tsx
 msgctxt "a workflow step that repeats"
@@ -20278,6 +20303,10 @@ msgstr "Nou, dat is het eigenlijk in een notendop. Er zijn echt geen foute antwo
 msgid "Some events there didn't fit what the connection's connector expects, so Grasp left them out and your triggers started nothing for them. Grasp keeps reading new events but won't go back for these: check the account for what your triggers missed, and handle it by hand."
 msgstr "Sommige gebeurtenissen daar pasten niet bij wat de connector van de verbinding verwacht, dus Grasp heeft ze weggelaten en je triggers hebben er niets voor gestart. Grasp blijft nieuwe gebeurtenissen lezen, maar gaat niet terug voor deze: kijk in het account wat je triggers hebben gemist en handel het zelf af."
 
+#: src/home/home-greeting.tsx
+msgid "Some items may be missing."
+msgstr "Er ontbreken misschien een paar items."
+
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Sommige van hun koppelingen worden nog ontkoppeld. Grasp wist hun gegevens daarna vanzelf."
@@ -22826,10 +22855,6 @@ msgstr "Er zijn nog geen apps."
 #: src/error-words.ts
 msgid "There are no changes to publish."
 msgstr "Er zijn geen wijzigingen om te publiceren."
-
-#: src/home/home-greeting.tsx
-msgid "There are no open tasks at the moment."
-msgstr "Er zijn op dit moment geen openstaande taken."
 
 #: src/brain/goals-editor.tsx
 msgid "There are no workflows to link yet."
@@ -27636,6 +27661,10 @@ msgstr "Na je toestemming krijg je de achtergrond en feiten te zien."
 #: src/chat/answer-words.tsx
 msgid "You’re about to visit an external website."
 msgstr "Je gaat naar een externe website."
+
+#: src/home/home-greeting.tsx
+msgid "You're all caught up."
+msgstr "Je bent helemaal bij."
 
 #: src/error-words.ts
 msgid "You're going a bit fast. Wait a minute, then continue."

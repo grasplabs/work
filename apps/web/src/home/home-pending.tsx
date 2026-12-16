@@ -7,7 +7,7 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Skeleton } from "@grasp-os/ui/components/skeleton";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
@@ -32,7 +32,7 @@ const styles = stylex.create({
   },
   // A paragraph's last line stops short, as a paragraph's does.
   last: { width: "60%" },
-  greeting: { width: "70%" },
+  greeting: { width: "70%", minHeight: font.headingLgLine },
 });
 
 export const HomePending = () => {
@@ -45,7 +45,10 @@ export const HomePending = () => {
             <div {...stylex.props(homeStyles.left)}>
               <div aria-hidden="true" {...stylex.props(homeStyles.intro)}>
                 <Skeleton size="lg" style={styles.greeting} />
-                <Skeleton />
+                <div {...stylex.props(homeStyles.said)}>
+                  <Skeleton size="lg" />
+                  <Skeleton size="lg" style={styles.last} />
+                </div>
               </div>
               <ItemGroup aria-label={t`What waits on you`}>
                 {Array.from({ length: rows }, (_, index) => (

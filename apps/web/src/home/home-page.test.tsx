@@ -1609,7 +1609,7 @@ describe("Home", () => {
       "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again."
     );
     expect(shutter()).toBeNull();
-    expect(text).not.toContain("There are no open tasks at the moment.");
+    expect(text).toContain("Some items may be missing.");
   });
 
   it("plays the shutter closing on empty arrival, says new tasks appear here, and brings back what waits for later", async () => {
@@ -1642,9 +1642,7 @@ describe("Home", () => {
       onArrival,
       shutterState: shutter()?.dataset.shutterState,
       bubbleOpen: shutterBubble()?.dataset.open,
-      saysEmpty: document.body.textContent.includes(
-        "There are no open tasks at the moment."
-      ),
+      saysEmpty: document.body.textContent.includes("You're all caught up."),
       saysNext: document.body.textContent.includes("New tasks appear here."),
       counts: counts(),
     };
@@ -1834,6 +1832,57 @@ describe("Home", () => {
     });
   });
 
+  it("updates the greeting as the person works through replies and upcoming meetings", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(at);
+    const mail = briefReply("1", "Renewal", {
+      dismissLabel: "Already handled",
+    });
+    const meeting = {
+      ...briefMeeting("2", "Planning"),
+      meetingPrep: [
+        "Mira Lawson leads procurement.",
+        "Northwind renews in September.",
+      ],
+    };
+    await openHome({ items: [meeting, mail], brief: { canMake: true } });
+    expect(document.body.textContent).toContain(
+      "You have mail to answer and a meeting ahead."
+    );
+    const details = card(meeting.id).textContent;
+    expect(details).toContain("From the Brain");
+    expect(details).toContain("Mira Lawson leads procurement.");
+    await press(buttonIn(card(mail.id), "Already handled"));
+    expect(document.body.textContent).toContain(
+      "You have one meeting coming up."
+    );
+    await press(buttonIn(card(meeting.id), "Hide meeting"));
+    expect(document.body.textContent).toContain("You're all caught up.");
+  });
+
+  it("counts replies across the stack and drops meeting prep once the meeting starts", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(at);
+    const meeting = {
+      ...briefMeeting("3", "Planning"),
+      meetingPrep: ["Northwind renews in September."],
+    };
+    await openHome({
+      items: [meeting, briefReply("1", "Plan"), briefReply("2", "Quote")],
+    });
+    expect(card(meeting.id).textContent).toContain(
+      "Northwind renews in September."
+    );
+    await act(async () => {
+      vi.setSystemTime("2026-11-17T10:00:00.000Z");
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(document.body.textContent).toContain("2 emails need a reply.");
+    expect(card(meeting.id).textContent).not.toContain(
+      "Northwind renews in September."
+    );
+  });
+
   it("renders brief meetings and mail replies as ordinary Home rows and cards alongside approvals, and supports Mark done", async () => {
     const meetingToday = briefMeeting("1", "Van Dijk renewal", {
       start: "2026-11-17T10:00:00.000Z",
@@ -1847,6 +1896,7 @@ describe("Home", () => {
       attendees: ["Anna Jansen"],
     });
     const mail = briefReply("3", "Send the signed renewal contract", {
+      dismissLabel: "Skip reply",
       sentAt: "2026-11-17T08:15:00.000Z",
       from: "Lena de Vries",
       subject: "Renewal contract",
@@ -1878,7 +1928,7 @@ describe("Home", () => {
     };
 
     // Mark done on a brief item uses waiting.dismiss with kind "brief".
-    await press(buttonIn(mailCard, "Mark done"));
+    await press(buttonIn(mailCard, "Skip reply"));
     await vi.waitFor(() => {
       expect(counts()).toStrictEqual({ home: 3, sidebar: 3 });
     });
@@ -1898,7 +1948,7 @@ describe("Home", () => {
           "Attendees: Thomas Vermeer and Sophie Bakker +1",
           "Ask in chat",
           "Remind me later",
-          "Mark done",
+          "Hide meeting",
         ],
         subject: true,
         summary: true,
@@ -1908,7 +1958,7 @@ describe("Home", () => {
           "Don't show similar",
           "Adjust in chat",
           "Remind me later",
-          "Mark done",
+          "Skip reply",
         ],
       },
       dismissed: [{ itemId: mail.id, kind: "brief" }],
@@ -2032,6 +2082,7 @@ describe("Home", () => {
       '[data-slot="shimmer"]'
     );
     const whileChecking = {
+      looking: document.body.textContent.includes("Looking for new items."),
       busy: checkingButton?.getAttribute("aria-busy"),
       disabled: checkingButton?.getAttribute("aria-disabled"),
       shimmerActive: shimmer?.dataset.active,
@@ -2048,6 +2099,7 @@ describe("Home", () => {
       counts: counts(),
     }).toStrictEqual({
       whileChecking: {
+        looking: true,
         busy: "true",
         disabled: "true",
         shimmerActive: "true",
@@ -2241,7 +2293,7 @@ describe("Home", () => {
       writtenOnRefresh: [fresh],
     });
 
-    await press(buttonIn(card(only.id), "Mark done"));
+    await press(buttonIn(card(only.id), "Dismiss"));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(DEPART_BEAT_MS);
     });

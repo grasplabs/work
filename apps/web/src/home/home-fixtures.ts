@@ -193,7 +193,10 @@ export const briefReply = (
     prepared?: HomePrepared | null;
     sending?: BriefItem["sending"];
   } & Partial<
-    Pick<ReplyBriefEntry, "card" | "priority" | "related" | "latestAt">
+    Pick<
+      ReplyBriefEntry,
+      "dismissLabel" | "card" | "priority" | "related" | "latestAt"
+    >
   > = {}
 ): BriefItem => ({
   kind: "brief",
@@ -225,6 +228,7 @@ export const briefReply = (
     version: 1,
     people: ["lena@client.test"],
     related: [],
+    dismissLabel: null,
     ...triaged,
     text: title,
     at: sentAt,

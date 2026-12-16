@@ -59,6 +59,7 @@ type Person = Awaited<ReturnType<typeof signedInApi>>;
 /** What the triage says of a mail's card beside its words. */
 const triaged: Pick<
   Extract<HomeBrief["entries"][number], { kind: "reply" }>,
+  | "dismissLabel"
   | "card"
   | "priority"
   | "consultSkills"
@@ -71,6 +72,7 @@ const triaged: Pick<
   | "people"
   | "related"
 > = {
+  dismissLabel: null,
   card: "needs_reply",
   priority: 3,
   consultSkills: [],

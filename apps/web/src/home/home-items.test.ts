@@ -2,8 +2,20 @@ import type { WaitingFeed, WaitingItem } from "@grasp-os/shared/waiting";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Directory } from "../directory.ts";
-import { appMessage, at, heldAction, heldWrite } from "./home-fixtures.ts";
-import { countOpenHomeItems, homeItemsOf } from "./home-items.ts";
+import {
+  appMessage,
+  at,
+  briefMeeting,
+  briefReply,
+  heldAction,
+  heldWrite,
+} from "./home-fixtures.ts";
+import {
+  countOpenHomeItems,
+  homeItemsOf,
+  greetingCounts,
+  openWaitingItems,
+} from "./home-items.ts";
 
 // Home's items from core's feed of what waits: each on the body its kind
 // takes, whatever vendor it is about; what waits now, urgent first and
@@ -39,6 +51,42 @@ const feedOf = (
 });
 
 describe("Home's items", () => {
+  it("counts only upcoming meetings and actual replies still waiting in the stack", () => {
+    const later = briefMeeting("a", "Later");
+    const gone = briefReply("b", "Gone");
+    const feed = feedOf(
+      [
+        later,
+        gone,
+        briefMeeting("c", "Starting now", { start: at }),
+        briefMeeting("d", "Declined", { myResponse: "declined" }),
+        briefMeeting("e", "Upcoming"),
+        briefReply("f", "First"),
+        briefReply("1", "Second"),
+        briefReply("2", "Decide", { card: "needs_decision" }),
+        briefReply("3", "Act", { card: "needs_action" }),
+        heldWrite(),
+      ],
+      {
+        [later.id]: {
+          status: "snoozed",
+          updatedAt: at,
+          snoozeUntil: "2026-11-18T09:00:00.000Z",
+        },
+        [gone.id]: { status: "dismissed", updatedAt: at },
+      }
+    );
+    const items = openWaitingItems(feed);
+    expect(greetingCounts(items, new Date(at))).toStrictEqual({
+      open: 8,
+      replies: 2,
+      meetings: 1,
+    });
+    expect(
+      greetingCounts(items, new Date("2026-11-17T10:00:00.000Z"))
+    ).toStrictEqual({ open: 8, replies: 2, meetings: 0 });
+  });
+
   it("draws each kind on its body, from the source core names, whatever the vendor", () => {
     const { openItems } = homeItemsOf({
       feed: feedOf([heldWrite(), appMessage("note-1", "Invoices overdue")]),

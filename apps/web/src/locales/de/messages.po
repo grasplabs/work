@@ -1063,6 +1063,14 @@ msgstr "{max, plural, one {Die Grenze von # Zeichen ist erreicht} other {Die Gre
 msgid "{max, plural, one {What was added was cut at the limit of # character} other {What was added was cut at the limit of # characters}}"
 msgstr "{max, plural, one {Was hinzukam, wurde an der Grenze von # Zeichen abgeschnitten} other {Was hinzukam, wurde an der Grenze von # Zeichen abgeschnitten}}"
 
+#: src/home/home-greeting.tsx
+msgid "{meetings, plural, one {You have mail to answer and a meeting ahead.} other {You have mail to answer and meetings ahead.}}"
+msgstr "{meetings, plural, one {Sie haben E-Mails zu beantworten und einen Termin vor sich.} other {Sie haben E-Mails zu beantworten und Termine vor sich.}}"
+
+#: src/home/home-greeting.tsx
+msgid "{meetings, plural, one {You have one meeting coming up.} other {You have # meetings coming up.}}"
+msgstr "{meetings, plural, one {Ein Termin steht an.} other {# Termine stehen an.}}"
+
 #: src/brain/learned-section.tsx
 msgid "{memories, plural, one {# memory from an earlier version is no longer in this source.} other {# memories from earlier versions are no longer in this source.}}"
 msgstr "{memories, plural, one {# Erinnerung aus einer früheren Version steht nicht mehr in dieser Quelle.} other {# Erinnerungen aus früheren Versionen stehen nicht mehr in dieser Quelle.}}"
@@ -1561,6 +1569,10 @@ msgstr "{removed, plural, =0 {keine entfernt} other {# entfernt}}"
 #: src/frame/ui-words.tsx
 msgid "{removed} removed"
 msgstr "{removed} entfernt"
+
+#: src/home/home-greeting.tsx
+msgid "{replies, plural, one {One email needs a reply.} other {# emails need a reply.}}"
+msgstr "{replies, plural, one {Eine E-Mail wartet auf Ihre Antwort.} other {# E-Mails warten auf Ihre Antwort.}}"
 
 #: src/apps/app-settings.tsx
 #: src/connections/connector-row.tsx
@@ -7851,6 +7863,7 @@ msgid "Disconnecting"
 msgstr "Wird getrennt"
 
 #: src/agents/agents-off.tsx
+#: src/home/home-card-tools.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Dismiss"
@@ -9895,6 +9908,10 @@ msgstr "Aus der Arbeitsweise eines Teams, Version {version}"
 msgid "From SharePoint or OneDrive. I read only the files you add."
 msgstr "Aus SharePoint oder OneDrive. Ich lese nur die Dateien, die Sie hinzufügen."
 
+#: src/home/home-meeting-body.tsx
+msgid "From the Brain"
+msgstr "Aus dem Gehirn"
+
 #: src/brain/memory-words.tsx
 msgid "From the company's teams, version {version}"
 msgstr "Aus den Teams des Unternehmens, Version {version}"
@@ -11056,6 +11073,10 @@ msgstr "Für alle Admins ausblenden"
 #: src/settings/add-connection/words.ts
 msgid "Hide key"
 msgstr "Schlüssel ausblenden"
+
+#: src/home/home-card-tools.tsx
+msgid "Hide meeting"
+msgstr "Termin ausblenden"
 
 #: src/frame/ui-words.tsx
 msgid "Hide password"
@@ -13069,6 +13090,10 @@ msgstr "Nachgesehen, ob etwas aus dem Brain gelöscht wurde"
 msgctxt "searching for suggestions"
 msgid "Looking"
 msgstr "Sucht"
+
+#: src/home/home-greeting.tsx
+msgid "Looking for new items."
+msgstr "Neue Einträge werden gesucht."
 
 #: src/workflows/step-inspector.tsx
 msgctxt "a workflow step that repeats"
@@ -20278,6 +20303,10 @@ msgstr "Ja, das war's eigentlich schon in aller Kürze. Es gibt wirklich keine f
 msgid "Some events there didn't fit what the connection's connector expects, so Grasp left them out and your triggers started nothing for them. Grasp keeps reading new events but won't go back for these: check the account for what your triggers missed, and handle it by hand."
 msgstr "Einige Ereignisse dort passten nicht zu dem, was der Konnektor der Verbindung erwartet, deshalb hat Grasp sie ausgelassen und Ihre Auslöser haben dafür nichts gestartet. Grasp liest weiter neue Ereignisse, holt diese aber nicht nach: Sehen Sie im Konto nach, was Ihre Auslöser verpasst haben, und erledigen Sie es von Hand."
 
+#: src/home/home-greeting.tsx
+msgid "Some items may be missing."
+msgstr "Einige Einträge fehlen möglicherweise."
+
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Einige ihrer Verbindungen werden noch getrennt. Grasp löscht ihre Daten danach von selbst zu Ende."
@@ -22826,10 +22855,6 @@ msgstr "Es gibt noch keine Apps."
 #: src/error-words.ts
 msgid "There are no changes to publish."
 msgstr "Es gibt keine Änderungen zum Veröffentlichen."
-
-#: src/home/home-greeting.tsx
-msgid "There are no open tasks at the moment."
-msgstr "Im Moment gibt es keine offenen Aufgaben."
 
 #: src/brain/goals-editor.tsx
 msgid "There are no workflows to link yet."
@@ -27636,6 +27661,10 @@ msgstr "Wenn du der Teilnahme zustimmst, erfährst du mehr über den Hintergrund
 #: src/chat/answer-words.tsx
 msgid "You’re about to visit an external website."
 msgstr "Sie sind dabei, eine externe Website zu besuchen."
+
+#: src/home/home-greeting.tsx
+msgid "You're all caught up."
+msgstr "Sie sind auf dem neuesten Stand."
 
 #: src/error-words.ts
 msgid "You're going a bit fast. Wait a minute, then continue."
