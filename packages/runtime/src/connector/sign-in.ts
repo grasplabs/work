@@ -144,19 +144,29 @@ const endpointTemplateSchema = z
   .refine(isEndpointTemplate, "Not an HTTPS endpoint on a DNS name");
 
 /**
+ * Whether `value` is its origin and path alone, as the URL parser writes
+ * them: no query or fragment, not even an empty one, which the parser
+ * keeps in `href` but gives as no `search` or `hash`.
+ */
+const isOriginAndPath = (value: string): boolean => {
+  const url = urlOf(value);
+  return url !== undefined && value === `${url.origin}${url.pathname}`;
+};
+
+/**
  * An endpoint without a query string: one connect posts a secret to, with
  * nothing to mix it into, or the authorization endpoint, whose parameters
  * are connect's and the record's `authorizationParams`, every one checked.
  */
 export const plainEndpointSchema = endpointSchema.refine(
-  (value) => urlOf(value)?.search === "",
-  "An endpoint without a query string"
+  isOriginAndPath,
+  "An endpoint without a query string or fragment"
 );
 
 /** A plain endpoint that may hold `{tenant}` (`isEndpointTemplate`). */
 const plainEndpointTemplateSchema = endpointTemplateSchema.refine(
-  (value) => urlOf(withTenant(value, checkedTenants[0]))?.search === "",
-  "An endpoint without a query string"
+  (value) => isOriginAndPath(withTenant(value, checkedTenants[0])),
+  "An endpoint without a query string or fragment"
 );
 
 /**
@@ -252,10 +262,8 @@ const issuerUrlHost = (value: string): string | undefined => {
     url.username === "" &&
     url.password === "" &&
     url.port === "" &&
-    url.search === "" &&
-    url.hash === "" &&
     hostPattern.test(url.hostname) &&
-    (url.href === value || url.href === `${value}/`);
+    (isOriginAndPath(value) || (url.pathname === "/" && value === url.origin));
   return plain ? url.hostname : undefined;
 };
 

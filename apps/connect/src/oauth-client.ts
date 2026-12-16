@@ -25,8 +25,13 @@ const timeoutMs = 10_000;
 const maxResponseBytes = 64 * 1024;
 /** Access tokens without an `expires_in` are taken to last an hour. */
 const defaultLifetimeSeconds = 3600;
-/** RFC 6749 §5.2: `error` is printable ASCII without `"` and `\`. */
-const oauthErrorPattern = /^[\u0020\u0021\u0023-\u005B\u005D-\u007E]{1,64}$/u;
+/**
+ * An OAuth error code as the RFCs and IANA's registry write every one:
+ * words in lower case, joined by `_`. RFC 6749 §5.2 lets an `error` hold
+ * any printable text, so a provider that echoes its request could put the
+ * client's secret there: anything not written as a code is no code.
+ */
+const oauthErrorPattern = /^(?=.{1,64}$)[a-z]+(?:_[a-z]+)*$/u;
 
 /** A token or revocation endpoint turned a request down, or answered badly. */
 export class OAuthResponseError extends Error {
