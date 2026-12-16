@@ -1,3 +1,4 @@
+import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -14,8 +15,7 @@ import { useEffect, useState } from "react";
 
 // Grasp at work, where its answer will stand: one quiet word for thinking,
 // and after a moment another ("Thinking", "Pondering", "Working it out").
-// Each comes into focus word by word, as the answer's own words do
-// (Damsko's Markdown), while the one before it goes. What Grasp does
+// Each phrase shimmers while it is current. What Grasp does
 // meanwhile is in the line's steps, and read out by a screen reader here.
 
 /** How long one stands before the next comes. */
@@ -41,11 +41,11 @@ const styles = stylex.create({
     minHeight: size.controlDefault,
     color: colors.mutedForeground,
     fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
   },
   // The one that comes, over the one that goes.
-  turning: { position: "relative", display: "inline-block" },
+  turning: { position: "relative", display: "inline-flex" },
   going: {
     position: "absolute",
     insetBlockStart: 0,
@@ -56,22 +56,13 @@ const styles = stylex.create({
     animationDuration: duration.mark,
     animationTimingFunction: "ease-in",
   },
-  coming: { whiteSpace: "nowrap" },
-  // As a word of an answer comes: one after another, from a soft blur to sharp,
-  // finishing within 300ms (max 100ms delay + 200ms duration.mark).
-  word: {
+  coming: {
+    display: "inline-flex",
+    whiteSpace: "nowrap",
     animationName: { default: comes, [media.reducedMotion]: "none" },
     animationDuration: duration.mark,
     animationTimingFunction: "ease-out",
-    animationFillMode: "backwards",
-    animationDelay: {
-      default: "0.02s",
-      ":nth-child(2)": "0.05s",
-      ":nth-child(3)": "0.08s",
-      ":nth-child(n + 4)": "0.1s",
-    },
   },
-  first: { animationDelay: { default: "0s", ":nth-child(n + 2)": "0.04s" } },
   says: {
     minWidth: 0,
     overflowWrap: "anywhere",
@@ -150,17 +141,9 @@ const Thinking = () => {
           key={at}
           {...stylex.props(at === turn ? styles.coming : styles.going)}
         >
-          {wordsAt(at)
-            .split(" ")
-            .map((word, index) => [
-              index === 0 ? "" : " ",
-              <span
-                key={index}
-                {...stylex.props(styles.word, at === 0 && styles.first)}
-              >
-                {word}
-              </span>,
-            ])}
+          <Shimmer active={at === turn} variant="soft">
+            {wordsAt(at)}
+          </Shimmer>
         </span>
       ))}
     </span>

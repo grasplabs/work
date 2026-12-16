@@ -24,6 +24,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { HeldStatus } from "./chat-states.ts";
 import type { PendingQuestion } from "./pending-question.ts";
+import { ChatSources } from "./sources.tsx";
 import { ChatThread } from "./thread.tsx";
 import { newLineRow } from "./unread.ts";
 
@@ -216,10 +217,12 @@ const firstStep = () => {
 const answer = () =>
   document.querySelector<HTMLElement>('article[aria-label="Grasp"]');
 
-/** Which of Grasp's answers hold what the chat read, in order. */
-const holdingWhatWasRead = () =>
-  [...document.querySelectorAll('article[aria-label="Grasp"]')].map(
-    (each) => each.querySelector('[data-testid="read"]') !== null
+/** The sources named under each answer, in order. */
+const sourcesByAnswer = () =>
+  [...document.querySelectorAll('article[aria-label="Grasp"]')].map((each) =>
+    [...each.querySelectorAll('ul[aria-label="Sources"] li')].map(
+      (chip) => chip.textContent
+    )
   );
 
 /** What the line over the answer says while Grasp works on it. */
@@ -654,8 +657,12 @@ describe(ChatThread, () => {
       reasoning: "Add two to two.",
     });
     const closed = firstStep();
+    const shimmer = answer()?.querySelector(
+      'section[aria-busy="true"] button [data-slot="shimmer"][data-active]'
+    );
     await openSteps();
 
+    expect(shimmer?.textContent).toBeTruthy();
     expect({ closed, open: firstStep() }).toStrictEqual({
       closed: { line: "Thinking", open: false, shows: undefined },
       // Still arriving, as the answer's words do: its last word once whole.
@@ -756,7 +763,132 @@ describe(ChatThread, () => {
     });
   });
 
-  it("says over a kept answer how long Grasp worked on it, and unfolds what it thought", async () => {
+  it("shows just the answer when thinking alone took 4999 ms, even though its label would round to 5s", async () => {
+    await thread([
+      asked,
+      {
+        id: 2,
+        role: "assistant",
+        text: "Four.",
+        code: [],
+        tools: [],
+        reasoning: { text: "Add two to two.", ms: 3400 },
+        end: "done",
+        at: "2026-10-27T09:00:04.999Z",
+      },
+    ]);
+
+    expect(answer()?.textContent).toMatch(/^Four\./u);
+  });
+
+  it("keeps a short answer's thoughts on either side of the step they led to and followed", async () => {
+    await thread([
+      asked,
+      {
+        id: 2,
+        role: "assistant",
+        text: "",
+        reasoning: { text: "Check `2 + 2`.", ms: 500 },
+        code: [{ callId: "sum", code: "return 2 + 2;", description: "" }],
+        tools: [],
+        end: "done",
+        at: "2026-10-27T09:00:01.000Z",
+      },
+      {
+        id: 3,
+        role: "result",
+        callId: "sum",
+        text: '{"returned":4}',
+        failed: false,
+        at: "2026-10-27T09:00:02.000Z",
+      },
+      {
+        id: 4,
+        role: "assistant",
+        text: "Four.",
+        reasoning: { text: "The sum is four.", ms: 600 },
+        code: [],
+        tools: [],
+        end: "done",
+        at: "2026-10-27T09:00:03.000Z",
+      },
+    ]);
+
+    expect(firstStep().line).toBe("Thought for 3s");
+    await openSteps();
+    expect(stepLines()).toStrictEqual([
+      "Check 2 + 2.",
+      "Ran a code step",
+      "The sum is four.",
+    ]);
+    expect(answer()?.querySelector("li code")?.textContent).toBe("2 + 2");
+  });
+
+  it("keeps a question visible even when the answer took less than five seconds", async () => {
+    await thread([
+      asked,
+      {
+        id: 2,
+        role: "assistant",
+        text: "",
+        code: [],
+        tools: [],
+        asked: {
+          callId: "format",
+          questions: [
+            {
+              kind: "choice",
+              header: "Format",
+              question: "How should I show the answer?",
+              options: [{ label: "Words" }, { label: "Numbers" }],
+            },
+          ],
+        },
+        end: "done",
+        at: "2026-10-27T09:00:01.000Z",
+      },
+    ]);
+    await openSteps();
+    expect(stepLines()).toStrictEqual(["Asked you about Format"]);
+  });
+
+  it("starts with the answer even after six seconds when Grasp reported no reasoning or steps", async () => {
+    await thread([
+      asked,
+      {
+        id: 2,
+        role: "assistant",
+        text: "Four.",
+        code: [],
+        tools: [],
+        end: "done",
+        at: "2026-10-27T09:00:06.000Z",
+      },
+    ]);
+
+    expect(answer()?.textContent).toMatch(/^Four\./u);
+  });
+
+  it("shows elapsed time as plain text when the model shares no thought text to open", async () => {
+    await thread([
+      asked,
+      {
+        id: 2,
+        role: "assistant",
+        text: "Four.",
+        code: [],
+        tools: [],
+        reasoning: { text: "", ms: 5900 },
+        end: "done",
+        at: "2026-10-27T09:00:06.000Z",
+      },
+    ]);
+
+    expect(answer()?.textContent).toContain("Thought for 6s");
+    expect(answer()?.querySelector("button[aria-expanded]")).toBeNull();
+  });
+
+  it("keeps the timeline at exactly five seconds and unfolds what Grasp thought", async () => {
     await thread([
       asked,
       {
@@ -788,7 +920,7 @@ describe(ChatThread, () => {
       tools: [],
       reasoning: { text: "Look it up.", ms: 2000 },
       end: "done",
-      at: "2026-10-27T09:00:05.000Z",
+      at: "2026-10-27T09:00:02.000Z",
     };
     // The second round has thought and is writing its words.
     await thread([asked, first], {
@@ -818,7 +950,7 @@ describe(ChatThread, () => {
     ]);
 
     expect({ writing, saved: firstStep().line }).toStrictEqual({
-      writing: "Thought for 5s",
+      writing: "Thought for 2s",
       saved: "Thought for 9s",
     });
   });
@@ -1236,11 +1368,11 @@ describe(ChatThread, () => {
       },
       waiting: true,
       opened: [
+        "Checking the invoicesI'll look them up first.",
         "Searched the brain for open invoices",
         "Ran a code step",
         "Read notes.md",
         "Ran a code step",
-        "Thoughts",
       ],
       failedSays: "Read notes.md, Didn't work",
     });
@@ -1399,8 +1531,15 @@ describe(ChatThread, () => {
       ]
     );
     await openSteps();
+    const trigger = document.querySelector<HTMLElement>(
+      "li button[aria-expanded]"
+    );
+    expect(trigger?.querySelector('[data-slot="badge"]')?.textContent).toBe(
+      "3"
+    );
+    expect(spoken(trigger)).toBe("Ran a code step, 3 calls");
     await act(async () => {
-      document.querySelector<HTMLElement>("li button[aria-expanded]")?.click();
+      trigger?.click();
       await Promise.resolve();
     });
     const code = document.querySelector("li");
@@ -1863,7 +2002,17 @@ describe(ChatThread, () => {
   });
 
   it("folds what the chat read under its last answer's words once that is done, and under no other", async () => {
-    const read = <p data-testid="read">Read Linear</p>;
+    const read = (
+      <ChatSources
+        names={
+          new Map([
+            ["conn-1", { name: "Gmail", provider: "gmail", logo: null }],
+            ["conn-3", { name: "Orders", provider: "custom", logo: null }],
+          ])
+        }
+        sources={["conn-1", "conn-2", "conn-3", "conn-4"]}
+      />
+    );
     const four: ChatMessage = {
       id: 2,
       role: "assistant",
@@ -1884,7 +2033,7 @@ describe(ChatThread, () => {
       undefined,
       read
     );
-    const writing = holdingWhatWasRead();
+    const writing = sourcesByAnswer();
     act(() => {
       root?.unmount();
     });
@@ -1899,9 +2048,9 @@ describe(ChatThread, () => {
       read
     );
 
-    expect({ writing, done: holdingWhatWasRead() }).toStrictEqual({
-      writing: [false, false],
-      done: [false, true],
+    expect({ writing, done: sourcesByAnswer() }).toStrictEqual({
+      writing: [[], []],
+      done: [[], ["Gmail", "Orders", "2 connections"]],
     });
   });
 
