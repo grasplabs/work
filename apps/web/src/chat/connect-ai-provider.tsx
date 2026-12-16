@@ -14,7 +14,7 @@ import { ChatNote } from "./note.tsx";
 
 /** The way to the organization's AI providers and their keys, for its admins. */
 export const ToAiProviders = () => (
-  <Button asChild size="sm">
+  <Button asChild size="sm" variant="outline">
     <Link to="/settings/ai-providers">
       <Trans>Go to AI providers</Trans>
     </Link>

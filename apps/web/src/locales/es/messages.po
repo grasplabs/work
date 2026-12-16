@@ -1879,7 +1879,7 @@ msgstr "{trigger}, {chosen}"
 msgid "{trigger}: {model}"
 msgstr "{trigger}: {model}"
 
-#. Connections an answer read from that the page has no name for, as the last item of the list in “From {list}” or “Read from {sources}”.
+#. Connections the page cannot name, shown in a source chip or last in “Read from {sources}”.
 #: src/chat/sources.tsx
 msgid "{unknown, plural, one {a connection} other {# connections}}"
 msgstr "{unknown, plural, one {una conexión} other {# conexiones}}"
@@ -9981,11 +9981,6 @@ msgstr "De {from}"
 #: src/agents/agent-share.tsx
 msgid "From {from} · {job}"
 msgstr "De {from} · {job}"
-
-#. Under an answer: the outside systems it read from; {list} is their names, such as “Gmail and Linear”.
-#: src/chat/sources.tsx
-msgid "From {list}"
-msgstr "De {list}"
 
 #: src/brain/memory-words.tsx
 msgid "From a chat app, version {version}"
@@ -20742,6 +20737,7 @@ msgstr "Archivos fuente de {label}"
 
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
+#: src/chat/sources.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Sources"
 msgstr "Fuentes"

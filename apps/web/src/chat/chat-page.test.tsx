@@ -1123,7 +1123,7 @@ describe("a chat's own page", () => {
     }).toStrictEqual({
       onItsWay: [expect.stringContaining("Queued")],
       queuedByCore: [expect.stringContaining("Queued")],
-      hidden: false,
+      hidden: true,
     });
   });
 
