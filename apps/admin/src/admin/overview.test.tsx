@@ -532,7 +532,7 @@ describe("Home", () => {
         "Live",
         "For 21 days",
         "3 workflows live",
-        "40 runs",
+        "43 runs",
         "3 failed",
         "8 active last week",
       ].map((text) => rowOf("live").includes(text)),
@@ -553,7 +553,7 @@ describe("Home", () => {
       figures: {
         live: figureOf(container, "Live"),
         onboarding: figureOf(container, "Onboarding"),
-        ai: figureOf(container, "Grasp AI this month"),
+        ai: figureOf(container, "AI spend (USD, month to date)"),
       },
       snapshots: calls.filter(({ fn }) => fn.startsWith("fetchClientAdmin"))
         .length,
@@ -568,7 +568,7 @@ describe("Home", () => {
         // Down and Older aren't read; Waiting is still being set up.
         live: "Live1of 5 organizations · 2 unavailable",
         onboarding: "Onboarding2None at risk",
-        ai: "Grasp AI this monthUnavailableCouldn’t load spend data",
+        ai: "AI spend (USD, month to date)UnavailableCouldn’t load spend data",
       },
       snapshots: 0,
     });
@@ -641,7 +641,7 @@ describe("Home", () => {
 
     expect({
       cards: [
-        cards.includes("12 runs, 0 failed; 9 active last week"),
+        cards.includes("12 runs, 0 failed · 9 active last week"),
         cards.includes("Progress 3 workflows live, 2 Apps, 1 agent on"),
         cards.includes("Use, 7 days Staff access off"),
       ],
@@ -726,9 +726,7 @@ describe("Home", () => {
 
     expect({
       health: rows.map(({ id }) => health(id)),
-      people: rowText(container, "fine").includes(
-        "Active people not counted yet"
-      ),
+      people: rowText(container, "fine").includes("Activity pending"),
     }).toStrictEqual({
       health: [
         "Connectors unavailable",
@@ -836,15 +834,15 @@ describe("Home", () => {
     });
 
     expect({
-      figure: figureOf(container, "Grasp AI this month"),
+      figure: figureOf(container, "AI spend (USD, month to date)"),
       near: ["$221 on Grasp’s keys", "Organization AI $191 of $200"].every(
         (text) => rowText(container, "near").includes(text)
       ),
-      own: rowText(container, "own").includes("No limit reported"),
+      own: rowText(container, "own").includes("Limit unavailable"),
       old: rowText(container, "old").includes("Not reported by its release"),
     }).toStrictEqual({
       figure:
-        "Grasp AI this month$221$100 last month · 1 near limit · 1 not counted",
+        "AI spend (USD, month to date)$221$100 last month · 1 near limit · 1 not counted",
       near: true,
       own: true,
       old: true,
@@ -874,8 +872,8 @@ describe("Home", () => {
     });
     await settle();
 
-    expect(figureOf(container, "Grasp AI this month")).toBe(
-      "Grasp AI this month$12$0 last month"
+    expect(figureOf(container, "AI spend (USD, month to date)")).toBe(
+      "AI spend (USD, month to date)$12$0 last month"
     );
   });
 
@@ -906,7 +904,7 @@ describe("Home", () => {
       // Its label over a placeholder: no figure yet.
       ai: container
         .querySelector('[aria-label="Organization summary"]')
-        ?.textContent?.endsWith("Grasp AI this month"),
+        ?.textContent?.endsWith("AI spend (USD, month to date)"),
     }).toStrictEqual({
       row: true,
       live: "Live1of 1 organization",
@@ -917,6 +915,17 @@ describe("Home", () => {
   it("says plainly when there is nothing: no organizations yet, and nothing that needs Grasp", async () => {
     const empty = await openAdmin("/", { fetchPlatformSpend: null });
     const emptyMain = empty.main();
+    const down = row("unreachable");
+    const unavailable = await openAdmin("/", {
+      fetchClientGrid: [down],
+      fetchClientSummaries: [{ client: down, state: "unreachable" }],
+      fetchPlatformSpend: null,
+    });
+    expect(figureOf(unavailable.container, "Needs attention")).toContain(
+      "Partial count"
+    );
+    expect(unavailable.main()).toContain("No items in the available summaries");
+    expect(unavailable.main()).toContain("1 organization couldn’t be reached.");
     const calm = row("calm");
     const quiet = await openAdmin("/", {
       fetchClientGrid: [calm],
@@ -1306,7 +1315,7 @@ describe("an organization's page and a new one", () => {
       labels: [
         "Name",
         "Web address",
-        "Company email domain",
+        "Organization email domain",
         "First admin's email",
         "Grasp Cloud",
         "On-premises",

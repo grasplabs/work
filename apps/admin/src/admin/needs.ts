@@ -11,7 +11,7 @@ import {
   rolloutNeeds,
 } from "./views.ts";
 import type { Organization } from "./views.ts";
-import { needKindLines, needLine, olderLine } from "./words.ts";
+import { needKindLines, needLine, olderLine, plural } from "./words.ts";
 
 /**
  * Something that needs Grasp at one organization, how many of it there
@@ -108,6 +108,23 @@ export const billingUnread = (entry: ClientSummary): boolean => {
     return entry.billing.state === "unread";
   }
   return entry.state === "older" && entry.admin.billing.state === "unread";
+};
+
+/** Coverage for the same open items on Home, in the sidebar and in the Inbox. */
+export const needsCoverage = (summaries: readonly ClientSummary[]) => {
+  const missing = summaries.filter(
+    (entry) => entry.state === "unreachable"
+  ).length;
+  const billingMissing = summaries.some(billingUnread);
+  const note = [
+    missing > 0
+      ? `${missing} ${plural(missing, "organization", "organizations")} couldn’t be reached.`
+      : "",
+    billingMissing ? billingUnreadLine : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return { partial: missing > 0 || billingMissing, note };
 };
 
 /** How many things need Grasp in `needs`, each counted as many times as there are of it. */

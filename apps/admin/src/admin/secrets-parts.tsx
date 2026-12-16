@@ -123,10 +123,10 @@ export const SharedSecrets = () => {
           size="sm"
           variant="outline"
         >
-          Can the old ones go?
+          Check rotation
         </Button>
       }
-      description="Once Deploy platform copies a changed secret into Secrets Store, every company is deployed again with it by itself, as a release is. Check, live, whether the old values can be revoked."
+      description="After Deploy platform updates Secrets Store, each organization redeploys automatically. Check which deployments still need the old secrets before revoking them."
       id="shared-secrets"
       title="Shared secrets"
     >

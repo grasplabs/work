@@ -87,6 +87,7 @@ import { needAction, needSince, partyOf, partyWords } from "./org-status.ts";
 import type { Party } from "./org-status.ts";
 import type { AnsweredOrganization } from "./organization.tsx";
 import { useOrganization } from "./organization.tsx";
+import { RunCharts } from "./run-charts.tsx";
 import { needWhere, sectionTo, sectionWords } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";
 import { Ago, useSettled } from "./settled.tsx";
@@ -173,7 +174,7 @@ const useUse = (clientId: string): Use => {
   return useOf(read?.find(({ client }) => client.id === clientId));
 };
 
-/** Grasp AI this month against its limit, in dollars, from the AI status its core reported. */
+/** AI budget used (USD) against its limit, in dollars, from the AI status its core reported. */
 const graspAiOf = (
   report: AiStatusReport | null
 ): { spent: number; limit: number; reached: boolean } | null => {
@@ -335,7 +336,7 @@ const NextStep = ({
 
 // ---- Figures ------------------------------------------------------------
 
-/** Grasp AI this month as a figure, once its core's AI status is in. */
+/** AI budget used (USD) as a figure, once its core's AI status is in. */
 const GraspAiStat = ({
   status,
 }: {
@@ -347,15 +348,15 @@ const GraspAiStat = ({
     return report === null ? (
       <Stat
         change="Workspace unreachable"
-        label="Grasp AI this month"
+        label="AI budget used (USD)"
         value="Unavailable"
       />
     ) : (
       // Absent on its own key, and from a release before it was reported:
       // which isn't said.
       <Stat
-        change="Own API key, or not reported by this release"
-        label="Grasp AI this month"
+        change="Own key or budget data unavailable"
+        label="AI budget used (USD)"
         value="Not reported"
       />
     );
@@ -374,7 +375,7 @@ const GraspAiStat = ({
           ? "Limit reached"
           : `${Math.round(share * 100)}% of ${dollars(ai.limit)} limit`
       }
-      label="Grasp AI this month"
+      label="AI budget used (USD)"
       value={dollars(ai.spent)}
       variant={variant}
     />
@@ -382,7 +383,7 @@ const GraspAiStat = ({
 };
 
 const AiStat = ({ status }: { status: Promise<AiStatusReport | null> }) => (
-  <Suspense fallback={<LoadingFigure label="Grasp AI this month" />}>
+  <Suspense fallback={<LoadingFigure label="AI budget used (USD)" />}>
     <GraspAiStat status={status} />
   </Suspense>
 );
@@ -648,24 +649,7 @@ const Charts = ({ activity }: { activity: Activity }) => {
           title="Runs per day"
           variant="group"
         />
-        <ChartContainer
-          aria-label="Runs per day (last 30 days)"
-          config={{
-            done: { label: "Completed" },
-            failed: { label: "Failed" },
-          }}
-          data={runs}
-          summary={`${whole(done)} runs completed and ${whole(failed)} failed in the last 30 days.`}
-          xKey="day"
-        >
-          <ChartGrid />
-          <ChartXAxis />
-          <ChartYAxis />
-          <ChartBar dataKey="done" pattern="dither-pixels" />
-          <ChartBar dataKey="failed" />
-          <ChartTooltip />
-          <ChartLegend />
-        </ChartContainer>
+        <RunCharts data={runs} />
       </Part>
       <Part aria-labelledby="people">
         <SectionHeader

@@ -398,9 +398,9 @@ export const GraspAiSettings = ({
 }) => (
   <Part aria-labelledby="grasp-ai">
     <SectionHeader
-      description="Model and monthly USD spend cap for this organization when it uses Grasp’s AI keys instead of its own provider key. Organization admins can view both settings in their workspace, but only Grasp staff can change them."
+      description="The monthly limit applies to organization requests on Grasp’s keys. Organization admins can see the model and limit. Only Grasp staff can change them."
       id="grasp-ai"
-      title="Grasp’s AI"
+      title="AI budget (USD)"
     />
     {ai === undefined ? (
       <Empty align="start" size="sm">

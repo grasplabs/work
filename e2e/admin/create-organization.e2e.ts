@@ -33,7 +33,7 @@ test("staff create an organization in three fields, and watch it set itself up",
   await page.getByLabel("Name").fill(name);
   await expect(page.getByLabel("Web address")).toHaveValue(clientId);
   await expect(page.getByText(".grasp.test", { exact: true })).toBeVisible();
-  await page.getByLabel("Company email domain").fill("acme.test");
+  await page.getByLabel("Organization email domain").fill("acme.test");
   await expect(
     page.getByText("Google Workspace", { exact: true })
   ).toBeVisible();

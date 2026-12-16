@@ -71,9 +71,9 @@ const late: BillingAccount = {
 
 /** Billing's figure labelled `label`: its value, then what it says under it. */
 const figureOf = (root: Element, label: string): string[] => {
-  const name = [...root.querySelectorAll('[aria-label="Its billing"] p')].find(
-    (element) => element.textContent === label
-  );
+  const name = [
+    ...root.querySelectorAll('[aria-label="Billing summary"] p'),
+  ].find((element) => element.textContent === label);
   const figures = name?.parentElement?.nextElementSibling;
   return [...(figures?.children ?? [])].map((part) => part.textContent ?? "");
 };
@@ -98,7 +98,7 @@ const opened = async (
     'section[aria-labelledby="contract-invoices"]'
   );
   const lines = Object.fromEntries(
-    ["Customer in Stripe", "How it pays"].map((label) => [
+    ["Stripe customer", "Payment method"].map((label) => [
       label,
       billingPart === null ? undefined : lineOf(billingPart, label),
     ])
@@ -137,15 +137,15 @@ describe("an organization's billing, as Stripe's answer reads", () => {
       });
 
     expect({
-      line: contract.includes("Everything billed is paid."),
+      line: contract.includes("All invoices paid."),
       lines,
       figures,
       opens,
       invoices: ["NK-0002", "NK-0001"].map((number) =>
         invoices?.includes(number)
       ),
-      inStripe: invoices?.includes("From Stripe, the latest 2. All are paid."),
-      notConnected: contract.includes("Once Stripe is connected"),
+      inStripe: invoices?.includes("Latest 2 from Stripe. All paid."),
+      notConnected: contract.includes("Stripe is not connected"),
       needs: overview.includes("overdue"),
       // Its account at a glance, on its overview.
       atAGlance: overview.includes("All invoices paid."),
@@ -153,14 +153,14 @@ describe("an organization's billing, as Stripe's answer reads", () => {
       line: true,
       lines: {
         // The link says it opens a new tab, as Damsko's Link to another site does.
-        "Customer in Stripe": "Noordkade B.V. (opens in a new tab)",
-        "How it pays": "Stripe charges it each time",
+        "Stripe customer": "Noordkade B.V. (opens in a new tab)",
+        "Payment method": "Automatic charge via Stripe",
       },
       figures: {
-        Open: ["Nothing", "Nothing to pay"],
-        Overdue: ["Nothing", "None"],
+        Open: ["None", "No open invoices"],
+        Overdue: ["None", "No overdue invoices"],
         "Last paid": ["€1,815.00", formatDate(day(-9))],
-        "Next invoice": ["€1,500.00", `On ${formatDate(day(20))}, before tax`],
+        "Next invoice": ["€1,500.00", `${formatDate(day(20))}, before tax`],
       },
       opens: true,
       invoices: [true, true],
@@ -229,7 +229,7 @@ describe("an organization's billing, as Stripe's answer reads", () => {
       },
       home: {
         unread: home.includes("Stripe couldn’t be reached"),
-        missing: home.includes("Overdue invoices may be missing"),
+        missing: home.includes("overdue invoices may be missing"),
         nothing: [
           "Nothing needs attention",
           "Nothing needs Grasp",
@@ -250,8 +250,8 @@ describe("an organization's billing, as Stripe's answer reads", () => {
     });
 
     expect({
-      line: contract.includes("1 invoice is overdue, €1,815.00 in all."),
-      pays: lines["How it pays"],
+      line: contract.includes("1 invoice overdue (€1,815.00 total)."),
+      pays: lines["Payment method"],
       open: figures.Open,
       overdue: figures.Overdue,
       invoice: /NK-0003.*?Overdue/su.test(invoices ?? ""),
@@ -260,7 +260,7 @@ describe("an organization's billing, as Stripe's answer reads", () => {
       ),
     }).toStrictEqual({
       line: true,
-      pays: "It is sent each invoice, to pay within 14 days",
+      pays: "Invoice, due within 14 days",
       open: ["€1,815.00", "1 invoice"],
       overdue: ["€1,815.00", `Due since ${formatDate(day(-10))}`],
       invoice: true,
@@ -273,7 +273,7 @@ describe("an organization's billing, as Stripe's answer reads", () => {
 
     expect({
       line: contract.includes(
-        "Not linked to its customer in Stripe yet. Link it by the customer’s id, and this fills in by itself."
+        "Not linked to a Stripe customer yet. Enter the customer ID below to load billing details."
       ),
       form: field,
       invoices,
@@ -288,7 +288,7 @@ describe("an organization's billing, as Stripe's answer reads", () => {
 
     expect({
       line: contract.includes(
-        "Once Stripe is connected, this fills in by itself. Add STRIPE_RESTRICTED_KEY to the stage’s 1Password Environment, then run Deploy platform."
+        "Stripe is not connected yet. Add STRIPE_RESTRICTED_KEY to the stage’s 1Password Environment, then run Deploy platform."
       ),
       linkedTo: field,
       overdue: overview.includes("overdue"),

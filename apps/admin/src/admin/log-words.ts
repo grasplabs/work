@@ -89,8 +89,7 @@ const happenedIn = (event: LogEvent): string => {
       return `The company told its team. ${counted(event.leads, "team lead", "team leads")} got a link.`;
     }
     case "lead": {
-      const links = event.links === 1 ? "link" : "links";
-      return `${event.lead} talked, and ${event.team.name} got its ${links}: ${counted(event.links, "colleague", "colleagues")}.`;
+      return `${event.lead} completed the team lead interview. ${event.team.name} received ${counted(event.links, "invitation", "invitations")}.`;
     }
     case "reminded": {
       const people = `${counted(event.count, "person", "people")} got the one reminder`;

@@ -240,7 +240,7 @@ describe("an organization's AI use and hours", () => {
         "calculated from interviews, participants, and workflow runs"
       ),
       euros: has(
-        "Estimated cost to Grasp in euros (EUR) at sample prices, combining usage recorded by this workspace with estimates for earlier activity."
+        "Sample prices in EUR applied to recorded usage and estimates for earlier activity. This estimate is separate from the USD budget."
       ),
       month: figure(monthName(snapshot.now)),
       // Core doesn't send the contract yet: not known, never unsigned.
@@ -495,7 +495,7 @@ describe("an organization's AI use and hours", () => {
 
     expect({ all, sales: table("Weekly hours by workflow") }).toStrictEqual({
       all: {
-        hours: "Hours per week27.5Combined across 2 of 3 mapped workflows",
+        hours: "Hours per week27.5Combined across 2 of 3 workflows",
         without:
           "Missing estimates1Missing frequency or duration from interviews",
         rows: [

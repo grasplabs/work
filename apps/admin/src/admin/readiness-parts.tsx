@@ -249,7 +249,7 @@ export const ReadinessBanner = ({
       <AlertTitle>
         {blocking === 0
           ? imports
-          : `Onboarding blocked: ${blocking} required ${plural(blocking, "check", "checks")} to resolve.${imports === "" ? "" : ` ${imports}`}`}
+          : `New workspaces blocked by ${blocking} platform ${plural(blocking, "check", "checks")}.${imports === "" ? "" : ` ${imports}`}`}
       </AlertTitle>
       <AlertAction>
         <Button asChild size="xs" variant="outline">

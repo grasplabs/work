@@ -74,7 +74,7 @@ describe("a new organization", () => {
     });
     const empty = stillToDo();
     await typeInto(field("Name"), "Acme");
-    await typeInto(field("Company email domain"), "acme.com");
+    await typeInto(field("Organization email domain"), "acme.com");
     await until(() =>
       (lineOf(review(), "Sign-in") ?? "").includes("found from")
     );
@@ -128,7 +128,7 @@ describe("a new organization", () => {
         return { provider: "microsoft", entraTenantId: "tenant-1" };
       },
     });
-    await typeInto(field("Company email domain"), "acme.com");
+    await typeInto(field("Organization email domain"), "acme.com");
     await until(() => again() !== undefined);
     const failed = {
       byHand: field("Google Workspace primary domain") !== null,

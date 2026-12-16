@@ -161,7 +161,7 @@ export const needAction = (need: Need): string => {
       return "Decide on opening";
     }
     case "transcript": {
-      return "Review kickoff";
+      return "Upload transcript";
     }
     case "ask":
     case "conflict": {

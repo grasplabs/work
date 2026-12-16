@@ -17,12 +17,7 @@ import { Choice } from "./choice.tsx";
 import { DataRows } from "./data-rows.tsx";
 import type { DataColumn, RowLook } from "./data-rows.tsx";
 import { useListFilters } from "./list-filters.tsx";
-import {
-  billingUnread,
-  billingUnreadLine,
-  needCount,
-  summaryNeedsOf,
-} from "./needs.ts";
+import { needsCoverage, needCount, summaryNeedsOf } from "./needs.ts";
 import type { OrgNeed } from "./needs.ts";
 import { EmptyPart } from "./page-part.tsx";
 import { orgSections, sectionTo, sectionWords } from "./sections.ts";
@@ -101,11 +96,7 @@ export const Inbox = ({
       organization: entry.client.name,
     }))
   );
-  const incomplete = summaries.filter(
-    ({ state }) => state === "unreachable"
-  ).length;
-  const billingMissing = summaries.some(billingUnread);
-  const partial = incomplete > 0 || billingMissing;
+  const { partial, note } = needsCoverage(summaries);
   const areas = orgSections.filter(
     (section) => section === area || all.some((row) => row.section === section)
   );
@@ -132,12 +123,7 @@ export const Inbox = ({
       {partial ? (
         <Alert variant="warning">
           <AlertTitle>Some items may be missing</AlertTitle>
-          <AlertDescription>
-            {incomplete > 0
-              ? `${incomplete} ${plural(incomplete, "organization", "organizations")} couldn’t be reached. `
-              : null}
-            {billingMissing ? billingUnreadLine : null}
-          </AlertDescription>
+          <AlertDescription>{note}</AlertDescription>
         </Alert>
       ) : null}
       {all.length === 0 && !filtered ? (
@@ -155,9 +141,9 @@ export const Inbox = ({
               change={partial ? "Partial count" : "Across all sections"}
             />
             <Stat
-              label="Organizations"
+              label="Affected"
               value={String(affected)}
-              change={`of ${summaries.length} need attention`}
+              change={`of ${summaries.length} ${plural(summaries.length, "organization", "organizations")}`}
             />
             <Stat
               label="Sections"

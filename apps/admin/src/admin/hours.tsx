@@ -128,7 +128,7 @@ const Summary = () => {
         />
       ) : (
         <Stat
-          change={`Combined across ${value.counted} of ${total} mapped ${plural(total, "workflow", "workflows")}`}
+          change={`Combined across ${value.counted} of ${total} ${plural(total, "workflow", "workflows")}`}
           label="Hours per week"
           value={hoursOf(value.hours)}
         />
@@ -136,7 +136,7 @@ const Summary = () => {
       <Stat
         change={
           value.unknown === 0
-            ? "All mapped workflows have time estimates"
+            ? "All workflows have time estimates"
             : "Missing frequency or duration from interviews"
         }
         label="Missing estimates"
@@ -266,7 +266,7 @@ const ByWork = () => {
           />
         )}
         {shown.length === 0 ? (
-          <EmptyPart>No mapped workflows in this team.</EmptyPart>
+          <EmptyPart>This team has no workflows yet.</EmptyPart>
         ) : (
           <DataRows
             columns={columns}

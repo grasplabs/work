@@ -19,12 +19,6 @@ import { Button } from "@grasp-os/ui/components/button";
 import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import { Heading } from "@grasp-os/ui/components/heading";
 import {
-  Item,
-  ItemContent,
-  ItemGroup,
-  ItemTitle,
-} from "@grasp-os/ui/components/item";
-import {
   MessageScroller,
   MessageScrollerButton,
   MessageScrollerContent,
@@ -377,9 +371,12 @@ export const AskChat = ({
             <Text as="p" color="muted" size="xs">
               Suggested questions
             </Text>
-            <ItemGroup aria-label="Questions to start from">
+            <section
+              aria-label="Questions to start from"
+              {...stylex.props(styles.stack)}
+            >
               {startersFor(about).map((starter) => (
-                <Item
+                <Button
                   key={starter}
                   onClick={() => {
                     send(starter);
@@ -387,12 +384,10 @@ export const AskChat = ({
                   size="sm"
                   variant="outline"
                 >
-                  <ItemContent>
-                    <ItemTitle>{starter}</ItemTitle>
-                  </ItemContent>
-                </Item>
+                  {starter}
+                </Button>
               ))}
-            </ItemGroup>
+            </section>
           </div>
         </div>
       </div>

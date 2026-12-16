@@ -286,7 +286,7 @@ describe("a change on an organization's page", () => {
 
       expect({
         on: router.state.location.pathname,
-        before: before.includes("Not recorded yet"),
+        before: before.includes("Not recorded"),
         after: agreedOn(container).includes("In place since 2 Sep 2026"),
         askedAgain: asked() - askedBefore,
       }).toStrictEqual({
@@ -314,7 +314,7 @@ describe("a change on an organization's page", () => {
       });
 
       expect({
-        before: before.includes("Not recorded yet"),
+        before: before.includes("Not recorded"),
         after: agreedOn(container).includes("In place since 2 Sep 2026"),
         askedAgain: asked() - askedBefore,
       }).toStrictEqual({ before: true, after: true, askedAgain: 1 });
@@ -334,7 +334,7 @@ describe("a change on an organization's page", () => {
     await agree(container);
 
     expect({
-      shows: agreedOn(container).includes("Not recorded yet"),
+      shows: agreedOn(container).includes("Not recorded"),
       // Said in the dialog it was given from.
       failed: agreementsForm()?.textContent?.includes(notThroughWords) ?? false,
       askedAgain: asked() - askedBefore,
@@ -835,7 +835,7 @@ describe("a change on an organization's page", () => {
       linked:
         container
           .querySelector('section[aria-labelledby="contract-billing"]')
-          ?.textContent?.includes("Everything billed is paid.") ?? false,
+          ?.textContent?.includes("All invoices paid.") ?? false,
       asked: calls.filter(({ fn }) => fn === "fetchClientAdmin").length,
       // Once opened, and once in the reload that holds both.
     }).toStrictEqual({ forms: true, agreed: true, linked: true, asked: 2 });
@@ -920,7 +920,7 @@ describe("an organization deleted while its page is open", () => {
     });
 
     expect({
-      before: before.includes("Not recorded yet"),
+      before: before.includes("Not recorded"),
       gone: gone.includes("This page is not here"),
       again: main().includes("’s Grasp didn’t answer"),
     }).toStrictEqual({ before: true, gone: true, again: true });
@@ -975,8 +975,8 @@ describe("linking an organization to its Stripe customer", () => {
     await submit(field?.closest("form"));
 
     expect({
-      before: before.includes("Not linked to its customer in Stripe yet."),
-      after: billing().includes("Everything billed is paid."),
+      before: before.includes("Not linked to a Stripe customer yet."),
+      after: billing().includes("All invoices paid."),
     }).toStrictEqual({ before: true, after: true });
   });
 });

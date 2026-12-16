@@ -27,7 +27,7 @@ const fieldOf = (data: unknown, key: string): unknown =>
 const questions = (): string[] =>
   [
     ...document.querySelectorAll(
-      '[aria-label="Questions to start from"] [data-slot="item-title"]'
+      '[aria-label="Questions to start from"] button'
     ),
   ].map((each) => each.textContent?.trim() ?? "");
 

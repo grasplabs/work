@@ -71,7 +71,8 @@ const waitsMark = /\d+ things? needs? Grasp/u;
 
 /** Whether the page says a part of its section isn't read yet (its source note). */
 const notYetRead = (text: string): boolean =>
-  text.includes("doesn’t hold it yet") || text.includes("once it is connected");
+  text.includes("not available from this workspace yet") ||
+  text.includes("data unavailable");
 
 /** A live organization's figures on its overview, as text. */
 const figuresOf = (root: Element): string =>
@@ -225,7 +226,7 @@ describe("an organization's page", () => {
 
     expect({
       live: statusOf(container).includes("LiveOpen, without interviews"),
-      onboarding: ["Review launch", "Review kickoff"].some((words) =>
+      onboarding: ["Review launch", "Upload transcript"].some((words) =>
         next.includes(words)
       ),
     }).toStrictEqual({ live: true, onboarding: false });
@@ -295,7 +296,7 @@ describe("an organization's page", () => {
       // Not linked in Stripe yet.
       source: details
         .main()
-        .includes("Billing and invoices: from Stripe, once it is connected."),
+        .includes("Billing and invoices: Stripe data unavailable."),
       current: entryOf(details.container, "Details")?.getAttribute(
         "aria-current"
       ),
@@ -358,7 +359,7 @@ describe("an organization's page", () => {
       ],
     });
     const page = main();
-    const agreed = partOf(container, "Agreed before the first interview");
+    const agreed = partOf(container, "Pre-interview agreements");
     const agreementOf = (name: string): string =>
       [...(agreed?.querySelectorAll("li") ?? [])].find((item) =>
         item.textContent?.includes(name)
@@ -382,16 +383,14 @@ describe("an organization's page", () => {
       ),
       agreements: {
         open: agreed?.textContent?.includes(
-          "Without all three, nobody is invited. 2 are still open."
+          "All three are required before inviting the team. 2 still open."
         ),
-        processing: agreementOf("Agreement on handling data").includes(
+        processing: agreementOf("Data processing agreement").includes(
           "In place since 2 Sep 2026"
         ),
-        assessment: agreementOf(
-          "The company’s look at the risks to its people"
-        ).includes("Not signed yet"),
-        council: agreementOf("Works council").includes("Still deciding"),
-        others: agreed?.textContent?.includes("Who else handles the data"),
+        assessment: agreementOf("Risk assessment").includes("Not signed"),
+        council: agreementOf("Works council").includes("Pending"),
+        others: agreed?.textContent?.includes("Subprocessors"),
       },
     }).toStrictEqual({
       toCome: false,
@@ -413,13 +412,13 @@ describe("an organization's page", () => {
       emptyAdminSnapshot("Acme")
     );
     const part =
-      partOf(container, "Agreed before the first interview")?.textContent ?? "";
+      partOf(container, "Pre-interview agreements")?.textContent ?? "";
 
     expect({
       description: part.includes(
-        "Nothing is recorded of them yet. Without all three, nobody is invited."
+        "No agreements recorded in the workspace yet. All three are required before sending interview invitations."
       ),
-      notRecorded: part.split("Not recorded yet").length - 1,
+      notRecorded: part.split("Not recorded").length - 1,
       noCouncil: part.includes("No works council"),
     }).toStrictEqual({ description: true, notRecorded: 3, noCouncil: false });
   });
@@ -568,7 +567,7 @@ describe("an organization's overview", () => {
     });
     const figure = () =>
       [...container.querySelectorAll("main li")].find((item) =>
-        item.textContent?.startsWith("Grasp AI this month")
+        item.textContent?.startsWith("AI budget used (USD)")
       )?.textContent;
     const first = figure();
     const again = [
@@ -580,9 +579,9 @@ describe("an organization's overview", () => {
     await settle();
 
     expect({ first, after: figure() }).toStrictEqual({
-      first: "Grasp AI this monthUnavailableWorkspace unreachable",
+      first: "AI budget used (USD)UnavailableWorkspace unreachable",
       after:
-        "Grasp AI this monthNot reportedOwn API key, or not reported by this release",
+        "AI budget used (USD)Not reportedOwn key or budget data unavailable",
     });
   });
 
@@ -755,17 +754,17 @@ describe("an organization's details", () => {
       website: page.includes("in a new tab"),
       // Nobody is known for any part, so each says what it is for.
       contacts: [
-        "Wants this to happen, and decides.",
-        "Runs the company’s own onboarding and its workspace.",
-        "Gets the invoices.",
-        "Answers for how the company handles personal data.",
+        "Executive sponsor and decision-maker.",
+        "Manages onboarding and the organization’s workspace.",
+        "Receives invoices and billing notices.",
+        "Handles personal data and privacy questions.",
       ].map((what) => page.includes(what)),
       writes: container.querySelector('main a[href^="mailto:"]'),
-      calls: page.includes("Once Attio is connected, this fills in by itself."),
+      calls: page.includes("Connect Attio above to show calls."),
       papers: [
-        "Name on the contract",
+        "Legal name",
         "Website",
-        "Company register number",
+        "Registration number",
         "VAT number",
         "Address",
       ].map((label) => lineOf(container, label)),
@@ -781,7 +780,7 @@ describe("an organization's details", () => {
       writes: null,
       calls: true,
       // Core holds no contract, so the name it stands under there isn't known.
-      papers: Array.from({ length: 5 }, () => "Not known yet"),
+      papers: Array.from({ length: 5 }, () => "Not recorded"),
       named: false,
     });
   });
@@ -832,7 +831,7 @@ describe("an organization's details", () => {
     const none = main().includes("Nobody matches.");
     await press("Show everyone");
     const again = shown();
-    await press("Where they stand: Everyone (3)");
+    await press("Member status: Everyone (3)");
     const choices = [
       ...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
     ].map((item) => [
@@ -848,7 +847,7 @@ describe("an organization's details", () => {
       again,
       choices,
       readOnly: main().includes(
-        "Read only here: invitations, roles and access are changed in the company’s own Grasp."
+        "Manage invitations, roles and access in the organization’s workspace."
       ),
     }).toStrictEqual({
       all: [

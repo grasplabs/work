@@ -107,7 +107,7 @@ const columns: readonly DataColumn<MemberView>[] = [
     cell: (member) => aboutOf(member) ?? "",
     fact: aboutOf,
   },
-  { id: "stands", head: "Where they stand", cell: standsLine, wrap: true },
+  { id: "stands", head: "Status", cell: standsLine, wrap: true },
   { id: "role", head: "Role", cell: (member) => roleWords[member.role] },
 ];
 
@@ -194,7 +194,7 @@ const FindMembers = ({
             };
           }),
         ]}
-        label="Where they stand"
+        label="Member status"
         onValueChange={(value) => {
           onStands(standsOrder.find((state) => state === value) ?? "all");
         }}
@@ -216,10 +216,9 @@ export const OrgMembers = () => {
       <Empty>
         <EmptyHeader>
           <EmptyMedia icon={UsersIcon} variant="icon" />
-          <EmptyTitle level={2}>Nobody has made an account yet.</EmptyTitle>
+          <EmptyTitle level={2}>No accounts yet</EmptyTitle>
           <EmptyDescription>
-            Each member is here, with where they stand and their role, once they
-            made their account in the company’s Grasp.
+            Member roles and status appear once people join the workspace.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -258,7 +257,7 @@ export const OrgMembers = () => {
       </StatGroup>
       <Part aria-labelledby="members">
         <SectionHeader
-          description="Read only here: invitations, roles and access are changed in the company’s own Grasp."
+          description="Manage invitations, roles and access in the organization’s workspace."
           id="members"
           size="sm"
           title={`${members.length} ${plural(members.length, "member", "members")}`}

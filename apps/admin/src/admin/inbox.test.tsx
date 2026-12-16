@@ -54,12 +54,16 @@ describe("Inbox", () => {
   it("counts grouped items and opens the right organization section without reading each full snapshot", async () => {
     const page = await open();
     expect({
+      active: document
+        .querySelector('[role="tab"][aria-selected="true"]')
+        ?.textContent?.includes("Inbox"),
       count: page.main().includes("6 of 6 items"),
       destinations: links(),
       snapshots: page.calls.filter(({ fn }) =>
         fn.startsWith("fetchClientAdmin")
       ),
     }).toStrictEqual({
+      active: true,
       count: true,
       destinations: [
         "/organizations/north/interviews",

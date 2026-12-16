@@ -1,3 +1,4 @@
+import type { AdminLink } from "@grasp-os/shared/admin-snapshot";
 /**
  * The interviews of one organization, by team and by name, ported from
  * the prototype (grasplabs/prototype `components/admin/org-progress.tsx`,
@@ -17,8 +18,6 @@
  * invitation and the list of links to send aren't here: a link is a
  * credential, which core never sends.
  */
-
-import type { AdminLink } from "@grasp-os/shared/admin-snapshot";
 import type { Funnel } from "@grasp-os/shared/admin/admin-interviews";
 import { funnelOf, talkedByDay } from "@grasp-os/shared/admin/admin-interviews";
 import { organizationOf } from "@grasp-os/shared/admin/admin-organization";
@@ -80,6 +79,7 @@ import {
   showsPerson,
 } from "./people-filter.ts";
 import type { PersonShow } from "./people-filter.ts";
+import { countTick } from "./run-charts.tsx";
 import { interviewDay } from "./standing.ts";
 import { NoTeams, OneTeam, TeamList } from "./teams.tsx";
 import { formatDate, interviewPhaseWords, linkWords } from "./words.ts";
@@ -211,7 +211,7 @@ const TalkedDays = ({ view, asked }: { view: OrgView; asked: number }) => {
       >
         <ChartGrid />
         <ChartXAxis />
-        <ChartYAxis />
+        <ChartYAxis width={52} valueFormatter={countTick} />
         <ChartBar dataKey="talked" pattern="dither-pixels" />
         <ChartTooltip />
       </ChartContainer>
@@ -415,7 +415,7 @@ const PersonActions = ({
         <CommandButton
           clientId={clientId}
           command={{ type: "onboarding.remind", payload: { people: [id] } }}
-          label={`Mark ${name} reminded`}
+          label={`Mark reminded · ${name}`}
         >
           Mark reminded
         </CommandButton>

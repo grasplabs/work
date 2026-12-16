@@ -135,7 +135,7 @@ const SignInFound = ({ form }: { form: Form }) => {
         {providerWords[signIn.provider]}
       </Badge>
       <Button
-        aria-label="Change how its people sign in"
+        aria-label="Change sign-in provider"
         onClick={() => {
           form.chooseSignIn(otherProvider(signIn.provider));
         }}
@@ -160,12 +160,12 @@ const SignInByHand = ({ form }: { form: Form }) => {
     return null;
   }
   const google = signIn.provider === "google";
-  let why = "Choose how its people sign in, and give its id there.";
+  let why = "Choose the sign-in provider and enter its domain or tenant ID.";
   if (signIn.failed) {
     why =
-      "We couldn’t look it up just now. Look it up again, or choose it and give its id.";
+      "Provider lookup failed. Try again or enter the sign-in details manually.";
   } else if (form.firstDomain !== "") {
-    why = `We couldn’t tell how ${form.firstDomain} signs in. Choose it and give its id.`;
+    why = `Choose the sign-in provider for ${form.firstDomain} and enter its domain or tenant ID.`;
   }
   return (
     <>
@@ -476,14 +476,14 @@ const NewOrganization = () => {
               </InputGroup>
               {form.addressProblem === null ? (
                 <FieldDescription>
-                  Made from its name. Can&apos;t change later.
+                  Based on the organization name. The address is permanent.
                 </FieldDescription>
               ) : (
                 <FieldError>{form.addressProblem}</FieldError>
               )}
             </Field>
             <Field>
-              <FieldLabel>Company email domain</FieldLabel>
+              <FieldLabel>Organization email domain</FieldLabel>
               <Input
                 autoCapitalize="none"
                 onChange={(event) => {
@@ -496,8 +496,7 @@ const NewOrganization = () => {
               />
               {form.signIn.kind === "none" ? (
                 <FieldDescription>
-                  Where its people&apos;s email addresses end. It tells how they
-                  sign in.
+                  Grasp uses this domain to find the sign-in provider.
                 </FieldDescription>
               ) : null}
               <SignInFound form={form} />

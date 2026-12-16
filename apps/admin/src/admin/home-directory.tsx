@@ -99,7 +99,7 @@ const styles = stylex.create({
     rowGap: space["1"],
     minHeight: space["8"],
   },
-  count: { fontVariantNumeric: "tabular-nums", color: colors.mutedForeground },
+  count: { fontVariantNumeric: "tabular-nums" },
   cell: {
     display: "grid",
     minWidth: 0,
@@ -224,7 +224,7 @@ const progressWords = (row: Row): string => {
 const peopleLine = (activity: Activity): string => {
   const people = activity.activePeople.at(-2)?.people;
   if (people === undefined) {
-    return "Active people not counted yet";
+    return "Activity pending";
   }
   return `${people === 0 ? "Nobody" : String(people)} active last week`;
 };
@@ -244,7 +244,7 @@ const Use = ({ row }: { row: Row }) => {
       <span>
         {done + failed === 0
           ? "No runs"
-          : `${done} ${plural(done, "run", "runs")}`}
+          : `${done + failed} ${plural(done + failed, "run", "runs")}`}
         {failed > 0 ? (
           <span {...stylex.props(styles.failed)}>{`, ${failed} failed`}</span>
         ) : null}
@@ -264,8 +264,8 @@ const usageWords = (row: Row): string => {
   const runs =
     done + failed === 0
       ? "No runs"
-      : `${done} ${plural(done, "run", "runs")}, ${failed} failed`;
-  return `${runs}; ${peopleLine(activity)}`;
+      : `${done + failed} ${plural(done + failed, "run", "runs")}, ${failed} failed`;
+  return `${runs} · ${peopleLine(activity)}`;
 };
 
 /** Why organization AI spend isn't there: not set up, its release doesn't report it, or not read. */
@@ -295,7 +295,7 @@ const Ai = ({ row, spend }: { row: Row; spend: Spend }) => {
     return (
       <span {...stylex.props(styles.cell)}>
         <span>{spent}</span>
-        <span {...stylex.props(styles.quiet)}>No limit reported</span>
+        <span {...stylex.props(styles.quiet)}>Limit unavailable</span>
       </span>
     );
   }
@@ -326,7 +326,7 @@ const aiWords = (row: Row, spend: Spend): string => {
   }
   const spent = `${dollarsOf(own.thisMonth)} on Grasp’s keys`;
   return own.graspAi === null || own.graspAi.limit === 0
-    ? `${spent}, no limit reported`
+    ? `${spent}, limit unavailable`
     : `${spent} · organization AI ${dollarsOf(own.graspAi.spent)} of ${dollarsOf(own.graspAi.limit)}`;
 };
 
@@ -489,6 +489,7 @@ export const Directory = ({
         id="home-organizations"
         size="sm"
         title="Organizations"
+        description="Runs include failures. AI spend covers all Grasp keys this month in USD. Only organization requests count toward the limit."
         variant="group"
       />
       <div {...stylex.props(styles.controls)}>

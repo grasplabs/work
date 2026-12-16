@@ -317,11 +317,23 @@ const needWords = (need: PlatformNeed, stopWords: StopWords): ReactNode => {
 };
 
 /** How a company's platform stands, as one word. */
-type Standing = "setup" | "returning" | "healthy" | "attention" | "offboarded";
+type Standing =
+  | "retrying"
+  | "setup"
+  | "returning"
+  | "healthy"
+  | "attention"
+  | "offboarded";
+
+const retryingAutomatically = (needs: PlatformNeed[]): boolean =>
+  needs.length === 1 && needs[0]?.kind === "provisioning";
 
 const standingOf = (setup: ClientSetup, needs: PlatformNeed[]): Standing => {
   if (setup.provisioning.client?.status === "offboarded") {
     return "offboarded";
+  }
+  if (retryingAutomatically(needs)) {
+    return "retrying";
   }
   if (needs.length > 0) {
     return "attention";
@@ -334,6 +346,7 @@ const standingOf = (setup: ClientSetup, needs: PlatformNeed[]): Standing => {
 };
 
 const standingWords: Record<Standing, string> = {
+  retrying: "Retrying automatically",
   setup: "Provisioning",
   returning: "Restoring",
   healthy: "Healthy",
@@ -586,6 +599,7 @@ const styles = stylex.create({
 });
 
 const standingTones: Readonly<Record<Standing, BadgeVariant>> = {
+  retrying: "warning",
   setup: "default",
   returning: "default",
   healthy: "success",
@@ -781,9 +795,15 @@ const NeedsPart = ({
 }) =>
   needs.length === 0 ? null : (
     <Group
-      description={needsCountWords(needs.length)}
+      description={
+        retryingAutomatically(needs)
+          ? "No manual action required."
+          : needsCountWords(needs.length)
+      }
       id="needs"
-      title="Needs attention"
+      title={
+        retryingAutomatically(needs) ? "Automatic recovery" : "Needs attention"
+      }
     >
       <ItemGroup aria-labelledby="needs" separated>
         {needs.map((need) => (
@@ -1124,7 +1144,7 @@ const IntoItsGrasp = ({ hostname }: { hostname: string }) => (
     </Button>
     <Button asChild size="sm">
       <a
-        aria-label="Open organization workspace, opens in a new tab"
+        aria-label="Open Grasp in a new tab"
         href={`https://${hostname}`}
         rel="noopener noreferrer"
         target="_blank"

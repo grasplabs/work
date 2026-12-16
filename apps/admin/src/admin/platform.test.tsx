@@ -155,7 +155,7 @@ describe("Home's banner and Platform's Readiness", () => {
     const home = await openAdmin("/", { fetchReadiness: blocked });
     const banner = home
       .main()
-      .includes("Onboarding blocked: 1 required check to resolve.");
+      .includes("New workspaces blocked by 1 platform check.");
     const platform = await openAdmin("/platform", platformAnswers(blocked));
 
     expect({
@@ -219,7 +219,7 @@ describe("Home's banner and Platform's Readiness", () => {
   it("shows no banner once nothing required blocks", async () => {
     const { main } = await openAdmin("/", { fetchReadiness: ready });
 
-    expect(main()).not.toContain("Onboarding blocked");
+    expect(main()).not.toContain("New workspaces blocked");
   });
 
   it("counts beside Platform the companies that need a look", async () => {

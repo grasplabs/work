@@ -773,11 +773,11 @@ const Spend = ({
         actions={choice}
         description={
           usage.counted
-            ? "Estimated cost to Grasp in euros (EUR) at sample prices, combining usage recorded by this workspace with estimates for earlier activity."
-            : "Estimated cost to Grasp in euros (EUR) at sample prices, calculated from interviews, participants, and workflow runs."
+            ? "Sample prices in EUR applied to recorded usage and estimates for earlier activity. This estimate is separate from the USD budget."
+            : "Sample prices in EUR applied to interviews, participants and workflow runs. This estimate is separate from the USD budget."
         }
         id="spend"
-        title="Estimated AI cost"
+        title="Estimated usage cost (EUR)"
         variant="group"
       />
       <StatGroup aria-label="Estimated AI cost summary" columns={3}>

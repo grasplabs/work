@@ -16,16 +16,7 @@ import {
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  ChartBar,
-  ChartBarList,
-  ChartContainer,
-  ChartGrid,
-  ChartLegend,
-  ChartTooltip,
-  ChartXAxis,
-  ChartYAxis,
-} from "@grasp-os/ui/components/chart";
+import { ChartBarList } from "@grasp-os/ui/components/chart";
 import {
   Empty,
   EmptyContent,
@@ -62,7 +53,7 @@ import { useState } from "react";
 import type { ClientSummary } from "../clients/summary.ts";
 import { LoadingLines } from "./failure.tsx";
 import { LoadingFigure } from "./figures.tsx";
-import { Directory, needText, noneWaiting } from "./home-directory.tsx";
+import { Directory, needText } from "./home-directory.tsx";
 import {
   WithSpend,
   dollarsOf,
@@ -75,8 +66,9 @@ import {
   spendOf,
 } from "./home-rows.tsx";
 import type { Row, Spend, SpendRead } from "./home-rows.tsx";
-import { billingUnread, needCount } from "./needs.ts";
+import { needsCoverage, needCount } from "./needs.ts";
 import { nearLimit } from "./platform-spend-sums.ts";
+import { RunCharts } from "./run-charts.tsx";
 import { sectionTo } from "./sections.ts";
 import { phaseOf, phases, standingWords } from "./standing.ts";
 import type { Phase } from "./standing.ts";
@@ -180,7 +172,7 @@ const AiFigure = ({ rows, spend }: { rows: readonly Row[]; spend: Spend }) => {
     return (
       <Stat
         change="Couldn’t load spend data"
-        label="Grasp AI this month"
+        label="AI spend (USD, month to date)"
         value="Unavailable"
       />
     );
@@ -191,7 +183,7 @@ const AiFigure = ({ rows, spend }: { rows: readonly Row[]; spend: Spend }) => {
     return (
       <Stat
         change={`${unread} not counted`}
-        label="Grasp AI this month"
+        label="AI spend (USD, month to date)"
         value="Unavailable"
       />
     );
@@ -207,7 +199,7 @@ const AiFigure = ({ rows, spend }: { rows: readonly Row[]; spend: Spend }) => {
       ]
         .filter((part) => part !== null)
         .join(" · ")}
-      label="Grasp AI this month"
+      label="AI spend (USD, month to date)"
       value={dollarsOf(spend.thisMonth.micros)}
       {...(near > 0 ? { variant: "warning" as const } : {})}
     />
@@ -221,7 +213,9 @@ const AiFigure = ({ rows, spend }: { rows: readonly Row[]; spend: Spend }) => {
 const Figures = ({
   rows,
   spend,
+  partial,
 }: {
+  partial: boolean;
   rows: readonly Row[];
   spend: SpendRead;
 }) => {
@@ -233,7 +227,10 @@ const Figures = ({
   const unread = rows.filter(isUnread).length;
   const needing = rows.filter(({ needs }) => needs.length > 0);
   const needs = needing.reduce((sum, row) => sum + needCount(row.needs), 0);
-  const unsure = rows.some(({ entry }) => billingUnread(entry));
+  const scope =
+    needing.length === 0
+      ? "No action needed"
+      : `across ${needing.length} of ${organizationCount(rows.length)}`;
   return (
     <StatGroup aria-label="Organization summary" columns={4}>
       <Stat
@@ -254,16 +251,16 @@ const Figures = ({
       />
       <Stat
         change={
-          needing.length === 0
-            ? noneWaiting(unsure)
-            : `across ${needing.length} of ${organizationCount(rows.length)}`
+          partial
+            ? `Partial count · ${organizationCount(needing.length)} affected`
+            : scope
         }
         label="Needs attention"
         value={String(needs)}
         {...(needs > 0 ? { variant: "warning" as const } : {})}
       />
       <WithSpend
-        fallback={<LoadingFigure label="Grasp AI this month" />}
+        fallback={<LoadingFigure label="AI spend (USD, month to date)" />}
         spend={spend}
       >
         {(read) => <AiFigure rows={rows} spend={read} />}
@@ -282,7 +279,8 @@ const OpenInbox = () => (
   </Button>
 );
 
-const NeedsGrasp = ({ rows }: { rows: readonly Row[] }) => {
+const NeedsGrasp = ({ rows, note }: { rows: readonly Row[]; note: string }) => {
+  const unsure = note !== "";
   // The organizations in the order that presses most, each one's most
   // pressing first, then each one's next, in turn, so the first few can't
   // fill the list before the rest are heard.
@@ -295,12 +293,12 @@ const NeedsGrasp = ({ rows }: { rows: readonly Row[] }) => {
     })
   ).flat();
   const more = all.length - needsShown;
-  const unsure = rows.some(({ entry }) => billingUnread(entry));
   return (
     <section aria-labelledby="home-needs" {...stylex.props(styles.part)}>
       <SectionHeader
         actions={<OpenInbox />}
         headingLevel={2}
+        description={unsure && all.length > 0 ? note : undefined}
         id="home-needs"
         size="sm"
         title="Needs attention"
@@ -312,12 +310,12 @@ const NeedsGrasp = ({ rows }: { rows: readonly Row[] }) => {
             {unsure ? null : <EmptyMedia icon={CircleCheckIcon} />}
             <EmptyTitle>
               {unsure
-                ? "Stripe couldn’t be reached"
+                ? "No items in the available summaries"
                 : "Nothing needs attention"}
             </EmptyTitle>
             <EmptyDescription>
               {unsure
-                ? "Overdue invoices may be missing here and in the inbox."
+                ? note
                 : "Open items across organizations appear here and in the inbox."}
             </EmptyDescription>
           </EmptyHeader>
@@ -531,25 +529,7 @@ const Runs = ({ rows }: { rows: readonly Row[] }) => {
       />
       {done + failed === 0 ? null : (
         <div {...stylex.props(styles.pair)}>
-          <ChartContainer
-            aria-label="Workflow runs per day"
-            config={{
-              done: { label: "Completed" },
-              failed: { label: "Failed" },
-            }}
-            data={data}
-            height={220}
-            summary={`${whole(done)} runs completed and ${whole(failed)} failed in the last ${days} days.`}
-            xKey="day"
-          >
-            <ChartGrid />
-            <ChartXAxis />
-            <ChartYAxis />
-            <ChartBar dataKey="done" pattern="dither-pixels" />
-            <ChartBar dataKey="failed" />
-            <ChartTooltip />
-            <ChartLegend />
-          </ChartContainer>
+          <RunCharts data={data} />
           <Failing days={days} rows={rows} />
         </div>
       )}
@@ -571,11 +551,14 @@ export const NewOrganization = () => (
 export const HomeLoading = () => (
   <div {...stylex.props(styles.body)}>
     <StatGroup aria-label="Organization summary" columns={4}>
-      {["Live", "Onboarding", "Needs attention", "Grasp AI this month"].map(
-        (label) => (
-          <LoadingFigure key={label} label={label} />
-        )
-      )}
+      {[
+        "Live",
+        "Onboarding",
+        "Needs attention",
+        "AI spend (USD, month to date)",
+      ].map((label) => (
+        <LoadingFigure key={label} label={label} />
+      ))}
     </StatGroup>
     <LoadingLines lines={6} />
   </div>
@@ -591,6 +574,7 @@ export const HomeBody = ({
   spend: SpendRead;
 }) => {
   const rows = summaries.map(rowOf);
+  const { partial, note } = needsCoverage(summaries);
   if (rows.length === 0) {
     return (
       <Empty size="lg">
@@ -611,9 +595,9 @@ export const HomeBody = ({
   return (
     <div {...stylex.props(styles.body)}>
       <Blocked rows={sorted(rows, "name")} />
-      <Figures rows={rows} spend={spend} />
+      <Figures partial={partial} rows={rows} spend={spend} />
       <div {...stylex.props(styles.pair)}>
-        <NeedsGrasp rows={rows} />
+        <NeedsGrasp note={note} rows={rows} />
         <Funnel rows={rows} />
       </div>
       <Runs rows={rows} />

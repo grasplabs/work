@@ -79,7 +79,7 @@ describe("an organization's company in Attio, as Attio's answer reads", () => {
         "COO · sanne@noordkade.test",
         "Pieter de Boer",
       ].map((text) => main.includes(text)),
-      notConnected: main.includes("Attio isn’t connected"),
+      notConnected: main.includes("Attio is not connected"),
     }).toStrictEqual({
       lines: [
         "Noordkade Finance",
@@ -124,7 +124,7 @@ describe("an organization's company in Attio, as Attio's answer reads", () => {
       ),
       newestFirst: kickoff !== -1 && first !== -1 && kickoff < first,
       with: calls.includes("With Sanne de Wit and joost@noordkade.test"),
-      notConnected: calls.includes("Once Attio is connected"),
+      notConnected: calls.includes("Connect Attio above"),
     }).toStrictEqual({
       deal: true,
       newestFirst: true,
@@ -144,7 +144,7 @@ describe("an organization's company in Attio, as Attio's answer reads", () => {
     });
 
     expect({
-      from: calls.includes("from its notes in Attio"),
+      from: calls.includes("Calls from Attio notes."),
       note: calls.includes("Call with Sanne"),
     }).toStrictEqual({ from: true, note: true });
   });
@@ -157,9 +157,7 @@ describe("an organization's company in Attio, as Attio's answer reads", () => {
     });
 
     expect({
-      line: main.includes(
-        "Attio can’t be read for it now: company not found in Attio."
-      ),
+      line: main.includes("Could not read Attio: company not found in Attio."),
       form: page.container.querySelector('input[name="recordId"]') !== null,
     }).toStrictEqual({ line: true, form: true });
   });
@@ -174,11 +172,18 @@ describe("an organization's company in Attio, as Attio's answer reads", () => {
     expect(main).toContain("Attio returned an unreadable response");
   });
 
-  it("says Attio isn't connected", async () => {
-    const { main } = await detailsOf({ state: "not_connected", recordId });
+  it("says Attio isn't connected once without repeating setup instructions in Calls", async () => {
+    const { main, calls } = await detailsOf({
+      state: "not_connected",
+      recordId,
+    });
 
-    expect(main).toContain(
-      "Attio isn’t connected yet. Once it is, this fills in by itself. Add ATTIO_READ_KEY to the stage’s 1Password Environment, then run Deploy platform."
-    );
+    expect({
+      setup: main.includes(
+        "Attio is not connected yet. Add ATTIO_READ_KEY to the stage’s 1Password Environment, then run Deploy platform."
+      ),
+      setupCount: main.split("ATTIO_READ_KEY").length - 1,
+      calls: calls.includes("Connect Attio above to show calls."),
+    }).toStrictEqual({ setup: true, setupCount: 1, calls: true });
   });
 });

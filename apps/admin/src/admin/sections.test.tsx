@@ -92,7 +92,7 @@ const integrationsOf = (root: Element) => {
     notReported: headings.has("Connections are not reported"),
     asked: headings.has("Requested from Grasp"),
     source: main.includes(
-      "Connected apps and missing workflow connectors: the company’s own Grasp doesn’t hold it yet."
+      "Connected apps and missing workflow connectors: not available from this workspace yet."
     ),
     toCome: main.includes("This section isn’t in the admin yet."),
   };
@@ -378,7 +378,7 @@ describe("an organization's integrations, workflows and members", () => {
   it("says when nobody of an organization has made an account yet", async () => {
     const nobody = await openAcme("/details?tab=members", empty);
 
-    expect(nobody.main()).toContain("Nobody has made an account yet.");
+    expect(nobody.main()).toContain("No accounts yet");
   });
 });
 

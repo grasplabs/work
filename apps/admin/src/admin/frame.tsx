@@ -87,13 +87,7 @@ import type { ClientSummary } from "../clients/summary.ts";
 import { PageLoading, useLoadAgain } from "./failure.tsx";
 import { GraspMark } from "./grasp-mark.ts";
 import { ListFilters } from "./list-filters.tsx";
-import {
-  billingUnread,
-  billingUnreadLine,
-  needCount,
-  needsOf,
-  summaryNeedsOf,
-} from "./needs.ts";
+import { needsCoverage, needCount, needsOf, summaryNeedsOf } from "./needs.ts";
 import type { OrgNeed } from "./needs.ts";
 import type { OrgRead } from "./org-reads.ts";
 import { platformCounts } from "./platform.ts";
@@ -620,7 +614,7 @@ type View = "home" | "inbox";
 
 /** The sidebar's two views: Home, and the Inbox of what needs Grasp, its count as the bell's dot. */
 const viewTabs = (waiting: number): AppShellTab[] => [
-  { value: "home", label: "Home", icon: HouseIcon },
+  { value: "home", label: "Browse", icon: HouseIcon },
   {
     value: "inbox",
     label: "Inbox",
@@ -703,21 +697,11 @@ const InboxStatus = ({
   if (summaries === null) {
     return <AppShellNavEmpty>Inbox unavailable</AppShellNavEmpty>;
   }
-  const missing = summaries.some(({ state }) => state === "unreachable");
-  const unsure = summaries.some(billingUnread);
-  if (!missing && !unsure && waiting === 0) {
+  const { partial, note } = needsCoverage(summaries);
+  if (!partial && waiting === 0) {
     return <AppShellNavEmpty>No items need attention.</AppShellNavEmpty>;
   }
-  return (
-    <>
-      {missing ? (
-        <AppShellNavEmpty>
-          Some organizations couldn’t be reached.
-        </AppShellNavEmpty>
-      ) : null}
-      {unsure ? <AppShellNavEmpty>{billingUnreadLine}</AppShellNavEmpty> : null}
-    </>
-  );
+  return partial ? <AppShellNavEmpty>{note}</AppShellNavEmpty> : null;
 };
 
 const SidebarBody = ({
@@ -899,7 +883,17 @@ export const AdminFrame = ({
   staff: Part<Staff>;
   readiness: Deferred<Readiness | null>;
 }) => {
-  const [view, setView] = useState<View>("home");
+  const atInbox = useLocation({
+    select: (location) => location.pathname === "/inbox",
+  });
+  const [lastInbox, setLastInbox] = useState(atInbox);
+  const [view, setView] = useState<View>(atInbox ? "inbox" : "home");
+  // Follow navigation into and out of Inbox. Staff can still browse either
+  // sidebar tab without leaving the page they are working on.
+  if (lastInbox !== atInbox) {
+    setLastInbox(atInbox);
+    setView(atInbox ? "inbox" : "home");
+  }
   const [searching, setSearching] = useState(false);
   const sidebar = {
     clients: partValue(clients),

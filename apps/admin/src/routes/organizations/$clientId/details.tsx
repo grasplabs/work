@@ -46,16 +46,14 @@ import {
 import type { Crm, CrmDeal, CrmRecords } from "../../../crm/crm.ts";
 
 /**
- * An organization's Details, set on the page as the product sets one, its
- * tab in the address: who Grasp deals with there, one for each thing, the
- * company as Grasp's Attio has it with its people and deals, the calls
- * with it, and its papers. Its contract and its members are tabs beside
- * them (org-contract.tsx, org-members.tsx).
+ * An organization's Details, with its tab in the URL: key contacts, legal
+ * details from the organization's workspace, its linked Attio company
+ * record (with people and deals), and calls from Attio. Contract and
+ * Members are sibling tabs (org-contract.tsx, org-members.tsx).
  *
- * Read only but for linking it in Attio: the company's own Grasp takes
- * nothing from the admin yet, so its papers and contacts can't be changed
- * here. Where the model has nothing, because core doesn't hold it yet,
- * each part says so rather than show anything made up.
+ * Read-only except for linking an Attio company record: legal details and
+ * contacts come from the organization's workspace and Attio and cannot be
+ * edited here.
  */
 
 /** Where the Details' parts stand in two columns: room for both beside the organization's column. */
@@ -82,17 +80,17 @@ const styles = stylex.create({
   part: { display: "flex", flexDirection: "column", gap: space["6"] },
 });
 
-/** Each contact by what they are there for, and what that is. */
+/** Each contact role and what it covers. */
 const contactWords: Record<ContactRole, { label: string; what: string }> = {
-  sponsor: { label: "Sponsor", what: "Wants this to happen, and decides." },
+  sponsor: { label: "Sponsor", what: "Executive sponsor and decision-maker." },
   admin: {
     label: "Admin",
-    what: "Runs the company’s own onboarding and its workspace.",
+    what: "Manages onboarding and the organization’s workspace.",
   },
-  billing: { label: "Billing", what: "Gets the invoices." },
+  billing: { label: "Billing", what: "Receives invoices and billing notices." },
   privacy: {
     label: "Privacy",
-    what: "Answers for how the company handles personal data.",
+    what: "Handles personal data and privacy questions.",
   },
 };
 
@@ -150,14 +148,14 @@ const Quiet = ({ children }: { children: ReactNode }) => (
   </Empty>
 );
 
-/** Who Grasp deals with there: one person for each thing, or what that one is for. */
+/** Primary contacts for this organization, by role. */
 const Contacts = () => {
   const { view } = useOrganization();
   return (
     <DetailsPart
-      description="One person for each thing. The interviews are with everyone else, and never show here."
+      description="Primary contacts for this organization. Interview participants are not shown here."
       id="contacts"
-      title="Who Grasp deals with"
+      title="Key contacts"
     >
       <ItemGroup aria-labelledby="contacts" separated>
         {CONTACT_ROLES.map((role) => {
@@ -188,7 +186,7 @@ const Contacts = () => {
               {contact && contact.email !== "" ? (
                 <ItemActions>
                   <Button
-                    aria-label={`Write to ${contact.name}`}
+                    aria-label={`Email ${contact.name}`}
                     asChild
                     size="icon-sm"
                     variant="outline"
@@ -212,17 +210,17 @@ const noCallsLine = (crm: Crm): string => {
   switch (crm.state) {
     case "read": {
       return crm.records.calls === null
-        ? "Attio has no meetings or notes the admin can read."
-        : "No call with the company in Attio yet.";
+        ? "No readable meetings or notes in Attio."
+        : "No calls recorded in Attio yet.";
     }
     case "unread": {
-      return `Attio can’t be read for it now: ${attioUnreadWords[crm.error]}.`;
+      return "Calls unavailable while Attio cannot be read.";
     }
     case "not_linked": {
-      return "Once it is linked to its company in Attio, above, this fills in by itself.";
+      return "Link an Attio company record above to show calls.";
     }
     case "not_connected": {
-      return `Once ${sourceNames.attio} is connected, this fills in by itself. ${addSecretStep("ATTIO_READ_KEY")}`;
+      return "Connect Attio above to show calls.";
     }
     default: {
       return crm satisfies never;
@@ -231,10 +229,8 @@ const noCallsLine = (crm: Crm): string => {
 };
 
 /**
- * Every call with the company, with who of it was in it, as the prototype's
- * Attio panel has them: its meetings in Attio, the newest first, or, in a
- * workspace without them, its notes there. Headed by the deal, its stage
- * and who at Grasp owns it.
+ * Calls with this organization from Attio: meetings (newest first) or notes
+ * when the Attio workspace has no meetings, headed by the main deal.
  */
 const Calls = () => {
   const { crm } = useOrganization().admin;
@@ -246,8 +242,8 @@ const Calls = () => {
     <DetailsPart
       description={
         fromNotes
-          ? "Every call with the company, from its notes in Attio."
-          : "Every call with the company, with who was in it."
+          ? "Calls from Attio notes."
+          : "Calls and participants from Attio meetings."
       }
       id="calls"
       source={sourceNames.attio}
@@ -271,7 +267,7 @@ const Calls = () => {
               size="sm"
             >
               <ItemContent>
-                <ItemTitle>{call.title || "A call with no title"}</ItemTitle>
+                <ItemTitle>{call.title || "Untitled call"}</ItemTitle>
                 <ItemDescription>
                   {call.with.length === 0
                     ? formatDate(call.on)
@@ -290,16 +286,16 @@ const Calls = () => {
 const crmLine = (crm: Crm): string => {
   switch (crm.state) {
     case "not_connected": {
-      return `${sourceNames.attio} isn’t connected yet. Once it is, this fills in by itself. ${addSecretStep("ATTIO_READ_KEY")}`;
+      return `${sourceNames.attio} is not connected yet. ${addSecretStep("ATTIO_READ_KEY")}`;
     }
     case "not_linked": {
-      return "Not linked to its company in Attio yet. Link it by the company’s record id, and this fills in by itself.";
+      return "Not linked to an Attio company record yet. Enter the company record ID below to load CRM details.";
     }
     case "unread": {
-      return `Attio can’t be read for it now: ${attioUnreadWords[crm.error]}.`;
+      return `Could not read Attio: ${attioUnreadWords[crm.error]}.`;
     }
     case "read": {
-      return "As Grasp’s CRM has the company, its people and its deals.";
+      return "Company record, people, and deals from Attio.";
     }
     default: {
       return crm satisfies never;
@@ -319,8 +315,8 @@ const dealWords = (deal: CrmDeal): string =>
     .filter((part) => part !== "")
     .join(" · ");
 
-/** A name or line of Attio's, or that it says none. */
-const knownOr = (value: string): string => (value === "" ? "Not known" : value);
+/** An Attio field value, or a fallback when empty. */
+const knownOr = (value: string): string => (value === "" ? "Not set" : value);
 
 /** What Attio says of the company: its record, its deals and its people. */
 const CrmRecordLines = ({ records }: { records: CrmRecords }) => {
@@ -356,21 +352,21 @@ const CrmRecordLines = ({ records }: { records: CrmRecords }) => {
       {company.url === null ? null : (
         <Text size="sm">
           <Link external href={company.url}>
-            Open it in Attio
+            Open in Attio
           </Link>
         </Text>
       )}
       <Part aria-labelledby="deals">
         <SectionHeader id="deals" size="sm" title="Deals" variant="group" />
         {deals.length === 0 ? (
-          <Quiet>None in Attio.</Quiet>
+          <Quiet>No deals in Attio.</Quiet>
         ) : (
           <ItemGroup aria-labelledby="deals" separated>
             {deals.map((deal, index) => (
               // Two deals can share a name; their order is Attio's.
               <Item key={`${deal.name}-${index}`} size="sm">
                 <ItemContent>
-                  <ItemTitle>{deal.name || "A deal with no name"}</ItemTitle>
+                  <ItemTitle>{deal.name || "Untitled deal"}</ItemTitle>
                   <ItemDescription>{dealWords(deal)}</ItemDescription>
                 </ItemContent>
               </Item>
@@ -381,14 +377,14 @@ const CrmRecordLines = ({ records }: { records: CrmRecords }) => {
       <Part aria-labelledby="people">
         <SectionHeader id="people" size="sm" title="People" variant="group" />
         {people.length === 0 ? (
-          <Quiet>None in Attio.</Quiet>
+          <Quiet>No people in Attio.</Quiet>
         ) : (
           <ItemGroup aria-labelledby="people" separated>
             {people.map((person, index) => (
               // Two people can share a name.
               <Item key={`${person.name}-${index}`} size="sm">
                 <ItemContent>
-                  <ItemTitle>{person.name || "No name"}</ItemTitle>
+                  <ItemTitle>{person.name || "Unnamed person"}</ItemTitle>
                   <ItemDescription>
                     {[person.title, person.email]
                       .filter((part) => part !== "")
@@ -405,9 +401,8 @@ const CrmRecordLines = ({ records }: { records: CrmRecords }) => {
 };
 
 /**
- * The company in Grasp's CRM: what Attio says of it, its deals and its
- * people, and the company record it is linked to, which staff link or
- * change here.
+ * The organization's linked Attio company record, deals, people, and
+ * link management form.
  */
 const CrmPart = () => {
   const { admin } = useOrganization();
@@ -418,7 +413,7 @@ const CrmPart = () => {
       description={crmLine(crm)}
       id="crm"
       source={sourceNames.attio}
-      title="In the CRM"
+      title="CRM"
     >
       {crm.state === "read" ? <CrmRecordLines records={crm.records} /> : null}
       <AttioLink clientId={admin.client.id} recordId={recordId} />
@@ -426,7 +421,7 @@ const CrmPart = () => {
   );
 };
 
-/** One line of the papers, or that nothing stands there yet; an address's lines one after the other. */
+/** One legal detail row, or "Not recorded" when absent; address lines joined with commas. */
 const paperOf = (label: string, value: string | string[]) => {
   const lines = (typeof value === "string" ? [value] : value).filter(
     (line) => line !== ""
@@ -434,29 +429,26 @@ const paperOf = (label: string, value: string | string[]) => {
   return {
     id: label,
     label,
-    value: lines.length === 0 ? "Not known yet" : lines.join(", "),
+    value: lines.length === 0 ? "Not recorded" : lines.join(", "),
   };
 };
 
-/** Its papers: as it stands on the contract and on every invoice. */
+/** Legal and registration details from the organization's workspace. */
 const Papers = () => {
   const { company, unknown } = useOrganization().view;
   return (
     <DetailsPart
-      description="As it stands on the contract and on every invoice, from the company’s own Grasp. Read only here."
+      description="Contract and billing details from the organization’s workspace. Read-only here."
       id="papers"
-      title="Its papers"
+      title="Legal details"
     >
       <KeyValueList
         divided
         items={[
           // Without a contract, the model's name for it is only the company's own.
-          paperOf(
-            "Name on the contract",
-            unknown.contract ? "" : company.legalName
-          ),
+          paperOf("Legal name", unknown.contract ? "" : company.legalName),
           paperOf("Website", company.url),
-          paperOf("Company register number", company.register),
+          paperOf("Registration number", company.register),
           paperOf("VAT number", company.vat),
           paperOf("Address", company.address),
         ]}

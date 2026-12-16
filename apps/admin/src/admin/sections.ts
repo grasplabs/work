@@ -234,17 +234,16 @@ export const originsOf = (
   /** Attio was read for the company now. */
   attio = false
 ): Record<OrgSection, Origin[]> => {
-  const contacts = snapshot.contacts !== null;
   const works = snapshot.works !== null;
   const integrations = snapshot.integrations !== null;
   return {
     overview: [fromCore],
     details: [
       fromCore,
-      { source: "attio", what: "Key contacts", read: contacts },
+
       {
         source: "attio",
-        what: "Company profile, contacts, and deals",
+        what: "Organization profile, contacts, and deals",
         read: attio,
       },
       { source: "stripe", what: "Billing and invoices", read: stripe },

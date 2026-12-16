@@ -248,8 +248,8 @@ const useShownSection = (): { section: OrgSection; withoutCore: boolean } => {
 /** A part not read yet, in a sentence: core doesn't hold it, or its system isn't connected. */
 const laterLine = ({ source, what = "This" }: Origin): string =>
   source === "core"
-    ? `${what}: the company’s own Grasp doesn’t hold it yet.`
-    : `${what}: from ${sourceNames[source]}, once it is connected.`;
+    ? `${what}: not available from this workspace yet.`
+    : `${what}: ${sourceNames[source]} data unavailable.`;
 
 /**
  * One quiet line under a section's title, only for a part that isn't read
@@ -339,7 +339,7 @@ const UnreadSection = ({
         <EmptyTitle level={2}>{titleOf(admin, name)}</EmptyTitle>
         <EmptyDescription>
           {section === "overview"
-            ? `${unreadWhy(admin)} Its Setup shows what the admin itself knows, and what to do.`
+            ? `${unreadWhy(admin)} Check Setup for deployment status and next steps.`
             : unreadWhy(admin)}
         </EmptyDescription>
       </EmptyHeader>
@@ -366,9 +366,7 @@ const UnreadSection = ({
 /** Where a section will be, while its organization's core is read. */
 const SectionLoading = () => (
   <div aria-busy {...stylex.props(styles.loading)}>
-    <span {...stylex.props(visuallyHidden)}>
-      Reading it from the company’s own Grasp…
-    </span>
+    <span {...stylex.props(visuallyHidden)}>Loading workspace data…</span>
     <Skeleton style={styles.skeletonCard} variant="rectangular" />
     <Skeleton style={styles.skeletonTable} variant="rectangular" />
   </div>
