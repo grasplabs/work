@@ -33,7 +33,7 @@ import { sayingMs } from "./loop.ts";
 import { StephenOrb } from "./orb.tsx";
 import { Rating } from "./rating.tsx";
 import { useRecordingStatus } from "./research-audio.ts";
-import { recordingHold, useResearch } from "./research.tsx";
+import { recordingHold, useNextCall, useResearch } from "./research.tsx";
 import { SpokenText, useSaid } from "./spoken.tsx";
 
 // The end of an interview (prototype `interview-view.tsx`, `Closed`,
@@ -161,6 +161,10 @@ const AddToInterview = ({ onAdd }: { onAdd: () => void }) => {
   const [state, setState] = useState<"idle" | "saving" | { error: string }>(
     "idle"
   );
+  const next = useNextCall();
+  if (next !== "ready") {
+    return null;
+  }
   if (hold !== null) {
     return hold === "full" ? (
       <Text color="muted">{t`Recording limit reached`}</Text>
@@ -335,6 +339,12 @@ export const Closed = ({
 /** How long "Delete my interview" is held before it asks. */
 const holdMs = 4000;
 
+const earlierAudioChoice = (research: ReturnType<typeof useResearch>) =>
+  research?.separateAudioDeletion === true &&
+  research.recording?.chosen === true
+    ? research.recording.removeLegacyAudio
+    : undefined;
+
 /**
  * The way to delete the interview, top right and quiet on purpose: theirs
  * to do, never something to be invited to. Held for four seconds, filling
@@ -346,7 +356,13 @@ export const DeleteInterview = ({
   onDelete,
   onWithdraw,
   inline = false,
+  privacy,
 }: {
+  /** Before the voice agreement or on a revoked link there is no mounted interview. */
+  privacy?: {
+    busy: boolean;
+    removeLegacyAudio?: (() => Promise<void>) | undefined;
+  };
   onDelete: () => void;
   onWithdraw?: () => void;
   /** A visible action below Continue when a research interview is paused. */
@@ -355,11 +371,8 @@ export const DeleteInterview = ({
   const { t } = useLingui();
   const research = useResearch();
   const [asking, setAsking] = useState(false);
-  const legacy =
-    research?.separateAudioDeletion === true &&
-    research.recording?.chosen === true
-      ? research.recording
-      : null;
+  const employee = research === null && privacy === undefined;
+  const legacy = privacy?.removeLegacyAudio ?? earlierAudioChoice(research);
   const [removal, setRemoval] = useState<"idle" | "saving" | "failed">("idle");
   const removing = removal === "saving";
   const removeAudio = async () => {
@@ -368,7 +381,7 @@ export const DeleteInterview = ({
     }
     setRemoval("saving");
     try {
-      await legacy.removeLegacyAudio();
+      await legacy();
       setRemoval("idle");
       setAsking(false);
     } catch {
@@ -380,6 +393,7 @@ export const DeleteInterview = ({
       {inline ? (
         <Button
           variant="ghost"
+          disabled={privacy?.busy}
           aria-label={t`Delete my interview`}
           onClick={() => {
             setAsking(true);
@@ -391,7 +405,7 @@ export const DeleteInterview = ({
       ) : (
         <Tooltip>
           <TooltipTrigger asChild>
-            {research === null ? (
+            {employee ? (
               <HoldButton
                 aria-label={t`Delete my interview`}
                 duration={holdMs}
@@ -432,7 +446,7 @@ export const DeleteInterview = ({
           <AlertDialogHeader>
             <AlertDialogTitle>{t`Delete your interview?`}</AlertDialogTitle>
             <AlertDialogDescription>
-              {research === null
+              {employee
                 ? t`Everything you told me is removed for good and cannot be brought back. Is only something wrong? Then put it right with “Add it” instead.`
                 : t`This permanently deletes your interview, including the audio, transcript, feedback and measurements. Your consent is withdrawn and your link stops working. Backups may keep a copy for up to 30 days.`}
             </AlertDialogDescription>
@@ -442,7 +456,7 @@ export const DeleteInterview = ({
             {removal === "failed" ? (
               <TopError>{t`We couldn’t confirm your choice. Please try again.`}</TopError>
             ) : null}
-            {research !== null || onWithdraw === undefined ? null : (
+            {!employee || onWithdraw === undefined ? null : (
               <AlertDialogDescription>
                 {t`Or withdraw: nothing you said is used from now on, and you can still read it here.`}
               </AlertDialogDescription>
@@ -461,7 +475,7 @@ export const DeleteInterview = ({
                 }}
               >{t`End interview and delete audio only`}</Button>
             ) : null}
-            {research !== null || onWithdraw === undefined ? null : (
+            {!employee || onWithdraw === undefined ? null : (
               <AlertDialogAction onClick={onWithdraw} variant="outline">
                 {t`Withdraw instead`}
               </AlertDialogAction>

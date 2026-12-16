@@ -25,6 +25,7 @@ import {
   openVoice,
   post,
   resetLab,
+  setPreviousNotice,
   storedInterview,
   storeInterview,
   success,
@@ -488,8 +489,49 @@ describe("Research recordings", () => {
     }
   );
 
+  it("refuses a stale audio-only request without losing any data under current terms", async () => {
+    const browser = await begin();
+    await upload(browser);
+    const response = await post(browser, "interview", {
+      action: "removeRecording",
+    });
+    await expect(response.json()).resolves.toMatchObject({
+      code: "interview.notice_changed",
+    });
+    await expect(
+      manage({ action: "audio", id: browser.id, clip: browser.clip })
+    ).resolves.toMatchObject({ type: "audio" });
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({ recordingConsent: true, recorded: true });
+  });
+
+  it("preserves earlier audio erasure on revoked links without reopening the interview", async () => {
+    const browser = await begin();
+    await upload(browser);
+    await setPreviousNotice(browser, 16);
+    await manage({ action: "revoke", id: browser.id });
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({ revoked: true, separateAudioDeletion: true });
+    await success(
+      await post(browser, "interview", { action: "removeRecording" })
+    );
+    await expect(
+      manage({ action: "audio", id: browser.id, clip: browser.clip })
+    ).resolves.toMatchObject({ type: "error" });
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.not.toHaveProperty("separateAudioDeletion");
+    const refused = await post(browser, "interview", openVoice);
+    expect(refused.ok).toBeFalsy();
+    await refused.json();
+    await success(await post(browser, "interview", { action: "delete" }));
+  });
+
   it("erases the audio and keeps the interview and original receipt", async () => {
     const browser = await begin();
+    await setPreviousNotice(browser, 16);
     const { id, clip } = browser;
     await upload(browser);
     await success(
@@ -528,6 +570,7 @@ describe("Research recordings", () => {
 
   it("blocks speech and completion after required recording removal but allows deletion", async () => {
     const browser = await begin();
+    await setPreviousNotice(browser, 16);
     await success(
       await post(browser, "interview", { action: "removeRecording" })
     );
@@ -796,30 +839,21 @@ describe("Research recordings", () => {
     ).resolves.toMatchObject({ type: "audio" });
   });
 
-  it("keeps a completed result available for rating when a stale tab tries to add to a full recording", async () => {
-    const browser = await begin();
-    await expect(upload(browser)).resolves.toBe(204);
+  it("allows rating a completed optional recording that never saved a clip", async () => {
+    const browser = await begin(false);
     await success(
       await post(browser, "interview", {
         action: "save",
         input: { version: 0, progress },
       })
     );
-    await fillRecording(browser.id, 719, 1);
-    const add = await post(browser, "interview", {
-      action: "save",
-      input: {
-        version: 1,
-        progress: {
-          ...progress,
-          person: "progress",
-          adding: true,
-          wants: "answer",
-        },
-      },
-    });
-    await expect(add.json()).resolves.toMatchObject({
-      code: "interview.voice_not_started",
+    // Older optional recording terms allowed completion before the first upload.
+    await runInDurableObject(store(), (_, ctx) => {
+      const record = storedInterview(ctx, browser.id);
+      if (!record) {
+        throw new Error("Missing interview");
+      }
+      storeInterview(ctx, { ...record, recordingConsent: Date.now() });
     });
     await expect(
       success(
@@ -828,11 +862,68 @@ describe("Research recordings", () => {
           input: { version: 1, progress: { ...progress, rating: 4 } },
         })
       )
-    ).resolves.toMatchObject({ saved: true });
-    await expect(
-      success(await post(browser, "interview", { action: "open" }))
-    ).resolves.toMatchObject({ progress: { person: "completed", rating: 4 } });
+    ).resolves.toMatchObject({ saved: true, version: 2 });
   });
+
+  it.each(["recording", "starts"])(
+    "keeps a completed result available for rating at the %s limit",
+    async (limit) => {
+      const browser = await begin();
+      await expect(upload(browser)).resolves.toBe(204);
+      await success(
+        await post(browser, "interview", {
+          action: "save",
+          input: { version: 0, progress },
+        })
+      );
+      await (limit === "recording"
+        ? fillRecording(browser.id, 719, 1)
+        : runInDurableObject(store(), (_, ctx) => {
+            const record = storedInterview(ctx, browser.id);
+            if (!record) {
+              throw new Error("Missing interview");
+            }
+            storeInterview(ctx, { ...record, voice: null, voiceStarts: 8 });
+          }));
+      await expect(
+        success(await post(browser, "session", {}))
+      ).resolves.toMatchObject(
+        limit === "recording"
+          ? { recordingFull: true }
+          : { voiceLimitReached: true }
+      );
+      const add = await post(browser, "interview", {
+        action: "save",
+        input: {
+          version: 1,
+          progress: {
+            ...progress,
+            person: "progress",
+            adding: true,
+            wants: "answer",
+          },
+        },
+      });
+      await expect(success(add)).resolves.toMatchObject({
+        saved: false,
+        version: 1,
+        progress: { person: "completed" },
+      });
+      await expect(
+        success(
+          await post(browser, "interview", {
+            action: "save",
+            input: { version: 1, progress: { ...progress, rating: 4 } },
+          })
+        )
+      ).resolves.toMatchObject({ saved: true });
+      await expect(
+        success(await post(browser, "interview", { action: "open" }))
+      ).resolves.toMatchObject({
+        progress: { person: "completed", rating: 4 },
+      });
+    }
+  );
 
   it.each([
     { count: 720, duration: 1 },

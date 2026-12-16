@@ -1142,6 +1142,9 @@ const lostBy = new Map<string, () => void>();
  * renewal was refused): the page ends it, as one that dropped.
  */
 export const voiceLost = (pass: string): void => {
+  if (warm?.pass() === pass) {
+    forgetWarmLive();
+  }
   lostBy.get(pass)?.();
 };
 
@@ -1185,11 +1188,20 @@ export const joinLive = async (
     // Not told, core holds nothing open for it: nothing is lost.
     await closeVoice(pass);
   };
+  // Renewals start as soon as the token is issued, before the SDK or recorder is ready.
+  lostBy.set(pass, () => {
+    told = true;
+  });
   const live =
     opening.stillCurrent?.() === false
       ? null
-      : await joinAgent(opened, on, textOnly, undefined, opening);
-  if (live === null) {
+      : await joinAgent(opened, on, textOnly, undefined, {
+          ...opening,
+          stillCurrent: () => !told && opening.stillCurrent?.() !== false,
+        });
+  if (live === null || told) {
+    lostBy.delete(pass);
+    await live?.close();
     await tellClosed();
     return null;
   }

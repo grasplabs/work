@@ -298,8 +298,12 @@ export const InterviewVisit = ({
       />
     );
   }
+  const removeLegacyAudio =
+    session.separateAudioDeletion === true
+      ? recording.removeLegacyAudio
+      : undefined;
   if (session.revoked) {
-    return <LabRevoked api={api} />;
+    return <LabRevoked api={api} removeLegacyAudio={removeLegacyAudio} />;
   }
   if (session.choice !== undefined) {
     return (
@@ -325,6 +329,7 @@ export const InterviewVisit = ({
       <div hidden={report !== null}>
         <LabVoiceConsent
           api={api}
+          removeLegacyAudio={removeLegacyAudio}
           agree={
             session.needsVoiceConsent === "resume"
               ? transport.agreeVoiceProcessing
@@ -339,6 +344,7 @@ export const InterviewVisit = ({
                 ? transport.agreeVoiceProcessing
                 : undefined
             }
+            canResume={transport.canResume}
             recordingHost={recording}
             languageChosen={session.languageChosen === true}
             {...session}

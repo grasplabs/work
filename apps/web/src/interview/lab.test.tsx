@@ -96,6 +96,7 @@ const render = async (
     results?: string;
     agree?: () => Promise<null>;
     agreeToAdd?: () => Promise<null>;
+    canResume?: () => Promise<boolean>;
     languageChosen?: boolean;
     participating?: boolean;
     trainingAllowed?: boolean;
@@ -105,6 +106,7 @@ const render = async (
       /** Being recorded is a condition of taking part. */
       required?: boolean;
       full?: boolean;
+      recorded?: boolean;
       legacy?: boolean;
       /** The stage keeps recordings; true unless said. */
       available?: boolean;
@@ -119,11 +121,20 @@ const render = async (
     root.render(
       <I18nProvider i18n={i18n}>
         <UiWords>
-          <LabVoiceConsent api={api} agree={extra.agree}>
+          <LabVoiceConsent
+            api={api}
+            agree={extra.agree}
+            removeLegacyAudio={
+              recording?.legacy === true
+                ? recording.host.removeLegacyAudio
+                : undefined
+            }
+          >
             <LabInterview
               inviteId={inviteId}
               api={api}
               agreeToAdd={extra.agreeToAdd}
+              canResume={extra.canResume}
               languageChosen={extra.languageChosen === true}
               locale="en"
               expiresAt={expiresAt}
@@ -140,6 +151,7 @@ const render = async (
               recordingRequired={recording?.required}
               recordingConsent={recording?.consent}
               recordingFull={recording?.full}
+              recorded={recording?.recorded}
               separateAudioDeletion={recording?.legacy}
             />
           </LabVoiceConsent>
@@ -839,7 +851,7 @@ describe("lab participation", () => {
     });
     const agree = vi.fn<() => Promise<null>>();
     await render(api, { participating: true, agree });
-    await press("Withdraw and delete my interview");
+    await press("Delete my interview");
     expect(asked).toStrictEqual([]);
     await press("Delete it");
     expect(document.body.textContent).toContain("have been deleted");
@@ -847,14 +859,26 @@ describe("lab participation", () => {
     expect(agree).not.toHaveBeenCalled();
   });
 
-  it("lets whoever reopens a closed interview withdraw and hides actions afterwards", async () => {
-    const withdraw = vi.fn<InterviewApi["withdraw"]>(
-      async () =>
-        await Promise.resolve({
-          withdrawn: true as const,
-          at: "2026-12-15T10:00:00Z",
-        })
-    );
+  it("honours audio removal without requiring a new voice agreement", async () => {
+    const { api, asked } = fakeInterview({});
+    const host = recordingHost();
+    const agree = vi.fn<() => Promise<null>>();
+    await render(api, {
+      participating: true,
+      agree,
+      recording: { host, consent: true, legacy: true },
+    });
+    await openDelete();
+    await press("End interview and delete audio only");
+    expect(host.removeLegacyAudio).toHaveBeenCalledOnce();
+    expect(agree).not.toHaveBeenCalled();
+    expect(asked).toStrictEqual([]);
+    expect(document.body.textContent).toContain("The audio has been deleted");
+    await openDelete();
+    expect(document.body.textContent).toContain("Delete it");
+  });
+
+  it("requires confirmation to erase a closed interview, including after cancellation", async () => {
     const remove = vi.fn<InterviewApi["delete"]>(
       async () => await Promise.resolve({ deleted: true })
     );
@@ -865,58 +889,15 @@ describe("lab participation", () => {
       root?.render(
         <I18nProvider i18n={i18n}>
           <UiWords>
-            <LabRevoked api={{ withdraw, delete: remove }} />
+            <LabRevoked api={{ delete: remove }} />
           </UiWords>
         </I18nProvider>
       );
     });
     expect(document.body.textContent).toContain("Grasp closed this interview");
-    await press("Withdraw");
-    // Withdrawal erases the interview on the server, so neither action remains.
-    const buttonLabels = new Set(
-      [...document.body.querySelectorAll("button")].map(
-        (button) => button.textContent
-      )
-    );
-    expect({
-      withdrawn: withdraw.mock.calls.length,
-      deleted: remove.mock.calls.length,
-      said: document.body.textContent.includes("You withdrew."),
-      hasWithdraw: buttonLabels.has("Withdraw"),
-      hasDelete: buttonLabels.has("Delete my interview"),
-    }).toStrictEqual({
-      withdrawn: 1,
-      deleted: 0,
-      said: true,
-      hasWithdraw: false,
-      hasDelete: false,
-    });
-  });
-
-  it("lets whoever reopens a closed interview delete it after asking", async () => {
-    const withdraw = vi.fn<InterviewApi["withdraw"]>(
-      async () =>
-        await Promise.resolve({
-          withdrawn: true as const,
-          at: "2026-12-15T10:00:00Z",
-        })
-    );
-    const remove = vi.fn<InterviewApi["delete"]>(
-      async () => await Promise.resolve({ deleted: true })
-    );
-    const host = document.createElement("div");
-    document.body.append(host);
-    root = createRoot(host);
-    act(() => {
-      root?.render(
-        <I18nProvider i18n={i18n}>
-          <UiWords>
-            <LabRevoked api={{ withdraw, delete: remove }} />
-          </UiWords>
-        </I18nProvider>
-      );
-    });
-    await press("Delete my interview");
+    await openDelete();
+    await press("Keep my interview");
+    await openDelete();
     expect(remove).not.toHaveBeenCalled();
     await press("Delete it");
     expect({
@@ -1173,6 +1154,102 @@ describe("research that needs recording", () => {
     expect(document.body.textContent).toContain("Delete it");
   });
 
+  it.each(["progress", "completed"] as const)(
+    "keeps %s accessible without another call after reaching the limit",
+    async (person) => {
+      const { api } = fakeInterview({
+        open: async () =>
+          await Promise.resolve({
+            ...underWay,
+            progress: { ...underWay.progress, person },
+          }),
+      });
+      await render(api, {
+        participating: true,
+        canResume: async () => await Promise.resolve(false),
+        results: "Saved results",
+        recording: { host: recordingHost(), consent: true, required: true },
+      });
+      expect(document.body.textContent).toContain(
+        person === "completed"
+          ? "Saved results"
+          : "This interview can’t be resumed"
+      );
+      expect(document.body.textContent).not.toContain(
+        "Forgot something? Add it"
+      );
+      expect(document.body.textContent).not.toContain("Continue");
+      expect(offersDelete()).toBeTruthy();
+    }
+  );
+
+  it("can finish an addition paused during the last allowed voice start", async () => {
+    const { api, asked } = fakeInterview({
+      open: async () =>
+        await Promise.resolve({
+          ...underWay,
+          progress: {
+            ...underWay.progress,
+            adding: true,
+            person: "incomplete" as const,
+          },
+        }),
+      save: async () => await Promise.resolve({ saved: true, version: 2 }),
+    });
+    await render(api, {
+      participating: true,
+      results: "Saved results",
+      canResume: async () => await Promise.resolve(false),
+      recording: {
+        host: recordingHost(),
+        consent: true,
+        required: true,
+        recorded: true,
+      },
+    });
+    expect(document.body.textContent).not.toContain("Continue");
+    await press("I’m done");
+    expect(document.body.textContent).toContain("Saved results");
+    expect(asked.some(({ method }) => method === "openVoice")).toBeFalsy();
+  });
+
+  it("restores results if a paused addition loses the last call to another tab", async () => {
+    noNetwork();
+    browserMic({ given: true });
+    const pending = Promise.withResolvers<null>();
+    const completed = { ...underWay.progress, person: "completed" as const };
+    const { api } = fakeInterview({
+      open: async () =>
+        await Promise.resolve({ ...underWay, progress: completed }),
+      save: async () => {
+        await pending.promise;
+        return { saved: false, version: 1, progress: completed };
+      },
+    });
+    const canResume = vi
+      .fn<() => Promise<boolean>>()
+      .mockResolvedValueOnce(true)
+      .mockResolvedValue(false);
+    await render(api, {
+      participating: true,
+      results: "Saved results",
+      canResume,
+      recording: { host: recordingHost(), consent: true, required: true },
+    });
+    await press("Forgot something? Add it");
+    await press("Pause interview");
+    expect(document.body.textContent).toContain("Interview paused");
+    await act(async () => {
+      pending.resolve(null);
+      await pending.promise;
+    });
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Saved results");
+    });
+    expect(document.body.textContent).not.toContain("Continue");
+    expect(document.body.textContent).not.toContain("Forgot something? Add it");
+  });
+
   it("pauses and resumes with recording intact, then confirms deletion of the entire interview", async () => {
     noNetwork();
     browserMic({ given: true });
@@ -1189,15 +1266,16 @@ describe("research that needs recording", () => {
     expect(document.body.textContent).toContain("Interview paused");
     await press("Continue");
     await press("Pause interview");
-    expect({
-      paused: document.body.textContent.includes(
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain(
         "Pausing keeps your transcript and any recorded audio"
-      ),
+      );
+    });
+    expect({
       recorder: document.body.textContent.includes("recorder:ready"),
       deleted: asked.some(({ method }) => method === "delete"),
       discarded: host.discardVoice.mock.calls.length,
     }).toStrictEqual({
-      paused: true,
       recorder: true,
       deleted: false,
       discarded: 0,

@@ -264,6 +264,23 @@ describe("Interview lab transport", () => {
     ]);
   });
 
+  it.each([
+    { voiceLimitReached: true },
+    { recordingFull: true },
+    { revoked: true },
+    { recordingRequired: true, recordingConsent: false },
+  ])("checks %j before offering a further call", async (limits) => {
+    const { request, openVoice, closeVoice, canResume } = setup();
+    await expect(canResume()).resolves.toBeTruthy();
+    expect(request).not.toHaveBeenCalled();
+    request.mockResolvedValueOnce(joined("last"));
+    await openVoice(voiceOpen);
+    await closeVoice("last");
+    request.mockResolvedValueOnce(Response.json(limits));
+    await expect(canResume()).resolves.toBeFalsy();
+    expect(request.mock.calls.at(-1)?.[0]).toBe("/api/session");
+  });
+
   it("renews a live call every 30 seconds through failures that pass, until it is closed", async () => {
     vi.useFakeTimers();
     const { request, lost, openVoice, closeVoice } = setup();

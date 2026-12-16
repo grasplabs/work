@@ -324,6 +324,26 @@ describe("a conversation's opening asked ahead", () => {
     });
   });
 
+  it("replaces a preloaded pass lost to a refused renewal before joining", async () => {
+    core();
+    const sides = agentSockets();
+    page.warmLive(request, true);
+    await settled();
+    page.voiceLost("pass-1");
+    await joinLive(request, on, true);
+    expect(openedWith(sides[0])).toBe("Opened 2.");
+  });
+
+  it("closes a joining connection if renewal fails before the agent is ready", async () => {
+    const sides = agentSockets(() => {
+      page.voiceLost("pass-1");
+    });
+    await expect(joinLive(request, on, true)).resolves.toBeNull();
+    await settled();
+    expect(sides[0]?.closed).toBe(1);
+    expect(openedWith(sides[0])).toBeUndefined();
+  });
+
   it("closes a pass received after a pause without contacting the agent", async () => {
     const opening = Promise.withResolvers<null>();
     core({ "open 1": opening.promise });

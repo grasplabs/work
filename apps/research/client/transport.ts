@@ -25,8 +25,7 @@ import type { ResearchInvite } from "../../web/src/interview/research.tsx";
  * What claiming a private link answers: the interview's language and
  * deadline, who the participant plays, and whether taking part means being
  * recorded (every interview agreed to under the recorded notice). Once
- * staff revoked the link, its language alone: the interview is closed,
- * and only theirs to withdraw or delete.
+ * staff revoked the link, only its language and earlier deletion options.
  *
  * A staff invitation asks first, before anything else, which language to
  * speak and, unless staff gave a fictional person, whom the participant
@@ -43,7 +42,11 @@ export type Claimed =
       needsVoiceConsent?: "resume" | "add";
       revoked?: undefined;
     })
-  | { locale: ResearchInvite["locale"]; revoked: true };
+  | {
+      locale: ResearchInvite["locale"];
+      revoked: true;
+      separateAudioDeletion?: true;
+    };
 
 /**
  * How often a live call's pass is renewed. The Worker holds a call for
@@ -81,6 +84,7 @@ export const labTransport = (
   // Run before the interview's pagehide handlers, even when the browser has
   // yet to mark the document hidden. A restored page makes ordinary saves again.
   let leaving = false;
+  let requestedVoice = false;
   window.addEventListener(
     "pagehide",
     () => {
@@ -206,6 +210,20 @@ export const labTransport = (
 
   return {
     inviteId: id,
+    // Returning links already include the limits. After a call, check again
+    // once the last clip is saved, before offering to reopen the interview.
+    canResume: async () => {
+      if (!requestedVoice) {
+        return true;
+      }
+      const current = await post<Claimed>("/api/session", {});
+      return (
+        !current.revoked &&
+        current.voiceLimitReached !== true &&
+        current.recordingFull !== true &&
+        (!current.recordingRequired || current.recordingConsent === true)
+      );
+    },
     claim: async (token: string) =>
       await post<Claimed>(
         "/api/session",
@@ -228,6 +246,7 @@ export const labTransport = (
     call,
     /** Opens a live call, renewed every `voiceRenewMs` until it is closed or the page goes. */
     openVoice: async (open: VoiceOpen) => {
+      requestedVoice = true;
       const join = await call<VoiceSessionJoin>("openVoice", open);
       if (!leaving) {
         const { pass } = join;

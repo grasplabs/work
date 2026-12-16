@@ -26,7 +26,7 @@ import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createContext, use, useState } from "react";
+import { createContext, use, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatDate } from "../format.ts";
@@ -57,6 +57,7 @@ export interface ResearchInvite {
   /** Audio of this interview is kept already, from an earlier visit. */
   recorded?: boolean | undefined;
   recordingFull?: boolean | undefined;
+  voiceLimitReached?: boolean | undefined;
   /** Only notices that originally offered separate erasure. */
   separateAudioDeletion?: boolean | undefined;
 }
@@ -92,6 +93,7 @@ export interface ResearchRecording {
 
 /** A research interview: its invite, and what the host shows with the thanks once it is completed. */
 export interface Research extends ResearchInvite {
+  canResume?: (() => Promise<boolean>) | undefined;
   /** A completed interview can show its results before a fresh voice agreement. */
   agreeToAdd?: (() => Promise<null>) | undefined;
   renderResults?: (() => ReactNode) | undefined;
@@ -100,6 +102,44 @@ export interface Research extends ResearchInvite {
 
 export const ResearchContext = createContext<Research | null>(null);
 export const useResearch = (): Research | null => use(ResearchContext);
+/** Check before the press, so the press itself can start the microphone. */
+export const useNextCall = () => {
+  const research = useResearch();
+  const status = useRecordingStatus();
+  const check = research?.canResume;
+  const waiting = status === "saving" || status === "recording";
+  const [available, setAvailable] = useState<boolean | "failed" | null>(null);
+  useEffect(() => {
+    let current = true;
+    const refresh = async () => {
+      if (!check || waiting) {
+        return;
+      }
+      let result: boolean | "failed";
+      try {
+        result = await check();
+      } catch {
+        result = "failed";
+      }
+      if (current) {
+        setAvailable(result);
+      }
+    };
+    void refresh();
+    return () => {
+      current = false;
+    };
+  }, [check, waiting]);
+  if (research?.voiceLimitReached === true || available === false) {
+    return "ended";
+  }
+  if (available === "failed") {
+    return "failed";
+  }
+  return research && (waiting || (check && available === null))
+    ? "waiting"
+    : "ready";
+};
 
 const styles = stylex.create({
   // The choice reads as a form row, from the start, in the centred column.

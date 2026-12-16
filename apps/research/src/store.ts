@@ -130,6 +130,7 @@ const voiceLimit = 3_600_000;
 // again a minute and five minutes after a provider that was throttled,
 // down or too slow. Staff can ask again after that.
 const reviewRetries = [minute, 5 * minute] as const;
+const voiceStartLimit = 8;
 const activeVoice = ({ voice }: StudyInterview, now: number) =>
   voice && voice.until > now && voice.deadline > now ? voice : null;
 const renewVoice = (record: StudyInterview, pass: string, now: number) => {
@@ -248,12 +249,21 @@ const instruction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("delete") }),
 ]);
 type Instruction = z.output<typeof instruction>;
-// What a participant may still do once staff revoked their link: take
-// their interview back, all of it.
+// After staff revoke a link the original browser can only erase data.
+// Earlier agreements also allow erasing just the audio.
 const afterRevocation: ReadonlySet<Instruction["action"]> = new Set([
+  "removeRecording",
   "withdraw",
   "delete",
 ]);
+
+const allowsAudioDeletion = (record: StudyInterview) =>
+  record.notice !== labNoticeFor(record.personaVersion, "benchmarked");
+
+const legacyAudioOption = (record: StudyInterview) =>
+  record.recordingConsent !== undefined && allowsAudioDeletion(record)
+    ? { separateAudioDeletion: true as const }
+    : {};
 
 export interface Participant {
   id: string;
@@ -1168,7 +1178,11 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     if (record.revoked) {
       return {
-        session: { locale: record.invite.locale, revoked: true as const },
+        session: {
+          locale: record.invite.locale,
+          revoked: true as const,
+          ...legacyAudioOption(record),
+        },
         cookieUntil: retainUntil(record),
       };
     }
@@ -1208,12 +1222,9 @@ export class InterviewLab extends DurableObject<Settings> {
       recordingAvailable: this.env.RESEARCH_AUDIO !== undefined,
       recordingConsent,
       recorded: (record.recordedMs ?? 0) > 0,
+      ...(record.voiceStarts >= voiceStartLimit && { voiceLimitReached: true }),
       ...(this.#recordingFull(record) && { recordingFull: true }),
-      ...(recordingConsent &&
-        record.notice !==
-          labNoticeFor(record.personaVersion, "benchmarked") && {
-          separateAudioDeletion: true,
-        }),
+      ...legacyAudioOption(record),
       trainingAllowed: record.configuration?.trainingAllowed === true,
       expiresAt:
         record.state.consentAt === null
@@ -1307,7 +1318,7 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     // Up to eight starts for a participant, including resumes and language
     // switches. Each agent must also cap its own conversation duration.
-    if (record.voiceStarts >= 8 || this.#recordingFull(record)) {
+    if (record.voiceStarts >= voiceStartLimit || this.#recordingFull(record)) {
       throw interviewErrors.create("interview.limited");
     }
     return record;
@@ -1393,6 +1404,9 @@ export class InterviewLab extends DurableObject<Settings> {
   }
 
   #removeRecording(record: StudyInterview) {
+    if (!allowsAudioDeletion(record)) {
+      throw interviewErrors.create("interview.notice_changed");
+    }
     // Older clients could remove only the audio. Respect that request without
     // erasing a transcript they did not ask to delete or letting the call resume.
     if (record.recordingConsent !== undefined) {
@@ -1525,6 +1539,15 @@ export class InterviewLab extends DurableObject<Settings> {
     this.#write(record);
   }
 
+  #canReopen(record: StudyInterview, now: number) {
+    return (
+      this.#canUseVoice(record) &&
+      !this.#recordingFull(record) &&
+      (record.voiceStarts < voiceStartLimit ||
+        activeVoice(record, now) !== null)
+    );
+  }
+
   async #save(
     who: Participant,
     state: StudyInterview["state"],
@@ -1557,13 +1580,17 @@ export class InterviewLab extends DurableObject<Settings> {
       if (needsVoiceConsent(record)) {
         throw interviewErrors.create("interview.notice_changed");
       }
-      if (!this.#canUseVoice(record) || this.#recordingFull(record)) {
-        throw interviewErrors.create("interview.voice_not_started");
+      if (!this.#canReopen(record, now)) {
+        // Another tab can use the last start without changing the version.
+        // Restore the completed copy instead of retrying an impossible edit.
+        return { saved: false, version, progress: previous };
       }
     }
     // A close can precede the last upload. Leave the version untouched so
     // the same save can succeed once the first clip is durable.
+    // Already completed interviews can still be rated without a new clip.
     if (
+      previous?.person !== "completed" &&
       state.progress?.person === "completed" &&
       record.recordingConsent !== undefined &&
       (!this.env.RESEARCH_AUDIO || this.#audio.recordedMs(record.id) === 0)

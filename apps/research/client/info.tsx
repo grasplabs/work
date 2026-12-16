@@ -40,7 +40,7 @@ const Methodology = () => {
             {t`Grasp researchers compare interviewer versions using results, feedback, transcripts and recordings. If the review can’t give a score, we leave it blank.`}
           </Text>
           <Text>
-            {t`Joining a new interview requires agreeing to audio recording and to Grasp using the audio to train and improve Stephen, our AI interviewer. You can stop future training from your private link anytime and still take part.`}
+            {t`To take part, you must agree that Grasp records both voices and may later use the audio to train and improve Stephen, our AI interviewer. You can stop future training from your private link anytime and still take part.`}
           </Text>
         </Prose>
       </Section>
@@ -84,7 +84,7 @@ const Privacy = () => {
       <Section title={t`Recordings`}>
         <Prose>
           <Text>
-            {t`Joining a new interview requires agreeing, with a required tick box before you start, that Grasp may record both voices and use the audio to train and improve Stephen. Muting stops recording your microphone, not Stephen’s voice. The sound check, guide and pauses are excluded. A sign shows while recording is on.`}
+            {t`Before you start a new interview, you must check a box to agree that Grasp records both voices and may later use the audio to train and improve Stephen. Muting stops recording your microphone, not Stephen’s voice. The sound check, guide and pauses are excluded. A sign shows while recording is on.`}
           </Text>
           <Text>
             {t`Grasp stores recordings privately in the EU with Cloudflare. Only Grasp may use them for research, quality review and training Stephen.`}

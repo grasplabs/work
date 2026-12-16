@@ -5,16 +5,6 @@ import type {
   InterviewParticipation,
   InterviewSession,
 } from "@grasp-os/shared/interview-links";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
@@ -26,6 +16,7 @@ import { fromTheTop } from "../onboarding/field/poses.ts";
 import { isRefused, leaveInterview, openInterview, reachLab } from "./api.ts";
 import type { Refused } from "./api.ts";
 import { Actions, Page, Words } from "./calm.tsx";
+import { DeleteInterview } from "./closed.tsx";
 import { Frame } from "./frame.tsx";
 import { holdSession, releaseInterview } from "./kept.ts";
 import { stopLoop } from "./loop.ts";
@@ -77,28 +68,27 @@ export const LabWelcome = ({
   );
 };
 
-type LabPrivacyApi = Pick<InterviewApi, "withdraw" | "delete">;
+type LabPrivacyApi = Pick<InterviewApi, "delete">;
 
-/** Withdrawing and deleting remain available even when continuing isn't. */
+/** Deletion always requires confirmation, even when the link can no longer resume. */
 const LabPrivacyChoices = ({
   api,
   agree,
+  removeLegacyAudio,
   children,
 }: {
   api: LabPrivacyApi;
   agree?: () => Promise<null>;
+  removeLegacyAudio?: (() => Promise<unknown>) | undefined;
   children?: ReactElement;
 }) => {
   const { t } = useLingui();
-  const [done, setDone] = useState<"withdrawn" | "deleted" | "agreed" | null>(
-    null
-  );
+  const [done, setDone] = useState<"audio" | "deleted" | "agreed" | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const [asking, setAsking] = useState(false);
   const run = async (
     action: () => Promise<unknown>,
-    then: "withdrawn" | "deleted" | "agreed"
+    then: "deleted" | "agreed"
   ) => {
     setBusy(true);
     setFailed(null);
@@ -117,113 +107,97 @@ const LabPrivacyChoices = ({
   if (done === "agreed") {
     return children;
   }
+  const removeAudio =
+    removeLegacyAudio && done === null
+      ? async () => {
+          await removeLegacyAudio();
+          setDone("audio");
+          setFailed(null);
+        }
+      : undefined;
   return (
     <Frame pose={fromTheTop} startOver={false}>
       <Page>
-        {done === null ? (
+        {done === "deleted" ? (
+          <Words
+            live
+            title={t`Your interview and any recordings have been deleted.`}
+          />
+        ) : (
           <>
-            {agree ? (
+            {agree && done === null ? (
               <Words
                 title={t`Before you continue your interview`}
                 line={t`ElevenLabs will process your voice in the United States and may keep transcript data there for up to 30 days. Grasp’s recordings stay in the EU. Your earlier choices still apply.`}
               />
             ) : (
               <Words
-                title={t`Grasp closed this interview`}
-                line={t`It can’t go on. You can still withdraw, so nothing you said is used from now on, or delete it with any recordings.`}
+                title={
+                  done === "audio"
+                    ? t`You stopped taking part`
+                    : t`Grasp closed this interview`
+                }
+                line={
+                  done === "audio"
+                    ? t`The audio has been deleted. You can still delete your transcript and the rest of the interview.`
+                    : t`You can still delete this interview, including the transcript and any recordings.`
+                }
               />
             )}
             {failed === null ? null : <TopError>{failed}</TopError>}
             <Actions>
-              {agree ? (
+              {agree && done === null ? (
                 <Button
-                  size="lg"
                   disabled={busy}
                   onClick={() => {
                     void run(agree, "agreed");
                   }}
+                  size="lg"
                 >
                   {t`I agree and want to continue`}
                 </Button>
               ) : null}
-              {agree ? null : (
-                <Button
-                  disabled={busy}
-                  onClick={() => {
-                    void run(api.withdraw, "withdrawn");
-                  }}
-                  size="lg"
-                  variant="outline"
-                >
-                  {t`Withdraw`}
-                </Button>
-              )}
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  setAsking(true);
+              <DeleteInterview
+                inline
+                privacy={{ busy, removeLegacyAudio: removeAudio }}
+                onDelete={() => {
+                  void run(api.delete, "deleted");
                 }}
-                size="lg"
-                variant="destructive"
-              >
-                {agree
-                  ? t`Withdraw and delete my interview`
-                  : t`Delete my interview`}
-              </Button>
+              />
             </Actions>
           </>
-        ) : (
-          <Words
-            live
-            title={
-              done === "deleted"
-                ? t`Your interview and any recordings have been deleted.`
-                : t`You withdrew. Nothing you said is used from now on.`
-            }
-          />
         )}
       </Page>
-      <AlertDialog onOpenChange={setAsking} open={asking}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t`Delete your interview?`}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t`Deleting your interview withdraws your consent and deletes your interview, feedback, measurements and any recordings. Backups may keep a copy for up to 30 days.`}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t`Keep my interview`}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                void run(api.delete, "deleted");
-              }}
-              variant="destructive"
-            >
-              {t`Delete it`}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </Frame>
   );
 };
 
-export const LabRevoked = ({ api }: { api: LabPrivacyApi }) => (
-  <LabPrivacyChoices api={api} />
-);
+export const LabRevoked = ({
+  api,
+  removeLegacyAudio,
+}: {
+  api: LabPrivacyApi;
+  removeLegacyAudio?: (() => Promise<unknown>) | undefined;
+}) => <LabPrivacyChoices api={api} removeLegacyAudio={removeLegacyAudio} />;
 
 /** Keep the interview and its audio unmounted until the Worker accepts the agreement. */
 export const LabVoiceConsent = ({
   api,
   agree,
+  removeLegacyAudio,
   children,
 }: {
   api: LabPrivacyApi;
   agree: (() => Promise<null>) | undefined;
+  removeLegacyAudio?: (() => Promise<unknown>) | undefined;
   children: ReactElement;
 }) =>
   agree ? (
-    <LabPrivacyChoices api={api} agree={agree}>
+    <LabPrivacyChoices
+      api={api}
+      agree={agree}
+      removeLegacyAudio={removeLegacyAudio}
+    >
       {children}
     </LabPrivacyChoices>
   ) : (
@@ -446,6 +420,7 @@ export const LabInterview = ({
   persona,
   renderResults,
   agreeToAdd,
+  canResume,
   languageChosen = false,
   participating = false,
   recordingAvailable = false,
@@ -454,6 +429,7 @@ export const LabInterview = ({
   trainingAllowed = false,
   recorded = false,
   recordingFull = false,
+  voiceLimitReached = false,
   separateAudioDeletion = false,
   recordingHost,
 }: ResearchInvite & {
@@ -461,6 +437,7 @@ export const LabInterview = ({
   inviteId: string;
   renderResults?: (() => ReactNode) | undefined;
   agreeToAdd?: (() => Promise<null>) | undefined;
+  canResume?: (() => Promise<boolean>) | undefined;
   /** They just picked a language while setting up this invitation. */
   languageChosen?: boolean;
   /** Without one, nothing is recorded or offered. */
@@ -492,6 +469,7 @@ export const LabInterview = ({
         expiresAt,
         persona,
         renderResults,
+        canResume,
         agreeToAdd:
           agreeToAdd && !agreedToAdd
             ? async () => {
@@ -505,6 +483,7 @@ export const LabInterview = ({
         recordingRequired,
         recordingConsent,
         recordingFull,
+        voiceLimitReached,
         separateAudioDeletion,
         recording,
       }}

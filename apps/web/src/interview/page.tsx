@@ -93,6 +93,7 @@ import {
   RecordingSign,
   ResearchConsent,
   TrainingWithdrawal,
+  useNextCall,
   useResearch,
 } from "./research.tsx";
 import type { Research } from "./research.tsx";
@@ -155,8 +156,11 @@ const runLoop = (): (() => void) => {
   const id = window.setTimeout(startLoop, 0);
   const stopTaken = onTaken(() => {
     // The copy kept elsewhere is the interview now: the conversation goes on from it.
+    window.clearTimeout(id);
     stopLoop({ keep: false });
-    startLoop();
+    if (progressNow().person !== "completed") {
+      startLoop();
+    }
   });
   return () => {
     window.clearTimeout(id);
@@ -1153,47 +1157,55 @@ const useHeldForRecording = (
 /** Pausing keeps the same interview, including clips still uploading. */
 const ResearchPause = ({
   onContinue,
+  onFinish,
   onDelete,
   canDelete,
   stoppedByVoice,
 }: {
   onContinue: () => void;
+  onFinish: () => Promise<void>;
   onDelete: () => void;
   canDelete: boolean;
   stoppedByVoice: boolean;
 }) => {
   const progress = useProgress();
-  const canFinish =
-    stoppedByVoice && progress.facts.some(({ out }) => out !== true);
   const { t } = useLingui();
-  const status = useRecordingStatus();
+  const next = useNextCall();
+  // They may have paused while opening their last call to add something.
+  const canFinish =
+    (next === "ended" && progress.adding) ||
+    (stoppedByVoice && progress.facts.some(({ out }) => out !== true));
   const save = useSaveState();
-  const savingAudio = status === "saving" || status === "recording";
   const saving =
-    savingAudio || save.state === "saving" || save.state === "retrying";
+    next === "waiting" || save.state === "saving" || save.state === "retrying";
+  const line = () => {
+    if (next === "ended") {
+      return t`This interview can’t be resumed. You can still delete it.`;
+    }
+    if (next === "failed") {
+      return t`Your interview has changed. Reload the page to continue.`;
+    }
+    return saving
+      ? t`Saving your interview. Keep this page open for a moment.`
+      : t`Pausing keeps your transcript and any recorded audio. Continue now or reopen your private link later in this browser.`;
+  };
   return (
     <Page>
       <SaveTrouble />
-      <Words
-        live
-        title={t`Interview paused`}
-        line={
-          saving
-            ? t`Saving your interview. Keep this page open for a moment.`
-            : t`Pausing keeps your transcript and any recorded audio. Continue now or reopen your private link later in this browser.`
-        }
-      />
+      <Words live title={t`Interview paused`} line={line()} />
       <Actions>
-        <Button
-          disabled={savingAudio}
-          onClick={onContinue}
-          size="lg"
-        >{t`Continue`}</Button>
+        {next === "ended" || next === "failed" ? null : (
+          <Button
+            disabled={next === "waiting"}
+            onClick={onContinue}
+            size="lg"
+          >{t`Continue`}</Button>
+        )}
         {canFinish ? (
           <Button
-            disabled={savingAudio}
+            disabled={next === "waiting"}
             onClick={() => {
-              void doneNow();
+              void onFinish();
             }}
             size="lg"
             variant="outline"
@@ -1266,6 +1278,18 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
     }
     return paused;
   });
+  // The participant may have paused while a rejected addition was in flight.
+  // Restoring a completed interview also restores the results screen.
+  useEffect(
+    () =>
+      onTaken(() => {
+        if (progressNow().person === "completed") {
+          setStopped(false);
+          startVisit();
+        }
+      }),
+    []
+  );
   // Until the language is picked on this visit (a new one remounts the page, so it lives outside it).
   const [picking, setPicking] = useState(() => !languagePicked);
   // A research participant's yes, as core keeps it before anything is said: given on an earlier
@@ -1371,6 +1395,12 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
     stage = (
       <ResearchPause
         onContinue={resume}
+        onFinish={async () => {
+          await doneNow();
+          if (progressNow().person === "completed") {
+            setStopped(false);
+          }
+        }}
         onDelete={deleteAll}
         canDelete={canDelete}
         stoppedByVoice={gone === "stopped"}
