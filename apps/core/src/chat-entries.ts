@@ -13,6 +13,13 @@ export const piTablePrefix = "pi_";
 /** A person's question: it starts a turn. */
 export const questionKind = "grasp.question";
 
+// Browser request keys are UUIDs. Only core can mark a continuation as
+// the result of a secret card. Its JSON belongs to pi, outside the UI
+// and the query sent to Brain for an ordinary question.
+export const secretAnswerPrefix = "secret-answer:";
+export const isSecretAnswer = (key: string | undefined) =>
+  key?.startsWith(secretAnswerPrefix) === true;
+
 /**
  * The last entry the chat shows (chat-harness.ts `#sync`): its transcript
  * is pi's entries up to it (`shown`), each judged once it is known whether

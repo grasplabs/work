@@ -7420,6 +7420,7 @@ msgstr "Decision not found"
 
 #: src/agents/agent-share.tsx
 #: src/brain/skill-doc-dialog.tsx
+#: src/chat/secret-request-card.tsx
 #: src/home/home-mail-body.tsx
 #: src/home/home-yes-no.tsx
 msgid "Decline"
@@ -10725,6 +10726,10 @@ msgid "Grasp closed this interview"
 msgstr "Grasp closed this interview"
 
 #: src/error-words.ts
+msgid "Grasp could not save these details. Check the fields and try again."
+msgstr "Grasp could not save these details. Check the fields and try again."
+
+#: src/error-words.ts
 msgid "Grasp couldn't check these code packages for harmful code just now. Try again in a minute."
 msgstr "Grasp couldn't check these code packages for harmful code just now. Try again in a minute."
 
@@ -12753,6 +12758,10 @@ msgstr "Kept in {team} by hand since {date}."
 msgid "Kept out of {team} by hand since {date}."
 msgstr "Kept out of {team} by hand since {date}."
 
+#: src/chat/secret-request-card.tsx
+msgid "Kept out of chat — encrypted directly in Grasp Connect"
+msgstr "Kept out of chat — encrypted directly in Grasp Connect"
+
 #: src/chat/ask-offer.tsx
 msgid "Kept out of your draft, to add to it: {question}"
 msgstr "Kept out of your draft, to add to it: {question}"
@@ -14523,6 +14532,7 @@ msgstr "Next, let’s connect the tools where your team stores files, notes, and
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
+#: src/chat/asked-questions.tsx
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "No"
@@ -17055,6 +17065,10 @@ msgstr "Person or ID"
 msgid "Person or ID: {name}"
 msgstr "Person or ID: {name}"
 
+#: src/chat/secret-request-card.tsx
+msgid "Personal"
+msgstr "Personal"
+
 #: src/routes/_shell.connectors.index.tsx
 msgctxt "connectors each person connects"
 msgid "Personal"
@@ -18699,6 +18713,10 @@ msgstr "Request an app"
 msgid "Request app"
 msgstr "Request app"
 
+#: src/chat/secret-request-card.tsx
+msgid "Request declined"
+msgstr "Request declined"
+
 #: src/activity/audit-event.tsx
 msgid "Request ID"
 msgstr "Request ID"
@@ -19494,6 +19512,10 @@ msgstr "Save first"
 msgid "Save link"
 msgstr "Save link"
 
+#: src/chat/secret-request-card.tsx
+msgid "Save securely"
+msgstr "Save securely"
+
 #: src/brain/memory-document.tsx
 msgid "Save the correction"
 msgstr "Save the correction"
@@ -19541,6 +19563,10 @@ msgstr "Saved changes to an App"
 #: src/home/home-preferences-dialog.tsx
 msgid "Saved choices couldn't be read. Choose again."
 msgstr "Saved choices couldn't be read. Choose again."
+
+#: src/activity/audit-words.ts
+msgid "Saved encrypted sign-in details"
+msgstr "Saved encrypted sign-in details"
 
 #: src/brain/memory-document.tsx
 msgid "Saved for you alone. <0><1>See your own notes on it</1></0>"
@@ -20427,6 +20453,7 @@ msgid "Share…"
 msgstr "Share…"
 
 #: src/apps/resource-bindings.tsx
+#: src/chat/secret-request-card.tsx
 msgid "Shared"
 msgstr "Shared"
 
@@ -23616,6 +23643,10 @@ msgid "These code packages need versions that can't work together. Ask Grasp in 
 msgstr "These code packages need versions that can't work together. Ask Grasp in the chat to pick versions that do."
 
 #: src/error-words.ts
+msgid "These credentials are unavailable. Request them again."
+msgstr "These credentials are unavailable. Request them again."
+
+#: src/error-words.ts
 msgid "These files aren't in the account your company signs in to Grasp with."
 msgstr "These files aren't in the account your company signs in to Grasp with."
 
@@ -24087,6 +24118,10 @@ msgstr "This chat is full. Start a new one to continue."
 msgid "This chat no longer exists."
 msgstr "This chat no longer exists."
 
+#: src/chat/secret-request-card.tsx
+msgid "This chat read external content. Check the service and the request before sharing any details."
+msgstr "This chat read external content. Check the service and the request before sharing any details."
+
 #: src/chat/held-writes.tsx
 #: src/home/home-held-write-body.tsx
 msgid "This chat read private data: this may send it out"
@@ -24273,6 +24308,11 @@ msgstr "This event recorded nothing more."
 #: src/error-words.ts
 msgid "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way."
 msgstr "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way."
+
+#: src/chat/asked-questions.tsx
+#: src/chat/secret-request-card.tsx
+msgid "This field will be visible in chat."
+msgstr "This field will be visible in chat."
 
 #: src/error-words.ts
 msgid "This file can't be attached. You can attach PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV and JSON files, and PNG, JPEG, WebP and GIF images."
@@ -24671,6 +24711,10 @@ msgstr "This record was deleted, or you aren't allowed to change it. Reload the 
 #: src/error-words.ts
 msgid "This request changed since you opened it. Reload the page, then decide."
 msgstr "This request changed since you opened it. Reload the page, then decide."
+
+#: src/error-words.ts
+msgid "This request has expired or was already answered."
+msgstr "This request has expired or was already answered."
 
 #: src/error-words.ts
 msgid "This request no longer exists. Reload the page."
@@ -28108,6 +28152,7 @@ msgstr "Wrote what a workflow keeps between its runs"
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
+#: src/chat/asked-questions.tsx
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Yes"

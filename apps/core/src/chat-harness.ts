@@ -106,7 +106,7 @@ import {
 } from "./chat-agent.ts";
 import type { Audience } from "./chat-audiences.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
-import { questionKind, ShownDoc } from "./chat-entries.ts";
+import { isSecretAnswer, questionKind, ShownDoc } from "./chat-entries.ts";
 import { guidesFor } from "./chat-guides.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
 import {
@@ -2820,7 +2820,9 @@ export class ChatHarness {
     // A continue asks nothing new: its question's recall is in the context.
     const [, recall] = await allInOrder([
       settingUp,
-      continues ? undefined : this.#recall(turn, request, messages),
+      continues || isSecretAnswer(request.question.key)
+        ? undefined
+        : this.#recall(turn, request, messages),
     ]);
     try {
       // A continue is pi's own: a run on the context as it is, answering

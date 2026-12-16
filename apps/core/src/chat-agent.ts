@@ -50,6 +50,7 @@ import { toBase64 } from "@grasp-os/shared/encoding";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
 
 import { callableBy } from "./agent-capabilities.ts";
+import { requestSecret, connectChatSecret } from "./agent-chat-secret.ts";
 import { readDocs, searchDocs } from "./agent-docs.ts";
 import {
   proposeAddMcpTool,
@@ -1176,7 +1177,11 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     ...(planning ? [writeAppPlan()] : []),
     ...(plans && !planning ? [proposePlan()] : []),
     ...(agent.context.channel === undefined && !planning
-      ? [proposeConnectAppTool(env, scope)]
+      ? [
+          proposeConnectAppTool(env, scope),
+          requestSecret(env, scope),
+          connectChatSecret(env, scope),
+        ]
       : []),
     ...(agent.context.channel === undefined &&
     agent.context.admin === true &&

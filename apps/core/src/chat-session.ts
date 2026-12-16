@@ -3,6 +3,7 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import { isChatPictureType, seedTitleOf } from "@grasp-os/shared/chat";
 import type {
   ChatFile,
+  ChatSecretInput,
   ChatMessage,
   ChatPictureType,
   ChatPlan,
@@ -317,6 +318,10 @@ export class ChatSession extends ConversationObject {
   } = { held: null };
 
   readonly #replaced = new Map<number, number>();
+  // Accepted requests shown to a follower. When an outside read first
+  // changes the warning, replace those messages even on an open page.
+  readonly #secretCards = new Map<number, string>();
+  #warned = false;
 
   /** How many times a message read otherwise in this object's life (`#replaced`). */
   #replacedSeq = 0;
@@ -568,6 +573,39 @@ export class ChatSession extends ConversationObject {
   // back when nothing was made of it. What the chat was started to make is
   // its person's list's (`ChatSummary.make`).
 
+  async takeSecretRequest(
+    personId: string,
+    callId: string
+  ): Promise<ChatSecretInput> {
+    const { args } = await this.#take(
+      personId,
+      "requestSecret",
+      callId,
+      "agent.secret_not_found"
+    );
+    return takenSchemas.requestSecret.parse(args);
+  }
+
+  async settleSecret(
+    personId: string,
+    callId: string,
+    masks: Record<string, string> | null
+  ): Promise<void> {
+    await this.conversation.ownChat(personId);
+    const call = await this.conversation.transcript.call(
+      "requestSecret",
+      callId
+    );
+    if (!call) {
+      throw agentErrors.create("agent.secret_not_found");
+    }
+    this.ctx.storage.kv.put(`secret-answer:${callId}`, JSON.stringify(masks));
+    this.#replacedSeq += 1;
+    this.#secretCards.delete(call.id);
+    this.#replaced.set(call.id, this.#replacedSeq);
+    this.#watchChanged();
+  }
+
   /**
    * The plan the call `callId` proposed (`proposePlan`), taken for Build
    * it: `agent.plan_not_found` for a call the chat doesn't hold, one the
@@ -602,7 +640,7 @@ export class ChatSession extends ConversationObject {
     personId: string,
     tool: TakenTool,
     callId: unknown,
-    notFound: "agent.plan_not_found"
+    notFound: "agent.plan_not_found" | "agent.secret_not_found"
   ): Promise<Taken> {
     await this.conversation.ownChat(personId);
     // The call read from pi's log first: the turn's check and the mark
@@ -611,10 +649,8 @@ export class ChatSession extends ConversationObject {
       typeof callId === "string"
         ? await this.conversation.transcript.call(tool, callId)
         : undefined;
-    if (
-      this.conversation.live !== undefined ||
-      (await this.conversation.activeTurn()) !== undefined
-    ) {
+    const active = await this.conversation.activeTurn();
+    if (this.conversation.live !== undefined || active !== undefined) {
       throw agentErrors.create("agent.busy");
     }
     return this.#taken.take(tool, callId, call, notFound);
@@ -915,13 +951,50 @@ export class ChatSession extends ConversationObject {
    * goes out with no await after this, so none is rendered as an older
    * erasure count stood.
    */
-  #render(shown: readonly Shown[]): ChatMessage[] {
-    return this.#withCarried(
-      this.conversation.transcript.render(
-        shown,
-        this.conversation.shownWithheld()
+  #render(shown: readonly Shown[], results = shown): ChatMessage[] {
+    const accepted = new Set(
+      results.flatMap(({ shown: { message } }) =>
+        message.role === "toolResult" &&
+        message.toolName === "requestSecret" &&
+        !message.isError
+          ? [message.toolCallId]
+          : []
       )
     );
+    for (const { id } of shown) {
+      const pending = this.#secretCards.get(id);
+      if (pending !== undefined) {
+        accepted.add(pending);
+      }
+    }
+    const messages = this.#withCarried(
+      this.conversation.transcript.render(
+        shown,
+        this.conversation.shownWithheld(),
+        {
+          accepted,
+          readOutside: this.conversation.runs.readOutside(),
+          answer: (id) => {
+            const stored = this.ctx.storage.kv.get(`secret-answer:${id}`);
+            return typeof stored === "string"
+              ? z
+                  .record(z.string(), z.string())
+                  .nullable()
+                  .parse(JSON.parse(stored))
+              : undefined;
+          },
+        }
+      )
+    );
+    for (const message of messages) {
+      if (
+        message.role === "assistant" &&
+        message.secretRequest?.state === "pending"
+      ) {
+        this.#secretCards.set(message.id, message.secretRequest.callId);
+      }
+    }
+    return messages;
   }
 
   /** `messages`, oldest first, each question with the files it carried. */
@@ -1228,7 +1301,7 @@ export class ChatSession extends ConversationObject {
         // What waits as last read, read afresh for it: sent once read.
         this.#watchState(this.#waitsNow(true), true),
         this.#render(shown.shown),
-        this.#render(first.replaced ?? []),
+        this.#render(first.replaced ?? [], shown.shown),
         shown.more
       )
     );
@@ -1286,6 +1359,24 @@ export class ChatSession extends ConversationObject {
     const frame = await transcript.frameAfter(after);
     if (frame.more) {
       return { window: await window(), replacedThrough };
+    }
+    // A tool result may arrive in the next frame after the assistant call.
+    const requests = frame.shown.flatMap(({ shown: { message } }) =>
+      message.role === "toolResult" &&
+      message.toolName === "requestSecret" &&
+      !message.isError
+        ? [message.toolCallId]
+        : []
+    );
+    const calls = await Promise.all(
+      requests.map(
+        async (callId) => await transcript.call("requestSecret", callId)
+      )
+    );
+    for (const call of calls) {
+      if (call && call.id <= after) {
+        ids.add(call.id);
+      }
     }
     const replaced = await transcript.only([...ids]);
     // As they read in full: a result withheld now may read again before
@@ -1478,6 +1569,17 @@ export class ChatSession extends ConversationObject {
    */
   #watchChanged(): void {
     this.#changes += 1;
+    if (
+      !this.#warned &&
+      this.#secretCards.size > 0 &&
+      this.conversation.runs.readOutside()
+    ) {
+      this.#warned = true;
+      for (const id of this.#secretCards.keys()) {
+        this.#replacedSeq += 1;
+        this.#replaced.set(id, this.#replacedSeq);
+      }
+    }
     if (chatFollowers(this.ctx).length === 0) {
       return;
     }
@@ -1583,7 +1685,7 @@ export class ChatSession extends ConversationObject {
       const update = follow.next(
         state,
         this.#render(shown.shown),
-        this.#render(read.replaced ?? []),
+        this.#render(read.replaced ?? [], shown.shown),
         shown.more
       );
       if (shown.more) {

@@ -1,0 +1,86 @@
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  sealChatSecret,
+  redeemChatSecret,
+  purgeExpiredChatSecrets,
+  resealChatSecrets,
+} from "../src/chat-secrets.ts";
+import { someone } from "./connect.ts";
+
+// A database copy, a guessed or replayed reference, a different destination,
+// and a race with expiry or rotation must never disclose a credential.
+const canary = "sk-canary-SECRET-9999";
+const seal = async () => {
+  const person = someone();
+  const binding = {
+    userId: person.userId,
+    chatId: crypto.randomUUID(),
+    callId: "call_1",
+    target: "example",
+  };
+  const saved = await sealChatSecret(env, {
+    ...binding,
+    staff: false,
+    fields: [
+      { name: "key", secret: true, label: "Key" },
+      { name: "account", secret: false, label: "Account" },
+    ],
+    values: { key: canary, account: "person" },
+  });
+  return { ...binding, ...saved };
+};
+describe("chat credentials", () => {
+  it("binds ciphertext to its request, rotates it, and admits exactly one concurrent redemption", async () => {
+    const saved = await seal();
+    expect(saved.masks).toStrictEqual({ key: "…9999", account: "person" });
+    const stored = await env.DB.prepare("SELECT * FROM chat_secrets").all();
+    expect(
+      JSON.stringify([
+        stored,
+        await env.DB.prepare("SELECT * FROM audit_outbox").all(),
+      ])
+    ).not.toContain(canary);
+    await Promise.all(
+      ["userId", "chatId", "callId", "target"].map(async (key) => {
+        await expect(
+          redeemChatSecret(env, { ...saved, [key]: "other" })
+        ).rejects.toThrow(/credentials/u);
+      })
+    );
+    const rotated = {
+      ...env,
+      TOKEN_ENCRYPTION_KEY_PREVIOUS: env.TOKEN_ENCRYPTION_KEY,
+      TOKEN_ENCRYPTION_KEY: btoa("a-new-token-key-of-exactly-32-b!"),
+    };
+    await resealChatSecrets(rotated);
+    const current = { ...rotated, TOKEN_ENCRYPTION_KEY_PREVIOUS: "" };
+    const results = await Promise.allSettled([
+      redeemChatSecret(current, saved),
+      redeemChatSecret(current, saved),
+    ]);
+    expect(
+      results.filter((result) => result.status === "fulfilled")
+    ).toStrictEqual([
+      { status: "fulfilled", value: { key: canary, account: "person" } },
+    ]);
+    await expect(redeemChatSecret(current, saved)).rejects.toThrow(
+      /credentials/u
+    );
+  });
+
+  it("refuses expired credentials before cleanup and purges them", async () => {
+    const saved = await seal();
+    await env.DB.prepare("UPDATE chat_secrets SET expires_at = 0 WHERE id = ?")
+      .bind(saved.secretRef)
+      .run();
+    await expect(redeemChatSecret(env, saved)).rejects.toThrow(/credentials/u);
+    await purgeExpiredChatSecrets(env);
+    await expect(
+      env.DB.prepare("SELECT id FROM chat_secrets WHERE id = ?")
+        .bind(saved.secretRef)
+        .first()
+    ).resolves.toBeNull();
+  });
+});

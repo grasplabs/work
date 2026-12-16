@@ -5,7 +5,7 @@ import type { AiProviderConnectApi } from "./ai-providers.ts";
 import type { WebhookOutcome, WebhookPost } from "./app-webhooks.ts";
 import type { OutboxedAuditEvent, OutboxRejected } from "./audit.ts";
 import type { HeldBinding } from "./capability.ts";
-import { chatPlatformSchema } from "./chat.ts";
+import { chatPlatformSchema, chatSecretInputSchema, askLine } from "./chat.ts";
 import {
   companyToolClasses,
   companyToolClassSchema,
@@ -898,6 +898,33 @@ export const releaseNameSchema = z.string().regex(/^\d{2}\.\d{2}\.\d{1,6}$/u);
 /** Longest API key connect takes. */
 export const apiKeyMaxLength = 4096;
 
+export const sealChatSecretSchema = z
+  .strictObject({
+    userId: identifierSchema,
+    staff: z.boolean(),
+    chatId: identifierSchema,
+    callId: askLine(512),
+    ...chatSecretInputSchema.pick({ target: true, fields: true }).shape,
+    values: z.record(z.string(), z.string().min(1).max(apiKeyMaxLength)),
+  })
+  .refine(
+    ({ fields, values }) =>
+      Object.keys(values).length === fields.length &&
+      fields.every((f) => Object.hasOwn(values, f.name))
+  );
+export type SealChatSecret = z.infer<typeof sealChatSecretSchema>;
+export interface SealedChatSecret {
+  secretRef: string;
+  masks: Record<string, string>;
+  expiresAt: number;
+}
+const chatCredentialSchema = z.strictObject({
+  secretRef: z.uuid(),
+  chatId: identifierSchema,
+  callId: askLine(512),
+});
+export type ChatCredential = z.infer<typeof chatCredentialSchema>;
+
 /** Longest value a person gives a sign-in's field (a user name, a password). */
 export const loginFieldMaxLength = 1024;
 
@@ -924,6 +951,7 @@ export const connectWithKeySchema = z
       connectorIdSchema,
     ]),
     scope: connectionScopeSchema,
+    credential: chatCredentialSchema.optional(),
     /** Printable ASCII only: it goes into a request header as it is. */
     key: z
       .string()
@@ -967,8 +995,10 @@ export const connectWithKeySchema = z
     classes: consentAskedSchema.shape.classes,
   })
   .refine(
-    ({ key, fields }) => (key === undefined) !== (fields === undefined),
-    "A key or a sign-in's fields, one of them"
+    ({ key, fields, credential }) =>
+      [key, fields, credential].filter((value) => value !== undefined)
+        .length === 1,
+    "Supply one key, login or saved credential reference"
   );
 export type ConnectWithKey = z.input<typeof connectWithKeySchema>;
 
@@ -3228,6 +3258,7 @@ export interface ConnectApi
   finishConnection: (
     request: FinishConnection
   ) => Promise<Connected & { returnTo: string }>;
+  sealChatSecret: (request: SealChatSecret) => Promise<SealedChatSecret>;
   /**
    * Connects an app that signs in with an API key, once the app accepted
    * the key: the new connection, or the one that needed connecting again
@@ -3743,6 +3774,8 @@ export const connectionErrors = defineErrorFamily({
     "Someone else changed who can use this connection. Reload the page, then make your change.",
   "connection.brain_erasing":
     "The Brain is still erasing what it kept from this connection. Choose who can use it once that's finished.",
+  "connection.secret_invalid":
+    "These credentials are unavailable. Request them again.",
   /**
    * This deployment can't connect it, or change its tools, now: no
    * sign-in, client or vault set up for it, a tenant it doesn't serve, or

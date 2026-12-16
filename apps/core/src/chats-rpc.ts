@@ -50,6 +50,7 @@ import { createFromBlueprint } from "./app-blueprints.ts";
 import { appDraftedAt } from "./app-drafted.ts";
 import { createApp, editableApp } from "./apps.ts";
 import { decideInChat } from "./chat-connections.ts";
+import { secretAnswerPrefix } from "./chat-entries.ts";
 import { deleteChatFile, putChatFile } from "./chat-file-store.ts";
 import { readChatFile, readChatPicture } from "./chat-files.ts";
 import {
@@ -1005,6 +1006,64 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         userId
       ),
     };
+  }
+
+  async submitSecret(
+    chatId: string,
+    callId: string,
+    values: Record<string, string>
+  ): Promise<Record<string, string>> {
+    return await withPerson(this.#check, async (person) => {
+      const ref = await this.#ownChat(person.userId, chatId);
+      const session = chatSession(this.#env, ref);
+      const { target, fields } = await session.takeSecretRequest(
+        person.userId,
+        callId
+      );
+      let saved;
+      try {
+        saved = await this.#env.CONNECT.sealChatSecret({
+          userId: person.userId,
+          staff: person.staff,
+          chatId: ref.chatId,
+          callId,
+          target,
+          fields,
+          values,
+        });
+      } catch {
+        await session.releaseCall(person.userId, "requestSecret", callId);
+        throw agentErrors.create("agent.secret_failed");
+      }
+      const { secretRef, masks } = saved;
+      await session.settleSecret(person.userId, callId, masks);
+      await this.#chatsOf(person.userId).send(
+        ref.chatId,
+        person.userId,
+        {
+          text: JSON.stringify({ status: "saved", secretRef, masks }),
+        },
+        secretAnswerPrefix + crypto.randomUUID()
+      );
+      return masks;
+    });
+  }
+
+  async declineSecret(chatId: string, callId: string): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      const ref = await this.#ownChat(person.userId, chatId);
+      const session = chatSession(this.#env, ref);
+      await session.takeSecretRequest(person.userId, callId);
+      await session.settleSecret(person.userId, callId, null);
+      await this.#chatsOf(person.userId).send(
+        ref.chatId,
+        person.userId,
+        {
+          text: JSON.stringify({ status: "declined" }),
+        },
+        secretAnswerPrefix + crypto.randomUUID()
+      );
+    });
   }
 
   async grantConnection(chatId: string, id: string): Promise<void> {

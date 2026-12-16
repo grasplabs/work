@@ -12,8 +12,9 @@ import { z } from "zod";
 
 import { resultRunId, textOf, withheldResult } from "./agent.ts";
 import { questionText } from "./chat-agent.ts";
+import { isSecretAnswer } from "./chat-entries.ts";
 import { chatMessageOf, planNameOf, savedOf } from "./chat-messages.ts";
-import type { ShownBody, ShownBuilt } from "./chat-messages.ts";
+import type { SecretCards, ShownBody, ShownBuilt } from "./chat-messages.ts";
 import { saidMax, saidOf } from "./chat-search.ts";
 import { answers } from "./db/chat/schema.ts";
 import { inList } from "./db/d1.ts";
@@ -756,10 +757,18 @@ export class ChatTranscript {
   async call(
     name: string,
     callId: string
-  ): Promise<{ args: unknown; at: number } | undefined> {
-    let found: { args: unknown; at: number } | undefined;
-    await this.#each("descending", {}, ({ shown: { message } }) => {
+  ): Promise<{ args: unknown; at: number; id: number } | undefined> {
+    let accepted = name !== "requestSecret";
+    let found: { args: unknown; at: number; id: number } | undefined;
+    await this.#each("descending", {}, ({ id, shown: { message } }) => {
       if (message.role === "toolResult") {
+        if (
+          message.toolCallId === callId &&
+          message.toolName === name &&
+          !message.isError
+        ) {
+          accepted = true;
+        }
         return !(message.toolCallId === callId && message.isError);
       }
       if (message.role !== "assistant") {
@@ -772,7 +781,9 @@ export class ChatTranscript {
       if (part?.type !== "toolCall") {
         return true;
       }
-      found = { args: part.arguments, at: message.timestamp };
+      if (accepted) {
+        found = { id, args: part.arguments, at: message.timestamp };
+      }
       return false;
     });
     return found;
@@ -963,7 +974,8 @@ export class ChatTranscript {
    */
   render(
     shown: readonly Shown[],
-    withheld: ReadonlySet<string>
+    withheld: ReadonlySet<string>,
+    secrets?: SecretCards
   ): ChatMessage[] {
     const asking = this.facts?.via === "web";
     const notes = new Map(
@@ -984,6 +996,9 @@ export class ChatTranscript {
             .map((row) => [row.messageId, row] as const)
     );
     return shown.flatMap(({ id, shown: each }) => {
+      if (isSecretAnswer(each.key)) {
+        return [];
+      }
       const run = runOf(each.message);
       const note = notes.get(id);
       const message = chatMessageOf(
@@ -996,7 +1011,8 @@ export class ChatTranscript {
         asking,
         each.built,
         each.key,
-        each.plan
+        each.plan,
+        secrets
       );
       if (message === undefined) {
         return [];

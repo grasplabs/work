@@ -49,6 +49,7 @@ import { accountAddressesOf } from "./account-addresses.ts";
 import type { AccountAddresses } from "./account-addresses.ts";
 import { recordEventIf, recordEventWith } from "./audit.ts";
 import { suiteRecord } from "./bundled-connectors.ts";
+import { redeemChatSecret } from "./chat-secrets.ts";
 import { companyAddressOf, companyRoute, outbound } from "./company-network.ts";
 import type { Outbound } from "./company-network.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
@@ -1955,6 +1956,40 @@ const hostsGiven = async (
   return hosts;
 };
 
+const credentialsFor = async (env: Env, request: unknown) => {
+  const parsed = connectionErrors.parse(
+    "connection.invalid",
+    connectWithKeySchema,
+    request
+  );
+  const { credential, ...direct } = parsed;
+  let input = direct;
+  if (credential !== undefined) {
+    if (direct.hosts !== undefined || direct.companyNetwork !== undefined) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    const values = await redeemChatSecret(env, {
+      ...credential,
+      userId: direct.person.userId,
+      target: direct.provider,
+    });
+    // The scope the card showed is fixed by the signed-in flow. A
+    // personal API key must never become a company connection.
+    const personal =
+      Object.keys(values).length === 1 && values.key !== undefined;
+    if (direct.scope !== (personal ? "personal" : "shared")) {
+      throw connectionErrors.create("connection.secret_invalid");
+    }
+    const typed = personal ? { key: values.key } : { fields: values };
+    const checked = connectWithKeySchema.safeParse({ ...direct, ...typed });
+    if (!checked.success) {
+      throw connectionErrors.create("connection.secret_invalid");
+    }
+    input = checked.data;
+  }
+  return input;
+};
+
 /**
  * Connects an app that signs in with what the person typed: an API key,
  * once the app's own lookup takes it and names its account; or a login's
@@ -1976,11 +2011,7 @@ export const connectWithKey = async (
     companyNetwork: asked,
     hosts: given = {},
     classes,
-  } = connectionErrors.parse(
-    "connection.invalid",
-    connectWithKeySchema,
-    request
-  );
+  } = await credentialsFor(env, request);
   if (!mayManage(person, scope)) {
     await auditRefusal(env, person, "connection.connect", {
       provider: providerId,

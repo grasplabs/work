@@ -1,16 +1,16 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import { chatPlanSchema } from "@grasp-os/shared/chat";
+import { chatPlanSchema, chatSecretInputSchema } from "@grasp-os/shared/chat";
 import { z } from "zod";
 
 // The calls of a chat's agent a person's press takes, each once
-// (chats-rpc.ts): Build it the plan it proposed (`proposePlan`). Kept in
-// the chat's own object beside
-// its transcript, which holds the call: what a press takes is the call's
+// (chats-rpc.ts): a build plan or a credential request. Kept in the
+// chat's own object beside its transcript. A press takes the call's
 // arguments as the tool took them, never one the tool refused.
 
 /** How each call a press takes is read again. */
 export const takenSchemas = {
   proposePlan: chatPlanSchema,
+  requestSecret: chatSecretInputSchema,
 };
 
 export type TakenTool = keyof typeof takenSchemas;
@@ -46,7 +46,7 @@ export class ChatTakenCalls {
     tool: TakenTool,
     callId: unknown,
     call: { args: unknown; at: number } | undefined,
-    notFound: "agent.plan_not_found"
+    notFound: "agent.plan_not_found" | "agent.secret_not_found"
   ): Taken {
     const args = takenSchemas[tool].safeParse(call?.args);
     const taken = this.#taken(tool);

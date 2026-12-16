@@ -4,6 +4,9 @@ import type {
   ChatMessage,
 } from "@grasp-os/shared/chat";
 import { Button } from "@grasp-os/ui/components/button";
+import { Field, FieldDescription } from "@grasp-os/ui/components/field";
+import { Input } from "@grasp-os/ui/components/input";
+import { NumberField } from "@grasp-os/ui/components/number-field";
 import {
   Questionnaire,
   QuestionnaireActions,
@@ -16,10 +19,19 @@ import {
   QuestionnaireNext,
   QuestionnairePrevious,
   QuestionnaireProgress,
+  QuestionnaireSkip,
   QuestionnaireSubmit,
   QuestionnaireTitle,
 } from "@grasp-os/ui/components/questionnaire";
 import type { QuestionnaireAnswer } from "@grasp-os/ui/components/questionnaire";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+} from "@grasp-os/ui/components/select";
+import { Switch } from "@grasp-os/ui/components/switch";
+import { Textarea } from "@grasp-os/ui/components/textarea";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -65,7 +77,7 @@ const focusIn = (room: HTMLElement, to: FocusTo): void => {
     return;
   }
   const answers = room.querySelectorAll<HTMLElement>(
-    "[role=radio], [role=checkbox], textarea"
+    "[role=radio], [role=checkbox], textarea, input:not([type=hidden]), [role=combobox], [role=switch]"
   );
   [...answers].find((answer) => answer.closest("[hidden]") === null)?.focus();
 };
@@ -147,10 +159,127 @@ const unanswered: AskAnswer = { picked: [] };
  * options read, and their own words.
  */
 const answerText = (item: ChatAskItem, { picked, own }: AskAnswer): string =>
-  formatList([
-    ...picked.flatMap((index) => item.options[index]?.label ?? []),
-    ...(own === undefined || own.trim() === "" ? [] : [own.trim()]),
-  ]);
+  item.kind === "choice"
+    ? formatList([
+        ...picked.flatMap((index) => item.options[index]?.label ?? []),
+        ...(own === undefined || own.trim() === "" ? [] : [own.trim()]),
+      ])
+    : (own?.trim() ?? "—");
+
+type Structured = Exclude<ChatAskItem, { kind: "choice" }>;
+
+// Questionnaire owns navigation, validation and submission. Its controlled
+// text answer carries the visible control's words, including a select's label.
+const StructuredQuestion = ({
+  item,
+  index,
+}: {
+  item: Structured;
+  index: number;
+}) => {
+  const { t } = useLingui();
+  const [value, setValue] = useState(
+    item.kind === "boolean" ? String(item.defaultValue ?? false) : ""
+  );
+  const yes = value === "true";
+  let answer = value;
+  if (item.kind === "boolean") {
+    answer = yes ? t`Yes` : t`No`;
+  }
+  if (item.kind === "select") {
+    answer = item.options.find((option) => option.value === value)?.label ?? "";
+  }
+  const control = () => {
+    switch (item.kind) {
+      case "boolean": {
+        return (
+          <>
+            <Switch
+              aria-label={item.label}
+              checked={yes}
+              onCheckedChange={(next) => {
+                setValue(String(next));
+              }}
+            />
+            {item.description === undefined ? null : (
+              <FieldDescription>{item.description}</FieldDescription>
+            )}
+          </>
+        );
+      }
+      case "select": {
+        return (
+          <Select
+            items={item.options}
+            value={value || null}
+            onValueChange={(next) => {
+              setValue(next ?? "");
+            }}
+          >
+            <SelectTrigger aria-label={item.label}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent />
+          </Select>
+        );
+      }
+      case "number": {
+        return (
+          <NumberField
+            aria-label={item.label}
+            value={value === "" ? null : Number(value)}
+            onValueChange={(next) => {
+              setValue(next === null ? "" : String(next));
+            }}
+            {...(item.min === undefined ? {} : { min: item.min })}
+            {...(item.max === undefined ? {} : { max: item.max })}
+            {...(item.step === undefined ? {} : { step: item.step })}
+            {...(item.placeholder === undefined
+              ? {}
+              : { placeholder: item.placeholder })}
+          />
+        );
+      }
+      case "text": {
+        const Control = item.multiline === true ? Textarea : Input;
+        return (
+          <Control
+            aria-label={item.label}
+            placeholder={item.placeholder}
+            maxLength={item.maxLength}
+            value={value}
+            onValueChange={(next) => {
+              setValue(next);
+            }}
+          />
+        );
+      }
+      default: {
+        throw new Error("Unknown question kind");
+      }
+    }
+  };
+  return (
+    <QuestionnaireItem
+      name={String(index)}
+      required={item.kind === "boolean" || item.required === true}
+    >
+      <QuestionnaireTitle>{item.label}</QuestionnaireTitle>
+      <Field>
+        {control()}
+        {item.kind === "text" ? (
+          <FieldDescription>
+            <Trans>This field will be visible in chat.</Trans>
+          </FieldDescription>
+        ) : null}
+      </Field>
+      <div hidden>
+        <QuestionnaireInput value={answer} />
+      </div>
+      <QuestionnaireError />
+    </QuestionnaireItem>
+  );
+};
 
 /**
  * The answers as the person's message: the one answer alone to a single
@@ -170,7 +299,7 @@ export const answersText = (
   return asked.questions
     .map(
       (item, index) =>
-        `${index + 1}. ${item.question} — ${answerText(item, given[index] ?? unanswered)}`
+        `${index + 1}. ${item.kind === "choice" ? item.question : item.label} — ${answerText(item, given[index] ?? unanswered)}`
     )
     .join("\n");
 };
@@ -266,37 +395,41 @@ export const AskedQuestions = ({
         }}
       >
         {asked.questions.length > 1 ? <QuestionnaireProgress /> : null}
-        {asked.questions.map((item, index) => (
-          <QuestionnaireItem
-            key={item.question}
-            multiple={item.multiple === true}
-            name={String(index)}
-            required
-          >
-            <QuestionnaireTitle>{item.question}</QuestionnaireTitle>
-            {/* No choices: the person's own words alone, on lines of their own. */}
-            {item.options.length === 0 ? null : (
-              <QuestionnaireChoices>
-                {item.options.map((option, at) => (
-                  <QuestionnaireChoice
-                    key={option.label}
-                    recommended={item.recommended === at}
-                    value={String(at)}
-                  >
-                    {option.label}
-                    {option.description === undefined ? null : (
-                      <QuestionnaireChoiceDescription>
-                        {option.description}
-                      </QuestionnaireChoiceDescription>
-                    )}
-                  </QuestionnaireChoice>
-                ))}
-              </QuestionnaireChoices>
-            )}
-            <QuestionnaireInput />
-            <QuestionnaireError />
-          </QuestionnaireItem>
-        ))}
+        {asked.questions.map((item, index) =>
+          item.kind === "choice" ? (
+            <QuestionnaireItem
+              key={item.question}
+              multiple={item.multiple === true}
+              name={String(index)}
+              required
+            >
+              <QuestionnaireTitle>{item.question}</QuestionnaireTitle>
+              {/* No choices: the person's own words alone, on lines of their own. */}
+              {item.options.length === 0 ? null : (
+                <QuestionnaireChoices>
+                  {item.options.map((option, at) => (
+                    <QuestionnaireChoice
+                      key={option.label}
+                      recommended={item.recommended === at}
+                      value={String(at)}
+                    >
+                      {option.label}
+                      {option.description === undefined ? null : (
+                        <QuestionnaireChoiceDescription>
+                          {option.description}
+                        </QuestionnaireChoiceDescription>
+                      )}
+                    </QuestionnaireChoice>
+                  ))}
+                </QuestionnaireChoices>
+              )}
+              <QuestionnaireInput />
+              <QuestionnaireError />
+            </QuestionnaireItem>
+          ) : (
+            <StructuredQuestion key={item.id} item={item} index={index} />
+          )
+        )}
         <QuestionnaireActions>
           {onType === undefined ? null : (
             <Button
@@ -310,6 +443,7 @@ export const AskedQuestions = ({
           )}
           {children}
           <QuestionnairePrevious />
+          <QuestionnaireSkip />
           <QuestionnaireNext />
           <QuestionnaireSubmit disabled={!canSend} />
         </QuestionnaireActions>
