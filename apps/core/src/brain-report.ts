@@ -55,7 +55,7 @@ import { brainErasureStateOf } from "./person-erasure.ts";
 // - Content reaching the admin: the report is built field by field from
 //   the store's overview (brain-next.ts `brainStaffReport`), leaving out
 //   what names anything, and parsed here by the schema, which names
-//   nothing else. Native sync's connections come from its sources' rows
+//   nothing else. Brain sync's connections come from its sources' rows
 //   (brain-sync.ts `syncForStaff`): codes, times and counts, each
 //   connection by a hash of its ID, never whose it is or its account.
 //

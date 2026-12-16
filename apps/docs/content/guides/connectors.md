@@ -1265,7 +1265,9 @@ Register it in `defineConnector({ events: { "contact.added": added, contacts } }
 
 ### Listing places
 
-A release sync with a `place` (and name matching `[a-z0-9-]+`) may declare either `places` (places on a personal connection, such as mailbox folders) or `choices` (places on a shared connection for an admin to pick, each `{ place, title, within: string | null }`), never both. Connect lists them, stores admin picks by sync name, and reads only the place a listener names.
+A release sync with a `place` (and name matching `^[a-z][a-z0-9-]{0,63}$`) may declare either `places` (places on a personal connection, such as mailbox folders) or `choices` (places on a shared connection for an admin to pick, each `{ place, title, within: string | null }`), never both. Connect lists them, stores admin picks by sync name, and reads only the place a listener names.
+
+Set `membership: true` inside `choices` only when a complete listing proves membership, as for Google shared drives. The Brain reads only picks in the last complete listing. A partial or failed listing preserves that result. Omit the marker for search results such as SharePoint sites, where a missing result does not mean access was revoked.
 
 Each takes `routes` (non-delivering `GET`/`HEAD` routes that must **not** overlap any route of `action` or the sync, since listing path parameters are unbound) and `list: async ({ cursor, deadline, requests }, api) => ...`:
 
@@ -1314,6 +1316,8 @@ export const messages = sync({
 ### Brain items
 
 A release sync with `record: brainItem` syncs mail, files and calendar events into the Brain (requires `ownReader` on `auth`).
+
+By default, an empty listing keeps previously indexed items. Set `confirmEmpty: true` only when two consecutive complete empty listings reliably mean that the source is empty. The Brain can then remove all previously synced items. A single empty listing never confirms removal.
 
 `brainItem` is a strict object:
 

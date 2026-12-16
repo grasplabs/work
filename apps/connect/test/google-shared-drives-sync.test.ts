@@ -1,4 +1,5 @@
 import { brainPagePartSchema } from "@grasp-os/shared/connect";
+import { relistDueAt } from "@grasp-os/shared/source-readers";
 import { deliveredConnectorEventSchema } from "@grasp-os/shared/workflows";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
@@ -6,7 +7,6 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { brainListings } from "../src/db/schema.ts";
-import { relistDueAt } from "../src/declared-syncs.ts";
 import { pollIntervalMs } from "../src/events.ts";
 import {
   connectAccount,
@@ -153,6 +153,42 @@ describe("syncing a shared connection's picked shared drives", () => {
       cursor: null,
     });
     expect(places).toStrictEqual({ places: ["drive-149"], cursor: null });
+  });
+
+  it("confirms an initially empty drive to the Brain only after a second whole listing", async () => {
+    const { admin, connectionId } = await sharedConnection();
+    await pick(admin, connectionId, [sales.id]);
+    google.files = [];
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const due = await relistDueAt(
+      { connectionId, type, resource: sales.id },
+      Date.now()
+    );
+    await sync(connectionId);
+    const first = await take();
+    await acknowledge(first);
+    // A quiet page of changes gives the daily relist its turn.
+    vi.setSystemTime(due + pollIntervalMs);
+    await sync(connectionId);
+    vi.setSystemTime(Date.now() + pollIntervalMs);
+    await sync(connectionId);
+    const repeated = await take();
+    await acknowledge(repeated);
+    expect(first).toMatchObject([
+      {
+        type,
+        place: sales.id,
+        stream: "listing",
+        records: [],
+        complete: false,
+      },
+    ]);
+    expect(repeated).toMatchObject([
+      { type, place: sales.id, stream: "listing", records: [], complete: true },
+    ]);
   });
 
   it("reads a picked drive whole, then its changes, with no reader copied from Google", async () => {

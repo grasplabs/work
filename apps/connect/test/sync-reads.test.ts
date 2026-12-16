@@ -2,6 +2,10 @@ import type { EventListener } from "@grasp-os/shared/connect";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { maxEventPayloadLength } from "@grasp-os/shared/poll-limits";
 import {
+  relistDueAt,
+  readerProofMaxAgeMs as relistMs,
+} from "@grasp-os/shared/source-readers";
+import {
   deliveredConnectorEventSchema,
   recordsChangedSchema,
 } from "@grasp-os/shared/workflows";
@@ -17,7 +21,6 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { relistDueAt, relistMs } from "../src/declared-syncs.ts";
 import {
   maxDeliveryAttempts,
   pollIntervalMs,

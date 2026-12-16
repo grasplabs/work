@@ -25,7 +25,10 @@ import type {
   ListedPlaces,
   PlaceChoices,
 } from "../../src/connector/connector.ts";
-import { connectorManifestSchema } from "../../src/connector/manifest.ts";
+import {
+  connectorManifestSchema,
+  placesManifestSchema,
+} from "../../src/connector/manifest.ts";
 
 // How a declared sync says where its places come from: listed by the sync
 // itself from the connection's own account (`places`), or offered to an
@@ -36,8 +39,8 @@ import { connectorManifestSchema } from "../../src/connector/manifest.ts";
 // writes or delivers; a place that steps out of a
 // path segment, names the whole account, or that the sync's own `place`
 // doesn't take; a listing that never ends; a planted name shown as
-// something else; and a manifest that says any of it, however it was
-// made.
+// something else; a search result mistaken for proof of membership; and
+// a manifest that says any of it, however it was made.
 
 const host = "api.shelves.test";
 
@@ -471,9 +474,13 @@ const listedOn = (path: string, method = "GET", on = host) => ({
 
 describe("a sync's places, as declared", () => {
   it("go into the manifest connect decides by: how they are found, and the listing's routes", () => {
+    const memberships = shelves({
+      items: shelfSync({ choices: { ...pickableShelves, membership: true } }),
+    });
     expect({
       listed: listedStore.manifest.events?.items?.places,
       picked: pickedStore.manifest.events?.items?.places,
+      memberships: memberships.manifest.events?.items?.places,
     }).toStrictEqual({
       listed: {
         kind: "listed",
@@ -483,7 +490,31 @@ describe("a sync's places, as declared", () => {
         kind: "picked",
         routes: [{ method: "GET", host, path: "/shelves" }],
       },
+      memberships: {
+        kind: "picked",
+        membership: true,
+        routes: [{ method: "GET", host, path: "/shelves" }],
+      },
     });
+  });
+
+  it("accepts only literal true for membership and only on choices", () => {
+    const listed = { ...listedShelves, membership: true };
+    expect(() => shelves({ items: shelfSync({ places: listed }) })).toThrow(
+      "only choices can declare membership"
+    );
+    const picked = pickedStore.manifest.events?.items?.places;
+    for (const membership of [false, null, 1, "true"]) {
+      expect(
+        placesManifestSchema.safeParse({ ...picked, membership }).success
+      ).toBeFalsy();
+    }
+    expect(
+      placesManifestSchema.safeParse({
+        ...listedOn("/shelves"),
+        membership: true,
+      }).success
+    ).toBeFalsy();
   });
 
   it("are refused where they'd reach a request the sync reads a place with, write or deliver, or where a sync has no place or says both", () => {

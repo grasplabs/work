@@ -37,9 +37,9 @@ import type { DeclaredEvent } from "./declared-events.ts";
 //   names. A shared connection's account is one person's mailbox or
 //   drive, never the company's: on it only a sync of picked places reads,
 //   at a place an admin has picked for it there, and a personal connection
-//   never reads one. A picked Google shared drive must also appear in
-//   the account's last complete membership listing. A partial listing
-//   never admits a new drive or revokes one the account still sees.
+//   never reads one. Where the sync declares membership, a pick must
+//   also appear in the account's last complete listing. A partial
+//   listing never admits or revokes a place.
 // - Nothing else, failing closed.
 
 // Aliased, so a column the caller passes in (a source's, which may sit in
@@ -90,20 +90,20 @@ const readableOf = (
   ) {
     return undefined;
   }
-  const kind = sync.declared.places?.kind;
+  const { places } = sync.declared;
   const { name: server, provider } = sync.connector.manifest;
-  if (kind === undefined) {
+  if (places === undefined) {
     return sync.action.resource === null
       ? [type, 0, server, provider, sync.name]
       : undefined;
   }
-  if (kind === "picked") {
-    // Drive lists memberships. SharePoint's site search offers choices
-    // but absence from search says nothing about a library's permissions.
-    const membership = type === "google-workspace/shared-drives";
-    return [type, membership ? 3 : 1, server, provider, sync.name];
+  if (places.kind === "picked") {
+    const how = places.membership === true ? 3 : 1;
+    return [type, how, server, provider, sync.name];
   }
-  return kind === "listed" ? [type, 2, server, provider, sync.name] : undefined;
+  return places.kind === "listed"
+    ? [type, 2, server, provider, sync.name]
+    : undefined;
 };
 
 /** How the Brain may read the release's sync of type `type`, if at all. */

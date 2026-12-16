@@ -286,8 +286,7 @@ export const brainSyncConnectionSchema = z.object({
    */
   behindSince: isoTime.nullable(),
   /**
-   * Whether a place's daily relist is past its day. Never of a connector's
-   * declared sync: connect doesn't say when its relist is due.
+   * Whether a place is a day past the deadline for its next full listing.
    */
   relistOverdue: z.boolean(),
   /**
@@ -445,7 +444,7 @@ export const brainReportSchema = z.object({
    */
   modelSpend: brainModelSpendSchema.optional(),
   /**
-   * Native sync (core's brain-sync.ts): how many sources' daily full
+   * Brain sync (core's brain-sync.ts): how many sources' daily full
    * relist is past its day, where a reader list can be staler than the
    * day the sync promises; and each synced connection, sync by sync
    * (`brainSyncConnectionSchema`). And whether connect answered how the

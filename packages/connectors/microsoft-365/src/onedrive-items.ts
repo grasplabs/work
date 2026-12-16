@@ -5,6 +5,7 @@ import {
   codeOf,
   driveContent,
   drivePage,
+  itemForbidden,
   itemId,
   requestsPerRead,
   together,
@@ -31,12 +32,9 @@ import { fileTools } from "./files.ts";
 // to, inherited or not; the people a specific-people link names; groups as
 // groups; a link for anyone or for the organisation as a `link`, which
 // counts for nobody. Whether a permission has expired is judged at the
-// page's own time. It fails closed: a list Graph pages, refuses (403:
-// the SDK can't tell it from a 401), or answers past what a read takes
-// (`too_large`, which would otherwise fail every try), gives `null` readers,
-// which core keeps for the owner alone, never a guess; one for an item
-// Graph no longer has (404) says the file is gone.
-// Any other failure fails the page, which is read again.
+// page's own time. A paged or oversized list gives `null` readers, which
+// core keeps for the owner alone. An item Graph refuses (403) or no
+// longer has (404) goes away. A 401 or a throttle fails the whole page.
 //
 // How long a page takes is what bounds it, not only what it costs:
 // connect gives a poll 10 s, and a page past it passes nothing on and is
@@ -146,11 +144,9 @@ const ownDrive = async (
 
 /**
  * Who reads the file `id` of the drive of `person` at `now`, from its
- * permissions: null where Graph refuses them, pages them, answers more of
- * them than a read takes (`too_large`), or the ID can't be sent as a
- * path segment; "gone" where Graph no longer has the item. Any other
- * failure fails the page, a refusal that asks for a wait (throttled)
- * too.
+ * permissions. A paged or oversized list, or an ID that can't go in a
+ * path, gives null. An item Graph refuses or no longer has is gone.
+ * Other failures, including a refusal that asks for a wait, fail the page.
  */
 const sharingOf = async (
   api: Api,
@@ -169,12 +165,11 @@ const sharingOf = async (
     return readersOfPermissions(person, permissions, now);
   } catch (error) {
     const code = codeOf(error);
-    if (code === "not_found") {
+    if (code === "not_found" || itemForbidden(error)) {
       return "gone";
     }
-    // Refused, or one file's sharing past what a read takes: failing the
-    // page would fail it on every try, holding back every file after it.
-    if (code === "access_denied" || code === "too_large") {
+    // An oversized list would hold back every file after it on every try.
+    if (code === "too_large") {
       return null;
     }
     throw error;
@@ -266,6 +261,7 @@ export const onedriveItems = sync({
   // which the egress lets through for any item of the person's drive.
   routes: [`GET ${meRoute}`, `GET ${deltaRoute}`, `GET ${permissionsRoute}`],
   record: brainItem,
+  confirmEmpty: true,
   handler: async ({ api, checkpoint, mode }) =>
     await drivePage(api, ownFeed(api), { checkpoint, mode }),
   content: { read: onedriveContent },

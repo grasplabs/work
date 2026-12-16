@@ -408,22 +408,29 @@ const requiresText = (
   );
 };
 
+const listingRoutes = z.array(routeSchema).min(1).max(maxRoutes);
+
 /**
  * How a declared sync's places are found, each read as a source of its
  * own (event.ts `SyncDeclaration.places`, `choices`): `listed`, places of
  * the connection's own account the sync lists itself (a mailbox's
  * folders); `picked`, places of a shared connection an admin picks from
- * those it offers (shared drives, document libraries). Its `routes` are
+ * those it offers (shared drives, document libraries). With `membership`,
+ * only picks in the last complete listing may be read. Its `routes` are
  * the only requests a listing sends: reads, GETs and HEADs following no
  * redirect, never one that delivers to people. Nothing binds their path
  * parameters, so each takes any one segment; the connector's own checks
  * keep them off every request its sync reads a place with.
  */
 export const placesManifestSchema = z
-  .strictObject({
-    kind: z.enum(["listed", "picked"]),
-    routes: z.array(routeSchema).min(1).max(maxRoutes),
-  })
+  .discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("listed"), routes: listingRoutes }),
+    z.strictObject({
+      kind: z.literal("picked"),
+      routes: listingRoutes,
+      membership: z.literal(true).optional(),
+    }),
+  ])
   .refine(
     ({ routes }) =>
       routes.every(
@@ -496,6 +503,7 @@ export const eventManifestSchema = z
      * connector carries them (`connectorManifestSchema`).
      */
     record: z.literal("brainItem").optional(),
+    confirmEmpty: z.literal(true).optional(),
     /**
      * A sync of Brain items answers its records' content
      * (`syncContentMethod`), sending its read action's routes, its own,
@@ -541,6 +549,11 @@ export const eventManifestSchema = z
   .refine(
     ({ sync, record }) => record === undefined || sync === true,
     "Only a sync carries Brain items"
+  )
+  .refine(
+    ({ record, confirmEmpty }) =>
+      confirmEmpty === undefined || record === "brainItem",
+    "Only a sync of Brain items can confirm empty listings"
   )
   .refine(
     ({ record, content }) => content === undefined || record === "brainItem",
@@ -893,9 +906,8 @@ const manifestShape = z
     ]),
     /**
      * An app's provider record: how a person signs in to it (sign-in.ts).
-     * Required for an app; a connector of the old kit may leave it to the
-     * suite whose connections it runs on, whose connector in the release
-     * carries it (`recordlessConnectors`).
+     * Required for a release app. Test fixtures can borrow a suite's
+     * sign-in record (`recordlessConnectors`).
      */
     signIn: signInSchema.optional(),
     /** The OAuth scopes its actions need, all among those connect asks for. */
@@ -1466,11 +1478,9 @@ export const isSuite = ({
   signIn?.kind === "oauth2" && signIn.tenant !== undefined;
 
 /**
- * The connectors among `manifests` with no provider record that no suite's
- * record among them signs in for: one of the old kit runs on a suite's
- * connections, which name it as their server (connect's sample
- * connectors, until GRA-2329), and any other would have no way to sign
- * in. A release holds none (connect's build.ts).
+ * Find connectors without a sign-in record of their own or a suite's.
+ * The release build requires an explicit record for every non-MCP
+ * connector. Only the test bundle includes suite-backed probes.
  */
 export const recordlessConnectors = (
   manifests: readonly ConnectorManifest[]

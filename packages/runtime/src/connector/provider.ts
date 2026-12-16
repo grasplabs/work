@@ -153,7 +153,7 @@ const egressFailure = (
  */
 const refusal = (
   { name, isServiceOff, isOrgBlocked }: ProviderDefinition,
-  status: number,
+  status: 401 | 403,
   code: string | undefined
 ): ToolError => {
   const named = code === undefined ? "" : ` (${code})`;
@@ -171,6 +171,7 @@ const refusal = (
   }
   return new ToolError(`${name} refused access${named}`, {
     code: "access_denied",
+    accessStatus: status,
     reason: code,
   });
 };

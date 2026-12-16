@@ -123,6 +123,7 @@ const docsSync = (
     action: "docs.list",
     place: v.string(),
     record: brainItem,
+    confirmEmpty: true,
     ...(content === null ? {} : { content }),
     handler: async () =>
       await Promise.resolve({
@@ -245,6 +246,7 @@ describe("a sync of Brain items' definition", () => {
     expect(store.manifest.events?.docs).toMatchObject({
       sync: true,
       record: "brainItem",
+      confirmEmpty: true,
       content: {
         routes: [
           { method: "GET", host, path: "/folders/{folder}/docs/{item}/text" },
@@ -258,6 +260,27 @@ describe("a sync of Brain items' definition", () => {
       },
     });
     expect(store.manifest.signIn).toMatchObject({ ownReader: "subject" });
+  });
+
+  it("rejects empty-listing confirmation for ordinary records", () => {
+    const Doc = v.object({ id: v.string() });
+    expect(() =>
+      folders({
+        docs: sync({
+          description: "Ordinary records",
+          action: "docs.list",
+          place: v.string(),
+          record: Doc,
+          confirmEmpty: true,
+          handler: async () =>
+            await Promise.resolve({
+              records: [],
+              checkpoint: "c",
+              hasMore: false,
+            }),
+        }),
+      })
+    ).toThrow("only a sync of Brain items can confirm empty listings");
   });
 
   it("isn't built where content belongs to no sync of Brain items, or reaches past what the egress can hold it to", () => {

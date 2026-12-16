@@ -377,15 +377,11 @@ export const takeKeysStatement = /"leaving" = "brain_sync_items"\."key"/u;
 /** A delete of synced items: a dropped place's page of rows, or a disconnect's. */
 export const deleteItemsStatement = /^delete from "brain_sync_items"/u;
 
-/** A page's commit: its source's cursor moved (`commit`). */
+/** A page's commit records its sequence before releasing the lease. */
 export const commitStatement = /^insert into "brain_sync_sequences"/u;
 
 /** The end of a dropped place's erase: its source deleted (`eraseDroppedPlace`). */
 export const placeGoneStatement = /^delete from "brain_sync_sources"/u;
-
-/** An item taken out (`leave`): the key it leaves named. */
-export const leaveStatement =
-  /^update "brain_sync_items" set .*"leaving" = \?/u;
 
 /**
  * Runs the sync as the clock does at `time`, a time of the test's own

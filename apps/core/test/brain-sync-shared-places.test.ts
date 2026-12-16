@@ -144,6 +144,14 @@ const heldBy = async (
   return Object.fromEntries(results.map(({ place, count }) => [place, count]));
 };
 
+/** The effective picks behind Core's visibility checks, including their order of arrival. */
+const effectivePicks = async (connectionId: string) =>
+  await env.DB.prepare(
+    "SELECT version, places FROM brain_sync_picks WHERE connection_id = ? AND feed = ?"
+  )
+    .bind(connectionId, feed)
+    .first<{ version: number; places: string }>();
+
 /** How many events the shared store holds. */
 const eventsHeld = async (): Promise<number> =>
   await inStoreOf(
@@ -220,31 +228,38 @@ describe("a shared connection’s picked Google drives", () => {
       await driveHolds(subject, { ...emptyDrive(), failing: true });
       await listAgain();
       const duringFailure = await finds(member.userId, text);
-      await sharedDrivesHeld(subject, { [other]: markerOf() });
+      const otherText = markerOf();
+      await sharedDrivesHeld(subject, { [other]: otherText });
       await listAgain();
       const afterRemoval = await finds(member.userId, text);
       // Saving another pick must not restore the drive Google removed.
       await pick(admin, connectionId, [drive, other]);
       const held = await admin.api.connections.syncPlaces(connectionId);
-      const effective = await env.DB.prepare(
-        "SELECT places FROM brain_sync_picks WHERE connection_id = ? AND feed = ?"
-      )
-        .bind(connectionId, feed)
-        .first("places");
+      const atSave = await effectivePicks(connectionId);
+      // A new pick needs a new complete listing, even if Google named it
+      // before. The save makes that listing due without waiting a day.
+      await syncAll();
+      const confirmed = await effectivePicks(connectionId);
       expect({
         after,
         audience,
         duringFailure,
         afterRemoval,
         picks: held?.picks.toSorted(),
-        effective,
+        atSave: atSave?.places,
+        effective: confirmed?.places,
+        removed: await finds(member.userId, text),
+        added: await finds(member.userId, otherText),
       }).toStrictEqual({
         after: before,
         audience: [false, true],
         duringFailure: true,
         afterRemoval: false,
         picks: [drive, other].toSorted(),
+        atSave: "[]",
         effective: JSON.stringify([other]),
+        removed: false,
+        added: true,
       });
     }
   );
@@ -803,34 +818,38 @@ describe("a shared connection’s picked Google drives", () => {
         staff: false,
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
       };
-      // The first admin saves `a` alone; between connect's save and its
-      // hide, the second admin picks `a` and `b` again, hide and all.
-      let landed = false;
+      // The first admin saves `a` alone. Before its hide, another admin
+      // re-picks `b`. The new save itself hides `b` until Google confirms
+      // membership. Let that listing finish before the stale hide lands.
+      let confirmed: Awaited<ReturnType<typeof effectivePicks>> = null;
       await pickSyncPlaces(
         interleaving(
           { pattern: savePicksStatement, bound: connectionId },
           async () => {
-            landed = true;
             await pick(two, connectionId, [a, b]);
+            const atSave = await effectivePicks(connectionId);
+            expect(atSave?.places).toBe(JSON.stringify([a]));
+            await expect(finds(member.userId, kept)).resolves.toBeFalsy();
+            await syncAll();
+            confirmed = await effectivePicks(connectionId);
+            expect(confirmed?.version).toBeGreaterThan(atSave?.version ?? 0);
+            expect(confirmed?.places).toBe(JSON.stringify([a, b].toSorted()));
+            await expect(finds(member.userId, kept)).resolves.toBeTruthy();
           }
         ),
         identity,
         async () => await personOf(env, identity),
         { connectionId, feed, from: [a, b], places: [a] }
       );
-      const atSave = await finds(member.userId, kept);
-      await syncAll();
-
+      expect(confirmed).not.toBeNull();
       expect({
-        landed,
         before,
-        atSave,
+        effective: await effectivePicks(connectionId),
         after: await finds(member.userId, kept),
         kept: await heldBy(connectionId),
       }).toStrictEqual({
-        landed: true,
         before: true,
-        atSave: true,
+        effective: confirmed,
         after: true,
         kept: { [a]: 1, [b]: 1 },
       });

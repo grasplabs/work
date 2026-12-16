@@ -46,7 +46,8 @@ import type { Entry } from "./sharepoint-graph.ts";
 // pages. What it must never do comes first: say of an item anything but
 // its ID, its version, its title, when and by whom it changed and no
 // readers, which the Brain keeps its items by; read a OneDrive; offer a
-// library of a personal site; keep reading from a delta token
+// library of a personal site; revoke a pick based on site search;
+// keep reading from a delta token
 // Graph no longer knows; answer no content for a file whose read was
 // refused as a whole; read past a content read's bounds or its request
 // budget; send the token to SharePoint's storage.
@@ -597,6 +598,19 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
       { place: "b!sales-docs", title: "Documents", within: "Sales" },
       { place: "b!sales-contracts", title: "Contracts", within: "Sales" },
       { place: "b!legal-docs", title: "Documents", within: "Legal" },
+    ]);
+  });
+
+  it("keeps a picked library when site search no longer finds its site", async () => {
+    const { connectionId } = await sharedConnection([salesDocs.id]);
+    sharePoint.sitePages = [[]];
+    const { picks } = await exports.default.syncBrainSources({
+      connections: [connectionId],
+      syncs: [declaredType],
+      dropped: [],
+    });
+    expect(picks).toStrictEqual([
+      { connectionId, feed: declared, places: [salesDocs.id], version: 1 },
     ]);
   });
 

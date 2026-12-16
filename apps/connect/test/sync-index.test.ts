@@ -1250,6 +1250,92 @@ describe("a sync source's index", () => {
     ).resolves.toMatchObject([{ checkpoint: null }, null]);
   });
 
+  it("reconciles an empty drive only after two whole listings, counting a committed listing once", async () => {
+    const index = freshSource();
+    await listAll(index, [await records(["a", "b"])]);
+    const empty = { ...(await listing(index, [])), confirmEmpty: true };
+    const discarded = await stage(index, empty);
+    await index().discard(discarded.pageId, relistLimit);
+    const first = await stage(index, empty);
+    expect({
+      kept: first.emptyListing,
+      commits: await commitEach(index, [first.pageId, first.pageId]),
+      deletions: await deletionsPage(index),
+    }).toStrictEqual({
+      kept: 2,
+      commits: ["finished", "replayed"],
+      deletions: null,
+    });
+    await apply(index, await changes(index, [], { checkpoint: "c1" }));
+    await apply(index, {
+      ...(await relist(index, [], { checkpoint: "r2" })),
+      confirmEmpty: true,
+    });
+    await expect(deletionsPage(index)).resolves.toBeNull();
+    const last = await stage(index, {
+      ...(await relist(index, [])),
+      confirmEmpty: true,
+    });
+    expect({ complete: last.complete, kept: last.emptyListing }).toStrictEqual({
+      complete: true,
+      kept: undefined,
+    });
+    await expect(index().commit(last.pageId)).resolves.toBe("committed");
+    await expect(drainDeletions(index)).resolves.toStrictEqual(["a", "b"]);
+  });
+
+  it("starts confirmation over after a cut listing, a named drop or a change that brought a record", async () => {
+    const index = freshSource();
+    await listAll(index, [await records(["a"])]);
+    const empty = async () => ({
+      ...(await listing(index, [])),
+      confirmEmpty: true,
+    });
+    await apply(index, await empty());
+    await apply(index, {
+      ...(await empty()),
+      checkpoint: "p2",
+      hasMore: true,
+      whole: false,
+    });
+    await apply(index, await empty());
+    await apply(index, await empty());
+    await expect(deletionsPage(index)).resolves.toBeNull();
+    await apply(index, { ...(await empty()), kept: ["unknown"] });
+    await apply(index, await empty());
+    await expect(deletionsPage(index)).resolves.toBeNull();
+    await apply(
+      index,
+      await changes(index, await records(["b"]), { checkpoint: "c1" })
+    );
+    await apply(index, await empty());
+    await expect(deletionsPage(index)).resolves.toBeNull();
+    await apply(index, await empty());
+    await expect(drainDeletions(index)).resolves.toStrictEqual(["a", "b"]);
+  });
+
+  it("does not count an empty relist that a new file overtakes as evidence the drive is empty", async () => {
+    const index = freshSource();
+    const empty = async (checkpoint: string | null = null) => ({
+      ...(await relist(index, [], { checkpoint })),
+      confirmEmpty: true,
+    });
+    await apply(index, {
+      ...(await listing(index, [], { checkpoint: "c0", last: true })),
+      confirmEmpty: true,
+    });
+    await apply(index, await empty("r2"));
+    await apply(
+      index,
+      await changes(index, await records(["new"]), { checkpoint: "c1" })
+    );
+    await apply(index, await empty());
+    await apply(index, await empty());
+    await expect(deletionsPage(index)).resolves.toBeNull();
+    await apply(index, await empty());
+    await expect(drainDeletions(index)).resolves.toStrictEqual(["new"]);
+  });
+
   it("hands deletions out a page at a time, each leaving only on its commit, once", async () => {
     const index = freshSource();
     const ids = Array.from(
@@ -1522,6 +1608,7 @@ describe("a sync source's index", () => {
             ["relist_failures", 0],
             ["relist_cut", 0],
             ["relist_after", null],
+            ["last_listing_empty", 0],
           ],
         ],
         [],

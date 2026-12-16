@@ -113,6 +113,10 @@ export const restart = (why: string): ToolError =>
 export const codeOf = (error: unknown): string | undefined =>
   error instanceof ToolError ? error.details?.code : undefined;
 
+/** OneDrive refused this item. A 401 fails the whole read, as does a throttle. */
+export const itemForbidden = (error: unknown): boolean =>
+  error instanceof ToolError && error.accessStatus === 403;
+
 /**
  * The delta function a link's last path segment calls, as Graph writes it
  * (`delta(token=…)`, or namespace-qualified, `microsoft.graph.delta(…)`):
@@ -768,7 +772,9 @@ const downloadOf = async (
     const code = codeOf(error);
     if (
       code === "not_found" ||
-      code === "access_denied" ||
+      (drive.perFileSharing
+        ? itemForbidden(error)
+        : code === "access_denied") ||
       code === "too_large"
     ) {
       return null;
@@ -799,7 +805,10 @@ const fileMetadata = async (api: Api, drive: DriveFiles, id: string) => {
       contentType: item.file?.mimeType ?? unknownType,
     };
   } catch (error) {
-    if (codeOf(error) === "not_found") {
+    if (
+      codeOf(error) === "not_found" ||
+      (drive.perFileSharing && itemForbidden(error))
+    ) {
       return null;
     }
     throw error;
@@ -812,11 +821,9 @@ const fileMetadata = async (api: Api, drive: DriveFiles, id: string) => {
  * another drive or in none, empty, past `maxFileBytes` as Graph says or
  * as connect's egress finds, one Graph no longer has, or one whose
  * download it refuses); "later" where it would take the read past `room`
- * bytes or past `deadline`; and the requests it took. A refusal of the
- * item itself fails the read: the SDK can't tell a 401 (the token
- * revoked, Conditional Access) from a 403, and the item's metadata is the
- * delta's, which the account reads; a file blocked for download alone is
- * refused at its download.
+ * bytes or past `deadline`; and the requests it took. A 403 on either
+ * OneDrive metadata check withholds this file alone. SharePoint still
+ * fails the read on a refusal of the item itself.
  */
 const contentOf = async (
   api: Api,

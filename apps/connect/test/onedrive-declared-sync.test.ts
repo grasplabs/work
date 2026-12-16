@@ -45,7 +45,8 @@ import { callTool, outputOf, parsedRequests, toolError } from "./tool-calls.ts";
 // version from its record; a reader named whom the file isn't
 // shared with (a permission removed, one inherited from a folder the file
 // left, a link for anyone or the organisation, a list Graph pages or
-// refuses), or one left out (the owner); a change of sharing alone, or an
+// refuses), or one left out (the owner); a revoked token mistaken for
+// deleted files; a change of sharing alone, or an
 // un-share, never reaching core; a page that runs out of requests passing
 // a file on without its readers, or one that waits on its reads one after
 // another past connect's poll limit; a page failing differently by which
@@ -218,6 +219,7 @@ const indexed = async (
   stream: Mode,
   read: {
     records: readonly { id: string; hash: string }[];
+    deleted?: readonly string[];
     checkpoint: string;
   }
 ): Promise<string[]> => {
@@ -257,7 +259,7 @@ const indexed = async (
     from: at.checkpoint,
     after: at.after,
     records: [...read.records],
-    deleted: [],
+    deleted: [...(read.deleted ?? [])],
     checkpoint: read.checkpoint,
     hasMore: false,
     leaseEnds: Date.now(),
@@ -1003,7 +1005,6 @@ describe("who reads each file of a person's own OneDrive", () => {
       "existing-access-link": me,
       nobody: me,
       paged: null,
-      refused: null,
       "expired-grant": me,
       "running-grant": [...me, them],
       "no-expiry-grant": [...me, them],
@@ -1056,29 +1057,64 @@ describe("who reads each file of a person's own OneDrive", () => {
     });
   });
 
-  it("names a file Graph no longer has sharing for as deleted in a page of changes", async () => {
+  it("drops files whose permissions Graph refuses or no longer has and continues to the next change", async () => {
     const { id: connectionId } = await connected(providers);
-    drive.feed[start] = {
-      entries: [file("plan"), file("notes")],
-      end: "unused",
-    };
+    const entries = [file("refused"), file("notes"), file("plan")];
+    drive.feed[start] = { entries, end: "unused" };
     drive.feed[listedAt] = { entries: [], end: "t1" };
-    drive.permissions = { plan: ownerOnly(), notes: ownerOnly() };
+    drive.permissions = ownedAlone(entries);
     const kept = fresh();
+    const [listed] = await readOn(connectionId, kept);
+    await indexed(connectionId, "listing", {
+      records: await hashed(listed?.records ?? []),
+      checkpoint: kept.checkpoint ?? "",
+    });
     await readOn(connectionId, kept);
-    await readOn(connectionId, kept);
-    // Edited, then gone before its sharing was read: Graph answers 404.
-    drive.feed.t1 = {
-      entries: [file("plan", { eTag: '"{plan},2"' }), file("notes")],
-      end: "t2",
-    };
+    drive.feed.t1 = { entries, end: "t2" };
     drive.permissions = { plan: ownerOnly() };
+    drive.contents = { refused: "previously readable", plan: "still readable" };
+    drive.answer = (url) =>
+      url.pathname === `${drivePath}/items/refused/permissions`
+        ? new Response(null, { status: 403 })
+        : undefined;
     const [changed] = await readOn(connectionId, kept);
+    await indexed(connectionId, "changes", {
+      records: await hashed(changed?.records ?? []),
+      deleted: changed?.deleted ?? [],
+      checkpoint: kept.checkpoint ?? "",
+    });
+    const read = await exports.default.readSyncContent({
+      connectionId,
+      type: declaredType,
+      place: "",
+      ids: entries.map(({ id }) => id),
+    });
+    drive.feed.t2 = { entries: [file("later")], end: "t3" };
+    drive.permissions.later = ownerOnly();
+    await readOn(connectionId, kept);
     expect({
-      records: changed?.records.map(({ id }) => id),
       deleted: changed?.deleted,
+      notHeld: read.notHeld.toSorted(),
+      read: read.contents.map(({ id }) => id),
       kept: [...kept.items.keys()],
-    }).toStrictEqual({ records: ["plan"], deleted: ["notes"], kept: ["plan"] });
+    }).toStrictEqual({
+      deleted: ["refused", "notes"],
+      notHeld: ["notes", "refused"],
+      read: ["plan"],
+      kept: ["plan", "later"],
+    });
+  });
+
+  it("fails the poll when Graph rejects the connection while reading permissions", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.answer = (url) =>
+      url.pathname === `${drivePath}/items/plan/permissions`
+        ? Response.json({ error: { code: "accessDenied" } }, { status: 401 })
+        : undefined;
+    await expect(refusalOf(connectionId, "listing", null)).resolves.toBe(
+      "access_denied"
+    );
   });
 
   it("fails a page as throttled where Graph refuses a file's sharing with a wait, never giving it no readers", async () => {
@@ -1423,6 +1459,58 @@ describe("a person's own OneDrive's content", () => {
       downloads: [{ path: "/download/plan", token: undefined }],
     });
   });
+
+  it("withholds a file refused before or after download and reads the next file", async () => {
+    const { id: connectionId } = await connected(providers);
+    const ids = ["before", "after", "next"];
+    drive.feed[start] = { entries: ids.map((id) => file(id)), end: "unused" };
+    drive.contents = { before: "private", after: "private", next: "ok" };
+    let downloaded = false;
+    drive.answer = (url) => {
+      if (url.pathname === "/download/after") {
+        downloaded = true;
+      }
+      const forbidden =
+        url.pathname === `${drivePath}/items/before` ||
+        (downloaded && url.pathname === `${drivePath}/items/after`);
+      return forbidden ? new Response(null, { status: 403 }) : undefined;
+    };
+    const read = await contentOf(connectionId, ids);
+    expect(read).toStrictEqual([
+      { id: "before", content: null },
+      { id: "after", content: null },
+      {
+        id: "next",
+        version: '"{next},1"',
+        content: {
+          type: "file",
+          contentType: "application/pdf",
+          base64: btoa("ok"),
+        },
+      },
+    ]);
+    expect(
+      internet.sent
+        .filter(({ host }) => host === storageHost)
+        .map(({ path }) => path)
+    ).toStrictEqual(["/download/after", "/download/next"]);
+  });
+
+  it.each(["plan", "plan/content"])(
+    "fails the whole read on a 401 for %s",
+    async (path) => {
+      const { id: connectionId } = await connected(providers);
+      drive.feed[start] = { entries: [file("plan")], end: "unused" };
+      drive.answer = (url) =>
+        url.pathname === `${drivePath}/items/${path}`
+          ? new Response(null, { status: 401 })
+          : undefined;
+      const refused = await contentOf(connectionId, ["plan"])
+        .then(() => "answered")
+        .catch((error: unknown) => syncErrors.codeOf(error) ?? String(error));
+      expect(refused).toBe("sync.provider_failed");
+    }
+  );
 
   it("binds bytes to a stable eTag and withholds them for an edit, a move out of the drive or a missing version", async () => {
     const { id: connectionId } = await connected(providers);

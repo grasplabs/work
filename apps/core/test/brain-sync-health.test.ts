@@ -66,10 +66,8 @@ mockIdpWith(idp);
 // The ways it can fail, each held here:
 //
 // - Fine while it fails: a failing, rate-limited or behind declared sync
-//   reads as fine, its rows here being never due. Each is named as a
-//   native sync's state is. Its relist is never claimed either way:
-//   connect keeps when it is due in each source's own object, which a
-//   staff page doesn't read.
+//   reads as fine. Staff see missed polls and overdue full listings
+//   separately, without reading each source's index.
 // - Fine while its sign-in is gone: connect counts no failure of a source
 //   whose connection needs connecting again, and waits it out. It is named
 //   as a native sync's is, `sync.inactive`.
@@ -374,7 +372,7 @@ describe("a connector's declared sync in Brain health, and who is told when it s
   );
 
   it(
-    "says a declared sync that reads on is fine, one behind once a run of the clock went by without reading it, and never that its relist is past its day, which connect doesn't say",
+    "distinguishes a missed poll from an overdue full listing and counts overdue places",
     setUpTime,
     async () => {
       const library = await pickedLibrary();
@@ -383,6 +381,8 @@ describe("a connector's declared sync in Brain health, and who is told when it s
       const now = await readReport();
       const behind = await readReportLater(20 * 60_000);
       const days = await readReportLater(3 * 24 * 60 * 60_000);
+      expect(now.report?.sync?.overdueRelists).toBe(0);
+      expect(days.report?.sync?.overdueRelists).toBe(1);
 
       expect({
         now: stateOf(await librariesOf(now.report, library.connectionId)),
@@ -391,7 +391,7 @@ describe("a connector's declared sync in Brain health, and who is told when it s
       }).toStrictEqual({
         now: fine,
         behind: { ...fine, behind: true },
-        days: { ...fine, behind: true },
+        days: { ...fine, behind: true, relistOverdue: true },
       });
     }
   );

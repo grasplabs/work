@@ -120,7 +120,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
       await completeOwedErasures(env);
     },
   },
-  // Native sync (src/brain-sync.ts, GRA-1758): what disconnects owe the
+  // Brain sync (src/brain-sync.ts, GRA-1758): what disconnects owe the
   // shared store erased, then pages of each connected system's changes
   // made into Brain sources, out of a stated share of the run's calls.
   {

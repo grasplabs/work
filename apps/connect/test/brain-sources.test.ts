@@ -4,6 +4,10 @@ import type {
   EventListener,
 } from "@grasp-os/shared/connect";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
+import {
+  relistDueAt,
+  readerProofMaxAgeMs as relistMs,
+} from "@grasp-os/shared/source-readers";
 import { syncErrors } from "@grasp-os/shared/sync";
 import type { SyncContentRequest } from "@grasp-os/shared/sync";
 import { runInDurableObject } from "cloudflare:test";
@@ -19,7 +23,6 @@ import {
 import { z } from "zod";
 
 import { declaredSyncTypes } from "../src/declared-events.ts";
-import { relistDueAt, relistMs } from "../src/declared-syncs.ts";
 import {
   maxDeliveryAttempts,
   outboxMax,
@@ -738,6 +741,48 @@ describe("the Brain's sources", () => {
     });
   });
 
+  it("stops and polls only within a complete connection range, including revoked IDs between pages and at the end", async () => {
+    const first = await connected("personal");
+    const second = await connected("personal", owner, otherKey);
+    const [left, right] = first < second ? [first, second] : [second, first];
+    const leftSource = await readBefore("brain", left, notes, ["n1"]);
+    const rightSource = await readBefore("brain", right, notes, ["n1"]);
+    const gap = `${left}-revoked`;
+    const tail = `${right}-revoked`;
+    await readBefore("brain", gap, notes, ["n1"]);
+    await readBefore("brain", tail, notes, ["n1"]);
+    const page = async (
+      id: string,
+      after: string | null,
+      through: string | null
+    ) =>
+      await exports.default.syncBrainSources({
+        connections: [id],
+        range: { after, through },
+        syncs: [notes],
+        dropped: [],
+      });
+
+    await page(left, null, left);
+    const before = await exports.default.takeBrainPages();
+    await expect(sources()).resolves.toStrictEqual(
+      [left, gap, right, tail].map((id) => `brain ${id}:${notes}:`)
+    );
+    expect([
+      idsOn(before, left).length,
+      idsOn(before, right).length,
+    ]).toStrictEqual([1, 0]);
+
+    await page(right, left, null);
+    const after = await exports.default.takeBrainPages();
+    await expect(sourceIds()).resolves.toStrictEqual({
+      [`brain ${left}:${notes}:`]: leftSource,
+      [`brain ${right}:${notes}:`]: rightSource,
+    });
+    expect(idsOn(after, left)).toStrictEqual(idsOn(before, left));
+    expect(idsOn(after, right)).toHaveLength(1);
+  });
+
   it("starts a source only of a sync core takes, on a personal connection or a shared one, and refuses a call that doesn't name the syncs", async () => {
     const personal = await connected("personal");
     const shared = await connected("shared");
@@ -748,6 +793,12 @@ describe("the Brain's sources", () => {
         [personal],
         { connections: [personal] },
         { connections: [personal], syncs: [notes], more: true },
+        {
+          connections: [personal],
+          syncs: [notes],
+          dropped: [],
+          range: { after: personal, through: null },
+        },
       ].map(async (request) => {
         try {
           await exports.default.syncBrainSources(request);
@@ -768,7 +819,12 @@ describe("the Brain's sources", () => {
       notesOnly,
       sitesOnly: await sources(),
     }).toStrictEqual({
-      refused: ["connect.invalid", "connect.invalid", "connect.invalid"],
+      refused: [
+        "connect.invalid",
+        "connect.invalid",
+        "connect.invalid",
+        "connect.invalid",
+      ],
       none: [],
       notesOnly: [`brain ${personal}:${notes}:`],
       sitesOnly: [`brain ${shared}:${sites}:s1`],
@@ -1731,7 +1787,7 @@ describe("the Brain's sources", () => {
     });
   });
 
-  it("tells a listing's end complete only where its index deletes what the listing didn't see: one that saw every record and some, never an empty one, nor a relist that left out a record it couldn't name", async () => {
+  it("tells core a listing is complete only when the index can delete what it didn't see", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const personal = await connected("personal");
     const listing = await endsOf(personal, 2);
@@ -1756,6 +1812,19 @@ describe("the Brain's sources", () => {
         ["listing", false, true, []],
         ["deletions", false, false, ["n2", "n3"]],
       ],
+    });
+  });
+
+  it("keeps an empty notes listing unconfirmed even after another empty relist", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const personal = await connected("personal");
+    notePages = {};
+    const first = await endsOf(personal, 1);
+    await pastRelistTime(personal);
+    const repeated = await endsOf(personal, 3);
+    expect({ first, repeated }).toStrictEqual({
+      first: [["listing", false, false, []]],
+      repeated: [["listing", false, false, []]],
     });
   });
 

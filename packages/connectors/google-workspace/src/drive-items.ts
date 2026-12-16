@@ -318,11 +318,16 @@ export const sharedDriveItems = sync({
     "The files of the shared drives an admin picked, with their changes and deletions",
   action: driveTools["drive.files.list"],
   place: driveId,
-  choices: { routes: [`GET ${drivesRoute}`], list: choicesOf },
+  choices: {
+    membership: true,
+    routes: [`GET ${drivesRoute}`],
+    list: choicesOf,
+  },
   // The drive itself, bound to the place by connect's egress, and its
   // change feed, which takes the drive in the query: this code holds it.
   routes: [`GET ${driveRoute}`, `GET ${startRoute}`, `GET ${changesRoute}`],
   record: brainItem,
+  confirmEmpty: true,
   handler: async ({ api, checkpoint, mode }, args) =>
     await drivePage(api, sharedDriveFeed(api, args.place), {
       checkpoint,

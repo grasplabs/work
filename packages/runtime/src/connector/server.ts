@@ -162,6 +162,8 @@ export const invalidCode: ToolErrorCode = "invalid";
  */
 export class ToolError extends Error {
   readonly details: ToolErrorDetails | undefined;
+  /** The provider's access denial, for the connector alone, never caller details. */
+  readonly accessStatus: 401 | 403 | undefined;
   readonly notPerformed: boolean;
   readonly outcomeUnknown: boolean;
   readonly reason: string | undefined;
@@ -171,12 +173,14 @@ export class ToolError extends Error {
     {
       notPerformed = false,
       outcomeUnknown = false,
+      accessStatus,
       code,
       retryAfterSeconds,
       reason,
     }: Partial<ToolErrorDetails> & {
       notPerformed?: boolean;
       outcomeUnknown?: boolean;
+      accessStatus?: 401 | 403;
       reason?: string | undefined;
     } = {}
   ) {
@@ -187,6 +191,7 @@ export class ToolError extends Error {
       );
     }
     this.name = "ToolError";
+    this.accessStatus = accessStatus;
     this.notPerformed = notPerformed;
     this.outcomeUnknown = outcomeUnknown;
     this.reason = reason;

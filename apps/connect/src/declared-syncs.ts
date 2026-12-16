@@ -25,7 +25,7 @@ import {
   maxEventPayloadLength,
   maxPollEvents,
 } from "@grasp-os/shared/poll-limits";
-import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
+import { relistDueAt } from "@grasp-os/shared/source-readers";
 import {
   syncContentRequestSchema,
   syncErrors,
@@ -196,8 +196,8 @@ import { pausedWait } from "./tokens.ts";
 //   given up so too, and once the token is fixed the whole listing is
 //   read again from the start, not resumed.
 // - A listing that saw nothing: as an outage or a token that lost its
-//   scope answers one, it may be no listing at all. It finishes and
-//   deletes nothing (sync-index.ts), and the changes read on from where
+//   scope answers one, it may be no listing at all. The first finishes
+//   without deleting anything, and the changes read on from where
 //   it ends, so what changed between the checkpoint before it and its
 //   start is never read. Staging its last page says so (sync-index.ts
 //   `emptyListing`), and the audit log records it with that page's
@@ -207,8 +207,8 @@ import { pausedWait } from "./tokens.ts";
 //   recording first.
 // - A listing cut short. A page that failed is never committed, and one
 //   given up deletes nothing; only a listing's own last page, committed,
-//   turns what it didn't see into deletions. One that left out a record
-//   it couldn't name deletes it, and the next listing brings it back.
+//   turns what it didn't see into deletions. A listing that left out a
+//   record it couldn't name never does.
 // - A page of deletions core never takes, or a commit of it lost: the
 //   index keeps them until a page of them is committed, and the next poll
 //   stages the same again, under the same event IDs (`pageDigest`, with
@@ -234,8 +234,9 @@ import { pausedWait } from "./tokens.ts";
 //   neither holds them back nor ends their stretch of failing, told once.
 // - A relist page that left out a record it couldn't name: that relist
 //   deletes nothing at its end (sync-index.ts [empty]).
-// - A relist that saw nothing: as a listing that saw nothing, it deletes
-//   nothing and is recorded as a gap.
+// - For the Brain's shared Google drives and OneDrive, a second whole
+//   empty listing or relist confirms the place is empty. Core can then
+//   sweep records from before the source started, even on a new index.
 // - Every source relisting at once: each relists at a time of day from a
 //   hash of its connection, type and place, so a connection's sources
 //   spread over the day.
@@ -424,37 +425,6 @@ export const eraseIndexOf = async (
 };
 
 /**
- * How often a source is listed again in full: once a day, the age a
- * copied reader list may reach (`readerProofMaxAgeMs`, one constant for
- * both, as core's own sync's `relistMs`). Some changes come with no signal
- * from the vendor (Microsoft gives none for unsharing one file): a relist
- * is what tells core of them, and of a record gone without a trace.
- */
-export const relistMs = readerProofMaxAgeMs;
-
-/**
- * When `source`, listed last at `listedAt` (null for never, or before the
- * index kept it), is due to be listed again: at its own time of day, from
- * a hash of its connection, type and place, so that many sources don't
- * relist in the same sync; the first such time after it was listed, so
- * always within `relistMs` of it. One never listed is due now.
- */
-export const relistDueAt = async (
-  source: Pick<EventSource, "connectionId" | "type" | "resource">,
-  listedAt: number | null
-): Promise<number> => {
-  if (listedAt === null) {
-    return 0;
-  }
-  const hash = await sha256Hex(
-    JSON.stringify([source.connectionId, source.type, source.resource])
-  );
-  const phase = Number.parseInt(hash.slice(0, 12), 16) % relistMs;
-  const since = (((listedAt - phase) % relistMs) + relistMs) % relistMs;
-  return listedAt - since + relistMs;
-};
-
-/**
  * A relist (sync-index.ts) that can't read on from its cursor: the
  * vendor's `restart`, or a page that leads back to a checkpoint it
  * already reached. A failure of the relist alone: never the sync's
@@ -591,21 +561,17 @@ export const relistReadAt = async (
  * What each part of a page of the Brain's says of the page beside its
  * records (`brainPagePartSchema`): the stream it was read from, a relist
  * told as the listing it is, whether that stream has more pages, whether
- * it ends a listing that saw every record of its place, and some, and the
- * source that read it.
+ * it ends a complete listing, and the source that read it.
  */
 type BrainTold = Pick<BrainPagePart, "stream" | "more" | "complete" | "source">;
 
 /**
  * What a page of `source`, read from `stream` with `hasMore` after it,
  * tells core beside its records: for a source of the Brain's, its stream,
- * whether more follow, whether it ends a listing that saw every record of
- * its place, and some (`complete`: as its index deletes what that listing
- * didn't see, sync-index.ts `endsComplete`, core may take out what it
- * didn't name), and the source itself (`BrainTold`), so core knows a
- * source started again, its index erased, from the one it applied pages
- * of; nothing for a workflow's, whose triggers get its records alone
- * (`recordsChangedSchema`).
+ * whether more follow, whether core may remove records the listing
+ * didn't name (`complete`, see sync-index.ts `listingProgress`), and the
+ * source ID so core can tell when a new source starts with a fresh index.
+ * Workflow triggers get the records alone (`recordsChangedSchema`).
  */
 const toldOf = (
   source: Pick<EventSource, "consumer" | "id">,
@@ -982,6 +948,8 @@ export const readSyncPage = async (
     leaseEnds,
     readAt,
     whole: isWhole(page, mode),
+    confirmEmpty:
+      source.consumer === "brain" && sync.declared.confirmEmpty === true,
     records: hashed,
     deleted: page.deleted,
     kept: page._meta[droppedIdsMetaKey],

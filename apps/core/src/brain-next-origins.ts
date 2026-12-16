@@ -213,13 +213,13 @@ const readThroughConnection: ReadonlySet<SourceRef["producer"]> = new Set([
   "capture",
   // A shared connection's read, kept for its audience (shared-reads.ts `claimSharedRead`).
   "connected",
-  // What native sync copied (brain-sync.ts `keyOf`).
+  // What Brain sync copied (brain-sync.ts `keyOf`).
   "sync",
 ]);
 
 /**
  * The connection `source` was read through, if its producer keeps what a
- * connection gave (a capture, a shared connection's read, native sync's
+ * connection gave (a capture, a shared connection's read, Brain sync's
  * copy): each keys it under the connection's ID, then "/", which the
  * Brain holds a shared connection's to (brain-next.ts
  * `refuseOtherConnectionReaders`). What a third party wrote, never the

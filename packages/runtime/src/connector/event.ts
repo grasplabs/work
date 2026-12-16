@@ -598,7 +598,7 @@ interface DeclaredKind<Args extends ValueShape> {
    * What its manifest says of a sync besides: that its records are Brain
    * items (`record`), and that it answers their content (`content`).
    */
-  marks?: Pick<EventManifest, "record" | "content">;
+  marks?: Pick<EventManifest, "record" | "content" | "confirmEmpty">;
   /** The requests a content read may send besides a poll's. */
   contentRoutes?: readonly Route[];
   /**
@@ -962,6 +962,8 @@ export interface SyncDeclaration<
   Place extends PlaceSchema | undefined,
 > {
   description: string;
+  /** Two consecutive complete empty listings confirm removal of all Brain items. */
+  confirmEmpty?: true;
   /** The connector's read-only tool whose permission carries the sync. */
   action: string | ConnectorTool<true>;
   /**
@@ -980,7 +982,13 @@ export interface SyncDeclaration<
    * drives, document libraries), each with its name; each place picked is
    * a source of its own. Only with a `place`; not with `places`.
    */
-  choices?: PlaceListing<PlaceChoices>;
+  choices?: PlaceListing<PlaceChoices> & {
+    /**
+     * The complete listing proves the account's memberships. The Brain
+     * reads only picks in the last complete listing. Omit for search results.
+     */
+    membership?: true;
+  };
   /**
    * Reads of its own besides its action's routes, GETs and HEADs, such as
    * the vendor's change feed the tool doesn't read: `"GET /path"`, on the
@@ -1277,9 +1285,21 @@ const listingOf = <
   if (routes.length === 0) {
     throw new Error(`${name}: a listing of places reads through its routes`);
   }
-  const kind = places === undefined ? "picked" : "listed";
+  if (places !== undefined && "membership" in places) {
+    throw new Error(`${name}: only choices can declare membership`);
+  }
+  const manifest: PlacesManifest =
+    choices === undefined
+      ? { kind: "listed", routes }
+      : {
+          kind: "picked",
+          routes,
+          ...(choices.membership === undefined
+            ? {}
+            : { membership: choices.membership }),
+        };
   return {
-    manifest: { kind, routes },
+    manifest,
     read: async ({ cursor = null }) => {
       if (cursor !== null && !isPlacesCursor(cursor)) {
         return refused(
@@ -1303,7 +1323,7 @@ const listingOf = <
         return pollFailure(error, cursor !== null);
       }
       return checkedAnswer("sync", () =>
-        kind === "listed"
+        manifest.kind === "listed"
           ? listedOf(place, answer, cursor)
           : choicesOf(place, answer, cursor)
       );
@@ -1585,6 +1605,11 @@ const builtSync = <
   // that doesn't fit is dropped alone (brain-item.ts).
   const declared: AnySchema = record;
   const carriesItems = declared === brainItem;
+  if (declaration.confirmEmpty !== undefined && !carriesItems) {
+    throw new Error(
+      `${name}: only a sync of Brain items can confirm empty listings`
+    );
+  }
   const { content } = declaration;
   if (content !== undefined && !carriesItems) {
     throw new Error(
@@ -1619,6 +1644,9 @@ const builtSync = <
       ? {
           marks: {
             record: "brainItem",
+            ...(declaration.confirmEmpty === true
+              ? { confirmEmpty: true }
+              : {}),
             ...(content === undefined
               ? {}
               : {

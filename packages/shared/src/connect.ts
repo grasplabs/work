@@ -2893,8 +2893,22 @@ export const eventListenersSchema = z
   .array(eventListenerSchema)
   .max(eventListenersMax);
 
-/** Most connections core names for the Brain at once (`syncBrainSources`). */
-export const brainConnectionsMax = eventListenersMax;
+/** Connections per page, leaving room for each one's syncs in D1 and the RPC. */
+export const brainConnectionsMax = 500;
+
+/** Connection ranges use SQLite's binary order (UTF-8, hence code point order). */
+export const compareBrainConnections = (
+  left: string,
+  right: string
+): number => {
+  for (let i = 0; i < Math.min(left.length, right.length); i += 1) {
+    const difference = (left.codePointAt(i) ?? 0) - (right.codePointAt(i) ?? 0);
+    if (difference !== 0) {
+      return difference;
+    }
+  }
+  return left.length - right.length;
+};
 
 /** Most syncs core names for the Brain at once (`syncBrainSources`). */
 export const brainSyncsMax = 100;
@@ -2916,8 +2930,9 @@ export const brainPlaceSchema = z.strictObject({
 export type BrainPlace = z.infer<typeof brainPlaceSchema>;
 
 /**
- * What the Brain reads, as core names it, all of it each time
- * (`syncBrainSources`): the connections it reads into the Brain, by its
+ * What the Brain reads (`syncBrainSources`), complete within one ID range
+ * (after, through], null for an open end. Without a range the call covers
+ * all IDs. Within it, the connections core reads into the Brain, by its
  * own rules (an audience, no erasure under way, not closed by a
  * disconnect), and the release syncs of Brain items it takes, each by its
  * type (`<connector>/<sync>`), the syncs it can apply. Connect reads only
@@ -2929,11 +2944,31 @@ export type BrainPlace = z.infer<typeof brainPlaceSchema>;
  * core erases a place only once connect reads it no more, and a place
  * picked again is read from nothing.
  */
-export const brainSourcesSchema = z.strictObject({
-  connections: z.array(connectionIdSchema).max(brainConnectionsMax),
-  syncs: z.array(eventTypeSchema).max(brainSyncsMax),
-  dropped: z.array(brainPlaceSchema).max(brainDroppedMax),
-});
+export const brainSourcesSchema = z
+  .strictObject({
+    connections: z.array(connectionIdSchema).max(brainConnectionsMax),
+    range: z
+      .strictObject({
+        after: connectionIdSchema.nullable(),
+        through: connectionIdSchema.nullable(),
+      })
+      .optional(),
+    syncs: z.array(eventTypeSchema).max(brainSyncsMax),
+    dropped: z.array(brainPlaceSchema).max(brainDroppedMax),
+  })
+  .refine(({ connections, dropped, range }) => {
+    if (!range) {
+      return true;
+    }
+    const { after, through } = range;
+    const covered = (id: string) =>
+      (after === null || compareBrainConnections(id, after) > 0) &&
+      (through === null || compareBrainConnections(id, through) <= 0);
+    return (
+      connections.every(covered) &&
+      dropped.every(({ connectionId }) => covered(connectionId))
+    );
+  });
 
 /** What core names for the Brain (`brainSourcesSchema`). */
 export type BrainSources = z.infer<typeof brainSourcesSchema>;
@@ -3037,8 +3072,8 @@ export const brainPageStreams = ["listing", "changes", "deletions"] as const;
  * (`takeBrainPages`): a part of the page (`records.changed`), with the
  * stream it was read from (`stream`), whether that stream has more
  * pages after this one (`more`), whether it ends a listing that saw
- * every record of its place, and some (`complete`: connect's index deletes
- * what it didn't see; never an empty listing, as an outage answers one,
+ * every record of its place (`complete`: connect's index deletes
+ * what it didn't see; never an unconfirmed empty listing,
  * nor a relist that left out a record it couldn't name), and the source
  * that read it (`source`, connect's ID of it): a source started again at
  * a place, its index erased, is another, whose first listing names all
@@ -3698,11 +3733,11 @@ export interface ConnectApi
    * Reads the release syncs of Brain items core takes (`syncs`) on
    * `connections` for the Brain, and only there: starts a source of each
    * where connect's rules let it (a sync of the whole connection, or a
-   * place an admin picked on a shared one), stops every other source of
-   * the Brain's, then reads the pages due into the Brain's own lane of the
-   * outbox, with reads, requests and time of its own. Core names every
-   * connection and sync each time, so one it no longer names stops at this
-   * call, its pages waiting in the outbox with it, as each place core names
+   * place an admin picked on a shared one), stops every other Brain source
+   * in the call's ID range and polls only that range into the Brain's own
+   * lane of the outbox. Core names every connection and sync in that range,
+   * so one it no longer names stops at this call, its pages waiting in
+   * the outbox with it, as each place core names
    * as dropped does. Never a workflow's source, nor its events. Answers
    * the picks core's copy follows, and the dropped places it still reads.
    */

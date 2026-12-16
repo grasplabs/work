@@ -158,20 +158,15 @@ const erasedTables = Object.values(schema).filter(
 // - A listing finished early. Only a listing's last page, committed, ends
 //   it; a failed page is never committed, and a restart opens a new
 //   listing, keeping what the old one saw until the new one finishes.
-//   Finishing turns every record of an older generation into a tombstone,
-//   in the same transaction as the page.
-// - An empty listing. A vendor's outage or a broken token can answer an
-//   empty listing as readily as a place that was really emptied, and
-//   tombstoning what it didn't see would delete everything the source
-//   brought. A listing that saw no record finishes, so the changes read
-//   on from where it ends, but deletes nothing: what the index holds
-//   stays at its generation until a listing that sees a record finishes
-//   without it. What changed between the changes' checkpoint before it
-//   and its start is never read: staging its last page says how many
-//   records it keeps (`emptyListing`), for the caller to audit with the
-//   page, as the trace of a gap it can't close. Only an empty listing is caught: one that
-//   saw some records but left out one it couldn't name deletes that
-//   record, and the next listing that sees it brings it back.
+//   A complete listing turns unseen records into tombstones in the
+//   same transaction as its last page.
+// - An empty listing. An outage can look like an empty place. The first
+//   whole empty listing advances the checkpoint but keeps all records,
+//   reporting how many for audit (`emptyListing`). Where the caller can
+//   confirm an empty place, a second whole empty listing reconciles it.
+//   Even an index with no records must tell core: core may still hold
+//   records from before the source started. Only a commit counts, never
+//   staging the same page twice.
 // - A record without a hash. Refused with its page: a null hash marks a
 //   deletion in the staged page, and only the object writes one.
 // - Dying half-way. Each commit is one transaction: after a restart the
@@ -232,9 +227,9 @@ const erasedTables = Object.values(schema).filter(
 //   `refusalOf` in its transaction): every write to records,
 //   `changed_in` and `relist_gone` is a commit, which moves the page
 //   committed last, or an erase, which removes the staged page.
-// - [empty] A listing or relist that saw no record deletes nothing; nor
-//   does a relist a page of which left out a record it couldn't name
-//   (`relist_cut`, as runtime/connector's `isWhole` says of a listing).
+// - [empty] A cut listing or relist never deletes or confirms an empty
+//   place. A record read between two empty listings breaks confirmation,
+//   but a quiet page of changes between daily relists does not.
 // - [turns] A relist's page, its first included, is read only on its
 //   turn (`relist_turn`), which a page of changes committed gives it and
 //   its own page or failure gives back: the changes are read between any
@@ -352,9 +347,10 @@ const indexPageSchema = z
     // (`listed_at` once it finished).
     readAt: z.int().nonnegative(),
     // Whether the page named every record its connector's server left out
-    // (runtime/connector's `isWhole`): a relist one of whose pages didn't
-    // deletes nothing at its end ([empty]).
+    // (runtime/connector's `isWhole`). A cut listing never deletes.
     whole: z.boolean(),
+    // Whether two whole empty listings establish that the place is empty.
+    confirmEmpty: z.boolean().default(false),
   })
   .refine((page) => !page.hasMore || page.checkpoint !== null, {
     message: "A page with more after it names the checkpoint to read on from",
@@ -381,9 +377,8 @@ export type Refusal = "stale" | "listing";
  * changes and the ids it deletes. For the last page of a listing that saw
  * no record, while the index holds records it doesn't delete, how many:
  * its commit keeps them all (`emptyListing`). For the last page of a
- * listing or relist that saw every record of its place, and some, that
- * it does (`complete`): its commit deletes what the listing didn't see
- * (`endsComplete`). Or why nothing was staged: a
+ * listing or relist, whether its commit deletes what the listing
+ * didn't see (`complete`, see `listingProgress`). Or why nothing was staged: a
  * `Refusal`, a listing's page leading back to a checkpoint the listing
  * already reached (`cycle`), or a page of a source erased here (`erased`).
  */
@@ -450,7 +445,8 @@ const noState = {
   relistSince: null,
   relistTurn: false,
   relistFailures: 0,
-  relistCut: false,
+  listingCut: false,
+  lastListingEmpty: false,
   relistAfter: null,
 } as const;
 
@@ -582,7 +578,7 @@ const dropRelist = (tx: Tx): boolean => {
   tx.delete(listingCheckpoints).run();
   tx.delete(relistGone).run();
   tx.update(state)
-    .set({ relistSince: null, relistTurn: false, relistCut: false })
+    .set({ relistSince: null, relistTurn: false, listingCut: false })
     .where(eq(state.id, 1))
     .run();
   return true;
@@ -774,7 +770,7 @@ const keptCount = (tx: Tx): number =>
 const stateAfter = (
   stream: IndexStream,
   current: typeof state.$inferSelect,
-  page: { sequence: number; readAt: number | null; whole: boolean },
+  page: { sequence: number; readAt: number | null },
   starts: boolean,
   finishes: boolean
 ): Partial<typeof state.$inferInsert> => {
@@ -803,15 +799,12 @@ const stateAfter = (
       relistTurn: false,
       relistFailures: 0,
       relistSince: null,
-      relistCut: false,
     };
   }
   return {
     ...listed,
     relistTurn: false,
     relistSince: starts ? page.sequence : current.relistSince,
-    // [empty]: once a page left out a record it couldn't name, until it ends.
-    relistCut: (!starts && current.relistCut) || !page.whole,
   };
 };
 
@@ -845,42 +838,58 @@ const keepGone = (tx: Tx): void => {
 };
 
 /**
- * Whether the last `page` of a listing or relist, which saw `seen`
- * records, ends one that saw every record of its place: what it didn't
- * see is gone. Not one that saw nothing, nor a relist a page of which
- * left out a record it couldn't name (`cutBefore` for one before this,
- * [empty]).
+ * [empty] Staging tells core exactly what committing this page will do.
+ * A relist can span changes: an item added since its first page makes
+ * the empty snapshot too old to confirm the place is still empty.
  */
-const endsComplete = (
-  page: { stream: IndexStream; whole: boolean },
-  cutBefore: boolean,
-  seen: number
-): boolean =>
-  seen > 0 && !(page.stream === "relist" && (!page.whole || cutBefore));
-
-/**
- * Ends a listing or relist with its last `page`, of `generation`, which
- * saw `seen` records: tombstones what it didn't see, where it ends one
- * that saw every record (`endsComplete`); and empties what it reached.
- */
-const finishFull = (
+const listingProgress = (
   tx: Tx,
-  page: { stream: IndexStream; whole: boolean },
-  cutBefore: boolean,
-  { generation, seen }: { generation: number; seen: number }
-): void => {
-  if (endsComplete(page, cutBefore, seen)) {
-    tombstoneUnseen(tx, generation);
+  current: typeof state.$inferSelect,
+  page: Pick<
+    typeof staged.$inferSelect,
+    "stream" | "from" | "hasMore" | "whole" | "confirmEmpty"
+  >
+) => {
+  if (page.stream === "changes") {
+    return {
+      complete: false,
+      lastListingEmpty:
+        current.lastListingEmpty && page.whole && stagedCount(tx) === 0,
+    };
   }
-  tx.delete(listingCheckpoints).run();
-  tx.delete(relistGone).run();
+  const starts = page.from === null;
+  const seen = (starts ? 0 : current.seen) + stagedCount(tx);
+  const cut = !page.whole || (!starts && current.listingCut);
+  if (page.hasMore) {
+    return {
+      seen,
+      listingCut: cut,
+      lastListingEmpty: current.lastListingEmpty && !cut && seen === 0,
+      complete: false,
+    };
+  }
+  const empty = page.confirmEmpty && !cut && seen === 0;
+  const newer =
+    empty &&
+    !starts &&
+    page.stream === "relist" &&
+    tx.get(
+      sql`SELECT 1 FROM ${records} WHERE generation = ${current.generation} LIMIT 1`
+    ) !== undefined;
+  return {
+    seen,
+    listingCut: false,
+    lastListingEmpty: empty && !newer,
+    complete:
+      (!cut && seen > 0) || (empty && !newer && current.lastListingEmpty),
+  };
 };
 
 /**
  * Commits a staged records page of its stream, as the invariants above
  * say; `finished` when it finished a listing. A relist's last page
  * commits as any page: it gives the source no place back, as it never
- * lost one. A listing or relist that saw no record deletes nothing.
+ * lost one.
  */
 const commitRecords = (
   tx: Tx,
@@ -890,20 +899,20 @@ const commitRecords = (
   const full = page.stream !== "changes";
   const starts = full && page.from === null;
   const finishes = full && !page.hasMore;
-  let { generation, seen } = current;
+  const generation = current.generation + (starts ? 1 : 0);
+  const { complete, ...progress } = listingProgress(tx, current, page);
   if (page.stream === "changes") {
     keepGone(tx);
-  } else {
-    if (starts) {
-      generation += 1;
-      seen = 0;
-      openFull(tx, page.stream);
-    }
-    seen += stagedCount(tx);
+  } else if (starts) {
+    openFull(tx, page.stream);
   }
   applyRecords(tx, generation, full ? null : page.sequence);
   if (finishes) {
-    finishFull(tx, page, !starts && current.relistCut, { generation, seen });
+    if (complete) {
+      tombstoneUnseen(tx, generation);
+    }
+    tx.delete(listingCheckpoints).run();
+    tx.delete(relistGone).run();
   } else if (full && page.checkpointDigest !== null) {
     tx.insert(listingCheckpoints)
       .values({ digest: page.checkpointDigest })
@@ -923,7 +932,7 @@ const commitRecords = (
   tx.update(state)
     .set({
       generation,
-      seen,
+      ...progress,
       ...stateAfter(page.stream, current, page, starts, finishes),
     })
     .where(eq(state.id, 1))
@@ -931,36 +940,20 @@ const commitRecords = (
   return finishes && page.stream === "listing" ? "finished" : "committed";
 };
 
-/**
- * What the staged `page` ends, if it is a listing's or relist's last, as
- * its commit will end it (`commitRecords`, `finishFull`): one that saw no
- * record ([empty]), how many records the index holds that it keeps
- * (`emptyListing`); one that saw every record of its place, and some,
- * that it does (`complete`). What this counts is what the commit keeps:
- * nothing else moves the index's records but a commit, and one since, or
- * an abandoned listing or an erase, makes this page stale.
- */
+/** A complete listing reconciles unseen records. An unconfirmed empty one reports what it keeps. */
 const stagedEnd = (
   tx: Tx,
-  page: {
-    stream: IndexStream;
-    from: string | null;
-    hasMore: boolean;
-    whole: boolean;
-  }
+  page: z.output<typeof indexPageSchema>
 ): { emptyListing?: number; complete?: true } => {
   if (page.stream === "changes" || page.hasMore) {
     return {};
   }
-  const current = stateOf(tx);
-  const seen = (page.from === null ? 0 : current.seen) + stagedCount(tx);
+  const { seen, complete } = listingProgress(tx, stateOf(tx), page);
+  if (complete) {
+    return { complete: true };
+  }
   const kept = seen === 0 ? keptCount(tx) : 0;
-  return {
-    ...(kept > 0 ? { emptyListing: kept } : {}),
-    ...(endsComplete(page, page.from !== null && current.relistCut, seen)
-      ? { complete: true as const }
-      : {}),
-  };
+  return kept > 0 ? { emptyListing: kept } : {};
 };
 
 /** One sync source's index of what core has of it. */
@@ -1083,6 +1076,11 @@ export class SyncIndex extends DurableObject<Env> {
       throw new TypeError(`Not a page of records: ${parsed.error.message}`);
     }
     const valid = parsed.data;
+    // A named drop may be unknown to a new index but still held by core.
+    // It cannot establish that the drive is empty or safe to sweep.
+    if (valid.confirmEmpty && valid.kept.length > 0) {
+      valid.whole = false;
+    }
     const digest =
       valid.checkpoint === null ? null : await sha256Hex(valid.checkpoint);
     const db = await this.#open();
@@ -1126,6 +1124,7 @@ export class SyncIndex extends DurableObject<Env> {
         leaseEnds: valid.leaseEnds,
         readAt: valid.readAt,
         whole: valid.whole,
+        confirmEmpty: valid.confirmEmpty,
       });
       // The last of an id the page names twice counts; a deletion over
       // all.
@@ -1256,7 +1255,7 @@ export class SyncIndex extends DurableObject<Env> {
   /**
    * Commits the staged page `pageId`: moves the index and the stream's
    * checkpoint, and, for a listing's last page, tombstones what the
-   * listing didn't see, unless it saw no record, and moves the changes on
+   * listing didn't see if complete, and moves the changes on
    * to its checkpoint (`finished`); for a page of deletions, drops them.
    * The same page again changes nothing; a page that isn't staged, or no
    * longer fits where the index is, is refused. A page of a source erased

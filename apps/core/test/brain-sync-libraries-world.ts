@@ -179,9 +179,9 @@ export const versionsOf = async (connectionId: string) => {
 };
 
 /**
- * Puts the libraries of every connection in the worker back as the native
+ * Puts the picked places of every connection in the worker back as the native
  * sync kept them before the cut-over (the migration reads them all): each
- * place's row a native source of files, with its delta link, no sequence
+ * place's row a native source of files, with its cursor, no sequence
  * and no picks of the declared sync's, beside the row of its listing of
  * places, which keeps the version of the picks last hidden; its counters
  * those of a read that stopped before its commit. Connect had no source
@@ -202,7 +202,7 @@ export const asNativeKeptIt = async (sync = feed): Promise<void> => {
       `INSERT INTO brain_sync_sources (${columns.join(", ")}) SELECT ${columns.map((column) => listingRow[column] ?? column).join(", ")} FROM brain_sync_sources WHERE feed = ? GROUP BY connection_id`
     ).bind(sync),
     env.DB.prepare(
-      "UPDATE brain_sync_sources SET kind = 'file', cursor = 'https://graph.microsoft.com/v1.0/drives/' || place || '/root/delta?token=t1', listing_open = 0, due_at = 0, relist_at = 0, added = 3, changed = 2, removed = 1, throttled = 1 WHERE feed = ? AND place <> ':places'"
+      "UPDATE brain_sync_sources SET kind = 'file', cursor = 'old-cursor', listing_open = 0, due_at = 0, relist_at = 0, added = 3, changed = 2, removed = 1, throttled = 1 WHERE feed = ? AND place <> ':places'"
     ).bind(sync),
     env.DB.prepare("DELETE FROM brain_sync_picks WHERE feed = ?").bind(sync),
     env.DB.prepare("DELETE FROM brain_sync_sequences WHERE feed = ?").bind(
@@ -220,8 +220,7 @@ export const asNativeKeptIt = async (sync = feed): Promise<void> => {
 };
 
 /**
- * Runs core's migration that moves the libraries' rows to connect's sync
- * (`*_libraries_cut_over.sql`), as the tests applied it.
+ * Runs the selected data migration on rows kept by the previous sync.
  */
 export const cutOver = async (migration = "libraries"): Promise<void> => {
   const migrations = z
@@ -295,7 +294,7 @@ export const worldOf = (
 };
 
 /**
- * `files` of the library `docs` as a relist reads them: its delta link no
+ * `files` of the library `docs` as a relist reads them: its cursor no
  * longer answers (410), so connect lists the library again from the
  * start over the index it keeps, the listing ending on a page of nothing.
  */

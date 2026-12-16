@@ -5,6 +5,7 @@ import {
   cutOver,
   fileIn,
   heldOf,
+  relisted,
   runOnce,
   settle,
   worldOf,
@@ -22,8 +23,76 @@ import { mockIdpWith } from "./idp.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 
 mockIdpWith(idp);
+
+/** Replay the cutover with a populated legacy drive and a fresh Connect index. */
+const migrateDrive = async (connectionId: string) => {
+  await env.CONNECT.syncBrainSources({
+    connections: [],
+    syncs: [],
+    dropped: [],
+  });
+  await env.DB.batch([
+    env.DB.prepare(
+      "DELETE FROM brain_sync_sequences WHERE connection_id = ? AND feed = 'drive'"
+    ).bind(connectionId),
+    env.DB.prepare(
+      "UPDATE brain_sync_sources SET kind = 'file', place = 'own', cursor = 'delta', relist_cursor = 'previous', lease_id = 'stale', lease_until = 8640000000000000, leaves_owed = 1, added = 1 WHERE connection_id = ? AND feed = 'drive'"
+    ).bind(connectionId),
+    env.DB.prepare(
+      "UPDATE brain_sync_items SET place = 'own', marker = 'old-etag-and-readers' WHERE connection_id = ? AND feed = 'drive'"
+    ).bind(connectionId),
+    env.DB.prepare(
+      "INSERT INTO brain_sync_catch_ups (connection_id, feed, place, item_id) VALUES (?, 'drive', 'own', 'memo')"
+    ).bind(connectionId),
+  ]);
+  await cutOver("drive_sync");
+};
+
 describe("personal OneDrive through Microsoft Graph", () => {
   beforeEach(ownSourcesOnly);
+
+  it(
+    "sweeps an emptied drive after confirmation, preserving files after one empty response",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const { connectionId, subject } = await connectMicrosoft(
+        owner,
+        "Files.Read.All"
+      );
+      const driveId = `b!personal-${unique()}`;
+      const personal = { driveId, readers: {} };
+      const memo = markerOf();
+      await sharePointHolds(subject, {
+        ...worldOf({ [driveId]: [fileIn(driveId, "memo", memo)] }, { memo }),
+        personal,
+      });
+      await settle(connectionId);
+      await expect(finds(owner.userId, memo)).resolves.toBeTruthy();
+      await migrateDrive(connectionId);
+      await sharePointHolds(subject, {
+        ...worldOf({ [driveId]: [] }, {}),
+        personal,
+      });
+      await settle(connectionId);
+      await expect(finds(owner.userId, memo)).resolves.toBeTruthy();
+      // Expire the change token to force another whole listing over the
+      // same empty index, this time in two pages.
+      await sharePointHolds(subject, {
+        ...relisted(driveId, [], {}),
+        personal,
+      });
+      await settle(connectionId);
+      await expect(finds(owner.userId, memo)).resolves.toBeFalsy();
+      await expect(
+        env.DB.prepare(
+          "SELECT listing_open FROM brain_sync_sources WHERE connection_id = ? AND feed = 'drive'"
+        )
+          .bind(connectionId)
+          .first("listing_open")
+      ).resolves.toBe(0);
+    }
+  );
 
   // The old marker includes the file's ACL. Its first SDK read must fetch
   // the bytes under the existing key and verify the eTag before sharing.
@@ -63,31 +132,21 @@ describe("personal OneDrive through Microsoft Graph", () => {
         { itemId: "memo", store: "own", feed: "drive", place: "" },
         { itemId: "report", store: "shared", feed: "drive", place: "" },
       ]);
-      await env.CONNECT.syncBrainSources({
-        connections: [],
-        syncs: [],
-        dropped: [],
-      });
-      await env.DB.batch([
-        env.DB.prepare(
-          "DELETE FROM brain_sync_sequences WHERE connection_id = ? AND feed = 'drive'"
-        ).bind(connectionId),
-        env.DB.prepare(
-          "UPDATE brain_sync_sources SET kind = 'file', place = 'own', cursor = 'delta', relist_cursor = 'previous', lease_id = 'stale', lease_until = 8640000000000000, added = 1 WHERE connection_id = ? AND feed = 'drive'"
-        ).bind(connectionId),
-        env.DB.prepare(
-          "UPDATE brain_sync_items SET place = 'own', marker = 'old-etag-and-readers' WHERE connection_id = ? AND feed = 'drive'"
-        ).bind(connectionId),
-        env.DB.prepare(
-          "INSERT INTO brain_sync_catch_ups (connection_id, feed, place, item_id) VALUES (?, 'drive', 'own', 'memo')"
-        ).bind(connectionId),
-      ]);
-      await cutOver("drive_sync");
+      await migrateDrive(connectionId);
       const source = await env.DB.prepare(
-        "SELECT place, kind, cursor, relist_cursor, lease_id, added, account, (SELECT count(*) FROM brain_sync_catch_ups WHERE connection_id = ?1) AS pending FROM brain_sync_sources WHERE connection_id = ?1 AND feed = 'drive'"
+        "SELECT place, kind, cursor, relist_cursor, lease_id, leaves_owed, added, account, (SELECT count(*) FROM brain_sync_catch_ups WHERE connection_id = ?1) AS pending FROM brain_sync_sources WHERE connection_id = ?1 AND feed = 'drive'"
       )
         .bind(connectionId)
         .first();
+      const { results: markers } = await env.DB.prepare(
+        "SELECT marker FROM brain_sync_items WHERE connection_id = ? AND feed = 'drive'"
+      )
+        .bind(connectionId)
+        .all();
+      expect(markers).toStrictEqual([
+        { marker: "old-etag-and-readers" },
+        { marker: "old-etag-and-readers" },
+      ]);
       await settle(connectionId);
       const after = await heldOf(connectionId);
       const visible = async () =>
@@ -99,15 +158,27 @@ describe("personal OneDrive through Microsoft Graph", () => {
         ]);
       const shared = await visible();
       const pages = world.feeds[driveId] ?? {};
-      pages.t1 = { entries: [fileIn(driveId, "report", report)], end: "t2" };
-      pages.t2 = { entries: [], end: "t2" };
+      const reportFile = fileIn(driveId, "report", report);
+      pages.t1 = { entries: [reportFile], end: "expired" };
       await share([]);
       await runOnce(connectionId);
+      const unshared = await visible();
+      // The next delta token expires. A complete replacement listing
+      // restores the grant at the same eTag and no longer names the memo.
+      await sharePointHolds(subject, {
+        ...relisted(driveId, [reportFile], contents),
+        personal: {
+          driveId,
+          readers: { report: [String(colleague.person.oid)] },
+        },
+      });
+      await settle(connectionId);
       expect({
         source,
         after,
         shared,
-        unshared: await visible(),
+        unshared,
+        afterReset: await visible(),
       }).toStrictEqual({
         source: {
           place: "",
@@ -115,6 +186,7 @@ describe("personal OneDrive through Microsoft Graph", () => {
           cursor: null,
           relist_cursor: null,
           lease_id: null,
+          leaves_owed: 1,
           added: 0,
           account: subject,
           pending: 0,
@@ -122,6 +194,7 @@ describe("personal OneDrive through Microsoft Graph", () => {
         after: before,
         shared: [true, true, false, true],
         unshared: [true, true, false, false],
+        afterReset: [false, true, false, true],
       });
     }
   );
