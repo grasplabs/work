@@ -26,6 +26,7 @@ import type { ReactNode } from "react";
 import { brands, isBrand } from "../connections/brands.ts";
 import { parseIntegrationKey } from "../connections/integrations.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
+import { linkedText } from "./link-mark.tsx";
 
 export const marks: Record<ChatMentionKind, IconData> = {
   skill: ZapIcon,
@@ -197,12 +198,18 @@ const continuesName = /^[\p{L}\p{M}\p{N}_]/u;
 
 /** Prefer the longest whole name. Drafts can carry distinct picks with
  * identical names in order, while history lists each ID only once. */
-export const partsOf = (text: string, mentions: readonly ShownMention[]) => {
+const namesOf = (mentions: readonly ShownMention[]) => {
   const names = Map.groupBy(
     mentions,
     (mention) => `${triggerOf(mention.kind)}${mention.label}`
   );
-  const candidates = [...names].toSorted(([a], [b]) => b.length - a.length);
+  return [...names].toSorted(([a], [b]) => b.length - a.length);
+};
+
+const splitMentions = (
+  text: string,
+  candidates: ReturnType<typeof namesOf>
+) => {
   const parts: (string | ShownMention)[] = [];
   let from = 0;
   for (const { index: at } of text.matchAll(triggers)) {
@@ -235,6 +242,25 @@ export const partsOf = (text: string, mentions: readonly ShownMention[]) => {
   return parts;
 };
 
+export const partsOf = (text: string, mentions: readonly ShownMention[]) =>
+  splitMentions(text, namesOf(mentions));
+
+const renderPart = (part: string | ShownMention, index: number) =>
+  typeof part === "string" ? (
+    part
+  ) : (
+    <span
+      key={`${part.kind}:${part.id}:${index}`}
+      {...stylex.props(styles.pill)}
+    >
+      {part.kind === "skill" ? (
+        <span {...stylex.props(styles.quiet)}>/</span>
+      ) : null}
+      <Mark mention={part} />
+      <span {...stylex.props(styles.line)}>{part.label}</span>
+    </span>
+  );
+
 export const MentionText = ({
   text,
   mentions,
@@ -243,22 +269,10 @@ export const MentionText = ({
   mentions: readonly ShownMention[] | undefined;
 }): ReactNode => {
   if (mentions === undefined || mentions.length === 0) {
-    return text;
+    return linkedText(text);
   }
-  return partsOf(text, mentions).map((part, index) =>
-    typeof part === "string" ? (
-      part
-    ) : (
-      <span
-        key={`${part.kind}:${part.id}:${index}`}
-        {...stylex.props(styles.pill)}
-      >
-        {part.kind === "skill" ? (
-          <span {...stylex.props(styles.quiet)}>/</span>
-        ) : null}
-        <Mark mention={part} />
-        <span {...stylex.props(styles.line)}>{part.label}</span>
-      </span>
-    )
+  const names = namesOf(mentions);
+  return linkedText(text, (words) =>
+    splitMentions(words, names).map(renderPart)
   );
 };
