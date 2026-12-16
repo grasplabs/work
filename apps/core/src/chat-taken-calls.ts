@@ -62,6 +62,10 @@ export class ChatTakenCalls {
     return { args: args.data, at: new Date(call.at) };
   }
 
+  taken(tool: TakenTool, callId: string): boolean {
+    return this.#taken(tool).includes(callId);
+  }
+
   /** Gives back the call `callId` to `tool` a press took. */
   release(tool: TakenTool, callId: string): void {
     this.#kv.put(

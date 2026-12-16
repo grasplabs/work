@@ -19,7 +19,11 @@ import type {
   OfferedModels,
 } from "./models.ts";
 import type { PageBundle } from "./pages.ts";
-import { isPrivateHost, isMetadataHost } from "./private-hosts.ts";
+import {
+  carriesAddress,
+  isPrivateHost,
+  isMetadataHost,
+} from "./private-hosts.ts";
 import type { Role } from "./roles.ts";
 import type { ChatSubject, ChatSubjectKind } from "./subject.ts";
 import type { ThinkingStep } from "./thinking.ts";
@@ -878,6 +882,7 @@ const askSchema = z.discriminatedUnion("kind", [
     options: z
       .array(z.strictObject({ value: askLine(80), label: askLine(80) }))
       .min(1)
+      .max(20)
       .refine(
         (options) =>
           new Set(options.map((o) => o.value)).size === options.length &&
@@ -894,14 +899,19 @@ const askSchema = z.discriminatedUnion("kind", [
 
 const httpsUrlSchema = askLine(2048).refine((value) => {
   const url = URL.parse(value);
+  if (!url) {
+    return false;
+  }
+  const host = url.hostname.replace(/\.+$/u, "");
   return (
-    url !== null &&
+    host.length > 0 &&
     /^https:\/\/[^/?#@\\]+(?:[/?#]|$)/iu.test(value) &&
     url.protocol === "https:" &&
     !url.username &&
     !url.password &&
-    !isPrivateHost(url.hostname) &&
-    !isMetadataHost(url.hostname)
+    !isPrivateHost(host) &&
+    !isMetadataHost(host) &&
+    !carriesAddress(host)
   );
 });
 
@@ -1939,9 +1949,14 @@ export interface ChatsApi {
   submitSecret: (
     chatId: string,
     callId: string,
+    target: string,
     values: Record<string, string>
   ) => Promise<Record<string, string>>;
-  declineSecret: (chatId: string, callId: string) => Promise<void>;
+  declineSecret: (
+    chatId: string,
+    callId: string,
+    target: string
+  ) => Promise<void>;
   /**
    * Picks up the chat's last turn where it was cut off (`ChatUpdate.cutOff`),
    * with `model` at `effort`: the agent goes on from what it did, asked

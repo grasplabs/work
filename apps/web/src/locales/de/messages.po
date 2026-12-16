@@ -8854,6 +8854,10 @@ msgstr "Frage eingeben."
 msgid "Enter a valid email address."
 msgstr "Geben Sie eine gültige E-Mail-Adresse ein."
 
+#: src/error-words.ts
+msgid "Enter a value of up to 1,024 characters in each sign-in field."
+msgstr "Gib in jedes Anmeldefeld einen Wert mit höchstens 1.024 Zeichen ein."
+
 #: src/brain/interview-links.tsx
 msgid "Enter a whole email address."
 msgstr "Geben Sie eine vollständige E-Mail-Adresse ein."
@@ -8862,6 +8866,10 @@ msgstr "Geben Sie eine vollständige E-Mail-Adresse ein."
 #: src/settings/ai-providers.tsx
 msgid "Enter an address that starts with https://."
 msgstr "Geben Sie eine Adresse ein, die mit https:// beginnt."
+
+#: src/error-words.ts
+msgid "Enter an API key of up to 4,096 printable ASCII characters without spaces."
+msgstr "Gib einen API-Schlüssel mit maximal 4.096 druckbaren ASCII-Zeichen ohne Leerzeichen ein."
 
 #: src/settings/event-source-activity.tsx
 msgid "Enter an event type."

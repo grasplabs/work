@@ -72,7 +72,7 @@ export const SecretRequestCard = ({
     pause.hold();
     const result = await run(async (session) => {
       if (!form) {
-        await session.chats.declineSecret(chatId, callId);
+        await session.chats.declineSecret(chatId, callId, target);
         return null;
       }
       const data = new FormData(form);
@@ -82,7 +82,7 @@ export const SecretRequestCard = ({
           return [name, typeof value === "string" ? value : ""];
         })
       );
-      return await session.chats.submitSecret(chatId, callId, values);
+      return await session.chats.submitSecret(chatId, callId, target, values);
     });
     if (result === undefined) {
       submitting.current = false;

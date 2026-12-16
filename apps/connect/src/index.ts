@@ -122,7 +122,7 @@ import { catalog, catalogTools } from "./catalog.ts";
 import { keptChange } from "./changes.ts";
 import { channelSigningKeys } from "./channel-keys.ts";
 import { channelFetch } from "./channels.ts";
-import { sealChatSecret } from "./chat-secrets.ts";
+import { sealChatSecret, sealedChatSecret } from "./chat-secrets.ts";
 import { requireClassRights } from "./class-rights.ts";
 import {
   approveConnectorVersion,
@@ -504,6 +504,10 @@ export default class Connect
     const finished = await finishConnection(this.env, request);
     await keepToolList(this.env, finished.connectionId);
     return finished;
+  }
+
+  async sealedChatSecret(binding: unknown) {
+    return await sealedChatSecret(this.env, binding);
   }
 
   async sealChatSecret(request: unknown) {

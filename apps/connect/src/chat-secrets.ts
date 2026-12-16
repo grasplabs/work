@@ -9,15 +9,55 @@ import type {
 } from "@grasp-os/shared/connect";
 import { and, eq, gt, like, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
 
 import { recordEvents } from "./audit.ts";
 import { chatSecrets } from "./db/schema.ts";
 import { vaultFor, resealBatchSize } from "./vault.ts";
 
 type Binding = ChatCredential & { userId: string; target: string };
-const aad = ({ secretRef, userId, chatId, callId }: Binding) =>
-  `chat-secret\n${secretRef}\n${userId}\n${chatId}\n${callId}`;
+const aad = ({ secretRef, userId, chatId, callId, target }: Binding) =>
+  `chat-secret\n${secretRef}\n${userId}\n${chatId}\n${callId}\n${target}`;
 const invalid = () => connectionErrors.create("connection.secret_invalid");
+
+// A seal can commit just before its reply or the next Core write is lost.
+// Recover only its receipt, for the same owner, chat, call and destination.
+const receiptBinding = z.strictObject({
+  userId: sealChatSecretSchema.shape.userId,
+  chatId: sealChatSecretSchema.shape.chatId,
+  callId: sealChatSecretSchema.shape.callId,
+  target: sealChatSecretSchema.shape.target,
+});
+export const sealedChatSecret = async (
+  env: Env,
+  binding: unknown
+): Promise<SealedChatSecret | undefined> => {
+  const { userId, chatId, callId, target } = receiptBinding.parse(binding);
+  const [row] = await drizzle(env.DB)
+    .select({
+      secretRef: chatSecrets.id,
+      masks: chatSecrets.mask,
+      expiresAt: chatSecrets.expiresAt,
+    })
+    .from(chatSecrets)
+    .where(
+      and(
+        eq(chatSecrets.userId, userId),
+        eq(chatSecrets.chatId, chatId),
+        eq(chatSecrets.callId, callId),
+        eq(chatSecrets.target, target),
+        eq(chatSecrets.status, "sealed"),
+        gt(chatSecrets.expiresAt, new Date())
+      )
+    );
+  return (
+    row && {
+      secretRef: row.secretRef,
+      masks: z.record(z.string(), z.string()).parse(JSON.parse(row.masks)),
+      expiresAt: row.expiresAt.getTime(),
+    }
+  );
+};
 
 export const sealChatSecret = async (
   env: Env,
@@ -107,9 +147,18 @@ export const redeemChatSecret = async (
     if (!row) {
       throw invalid();
     }
-    return sealChatSecretSchema.shape.values.parse(
-      JSON.parse(await vault.open(row.sealed, aad(binding)))
-    );
+    const opened = await vault.open(row.sealed, aad(binding));
+    // Keep the unique call reservation until expiry, without its ciphertext.
+    await drizzle(env.DB)
+      .update(chatSecrets)
+      .set({ sealed: "" })
+      .where(
+        and(
+          eq(chatSecrets.id, binding.secretRef),
+          eq(chatSecrets.status, "redeemed")
+        )
+      );
+    return sealChatSecretSchema.shape.values.parse(JSON.parse(opened));
   } catch {
     throw invalid();
   }

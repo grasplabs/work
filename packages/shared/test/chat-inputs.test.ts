@@ -9,6 +9,21 @@ const request = {
   fields: [{ name: "key", label: "API key", secret: true }],
 };
 
+const accepts = (length: number) =>
+  chatAskSchema.safeParse({
+    questions: [
+      {
+        kind: "select",
+        id: "region",
+        label: "Region",
+        options: Array.from({ length }, (_, i) => ({
+          label: String(i),
+          value: String(i),
+        })),
+      },
+    ],
+  }).success;
+
 describe("declarative chat cards", () => {
   it.each([
     ["javascript", "alert(1)"].join(":"),
@@ -18,12 +33,22 @@ describe("declarative chat cards", () => {
     "https://localhost",
     "https://127.0.0.1",
     "https://10.22.0.1",
-    "https://[::1]",
+    "https://[::1]/",
+    "https://metadata.goog.",
+    "https://169.254.169.254/",
+    "https://localhost..",
+    "https://7f000001.nip.io.",
+    "https://169-254-169-254.example.org",
+    "https://10.0.0.1.example.org",
     "https://0x7f000001",
   ])("refuses unsafe help address %s", (helpUrl) => {
     expect(
       chatSecretInputSchema.safeParse({ ...request, helpUrl }).success
     ).toBeFalsy();
+  });
+
+  it("accepts at most twenty distinct select options", () => {
+    expect([accepts(20), accepts(21)]).toStrictEqual([true, false]);
   });
 
   it("checks number ranges, select values and visible labels", () => {

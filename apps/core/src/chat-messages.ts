@@ -245,7 +245,7 @@ const appPlannedOf = (
 };
 
 export interface SecretCards {
-  accepted: ReadonlySet<string>;
+  accepted: (callId: string) => number | undefined;
   readOutside: boolean;
   answer: (id: string) => Record<string, string> | null | undefined;
 }
@@ -253,6 +253,7 @@ export interface SecretCards {
 // A proposed call alone is never permission to show a credential form.
 // Wait for the successful tool result with the catalog checks behind it.
 const secretCardOf = (
+  id: number,
   message: AssistantMessage,
   { accepted, readOutside, answer }: SecretCards
 ): ChatSecretRequest | undefined => {
@@ -260,10 +261,10 @@ const secretCardOf = (
     if (part.type !== "toolCall" || part.name !== "requestSecret") {
       continue;
     }
-    const masks = answer(part.id);
-    if (masks === undefined && !accepted.has(part.id)) {
+    if (accepted(part.id) !== id) {
       continue;
     }
+    const masks = answer(part.id);
     const parsed = chatSecretRequestSchema.safeParse({
       ...part.arguments,
       callId: part.id,
@@ -297,6 +298,7 @@ const secretCardOf = (
 };
 
 const cardsOf = (
+  id: number,
   message: AssistantMessage,
   secrets?: SecretCards
 ): Pick<
@@ -304,7 +306,7 @@ const cardsOf = (
   "asked" | "planned" | "appPlan" | "secretRequest"
 > => {
   const secretRequest =
-    secrets === undefined ? undefined : secretCardOf(message, secrets);
+    secrets === undefined ? undefined : secretCardOf(id, message, secrets);
   const asked = askedOf(message);
   const planned = plannedOf(message);
   const appPlan = appPlannedOf(message);
@@ -463,7 +465,7 @@ export const chatMessageOf = (
       code: codeOf(message),
       tools: toolsOf(message),
       ...(reasoning === undefined ? {} : { reasoning }),
-      ...(asking ? cardsOf(message, secrets) : {}),
+      ...(asking ? cardsOf(id, message, secrets) : {}),
       end: ends[message.stopReason],
       ...(message.stopReason === "error"
         ? { failure: modelFailureOf(message.errorMessage) }

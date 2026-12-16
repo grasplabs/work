@@ -297,6 +297,24 @@ const control = (selector: string) => {
 describe("questions in place of the box", () => {
   afterEach(unmount);
 
+  it("submits a structured answer entered after returning to a skipped item", async () => {
+    const { sent } = await placed(undefined, {
+      callId: "edited",
+      questions: [
+        { kind: "text", id: "a", label: "Name" },
+        { kind: "boolean", id: "b", label: "Invite" },
+      ],
+    });
+    await click(button("Skip"));
+    await click(button("Previous"));
+    await fill('input[aria-label="Name"]', "Team");
+    await click(button("Next"));
+    await click(button("Send answer"));
+    expect(sent.map((answer) => answer.text)).toStrictEqual([
+      "1. Name — Team\n2. Invite — No",
+    ]);
+  });
+
   it("sends typed fields and a switch together as the next message", async () => {
     const { sent } = await placed(undefined, {
       callId: "fields",

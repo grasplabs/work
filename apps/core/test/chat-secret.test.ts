@@ -1,17 +1,19 @@
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { personOf } from "../src/connections.ts";
 import {
   chatObjectOf,
+  conversationIn,
+  refusingCallsOf,
   chatOf,
   says,
   toolStep,
   testRunOpening,
   transcriptIn,
 } from "./agent-chat.ts";
-import { openedChat } from "./chat-follow.ts";
+import { followedChat, openedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
@@ -113,7 +115,7 @@ describe("private credential requests", () => {
     const object = chatObjectOf(chat.stub, chat.chat.id);
     const { messages } = await openedChat(object, owner.userId);
     const failure = await outcome(
-      owner.api.chats.submitSecret(chat.chat.id, callId, {
+      owner.api.chats.submitSecret(chat.chat.id, callId, request.target, {
         key: canary,
         extra: "x",
       })
@@ -133,6 +135,181 @@ describe("private credential requests", () => {
     });
   }, 60_000);
 
+  it("refuses a stale card and a reused model call ID across destinations", async () => {
+    const owner = await signedInApi(idp, "admin");
+    const first = toolStep("requestSecret", request);
+    const callId = first.toolCalls?.[0]?.id ?? "";
+    const target = "sample-login";
+    const second = toolStep("requestSecret", {
+      ...request,
+      target,
+      fields: [
+        { name: "userName", label: "Account", secret: false },
+        { name: "password", label: "Password", secret: true },
+      ],
+    });
+    const chat = await chatOf(
+      owner.userId,
+      first,
+      {
+        ...second,
+        toolCalls:
+          second.toolCalls?.map((call) => ({ ...call, id: callId })) ?? [],
+      },
+      says("Stopped.")
+    );
+    const { id } = chat.chat;
+    const object = chatObjectOf(chat.stub, id);
+    const cards = async () => {
+      const shown = await openedChat(object, owner.userId);
+      return shown.messages.flatMap((m) =>
+        m.role === "assistant" ? (m.secretRequest ?? []) : []
+      );
+    };
+    await chat.ask("Connect sample");
+    await expect(cards()).resolves.toMatchObject([{ target: request.target }]);
+    const wrongTarget = await outcome(
+      owner.api.chats.submitSecret(id, callId, target, { key: canary })
+    );
+    const wrongDecline = await outcome(
+      owner.api.chats.declineSecret(id, callId, target)
+    );
+    await chat.ask("Connect the other sample");
+    const stale = await outcome(
+      owner.api.chats.submitSecret(id, callId, request.target, { key: canary })
+    );
+    const duplicate = await outcome(
+      owner.api.chats.declineSecret(id, callId, target)
+    );
+    expect({
+      cards: await cards(),
+      wrongTarget,
+      wrongDecline,
+      stale,
+      duplicate,
+    }).toStrictEqual({
+      cards: [],
+      wrongTarget: "agent.secret_not_found",
+      wrongDecline: "agent.secret_not_found",
+      stale: "agent.secret_not_found",
+      duplicate: "agent.secret_not_found",
+    });
+    await expect(
+      connectDb()
+        .prepare("SELECT id FROM chat_secrets WHERE call_id=?")
+        .bind(callId)
+        .first()
+    ).resolves.toBeNull();
+  }, 60_000);
+
+  it.each(["send", "stageSecret", "settleSecret", "decline"])(
+    "resumes the original decision after losing %s and restarting",
+    async (failure) => {
+      const person = await signedInApi(idp, "user");
+      const { id, object, callId, idle, messages, provider } =
+        await setup(person);
+      const declining = failure === "decline";
+      const coreEnv = withSignIn({});
+      Object.assign(
+        coreEnv,
+        failure === "send" || declining
+          ? { WORKSPACES: refusingCallsOf(env.WORKSPACES, "send") }
+          : { CHAT_SESSIONS: refusingCallsOf(env.CHAT_SESSIONS, failure) }
+      );
+      const { core } = await openRpc(person.session, { coreEnv });
+      const broken = core.authenticate().chats;
+      await expect(
+        declining
+          ? broken.declineSecret(id, callId, request.target)
+          : broken.submitSecret(id, callId, request.target, { key: canary })
+      ).rejects.toThrow(/.+/u);
+      await idle();
+      const receipt = async () =>
+        await connectDb()
+          .prepare("SELECT id FROM chat_secrets WHERE call_id=?")
+          .bind(callId)
+          .first<{ id: string }>();
+      const sealed = await receipt();
+      const pending = await runInDurableObject(object, (_instance, state) =>
+        JSON.stringify([...state.storage.kv.list()])
+      );
+      expect({
+        plaintext: pending.includes(canary),
+        saved: sealed !== null,
+        staged: pending.includes("secret-pending:"),
+        kept: sealed !== null && pending.includes(sealed.id),
+      }).toStrictEqual({
+        plaintext: false,
+        saved: !declining,
+        staged: failure !== "stageSecret",
+        kept: !declining && failure !== "stageSecret",
+      });
+      await evictDurableObject(object);
+      const retry = declining
+        ? person.api.chats.declineSecret(id, callId, request.target)
+        : person.api.chats.submitSecret(id, callId, request.target, {
+            key: "",
+          });
+      const result = await retry;
+      await idle();
+      const shown = await messages();
+      const cards = shown.flatMap((m) =>
+        m.role === "assistant" ? (m.secretRequest ?? []) : []
+      );
+      expect({
+        result,
+        state: cards[0]?.state,
+        receipt: await receipt(),
+        requests: provider.requests.length,
+        resumed: JSON.stringify(provider.requests).includes(
+          sealed?.id ?? "declined"
+        ),
+      }).toStrictEqual({
+        result: declining ? undefined : { key: "…9999" },
+        state: declining ? "declined" : "saved",
+        receipt: sealed,
+        requests: 2,
+        resumed: true,
+      });
+    },
+    60_000
+  );
+
+  it("indexes and captures only the person’s words after a credential continuation", async () => {
+    const { owner, id, callId, object, idle, messages } = await setup(
+      await signedInApi(idp, "user")
+    );
+    await owner.api.chats.submitSecret(id, callId, request.target, {
+      key: canary,
+    });
+    await idle();
+    const shown = await messages();
+    const row = await connectDb()
+      .prepare("SELECT id FROM chat_secrets WHERE call_id=?")
+      .bind(callId)
+      .first<{ id: string }>();
+    const secretRef = row?.id ?? "";
+    const answer = shown.findLast((m) => m.role === "assistant");
+    const said = await runInDurableObject(
+      object,
+      async (instance) => await conversationIn(instance).transcript.said()
+    );
+    expect(said).toBe("Connect sample");
+    await expect(
+      object.turnForBrain(owner.userId, answer?.id ?? 0)
+    ).resolves.toStrictEqual({ kind: "question", question: "Connect sample" });
+    await vi.waitFor(async () => {
+      const hits = await owner.api.chats.search("Thanks");
+      expect(hits.length).toBeGreaterThan(0);
+    });
+    const hidden = await Promise.all(
+      [secretRef, "secretRef", "masks", "9999"].map(
+        async (query) => await owner.api.chats.search(query)
+      )
+    );
+    expect(hidden.flat()).toStrictEqual([]);
+  }, 60_000);
+
   it("seals once through the signed-in chat and keeps only a reference and masks in core", async () => {
     const { owner, id, object, callId, messages, idle, provider } = await setup(
       await sampleAccount()
@@ -140,13 +317,15 @@ describe("private credential requests", () => {
     const other = await signedInApi(idp, "user");
     const values = { key: canary };
     const otherResult = await outcome(
-      other.api.chats.submitSecret(id, callId, values)
+      other.api.chats.submitSecret(id, callId, request.target, values)
     );
     const submit = async () =>
-      await owner.api.chats.submitSecret(id, callId, values);
+      await owner.api.chats.submitSecret(id, callId, request.target, values);
     await expect(
-      outcome(owner.api.chats.submitSecret(id, callId, { key: "" }))
-    ).resolves.toBe("agent.secret_failed");
+      outcome(
+        owner.api.chats.submitSecret(id, callId, request.target, { key: "clë" })
+      )
+    ).resolves.toBe("agent.secret_key_invalid");
     const results = await Promise.allSettled([submit(), submit()]);
     expect(
       results.filter((result) => result.status === "fulfilled")
@@ -225,6 +404,11 @@ describe("private credential requests", () => {
     await expect(card()).resolves.toMatchObject({
       secretRequest: { helpUrl: request.helpUrl, readOutside: false },
     });
+    const follower = await followedChat(object, owner.userId);
+    await vi.waitFor(() => {
+      expect(JSON.stringify(follower.messages())).toContain(request.helpUrl);
+    });
+    await evictDurableObject(object);
     const run = await object.openCodeRun(
       owner.userId,
       crypto.randomUUID(),
@@ -234,17 +418,34 @@ describe("private credential requests", () => {
       { connectionId: "outside", told: "account" },
     ]);
     await object.endTurnRun(owner.userId, run, "completed");
+    await vi.waitFor(
+      () => {
+        const replaced = follower.frames
+          .flatMap((frame) => frame.replaced ?? [])
+          .findLast(
+            (m) =>
+              m.role === "assistant" && m.secretRequest?.readOutside === true
+          );
+        expect(replaced).toBeDefined();
+        expect(JSON.stringify(replaced)).not.toContain(request.helpUrl);
+      },
+      { timeout: 10_000 }
+    );
     await expect(card()).resolves.toMatchObject({
       secretRequest: { readOutside: true },
     });
     expect(JSON.stringify(await card())).not.toContain(request.helpUrl);
-    await owner.api.chats.declineSecret(id, callId);
+    await owner.api.chats.declineSecret(id, callId, request.target);
     await idle();
     await expect(card()).resolves.toMatchObject({
       secretRequest: { state: "declined" },
     });
     await expect(
-      outcome(owner.api.chats.submitSecret(id, callId, { key: canary }))
+      outcome(
+        owner.api.chats.submitSecret(id, callId, request.target, {
+          key: canary,
+        })
+      )
     ).resolves.toBe("agent.secret_not_found");
   }, 60_000);
 });

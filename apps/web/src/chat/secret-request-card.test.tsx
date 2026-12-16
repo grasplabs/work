@@ -109,7 +109,7 @@ describe("a private chat request", () => {
       await Promise.resolve();
     });
     expect(chats.submitSecret.mock.calls).toStrictEqual([
-      ["chat", "call", { key: "sk-canary-SECRET-9999" }],
+      ["chat", "call", "example", { key: "sk-canary-SECRET-9999" }],
     ]);
     expect(document.body.textContent).toContain("…9999");
   });
@@ -124,7 +124,9 @@ describe("a private chat request", () => {
       button("Decline").click();
       await Promise.resolve();
     });
-    expect(chats.declineSecret.mock.calls).toStrictEqual([["chat", "call"]]);
+    expect(chats.declineSecret.mock.calls).toStrictEqual([
+      ["chat", "call", "example"],
+    ]);
     expect(chats.submitSecret.mock.calls).toStrictEqual([]);
     expect(document.body.textContent).toContain("Request declined");
   });

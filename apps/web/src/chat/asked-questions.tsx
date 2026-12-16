@@ -181,6 +181,7 @@ const StructuredQuestion = ({
   const [value, setValue] = useState(
     item.kind === "boolean" ? String(item.defaultValue ?? false) : ""
   );
+  const carrier = useRef<HTMLDivElement>(null);
   const yes = value === "true";
   let answer = value;
   if (item.kind === "boolean") {
@@ -189,6 +190,16 @@ const StructuredQuestion = ({
   if (item.kind === "select") {
     answer = item.options.find((option) => option.value === value)?.label ?? "";
   }
+  // A controlled value alone doesn't undo Skip. Route edits through the
+  // questionnaire's input so it also updates validation and item status.
+  const edit = (next: string) => {
+    setValue(next);
+    const field = carrier.current?.querySelector("textarea");
+    if (field) {
+      field.setRangeText(next, 0, field.value.length);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  };
   const control = () => {
     switch (item.kind) {
       case "boolean": {
@@ -198,7 +209,7 @@ const StructuredQuestion = ({
               aria-label={item.label}
               checked={yes}
               onCheckedChange={(next) => {
-                setValue(String(next));
+                edit(String(next));
               }}
             />
             {item.description === undefined ? null : (
@@ -213,7 +224,7 @@ const StructuredQuestion = ({
             items={item.options}
             value={value || null}
             onValueChange={(next) => {
-              setValue(next ?? "");
+              edit(next ?? "");
             }}
           >
             <SelectTrigger aria-label={item.label}>
@@ -229,7 +240,7 @@ const StructuredQuestion = ({
             aria-label={item.label}
             value={value === "" ? null : Number(value)}
             onValueChange={(next) => {
-              setValue(next === null ? "" : String(next));
+              edit(next === null ? "" : String(next));
             }}
             {...(item.min === undefined ? {} : { min: item.min })}
             {...(item.max === undefined ? {} : { max: item.max })}
@@ -249,7 +260,7 @@ const StructuredQuestion = ({
             maxLength={item.maxLength}
             value={value}
             onValueChange={(next) => {
-              setValue(next);
+              edit(next);
             }}
           />
         );
@@ -273,8 +284,15 @@ const StructuredQuestion = ({
           </FieldDescription>
         ) : null}
       </Field>
-      <div hidden>
-        <QuestionnaireInput value={answer} />
+      <div hidden ref={carrier}>
+        <QuestionnaireInput
+          value={answer}
+          onValueChange={(next) => {
+            if (next === "") {
+              setValue("");
+            }
+          }}
+        />
       </div>
       <QuestionnaireError />
     </QuestionnaireItem>

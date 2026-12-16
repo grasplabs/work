@@ -8854,6 +8854,10 @@ msgstr "Vul een vraag in."
 msgid "Enter a valid email address."
 msgstr "Voer een geldig e-mailadres in."
 
+#: src/error-words.ts
+msgid "Enter a value of up to 1,024 characters in each sign-in field."
+msgstr "Vul in elk aanmeldveld maximaal 1.024 tekens in."
+
 #: src/brain/interview-links.tsx
 msgid "Enter a whole email address."
 msgstr "Vul een volledig e-mailadres in."
@@ -8862,6 +8866,10 @@ msgstr "Vul een volledig e-mailadres in."
 #: src/settings/ai-providers.tsx
 msgid "Enter an address that starts with https://."
 msgstr "Vul een adres in dat met https:// begint."
+
+#: src/error-words.ts
+msgid "Enter an API key of up to 4,096 printable ASCII characters without spaces."
+msgstr "Voer een API-sleutel in met maximaal 4.096 afdrukbare ASCII-tekens zonder spaties."
 
 #: src/settings/event-source-activity.tsx
 msgid "Enter an event type."

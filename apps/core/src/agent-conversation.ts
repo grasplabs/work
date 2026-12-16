@@ -535,7 +535,8 @@ export class AgentConversation {
       this.#db,
       ctx.storage,
       () => this.ref(),
-      this.write
+      this.write,
+      surface.changed
     );
     this.marks = new DeliveryMarks(ctx.storage.kv);
     this.#worked = new ChatWorkRecord(this.#db, ctx.storage);

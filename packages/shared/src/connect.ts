@@ -898,6 +898,23 @@ export const releaseNameSchema = z.string().regex(/^\d{2}\.\d{2}\.\d{1,6}$/u);
 /** Longest API key connect takes. */
 export const apiKeyMaxLength = 4096;
 
+/** Longest value a person gives a sign-in's field (a user name, a password). */
+export const loginFieldMaxLength = 1024;
+
+const apiKey = z
+  .string()
+  .min(1)
+  .max(apiKeyMaxLength)
+  .regex(/^[\u0021-\u007E]+$/u, "Not an API key");
+const loginFields = z.record(
+  z.string().max(64),
+  z.string().min(1).max(loginFieldMaxLength)
+);
+
+// A lone key goes into a header. A catalog login uses its provider's fields.
+export const isChatApiKey = (values: Record<string, string>) =>
+  Object.keys(values).length === 1 && values.key !== undefined;
+
 export const sealChatSecretSchema = z
   .strictObject({
     userId: identifierSchema,
@@ -905,7 +922,13 @@ export const sealChatSecretSchema = z
     chatId: identifierSchema,
     callId: askLine(512),
     ...chatSecretInputSchema.pick({ target: true, fields: true }).shape,
-    values: z.record(z.string(), z.string().min(1).max(apiKeyMaxLength)),
+    values: z
+      .record(z.string(), z.string())
+      .refine((values) =>
+        isChatApiKey(values)
+          ? apiKey.safeParse(values.key).success
+          : loginFields.safeParse(values).success
+      ),
   })
   .refine(
     ({ fields, values }) =>
@@ -924,9 +947,6 @@ const chatCredentialSchema = z.strictObject({
   callId: askLine(512),
 });
 export type ChatCredential = z.infer<typeof chatCredentialSchema>;
-
-/** Longest value a person gives a sign-in's field (a user name, a password). */
-export const loginFieldMaxLength = 1024;
 
 /**
  * Connects an app that signs in with what the person typed: an API key,
@@ -953,20 +973,13 @@ export const connectWithKeySchema = z
     scope: connectionScopeSchema,
     credential: chatCredentialSchema.optional(),
     /** Printable ASCII only: it goes into a request header as it is. */
-    key: z
-      .string()
-      .min(1)
-      .max(apiKeyMaxLength)
-      .regex(/^[\u0021-\u007E]+$/u, "Not an API key")
-      .optional(),
+    key: apiKey.optional(),
     /**
      * For an app that signs in with fields (`auth.login`, `auth.fields`),
      * in place of a key: each it asks for, by name, as the person gave it.
      * Sealed, and sent only in its login, or in the headers it names.
      */
-    fields: z
-      .record(z.string().max(64), z.string().min(1).max(loginFieldMaxLength))
-      .optional(),
+    fields: loginFields.optional(),
     /**
      * For an app's shared connection to a system inside the company's own
      * network: the one address its requests go to, through the
@@ -3258,6 +3271,9 @@ export interface ConnectApi
   finishConnection: (
     request: FinishConnection
   ) => Promise<Connected & { returnTo: string }>;
+  sealedChatSecret: (
+    binding: Pick<SealChatSecret, "userId" | "chatId" | "callId" | "target">
+  ) => Promise<SealedChatSecret | undefined>;
   sealChatSecret: (request: SealChatSecret) => Promise<SealedChatSecret>;
   /**
    * Connects an app that signs in with an API key, once the app accepted

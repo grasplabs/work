@@ -88,6 +88,10 @@ export const agentErrors = defineErrorFamily({
   "agent.file_busy":
     "The file's text couldn't be read just now. Attach it again in a moment.",
   "agent.secret_not_found": "This request has expired or was already answered.",
+  "agent.secret_key_invalid":
+    "Enter an API key of up to 4,096 printable ASCII characters without spaces.",
+  "agent.secret_login_invalid":
+    "Enter a value of up to 1,024 characters in each sign-in field.",
   "agent.secret_failed":
     "Grasp could not save these details. Check the fields and try again.",
   "agent.plan_not_found":

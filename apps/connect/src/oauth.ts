@@ -12,6 +12,7 @@ import {
   connectionErrors,
   connectionPersonSchema,
   connectWithKeySchema,
+  isChatApiKey,
   disconnectPersonalSchema,
   disconnectSchema,
   anyTenant,
@@ -1975,8 +1976,7 @@ const credentialsFor = async (env: Env, request: unknown) => {
     });
     // The scope the card showed is fixed by the signed-in flow. A
     // personal API key must never become a company connection.
-    const personal =
-      Object.keys(values).length === 1 && values.key !== undefined;
+    const personal = isChatApiKey(values);
     if (direct.scope !== (personal ? "personal" : "shared")) {
       throw connectionErrors.create("connection.secret_invalid");
     }

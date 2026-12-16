@@ -31,7 +31,7 @@ import type {
   MentionableConnector,
   MentionablePerson,
 } from "@grasp-os/shared/chat";
-import { wasTaken } from "@grasp-os/shared/connect";
+import { sealChatSecretSchema, wasTaken } from "@grasp-os/shared/connect";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { chatIdSchema } from "@grasp-os/shared/ids";
@@ -50,7 +50,6 @@ import { createFromBlueprint } from "./app-blueprints.ts";
 import { appDraftedAt } from "./app-drafted.ts";
 import { createApp, editableApp } from "./apps.ts";
 import { decideInChat } from "./chat-connections.ts";
-import { secretAnswerPrefix } from "./chat-entries.ts";
 import { deleteChatFile, putChatFile } from "./chat-file-store.ts";
 import { readChatFile, readChatPicture } from "./chat-files.ts";
 import {
@@ -1011,58 +1010,94 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   async submitSecret(
     chatId: string,
     callId: string,
+    target: string,
     values: Record<string, string>
   ): Promise<Record<string, string>> {
     return await withPerson(this.#check, async (person) => {
       const ref = await this.#ownChat(person.userId, chatId);
       const session = chatSession(this.#env, ref);
-      const { target, fields } = await session.takeSecretRequest(
+      const taken = await session.takeSecretRequest(
         person.userId,
-        callId
+        callId,
+        target,
+        "saved"
       );
-      let saved;
-      try {
-        saved = await this.#env.CONNECT.sealChatSecret({
+      let { pending } = taken;
+      if (taken.id !== undefined) {
+        const binding = {
           userId: person.userId,
-          staff: person.staff,
           chatId: ref.chatId,
           callId,
           target,
-          fields,
-          values,
-        });
-      } catch {
-        await session.releaseCall(person.userId, "requestSecret", callId);
-        throw agentErrors.create("agent.secret_failed");
+        };
+        let saved;
+        try {
+          saved = await this.#env.CONNECT.sealChatSecret({
+            ...binding,
+            staff: person.staff,
+            fields: taken.fields,
+            values,
+          });
+        } catch {
+          saved = await this.#env.CONNECT.sealedChatSecret(binding);
+          if (!saved) {
+            await session.releaseCall(person.userId, "requestSecret", callId);
+            if (!sealChatSecretSchema.shape.values.safeParse(values).success) {
+              throw agentErrors.create(
+                taken.fields.length === 1 && taken.fields[0]?.name === "key"
+                  ? "agent.secret_key_invalid"
+                  : "agent.secret_login_invalid"
+              );
+            }
+            throw agentErrors.create("agent.secret_failed");
+          }
+        }
+        pending = await session.stageSecret(
+          person.userId,
+          callId,
+          taken.id,
+          saved.secretRef,
+          saved.masks
+        );
       }
-      const { secretRef, masks } = saved;
-      await session.settleSecret(person.userId, callId, masks);
+      if (pending?.answer.status !== "saved") {
+        throw agentErrors.create("agent.secret_not_found");
+      }
       await this.#chatsOf(person.userId).send(
         ref.chatId,
         person.userId,
-        {
-          text: JSON.stringify({ status: "saved", secretRef, masks }),
-        },
-        secretAnswerPrefix + crypto.randomUUID()
+        { text: JSON.stringify(pending.answer) },
+        pending.key
       );
-      return masks;
+      await session.settleSecret(person.userId, callId, pending.key);
+      return pending.answer.masks;
     });
   }
 
-  async declineSecret(chatId: string, callId: string): Promise<void> {
+  async declineSecret(
+    chatId: string,
+    callId: string,
+    target: string
+  ): Promise<void> {
     await withPerson(this.#check, async (person) => {
       const ref = await this.#ownChat(person.userId, chatId);
       const session = chatSession(this.#env, ref);
-      await session.takeSecretRequest(person.userId, callId);
-      await session.settleSecret(person.userId, callId, null);
+      const { pending } = await session.takeSecretRequest(
+        person.userId,
+        callId,
+        target,
+        "declined"
+      );
+      if (pending?.answer.status !== "declined") {
+        throw agentErrors.create("agent.secret_not_found");
+      }
       await this.#chatsOf(person.userId).send(
         ref.chatId,
         person.userId,
-        {
-          text: JSON.stringify({ status: "declined" }),
-        },
-        secretAnswerPrefix + crypto.randomUUID()
+        { text: JSON.stringify(pending.answer) },
+        pending.key
       );
+      await session.settleSecret(person.userId, callId, pending.key);
     });
   }
 

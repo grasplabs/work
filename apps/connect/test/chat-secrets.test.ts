@@ -65,10 +65,57 @@ describe("chat credentials", () => {
     ).toStrictEqual([
       { status: "fulfilled", value: { key: canary, account: "person" } },
     ]);
+    await expect(
+      env.DB.prepare("SELECT sealed, status FROM chat_secrets WHERE id = ?")
+        .bind(saved.secretRef)
+        .first()
+    ).resolves.toStrictEqual({ sealed: "", status: "redeemed" });
     await expect(redeemChatSecret(current, saved)).rejects.toThrow(
       /credentials/u
     );
   });
+
+  it("authenticates the destination even if its database column changes", async () => {
+    const saved = await seal();
+    const target = "other";
+    await env.DB.prepare("UPDATE chat_secrets SET target = ? WHERE id = ?")
+      .bind(target, saved.secretRef)
+      .run();
+    await expect(redeemChatSecret(env, { ...saved, target })).rejects.toThrow(
+      /credentials/u
+    );
+  });
+
+  it.each([
+    { key: "clë" },
+    { key: "two words" },
+    { account: "a".repeat(1025), password: "p" },
+  ])(
+    "rejects malformed credentials before reserving a call",
+    async (values) => {
+      const callId = crypto.randomUUID();
+      await expect(
+        sealChatSecret(env, {
+          userId: someone().userId,
+          staff: false,
+          chatId: crypto.randomUUID(),
+          callId,
+          target: "example",
+          fields: Object.keys(values).map((name) => ({
+            name,
+            label: name,
+            secret: name !== "account",
+          })),
+          values,
+        })
+      ).rejects.toThrow(/credentials/u);
+      await expect(
+        env.DB.prepare("SELECT id FROM chat_secrets WHERE call_id = ?")
+          .bind(callId)
+          .first()
+      ).resolves.toBeNull();
+    }
+  );
 
   it("refuses expired credentials before cleanup and purges them", async () => {
     const saved = await seal();

@@ -3,7 +3,6 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import { isChatPictureType, seedTitleOf } from "@grasp-os/shared/chat";
 import type {
   ChatFile,
-  ChatSecretInput,
   ChatMessage,
   ChatPictureType,
   ChatPlan,
@@ -29,6 +28,7 @@ import { builtNoteText } from "./agent.ts";
 import type { QuestionBuilt } from "./agent.ts";
 import { doublingMs } from "./backoff.ts";
 import { chatRequests } from "./chat-connections.ts";
+import { secretAnswerPrefix } from "./chat-entries.ts";
 import { ChatFileRecords } from "./chat-file-records.ts";
 import type { FileCard } from "./chat-file-records.ts";
 import {
@@ -87,6 +87,23 @@ import { watcherHandlers } from "./socket-watchers.ts";
 
 /** How a page's key for an attached file is kept: the file it attached, and when. */
 const attachKeyPrefix = "attach:";
+const missingSecret = () => agentErrors.create("agent.secret_not_found");
+const secretMasks = z.record(z.string(), z.string());
+const continuation = z.strictObject({
+  key: z.string(),
+  id: z.int(),
+  answer: z.discriminatedUnion("status", [
+    z.strictObject({ status: z.literal("declined") }),
+    z.strictObject({
+      status: z.literal("saved"),
+      secretRef: z.uuid(),
+      masks: secretMasks,
+    }),
+  ]),
+});
+type Continuation = z.infer<typeof continuation>;
+const pendingSecret = (callId: string) => `secret-pending:${callId}`;
+const answeredSecret = (callId: string) => `secret-answer:${callId}`;
 const attachedSchema = z.strictObject({ fileId: z.string(), at: z.int() });
 
 /** How long a page's key for a file holds: a repeat comes within seconds. */
@@ -318,9 +335,8 @@ export class ChatSession extends ConversationObject {
   } = { held: null };
 
   readonly #replaced = new Map<number, number>();
-  // Accepted requests shown to a follower. When an outside read first
-  // changes the warning, replace those messages even on an open page.
-  readonly #secretCards = new Map<number, string>();
+  #cardsThrough: number | undefined;
+  #cards = new Map<number, boolean>();
   #warned = false;
 
   /** How many times a message read otherwise in this object's life (`#replaced`). */
@@ -573,36 +589,130 @@ export class ChatSession extends ConversationObject {
   // back when nothing was made of it. What the chat was started to make is
   // its person's list's (`ChatSummary.make`).
 
+  // The card stays pending until Workspace accepts its continuation.
+  // Retries use the same send key, even if the first acknowledgement was lost.
   async takeSecretRequest(
     personId: string,
-    callId: string
-  ): Promise<ChatSecretInput> {
-    const { args } = await this.#take(
-      personId,
-      "requestSecret",
-      callId,
-      "agent.secret_not_found"
-    );
-    return takenSchemas.requestSecret.parse(args);
-  }
-
-  async settleSecret(
-    personId: string,
     callId: string,
-    masks: Record<string, string> | null
-  ): Promise<void> {
+    target: string,
+    action: "saved" | "declined"
+  ) {
     await this.conversation.ownChat(personId);
     const call = await this.conversation.transcript.call(
       "requestSecret",
       callId
     );
-    if (!call) {
+    const parsed = takenSchemas.requestSecret.safeParse(call?.args);
+    const active = await this.conversation.activeTurn();
+    if (
+      !call ||
+      !parsed.success ||
+      this.conversation.transcript.secretMessageId(callId) !== call.id ||
+      parsed.data.target !== target ||
+      this.ctx.storage.kv.get(answeredSecret(callId)) !== undefined
+    ) {
+      throw missingSecret();
+    }
+    const { id } = call;
+    const pending = this.#pending(callId);
+    if (pending) {
+      if (pending.id !== id || pending.answer.status !== action) {
+        throw missingSecret();
+      }
+      return { pending };
+    }
+    if (this.conversation.live !== undefined || active !== undefined) {
+      throw agentErrors.create("agent.busy");
+    }
+    if (this.#taken.taken("requestSecret", callId)) {
+      if (action !== "saved") {
+        throw missingSecret();
+      }
+      const saved = await this.ownEnv.CONNECT.sealedChatSecret({
+        userId: personId,
+        chatId: this.conversation.ref().chatId,
+        callId,
+        target,
+      });
+      if (!saved) {
+        throw missingSecret();
+      }
+      return {
+        pending: this.#stage(callId, id, {
+          status: "saved",
+          secretRef: saved.secretRef,
+          masks: saved.masks,
+        }),
+      };
+    }
+    this.#taken.take("requestSecret", callId, call, "agent.secret_not_found");
+    if (action === "declined") {
+      return { pending: this.#stage(callId, id, { status: "declined" }) };
+    }
+    return { id, fields: parsed.data.fields };
+  }
+
+  #pending(callId: string): Continuation | undefined {
+    const value = this.ctx.storage.kv.get(pendingSecret(callId));
+    return value === undefined ? undefined : continuation.parse(value);
+  }
+
+  #stage(
+    callId: string,
+    id: number,
+    answer: Continuation["answer"]
+  ): Continuation {
+    if (
+      this.conversation.transcript.secretMessageId(callId) !== id ||
+      !this.#taken.taken("requestSecret", callId) ||
+      this.ctx.storage.kv.get(answeredSecret(callId)) !== undefined
+    ) {
       throw agentErrors.create("agent.secret_not_found");
     }
-    this.ctx.storage.kv.put(`secret-answer:${callId}`, JSON.stringify(masks));
+    const prior = this.#pending(callId);
+    if (prior) {
+      return prior;
+    }
+    const pending = {
+      key: secretAnswerPrefix + crypto.randomUUID(),
+      id,
+      answer,
+    };
+    this.ctx.storage.kv.put(pendingSecret(callId), pending);
+    return pending;
+  }
+
+  async stageSecret(
+    personId: string,
+    callId: string,
+    id: number,
+    secretRef: string,
+    masks: Record<string, string>
+  ) {
+    await this.conversation.ownChat(personId);
+    return this.#stage(callId, id, { status: "saved", secretRef, masks });
+  }
+
+  async settleSecret(
+    personId: string,
+    callId: string,
+    key: string
+  ): Promise<void> {
+    await this.conversation.ownChat(personId);
+    const pending = this.#pending(callId);
+    if (pending?.key !== key) {
+      throw agentErrors.create("agent.secret_not_found");
+    }
+    const { answer, id } = pending;
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.kv.put(
+        answeredSecret(callId),
+        JSON.stringify(answer.status === "saved" ? answer.masks : null)
+      );
+      this.ctx.storage.kv.delete(pendingSecret(callId));
+    });
     this.#replacedSeq += 1;
-    this.#secretCards.delete(call.id);
-    this.#replaced.set(call.id, this.#replacedSeq);
+    this.#replaced.set(id, this.#replacedSeq);
     this.#watchChanged();
   }
 
@@ -951,50 +1061,47 @@ export class ChatSession extends ConversationObject {
    * goes out with no await after this, so none is rendered as an older
    * erasure count stood.
    */
-  #render(shown: readonly Shown[], results = shown): ChatMessage[] {
-    const accepted = new Set(
-      results.flatMap(({ shown: { message } }) =>
-        message.role === "toolResult" &&
-        message.toolName === "requestSecret" &&
-        !message.isError
-          ? [message.toolCallId]
-          : []
-      )
-    );
-    for (const { id } of shown) {
-      const pending = this.#secretCards.get(id);
-      if (pending !== undefined) {
-        accepted.add(pending);
-      }
-    }
-    const messages = this.#withCarried(
+  #render(shown: readonly Shown[]): ChatMessage[] {
+    return this.#withCarried(
       this.conversation.transcript.render(
         shown,
         this.conversation.shownWithheld(),
         {
-          accepted,
+          accepted: (callId) =>
+            this.conversation.transcript.secretMessageId(callId),
           readOutside: this.conversation.runs.readOutside(),
           answer: (id) => {
-            const stored = this.ctx.storage.kv.get(`secret-answer:${id}`);
+            const stored = this.ctx.storage.kv.get(answeredSecret(id));
             return typeof stored === "string"
-              ? z
-                  .record(z.string(), z.string())
-                  .nullable()
-                  .parse(JSON.parse(stored))
+              ? secretMasks.nullable().parse(JSON.parse(stored))
               : undefined;
           },
         }
       )
     );
-    for (const message of messages) {
+  }
+
+  // A returning socket may hold any previous rendering of a card.
+  // Re-read the durable index on wake, a new entry or the first outside read.
+  #syncCards(): void {
+    const through = this.conversation.shownUpTo();
+    const outside = this.conversation.runs.readOutside();
+    if (this.#cardsThrough === through && this.#warned === outside) {
+      return;
+    }
+    this.#cardsThrough = through;
+    const cards = this.conversation.transcript.secretCards();
+    for (const [id, accepted] of cards) {
       if (
-        message.role === "assistant" &&
-        message.secretRequest?.state === "pending"
+        this.#cards.get(id) !== accepted ||
+        (accepted && this.#warned !== outside)
       ) {
-        this.#secretCards.set(message.id, message.secretRequest.callId);
+        this.#replacedSeq += 1;
+        this.#replaced.set(id, this.#replacedSeq);
       }
     }
-    return messages;
+    this.#cards = cards;
+    this.#warned = outside;
   }
 
   /** `messages`, oldest first, each question with the files it carried. */
@@ -1301,7 +1408,7 @@ export class ChatSession extends ConversationObject {
         // What waits as last read, read afresh for it: sent once read.
         this.#watchState(this.#waitsNow(true), true),
         this.#render(shown.shown),
-        this.#render(first.replaced ?? [], shown.shown),
+        this.#render(first.replaced ?? []),
         shown.more
       )
     );
@@ -1322,6 +1429,7 @@ export class ChatSession extends ConversationObject {
     let value: T;
     do {
       upTo = this.conversation.shownUpTo();
+      this.#syncCards();
       // oxlint-disable-next-line no-await-in-loop -- again only when the chat showed more
       value = await read();
     } while (this.conversation.shownUpTo() !== upTo);
@@ -1359,24 +1467,6 @@ export class ChatSession extends ConversationObject {
     const frame = await transcript.frameAfter(after);
     if (frame.more) {
       return { window: await window(), replacedThrough };
-    }
-    // A tool result may arrive in the next frame after the assistant call.
-    const requests = frame.shown.flatMap(({ shown: { message } }) =>
-      message.role === "toolResult" &&
-      message.toolName === "requestSecret" &&
-      !message.isError
-        ? [message.toolCallId]
-        : []
-    );
-    const calls = await Promise.all(
-      requests.map(
-        async (callId) => await transcript.call("requestSecret", callId)
-      )
-    );
-    for (const call of calls) {
-      if (call && call.id <= after) {
-        ids.add(call.id);
-      }
     }
     const replaced = await transcript.only([...ids]);
     // As they read in full: a result withheld now may read again before
@@ -1569,17 +1659,6 @@ export class ChatSession extends ConversationObject {
    */
   #watchChanged(): void {
     this.#changes += 1;
-    if (
-      !this.#warned &&
-      this.#secretCards.size > 0 &&
-      this.conversation.runs.readOutside()
-    ) {
-      this.#warned = true;
-      for (const id of this.#secretCards.keys()) {
-        this.#replacedSeq += 1;
-        this.#replaced.set(id, this.#replacedSeq);
-      }
-    }
     if (chatFollowers(this.ctx).length === 0) {
       return;
     }
@@ -1685,7 +1764,7 @@ export class ChatSession extends ConversationObject {
       const update = follow.next(
         state,
         this.#render(shown.shown),
-        this.#render(read.replaced ?? [], shown.shown),
+        this.#render(read.replaced ?? []),
         shown.more
       );
       if (shown.more) {

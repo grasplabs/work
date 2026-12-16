@@ -4260,11 +4260,14 @@ export class ChatHarness {
     if (continues) {
       from = await this.#askedLast();
     }
+    const words = isSecretAnswer(request.question.key)
+      ? []
+      : [request.question.text];
     if (from === undefined) {
-      return [request.question.text];
+      return words;
     }
     // A continue's question is read from its entry, as the queued ones are.
-    const said = continues ? [] : [request.question.text];
+    const said = continues ? [] : words;
     let queuedLast: EntryId | undefined;
     let cursor: Cursor | undefined;
     do {
@@ -4277,14 +4280,15 @@ export class ChatHarness {
       );
       for (const { id, kind, data, model } of page.items) {
         const [message] = model ?? [];
-        const queued = questionDataOf(data).queued === true;
+        const { key, queued } = questionDataOf(data);
         if (
           kind === questionKind &&
+          !isSecretAnswer(key) &&
           message?.role === "user" &&
-          (queued || (continues && id === from))
+          (queued === true || (continues && id === from))
         ) {
           said.push(questionText(message));
-          if (queued) {
+          if (queued === true) {
             queuedLast = id;
           }
         }
@@ -4492,7 +4496,9 @@ export class ChatHarness {
     const queuedNow = JSON.stringify(this.#inbox.map(({ id }) => id));
     if (queuedNow !== this.#told.queued) {
       this.#host.show({
-        queued: this.#inbox.map((question) => queuedOf(question, this.#host)),
+        queued: this.#inbox
+          .filter(({ data }) => !isSecretAnswer(questionDataOf(data).key))
+          .map((question) => queuedOf(question, this.#host)),
       });
       this.#told.queued = queuedNow;
     }
