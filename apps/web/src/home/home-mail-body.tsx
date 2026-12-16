@@ -438,9 +438,7 @@ export const HomeMailBody = ({
           itemId: item.id,
           revision,
           body: text,
-          ...(reply.includeSignature === undefined
-            ? {}
-            : { includeSignature: reply.includeSignature }),
+          includeSignature: reply.includeSignature ?? false,
           declines,
           anyway,
         }),

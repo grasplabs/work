@@ -8632,7 +8632,7 @@ msgstr "Reçus de paiement par e-mail"
 
 #: src/home/home-preferences-dialog.tsx
 msgid "Email signature"
-msgstr "Signature de courriel"
+msgstr "Signature e-mail"
 
 #: src/brain/interview-links.tsx
 msgid "Email the link to {name}"
@@ -27718,7 +27718,7 @@ msgstr "Vous pouvez tout modifier ou supprimer jusqu’à 7 jours après l’ent
 
 #: src/home/home-preferences-dialog.tsx
 msgid "You can change whether to include your signature for each reply."
-msgstr "Vous pouvez choisir d’inclure votre signature dans chaque réponse."
+msgstr "Pour chaque réponse, vous pouvez choisir d’inclure ou non votre signature."
 
 #: src/error-words.ts
 msgid "You can choose places only on a connection shared with the company."

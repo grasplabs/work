@@ -179,6 +179,7 @@ export const HomeReplyEditor = ({
           onKeyDown={(event) => {
             if (
               event.key !== "Tab" ||
+              event.nativeEvent.isComposing ||
               event.altKey ||
               event.ctrlKey ||
               event.metaKey

@@ -291,6 +291,7 @@ describe("Home's mail", () => {
         itemId: urgent.id,
         revision: "one",
         body: "Confirmed for Friday.",
+        includeSignature: false,
         declines: false,
         anyway: false,
       },
@@ -746,21 +747,27 @@ describe("Home's mail", () => {
       clicked: { focused: true, selected: "[audit fee]" },
       remaining: ["[setup fee]", "[start date]"],
     });
-    const tab = (shiftKey: boolean) =>
+    const tab = (options: KeyboardEventInit = {}) =>
       box.dispatchEvent(
         new KeyboardEvent("keydown", {
           key: "Tab",
-          shiftKey,
+          ...options,
           bubbles: true,
           cancelable: true,
         })
       );
-    const move = (back: boolean) => ({
-      leaves: tab(back),
+    const move = (options?: KeyboardEventInit) => ({
+      leaves: tab(options),
       selected: selected(),
     });
-    expect([move(false), move(false), move(true)]).toStrictEqual([
+    expect([
+      move(),
+      move({ isComposing: true }),
+      move(),
+      move({ shiftKey: true }),
+    ]).toStrictEqual([
       { leaves: false, selected: "[setup fee]" },
+      { leaves: true, selected: "[setup fee]" },
       { leaves: false, selected: "[start date]" },
       { leaves: false, selected: "[setup fee]" },
     ]);
@@ -780,7 +787,7 @@ describe("Home's mail", () => {
     await replace("Monday");
     expect({
       remaining: marks(),
-      leaves: tab(false),
+      leaves: tab(),
       held: isOff(buttonIn(shown(), "Send")),
     }).toStrictEqual({ remaining: [], leaves: true, held: false });
     await press(buttonIn(shown(), "Signature removed"));
