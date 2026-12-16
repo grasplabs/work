@@ -27,6 +27,7 @@ import type { HomeCard } from "./home-brief-cache.ts";
 import {
   colleaguesAmong,
   companyDayOf,
+  cutText,
   daysAround,
   parseMailText,
 } from "./home-brief.ts";
@@ -718,17 +719,25 @@ const draftOf = (
   }
   const question = bodies.find(asksForInstructions);
   if (question !== undefined) {
+    const line = cutText(
+      question.replaceAll(/\s+/gu, " ").trim(),
+      homeSkillLimits.summary
+    );
+    const clarifyPrompt =
+      homeDraftOutputSchema.shape.clarifyPrompt.safeParse(line).data ??
+      parsed.data.clarifyPrompt;
+    if (clarifyPrompt === null) {
+      return null;
+    }
     return {
       ...parsed.data,
       confidence: "low",
       primaryDraft: null,
       declineDraft: null,
       options: [],
+      recommendation: null,
       missingDetail: null,
-      clarifyPrompt: question
-        .replaceAll(/\s+/gu, " ")
-        .trim()
-        .slice(0, homeSkillLimits.summary),
+      clarifyPrompt,
       proposedSlots: [],
       followUpActions: [],
     };

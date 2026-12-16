@@ -65,6 +65,7 @@ export interface Mail {
   replyTo?: string;
   /** Its References header, as the sender's mail program wrote it. */
   references?: string;
+  autoSubmitted?: string;
   subject: string;
   body: string;
   /** How long ago it came, in minutes. */
@@ -128,7 +129,7 @@ export const syncedMail = async (
   {
     id,
     at,
-    mail: { thread, from, to = mailbox, subject: about, body },
+    mail: { thread, from, to = mailbox, subject: about, body, autoSubmitted },
   }: { id: string; at: number; mail: Mail }
 ): Promise<void> => {
   const facts = mailAbout(
@@ -143,7 +144,9 @@ export const syncedMail = async (
       from: /<(?<address>[^>]+)>/u.exec(from)?.groups?.address ?? from,
       to: [to],
     },
-    []
+    autoSubmitted === undefined
+      ? []
+      : [{ name: "Auto-Submitted", value: autoSubmitted }]
   );
   if (facts === undefined) {
     throw new Error("A mail with a time has facts");
@@ -211,6 +214,7 @@ export const ownGmail = async (person: Person, clock?: Date) => {
         cc,
         replyTo,
         references,
+        autoSubmitted,
         subject: about,
         body,
         ago,
@@ -229,6 +233,9 @@ export const ownGmail = async (person: Person, clock?: Date) => {
           mimeType: "text/plain",
           headers: [
             ["From", from],
+            ...(autoSubmitted === undefined
+              ? []
+              : [["Auto-Submitted", autoSubmitted]]),
             ["To", to],
             ...(cc === undefined ? [] : [["Cc", cc]]),
             ...(replyTo === undefined ? [] : [["Reply-To", replyTo]]),
@@ -245,7 +252,15 @@ export const ownGmail = async (person: Person, clock?: Date) => {
       await syncedMail(person, connectionId, mailbox, {
         id,
         at,
-        mail: { thread, from, to, subject: about, body, ago },
+        mail: {
+          thread,
+          from,
+          to,
+          subject: about,
+          body,
+          ago,
+          ...(autoSubmitted === undefined ? {} : { autoSubmitted }),
+        },
       });
     },
     /** Their calendar holds these from now on. */

@@ -473,9 +473,14 @@ export const homePreparedSchema = z.strictObject({
 });
 export type HomePrepared = z.output<typeof homePreparedSchema>;
 
-/** A clarification alone never offers a reply, even after editing. */
+/** Only a reply or a decision offers mail to send. */
+export const hasDraft = (prepared: HomePrepared): boolean =>
+  prepared.reply !== null || prepared.options.length > 0;
+
+/** A clarification calls for an answer in chat. An action can stand on its own. */
 export const needsAnswer = (prepared: HomePrepared): boolean =>
-  prepared.reply === null && prepared.options.length === 0;
+  (prepared.confidence === "low" || prepared.confidence === "conflict") &&
+  !hasDraft(prepared);
 
 /** The ID of a brief item (waiting.ts `briefItemIdPattern`). */
 const briefItemId = z.string().regex(/^brief:[0-9a-f]{64}$/u);

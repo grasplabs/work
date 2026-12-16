@@ -20,14 +20,51 @@ describe("a mail's own words", () => {
   it.each([
     "Tell me which, and I’ll draft it.",
     "Would you like me to reply?",
+    "I'll draft it for you.",
     "Let me know how you want to respond.",
+    "Let me know which option you prefer and I'll write the reply.",
     "Wil je dat ik het bevestig?",
+    "Zal ik het versturen?",
+    "Zal ik iets opstellen?",
+    "Zal ik antwoorden?",
+    "Zal ik reageren?",
+    "Zal ik het sturen?",
+    "Zal ik een antwoord schrijven?",
+    "Möchtest du zusagen oder absagen?",
+    "Sagen Sie mir, wie Sie antworten möchten.",
     "Soll ich eine Antwort verfassen?",
     "¿Quieres que redacte la respuesta?",
     "Souhaitez-vous que je réponde ?",
   ])("recognises a request for drafting instructions: %s", (text) => {
     expect(asksForInstructions(text)).toBeTruthy();
   });
+
+  it.each([
+    "Would you like me to send the revised quote?",
+    "I'll draft it this week and share it on Friday.",
+    "Two invoices are open. Could you tell me which?",
+    "Let me know which address to use and I'll send it tomorrow.",
+    "Do you want to accept the offer or decline?",
+    "Laat me weten welke dag je uitkomt.",
+    "Zal ik de afspraak voor dinsdag bevestigen?",
+    "Soll ich Ihnen die Unterlagen schicken?",
+    "Dime cuál te viene mejor.",
+    "Dites-moi lequel vous convient.",
+  ])("keeps recipient-facing mail: %s", (text) => {
+    expect(asksForInstructions(text)).toBeFalsy();
+  });
+
+  it.each(["accounts", "billing", "security", "status", "invoices", "verify"])(
+    "keeps a first request from a staffed %s mailbox",
+    (local) => {
+      expect(
+        nobody("Could you approve this purchase order?", {
+          from: `${local}@client.test`,
+          subject: "Purchase order",
+        })
+      ).toBeFalsy();
+    }
+  );
 
   it("keeps a recipient's question and a customer's request beside an unsubscribe link", () => {
     const question = "Could you send the revised contract?";
@@ -51,13 +88,43 @@ describe("a mail's own words", () => {
       )
     ).toBeTruthy();
     expect(
+      nobody("Your sender has been paused.\nNeed help?\nUnsubscribe")
+    ).toBeTruthy();
+    expect(
+      needsNobody({
+        from: "team@example.test",
+        name: null,
+        subject: "Your mailbox is paused",
+        words: "Please reconnect your sender.",
+        viaService: true,
+      })
+    ).toBeTruthy();
+  });
+
+  it("keeps a personal support reply sent through a delivery service", () => {
+    expect(
+      needsNobody({
+        from: "support@client.test",
+        name: "Anne",
+        subject: "Need help?",
+        words: "Could you send me your support case number?",
+        viaService: true,
+      })
+    ).toBeFalsy();
+  });
+
+  it("recognises verification codes, resets and security alerts", () => {
+    expect(
       nobody("Your code is 405621", { subject: "Your verification code" })
     ).toBeTruthy();
     expect(
       nobody("Reset now", { subject: "Reset your password" })
     ).toBeTruthy();
     expect(
-      nobody("Was this you?", { from: "account-security@example.test" })
+      nobody("Was this you?", {
+        from: "account-security@example.test",
+        subject: "Security alert",
+      })
     ).toBeTruthy();
   });
 

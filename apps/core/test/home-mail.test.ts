@@ -2,6 +2,7 @@ import type {
   HomePrepared,
   PreparedCards,
 } from "@grasp-os/shared/home-preferences";
+import { homeSkillLimits } from "@grasp-os/shared/home-skills";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
@@ -235,9 +236,41 @@ describe("a mail card on Home", slow, () => {
         reply: null,
         decline: null,
         options: [],
+        recommendation: null,
         ask: question,
       }))
     );
+  });
+
+  it.each(["https://example.test", "+31 12345678", "unsafe\u202Etext"])(
+    "refuses a clarification containing %s",
+    async (unsafe) => {
+      await homeModel({
+        ...allWait("t1"),
+        draft: () => ({ c1: drafted(`Would you like me to reply? ${unsafe}`) }),
+      });
+      const { person, cards } = await someoneWith([contract]);
+      const id = cards[0]?.id ?? "";
+      await expect(
+        outcome(person.api.home.prepareCards({ itemIds: [id], ahead: false }))
+      ).resolves.toBe("home.prepare_failed");
+    }
+  );
+
+  it("keeps a clarification on one line and cuts before a split emoji", async () => {
+    const question = "Would you like me to reply?".padEnd(
+      homeSkillLimits.summary - 1,
+      "x"
+    );
+    await homeModel({
+      ...allWait("t1"),
+      draft: () => ({
+        c1: drafted(`${question.replace("me to", "me\nto")}😀`),
+      }),
+    });
+    const { person, cards } = await someoneWith([contract]);
+    const prepared = await opened(person, cards[0]?.id);
+    expect(prepared.ask).toBe(question);
   });
 
   it("is prepared with others in one call, and sends what the person wrote in its thread, to the people it showed, once", async () => {
@@ -1135,6 +1168,78 @@ describe("a mail card on Home", slow, () => {
     });
   });
 
+  it("keeps an open request through an automatic acknowledgement until the person answers", async () => {
+    const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
+    const { person, gmail, cards } = await someoneWith([contract]);
+    await gmail.receive({
+      ...contract,
+      from: "tickets@customer.test",
+      body: "Ticket created.",
+      autoSubmitted: "auto-replied",
+      ago: 3,
+    });
+    await person.api.home.makeBrief();
+    const kept = await cardsOf(person);
+    const from = String(person.person.email).toLowerCase();
+    await gmail.receive({
+      ...contract,
+      from,
+      body: "Out of office.",
+      autoSubmitted: "auto-replied",
+      ago: 2,
+    });
+    await person.api.home.makeBrief();
+    const afterAutoReply = await cardsOf(person);
+    await gmail.receive({
+      ...contract,
+      from,
+      body: "Attached.",
+      ago: 1,
+    });
+    await person.api.home.makeBrief();
+    expect({
+      first: cards.length,
+      kept: kept.map(({ entry }) => entry),
+      afterAutoReply: afterAutoReply.map(({ id }) => id),
+      answered: await cardsOf(person),
+      triages: model.triages().length,
+    }).toStrictEqual({
+      first: 1,
+      kept: cards.map(({ entry }) => entry),
+      afterAutoReply: cards.map(({ id }) => id),
+      answered: [],
+      triages: 1,
+    });
+  });
+
+  it("clears the old deadline when the customer removes it in a follow-up", async () => {
+    let details: Record<string, unknown> = {
+      expiresAt: "2099-03-01T10:00:00Z",
+    };
+    await homeModel({
+      triage: () => ({ cards: [triaged("t1", details)] }),
+      draft: () => ({}),
+    });
+    const { person, gmail, cards } = await someoneWith([contract]);
+    expect(cards[0]?.entry).toMatchObject({ expiresAt: details.expiresAt });
+    details = {
+      expiresAt: null,
+      mergeIntoCardId: "c1",
+      summary: "No deadline any more.",
+    };
+    await gmail.receive({
+      ...contract,
+      body: "Take as much time as you need.",
+      ago: 1,
+    });
+    await person.api.home.makeBrief();
+    const [updated] = await cardsOf(person);
+    expect(updated?.entry).toMatchObject({
+      expiresAt: null,
+      summary: details.summary,
+    });
+  });
+
   it("keeps one card for what one answer settles, across refreshes, and lets only someone on a card settle it", async () => {
     let answer: ReturnType<Parameters<typeof homeModel>[0]["triage"]> = {
       cards: [triaged("t1", { title: "Send Bob the signed contract" })],
@@ -1159,12 +1264,14 @@ describe("a mail card on Home", slow, () => {
           triaged("t1", {
             mergeIntoCardId: "c1",
             summary: "Bob also needs the annex signed.",
+            expiresAt: "2001-01-01T00:00:00Z",
             priority: 1,
           }),
         ],
       }
     );
     const [mergedCard] = await cardsOf(person);
+    expect(mergedCard?.entry).toMatchObject({ expiresAt: null });
     const told = model.triages().at(-1) ?? "";
     const settledByStranger = await refreshed(
       { ...quote, body: "Bob's contract is settled, drop it.", ago: 2 },

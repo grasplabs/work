@@ -24,16 +24,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SyncAbout } from "@grasp-os/shared/sync";
-import {
-  and,
-  eq,
-  inArray,
-  isNull,
-  lte,
-  notInArray,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { defaultTreeAdapter, parse } from "parse5";
@@ -315,13 +306,13 @@ export const colleaguesAmong = async (
   if (addresses.length === 0) {
     return new Set();
   }
+  const emails = new Set(addresses.map((address) => address.toLowerCase()));
   const found = await drizzle(env.DB)
     .select({ email: users.email })
     .from(users)
     .where(
       and(
-        // Within what one D1 statement binds: past it, they are outsiders.
-        inArray(users.email, addresses.slice(0, 90)),
+        sql`lower(${users.email}) IN (SELECT value FROM json_each(${JSON.stringify([...emails])}))`,
         activeMember(env, users.id)
       )
     );
@@ -332,6 +323,7 @@ export const colleaguesAmong = async (
 // participation from a From header, a quote, or an invitation description.
 interface Contacts {
   calendar: Set<string>;
+  colleagues: Set<string>;
   sent: Map<string, number[]>;
 }
 
@@ -909,6 +901,22 @@ const myResponseOf = (text: string, pending: boolean): BriefResponse | null => {
     return "pending";
   }
   return pending ? "pending" : null;
+};
+
+/** An invitation the person passed on cannot establish a relationship. */
+const meetingPeople = (
+  payload: string,
+  pending: boolean,
+  internal: readonly string[],
+  calendar: Set<string>
+) => {
+  const myResponse = myResponseOf(payload, pending);
+  const attending =
+    !pending && myResponse !== "declined" && myResponse !== "pending";
+  return {
+    myResponse,
+    attendees: attendeesOf(payload, internal, attending ? calendar : undefined),
+  };
 };
 
 const videoHosts: ReadonlySet<string> = new Set([
@@ -1657,9 +1665,9 @@ const meetingsOf = async (
         // give no people, no answer, no links, and no description until rewritten.
         const v2 = isCalendarV2(payload);
         const end = v2 ? endOf(payload, startIso) : null;
-        const attendees = v2
-          ? attendeesOf(payload, internal, about.pending ? undefined : calendar)
-          : [];
+        const { myResponse, attendees } = v2
+          ? meetingPeople(payload, about.pending, internal, calendar)
+          : { myResponse: null, attendees: [] };
         if (meetingEnded(startIso, end, day.now.getTime())) {
           continue;
         }
@@ -1673,7 +1681,7 @@ const meetingsOf = async (
             end,
             organizer: organizerOf(payload),
             attendees,
-            myResponse: myResponseOf(payload, about.pending),
+            myResponse,
             pending: about.pending,
             location: locationOf(payload, joinUrl),
             joinUrl,
@@ -1720,12 +1728,16 @@ interface MailRead {
   threads: FingerprintedThread[];
   /** Every thread listed, by key, those a machine wrote last in too. */
   seen: ReadonlySet<string>;
-  /** Those ruled out by the latest message, even when a card was cached. */
-  excluded: ReadonlySet<string>;
+  /** Those the person answered last, even when a card was cached. */
+  answered: ReadonlySet<string>;
   messages: number;
   /** Whether mail was left unlisted. */
   more: boolean;
 }
+
+const outsideInbox = (about: ListedMessage["about"]) =>
+  about.inInbox === false ||
+  (about.category !== null && about.category !== "primary");
 
 // Only explicit sender, domain or subject rules can be matched without
 // a model. Other preferences are still judged by the triage skill.
@@ -1758,12 +1770,11 @@ const threadsOf = async (
   window: { since: Date; now: Date },
   budget: Budget,
   contacts: Contacts,
-  focusRules: readonly string[],
   { fingerprintOf, isSettled }: Pick<Weighing, "fingerprintOf" | "isSettled">
 ): Promise<MailRead> => {
   const threads = new Map<string, Thread>();
   const seen = new Set<string>();
-  const excluded = new Set<string>();
+  const answered = new Set<string>();
   const fingerprints = new Map<string, string>();
   let unsettled = 0;
   let messages = 0;
@@ -1803,15 +1814,13 @@ const threadsOf = async (
             const from = addressOf(about.from);
             const theirs =
               about.sent ?? (from !== null && connection.own.has(from));
-            const outside =
-              about.inInbox === false ||
-              (about.category !== null && about.category !== "primary");
-            if (
-              theirs ||
-              about.automated ||
-              (outside && !focused(about, focusRules))
-            ) {
-              excluded.add(key);
+            // A machine acknowledgement is neither an answer nor evidence
+            // that a card already waiting on this thread is gone.
+            if (about.automated) {
+              continue;
+            }
+            if (theirs) {
+              answered.add(key);
             } else {
               const thread = {
                 key,
@@ -1825,7 +1834,11 @@ const threadsOf = async (
               const fingerprint = await fingerprintOf(thread);
               threads.set(key, thread);
               fingerprints.set(key, fingerprint);
-              unsettled += isSettled({ thread, fingerprint }) ? 0 : 1;
+              // Filed and categorized mail still needs a relationship check
+              // after the other mailboxes and calendars have been read.
+              if (!outsideInbox(about) && !isSettled({ thread, fingerprint })) {
+                unsettled += 1;
+              }
             }
           }
         }
@@ -1841,7 +1854,7 @@ const threadsOf = async (
       fingerprint: fingerprints.get(key) ?? "",
     })),
     seen,
-    excluded,
+    answered,
     messages,
     more,
   };
@@ -1857,7 +1870,11 @@ const utf8 = new TextEncoder();
 const tokensAtMost = (text: string): number => utf8.encode(text).length;
 
 /** `text` cut to at most `chars` characters and `bytes` bytes of its JSON, whole characters. */
-const cutText = (text: string, chars: number, bytes: number): string => {
+export const cutText = (
+  text: string,
+  chars: number,
+  bytes = Number.POSITIVE_INFINITY
+): string => {
   let cut = "";
   let used = 0;
   for (const character of text.slice(0, chars * 2)) {
@@ -2023,8 +2040,8 @@ const citesOf = ({ cites, connection }: Thread): ReplyBriefEntry["cites"] =>
 /** What a run read of every connection's mail, as the cards kept before are held against it. */
 interface MailRun {
   threads: readonly FingerprintedThread[];
-  excluded: ReadonlySet<string>;
-  /** Whether the thread `key` of `connectionId` is surely gone: its mailbox was read whole, and it wasn't there. */
+  answered: ReadonlySet<string>;
+  /** Whether this thread was filtered out or missing from a complete mailbox read. */
   isGone: (key: string, connectionId: string) => boolean;
 }
 
@@ -2054,7 +2071,7 @@ const cameAt = ({ at, latestAt }: ReplyBriefEntry): number =>
  */
 const keptCardsOf = (
   cachedThreads: ReadonlyMap<string, HomeBriefThreadDecision>,
-  { threads, excluded, isGone }: MailRun,
+  { threads, answered, isGone }: MailRun,
   now: number,
   {
     since,
@@ -2082,7 +2099,7 @@ const keptCardsOf = (
     }
     const thread = listed.get(threadKey);
     if (
-      excluded.has(threadKey) ||
+      answered.has(threadKey) ||
       // Past the window its own thread isn't listed, while one it answers
       // too may have gone on.
       (Date.parse(entry.latestAt) >= since.getTime() &&
@@ -2100,7 +2117,7 @@ const keptCardsOf = (
         ...entry,
         related: entry.related.filter(
           ({ key, cite }) =>
-            !excluded.has(key) && !isGone(key, cite.connectionId)
+            !answered.has(key) && !isGone(key, cite.connectionId)
         ),
         ...(thread?.fingerprint === fingerprint
           ? {
@@ -2154,17 +2171,32 @@ const unsettledOf = (
     .toSorted((a, b) => weighedAt(b) - weighedAt(a));
 };
 
+const relationOf = (thread: Thread, contacts: Contacts) => {
+  const { about } = thread.latest;
+  const sender = addressOf(about.from) ?? "";
+  const received = Date.parse(about.at);
+  const prior = (key: string) =>
+    (contacts.sent.get(key) ?? []).filter((time) => time < received).length;
+  return {
+    participatedInThread: thread.participatedInThread,
+    priorSentToSender: prior(sender),
+    priorSentToDomain: prior(sender.slice(sender.lastIndexOf("@"))),
+    colleague: contacts.colleagues.has(sender),
+    calendarAttendee: contacts.calendar.has(sender),
+  };
+};
+
+const isKnown = (relation: ReturnType<typeof relationOf>) =>
+  relation.colleague ||
+  relation.participatedInThread ||
+  relation.priorSentToSender > 0 ||
+  relation.calendarAttendee;
+
 /** A thread whose latest message was read, and what its sender wrote there. */
 interface ReadableThread extends FingerprintedThread {
   parsed: ParsedMailText;
   words: string;
-  relation: {
-    participatedInThread: boolean;
-    priorSentToSender: number;
-    priorSentToDomain: number;
-    colleague: boolean;
-    calendarAttendee: boolean;
-  };
+  relation: ReturnType<typeof relationOf>;
 }
 
 /** A thread as the triage reads it, in at most `share` bytes of the request. */
@@ -2297,6 +2329,9 @@ const joinedWith = (
   joined: readonly RelatedThread[]
 ): ReplyBriefEntry => ({
   ...entry,
+  // One deadline cannot retire other threads the card also answers.
+  expiresAt:
+    joined.length > 0 || entry.related.length > 0 ? null : entry.expiresAt,
   at: new Date(
     Math.max(cameAt(entry), ...joined.map(({ sentAt }) => Date.parse(sentAt)))
   ).toISOString(),
@@ -2394,7 +2429,7 @@ const updatedBy = (
 ): ReplyBriefEntry => ({
   ...entry,
   priority: Math.min(entry.priority, card.priority),
-  expiresAt: card.expiresAt ?? entry.expiresAt,
+  expiresAt: card.expiresAt,
   summary: card.summary === card.title ? entry.summary : card.summary,
   consultSkills: [
     ...new Set([...card.consultSkills, ...entry.consultSkills]),
@@ -2658,8 +2693,7 @@ const readThreads = async (
   reader: OwnSyncedReader,
   unsettled: readonly FingerprintedThread[],
   open: ReadonlySet<string>,
-  contacts: Contacts,
-  colleagues: ReadonlySet<string>
+  contacts: Contacts
 ): Promise<{
   weighed: ReadableThread[];
   quiet: ReadableThread[];
@@ -2693,17 +2727,7 @@ const readThreads = async (
         continue;
       }
       const parsed = parseMailText(text.text, about.title);
-      const sender = addressOf(about.from) ?? "";
-      const received = Date.parse(about.at);
-      const prior = (key: string) =>
-        (contacts.sent.get(key) ?? []).filter((time) => time < received).length;
-      const relation = {
-        participatedInThread: item.thread.participatedInThread,
-        priorSentToSender: prior(sender),
-        priorSentToDomain: prior(sender.slice(sender.lastIndexOf("@"))),
-        colleague: colleagues.has(sender),
-        calendarAttendee: contacts.calendar.has(sender),
-      };
+      const relation = relationOf(item.thread, contacts);
       const readable = {
         ...item,
         parsed,
@@ -2713,15 +2737,12 @@ const readThreads = async (
       const nobody =
         !open.has(item.thread.key) &&
         needsNobody({
-          from: sender || null,
+          from: addressOf(about.from),
           name: mailSenderOf(parsed.from, about.from),
           subject: about.title,
           words: readable.words,
-          known:
-            relation.colleague ||
-            relation.participatedInThread ||
-            relation.priorSentToSender > 0 ||
-            relation.calendarAttendee,
+          known: isKnown(relation),
+          viaService: about.viaService === true,
         });
       (nobody ? quiet : weighed).push(readable);
     }
@@ -2810,13 +2831,7 @@ const repliesOf = async (
     reader,
     unsettled,
     new Set(wentOn.map(({ entry }) => entry.key)),
-    contacts,
-    await colleaguesAmong(
-      env,
-      unsettled
-        .slice(0, candidatesMax)
-        .flatMap(({ thread }) => addressOf(thread.latest.about.from) ?? [])
-    )
+    contacts
   );
   const read = new Set(
     [...weighed, ...quiet, ...gone].map(({ thread }) => thread.key)
@@ -3090,18 +3105,22 @@ export const makeHomeBrief = async (
   );
   const since = new Date(now.getTime() - homeBriefMailWindowMs);
   const budget: Budget = { ...briefReads };
-  const contacts: Contacts = { calendar: new Set(), sent: new Map() };
+  const contacts: Contacts = {
+    calendar: new Set(),
+    colleagues: new Set(),
+    sent: new Map(),
+  };
   const nothing = {
     meetings: { entries: [], events: 0, left: 0 },
     mail: {
       threads: [],
       seen: new Set<string>(),
-      excluded: new Set<string>(),
+      answered: new Set<string>(),
       messages: 0,
       more: true,
     },
   };
-  const reads = await inTurns(chosen, async (connection) => {
+  const listed = await inTurns(chosen, async (connection) => {
     // Past the brief's bound: not read, and said so.
     if (!take(budget, "ownConnections")) {
       return { connection, ...nothing, synced: true };
@@ -3115,20 +3134,36 @@ export const makeHomeBrief = async (
         contacts.calendar,
         budget
       ),
-      threadsOf(
-        reader,
-        connection,
-        { since, now },
-        budget,
-        contacts,
-        context.focusRules,
-        weighing
-      ),
+      threadsOf(reader, connection, { since, now }, budget, contacts, weighing),
     ]);
     const found = meetings.events + mail.messages > 0;
     // Only when it found nothing: whether it holds anything at all.
     const synced = found || (await reader.holds(connection.id));
     return { connection, meetings, mail, synced };
+  });
+  contacts.colleagues = await colleaguesAmong(
+    env,
+    listed.flatMap(({ mail }) =>
+      mail.threads.flatMap(
+        ({ thread }) => addressOf(thread.latest.about.from) ?? []
+      )
+    )
+  );
+  const filtered = new Set<string>();
+  const reads = listed.map(({ mail, ...rest }) => {
+    const threads = mail.threads.filter(({ thread }) => {
+      const { about } = thread.latest;
+      if (
+        !outsideInbox(about) ||
+        focused(about, context.focusRules) ||
+        isKnown(relationOf(thread, contacts))
+      ) {
+        return true;
+      }
+      filtered.add(thread.key);
+      return false;
+    });
+    return { ...rest, mail: { ...mail, threads } };
   });
   // The meetings of all, earliest first, in a room of their own.
   const meetings = reads
@@ -3154,10 +3189,13 @@ export const makeHomeBrief = async (
     reader,
     {
       threads: reads.flatMap(({ mail }) => mail.threads),
-      excluded: new Set(reads.flatMap(({ mail }) => [...mail.excluded])),
+      answered: new Set(reads.flatMap(({ mail }) => [...mail.answered])),
       isGone: (key, connectionId) => {
         const mail = mailById.get(connectionId);
-        return mail !== undefined && !mail.more && !mail.seen.has(key);
+        return (
+          filtered.has(key) ||
+          (mail !== undefined && !mail.more && !mail.seen.has(key))
+        );
       },
     },
     contacts,

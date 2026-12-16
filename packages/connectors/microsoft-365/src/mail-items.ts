@@ -1078,10 +1078,6 @@ const Address = v.object({
     .optional(),
 });
 
-const classifications = new Map<string, "primary" | "updates">([
-  ["focused", "primary"],
-  ["other", "updates"],
-]);
 const MessageSchema = v.object({
   inferenceClassification: v.string().nullable().optional(),
   conversationId: v.string().nullable().optional(),
@@ -1236,8 +1232,8 @@ const messageContent = async (
       thread: found.conversationId ?? "",
       sent: place === sentItems ? true : null,
       inInbox: place === inbox,
-      category:
-        classifications.get(found.inferenceClassification ?? "") ?? null,
+      // Graph's Other includes personal mail outside the focused view.
+      category: found.inferenceClassification === "focused" ? "primary" : null,
       from: found.from?.emailAddress?.address ?? null,
       to: (found.toRecipients ?? []).map(
         (recipient) => recipient?.emailAddress?.address ?? ""

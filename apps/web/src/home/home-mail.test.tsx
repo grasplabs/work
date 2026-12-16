@@ -394,6 +394,41 @@ describe("Home's mail", () => {
     });
   });
 
+  it("shows just the new question when an edited reply becomes a clarification", async () => {
+    const mail = briefReply("1", "Pick a time", {
+      prepared: preparedReply({ revision: "old" }),
+    });
+    const ask = "When would you like to meet?";
+    await openHome({
+      items: [mail],
+      brief: canMake,
+      models: ["claude"],
+      drafts: {
+        [mail.id]: preparedReply({
+          revision: "new",
+          confidence: "low",
+          reply: null,
+          ask,
+        }),
+      },
+      sendRefusals: ["home.thread_moved"],
+    });
+    await press(buttonIn(shown(), "Edit"));
+    await write("Tuesday works.");
+    await press(buttonIn(shown(), "Send"));
+    await vi.waitFor(() => {
+      expect(shown().textContent).toContain(ask);
+    });
+    expect(shown().textContent).not.toMatch(
+      /Tuesday works|Check it before you send it/u
+    );
+    expect(shown().querySelector("textarea")).toBeNull();
+    await press(buttonIn(shown(), "Answer in chat"));
+    const text = document.querySelector('[role="textbox"]')?.textContent;
+    expect(text).toContain(ask);
+    expect(text).not.toContain("Tuesday works.");
+  });
+
   it("prepares a conversation that went on anew, and says the person's words were for the one before", async () => {
     const mail = briefReply("1", "Pick a time", {
       prepared: preparedReply({ revision: "old" }),
@@ -576,7 +611,9 @@ describe("Home's mail", () => {
 
   it("does a follow-up only once pressed, showing exactly what it sends", async () => {
     const mail = briefReply("1", "Confirm the deal", {
+      card: "needs_action",
       prepared: preparedReply({
+        reply: null,
         followUps: [
           {
             skill: "home-attio",
@@ -591,7 +628,13 @@ describe("Home's mail", () => {
         ],
       }),
     });
-    const { asked } = await openHome({ items: [mail], brief: canMake });
+    const { asked } = await openHome({
+      items: [mail],
+      brief: canMake,
+      models: ["claude"],
+    });
+    expect(buttonIn(shown(), "Answer in chat")).toBeUndefined();
+    expect(buttonIn(shown(), "Send")).toBeUndefined();
     const before = [...asked.followUps];
     // All of it, IDs too, with nothing pressed first.
     const exact = shown().querySelector("pre")?.textContent;

@@ -797,7 +797,7 @@ describe("an item's content, read by its ID", () => {
     await expect(hash()).resolves.toBe(before);
   });
 
-  it("distinguishes sent copies and lower priority inbox mail", async () => {
+  it("distinguishes sent copies and keeps personal mail in Other", async () => {
     const { connectionId, mailbox } = await connected();
     const fields = {
       receivedDateTime: "2026-11-10T09:00:00Z",
@@ -813,7 +813,7 @@ describe("an item's content, read by its ID", () => {
     await expect(
       contentOf(connectionId, "inbox", ["inbox/news"])
     ).resolves.toMatchObject({
-      contents: [{ about: { inInbox: true, category: "updates" } }],
+      contents: [{ about: { inInbox: true, category: null } }],
     });
   });
 

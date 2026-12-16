@@ -1113,6 +1113,9 @@ describe("a person's Home brief", slow, () => {
     const gmail = await gmailConnection(me.userId, mine);
     const now = new Date("2027-03-10T12:00:00Z");
     const team = String(teammate.person.email).toLowerCase();
+    await env.DB.prepare("UPDATE users SET email = ? WHERE id = ?")
+      .bind(team.toUpperCase(), teammate.userId)
+      .run();
     const guest = "lena@client.test";
     await synced(
       me.userId,
@@ -1120,9 +1123,57 @@ describe("a person's Home brief", slow, () => {
       `Format: calendar-v2\nTitle: Review\nAttendee: Lena <${guest}> (accepted)`,
       event("2027-03-10T13:00:00Z", "Review")
     );
+    await Promise.all(
+      ["declined", "needsAction"].map(
+        async (response) =>
+          await synced(
+            me.userId,
+            gmail,
+            `Format: calendar-v2\nTitle: Invite\nYour response: ${response}\nAttendee: Guest <${response.toLowerCase()}@client.test> (accepted)`,
+            event("2027-03-10T14:00:00Z", "Invite", response === "needsAction")
+          )
+      )
+    );
+    await synced(
+      me.userId,
+      gmail,
+      "Previous order",
+      message({
+        from: mine,
+        to: ["buyer@client.test"],
+        subject: "Order",
+        thread: "prior",
+        at: new Date("2027-03-09T14:00:00Z"),
+        sent: true,
+      })
+    );
     const messages = [
-      { from: team, subject: "Contract", inInbox: true, category: null },
-      { from: guest, subject: "Renewal", inInbox: true, category: "primary" },
+      { from: team, subject: "Contract", inInbox: false, category: null },
+      { from: guest, subject: "Renewal", inInbox: false, category: "primary" },
+      {
+        from: "buyer@client.test",
+        subject: "New order",
+        inInbox: false,
+        category: "updates",
+      },
+      {
+        from: "declined@client.test",
+        subject: "Invoice",
+        inInbox: true,
+        category: null,
+      },
+      {
+        from: "needsaction@client.test",
+        subject: "Invitation details",
+        inInbox: true,
+        category: null,
+      },
+      {
+        from: "billing@client.test",
+        subject: "Purchase order",
+        inInbox: true,
+        category: null,
+      },
       {
         from: "vip@client.test",
         subject: "Delivery",
@@ -1160,6 +1211,10 @@ describe("a person's Home brief", slow, () => {
         const about = message({
           ...fields,
           thread: subject,
+          headers:
+            from === "billing@client.test"
+              ? [{ name: "X-SES-Outgoing", value: "abc" }]
+              : [],
           at: new Date(now.getTime() - (index + 1) * 60_000),
           sent: false,
         });
@@ -1190,6 +1245,16 @@ describe("a person's Home brief", slow, () => {
     ).toMatchObject([
       { address: team, relation: { colleague: true } },
       { address: guest, relation: { calendarAttendee: true } },
+      { address: "buyer@client.test", relation: { priorSentToSender: 1 } },
+      {
+        address: "declined@client.test",
+        relation: { calendarAttendee: false },
+      },
+      {
+        address: "needsaction@client.test",
+        relation: { calendarAttendee: false },
+      },
+      { address: "billing@client.test" },
       { address: "vip@client.test" },
       {
         address: "unknown@shop.test",

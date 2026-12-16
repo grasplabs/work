@@ -69,6 +69,7 @@ export const syncAboutSchema = z.union([
       .default(null),
     to: z.array(address).max(syncItemLimits.toAddresses),
     automated: z.boolean(),
+    viaService: z.boolean().optional(),
     from: address.nullable(),
   }),
   z.strictObject({ ...whenAndTitle, pending: z.boolean() }),

@@ -150,6 +150,15 @@ export interface BrainContent {
   moved?: true;
 }
 
+// Shared by support desks and automated senders. Delivery through one
+// of these services alone says nothing about who composed a message.
+const serviceHeaders = new Set([
+  "x-ses-outgoing",
+  "x-sg-eid",
+  "x-mailgun-sid",
+  "x-postmark-message-id",
+]);
+
 /** A message's own headers are hints, never proof of its owner. */
 export const mailAbout = (
   message: {
@@ -188,19 +197,31 @@ export const mailAbout = (
               (email) =>
                 email.length > 0 && email.length <= syncItemLimits.idLength
             ),
+    ...(headers.some(({ name }) => serviceHeaders.has(name.toLowerCase()))
+      ? { viaService: true }
+      : {}),
     automated: headers.some(({ name, value }) => {
       switch (name.toLowerCase()) {
         case "return-path": {
+          if (
+            /^<?(?:srs[01][=+-]|bounces\+srs=|[^@]+\+caf_=)/iu.test(
+              value.trim()
+            )
+          ) {
+            return false;
+          }
           return /^(?:<>|<?(?:[^@]*[._+-])?(?:bounces?|verp)(?:[._+=-]|@)|<?[^@+=]+[+=][^@=]+=[^@]+@)/iu.test(
             value.trim()
           );
         }
-        case "x-auto-response-suppress":
+        case "x-auto-response-suppress": {
+          return value
+            .split(",")
+            .some((part) =>
+              /^(?:all|autoreply|dr|ndr|rn|nrn|oof)$/iu.test(part.trim())
+            );
+        }
         case "feedback-id":
-        case "x-ses-outgoing":
-        case "x-sg-eid":
-        case "x-mailgun-sid":
-        case "x-postmark-message-id":
         case "x-mc-user":
         case "x-campaign-id":
         case "list-id":
@@ -233,6 +254,7 @@ const facts = v.union(
       .nullable(),
     to: v.array(readerId).max(syncItemLimits.toAddresses),
     automated: v.boolean(),
+    viaService: v.boolean().optional(),
     from: readerId.nullable(),
   }),
   v.object({ ...common, pending: v.boolean() })

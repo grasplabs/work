@@ -76,30 +76,39 @@ export const ownWordsOf = (body: string): string => {
   );
 };
 
-// A question to the recipient is valid mail. Look for an offer to compose
-// or send on someone's behalf, or instructions for choosing a response.
+// A choice or an offer to send a document can be addressed to the
+// recipient. Look for drafting instructions or a choice paired with an
+// offer to write the answer. Keep bare offers anchored to the question.
 const assistantPhrases = [
-  /\b(?:(?:do you want|would you like) me to (?:confirm|draft|reply|respond|send|write)|tell me which(?=\s*(?:[,!.?]|and\b|$))|(?:let me know|tell me) (?:which|how) you(?:'d like| want) to (?:respond|reply|answer)|do you want to (?:confirm|decline|accept)\b[^?]{0,100} or (?:decline|accept|reschedule|confirm)|i(?:'ll| will) draft (?:it|the reply|a response))\b/iu,
-  /\b(?:(?:wil je dat ik|zal ik)\b.{0,70}\b(?:bevestig|opstel|antwoord|reageer|verstuur|stuur|schrijf)(?:en)?|(?:laat me weten|zeg me) (?:welke|hoe je wilt reageren)|ik stel (?:het|de reactie|een antwoord) voor je op)\b/iu,
-  /\b(?:(?:soll ich|möchtest du,? dass ich|möchten sie,? dass ich)\b.{0,70}\b(?:bestätig|antworte|entwerf|verfass|send|schick)\w*|(?:sag mir|sagen sie mir) (?:welche|wie du antworten))\b/iu,
-  /\b(?:(?:quieres|quiere|te gustaría) que (?:te )?(?:confirme|redacte|responda|conteste|envíe|prepare)|(?:dime|dígame) (?:cuál|cómo quieres responder)|lo redactaré)(?!\p{L})/iu,
-  /\b(?:(?:veux-tu|souhaites-tu|voulez-vous|souhaitez-vous|tu veux|vous voulez) que je (?:confirme|rédige|réponde|envoie|prépare)|(?:dis-moi|dites-moi) (?:lequel|laquelle|comment (?:tu veux|vous voulez) répondre)|je (?:le |la )?rédigerai)\b/iu,
+  /\b(?:(?:do you want|would you like) me to|shall i) (?:reply|respond|draft)(?: for you)?(?=\s*[?!.]|$)/iu,
+  /\b(?:do you want me to|would you like me to|shall i|i can) (?:draft|write|prepare|compose) (?:a|the|your) (?:reply|response|answer)\b/iu,
+  /\b(?:let me know|tell me) (?:which|how) you(?:'d like| want) to (?:respond|reply|answer)\b/iu,
+  /\b(?:tell me which|let me know (?:which|how)|do you want to)\b.{0,140}\bi(?:'ll| will| can) (?:draft|write|compose) (?:it|(?:a|the|your) (?:reply|response|answer))\b/iu,
+  /\bi(?:'ll| will| can) (?:draft|write|compose) (?:it|(?:a|the|your) (?:reply|response|answer)) for you\b/iu,
+  /\bzal ik (?:(?:het|iets|dit|een (?:antwoord|reactie)) )?(?:voor je )?(?:opstellen|antwoorden|reageren|versturen|sturen|schrijven)(?=\s*[?!.]|$)/iu,
+  /\b(?:wil je dat ik (?:het|dit|een antwoord) (?:bevestig|opstel|verstuur|stuur|schrijf)|(?:laat me weten|zeg me) hoe je wilt reageren|ik stel (?:het|de reactie|een antwoord) voor je op)\b/iu,
+  /\b(?:soll ich (?:eine |die |ihre |deine )?antwort (?:verfassen|entwerfen|schreiben)|(?:möchtest du|möchten sie) (?:zusagen oder absagen|absagen oder zusagen)|(?:sag mir|sagen sie mir|lass mich wissen|lassen sie mich wissen),? wie (?:du|sie) antworten)\b/iu,
+  /\b(?:(?:quieres|quiere|te gustaría) que (?:te )?redacte (?:la|una) respuesta|(?:dime|dígame) cómo (?:quieres|quiere) responder)\b/iu,
+  /\b(?:(?:veux-tu|souhaites-tu|voulez-vous|souhaitez-vous|tu veux|vous voulez) que je (?:réponde(?: pour (?:toi|vous))?(?=\s*[?!.]|$)|rédige (?:la|une) réponse)|(?:dis-moi|dites-moi) comment (?:tu veux|vous voulez) répondre)\b/iu,
 ];
 
 export const asksForInstructions = (body: string): boolean => {
-  const line = body.replaceAll("’", "'").replaceAll(/\s+/gu, " ");
+  const line = body.replaceAll("’", "'").replaceAll(/\s+/gu, " ").trim();
   return assistantPhrases.some((pattern) => pattern.test(line));
 };
 
 /** The part before the "@" of an address nobody reads. */
 const unreadSender =
-  /^(?:no|do-?not|donot)[._-]?reply\b|^noreply|^(?:mailer-daemon|postmaster|bounces?|notifications?|newsletters?|security|account-?security|accounts?|verify|verification|auth|login|sign-?in|alerts?|billing|invoices?|receipts?|updates?|digest|status|monitoring|auto-?reply)(?:[._+-]|$)/iu;
+  /^(?:(?:no|do-?not|auto)[._-]?reply|mailer-daemon|postmaster|bounces?|notifications?|newsletters?)(?:[._+-]|$)/iu;
 
 const securitySubject =
   /^(?:confirm (?:your )?(?:[\w.-]+ )?(?:sign[ -]?in|login)|(?:your )?(?:[\w.-]+ )?(?:verification code|one[- ]time (?:code|password|passcode)|otp|password reset|security alert)|reset your password)\b/iu;
 
-const servicePrompt =
-  /^(?:please reconnect your sender\b|(?:still )?need help\?|lemwarm (?:is |has been )?paused\b)/iu;
+const deliveryAlert =
+  /^(?:please reconnect your sender\b|(?:your )?(?:sender|mailbox|email (?:sending|warm-?up)|deliverability monitoring) (?:is |has been )?paused\b)/iu;
+
+const servicePrompt = (line: string) =>
+  deliveryAlert.test(line) || /^(?:still )?need help\?/iu.test(line);
 
 /** A calendar's word on an invitation, in a subject. */
 const invitationSubject =
@@ -159,7 +168,7 @@ const hasUnsubscribe = (body: string): boolean => {
       at >= lines.length - footerLines &&
       (offersWayOut(line) ||
         (unsubscribeLabel.test(line.trim()) &&
-          lines.some((row) => servicePrompt.test(bare(row)))))
+          lines.some((row) => servicePrompt(bare(row)))))
   );
   return (
     footer !== -1 &&
@@ -169,7 +178,7 @@ const hasUnsubscribe = (body: string): boolean => {
       .map((line) => line.replaceAll(/https?:\/\/\S+/gu, ""))
       .some(
         (line) =>
-          !servicePrompt.test(bare(line)) &&
+          !servicePrompt(bare(line)) &&
           (line.includes("?") || askingWords.test(line))
       )
   );
@@ -236,6 +245,7 @@ export const needsNobody = ({
   subject,
   words,
   known = false,
+  viaService = false,
 }: {
   from: string | null;
   /** What who sent it is called, as their mail says. */
@@ -243,10 +253,12 @@ export const needsNobody = ({
   subject: string;
   words: string;
   known?: boolean;
+  viaService?: boolean;
 }): boolean =>
   (!known &&
     ((from !== null && unreadSender.test(from.split("@")[0] ?? "")) ||
-      securitySubject.test(subject))) ||
+      securitySubject.test(subject) ||
+      (viaService && deliveryAlert.test(subject)))) ||
   (invitationSubject.test(subject) &&
     (words === "" || invitationText.test(words)) &&
     !askingWords.test(`${subject}\n${words}`)) ||

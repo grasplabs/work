@@ -1,5 +1,6 @@
 import type { HomePrepared } from "@grasp-os/shared/home-preferences";
 import {
+  hasDraft,
   homeBriefLimits,
   needsAnswer,
 } from "@grasp-os/shared/home-preferences";
@@ -257,7 +258,7 @@ const useHeld = ({
 }): string | undefined => {
   const { t } = useLingui();
   const { sending } = item.subject;
-  if (prepared === null || needsAnswer(prepared)) {
+  if (prepared === null || !hasDraft(prepared)) {
     return undefined;
   }
   if (sending === "off") {
@@ -358,7 +359,7 @@ const AnswerPart = ({
           ))}
         </fieldset>
       )}
-      {text === "" && !work.editing ? null : (
+      {choices.length === 0 || (text === "" && !work.editing) ? null : (
         <Card padding="none" size="sm" variant="outline">
           {prepared.recipients === null ? null : (
             <Recipients recipients={prepared.recipients} />
@@ -385,7 +386,8 @@ const AnswerPart = ({
           )}
         </Card>
       )}
-      {Object.keys(work.texts).length > 0 &&
+      {choices.length > 0 &&
+      Object.keys(work.texts).length > 0 &&
       work.revision !== prepared.revision ? (
         <Text
           color="muted"
@@ -447,7 +449,7 @@ export const HomeMailBody = ({
     }
   };
   const answers: Answer[] =
-    prepared === null || needsAnswer(prepared)
+    prepared === null || !hasDraft(prepared)
       ? []
       : [
           {

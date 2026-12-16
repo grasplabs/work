@@ -2,7 +2,7 @@ import { connectErrors } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   homePreferencesErrors,
-  needsAnswer,
+  hasDraft,
 } from "@grasp-os/shared/home-preferences";
 import type {
   followUpSchema,
@@ -183,7 +183,7 @@ export const sendReply = async (
   const own = workspace(env, personalWorkspaceId(userId));
   const card = await seenCard(env, person, { itemId, revision });
   const { entry, prepared, attempt } = card;
-  if (needsAnswer(prepared)) {
+  if (!hasDraft(prepared)) {
     throw homePreferencesErrors.create("home.invalid_reply");
   }
   if (hasUnresolvedPlaceholders(body)) {
