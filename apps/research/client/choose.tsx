@@ -27,7 +27,6 @@ import { TopError } from "../../web/src/frame/top-error.tsx";
 import { chooseLocale } from "../../web/src/i18n.ts";
 import { Actions, Page, Quiet, Words } from "../../web/src/interview/calm.tsx";
 import { Frame } from "../../web/src/interview/frame.tsx";
-import { fromTheTop } from "../../web/src/onboarding/field/poses.ts";
 import {
   LanguageField,
   pageInterviewLocale,
@@ -231,7 +230,7 @@ export const ChooseInterview = ({
   };
   if (deleted) {
     return (
-      <Frame pose={fromTheTop} startOver={false}>
+      <Frame startOver={false}>
         <Page>
           <Words
             live
@@ -242,7 +241,7 @@ export const ChooseInterview = ({
     );
   }
   return (
-    <Frame pose={fromTheTop} startOver={false} language={false}>
+    <Frame startOver={false} language={false}>
       <Page wide>
         <Words
           title={t`Before you start`}

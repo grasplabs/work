@@ -8,7 +8,10 @@ import {
   interviewDirectives,
   policy,
 } from "@grasp-os/shared/content-security-policy";
-import { isInterviewPagePath } from "@grasp-os/shared/page-paths";
+import {
+  interviewPagePath,
+  isInterviewPagePath,
+} from "@grasp-os/shared/page-paths";
 import { getConfig } from "@lingui/conf";
 import { lingui } from "@lingui/vite-plugin";
 import stylex from "@stylexjs/unplugin/vite";
@@ -105,11 +108,18 @@ const devServerPolicy: Plugin = {
   apply: "serve",
   configureServer: (server) => {
     server.middlewares.use((request, response, next) => {
+      const url = new URL(request.url ?? "/", "http://localhost");
+      // Keep local interview shortcuts on the same route and policy as invitation links.
+      if (url.pathname === "/interview") {
+        response.writeHead(302, { Location: interviewPagePath + url.search });
+        response.end();
+        return;
+      }
       response.setHeader(
         "content-security-policy",
         devPolicy(
           `http://${request.headers.host ?? "localhost:5173"}`,
-          new URL(request.url ?? "/", "http://localhost").pathname
+          url.pathname
         )
       );
       next();

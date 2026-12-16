@@ -3,20 +3,19 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
 import { readingSeconds } from "../onboarding/setup.ts";
-import { voice } from "./interview.stylex.ts";
 
 // Stephen's words lighting up as he says them (prototype
 // `onboarding/spoken-text.tsx`): said words in ink, the word being said
-// warm, the rest waiting in grey; when the line is over, every word eases
+// in jade, the rest waiting in grey; when the line is over, every word eases
 // back to the text around it. When the voice says a line (speech.ts), its
 // words light up as they are said; a line he says without it here, at the
 // pace of speech.
 
 const looks = stylex.create({
   // Back to the text around it, slowly, once the line is over.
-  rest: { transitionDuration: duration.arrive },
+  rest: { transitionDuration: duration.open },
   said: { color: colors.foreground, transitionDuration: duration.ui },
-  saying: { color: voice.heat, transitionDuration: duration.hover },
+  saying: { color: colors.mintDeep, transitionDuration: duration.hover },
   waiting: { color: colors.subtleForeground, transitionDuration: duration.ui },
 });
 

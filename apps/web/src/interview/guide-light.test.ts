@@ -31,6 +31,7 @@ const recordingContext = () => {
     clearRect: vi.fn<() => void>(),
     fillRect: vi.fn<() => void>(),
     beginPath: vi.fn<() => void>(),
+    stroke: vi.fn<() => void>(),
     roundRect: vi.fn<() => void>(),
     fill: () => {
       fills.push({
@@ -77,8 +78,7 @@ describe(startLight, () => {
       false
     );
     light.aim(target);
-    // Two seconds of frames: long enough for the dim and the cutout to settle.
-    vi.advanceTimersByTime(2000);
+    vi.advanceTimersByTime(300);
     light.stop();
 
     const cutouts = fills.filter(
@@ -86,7 +86,7 @@ describe(startLight, () => {
     );
     expect(cutouts.length).toBeGreaterThan(0);
     for (const cutout of cutouts) {
-      expect(cutout.style).toBe("#000");
+      expect(cutout.style).toBe("black");
     }
     expect(cutouts.at(-1)?.alpha).toBe(1);
   });

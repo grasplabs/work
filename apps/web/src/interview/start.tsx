@@ -15,10 +15,13 @@ import {
   ItemContent,
   ItemDescription,
   ItemGroup,
+  ItemMedia,
+  ItemActions,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
+import { Icon, ChevronRightIcon, CheckIcon } from "@grasp-os/ui/lib/icons";
 import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -26,12 +29,13 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { languageOptions } from "../frame/language-options.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { chooseLocale } from "../i18n.ts";
-import { LanguageCards } from "../onboarding/language-cards.tsx";
 import { smoothly } from "../onboarding/smoothly.ts";
+import { InterviewFlag } from "./artwork.tsx";
 import { Actions, Page, Quiet, Words } from "./calm.tsx";
-import { DitherOver } from "./frame.tsx";
+import { StephenOrb } from "./orb.tsx";
 import { budgetMinutes } from "./progress.ts";
 import { useResearch } from "./research.tsx";
 
@@ -64,8 +68,6 @@ const styles = stylex.create({
     },
     textAlign: "center",
   },
-  // The column: in the upper middle of the page, at a fixed place from the top at every width, so
-  // the promises open under the trigger and nothing above them moves.
   column: {
     display: "flex",
     flexDirection: "column",
@@ -73,11 +75,7 @@ const styles = stylex.create({
     flexGrow: 1,
     gap: { default: space["8"], [media.lg]: space["10"] },
     width: "100%",
-    paddingBlockStart: {
-      default: "8vh",
-      [media.sm]: "10vh",
-      [media.lg]: "14vh",
-    },
+    justifyContent: "safe center",
   },
   // The words under the title: the paragraph's measure.
   block: {
@@ -122,18 +120,14 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     textWrap: "pretty",
   },
-  // The language screen: higher, so its five cards fit a laptop's window whole, as in the setup.
   // The language screen: the title and its cards together on the page's middle, at every height
   // (Ruben: "centered in the middle, always").
   columnCards: {
-    justifyContent: "center",
     gap: space["6"],
-    paddingBlockStart: 0,
     // As much again below as the header takes above, so the block stands on the window's middle.
     paddingBlockEnd: { default: space["8"], [media.sm]: space["10"] },
   },
-  // The setup's language cards, as wide as its column (onboarding/calm-frame.tsx).
-  cards: { width: "100%", maxWidth: "40rem" },
+  cards: { width: "100%", maxWidth: "26rem" },
   // The one button: the whole width on a phone, its own width on a wider window.
   agree: { width: { default: "100%", [media.sm]: "auto" } },
   agreeRoom: {
@@ -152,9 +146,6 @@ const styles = stylex.create({
     rowGap: space["2"],
     paddingBlockStart: space["6"],
   },
-  // The suggested time's words, above its dither: a layer of their own as a flex item, never the
-  // box the Item's stretched press measures from, so the whole row still takes the press.
-  suggested: { zIndex: 0 },
 });
 
 /** The title's sizes, from the largest: a step down before a line of it would break. */
@@ -278,12 +269,7 @@ const Answers = ({
   );
 };
 
-/** The start: one decision, centred. */
-/**
- * The very first screen: the language they want to talk in, on the setup's
- * own language cards (onboarding/language-cards.tsx). A press chooses it and goes on to the
- * welcome in it; the header keeps the picker for later.
- */
+/** A language is chosen before the welcome, then available in the header. */
 export const PickLanguage = ({
   onPicked,
   onChosen,
@@ -294,41 +280,50 @@ export const PickLanguage = ({
   onChosen: () => void;
 }) => {
   const { t } = useLingui();
-  const title = useTitleSize();
+  const { firstLine, size, whole } = useTitleSize();
   const research = useResearch();
-  // Only what to do, as in the setup (Ruben: "pick your language, nothing more").
-  const lines = [t`Pick your language`];
   return (
     <div {...stylex.props(styles.page)}>
       <div {...stylex.props(styles.column, styles.columnCards)}>
-        <Heading level={1} size={title.size} style={styles.title}>
-          {lines.map((line, at) => (
-            <span
-              key={line}
-              ref={at === 0 ? title.firstLine : undefined}
-              {...stylex.props(
-                styles.titleLine,
-                title.whole && styles.titleWhole
-              )}
-            >
-              {at === 0 ? "" : " "}
-              {line}
-            </span>
-          ))}
+        <Heading level={1} size={size} style={styles.title}>
+          <span
+            ref={firstLine}
+            {...stylex.props(styles.titleLine, whole && styles.titleWhole)}
+          >{t`Pick your language`}</span>
         </Heading>
-        <div {...stylex.props(styles.cards)}>
-          <LanguageCards
-            chosen={research?.locale ?? null}
-            onPick={(code) => {
-              onPicked();
-              // The language and the welcome in it arrive together, in one quiet fade, as in the setup.
-              void smoothly(async () => {
-                await chooseLocale(code);
-                onChosen();
-              });
-            }}
-          />
-        </div>
+        <ItemGroup aria-label={t`Your language`} style={styles.cards}>
+          {languageOptions.map(({ code, name }) => (
+            <Item
+              active={research?.locale === code}
+              key={code}
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                onPicked();
+                void smoothly(async () => {
+                  await chooseLocale(code);
+                  onChosen();
+                });
+              }}
+            >
+              <ItemMedia align="center">
+                <InterviewFlag locale={code} large />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>
+                  <span lang={code}>{name}</span>
+                </ItemTitle>
+              </ItemContent>
+              <ItemActions>
+                <Icon
+                  icon={
+                    research?.locale === code ? CheckIcon : ChevronRightIcon
+                  }
+                />
+              </ItemActions>
+            </Item>
+          ))}
+        </ItemGroup>
       </div>
     </div>
   );
@@ -398,6 +393,7 @@ to talk about your work?`.split("\n");
       <div {...stylex.props(styles.column)}>
         {/* The title and the line under it as one: closer to each other than to the button. */}
         <div {...stylex.props(styles.intro)}>
+          <StephenOrb doing="idle" small />
           <Heading level={1} size={title.size} style={styles.title}>
             {lines.map((line, at) => (
               <span
@@ -528,26 +524,21 @@ export const NotNow = ({
         title={t`When works better for you?`}
       />
       <ItemGroup aria-label={t`Remind me`}>
-        {times.map((each) => {
-          // The one we would pick carries the header's calm dither, over its fill, under its words.
-          const dithered = each.id === suggested;
-          return (
-            <Item
-              key={each.id}
-              onClick={() => {
-                onPick(each);
-              }}
-              size="sm"
-              variant="outline"
-            >
-              {dithered ? <DitherOver /> : null}
-              <ItemContent style={dithered ? styles.suggested : undefined}>
-                <ItemTitle>{clock(each.at)}</ItemTitle>
-                <ItemDescription>{dayOf[each.id]}</ItemDescription>
-              </ItemContent>
-            </Item>
-          );
-        })}
+        {times.map((each) => (
+          <Item
+            key={each.id}
+            onClick={() => {
+              onPick(each);
+            }}
+            size="sm"
+            variant={each.id === suggested ? "muted" : "outline"}
+          >
+            <ItemContent>
+              <ItemTitle>{clock(each.at)}</ItemTitle>
+              <ItemDescription>{dayOf[each.id]}</ItemDescription>
+            </ItemContent>
+          </Item>
+        ))}
       </ItemGroup>
       <Quiet>
         <Button onClick={onBack} variant="link">

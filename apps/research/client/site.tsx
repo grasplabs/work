@@ -20,7 +20,7 @@ import type { ReactNode } from "react";
 
 import { GraspLogo } from "../../web/src/connections/brand-logos.ts";
 import { LightDarkButton } from "../../web/src/frame/light-dark-button.tsx";
-import { DitherOver } from "../../web/src/interview/frame.tsx";
+import { InterviewFlag } from "../../web/src/interview/artwork.tsx";
 import { LanguagePicker } from "../../web/src/onboarding/language-picker.tsx";
 import { follow, reachedByMove } from "./router.ts";
 import { interviewPath } from "./routes.ts";
@@ -91,15 +91,8 @@ const styles = stylex.create({
     columnGap: space["6"],
     rowGap: space["3"],
   },
-  // A surface with the interview's calm dither falling over it.
   hero: {
-    position: "relative",
-    isolation: "isolate",
-    overflow: "hidden",
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
-    gap: space["4"],
+    backgroundColor: colors.card,
     borderRadius: radius.xl,
     borderWidth: sizes.hairline,
     borderStyle: "solid",
@@ -107,8 +100,6 @@ const styles = stylex.create({
     padding: { default: space["6"], [media.sm]: space["12"] },
   },
   heroWords: {
-    position: "relative",
-    zIndex: 0,
     display: "flex",
     flexDirection: "column",
     alignItems: "flex-start",
@@ -166,10 +157,9 @@ export const PageTitle = ({
   );
 };
 
-/** The opening of a page: its eyebrow, title and lead on the calm dither. */
+/** The opening of a page: its eyebrow, title and lead. */
 export const Hero = ({ children }: { children: ReactNode }) => (
   <section {...stylex.props(styles.hero)}>
-    <DitherOver />
     <div {...stylex.props(styles.heroWords)}>{children}</div>
   </section>
 );
@@ -210,7 +200,7 @@ export const Site = ({ children }: { children: ReactNode }) => {
           </span>
         </Link>
         <div {...stylex.props(styles.tools)}>
-          <LanguagePicker />
+          <LanguagePicker FlagIcon={InterviewFlag} />
           <LightDarkButton owner="interview" />
         </div>
       </header>

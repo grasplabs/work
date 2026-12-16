@@ -1,7 +1,13 @@
 import type { Interviewer } from "@grasp-os/shared/onboarding";
 import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { colors, duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  duration,
+  media,
+  radius,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -33,7 +39,7 @@ import {
   warmConversation,
 } from "./loop.ts";
 import { hangUp, reachMic } from "./mic.ts";
-import { StephenOrb } from "./orb.tsx";
+import { orbStyles, StephenOrb } from "./orb.tsx";
 import { primeRecording } from "./research-audio.ts";
 import {
   prepare,
@@ -51,7 +57,7 @@ import type { Voicing } from "./speech.ts";
 // never talked to an AI, once, after they agreed and before Stephen asks
 // anything. Nothing to press: it plays by itself. Each real control in turn
 // lights up where it is, the rest of the window dimmed round it and an
-// even dotted outline on it (guide-light.ts),
+// even outline on it (guide-light.ts),
 // while he says what it is for: the answer box, "type instead", the
 // language, the transcript and the pause. Nothing travels across the
 // window (the owner's ask, 2026-11-27). On the stage stands his orb, as in
@@ -130,13 +136,6 @@ const styles = stylex.create({
     transitionDuration: duration.ui,
     transitionTimingFunction: duration.ease,
   },
-  orbOffered: {
-    transform: {
-      default: null,
-      [media.hover]: { default: null, ":hover": "scale(1.03)" },
-      ":active": "scale(0.98)",
-    },
-  },
   // The press itself: the whole orb, round, unseen but for the keyboard's ring.
   orbPress: {
     position: "absolute",
@@ -149,28 +148,12 @@ const styles = stylex.create({
     outline: { default: "none", ":focus-visible": `2px solid ${colors.ring}` },
     outlineOffset: "6px",
   },
-  // His breath while he waits to be pressed, on a box of its own, so the pointer's touch still shows.
-  orbBreath: {
-    display: "grid",
-    placeItems: "center",
-    animationName: {
-      default: stylex.keyframes({
-        "0%": { transform: "scale(1)" },
-        "50%": { transform: "scale(1.02)" },
-        "100%": { transform: "scale(1)" },
-      }),
-      [media.reducedMotion]: "none",
-    },
-    animationDuration: "2400ms",
-    animationIterationCount: "infinite",
-    animationTimingFunction: "ease-in-out",
-  },
   // Pressed: he answers it at once, a quick swell and back, as if to say "let's go".
   orbGo: {
     animationName: {
       default: stylex.keyframes({
         "0%": { transform: "scale(1)" },
-        "30%": { transform: "scale(1.14)" },
+        "30%": { transform: "scale(1.05)" },
         "60%": { transform: "scale(0.98)" },
         "100%": { transform: "scale(1)" },
       }),
@@ -182,17 +165,6 @@ const styles = stylex.create({
   },
   // What it says, on his middle: the press in words, in the system's own button colours.
   orbWords: {
-    position: "absolute",
-    paddingBlock: space["2"],
-    paddingInline: space["5"],
-    borderRadius: "999px",
-    backgroundColor: colors.primary,
-    color: colors.primaryForeground,
-    fontSize: "1rem",
-    fontWeight: 500,
-    whiteSpace: "nowrap",
-    boxShadow: "0 6px 24px rgb(0 0 0 / 0.18)",
-    pointerEvents: "none",
     transitionProperty: {
       default: "opacity, transform",
       [media.reducedMotion]: "opacity",
@@ -200,33 +172,6 @@ const styles = stylex.create({
     transitionDuration: duration.mark,
   },
   orbWordsGone: { opacity: 0, transform: "scale(0.7)" },
-  // A second ring, a beat after the first and further out: the "boom" of it.
-  orbRingLater: {
-    animationDelay: "50ms",
-    animationDuration: duration.ui,
-    animationFillMode: "backwards",
-  },
-  // The ring that leaves him as it is pressed, in his mint pixels, and fades as it goes out.
-  orbRing: {
-    position: "absolute",
-    inset: 0,
-    borderRadius: "50%",
-    borderWidth: "3px",
-    borderStyle: "dotted",
-    borderColor: colors.mint,
-    pointerEvents: "none",
-    opacity: 0,
-    animationName: {
-      default: stylex.keyframes({
-        "0%": { opacity: 1, transform: "scale(0.96)" },
-        "100%": { opacity: 0, transform: "scale(1.45)" },
-      }),
-      [media.reducedMotion]: "none",
-    },
-    animationDuration: duration.ui,
-    animationIterationCount: 1,
-    animationTimingFunction: duration.ease,
-  },
   // Where the light's colours are read from, as they stand in light or dark: the outline in the
   // system's mint, and the rest of the window dimmed with its shade behind a dialog.
   paint: {
@@ -243,11 +188,11 @@ const styles = stylex.create({
     textAlign: "center",
     textWrap: "balance",
   },
-  // How far along: a square for each step, in the system's pixel, the one it is on lit.
   steps: { display: "flex", gap: "6px" },
   step: {
-    width: "6px",
-    height: "6px",
+    width: "1rem",
+    height: "0.25rem",
+    borderRadius: radius.full,
     backgroundColor: colors.border,
     transitionProperty: {
       default: "background-color",
@@ -561,10 +506,7 @@ const Walk = ({
         }
         guideDone(place);
       }
-      // His orb waits to be pressed. Pressed, it answers ("boom": a swell, a ring of his mint)
-      // and he says his one line, "Great, let's get started", in the transcript too; only then
-      // does the conversation take over, so it never jumps straight into the first question
-      // (Ruben: it should feel enthusiastic, then genuine).
+      // After the press, let Stephen finish the introduction before the first question.
       await orGone(ready.promise, signal);
       if (signal.aborted) {
         return;
@@ -609,7 +551,7 @@ const Walk = ({
 /**
  * His orb, one all along, so it never starts over as it becomes the button: at the last step
  * (`offered`) it breathes, says "I'm ready" on its middle and takes a press anywhere on it;
- * pressed, it swells and back, a ring of his mint leaves it, and its words go.
+ * pressed, it swells briefly and its words go.
  */
 export const ReadyOrb = ({
   offered,
@@ -632,13 +574,11 @@ export const ReadyOrb = ({
       data-guide="pause"
       {...stylex.props(
         styles.orbHolder,
-        (offered || onPause !== undefined) && styles.orbOffered,
+        (offered || onPause !== undefined) && orbStyles.pressable,
         pressed && styles.orbGo
       )}
     >
-      <span {...stylex.props(offered && !pressed && styles.orbBreath)}>
-        <StephenOrb doing={!speaking && !pressed ? "idle" : "speaking"} />
-      </span>
+      <StephenOrb doing={!speaking && !pressed ? "idle" : "speaking"} />
       {!offered && onPause !== undefined ? (
         <button
           aria-label={t`Pause`}
@@ -651,19 +591,14 @@ export const ReadyOrb = ({
         <>
           <span
             aria-hidden="true"
-            {...stylex.props(styles.orbWords, pressed && styles.orbWordsGone)}
+            {...stylex.props(
+              orbStyles.pill,
+              styles.orbWords,
+              pressed && styles.orbWordsGone
+            )}
           >
             {t`I’m ready`}
           </span>
-          {pressed ? (
-            <>
-              <span aria-hidden="true" {...stylex.props(styles.orbRing)} />
-              <span
-                aria-hidden="true"
-                {...stylex.props(styles.orbRing, styles.orbRingLater)}
-              />
-            </>
-          ) : null}
           <button
             aria-label={t`I’m ready`}
             data-guide="ready"
@@ -722,8 +657,7 @@ export const Guide = ({
   const step = at + 1;
   const total = spots.length;
   return (
-    // The guide shows the way here: the field doesn't also come to the controls it lights.
-    <div data-field="still" {...stylex.props(styles.guide)}>
+    <div {...stylex.props(styles.guide)}>
       {/* Again from the step it is on when the language changes, so he says it in the new one. */}
       <Walk
         atNow={atNow}

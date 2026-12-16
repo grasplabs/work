@@ -3,13 +3,7 @@ import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, MicIcon, MicOffIcon } from "@grasp-os/ui/lib/icons";
 import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  duration,
-  font,
-  media,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { duration, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
@@ -23,7 +17,7 @@ import { keepNow, update, useProgress } from "./kept.ts";
 import { changeSummary, goOn, sendTyped, typingNow, useLoop } from "./loop.ts";
 import type { LoopState } from "./loop.ts";
 import { micProblem, muteMic, useMicMuted } from "./mic.ts";
-import { OrbPress, StephenOrb } from "./orb.tsx";
+import { orbStyles, OrbPress, StephenOrb } from "./orb.tsx";
 import { withLineText, withoutLine } from "./progress.ts";
 import { useResearch } from "./research.tsx";
 import { useSaidOf } from "./speech.ts";
@@ -66,7 +60,7 @@ const stream = stylex.create({
       [media.reducedMotion]: "none",
     },
     // Quick, so each word lands on his word, not drifting in after it ("too smooth").
-    transitionDuration: "200ms",
+    transitionDuration: duration.mark,
     transitionTimingFunction: duration.ease,
   },
   unseen: { opacity: 0, filter: "blur(2px)" },
@@ -183,62 +177,12 @@ const styles = stylex.create({
   },
   /** The orb's room while paused: the word under it takes no room, so the orb stays where it stood. */
   held: { position: "relative" },
-  // His orb and his summary share one place: as he begins the summary, the orb steps back where
-  // it stood and the summary comes up over it, so nothing jumps.
-  stack: {
-    display: "grid",
-    justifyItems: "center",
-    alignItems: "start",
-    width: "100%",
-  },
-  stackSumming: {
-    flexGrow: 1,
-    minHeight: 0,
-    maxHeight: "100%",
-    gridTemplateRows: "minmax(0, 1fr)",
-    gridTemplateColumns: "minmax(0, 1fr)",
-    alignItems: "stretch",
-  },
-  layer: {
-    gridArea: "1 / 1",
+  speaker: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
     gap: space["5"],
     width: "100%",
-    opacity: 1,
-    transform: "scale(1)",
-    transitionProperty: {
-      default: "opacity, transform, visibility",
-      [media.reducedMotion]: "opacity, visibility",
-    },
-    transitionDuration: duration.open,
-    transitionTimingFunction: duration.ease,
-  },
-  layerSumming: {
-    minHeight: 0,
-    height: "100%",
-    justifyContent: "safe center",
-  },
-  stepsBack: {
-    opacity: 0,
-    transform: "scale(0.92)",
-    visibility: "hidden",
-    pointerEvents: "none",
-  },
-  // The pill on his sleeping orb, as the guide's "I'm ready" (guide.tsx `orbWords`).
-  orbPill: {
-    position: "absolute",
-    paddingBlock: space["2"],
-    paddingInline: space["5"],
-    borderRadius: "999px",
-    backgroundColor: colors.primary,
-    color: colors.primaryForeground,
-    fontSize: "1rem",
-    fontWeight: 500,
-    whiteSpace: "nowrap",
-    boxShadow: "0 6px 24px rgb(0 0 0 / 0.18)",
-    pointerEvents: "none",
   },
   composer: { flexShrink: 0, paddingBlockStart: space["2"] },
   // Spoken only: their words over it as they are heard, and the mute in the middle under them.
@@ -411,49 +355,36 @@ const Asking = ({
       <div aria-live="polite" {...stylex.props(styles.question, styles.held)}>
         <OrbPress label={t`Continue`} onPress={onResume}>
           <StephenOrb asleep />
-          <span aria-hidden="true" {...stylex.props(styles.orbPill, fadeIn)}>
+          <span aria-hidden="true" {...stylex.props(orbStyles.pill, fadeIn)}>
             {t`Continue`}
           </span>
         </OrbPress>
       </div>
     );
   }
-  // His summary, once he begins it: the one summary, what he says, big where his orb stood.
-  const summing = loop.summary !== null;
+  if (loop.summary !== null) {
+    return <SpokenSummary changing={changing} onChange={onChange} />;
+  }
   return (
-    <div {...stylex.props(styles.stack, summing && styles.stackSumming)}>
-      <div
-        aria-hidden={summing}
-        {...stylex.props(
-          styles.layer,
-          !talking && styles.typed,
-          summing && styles.stepsBack
-        )}
-      >
-        <div {...stylex.props(!talking && styles.typedOrb)}>
-          <OrbPress label={t`Pause`} onPress={summing ? undefined : onPause}>
-            <StephenOrb {...(opening ? { doing: "idle" as const } : {})} />
-          </OrbPress>
-        </div>
-        {talking || summing || loop.line === "" || shown === null ? null : (
-          <div
-            aria-live="polite"
-            key={loop.saying}
-            {...stylex.props(styles.question)}
-          >
-            {shown}
-          </div>
-        )}
-        {talking && !summing && loop.line !== "" ? (
-          // What he says is still given to a screen reader, once it rests.
-          <div aria-live="polite" {...stylex.props(visuallyHidden)}>
-            {loop.doing === "speaking" ? "" : loop.line}
-          </div>
-        ) : null}
+    <div {...stylex.props(styles.speaker, !talking && styles.typed)}>
+      <div {...stylex.props(!talking && styles.typedOrb)}>
+        <OrbPress label={t`Pause`} onPress={onPause}>
+          <StephenOrb {...(opening ? { doing: "idle" as const } : {})} />
+        </OrbPress>
       </div>
-      {summing ? (
-        <div {...stylex.props(styles.layer, styles.layerSumming)}>
-          <SpokenSummary changing={changing} onChange={onChange} />
+      {talking || loop.line === "" || shown === null ? null : (
+        <div
+          aria-live="polite"
+          key={loop.saying}
+          {...stylex.props(styles.question)}
+        >
+          {shown}
+        </div>
+      )}
+      {talking && loop.line !== "" ? (
+        // What he says is still given to a screen reader, once it rests.
+        <div aria-live="polite" {...stylex.props(visuallyHidden)}>
+          {loop.doing === "speaking" ? "" : loop.line}
         </div>
       ) : null}
     </div>

@@ -1,4 +1,11 @@
-import { colors, media } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  duration,
+  media,
+  radius,
+  shadow,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
@@ -18,6 +25,36 @@ import { voiceLevel } from "./speech.ts";
 // wakes the same way. Its size never changes. With reduced motion, one
 // still picture of the state.
 
+export const orbStyles = stylex.create({
+  pressable: {
+    transform: {
+      default: null,
+      "@media (hover: hover) and (prefers-reduced-motion: no-preference)": {
+        default: null,
+        ":hover": "scale(1.02)",
+      },
+      "@media (prefers-reduced-motion: no-preference)": {
+        default: null,
+        ":active": "scale(0.98)",
+      },
+    },
+  },
+
+  pill: {
+    position: "absolute",
+    paddingBlock: space[2],
+    paddingInline: space[5],
+    borderRadius: radius.full,
+    backgroundColor: colors.primary,
+    color: colors.primaryForeground,
+    fontSize: "1rem",
+    fontWeight: 500,
+    whiteSpace: "nowrap",
+    boxShadow: shadow.md,
+    pointerEvents: "none",
+  },
+});
+
 const styles = stylex.create({
   orb: { display: "grid", placeItems: "center" },
   // His orb as something to press: the whole of it, round as he is.
@@ -26,16 +63,9 @@ const styles = stylex.create({
     display: "grid",
     placeItems: "center",
     borderRadius: "50%",
-    transitionProperty: "transform",
-    transitionDuration: "240ms",
-    transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-  },
-  pressable: {
-    transform: {
-      default: null,
-      [media.hover]: { default: null, ":hover": "scale(1.02)" },
-      ":active": "scale(0.98)",
-    },
+    transitionProperty: { default: "transform", [media.reducedMotion]: "none" },
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
   },
   // The press itself, over the whole orb: unseen but for the keyboard's ring.
   button: {
@@ -70,7 +100,10 @@ export const OrbPress = ({
 }) => (
   <div
     data-guide={guide}
-    {...stylex.props(styles.press, onPress !== undefined && styles.pressable)}
+    {...stylex.props(
+      styles.press,
+      onPress !== undefined && orbStyles.pressable
+    )}
   >
     {children}
     {onPress === undefined ? null : (
@@ -164,7 +197,7 @@ export const StephenOrb = ({
 }: {
   asleep?: boolean;
   doing?: Doing;
-  /** Smaller, for a screen he isn't the whole of (the end, where he says thanks). */
+  /** Smaller, for a screen he isn't the whole of (the welcome). */
   small?: boolean;
 }) => {
   const loop = useLoop();

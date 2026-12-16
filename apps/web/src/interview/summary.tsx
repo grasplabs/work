@@ -7,13 +7,13 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
+import { InterviewProp } from "./artwork.tsx";
 import { agreeToSummary, useLoop } from "./loop.ts";
 import { wordsOf } from "./spoken.tsx";
 import { introducesSummary } from "./summary-words.ts";
 
 // The one summary (the owner's ask, 2026-11-27): what Stephen says when he
-// sums the conversation up, and nothing else. As he begins it his orb
-// steps back and the summary takes the middle of the stage, a sentence a
+// sums the conversation up. It replaces the orb on stage, a sentence a
 // point (Ruben, 2026-11-28: easier to take in than one block), its words
 // coming in as he says them. A first sentence that only says a summary
 // follows ("Here's what I wrote down") stands over the points, quieter. What he
@@ -149,7 +149,7 @@ const styles = stylex.create({
       default: "opacity, filter",
       [media.reducedMotion]: "none",
     },
-    transitionDuration: "200ms",
+    transitionDuration: duration.ui,
     transitionTimingFunction: duration.ease,
   },
   unseen: { opacity: 0, filter: "blur(2px)" },
@@ -349,11 +349,9 @@ const SpokenSummaryBody = ({
   return (
     <section
       aria-labelledby="interview-summary"
-      // Kept clear of his dots as a whole: its list is hidden from a screen reader, which the
-      // field's own reading skips, and dots showed between its lines (2026-11-29).
-      data-field-keep=""
       {...stylex.props(styles.summary, fadeIn)}
     >
+      <InterviewProp kind="notes" />
       <Heading id="interview-summary" level={1} size="lg">
         {t`Summary`}
       </Heading>

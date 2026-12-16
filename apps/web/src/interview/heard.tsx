@@ -287,8 +287,6 @@ const leave = (stood: Stood, kept: boolean) => {
     zIndex: "-1",
     borderRadius: radius.xl,
     borderEndStartRadius: radius.sm,
-    // The transcript bubble's own ground: its veil of ink on the page's colour, so
-    // Stephen's dither never shows through it.
     backgroundColor: colors.background,
     backgroundImage: `linear-gradient(${colors.secondary}, ${colors.secondary})`,
   });

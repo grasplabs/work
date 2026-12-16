@@ -18,8 +18,6 @@ import type { ReactNode } from "react";
 import { formatDateTime, formatDay } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { isLocale } from "../i18n.ts";
-import type { Pose } from "../onboarding/field/engine.ts";
-import { beside } from "../onboarding/field/poses.ts";
 import { useMinute } from "../use-minute.ts";
 import {
   deleteInterview,
@@ -1012,10 +1010,6 @@ const Talking = ({
   />
 );
 
-/** Every screen but the conversation stands on Stephen's field; the conversation keeps its own room. */
-const poseOf = (stage: ReactNode): Pose | undefined =>
-  isValidElement(stage) && stage.type === Talking ? undefined : beside;
-
 /** The language is still to be picked, on the start: the header offers none yet. */
 const onLanguageScreen = (stage: ReactNode, picking: boolean): boolean =>
   picking && isValidElement(stage) && stage.type === BeforeTalk;
@@ -1523,7 +1517,6 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
           }}
         />
       }
-      pose={poseOf(stage)}
     >
       {stage}
       <Failed message={deleteFailed ?? withdrawFailed} />
