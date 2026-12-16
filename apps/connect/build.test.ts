@@ -31,6 +31,7 @@ import { z } from "zod";
 
 import {
   buildConnectors,
+  checkReleaseEntry,
   connectorEntries,
   refuseUnwordedEvents,
 } from "./build.ts";
@@ -748,6 +749,29 @@ describe(
   { timeout: 60_000 },
   () => {
     afterAll(removeFolders);
+
+    it("allows a checkout alias but refuses a redirected connector tree inside it", () => {
+      mkdirSync(scratch, { recursive: true });
+      const folder = mkdtempSync(path.join(scratch, "checkout-"));
+      folders.push(folder);
+      const checkout = path.join(folder, "checkout");
+      const alias = path.join(folder, "alias");
+      const entry = "packages/connectors/google-workspace/src/index.ts";
+      mkdirSync(path.dirname(path.join(checkout, entry)), { recursive: true });
+      writeFileSync(path.join(checkout, entry), "");
+      symlinkSync(checkout, alias, "junction");
+      checkReleaseEntry(alias, path.join(alias, entry));
+
+      mkdirSync(path.join(folder, "packages"));
+      symlinkSync(
+        path.join(checkout, "packages/connectors"),
+        path.join(folder, "packages/connectors"),
+        "junction"
+      );
+      expect(() => {
+        checkReleaseEntry(folder, path.join(folder, entry));
+      }).toThrow("outside its expected path");
+    });
 
     it("retains only the audited release entries, even with identical packages at another path", async () => {
       const packages = path.join(

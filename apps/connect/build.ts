@@ -94,7 +94,8 @@ import {
 import { vendorServers } from "./vendor-servers.ts";
 
 const root = import.meta.dirname;
-const packages = path.join(root, "../../packages/connectors");
+const checkout = path.resolve(root, "../..");
+const packages = path.join(checkout, "packages/connectors");
 
 // Only these audited release sources may share an isolate across calls.
 // Recheck the whole bundle, including SDK dependencies, for mutable module
@@ -628,6 +629,20 @@ const isWithin = (folder: string, file: string): boolean => {
   return inner === outer || inner.startsWith(`${outer}${path.sep}`);
 };
 
+/** Resolve checkout aliases and drive casing only. No path component
+ * inside the checkout may redirect the audited module elsewhere. */
+export const checkReleaseEntry = (directory: string, entry: string): void => {
+  const expected = path.join(
+    realOf(directory),
+    path.relative(directory, entry)
+  );
+  if (realOf(entry) !== expected) {
+    throw new Error(
+      `The audited connector entry resolves outside its expected path: ${entry}`
+    );
+  }
+};
+
 /**
  * The folder of a connector's own files, from its `entry`: its package's,
  * for a package in packages/connectors, and else the entry's own folder,
@@ -1009,16 +1024,8 @@ export const buildConnectors = async (
   // Read together, each in an isolate of its own; checked one at a time.
   const reads = await eachOf(entries, async (entry) => {
     const retained = retainedEntries.has(entry);
-    // Canonicalize the checkout prefix (including the drive letter on
-    // Windows), while refusing links that replace an audited package.
-    if (
-      retained &&
-      realOf(entry) !==
-        path.join(realOf(packages), path.relative(packages, entry))
-    ) {
-      throw new Error(
-        `The audited connector entry resolves outside its expected path: ${entry}`
-      );
+    if (retained) {
+      checkReleaseEntry(checkout, entry);
     }
     const bundle = await readConnector(
       retained ? retainedBuilder : builder,
