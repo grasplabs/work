@@ -116,7 +116,9 @@ describe("what a skill needs", setUpTime, () => {
       }
       return skill;
     });
-    await Promise.all(chatSkills.map(({ text }) => author.api.skills.save(text)));
+    await Promise.all(
+      chatSkills.map(({ text }) => author.api.skills.save(text))
+    );
     const agent = agentOf(author.userId);
     const listed = await skillsFor(env, agent, "person", holdsNothing);
     const names = listed.map(({ name }) => name);

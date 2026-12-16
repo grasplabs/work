@@ -173,10 +173,16 @@ describe("what a skill says of itself for Home", () => {
         skillText("chat-x", "home:\n  exclude: true\n  only: true\n")
       ),
       contradictoryRead: homeSkillMetaOf(
-        skillText("chat-x", "home:\n  exclude: true\n  readTools: [mail.search]\n")
+        skillText(
+          "chat-x",
+          "home:\n  exclude: true\n  readTools: [mail.search]\n"
+        )
       ),
       contradictoryWrite: homeSkillMetaOf(
-        skillText("chat-x", "home:\n  exclude: true\n  writeTools: [mail.send]\n")
+        skillText(
+          "chat-x",
+          "home:\n  exclude: true\n  writeTools: [mail.send]\n"
+        )
       ),
       contradictoryPolicy: homeSkillMetaOf(
         skillText("chat-x", "home:\n  exclude: true\n  alwaysInclude: true\n")
