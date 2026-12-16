@@ -1,0 +1,120 @@
+// @vitest-environment happy-dom
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+
+import { Panels } from "./panels.tsx";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const dock = async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const close = vi.fn<() => void>();
+  const expand = vi.fn<() => void>();
+  const resize = vi.fn<(width: number) => void>();
+  onTestFinished(() => {
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
+  });
+  await act(async () => {
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <Panels
+          card="Page"
+          panels="Chat"
+          open
+          width={400}
+          min={340}
+          max={600}
+          covered={false}
+          narrow={false}
+          aside={false}
+          resizeLabel="Resize chat"
+          keep={{ current: 0 }}
+          onNarrowChange={vi.fn<() => void>()}
+          onCrowdedChange={vi.fn<() => void>()}
+          onClose={close}
+          onExpand={expand}
+          onWidthChange={resize}
+        />
+      </I18nProvider>
+    );
+    await Promise.resolve();
+  });
+  const grip = host.querySelector<HTMLElement>('[role="separator"]');
+  const page = grip?.previousElementSibling;
+  const chat = grip?.nextElementSibling;
+  if (!grip || !page || !chat) {
+    throw new Error("Expected the resize handle between the page and chat");
+  }
+  // Give the resizer real hit areas and room to capture the pointer in happy-dom.
+  page.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+  grip.getBoundingClientRect = () => new DOMRect(800, 0, 6, 600);
+  chat.getBoundingClientRect = () => new DOMRect(806, 0, 400, 600);
+  const pointer = (type: string, clientX: number) => {
+    act(() => {
+      grip.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          pointerType: "mouse",
+          isPrimary: true,
+          buttons: type === "pointerdown" || type === "pointermove" ? 1 : 0,
+          clientX,
+          clientY: 300,
+        })
+      );
+    });
+  };
+  pointer("pointerdown", 803);
+  expect(grip.hasPointerCapture(1)).toBeTruthy();
+  return { grip, pointer, close, expand, resize };
+};
+
+describe(Panels, () => {
+  it("cancels a pull to close when the pointer is cancelled", async () => {
+    const { pointer, close, resize } = await dock();
+    pointer("pointermove", 980);
+    pointer("pointercancel", 980);
+    pointer("pointerup", 980);
+    expect(close).not.toHaveBeenCalled();
+    expect(resize).not.toHaveBeenCalled();
+  });
+
+  it("resizes instead of expanding when pulled back before release", async () => {
+    const { pointer, expand, resize } = await dock();
+    pointer("pointermove", 480);
+    pointer("pointermove", 703);
+    pointer("pointerup", 703);
+    expect(expand).not.toHaveBeenCalled();
+    expect(resize.mock.calls).toStrictEqual([[500]]);
+  });
+
+  it("uses Escape to cancel the drag before the panel sees it", async () => {
+    const { grip, pointer, close, resize } = await dock();
+    const dismiss = vi.fn<() => void>();
+    grip.addEventListener("keydown", dismiss);
+    pointer("pointermove", 980);
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      grip.dispatchEvent(escape);
+    });
+    expect(escape.defaultPrevented).toBeTruthy();
+    expect(grip.hasPointerCapture(1)).toBeFalsy();
+    pointer("pointerup", 980);
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(resize).not.toHaveBeenCalled();
+  });
+});
