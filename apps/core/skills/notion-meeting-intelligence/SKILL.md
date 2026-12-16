@@ -1,6 +1,6 @@
 ---
 name: notion-meeting-intelligence
-description: Prepares a meeting from what Notion holds (earlier notes, decisions, specs, open action items) and drafts its agenda or pre-read in Notion for a status update, decision, sprint planning, retrospective, one-on-one or brainstorm, with owners and timeboxes. Use when your person asks to prepare for a meeting or write its agenda.
+description: Build meeting agendas from Notion context.
 license: MIT, Copyright 2025 Notion Labs, Inc. Adapted by Grasp; the full notice is in LICENSE.txt beside its source.
 requires:
   connections: [notion]

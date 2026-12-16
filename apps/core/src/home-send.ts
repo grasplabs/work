@@ -190,34 +190,27 @@ const signedBody = async (
   return signature === null ? body : `${body}\n\n${signature}`;
 };
 
-/**
- * Sends `person`'s reply on a card, in its thread and to the people the
- * card showed. Throws the `home.*` code of what stopped it, with nothing
- * sent, but for `home.send_unknown`, after which it may have been.
- */
-export const sendReply = async (
+export const clearReplyFiles = async (
   env: Env,
-  person: Identity,
-  {
-    itemId,
-    revision,
-    body,
-    declines,
-    anyway,
-    includeSignature,
-  }: z.output<typeof sendReplySchema>
-): Promise<void> => {
-  const { userId } = person;
-  const own = workspace(env, personalWorkspaceId(userId));
-  const card = await seenCard(env, person, { itemId, revision });
-  const { entry, prepared, attempt } = card;
-  if (!hasDraft(prepared)) {
-    throw homePreferencesErrors.create("home.invalid_reply");
+  userId: string,
+  itemId: string,
+  revision?: string
+) => {
+  try {
+    await workspace(env, personalWorkspaceId(userId)).removeHomeAttachments(
+      userId,
+      revision === undefined ? { itemId } : { itemId, revision }
+    );
+  } catch (error) {
+    log.warn("home.attachment_cleanup_failed", errorFields(error));
   }
-  if (hasUnresolvedPlaceholders(body)) {
-    throw homePreferencesErrors.create("home.placeholder_left");
-  }
-  const reach = await homeReachOf(env, person);
+};
+
+const deliveryOf = (
+  reach: HomeReach,
+  entry: HomeCard["entry"],
+  prepared: HomePrepared
+) => {
   if (!reach.connections.has(entry.cites[0]?.connectionId ?? "")) {
     throw homePreferencesErrors.create("home.app_off");
   }
@@ -237,6 +230,39 @@ export const sendReply = async (
   ) {
     throw homePreferencesErrors.create("home.sending_off");
   }
+  return { suite, recipients };
+};
+
+/**
+ * Sends `person`'s reply on a card, in its thread and to the people the
+ * card showed. Throws the `home.*` code of what stopped it, with nothing
+ * sent, but for `home.send_unknown`, after which it may have been.
+ */
+export const sendReply = async (
+  env: Env,
+  person: Identity,
+  {
+    itemId,
+    revision,
+    body,
+    declines,
+    anyway,
+    includeSignature,
+    attachmentIds = [],
+  }: z.output<typeof sendReplySchema>
+): Promise<void> => {
+  const { userId } = person;
+  const own = workspace(env, personalWorkspaceId(userId));
+  const card = await seenCard(env, person, { itemId, revision });
+  const { entry, prepared, attempt } = card;
+  if (!hasDraft(prepared)) {
+    throw homePreferencesErrors.create("home.invalid_reply");
+  }
+  if (hasUnresolvedPlaceholders(body)) {
+    throw homePreferencesErrors.create("home.placeholder_left");
+  }
+  const reach = await homeReachOf(env, person);
+  const { suite, recipients } = deliveryOf(reach, entry, prepared);
   let latest: Awaited<ReturnType<typeof latestOf>>;
   try {
     latest = await latestOf(env, userId, suite, entry.thread, reach.own);
@@ -255,12 +281,18 @@ export const sendReply = async (
     await requireFree(env, person, reach, prepared.slots);
   }
   const message = await signedBody(env, userId, suite, body, includeSignature);
+  // A missing file fails before any write, so it never consumes an attempt.
+  const files =
+    attachmentIds.length === 0
+      ? undefined
+      : await own.homeAttachments(userId, card, revision, attachmentIds);
   try {
     await sendInThread(env, userId, suite, {
       thread: entry.thread,
       latest,
       recipients,
       body: message,
+      files,
       attempt,
     });
   } catch (error) {
@@ -274,6 +306,9 @@ export const sendReply = async (
       sendingOff.has(code) ? "home.sending_off" : "home.send_failed"
     );
   }
+  // An uncertain outcome must keep the original files for the same key.
+  // Once sent, cleanup failure cannot turn success into another send.
+  await clearReplyFiles(env, userId, itemId, revision);
 };
 
 /** Carries out the follow-up `person` pressed on a card, exactly as it was shown, once. */

@@ -451,7 +451,7 @@ describe(ChatThread, () => {
         alreadyQueued: 0,
         key: "key",
         owner: "box",
-        fromBox: true,
+        restoreInBox: true,
         state: "sending",
       }
     );
@@ -1129,7 +1129,7 @@ describe(ChatThread, () => {
         alreadyQueued: 0,
         key: "key-1",
         owner: "box",
-        fromBox: true,
+        restoreInBox: true,
         state: "sending",
       }
     );
@@ -1258,7 +1258,7 @@ describe(ChatThread, () => {
         alreadyQueued: 0,
         key: "key-1",
         owner: "box",
-        fromBox: false,
+        restoreInBox: false,
         state: "sending",
       }
     );

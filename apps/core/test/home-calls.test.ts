@@ -1,12 +1,20 @@
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { connectionIdSchema } from "@grasp-os/shared/ids";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  latestOf,
+  sendInThread,
   freeSlotsOf,
   isTaken,
   lookupInputOf,
   recipientsOf,
 } from "../src/home-calls.ts";
 import { carries } from "../src/home-drafts.ts";
+import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
+import { mockIdp } from "./idp.ts";
+import { signedInApi, outcome } from "./sign-in.ts";
 
 // What Home works out itself rather than ask a model (home-calls.ts,
 // home-drafts.ts): who a reply reaches, when the person is free, what a
@@ -15,6 +23,71 @@ import { carries } from "../src/home-drafts.ts";
 // leaves out the one it asks to answer; a taken time is offered, or one at
 // night; a tool is called with an input nobody gave; one client's figure
 // reaches another.
+
+const idp = mockIdp();
+
+describe("a reply with attachments", () => {
+  it(
+    "binds the attachments to the same press even when a retry changes the file",
+    { timeout: 60_000 },
+    async () => {
+      await reachingOthers(true);
+      const person = await signedInApi(idp, "user");
+      const gmail = await ownGmail(person);
+      const suite = {
+        provider: "google",
+        connectionId: connectionIdSchema.parse(gmail.connectionId),
+        mailbox: gmail.mailbox,
+      } as const;
+      const thread = "invoice";
+      const from = "bob@customer.test";
+      await gmail.receive({
+        thread,
+        from,
+        subject: "Invoice",
+        body: "Did you pay?",
+        ago: 1,
+      });
+      const latest = await latestOf(
+        env,
+        person.userId,
+        suite,
+        thread,
+        new Set([suite.mailbox])
+      );
+      const send = async (content: string) => {
+        const bytes = new Uint8Array(new TextEncoder().encode(content));
+        const sha256 = await sha256HexOfBytes(bytes);
+        return await outcome(
+          sendInThread(env, person.userId, suite, {
+            latest,
+            thread,
+            recipients: { to: [from], cc: [], bcc: [] },
+            body: "Attached.",
+            attempt: 0,
+            files: {
+              entries: [
+                {
+                  name: "notes.txt",
+                  type: "text/plain",
+                  size: bytes.length,
+                  sha256,
+                },
+              ],
+              bytes: { [sha256]: bytes },
+            },
+          })
+        );
+      };
+      expect([
+        await send("Paid"),
+        await send("Paid"),
+        await send("Changed"),
+      ]).toStrictEqual(["ok", "ok", "connect.idempotency_conflict"]);
+      await expect(gmail.sent()).resolves.toHaveLength(1);
+    }
+  );
+});
 
 const own = new Set(["sam@acme.test"]);
 const message = {

@@ -1,6 +1,6 @@
 ---
 name: home-draft
-description: "Prepares ready-to-send in-Home replies, multi-option decision drafts, cross-app 1-click follow-up actions, polite declines, and 30-second meeting prep briefs by composing active connector and company skills."
+description: Prepare ready-to-send Home replies.
 status: accepted
 home:
   only: true

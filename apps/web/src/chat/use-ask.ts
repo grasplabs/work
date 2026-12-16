@@ -196,12 +196,15 @@ export interface AskOptions {
   planMode?: boolean;
 }
 
-// A starter sends its own words and waits for core before opening a chat.
-// Only Chat's start has a box to take back a failed starter.
+// Only Chat's start waits for core so its own box can take back a
+// failed starter. Starters elsewhere open the chat with the question.
 type Source =
   | "box"
   | "action"
   | { make: ChatMake | undefined; restore: boolean };
+
+const restoreInBox = (source: Source): boolean =>
+  source === "box" || (typeof source === "object" && !source.restore);
 
 const noOptions: AskOptions = {};
 
@@ -560,7 +563,7 @@ export const useAsk = (
       alreadyQueued: queued.filter((each) => each.text === question).length,
       key,
       owner,
-      fromBox,
+      restoreInBox: restoreInBox(source),
       state: "sending",
     };
     setPending(askedIn, asked);
@@ -611,7 +614,7 @@ export const useAsk = (
         ...(planned ? { planMode: true } : {}),
         key,
       });
-      if (!starter) {
+      if (starter?.restore !== true) {
         going();
       }
       await sent;
@@ -646,9 +649,14 @@ export const useAsk = (
         await asking(session);
         return true;
       },
-      fromBox
+      asked.restoreInBox
         ? (reason) => {
-            why = reason;
+            if (fromBox || opened) {
+              why = reason;
+            } else {
+              // No session to send on. The starter is still on screen.
+              setReturnedWhy(reason);
+            }
           }
         : undefined,
       { repeatable: true }
@@ -656,12 +664,8 @@ export const useAsk = (
     letGo();
     sending.current = false;
     if (sent === undefined) {
-      // From the box, the question leaves the thread and goes back into a
-      // box, which says why it wasn't sent; asked for the person, it only
-      // leaves the thread, and this box says why. A new chat it started
-      // goes with the same start when asked again, and opens now if it
-      // failed before its first call went: the question comes back into
-      // its box there.
+      // A box send or an opened page starter returns to the chat's
+      // composer. Other actions show their failure where they started.
       if (why === undefined) {
         clearPending(askedIn, asked);
       } else {
@@ -674,7 +678,7 @@ export const useAsk = (
         chatId: askedIn,
         ...purpose,
       };
-      if (starter) {
+      if (starter && !opened) {
         // This chat never opened. Keep the retry key here, and keep any
         // words typed before or during the attempt below the starter.
         startRefused(askedIn);
