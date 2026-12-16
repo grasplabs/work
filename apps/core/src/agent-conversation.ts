@@ -2750,6 +2750,15 @@ export class AgentConversation {
     }
   }
 
+  /** A secret card's stable pi request ID and whether pi already took it. */
+  async secretTurn(key: string) {
+    const turnId = key.slice(secretAnswerPrefix.length);
+    const accepted = await this.work(
+      async (harness) => (await harness.submissionFor(turnId)) !== undefined
+    );
+    return { turnId, accepted };
+  }
+
   /**
    * Asks `question` of `chat`'s agent, as `as`: queued into the turn under
    * way (`takeQuestion`), or a turn of its own, whose question pi has kept
@@ -2772,10 +2781,7 @@ export class AgentConversation {
       // Workspace may have lost the acknowledgement. Give this decision
       // its own stable pi request ID, even across a restart. Never queue
       // a replay into a live turn under a different request ID.
-      const turnId = as.key.slice(secretAnswerPrefix.length);
-      const accepted = await this.work(
-        async (harness) => (await harness.submissionFor(turnId)) !== undefined
-      );
+      const { turnId, accepted } = await this.secretTurn(as.key);
       if (!accepted) {
         this.#begin(
           chat,

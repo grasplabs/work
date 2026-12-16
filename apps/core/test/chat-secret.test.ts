@@ -40,20 +40,18 @@ const request = {
   fields: [{ name: "key", secret: true, label: "API key" }],
   helpUrl: "https://sample.example.com/keys",
 };
+const sampleClaims = entraPerson(acmeTenant, "example.com", {
+  email: "person-2@example.com",
+});
 const sampleAccount = async () => {
   // The account the sample-key connector's recorded lookup vouches for.
   // A personal connection must match the signed-in person's verified email.
   const coreEnv = withSignIn({ domains: ["acme.test", "example.com"] });
-  const session = await signedIn(
-    idp,
-    "microsoft",
-    entraPerson(acmeTenant, "example.com", { email: "person-2@example.com" }),
-    { coreEnv }
-  );
+  const session = await signedIn(idp, "microsoft", sampleClaims, { coreEnv });
   const { core } = await openRpc(session, { coreEnv });
   const api = core.authenticate();
   const { userId } = await api.whoami();
-  return { api, userId };
+  return { api, userId, session };
 };
 type Owner = Awaited<ReturnType<typeof sampleAccount>>;
 const setup = async (
@@ -382,6 +380,103 @@ describe("private credential requests", () => {
         receipt: sealed,
         requests: 2,
         resumed: true,
+      });
+    },
+    60_000
+  );
+
+  it.each(["resubmit", "decline", "settle"])(
+    "can %s after the staged credential expires",
+    async (retry) => {
+      const owner = await sampleAccount();
+      const { id, object, callId, idle, messages, provider } =
+        await setup(owner);
+      const accepted = retry === "settle";
+      const coreEnv = withSignIn({ domains: ["acme.test", "example.com"] });
+      Object.assign(
+        coreEnv,
+        accepted
+          ? {
+              CHAT_SESSIONS: refusingCallsOf(env.CHAT_SESSIONS, "settleSecret"),
+            }
+          : { WORKSPACES: refusingCallsOf(env.WORKSPACES, "send") }
+      );
+      const { core } = await openRpc(owner.session, { coreEnv });
+      await expect(
+        core.authenticate().chats.submitSecret(id, callId, request.target, {
+          key: "previous-key-1234",
+        })
+      ).rejects.toThrow(/.+/u);
+      await idle();
+      const receipt = async () =>
+        await connectDb()
+          .prepare("SELECT id FROM chat_secrets WHERE call_id=?")
+          .bind(callId)
+          .first<string>("id");
+      const original = await receipt();
+      expect(original).toBeTruthy();
+      expect(provider.requests).toHaveLength(accepted ? 2 : 1);
+      await evictDurableObject(object);
+      // Connect runs in a separate Worker, outside Core's fake clock.
+      await connectDb()
+        .prepare("UPDATE chat_secrets SET expires_at = 0 WHERE id = ?")
+        .bind(original)
+        .run();
+      // Advance the card's clock only. Model grants use the gateway's clock.
+      const retryEnv = withSignIn({ domains: ["acme.test", "example.com"] });
+      Object.assign(retryEnv, {
+        CHAT_SESSIONS: steeredObjects(env.CHAT_SESSIONS, {
+          takeSecretRequest:
+            (take) =>
+            async (...args) => {
+              vi.useFakeTimers({
+                toFake: ["Date"],
+                now: Date.now() + 16 * 60 * 1000,
+              });
+              try {
+                return await take(...args);
+              } finally {
+                vi.useRealTimers();
+              }
+            },
+        }),
+      });
+      const reopened = await openRpc(owner.session, { coreEnv: retryEnv });
+      const { chats } = reopened.core.authenticate();
+      const declining = retry === "decline";
+      const decision = declining
+        ? chats.declineSecret(id, callId, request.target)
+        : chats.submitSecret(id, callId, request.target, { key: canary });
+      const result = await decision;
+      await idle();
+      const shown = await messages();
+      const cards = shown.flatMap((m) =>
+        m.role === "assistant" ? (m.secretRequest ?? []) : []
+      );
+      const current = await receipt();
+      const connection =
+        retry === "resubmit"
+          ? await redeem(owner, id, callId, current ?? "")
+          : undefined;
+      expect({
+        result,
+        state: cards[0]?.state,
+        replaced: current !== original,
+        requests: provider.requests.length,
+        resumed: JSON.stringify(provider.requests).includes(
+          declining ? "declined" : (current ?? "")
+        ),
+        connection,
+      }).toStrictEqual({
+        result: declining ? undefined : { key: accepted ? "…1234" : "…9999" },
+        state: declining ? "declined" : "saved",
+        replaced: retry === "resubmit",
+        requests: 2,
+        resumed: true,
+        connection:
+          retry === "resubmit"
+            ? { created: true, replay: "connection.secret_invalid" }
+            : undefined,
       });
     },
     60_000

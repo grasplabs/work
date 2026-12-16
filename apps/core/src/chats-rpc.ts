@@ -1062,8 +1062,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
           person.userId,
           callId,
           taken.id,
-          saved.secretRef,
-          saved.masks
+          saved
         );
       }
       if (pending?.answer.status !== "saved") {
