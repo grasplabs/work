@@ -258,6 +258,8 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
   }),
   loader: async ({ context: { core, identity }, params }) => {
     const parsed = parseIntegrationKey(params.integration);
+    // Not awaited: only Overview shows the tools, and a slow read of them
+    // shouldn't keep anyone from their account.
     const tools =
       parsed === undefined
         ? undefined

@@ -527,7 +527,9 @@ export const IntegrationAppPage = ({
                 integration={integration}
                 key={integration.key}
                 skills={skills.data}
-                usable={app.connection?.state === "works"}
+                usable={integration.connections.some(
+                  ({ status }) => status === "active"
+                )}
               />
             ) : null}
             <ConnectorFacts

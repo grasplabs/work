@@ -566,6 +566,21 @@ describe("a connected app's page", () => {
     }
   );
 
+  it("starts a skill with an active account when another needs sign-in", async () => {
+    const sent = await shown(
+      { ...connection, status: "needs_reauth" },
+      {
+        more: [{ ...connection, id: "connection-2" }],
+        view: "overview",
+        skills: [report],
+      }
+    );
+    await press(await openReport());
+    expect(sent.map(({ question }) => question.text)).toStrictEqual([
+      "Use the /hubspot-file-report skill.",
+    ]);
+  });
+
   it("sends once while waiting and lets the reader retry a refused start", async () => {
     const answer = Promise.withResolvers<boolean>();
     const sent = await shown(connection, {
