@@ -84,8 +84,7 @@ import { researchCrumb } from "./page.tsx";
 import { guidesOf, PersonaFacts } from "./persona-facts.tsx";
 import { heardLine, playFromWords, usePlayerState } from "./playback.tsx";
 import type { AskResearch, RecordingPlayback } from "./playback.tsx";
-import { clock, marksOf, recordingOf } from "./recording.ts";
-import type { LineMark } from "./recording.ts";
+import { clock } from "./recording.ts";
 import { RoleReviewPart } from "./role-review.tsx";
 import type { Sending } from "./sending.ts";
 import { Delivery, Status } from "./status.tsx";
@@ -411,18 +410,6 @@ const Notes = ({ notes }: { notes: LabDetail["notes"] }) =>
     </div>
   ));
 
-/** Where in the recording to hear each transcript line from. */
-const lineMarks = (interview: LabDetail): readonly LineMark[] => {
-  const recording = recordingOf(interview);
-  return recording.kind === "kept"
-    ? marksOf(
-        recording.session,
-        interview.lineTimes,
-        interview.progress?.lines ?? []
-      )
-    : [];
-};
-
 const Transcript = ({
   interview,
   refresh,
@@ -437,19 +424,18 @@ const Transcript = ({
     interview.findings,
     (finding) => finding.line
   );
-  const marks = lineMarks(interview);
-  const places = new Map(marks.map(({ line, at }) => [line, at]));
   const state = usePlayerState(player);
-  const heard = player === null ? undefined : heardLine(marks, state);
+  const places = new Map(state.marks.map((mark) => [mark.line, mark]));
+  const heard = heardLine(state)?.line;
   const hint =
     player !== null && places.size > 0
-      ? "Play from a line’s time, or add a private staff note to it."
+      ? "Play from a line’s estimated start. Times adjust as stereo audio loads."
       : "Add a private staff note to a line.";
   const turns = lines.map((line, index) => ({
     line,
     index,
     time: interview.lineTimes[index],
-    at: player === null ? undefined : places.get(index),
+    mark: player === null ? undefined : places.get(index),
   }));
   return (
     <div {...stylex.props(styles.transcript)}>
@@ -471,7 +457,7 @@ const Transcript = ({
           <PartNote>No conversation yet.</PartNote>
         ) : (
           <div {...stylex.props(styles.stack)}>
-            {turns.map(({ line, index, time, at }) => (
+            {turns.map(({ line, index, time, mark }) => (
               <div
                 key={`line-${index}`}
                 id={`line-${index}`}
@@ -494,26 +480,25 @@ const Transcript = ({
                           {`Line ${index + 1}`}
                           {time === null || time === undefined
                             ? ""
-                            : ` · ${new Date(time).toISOString().slice(11, 19)} UTC`}
+                            : ` · Saved ${new Date(time).toISOString().slice(11, 19)} UTC`}
                         </span>
                       </Text>
                     </div>
                   </div>
                   <div {...stylex.props(styles.controls)}>
-                    {at === undefined || player === null ? null : (
+                    {mark === undefined || player === null ? null : (
                       <Button
                         variant="ghost"
                         size="xs"
                         style={styles.playLine}
-                        aria-label={playFromWords(index, at)}
+                        aria-label={playFromWords(index, mark.at)}
                         onClick={() => {
-                          player.seek(at);
-                          player.play();
+                          player.playLine(mark);
                         }}
                       >
                         <Icon icon={PlayIcon} />
                         <span {...stylex.props(styles.figure, styles.time)}>
-                          {clock(at)}
+                          {clock(mark.at)}
                         </span>
                       </Button>
                     )}

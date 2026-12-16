@@ -36,12 +36,16 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { requestLab } from "./manage.ts";
-import { clock, locate, wavOf } from "./recording.ts";
+import { alignMarks, clock, locate, wavOf } from "./recording.ts";
 import type { LineMark, Session } from "./recording.ts";
+import type { Speech } from "./speech.ts";
 
 /** One clip's audio, or why there is none. */
-export type ClipRead = { wav: Blob } | { error: string };
-export type ReadClip = (clip: LabRecordingClip) => Promise<ClipRead>;
+export type ClipRead = { wav: Blob; speech: Speech[] } | { error: string };
+export type ReadClip = (
+  clip: LabRecordingClip,
+  start: number
+) => Promise<ClipRead>;
 
 const unplayable = "Couldn’t play this clip. Try again.";
 
@@ -49,9 +53,11 @@ const unplayable = "Couldn’t play this clip. Try again.";
 export type AskResearch = (command: LabCommand) => Promise<LabResult>;
 
 /** Reads one clip of an interview from Research. */
-export const readFromResearch =
-  (interview: string, ask: AskResearch = requestLab): ReadClip =>
-  async (clip) => {
+export const readFromResearch = (
+  interview: string,
+  ask: AskResearch = requestLab
+): ReadClip =>
+  async function read(clip, start) {
     const result = await ask({
       action: "audio",
       id: interview,
@@ -60,11 +66,12 @@ export const readFromResearch =
     if (result.type === "error") {
       return { error: result.message };
     }
-    const wav = result.type === "audio" ? wavOf(result.base64) : null;
-    return wav === null ? { error: unplayable } : { wav };
+    const wav = result.type === "audio" ? wavOf(result.base64, start) : null;
+    return wav ?? { error: unplayable };
   };
 
 export interface PlayerState {
+  marks: readonly LineMark[];
   /** Whether it plays, or waits for a clip to play. */
   playing: boolean;
   /** Waiting for the clip that plays next. */
@@ -83,6 +90,9 @@ export interface PlayerState {
 export class RecordingPlayback {
   readonly #session: Session;
   readonly #read: ReadClip;
+  readonly #marks: readonly LineMark[];
+  readonly #speech = new Map<number, Speech[]>();
+  #pendingLine: number | null = null;
   #audio: HTMLAudioElement | null = null;
   readonly #urls = new Map<number, string>();
   /** The clip that plays, or is to play once read. */
@@ -98,6 +108,7 @@ export class RecordingPlayback {
   /** Counts releases, so a read that answers after one is dropped. */
   #generation = 0;
   #state: PlayerState = {
+    marks: [],
     playing: false,
     loading: false,
     position: 0,
@@ -105,7 +116,9 @@ export class RecordingPlayback {
   };
   readonly #listeners = new Set<() => void>();
 
-  constructor(session: Session, read: ReadClip) {
+  constructor(session: Session, read: ReadClip, marks: readonly LineMark[]) {
+    this.#marks = marks;
+    this.#state.marks = marks;
     this.#session = session;
     this.#read = read;
   }
@@ -144,13 +157,91 @@ export class RecordingPlayback {
   };
 
   pause = (): void => {
+    this.#pendingLine = null;
     this.#wanted = false;
     this.#audio?.pause();
     this.#emit();
   };
 
+  /** A direct jump can refine its estimate before the first sample plays. */
+  playLine = (mark: LineMark): void => {
+    this.#jump(mark);
+    this.play();
+  };
+
+  // Only a line button can request more context. Seek and normal
+  // playback never move the cursor when another clip arrives.
+  #jump(mark: LineMark) {
+    const saved = locate(this.#session, mark.saved).index;
+    const index =
+      mark.end === undefined ? saved : locate(this.#session, mark.at).index;
+    const entry = this.#session.clips[index];
+    this.#pendingLine = null;
+    if (entry?.clip.channels === 2) {
+      if (!this.#speech.has(entry.start)) {
+        this.#pendingLine = mark.line;
+        this.#moveTo(mark.saved);
+        return;
+      }
+      // Stephen's message can precede his voice by a few seconds.
+      const following = this.#session.clips[saved + 1];
+      if (
+        mark.from === "stephen" &&
+        mark.end === undefined &&
+        following?.clip.channels === 2 &&
+        following.start < mark.latest &&
+        !this.#speech.has(following.start)
+      ) {
+        this.#pendingLine = mark.line;
+        this.#moveTo(following.start);
+        return;
+      }
+      // A boundary can be the middle of a sentence. Follow contiguous
+      // speech back to its onset, never across missing audio. If no
+      // speech matched, check the preceding clip for a delayed save.
+      const previous = this.#previousClip(index, mark);
+      if (
+        previous?.clip.channels === 2 &&
+        previous.start + previous.clip.durationMs > mark.earliest &&
+        !this.#speech.has(previous.start) &&
+        (mark.end === undefined || mark.at - entry.start <= 1500)
+      ) {
+        this.#pendingLine = mark.line;
+        this.#moveTo(previous.start);
+        return;
+      }
+    }
+    this.#moveTo(mark.at);
+  }
+
+  #previousClip(index: number, mark: LineMark) {
+    const previous = this.#session.clips[index - 1];
+    // A long reply saved in the same batch can fill multiple clips.
+    // Follow it back while its onset still touches the loaded boundary.
+    if (
+      mark.end === undefined &&
+      previous &&
+      this.#speech.has(previous.start)
+    ) {
+      const reply = this.#state.marks.find(
+        (other) =>
+          other.line > mark.line &&
+          other.saved === mark.saved &&
+          other.end !== undefined
+      );
+      if (reply) {
+        const first = locate(this.#session, reply.at);
+        if (first.offset <= 1500) {
+          return this.#session.clips[first.index - 1];
+        }
+      }
+    }
+    return previous;
+  }
+
   /** Moves to `ms` in the recording, playing on from there if it played. */
   seek = (ms: number): void => {
+    this.#pendingLine = null;
     this.#moveTo(ms);
     this.#pump();
     this.#emit();
@@ -165,6 +256,9 @@ export class RecordingPlayback {
       URL.revokeObjectURL(url);
     }
     this.#urls.clear();
+    this.#pendingLine = null;
+    this.#speech.clear();
+    this.#state = { ...this.#state, marks: this.#marks };
     this.#missed = -1;
     this.#emit();
   };
@@ -323,15 +417,15 @@ export class RecordingPlayback {
     if (index === null || entry === undefined) {
       return;
     }
-    void this.#fetch(index, entry.clip);
+    void this.#fetch(index, entry.clip, entry.start);
   }
 
-  async #fetch(index: number, clip: LabRecordingClip) {
+  async #fetch(index: number, clip: LabRecordingClip, start: number) {
     const generation = this.#generation;
     this.#reading = true;
     let result: ClipRead;
     try {
-      result = await this.#read(clip);
+      result = await this.#read(clip, start);
     } catch {
       result = { error: unplayable };
     }
@@ -355,7 +449,16 @@ export class RecordingPlayback {
         this.#missed = -1;
       }
       this.#urls.set(index, URL.createObjectURL(result.wav));
-      if (current && this.#attached !== index) {
+      this.#speech.set(start, result.speech);
+      const marks = alignMarks(this.#session, this.#marks, this.#speech);
+      this.#state = { ...this.#state, marks };
+      const jump =
+        current && this.#pendingLine !== null
+          ? marks.find((mark) => mark.line === this.#pendingLine)
+          : undefined;
+      if (jump) {
+        this.#jump(jump);
+      } else if (current && this.#attached !== index) {
         this.#attach();
       }
     }
@@ -432,12 +535,8 @@ export const playFromWords = (line: number, at: number) =>
 /** How far the skip buttons move, in ms. */
 const skipMs = 10_000;
 
-/** A transcript line the player can go to, with who said it. */
-export interface Mark extends LineMark {
-  speaker: string;
-}
-
 const idle: PlayerState = {
+  marks: [],
   playing: false,
   loading: false,
   position: 0,
@@ -456,17 +555,18 @@ export const usePlayerState = (player: RecordingPlayback | null) =>
     player?.snapshot ?? idleState
   );
 
-/**
- * The transcript line heard now: the last one whose place has been
- * reached, once the recording has been played; none before.
- */
-export const heardLine = (
-  marks: readonly LineMark[],
-  state: PlayerState
-): number | undefined =>
-  state.position > 0 || state.playing
-    ? marks.findLast((mark) => mark.at <= state.position)?.line
-    : undefined;
+// A shared save timestamp does not tell us which line was spoken.
+// Prefer an actual channel match and leave ambiguous lines unhighlighted.
+export const heardLine = (state: PlayerState): LineMark | undefined => {
+  const { position, marks } = state;
+  if (state.loading || (position === 0 && !state.playing)) {
+    return undefined;
+  }
+  return marks.find(
+    (mark) =>
+      mark.end !== undefined && mark.at <= position && position < mark.end
+  );
+};
 
 /**
  * The recording's controls: play or pause, skip back and on, the time, the
@@ -484,11 +584,11 @@ export const RecordingPlayer = ({
 }: {
   session: Session;
   read: ReadClip;
-  marks: readonly Mark[];
+  marks: readonly LineMark[];
   onPlayer?: (player: RecordingPlayback | null) => void;
 }) => {
   // oxlint-disable-next-line react/hook-use-state -- one player for the recording's life, never set
-  const [player] = useState(() => new RecordingPlayback(session, read));
+  const [player] = useState(() => new RecordingPlayback(session, read, marks));
   useEffect(() => {
     onPlayer?.(player);
     return () => {
@@ -502,8 +602,7 @@ export const RecordingPlayer = ({
   const total = seconds(session.total);
   const shown = scrub ?? seconds(state.position);
   const label = state.playing ? "Pause recording" : "Play recording";
-  const line = heardLine(marks, state);
-  const heard = marks.find((mark) => mark.line === line);
+  const heard = heardLine(state);
   const skip = (by: number) => {
     player.seek(Math.min(Math.max(0, state.position + by), session.total));
   };
@@ -552,7 +651,7 @@ export const RecordingPlayer = ({
         </Text>
         {heard === undefined ? null : (
           <Text size="sm" as="span" truncate style={styles.heard}>
-            {`Line ${heard.line + 1} · ${heard.speaker}`}
+            {`Line ${heard.line + 1} · ${heard.from === "person" ? "Participant" : "Stephen"}`}
           </Text>
         )}
         <Slider
