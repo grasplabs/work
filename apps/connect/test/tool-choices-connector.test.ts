@@ -1,8 +1,16 @@
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type {
+  ConnectionPerson,
+  ConnectorTools,
+} from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
+import {
+  createExecutionContext,
+  waitOnExecutionContext,
+} from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import Connect from "../src/index.ts";
 import {
   auditEvents,
   callAsIs,
@@ -21,7 +29,7 @@ import {
   linear,
   mcpInternet,
 } from "./mcp-connectors-harness.ts";
-import { racingDb } from "./racing-db.ts";
+import { racingDb, racingRead } from "./racing-db.ts";
 
 // What each tool of a connection to a connector may do when the chat's
 // agent calls it (GRA-2383), as its admin or owner chose, under the
@@ -133,12 +141,17 @@ const listedLast = (name: string): LinearTool[] => [
 ];
 
 /**
- * Linear's server failing each request for its list (`all`), or only for
- * a page after the first (`later pages`), so a list is read in part at
- * most, until the returned function ends it; every other request it
- * answers as it does.
+ * Linear's server answering each request for its list with `answer`,
+ * given whether it asks for a page after the first and its own answer
+ * (`served`), until the returned function ends it; every other request
+ * it answers as it does.
  */
-const failingLists = (pages: "all" | "later pages"): (() => void) => {
+const answeringLists = (
+  answer: (
+    laterPage: boolean,
+    served: () => Promise<Response>
+  ) => Response | Promise<Response>
+): (() => void) => {
   const serve = vi.mocked(globalThis.fetch).getMockImplementation();
   const stop = (): void => {
     vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
@@ -153,20 +166,37 @@ const failingLists = (pages: "all" | "later pages"): (() => void) => {
     if (serve === undefined) {
       throw new Error("Expected the internet to be stood up");
     }
+    // A sign-in's token request is a form, not a JSON-RPC one.
     const body: unknown =
       new URL(request.url).origin === linearCopyOrigin &&
       request.method === "POST"
-        ? await request.clone().json()
+        ? await request
+            .clone()
+            .json()
+            .catch(() => {})
         : undefined;
-    const listing = isRecord(body) && body.method === "tools/list";
-    const laterPage =
-      listing && isRecord(body.params) && body.params.cursor !== undefined;
-    return listing && (pages === "all" || laterPage)
-      ? new Response(null, { status: 503 })
-      : await serve(request);
+    const served = async (): Promise<Response> => await serve(request);
+    return isRecord(body) && body.method === "tools/list"
+      ? await answer(
+          isRecord(body.params) && body.params.cursor !== undefined,
+          served
+        )
+      : await served();
   });
   return stop;
 };
+
+/**
+ * Linear's server failing each request for its list (`all`), or only for
+ * a page after the first (`later pages`), so a list is read in part at
+ * most, until the returned function ends it.
+ */
+const failingLists = (pages: "all" | "later pages"): (() => void) =>
+  answeringLists(async (laterPage, served) =>
+    pages === "all" || laterPage
+      ? new Response(null, { status: 503 })
+      : await served()
+  );
 
 describe("a connector's tool choice", () => {
   it("of a shared connection is set by an admin alone", async () => {
@@ -202,7 +232,7 @@ describe("a connector's tool choice", () => {
       changes: [{ tool: "save_issue", blocked: true }],
     });
 
-    const tools = await exports.default.connectionToolChoices({
+    const { tools } = await exports.default.connectionToolChoices({
       person: anna,
       connectionId,
     });
@@ -226,6 +256,443 @@ describe("a connector's tool choice", () => {
       list: { readOnly: true, blocked: false, choice: "read" },
       save: { readOnly: false, blocked: true, choice: null },
       someoneElse: "role.forbidden",
+    });
+  });
+});
+
+/** Linear's server listing tools by these `names`, none taking anything. */
+const listing = (names: string[]): LinearTool[] =>
+  names.map((name) => ({ name, inputSchema: { type: "object" } }));
+
+describe("a connector's tools Grasp never runs", () => {
+  it("leave nothing to choose once its list was read, and are counted, one or many, apart from a list it offers empty", async () => {
+    const ada = admin();
+    const connector = await addLinear();
+    linear.tools = listing([
+      "list_invoices",
+      "get_invoice",
+      "create_invoice",
+      "delete_invoice",
+      "share_invoice",
+      "send_payment",
+      "forward_invoice",
+      "update_mail_rules",
+    ]);
+    const many = await connectLinear(connector, ada, "shared");
+    const anna = someone();
+    linear.tools = listing(["send_payment"]);
+    const one = await connectLinear(connector, anna);
+    const ben = someone();
+    linear.tools = [];
+    const empty = await connectLinear(connector, ben);
+
+    expect({
+      many: await exports.default.connectionToolChoices({
+        person: ada,
+        connectionId: many,
+      }),
+      one: await exports.default.connectionToolChoices({
+        person: anna,
+        connectionId: one,
+      }),
+      empty: await exports.default.connectionToolChoices({
+        person: ben,
+        connectionId: empty,
+      }),
+    }).toStrictEqual({
+      many: { list: "read", never: 8, tools: [] },
+      one: { list: "read", never: 1, tools: [] },
+      empty: { list: "read", never: 0, tools: [] },
+    });
+  });
+});
+
+/** The requests for its list Linear's server was sent so far. */
+const listReads = (): number =>
+  linear.calls.filter(({ method }) => method === "tools/list").length;
+
+/** `connectionId`'s row as connect keeps it. */
+const rowOf = async (connectionId: string) =>
+  await env.DB.prepare("SELECT * FROM connections WHERE id = ?")
+    .bind(connectionId)
+    .first();
+
+/**
+ * `person` connecting to `connector` while its server fails every request
+ * for its list, so none is read.
+ */
+const connectUnread = async (
+  connector: string,
+  person: ConnectionPerson,
+  scope: "personal" | "shared" = "personal"
+): Promise<string> => {
+  const listsServed = failingLists("all");
+  try {
+    return await connectLinear(connector, person, scope);
+  } finally {
+    listsServed();
+  }
+};
+
+/** `ask` of connect, with all it started over: what it answered. */
+const settled = async <T>(
+  ask: (connect: Connect) => Promise<T>
+): Promise<T> => {
+  const ctx = createExecutionContext();
+  const answer = await ask(new Connect(ctx, env));
+  await waitOnExecutionContext(ctx);
+  return answer;
+};
+
+/** `connectionId`'s card, as `person`'s page asks for it. */
+const card = async (
+  person: ConnectionPerson,
+  connectionId: string,
+  load?: boolean
+) =>
+  await settled(
+    async (connect) =>
+      await connect.connectionToolChoices({
+        person,
+        connectionId,
+        ...(load === undefined ? {} : { load }),
+      })
+  );
+
+/** `connector`'s block view, as `person`'s page asks for it. */
+const blockView = async (
+  person: ConnectionPerson,
+  connector: string,
+  load?: boolean
+) =>
+  await settled(
+    async (connect) =>
+      await connect.connectorTools({
+        person,
+        connector,
+        ...(load === undefined ? {} : { load }),
+      })
+  );
+
+/**
+ * Linear's server holding the first request for its list until `release`,
+ * which `arrived` says is in, and answering every other as it does, until
+ * `stop` ends it.
+ */
+const holdingFirstList = () => {
+  const arrived = Promise.withResolvers<boolean>();
+  const released = Promise.withResolvers<boolean>();
+  let asked = 0;
+  const stop = answeringLists(async (_laterPage, served) => {
+    asked += 1;
+    if (asked === 1) {
+      arrived.resolve(true);
+      await released.promise;
+    }
+    return await served();
+  });
+  return {
+    arrived: arrived.promise,
+    asked: () => asked,
+    release: () => {
+      released.resolve(true);
+    },
+    stop,
+  };
+};
+
+/** Lets the gap between two reads of `connectionId`'s list pass. */
+const gapPasses = async (connectionId: string): Promise<void> => {
+  await env.DB.prepare(
+    "UPDATE connections SET tool_list_tried_at = tool_list_tried_at - 600000 WHERE id = ?"
+  )
+    .bind(connectionId)
+    .run();
+};
+
+describe("a connector's list whose read at connecting failed", () => {
+  it.each(["the card", "the block view"] as const)(
+    "is unread in %s until the page has it loaded, which answers with its tools",
+    async (through) => {
+      const ada = admin();
+      const connector = await addLinear();
+      linear.tools = listing(["list_issues", "send_payment"]);
+      const connectionId = await connectUnread(connector, ada, "shared");
+      const before = listReads();
+      const opened = async (load?: boolean) => {
+        if (through === "the card") {
+          const { list, tools } = await card(ada, connectionId, load);
+          return { list, tools: tools.map(({ name }) => name) };
+        }
+        const { lists, tools } = await blockView(ada, connector, load);
+        return { list: lists, tools: tools.map(({ name }) => name) };
+      };
+
+      const unread = await opened();
+      const askedBy = { opening: listReads() - before, loading: 0 };
+      const loaded = await opened(true);
+      askedBy.loading = listReads() - before;
+      // The block view is answered what Grasp never runs too, and counts it itself.
+      const held =
+        through === "the card"
+          ? ["list_issues"]
+          : ["list_issues", "send_payment"];
+
+      expect({
+        unread,
+        askedBy,
+        loaded,
+        later: await opened(),
+      }).toStrictEqual({
+        unread: { list: "unread", tools: [] },
+        askedBy: { opening: 0, loading: 1 },
+        loaded: { list: "read", tools: held },
+        later: { list: "read", tools: held },
+      });
+    }
+  );
+
+  it.each([
+    ["the card", "all"],
+    ["the card", "later pages"],
+    ["the block view", "all"],
+    ["the block view", "later pages"],
+  ] as const)(
+    "is failed in %s, never a list offered empty, once loading it failed for %s, and is tried again only after a while",
+    async (through, pages) => {
+      const ada = admin();
+      const connector = await addLinear();
+      // Over pages of two, so a read cut off after its first is one in part.
+      linear.tools = listing(["list_issues", "get_issue", "save_issue"]);
+      linear.pageSize = 2;
+      const connectionId = await connectUnread(connector, ada, "shared");
+      const opened = async (load?: boolean) =>
+        through === "the card"
+          ? await card(ada, connectionId, load)
+          : await blockView(ada, connector, load);
+      // Counted as sent, as a request answered with a failure here never
+      // reaches the server's fake.
+      let asked = 0;
+      const listsFailing = answeringLists(async (laterPage, served) => {
+        asked += 1;
+        return pages === "all" || laterPage
+          ? new Response(null, { status: 503 })
+          : await served();
+      });
+      let failing: unknown;
+      try {
+        const first = await opened(true);
+        const askedFirst = asked;
+        const again = [await opened(), await opened(true), await opened(true)];
+        failing = { first, askedFirst, again, askedAgain: asked - askedFirst };
+      } finally {
+        listsFailing();
+      }
+      // Its server works again: not asked before the gap has passed.
+      const tooSoon = await opened(true);
+      await gapPasses(connectionId);
+      const recovered = await opened(true);
+
+      const failed =
+        through === "the card"
+          ? { list: "failed", never: 0, tools: [] }
+          : { lists: "failed", tools: [] };
+      expect({
+        failing,
+        tooSoon,
+        recovered: recovered.tools.map(({ name }) => name).toSorted(),
+      }).toStrictEqual({
+        failing: {
+          first: failed,
+          // Once for its list, failing; or its first page read and the
+          // second asked once, failing: never asked again in a loop.
+          askedFirst: pages === "all" ? 1 : 2,
+          again: [failed, failed, failed],
+          askedAgain: 0,
+        },
+        tooSoon: failed,
+        recovered: ["get_issue", "list_issues", "save_issue"],
+      });
+    }
+  );
+
+  it("is no connection's once it was disconnected while its list loaded, rather than one that failed", async () => {
+    const ada = admin();
+    const connector = await addLinear();
+    const connectionId = await connectUnread(connector, ada, "shared");
+    const lists = holdingFirstList();
+    const loading = outcome(card(ada, connectionId, true));
+    try {
+      await lists.arrived;
+      await exports.default.disconnect({ person: ada, connectionId });
+    } finally {
+      lists.release();
+      await loading;
+      lists.stop();
+    }
+
+    await expect(loading).resolves.toBe("connect.connection_not_found");
+  });
+
+  it("shows nobody but who sets its choices how it stands, and asks its server nothing for them", async () => {
+    const ada = admin();
+    const member = someone();
+    const connector = await addLinear();
+    const unread = await connectUnread(connector, ada, "shared");
+    const before = listReads();
+    const refusals = async () => ({
+      card: await outcome(card(member, unread)),
+      loading: await outcome(card(member, unread, true)),
+      blockView: await outcome(blockView(member, connector)),
+      blocksLoading: await outcome(blockView(member, connector, true)),
+    });
+    const whileUnread = await refusals();
+    const sent = listReads() - before;
+    const row = await rowOf(unread);
+    await card(ada, unread, true);
+    const onceRead = await refusals();
+
+    const refused = {
+      card: "role.forbidden",
+      loading: "role.forbidden",
+      blockView: "role.forbidden",
+      blocksLoading: "role.forbidden",
+    };
+    expect({
+      whileUnread,
+      sent,
+      tried: row?.tool_list_tried_at,
+      onceRead,
+    }).toStrictEqual({
+      whileUnread: refused,
+      sent: 0,
+      tried: null,
+      onceRead: refused,
+    });
+  });
+});
+
+describe("a connector's block view, while no list was read", () => {
+  it.each([
+    ["a shared connection", "shared"],
+    ["their own connection", "own"],
+  ] as const)(
+    "loads its list through %s, but never through another member's own, which it leaves as it was",
+    async (_through, which) => {
+      const ada = admin();
+      const connector = await addLinear();
+      const annas = await connectUnread(connector, someone());
+      const annasBefore = await rowOf(annas);
+      const before = listReads();
+
+      const { lists: onlyAnnas } = await blockView(ada, connector, true);
+      const readsOfAnnas = listReads() - before;
+      const theirs = await connectUnread(
+        connector,
+        ada,
+        which === "shared" ? "shared" : "personal"
+      );
+      const { lists: withTheirs } = await blockView(ada, connector, true);
+      const theirsRead = await rowOf(theirs);
+
+      expect({
+        onlyAnnas,
+        readsOfAnnas,
+        withTheirs,
+        theirsRead: theirsRead?.tool_list_read_at !== null,
+        annas: await rowOf(annas),
+      }).toStrictEqual({
+        onlyAnnas: "unread",
+        readsOfAnnas: 0,
+        withTheirs: "read",
+        theirsRead: true,
+        annas: annasBefore,
+      });
+    }
+  );
+
+  it("loads through the connection tried longest ago, so one that keeps failing never keeps the next from its turn", async () => {
+    const ada = admin();
+    const connector = await addLinear();
+    const all = [
+      await connectUnread(connector, ada, "shared"),
+      await connectUnread(connector, ada),
+    ];
+    // Whichever it picks first fails.
+    const listsServed = failingLists("all");
+    let failed: ConnectorTools["lists"];
+    try {
+      ({ lists: failed } = await blockView(ada, connector, true));
+    } finally {
+      listsServed();
+    }
+    const rowsAfter = await Promise.all(all.map(rowOf));
+    const { lists: next } = await blockView(ada, connector, true);
+    const rowsThen = await Promise.all(all.map(rowOf));
+
+    expect({
+      failed,
+      triedFirst: rowsAfter.filter((row) => row?.tool_list_tried_at !== null)
+        .length,
+      next,
+      // The other one, as the first was tried just now.
+      readThen: rowsThen.map((row) => row?.tool_list_read_at !== null),
+    }).toStrictEqual({
+      failed: "failed",
+      triedFirst: 1,
+      next: "read",
+      readThen: rowsAfter.map((row) => row?.tool_list_tried_at === null),
+    });
+  });
+
+  it("loads through another connection for a second load at once, which found the same ones unread, than the one the first is still reading", async () => {
+    const ada = admin();
+    const connector = await addLinear();
+    const all = [
+      await connectUnread(connector, ada, "shared"),
+      await connectUnread(connector, ada),
+    ];
+    const lists = holdingFirstList();
+    let first: ReturnType<typeof blockView> | undefined;
+    // The second load saw both unread and is about to pick one as the
+    // first picks its own, and waits for its server.
+    const second = connectWith({
+      DB: racingRead(/^update "connections"/u, async () => {
+        first = blockView(ada, connector, true);
+        await lists.arrived;
+      }),
+    });
+    let whileReading: unknown;
+    try {
+      const { lists: answered } = await second.connectorTools({
+        person: ada,
+        connector,
+        load: true,
+      });
+      const rows = await Promise.all(all.map(rowOf));
+      whileReading = {
+        answered,
+        tried: rows.filter((row) => row?.tool_list_tried_at !== null).length,
+        read: rows.filter((row) => row?.tool_list_read_at !== null).length,
+      };
+    } finally {
+      lists.release();
+      await first;
+      lists.stop();
+    }
+    const firstAnswer = await first;
+    const rows = await Promise.all(all.map(rowOf));
+
+    expect({
+      whileReading,
+      first: firstAnswer?.lists,
+      read: rows.filter((row) => row?.tool_list_read_at !== null).length,
+      asked: lists.asked(),
+    }).toStrictEqual({
+      whileReading: { answered: "read", tried: 2, read: 1 },
+      first: "read",
+      read: 2,
+      asked: 2,
     });
   });
 });
@@ -626,7 +1093,7 @@ describe("a connector's tool's choice, as its list changes", () => {
     ];
     await listExpires(connectionId);
     await callAsIs(agent, { connectionId, action: "list_issues", input: {} });
-    const shown = await exports.default.connectionToolChoices({
+    const { tools: shown } = await exports.default.connectionToolChoices({
       person: ada,
       connectionId,
     });

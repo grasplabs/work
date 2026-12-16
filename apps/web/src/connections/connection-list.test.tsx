@@ -46,7 +46,7 @@ const Access = ({
   const audiences = useConnectionAudiences(
     integration.connections.some((each) => choosesAudience(each, identity))
   );
-  const pageChoices = usePageChoices();
+  const pageChoices = usePageChoices("page");
   return (
     <ConnectionsAccess
       audiences={audiences}

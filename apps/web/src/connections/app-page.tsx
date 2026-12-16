@@ -1,5 +1,5 @@
 import type { BrainConnectedSource } from "@grasp-os/shared/brain-sources";
-import type { CatalogTool, ConnectorToolView } from "@grasp-os/shared/connect";
+import type { CatalogTool, ConnectorTools } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
@@ -73,7 +73,7 @@ import { useChange } from "./use-change.ts";
 // a strip of its few facts (connector-information.tsx). The sidebar leads back to
 // Connectors, so the column has no way back of its own. Its settings
 // (`?tab=settings`, from Settings in the head), under the way back to the
-// overview: a row for each account (who connected it and when, who can use it, where
+// overview: a row for each account (who connected it and when, whose it is, where
 // it stands, where one reached through the company network goes, and
 // signing in again and disconnecting from its own buttons), what Grasp may
 // do with each group of its tools, and under them what the host adds. A
@@ -402,7 +402,7 @@ export const IntegrationAppPage = ({
   /** The read of its tools; none for an app the catalog doesn't list. */
   tools: Loaded<CatalogTool[]> | undefined;
   /** A connector's or a suite's tools as its admin blocks them; none for anyone else. */
-  blockable: Loaded<ConnectorToolView[]> | undefined;
+  blockable: Loaded<ConnectorTools> | undefined;
   /** The shared connections' audiences, read once for the page. */
   audiences: PageAudiences;
   /** Its connections' tool choices, read once for the page. */

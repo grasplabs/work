@@ -105,7 +105,8 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
     connectionId = connection.id;
     await expect
       .poll(async () => {
-        const tools = await api.connections.connectionToolChoices(connectionId);
+        const { tools } =
+          await api.connections.connectionToolChoices(connectionId);
         return tools.find((tool) => tool.name === "save_issue")?.choice;
       })
       .toBe("write");
@@ -147,7 +148,7 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
   try {
     await expect
       .poll(async () => {
-        const tools =
+        const { tools } =
           await owner.api.connections.connectionToolChoices(connectionId);
         return tools.find((tool) => tool.name === "list_issues")?.blocked;
       })

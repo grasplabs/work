@@ -31,7 +31,11 @@ export interface AppIntegrationWords {
   accountStopped: (account: string) => string;
   connection: string;
   forYou: string;
-  forEveryone: string;
+  /**
+   * A company connection, beside "Only you": whose it is, never who may
+   * use it, which is its audience.
+   */
+  forCompany: string;
   works: string;
   signedOut: string;
   stopped: string;
@@ -45,7 +49,6 @@ export interface AppIntegrationWords {
   usedBy: string;
   workflow: string;
   agent: string;
-  whoCanUse: string;
   searchTools: string;
   noMatch: string;
   never: string;
@@ -202,7 +205,7 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
       }),
     connection: t`Connection`,
     forYou: t`Only you`,
-    forEveryone: t`Everyone`,
+    forCompany: t`For the company`,
     works: t({ message: "Connected", context: "state of one app" }),
     signedOut: t({ message: "Signed out", context: "state of one app" }),
     stopped: t({ message: "Stopped working", context: "state of one app" }),
@@ -218,7 +221,6 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     usedBy: t`Used by`,
     workflow: t`Workflow`,
     agent: t`Agent`,
-    whoCanUse: t`Who can use it`,
     searchTools: t`Search tools`,
     noMatch: t`No tool matches`,
     never: t({ message: "Never", context: "what a tool may do" }),
