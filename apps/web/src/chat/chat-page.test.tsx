@@ -861,6 +861,60 @@ describe("a chat's own page", () => {
     }
   );
 
+  it("restores a failed inline-file question ahead of words typed since without looping when its offset lands mid-word", async () => {
+    const taken = Promise.withResolvers<undefined>();
+    await opened(
+      "chat-a",
+      undefined,
+      async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        onUpdate({
+          messages: [
+            {
+              id: 1,
+              role: "user",
+              text: "Which deals closed?",
+              at: "2026-11-01T08:00:00.000Z",
+            },
+          ],
+          partial: null,
+          running: false,
+          stopped: null,
+          cutOff: false,
+          worked: [],
+        });
+        return await Promise.withResolvers<never>().promise;
+      },
+      async () => {
+        await taken.promise;
+      }
+    );
+    await typed("Compare");
+    await act(async () => {
+      seen.chat?.composer.onInlineFiles([
+        { id: "inline-mid", file: new File(["a"], "chart.png"), offset: 7 },
+      ]);
+      await Promise.resolve();
+    });
+    await sent();
+    await typed("Only this month");
+    await act(async () => {
+      taken.reject(agentErrors.create("agent.invalid_question"));
+      await taken.promise.catch(() => {});
+    });
+    await settled();
+
+    expect({
+      hasCompare: box()?.textContent.includes("Compare"),
+      hasLater: box()?.textContent.includes("Only this month"),
+      inline: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+    }).toStrictEqual({
+      hasCompare: true,
+      hasLater: true,
+      inline: ["chart.png"],
+    });
+  });
+
   it("offers a page question above an inline-only draft until the person adds it", async () => {
     await opened("chat-files");
     await act(async () => {

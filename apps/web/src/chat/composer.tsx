@@ -974,6 +974,20 @@ const sameMentions = (
       each.label === b[index]?.label
   );
 
+const sameBoxValue = (a: BoxValue, b: BoxValue): boolean => {
+  const draftA = draftOf(a);
+  const draftB = draftOf(b);
+  return (
+    draftA.text === draftB.text &&
+    draftA.files.length === draftB.files.length &&
+    draftA.files.every(
+      ({ id, offset }, i) =>
+        draftB.files[i]?.id === id && draftB.files[i]?.offset === offset
+    ) &&
+    sameMentions(mentionsOf(a), mentionsOf(b))
+  );
+};
+
 /**
  * The box's value, which follows the page's words: where the page sets
  * other words (cleared once sent, a question picked under the box), or
@@ -1004,7 +1018,10 @@ const useBoxValue = (
     files.some(({ id }, i) => draft.files[i]?.id !== id) ||
     (newMentions && !sameMentions(mentionsOf(value), mentions))
   ) {
-    setValue(withFiles(valueFor(text, mentions), files, description));
+    const next = withFiles(valueFor(text, mentions), files, description);
+    if (!sameBoxValue(value, next)) {
+      setValue(next);
+    }
   }
   return [value, setValue];
 };
