@@ -1,6 +1,7 @@
 import type { OrganizationProviderId } from "@grasp-os/shared/ai-providers";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 
+import { BrandDiscord, BrandGitHub } from "../frame/brands.ts";
 import {
   AnthropicLogo,
   AttioLogo,
@@ -46,6 +47,8 @@ export const brands = {
   notion: { logo: NotionLogo, name: "Notion" },
   sentry: { logo: SentryLogo, name: "Sentry" },
   canva: { logo: CanvaLogo, name: "Canva" },
+  discord: { logo: BrandDiscord, name: "Discord" },
+  github: { logo: BrandGitHub, name: "GitHub" },
   attio: { logo: AttioLogo, name: "Attio" },
   blitz: { logo: BlitzLogo, name: "Blitz API" },
   lemlist: { logo: LemlistLogo, name: "lemlist" },

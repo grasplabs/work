@@ -52,6 +52,14 @@ export const ownDescriptions: Readonly<
       msg`Look up companies and contacts, billed per record`,
       "Look up companies and contacts, billed per record"
     ),
+    discord: tagline(
+      msg`Catch up on servers, channels, and messages`,
+      "Catch up on servers, channels, and messages"
+    ),
+    github: tagline(
+      msg`Follow code, issues, and pull requests`,
+      "Follow code, issues, and pull requests"
+    ),
     granola: tagline(
       msg`Review and search meeting notes`,
       "Review and search meeting notes"

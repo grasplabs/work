@@ -5088,6 +5088,10 @@ msgstr "Praat me bij"
 msgid "Catch me up on what happened this week and what needs my attention."
 msgstr "Praat me bij over wat er deze week is gebeurd en wat mijn aandacht nodig heeft."
 
+#: src/connections/descriptions.ts
+msgid "Catch up on servers, channels, and messages"
+msgstr "Blijf bij in servers, kanalen en berichten"
+
 #: src/workflows/step-inspector.tsx
 msgid "Catches"
 msgstr "Vangt op"
@@ -9625,6 +9629,10 @@ msgstr "Boven de pagina laten zweven"
 #: src/settings/erasures.tsx
 msgid "Follow"
 msgstr "Volgen"
+
+#: src/connections/descriptions.ts
+msgid "Follow code, issues, and pull requests"
+msgstr "Volg code, issues en pull requests"
 
 #: src/agents/agent-templates.ts
 msgid "Follow up on leads"

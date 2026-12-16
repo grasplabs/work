@@ -5088,6 +5088,10 @@ msgstr "Catch me up"
 msgid "Catch me up on what happened this week and what needs my attention."
 msgstr "Catch me up on what happened this week and what needs my attention."
 
+#: src/connections/descriptions.ts
+msgid "Catch up on servers, channels, and messages"
+msgstr "Catch up on servers, channels, and messages"
+
 #: src/workflows/step-inspector.tsx
 msgid "Catches"
 msgstr "Catches"
@@ -9625,6 +9629,10 @@ msgstr "Float over the page"
 #: src/settings/erasures.tsx
 msgid "Follow"
 msgstr "Follow"
+
+#: src/connections/descriptions.ts
+msgid "Follow code, issues, and pull requests"
+msgstr "Follow code, issues, and pull requests"
 
 #: src/agents/agent-templates.ts
 msgid "Follow up on leads"

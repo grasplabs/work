@@ -5088,6 +5088,10 @@ msgstr "Fais-moi le point"
 msgid "Catch me up on what happened this week and what needs my attention."
 msgstr "Faites le point sur ce qui s’est passé cette semaine et sur ce qui demande mon attention."
 
+#: src/connections/descriptions.ts
+msgid "Catch up on servers, channels, and messages"
+msgstr "Suivre les serveurs, salons et messages"
+
 #: src/workflows/step-inspector.tsx
 msgid "Catches"
 msgstr "Intercepte"
@@ -9625,6 +9629,10 @@ msgstr "Faire flotter sur la page"
 #: src/settings/erasures.tsx
 msgid "Follow"
 msgstr "Suivre"
+
+#: src/connections/descriptions.ts
+msgid "Follow code, issues, and pull requests"
+msgstr "Suivre le code, les issues et les pull requests"
 
 #: src/agents/agent-templates.ts
 msgid "Follow up on leads"

@@ -191,8 +191,11 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         toolCount: null,
         logo: null,
         auth: "managed",
-        // Registered by each company at its vendor: none yet.
-        ...(mcp.registration === "client" && { companyClient: "needed" }),
+        // Registered by each company at its vendor: none yet. So too where
+        // Grasp's own app signs in, as this deployment holds none for it.
+        ...((mcp.registration === "client" || mcp.registration === "grasp") && {
+          companyClient: "needed",
+        }),
       }))
     );
     await expect(
