@@ -71,6 +71,20 @@ export const cardStyles = stylex.create({
     borderEndEndRadius: radius.xl,
   },
   pileEdgeLast: { marginInline: space["6"] },
+  mailFrame: {
+    backgroundColor: colors.card,
+    borderWidth: size.hairline,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    borderRadius: space["4"],
+    minWidth: 0,
+    overflow: "clip",
+  },
+  mailFlash: {
+    outlineStyle: "solid",
+    outlineWidth: size.ringWidth,
+    outlineColor: colors.ring,
+  },
   flash: {
     boxShadow: `${shadow.md}, 0 0 0 ${size.ringWidth} ${colors.ring}`,
   },

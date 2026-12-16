@@ -62,6 +62,7 @@ import m0059 from './0059_home_briefs.sql';
 import m0060 from './0060_home_brief_threads.sql';
 import m0061 from './0061_agent_setup_chats.sql';
 import m0062 from './0062_home_cards.sql';
+import m0063 from './0063_home_signature.sql';
 
   export default {
     journal,
@@ -128,7 +129,8 @@ m0058,
 m0059,
 m0060,
 m0061,
-m0062
+m0062,
+m0063
     }
   }
   

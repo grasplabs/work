@@ -6,7 +6,7 @@ import {
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { focusRingText } from "@grasp-os/ui/lib/styles";
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode, Ref } from "react";
@@ -22,22 +22,8 @@ import type { MailItem, MailReply } from "./home-mail-stack.ts";
 import { HomeSourceMark } from "./home-source-badge.tsx";
 
 const styles = stylex.create({
-  frame: {
-    backgroundColor: colors.card,
-    borderWidth: size.hairline,
-    borderStyle: "solid",
-    borderColor: colors.border,
-    borderRadius: space["4"],
-    minWidth: 0,
-    overflow: "clip",
-  },
-  flash: {
-    outlineStyle: "solid",
-    outlineWidth: size.ringWidth,
-    outlineColor: colors.ring,
-  },
   rows: { padding: space["3"], gap: space["2"] },
-  body: { paddingInline: space["4"], paddingBlock: space["3"], minWidth: 0 },
+  body: { paddingInline: space["5"], paddingBlock: space["4"], minWidth: 0 },
   context: { overflowWrap: "anywhere" },
 });
 
@@ -60,7 +46,7 @@ export const DraftBundle = ({
     <div {...stylex.props(cardStyles.slotInner)}>
       <section
         aria-label={title}
-        {...stylex.props(styles.frame, flash && styles.flash)}
+        {...stylex.props(cardStyles.mailFrame, flash && cardStyles.mailFlash)}
       >
         <div {...stylex.props(cardStyles.bar)}>
           <HomeSourceMark source={first.source} />
@@ -114,7 +100,7 @@ export const DraftRow = ({
         ref={ref}
         data-home-draft={item.id}
         aria-label={item.title}
-        {...stylex.props(styles.frame)}
+        {...stylex.props(cardStyles.mailFrame)}
       >
         <DraftHead
           lead={others === 0 ? to : t`${to} +${others}`}
@@ -191,6 +177,17 @@ export const DraftFields = ({
       value: account,
     });
   }
+  return <Facts compact items={facts} />;
+};
+
+export const DraftContext = ({
+  item,
+  reply,
+}: {
+  item: MailItem;
+  reply: MailReply;
+}) => {
+  const { entry } = item.subject;
   return (
     <>
       <div {...stylex.props(styles.context)}>
@@ -209,7 +206,6 @@ export const DraftFields = ({
           {entry.summary}
         </Text>
       ) : null}
-      <Facts compact items={facts} />
     </>
   );
 };

@@ -2319,10 +2319,13 @@ export class Workspace extends CoreObject {
     }
     const version = keptHomePreferencesVersionSchema.safeParse(row.version);
     try {
-      const stored: Record<keyof HomePreferences, unknown> = {
+      const stored: { [K in keyof HomePreferences]: unknown } = {
         enabledConnectionIds: JSON.parse(row.enabledConnectionIds),
         focusRules: JSON.parse(row.focusRules),
         muteRules: JSON.parse(row.muteRules),
+        ...(row.signature === null
+          ? {}
+          : { signature: JSON.parse(row.signature) }),
       };
       const parsed = homePreferencesSchema.safeParse(stored);
       if (parsed.success && version.success) {
@@ -2386,6 +2389,7 @@ export class Workspace extends CoreObject {
       enabledConnectionIds: JSON.stringify(chosen.data.enabledConnectionIds),
       focusRules: JSON.stringify(chosen.data.focusRules),
       muteRules: JSON.stringify(chosen.data.muteRules),
+      signature: JSON.stringify(chosen.data.signature) ?? null,
       version: replaces.data + 1,
       updatedAt: new Date(),
     };
@@ -2491,11 +2495,11 @@ export class Workspace extends CoreObject {
         throw homePreferencesErrors.create("home.rules_limit_reached");
       }
       const next: HomePreferences = {
+        ...kept.preferences,
         enabledConnectionIds:
           kept.version === 0
             ? wasShown.data
             : kept.preferences.enabledConnectionIds,
-        focusRules: kept.preferences.focusRules,
         muteRules: [...kept.preferences.muteRules, addedRule],
       };
       const values = {

@@ -324,7 +324,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "home.rules_limit_reached": msg`You already have 20 topics to leave out. Remove one in Home preferences first.`,
   "home.mute_not_supported": msg`Only mail items can leave out similar ones.`,
   "home.prepare_failed": msg`The reply couldn't be prepared this time. Try again, or answer it in your mailbox.`,
-  "home.placeholder_left": msg`Fill in the part in [brackets] first, then send your reply.`,
+  "home.placeholder_left": msg`Fill in all the details in [brackets] before sending your reply.`,
   "home.invalid_reply": msg`Write your reply first, then send it.`,
   "home.thread_moved": msg`This conversation changed since the reply was written. Look again before you answer.`,
   "home.slot_taken": msg`A time in your reply is no longer free in your calendar. Change it, or send it anyway.`,

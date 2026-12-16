@@ -253,8 +253,7 @@ type HomeDraftFields = z.output<typeof homeDraftFieldsSchema>;
 
 /** What the rules of a draft weigh, beside its fields. */
 interface DraftFacts {
-  /** How many different gaps its drafts leave, all of them together. */
-  gaps: number;
+  gaps: boolean;
   /** Whether it drafts anything to send. */
   drafted: boolean;
   /** Whether it is sure enough to answer (`high` or `medium`). */
@@ -277,15 +276,13 @@ const draftRules: readonly DraftRule[] = [
   (draft, { gaps, drafted }) => {
     const asks = draft.missingDetail !== null || draft.clarifyPrompt !== null;
     const byConfidence: Record<HomeDraftFields["confidence"], DraftIssue[]> = {
-      high: when(gaps > 0 || asks, [
+      high: when(gaps || asks, [
         "confidence",
         "A sure draft leaves no gap and asks nothing",
       ]),
-      // One detail is missing: named, and, in whatever it drafts, left as
-      // one gap (two options may each leave the same one).
-      medium: when((drafted && gaps !== 1) || draft.missingDetail === null, [
+      medium: when((drafted && !gaps) || draft.missingDetail === null, [
         "missingDetail",
-        "A fairly sure draft leaves one gap and names it",
+        "A fairly sure draft names the missing details and marks gaps in its text",
       ]),
       low: when(draft.clarifyPrompt === null || drafted, [
         "clarifyPrompt",
@@ -370,8 +367,7 @@ export const homeDraftOutputSchema = homeDraftFieldsSchema.superRefine(
       ...draft.options.map(({ body }) => body),
     ].filter((text) => text !== null && text !== undefined);
     const facts: DraftFacts = {
-      gaps: new Set(texts.flatMap((text) => unresolvedPlaceholdersOf(text)))
-        .size,
+      gaps: texts.some(hasUnresolvedPlaceholders),
       drafted:
         draft.primaryDraft !== null ||
         draft.options.length > 0 ||
@@ -398,7 +394,7 @@ export const homeSkillOverlaySchema = z.strictObject({
   length: z.enum(["brief", "standard", "detailed"]).optional(),
   /** Their own sign-off, such as "Best, Sam"; none to sign off with none. */
   signOff: z.string().trim().max(80).regex(oneLineText).nullable().optional(),
-  /** Whether their mail client adds their signature, so a draft adds none. */
+  /** Whether Home appends a separate signature block on send. */
   appendClientSignature: z.boolean().optional(),
   workingHours: z
     .strictObject({

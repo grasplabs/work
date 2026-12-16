@@ -209,7 +209,7 @@ describe("a triage", () => {
 });
 
 describe("a draft", () => {
-  it("is as sure as it claims: no gap when sure, one named gap when fairly sure, a question and nothing drafted when unsure or in conflict", () => {
+  it("is as sure as it claims: no gap when sure, named gaps when fairly sure, a question and nothing drafted when unsure or in conflict", () => {
     const gap = { ...reply.primaryDraft, body: "Yes, from [the start date]." };
     expect({
       sure: issuesOf(homeDraftOutputSchema, reply),
@@ -232,7 +232,7 @@ describe("a draft", () => {
         ...reply,
         confidence: "medium",
         primaryDraft: { ...gap, body: "From [the start date] at [time]." },
-        missingDetail: "The start",
+        missingDetail: "The start date and time",
       }),
       unsure: issuesOf(homeDraftOutputSchema, {
         ...reply,
@@ -260,7 +260,7 @@ describe("a draft", () => {
       sureWithGap: ["confidence"],
       fairly: "ok",
       fairlyUnnamed: ["missingDetail"],
-      fairlyTwoGaps: ["missingDetail"],
+      fairlyTwoGaps: "ok",
       unsure: "ok",
       unsureDrafted: ["clarifyPrompt"],
       conflict: "ok",
@@ -452,7 +452,7 @@ describe("a person's overlay", () => {
 });
 
 describe("a fairly sure draft", () => {
-  it("names its one missing detail, which every draft it writes may leave as the same gap, and which a draft of nothing to send leaves nowhere", () => {
+  it("allows shared and distinct gaps across options and requires a gap when drafting a message", () => {
     const decision = {
       cardType: "needs_decision",
       confidence: "medium",
@@ -466,6 +466,11 @@ describe("a fairly sure draft", () => {
       ],
     };
     expect({
+      noGap: issuesOf(homeDraftOutputSchema, {
+        ...reply,
+        confidence: "medium",
+        missingDetail: "The date",
+      }),
       sharedGap: issuesOf(homeDraftOutputSchema, decision),
       twoGaps: issuesOf(homeDraftOutputSchema, {
         ...decision,
@@ -516,7 +521,8 @@ describe("a fairly sure draft", () => {
       }),
     }).toStrictEqual({
       sharedGap: "ok",
-      twoGaps: ["missingDetail"],
+      noGap: ["missingDetail"],
+      twoGaps: "ok",
       replyAndDecline: "ok",
       prep: "ok",
       actionOnly: "ok",

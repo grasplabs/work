@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
 import {
+  hasUnresolvedPlaceholders,
   homeDismissLabelSchema,
   homeDraftConfidenceSchema,
   homeFollowUpActionSchema,
@@ -19,6 +20,9 @@ import { oneLineText } from "./members.ts";
 // longer reach is left out whenever the choices are read: a choice never
 // outlives the person's access to what it names.
 
+/** The same plain-text limit for a reply and its separately saved signature. */
+const maxReplyLength = 20_000;
+
 /** The bounds of a person's Home choices. */
 export const homePreferencesLimits = {
   /** Most connections a person may choose for Home. */
@@ -27,6 +31,7 @@ export const homePreferencesLimits = {
   maxRulesPerList: 20,
   /** Longest topic, in characters. */
   maxRuleLength: 200,
+  maxSignatureLength: maxReplyLength,
 } as const;
 
 /** Why a call on a person's Home choices was refused. */
@@ -54,7 +59,7 @@ export const homePreferencesErrors = defineErrorFamily({
   "home.prepare_failed":
     "The reply couldn't be prepared this time. Try again, or answer it in your mailbox.",
   "home.placeholder_left":
-    "Fill in the part in [brackets] first, then send your reply.",
+    "Fill in all the details in [brackets] before sending your reply.",
   "home.invalid_reply": "Write your reply first, then send it.",
   // What the person saw on the card is no longer so: a newer message came,
   // it was answered elsewhere, or a reply would go to other people.
@@ -120,6 +125,18 @@ export const homePreferencesSchema = z.strictObject({
   focusRules: rulesSchema,
   /** What to leave out ("Don't show me"). */
   muteRules: rulesSchema,
+  /** A separate plain-text block, never part of the draft or model input. */
+  signature: z
+    .strictObject({
+      text: z
+        .string()
+        .trim()
+        .min(1)
+        .max(homePreferencesLimits.maxSignatureLength)
+        .refine((text) => !hasUnresolvedPlaceholders(text)),
+      appendClientSignature: z.boolean(),
+    })
+    .optional(),
 });
 export type HomePreferences = z.output<typeof homePreferencesSchema>;
 
@@ -190,7 +207,7 @@ export const homeBriefLimits = {
   /** Most people of a thread kept with its card. */
   maxPeople: 6,
   /** Longest reply, in characters. */
-  maxReplyLength: 20_000,
+  maxReplyLength,
   /** Most cards prepared at once. */
   maxPrepared: 3,
 } as const;
@@ -515,6 +532,8 @@ export const sendReplySchema = z.strictObject({
   itemId: briefItemId,
   revision: z.string().min(1).max(128),
   body: z.string().trim().min(1).max(homeBriefLimits.maxReplyLength),
+  /** Omit to use the person's saved signature preference. */
+  includeSignature: z.boolean().optional(),
   /** Whether the body turns the ask down, so no time in the draft counts. */
   declines: z.boolean(),
   /** They saw a time is taken, or that the calendar couldn't be read. */

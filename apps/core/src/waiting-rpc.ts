@@ -791,6 +791,12 @@ const parts: Parts = {
         canMake: settings.models.length > 0,
         madeAt: keptBrief.brief?.madeAt ?? null,
         muteRuleCount: keptPrefs.preferences.muteRules.length,
+        ...(keptPrefs.preferences.signature
+          ? {
+              appendClientSignature:
+                keptPrefs.preferences.signature.appendClientSignature,
+            }
+          : {}),
         syncIssues,
       },
     };

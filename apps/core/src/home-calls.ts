@@ -1,7 +1,10 @@
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import type { HomeRecipients } from "@grasp-os/shared/home-preferences";
+import type {
+  HomePreferences,
+  HomeRecipients,
+} from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { ConnectionId } from "@grasp-os/shared/ids";
 import type { Authority } from "@grasp-os/shared/permissions";
@@ -516,16 +519,24 @@ export const sendInThread = async (
     thread,
     latest,
     recipients,
-    body,
+    body: reply,
+    signature,
+    includeSignature,
     attempt,
   }: {
     thread: string;
     latest: LatestMessage;
     recipients: HomeRecipients;
     body: string;
+    signature: HomePreferences["signature"];
+    includeSignature: boolean | undefined;
     attempt: number;
   }
 ): Promise<void> => {
+  const body =
+    signature && (includeSignature ?? signature.appendClientSignature)
+      ? `${reply}\n\n${signature.text}`
+      : reply;
   const press = await replyKeyOf(personId, suite, thread, latest, attempt);
   const { connectionId, mailbox } = suite;
   if (suite.provider === "google") {

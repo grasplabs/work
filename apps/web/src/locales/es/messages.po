@@ -2941,6 +2941,10 @@ msgstr "Añadir al borrador: {name}"
 msgid "Add to message"
 msgstr "Añadir al mensaje"
 
+#: src/home/home-preferences-dialog.tsx
+msgid "Add to replies by default"
+msgstr "Añadir a las respuestas de forma predeterminada"
+
 #: src/brain/upload-files-dialog.tsx
 msgctxt "uploading files into the Brain"
 msgid "Add to the Brain"
@@ -4701,10 +4705,6 @@ msgctxt "an email's field"
 msgid "Bcc"
 msgstr "CCO"
 
-#: src/home/home-mail-body.tsx
-msgid "Bcc {bccPeople}"
-msgstr "Cco {bccPeople}"
-
 #: src/interview/role.tsx
 msgid "Be a little distracted, as on a busy day. Now and then lose your thread or ask them to repeat the question, then answer it."
 msgstr "Muéstrate algo distraído, como en un día ajetreado. De vez en cuando pierde el hilo o pide que te repitan la pregunta, y luego respóndela."
@@ -5239,10 +5239,6 @@ msgstr "Precaución"
 msgctxt "an email's field"
 msgid "Cc"
 msgstr "CC"
-
-#: src/home/home-mail-body.tsx
-msgid "Cc {ccPeople}"
-msgstr "Cc {ccPeople}"
 
 #: src/apps/app-workflows.tsx
 #: src/settings/ai-providers.tsx
@@ -8634,6 +8630,10 @@ msgstr "Enviarme mi enlace"
 msgid "Email payment receipts"
 msgstr "Recibos de pago por correo"
 
+#: src/home/home-preferences-dialog.tsx
+msgid "Email signature"
+msgstr "Firma de correo"
+
 #: src/brain/interview-links.tsx
 msgid "Email the link to {name}"
 msgstr "Enviar el enlace a {name} por correo"
@@ -9599,8 +9599,12 @@ msgid "Fill in {label}."
 msgstr "Rellena {label}."
 
 #: src/error-words.ts
-msgid "Fill in the part in [brackets] first, then send your reply."
-msgstr "Rellena primero la parte entre [corchetes] y luego envía tu respuesta."
+msgid "Fill in all the details in [brackets] before sending your reply."
+msgstr "Completa todos los datos entre [corchetes] antes de enviar tu respuesta."
+
+#: src/home/home-preferences-dialog.tsx
+msgid "Fill in the details in brackets before saving your signature."
+msgstr "Completa los datos entre corchetes antes de guardar tu firma."
 
 #: src/workflows/start-run.tsx
 msgid "Fill this in."
@@ -20364,6 +20368,14 @@ msgstr "El inicio de sesión se canceló o se rechazó. Vuelve a iniciar sesión
 msgid "Sign-ups are paused right now. Try again later."
 msgstr "Las inscripciones están en pausa ahora mismo. Vuelve a intentarlo más tarde."
 
+#: src/home/home-mail-body.tsx
+msgid "Signature added"
+msgstr "Firma añadida"
+
+#: src/home/home-mail-body.tsx
+msgid "Signature removed"
+msgstr "Firma eliminada"
+
 #: src/activity/audit-words.ts
 msgid "Signed a connection in again with its login"
 msgstr "Se volvió a iniciar sesión en una conexión con sus credenciales"
@@ -24721,10 +24733,6 @@ msgstr "Para {first}"
 msgid "To {first} +{others}"
 msgstr "Para {first} +{others}"
 
-#: src/home/home-mail-body.tsx
-msgid "To {toPeople}"
-msgstr "Para {toPeople}"
-
 #: src/interview/closed.tsx
 msgid "To add something by voice, first agree to US processing."
 msgstr "Para añadir algo de viva voz, primero acepta que tu voz se procese en Estados Unidos."
@@ -27708,6 +27716,10 @@ msgstr "Podrás responder a esto en un momento."
 msgid "You can change or delete everything up to 7 days after the conversation."
 msgstr "Puedes cambiar o borrar todo hasta 7 días después de la conversación."
 
+#: src/home/home-preferences-dialog.tsx
+msgid "You can change whether to include your signature for each reply."
+msgstr "Puedes elegir si quieres incluir tu firma en cada respuesta."
+
 #: src/error-words.ts
 msgid "You can choose places only on a connection shared with the company."
 msgstr "Solo puedes elegir lugares en una conexión compartida con la empresa."
@@ -28360,7 +28372,7 @@ msgstr "Tu pregunta"
 msgid "Your quote template, perhaps?"
 msgstr "¿Tu plantilla de presupuesto, quizá?"
 
-#: src/home/home-mail-body.tsx
+#: src/home/home-reply-editor.tsx
 msgid "Your reply"
 msgstr "Tu respuesta"
 
