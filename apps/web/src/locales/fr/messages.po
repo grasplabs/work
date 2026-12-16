@@ -2730,11 +2730,6 @@ msgstr "Ajouter une adresse"
 msgid "Add an address"
 msgstr "Ajouter une adresse"
 
-#: src/routes/_shell.connectors.index.tsx
-msgctxt "apps that can still be connected"
-msgid "Add an app"
-msgstr "Ajouter une app"
-
 #: src/apps/indexes-view.tsx
 msgid "Add an index"
 msgstr "Ajouter un index"
@@ -16098,8 +16093,8 @@ msgid "Outlook & calendar"
 msgstr "Outlook et agenda"
 
 #: src/connections/descriptions.ts
-msgid "Outlook email, calendar, and OneDrive files"
-msgstr "E-mails Outlook, calendrier et fichiers OneDrive"
+msgid "Outlook email and calendar, OneDrive and SharePoint files"
+msgstr "E-mails et calendrier Outlook, fichiers OneDrive et SharePoint"
 
 #: src/apps/resource-bindings.tsx
 msgid "Output"
@@ -16506,6 +16501,10 @@ msgstr "Personnel — ne fonctionne que pour vous"
 msgid "Personal agents"
 msgstr "Agents personnels"
 
+#: src/connections/connector-information.tsx
+msgid "Personal and company-wide"
+msgstr "Personnel et pour toute l'entreprise"
+
 #: src/apps/resource-bindings.tsx
 msgid "Personal connection — works only for you."
 msgstr "Connexion personnelle — ne fonctionne que pour vous."
@@ -16525,6 +16524,10 @@ msgstr "Connaissances personnelles et souvenirs"
 #: src/connections/connector-information.tsx
 msgid "Personal or company-wide"
 msgstr "Personnel ou pour toute l'entreprise"
+
+#: src/connections/connector-information.tsx
+msgid "Personal, connected by you"
+msgstr "Personnel, connecté par vous"
 
 #: src/apps/preview-controls.tsx
 msgid "Phone"
@@ -19076,6 +19079,11 @@ msgstr "Rechercher des personnes, des équipes et des rôles"
 #: src/settings/add-connection/words.ts
 msgid "Search providers"
 msgstr "Rechercher des fournisseurs"
+
+#: src/routes/_shell.connectors.index.tsx
+msgctxt "apps a search found that can still be connected"
+msgid "Search results"
+msgstr "Résultats de la recherche"
 
 #: src/brain/skills-page.tsx
 msgid "Search skills"

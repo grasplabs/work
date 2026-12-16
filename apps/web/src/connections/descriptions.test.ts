@@ -48,13 +48,13 @@ describe(descriptionOf, () => {
     const inDutch = entries.map(descriptionOf);
     expect({ english, inDutch }).toStrictEqual({
       english: [
-        "Outlook email, calendar, and OneDrive files",
+        "Outlook email and calendar, OneDrive and SharePoint files",
         "Search and update pages, wikis, and databases",
         null,
         null,
       ],
       inDutch: [
-        "Outlook-e-mail, agenda en OneDrive-bestanden",
+        "Outlook-mail en -agenda, OneDrive- en SharePoint-bestanden",
         "Pagina's, wiki's en databases doorzoeken en bijwerken",
         null,
         null,

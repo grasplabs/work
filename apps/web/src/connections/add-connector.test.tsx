@@ -323,7 +323,7 @@ describe("adding a custom MCP", () => {
     ]);
   });
 
-  it("says a name holds a character that doesn't show, not that it is too long, sending nothing", async () => {
+  it("says a name holds a character that doesn't show, not that it is too long, sending nothing, until the name is typed again", async () => {
     const { sent } = await opened();
     await type(field("Name"), "Lin\u200Bear");
     await type(field("Server URL"), "https://mcp.example.com/mcp");
@@ -332,9 +332,12 @@ describe("adding a custom MCP", () => {
     expect(dialog()?.textContent).toContain(
       "The name holds a character that doesn't show"
     );
+
+    await type(field("Name"), "Linear");
+    expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it("refuses plain HTTP for a server on the public internet, sending nothing", async () => {
+  it("refuses plain HTTP for a server on the public internet, sending nothing, until the address or how it is reached changes", async () => {
     const { sent } = await opened();
     await type(field("Name"), "Ledger");
     await type(field("Server URL"), "http://mcp.example.com/mcp");
@@ -343,5 +346,36 @@ describe("adding a custom MCP", () => {
     expect(dialog()?.textContent).toContain(
       "The address is the server's own https:// URL"
     );
+
+    await type(field("Server URL"), "http://mcp.example.com/v2/mcp");
+    expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
+
+    await press(button("Add MCP"));
+    expect(dialog()?.textContent).toContain(
+      "The address is the server's own https:// URL"
+    );
+    await press(button("Advanced options"));
+    await press(dialog()?.querySelector('[role="checkbox"]'));
+    expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
   });
+
+  it.each([
+    connectionErrors.create("connection.client_required"),
+    connectionErrors.create("connection.connector_exists", {
+      connector: `mcp_${"0".repeat(32)}`,
+    }),
+  ])(
+    "forgets core's refusal once the address changes: $code",
+    async (refusal) => {
+      const { sent } = await opened(refusal);
+      await type(field("Name"), "Ledger");
+      await type(field("Server URL"), "https://mcp.example.com/mcp");
+      await press(button("Add MCP"));
+      expect(sent).toHaveLength(1);
+      expect(dialog()?.querySelector('[role="alert"]')).not.toBeNull();
+
+      await type(field("Server URL"), "https://mcp.example.com/v2/mcp");
+      expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
+    }
+  );
 });

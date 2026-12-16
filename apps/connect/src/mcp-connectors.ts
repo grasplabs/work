@@ -49,6 +49,7 @@ import {
   maxListedTools,
   networkAddressOf,
   sameServer,
+  serverOf,
   serverColumns,
   signInRow,
 } from "./connector-providers.ts";
@@ -62,7 +63,7 @@ import {
   connectorVersions,
 } from "./db/schema.ts";
 import { ownerErased } from "./erased-people.ts";
-import { isPublicName } from "./mcp-discovery.ts";
+import { enteredClient, isPublicName } from "./mcp-discovery.ts";
 import {
   handshakeMethods,
   McpError,
@@ -186,7 +187,11 @@ const generatedFields = (
   id: string
 ): McpConnectorFields | undefined => {
   const { name, title, mcp } = manifest;
-  return name === id && title !== undefined && mcp !== undefined
+  // Grasp's own app is a built-in's alone (connector-providers.ts).
+  return name === id &&
+    title !== undefined &&
+    mcp !== undefined &&
+    mcp.registration !== "grasp"
     ? { name, title, mcp }
     : undefined;
 };
@@ -307,7 +312,13 @@ export const addConnector = async (
     ...serverColumns(server.href),
     version,
     ...(header === null
-      ? await signInRow(vault, id, server, new URL(origin).origin, client)
+      ? await signInRow(
+          vault,
+          id,
+          server,
+          new URL(origin).origin,
+          enteredClient(client)
+        )
       : keyRow(header)),
     createdBy: person.userId,
     createdAt: now,
@@ -475,7 +486,7 @@ const serverFor = async (
   if (
     row === undefined ||
     mcp === undefined ||
-    (admitted !== undefined && !sameServer(row, admitted))
+    (admitted !== undefined && !sameServer(row, serverOf(admitted)))
   ) {
     throw connectErrors.create("connect.server_unavailable");
   }
@@ -487,7 +498,7 @@ const serverFor = async (
   // and the credential read since be the new server's: it goes only to
   // the server the row still names.
   const still = await connectorRow(env.DB, connection.server);
-  if (!sameServer(still, row)) {
+  if (!sameServer(still, serverOf(row))) {
     throw connectErrors.create("connect.server_unavailable");
   }
   // Its credential goes only the way its manifest says the server is
