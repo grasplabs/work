@@ -55,7 +55,11 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: space["3"],
     minWidth: 0,
+    width: "100%",
+    maxWidth: "36rem",
   },
+  // Keep the switch in place when the same parts are ranked as bars.
+  donut: { maxWidth: "30rem" },
   figure: {
     display: "flex",
     flexDirection: "column",
@@ -497,7 +501,11 @@ export const ChartFrame = <View extends ChatChartType>({
   return (
     <div
       data-slot="chat-chart"
-      {...stylex.props(styles.chart, arriving && fadeIn)}
+      {...stylex.props(
+        styles.chart,
+        chart.type === "donut" && styles.donut,
+        arriving && fadeIn
+      )}
     >
       <figure
         ref={figure}

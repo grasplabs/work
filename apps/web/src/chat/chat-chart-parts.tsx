@@ -102,7 +102,7 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
     fontVariantNumeric: "tabular-nums",
   },
-  ranking: { rowGap: space["4"] },
+  ranking: { rowGap: space["5"] },
   row: {
     display: "grid",
     gridColumn: "1 / -1",
