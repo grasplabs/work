@@ -42,6 +42,18 @@ export const ownDescriptions: Readonly<
     ),
   },
   connector: {
+    agorapulse: tagline(
+      msg`Plan social posts and answer comments`,
+      "Plan social posts and answer comments"
+    ),
+    airops: tagline(
+      msg`Create content for AI search visibility`,
+      "Create content for AI search visibility"
+    ),
+    algolia: tagline(
+      msg`Check search results, rankings, and analytics`,
+      "Check search results, rankings, and analytics"
+    ),
     apollo: tagline(
       msg`Find prospects and run sales sequences`,
       "Find prospects and run sales sequences"
@@ -49,6 +61,10 @@ export const ownDescriptions: Readonly<
     ashby: tagline(
       msg`Review candidates, interviews, and hiring pipelines`,
       "Review candidates, interviews, and hiring pipelines"
+    ),
+    attentive: tagline(
+      msg`Look up text and email campaign results`,
+      "Look up text and email campaign results"
     ),
     attio: tagline(
       msg`Manage contacts, deals, and pipelines`,
@@ -58,11 +74,35 @@ export const ownDescriptions: Readonly<
       msg`Look up meetings, notes, and call insights`,
       "Look up meetings, notes, and call insights"
     ),
+    aweber: tagline(
+      msg`Write newsletters and manage email subscribers`,
+      "Write newsletters and manage email subscribers"
+    ),
+    axiom: tagline(
+      msg`Query logs, traces, and metrics`,
+      "Query logs, traces, and metrics"
+    ),
+    beehiiv: tagline(
+      msg`Write newsletters and track their growth`,
+      "Write newsletters and track their growth"
+    ),
+    bitly: tagline(
+      msg`Shorten links and see their clicks`,
+      "Shorten links and see their clicks"
+    ),
     // Lookups spend records of the company's Blitz plan, its searches too,
     // which the tool rules class as plain reads: said where it is picked.
     blitz: tagline(
       msg`Look up companies and contacts, billed per record`,
       "Look up companies and contacts, billed per record"
+    ),
+    buffer: tagline(
+      msg`Draft and schedule social media posts`,
+      "Draft and schedule social media posts"
+    ),
+    buildkite: tagline(
+      msg`Check builds, logs, and test failures`,
+      "Check builds, logs, and test failures"
     ),
     canny: tagline(
       msg`Track product feedback, ideas, and changelogs`,
@@ -72,6 +112,10 @@ export const ownDescriptions: Readonly<
       msg`Manage AI support agents and help desk tickets`,
       "Manage AI support agents and help desk tickets"
     ),
+    circleci: tagline(
+      msg`Find failed runs and rerun workflows`,
+      "Find failed runs and rerun workflows"
+    ),
     clarify: tagline(
       msg`Keep deals, meetings, and tasks up to date`,
       "Keep deals, meetings, and tasks up to date"
@@ -79,6 +123,10 @@ export const ownDescriptions: Readonly<
     clay: tagline(
       msg`Enrich companies and contacts from many sources`,
       "Enrich companies and contacts from many sources"
+    ),
+    clickhouse: tagline(
+      msg`Query databases and check service costs`,
+      "Query databases and check service costs"
     ),
     close: tagline(
       msg`Track leads, calls, and sales emails`,
@@ -88,6 +136,10 @@ export const ownDescriptions: Readonly<
       msg`Spot buying signals across your accounts`,
       "Spot buying signals across your accounts"
     ),
+    context7: tagline(
+      msg`Look up current docs for code libraries`,
+      "Look up current docs for code libraries"
+    ),
     dagster: tagline(
       msg`Check pipeline runs, logs, and data assets`,
       "Check pipeline runs, logs, and data assets"
@@ -95,6 +147,10 @@ export const ownDescriptions: Readonly<
     databox: tagline(
       msg`Look up business metrics across your data sources`,
       "Look up business metrics across your data sources"
+    ),
+    dub: tagline(
+      msg`Create short links and track clicks`,
+      "Create short links and track clicks"
     ),
     enterpret: tagline(
       msg`Explore customer feedback from every channel`,
@@ -124,6 +180,10 @@ export const ownDescriptions: Readonly<
       msg`Keep track of contacts and relationships`,
       "Keep track of contacts and relationships"
     ),
+    frase: tagline(
+      msg`Research, write, and optimize search content`,
+      "Research, write, and optimize search content"
+    ),
     fullenrich: tagline(
       msg`Find work emails and phone numbers`,
       "Find work emails and phone numbers"
@@ -131,6 +191,14 @@ export const ownDescriptions: Readonly<
     gem: tagline(
       msg`Source, review, and track candidates`,
       "Source, review, and track candidates"
+    ),
+    getresponse: tagline(
+      msg`Draft newsletters and manage email contacts`,
+      "Draft newsletters and manage email contacts"
+    ),
+    gitlab: tagline(
+      msg`Work with issues, merge requests, and pipelines`,
+      "Work with issues, merge requests, and pipelines"
     ),
     grain: tagline(
       msg`Review recorded meetings and their summaries`,
@@ -152,6 +220,14 @@ export const ownDescriptions: Readonly<
       msg`Look up app errors, outages, and events`,
       "Look up app errors, outages, and events"
     ),
+    honeycomb: tagline(
+      msg`Query production data and review SLOs`,
+      "Query production data and review SLOs"
+    ),
+    hootsuite: tagline(
+      msg`Plan social posts and check their results`,
+      "Plan social posts and check their results"
+    ),
     humaans: tagline(
       msg`Manage employee records, time off, and documents`,
       "Manage employee records, time off, and documents"
@@ -164,6 +240,10 @@ export const ownDescriptions: Readonly<
       msg`Search meeting notes, transcripts, and tasks`,
       "Search meeting notes, transcripts, and tasks"
     ),
+    jasper: tagline(
+      msg`Write marketing content in your brand voice`,
+      "Write marketing content in your brand voice"
+    ),
     // What it finds uses up the credits of the company's Juicebox plan: said
     // where it is picked, as Blitz's is.
     juicebox: tagline(
@@ -174,13 +254,29 @@ export const ownDescriptions: Readonly<
       msg`Set up A/B tests and read their results`,
       "Set up A/B tests and read their results"
     ),
+    kit: tagline(
+      msg`Draft email broadcasts and manage subscribers`,
+      "Draft email broadcasts and manage subscribers"
+    ),
+    klaviyo: tagline(
+      msg`Build email campaigns and analyze their results`,
+      "Build email campaigns and analyze their results"
+    ),
     "la-growth-machine": tagline(
       msg`Run outreach across LinkedIn, email, and calls`,
       "Run outreach across LinkedIn, email, and calls"
     ),
+    launchdarkly: tagline(
+      msg`Manage feature flags, rollouts, and experiments`,
+      "Manage feature flags, rollouts, and experiments"
+    ),
     leadfeeder: tagline(
       msg`See which companies visit your website`,
       "See which companies visit your website"
+    ),
+    leadpages: tagline(
+      msg`Build landing pages and review their leads`,
+      "Build landing pages and review their leads"
     ),
     leapsome: tagline(
       msg`Look up goals, reviews, feedback, and absences`,
@@ -222,6 +318,14 @@ export const ownDescriptions: Readonly<
       msg`Read meeting summaries, highlights, and analytics`,
       "Read meeting summaries, highlights, and analytics"
     ),
+    meltwater: tagline(
+      msg`Search news and social media mentions`,
+      "Search news and social media mentions"
+    ),
+    metricool: tagline(
+      msg`Schedule social posts and compare their results`,
+      "Schedule social posts and compare their results"
+    ),
     mixpanel: tagline(
       msg`Analyze product usage, funnels, and retention`,
       "Analyze product usage, funnels, and retention"
@@ -233,6 +337,10 @@ export const ownDescriptions: Readonly<
     navattic: tagline(
       msg`Build interactive demos and see how they perform`,
       "Build interactive demos and see how they perform"
+    ),
+    "new-relic": tagline(
+      msg`Analyze errors, logs, alerts, and performance`,
+      "Analyze errors, logs, alerts, and performance"
     ),
     noota: tagline(
       msg`Search and summarize recorded calls and meetings`,
@@ -246,6 +354,10 @@ export const ownDescriptions: Readonly<
       msg`Engage prospects and keep deals moving`,
       "Engage prospects and keep deals moving"
     ),
+    "peec-ai": tagline(
+      msg`Track brand visibility in AI answers`,
+      "Track brand visibility in AI answers"
+    ),
     pipedrive: tagline(
       msg`Track deals, leads, and sales activities`,
       "Track deals, leads, and sales activities"
@@ -254,9 +366,21 @@ export const ownDescriptions: Readonly<
       msg`Work through customer support threads`,
       "Work through customer support threads"
     ),
+    planable: tagline(
+      msg`Draft social posts for team review`,
+      "Draft social posts for team review"
+    ),
     planetscale: tagline(
       msg`Find slow queries, errors, and schema improvements`,
       "Find slow queries, errors, and schema improvements"
+    ),
+    postman: tagline(
+      msg`Look up API collections, requests, and environments`,
+      "Look up API collections, requests, and environments"
+    ),
+    publer: tagline(
+      msg`Schedule social posts and track performance`,
+      "Schedule social posts and track performance"
     ),
     pylon: tagline(
       msg`Manage support issues, accounts, and help articles`,
@@ -270,6 +394,10 @@ export const ownDescriptions: Readonly<
       msg`Answer and assign online store support tickets`,
       "Answer and assign online store support tickets"
     ),
+    semrush: tagline(
+      msg`Research keywords, backlinks, and competitors`,
+      "Research keywords, backlinks, and competitors"
+    ),
     sentry: tagline(
       msg`Inspect errors, stack traces, and releases`,
       "Inspect errors, stack traces, and releases"
@@ -278,6 +406,10 @@ export const ownDescriptions: Readonly<
       msg`Create, review, and update team designs`,
       "Create, review, and update team designs"
     ),
+    similarweb: tagline(
+      msg`Compare website traffic and market trends`,
+      "Compare website traffic and market trends"
+    ),
     sleekplan: tagline(
       msg`Sort feedback, plan the roadmap, and share updates`,
       "Sort feedback, plan the roadmap, and share updates"
@@ -285,6 +417,10 @@ export const ownDescriptions: Readonly<
     smartlead: tagline(
       msg`Run cold email campaigns and handle replies`,
       "Run cold email campaigns and handle replies"
+    ),
+    "snyk-evo": tagline(
+      msg`Review AI assets, policies, and security issues`,
+      "Review AI assets, policies, and security issues"
     ),
     socket: tagline(
       msg`Check open source packages for security risks`,
@@ -306,6 +442,10 @@ export const ownDescriptions: Readonly<
       msg`Find and enrich business contacts and companies`,
       "Find and enrich business contacts and companies"
     ),
+    surfer: tagline(
+      msg`Write and optimize articles for search`,
+      "Write and optimize articles for search"
+    ),
     sybill: tagline(
       msg`Ask about sales calls and deals`,
       "Ask about sales calls and deals"
@@ -317,6 +457,10 @@ export const ownDescriptions: Readonly<
     teamtailor: tagline(
       msg`Manage jobs, applications, and candidates`,
       "Manage jobs, applications, and candidates"
+    ),
+    typefully: tagline(
+      msg`Draft and schedule posts and threads`,
+      "Draft and schedule posts and threads"
     ),
     unthread: tagline(
       msg`Track support tickets from Slack and Teams`,
@@ -397,6 +541,74 @@ export const ownDescriptions: Readonly<
     lucid: tagline(
       msg`Search, summarize, and create diagrams`,
       "Search, summarize, and create diagrams"
+    ),
+    brandfetch: tagline(
+      msg`Look up any company's logos, colors, and fonts`,
+      "Look up any company's logos, colors, and fonts"
+    ),
+    brightcove: tagline(
+      msg`Manage videos and playlists and analyze their performance`,
+      "Manage videos and playlists and analyze their performance"
+    ),
+    contentful: tagline(
+      msg`Find, edit, and publish content for websites and apps`,
+      "Find, edit, and publish content for websites and apps"
+    ),
+    descript: tagline(
+      msg`Import, transcribe, and edit video and audio`,
+      "Import, transcribe, and edit video and audio"
+    ),
+    framer: tagline(
+      msg`Design, edit, and publish website pages`,
+      "Design, edit, and publish website pages"
+    ),
+    frontify: tagline(
+      msg`Find brand guidelines, assets, and templates`,
+      "Find brand guidelines, assets, and templates"
+    ),
+    jotform: tagline(
+      msg`Build forms and analyze their submissions`,
+      "Build forms and analyze their submissions"
+    ),
+    mermaid: tagline(
+      msg`Find, create, and update diagrams`,
+      "Find, create, and update diagrams"
+    ),
+    mobbin: tagline(
+      msg`Find design inspiration in real app and website screens`,
+      "Find design inspiration in real app and website screens"
+    ),
+    "plus-ai": tagline(
+      msg`Create presentations from a prompt and refine them`,
+      "Create presentations from a prompt and refine them"
+    ),
+    restream: tagline(
+      msg`Schedule livestreams and analyze viewers and chat`,
+      "Schedule livestreams and analyze viewers and chat"
+    ),
+    riverside: tagline(
+      msg`Search transcripts, edit recordings, and create clips`,
+      "Search transcripts, edit recordings, and create clips"
+    ),
+    runway: tagline(
+      msg`Generate images, video, and audio`,
+      "Generate images, video, and audio"
+    ),
+    sanity: tagline(
+      msg`Search, edit, and publish structured content`,
+      "Search, edit, and publish structured content"
+    ),
+    subframe: tagline(
+      msg`Design and edit app screens and components`,
+      "Design and edit app screens and components"
+    ),
+    synthesia: tagline(
+      msg`Create videos with AI avatars from a script`,
+      "Create videos with AI avatars from a script"
+    ),
+    tally: tagline(
+      msg`Create and edit forms and analyze responses`,
+      "Create and edit forms and analyze responses"
     ),
     "superhuman-docs": tagline(
       msg`Read and update docs and tables, formerly Coda`,
@@ -481,6 +693,194 @@ export const ownDescriptions: Readonly<
     plivo: tagline(
       msg`Send texts, place calls, and manage phone numbers`,
       "Send texts, place calls, and manage phone numbers"
+    ),
+    baremetrics: tagline(
+      msg`Track recurring revenue, trials, and churn`,
+      "Track recurring revenue, trials, and churn"
+    ),
+    chartmogul: tagline(
+      msg`Analyze recurring revenue, retention, and customers`,
+      "Analyze recurring revenue, retention, and customers"
+    ),
+    digits: tagline(
+      msg`Read financial statements and categorize transactions`,
+      "Read financial statements and categorize transactions"
+    ),
+    expensify: tagline(
+      msg`Search expenses and reports, and summarize spending`,
+      "Search expenses and reports, and summarize spending"
+    ),
+    holded: tagline(
+      msg`Manage contacts, estimates, stock, and projects`,
+      "Manage contacts, estimates, stock, and projects"
+    ),
+    jortt: tagline(
+      msg`Look up the books and record expenses`,
+      "Look up the books and record expenses"
+    ),
+    pennylane: tagline(
+      msg`Read ledgers, bank transactions, and tax returns`,
+      "Read ledgers, bank transactions, and tax returns"
+    ),
+    rillet: tagline(
+      msg`Look up contracts, bills, and journal entries`,
+      "Look up contracts, bills, and journal entries"
+    ),
+    spendesk: tagline(
+      msg`Analyze spending, suppliers, and card transactions`,
+      "Analyze spending, suppliers, and card transactions"
+    ),
+    akiflow: tagline(
+      msg`Plan tasks, events, and time slots`,
+      "Plan tasks, events, and time slots"
+    ),
+    "any-do": tagline(
+      msg`Manage tasks and calendar events`,
+      "Manage tasks and calendar events"
+    ),
+    avaza: tagline(
+      msg`Manage projects, tasks, and timesheets`,
+      "Manage projects, tasks, and timesheets"
+    ),
+    basecamp: tagline(
+      msg`Catch up on projects and add to-dos`,
+      "Catch up on projects and add to-dos"
+    ),
+    baserow: tagline(
+      msg`Search and update databases and dashboards`,
+      "Search and update databases and dashboards"
+    ),
+    clickup: tagline(
+      msg`Manage tasks, docs, and time tracking`,
+      "Manage tasks, docs, and time tracking"
+    ),
+    everhour: tagline(
+      msg`Track time, tasks, and timesheets`,
+      "Track time, tasks, and timesheets"
+    ),
+    harvest: tagline(
+      msg`Log time and check project budgets`,
+      "Log time and check project budgets"
+    ),
+    hive: tagline(
+      msg`Find and update projects and actions`,
+      "Find and update projects and actions"
+    ),
+    "marker-io": tagline(
+      msg`Look into bug reports and website feedback`,
+      "Look into bug reports and website feedback"
+    ),
+    noloco: tagline(
+      msg`Build business apps and update their data`,
+      "Build business apps and update their data"
+    ),
+    productboard: tagline(
+      msg`Manage features, specs, and customer feedback`,
+      "Manage features, specs, and customer feedback"
+    ),
+    quire: tagline(
+      msg`Organize tasks, subtasks, and project documents`,
+      "Organize tasks, subtasks, and project documents"
+    ),
+    shortcut: tagline(
+      msg`Track stories, epics, and docs`,
+      "Track stories, epics, and docs"
+    ),
+    smartsuite: tagline(
+      msg`Work with records, tables, and automations`,
+      "Work with records, tables, and automations"
+    ),
+    sunsama: tagline(
+      msg`Plan your day around tasks and calendar`,
+      "Plan your day around tasks and calendar"
+    ),
+    "teamleader-orbit": tagline(
+      msg`Look up clients, projects, and hours`,
+      "Look up clients, projects, and hours"
+    ),
+    teamwork: tagline(
+      msg`Track client projects, tasks, and workload`,
+      "Track client projects, tasks, and workload"
+    ),
+    timecamp: tagline(
+      msg`Log hours, run timers, and view reports`,
+      "Log hours, run timers, and view reports"
+    ),
+    todoist: tagline(
+      msg`Plan, add, and complete tasks`,
+      "Plan, add, and complete tasks"
+    ),
+    "twenty-first-dev": tagline(
+      msg`Find and generate interface components`,
+      "Find and generate interface components"
+    ),
+    "bright-data": tagline(
+      msg`Search the web and collect page data, billed by use`,
+      "Search the web and collect page data, billed by use"
+    ),
+    contentsquare: tagline(
+      msg`Analyze visitor behavior, journeys, and page performance with plan calls`,
+      "Analyze visitor behavior, journeys, and page performance with plan calls"
+    ),
+    craft: tagline(
+      msg`Search, write, and organize documents and tasks`,
+      "Search, write, and organize documents and tasks"
+    ),
+    dart: tagline(
+      msg`Plan and update tasks, and write docs`,
+      "Plan and update tasks, and write docs"
+    ),
+    decodo: tagline(
+      msg`Read web pages and search results with plan requests`,
+      "Read web pages and search results with plan requests"
+    ),
+    "elastic-email": tagline(
+      msg`Send email and manage campaigns and contacts`,
+      "Send email and manage campaigns and contacts"
+    ),
+    globalping: tagline(
+      msg`Test websites and networks from locations worldwide`,
+      "Test websites and networks from locations worldwide"
+    ),
+    hyperbrowser: tagline(
+      msg`Search, read, and browse websites with credits`,
+      "Search, read, and browse websites with credits"
+    ),
+    "inbox-zero": tagline(
+      msg`Search email, draft replies, and see inbox statistics`,
+      "Search email, draft replies, and see inbox statistics"
+    ),
+    oncehub: tagline(
+      msg`See upcoming meetings, booking links, and availability`,
+      "See upcoming meetings, booking links, and availability"
+    ),
+    opik: tagline(
+      msg`Inspect AI app traces, experiments, and prompts`,
+      "Inspect AI app traces, experiments, and prompts"
+    ),
+    oreilly: tagline(
+      msg`Search technical books, videos, and courses`,
+      "Search technical books, videos, and courses"
+    ),
+    ref: tagline(
+      msg`Search and read technical documentation with credits`,
+      "Search and read technical documentation with credits"
+    ),
+    screenshotone: tagline(
+      msg`Take screenshots of websites`,
+      "Take screenshots of websites"
+    ),
+    "udemy-business": tagline(
+      msg`Find courses, lectures, and learning paths`,
+      "Find courses, lectures, and learning paths"
+    ),
+    unstructured: tagline(
+      msg`Turn files into structured text, billed per page`,
+      "Turn files into structured text, billed per page"
+    ),
+    "you-com": tagline(
+      msg`Search and research the web, billed per request`,
+      "Search and research the web, billed per request"
     ),
   },
 };
