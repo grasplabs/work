@@ -50,6 +50,10 @@ export const ownDescriptions: Readonly<
       msg`Create content for AI search visibility`,
       "Create content for AI search visibility"
     ),
+    algolia: tagline(
+      msg`Check search results, rankings, and analytics`,
+      "Check search results, rankings, and analytics"
+    ),
     apollo: tagline(
       msg`Find prospects and run sales sequences`,
       "Find prospects and run sales sequences"
@@ -74,6 +78,10 @@ export const ownDescriptions: Readonly<
       msg`Write newsletters and manage email subscribers`,
       "Write newsletters and manage email subscribers"
     ),
+    axiom: tagline(
+      msg`Query logs, traces, and metrics`,
+      "Query logs, traces, and metrics"
+    ),
     beehiiv: tagline(
       msg`Write newsletters and track their growth`,
       "Write newsletters and track their growth"
@@ -92,6 +100,10 @@ export const ownDescriptions: Readonly<
       msg`Draft and schedule social media posts`,
       "Draft and schedule social media posts"
     ),
+    buildkite: tagline(
+      msg`Check builds, logs, and test failures`,
+      "Check builds, logs, and test failures"
+    ),
     canny: tagline(
       msg`Track product feedback, ideas, and changelogs`,
       "Track product feedback, ideas, and changelogs"
@@ -99,6 +111,10 @@ export const ownDescriptions: Readonly<
     chatbase: tagline(
       msg`Manage AI support agents and help desk tickets`,
       "Manage AI support agents and help desk tickets"
+    ),
+    circleci: tagline(
+      msg`Find failed runs and rerun workflows`,
+      "Find failed runs and rerun workflows"
     ),
     clarify: tagline(
       msg`Keep deals, meetings, and tasks up to date`,
@@ -108,6 +124,10 @@ export const ownDescriptions: Readonly<
       msg`Enrich companies and contacts from many sources`,
       "Enrich companies and contacts from many sources"
     ),
+    clickhouse: tagline(
+      msg`Query databases and check service costs`,
+      "Query databases and check service costs"
+    ),
     close: tagline(
       msg`Track leads, calls, and sales emails`,
       "Track leads, calls, and sales emails"
@@ -115,6 +135,10 @@ export const ownDescriptions: Readonly<
     "common-room": tagline(
       msg`Spot buying signals across your accounts`,
       "Spot buying signals across your accounts"
+    ),
+    context7: tagline(
+      msg`Look up current docs for code libraries`,
+      "Look up current docs for code libraries"
     ),
     dub: tagline(
       msg`Create short links and track clicks`,
@@ -164,6 +188,10 @@ export const ownDescriptions: Readonly<
       msg`Draft newsletters and manage email contacts`,
       "Draft newsletters and manage email contacts"
     ),
+    gitlab: tagline(
+      msg`Work with issues, merge requests, and pipelines`,
+      "Work with issues, merge requests, and pipelines"
+    ),
     grain: tagline(
       msg`Review recorded meetings and their summaries`,
       "Review recorded meetings and their summaries"
@@ -179,6 +207,10 @@ export const ownDescriptions: Readonly<
     "help-scout": tagline(
       msg`Search support conversations, customers, and reports`,
       "Search support conversations, customers, and reports"
+    ),
+    honeycomb: tagline(
+      msg`Query production data and review SLOs`,
+      "Query production data and review SLOs"
     ),
     hootsuite: tagline(
       msg`Plan social posts and check their results`,
@@ -213,6 +245,10 @@ export const ownDescriptions: Readonly<
     "la-growth-machine": tagline(
       msg`Run outreach across LinkedIn, email, and calls`,
       "Run outreach across LinkedIn, email, and calls"
+    ),
+    launchdarkly: tagline(
+      msg`Manage feature flags, rollouts, and experiments`,
+      "Manage feature flags, rollouts, and experiments"
     ),
     leadfeeder: tagline(
       msg`See which companies visit your website`,
@@ -262,6 +298,10 @@ export const ownDescriptions: Readonly<
       msg`Build interactive demos and see how they perform`,
       "Build interactive demos and see how they perform"
     ),
+    "new-relic": tagline(
+      msg`Analyze errors, logs, alerts, and performance`,
+      "Analyze errors, logs, alerts, and performance"
+    ),
     noota: tagline(
       msg`Search and summarize recorded calls and meetings`,
       "Search and summarize recorded calls and meetings"
@@ -289,6 +329,10 @@ export const ownDescriptions: Readonly<
     planable: tagline(
       msg`Draft social posts for team review`,
       "Draft social posts for team review"
+    ),
+    postman: tagline(
+      msg`Look up API collections, requests, and environments`,
+      "Look up API collections, requests, and environments"
     ),
     publer: tagline(
       msg`Schedule social posts and track performance`,
@@ -329,6 +373,10 @@ export const ownDescriptions: Readonly<
     smartlead: tagline(
       msg`Run cold email campaigns and handle replies`,
       "Run cold email campaigns and handle replies"
+    ),
+    "snyk-evo": tagline(
+      msg`Review AI assets, policies, and security issues`,
+      "Review AI assets, policies, and security issues"
     ),
     storylane: tagline(
       msg`Create, share, and analyze product demos`,

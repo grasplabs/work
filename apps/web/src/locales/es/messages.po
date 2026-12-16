@@ -3647,6 +3647,10 @@ msgid "An upload into the Brain failed"
 msgstr "Una subida al Brain falló"
 
 #: src/connections/descriptions.ts
+msgid "Analyze errors, logs, alerts, and performance"
+msgstr "Analiza errores, registros, alertas y rendimiento"
+
+#: src/connections/descriptions.ts
 msgid "Analyze recurring revenue, retention, and customers"
 msgstr "Analiza ingresos recurrentes, retención y clientes"
 
@@ -5775,6 +5779,10 @@ msgstr "Chats con Grasp"
 msgid "Check again"
 msgstr "Volver a comprobar"
 
+#: src/connections/descriptions.ts
+msgid "Check builds, logs, and test failures"
+msgstr "Consulta compilaciones, registros y pruebas fallidas"
+
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Comprobar ahora"
@@ -5782,6 +5790,10 @@ msgstr "Comprobar ahora"
 #: src/frame/ai-key-banner.tsx
 msgid "Check or replace it in Settings › AI and spend."
 msgstr "Revísala o sustitúyela en Ajustes › IA y gasto."
+
+#: src/connections/descriptions.ts
+msgid "Check search results, rankings, and analytics"
+msgstr "Consulta resultados de búsqueda, posiciones y estadísticas"
 
 #: src/connections/find-server.tsx
 msgid "Check that {domain} is exactly the website you know. Grasp can't tell who owns it."
@@ -9906,6 +9918,10 @@ msgid "Find design inspiration in real app and website screens"
 msgstr "Encuentra inspiración de diseño en pantallas de apps y webs reales"
 
 #: src/connections/descriptions.ts
+msgid "Find failed runs and rerun workflows"
+msgstr "Encuentra ejecuciones fallidas y relanza flujos de trabajo"
+
+#: src/connections/descriptions.ts
 msgid "Find free time and schedule across time zones"
 msgstr "Encuentra huecos y agenda entre zonas horarias"
 
@@ -13557,6 +13573,10 @@ msgid "Look up any company's logos, colors, and fonts"
 msgstr "Consulta los logotipos, colores y fuentes de cualquier empresa"
 
 #: src/connections/descriptions.ts
+msgid "Look up API collections, requests, and environments"
+msgstr "Consulta colecciones de API, solicitudes y entornos"
+
+#: src/connections/descriptions.ts
 msgid "Look up calls, voicemail, and faxes, and send texts"
 msgstr "Consulta llamadas, buzón de voz y faxes, y envía SMS"
 
@@ -13571,6 +13591,10 @@ msgstr "Consulta empresas y contactos, con cargo por registro"
 #: src/connections/descriptions.ts
 msgid "Look up contracts, bills, and journal entries"
 msgstr "Consulta contratos, facturas de proveedores y asientos contables"
+
+#: src/connections/descriptions.ts
+msgid "Look up current docs for code libraries"
+msgstr "Consulta documentación actualizada de bibliotecas de código"
 
 #: src/connections/descriptions.ts
 msgid "Look up goals, reviews, feedback, and absences"
@@ -13822,6 +13846,10 @@ msgstr "Gestiona negocios y pipelines desde Gmail"
 #: src/connections/descriptions.ts
 msgid "Manage employee records, time off, and documents"
 msgstr "Gestiona fichas de empleados, ausencias y documentos"
+
+#: src/connections/descriptions.ts
+msgid "Manage feature flags, rollouts, and experiments"
+msgstr "Gestiona feature flags, despliegues y experimentos"
 
 #: src/connections/descriptions.ts
 msgid "Manage features, specs, and customer feedback"
@@ -17863,6 +17891,18 @@ msgstr "Consultas de {app}"
 msgid "Queries, mutations and actions of {app}"
 msgstr "Consultas, mutaciones y acciones de {app}"
 
+#: src/connections/descriptions.ts
+msgid "Query databases and check service costs"
+msgstr "Consulta bases de datos y revisa el coste de los servicios"
+
+#: src/connections/descriptions.ts
+msgid "Query logs, traces, and metrics"
+msgstr "Consulta registros, trazas y métricas"
+
+#: src/connections/descriptions.ts
+msgid "Query production data and review SLOs"
+msgstr "Consulta datos de producción y revisa los SLO"
+
 #: src/workflows/step-inspector.tsx
 msgid "Question"
 msgstr "Pregunta"
@@ -19192,6 +19232,10 @@ msgstr "Revisar"
 #: src/apps/unbound-resources-banner.tsx
 msgid "Review access"
 msgstr "Revisar acceso"
+
+#: src/connections/descriptions.ts
+msgid "Review AI assets, policies, and security issues"
+msgstr "Revisa recursos de IA, políticas y problemas de seguridad"
 
 #: src/connections/find-server.tsx
 msgid "Review and add"
@@ -28178,6 +28222,10 @@ msgstr "Trabajo del equipo"
 #: src/connections/descriptions.ts
 msgid "Work through customer support threads"
 msgstr "Atiende hilos de soporte de clientes"
+
+#: src/connections/descriptions.ts
+msgid "Work with issues, merge requests, and pipelines"
+msgstr "Trabaja con incidencias, merge requests y pipelines"
 
 #: src/connections/descriptions.ts
 msgid "Work with records, tables, and automations"

@@ -65,6 +65,20 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.akiflow.com/mcp", registration: "dcr" },
   },
   {
+    // Each person turns on Productivity MCP in their Algolia dashboard first.
+    // It only reads: algolia_call_read_tool runs a fixed list of reads its docs
+    // name. Plans meter search requests, and Algolia's pages don't say whether
+    // these count.
+    name: "algolia",
+    title: "Algolia",
+    catalog: { group: "Developer tools", categories: ["Search"] },
+    mcp: {
+      url: "https://mcp.algolia.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     name: "amie",
     title: "Amie",
     catalog: {
@@ -158,6 +172,15 @@ export const vendorServers: readonly VendorServer[] = [
     title: "AWeber",
     catalog: { group: "Marketing", categories: ["Email marketing"] },
     mcp: { url: "https://mcp.aweber.com/mcp", registration: "dcr" },
+  },
+  {
+    // The US server, Axiom's default, which serves organizations in the EU too.
+    // Queries spend the plan's query compute: its usage page has a line for
+    // MCP, and its docs name no tool as free.
+    name: "axiom",
+    title: "Axiom",
+    catalog: { group: "Developer tools", categories: ["Observability"] },
+    mcp: { url: "https://mcp.axiom.co/mcp", registration: "dcr", paid: true },
   },
   {
     name: "baremetrics",
@@ -272,6 +295,14 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.buffer.com/mcp", registration: "dcr" },
   },
   {
+    // Only writes cost: a build it starts or retries runs on the company's
+    // agents.
+    name: "buildkite",
+    title: "Buildkite",
+    catalog: { group: "Developer tools", categories: ["CI/CD"] },
+    mcp: { url: "https://mcp.buildkite.com/mcp", registration: "dcr" },
+  },
+  {
     name: "cal-com",
     title: "Cal.com",
     catalog: { group: "Email and calendar", categories: ["Scheduling"] },
@@ -377,6 +408,13 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // Only a rerun spends credits, and a rerun is a write.
+    name: "circleci",
+    title: "CircleCI",
+    catalog: { group: "Developer tools", categories: ["CI/CD"] },
+    mcp: { url: "https://mcp.circleci.com/v1/mcp", registration: "dcr" },
+  },
+  {
     name: "clarify",
     title: "Clarify",
     catalog: { group: "CRM", categories: ["CRM"] },
@@ -391,6 +429,20 @@ export const vendorServers: readonly VendorServer[] = [
     catalog: { group: "CRM", categories: ["Sales intelligence"] },
     mcp: {
       url: "https://api.clay.com/v3/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    // Someone turns on MCP for each service in the ClickHouse Cloud console
+    // first. Its docs call every tool read-only, the two that take SQL
+    // included: they run SELECT alone. Queries use metered compute, and no tool
+    // is named as free.
+    name: "clickhouse",
+    title: "ClickHouse",
+    catalog: { group: "Data and analytics", categories: ["Databases"] },
+    mcp: {
+      url: "https://mcp.clickhouse.cloud/mcp",
       registration: "dcr",
       paid: true,
     },
@@ -441,6 +493,18 @@ export const vendorServers: readonly VendorServer[] = [
     catalog: { group: "Data and analytics", categories: ["Product analytics"] },
     mcp: {
       url: "https://api.contentsquare.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    // Every call counts toward the plan's API calls, and paid plans charge for
+    // more than they include (its plans page).
+    name: "context7",
+    title: "Context7",
+    catalog: { group: "Developer tools", categories: ["Documentation"] },
+    mcp: {
+      url: "https://mcp.context7.com/mcp/oauth",
       registration: "dcr",
       paid: true,
     },
@@ -670,6 +734,18 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.getresponse.com/", registration: "dcr" },
   },
   {
+    // GitLab.com. An owner of the top-level group allows access to the MCP
+    // server first. Only writes cost: pipelines use compute minutes, and GitLab
+    // Duo sessions use GitLab credits.
+    name: "gitlab",
+    title: "GitLab",
+    catalog: {
+      group: "Developer tools",
+      categories: ["Source control", "Issue tracking"],
+    },
+    mcp: { url: "https://gitlab.com/api/v4/mcp", registration: "dcr" },
+  },
+  {
     // Each test above the free hourly number costs a credit, on Globalping's
     // page on credits. Those named run no test. Anyone with a measurement's ID
     // can read its result.
@@ -752,6 +828,15 @@ export const vendorServers: readonly VendorServer[] = [
       registration: "dcr",
       paid: true,
     },
+  },
+  {
+    // The US region's server; the EU region has its own, mcp.eu1.honeycomb.io.
+    // A team owner turns on Honeycomb Intelligence first. Its pricing page
+    // calls querying unlimited and names no charge for the server.
+    name: "honeycomb",
+    title: "Honeycomb",
+    catalog: { group: "Developer tools", categories: ["Observability"] },
+    mcp: { url: "https://mcp.honeycomb.io/mcp", registration: "dcr" },
   },
   {
     // The server of Perch, its publishing product; its inbox, listening and
@@ -931,6 +1016,14 @@ export const vendorServers: readonly VendorServer[] = [
         ],
       },
     },
+  },
+  {
+    // Not for LaunchDarkly's EU or federal instances. Only starting an AI
+    // evaluation costs, as AI runs (its pricing page), and that is no read.
+    name: "launchdarkly",
+    title: "LaunchDarkly",
+    catalog: { group: "Developer tools", categories: ["Feature flags"] },
+    mcp: { url: "https://mcp.launchdarkly.com/mcp", registration: "dcr" },
   },
   {
     // Full details, signals, financials and enrichment spend the company's
@@ -1122,6 +1215,20 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://app.navattic.com/api/mcp", registration: "dcr" },
   },
   {
+    // The US region's server; the EU region has its own, mcp.eu.newrelic.com. A
+    // New Relic admin keeps New Relic MCP Server on, and each person's role
+    // needs the right to read it. Its tool reference says most tools are
+    // metered as compute, and doesn't say which aren't.
+    name: "new-relic",
+    title: "New Relic",
+    catalog: { group: "Developer tools", categories: ["Observability"] },
+    mcp: {
+      url: "https://mcp.newrelic.com/mcp/",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     // Needs a plan with API access. Three tools spend the team's AI credits
     // (sections, manage_canvas, edit_workflow), by Noloco's MCP page, and all
     // three change the app.
@@ -1274,6 +1381,20 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Plus AI",
     catalog: { group: "Design and media", categories: ["Presentations"] },
     mcp: { url: "https://mcp.plusai.com/", registration: "dcr", paid: true },
+  },
+  {
+    // The server's Code set, which only reads. The Minimal and Full sets can
+    // run a collection, which sends any request to any address. Postman's EU
+    // server takes only API keys. Plans meter API calls and AI credits, and its
+    // pages don't say whether these count.
+    name: "postman",
+    title: "Postman",
+    catalog: { group: "Developer tools", categories: ["API development"] },
+    mcp: {
+      url: "https://mcp.postman.com/code",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     name: "process-street",
@@ -1693,6 +1814,15 @@ export const vendorServers: readonly VendorServer[] = [
       categories: ["Project management", "Database"],
     },
     mcp: { url: "https://app.smartsuite.com/v1/mcp", registration: "dcr" },
+  },
+  {
+    // Snyk's default US region; its other regions have servers of their own.
+    // Snyk turns on Evo for the company first. No call costs: its plans page
+    // charges Evo per contributor, machine or assessment.
+    name: "snyk-evo",
+    title: "Evo by Snyk",
+    catalog: { group: "Developer tools", categories: ["Security"] },
+    mcp: { url: "https://evo.snyk.io/mcp", registration: "dcr" },
   },
   {
     // Its tools that change something (beta) stay off until a Spendesk admin or
