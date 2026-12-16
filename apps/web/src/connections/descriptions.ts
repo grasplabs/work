@@ -510,6 +510,86 @@ export const ownDescriptions: Readonly<
       msg`Send texts, place calls, and manage phone numbers`,
       "Send texts, place calls, and manage phone numbers"
     ),
+    akiflow: tagline(
+      msg`Plan tasks, events, and time slots`,
+      "Plan tasks, events, and time slots"
+    ),
+    "any-do": tagline(
+      msg`Manage tasks and calendar events`,
+      "Manage tasks and calendar events"
+    ),
+    avaza: tagline(
+      msg`Manage projects, tasks, and timesheets`,
+      "Manage projects, tasks, and timesheets"
+    ),
+    basecamp: tagline(
+      msg`Catch up on projects and add to-dos`,
+      "Catch up on projects and add to-dos"
+    ),
+    baserow: tagline(
+      msg`Search and update databases and dashboards`,
+      "Search and update databases and dashboards"
+    ),
+    clickup: tagline(
+      msg`Manage tasks, docs, and time tracking`,
+      "Manage tasks, docs, and time tracking"
+    ),
+    everhour: tagline(
+      msg`Track time, tasks, and timesheets`,
+      "Track time, tasks, and timesheets"
+    ),
+    harvest: tagline(
+      msg`Log time and check project budgets`,
+      "Log time and check project budgets"
+    ),
+    hive: tagline(
+      msg`Find and update projects and actions`,
+      "Find and update projects and actions"
+    ),
+    "marker-io": tagline(
+      msg`Look into bug reports and website feedback`,
+      "Look into bug reports and website feedback"
+    ),
+    noloco: tagline(
+      msg`Build business apps and update their data`,
+      "Build business apps and update their data"
+    ),
+    productboard: tagline(
+      msg`Manage features, specs, and customer feedback`,
+      "Manage features, specs, and customer feedback"
+    ),
+    quire: tagline(
+      msg`Organize tasks, subtasks, and project documents`,
+      "Organize tasks, subtasks, and project documents"
+    ),
+    shortcut: tagline(
+      msg`Track stories, epics, and docs`,
+      "Track stories, epics, and docs"
+    ),
+    smartsuite: tagline(
+      msg`Work with records, tables, and automations`,
+      "Work with records, tables, and automations"
+    ),
+    sunsama: tagline(
+      msg`Plan your day around tasks and calendar`,
+      "Plan your day around tasks and calendar"
+    ),
+    "teamleader-orbit": tagline(
+      msg`Look up clients, projects, and hours`,
+      "Look up clients, projects, and hours"
+    ),
+    teamwork: tagline(
+      msg`Track client projects, tasks, and workload`,
+      "Track client projects, tasks, and workload"
+    ),
+    timecamp: tagline(
+      msg`Log hours, run timers, and view reports`,
+      "Log hours, run timers, and view reports"
+    ),
+    todoist: tagline(
+      msg`Plan, add, and complete tasks`,
+      "Plan, add, and complete tasks"
+    ),
   },
 };
 

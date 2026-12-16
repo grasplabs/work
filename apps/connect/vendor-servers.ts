@@ -55,6 +55,16 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // Every paid plan has it, and the free trial.
+    name: "akiflow",
+    title: "Akiflow",
+    catalog: {
+      group: "Projects and tasks",
+      categories: ["Calendar", "Task management"],
+    },
+    mcp: { url: "https://mcp.akiflow.com/mcp", registration: "dcr" },
+  },
+  {
     name: "amie",
     title: "Amie",
     catalog: {
@@ -62,6 +72,12 @@ export const vendorServers: readonly VendorServer[] = [
       categories: ["Calendar", "Meeting notes"],
     },
     mcp: { url: "https://mcp.amie.so/", registration: "dcr" },
+  },
+  {
+    name: "any-do",
+    title: "Any.do",
+    catalog: { group: "Projects and tasks", categories: ["Task management"] },
+    mcp: { url: "https://mcp.any.do/mcp", registration: "dcr" },
   },
   {
     // Enrichment and company search spend the company's Apollo credits. Those
@@ -120,6 +136,17 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.attio.com/mcp", registration: "dcr" },
   },
   {
+    // Any paid Avaza plan has it. An Avaza admin sets what AI may read and
+    // change.
+    name: "avaza",
+    title: "Avaza",
+    catalog: {
+      group: "Projects and tasks",
+      categories: ["Project management", "Time tracking"],
+    },
+    mcp: { url: "https://mcp.avaza.com/mcp", registration: "dcr" },
+  },
+  {
     // Avoma's Organization and Enterprise plans have it, others with the API add-on.
     name: "avoma",
     title: "Avoma",
@@ -131,6 +158,24 @@ export const vendorServers: readonly VendorServer[] = [
     title: "AWeber",
     catalog: { group: "Marketing", categories: ["Email marketing"] },
     mcp: { url: "https://mcp.aweber.com/mcp", registration: "dcr" },
+  },
+  {
+    name: "basecamp",
+    title: "Basecamp",
+    catalog: {
+      group: "Projects and tasks",
+      categories: ["Project management"],
+    },
+    mcp: { url: "https://mcp.basecamp.com/mcp", registration: "dcr" },
+  },
+  {
+    // Only automations spend Baserow's credits, one for each action a run
+    // completes, by its page on automation credits. The sign-in grants only
+    // tools that read until the person picks more.
+    name: "baserow",
+    title: "Baserow",
+    catalog: { group: "Projects and tasks", categories: ["Database"] },
+    mcp: { url: "https://api.baserow.io/mcp", registration: "dcr" },
   },
   {
     // The free plan only reads, Lite also edits, and Pro and Enterprise also
@@ -299,6 +344,14 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // Uses no AI credits, by ClickUp's help pages. Each person has a daily
+    // number of calls, set by the plan.
+    name: "clickup",
+    title: "ClickUp",
+    catalog: { group: "Projects and tasks", categories: ["Task management"] },
+    mcp: { url: "https://mcp.clickup.com/mcp", registration: "dcr" },
+  },
+  {
     name: "close",
     title: "Close",
     catalog: { group: "CRM", categories: ["CRM"] },
@@ -354,6 +407,12 @@ export const vendorServers: readonly VendorServer[] = [
       url: "https://wisdom-api.enterpret.com/server/mcp",
       registration: "dcr",
     },
+  },
+  {
+    name: "everhour",
+    title: "Everhour",
+    catalog: { group: "Projects and tasks", categories: ["Time tracking"] },
+    mcp: { url: "https://api.everhour.com/mcp", registration: "dcr" },
   },
   {
     // A question handed to Factorial One, its AI assistant, spends the company's
@@ -476,11 +535,32 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.api.harmonic.ai/", registration: "dcr" },
   },
   {
+    name: "harvest",
+    title: "Harvest",
+    catalog: { group: "Projects and tasks", categories: ["Time tracking"] },
+    mcp: { url: "https://api.harvestapp.com/mcp", registration: "dcr" },
+  },
+  {
     // It only reads, and only Help Scout's plans with API access have it.
     name: "help-scout",
     title: "Help Scout",
     catalog: { group: "Support", categories: ["Help desk"] },
     mcp: { url: "https://mcp.helpscout.net/mcp", registration: "dcr" },
+  },
+  {
+    // Hive sells AI credits and its pages don't say which of this server's
+    // tools use them, or name the tools, so each one asks first.
+    name: "hive",
+    title: "Hive",
+    catalog: {
+      group: "Projects and tasks",
+      categories: ["Project management"],
+    },
+    mcp: {
+      url: "https://hive-mind.hive.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     // The server of Perch, its publishing product; its inbox, listening and
@@ -746,6 +826,12 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    name: "marker-io",
+    title: "Marker.io",
+    catalog: { group: "Projects and tasks", categories: ["Bug reporting"] },
+    mcp: { url: "https://connect.marker.io/mcp", registration: "dcr" },
+  },
+  {
     name: "meetgeek",
     title: "MeetGeek",
     catalog: { group: "Files and documents", categories: ["Meeting notes"] },
@@ -794,6 +880,15 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Navattic",
     catalog: { group: "Marketing", categories: ["Product demos"] },
     mcp: { url: "https://app.navattic.com/api/mcp", registration: "dcr" },
+  },
+  {
+    // Needs a plan with API access. Three tools spend the team's AI credits
+    // (sections, manage_canvas, edit_workflow), by Noloco's MCP page, and all
+    // three change the app.
+    name: "noloco",
+    title: "Noloco",
+    catalog: { group: "Projects and tasks", categories: ["App builder"] },
+    mcp: { url: "https://api.core.noloco.io/mcp", registration: "dcr" },
   },
   {
     name: "noota",
@@ -910,6 +1005,17 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.process.st/", registration: "dcr" },
   },
   {
+    // No tool spends Spark credits, by Productboard's MCP docs. A Productboard
+    // admin turns each group's tools that read and that write on or off.
+    name: "productboard",
+    title: "Productboard",
+    catalog: {
+      group: "Projects and tasks",
+      categories: ["Product management"],
+    },
+    mcp: { url: "https://mcp.productboard.com/", registration: "dcr" },
+  },
+  {
     // Needs the Business or Enterprise plan. Their AI prompts are unlimited
     // (its pricing page).
     name: "publer",
@@ -923,6 +1029,12 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Pylon",
     catalog: { group: "Support", categories: ["Help desk"] },
     mcp: { url: "https://mcp.usepylon.com/", registration: "dcr" },
+  },
+  {
+    name: "quire",
+    title: "Quire",
+    catalog: { group: "Projects and tasks", categories: ["Task management"] },
+    mcp: { url: "https://mcp.quire.app/mcp", registration: "dcr" },
   },
   {
     // Texts and calls it sends spend the company's Quo credits; reading is
@@ -1003,6 +1115,12 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Sentry",
     catalog: { group: "Developer tools", categories: ["Error monitoring"] },
     mcp: { url: "https://mcp.sentry.dev/mcp", registration: "dcr" },
+  },
+  {
+    name: "shortcut",
+    title: "Shortcut",
+    catalog: { group: "Projects and tasks", categories: ["Issue tracking"] },
+    mcp: { url: "https://mcp.shortcut.com/mcp", registration: "dcr" },
   },
   {
     // Needs a subscription with API access. Calls spend the same data credits
@@ -1191,6 +1309,18 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // A workspace starts read-only: a SmartSuite administrator sets MCP Access
+    // to Read & Write before anything can be changed. Each person sets up
+    // multi-factor authentication there first.
+    name: "smartsuite",
+    title: "SmartSuite",
+    catalog: {
+      group: "Projects and tasks",
+      categories: ["Project management", "Database"],
+    },
+    mcp: { url: "https://app.smartsuite.com/v1/mcp", registration: "dcr" },
+  },
+  {
     // Needs Storylane's Starter plan or above.
     name: "storylane",
     title: "Storylane",
@@ -1203,6 +1333,16 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Streak",
     catalog: { group: "CRM", categories: ["CRM"] },
     mcp: { url: "https://api.streak.com/mcp", registration: "dcr" },
+  },
+  {
+    // Needs a paid plan or the trial. An Enterprise admin can turn it off.
+    name: "sunsama",
+    title: "Sunsama",
+    catalog: {
+      group: "Projects and tasks",
+      categories: ["Calendar", "Task management"],
+    },
+    mcp: { url: "https://api.sunsama.com/mcp", registration: "dcr" },
   },
   {
     // Works for a workspace's Admins and Creators only.
@@ -1341,11 +1481,49 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://home.tana.inc/mcp", registration: "dcr" },
   },
   {
+    // A Teamleader Orbit admin first gives the person's role the MCP read
+    // right, and MCP write for changes.
+    name: "teamleader-orbit",
+    title: "Teamleader Orbit",
+    catalog: {
+      group: "Projects and tasks",
+      categories: ["Project management", "Time tracking"],
+    },
+    mcp: { url: "https://api.orbit.teamleader.eu/mcp", registration: "dcr" },
+  },
+  {
     // A Teamtailor company admin turns MCP on first, among its add-on features.
     name: "teamtailor",
     title: "Teamtailor",
     catalog: { group: "HR", categories: ["Recruiting"] },
     mcp: { url: "https://mcp.teamtailor.com/mcp", registration: "dcr" },
+  },
+  {
+    // Teamwork.com sells AI credits and its pages don't say which of this
+    // server's tools use them, or name the tools, so each one asks first.
+    name: "teamwork",
+    title: "Teamwork.com",
+    catalog: {
+      group: "Projects and tasks",
+      categories: ["Project management"],
+    },
+    mcp: {
+      url: "https://mcp.ai.teamwork.com/",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    name: "timecamp",
+    title: "TimeCamp",
+    catalog: { group: "Projects and tasks", categories: ["Time tracking"] },
+    mcp: { url: "https://mcp.timecamp.com/mcp", registration: "dcr" },
+  },
+  {
+    name: "todoist",
+    title: "Todoist",
+    catalog: { group: "Projects and tasks", categories: ["Task management"] },
+    mcp: { url: "https://ai.todoist.net/mcp", registration: "dcr" },
   },
   {
     // Needs the Premium or Enterprise plan.
