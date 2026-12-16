@@ -53,7 +53,7 @@ const keyAuth = auth.apiKey({
 });
 
 /** The manifest of a connector on its vendor's own MCP server, its tools paid as `paid` says. */
-const served = (paid?: true | string[]) =>
+const served = (paid?: true | { except: string[] }) =>
   defineConnector({
     name: "tracker",
     title: "Tracker",
@@ -2371,7 +2371,7 @@ describe("what a tool declares of items, files and confirmation", () => {
     routes: ["GET /v1/notes/{id}", "PUT /v1/notes/{id}"],
   } as const;
 
-  it("says in its manifest which tool is paid: its own where it says so, and its vendor's server's, every one or those named", () => {
+  it("says in its manifest which tool is paid: its own where it says so, and its vendor's server's, every one or all but those named as free", () => {
     const own = defineConnector({
       name: "people",
       title: "People",
@@ -2402,20 +2402,22 @@ describe("what a tool declares of items, files and confirmation", () => {
       // A name nothing declares, a built-in object's among them, is none.
       undeclared: [isPaid(own, "toString"), isPaid(served(), "find_phone")],
       every: isPaid(served(true), "added_later"),
-      named: [
-        isPaid(served(["find_phone"]), "find_phone"),
-        isPaid(served(["find_phone"]), "find_mobile"),
-      ],
+      // Only the free ones are named: one the vendor adds or renames is paid.
+      allBut: ["list_campaigns", "find_phone", "all_campaigns"].map((name) =>
+        isPaid(served({ except: ["list_campaigns"] }), name)
+      ),
     }).toStrictEqual({
       own: [true, false],
       undeclared: [false, false],
       every: true,
-      named: [true, false],
+      allBut: [false, true, true],
     });
-    expect(() => served([])).toThrow("expected array to have >=1 items");
-    expect(() => served(["find_phone", "find_phone"])).toThrow(
-      "A paid tool is named once"
+    expect(() => served({ except: [] })).toThrow(
+      "expected array to have >=1 items"
     );
+    expect(() =>
+      served({ except: ["list_campaigns", "list_campaigns"] })
+    ).toThrow("A tool that costs nothing is named once");
   });
 
   it("makes the manifest's card, items, files and redirects", () => {

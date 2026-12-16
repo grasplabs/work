@@ -345,19 +345,24 @@ const visitsOf = (
 };
 
 /**
+ * Whether the call is an agent's of a paid tool (`McpTool.paid`), which
+ * spends the company's money: it runs only once its person confirmed it.
+ * An App's or a workflow run's call of one isn't held: its admin approved
+ * the binding it comes through.
+ */
+const agentSpends = ({ authority }: CapabilityClaims, tool: McpTool): boolean =>
+  tool.paid === true && authority.subject.type === "agent";
+
+/**
  * Whether a call of `tool` waits for its person though it only reads: one
- * that visits addresses they didn't type (`visitsOf`), and the chat agent's
- * every call of a paid tool (`McpTool.paid`), which spends the company's
- * money. An App's or a workflow run's call of one isn't held: its admin
- * approved the binding it comes through.
+ * that visits addresses they didn't type (`visitsOf`), and an agent's every
+ * call of a paid tool (`agentSpends`).
  */
 const asksFirst = (
-  { authority }: CapabilityClaims,
+  claims: CapabilityClaims,
   tool: McpTool,
   visits: readonly string[]
-): boolean =>
-  visits.length > 0 ||
-  (tool.paid === true && authority.subject.type === "agent");
+): boolean => visits.length > 0 || agentSpends(claims, tool);
 
 /** Whether the call is made on its person's own Home (core's home-calls.ts). */
 const onHome = ({ origin }: CapabilityClaims): boolean =>
@@ -607,19 +612,25 @@ const requireRecoverable = (
  * (`readOnly`), before it is held or run: a read can't turn into a change
  * further on, whatever the code that called it asks. A read it holds only
  * because it asks first (`asksFirst`) is still a read, and waits for its
- * person. A paid tool is refused for a lookup of the person's Home
- * (`connect.tool_paid`): nothing is held there (`mustHold`), and only what
- * they pressed is signed as more than a read, so it would be paid for with
- * nobody asked.
+ * person. An agent's call of a paid tool (`agentSpends`) that is neither
+ * the held action its person confirmed (`held`) nor will wait for them
+ * (`mustHold`) is refused (`connect.tool_paid`), whatever core signed: it
+ * would be paid for with nobody asked. So is every one from the person's
+ * Home, looked up or pressed, as Home says nowhere what a press costs.
  */
 const requireAllowedEffect = (
   claims: CapabilityClaims,
-  tool: McpTool
+  tool: McpTool,
+  held: HeldAction | undefined
 ): void => {
   if (claims.readOnly && !tool.readOnly) {
     throw connectErrors.create("connect.read_only");
   }
-  if (claims.readOnly && tool.paid === true && onHome(claims)) {
+  if (
+    agentSpends(claims, tool) &&
+    held === undefined &&
+    !mustHold(claims, held)
+  ) {
     throw connectErrors.create("connect.tool_paid");
   }
 };
@@ -1149,7 +1160,7 @@ const carryOutCall = async (
   const visits = visitsOf(claims, connection, tool, input, call.typedAddresses);
   const sideEffect = hasSideEffect(tool, asksFirst(claims, tool, visits));
   progress.sideEffect = sideEffect;
-  requireAllowedEffect(claims, tool);
+  requireAllowedEffect(claims, tool, held);
   checkResourceScope(resource, tool, input);
   requirePointedMailbox(claims, mailbox);
   const files = await requireFiles(takesFiles, input, call.attachments);

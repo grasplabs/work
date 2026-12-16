@@ -158,7 +158,7 @@ A paid tool keeps its class, and a paid read stays a read. But it asks first, as
 - Where someone chooses what a tool may do, a paid read is off or asks each time, never allowed to run on its own. Allowing a connection's reads in one press leaves it out, and a new connection starts without it.
 - A read someone allowed before the tool was paid is refused at its next call, until they turn it on again to be asked each time.
 - It carries no event and no sync, as a poll runs with nobody there to ask: such a connector isn't built.
-- A person's Home looks nothing up with it. What they press there runs, as their press is the confirmation.
+- A person's Home doesn't use it: it looks nothing up with it and offers no follow-up that calls it. A Home skill that names one works without it.
 
 An App's or a workflow's call of a paid tool isn't held: the permission an admin granted it for that tool is what lets it spend.
 
@@ -689,7 +689,7 @@ export default defineConnector({
 });
 ```
 
-Where using the server costs the company money, `paid` says so, as `paid: true` does on a tool of the connector's own (see [Paid tools](#paid-tools)): `true` for every tool, or the names of those that do.
+Where using the server costs the company money, `paid` says so, as `paid: true` does on a tool of the connector's own (see [Paid tools](#paid-tools)): `true` for every tool, or `{ except: [...] }` for every tool but those named, which cost nothing.
 
 ```ts lookup.ts
 import { defineConnector } from "@grasp-os/sdk/connector";
@@ -701,12 +701,12 @@ export default defineConnector({
   mcp: {
     url: "https://mcp.lookup.example/mcp",
     registration: "dcr",
-    paid: ["find_phone", "find_email"],
+    paid: { except: ["list_searches"] },
   },
 });
 ```
 
-Prefer `true` where most of the server's tools cost money: it holds for a tool the vendor adds or renames later too. A list holds only for the names in it, so a paid tool the vendor renames is an ordinary one, off until someone allows it, until a release names it.
+Only the tools that cost nothing are named, so a tool the vendor adds or renames later asks first until a release of the connector says it is free.
 
 `network: "company"` says the server sits inside the company's own network: Grasp reaches it through the deployment's company network at the URL's origin alone, never over the internet, and its connections are shared ones only. Such a server may take plain `http`, and takes a key in a header (`registration: { header }`), as its sign-in can't be learned from outside. Only a connector made from a server's URL in Connectors takes it.
 

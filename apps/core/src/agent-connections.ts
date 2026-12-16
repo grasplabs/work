@@ -648,9 +648,9 @@ const sendersOf = async (
 
 /**
  * In a chat that came through a chat platform: what connect goes by for
- * `action` (`ActionShape`), after refusing a write the chat's person
- * didn't give the values of (channels/stephen-rules.ts) before connect
- * holds it. `undefined` in Grasp's own app, where the person sees the
+ * `action` (`ActionShape`), after refusing a write, or a read that costs
+ * money, which connect holds as one, the chat's person didn't give the
+ * values of (channels/stephen-rules.ts) before connect holds it. `undefined` in Grasp's own app, where the person sees the
  * whole call in Grasp before confirming it.
  */
 const checkedForChatApp = async (
@@ -667,7 +667,7 @@ const checkedForChatApp = async (
     connectionId: grant.connection.connectionId,
     action: permissionActionSchema.parse(action),
   });
-  if (shape.readOnly) {
+  if (shape.readOnly && shape.paid !== true) {
     return shape;
   }
   const refusal = await channelConversation(env, scope).heldWriteRefusal(

@@ -1181,6 +1181,14 @@ export interface ConnectionOwner {
    * classes core reads from the release.
    */
   toolClasses?: Record<string, Exclude<ToolClass, "never">>;
+  /**
+   * Its tools that cost the company money on each call, by name, as this
+   * release's connectors declare (`ConnectionToolChoice.paid`): the
+   * person's Home uses none of them (home-calls.ts). Absent when it has
+   * none, and for one of the organization's own connectors, whose tools
+   * Home doesn't know.
+   */
+  paidTools?: string[];
 }
 
 /**
@@ -3811,6 +3819,8 @@ export type ActionShapeRequest = z.input<typeof actionShapeRequestSchema>;
  */
 export interface ActionShape {
   readOnly: boolean;
+  /** A call of it costs the company money, so connect holds it though it reads. */
+  paid?: true;
   inputs: string[] | null;
   provider: string;
   /**

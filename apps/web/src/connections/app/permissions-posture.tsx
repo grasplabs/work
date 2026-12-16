@@ -76,7 +76,7 @@ import type {
   Service,
   Standing,
 } from "./permissions-model.ts";
-import { allowsReads, asksFirst, choicesFor, shortToolLabel } from "./tools.ts";
+import { allowsReads, asksFirst, isStale, shortToolLabel } from "./tools.ts";
 import type { AppIntegrationWords } from "./words.ts";
 
 /** Past this many tools, the fine-tune panel offers a search. */
@@ -691,7 +691,10 @@ const ToolControl = ({
   }
   if (!perms.editable || !perms.canSet(tool)) {
     return perms.surface === "choose" ? (
-      <ChoiceWord choice={tool.choice} words={words} />
+      <ChoiceWord
+        choice={isStale(tool) ? "never" : tool.choice}
+        words={words}
+      />
     ) : null;
   }
   // It turns at once; where the host refuses, it turns back and the host says why.
@@ -704,6 +707,14 @@ const ToolControl = ({
       }}
     />
   );
+};
+
+/** Why a tool whose choice it can't take now (`isStale`) is off, and what turning it on does. */
+const staleNoteOf = (tool: AppTool, words: AppIntegrationWords): string => {
+  if (tool.paid === true) {
+    return words.stalePaidNote;
+  }
+  return tool.kind === "read" ? words.staleReadNote : words.staleNote;
 };
 
 /** One tool: its short name (all it does in a tooltip), its id where asked, and its control. */
@@ -721,10 +732,7 @@ const ToolRow = ({
   const label = shortToolLabel(tool);
   const description = tool.description?.trim() ?? "";
   // A choice kept that it can't take now: said under its name.
-  const stale =
-    perms.surface === "choose" &&
-    tool.unavailable === undefined &&
-    !choicesFor(tool).includes(tool.choice);
+  const stale = perms.surface === "choose" && isStale(tool);
   const off = perms.surface !== "preview" && !perms.isOn(tool);
   const name =
     description === "" || description === label ? (
@@ -751,9 +759,7 @@ const ToolRow = ({
           ) : null}
         </span>
         {stale ? (
-          <span {...stylex.props(styles.help)}>
-            {tool.paid === true ? words.stalePaidNote : words.staleNote}
-          </span>
+          <span {...stylex.props(styles.help)}>{staleNoteOf(tool, words)}</span>
         ) : null}
       </span>
       <ToolControl tool={tool} label={label} perms={perms} words={words} />

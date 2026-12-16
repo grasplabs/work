@@ -36,8 +36,8 @@ import { connectOwnersAnswering } from "./chat-env-faults.ts";
 import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
 import { heldFor, inboxHeld, refusedOnApproval } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
-import { appConnection, mailWithSearch, providers } from "./mail-connection.ts";
-import { sampleLookupControlUrl } from "./sample-lookup-fake.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
+import { paidSearches, searchedFor } from "./sample-lookup.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { conversationAnswered, conversationTurn } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
@@ -1623,36 +1623,9 @@ const scraper = async (
   return web;
 };
 
-/**
- * `person`'s new connection of `scope` to connect's sample vendor
- * whose every tool costs money (its test/fixtures): its ID.
- */
-const paidSearches = async (
-  person: Awaited<ReturnType<typeof signedInApi>>,
-  scope: "personal" | "shared"
-): Promise<string> => {
-  const { url } = await person.api.connections.connectWithKey({
-    source: "connector",
-    provider: "sample-lookup",
-    scope,
-    key: `key-${crypto.randomUUID()}`,
-    returnTo: "/connectors/connector:sample-lookup",
-  });
-  return new URL(url).searchParams.get("connection") ?? "";
-};
-
 /** A step that calls `connection`'s paid search for `query`. */
 const searchingPaid = (connection: string, query: string) =>
   asking(connection, "search_people", { query });
-
-/** Each search of `marker`'s the sample vendor was sent, oldest first. */
-const searchedFor = async (marker: string): Promise<string[]> => {
-  const answer = await providers().fetch(sampleLookupControlUrl);
-  return z
-    .array(z.string())
-    .parse(await answer.json())
-    .filter((query) => query.startsWith(marker));
-};
 
 describe("a chat's reads", setUpTime, () => {
   it("run at once through a vendor in a chat that read something only its person may read, and its changes still wait", async () => {

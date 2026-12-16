@@ -606,10 +606,16 @@ export const choiceUnder = (
   return choicesFor(tool).includes(wanted) ? wanted : "never";
 };
 
-/** Whether a tool may be used in chats as it stands: allowed, and as a Read only where it needn't ask. */
+/**
+ * Whether a tool's choice is one it can't take now (`choicesFor`): kept from before it changed, such
+ * as a Read of a tool that costs money now. It is off until someone chooses again.
+ */
+export const isStale = (tool: AppTool) =>
+  tool.unavailable === undefined && !choicesFor(tool).includes(tool.choice);
+
+/** Whether a tool may be used in chats as it stands: allowed, by a choice it can take now. */
 export const isAllowed = (tool: AppTool) =>
-  tool.unavailable === undefined &&
-  (tool.choice === "write" || (tool.choice === "read" && !asksFirst(tool)));
+  tool.unavailable === undefined && tool.choice !== "never" && !isStale(tool);
 
 /** Whether any tool that runs on its own may be used as it stands. */
 export const allowsReads = (tools: readonly AppTool[]) =>

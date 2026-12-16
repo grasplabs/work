@@ -229,6 +229,13 @@ const mode = async (service: string, choice: string): Promise<void> => {
 const switchOf = (name: string): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[aria-label="Allow ${name}"]`);
 
+/** What the first tool's row under Fine-tune says. */
+const firstTool = (): string =>
+  wordsOf(
+    document.querySelector('[data-slot="fine-tune"] [data-slot="app-tool"]') ??
+      document.body
+  );
+
 /** Each tool's switch under Fine-tune, by its name: on or off, and saving or failed where it is. */
 const switches = (): Record<string, string> =>
   Object.fromEntries(
@@ -523,11 +530,7 @@ describe("what Grasp may do with a connection, posture first", () => {
     ]);
 
     expect({
-      row: wordsOf(
-        document.querySelector(
-          '[data-slot="fine-tune"] [data-slot="app-tool"]'
-        ) ?? document.body
-      ),
+      row: firstTool(),
       switches: switches(),
       services: services(),
       postures: [
@@ -542,6 +545,38 @@ describe("what Grasp may do with a connection, posture first", () => {
         "Read & askRecommendedGrasp asks in chat each time before it uses this.",
         "OffGrasp can't use this account.",
       ],
+    });
+  });
+
+  it("shows a Write kept of a read that can't take one now as off, says so without a word of changes, and turns on as a Read", async () => {
+    const sent: unknown[] = [];
+    const tools = [
+      tool("match_list", "Search matches", "People", "read", "write", {
+        choices: ["never", "read"],
+      }),
+    ];
+    await shown(tools, {
+      onToolsChange: (changes) => {
+        sent.push(changes);
+      },
+    });
+    const own = {
+      row: firstTool(),
+      switches: switches(),
+      services: services(),
+    };
+    await press(switchOf("Search matches"));
+    await redrawn(tools, { editable: false });
+
+    expect({ own, sent, member: firstTool() }).toStrictEqual({
+      own: {
+        row: "Search matchesThis tool no longer needs to ask first. Turn it on to let it run on its own.",
+        switches: { "Search matches": "off" },
+        services: ["OtherOffOff"],
+      },
+      sent: [[{ id: "match_list", choice: "read" }]],
+      member:
+        "Search matchesThis tool no longer needs to ask first. Turn it on to let it run on its own.Never",
     });
   });
 

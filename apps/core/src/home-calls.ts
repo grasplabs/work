@@ -149,12 +149,19 @@ export const ownAddressesOf = (
     )
   );
 
-/** Every tool `owner`'s connection names. */
+/**
+ * Every tool `owner`'s connection names, but the paid ones
+ * (`ConnectionOwner.paidTools`): Home has no word for what a call costs, so
+ * it looks nothing up with one and offers none to press. Connect refuses
+ * one called from here all the same (its call.ts `requireAllowedEffect`).
+ */
 const toolsOf = (owner: ConnectionOwner) =>
   (owner.source === "native"
     ? [...(nativeClasses.get(owner.provider)?.keys() ?? [])]
     : Object.keys(owner.toolClasses ?? {})
-  ).map((action) => ({ connectionId: owner.id, action }));
+  )
+    .filter((action) => owner.paidTools?.includes(action) !== true)
+    .map((action) => ({ connectionId: owner.id, action }));
 
 /**
  * What `person`'s Home may call now: their own active connections of

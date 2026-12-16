@@ -1300,7 +1300,7 @@ export const connectorContract = async (
  * What core needs of `action` before a chat's agent calls it: whether it
  * reads, by the rules, its input's properties, and whether a read reads
  * mail, by the rules, from its name and the name its server was added
- * under.
+ * under, and whether it is paid.
  */
 export const connectorActionShape = async (
   env: Env,
@@ -1319,6 +1319,9 @@ export const connectorActionShape = async (
     : undefined;
   return {
     readOnly,
+    ...(isPaidConnectorTool(connection.server, action)
+      ? { paid: true as const }
+      : {}),
     inputs: topProperties(listed.inputSchema),
     provider: connection.provider,
     ...(readOnly && readsMailByRules(listed.name, manifest?.title ?? "")

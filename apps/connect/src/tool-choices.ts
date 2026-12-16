@@ -174,19 +174,28 @@ import type { McpTool } from "./mcp.ts";
 //   write's guard refuses it once the connector moved on (`toolsAsRead`,
 //   `readsAllowedAtFirst`); and should one be stored, the call's check is
 //   against the version live then.
-// - A tool its vendor renames, or adds: paid where the connector says
-//   every tool is (`paid: true`). Where it lists names, the new name isn't
-//   on the list: it starts with no choice, so it is refused until someone
-//   chooses, but it shows as any tool then, and one they let read is paid
-//   for unasked until a release names it. Accepted: the list is the
-//   connector's word, as is a tool it forgets; a server that bills for
-//   most of what it does says `true`.
+// - A tool its vendor renames, or adds: paid. A connector on its vendor's
+//   server never names its paid tools, only those that cost nothing
+//   (`mcp.paid`, `true` or `except`), so a name it doesn't know asks first
+//   until a release says it is free. A free tool the vendor starts to bill
+//   for stays free until a release drops its name: the connector's word.
 // - An event or a sync, which polls with nobody there: no manifest is
 //   accepted whose event is carried by a paid tool (manifest.ts).
-// - A lookup of the person's Home, where nothing is held: refused
-//   (call.ts `requireAllowedEffect`); what they press there is their ask.
+// - The person's own Home, where nothing is held and no word says what a
+//   press costs: refused, for a lookup and for what they press alike
+//   (call.ts `requireAllowedEffect`), whether the tool is set to Write or,
+//   a suite's or another native app's, nobody chose for it (which runs a
+//   tool there, `requireChosen`). Core offers none there either
+//   (`ConnectionOwner.paidTools`, home-calls.ts).
+// - An agent's call core signed as a workflow run's, which no person is
+//   there for and so nothing holds: refused (call.ts
+//   `requireAllowedEffect`), as any of an agent's is that isn't held or
+//   the held one its person confirmed.
 // - A server added by its URL: declares nothing, so none of its tools is
-//   paid, and no admin can mark one.
+//   paid, and no admin can mark one. Should a release later serve that same
+//   server as a built-in that declares its tools paid, a connection made by
+//   the URL stays one of the connector without the declaration, until its
+//   people connect through the built-in.
 // - Apps and workflows: not held, as their calls go by their grants.
 
 /**
@@ -519,7 +528,7 @@ const nativeTools = async (
         readOnly: onlyReads(toolClass),
         class: toolClass,
         blocked: blocked.has(name),
-        ...(declared.paid === true ? { paid: true as const } : {}),
+        ...(action.paid === true ? { paid: true as const } : {}),
       };
     });
   return { list: "read", tools, never: declared.length - tools.length };

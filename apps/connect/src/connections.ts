@@ -1,3 +1,4 @@
+import { isPaid } from "@grasp-os/runtime/connector";
 import {
   connectErrors,
   connectionOwnersSchema,
@@ -12,6 +13,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { nativeConnector } from "./bundled-connectors.ts";
 import { connections } from "./db/schema.ts";
 import { keptToolClasses } from "./tool-rules.ts";
 
@@ -54,14 +56,32 @@ export const usableConnection = async (
 };
 
 /**
+ * Of the tools of a connection to `server`, those this release's connectors
+ * declare paid (runtime's `isPaid`): among `listed`, what its server was
+ * last read to offer, or, without it, the connector's own. None for a
+ * connector that isn't the release's.
+ */
+const paidToolsOf = (
+  server: string,
+  listed: Record<string, unknown> | undefined
+): string[] => {
+  const manifest = nativeConnector(server)?.manifest;
+  return manifest === undefined
+    ? []
+    : Object.keys(listed ?? manifest.actions).filter((tool) =>
+        isPaid(manifest, tool)
+      );
+};
+
+/**
  * Whose each connection `request` names is (`ConnectApi.connectionOwners`),
  * disconnected ones too: what an App read through a connection before it
  * was disconnected is still its owner's alone. With what it is (its
  * source and provider) and its account: its ID, name, email address and
  * the other addresses it receives mail at, which core records with the
  * mail a workflow run sends through it, and, for one to a connector, the
- * class of each tool it offers, by its list as kept. Unknown IDs are left
- * out.
+ * class of each tool it offers, by its list as kept; and which of its
+ * tools are paid (`paidToolsOf`). Unknown IDs are left out.
  */
 export const connectionOwners = async (
   env: Env,
@@ -82,6 +102,7 @@ export const connectionOwners = async (
       ownerUserId: connections.ownerUserId,
       status: connections.status,
       source: connections.serverKind,
+      server: connections.server,
       provider: connections.provider,
       accountId: connections.accountId,
       accountName: connections.accountName,
@@ -97,14 +118,20 @@ export const connectionOwners = async (
     rows.filter(({ source }) => source === "connector")
   );
   return rows.map(
-    ({ accountAddresses, accountSenders, scope: _scope, ...row }) => ({
-      ...row,
-      accountAddresses: accountAddresses ?? [],
-      accountSenders: accountSenders ?? [],
-      ...(row.source === "connector" && {
-        toolClasses: connectorClasses.get(row.id) ?? {},
-      }),
-    })
+    ({ accountAddresses, accountSenders, scope: _scope, server, ...row }) => {
+      const toolClasses =
+        row.source === "connector"
+          ? (connectorClasses.get(row.id) ?? {})
+          : undefined;
+      const paidTools = paidToolsOf(server, toolClasses);
+      return {
+        ...row,
+        accountAddresses: accountAddresses ?? [],
+        accountSenders: accountSenders ?? [],
+        ...(toolClasses === undefined ? {} : { toolClasses }),
+        ...(paidTools.length === 0 ? {} : { paidTools }),
+      };
+    }
   );
 };
 

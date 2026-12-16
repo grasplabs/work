@@ -448,7 +448,7 @@ const buildTestConnectors = async (): Promise<void> => {
     path.join(import.meta.dirname, "fixtures/sample-mcp-paid-connector.ts"),
     path.join(
       import.meta.dirname,
-      "fixtures/sample-mcp-paid-list-connector.ts"
+      "fixtures/sample-mcp-paid-except-connector.ts"
     ),
     path.join(import.meta.dirname, "fixtures/sample-paid-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-host-connector.ts"),

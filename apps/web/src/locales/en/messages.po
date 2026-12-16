@@ -24193,6 +24193,10 @@ msgid "This tool can change something, so it can't be set to Read. Set it to Wri
 msgstr "This tool can change something, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never."
 
 #: src/connections/app/words.ts
+msgid "This tool no longer needs to ask first. Turn it on to let it run on its own."
+msgstr "This tool no longer needs to ask first. Turn it on to let it run on its own."
+
+#: src/connections/app/words.ts
 msgid "This tool now makes changes. Turn it on to allow changes after confirmation."
 msgstr "This tool now makes changes. Turn it on to allow changes after confirmation."
 

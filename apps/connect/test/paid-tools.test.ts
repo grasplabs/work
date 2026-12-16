@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { setToolChoices } from "../src/tool-choices.ts";
 import {
+  agentFor,
   appFor,
   callAsIs,
   choose,
@@ -15,7 +16,7 @@ import {
 } from "./connect.ts";
 import type { Call } from "./connect.ts";
 import { sampleLookupOrigin } from "./fixtures/sample-mcp-paid-connector.ts";
-import { sampleOutreachOrigin } from "./fixtures/sample-mcp-paid-list-connector.ts";
+import { sampleOutreachOrigin } from "./fixtures/sample-mcp-paid-except-connector.ts";
 import { samplePaidHost } from "./fixtures/sample-paid-connector.ts";
 import {
   admin,
@@ -32,7 +33,9 @@ import {
 // asked, though it may only read. The ways one could are in
 // src/tool-choices.ts: set to Read; allowed with the reads in one press, or
 // as a new connection starts; a Read from before it was paid; a tool its
-// vendor renamed; a lookup of the person's Home. The race of a Read with a
+// vendor renamed or added; the person's Home, looked up or pressed, the
+// tool chosen or not; an agent's call signed as a workflow run's, which
+// nothing holds. The race of a Read with a
 // version that makes its tool paid is client-connector-runs.test.ts's, and
 // an event carried by one the runtime's own (events.test.ts).
 
@@ -98,7 +101,7 @@ const toLookup = async (
   return { id: await connected("sample-lookup", person, scope), person };
 };
 
-/** A connection to the vendor with one paid tool by name, its tools `names`. */
+/** A connection to the vendor whose every tool but one is paid, its tools `names`. */
 const toOutreach = async (
   names: readonly string[] = ["find_phone", "list_campaigns"]
 ) => {
@@ -122,6 +125,13 @@ const toPaidApp = async (
   return { id: await connected("sample-paid", person, scope), person };
 };
 
+/** Someone's own connection to the app with one paid tool in its own code. */
+const ownApp = async () => await toPaidApp(someone(), "personal");
+
+/** Someone's own connection to the vendor whose every tool is paid. */
+const ownLookup = async () =>
+  await toLookup(["search_people"], someone(), "personal");
+
 /** How many calls went out to a vendor's tool or API, its lists and sign-ins aside. */
 const spent = (): number =>
   sent.filter(
@@ -138,7 +148,7 @@ const choicesOf = async ({
   id: string;
   person: ConnectionPerson;
 }) => {
-  const tools = await exports.default.connectionToolChoices({
+  const { tools } = await exports.default.connectionToolChoices({
     person,
     connectionId: id,
   });
@@ -189,7 +199,7 @@ describe("what a paid tool may be set to", () => {
   it.each([
     ["shared", "in its own code", toPaidApp, "matches.list"],
     ["shared", "on its vendor's server", toLookup, "search_people"],
-    ["shared", "on its vendor's server, by name", toOutreach, "find_phone"],
+    ["shared", "by its server's free ones", toOutreach, "find_phone"],
   ] as const)(
     "is Never or Write on a %s connection, never Read, declared %s",
     async (_scope, _where, connect, tool) => {
@@ -470,32 +480,45 @@ describe("a tool its vendor renames", () => {
     });
   });
 
-  it("is off until someone allows it, where the connector names its paid tools", async () => {
+  it("is paid as one it adds is, where the connector names the free ones, and asks first once someone allows it", async () => {
     const connection = await toOutreach(["find_phone"]);
     await chosen(connection, "find_phone", "write");
-    serveTools(sampleOutreachOrigin, ["find_mobile"]);
+    serveTools(sampleOutreachOrigin, [
+      "find_mobile",
+      "list_all_campaigns",
+      "list_campaigns",
+    ]);
     await staleToolList(connection.id);
+    const call: Call = {
+      connectionId: connection.id,
+      action: "find_mobile",
+      input: {},
+    };
+    const agent = chatAgent(connection.person);
 
-    const called = await outcome(
-      callAsIs(chatAgent(connection.person), {
-        connectionId: connection.id,
-        action: "find_mobile",
-        input: {},
-      })
-    );
+    const unchosen = await outcome(callAsIs(agent, call));
     await exports.default.connectorToolClasses(connection.id);
+    const tools = await choicesOf(connection);
+    const read = await chosen(connection, "find_mobile", "read");
+    await chosen(connection, "find_mobile", "write");
+    const asked = await callAsIs(agent, call);
 
     expect({
-      called,
+      unchosen,
+      tools: tools.map(({ name, paid, choice }) => [name, paid, choice]),
+      read,
+      asked: asked.pending !== undefined,
       spent: spent(),
-      tools: await choicesOf(connection),
     }).toStrictEqual({
-      called: "connect.tool_off",
-      spent: 0,
-      // No longer on the list, so nothing says it costs money.
+      unchosen: "connect.tool_off",
       tools: [
-        { name: "find_mobile", readOnly: true, paid: false, choice: null },
+        ["find_mobile", true, null],
+        ["list_all_campaigns", true, null],
+        ["list_campaigns", false, null],
       ],
+      read: "connection.tool_paid",
+      asked: true,
+      spent: 0,
     });
   });
 });
@@ -503,35 +526,84 @@ describe("a tool its vendor renames", () => {
 describe("a paid tool with nobody asked in a chat", () => {
   beforeEach(nothingChosen);
 
-  it("is refused for a lookup of the person's Home, where nothing is held, and runs on what they pressed there", async () => {
-    const { id, person } = await toPaidApp(someone(), "personal");
-    const agent = chatAgent(person);
-    const call: Call = {
-      connectionId: id,
-      action: "matches.list",
-      input: search,
-    };
+  it.each([
+    [
+      "nobody chose for, in a connector's own code",
+      ownApp,
+      "matches.list",
+      null,
+    ],
+    [
+      "set to Write, in a connector's own code",
+      ownApp,
+      "matches.list",
+      "write",
+    ],
+    ["set to Write, on a vendor's server", ownLookup, "search_people", "write"],
+  ] as const)(
+    "is refused on the person's own Home, looked up or pressed, %s",
+    async (_how, connect, action, choice) => {
+      const { id, person } = await connect();
+      if (choice !== null) {
+        await choose(id, action, choice);
+      }
+      const agent = chatAgent(person);
+      const call: Call = { connectionId: id, action, input: {} };
 
-    const lookup = await outcome(
-      callAsIs(agent, call, { ...home, readOnly: true })
-    );
-    const spentOnLookup = spent();
-    const pressed = await outcome(
-      callAsIs(agent, { ...call, idempotencyKey: crypto.randomUUID() }, home)
+      const lookup = await outcome(
+        callAsIs(agent, call, { ...home, readOnly: true })
+      );
+      const pressed = await outcome(
+        callAsIs(agent, { ...call, idempotencyKey: crypto.randomUUID() }, home)
+      );
+
+      expect({ lookup, pressed, spent: spent() }).toStrictEqual({
+        lookup: "connect.tool_paid",
+        pressed: "connect.tool_paid",
+        spent: 0,
+      });
+    }
+  );
+
+  it("leaves a read that costs nothing to the person's own Home", async () => {
+    const { id, person } = await ownApp();
+
+    const looked = await callAsIs(
+      chatAgent(person),
+      { connectionId: id, action: "people.list", input: {} },
+      { ...home, readOnly: true }
     );
 
-    expect({
-      lookup,
-      spentOnLookup,
-      pressed,
-      spent: spent(),
-    }).toStrictEqual({
-      lookup: "connect.tool_paid",
-      spentOnLookup: 0,
-      pressed: "ok",
+    expect({ pending: looked.pending, spent: spent() }).toStrictEqual({
+      pending: undefined,
       spent: 1,
     });
   });
+
+  it.each([
+    ["in its own code", toPaidApp, "matches.list", search],
+    ["on its vendor's server", toLookup, "search_people", {}],
+  ] as const)(
+    "is refused for an agent core signed a workflow run's call for, which nothing would hold, declared %s",
+    async (_where, connect, action, input) => {
+      const { id, person } = await connect();
+      await choose(id, action, "write");
+
+      const ran = await outcome(
+        callAsIs(agentFor(person.userId, "agent-chat", "workflow"), {
+          connectionId: id,
+          action,
+          input,
+          idempotencyKey: crypto.randomUUID(),
+        })
+      );
+
+      expect({ ran, spent: spent() }).toStrictEqual({
+        ran: "connect.tool_paid",
+        spent: 0,
+      });
+    }
+  );
 
   it("runs for an App by its grant, as any read does", async () => {
     const { id, person } = await toPaidApp();
@@ -545,6 +617,54 @@ describe("a paid tool with nobody asked in a chat", () => {
     expect({ pending: ran.pending, spent: spent() }).toStrictEqual({
       pending: undefined,
       spent: 1,
+    });
+  });
+});
+
+describe("what core is told of a paid tool", () => {
+  beforeEach(nothingChosen);
+
+  it("is which of a connection's tools are, and that a call of one is", async () => {
+    const [app, lookup, outreach] = [
+      await toPaidApp(),
+      await toLookup(),
+      await toOutreach(),
+    ];
+    for (const { id } of [lookup, outreach]) {
+      // oxlint-disable-next-line no-await-in-loop -- one list read at a time
+      await exports.default.connectorToolClasses(id);
+    }
+
+    const owners = await exports.default.connectionOwners(
+      [app, lookup, outreach].map(({ id }) => id)
+    );
+    const shapes = await Promise.all(
+      (
+        [
+          [app, "matches.list"],
+          [app, "people.list"],
+          [outreach, "find_phone"],
+          [outreach, "list_campaigns"],
+        ] as const
+      ).map(
+        async ([{ id }, action]) =>
+          await exports.default.actionShape({ connectionId: id, action })
+      )
+    );
+
+    expect({
+      paidTools: [app, lookup, outreach].map(
+        ({ id }) => owners.find((owner) => owner.id === id)?.paidTools
+      ),
+      shapes: shapes.map(({ readOnly, paid }) => [readOnly, paid]),
+    }).toStrictEqual({
+      paidTools: [["matches.list"], ["search_people"], ["find_phone"]],
+      shapes: [
+        [true, true],
+        [true, undefined],
+        [true, true],
+        [true, undefined],
+      ],
     });
   });
 });

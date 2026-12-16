@@ -1,7 +1,7 @@
 /**
- * A built-in serving its vendor's MCP server of which one tool costs
- * money, as connect's tests load it (`mcp.paid` by name): its server is a
- * test's own (paid-tools.test.ts).
+ * A built-in serving its vendor's MCP server whose every tool but one costs
+ * money, as connect's tests load it (`mcp.paid`'s `except`): its server is
+ * a test's own (paid-tools.test.ts).
  */
 import { defineConnector } from "@grasp-os/sdk/connector";
 
@@ -14,6 +14,6 @@ export default defineConnector({
   mcp: {
     url: `${sampleOutreachOrigin}/mcp`,
     registration: { header: "X-Api-Key" },
-    paid: ["find_phone"],
+    paid: { except: ["list_campaigns"] },
   },
 });

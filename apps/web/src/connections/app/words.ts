@@ -58,6 +58,8 @@ export interface AppIntegrationWords {
   staleNote: string;
   /** The same of a Read kept of a tool that costs money now. */
   stalePaidNote: string;
+  /** The same of a Write kept of a tool that only reads, where a read runs on its own or not at all. */
+  staleReadNote: string;
   /** In place of a tool's control: blocked over every connection, or its kind of access off. */
   blockedWord: string;
   unavailableWord: string;
@@ -243,6 +245,7 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     write: t({ message: "Write", context: "what a tool may do" }),
     staleNote: t`This tool now makes changes. Turn it on to allow changes after confirmation.`,
     stalePaidNote: t`Each use of this tool now costs money. Turn it on to be asked each time.`,
+    staleReadNote: t`This tool no longer needs to ask first. Turn it on to let it run on its own.`,
     blockedWord: t`Blocked for your company`,
     unavailableWord: t`Not available yet`,
     allowTool: (name) => t`Allow ${name}`,

@@ -840,11 +840,11 @@ const pinnedSignInSchema = z.strictObject({
  * the company's own network, reached through the deployment's company
  * network at its URL's origin alone, so plain http is taken there, and
  * only there; its sign-in can't be learned from the internet, so it
- * takes a key in a header. `paid`: which of its tools spend the company's
- * money on each call (an action's `paid`), `true` for every one, those the
- * vendor adds or renames later among them, or the names of those that do.
- * A list holds exactly the names it gives: a tool renamed at the vendor is
- * on it no longer until a release names it.
+ * takes a key in a header. `paid`: its tools spend the company's money on
+ * each call (an action's `paid`), `true` for every one, or every one
+ * `except` those named, which cost nothing. Only the free ones are ever
+ * named, so a tool the vendor adds or renames is paid until a release says
+ * it isn't.
  */
 export const mcpManifestSchema = z
   .strictObject({
@@ -868,13 +868,15 @@ export const mcpManifestSchema = z
     paid: z
       .union([
         z.literal(true),
-        z
-          .array(connectorToolNameSchema)
-          .min(1)
-          .refine(
-            (names) => new Set(names).size === names.length,
-            "A paid tool is named once"
-          ),
+        z.strictObject({
+          except: z
+            .array(connectorToolNameSchema)
+            .min(1)
+            .refine(
+              (names) => new Set(names).size === names.length,
+              "A tool that costs nothing is named once"
+            ),
+        }),
       ])
       .optional(),
   })
@@ -1468,8 +1470,9 @@ export type ConnectorManifest = z.infer<typeof connectorManifestSchema>;
 /**
  * Whether each call of the tool `tool` spends the company's money at the
  * vendor, as its connector declares: on the action itself, or on the
- * vendor's MCP server it serves (`mcp.paid`). Only what a connector
- * declares says so, never a tool's name or description, so a server added
+ * vendor's MCP server it serves (`mcp.paid`), where every tool it doesn't
+ * name as free is paid, one it has never heard of too. Only what a
+ * connector declares says so, never a tool's name or description, so a server added
  * by its URL, which declares nothing, has no paid tool.
  */
 export const isPaid = (
@@ -1477,7 +1480,7 @@ export const isPaid = (
   tool: string
 ): boolean =>
   mcp?.paid === true ||
-  mcp?.paid?.includes(tool) === true ||
+  mcp?.paid?.except.includes(tool) === false ||
   (Object.hasOwn(actions, tool) && actions[tool]?.paid === true);
 
 /**

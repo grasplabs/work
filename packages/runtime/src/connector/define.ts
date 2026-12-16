@@ -665,12 +665,12 @@ export interface McpDeclaration {
    */
   network?: "company";
   /**
-   * Which of its tools spend the company's money on each call, as a tool's
-   * own `paid`: `true` for every one, those the vendor adds or renames
-   * later among them, or the names of those that do. With a list, a tool
-   * the vendor renames is paid again only once the list names it.
+   * Its tools spend the company's money on each call, as a tool's own
+   * `paid` says: `true` for every one, or every one `except` those named,
+   * which cost nothing. A tool the vendor adds or renames is paid until
+   * it is named here.
    */
-  paid?: true | string[];
+  paid?: true | { except: string[] };
 }
 
 interface DeclarationBase {
