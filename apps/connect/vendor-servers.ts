@@ -20,7 +20,9 @@ export type VendorServer = Extract<
  * tools/list, classed by the rules. With `registration: "dcr"` the server
  * registers Grasp itself, so no Grasp OAuth app is needed; with `"client"`
  * each company's admin enters the client of an app they registered at the
- * vendor. `name` is the connector's ID, which its connections and
+ * vendor; with `"none"` the server takes no sign-in, which
+ * scripts/connector-entry-check.ts says of one that asks for none: an admin
+ * adds it for the company, and its connection holds no credential. `name` is the connector's ID, which its connections and
  * permissions are kept by: it never changes.
  *
  * Adding a vendor is adding it here, and its tagline in the web's
@@ -485,10 +487,25 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    name: "mdn",
+    title: "MDN",
+    catalog: { group: "Developer tools", categories: ["Documentation"] },
+    mcp: { url: "https://mcp.mdn.mozilla.net/", registration: "none" },
+  },
+  {
     name: "meetgeek",
     title: "MeetGeek",
     catalog: { group: "Files and documents", categories: ["Meeting notes"] },
     mcp: { url: "https://mcp.meetgeek.ai/mcp", registration: "dcr" },
+  },
+  {
+    name: "microsoft-learn",
+    title: "Microsoft Learn",
+    catalog: { group: "Developer tools", categories: ["Documentation"] },
+    mcp: {
+      url: "https://learn.microsoft.com/api/mcp",
+      registration: "none",
+    },
   },
   {
     // Needs Navattic's Startup plan or above.

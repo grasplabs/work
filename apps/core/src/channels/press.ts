@@ -352,6 +352,7 @@ const stopReasons: Readonly<Record<string, PressLine>> = {
   // need (connect's mcp-connectors.ts): trying again can work.
   "connect.server_changed": "stoppedUnavailable",
   "connect.server_unsupported": "stoppedUnsupported",
+  "connect.sign_in_needed": "stoppedUnsupported",
   "connect.connection_inactive": "stoppedConnection",
   "connect.connection_not_found": "stoppedConnection",
   "connect.class_off": "stoppedNotAllowed",

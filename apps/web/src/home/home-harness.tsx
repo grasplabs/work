@@ -175,7 +175,7 @@ export const openHome = async ({
     id: string;
     name: string;
     source: "native" | "connector";
-    auth: "managed" | "key";
+    auth: "managed" | "key" | "none";
     offered?: boolean;
     /** Only an admin connects it, for everyone. */
     sharedOnly?: boolean;

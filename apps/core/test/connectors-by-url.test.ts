@@ -997,6 +997,42 @@ describe("a connector made from a URL", slow, () => {
   });
 });
 
+/** `person` connecting MDN, which asks for no field, for everyone. */
+const connectMdn = async (
+  person: Person,
+  fields: Record<string, string> = {}
+) =>
+  await person.api.connections.connectWithKey({
+    source: "connector",
+    provider: "mdn",
+    scope: "shared",
+    fields,
+    returnTo: "/connectors",
+  });
+
+describe("the built-in MDN, whose server takes no sign-in", slow, () => {
+  it("is connected by an admin for everyone with nothing typed, and by nobody else", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    const refused = [
+      await outcome(connectMdn(member)),
+      await outcome(connectMdn(admin, { key: "typed" })),
+    ];
+    const { url } = await connectMdn(admin);
+    const connectionId = new URL(url).searchParams.get("connection");
+    const listed = await member.api.connections.list();
+    expect({
+      refused,
+      connected: listed
+        .filter(({ provider }) => provider === "mdn")
+        .map(({ id, scope, status }) => ({ id, scope, status })),
+    }).toStrictEqual({
+      refused: ["role.forbidden", "connection.invalid"],
+      connected: [{ id: connectionId, scope: "shared", status: "active" }],
+    });
+  });
+});
+
 describe("the built-in Linear", slow, () => {
   it("is in everyone's catalog by its name, offered, and named to an admin who adds its server's URL by hand, so the page can open it", async () => {
     const admin = await signedInApi(idp, "admin");

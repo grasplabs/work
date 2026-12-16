@@ -176,7 +176,7 @@ const rowsOf = async (id: string) => {
 };
 
 describe("a built-in connector serving its vendor's MCP server", () => {
-  it("is in the catalog by its name, in the group its manifest says, offered to connect with a sign-in at its server", async () => {
+  it("is in the catalog by its name, in the group its manifest says, offered to connect as its server is signed in to", async () => {
     const { entries } = await exports.default.catalog();
     expect(
       entries.filter(
@@ -192,7 +192,11 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         products: catalog.products ?? [],
         toolCount: null,
         logo: null,
-        auth: typeof mcp.registration === "object" ? "key" : "managed",
+        ...(mcp.registration === "none"
+          ? { auth: "none", sharedOnly: true }
+          : {
+              auth: typeof mcp.registration === "object" ? "key" : "managed",
+            }),
         // Registered by each company at its vendor: none yet.
         ...(mcp.registration === "client" && { companyClient: "needed" }),
       }))

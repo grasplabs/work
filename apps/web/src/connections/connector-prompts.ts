@@ -38,6 +38,16 @@ const own: Readonly<Record<string, Prompts>> = {
     msg`Find the decisions and open questions on our main project, with a link to each page`,
     msg`Draft a clear spec from my latest meeting notes: the goal, the scope and the open questions`,
   ],
+  mdn: [
+    msg`Which browsers support CSS container queries, and since which version?`,
+    msg`Explain how to cancel a fetch request, with a short example`,
+    msg`Compare the ways to store data in the browser, and say when to use each`,
+  ],
+  "microsoft-learn": [
+    msg`How do I turn on multi-factor authentication for everyone in Microsoft 365? List the steps`,
+    msg`Find the official code sample for reading a file from SharePoint`,
+    msg`Compare the ways to host a web app on Azure, and say when to use each`,
+  ],
   sentry: [
     msg`Show the top errors in production from the last 24 hours, grouped by how many people they reach`,
     msg`Find what caused the latest spike of errors, and which release brought it in`,

@@ -842,7 +842,13 @@ const pinnedSignInSchema = z.strictObject({
  * is refused before anything is sent with it, so a server that names
  * another host as its sign-in never receives Grasp's secret. Only
  * `grasp` has `oauth`. `{ header }`:
- * each person's key goes in that header. `network: "company"`: inside
+ * each person's key goes in that header. `none`: the server takes no
+ * sign-in, as a vendor's public documentation search does: an admin adds it
+ * once for the company, its connection holds no credential, and connect
+ * refuses to make it where the server asks for a sign-in or names one
+ * (connect's mcp-discovery.ts). One value among the others, so no server
+ * says both that it takes none and how to sign in.
+ * `network: "company"`: inside
  * the company's own network, reached through the deployment's company
  * network at its URL's origin alone, so plain http is taken there, and
  * only there; its sign-in can't be learned from the internet, so it
@@ -867,6 +873,7 @@ export const mcpManifestSchema = z
       z.literal("dcr"),
       z.literal("client"),
       z.literal("grasp"),
+      z.literal("none"),
       z.strictObject({ header: connectorKeyHeaderSchema }),
     ]),
     oauth: pinnedSignInSchema.optional(),

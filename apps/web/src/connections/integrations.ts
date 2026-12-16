@@ -79,7 +79,8 @@ export interface Integration {
   hosts?: CatalogHost[];
   /**
    * Set where only admins connect it, shared (`CatalogEntry.sharedOnly`):
-   * a native app that signs in with a login, or at a whole host.
+   * a native app that signs in with a login, or at a whole host, or a
+   * connector whose server takes no sign-in (`auth` "none").
    */
   sharedOnly?: true;
   /** Whether the catalog lists it to this person. */
@@ -221,7 +222,8 @@ export const stateOf = ({ connections }: Integration): IntegrationState => {
  * Whether anyone may connect it for themselves, where it is offered: a
  * native suite or an app that takes a key, or a connector made from a URL,
  * unless only an admin connects it for everyone (inside the company's
- * network, a login or host app, or waiting for the company's own client).
+ * network, a login or host app, one that needs no account, or waiting for
+ * the company's own client).
  * As `canConnect` decides it for a member.
  */
 export const connectsPersonally = (integration: Integration): boolean =>

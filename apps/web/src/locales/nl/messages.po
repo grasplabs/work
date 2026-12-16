@@ -241,6 +241,10 @@ msgid "{app} is connected again"
 msgstr "{app} is weer gekoppeld"
 
 #: src/connections/connect-dialog.tsx
+msgid "{app} needs no account, so there is nothing to sign in to. It is connected once, for everyone: your organization uses it through the permissions you grant."
+msgstr "{app} heeft geen account nodig, dus je hoeft nergens in te loggen. Het wordt één keer gekoppeld, voor iedereen: je organisatie gebruikt het via de toestemmingen die je geeft."
+
+#: src/connections/connect-dialog.tsx
 msgid "{app} needs your company's client first. Enter its client ID and secret."
 msgstr "{app} heeft eerst de client van je bedrijf nodig. Vul de client-ID en het geheim in."
 
@@ -6298,6 +6302,14 @@ msgstr "Bedrijfsgegevens, na bevestiging"
 msgid "Company-wide, connected by an admin"
 msgstr "Voor het hele bedrijf, gekoppeld door een beheerder"
 
+#: src/connections/connector-prompts.ts
+msgid "Compare the ways to host a web app on Azure, and say when to use each"
+msgstr "Vergelijk de manieren om een webapp op Azure te hosten, en zeg wanneer je welke gebruikt"
+
+#: src/connections/connector-prompts.ts
+msgid "Compare the ways to store data in the browser, and say when to use each"
+msgstr "Vergelijk de manieren om gegevens in de browser op te slaan, en zeg wanneer je welke gebruikt"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Complaint"
@@ -9427,6 +9439,10 @@ msgstr "Verloopt vandaag om {time}"
 msgid "Expires tomorrow at {time}"
 msgstr "Verloopt morgen om {time}"
 
+#: src/connections/connector-prompts.ts
+msgid "Explain how to cancel a fetch request, with a short example"
+msgstr "Leg uit hoe je een fetch-verzoek annuleert, met een kort voorbeeld"
+
 #: src/connections/descriptions.ts
 msgid "Explore customer feedback from every channel"
 msgstr "Klantfeedback uit elk kanaal verkennen"
@@ -9827,6 +9843,10 @@ msgstr "Zoek de nieuwste documenten over ons belangrijkste project en vat samen 
 #: src/connections/connector-prompts.ts
 msgid "Find the latest documents on our main project in SharePoint and OneDrive, and sum up what changed and what is still open"
 msgstr "Zoek de nieuwste documenten over ons belangrijkste project in SharePoint en OneDrive, en vat samen wat er veranderd is en wat nog openstaat"
+
+#: src/connections/connector-prompts.ts
+msgid "Find the official code sample for reading a file from SharePoint"
+msgstr "Zoek het officiële codevoorbeeld voor het lezen van een bestand uit SharePoint"
 
 #: src/connections/connector-prompts.ts
 msgid "Find the open issues that block our next release"
@@ -11488,6 +11508,10 @@ msgstr "Hoe een taak hier gaat, in je eigen woorden. Sla je een skill op met een
 msgctxt "a source of the Brain"
 msgid "How a team works"
 msgstr "Hoe een team werkt"
+
+#: src/connections/connector-prompts.ts
+msgid "How do I turn on multi-factor authentication for everyone in Microsoft 365? List the steps"
+msgstr "Hoe zet ik meervoudige verificatie aan voor iedereen in Microsoft 365? Geef de stappen"
 
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/profile-name.tsx
@@ -13384,6 +13408,10 @@ msgid "Look up goals, reviews, feedback, and absences"
 msgstr "Doelen, beoordelingen, feedback en afwezigheid opzoeken"
 
 #: src/connections/descriptions.ts
+msgid "Look up HTML, CSS, and web APIs, with browser support"
+msgstr "HTML, CSS en web-API's opzoeken, met browserondersteuning"
+
+#: src/connections/descriptions.ts
 msgid "Look up meeting notes, action items, and agendas"
 msgstr "Vergadernotities, actiepunten en vergaderagenda's opzoeken"
 
@@ -14245,6 +14273,10 @@ msgstr "vraagt aandacht"
 #: src/brain/interview-links.tsx
 msgid "Needs attention"
 msgstr "Vraagt aandacht"
+
+#: src/connections/integration-item.tsx
+msgid "Needs no account"
+msgstr "Geen account nodig"
 
 #: src/connections/connector-row.tsx
 msgid "Needs sign-in"
@@ -19695,6 +19727,10 @@ msgstr "Modellen zoeken"
 msgid "Search names and what they hold"
 msgstr "Zoek op namen en inhoud"
 
+#: src/connections/descriptions.ts
+msgid "Search official product documentation and code samples"
+msgstr "Officiële productdocumentatie en codevoorbeelden doorzoeken"
+
 #: src/brain/opportunities-page.tsx
 msgid "Search opportunities"
 msgstr "Kansen doorzoeken"
@@ -24677,6 +24713,10 @@ msgid "This service needs an app registered for Grasp"
 msgstr "Deze dienst heeft een app nodig die voor Grasp is geregistreerd"
 
 #: src/error-words.ts
+msgid "This service now asks for a sign-in that Grasp isn't set up for yet, so nothing was done. Connecting it again won't help: contact Grasp support."
+msgstr "Deze dienst vraagt nu om in te loggen op een manier waarvoor Grasp nog niet is ingesteld, dus er is niets gedaan. Opnieuw koppelen helpt niet: neem contact op met Grasp-support."
+
+#: src/error-words.ts
 msgid "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."
 msgstr "Deze dienst werkt op een manier die Grasp nog niet ondersteunt, dus er is niets gedaan. Opnieuw koppelen helpt niet: neem contact op met Grasp-support."
 
@@ -26743,6 +26783,10 @@ msgstr "Wat vijf of meer mensen van het team zijn zien doen:"
 msgid "What gets in the way"
 msgstr "Wat in de weg zit"
 
+#: src/connections/connect-dialog.tsx
+msgid "What Grasp asks {app} goes to its public server. There is no password or key to keep."
+msgstr "Wat Grasp aan {app} vraagt, gaat naar de openbare server van die dienst. Er is geen wachtwoord of sleutel om te bewaren."
+
 #: src/brain/brain-overview.tsx
 msgid "What Grasp could take on"
 msgstr "Wat Grasp kan overnemen"
@@ -27354,6 +27398,10 @@ msgstr "Welke apps"
 #: src/routes/_shell.connectors.$integration.tsx
 msgid "Which Apps and agents hold permissions"
 msgstr "Welke Apps en agents rechten hebben"
+
+#: src/connections/connector-prompts.ts
+msgid "Which browsers support CSS container queries, and since which version?"
+msgstr "Welke browsers ondersteunen CSS container queries, en sinds welke versie?"
 
 #: src/routes/_shell.connectors.index.tsx
 msgid "Which connectors"

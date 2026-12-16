@@ -98,6 +98,15 @@ export const SentryLogo: IconData = brandMark("scale(1)", [
   },
 ]);
 
+// Source: Simple Icons 16.36.0, mdnwebdocs.svg (CC0); follows the ink.
+/** MDN. */
+export const MdnLogo: IconData = brandMark("scale(1)", [
+  {
+    d: "m21.538 1.1-6.745 21.8h-2.77L18.77 1.1ZM24 1.1v21.8h-2.462V1.1Zm-12 0v21.8H9.538V1.1Zm-2.462 0L2.77 22.9H0L6.746 1.1Z",
+    fill: "currentColor",
+  },
+]);
+
 // Source: apps/web/public/logos/notion.svg (the gilbarbara/logos set, CC0),
 // as the sources step draws it; its own two colours.
 /** Notion. */

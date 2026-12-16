@@ -7,6 +7,7 @@ import {
 } from "@grasp-os/shared/connect";
 import type {
   Catalog,
+  CatalogAuth,
   CatalogEntry,
   CatalogTool,
 } from "@grasp-os/shared/connect";
@@ -22,6 +23,7 @@ import type { AppRecord } from "./bundled-connectors.ts";
 import { manifestFor } from "./connector-lookup.ts";
 import type { ConnectorManifestOf } from "./connector-lookup.ts";
 import {
+  authOf,
   builtIns,
   graspClientOf,
   holdsServer,
@@ -171,12 +173,19 @@ const nativeEntries = async (env: Env): Promise<CatalogEntry[]> => {
     }));
 };
 
+/** What connecting a connector takes, by how its server is signed in to. */
+const catalogAuth = {
+  oauth: "managed",
+  header: "key",
+  none: "none",
+} as const satisfies Record<ReturnType<typeof authOf>, CatalogAuth>;
+
 /**
  * The connectors served through a vendor's MCP server (mcp-connectors.ts):
  * this release's built-ins, by their names and as their manifests show
  * them (`shownAs`), then those admins made from a URL, by their titles
- * alone. What connecting one takes is signing in at its server, or a key
- * its server takes in a header, and for a sign-in, the host its sign-in
+ * alone. What connecting one takes is signing in at its server, a key its
+ * server takes in a header, or nothing where its server takes no sign-in, and for a sign-in, the host its sign-in
  * page is on. A built-in that signs in with a client each company
  * registers needs an admin's client while its row isn't for the server
  * it names, and has one entered once it is (connector-providers.ts
@@ -221,7 +230,7 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
     ...made.map((each) => ({ ...each, catalog: undefined, isBuiltIn: false })),
   ].map(({ name, title, catalog: shown, mcp, isBuiltIn }) => {
     const network = networkAddressOf(mcp);
-    const auth = typeof mcp.registration === "object" ? "header" : "oauth";
+    const auth = authOf(mcp.registration);
     const row = rowOf.get(name);
     const grasp = isBuiltIn ? graspClientOf(env, name) : undefined;
     // Its row's sign-in only while the row is for the server it names:
@@ -245,7 +254,9 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
         !isBuiltIn && logoDomainOf(mcp) !== undefined
           ? catalogLogoUrl("connector", name)
           : null,
-      auth: auth === "header" ? "key" : "managed",
+      auth: catalogAuth[auth],
+      // Nobody's own: an admin adds it once, for the company.
+      ...(auth === "none" && { sharedOnly: true as const }),
       ...(network !== undefined && { companyNetwork: network }),
       // A built-in's alone: one made from a URL keeps the client it was
       // added with, which nobody enters again.

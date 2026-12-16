@@ -625,6 +625,54 @@ export const discoverSignIn = async (server: URL): Promise<SignIn> => {
   return await signInOf(challenge, resource, ownTime);
 };
 
+// A server that takes no sign-in (a built-in's `registration: "none"`): its
+// vendor serves public information to anyone. The threats, and how each is
+// met:
+// - "No sign-in" as a way around a sign-in a server does have: only an entry
+//   of the release says it, never an admin's URL (mcp-connectors.ts
+//   `generatedFields`), and an entry that names a sign-in is never connected
+//   without one (oauth.ts `connectWithKey`). Each time one is connected, it
+//   must list its tools to a request without a credential, and its origin
+//   must hold no protected-resource metadata (`namesSignIn`): a server that
+//   answers 401, or that names a sign-in while it answers without one, is
+//   refused as `connect.sign_in_needed`, and no connection is made.
+// - A vendor that puts a sign-in in front of it later: its 401 to a list or
+//   a call says that too (connector-providers.ts `withoutSignIn`), and
+//   nothing is retried or asked of a person there. A release that names the
+//   sign-in ends every connection made without one (`providerOf`).
+// - It is an outside system all the same, which gets whatever an agent
+//   sends it. Its connection is an ordinary shared one: it goes out where
+//   every server's does, each call is audited, its tools are classed by the
+//   rules, and none runs before an admin allows it and a permission names it.
+// - A tool that writes, or acts, for nobody: no account stands behind a call,
+//   so the vendor can't say who made it. Only an admin makes the connection,
+//   for the company, never a person as their own (`sharedOnly`), the audit
+//   log says who each call was for, and a write waits for a person's yes as
+//   any other.
+// - A redirect or a private address: as for every server, none is followed,
+//   and the way out reaches only the public internet.
+// - A credential sent to it by mistake: its connection holds none, so there
+//   is none to add to a request.
+// - Accepted: metadata that can't be read just then (a timeout, a 500) counts
+//   as none. The server answered without a credential already, so nothing a
+//   sign-in guards was reached.
+
+/**
+ * Whether `server`, which answers without a credential, names a sign-in all
+ * the same: it has protected-resource metadata, for a sign-in connect could
+ * use or not.
+ */
+export const namesSignIn = async (server: URL): Promise<boolean> => {
+  try {
+    return (await resourceOf(server, undefined, ownTime)) !== undefined;
+  } catch (error) {
+    if (connectionErrors.codeOf(error) === "connection.sign_in_unsupported") {
+      return true;
+    }
+    throw error;
+  }
+};
+
 /**
  * The client connect signs in to a server's issuer as: `grasp` is Grasp's
  * own app, whose secret is the deployment's (connector-providers.ts

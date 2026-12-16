@@ -56,7 +56,8 @@ import { ScopeCards } from "./scope-cards.tsx";
 // uses it, then signs in. A connector an admin made from a URL is connected
 // as a native suite is: signing in at its server, or typing the key it
 // takes; one whose server is inside the company's own network only by an
-// admin, for everyone. Signing in again to
+// admin, for everyone. One whose server takes no sign-in asks for nothing:
+// an admin connects it for everyone with the one action. Signing in again to
 // a connection whose access ran out is the same sign-in for its provider and
 // scope. Core and connect check every step: the dialog offers only what the
 // role can do. The corner's close cancels.
@@ -1086,6 +1087,62 @@ const NativeConnect = ({
 };
 
 /**
+ * Connecting an app whose server takes no sign-in (`CatalogEntry.auth`
+ * "none"): one press by an admin, for everyone, with nothing typed or
+ * chosen. Connecting it again is the same press.
+ */
+const OpenConnect = ({
+  integration,
+  returnTo,
+}: {
+  integration: Integration;
+  returnTo: string;
+}) => {
+  const { attempt, begin, busy, failure } = useSignInStart();
+  const { t } = useLingui();
+  const app = integration.name;
+  const start = async (): Promise<void> => {
+    await begin(
+      async (session) =>
+        await session.connections.connectWithKey({
+          source: keySource(integration),
+          provider: integration.id,
+          scope: "shared",
+          fields: {},
+          returnTo,
+        })
+    );
+  };
+  return (
+    <Parts
+      action={
+        <MainAction
+          app={app}
+          attempt={attempt}
+          busy={busy}
+          onStart={() => {
+            void start();
+          }}
+          // The first, still under way, makes the connection itself.
+          retries={false}
+        >
+          {t`Connect ${app}`}
+        </MainAction>
+      }
+      description={t`${app} needs no account, so there is nothing to sign in to. It is connected once, for everyone: your organization uses it through the permissions you grant.`}
+      failure={failure}
+      integration={integration}
+      title={t`Connect ${app}`}
+      trust={
+        <TrustLine
+          words={t`What Grasp asks ${app} goes to its public server. There is no password or key to keep.`}
+        />
+      }
+    />
+  );
+};
+
+/**
  * The dialog: connecting `integration`, or signing in again to `again`.
  * Open only for someone `canConnect` or `canReconnect` allows. The flow
  * sends the browser back to `returnTo`: by default the integration's page.
@@ -1127,7 +1184,15 @@ export const ConnectDialog = ({
     <DialogContent finalFocus={finalFocus}>
       <Leaving value={onLeaving}>
         {/* Only while open, so each opening starts afresh. */}
-        {open ? (
+        {open && integration.auth === "none" ? (
+          <OpenConnect
+            integration={integration}
+            returnTo={
+              returnTo ?? returnToOf(integration.key, again !== undefined)
+            }
+          />
+        ) : null}
+        {open && integration.auth !== "none" ? (
           <NativeConnect
             again={again}
             identity={identity}

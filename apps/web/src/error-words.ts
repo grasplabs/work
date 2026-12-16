@@ -404,6 +404,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connect.rate_limited": msg`This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening.`,
   "connect.server_changed": msg`The service changed how it talks to Grasp, so nothing was done. Try again.`,
   "connect.server_unsupported": msg`This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support.`,
+  "connect.sign_in_needed": msg`This service now asks for a sign-in that Grasp isn't set up for yet, so nothing was done. Connecting it again won't help: contact Grasp support.`,
   "connect.catalog_entry_not_found": msg`This connector isn't available.`,
   "connect.class_off": msg`Your company hasn't turned on this kind of action, so it wasn't done. An admin can turn it on under Agents, on the company's first agent's page, under Access.`,
   "connect.class_unknown": msg`This action isn't allowed in Grasp, so it wasn't done. An admin can choose which actions are allowed on the service's page under Connectors.`,

@@ -66,6 +66,9 @@ const StateBadge = ({ integration }: { integration: Integration }) => {
   if (integration.auth === "key") {
     return <Badge>{t`Connects with a key`}</Badge>;
   }
+  if (integration.auth === "none") {
+    return <Badge>{t`Needs no account`}</Badge>;
+  }
   return null;
 };
 

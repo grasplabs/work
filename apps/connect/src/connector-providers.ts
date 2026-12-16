@@ -45,6 +45,7 @@ import {
   discoverSignIn,
   enteredClient,
   isPinned,
+  namesSignIn,
 } from "./mcp-discovery.ts";
 import type { GivenClient, PinnedSignIn, SignIn } from "./mcp-discovery.ts";
 import { McpError, modernMcpServer } from "./mcp.ts";
@@ -370,23 +371,45 @@ export const signInRow = async (
   } satisfies Partial<typeof connectors.$inferInsert>;
 };
 
+/** A row with nothing of an OAuth server's sign-in. */
+const noOAuth = {
+  resource: null,
+  issuer: null,
+  authorizationEndpoint: null,
+  tokenEndpoint: null,
+  revocationEndpoint: null,
+  scopes: null,
+  issParameter: null,
+  registration: null,
+  clientId: null,
+  clientSecret: null,
+  clientAuthentication: null,
+} satisfies Partial<typeof connectors.$inferInsert>;
+
 /** A row's sign-in for a key in `header`: none of an OAuth server's. */
 export const keyRow = (header: string) =>
   ({
-    resource: null,
+    ...noOAuth,
     auth: "header",
     header,
-    issuer: null,
-    authorizationEndpoint: null,
-    tokenEndpoint: null,
-    revocationEndpoint: null,
-    scopes: null,
-    issParameter: null,
-    registration: null,
-    clientId: null,
-    clientSecret: null,
-    clientAuthentication: null,
   }) satisfies Partial<typeof connectors.$inferInsert>;
+
+/** A row for a server that takes no sign-in. */
+const openRow = {
+  ...noOAuth,
+  auth: "none",
+  header: null,
+} satisfies Partial<typeof connectors.$inferInsert>;
+
+/** How a server whose manifest says `registration` is signed in to. */
+export const authOf = (
+  registration: McpManifest["registration"]
+): ConnectorRow["auth"] => {
+  if (typeof registration === "object") {
+    return "header";
+  }
+  return registration === "none" ? "none" : "oauth";
+};
 
 /** Who a built-in's row says made it: the release, never a person. */
 const builtInCreator = "release";
@@ -440,7 +463,7 @@ const atServer = (row: HeldRow, mcp: McpManifest): boolean => {
   const header = typeof registration === "object" ? registration.header : null;
   return (
     row.url === mcp.url &&
-    row.auth === (header === null ? "oauth" : "header") &&
+    row.auth === authOf(registration) &&
     row.header === header
   );
 };
@@ -500,10 +523,10 @@ const givenClient = (
 };
 
 /**
- * The sign-in a built-in's row is made or moved with: a key's header, or
- * the server's sign-in learned there, with the client it is given
- * (`givenClient`), or else one connect registers, for the deployment at
- * `origin`.
+ * The sign-in a built-in's row is made or moved with: none where the server
+ * takes none, a key's header, or the server's sign-in learned there, with
+ * the client it is given (`givenClient`), or else one connect registers, for
+ * the deployment at `origin`.
  */
 const builtInState = async (
   env: Env,
@@ -517,6 +540,9 @@ const builtInState = async (
   const { registration } = mcp;
   if (typeof registration === "object") {
     return keyRow(registration.header);
+  }
+  if (registration === "none") {
+    return openRow;
   }
   const given = givenClient(found, row, entered, grasp);
   const vault = await vaultFor(env);
@@ -731,7 +757,7 @@ const moveRow = async (
 
 /**
  * Makes or moves the row of built-in `id` before someone connects it, so
- * its sign-in is the one of the server its manifest names now: a key's
+ * its sign-in is the one of the server its manifest names now: none, a key's
  * header, or the server's sign-in learned and connect registered there
  * for the deployment at `origin`, as for a server an admin adds. Nothing
  * for any other connector, or one whose row is for that server already.
@@ -832,20 +858,43 @@ export const networkAddressOf = (mcp: McpManifest): string | undefined =>
   mcp.network === "company" ? new URL(mcp.url).origin : undefined;
 
 /**
- * Whether the server at `url` lists its tools for `key` in `header`,
- * asked the connection's way out (`send`). Throws
- * `connect.server_unsupported` for a server that speaks no protocol
- * version connect does: no key would help.
+ * `send` to a server connected without a sign-in. Its 401 is
+ * `connect.sign_in_needed`: its vendor put a sign-in in front of it, which
+ * connecting it again as it is can't give. Never an outage to wait out.
  */
-const keyWorks = async (
+export const withoutSignIn =
+  (send: Outbound): Outbound =>
+  async (request) => {
+    const response = await send(request);
+    if (response.status === 401) {
+      await response.body?.cancel();
+      throw connectErrors.create("connect.sign_in_needed");
+    }
+    return response;
+  };
+
+/** Whether `error`, of an MCP client, is a server's 401 to `withoutSignIn`. */
+export const asksSignIn = (error: unknown): boolean =>
+  error instanceof McpError &&
+  connectErrors.codeOf(error.cause) === "connect.sign_in_needed";
+
+/**
+ * Whether the server at `url` lists its tools for a request with `signIn`'s
+ * headers, asked the connection's way out (`send`). Throws
+ * `connect.server_unsupported` for a server that speaks no protocol
+ * version connect does, which no key would help, and
+ * `connect.sign_in_needed` as `withoutSignIn` does.
+ */
+const listsTools = async (
   url: string,
-  header: string,
-  key: string,
+  signIn: Readonly<Record<string, string>>,
   send: Outbound
 ): Promise<boolean> => {
   const server = modernMcpServer(url, async (request) => {
     const headers = new Headers(request.headers);
-    headers.set(header, key);
+    for (const [name, value] of Object.entries(signIn)) {
+      headers.set(name, value);
+    }
     return await send(new Request(request, { headers, redirect: "manual" }));
   });
   try {
@@ -854,6 +903,9 @@ const keyWorks = async (
   } catch (error) {
     if (error instanceof McpError && error.version === "unsupported") {
       throw connectErrors.create("connect.server_unsupported");
+    }
+    if (asksSignIn(error)) {
+      throw connectErrors.create("connect.sign_in_needed");
     }
     if (error instanceof McpError) {
       return false;
@@ -927,9 +979,34 @@ const providerOf = async (
       connector: serverOf(row),
       credential: (key) => headerCredential(header, key),
       account: async (key, owner, send) =>
-        (await keyWorks(row.url, header, key, send)) ? ownAccount(owner) : null,
+        (await listsTools(row.url, { [header]: key }, send))
+          ? ownAccount(owner)
+          : null,
       companyNetwork: networkAddressOf(mcp),
     };
+  }
+  if (row.auth === "none") {
+    // Only while this release says so too: once its entry names a sign-in,
+    // no connection made without one is used, and it is connected again.
+    return mcp.registration === "none"
+      ? {
+          kind: "open",
+          id: row.id,
+          server: row.id,
+          connector: serverOf(row),
+          account: async (owner, send) => {
+            if (!(await listsTools(row.url, {}, withoutSignIn(send)))) {
+              return null;
+            }
+            // It answered without one, but says people sign in there.
+            if (await namesSignIn(new URL(row.url))) {
+              throw connectErrors.create("connect.sign_in_needed");
+            }
+            return ownAccount(owner);
+          },
+          sharedOnly: true,
+        }
+      : undefined;
   }
   const {
     issuer,

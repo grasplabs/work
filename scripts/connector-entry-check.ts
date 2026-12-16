@@ -34,6 +34,7 @@ import {
   dnsResolver,
   enteredClient,
   isPublicName,
+  namesSignIn,
 } from "../apps/connect/src/mcp-discovery.ts";
 import type { SignIn } from "../apps/connect/src/mcp-discovery.ts";
 import { McpError, modernMcpServer } from "../apps/connect/src/mcp.ts";
@@ -533,6 +534,12 @@ interface Found {
   refusal: Refusal | undefined;
   /** Its tools; undefined when they weren't asked for. */
   list: List | undefined;
+  /**
+   * For a server whose tools were read without a credential: whether it
+   * names a sign-in all the same, as connect asks before it connects one
+   * without (`namesSignIn`). Undefined for any other.
+   */
+  open: "names a sign-in" | "names none" | undefined;
   credential: Credential | undefined;
 }
 
@@ -558,6 +565,7 @@ const verdictOf = ({
   usable,
   refusal,
   list,
+  open,
   credential,
 }: Found): string => {
   if (list !== undefined && "failed" in list && list.never) {
@@ -570,6 +578,13 @@ const verdictOf = ({
   // A key goes in its header whatever a server answers without one.
   if (credential !== undefined && toolsRead) {
     return "connects with a key in a header: its tools were read with the one given";
+  }
+  // What its calls take, its list doesn't say: its vendor's pages do.
+  if (open === "names none") {
+    return 'takes no sign-in, so `registration: "none"`: its tools were read without a credential, and it names no sign-in. Check in its documentation that its calls take no key either';
+  }
+  if (open === "names a sign-in") {
+    return "cannot be added yet: it lists its tools without a credential but names a sign-in, so connect refuses it as one that takes none, and learns a sign-in only from a 401";
   }
   // Without one, an answer that asks for none doesn't say it takes none.
   if (
@@ -740,7 +755,10 @@ const clientText = ({
 };
 
 /** Whether connect can use the sign-in, in words that fit the verdict. */
-const signInText = ({ usable, refusal, list }: Found): string => {
+const signInText = ({ usable, refusal, list, open }: Found): string => {
+  if (open === "names none") {
+    return "none asked for, and none named";
+  }
   if (usable !== undefined) {
     return list !== undefined && "failed" in list && list.never
       ? "connect can use it, but can't read the server's tools"
@@ -829,6 +847,18 @@ const printable = (text: string): string =>
     (character) => `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`
   );
 
+/** Whether `server` takes no sign-in, as connect asks it (`Found.open`). */
+const openOf = async (
+  server: URL,
+  credential: Credential | undefined,
+  list: List | undefined
+): Promise<Found["open"]> => {
+  if (credential !== undefined || list === undefined || "failed" in list) {
+    return undefined;
+  }
+  return (await namesSignIn(server)) ? "names a sign-in" : "names none";
+};
+
 /** Checks one server through the global `fetch`, which `guardedFetch` is. */
 const check = async (
   url: string,
@@ -870,6 +900,14 @@ const check = async (
       // What came of it is in `exchanges`.
     }
   }
+  // Without a credential only a server that asks for none says what it
+  // speaks: one that does answers 401 first.
+  const list =
+    first?.status === undefined ||
+    (first.status === 401 && credential === undefined)
+      ? undefined
+      : await listOf(server, credential);
+  const open = await openOf(server, credential, list);
   const metadata = metadataOf(exchanges);
   const facts = signIn ?? refusedFacts(exchanges);
   const client = signIn && (await clientOf(signIn));
@@ -880,19 +918,13 @@ const check = async (
       : {
           why: "its authorization server takes no way of authenticating a client that connect has",
         };
-  // Without a credential only a server that asks for none says what it
-  // speaks: one that does answers 401 first.
-  const list =
-    first?.status === undefined ||
-    (first.status === 401 && credential === undefined)
-      ? undefined
-      : await listOf(server, credential);
   const found: Found = {
     url,
     first,
     usable,
     refusal: usable === undefined ? refusal : undefined,
     list,
+    open,
     credential,
   };
   return [

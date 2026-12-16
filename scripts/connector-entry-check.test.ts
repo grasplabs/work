@@ -399,18 +399,40 @@ const verdictsWithCredential = {
 
 /** Whole reports, without a credential: the lines after the address. */
 const reports = {
-  "that asks for no credential": [
+  "that takes no sign-in": [
     networkOf({ [url]: listing([tool]) }),
     [
       "Answers: yes, with 200 to a request without a credential",
       "Protocol version: 2026-07-28, which connect speaks",
-      "Sign-in: connect can't use it, as it answers 200 to a request without a credential, and connect learns a sign-in only from a 401. If it takes a key, check it again with one",
+      "Sign-in: none asked for, and none named",
       "Tools: 1, with their class on a person's own connection and on a shared one",
       "  get_note: read-own, read-company",
       "Refused by name: none",
       "Catch-all tools: none",
       "Left out, as connect can't read them: none",
-      "Verdict: may need a key: it answers 200 to a request without a credential, and connect learns a sign-in only from a 401. If it takes a key, check it again with one",
+      'Verdict: takes no sign-in, so `registration: "none"`: its tools were read without a credential, and it names no sign-in. Check in its documentation that its calls take no key either',
+    ],
+  ],
+  "that lists its tools to anyone but names a sign-in": [
+    networkOf({ [url]: listing([tool]), [resourceUrl]: json(resource) }),
+    [
+      "Answers: yes, with 200 to a request without a credential",
+      "Protocol version: 2026-07-28, which connect speaks",
+      "Sign-in: connect can't use it, as it answers 200 to a request without a credential, and connect learns a sign-in only from a 401. If it takes a key, check it again with one",
+      `Resource: ${url}`,
+      `Issuer: ${issuer}`,
+      "Authorization endpoint: not known",
+      "Token endpoint: not known",
+      "Revocation endpoint: not known",
+      "Client: not known",
+      "Scopes: read write",
+      "PKCE with S256: not known",
+      "Tools: 1, with their class on a person's own connection and on a shared one",
+      "  get_note: read-own, read-company",
+      "Refused by name: none",
+      "Catch-all tools: none",
+      "Left out, as connect can't read them: none",
+      "Verdict: cannot be added yet: it lists its tools without a credential but names a sign-in, so connect refuses it as one that takes none, and learns a sign-in only from a 401",
     ],
   ],
   "that answers with a page": [

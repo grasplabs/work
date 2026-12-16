@@ -365,7 +365,8 @@ export const connectors = sqliteTable(
      * tokens for (RFC 8707). None for a key.
      */
     resource: text(),
-    auth: text({ enum: ["oauth", "header"] }).notNull(),
+    /** `none`: its server takes no sign-in, and nothing else here is set. */
+    auth: text({ enum: ["oauth", "header", "none"] }).notNull(),
     /** The header a key goes in, in lower case. */
     header: text(),
     issuer: text(),
