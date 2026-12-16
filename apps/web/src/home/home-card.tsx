@@ -553,6 +553,9 @@ export const HomeCard = ({
       }
     );
   };
+  const appearance = isMail(item)
+    ? ({ variant: "outline", flash: cardStyles.mailFlash } as const)
+    : ({ variant: "default", flash: cardStyles.flash } as const);
   if (disclosure !== undefined && isMail(item) && reply !== undefined) {
     return (
       <DraftRow disclosure={disclosure} item={item} ref={cardRef} reply={reply}>
@@ -585,8 +588,8 @@ export const HomeCard = ({
           leaving && cardStyles.slotClipping
         )}
       >
-        <Card asChild padding="none">
-          <div {...stylex.props(cardStyles.card, flash && cardStyles.flash)}>
+        <Card asChild padding="none" variant={appearance.variant}>
+          <div {...stylex.props(cardStyles.card, flash && appearance.flash)}>
             {/* Named by what to do while it waits; once it left, by that and what became of it. */}
             <section
               aria-labelledby={open ? titleId : `${titleId} ${resultId}`}

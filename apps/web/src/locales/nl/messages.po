@@ -2941,6 +2941,10 @@ msgstr "Aan concept toevoegen: {name}"
 msgid "Add to message"
 msgstr "Aan bericht toevoegen"
 
+#: src/home/home-preferences-dialog.tsx
+msgid "Add to replies by default"
+msgstr "Standaard toevoegen aan antwoorden"
+
 #: src/brain/upload-files-dialog.tsx
 msgctxt "uploading files into the Brain"
 msgid "Add to the Brain"
@@ -4705,10 +4709,6 @@ msgctxt "an email's field"
 msgid "Bcc"
 msgstr "Bcc"
 
-#: src/home/home-mail-body.tsx
-msgid "Bcc {bccPeople}"
-msgstr "Bcc {bccPeople}"
-
 #: src/interview/role.tsx
 msgid "Be a little distracted, as on a busy day. Now and then lose your thread or ask them to repeat the question, then answer it."
 msgstr "Wees een beetje afgeleid, zoals op een drukke dag. Raak af en toe de draad kwijt of vraag of ze de vraag willen herhalen, en beantwoord hem dan."
@@ -5243,10 +5243,6 @@ msgstr "Let op"
 msgctxt "an email's field"
 msgid "Cc"
 msgstr "Cc"
-
-#: src/home/home-mail-body.tsx
-msgid "Cc {ccPeople}"
-msgstr "Cc {ccPeople}"
 
 #: src/apps/app-workflows.tsx
 #: src/settings/ai-providers.tsx
@@ -8638,6 +8634,10 @@ msgstr "Mail me mijn link"
 msgid "Email payment receipts"
 msgstr "Betaalbewijzen per e-mail"
 
+#: src/home/home-preferences-dialog.tsx
+msgid "Email signature"
+msgstr "E-mailhandtekening"
+
 #: src/brain/interview-links.tsx
 msgid "Email the link to {name}"
 msgstr "De link mailen naar {name}"
@@ -9603,8 +9603,12 @@ msgid "Fill in {label}."
 msgstr "Vul {label} in."
 
 #: src/error-words.ts
-msgid "Fill in the part in [brackets] first, then send your reply."
-msgstr "Vul eerst het deel tussen [haakjes] in en verstuur dan je antwoord."
+msgid "Fill in all the details in [brackets] before sending your reply."
+msgstr "Vul alle gegevens tussen [haakjes] in voordat je je antwoord verstuurt."
+
+#: src/home/home-preferences-dialog.tsx
+msgid "Fill in the details in brackets before saving your signature."
+msgstr "Vul de gegevens tussen haakjes in voordat je je handtekening opslaat."
 
 #: src/workflows/start-run.tsx
 msgid "Fill this in."
@@ -20368,6 +20372,14 @@ msgstr "Inloggen is geannuleerd of geweigerd. Log opnieuw in, of vraag het een b
 msgid "Sign-ups are paused right now. Try again later."
 msgstr "Aanmelden is op dit moment gepauzeerd. Probeer het later opnieuw."
 
+#: src/home/home-mail-body.tsx
+msgid "Signature added"
+msgstr "Handtekening toegevoegd"
+
+#: src/home/home-mail-body.tsx
+msgid "Signature removed"
+msgstr "Handtekening verwijderd"
+
 #: src/activity/audit-words.ts
 msgid "Signed a connection in again with its login"
 msgstr "Een verbinding opnieuw aangemeld met haar inloggegevens"
@@ -24725,10 +24737,6 @@ msgstr "Aan {first}"
 msgid "To {first} +{others}"
 msgstr "Aan {first} +{others}"
 
-#: src/home/home-mail-body.tsx
-msgid "To {toPeople}"
-msgstr "Aan {toPeople}"
-
 #: src/interview/closed.tsx
 msgid "To add something by voice, first agree to US processing."
 msgstr "Om iets in te spreken, moet je eerst akkoord gaan met verwerking in de Verenigde Staten."
@@ -27712,6 +27720,10 @@ msgstr "Je kunt dit zo beantwoorden."
 msgid "You can change or delete everything up to 7 days after the conversation."
 msgstr "Je kunt tot 7 dagen na het gesprek alles wijzigen of verwijderen."
 
+#: src/home/home-preferences-dialog.tsx
+msgid "You can change whether to include your signature for each reply."
+msgstr "Je kunt per antwoord kiezen of je je handtekening toevoegt."
+
 #: src/error-words.ts
 msgid "You can choose places only on a connection shared with the company."
 msgstr "Je kunt alleen plekken kiezen op een koppeling die met het bedrijf is gedeeld."
@@ -28364,7 +28376,7 @@ msgstr "Je vraag"
 msgid "Your quote template, perhaps?"
 msgstr "Je offertesjabloon misschien?"
 
-#: src/home/home-mail-body.tsx
+#: src/home/home-reply-editor.tsx
 msgid "Your reply"
 msgstr "Je antwoord"
 

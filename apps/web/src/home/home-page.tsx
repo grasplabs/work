@@ -191,6 +191,7 @@ export const HomePage = ({
     outcomes,
     chosen,
     canPrepare: read.feed.brief?.canMake === true,
+    appendClientSignature: read.feed.brief?.appendClientSignature,
   });
   const rows = mail.rowsOf(allRows);
   const { bundle } = mail;

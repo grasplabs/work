@@ -390,6 +390,70 @@ describe("a mail card on Home", slow, () => {
     });
   });
 
+  it.each([
+    { appendClientSignature: true, includeSignature: false, appended: false },
+    { appendClientSignature: false, includeSignature: true, appended: true },
+    {
+      appendClientSignature: true,
+      includeSignature: undefined,
+      appended: true,
+    },
+    {
+      appendClientSignature: false,
+      includeSignature: undefined,
+      appended: false,
+    },
+  ])(
+    "sends a reply with signature default $appendClientSignature and override $includeSignature",
+    async ({ appendClientSignature, includeSignature, appended }) => {
+      await homeModel({
+        ...allWait("t1"),
+        draft: () => ({
+          c1: drafted("Costs: [audit fee] and [setup fee].", {
+            confidence: "medium",
+            missingDetail: "Audit and setup fees",
+          }),
+        }),
+      });
+      const { person, gmail, cards } = await someoneWith([contract]);
+      const { preferences, version } = await person.api.home.preferences();
+      const signature = { text: "Sam Smith\nAcme", appendClientSignature };
+      await person.api.home.setPreferences(
+        { ...preferences, signature },
+        version
+      );
+      const feed = await person.api.waiting.list();
+      expect(feed.brief?.appendClientSignature).toBe(appendClientSignature);
+      const itemId = cards[0]?.id ?? "";
+      const { revision, reply } = await opened(person, itemId);
+      const body = "Costs: 300 and 200.\n\nBest, Sam";
+      const press = {
+        itemId,
+        revision,
+        body,
+        declines: false,
+        anyway: false,
+        ...(includeSignature === undefined ? {} : { includeSignature }),
+      };
+      await expect(
+        outcome(person.api.home.sendReply({ ...press, body: reply ?? "" }))
+      ).resolves.toBe("home.placeholder_left");
+      await expect(
+        outcome(
+          person.api.home.sendReply({
+            ...press,
+            body: "Costs: 300 and [setup fee].",
+            anyway: true,
+          })
+        )
+      ).resolves.toBe("home.placeholder_left");
+      await person.api.home.sendReply(press);
+      await expect(gmail.sent()).resolves.toMatchObject([
+        { text: appended ? `${body}\n\n${signature.text}` : body },
+      ]);
+    }
+  );
+
   it("sends nothing with a gap left, of another draft, of someone else's card, while the company doesn't let Grasp write to others, or once the conversation went on", async () => {
     await homeModel({
       ...allWait("t1"),

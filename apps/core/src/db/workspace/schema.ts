@@ -264,6 +264,7 @@ export const homePreferences = sqliteTable(
     focusRules: text("focus_rules").notNull(),
     /** JSON: what to leave out ("Don't show me"). */
     muteRules: text("mute_rules").notNull(),
+    signature: text(),
     version: integer().notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },

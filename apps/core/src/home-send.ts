@@ -26,6 +26,7 @@ import {
   sendInThread,
 } from "./home-calls.ts";
 import type { HomeReach } from "./home-calls.ts";
+import { homeConnectionsOf } from "./home-choices.ts";
 import { preparedFor, takenTimesOf } from "./home-drafts.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
@@ -177,7 +178,14 @@ const sendingOff: ReadonlySet<ConnectErrorCode> = new Set<ConnectErrorCode>([
 export const sendReply = async (
   env: Env,
   person: Identity,
-  { itemId, revision, body, declines, anyway }: z.output<typeof sendReplySchema>
+  {
+    itemId,
+    revision,
+    body,
+    declines,
+    anyway,
+    includeSignature,
+  }: z.output<typeof sendReplySchema>
 ): Promise<void> => {
   const { userId } = person;
   const own = workspace(env, personalWorkspaceId(userId));
@@ -189,7 +197,8 @@ export const sendReply = async (
   if (hasUnresolvedPlaceholders(body)) {
     throw homePreferencesErrors.create("home.placeholder_left");
   }
-  const reach = await homeReachOf(env, person);
+  const choices = await homeConnectionsOf(env, person);
+  const reach = await homeReachOf(env, person, choices);
   if (!reach.connections.has(entry.cites[0]?.connectionId ?? "")) {
     throw homePreferencesErrors.create("home.app_off");
   }
@@ -232,6 +241,8 @@ export const sendReply = async (
       latest,
       recipients,
       body,
+      signature: choices.signature,
+      includeSignature,
       attempt,
     });
   } catch (error) {

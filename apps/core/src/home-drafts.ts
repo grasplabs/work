@@ -906,7 +906,9 @@ const draftCards = async (
     mandatoryPolicies: suite.mandatoryPolicies,
     routedSkills: routed,
     clock: { now: now.toISOString(), timeZone },
-    preferences: null,
+    preferences: connections.signature
+      ? { appendClientSignature: connections.signature.appendClientSignature }
+      : null,
     you: { name: person.name },
     followUpTools: [...inputs].flatMap(([tool, { input }]) =>
       writeTools.has(tool) && input.length <= toolSchemaMax

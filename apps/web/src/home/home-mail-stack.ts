@@ -54,6 +54,7 @@ export interface MailWork {
   /** The answer picked, by its place among the card's answers. */
   choice: number;
   editing: boolean;
+  includeSignature?: boolean;
   /** Their own words for an answer, by its place. */
   texts: Readonly<Record<number, string>>;
   /** The draft their words were written on; null when there was none. */
@@ -257,6 +258,7 @@ export const useMailStack = ({
   outcomes,
   chosen,
   canPrepare,
+  appendClientSignature,
 }: {
   /** Home's cards in their order, those that left this visit too. */
   cards: readonly HomeItem[];
@@ -265,6 +267,7 @@ export const useMailStack = ({
   chosen: string | undefined;
   /** Whether the company has an AI provider to prepare with. */
   canPrepare: boolean;
+  appendClientSignature: boolean | undefined;
 }) => {
   const core = useCore();
   const router = useRouter();
@@ -478,6 +481,10 @@ export const useMailStack = ({
       preparing: preparingOf(item),
       canPrepare,
       work: works[item.id] ?? untouched,
+      includeSignature:
+        appendClientSignature === undefined
+          ? undefined
+          : (works[item.id]?.includeSignature ?? appendClientSignature),
       onWork: (patch: Partial<MailWork>) => {
         setWorks((was) => ({
           ...was,

@@ -1,0 +1,1 @@
+ALTER TABLE `home_preferences` ADD `signature` text;

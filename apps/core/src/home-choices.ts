@@ -83,6 +83,7 @@ export const homeChoicesOf = (
 
 /** The connections of a person's own, and which of them Home may use. */
 export interface HomeConnections {
+  signature?: HomePreferences["signature"];
   /** Every one they could switch on. */
   usable: ReadonlyMap<string, BriefUsableConnection>;
   /** Those that are on. */
@@ -105,6 +106,7 @@ export const homeConnectionsOf = async (
   ]);
   return {
     usable,
+    signature: kept.preferences.signature,
     enabled: new Set(
       homeChoicesOf(kept, usable).enabledConnectionIds.filter((id) =>
         usable.has(id)

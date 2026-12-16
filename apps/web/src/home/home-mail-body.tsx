@@ -1,22 +1,18 @@
 import type { HomePrepared } from "@grasp-os/shared/home-preferences";
-import {
-  hasDraft,
-  homeBriefLimits,
-  needsAnswer,
-} from "@grasp-os/shared/home-preferences";
-import {
-  hasUnresolvedPlaceholders,
-  placeholderRegex,
-} from "@grasp-os/shared/home-skills";
+import { hasDraft, needsAnswer } from "@grasp-os/shared/home-preferences";
+import { hasUnresolvedPlaceholders } from "@grasp-os/shared/home-skills";
 import { Button } from "@grasp-os/ui/components/button";
-import { Card } from "@grasp-os/ui/components/card";
 import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { Text } from "@grasp-os/ui/components/text";
-import { Textarea } from "@grasp-os/ui/components/textarea";
 import { Toggle } from "@grasp-os/ui/components/toggle";
-import { EyeOffIcon, Icon } from "@grasp-os/ui/lib/icons";
-import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  EyeOffIcon,
+  Icon,
+  PencilIcon,
+  PencilOffIcon,
+} from "@grasp-os/ui/lib/icons";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
@@ -29,11 +25,12 @@ import { HomeAnswers } from "./home-answers.tsx";
 import type { Answer } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
-import { DraftFields } from "./home-draft-bundle.tsx";
+import { DraftContext, DraftFields } from "./home-draft-bundle.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { MailDetails } from "./home-mail-details.tsx";
 import { answersOf, isMail, pickedOf } from "./home-mail-stack.ts";
 import type { MailItem, MailReply } from "./home-mail-stack.ts";
+import { HomeReplyEditor } from "./home-reply-editor.tsx";
 
 // The body of a mail that needs the person: the mail itself, why it
 // matters, and the reply prepared for it, to read, change and send
@@ -55,37 +52,9 @@ const styles = stylex.create({
     padding: 0,
     borderWidth: 0,
   },
-  people: {
-    display: "flex",
-    flexDirection: "column",
-    padding: space["3"],
-    borderBlockEndWidth: size.hairline,
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: colors.border,
-    overflowWrap: "anywhere",
-  },
-  text: {
-    margin: 0,
-    padding: space["3"],
-    whiteSpace: "pre-wrap",
-    overflowWrap: "anywhere",
-    hyphens: "none",
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    color: colors.foreground,
-  },
-  letter: { paddingInline: 0 },
-  gap: {
-    backgroundColor: colors.warningSubtle,
-    color: colors.foreground,
-    fontWeight: font.weightMedium,
-  },
-  edit: {
-    width: `calc(100% - 2 * ${space["3"]})`,
-    margin: space["3"],
-  },
-  bundledEdit: { width: "100%", marginBlock: space["3"] },
+  standalone: { paddingInline: space["5"], paddingBlock: space["4"] },
+  fields: { paddingBlockEnd: space["3"] },
+  signature: { display: "flex", paddingBlockStart: space["2"] },
   followUp: {
     display: "flex",
     flexWrap: "wrap",
@@ -134,58 +103,6 @@ export const useMailQuestion = (
       .filter((part) => part !== null)
       .join("\n\n"),
   };
-};
-
-/** `text` with each gap left to fill marked. */
-const Marked = ({ text, bundled }: { text: string; bundled: boolean }) => {
-  const parts: { key: number; words: string; gap: boolean }[] = [];
-  let from = 0;
-  for (const { 0: words, index } of text.matchAll(
-    new RegExp(placeholderRegex.source, "gu")
-  )) {
-    parts.push(
-      { key: from, words: text.slice(from, index), gap: false },
-      { key: index, words, gap: true }
-    );
-    from = index + words.length;
-  }
-  return (
-    <p {...stylex.props(styles.text, bundled && styles.letter)}>
-      {parts.map(({ key, words, gap }) =>
-        gap ? (
-          <mark key={`gap-${key}`} {...stylex.props(styles.gap)}>
-            {words}
-          </mark>
-        ) : (
-          words
-        )
-      )}
-      {text.slice(from)}
-    </p>
-  );
-};
-
-/** Whom the reply goes to, so nobody is written to unseen. */
-const Recipients = ({
-  recipients: { to, cc, bcc },
-}: {
-  recipients: NonNullable<HomePrepared["recipients"]>;
-}) => {
-  const { t } = useLingui();
-  const toPeople = formatList(to);
-  const ccPeople = formatList(cc);
-  const bccPeople = formatList(bcc);
-  return (
-    <div {...stylex.props(styles.people)}>
-      <Text color="muted" size="xs">{t`To ${toPeople}`}</Text>
-      {cc.length === 0 ? null : (
-        <Text color="muted" size="xs">{t`Cc ${ccPeople}`}</Text>
-      )}
-      {bcc.length === 0 ? null : (
-        <Text color="muted" size="xs">{t`Bcc ${bccPeople}`}</Text>
-      )}
-    </div>
-  );
 };
 
 /** The app a follow-up goes to and its tool, as an approval in the Inbox says them. */
@@ -324,45 +241,67 @@ const ReplyPart = ({
 const AnswerPart = ({
   act,
   prepared,
-  reply: { work, onWork },
+  reply,
+  item,
   bundled,
 }: {
   act: CardAct;
   prepared: HomePrepared;
+  item: MailItem;
   bundled: boolean;
   reply: MailReply;
 }) => {
   const { t } = useLingui();
+  const { work, onWork, includeSignature } = reply;
   const choices = answersOf(prepared);
   const { choice, text } = pickedOf(prepared, work);
-  const letter = work.editing ? (
-    <Textarea
-      aria-label={t`Your reply`}
-      disabled={act.busy}
-      maxLength={homeBriefLimits.maxReplyLength}
-      onValueChange={(words) => {
-        onWork({
-          choice,
-          texts: { ...work.texts, [choice]: words },
-          revision: prepared.revision,
-        });
-      }}
-      rows={6}
-      style={bundled ? styles.bundledEdit : styles.edit}
-      value={text}
-    />
-  ) : (
-    <Marked bundled={bundled} text={text} />
-  );
-  const preview = bundled ? (
-    <div {...stylex.props(cardStyles.under)}>{letter}</div>
-  ) : (
-    <Card padding="none" size="sm" variant="outline">
-      {prepared.recipients === null ? null : (
-        <Recipients recipients={prepared.recipients} />
+  const preview = (
+    <div
+      {...stylex.props(
+        !bundled && cardStyles.mailFrame,
+        !bundled && styles.standalone
       )}
-      {letter}
-    </Card>
+    >
+      {prepared.recipients === null ? null : (
+        <div {...stylex.props(styles.fields)}>
+          <DraftFields item={item} reply={reply} />
+        </div>
+      )}
+      <div {...stylex.props(prepared.recipients !== null && cardStyles.under)}>
+        <HomeReplyEditor
+          text={text}
+          editing={work.editing}
+          disabled={act.busy}
+          onEdit={() => {
+            onWork({ choice, editing: true });
+          }}
+          onChange={(words) => {
+            onWork({
+              choice,
+              texts: { ...work.texts, [choice]: words },
+              revision: prepared.revision,
+            });
+          }}
+        />
+      </div>
+      {includeSignature === undefined ||
+      item.subject.sending !== "on" ||
+      prepared.recipients === null ? null : (
+        <div {...stylex.props(cardStyles.under, styles.signature)}>
+          <Toggle
+            size="xs"
+            pressed={includeSignature}
+            disabled={act.busy}
+            onPressedChange={(next) => {
+              onWork({ includeSignature: next });
+            }}
+          >
+            <Icon icon={includeSignature ? PencilIcon : PencilOffIcon} />
+            {includeSignature ? t`Signature added` : t`Signature removed`}
+          </Toggle>
+        </div>
+      )}
+    </div>
   );
   // Words written on another draft stay, said to be so: a newer message came since.
   return (
@@ -499,6 +438,7 @@ export const HomeMailBody = ({
           itemId: item.id,
           revision,
           body: text,
+          includeSignature: reply.includeSignature ?? false,
           declines,
           anyway,
         }),
@@ -552,7 +492,7 @@ export const HomeMailBody = ({
   return (
     <div {...stylex.props(cardStyles.parts)}>
       {bundled ? (
-        <DraftFields item={item} reply={reply} />
+        <DraftContext item={item} reply={reply} />
       ) : (
         <MailDetails entry={entry} fallbackTitle={title} />
       )}
@@ -563,6 +503,7 @@ export const HomeMailBody = ({
       {prepared === null ? null : (
         <>
           <AnswerPart
+            item={item}
             bundled={bundled}
             act={act}
             prepared={prepared}

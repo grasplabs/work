@@ -9,6 +9,7 @@ import type {
   ChoosableConnection,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
+import { hasUnresolvedPlaceholders } from "@grasp-os/shared/home-skills";
 import { oneLineText } from "@grasp-os/shared/members";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -35,7 +36,9 @@ import {
 } from "@grasp-os/ui/components/item";
 import { Kbd } from "@grasp-os/ui/components/kbd";
 import { Separator } from "@grasp-os/ui/components/separator";
+import { Switch } from "@grasp-os/ui/components/switch";
 import { Text } from "@grasp-os/ui/components/text";
+import { Textarea } from "@grasp-os/ui/components/textarea";
 import { EyeIcon, EyeOffIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing } from "@grasp-os/ui/lib/utils";
@@ -62,11 +65,11 @@ import { RulePills, ruleLooks } from "./home-rule-pills.tsx";
 // before another saved is refused and keeps its draft; saved choices core
 // can't read open empty, on the version core gives, so Save replaces them.
 // While Save works the dialog stays open and its draft stays as sent.
-// Three parts, a hairline between each, each a title and a short line:
+// Four parts, a hairline between each, each a title and a short line:
 // what Grasp looks for first and what it leaves out, each a field that
 // adds a topic on Enter (its key at the field's end) and the topics as
 // pills (Show me's in green by an eye, Don't show me's in red by a crossed
-// eye); then the connections the person may choose, each on or off as core
+// eye), an optional reply signature, then the connections the person may choose, each on or off as core
 // keeps it, or the work accounts suggested to a person who uses none.
 
 const styles = stylex.create({
@@ -241,6 +244,8 @@ const usePreferencesRead = (open: boolean, round: number) => {
 
 /** What the dialog changes, and Save keeps. */
 interface Draft {
+  signature: string;
+  appendClientSignature: boolean;
   show: string[];
   hide: string[];
   /** The connections Home reads: none but these. */
@@ -412,11 +417,18 @@ const PreferencesForm = ({
     // no longer use since core read the choices is not sent.
     const shown = new Set(read.sources.map(({ id }) => id));
     return {
+      signature: preferences.signature?.text ?? "",
+      appendClientSignature:
+        preferences.signature?.appendClientSignature ?? true,
       show: [...preferences.focusRules],
       hide: [...preferences.muteRules],
       enabled: preferences.enabledConnectionIds.filter((id) => shown.has(id)),
     };
   });
+  const signature = draft.signature.trim();
+  const incomplete = hasUnresolvedPlaceholders(signature);
+  const signatureTitle = t`Email signature`;
+  const byDefault = t`Add to replies by default`;
   const save = async () => {
     onSaving(true);
     const saved = await run(
@@ -426,6 +438,14 @@ const PreferencesForm = ({
             enabledConnectionIds: draft.enabled,
             focusRules: draft.show,
             muteRules: draft.hide,
+            ...(signature === ""
+              ? {}
+              : {
+                  signature: {
+                    text: signature,
+                    appendClientSignature: draft.appendClientSignature,
+                  },
+                }),
           },
           version
         )
@@ -471,6 +491,42 @@ const PreferencesForm = ({
             title={t`Don't show me`}
           />
           <Separator decorative />
+          <Part
+            title={signatureTitle}
+            line={t`You can change whether to include your signature for each reply.`}
+          >
+            <Textarea
+              aria-label={signatureTitle}
+              disabled={busy}
+              maxLength={homePreferencesLimits.maxSignatureLength}
+              value={draft.signature}
+              onValueChange={(text) => {
+                setDraft((was) => ({ ...was, signature: text }));
+              }}
+              aria-invalid={incomplete}
+            />
+            {incomplete ? (
+              <ErrorText>{t`Fill in the details in brackets before saving your signature.`}</ErrorText>
+            ) : null}
+            {signature === "" ? null : (
+              <Item size="xs">
+                <ItemContent>
+                  <Text size="sm">{byDefault}</Text>
+                </ItemContent>
+                <ItemActions>
+                  <Switch
+                    aria-label={byDefault}
+                    checked={draft.appendClientSignature}
+                    readOnly={busy}
+                    onCheckedChange={(appendClientSignature) => {
+                      setDraft((was) => ({ ...was, appendClientSignature }));
+                    }}
+                  />
+                </ItemActions>
+              </Item>
+            )}
+          </Part>
+          <Separator decorative />
           <Sources
             enabled={draft.enabled}
             locked={busy}
@@ -505,6 +561,7 @@ const PreferencesForm = ({
         </Why>
         <Why why={busy ? savingText : undefined}>
           <Button
+            disabled={incomplete}
             onClick={() => {
               void save();
             }}

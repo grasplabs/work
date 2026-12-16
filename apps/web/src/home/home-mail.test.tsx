@@ -291,6 +291,7 @@ describe("Home's mail", () => {
         itemId: urgent.id,
         revision: "one",
         body: "Confirmed for Friday.",
+        includeSignature: false,
         declines: false,
         anyway: false,
       },
@@ -706,6 +707,134 @@ describe("Home's mail", () => {
     }).toStrictEqual({ shown: second.id, focused: true });
   });
 
+  it("selects gaps in place and enables Send only after the last replacement", async () => {
+    const mail = briefReply("1", "Quote", {
+      prepared: preparedReply({
+        confidence: "medium",
+        reply:
+          "Hi Lena,\r\n\r\nFees: [audit fee] and [setup fee]. Start [start date]. See [terms](https://a.test).\n\nBest, Ruben",
+        ask: "Fees and start date",
+      }),
+    });
+    const { asked } = await openHome({
+      items: [mail],
+      brief: { ...canMake, appendClientSignature: false },
+    });
+    const marks = () =>
+      [...shown().querySelectorAll("mark")].map((mark) => mark.textContent);
+    const initial = marks();
+    await press(buttonIn(shown(), "[audit fee]"));
+    const box = shown().querySelector("textarea");
+    if (!box) {
+      throw new Error("Missing editor");
+    }
+    const selected = () =>
+      box.value.slice(box.selectionStart, box.selectionEnd);
+    const replace = async (value: string) => {
+      const at = box.selectionStart;
+      await write(
+        box.value.slice(0, at) + value + box.value.slice(box.selectionEnd)
+      );
+      box.setSelectionRange(at + value.length, at + value.length);
+    };
+    const clicked = {
+      focused: document.activeElement === box,
+      selected: selected(),
+    };
+    await replace("500");
+    expect({ initial, clicked, remaining: marks() }).toStrictEqual({
+      initial: ["[audit fee]", "[setup fee]", "[start date]"],
+      clicked: { focused: true, selected: "[audit fee]" },
+      remaining: ["[setup fee]", "[start date]"],
+    });
+    const tab = (options: KeyboardEventInit = {}) =>
+      box.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Tab",
+          ...options,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    const move = (options?: KeyboardEventInit) => ({
+      leaves: tab(options),
+      selected: selected(),
+    });
+    expect([
+      move(),
+      move({ isComposing: true }),
+      move(),
+      move({ shiftKey: true }),
+    ]).toStrictEqual([
+      { leaves: false, selected: "[setup fee]" },
+      { leaves: true, selected: "[setup fee]" },
+      { leaves: false, selected: "[start date]" },
+      { leaves: false, selected: "[setup fee]" },
+    ]);
+    await replace("200");
+    const at = box.value.indexOf("start");
+    box.setSelectionRange(at, at);
+    await press(box);
+    expect({
+      selected: selected(),
+      remaining: marks(),
+      held: isOff(buttonIn(shown(), "Send")),
+    }).toStrictEqual({
+      selected: "[start date]",
+      remaining: ["[start date]"],
+      held: true,
+    });
+    await replace("Monday");
+    expect({
+      remaining: marks(),
+      leaves: tab(),
+      held: isOff(buttonIn(shown(), "Send")),
+    }).toStrictEqual({ remaining: [], leaves: true, held: false });
+    await press(buttonIn(shown(), "Signature removed"));
+    await press(buttonIn(shown(), "Send"));
+    expect(asked.replies).toMatchObject([
+      {
+        includeSignature: true,
+        body: "Hi Lena,\n\nFees: 500 and 200. Start Monday. See [terms](https://a.test).\n\nBest, Ruben",
+      },
+    ]);
+  });
+
+  it("keeps the signature override on its own draft through collapse and advancement", async () => {
+    const [first, second] = pair();
+    const { asked } = await openHome({
+      items: [first, second],
+      brief: { ...canMake, appendClientSignature: true },
+    });
+    const [one, two] = draftRows();
+    await press(toggle(one));
+    await press(buttonIn(one ?? document, "Signature added"));
+    await press(toggle(two));
+    expect(
+      buttonIn(two ?? document, "Signature added")?.getAttribute("aria-pressed")
+    ).toBe("true");
+    await press(toggle(one));
+    expect(
+      buttonIn(one ?? document, "Signature removed")?.getAttribute(
+        "aria-pressed"
+      )
+    ).toBe("false");
+    await press(buttonIn(one ?? document, "Send"));
+    await press(buttonIn(two ?? document, "Send"));
+    expect(asked.replies).toMatchObject([
+      {
+        itemId: first.id,
+        includeSignature: false,
+        body: first.prepared?.reply,
+      },
+      {
+        itemId: second.id,
+        includeSignature: true,
+        body: second.prepared?.reply,
+      },
+    ]);
+  });
+
   it("holds Send while a gap in brackets is left, and keeps what the person wrote while they look at another mail", async () => {
     const mail = briefReply("1", "Quote the price", {
       priority: 1,
@@ -743,7 +872,7 @@ describe("Home's mail", () => {
     }).toStrictEqual({
       held: {
         off: true,
-        why: "Fill in the part in [brackets] first, then send your reply.",
+        why: "Fill in all the details in [brackets] before sending your reply.",
         gap: "[insert price]",
         ask: true,
       },
@@ -1229,8 +1358,8 @@ describe("Home's mail", () => {
     const first = {
       off: isOff(buttonIn(shown(), "Send")),
       why: whyHeld(),
-      people: ["To lena@client.test", "Cc sam@client.test"].every((line) =>
-        shown().textContent.includes(line)
+      people: [...shown().querySelectorAll("dd bdi")].map(
+        (node) => node.textContent
       ),
     };
     await step("Next mail");
@@ -1239,7 +1368,7 @@ describe("Home's mail", () => {
       first: {
         off: true,
         why: "Your company hasn't turned on sending mail from Grasp.",
-        people: true,
+        people: ["lena@client.test", "sam@client.test"],
       },
       second:
         "This mail can't be answered from Home. Answer it in your mailbox.",
