@@ -37,7 +37,7 @@ const Workflows = () => {
       {integrations === null ? null : (
         <Part aria-labelledby="waiting">
           <SectionHeader
-            description="Workflows built by the organization that can’t run yet because an app isn’t connected, stopped working or lacks an approved connection."
+            description="These workflows need a working connection. Ask the organization admin to connect the app, restore access or approve a connection."
             id="waiting"
             title="Waiting on a connection"
             variant="group"

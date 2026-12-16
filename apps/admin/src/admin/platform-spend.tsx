@@ -276,7 +276,7 @@ export const OrganizationPlatformSpend = ({
 }) => (
   <Part aria-labelledby="own-features">
     <SectionHeader
-      description="USD at list prices on Grasp’s keys, including transcription and speech. Only organization requests count toward the monthly AI budget."
+      description="US dollars at list prices on Grasp’s keys, including transcription and speech. Only organization requests count toward the monthly AI budget."
       id="own-features"
       size="sm"
       title="Platform AI spend"
@@ -479,7 +479,7 @@ export const PlatformSpendPart = ({
   spend: Promise<PlatformSpend | null>;
 }) => (
   <PagePart
-    description="USD at list prices on Grasp’s keys across active organizations, by calendar month (UTC). Only organization requests count toward each monthly AI budget."
+    description="US dollars at list prices on Grasp’s keys across active organizations, by calendar month (UTC). Only organization requests count toward each monthly AI budget."
     id="own-ai"
     title="Platform AI spend"
   >

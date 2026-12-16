@@ -803,8 +803,8 @@ const Spend = ({
         actions={choice}
         description={
           usage.counted
-            ? "Costs use sample prices. Earlier usage is approximate. The USD budget counts only organization requests on Grasp’s keys at provider prices."
-            : "This estimate uses sample prices for interviews, participants and workflow runs. The USD budget counts only organization requests on Grasp’s keys at provider prices."
+            ? "Estimates use sample prices for all recorded usage. The USD budget covers only organization requests at provider prices. Earlier usage is approximate."
+            : "Sample prices estimate costs for interviews, participants and workflow runs. These cover different activities from the USD budget."
         }
         id="spend"
         title="Estimated usage cost (EUR)"

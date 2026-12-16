@@ -61,14 +61,14 @@ describe("an organization's workflows", () => {
       orders: textOf(rowOf(html, orders.name)),
       // Actions for it is behind its row's menu.
       menu: html.includes(`aria-label="Actions for ${orders.name}"`),
-      filters: ['aria-label="How far it is"', 'aria-label="Team"'].filter(
+      filters: ['aria-label="Filter by status"', 'aria-label="Team"'].filter(
         (text) => html.includes(text)
       ),
       rules: html.includes("Completion rules"),
     }).toStrictEqual({
       // The head's row and one for the piece of work.
       rows: 2,
-      orders: `${orders.name} ${team(orders.team)} Mapping 2 of 3 0 of 2 5 items missing`,
+      orders: `${orders.name} ${team(orders.team)} Still mapping 2 of 3 0 of 2 5 items missing`,
       menu: true,
       // One workflow is read whole: nothing to narrow the list with.
       filters: [],
@@ -101,7 +101,7 @@ describe("an organization's workflows", () => {
 
     expect({
       byHand: textOf(rowOf(html, orders.name)).includes(
-        "Marked known by Grasp"
+        "Marked complete by Grasp"
       ),
       nothing: textOf(rowOf(everyone, orders.name)).includes("Nothing missing"),
     }).toStrictEqual({ byHand: true, nothing: true });

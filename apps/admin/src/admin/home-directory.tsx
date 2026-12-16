@@ -71,7 +71,7 @@ import {
 } from "./standing.ts";
 import { plural } from "./words.ts";
 
-const SPLIT = "@media (width >= 40rem)";
+const SPLIT = "@media (width >= 48rem)";
 
 const styles = stylex.create({
   part: {
@@ -286,7 +286,7 @@ const Ai = ({ row, spend }: { row: Row; spend: Spend }) => {
   const { graspAi } = own;
   // What Grasp's keys cost for it, as the figure adds it up: its own AI on
   // Grasp's key and Grasp's features alike.
-  const spent = `${dollarsOf(own.thisMonth)} on Grasp’s keys`;
+  const spent = `${dollarsOf(own.thisMonth)} total`;
   if (graspAi === null || graspAi.limit === 0) {
     // On its own key, or a release that doesn't report the limit.
     return (
@@ -310,7 +310,7 @@ const Ai = ({ row, spend }: { row: Row; spend: Spend }) => {
       />
       <span
         {...stylex.props(styles.quiet)}
-      >{`AI budget used ${dollarsOf(graspAi.spent)} of ${dollarsOf(graspAi.limit)}`}</span>
+      >{`Requests ${dollarsOf(graspAi.spent)} of ${dollarsOf(graspAi.limit)} budget`}</span>
     </span>
   );
 };
@@ -327,7 +327,7 @@ const aiWords = (row: Row, spend: Spend) => {
       <span {...stylex.props(styles.quiet)}>
         {own.graspAi === null || own.graspAi.limit === 0
           ? "Limit unavailable"
-          : `Budget used ${dollarsOf(own.graspAi.spent)} of ${dollarsOf(own.graspAi.limit)}`}
+          : `Requests ${dollarsOf(own.graspAi.spent)} of ${dollarsOf(own.graspAi.limit)} budget`}
       </span>
     </span>
   );
@@ -381,8 +381,13 @@ const columnsOf = (spend: SpendRead): DataColumn<Row>[] => [
   {
     id: "state",
     wrap: true,
-    head: "State",
-    cell: (row) => <State row={row} />,
+    head: "Stage",
+    cell: (row) =>
+      row.entry.state === "unreachable" ? (
+        <span {...stylex.props(styles.quiet)}>Workspace unavailable</span>
+      ) : (
+        <State row={row} />
+      ),
     // Under its name on a card.
     fact: () => null,
   },
@@ -496,7 +501,7 @@ export const Directory = ({
         id="home-organizations"
         size="sm"
         title="Organizations"
-        description="Finished runs cover 7 days by start date. AI spend covers all Grasp keys this month."
+        description="Runs cover seven days by UTC start date. Monthly AI totals include platform features. Only organization requests count toward the budget."
         variant="group"
       />
       <div {...stylex.props(styles.controls)}>

@@ -140,10 +140,10 @@ const FILTER_FROM = 5;
 
 /** Each standing in words, as the figures, the list and its filter say it. */
 const standingWords: Record<Standing, string> = {
-  known: "Known",
-  nearly: "Nearly there",
-  mapping: "Mapping",
-  blocked: "Conflicting accounts",
+  known: "Complete",
+  nearly: "Nearly complete",
+  mapping: "Still mapping",
+  blocked: "Conflicts",
 };
 
 /** Each standing as a Badge: green once known, amber while it waits on a difference. */
@@ -156,10 +156,10 @@ const standingTones: Record<Standing, BadgeVariant> = {
 
 /** What each standing's figure says under it. */
 const standingLines: Record<Standing, string> = {
-  known: "Enough people described every step",
-  nearly: "Close to fully mapped",
-  mapping: "Still being described in interviews",
-  blocked: "People describe steps differently",
+  known: "All steps covered",
+  nearly: "Few new details",
+  mapping: "Gathering details",
+  blocked: "Descriptions disagree",
 };
 
 const percent = new Intl.NumberFormat("en", {
@@ -424,7 +424,7 @@ const StageBadge = ({ line }: { line: WorkLine }) => {
   const { work, standing } = line.row;
   return (
     <Badge variant={work.byHand ? "success" : standingTones[standing]}>
-      {work.byHand ? "Marked known by Grasp" : standingWords[standing]}
+      {work.byHand ? "Marked complete by Grasp" : standingWords[standing]}
     </Badge>
   );
 };
@@ -477,7 +477,7 @@ const workActions = ({ row, clientId }: WorkLine) => {
       clientId={clientId}
       items={[
         {
-          words: byHand ? "Remove known status" : "Mark as known",
+          words: byHand ? "Remove manual completion" : "Mark as complete",
           command: {
             type: "onboarding.count_as_known",
             payload: { work: id, counted: !byHand },

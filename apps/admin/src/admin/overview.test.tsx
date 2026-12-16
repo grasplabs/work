@@ -835,8 +835,8 @@ describe("Home", () => {
 
     expect({
       figure: figureOf(container, "AI spend (USD, month to date)"),
-      near: ["$221 on Grasp’s keys", "AI budget used $191 of $200"].every(
-        (text) => rowText(container, "near").includes(text)
+      near: ["$221 total", "Requests $191 of $200 budget"].every((text) =>
+        rowText(container, "near").includes(text)
       ),
       own: rowText(container, "own").includes("Limit unavailable"),
       old: rowText(container, "old").includes("Not reported by its release"),

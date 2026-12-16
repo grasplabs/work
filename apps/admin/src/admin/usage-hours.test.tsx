@@ -243,7 +243,7 @@ describe("an organization's AI use and hours", () => {
         "calculated from interviews, participants, and workflow runs"
       ),
       euros: has(
-        "Costs use sample prices. Earlier usage is approximate. The USD budget counts only organization requests on Grasp’s keys at provider prices."
+        "Estimates use sample prices for all recorded usage. The USD budget covers only organization requests at provider prices. Earlier usage is approximate."
       ),
       month: figure(monthName(snapshot.now)),
       // Core doesn't send the contract yet: not known, never unsigned.

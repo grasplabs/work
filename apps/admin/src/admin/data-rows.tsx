@@ -42,9 +42,11 @@ const styles = stylex.create({
   },
   facts: {
     width: "100%",
-    display: { default: "flex", [PHONE]: "grid", ":empty": "none" },
-    gridTemplateColumns: "minmax(0, 1fr)",
-    flexWrap: "wrap",
+    display: { default: "grid", ":empty": "none" },
+    gridTemplateColumns: {
+      default: "repeat(2, minmax(0, 1fr))",
+      [PHONE]: "minmax(0, 1fr)",
+    },
     columnGap: space["4"],
     rowGap: space["1"],
     color: colors.foreground,
@@ -52,8 +54,10 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
   },
   fact: {
-    display: { default: "inline", [PHONE]: "grid" },
+    display: "grid",
     gridTemplateColumns: "32% minmax(0, 1fr)",
+    alignContent: "start",
+    overflowWrap: "anywhere",
     columnGap: space["2"],
   },
   label: { color: colors.mutedForeground },

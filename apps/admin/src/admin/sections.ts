@@ -111,8 +111,7 @@ export const sectionWords: Record<
   },
   workflows: {
     title: "Workflows",
-    about:
-      "Review what teams do, where accounts differ and which workflows need follow-up.",
+    about: "Review progress and resolve conflicting descriptions.",
     icon: WorkflowIcon,
   },
   setup: {
@@ -135,7 +134,7 @@ export const sectionWords: Record<
   usage: {
     title: "AI use",
     about:
-      "Compare AI usage, estimated costs in euros and the monthly budget in US dollars.",
+      "Manage the monthly request budget in USD and review estimated costs for all usage in EUR.",
     icon: CoinsIcon,
   },
   value: {
@@ -260,7 +259,7 @@ export const originsOf = (
       },
       {
         source: "core",
-        what: "Missing workflow connectors",
+        what: "Connector status",
         read: integrations,
       },
     ],
