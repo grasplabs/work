@@ -78,20 +78,25 @@ export const ownWordsOf = (body: string): string => {
 
 // A choice or an offer to send a document can be addressed to the
 // recipient. Look for drafting instructions or a choice paired with an
-// offer to write the answer. Keep bare offers anchored to the question.
+// offer to write the answer. Explicit offers to compose a reply can go
+// on to describe it. Bare verbs and "I can" need a clearer ending.
 const assistantPhrases = [
   /\b(?:(?:do you want|would you like) me to|shall i) (?:reply|respond|draft)(?: for you)?(?=\s*[?!.]|$)/iu,
-  /\b(?:do you want me to|would you like me to|shall i|i can) (?:draft|write|prepare|compose) (?:a|the|your) (?:reply|response|answer)(?= for you\b|\s*[?!.]|$)/iu,
+  /\b(?:(?:do you want|would you like) me to|shall i) (?:draft|write|prepare|compose) (?:a|the|your) (?:reply|response|answer)\b/iu,
+  /\bi can (?:draft|write|prepare|compose) (?:a|the|your) (?:reply|response|answer)(?= for you\b|\s*[?!.]|$)/iu,
   /\b(?:let me know|tell me) (?:which|how) you(?:'d like| want) to (?:respond|reply|answer)\b/iu,
-  /\b(?:tell me which|let me know (?:which|how)|do you want to)\b.{0,140}\bi(?:'ll| will| can) (?:draft|write|compose) (?:it(?=\s*[?!.]|$)|(?:a|the|your) (?:reply|response|answer)\b)/iu,
+  /\b(?:tell me which|let me know (?:which|how)|do you want to)\b.{0,140}\bi(?:'ll| will| can) (?:draft|write|compose) (?:it(?= (?:accordingly|based on|to reflect|using your|with that)\b|\s*[?!.]|$)|(?:a|the|your) (?:reply|response|answer)\b)/iu,
   /\bi(?:'ll| will| can) (?:draft|write|compose) (?:it|(?:a|the|your) (?:reply|response|answer)) for you\b/iu,
-  /\bzal ik (?:(?:het|iets|dit|een (?:antwoord|reactie)) )?(?:voor je )?(?:opstellen|antwoorden|reageren|versturen|sturen|schrijven)(?=\s*[?!.]|$)/iu,
-  /\bwil je dat ik (?:antwoord|reageer|(?:het|dit|een antwoord|een reactie) (?:bevestig|opstel|verstuur|stuur|schrijf))(?=\s*[?!.]|$)/iu,
+  /\bzal ik (?:(?:het|iets|dit) )?(?:voor je )?(?:opstellen|antwoorden|reageren|versturen|sturen|schrijven)(?=\s*[?!.]|$)/iu,
+  /\bzal ik een (?:antwoord|reactie) (?:voor je )?(?:opstellen\b|schrijven\b|(?:versturen|sturen)(?=\s*[?!.]|$))/iu,
+  /\bwil je dat ik (?:antwoord|reageer|(?:het|dit) (?:bevestig|opstel|verstuur|stuur|schrijf))(?=\s*[?!.]|$)/iu,
+  /\bwil je dat ik een (?:antwoord|reactie) (?:voor je )?(?:opstel\b|schrijf\b|(?:verstuur|stuur)(?=\s*[?!.]|$))/iu,
   /\b(?:(?:laat me weten|zeg me) hoe je wilt reageren|ik stel (?:het|de reactie|een antwoord) voor je op)\b/iu,
-  /\bsoll ich (?:antworten|(?:eine |die |ihre |deine )?antwort (?:für (?:sie|dich) )?(?:verfassen|entwerfen|schreiben))(?=\s*[?!.]|$)/iu,
-  /\b(?:möchtest du|möchten sie),? dass ich eine antwort (?:verfasse|entwerfe|schreibe)(?=\s*[?!.]|$)/iu,
+  /\bsoll ich (?:für (?:sie|dich) )?antworten(?=\s*[?!.]|$)/iu,
+  /\bsoll ich (?:eine |die |ihre |deine )?antwort (?:für (?:sie|dich) )?(?:verfassen|entwerfen|schreiben)\b/iu,
+  /\b(?:möchtest du|möchten sie),? dass ich (?:antworte(?=\s*[?!.]|$)|eine antwort (?:verfasse|entwerfe|schreibe)\b)/iu,
   /\b(?:(?:möchtest du|möchten sie) (?:zusagen oder absagen|absagen oder zusagen)|(?:sag mir|sagen sie mir|lass mich wissen|lassen sie mich wissen),? wie (?:du|sie) antworten)\b/iu,
-  /\b(?:quieres|quiere|te gustaría) que (?:te )?(?:responda|conteste|redacte (?:la|una) respuesta)(?=\s*[?!.]|$)/iu,
+  /\b(?:quieres|quiere|te gustaría) que (?:te )?(?:(?:responda|conteste)(?=\s*[?!.]|$)|redacte (?:la|una) respuesta\b)/iu,
   /\b(?:dime|dígame) cómo (?:quieres|quiere) responder\b/iu,
   /\b(?:(?:veux-tu|souhaites-tu|voulez-vous|souhaitez-vous|tu veux|vous voulez) que je (?:réponde(?: pour (?:toi|vous))?(?=\s*[?!.]|$)|rédige (?:la|une) réponse)|(?:dis-moi|dites-moi) comment (?:tu veux|vous voulez) répondre)\b/iu,
 ];
