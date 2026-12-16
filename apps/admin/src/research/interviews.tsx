@@ -27,6 +27,7 @@ import {
   DialogBody,
   DialogClose,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -54,7 +55,7 @@ import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { Dispatch, ReactElement, ReactNode, SetStateAction } from "react";
 
 import { DataRows } from "../admin/data-rows.tsx";
@@ -494,7 +495,7 @@ const interviewLink = (
 ) => (
   <Link
     {...look}
-    aria-label={`Open ${address === undefined ? row.name : `${row.name} (${address})`}`}
+    aria-label={`Open ${row.name}${address === undefined ? "" : ` ${address}`}`}
     to="/research/interviews"
     search={{ interview: row.id }}
   >
@@ -504,7 +505,7 @@ const interviewLink = (
       look.children
     ) : (
       <>
-        {look.children}
+        {look.children}{" "}
         <span {...stylex.props(styles.address, styles.addressBelow)}>
           {address}
         </span>
@@ -960,7 +961,7 @@ const Directory = ({
   const [filtering, setFiltering] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const inDialog = filtering || leaving;
-  const triggerId = useId();
+  const filterButton = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const { versions, settings } = data;
   const rows = ordered(data.rows, filters.sort);
@@ -1014,10 +1015,6 @@ const Directory = ({
   const clear = () => {
     setFilters({ ...all, sort: filters.sort });
   };
-  // The dialog clears what it holds: the search stays, in sight on the list.
-  const clearMenus = () => {
-    change({ stage: anyValue, persona: anyValue, version: anyValue });
-  };
   const choosing: Choosing = {
     others,
     filters,
@@ -1029,9 +1026,8 @@ const Directory = ({
   // Back to the Filters button; widened while open (a phone turned), the
   // list shows its menus instead of the button: back to the search.
   const backToList = () => {
-    const trigger = document.querySelector(`#${CSS.escape(triggerId)}`);
-    return trigger instanceof HTMLElement &&
-      getComputedStyle(trigger).display !== "none"
+    const trigger = filterButton.current;
+    return trigger !== null && getComputedStyle(trigger).display !== "none"
       ? trigger
       : search.current;
   };
@@ -1160,7 +1156,7 @@ const Directory = ({
               >
                 <DialogTrigger asChild>
                   <Button
-                    id={triggerId}
+                    ref={filterButton}
                     variant="outline"
                     style={styles.filtersButton}
                   >
@@ -1176,6 +1172,11 @@ const Directory = ({
                 <DialogContent finalFocus={backToList}>
                   <DialogHeader>
                     <DialogTitle>Filter interviews</DialogTitle>
+                    {filters.query.trim() === "" ? null : (
+                      <DialogDescription>
+                        “Clear filters” also clears your search.
+                      </DialogDescription>
+                    )}
                   </DialogHeader>
                   <DialogBody>
                     <FilterMenus {...choosing} labelled />
@@ -1188,9 +1189,9 @@ const Directory = ({
                   <DialogFooter>
                     <Button
                       variant="outline"
-                      disabled={narrowed === 0}
+                      disabled={!filtered(filters)}
                       focusableWhenDisabled
-                      onClick={clearMenus}
+                      onClick={clear}
                     >
                       Clear filters
                     </Button>

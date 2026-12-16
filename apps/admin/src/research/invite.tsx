@@ -220,12 +220,12 @@ const InviteFields = ({
   };
   const addressNote = () => {
     if (count === 0) {
-      return `Up to ${emailBatch}, one per line or comma-separated. Each person receives a unique private link.`;
+      return `Up to ${emailBatch}, one per line or comma-separated.`;
     }
     if (count > emailBatch) {
       return `${count} addresses — send at most ${emailBatch} at once.`;
     }
-    return `${count} ${plural(count, "address", "addresses")}, each with a unique private link.`;
+    return `${count} ${plural(count, "address", "addresses")} (up to ${emailBatch}).`;
   };
   return (
     <>

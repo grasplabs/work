@@ -1399,10 +1399,12 @@ describe("Interviews", () => {
       throw new Error("Missing AI review in the interview sections");
     }
     expect({
+      description: reviewLink.getAttribute("aria-describedby"),
       results: reviewLink.textContent,
       notes: sections?.querySelector('a[href="#staff-notes"]')?.textContent,
       session: sections?.querySelector('a[href="#access"]')?.textContent,
     }).toStrictEqual({
+      description: null,
       results: "AI review",
       notes: "Staff notes",
       session: "Recent staff access",
@@ -1411,6 +1413,7 @@ describe("Interviews", () => {
       reviewLink.click();
     });
     await until(() => !reviewLink.isConnected);
+    await until(() => document.activeElement?.id === "ai-review");
     await press("Line 1");
     expect(document.activeElement?.textContent).toContain("Who signs off?");
     await press("Add note to line 2");

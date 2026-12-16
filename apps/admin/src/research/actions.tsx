@@ -44,6 +44,7 @@ import {
   MailIcon,
   MessageSquareIcon,
 } from "@grasp-os/ui/lib/icons";
+import { media, size } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -55,6 +56,16 @@ import { needsWords, resendNeeds } from "./sending.ts";
 import type { Sending } from "./sending.ts";
 
 const styles = stylex.create({
+  noteButton: {
+    minWidth: {
+      default: size.controlSm,
+      [media.pointerCoarse]: size.tapTarget,
+    },
+    minHeight: {
+      default: size.controlSm,
+      [media.pointerCoarse]: size.tapTarget,
+    },
+  },
   figure: { fontVariantNumeric: "tabular-nums" },
 });
 
@@ -394,6 +405,7 @@ export const AddNote = ({
           <Button
             aria-label={`Add note to line ${line + 1}`}
             size="icon-sm"
+            style={styles.noteButton}
             variant="ghost"
           >
             <Icon icon={MessageSquareIcon} />

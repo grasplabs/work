@@ -553,8 +553,12 @@ const endedEarly =
 
 // The player is the only way in: clips are read as they play and let go
 // after (playback.tsx), so say so without promising more than that.
-const privacy =
-  "For Grasp staff research and quality review only. Clips stream on playback with no download option.";
+const privacy = (allowed: boolean) =>
+  `Only Grasp staff can play these clips for research and quality review. Clips stream on playback with no download option. ${
+    allowed
+      ? "The participant also allows Grasp to use this audio to train Stephen."
+      : "Grasp can’t use this audio to train Stephen."
+  }`;
 
 const keptItems = (
   interview: LabDetail,
@@ -600,6 +604,7 @@ const keptItems = (
     ...(clips.length === 0
       ? []
       : [item("channels", "Channels", channelWords(clips), "audio")]),
+    trainingPermission(interview),
     item(
       "deleted",
       "Scheduled deletion",
@@ -656,6 +661,7 @@ export const InterviewRecording = ({
   }));
   const last = session.clips.at(-1)?.clip.id ?? "";
   const { clips, total } = session;
+  const allowed = trainingAllowed(interview);
   return (
     <PagePart
       id="recording"
@@ -665,9 +671,7 @@ export const InterviewRecording = ({
           ? "No audio yet"
           : `${clock(total)} (${clips.length} ${plural(clips.length, "clip", "clips")})`,
         recording.required ? "required to take part" : "optional opt-in",
-        trainingAllowed(interview)
-          ? "audio training allowed"
-          : "audio training not allowed",
+        allowed ? "audio training allowed" : "audio training not allowed",
       ].join(" · ")}
     >
       {interview.completedAt === null ? (
@@ -704,7 +708,7 @@ export const InterviewRecording = ({
                     items={keptItems(interview, recording)}
                   />
                   <div {...stylex.props(styles.notes)}>
-                    <PartNote>{privacy}</PartNote>
+                    <PartNote>{privacy(allowed)}</PartNote>
                     <PartNote>
                       {clips.length === 0
                         ? recordingGaps

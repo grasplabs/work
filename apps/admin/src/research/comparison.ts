@@ -593,7 +593,7 @@ export const roleNote = (
   const off = persona.filter((row) => rolePlayOf(row) === "off").length;
   return off === 0
     ? null
-    : `Includes ${off} ${of} flagged off script (AI estimate).`;
+    : `AI flagged ${off} ${of} as off script. Choose “Played as assigned” to narrow the comparison.`;
 };
 
 const notMeasured: Cell = { value: "Not measured" };
@@ -779,9 +779,7 @@ export const limitsOf = (
         ]
       : []),
     ...(persona && filters.variant === anyValue && mixes.size > 1
-      ? [
-          "Versions have different variant mixes — overall figures are not like for like.",
-        ]
+      ? ["Variant mixes differ. Filter by variant for a fairer comparison."]
       : []),
   ];
 };

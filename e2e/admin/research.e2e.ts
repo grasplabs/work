@@ -129,13 +129,21 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   // At phone width staff can filter, return to the list and reopen
   // the same filters after checking the matching interview.
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.getByRole("searchbox", { name: "Search interviews" }).fill(name);
+  const interviewSearch = page.getByRole("searchbox", {
+    name: "Search interviews",
+  });
+  await interviewSearch.fill(name);
   const participant = page.getByRole("link", { name: `Open ${name}` });
   await expect(participant).toBeVisible();
   const filters = page.getByRole("button", { name: /^Filters/u });
   await filters.click();
   const matches = page.getByRole("button", { name: /^Show \d+ interviews?$/u });
   await expect(matches).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await matches.click();
+  await expect(interviewSearch).toHaveValue("");
+  await interviewSearch.fill(name);
+  await filters.click();
   const stages = page.getByRole("button", { name: /^Filter by stage:/u });
   await stages.click();
   await page.getByRole("menuitemradio", { name: /^Completed/u }).click();
@@ -148,9 +156,7 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await participant.click();
   await expect(page.getByRole("heading", { name })).toBeVisible();
   await page.goBack();
-  await expect(
-    page.getByRole("searchbox", { name: "Search interviews" })
-  ).toHaveValue(name);
+  await expect(interviewSearch).toHaveValue(name);
   await filters.click();
   await expect(stages).toHaveAccessibleName(/^Filter by stage: Unopened/u);
   await page.keyboard.press("Escape");

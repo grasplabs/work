@@ -15,8 +15,9 @@
  *
  * A fact reads as one line: its words, edited where they stand, and one
  * quiet button that says its depth and opens everything else (its depth,
- * the topic to move it to, removing it). A fact removed can be put back
- * from the line left in its topic.
+ * the topic to move it to, removing it). Moving it shows the topics in that
+ * same menu, one level at every width, with a way back. A fact removed can
+ * be put back from the line left in its topic.
  */
 import {
   factDepths,
@@ -63,9 +64,6 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
 import {
@@ -86,6 +84,7 @@ import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import {
   ChevronDownIcon,
+  ChevronLeftIcon,
   EllipsisIcon,
   FolderIcon,
   Icon,
@@ -336,6 +335,25 @@ const focusAfter = (button: string) => () => {
     : document.querySelector<HTMLElement>(`#${CSS.escape(button)}`);
 };
 
+/**
+ * Shows the other view of a fact's open menu in place, with focus on the
+ * item `target` finds in it. Focus waits on the menu itself while the item
+ * it was on goes, so the menu keeps it and stays open. The menu is found by
+ * its button, as a press by an agent comes with no element.
+ */
+const turnMenu = (button: string, show: () => void, target: string) => {
+  const content = document
+    .querySelector(`#${CSS.escape(button)}`)
+    ?.getAttribute("aria-controls");
+  const menu =
+    content === undefined || content === null
+      ? null
+      : document.querySelector<HTMLElement>(`#${CSS.escape(content)}`);
+  menu?.focus({ preventScroll: true });
+  flushSync(show);
+  menu?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
+};
+
 /** A fact taken out, with where it stood, to put back as it was. */
 interface Removed {
   row: FactRow;
@@ -375,6 +393,8 @@ const FactLine = ({
 }) => {
   const optionsId = idOf(`options-${row.key}`);
   const { guide } = row;
+  // What the fact's menu shows: its options, or the topics to move it to.
+  const [view, setView] = useState<"options" | "topics">("options");
   const wrong = invalid
     ? { "aria-invalid": true as const, "aria-describedby": problemId }
     : {};
@@ -400,7 +420,13 @@ const FactLine = ({
         }}
       />
       <div {...stylex.props(styles.end)}>
-        <DropdownMenu>
+        <DropdownMenu
+          onOpenChange={(next) => {
+            if (next) {
+              setView("options");
+            }
+          }}
+        >
           <DropdownMenuTrigger asChild>
             <Button
               type="button"
@@ -423,71 +449,100 @@ const FactLine = ({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" finalFocus={focusAfter(optionsId)}>
-            {guide === null ? null : (
+            {guide !== null && view === "topics" ? (
               <>
+                <DropdownMenuItem
+                  icon={ChevronLeftIcon}
+                  closeOnSelect={false}
+                  onSelect={() => {
+                    // Back on Move to topic, the first plain item after the depths.
+                    turnMenu(
+                      optionsId,
+                      () => {
+                        setView("options");
+                      },
+                      '[role="menuitem"]'
+                    );
+                  }}
+                >
+                  Back
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
                 <DropdownMenuRadioGroup
-                  value={guide.depth}
+                  value={guide.topic}
                   onValueChange={(value) => {
-                    const depth = factDepths.find((each) => each === value);
-                    if (depth !== undefined) {
-                      onDepth(depth);
+                    const topic = personaTopics.find((each) => each === value);
+                    if (topic !== undefined) {
+                      onMove(topic);
                     }
                   }}
                 >
-                  <DropdownMenuLabel>Depth</DropdownMenuLabel>
-                  {factDepths.map((depth) => (
+                  <DropdownMenuLabel>Move to topic</DropdownMenuLabel>
+                  {personaTopics.map((topic) => (
                     <DropdownMenuRadioItem
-                      key={depth}
-                      value={depth}
+                      key={topic}
+                      value={topic}
                       closeOnSelect
                     >
-                      {depthWords(depth)}
+                      {topicWords[topic]}
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger
-                    icon={FolderIcon}
-                    detail={topicWords[guide.topic]}
-                  >
-                    Move to topic
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent>
+              </>
+            ) : (
+              <>
+                {guide === null ? null : (
+                  <>
                     <DropdownMenuRadioGroup
-                      value={guide.topic}
+                      value={guide.depth}
                       onValueChange={(value) => {
-                        const topic = personaTopics.find(
-                          (each) => each === value
-                        );
-                        if (topic !== undefined) {
-                          onMove(topic);
+                        const depth = factDepths.find((each) => each === value);
+                        if (depth !== undefined) {
+                          onDepth(depth);
                         }
                       }}
                     >
-                      {personaTopics.map((topic) => (
+                      <DropdownMenuLabel>Depth</DropdownMenuLabel>
+                      {factDepths.map((depth) => (
                         <DropdownMenuRadioItem
-                          key={topic}
-                          value={topic}
+                          key={depth}
+                          value={depth}
                           closeOnSelect
                         >
-                          {topicWords[topic]}
+                          {depthWords(depth)}
                         </DropdownMenuRadioItem>
                       ))}
                     </DropdownMenuRadioGroup>
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-                <DropdownMenuSeparator />
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      icon={FolderIcon}
+                      closeOnSelect={false}
+                      onSelect={() => {
+                        // On the topic the fact is in, checked.
+                        turnMenu(
+                          optionsId,
+                          () => {
+                            setView("topics");
+                          },
+                          '[role="menuitemradio"][aria-checked="true"]'
+                        );
+                      }}
+                    >
+                      Move to topic
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
+                <DropdownMenuItem
+                  variant="destructive"
+                  icon={TrashIcon}
+                  agentConfirm={`Removes ${name}; it can be put back until the persona is saved`}
+                  onSelect={onRemove}
+                >
+                  Remove fact
+                </DropdownMenuItem>
               </>
             )}
-            <DropdownMenuItem
-              variant="destructive"
-              icon={TrashIcon}
-              agentConfirm={`Removes ${name}; it can be put back until the persona is saved`}
-              onSelect={onRemove}
-            >
-              Remove fact
-            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

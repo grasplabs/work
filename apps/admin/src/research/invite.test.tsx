@@ -750,7 +750,7 @@ describe("The interview list", () => {
     // On a phone the name leads alone, its address quietly under it, and
     // the persona isn't named twice; each link still opens by both.
     expect({ shown: listed(), cards: cards() }).toStrictEqual({
-      shown: ["Ines (x@acme.test)", "Ines (y@acme.test)", "Maya"],
+      shown: ["Ines x@acme.test", "Ines y@acme.test", "Maya"],
       cards: [
         [
           "Ines",
@@ -806,7 +806,7 @@ describe("The interview list", () => {
       },
       footer: ["Clear filters", "Show 1 interview"],
       heard: "1 interview matches",
-      behind: ["Ines (y@acme.test)"],
+      behind: ["Ines y@acme.test"],
       clear: 1,
     });
     await press("Show 1 interview");
@@ -821,7 +821,7 @@ describe("The interview list", () => {
       focus: document.activeElement === toggle(),
     }).toStrictEqual({
       dialog: null,
-      shown: ["Ines (y@acme.test)"],
+      shown: ["Ines y@acme.test"],
       filters: "Filters1",
       folded: ["Off script"],
       stage: "Filter by stage: Off script · 1",
@@ -830,7 +830,7 @@ describe("The interview list", () => {
     });
   });
 
-  it("opens the narrow list's filters and each menu in them by keyboard, and Escape closes one at a time, keeping the search", async () => {
+  it("opens the narrow list's filters and each menu in them by keyboard, and clears the search with the filters", async () => {
     await openInterviews(
       research({
         rows: [
@@ -843,7 +843,7 @@ describe("The interview list", () => {
         ],
       })
     );
-    await type('input[type="search"]', "acme");
+    await type('input[type="search"]', "x@acme");
     await press("Filters");
     await pickIn("Filter by stage", "Off script · 1");
     // The stage menu, from its button by key, and shut by Escape alone.
@@ -874,7 +874,7 @@ describe("The interview list", () => {
       list: document.querySelector('[role="option"]'),
       dialog: dialogName(),
     };
-    // Clear filters clears the dialog's menus, not the search on the list.
+    // Both Clear filters buttons reset the same search and menus.
     await press("Clear filters");
     const cleared = footer();
     await key("Escape");
@@ -897,7 +897,7 @@ describe("The interview list", () => {
       cleared: ["Clear filters", "Show 2 interviews"],
       dialog: null,
       focus: true,
-      search: "acme",
+      search: "",
       shown: ["Ines", "Maya"],
     });
   });

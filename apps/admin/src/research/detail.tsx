@@ -35,6 +35,7 @@ import {
 } from "@grasp-os/ui/components/item";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
+import { Link as TextLink } from "@grasp-os/ui/components/link";
 import {
   Meter,
   MeterLabel,
@@ -62,6 +63,7 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import {
   colors,
+  font,
   media,
   radius,
   size,
@@ -69,7 +71,7 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { PagePart, PartNote } from "../admin/page-part.tsx";
 import { AdminPage } from "../admin/page.tsx";
@@ -137,6 +139,13 @@ const styles = stylex.create({
   },
   sections: { display: "grid", gap: space["5"] },
   section: { display: "grid", gap: space["1"] },
+  sectionLink: {
+    display: "flex",
+    alignItems: "center",
+    minHeight: size.tapTarget,
+    fontSize: font.textSm,
+    paddingInline: space["3"],
+  },
   // Sending again, and why it can't be now: at the band's end, wrapping
   // under where the interview stands when the row is short.
   resend: {
@@ -238,6 +247,12 @@ const styles = stylex.create({
     alignItems: "center",
     justifyContent: "end",
     gap: space["1"],
+  },
+  playLine: {
+    minHeight: {
+      default: size.controlXs,
+      [media.pointerCoarse]: size.tapTarget,
+    },
   },
   // Times up to 99:59 take the same room, so the play marks line up.
   time: { minWidth: "5ch", textAlign: "start" },
@@ -430,6 +445,7 @@ const Transcript = ({
         {...stylex.props(styles.transcriptTarget)}
       />
       <PagePart
+        id="transcript-heading"
         title="Transcript"
         description={
           lines.length === 0
@@ -474,7 +490,8 @@ const Transcript = ({
                       <Button
                         variant="ghost"
                         size="xs"
-                        aria-label={playFromWords(index)}
+                        style={styles.playLine}
+                        aria-label={playFromWords(index, at)}
                         onClick={() => {
                           player.seek(at);
                           player.play();
@@ -902,9 +919,9 @@ const Standing = ({
             <Alert variant="warning">
               <AlertTitle>Resend not confirmed</AlertTitle>
               <AlertDescription>
-                The new email may have arrived. Refresh and check with the
-                recipient before resending. Link expires{" "}
-                {utc(interview.expiresAt)} if not accepted.
+                The email may have arrived. Check with the recipient before
+                resending. If unused, the link expires on{" "}
+                {utc(interview.expiresAt)}.
               </AlertDescription>
             </Alert>
           ) : (
@@ -1163,8 +1180,8 @@ const Summary = ({ interview }: { interview: LabDetail }) => (
 );
 
 const results = "Results";
-const review = "Listen and read";
-const reference = "More about this interview";
+const review = "Conversation and notes";
+const reference = "Session and access";
 
 /** The parts the page shows, in order, by the ids of their headings. */
 const destinationsOf = (interview: LabDetail): TableOfContentsItem[] => {
@@ -1231,6 +1248,17 @@ const destinationsOf = (interview: LabDetail): TableOfContentsItem[] => {
 const isListeningSection = ({ id }: TableOfContentsItem) =>
   id === "recording" || id === "transcript";
 
+// The transcript link scrolls to the marker above the sticky player.
+// Move focus to the visible heading in every case, never to the marker.
+const sectionHeading = (id: string) => {
+  const target = id === "transcript" ? "transcript-heading" : id;
+  const heading = document.querySelector<HTMLElement>(`#${CSS.escape(target)}`);
+  if (heading) {
+    heading.tabIndex = -1;
+  }
+  return heading;
+};
+
 /** Keep every destination one tap away inside a single scrollable list. */
 const SectionJumps = ({
   destinations,
@@ -1238,19 +1266,28 @@ const SectionJumps = ({
   destinations: readonly TableOfContentsItem[];
 }) => {
   const [open, setOpen] = useState(false);
+  // A hash scroll alone leaves screen reader focus on the document after
+  // the sheet closes. Focus the heading without adding it to the tab order.
+  const opener = useRef<HTMLButtonElement>(null);
+  const destination = useRef<HTMLElement | null>(null);
+  const targetAfterClose = () => {
+    const heading = destination.current;
+    destination.current = null;
+    return heading ?? opener.current;
+  };
   const groups = [
     {
       label: results,
       items: destinations.filter((section) => section.group === results),
     },
     {
-      label: "Notes",
+      label: review,
       items: destinations.filter(
         (section) => section.group === review && !isListeningSection(section)
       ),
     },
     {
-      label: "Session and access",
+      label: reference,
       items: [
         ...destinations.filter((section) => section.group === reference),
         { id: "timeline", label: "Timeline" },
@@ -1270,7 +1307,19 @@ const SectionJumps = ({
           variant="outline"
           style={styles.jump}
         >
-          <a href={`#${id}`}>{label}</a>
+          <a
+            href={`#${id}`}
+            onClick={() => {
+              // Let the browser follow the hash before focusing the heading.
+              requestAnimationFrame(() => {
+                if (window.location.hash === `#${id}`) {
+                  sectionHeading(id)?.focus({ preventScroll: true });
+                }
+              });
+            }}
+          >
+            {label}
+          </a>
         </Button>
       ))}
       <Sheet open={open} onOpenChange={setOpen}>
@@ -1278,13 +1327,14 @@ const SectionJumps = ({
           <Button
             size="xs"
             variant="outline"
+            ref={opener}
             aria-label="More sections"
             style={styles.jump}
           >
             <Icon icon={ListIcon} /> More
           </Button>
         </SheetTrigger>
-        <SheetContent side="start">
+        <SheetContent side="start" finalFocus={targetAfterClose}>
           <SheetHeader>
             <SheetTitle>Interview sections</SheetTitle>
           </SheetHeader>
@@ -1299,29 +1349,21 @@ const SectionJumps = ({
                     <Text size="sm" weight="medium" color="muted">
                       {label}
                     </Text>
-                    <ItemGroup aria-label={label} separated>
-                      {items.map(({ id, label: title }) => (
-                        <Item
-                          key={id}
-                          asChild
-                          size="xs"
-                          showChevron={false}
-                          style={styles.jump}
-                        >
-                          <a
-                            aria-label={title}
-                            href={`#${id}`}
-                            onClick={() => {
-                              setOpen(false);
-                            }}
-                          >
-                            <ItemContent>
-                              <ItemTitle>{title}</ItemTitle>
-                            </ItemContent>
-                          </a>
-                        </Item>
-                      ))}
-                    </ItemGroup>
+                    {items.map(({ id, label: title }) => (
+                      <TextLink
+                        key={id}
+                        variant="plain"
+                        href={`#${id}`}
+                        onClick={() => {
+                          destination.current = sectionHeading(id);
+                          setOpen(false);
+                        }}
+                      >
+                        <span {...stylex.props(styles.sectionLink)}>
+                          {title}
+                        </span>
+                      </TextLink>
+                    ))}
                   </div>
                 )
               )}

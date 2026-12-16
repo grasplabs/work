@@ -236,9 +236,28 @@ const pick = async (name: string, option: string) => {
   await press(item);
 };
 
+// The items of the open menu, by their words.
+const menuItems = () =>
+  [...document.querySelectorAll('[role="menu"] [role^="menuitem"]')].map(
+    (each) => each.textContent.trim()
+  );
+
+// Presses each item along `path` in the open menu, one that shows more first.
+const choose = async (...path: string[]) => {
+  for (const step of path) {
+    const item = [
+      ...document.querySelectorAll('[role="menu"] [role^="menuitem"]'),
+    ].find((each) => each.textContent.trim().startsWith(step));
+    if (!(item instanceof HTMLElement)) {
+      throw new TypeError(`Missing menu item: ${step}`);
+    }
+    // oxlint-disable-next-line no-await-in-loop -- each step shows the next
+    await press(item);
+  }
+};
+
 // Opens the menu of the control named `name` ("Options for Workflow fact 1",
-// which also says its depth) and presses each item along `path`, a submenu's
-// trigger first.
+// which also says its depth) and presses each item along `path`.
 const menu = async (name: string, ...path: string[]) => {
   const control = [...scope().querySelectorAll("button")].find(
     (each) => nameOf(each) === name || nameOf(each).startsWith(`${name}: `)
@@ -247,16 +266,7 @@ const menu = async (name: string, ...path: string[]) => {
     throw new TypeError(`Missing control: ${name}`);
   }
   await press(control);
-  for (const step of path) {
-    const item = [
-      ...document.querySelectorAll('[role="menu"] [role^="menuitem"]'),
-    ].find((each) => each.textContent.trim().startsWith(step));
-    if (!(item instanceof HTMLElement)) {
-      throw new TypeError(`Missing menu item: ${step}`);
-    }
-    // oxlint-disable-next-line no-await-in-loop -- each step opens the next
-    await press(item);
-  }
+  await choose(...path);
 };
 
 // The fact fields shown in the editor, by name, with their words.
@@ -755,6 +765,31 @@ describe("personas", () => {
       "Responsibilities fact 1",
       "Options for Responsibilities fact 1: Surface · 1×",
     ]);
+    // Move to topic shows the topics in the same menu, one level, on the
+    // fact's own topic; Back returns to the options, and Escape closes it
+    // with the fact where it was and focus on its button.
+    await menu("Options for Responsibilities fact 3", "Move to topic");
+    const topics = {
+      menus: document.querySelectorAll('[role="menu"]').length,
+      items: menuItems(),
+      focused: document.activeElement?.getAttribute("aria-checked"),
+      on: document.activeElement?.textContent.trim(),
+    };
+    await choose("Back");
+    const options = {
+      items: menuItems(),
+      focused: document.activeElement?.textContent.trim(),
+    };
+    await escape();
+    const cancelled = {
+      topics,
+      options,
+      closed: menuItems(),
+      kept: field("Responsibilities fact 3").value,
+      focused:
+        document.activeElement ===
+        button("Options for Responsibilities fact 3: Operational · 2×"),
+    };
     // Moved, a fact keeps its depth and shows in its new topic, with focus in it.
     await menu(
       "Options for Responsibilities fact 3",
@@ -762,6 +797,7 @@ describe("personas", () => {
       "Exceptions"
     );
     expect({
+      cancelled,
       moved: field("Exceptions fact 1").value,
       depth:
         named("button", "Options for Exceptions fact 1: Operational · 2×") !==
@@ -769,6 +805,38 @@ describe("personas", () => {
       opened: button("Exceptions · 3").getAttribute("aria-expanded"),
       focused: document.activeElement === field("Exceptions fact 1"),
     }).toStrictEqual({
+      cancelled: {
+        topics: {
+          menus: 1,
+          items: [
+            "Back",
+            "Responsibilities",
+            "Workflow",
+            "Tools",
+            "Handoffs",
+            "Exceptions",
+            "Workarounds",
+            "Knowledge",
+            "Friction",
+            "Improvements",
+          ],
+          focused: "true",
+          on: "Responsibilities",
+        },
+        options: {
+          items: [
+            "Surface · 1×",
+            "Operational · 2×",
+            "Hidden · 3×",
+            "Move to topic",
+            "Remove fact",
+          ],
+          focused: "Move to topic",
+        },
+        closed: [],
+        kept: "Answers to the CFO",
+        focused: true,
+      },
       moved: "Answers to the CFO",
       depth: true,
       opened: "true",

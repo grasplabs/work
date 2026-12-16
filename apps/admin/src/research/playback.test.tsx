@@ -401,13 +401,18 @@ describe("playing an interview's recording", () => {
     browser();
     const lab = research();
     const root = await show(interview(), lab.ask);
+    const slider = document.querySelector<HTMLInputElement>('[role="slider"]');
+    const label = slider?.getAttribute("aria-labelledby");
+    expect(document.querySelector(`[id="${label}"]`)?.textContent).toBe(
+      "Playback position"
+    );
     // Line 2 was saved 33 s in: it plays from 23 s, 3 s into the third clip.
-    await press("Play from 10 seconds before line 2 was saved");
+    await press("Play from 0:23 for line 2");
     await lab.answer();
     await lab.answer();
     const steps = [{ ...look(lab), at: media.at(-1)?.currentTime }];
     await press("Pause recording");
-    await press("Play from 10 seconds before line 1 was saved");
+    await press("Play from 0:00 for line 1");
     await lab.answer();
     await lab.answer();
     steps.push({ ...look(lab), at: media.at(-1)?.currentTime });
@@ -462,7 +467,7 @@ describe("playing an interview's recording", () => {
       .filter((element) => element.children.length === 0)
       .map((element) => element.textContent)
       .filter((words) => /^(?:Line \d|\d+:\d\d)/u.test(words));
-    await press("Play from 10 seconds before line 2 was saved");
+    await press("Play from 1:00:23 for line 2");
     await lab.answer();
     expect({
       heads,
@@ -504,9 +509,9 @@ describe("playing an interview's recording", () => {
     await lab.answer();
     steps.push(look(lab));
     // Clip 1 is let go on the way to line 2, then read ahead again from 0.
-    await press("Play from 10 seconds before line 2 was saved");
+    await press("Play from 0:23 for line 2");
     await lab.answer();
-    await press("Play from 10 seconds before line 1 was saved");
+    await press("Play from 0:00 for line 1");
     await lab.answer();
     await lab.answer();
     steps.push(look(lab));

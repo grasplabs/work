@@ -288,12 +288,12 @@ describe("comparing interviewer versions", () => {
       }),
     ];
     expect(limitsOf(compare(rows, added), all, true)).toContain(
-      "Versions have different variant mixes — overall figures are not like for like."
+      "Variant mixes differ. Filter by variant for a fairer comparison."
     );
     expect(
       limitsOf(compare(rows, added), { variant: "open" }, true)
     ).not.toContain(
-      "Versions have different variant mixes — overall figures are not like for like."
+      "Variant mixes differ. Filter by variant for a fairer comparison."
     );
   });
 });
@@ -399,7 +399,7 @@ describe("role play in the comparison", () => {
       rows[0],
     ]);
     expect(roleNote(rows, "all", "with Stephen v1")).toBe(
-      "Includes 1 of 4 interviews with Stephen v1 flagged off script (AI estimate)."
+      "AI flagged 1 of 4 interviews with Stephen v1 as off script. Choose “Played as assigned” to narrow the comparison."
     );
     expect(roleNote(rows, "assigned", "with Stephen v1")).toBe(
       "Excludes 3 of 4 interviews with Stephen v1 (1 off script, 1 mixed or unclear, and 1 unreviewed). This filter may bias figures because interviewers can influence role play."
@@ -416,6 +416,12 @@ const show = async (node: ReactNode) => {
     await Promise.resolve();
   });
   return root;
+};
+const unmount = async (root: ReturnType<typeof createRoot>) => {
+  await act(async () => {
+    root.unmount();
+    await Promise.resolve();
+  });
 };
 // Lets the menu and list open and close, as a browser would between presses.
 const settled = async () => {
@@ -706,7 +712,7 @@ describe("the role filter on the page", () => {
         ?.getAttribute("aria-label"),
       headings: headings(),
       warning: document.body.textContent.includes(
-        "Includes 1 of 2 interviews across all versions flagged off script (AI estimate)."
+        "AI flagged 1 of 2 interviews across all versions as off script. Choose “Played as assigned” to narrow the comparison."
       ),
       repeatsFilter: document.body.textContent.includes("Set Role play to"),
     };
@@ -766,6 +772,13 @@ const interview = (change: Partial<LabDetail>): LabDetail => ({
   progress: null,
   ...change,
 });
+
+const panelOf = (button: HTMLButtonElement | undefined) => {
+  const panelId = button?.getAttribute("aria-controls") ?? "";
+  return panelId === ""
+    ? ""
+    : (document.querySelector(`[id="${panelId}"]`)?.textContent ?? "");
+};
 
 describe("one interview's measurements", () => {
   it("shows estimates, the version, and that an interview without opt-in keeps no audio and disallows training", async () => {
@@ -833,45 +846,43 @@ describe("one interview's measurements", () => {
     });
   });
 
-  it("keeps the core recording caveat in view and folds secondary explanations into the recording disclosure", async () => {
+  it("keeps the core recording caveat in view and aligns the folded disclosure with training permission", async () => {
     const start = Date.UTC(2026, 11, 12, 10);
-    const root = await show(
-      <ConversationDetails
-        interview={interview({
-          recordingRequired: true,
-          configuration: {
-            promptVersion: "prompt 3",
-            model: "model",
-            voice: "Ruth",
-            conversationSettings: "",
-            rubricRevision: "rubric 1",
-            activeVersions: ["Stephen v1"],
-            assignmentMode: "manual",
-            recordingEnabled: true,
-            trainingAllowed: true,
-          },
-          recording: {
-            consentedAt: start,
-            clips: [
-              {
-                id: "00000000-0000-4000-8000-000000000001",
-                at: start,
-                durationMs: 12_000,
-                bytes: 1000,
-                channels: 2,
-              },
-            ],
-          },
-        })}
-      />
+    const withClips = (required: boolean, trainingAllowed: boolean) =>
+      interview({
+        recordingRequired: required,
+        configuration: {
+          promptVersion: "prompt 3",
+          model: "model",
+          voice: "Ruth",
+          conversationSettings: "",
+          rubricRevision: "rubric 1",
+          activeVersions: ["Stephen v1"],
+          assignmentMode: "manual",
+          recordingEnabled: true,
+          trainingAllowed,
+        },
+        recording: {
+          consentedAt: start,
+          clips: [
+            {
+              id: "00000000-0000-4000-8000-000000000001",
+              at: start,
+              durationMs: 12_000,
+              bytes: 1000,
+              channels: 2,
+            },
+          ],
+        },
+      });
+    const allowedRoot = await show(
+      <ConversationDetails interview={withClips(true, true)} />
     );
     const trigger = [...document.querySelectorAll("button")].find(
       (button) =>
         button.textContent.trim() === "Recording terms and what’s kept"
     );
-    const panelId = trigger?.getAttribute("aria-controls") ?? "";
-    const panel =
-      panelId === "" ? null : document.querySelector(`[id="${panelId}"]`);
+    const allowedPanel = panelOf(trigger);
     expect({
       summary: document.body.textContent.includes(
         "0:12 (1 clip) · required to take part · audio training allowed"
@@ -880,21 +891,47 @@ describe("one interview's measurements", () => {
         "Audio captures only live conversation with Stephen (up to 1 hour) — check the transcript for missing moments."
       ),
       expanded: trigger?.getAttribute("aria-expanded"),
-      inDisclosure: panel?.textContent.includes(
-        "Clips stream on playback with no download option."
+      permission: allowedPanel.includes("Audio training for StephenAllowed"),
+      privacy: allowedPanel.includes(
+        "Only Grasp staff can play these clips for research and quality review. Clips stream on playback with no download option. The participant also allows Grasp to use this audio to train Stephen."
       ),
+      contradicts: allowedPanel.includes("quality review only"),
     }).toStrictEqual({
       summary: true,
       caveat: true,
       expanded: "false",
-      inDisclosure: true,
+      permission: true,
+      privacy: true,
+      contradicts: false,
     });
     await press(trigger);
     expect(trigger?.getAttribute("aria-expanded")).toBe("true");
-    await act(async () => {
-      root.unmount();
-      await Promise.resolve();
+    await unmount(allowedRoot);
+
+    const disallowedRoot = await show(
+      <ConversationDetails interview={withClips(false, false)} />
+    );
+    const disallowedTrigger = [...document.querySelectorAll("button")].find(
+      (button) =>
+        button.textContent.trim() === "Recording terms and what’s kept"
+    );
+    const disallowedPanel = panelOf(disallowedTrigger);
+    expect({
+      summary: document.body.textContent.includes(
+        "0:12 (1 clip) · optional opt-in · audio training not allowed"
+      ),
+      permission: disallowedPanel.includes(
+        "Audio training for StephenNot allowed"
+      ),
+      privacy: disallowedPanel.includes(
+        "Only Grasp staff can play these clips for research and quality review. Clips stream on playback with no download option. Grasp can’t use this audio to train Stephen."
+      ),
+    }).toStrictEqual({
+      summary: true,
+      permission: true,
+      privacy: true,
     });
+    await unmount(disallowedRoot);
   });
 
   it("says what an older interview never recorded", async () => {
@@ -1018,12 +1055,6 @@ const entries = (label: string) =>
 const overview = () =>
   document.querySelector('[aria-label="Interview overview"]')?.textContent ??
   "";
-const unmount = async (root: ReturnType<typeof createRoot>) => {
-  await act(async () => {
-    root.unmount();
-    await Promise.resolve();
-  });
-};
 
 describe("the overview", () => {
   it("leads with how many invitations started and completed, then every stage adding up to all of them", async () => {

@@ -14,7 +14,7 @@ import type {
 } from "@grasp-os/shared/interview-lab";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
-import { Slider } from "@grasp-os/ui/components/slider";
+import { Slider, SliderLabel } from "@grasp-os/ui/components/slider";
 import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
 import {
@@ -24,6 +24,7 @@ import {
   PauseIcon,
   PlayIcon,
 } from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   media,
@@ -35,7 +36,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { requestLab } from "./manage.ts";
-import { clock, leadMs, locate, wavOf } from "./recording.ts";
+import { clock, locate, wavOf } from "./recording.ts";
 import type { LineMark, Session } from "./recording.ts";
 
 /** One clip's audio, or why there is none. */
@@ -425,8 +426,8 @@ const styles = stylex.create({
 const seconds = (ms: number) => Math.floor(ms / 1000);
 
 /** What a button that plays from transcript line `line` (from 0) does. */
-export const playFromWords = (line: number) =>
-  `Play from ${leadMs / 1000} seconds before line ${line + 1} was saved`;
+export const playFromWords = (line: number, at: number) =>
+  `Play from ${clock(at)} for line ${line + 1}`;
 
 /** How far the skip buttons move, in ms. */
 const skipMs = 10_000;
@@ -555,7 +556,7 @@ export const RecordingPlayer = ({
           </Text>
         )}
         <Slider
-          thumbLabels={["Playback position"]}
+          showValue={false}
           min={0}
           max={Math.max(total, 1)}
           step={1}
@@ -573,7 +574,11 @@ export const RecordingPlayer = ({
             );
           }}
           style={styles.timeline}
-        />
+        >
+          <SliderLabel>
+            <span {...stylex.props(visuallyHidden)}>Playback position</span>
+          </SliderLabel>
+        </Slider>
       </div>
       {state.error === null ? null : (
         <Alert variant="destructive">
