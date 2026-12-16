@@ -32,6 +32,7 @@ import type { Draft } from "./drafts.ts";
 import type { BoxMention } from "./mentions.tsx";
 import { chatMentionsOf } from "./mentions.tsx";
 import {
+  chosenEffort,
   readChoice,
   resolveChoice,
   switchModel,
@@ -446,6 +447,10 @@ export const useAsk = (
   );
   const shown = resolveChoice(models ?? [], efforts, choice);
   const { model, effort } = shown;
+  // What a question names to core: an effort only where the person chose
+  // it; at the model's default, none, which core applies itself and
+  // lowers for a chat's first question that only greets.
+  const asksEffort = chosenEffort(shown, choice);
   const choose = (chosen: ModelChoice): void => {
     setChoice(chosen);
     writeChoice(identity.userId, chosen);
@@ -508,7 +513,7 @@ export const useAsk = (
       question,
       chatId,
       model,
-      effort,
+      effort: asksEffort,
       files: carried.map(({ id }) => id),
       mentions: named,
       subject,
@@ -576,7 +581,7 @@ export const useAsk = (
       const sent = session.chats.send(askedIn, {
         text: question,
         model,
-        ...(effort === undefined ? {} : { effort }),
+        ...(asksEffort === undefined ? {} : { effort: asksEffort }),
         ...(fileIds.length === 0 ? {} : { files: fileIds }),
         ...(subject === undefined ? {} : { subject }),
         ...(named.length === 0 ? {} : { mentions: named }),
@@ -750,7 +755,7 @@ export const useAsk = (
     await run(async (session) => {
       await session.chats.continueTurn(id, {
         model,
-        ...(effort === undefined ? {} : { effort }),
+        ...(asksEffort === undefined ? {} : { effort: asksEffort }),
         ...(planMode ? { planMode: true } : {}),
       });
     });

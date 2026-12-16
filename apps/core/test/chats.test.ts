@@ -5,6 +5,7 @@ import type {
   ChatMessage,
   ChatPartial,
   ChatProvenance,
+  ChatQuestion,
   ChatReplyUsage,
   ChatUpdate,
   ChatWaits,
@@ -1748,6 +1749,41 @@ describe("chats", () => {
       },
       { timeout: 10_000 }
     );
+  });
+
+  it("think least about a chat's first question when it only greets and its person chose no effort, and as the model does by default about anything else", async () => {
+    const ann = await person();
+    const opus = "anthropic/claude-opus-4-8";
+    const gateway = await fakeProviderFor([opus], says("Hello!"));
+    const asks = async (title: string, questions: ChatQuestion[]) => {
+      const chat = await startedChat(ann, title);
+      const follower = await follow(ann.chats, chat.id);
+      for (const question of questions) {
+        // oxlint-disable-next-line no-await-in-loop -- one turn after the other
+        await ann.chats.send(chat.id, question);
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        await settled(follower);
+      }
+    };
+
+    // Greeted first, then greeted again: only the first is a greeting's.
+    await asks("Greeted", [
+      { text: "Hi!", model: opus },
+      { text: "hi", model: opus },
+    ]);
+    // A greeting that asks for something is a question.
+    await asks("Asked", [{ text: "Hi, check my emails", model: opus }]);
+    // The effort its person chose, whatever the question.
+    await asks("Chosen", [{ text: "hello", model: opus, effort: "high" }]);
+
+    expect(
+      gateway.requests.map(
+        ({ body }) =>
+          z
+            .object({ output_config: z.object({ effort: z.string() }) })
+            .parse(body).output_config.effort
+      )
+    ).toStrictEqual(["low", "medium", "medium", "high"]);
   });
 
   // Each API counts the thinking of these models inside the answer's cap:

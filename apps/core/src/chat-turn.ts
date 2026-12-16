@@ -23,7 +23,8 @@ import { auditAgentCall, chatAgentId } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { heldBy, heldIn } from "./agent-skills.ts";
 import type { TurnContext } from "./agent.ts";
-import { accountNameOf, memberRole } from "./auth/identity.ts";
+import { accountNameOf, memberOf, memberRole } from "./auth/identity.ts";
+import type { Member } from "./auth/identity.ts";
 import type { HeldNow } from "./brain-skills.ts";
 import { skillsFor, skillsReachOf } from "./brain-skills.ts";
 import { channelText } from "./channels/stephen-rules.ts";
@@ -352,9 +353,9 @@ export const liveTurnOf = (id: string): LiveTurn => ({
 });
 
 /**
- * Refuses a turn its person may no longer take; else their role, which
- * the turn's context reads. A chat that holds all it may is its own
- * object's to refuse (chat-session.ts `#admitQuestion`).
+ * Refuses a turn its person may no longer take; else their role. A chat
+ * that holds all it may is its own object's to refuse (chat-session.ts
+ * `#admitQuestion`).
  */
 export const mayTakeTurn = async (
   env: Env,
@@ -365,6 +366,24 @@ export const mayTakeTurn = async (
     throw permissionErrors.create("permission.person_inactive");
   }
   return role;
+};
+
+/**
+ * `mayTakeTurn` for a turn that starts: its person as a member, read now
+ * with their teams in one round trip, which its context reads once for
+ * all of its setup (`turnContext`). Read again for each turn, never kept
+ * from one to the next; each of its requests asks again
+ * (agent-conversation.ts `turnGuard`).
+ */
+export const memberTakingTurn = async (
+  env: Env,
+  personId: string
+): Promise<Member> => {
+  const member = await memberOf(env, personId);
+  if (member === undefined) {
+    throw permissionErrors.create("permission.person_inactive");
+  }
+  return member;
 };
 
 /**
@@ -407,15 +426,16 @@ const turnInstructions = async (
   chat: TurnChat,
   scope: Parameters<typeof auditAgentCall>[1],
   authority: Authority,
-  shared: boolean,
-  personal: boolean
+  { shared, personal }: { shared: boolean; personal: boolean },
+  member: Member
 ): Promise<Awaited<ReturnType<typeof instructionFilesFor>>> => {
   try {
     const appId = await lastAppOf(env, chat);
     return await instructionFilesFor(
       env,
       authority,
-      instructionContextOf(shared, appId, personal)
+      instructionContextOf(shared, appId, personal),
+      member
     );
   } catch (error) {
     if (permissionErrors.codeOf(error) !== undefined) {
@@ -532,6 +552,7 @@ const turnSkills = async (
   scope: Parameters<typeof auditAgentCall>[1],
   authority: Authority,
   shared: boolean,
+  member: Member,
   held?: HeldNow
 ): Promise<Awaited<ReturnType<typeof skillsFor>>> => {
   let skills: Awaited<ReturnType<typeof skillsFor>> = [];
@@ -542,7 +563,8 @@ const turnSkills = async (
       env,
       authority,
       reach,
-      held ?? heldIn(env, scope, reach)
+      held ?? heldIn(env, scope, reach),
+      member
     );
   } catch (error) {
     unavailable = true;
@@ -578,10 +600,14 @@ export const turnContext = async (
     personal,
     setsUp,
   }: { shared: boolean; personal: boolean; setsUp: boolean },
-  /** The chat's person's role now (`mayTakeTurn`). */
-  role: Role
+  /**
+   * The chat's person as a member now (`memberTakingTurn`), read once for the
+   * whole setup: what its instruction files and skills read them as.
+   */
+  member: Member
 ): Promise<TurnContext> => {
   const { via } = chat;
+  const { role } = member;
   const lookup =
     personal && !shared && !setsUp ? turnConnections(env, scope) : undefined;
   const held =
@@ -592,8 +618,8 @@ export const turnContext = async (
           return found === null ? heldNothing : heldBy(found);
         };
   const [instructions, skills, channel, person, connected] = await allInOrder([
-    turnInstructions(env, chat, scope, authority, shared, personal),
-    turnSkills(env, scope, authority, shared, held),
+    turnInstructions(env, chat, scope, authority, { shared, personal }, member),
+    turnSkills(env, scope, authority, shared, member, held),
     // A chat that came through a chat platform: how to answer there.
     via === "web" ? undefined : channelText(),
     namedPerson(env, scope.personId, personal),

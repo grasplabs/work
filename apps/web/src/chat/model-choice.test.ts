@@ -1,7 +1,7 @@
 import type { ModelEfforts } from "@grasp-os/shared/models";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveChoice, switchModel } from "./model-choice.ts";
+import { chosenEffort, resolveChoice, switchModel } from "./model-choice.ts";
 
 // The model and effort a question names, from what the person last chose
 // and what core offers now: pure logic, so tested on its own. The control
@@ -68,6 +68,27 @@ describe("the model and effort a question names", () => {
       model: opus,
       effort: undefined,
     });
+  });
+
+  it("sends no effort to core until the person chooses one", () => {
+    const choice = {};
+    expect(
+      chosenEffort(resolveChoice([opus, small], efforts, choice), choice)
+    ).toBeUndefined();
+  });
+
+  it("sends the effort the person chose, even the model's default", () => {
+    const choice = { model: opus, effort: "medium" } as const;
+    expect(chosenEffort(resolveChoice(models, efforts, choice), choice)).toBe(
+      "medium"
+    );
+  });
+
+  it("sends no effort where the one chosen gave way to the model's default", () => {
+    const choice = { model: small, effort: "medium" } as const;
+    expect(
+      chosenEffort(resolveChoice(models, efforts, choice), choice)
+    ).toBeUndefined();
   });
 
   it("keeps the effort shown when the person picks a model that takes it", () => {

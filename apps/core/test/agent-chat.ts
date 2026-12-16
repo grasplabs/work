@@ -58,6 +58,7 @@ import type { Frame } from "./chat-follow.ts";
 import { objectIn } from "./loaded-object.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
 import type { Answer, FakeProvider, ProviderReply } from "./model-provider.ts";
+import { withMembershipReads } from "./object-db.ts";
 
 // A chat's agent, as the tests drive it: the Workspace object's loop, the
 // code it runs in isolates of their own, the model gateway and connect, all
@@ -1211,9 +1212,13 @@ const toldRunning = (turn: unknown): boolean =>
 
 /**
  * Asks in `personId`'s chat `chatId` with `ask`, and restarts the chat's
- * own object the moment its list was told the turn runs, before pi kept
- * anything of it: what a deploy just then leaves, its list told so with
- * no turn under way. Settles `ask`, which the restart may break.
+ * own object once its list was told the turn runs and nothing after: what
+ * a deploy just then leaves, its list told so with no turn under way. The
+ * list is told in the background (chat-session.ts `#tellList`) as the
+ * turn goes on, so the turn ends before pi has its question, at its
+ * setup's own check of its person (`withMembershipReads`), as D1 out of
+ * reach ends it; the list's tell of that end is held, and the restart
+ * drops it. Settles `ask`, which the restart breaks.
  */
 export const restartedAsTurnBegan = async (
   personId: string,
@@ -1226,46 +1231,48 @@ export const restartedAsTurnBegan = async (
   );
   // Read by the test as it waits, never resolved from the object: what
   // the object resolves goes on in the object's I/O, not the test's.
-  let cut = false;
+  const told = { running: false, ended: false };
   const restore = await setObjectEnv(object, {
     WORKSPACES: steeredObjects(env.WORKSPACES, {
       chatChanged:
         (own) =>
         async (...args) => {
-          await own(...args);
-          if (cut || !toldRunning(args[3])) {
-            return;
+          if (!told.running) {
+            const kept = await own(...args);
+            told.running = toldRunning(args[3]);
+            return kept;
           }
-          cut = true;
-          // Held until the restart drops it: pi never starts.
-          await Promise.withResolvers<never>().promise;
+          // Its end, and all after it, held until the restart drops them.
+          told.ended ||= !toldRunning(args[3]);
+          return await Promise.withResolvers<never>().promise;
         },
     }),
   });
-  let settled = false;
-  let refused: unknown;
-  const asking = (async () => {
-    try {
-      await ask();
-    } catch (error) {
-      refused = error;
-    } finally {
-      settled = true;
-    }
-  })();
+  let asking: Promise<unknown> = Promise.resolve();
   try {
-    await vi.waitFor(
-      () => {
-        expect(cut || settled).toBeTruthy();
+    await withMembershipReads(
+      object,
+      async (read) => {
+        await Promise.resolve();
+        // Connection discovery reads the role before the turn guard does.
+        if (read === 2) {
+          throw new Error("D1 is out of reach for a moment");
+        }
       },
-      { timeout: 10_000 }
+      async () => {
+        asking = ask().catch(() => {
+          // Refused, or broken by the restart: either way the turn is over.
+        });
+        await vi.waitFor(
+          () => {
+            expect(told).toStrictEqual({ running: true, ended: true });
+          },
+          { timeout: 10_000 }
+        );
+      }
     );
   } finally {
     await restore();
-  }
-  if (!cut) {
-    await asking;
-    throw new Error(`The turn never began: ${String(refused)}`);
   }
   await runInDurableObject(object, (_instance, state) => {
     state.abort("Restarted by the test");

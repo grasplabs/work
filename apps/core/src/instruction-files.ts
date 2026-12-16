@@ -174,11 +174,15 @@ const filesOf = async (
  * `permission.person_inactive` once the person is no longer a member.
  * Working on an App they don't build, its file is left out; where the
  * answer doesn't reach them alone (`personal` false), the person's own.
+ * `member`, the person as their turn's setup read them a moment ago
+ * (chat-turn.ts `memberTakingTurn`), is taken in place of reading them again;
+ * read now without it.
  */
 export const instructionFilesFor = async (
   env: Env,
   by: Authority,
-  input?: InstructionContext
+  input?: InstructionContext,
+  member?: Member
 ): Promise<InstructionFileVersion[]> => {
   const authority = permissionErrors.parse(
     "permission.context_invalid",
@@ -198,8 +202,13 @@ export const instructionFilesFor = async (
     instructionContextSchema,
     input
   );
-  const member = await memberNamed(env, authority.onBehalfOf);
-  const read = await filesOf(env, member, context);
+  const read = await filesOf(
+    env,
+    member?.userId === authority.onBehalfOf
+      ? member
+      : await memberNamed(env, authority.onBehalfOf),
+    context
+  );
   // An emptied file is a version of its own, which nothing loads.
   return read.filter(({ text }) => text.trim() !== "");
 };

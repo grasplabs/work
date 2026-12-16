@@ -169,6 +169,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { memberFrom, memberOf, memberReads } from "./auth/identity.ts";
+import type { Member } from "./auth/identity.ts";
 import { erasuresBegun } from "./brain-hand-overs.ts";
 import {
   forgetOwnStoreHealth,
@@ -195,6 +196,7 @@ import {
   questionVectorMs,
   questionVectorOf,
 } from "./embedder.ts";
+import { allInOrder } from "./in-order.ts";
 import { parseModelRef } from "./model-catalog.ts";
 import { brainSpendByPurpose, spendMonth } from "./model-spend.ts";
 import { defaultModelOf, modelSettings, models } from "./models.ts";
@@ -3728,12 +3730,15 @@ const listedOf = (
 const skillReaderWithTeamsOf = async (
   env: Pick<Env, "DB">,
   personId: string,
-  reach: Reach
+  reach: Reach,
+  /** `personId` as read a moment ago, for the same turn: not read again. */
+  read?: Member
 ): Promise<{
   reader: PersonReader;
   teamNames: ReadonlyMap<string, string>;
 }> => {
-  const member = await memberOf(env, checked(idSchema, personId));
+  const userId = checked(idSchema, personId);
+  const member = read?.userId === userId ? read : await memberOf(env, userId);
   if (member === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
@@ -3790,7 +3795,7 @@ const readEachCurrent = async (
  * the listing and the read is left out, as if listed a moment later.
  */
 const sharedSkillsAs = async (
-  env: BrainEnv,
+  store: Brain,
   reader: Reader,
   prefix: string
 ): Promise<SkillListed[]> => {
@@ -3798,7 +3803,7 @@ const sharedSkillsAs = async (
   let after: { addedAt: Date; source: SourceId } | undefined;
   do {
     // oxlint-disable-next-line no-await-in-loop -- a page at a time, in order
-    const page = await brain(env).listSources({
+    const page = await store.listSources({
       reader,
       prefixes: [prefix],
       after,
@@ -3824,7 +3829,7 @@ const sharedSkillsAs = async (
     }
   }
   const read = await readEachCurrent(
-    brain(env),
+    store,
     reader,
     kept
       .filter(({ source, version }) => !known.has(cardKeyOf(source, version)))
@@ -3892,29 +3897,48 @@ export const listSkillsAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   shipped: ReadonlySet<string>,
-  { reach }: { reach: Reach }
+  {
+    reach,
+    member,
+  }: {
+    reach: Reach;
+    /**
+     * `personId` as a member, read a moment ago for the same turn's setup
+     * (chat-turn.ts `memberTakingTurn`): taken in place of reading them again.
+     */
+    member?: Member;
+  }
 ): Promise<SkillListed[]> => {
   const { reader, teamNames } = await skillReaderWithTeamsOf(
     env,
     personId,
-    reach
+    reach,
+    member
   );
-  const company = await sharedSkillsAs(env, reader, `${skillsKind}:company:`);
-  const listedTeams =
-    reach === "company"
-      ? []
-      : await sharedSkillsAs(env, reader, teamSkillPrefix);
+  const graspSources = [...shipped].flatMap((name) => {
+    const skill = skillSchema.safeParse({ scope: "grasp", name });
+    return skill.success ? [skillKeyOf(skill.data)] : [];
+  });
+  // Open the shared store before starting any reads. If that throws while
+  // building the array, allInOrder never sees the reads already started.
+  const store = brain(env);
+  // Four reads of their own, none reading another's, so all at once, and
+  // refused as one after the other would be. Their own part may go
+  // missing when their store fails, never the shared part (`ownOr`).
+  const [company, listedTeams, graspRead, own] = await allInOrder([
+    sharedSkillsAs(store, reader, `${skillsKind}:company:`),
+    reach === "company" ? [] : sharedSkillsAs(store, reader, teamSkillPrefix),
+    readEachCurrent(store, reader, graspSources),
+    reach === "person"
+      ? ownOr(async () => await ownSkillsAs(env, reader), [])
+      : [],
+  ]);
   // Each named as the reader's team: only theirs are listed.
   const teams = listedTeams.map((skill) =>
     skill.scope === "team"
       ? { ...skill, teamName: teamNames.get(skill.team) ?? skill.team }
       : skill
   );
-  const graspSources = [...shipped].flatMap((name) => {
-    const skill = skillSchema.safeParse({ scope: "grasp", name });
-    return skill.success ? [skillKeyOf(skill.data)] : [];
-  });
-  const graspRead = await readEachCurrent(brain(env), reader, graspSources);
   const grasp = graspRead.flatMap(({ source, version, text }) => {
     // Read now, so its card is held here before the cache is touched.
     const card =
@@ -3922,12 +3946,6 @@ export const listSkillsAs = async (
     keepCard(source, version, card);
     return listedOf(source, version, card);
   });
-  // Their own part may go missing when their store fails, never the
-  // shared part (`ownOr`).
-  const own =
-    reach === "person"
-      ? await ownOr(async () => await ownSkillsAs(env, reader), [])
-      : [];
   return [...grasp, ...company, ...teams, ...own];
 };
 

@@ -1316,7 +1316,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     }).toStrictEqual({ compacted: true, answered: 6 });
   });
 
-  it("reads the organization's AI providers and settings once for each model request a message makes", async () => {
+  it("reads the organization's AI providers and settings once per model selection or request", async () => {
     const { userId } = await member(idp, says("Hello."), says("Hi again."));
     // Its first message makes the conversation; the second is counted.
     await conversationTurn(userId, "Hello.");
@@ -1381,14 +1381,12 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     // nothing for and make no analysis of.
     const { outcome: answered } = await conversationTurn(userId, "What's new?");
 
-    // Seven routings: the turn's model admitted, and again by pi, its one
-    // request, the recall's analysis, and the request's sorting (its
-    // models, its name and whether it was answered). Each reads the
-    // providers once and the settings in one query; the message itself
-    // reads neither before its turn.
+    // One admission for this turn (reused by pi), one model selection for
+    // sorting and four requests: recall analysis, the answer, naming the
+    // question and judging the answer. Each reads both afresh.
     expect({ answered, count }).toStrictEqual({
       answered: "answered",
-      count: { settings: 7, providers: 7 },
+      count: { settings: 6, providers: 6 },
     });
   });
 });

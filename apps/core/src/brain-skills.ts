@@ -13,6 +13,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { keepAuditEvent } from "./audit-outbox.ts";
+import type { Member } from "./auth/identity.ts";
 import {
   addShippedSkill,
   listSkillsAs,
@@ -340,16 +341,21 @@ export const connectorSkillsFor = async (
  * Grasp's (two teams' of one name are both kept, in team order). A skill
  * left out is dropped first, so it takes no other's place: it is as if it
  * weren't there. Refused with `permission.person_inactive` once the person
- * it acts for is no longer a member.
+ * it acts for is no longer a member. `member`, that person as a turn's
+ * setup read them a moment ago, is taken in place of reading them again.
  */
 const usableSkills = async (
   env: Env,
   by: Authority,
   reach: SkillsReach,
   held: HeldNow,
-  audience: SkillsAudience
+  audience: SkillsAudience,
+  member?: Member
 ): Promise<SkillListed[]> => {
-  const all = await listSkillsAs(env, personOf(by), shippedNames, { reach });
+  const all = await listSkillsAs(env, personOf(by), shippedNames, {
+    reach,
+    ...(member === undefined ? {} : { member }),
+  });
   const listed = all.filter(({ home }) =>
     audience === "home" ? !home.exclude : !home.only
   );
@@ -362,15 +368,17 @@ const usableSkills = async (
 
 /**
  * The skills a chat, an App or a workflow acting as `by` may use, by name
- * (`usableSkills`): never one for Home alone.
+ * (`usableSkills`): never one for Home alone. `member`: the person it
+ * acts for as a chat's turn read them for its setup (chat-turn.ts).
  */
 export const skillsFor = async (
   env: Env,
   by: Authority,
   reach: SkillsReach,
-  held: HeldNow
+  held: HeldNow,
+  member?: Member
 ): Promise<SkillCard[]> => {
-  const usable = await usableSkills(env, by, reach, held, "everywhere");
+  const usable = await usableSkills(env, by, reach, held, "everywhere", member);
   return usable.map((skill) => cardOf(skill));
 };
 

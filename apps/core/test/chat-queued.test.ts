@@ -21,11 +21,11 @@ import {
   says,
   transcript,
 } from "./agent-chat.ts";
-import { withMembershipReads } from "./agent-code-runs.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
+import { withMembershipReads } from "./object-db.ts";
 import { signedInApi, signedInWithRole } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
@@ -330,13 +330,11 @@ describe("a question sent while the agent answers", slow, () => {
     const tab = await follow(ann, chat.id);
     await ann.api.chats.send(chat.id, { text: "Hi?", model });
     await settled(tab);
-    // The next question is held on its way to pi, at its setup's check of
-    // its person (the second read of them: the press's own check is the
-    // first), until the second question is being taken into it (that
-    // one's check of the person, the third); and its answer until the
-    // second is taken, so it can't end first. The hold is let go of from
-    // the chat's object, where it waits: a promise the test settled would
-    // carry the test's context into the object's.
+    // Connection discovery reads the role first. Hold the turn guard's
+    // read until the next question checks its person to join the turn.
+    // Hold the answer until the second question is taken, so it can't
+    // end first. Release the hold from the chat's object, where it waits.
+    // A promise the test settled would carry the test's context into it.
     const taking = Promise.withResolvers<boolean>();
     const now = { preparing: false, askedMeanwhile: -1 };
     await withMembershipReads(

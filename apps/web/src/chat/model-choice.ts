@@ -52,6 +52,22 @@ export const resolveChoice = (
 };
 
 /**
+ * The effort a question names to core: the one shown only where the person
+ * chose it (`choice`) for the model it goes to; none where it is that
+ * model's own default, which core applies itself (and lowers for a chat's
+ * first question that only greets).
+ */
+export const chosenEffort = (
+  shown: ResolvedChoice,
+  choice: ModelChoice
+): ModelEffort | undefined =>
+  choice.model === shown.model &&
+  choice.effort !== undefined &&
+  choice.effort === shown.effort
+    ? shown.effort
+    : undefined;
+
+/**
  * The choice once the person picks `model`: the effort they see now goes
  * with it where that model takes it, and none otherwise, so a model never
  * brings back an effort chosen for another, out of sight since.
