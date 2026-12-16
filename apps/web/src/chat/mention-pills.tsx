@@ -1,3 +1,4 @@
+import { faceFrom, firstAgentId, paletteOfFace } from "@grasp-os/shared/agents";
 import type { ChatMentionKind, ShownMention } from "@grasp-os/shared/chat";
 import { catalogLogoUrl } from "@grasp-os/shared/connect";
 import {
@@ -6,11 +7,11 @@ import {
   filledMark,
   Icon,
   LinkIcon,
-  UserSparklesIcon,
   WorkflowIcon,
   ZapIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   font,
@@ -23,6 +24,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { miniOrbIcon, orbIcon } from "../agents/orb/orb-icon.ts";
+import { paletteFrom, stephensPalette } from "../agents/orb/palette.ts";
 import { brands, isBrand } from "../connections/brands.ts";
 import { parseIntegrationKey } from "../connections/integrations.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
@@ -33,26 +36,66 @@ export const marks: Record<ChatMentionKind, IconData> = {
   connector: LinkIcon,
   app: AppWindowIcon,
   workflow: WorkflowIcon,
-  agent: UserSparklesIcon,
+  agent: orbIcon,
   person: CircleUserIcon,
 };
 
 const styles = stylex.create({
-  pill: {
+  inline: {
     display: "inline-flex",
     alignItems: "center",
-    verticalAlign: "middle",
     maxWidth: "100%",
-    height: size.chip,
+    boxSizing: "border-box",
+  },
+  skill: {
+    verticalAlign: "baseline",
+    gap: `calc(${space["1"]} - ${size.hairline})`,
+    color: colors.pine,
+    fontWeight: font.weightSemibold,
+  },
+  slash: {
+    flexShrink: 0,
+    color: `color-mix(in oklch, ${colors.pine} 52%, transparent)`,
+    fontWeight: font.weightMedium,
+  },
+  skillLogo: { flexShrink: 0, [iconVars.size]: font.textXs, opacity: 0.82 },
+  chip: {
+    verticalAlign: "middle",
+    height: `calc(${size.chip} - ${size.hairline})`,
     gap: space["1"],
-    paddingInline: space["2"],
-    borderRadius: radius.full,
+    paddingInlineStart: space["2"],
+    paddingInlineEnd: space["2"],
     boxShadow: `inset 0 0 0 ${size.hairline} ${colors.border}`,
     backgroundColor: colors.card,
     color: colors.foreground,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
     fontWeight: font.weightMedium,
+  },
+  squircle: { borderRadius: radius.md, cornerShape: radius.shape },
+  person: { borderRadius: radius.full, paddingInlineStart: space["1"] },
+  app: {
+    backgroundColor: colors.infoSubtle,
+    boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.info} 24%, transparent)`,
+  },
+  workflow: {
+    backgroundColor: colors.warningSubtle,
+    boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.warning} 28%, transparent)`,
+  },
+  agent: {
+    backgroundColor: colors.successSubtle,
+    boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.mint} 36%, transparent)`,
+  },
+  appIcon: { color: colors.info },
+  workflowIcon: { color: colors.warning },
+  avatar: {
+    borderRadius: radius.circle,
+    backgroundColor: colors.lavender,
+    color: `light-dark(${colors.primaryForegroundOnColor}, ${colors.brandInk})`,
+    fontSize: `calc(${font.textXs} - ${space["1"]} / 2)`,
+    fontWeight: font.weightSemibold,
+    lineHeight: 1,
+    "::before": { content: "attr(data-initial)" },
   },
   mark: {
     display: "inline-grid",
@@ -70,7 +113,12 @@ const styles = stylex.create({
   },
   logo: { width: size.iconSm, height: size.iconSm, objectFit: "contain" },
   words: { display: "grid", minWidth: 0 },
-  line: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  line: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
   quiet: {
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
@@ -80,6 +128,10 @@ const styles = stylex.create({
 
 /** The same initial in Damsko's token icon slot and the thread. */
 const segmenter = new Intl.Segmenter();
+const firstLetter = (name: string) =>
+  segmenter.segment(name.trim()).containing(0)?.segment.toLocaleUpperCase() ??
+  "";
+
 const initial = (name: string): IconData =>
   filledMark([
     [
@@ -101,11 +153,7 @@ const initial = (name: string): IconData =>
         fontSize: "15",
         fontWeight: "600",
         fill: "currentColor",
-        children:
-          segmenter
-            .segment(name.trim())
-            .containing(0)
-            ?.segment.toLocaleUpperCase() ?? "",
+        children: firstLetter(name),
       },
     ],
   ]);
@@ -122,7 +170,18 @@ const providerOf = ({ kind, id, provider, hasLogo }: ShownMention) => {
   };
 };
 
+const agentIcon = ({ face, id }: ShownMention) => {
+  const known = faceFrom(face);
+  if (known !== undefined) {
+    return miniOrbIcon(paletteOfFace(known));
+  }
+  return miniOrbIcon(id === firstAgentId ? stephensPalette : paletteFrom(id));
+};
+
 const iconOf = (mention: ShownMention, id: string | undefined) => {
+  if (mention.kind === "agent") {
+    return agentIcon(mention);
+  }
   if (id !== undefined && isBrand(id)) {
     return brands[id].logo;
   }
@@ -136,39 +195,87 @@ export const tokenMark = (mention: ShownMention) => {
   return logo === null ? { icon: iconOf(mention, id) } : { logo };
 };
 
-const Mark = ({
-  mention,
-  menu = false,
-}: {
-  mention: ShownMention;
-  menu?: boolean;
-}) => {
+const MenuMark = ({ mention }: { mention: ShownMention }) => {
   const { id, logo } = providerOf(mention);
-  const [missing, setMissing] = useState<string>();
   if (
-    menu &&
     id !== undefined &&
-    (mention.kind !== "skill" || logo !== null || isBrand(id))
+    (mention.kind === "connector" || (mention.kind === "skill" && isBrand(id)))
   ) {
     return <ProviderMark id={id} logo={logo} name={mention.label} size="xs" />;
   }
   return (
     <span
       aria-hidden="true"
-      {...stylex.props(styles.mark, menu && styles.menuMark)}
-    >
-      {logo === null || logo === missing ? (
-        <Icon icon={iconOf(mention, id)} />
-      ) : (
-        <img
-          alt=""
-          onError={() => {
-            setMissing(logo);
-          }}
-          src={logo}
-          {...stylex.props(styles.logo)}
-        />
+      {...stylex.props(
+        styles.mark,
+        mention.kind !== "agent" && styles.menuMark
       )}
+    >
+      <Icon icon={iconOf(mention, id)} />
+    </span>
+  );
+};
+
+const ConnectorMark = ({ mention }: { mention: ShownMention }) => {
+  const { id, logo } = providerOf(mention);
+  const [missing, setMissing] = useState<string>();
+  return logo === null || logo === missing ? (
+    <Icon icon={iconOf(mention, id)} />
+  ) : (
+    <img
+      alt=""
+      onError={() => {
+        setMissing(logo);
+      }}
+      src={logo}
+      {...stylex.props(styles.logo)}
+    />
+  );
+};
+
+const InlineMention = ({ mention }: { mention: ShownMention }) => {
+  const { kind, label, provider } = mention;
+  if (kind === "skill") {
+    return (
+      <span title={`/${label}`} {...stylex.props(styles.inline, styles.skill)}>
+        <span {...stylex.props(styles.slash)}>/</span>
+        {provider !== undefined && isBrand(provider) && (
+          <span aria-hidden="true" {...stylex.props(styles.skillLogo)}>
+            <Icon icon={brands[provider].logo} />
+          </span>
+        )}
+        <span {...stylex.props(styles.line)}>{label}</span>
+      </span>
+    );
+  }
+  return (
+    <span
+      title={`@${label}`}
+      {...stylex.props(
+        styles.inline,
+        styles.chip,
+        kind === "person" ? styles.person : styles.squircle,
+        kind === "app" && styles.app,
+        kind === "workflow" && styles.workflow,
+        kind === "agent" && styles.agent
+      )}
+    >
+      <span {...stylex.props(visuallyHidden)}>@</span>
+      <span
+        aria-hidden="true"
+        data-initial={kind === "person" ? firstLetter(label) : undefined}
+        {...stylex.props(
+          styles.mark,
+          kind === "person" && styles.avatar,
+          kind === "app" && styles.appIcon,
+          kind === "workflow" && styles.workflowIcon
+        )}
+      >
+        {kind === "agent" && <Icon icon={agentIcon(mention)} />}
+        {kind === "connector" && <ConnectorMark mention={mention} />}
+        {(kind === "app" || kind === "workflow") && <Icon icon={marks[kind]} />}
+      </span>
+      <span {...stylex.props(styles.line)}>{label}</span>
     </span>
   );
 };
@@ -181,7 +288,7 @@ export const MentionRow = ({
   description: string | undefined;
 }) => (
   <>
-    <Mark mention={mention} menu />
+    <MenuMark mention={mention} />
     <span {...stylex.props(styles.words)}>
       <span {...stylex.props(styles.line)}>{mention.label}</span>
       {description === undefined ? null : (
@@ -249,16 +356,7 @@ const renderPart = (part: string | ShownMention, index: number) =>
   typeof part === "string" ? (
     part
   ) : (
-    <span
-      key={`${part.kind}:${part.id}:${index}`}
-      {...stylex.props(styles.pill)}
-    >
-      {part.kind === "skill" ? (
-        <span {...stylex.props(styles.quiet)}>/</span>
-      ) : null}
-      <Mark mention={part} />
-      <span {...stylex.props(styles.line)}>{part.label}</span>
-    </span>
+    <InlineMention key={`${part.kind}:${part.id}:${index}`} mention={part} />
   );
 
 export const MentionText = ({

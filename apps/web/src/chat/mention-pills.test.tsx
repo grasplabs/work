@@ -1,15 +1,33 @@
 // @vitest-environment happy-dom
 
+import { AppWindowIcon, Icon, WorkflowIcon } from "@grasp-os/ui/lib/icons";
 import { act } from "react";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
+import { orbColours } from "../agents/orb/palette.ts";
+import { brands } from "../connections/brands.ts";
 import { MentionRow, MentionText, partsOf } from "./mention-pills.tsx";
 import { mentionsOf, textOf, valueFor } from "./mentions.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const ann = { kind: "person", id: "one", label: "Ann" } as const;
+
+const render = (content: ReactNode) => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  onTestFinished(() => {
+    act(() => {
+      root.unmount();
+    });
+  });
+  act(() => {
+    root.render(content);
+  });
+  return host;
+};
 
 describe("mention pills", () => {
   it("matches whole names, leaving longer words and email addresses intact", () => {
@@ -61,22 +79,13 @@ describe("mention pills", () => {
   });
 
   it("keeps picks beside pasted URLs and leaves names inside a URL alone", () => {
-    const host = document.createElement("div");
-    const root = createRoot(host);
-    onTestFinished(() => {
-      act(() => {
-        root.unmount();
-      });
-    });
     const url = "https://ai-sdk.dev/docs/ai-sdk-core/decisions";
-    act(() => {
-      root.render(
-        <MentionText
-          text={`@Ann Check ${url}. /Review ${url}/@Ann`}
-          mentions={[ann, { kind: "skill", id: "review", label: "Review" }]}
-        />
-      );
-    });
+    const host = render(
+      <MentionText
+        text={`@Ann Check ${url}. /Review ${url}/@Ann`}
+        mentions={[ann, { kind: "skill", id: "review", label: "Review" }]}
+      />
+    );
     expect(
       [...host.querySelectorAll("a")].map((link) => link.textContent)
     ).toStrictEqual([url, `${url}/@Ann`]);
@@ -84,46 +93,115 @@ describe("mention pills", () => {
       [...host.querySelectorAll(":scope > span")].map(
         (pill) => pill.textContent
       )
-    ).toStrictEqual(["AAnn", "/Review"]);
+    ).toStrictEqual(["@Ann", "/Review"]);
+  });
+
+  it("keeps the slash in the sentence and shows a provider mark only for a known brand", () => {
+    const text = "/Capture notes, then /Post update and /Archive";
+    const host = render(
+      <MentionText
+        text={text}
+        mentions={[
+          {
+            kind: "skill",
+            id: "capture",
+            label: "Capture notes",
+            provider: "notion",
+          },
+          {
+            kind: "skill",
+            id: "post",
+            label: "Post update",
+            provider: "unbranded",
+          },
+          { kind: "skill", id: "archive", label: "Archive" },
+        ]}
+      />
+    );
+    expect(host.textContent).toBe(text);
+    expect(host.querySelectorAll("svg")).toHaveLength(1);
+    expect(host.querySelector('[title="/Capture notes"] svg')?.innerHTML).toBe(
+      render(<Icon icon={brands.notion.logo} />).firstElementChild?.innerHTML
+    );
+  });
+
+  it("distinguishes connectors, apps and workflows without reading their icons aloud", () => {
+    const text = "Send @Sales CRM to @Weekly Close via @Gmail.";
+    const host = render(
+      <MentionText
+        text={text}
+        mentions={[
+          { kind: "connector", id: "connector:gmail", label: "Gmail" },
+          { kind: "app", id: "sales", label: "Sales CRM" },
+          { kind: "workflow", id: "close", label: "Weekly Close" },
+        ]}
+      />
+    );
+    expect(host.textContent).toBe(text);
+    for (const [label, icon] of [
+      ["Sales CRM", AppWindowIcon],
+      ["Weekly Close", WorkflowIcon],
+      ["Gmail", brands.gmail.logo],
+    ] as const) {
+      expect(
+        host.querySelector(`[title="@${label}"] [aria-hidden="true"] svg`)
+          ?.innerHTML
+      ).toBe(render(<Icon icon={icon} />).firstElementChild?.innerHTML);
+    }
+  });
+
+  it("draws the recorded face of each agent even when names match", () => {
+    const host = render(
+      <MentionText
+        text="@Notes and @Notes"
+        mentions={[
+          { kind: "agent", id: "one", label: "Notes", face: "orb-ember" },
+          { kind: "agent", id: "two", label: "Notes", face: "orb-evergreen" },
+        ]}
+      />
+    );
+    expect(
+      [...host.querySelectorAll("svg")].map((svg) => ({
+        colour: svg.querySelector("circle")?.getAttribute("fill"),
+        eyes: svg.querySelectorAll("rect").length,
+      }))
+    ).toStrictEqual([
+      { colour: orbColours.ember, eyes: 2 },
+      { colour: orbColours.evergreen, eyes: 2 },
+    ]);
   });
 
   it("uses the skill icon without a brand and replaces a failed catalog image with an initial", () => {
-    const host = document.createElement("div");
-    const root = createRoot(host);
-    onTestFinished(() => {
-      act(() => {
-        root.unmount();
-      });
-    });
-    act(() => {
-      root.render(
-        <>
-          <MentionRow
-            mention={{
-              kind: "skill",
-              id: "post",
-              provider: "unbranded",
-              label: "Post update",
-            }}
-            description={undefined}
-          />
-          <MentionText
-            text="@Example"
-            mentions={[
-              {
-                kind: "connector",
-                id: "connector:example",
-                label: "Example",
-                hasLogo: true,
-              },
-            ]}
-          />
-        </>
-      );
-    });
-    expect(host.textContent).toBe("Post updateExample");
+    const host = render(
+      <>
+        <MentionRow
+          mention={{
+            kind: "skill",
+            id: "post",
+            provider: "unbranded",
+            label: "Post update",
+          }}
+          description={undefined}
+        />
+        <MentionText
+          text="@Example"
+          mentions={[
+            {
+              kind: "connector",
+              id: "connector:example",
+              label: "Example",
+              hasLogo: true,
+            },
+          ]}
+        />
+      </>
+    );
+    expect(host.textContent).toBe("Post update@Example");
     const logo = host.querySelector("img");
-    expect(logo).toBeInstanceOf(HTMLImageElement);
+    expect(logo?.getAttribute("src")).toBe(
+      "/api/catalog/logos/connector/example"
+    );
+    expect(logo?.alt).toBe("");
     act(() => {
       logo?.dispatchEvent(new Event("error"));
     });
