@@ -4944,7 +4944,7 @@ msgstr "Erstelle eine App für die Einarbeitung neuer Mitarbeiter mit Startdatum
 
 #: src/connections/descriptions.ts
 msgid "Build deal rooms, track proposals, and chase signatures"
-msgstr "Deal-Räume aufbauen, Angebote verfolgen und Unterschriften nachfassen"
+msgstr "Deal-Räume aufbauen, Angebote verfolgen und bei Unterschriften nachfassen"
 
 #: src/chat/build-progress.tsx
 #: src/chat/plan-card.tsx
@@ -17660,6 +17660,10 @@ msgstr "Gelesen von <0/>"
 msgid "Read calls and texts, and reply to contacts"
 msgstr "Anrufe und SMS lesen und Kontakten antworten"
 
+#: src/connections/descriptions.ts
+msgid "Read documents and spaces, and see who viewed them"
+msgstr "Dokumente und Spaces lesen und sehen, wer sie angesehen hat"
+
 #: src/activity/audit-words.ts
 msgid "Read entities from the Brain"
 msgstr "Entitäten aus dem Gehirn gelesen"
@@ -20180,10 +20184,6 @@ msgstr "{name} mit {team} teilen?"
 #: src/home/home-item-text.ts
 msgid "Share {name} with the company?"
 msgstr "{name} mit dem Unternehmen teilen?"
-
-#: src/connections/descriptions.ts
-msgid "Share documents and see who viewed them"
-msgstr "Dokumente teilen und sehen, wer sie angesehen hat"
 
 #: src/frame/setting-up.tsx
 msgid "Share once it's ready"

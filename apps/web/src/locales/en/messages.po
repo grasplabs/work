@@ -17660,6 +17660,10 @@ msgstr "Read by <0/>"
 msgid "Read calls and texts, and reply to contacts"
 msgstr "Read calls and texts, and reply to contacts"
 
+#: src/connections/descriptions.ts
+msgid "Read documents and spaces, and see who viewed them"
+msgstr "Read documents and spaces, and see who viewed them"
+
 #: src/activity/audit-words.ts
 msgid "Read entities from the Brain"
 msgstr "Read entities from the Brain"
@@ -20180,10 +20184,6 @@ msgstr "Share {name} with {team}?"
 #: src/home/home-item-text.ts
 msgid "Share {name} with the company?"
 msgstr "Share {name} with the company?"
-
-#: src/connections/descriptions.ts
-msgid "Share documents and see who viewed them"
-msgstr "Share documents and see who viewed them"
 
 #: src/frame/setting-up.tsx
 msgid "Share once it's ready"

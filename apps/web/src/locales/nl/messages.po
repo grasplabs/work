@@ -13318,7 +13318,7 @@ msgstr "Zoek achterstallige facturen en zeg welke."
 
 #: src/connections/descriptions.ts
 msgid "Look up calls, voicemail, and faxes, and send texts"
-msgstr "Gesprekken, voicemails en faxen opzoeken en sms'en versturen"
+msgstr "Gesprekken, voicemails en faxen opzoeken en sms-berichten versturen"
 
 #: src/connections/descriptions.ts
 msgid "Look up companies and contacts, billed per record"
@@ -13521,7 +13521,7 @@ msgstr "{label} beheren"
 
 #: src/connections/descriptions.ts
 msgid "Manage bookings, event types, and schedules"
-msgstr "Boekingen, afspraaktypen en roosters beheren"
+msgstr "Boekingen, afspraaktypen en schema's beheren"
 
 #: src/connections/descriptions.ts
 msgid "Manage calendar events, to-dos, and meeting notes"
@@ -17658,7 +17658,11 @@ msgstr "Gelezen door <0/>"
 
 #: src/connections/descriptions.ts
 msgid "Read calls and texts, and reply to contacts"
-msgstr "Gesprekken en sms'en lezen en contacten antwoorden"
+msgstr "Gesprekken en sms-berichten lezen en contacten antwoorden"
+
+#: src/connections/descriptions.ts
+msgid "Read documents and spaces, and see who viewed them"
+msgstr "Documenten en spaces lezen en zien wie ze heeft bekeken"
 
 #: src/activity/audit-words.ts
 msgid "Read entities from the Brain"
@@ -19935,7 +19939,7 @@ msgstr "Sms-, RCS- en Viber-berichten versturen en de aflevering controleren"
 
 #: src/connections/descriptions.ts
 msgid "Send texts, place calls, and manage phone numbers"
-msgstr "Sms'en versturen, bellen en telefoonnummers beheren"
+msgstr "Sms-berichten versturen, bellen en telefoonnummers beheren"
 
 #: src/brain/interview-teams.tsx
 msgid "Send their links now"
@@ -20180,10 +20184,6 @@ msgstr "{name} met {team} delen?"
 #: src/home/home-item-text.ts
 msgid "Share {name} with the company?"
 msgstr "{name} met het bedrijf delen?"
-
-#: src/connections/descriptions.ts
-msgid "Share documents and see who viewed them"
-msgstr "Documenten delen en zien wie ze heeft bekeken"
 
 #: src/frame/setting-up.tsx
 msgid "Share once it's ready"

@@ -133,8 +133,8 @@ export const ownDescriptions: Readonly<
       "Create documents, send them for signature, and track them"
     ),
     docsend: tagline(
-      msg`Share documents and see who viewed them`,
-      "Share documents and see who viewed them"
+      msg`Read documents and spaces, and see who viewed them`,
+      "Read documents and spaces, and see who viewed them"
     ),
     slite: tagline(
       msg`Search, write, and organize the team's knowledge base`,

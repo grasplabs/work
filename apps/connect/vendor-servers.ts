@@ -56,11 +56,17 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.betterproposals.io/mcp", registration: "dcr" },
   },
   {
-    // Messages and calls it sends are billed to the company's Bird account.
+    // Bird bills what it sends, and each phone number or email address it
+    // looks up (lookup_phone_number, lookup_email), which only reads. Its
+    // docs don't say which tools are free, so none is named as such.
     name: "bird",
     title: "Bird",
     catalog: { group: "Chat", categories: ["Customer messaging"] },
-    mcp: { url: "https://mcp.bird.com/", registration: "dcr" },
+    mcp: {
+      url: "https://mcp.bird.com/",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     // Every lookup spends records of the company's Blitz plan.
@@ -219,15 +225,31 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.pandadoc.com/v1/mcp", registration: "dcr" },
   },
   {
-    // Messages, calls and numbers it buys are billed to the company's Plivo
-    // account.
+    // Plivo bills messages, calls and numbers, and its plivo_api_* tools
+    // reach its whole API. Free are the shortcuts that only read, none of
+    // which its docs mark as costing money, and its docs search.
     name: "plivo",
     title: "Plivo",
     catalog: {
       group: "Chat",
       categories: ["Customer messaging", "Business phone"],
     },
-    mcp: { url: "https://mcp.plivo.com/mcp", registration: "dcr" },
+    mcp: {
+      url: "https://mcp.plivo.com/mcp",
+      registration: "dcr",
+      paid: {
+        except: [
+          "get_account",
+          "get_call",
+          "get_message",
+          "list_calls",
+          "list_messages",
+          "list_numbers",
+          "search_docs",
+          "search_numbers",
+        ],
+      },
+    },
   },
   {
     name: "process-street",
@@ -261,7 +283,8 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp2.readwise.io/mcp", registration: "dcr" },
   },
   {
-    // RingCentral calls this server a preview.
+    // RingCentral calls this server a preview. The versioned address is the
+    // one its setup guide gives, and its changelog says the server moved to.
     name: "ringcentral-chat",
     title: "RingCentral Chat",
     catalog: { group: "Chat", categories: ["Team chat"] },

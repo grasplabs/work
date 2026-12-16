@@ -4944,7 +4944,7 @@ msgstr "Crea una App para incorporar a nuevos empleados con la fecha de inicio d
 
 #: src/connections/descriptions.ts
 msgid "Build deal rooms, track proposals, and chase signatures"
-msgstr "Crea salas de ventas, sigue propuestas y reclama firmas"
+msgstr "Crea salas de ventas, sigue propuestas y haz seguimiento de las firmas"
 
 #: src/chat/build-progress.tsx
 #: src/chat/plan-card.tsx
@@ -9727,7 +9727,7 @@ msgstr "Buscar un registro por su ID"
 
 #: src/connections/descriptions.ts
 msgid "Find free time and schedule across time zones"
-msgstr "Encuentra huecos y programa entre zonas horarias"
+msgstr "Encuentra huecos y agenda entre zonas horarias"
 
 #: src/agents/agent-templates.ts
 msgid "Find invoices that are overdue, and draft a friendly reminder for each one for me to check."
@@ -17660,6 +17660,10 @@ msgstr "Leído por <0/>"
 msgid "Read calls and texts, and reply to contacts"
 msgstr "Lee llamadas y mensajes, y responde a tus contactos"
 
+#: src/connections/descriptions.ts
+msgid "Read documents and spaces, and see who viewed them"
+msgstr "Lee documentos y espacios, y mira quién los ha visto"
+
 #: src/activity/audit-words.ts
 msgid "Read entities from the Brain"
 msgstr "Leyó entidades del Cerebro"
@@ -19085,7 +19089,7 @@ msgstr "se hacen solas"
 
 #: src/connections/descriptions.ts
 msgid "Run workflows, assign tasks, and see where each one stands"
-msgstr "Ejecuta flujos, asigna tareas y mira cómo va cada una"
+msgstr "Ejecuta flujos, asigna tareas y mira cómo va cada flujo"
 
 #: src/workflows/today-lanes.tsx
 msgctxt "a run going on now"
@@ -19679,7 +19683,7 @@ msgstr "Búsqueda, para encontrar registros por sus palabras"
 
 #: src/connections/descriptions.ts
 msgid "Search, write, and organize the team's knowledge base"
-msgstr "Busca, escribe y organiza en la base de conocimiento del equipo"
+msgstr "Busca, escribe y organiza la base de conocimiento del equipo"
 
 #: src/chat/thread.tsx
 msgid "Searched connected apps"
@@ -20180,10 +20184,6 @@ msgstr "¿Compartir {name} con {team}?"
 #: src/home/home-item-text.ts
 msgid "Share {name} with the company?"
 msgstr "¿Compartir {name} con la empresa?"
-
-#: src/connections/descriptions.ts
-msgid "Share documents and see who viewed them"
-msgstr "Comparte documentos y mira quién los ha visto"
 
 #: src/frame/setting-up.tsx
 msgid "Share once it's ready"

@@ -10201,7 +10201,7 @@ msgstr "Donner une valeur"
 
 #: src/connections/descriptions.ts
 msgid "Give agents inboxes of their own to send and receive email"
-msgstr "Donner aux agents leurs propres boîtes pour envoyer et recevoir des e-mails"
+msgstr "Donner aux agents leurs propres boîtes mail pour envoyer et recevoir des e-mails"
 
 #: src/agents/agent-apps-card.tsx
 msgid "Give back"
@@ -13326,7 +13326,7 @@ msgstr "Rechercher des entreprises et des contacts, facturés par fiche"
 
 #: src/connections/descriptions.ts
 msgid "Look up training, processes, and who completed them"
-msgstr "Consulter formations, processus et qui les a terminés"
+msgstr "Consulter formations et processus, et voir qui les a terminés"
 
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"
@@ -17660,6 +17660,10 @@ msgstr "Lu par <0/>"
 msgid "Read calls and texts, and reply to contacts"
 msgstr "Lire appels et SMS, et répondre aux contacts"
 
+#: src/connections/descriptions.ts
+msgid "Read documents and spaces, and see who viewed them"
+msgstr "Lire documents et espaces, et voir qui les a consultés"
+
 #: src/activity/audit-words.ts
 msgid "Read entities from the Brain"
 msgstr "A lu des entités du Cerveau"
@@ -19679,7 +19683,7 @@ msgstr "Une recherche, pour trouver des enregistrements par leurs mots"
 
 #: src/connections/descriptions.ts
 msgid "Search, write, and organize the team's knowledge base"
-msgstr "Rechercher, rédiger et organiser dans la base de connaissances de l’équipe"
+msgstr "Rechercher, rédiger et organiser la base de connaissances de l’équipe"
 
 #: src/chat/thread.tsx
 msgid "Searched connected apps"
@@ -20180,10 +20184,6 @@ msgstr "Partager {name} avec {team} ?"
 #: src/home/home-item-text.ts
 msgid "Share {name} with the company?"
 msgstr "Partager {name} avec l'entreprise ?"
-
-#: src/connections/descriptions.ts
-msgid "Share documents and see who viewed them"
-msgstr "Partager des documents et voir qui les a consultés"
 
 #: src/frame/setting-up.tsx
 msgid "Share once it's ready"
