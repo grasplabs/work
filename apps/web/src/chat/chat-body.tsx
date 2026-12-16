@@ -425,7 +425,7 @@ export const ChatConversation = ({
     composer,
     sourceNames,
   } = chat;
-  const openedUnread = useMarkRead(chatId, view, seen);
+  const opening = useMarkRead(chatId, view, seen);
   // Its earlier messages, read as the person scrolls back to them.
   const older = useOlder(chatId);
   // The question on its way here, drawn at once.
@@ -476,7 +476,8 @@ export const ChatConversation = ({
         compact={compact}
         loaded={view.loaded || failure !== undefined || pending !== undefined}
         messages={view.messages}
-        openedUnread={openedUnread}
+        openedUnread={opening.unread}
+        unreadOpen={opening.unreadOpen}
         older={older}
         pending={pending}
         // Ask again goes as its answer is drawn anew: the person is taken

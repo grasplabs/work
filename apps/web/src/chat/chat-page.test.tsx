@@ -486,7 +486,12 @@ const tallThread = () => {
       if (this.dataset.messageId === undefined || log === null) {
         return new DOMRect(0, 0, 600, 600);
       }
-      const top = this.textContent.includes("Question 3") ? 400 : 0;
+      let top = 0;
+      if (this.textContent.includes("Question 5")) {
+        top = 800;
+      } else if (this.textContent.includes("Question 3")) {
+        top = 400;
+      }
       return new DOMRect(0, top - log.scrollTop, 600, 60);
     }
   );
@@ -575,6 +580,19 @@ const followedThread = async (
     answer: async () => {
       await act(async () => {
         push(update);
+        await Promise.resolve();
+      });
+      await settled();
+    },
+    turn: async (questionId: number, answerId: number) => {
+      await act(async () => {
+        push({
+          ...update,
+          messages: [
+            message(questionId, "user"),
+            message(answerId, "assistant"),
+          ],
+        });
         await Promise.resolve();
       });
       await settled();
@@ -1191,8 +1209,19 @@ describe("a chat's own page", () => {
     act(() => {
       closeChat();
     });
-    expect(threadLog()).toBe(log);
-    expect(log.scrollTop).toBe(384);
+    expect({
+      sameLog: threadLog() === log,
+      closedTop: log.scrollTop,
+    }).toStrictEqual({ sameLog: true, closedTop: 384 });
+    await chat.turn(5, 6);
+    act(() => {
+      openChat("docked");
+    });
+    await settled();
+    expect({
+      reopenedTop: threadLog().scrollTop,
+      lastMarkRead: chat.markRead.mock.calls.at(-1),
+    }).toStrictEqual({ reopenedTop: 784, lastMarkRead: ["docked", 6] });
   });
 
   it("waits for the last frame of the opening snapshot before placing and reading the answer", async () => {

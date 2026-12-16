@@ -2042,6 +2042,11 @@ const GreetingRow = ({
     </MessageScrollerItem>
   );
 
+const scrollerKeyFor = (
+  position: ReturnType<typeof openingPosition>,
+  unreadOpen = 0
+) => (position === "last-anchor" ? `${position}-${unreadOpen}` : position);
+
 /** The chat's messages, and the response being written, oldest first. */
 export const ChatThread = ({
   chatId,
@@ -2071,6 +2076,7 @@ export const ChatThread = ({
   forYou,
   onQuote,
   openedUnread,
+  unreadOpen,
   children,
 }: {
   /** The chat, whose answers' sources core is asked for. */
@@ -2153,6 +2159,7 @@ export const ChatThread = ({
   onQuote?: ((text: string) => void) | undefined;
   /** Open at the latest unread turn. Undecided while catching up. */
   openedUnread?: boolean | undefined;
+  unreadOpen?: number | undefined;
   /** Shown after the messages, in the thread: why it stopped. */
   children?: ReactNode;
 }) => {
@@ -2291,6 +2298,7 @@ export const ChatThread = ({
   );
   // The dock can reopen with an unread turn in an already mounted thread.
   const position = openingPosition(openedUnread);
+  const scrollerKey = scrollerKeyFor(position, unreadOpen);
   const column: { style?: LayoutStyle } = compact
     ? {}
     : { style: styles.column };
@@ -2300,7 +2308,7 @@ export const ChatThread = ({
         <MessageScrollerProvider
           autoScroll
           defaultScrollPosition={position}
-          key={position}
+          key={scrollerKey}
           loading={!loaded}
         >
           {loaded && (
