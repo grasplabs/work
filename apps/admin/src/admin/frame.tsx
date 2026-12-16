@@ -388,7 +388,7 @@ const inboxGroups = (
             count: needCount(needs),
             rows: needs.map((need, at) => ({
               id: `${id}-${String(at)}`,
-              label: need.text,
+              label: need.sidebar ?? need.text,
               quiet: true,
               render: sectionLink(id, need.section, need.search),
               ...needsCount(need.count),

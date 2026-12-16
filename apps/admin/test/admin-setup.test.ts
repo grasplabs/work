@@ -354,7 +354,7 @@ describe("an organization's Setup", () => {
       "Organization providerOpenAI connected · refusing the key since ",
       "Organization providerOpenAI connected · not answering since ",
       "Organization providerOpenAI connected · limiting requests since ",
-      "Organization providernot connected yet",
+      "Organization providerNot connected yet",
     ];
 
     expect({
@@ -399,7 +399,7 @@ describe("an organization's Setup", () => {
     const html = (await setupPage(client.clientId)) ?? "";
 
     expect(textOf(sectionOf(html, "ai"))).toContain(
-      "Organization providercouldn’t be read just now."
+      "Organization providerUnavailable"
     );
   });
 

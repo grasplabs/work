@@ -57,6 +57,7 @@ const styles = stylex.create({
     alignItems: "center",
     justifyContent: "center",
     minHeight: "100%",
+    flexShrink: 0,
     paddingInline: gutter,
     paddingBlock: {
       default: space["8"],

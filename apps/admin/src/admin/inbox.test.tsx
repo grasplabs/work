@@ -67,7 +67,7 @@ describe("Inbox", () => {
       count: true,
       destinations: [
         "/organizations/north/interviews",
-        "/organizations/south/steps",
+        "/organizations/south/interviews",
         "/organizations/north/details?tab=contract",
       ],
       snapshots: [],
@@ -122,6 +122,25 @@ describe("Inbox", () => {
       search: restored?.value,
       focus: document.activeElement === restored,
     }).toStrictEqual({ restored: 3, search: "", focus: true });
+  });
+
+  it("opens contract agreements and team follow-up in the sections that handle them", async () => {
+    await openAdmin("/inbox", {
+      fetchClientGrid: [north],
+      fetchClientSummaries: [
+        answeredSummary({
+          client: north,
+          needs: [
+            { kind: "agreement", count: 3 },
+            { kind: "quiet", count: 2 },
+          ],
+        }),
+      ],
+    });
+    expect(links()).toStrictEqual([
+      "/organizations/north/details?tab=contract",
+      "/organizations/north/interviews",
+    ]);
   });
 
   it("distinguishes partial reporting from a clear inbox", async () => {

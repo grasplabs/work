@@ -95,7 +95,7 @@ export const sectionWords: Record<
   overview: { title: "Overview", about: "", icon: LayoutDashboardIcon },
   details: {
     title: "Details",
-    about: "Review company details, contacts, contract terms and members.",
+    about: "Review contacts, legal details, contract terms and members.",
     icon: BuildingIcon,
   },
   steps: {
@@ -134,7 +134,8 @@ export const sectionWords: Record<
   },
   usage: {
     title: "AI use",
-    about: "Track AI usage and the cost to Grasp.",
+    about:
+      "Compare AI usage, estimated costs in euros and the monthly budget in US dollars.",
     icon: CoinsIcon,
   },
   value: {
@@ -144,12 +145,12 @@ export const sectionWords: Record<
   },
   brain: {
     title: "Brain",
-    about: "Check indexing, data sources and interview retention.",
+    about: "Check knowledge sources, indexing health and erasure status.",
     icon: BrainIcon,
   },
   log: {
     title: "Log",
-    about: "Review organization events and actions taken by Grasp staff.",
+    about: "Review workspace activity by day and follow up in Setup history.",
     icon: ClipboardListIcon,
   },
 };
@@ -163,9 +164,9 @@ const needSections: Record<Need["kind"], OrgSection> = {
   transcript: "steps",
   ask: "steps",
   conflict: "steps",
-  agreement: "steps",
-  lead: "steps",
-  quiet: "steps",
+  agreement: "details",
+  lead: "interviews",
+  quiet: "interviews",
   go: "steps",
   short: "steps",
   blocked: "workflows",
@@ -191,6 +192,7 @@ export const needWhere = (
 ): { section: OrgSection; search: { tab: "contract" } | undefined } => ({
   section: needSection(need),
   search:
+    need.kind === "agreement" ||
     need.kind === "contract" ||
     need.kind === "ending" ||
     need.kind === "overdue"

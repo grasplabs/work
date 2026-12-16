@@ -208,10 +208,10 @@ describe("Home's banner and Platform's Readiness", () => {
     const { container } = await openAdmin("/platform", platformAnswers(ready));
 
     expect({
-      figure: figureOf(container, "Onboarding"),
+      figure: figureOf(container, "New workspaces"),
       lines: headings(container).includes("Readiness"),
     }).toStrictEqual({
-      figure: "OnboardingReadyReady to onboard organizations",
+      figure: "New workspacesReadyAll required checks passed",
       lines: false,
     });
   });

@@ -92,7 +92,7 @@ describe("an organization's interviews", () => {
           "Interview overview",
           "Finance",
           "1 of 4 talked",
-          "Completed by day",
+          "Cumulative completions",
           `Links stay open until ${formatDate(lastDay.toISOString())}.`,
         ]),
         people: missingIn(people.html, [

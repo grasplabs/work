@@ -716,7 +716,7 @@ const AiFacts = ({ status }: { status: Promise<AiStatusReport | null> }) => {
   if (grasp !== null) {
     items.push({
       id: "grasp",
-      label: "Grasp AI this month",
+      label: "AI budget used (USD)",
       value:
         report?.graspAi?.reached === true ? (
           <span {...stylex.props(styles.reached)}>
@@ -756,7 +756,7 @@ const AiPart = ({ status }: { status: Promise<AiStatusReport | null> }) => (
             },
             {
               id: "grasp",
-              label: "Grasp AI this month",
+              label: "AI budget used (USD)",
               value: "",
               loading: true,
             },

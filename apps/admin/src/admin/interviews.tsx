@@ -1,4 +1,3 @@
-import type { AdminLink } from "@grasp-os/shared/admin-snapshot";
 /**
  * The interviews of one organization, by team and by name, ported from
  * the prototype (grasplabs/prototype `components/admin/org-progress.tsx`,
@@ -18,6 +17,7 @@ import type { AdminLink } from "@grasp-os/shared/admin-snapshot";
  * invitation and the list of links to send aren't here: a link is a
  * credential, which core never sends.
  */
+import type { AdminLink } from "@grasp-os/shared/admin-snapshot";
 import type { Funnel } from "@grasp-os/shared/admin/admin-interviews";
 import { funnelOf, talkedByDay } from "@grasp-os/shared/admin/admin-interviews";
 import { organizationOf } from "@grasp-os/shared/admin/admin-organization";
@@ -33,7 +33,7 @@ import type {
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
-  ChartBar,
+  ChartLine,
   ChartBarList,
   ChartContainer,
   ChartGrid,
@@ -126,7 +126,8 @@ const styles = stylex.create({
   standsWords: { display: "flex", flexDirection: "column" },
   actions: {
     display: "flex",
-    flexWrap: "wrap",
+    flexWrap: { default: "wrap", [media.lg]: "nowrap" },
+    minWidth: { default: 0, "@media (min-width: 84rem)": "12rem" },
     alignItems: "center",
     justifyContent: "flex-end",
     gap: space["2"],
@@ -178,7 +179,7 @@ const TalkedDays = ({ view, asked }: { view: OrgView; asked: number }) => {
     return (
       <div {...stylex.props(styles.chart)}>
         <Text size="sm" weight="medium">
-          Completed by day
+          Cumulative completions
         </Text>
         <Empty align="start" size="sm">
           <EmptyHeader>
@@ -197,10 +198,10 @@ const TalkedDays = ({ view, asked }: { view: OrgView; asked: number }) => {
   return (
     <div {...stylex.props(styles.chart)}>
       <Text size="sm" weight="medium">
-        {`Completed by day: ${line}`}
+        {`Cumulative completions: ${line}`}
       </Text>
       <ChartContainer
-        aria-label="Completed interviews by day"
+        aria-label="Cumulative interview completions"
         config={{ talked: { label: "Completed" } }}
         data={days.map((each) => ({
           day: dayDate(view, each.day),
@@ -212,7 +213,7 @@ const TalkedDays = ({ view, asked }: { view: OrgView; asked: number }) => {
         <ChartGrid />
         <ChartXAxis />
         <ChartYAxis width={52} valueFormatter={countTick} />
-        <ChartBar dataKey="talked" pattern="dither-pixels" />
+        <ChartLine dataKey="talked" />
         <ChartTooltip />
       </ChartContainer>
     </div>
@@ -510,7 +511,7 @@ const shownFigure = (figure: string): string | null =>
   figure === "–" ? null : figure;
 
 const personColumns: readonly ActionColumn<PersonRow>[] = [
-  { id: "team", head: "Team", cell: (row) => row.team },
+  { id: "team", head: "Team", cell: (row) => row.team, wrap: true },
   {
     id: "stands",
     head: "Status",
@@ -521,6 +522,7 @@ const personColumns: readonly ActionColumn<PersonRow>[] = [
   {
     id: "last",
     head: "Last activity",
+    wrap: true,
     cell: (row) => row.last,
     fact: (row) => (row.last === "" ? null : row.last),
   },
@@ -788,7 +790,11 @@ export const InterviewPeople = ({
           <ActionRows
             actions={personActions}
             actionsHead="Actions"
-            columns={personColumns}
+            columns={
+              rows.some((row) => row.feedback !== "")
+                ? personColumns
+                : personColumns.filter((column) => column.id !== "feedback")
+            }
             label="People"
             name={personName}
             nameHead="Name"

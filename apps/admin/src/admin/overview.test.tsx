@@ -214,11 +214,11 @@ describe("the admin's frame", () => {
       tab: true,
       rows: [
         [
-          expect.stringContaining("Team leads not yet interviewed"),
-          "/organizations/acme/steps",
+          expect.stringContaining("Lead interviews"),
+          "/organizations/acme/interviews",
         ],
         [
-          expect.stringContaining("Interviews awaiting review"),
+          expect.stringContaining("Review interviews"),
           "/organizations/acme/interviews",
         ],
       ],
@@ -274,7 +274,7 @@ describe("the admin's frame", () => {
     }).toStrictEqual({
       counted: true,
       first: [
-        expect.stringContaining("Update release to see counts"),
+        expect.stringContaining("Update required"),
         "/organizations/ready/setup",
       ],
       go: true,
@@ -641,7 +641,7 @@ describe("Home", () => {
 
     expect({
       cards: [
-        cards.includes("12 runs, 0 failed · 9 active last week"),
+        cards.includes("12 runs · 9 active last week"),
         cards.includes("Progress 3 workflows live, 2 Apps, 1 agent on"),
         cards.includes("Use, 7 days Staff access off"),
       ],
@@ -835,7 +835,7 @@ describe("Home", () => {
 
     expect({
       figure: figureOf(container, "AI spend (USD, month to date)"),
-      near: ["$221 on Grasp’s keys", "Organization AI $191 of $200"].every(
+      near: ["$221 on Grasp’s keys", "AI budget used $191 of $200"].every(
         (text) => rowText(container, "near").includes(text)
       ),
       own: rowText(container, "own").includes("Limit unavailable"),
@@ -1236,15 +1236,15 @@ describe("Home's priorities and directory", () => {
       thirty: {
         line: true,
         failing: [
-          ["Acme: 6 of 36 runs failed", "/organizations/acme"],
-          ["Globex: 1 of 6 runs failed", "/organizations/globex"],
+          ["Acme: 6 of 36 runs failed", "/organizations/acme#runs"],
+          ["Globex: 1 of 6 runs failed", "/organizations/globex#runs"],
         ],
       },
       seven: {
         line: true,
         failing: [
-          ["Acme: 2 of 12 runs failed", "/organizations/acme"],
-          ["Globex: 1 of 6 runs failed", "/organizations/globex"],
+          ["Acme: 2 of 12 runs failed", "/organizations/acme#runs"],
+          ["Globex: 1 of 6 runs failed", "/organizations/globex#runs"],
         ],
       },
     });

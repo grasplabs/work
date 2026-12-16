@@ -150,7 +150,7 @@ describe("an organization's page", () => {
       onOverview: "page",
       title: "Acme",
       standing: true,
-      waits: [true, false, false],
+      waits: [true, true, false],
       source: false,
       needs: [true, false],
     });
@@ -360,6 +360,12 @@ describe("an organization's page", () => {
     });
     const page = main();
     const agreed = partOf(container, "Pre-interview agreements");
+    await press("Subprocessors by feature");
+    expect(agreed?.textContent).toContain(
+      "ElevenLabsLive interviews with Stephen and voice synthesis."
+    );
+    expect(agreed?.textContent).toContain("MistralLive transcription.");
+    expect(agreed?.textContent).toContain("signed data processing agreement");
     const agreementOf = (name: string): string =>
       [...(agreed?.querySelectorAll("li") ?? [])].find((item) =>
         item.textContent?.includes(name)
@@ -390,7 +396,7 @@ describe("an organization's page", () => {
         ),
         assessment: agreementOf("Risk assessment").includes("Not signed"),
         council: agreementOf("Works council").includes("Pending"),
-        others: agreed?.textContent?.includes("Subprocessors"),
+        others: agreed?.textContent?.includes("Subprocessors by feature"),
       },
     }).toStrictEqual({
       toCome: false,
@@ -453,7 +459,10 @@ describe("an organization's overview", () => {
       contract: text().includes("Contract is still in draft."),
     }).toStrictEqual({
       next: [true, true, true],
-      more: ["/organizations/acme/steps", "/organizations/acme/steps"],
+      more: [
+        "/organizations/acme/details?tab=contract",
+        "/organizations/acme/details?tab=contract",
+      ],
       waits: 2,
       lines: [true, true],
       contract: false,
@@ -683,7 +692,7 @@ describe("an organization's overview", () => {
         tileOf("CRM")?.says.includes(words)
       ),
       // Each further need says where it is settled.
-      where: more.includes("In Steps"),
+      where: more.includes("In Details"),
     }).toStrictEqual({
       at: true,
       tiles: [

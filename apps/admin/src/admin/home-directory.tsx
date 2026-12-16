@@ -264,7 +264,7 @@ const usageWords = (row: Row): string => {
   const runs =
     done + failed === 0
       ? "No runs"
-      : `${done + failed} ${plural(done + failed, "run", "runs")}, ${failed} failed`;
+      : `${done + failed} ${plural(done + failed, "run", "runs")}${failed === 0 ? "" : `, ${failed} failed`}`;
   return `${runs} · ${peopleLine(activity)}`;
 };
 
@@ -275,7 +275,7 @@ const unspentWords = (row: Row, spend: Spend): string => {
   }
   return spend?.unreported.some(({ clientId }) => clientId === row.id) === true
     ? "Not reported by its release"
-    : "Not read now";
+    : "Unavailable";
 };
 
 /** Organization AI on Grasp's key this month against its limit, or why that isn't there. */
@@ -313,7 +313,7 @@ const Ai = ({ row, spend }: { row: Row; spend: Spend }) => {
       />
       <span
         {...stylex.props(styles.quiet)}
-      >{`Organization AI ${dollarsOf(graspAi.spent)} of ${dollarsOf(graspAi.limit)}`}</span>
+      >{`AI budget used ${dollarsOf(graspAi.spent)} of ${dollarsOf(graspAi.limit)}`}</span>
     </span>
   );
 };
@@ -327,7 +327,7 @@ const aiWords = (row: Row, spend: Spend): string => {
   const spent = `${dollarsOf(own.thisMonth)} on Grasp’s keys`;
   return own.graspAi === null || own.graspAi.limit === 0
     ? `${spent}, limit unavailable`
-    : `${spent} · organization AI ${dollarsOf(own.graspAi.spent)} of ${dollarsOf(own.graspAi.limit)}`;
+    : `${spent} · AI budget used ${dollarsOf(own.graspAi.spent)} of ${dollarsOf(own.graspAi.limit)}`;
 };
 
 const Health = ({ row }: { row: Row }) => (
@@ -414,7 +414,7 @@ const columnsOf = (spend: SpendRead): DataColumn<Row>[] => [
   {
     id: "ai",
     wrap: true,
-    head: "Grasp AI",
+    head: "AI spend (USD)",
     cell: (row) => (
       <WithSpend fallback={<Reading />} spend={spend}>
         {(read) => <Ai row={row} spend={read} />}

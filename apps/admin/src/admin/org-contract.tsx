@@ -76,8 +76,12 @@ const agreementWords: Record<keyof Agreed, string> = {
 /** Subprocessors handling organization data for Grasp. */
 const others = [
   { name: "Anthropic", what: "AI model for chat, drafting, and analysis." },
-  { name: "Mistral", what: "Voice synthesis for Stephen." },
-  { name: "OpenAI", what: "Speech transcription and PDF parsing." },
+  {
+    name: "ElevenLabs",
+    what: "Live interviews with Stephen and voice synthesis.",
+  },
+  { name: "Mistral", what: "Live transcription." },
+  { name: "OpenAI", what: "Audio transcription and opportunity mapping." },
   { name: "Cloudflare", what: "Hosting and runtime infrastructure." },
   { name: "Stripe", what: "Invoices and payments." },
 ] as const;
@@ -174,9 +178,13 @@ const Agreements = ({
           })}
         </ItemGroup>
         <Collapsible fitContent>
-          <CollapsibleTrigger>Subprocessors</CollapsibleTrigger>
+          <CollapsibleTrigger>Subprocessors by feature</CollapsibleTrigger>
           <CollapsibleContent asChild>
-            <div>
+            <div {...stylex.props(styles.part)}>
+              <p>
+                These are examples across Grasp. Check the organization’s signed
+                data processing agreement for the list that applies.
+              </p>
               <KeyValueList
                 divided
                 items={others.map((other) => ({

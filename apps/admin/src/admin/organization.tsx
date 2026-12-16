@@ -297,12 +297,12 @@ const titleOf = (
   const { error } = admin;
   if (error === "not_deployed") {
     return admin.client.state.setup === "returning"
-      ? `${name} is being taken back`
+      ? `${name} is being restored`
       : `${name} isn’t set up yet`;
   }
   return error === "staff_access_off"
     ? `${name} has turned Grasp staff access off`
-    : `${name}’s Grasp didn’t answer`;
+    : `${name}’s workspace is unreachable`;
 };
 
 /** Where its Setup button goes, in words: its setting up, its take-back, or its Setup. */
@@ -310,11 +310,11 @@ const setupWords = (
   admin: Extract<ClientAdmin, { state: "unreachable" }>
 ): string => {
   if (admin.error !== "not_deployed") {
-    return "Open its Setup";
+    return "Open Setup";
   }
   return admin.client.state.setup === "returning"
-    ? "See how taking it back goes"
-    : "See how its setting up goes";
+    ? "View restore progress"
+    : "View setup progress";
 };
 
 /**
@@ -621,20 +621,20 @@ export const OrganizationPage = ({
  */
 const offboardedWords = (kept: OffboardedClient | null): string => {
   if (kept === null) {
-    return "It was offboarded.";
+    return "The workspace is offline.";
   }
   if (kept.deleted > 0 || kept.emptying.length > 0) {
     return kept.remaining === 0
-      ? "Its Grasp and its data are deleted."
-      : "Deleting its Grasp and its data has begun.";
+      ? "The workspace and its data have been deleted."
+      : "The workspace and its data are being deleted.";
   }
   if (kept.deletable) {
-    return `Its Grasp is stopped, and its ${retentionDays} days are over: its data is kept until someone at Grasp deletes it from Platform's Offboarded page.${kept.wasLive ? " It can't be taken back any more." : ""}`;
+    return `The ${retentionDays}-day retention period has ended. The data remains until staff delete it from Offboarded organizations.${kept.wasLive ? " The workspace can no longer be restored." : ""}`;
   }
   // Never live, it has nothing to take back.
   return kept.wasLive
-    ? `Its Grasp is stopped: its people can't reach it, and nothing of it runs. Its data is kept until ${formatTime(kept.deletableFrom)} UTC, and until then it can be taken back from Platform's Offboarded page. After that, someone at Grasp deletes it there.`
-    : `Its Grasp is stopped: nothing of it runs. It never went live, so there's nothing to take back. Its data is kept until ${formatTime(kept.deletableFrom)} UTC; after that, someone at Grasp deletes it from Platform's Offboarded page.`;
+    ? `The workspace is offline and all activity has stopped. Restore it from Offboarded organizations before ${formatTime(kept.deletableFrom)} UTC. After that, staff can permanently delete its data.`
+    : `This workspace never went live and cannot be restored. Staff can permanently delete its data from Offboarded organizations after ${formatTime(kept.deletableFrom)} UTC.`;
 };
 
 /**
@@ -667,13 +667,4 @@ export const OffboardedPage = ({
       </Empty>
     </AppShellPage>
   </>
-);
-
-/** What a section shows until its content is ported: a line saying so. */
-export const SectionToCome = () => (
-  <Empty>
-    <EmptyHeader>
-      <EmptyDescription>This section isn’t in the admin yet.</EmptyDescription>
-    </EmptyHeader>
-  </Empty>
 );

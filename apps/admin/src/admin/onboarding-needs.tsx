@@ -18,7 +18,6 @@ import type {
 import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Item,
-  ItemActions,
   ItemContent,
   ItemDescription,
   ItemGroup,
@@ -244,13 +243,16 @@ export const NeedsHere = ({
               </ItemMedia>,
               <ItemContent key="content">
                 <ItemTitle>{needLine(need, view)}</ItemTitle>
-                <ItemDescription>{placeWords(place)}</ItemDescription>
+                <ItemDescription>
+                  {placeWords(place)}
+                  {at === 0 && needs.length > 1 ? (
+                    <>
+                      {" "}
+                      <Badge variant="warning">Top priority</Badge>
+                    </>
+                  ) : null}
+                </ItemDescription>
               </ItemContent>,
-              at === 0 ? (
-                <ItemActions key="actions">
-                  <Badge variant="warning">Top priority</Badge>
-                </ItemActions>
-              ) : null,
             ])}
           </Item>
         ))}

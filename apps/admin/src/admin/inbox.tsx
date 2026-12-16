@@ -7,6 +7,7 @@ import { Button } from "@grasp-os/ui/components/button";
 import { Input } from "@grasp-os/ui/components/input";
 import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
 import { Text } from "@grasp-os/ui/components/text";
+import { ArrowRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -32,6 +33,11 @@ const styles = stylex.create({
       [media.md]: "minmax(0, 1fr) repeat(2, minmax(0, 13rem))",
     },
     gap: space["2"],
+  },
+  destination: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
   },
   result: {
     display: "flex",
@@ -68,7 +74,12 @@ const columns: DataColumn<InboxItem>[] = [
   {
     id: "section",
     head: "Open in",
-    cell: (row) => sectionWords[row.section].title,
+    cell: (row) => (
+      <span {...stylex.props(styles.destination)}>
+        {sectionWords[row.section].title}
+        <Icon icon={ArrowRightIcon} />
+      </span>
+    ),
   },
   { id: "count", head: "Items", cell: (row) => row.count },
 ];

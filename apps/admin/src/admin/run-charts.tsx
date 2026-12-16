@@ -2,19 +2,20 @@ import {
   ChartBar,
   ChartContainer,
   ChartGrid,
-  ChartLine,
   ChartTooltip,
   ChartXAxis,
   ChartYAxis,
 } from "@grasp-os/ui/components/chart";
 import { Text } from "@grasp-os/ui/components/text";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 import { whole } from "./words.ts";
 
 const styles = stylex.create({
   stack: {
+    // Only the failure series uses solid bars. Preserve the completion dither.
+    "--damsko-chart-plain": colors.destructive,
     display: "flex",
     flexDirection: "column",
     gap: space["2"],
@@ -44,7 +45,7 @@ export const RunCharts = ({
             aria-label="Completed runs per day"
             config={{ done: { label: "Completed" } }}
             data={data.map(({ day, done }) => ({ day, done }))}
-            height={hasFailures ? 156 : 208}
+            height={hasFailures ? 188 : 208}
             summary={`${whole(data.reduce((total, row) => total + row.done, 0))} completed runs.`}
             xKey="day"
           >
@@ -65,14 +66,14 @@ export const RunCharts = ({
             aria-label="Failed runs per day"
             config={{ failed: { label: "Failed" } }}
             data={data.map(({ day, failed }) => ({ day, failed }))}
-            height={hasCompleted ? 136 : 208}
+            height={hasCompleted ? 188 : 208}
             summary={`${whole(data.reduce((total, row) => total + row.failed, 0))} failed runs.`}
             xKey="day"
           >
             <ChartGrid />
             <ChartXAxis />
             <ChartYAxis width={64} valueFormatter={countTick} />
-            <ChartLine dataKey="failed" variant="peer" />
+            <ChartBar dataKey="failed" />
             <ChartTooltip />
           </ChartContainer>
         </>

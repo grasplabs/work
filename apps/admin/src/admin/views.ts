@@ -120,13 +120,13 @@ export const unreadWhy = (
 ): string => {
   if (admin.error === "not_deployed") {
     return admin.client.state.setup === "returning"
-      ? "Its Grasp is being taken back, so there is nothing of it to read yet."
-      : "Its Grasp isn’t deployed yet, so there is nothing of it to read.";
+      ? "Workspace data will be available once the restore finishes."
+      : "Workspace data will be available after deployment.";
   }
   if (admin.error === "staff_access_off") {
     return "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.";
   }
-  return `Its Grasp can’t be read now: ${whyWords[admin.error]}.`;
+  return `Workspace data unavailable · ${whyWords[admin.error]}.`;
 };
 
 /**

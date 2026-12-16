@@ -922,7 +922,7 @@ describe("an organization deleted while its page is open", () => {
     expect({
       before: before.includes("Not recorded"),
       gone: gone.includes("This page is not here"),
-      again: main().includes("’s Grasp didn’t answer"),
+      again: main().includes("’s workspace is unreachable"),
     }).toStrictEqual({ before: true, gone: true, again: true });
   });
 });

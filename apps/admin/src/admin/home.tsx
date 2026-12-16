@@ -466,7 +466,11 @@ const Failing = ({ rows, days }: { rows: readonly Row[]; days: number }) => {
       <ItemGroup aria-label="Most failed runs" separated>
         {failing.map(({ row, done, failed }) => (
           <Item asChild key={row.id} size="sm">
-            <Link params={{ clientId: row.id }} to="/organizations/$clientId">
+            <Link
+              hash={row.standing === "live" ? "runs" : undefined}
+              params={{ clientId: row.id }}
+              to="/organizations/$clientId"
+            >
               <ItemContent>
                 <ItemTitle>{row.name}</ItemTitle>
                 <ItemDescription>

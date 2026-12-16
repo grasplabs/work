@@ -464,7 +464,7 @@ const workColumns: readonly ActionColumn<WorkLine>[] = [
   },
   {
     id: "missing",
-    head: "Missing",
+    head: "Open items",
     cell: ({ row }) => lackingWords(row),
   },
 ];

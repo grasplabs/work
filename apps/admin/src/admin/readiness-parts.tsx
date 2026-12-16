@@ -11,7 +11,7 @@ import type {
   Readiness,
   ReadinessCheck,
 } from "@grasp-os/shared/deployer/platform";
-import { Alert, AlertAction, AlertTitle } from "@grasp-os/ui/components/alert";
+import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -28,6 +28,7 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
+import { Link as TextLink } from "@grasp-os/ui/components/link";
 import {
   Meter,
   MeterLabel,
@@ -133,8 +134,8 @@ export const ReadinessFigure = ({ readiness }: { readiness: Readiness }) => {
   if (blocking > 0) {
     return (
       <Stat
-        change={`${blocking} ${plural(blocking, "check blocks", "checks block")} onboarding`}
-        label="Onboarding"
+        change={`${blocking} ${plural(blocking, "check blocks", "checks block")} new workspaces`}
+        label="New workspaces"
         value="Blocked"
         variant="warning"
       />
@@ -145,9 +146,9 @@ export const ReadinessFigure = ({ readiness }: { readiness: Readiness }) => {
       change={
         optional > 0
           ? `${optional} optional ${plural(optional, "check", "checks")} remaining`
-          : "Ready to onboard organizations"
+          : "All required checks passed"
       }
-      label="Onboarding"
+      label="New workspaces"
       value="Ready"
     />
   );
@@ -171,8 +172,8 @@ export const ReadinessPart = ({ readiness }: { readiness: Readiness }) => {
     <PagePart
       description={
         readiness.blocking === 0
-          ? "All required onboarding checks passed. Optional items are listed below."
-          : `${readiness.blocking} required ${plural(readiness.blocking, "check blocks", "checks block")} onboarding. Follow each item below to resolve.`
+          ? "You can create workspaces. Any remaining checks are optional."
+          : `${readiness.blocking} required ${plural(readiness.blocking, "check blocks", "checks block")} new workspaces. Resolve the checks below.`
       }
       id={readinessId}
       title="Readiness"
@@ -188,7 +189,7 @@ export const ReadinessPart = ({ readiness }: { readiness: Readiness }) => {
             value={requiredReady}
             variant={readiness.blocking === 0 ? "success" : "warning"}
           >
-            <MeterLabel>Required for onboarding</MeterLabel>
+            <MeterLabel>Required for new workspaces</MeterLabel>
             <MeterValue>
               {() => `${requiredReady} of ${required} ready`}
             </MeterValue>
@@ -247,23 +248,27 @@ export const ReadinessBanner = ({
       variant="warning"
     >
       <AlertTitle>
-        {blocking === 0
-          ? imports
-          : `New workspaces blocked by ${blocking} platform ${plural(blocking, "check", "checks")}.${imports === "" ? "" : ` ${imports}`}`}
+        <TextLink asChild>
+          <Link
+            hash={blocking === 0 ? "needs-a-look" : readinessId}
+            to="/platform"
+          >
+            {blocking === 0
+              ? imports
+              : `New workspaces blocked by ${blocking} platform ${plural(blocking, "check", "checks")}.`}
+          </Link>
+        </TextLink>
+        {blocking > 0 && imports !== "" ? (
+          <>
+            {" "}
+            <TextLink asChild>
+              <Link hash="needs-a-look" to="/platform">
+                {imports}
+              </Link>
+            </TextLink>
+          </>
+        ) : null}
       </AlertTitle>
-      <AlertAction>
-        <Button asChild size="xs" variant="outline">
-          {blocking === 0 ? (
-            <Link hash="needs-a-look" to="/platform">
-              View failures
-            </Link>
-          ) : (
-            <Link hash={readinessId} to="/platform">
-              Open Readiness
-            </Link>
-          )}
-        </Button>
-      </AlertAction>
     </Alert>
   );
 };
