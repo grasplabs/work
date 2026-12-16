@@ -5637,9 +5637,17 @@ msgstr "Check your topics and save again."
 msgid "Checked {app} in the catalog"
 msgstr "Checked {app} in the catalog"
 
+#: src/chat/thread.tsx
+msgid "Checked a connected app"
+msgstr "Checked a connected app"
+
 #: src/activity/audit-words.ts
 msgid "Checked a run's call against its review"
 msgstr "Checked a run's call against its review"
+
+#: src/chat/thread.tsx
+msgid "Checked connected apps"
+msgstr "Checked connected apps"
 
 #: src/chat/thread.tsx
 msgid "Checked teams and apps"
@@ -5656,6 +5664,14 @@ msgstr "Checking"
 #: src/chat/thread.tsx
 msgid "Checking {app} in the catalog"
 msgstr "Checking {app} in the catalog"
+
+#: src/chat/thread.tsx
+msgid "Checking a connected app"
+msgstr "Checking a connected app"
+
+#: src/chat/thread.tsx
+msgid "Checking connected apps"
+msgstr "Checking connected apps"
 
 #: src/drafts/publish-popover.tsx
 msgid "Checking it…"
@@ -17287,6 +17303,10 @@ msgstr "Read a knowledge document"
 msgid "Read a published template"
 msgstr "Read a published template"
 
+#: src/chat/thread.tsx
+msgid "Read a skill"
+msgstr "Read a skill"
+
 #: src/activity/audit-words.ts
 msgid "Read a snapshot of the workspace"
 msgstr "Read a snapshot of the workspace"
@@ -17431,6 +17451,10 @@ msgstr "Reading {path}"
 #: src/chat/thread.tsx
 msgid "Reading {path} in the docs"
 msgstr "Reading {path} in the docs"
+
+#: src/chat/thread.tsx
+msgid "Reading a skill"
+msgstr "Reading a skill"
 
 #: src/home/home-item-details.ts
 msgid "Reading it kept failing, so nothing new from there reaches the Brain for now. Grasp keeps trying; if it doesn't come back, check the connection."
@@ -19233,6 +19257,10 @@ msgstr "Search tools"
 msgid "Search, to find records by the words in them"
 msgstr "Search, to find records by the words in them"
 
+#: src/chat/thread.tsx
+msgid "Searched connected apps"
+msgstr "Searched connected apps"
+
 #: src/activity/audit-words.ts
 msgid "Searched knowledge"
 msgstr "Searched knowledge"
@@ -19269,6 +19297,10 @@ msgstr "Searched the docs for {query}"
 msgctxt "a list fetching results"
 msgid "Searching"
 msgstr "Searching"
+
+#: src/chat/thread.tsx
+msgid "Searching connected apps"
+msgstr "Searching connected apps"
 
 #: src/chat/thread.tsx
 msgid "Searching the App's files for {text}"
