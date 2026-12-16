@@ -36,7 +36,8 @@ export type Loaded<Data = ResearchData> =
 
 const failure = (result: LabResult): { type: "error"; message: string } => ({
   type: "error",
-  message: result.type === "error" ? result.message : "Couldn’t load Research.",
+  message:
+    result.type === "error" ? result.message : "Couldn’t load Interviews.",
 });
 
 /** How Research is set up, for the Settings page: no interview is read. */

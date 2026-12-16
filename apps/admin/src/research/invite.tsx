@@ -257,7 +257,7 @@ const InviteFields = ({
           defaultValue={setup.retentionDays}
         />
         <FieldDescription>
-          {`Count from today. Choose the shortest period that works. Without consent, the invite expires within ${labInviteDays} days.`}
+          {`This covers the interview and audio from today. Choose the shortest period that works. Without consent, the invite expires within ${labInviteDays} days.`}
         </FieldDescription>
       </Field>
     </>
@@ -535,8 +535,8 @@ export const Invite = ({
               <DialogTitle>{title}</DialogTitle>
               <DialogDescription>
                 {email
-                  ? "Send each person a private invitation to the voice interview. They must agree to audio recording to take part."
-                  : "Create a link you share yourself. Only the name is required. The participant must agree to audio recording to take part."}
+                  ? "Send each person a private invitation to the voice interview. Recording is required. Permission to train Stephen on the audio is optional."
+                  : "Create a link you share yourself. Only the name is required. Recording is required. Permission to train Stephen on the audio is optional."}
               </DialogDescription>
             </DialogHeader>
             <form

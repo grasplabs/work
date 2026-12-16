@@ -134,7 +134,7 @@ const howMeasured = [
   "The review estimates whether the participant volunteered each fact, shared it after a direct question or waited for a follow-up.",
   "The review checks each distinct note against what the participant said. The accuracy figure excludes uncertain notes. Check possibly unsupported notes against the transcript.",
   "Corrections include facts the participant edited, took out or added during read-back.",
-  "Audio kept: of the current interviews that started, those with audio saved, and the length kept. New interviews require recording to take part; earlier ones kept audio only with a separate opt-in. Audio has gaps, so its length is not the length of the conversation. It is only for staff quality review, never used for training, and is deleted with the interview.",
+  "Audio kept: of the current interviews that started, those with audio saved, and the length kept. New interviews require recording to take part; earlier ones kept audio only with a separate opt-in. Audio has gaps, so its length is not the length of the conversation. Grasp uses audio for research and quality review and deletes it with the interview. Training Stephen requires separate permission for each interview.",
   "Small groups vary a lot by chance. Compare versions only once each has a fair number of completed interviews.",
 ];
 
@@ -456,21 +456,24 @@ const recordingWords = (recording: RecordingState): string => {
   }
 };
 
+const trainingPermission = (interview: LabDetail): KeyValueItem =>
+  item(
+    "training",
+    "Audio training for Stephen",
+    interview.configuration?.trainingAllowed === true
+      ? "Allowed"
+      : "Not allowed",
+    "uses"
+  );
+
 const configurationItems = (
   interview: LabDetail,
   recording: RecordingState
 ): KeyValueItem[] => {
   const { configuration } = interview;
-  // Training is never allowed (the type allows nothing else); an interview
-  // from before its configuration was kept says nothing either way.
   const uses = [
     item("recording", "Audio recording", recordingWords(recording), "uses"),
-    item(
-      "training",
-      "Use for training",
-      configuration === undefined ? notRecorded : "Not allowed",
-      "uses"
-    ),
+    trainingPermission(interview),
   ];
   return [
     item("version", "Interviewer version", interview.version, "version"),
@@ -605,12 +608,7 @@ const keptItems = (
       `With the interview, by ${formatTime(new Date(interview.expiresAt))} UTC`,
       "uses"
     ),
-    item(
-      "use",
-      "Used for",
-      "Staff quality review only, never training",
-      "uses"
-    ),
+    trainingPermission(interview),
   ];
 };
 
@@ -627,7 +625,7 @@ const Recording = ({
     return (
       <PagePart
         title="Recording"
-        description="Private to Grasp staff, for quality review."
+        description="Grasp staff can listen for research and quality review."
       >
         <PartNote>{recordingNote(recording)}</PartNote>
       </PagePart>
@@ -643,7 +641,7 @@ const Recording = ({
   return (
     <PagePart
       title="Recording"
-      description="Private to Grasp staff, for quality review."
+      description="Grasp staff can listen for research and quality review."
     >
       <KeyValueList
         orientation="horizontal"
@@ -723,9 +721,11 @@ export const ConversationDetails = ({
         items={configurationItems(interview, recordingOf(interview))}
       />
       <PartNote>
-        New interviews require audio recording to take part; earlier ones kept
-        audio only with a separate opt-in. Audio is for staff quality review and
-        is deleted with the interview. No interview is used for training.
+        Recording is required for new interviews. Grasp may use audio to train
+        and improve Stephen only with separate permission. Earlier agreements
+        don’t qualify. Participants can withdraw training permission and still
+        take part. Removing audio or deleting the interview also stops future
+        training use.
       </PartNote>
     </PagePart>
   </>

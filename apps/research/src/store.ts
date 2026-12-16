@@ -8,6 +8,7 @@ import {
   agentRetentionDays,
   agentVersionInput,
   labInviteDays,
+  labNoticeFor,
   researchMetricsSchema,
 } from "@grasp-os/shared/interview-lab";
 import type {
@@ -134,6 +135,11 @@ const renewVoice = (record: StudyInterview, pass: string, now: number) => {
   voice.until = Math.min(now + voiceLease, voice.deadline);
   return true;
 };
+const clearTraining = (record: StudyInterview) => {
+  if (record.configuration) {
+    record.configuration.trainingAllowed = false;
+  }
+};
 const clearReview = (record: StudyInterview) => {
   record.review = null;
   record.grader = null;
@@ -198,11 +204,13 @@ const instruction = z.discriminatedUnion("action", [
     action: z.literal("participate"),
     input: z.int(),
     record: z.boolean().default(false),
+    training: z.boolean().default(false),
   }),
   z.strictObject({
     action: z.literal("agreeVoiceProcessing"),
     input: z.literal(1),
   }),
+  z.strictObject({ action: z.literal("withdrawTraining") }),
   z.strictObject({ action: z.literal("removeRecording") }),
   z.strictObject({
     action: z.literal("save"),
@@ -944,6 +952,7 @@ export class InterviewLab extends DurableObject<Settings> {
         // The link and any call end. The participant's own browser keeps
         // its session, which can still withdraw or delete the interview.
         record.revoked = true;
+        clearTraining(record);
         record.finalUpload = undefined;
         record.reviewAt = null;
         record.invitation = null;
@@ -1003,8 +1012,8 @@ export class InterviewLab extends DurableObject<Settings> {
   /**
    * Claims the interview for `who`'s browser. Its cookie lasts as long as
    * the interview may be kept (`cookieUntil`), so agreeing late in the
-   * invitation's 30 days never locks the participant out; the session
-   * says when the interview itself ends now. Once staff revoked the link,
+   * invitation's 30 days never locks the participant out. The session
+   * shows the retention deadline even before agreement. Once staff revoked the link,
    * the browser that holds it sees only that, to take the interview back
    * (`afterRevocation`); no other browser may claim it.
    */
@@ -1044,9 +1053,11 @@ export class InterviewLab extends DurableObject<Settings> {
       recordingConsent:
         participating(record) && record.recordingConsent !== undefined,
       recorded: (record.recordedMs ?? 0) > 0,
-      // Until the participant agrees, the invitation lapses after its
-      // 30 days; agreeing keeps it as long as the study does.
-      expiresAt: record.expiresAt,
+      trainingAllowed: record.configuration?.trainingAllowed === true,
+      expiresAt:
+        record.state.consentAt === null
+          ? retainUntil(record)
+          : record.expiresAt,
       ...(record.personaVersion &&
         record.invite.persona && {
           persona: {
@@ -1170,10 +1181,22 @@ export class InterviewLab extends DurableObject<Settings> {
     }
   }
 
+  #renewVoice(record: StudyInterview, pass: string, now: number) {
+    if (
+      profileErased(record, now) ||
+      !this.#canUseVoice(record) ||
+      !renewVoice(record, pass, now)
+    ) {
+      throw interviewErrors.create("interview.voice_not_started");
+    }
+    this.#interviews.touch(record);
+  }
+
   #removeRecording(record: StudyInterview) {
     if (requiresRecording(record)) {
       record.voice = null;
     }
+    clearTraining(record);
     record.recordingConsent = undefined;
     record.recordedMs = undefined;
     record.finalUpload = undefined;
@@ -1381,22 +1404,28 @@ export class InterviewLab extends DurableObject<Settings> {
 
   #participate(
     record: StudyInterview,
-    notice: number,
-    now: number,
-    recordAudio: boolean
+    {
+      input: notice,
+      record: recordAudio,
+      training,
+    }: Extract<Instruction, { action: "participate" }>,
+    now: number
   ) {
     const { state } = record;
     if (
       notice !== noticeFor(record) ||
-      (requiresRecording(record) && !recordAudio)
+      (requiresRecording(record) && !recordAudio) ||
+      (training &&
+        (!recordAudio ||
+          notice !== labNoticeFor(record.personaVersion, "benchmarked")))
     ) {
       throw interviewErrors.create("interview.notice_changed");
     }
-    // A second tab with an earlier choice cannot silently switch recording
-    // on or off. Reopening the link recovers the choice already on file.
+    // A stale tab must never change either choice or undo a withdrawal.
     if (
       participating(record) &&
-      recordAudio !== (record.recordingConsent !== undefined)
+      (recordAudio !== (record.recordingConsent !== undefined) ||
+        training !== (record.configuration?.trainingAllowed === true))
     ) {
       throw interviewErrors.create("interview.notice_changed");
     }
@@ -1413,7 +1442,7 @@ export class InterviewLab extends DurableObject<Settings> {
       record.configuration = {
         ...(record.configuration ?? unknownConfiguration),
         recordingEnabled: recordAudio,
-        trainingAllowed: false,
+        trainingAllowed: training,
       };
       record.recordingConsent = recordAudio ? now : undefined;
       record.recordedMs = recordAudio ? 0 : undefined;
@@ -1471,10 +1500,17 @@ export class InterviewLab extends DurableObject<Settings> {
             return resumed(record);
           }
           case "participate": {
-            return this.#participate(record, call.input, now, call.record);
+            return this.#participate(record, call, now);
           }
           case "agreeVoiceProcessing": {
             this.#agreeVoiceProcessing(record, now);
+            return null;
+          }
+          case "withdrawTraining": {
+            if (record.configuration?.trainingAllowed === true) {
+              clearTraining(record);
+              this.#write(record);
+            }
             return null;
           }
           case "removeRecording": {
@@ -1502,14 +1538,7 @@ export class InterviewLab extends DurableObject<Settings> {
             return { feedback: state.feedback };
           }
           case "renewVoice": {
-            if (
-              profileErased(record, now) ||
-              !this.#canUseVoice(record) ||
-              !renewVoice(record, call.input, now)
-            ) {
-              throw interviewErrors.create("interview.voice_not_started");
-            }
-            this.#interviews.touch(record);
+            this.#renewVoice(record, call.input, now);
             return null;
           }
           case "discardVoice": {

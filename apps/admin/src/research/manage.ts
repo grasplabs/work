@@ -10,7 +10,7 @@ import { env } from "cloudflare:workers";
 
 const unavailable: LabResult = {
   type: "error",
-  message: "Research is unavailable. Check the service connection.",
+  message: "Interviews are unavailable. Check the service connection.",
 };
 
 const labOf = (): LabService | null => {
@@ -122,7 +122,7 @@ const reach = async (
       type: "error",
       message: signedOut
         ? signInAgain
-        : "Couldn’t reach Research. Check your connection and try again.",
+        : "Couldn’t reach Interviews. Check your connection and try again.",
     };
   }
 };

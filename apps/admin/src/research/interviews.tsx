@@ -235,7 +235,7 @@ const Directory = ({
   };
   return (
     <ResearchPage
-      title="Research"
+      title="Interviews"
       description="Invite participants, follow each interview and review what it found."
       paused={settings.paused}
       action={
@@ -268,7 +268,7 @@ const Directory = ({
         </Empty>
       ) : (
         <PagePart
-          title="Interviews"
+          title="All interviews"
           description={`${shown.length} of ${rows.length} shown`}
           action={
             <Button
@@ -442,7 +442,7 @@ export const Interviews = ({ loaded }: { loaded: InterviewsLoaded }) => {
     return <PageLoading />;
   }
   return loaded.type === "list" ? (
-    <ResearchLoad loaded={loaded.loaded} title="Research">
+    <ResearchLoad loaded={loaded.loaded} title="Interviews">
       {(data, refresh) => <Directory data={data} refresh={refresh} />}
     </ResearchLoad>
   ) : (

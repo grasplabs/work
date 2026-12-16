@@ -30,6 +30,7 @@ export type Claimed =
   | (ResearchInvite & {
       persona?: PersonaBrief;
       recordingRequired: boolean;
+      trainingAllowed: boolean;
       needsVoiceConsent?: "resume" | "add";
       revoked?: undefined;
     })
@@ -195,6 +196,7 @@ export const labTransport = (
   };
 
   return {
+    inviteId: id,
     claim: async (token: string) =>
       await post<Claimed>(
         "/api/session",
@@ -231,12 +233,19 @@ export const labTransport = (
     },
     discardVoice,
     /** Taking part, with the separate opt-in to recording beside the notice. */
-    participate: async (notice: number, record: boolean) =>
+    participate: async (notice: number, record: boolean, training = false) =>
       await post<InterviewParticipation>(
         "/api/interview",
-        { action: "participate", input: notice, record },
+        {
+          action: "participate",
+          input: notice,
+          record,
+          ...(training && { training }),
+        },
         "participate"
       ),
+    withdrawTraining: async () =>
+      await post<null>("/api/interview", { action: "withdrawTraining" }),
     /**
      * Deletes every recording and ends the yes to recording. Where
      * recording is required, that withdraws: the interview ends.

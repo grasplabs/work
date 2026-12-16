@@ -417,7 +417,7 @@ const interview = (change: Partial<LabDetail>): LabDetail => ({
 });
 
 describe("one interview's measurements", () => {
-  it("shows estimates, the version, and that an interview without opt-in keeps no audio and is never trained on", async () => {
+  it("shows estimates, the version, and that an interview without opt-in keeps no audio and disallows training", async () => {
     const root = await show(
       <ConversationDetails
         interview={interview({
@@ -446,7 +446,7 @@ describe("one interview's measurements", () => {
         "Assigned at random",
         "Off, no audio kept",
         "The participant didn’t opt in to audio recording, which was optional when they agreed.",
-        "Not allowed",
+        "Audio training for StephenNot allowed",
       ].filter((words) => !text.includes(words))
     ).toStrictEqual([]);
     await act(async () => {
@@ -461,6 +461,7 @@ describe("one interview's measurements", () => {
     expect(text).toContain("Not measured.");
     expect(text).not.toContain("Off, no audio kept");
     expect(text).toContain("Not recorded");
+    expect(text).toContain("Audio training for StephenNot allowed");
     await act(async () => {
       root.unmount();
       await Promise.resolve();

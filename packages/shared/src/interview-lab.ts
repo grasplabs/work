@@ -23,7 +23,9 @@ const labNotices = {
   recorded: [8, 9],
   // Same statistics and retention, before explicit US voice disclosure.
   previousBenchmarked: [10, 11],
-  benchmarked: [12, 13],
+  // US voice processing disclosed, before optional Grasp audio training.
+  usVoice: [12, 13],
+  benchmarked: [14, 15],
 } as const;
 export type LabTerms = keyof typeof labNotices;
 // Compare interviewer versions over several years. Invites without consent
@@ -504,7 +506,8 @@ export interface LabDetail extends LabRow {
     activeVersions: string[];
     assignmentMode: "manual" | "random" | "unspecified";
     recordingEnabled: boolean;
-    trainingAllowed: false;
+    // Grasp may use this audio to improve the current interviewer. Never providers.
+    trainingAllowed: boolean;
   };
   personaVersion?: PersonaVersion;
   assessment?: Assessment;

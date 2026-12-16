@@ -169,6 +169,24 @@ describe("Interview lab transport", () => {
     ]);
   });
 
+  it("sends only an explicit training opt-in and withdraws it independently", async () => {
+    const { request, participate, withdrawTraining } = setup();
+    await participate(14, true, false);
+    await participate(15, true, true);
+    request.mockResolvedValueOnce(Response.json(null));
+    await expect(withdrawTraining()).resolves.toBeNull();
+    expect(bodiesOf(request)).toStrictEqual([
+      JSON.stringify({ action: "participate", input: 14, record: true }),
+      JSON.stringify({
+        action: "participate",
+        input: 15,
+        record: true,
+        training: true,
+      }),
+      JSON.stringify({ action: "withdrawTraining" }),
+    ]);
+  });
+
   it("asks for recording only beside taking part, takes it back alone, and sends clips with the pass in a header", async () => {
     const { request, participate, removeRecording, upload } = setup();
     request.mockResolvedValueOnce(

@@ -354,9 +354,11 @@ const SignUp = ({
       <Text size="sm" color="muted">
         <Trans>
           Grasp Research uses your address to send your link, through
-          Cloudflare, and deletes it within 30 days. Taking part means your
-          interview is recorded. You decide whether to take part when you open
-          the link. Read more about{" "}
+          Cloudflare, and deletes it within 30 days. When you open the link, you
+          decide whether to take part. Recording is required for research and
+          quality review. You choose separately whether Grasp may use the
+          recordings to train and improve Stephen, our AI interviewer. Read more
+          about{" "}
           <Link
             href="/privacy"
             rel="noopener noreferrer"

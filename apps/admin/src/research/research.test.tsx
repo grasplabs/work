@@ -382,7 +382,18 @@ const measure = (label: string) =>
     (each) => each.firstElementChild?.textContent === label
   )?.lastElementChild?.textContent;
 
-describe("Research", () => {
+describe("Interviews", () => {
+  it("distinguishes the lab heading from the list tab on the existing routes", async () => {
+    const { container } = await openResearch("/research", {
+      manageInterview: research({}),
+    });
+    expect(container.querySelector("main h1")?.textContent).toBe("Interviews");
+    expect(
+      container.querySelector('main a[href="/research/interviews"]')
+        ?.textContent
+    ).toBe("All interviews");
+  });
+
   it("compares weighted discovery and filters the matrix on both role estimates", async () => {
     const roleReview = {
       adherence: "consistent",
@@ -928,7 +939,7 @@ describe("Research", () => {
       }),
     });
     expect(
-      missing(page.main(), ["Research is paused", "Ines · Open"])
+      missing(page.main(), ["Interviews are paused", "Ines · Open"])
     ).toStrictEqual([]);
     expect(
       [...document.querySelectorAll("button")].find(
@@ -1516,7 +1527,7 @@ describe("Research", () => {
     expect(page.main()).toContain("Provider recording off · ≤ 7d retention");
     const tab = document.querySelector('a[href="/research/interviews"]');
     if (!(tab instanceof HTMLElement)) {
-      throw new TypeError("Missing the Interviews tab");
+      throw new TypeError("Missing the All interviews tab");
     }
     await act(() => {
       tab.click();
@@ -1682,7 +1693,7 @@ describe("Research", () => {
     expect(page.main()).toContain(
       "Sign in again. Reload the page to continue."
     );
-    expect(page.main()).not.toContain("Couldn’t reach Research");
+    expect(page.main()).not.toContain("Couldn’t reach Interviews");
 
     // Access or a proxy answering a 403 JSON payload must also fail closed, not look saved.
     const jsonPage = await openResearch("/research/settings", {
@@ -1710,7 +1721,7 @@ describe("Research", () => {
         }
         sent.push(command);
         return command.invite.persona?.variant === "reserved"
-          ? { type: "error", message: "Research is paused." }
+          ? { type: "error", message: "Interviews are paused." }
           : { type: "delivery", sent: command.emails.length, failed: 0 };
       }),
     });
@@ -1739,7 +1750,7 @@ describe("Research", () => {
       refusedEmailSet: refusedEmail !== "",
       missing: missing(dialogText, [
         "2 invitations sent",
-        "Research is paused.",
+        "Interviews are paused.",
         `Not sent: ${refusedEmail}.`,
       ]),
       contradicts: dialogText.includes(
