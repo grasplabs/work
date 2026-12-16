@@ -1243,20 +1243,146 @@ describe("Chat's start", () => {
     }).toStrictEqual({ box: "Ask @", rows: 5 });
   });
 
-  it("puts a skill beside the files already attached, and sends both", async () => {
-    const { questions } = await shown();
-    await pickFiles(new File(["# Plan"], "plan.md", { type: "text/markdown" }));
-    await write("/trip");
+  it("opens from the + menu after a pasted file, and sends what is picked after the file's reference", async () => {
+    const { attached, questions } = await shown();
+    await write("See ");
+    await pasteImage("screen.png");
+    // The space after the file goes, so the mention brings its own.
+    await act(async () => {
+      box().dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          inputType: "deleteContentBackward",
+        })
+      );
+      await Promise.resolve();
+    });
+    await press(buttonNamed("Add"));
     await settled();
-    await pressKey("Enter");
+    await press(
+      [...document.querySelectorAll('[role="menuitem"]')].find(
+        ({ textContent }) => textContent === "Add a mention"
+      )
+    );
+    await settled();
+    await press(tabNamed("People"));
+    await press(mentionRows()[0]);
+    await settled();
     await press(submit());
     await settled();
-    expect(questions[0]?.question).toMatchObject({
-      text: "/Book a trip ",
-      files: ["file-1"],
-      mentions: [{ kind: "skill", id: "company:book-a-trip" }],
+    expect({
+      attached,
+      text: questions[0]?.question.text.trim(),
+      mentions: questions[0]?.question.mentions,
+    }).toStrictEqual({
+      attached: ["screen.png"],
+      text: "See [Attachment 1] @Ruben",
+      mentions: [{ kind: "person", id: "ruben" }],
     });
   });
+
+  it("puts the caret back in the query once a dialog closes, where the browser moved the selection before the focus went", async () => {
+    await shown();
+    await write("Please /trip");
+    await settled();
+    const caret = () => {
+      const selection = document.getSelection();
+      return {
+        in: box().contains(selection?.anchorNode ?? null),
+        at: selection?.anchorOffset,
+      };
+    };
+    const words = box().ownerDocument.createTreeWalker(
+      box(),
+      NodeFilter.SHOW_TEXT
+    );
+    let text = words.nextNode();
+    while (text !== null && text.textContent?.includes("/trip") !== true) {
+      text = words.nextNode();
+    }
+    const at = (text?.textContent?.indexOf("/trip") ?? 0) + 3;
+    await act(async () => {
+      document.getSelection()?.collapse(text, at);
+      document.dispatchEvent(new Event("selectionchange"));
+      await Promise.resolve();
+    });
+    // As Safari does: the selection is elsewhere before the box says it lost the focus.
+    document.getSelection()?.collapse(document.body, 0);
+    await press(buttonNamed("About Book a trip"));
+    await vi.waitFor(() => {
+      expect(dialog()).not.toBeNull();
+    });
+    await settled();
+    await pressKey("Escape");
+    await settled();
+    expect({
+      caret: caret(),
+      focus: document.activeElement === box(),
+      rows: mentionRows().length,
+    }).toStrictEqual({ caret: { in: true, at }, focus: true, rows: 1 });
+  });
+
+  it.each(["ArrowDown", "Enter", "Tab"])(
+    "goes back from a tab to the words with %s, the panel open on that tab",
+    async (key) => {
+      await shown();
+      await write("@");
+      await settled();
+      await pressKey("Tab", { shiftKey: true });
+      await pressKey("ArrowRight");
+      const onTab = document.activeElement === tabNamed("Apps");
+      await pressKey(key);
+      expect({
+        onTab,
+        focus: document.activeElement === box(),
+        selected: tabNamed("Apps")?.getAttribute("aria-selected"),
+        rows: sections(),
+        typed: draftText(),
+      }).toStrictEqual({
+        onTab: true,
+        focus: true,
+        selected: "true",
+        rows: [[undefined, "> Invoices"]],
+        typed: "@",
+      });
+    }
+  );
+
+  it.each(["Enter", "Use skill"])(
+    "puts a skill beside a file already in the box with %s, and sends both",
+    async (way) => {
+      const { attached, questions } = await shown();
+      await pickFiles(
+        new File(["# Plan"], "plan.md", { type: "text/markdown" })
+      );
+      await act(async () => {
+        typeInPrompt(box(), "/trip");
+        await Promise.resolve();
+      });
+      await settled();
+      if (way === "Enter") {
+        await pressKey("Enter");
+      } else {
+        await press(buttonNamed("About Book a trip"));
+        await vi.waitUntil(() => buttonNamed(way) !== undefined);
+        await press(buttonNamed(way));
+        await settled();
+      }
+      const inBox = cards();
+      await press(submit());
+      await settled();
+      expect({ inBox, attached }).toStrictEqual({
+        inBox: ["Remove plan.md"],
+        attached: ["plan.md"],
+      });
+      expect(questions[0]?.question).toMatchObject({
+        text: "[Attachment 1] /Book a trip ",
+        files: ["file-1"],
+        mentions: [{ kind: "skill", id: "company:book-a-trip" }],
+      });
+    }
+  );
 
   it("leaves email addresses and links alone", async () => {
     await shown();

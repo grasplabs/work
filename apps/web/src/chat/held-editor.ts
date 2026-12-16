@@ -12,9 +12,27 @@ import type {
 // still where it was, and puts it back there when the focus returns: the
 // query, the row the person was on and the scroll all stay.
 
-/** Whether the focus is in the open panel. */
-const inPanel = () =>
-  document.activeElement?.closest("[data-mention-panel]") instanceof Element;
+/**
+ * The open panel of the box `panelId` names, as its `data-mention-panel`:
+ * a page can hold several boxes (a chat beside an app's), each with a
+ * panel of its own. None once it is closing.
+ */
+export const openPanel = (panelId: string): HTMLElement | null =>
+  document.querySelector<HTMLElement>(
+    `[data-mention-panel="${panelId}"]:not([data-ending-style])`
+  );
+
+/** The page's own range of the caret, while it is in `element`. */
+const rangeIn = (element: HTMLElement | undefined): Range | null => {
+  const selection = document.getSelection();
+  if (selection === null || selection.rangeCount === 0) {
+    return null;
+  }
+  const range = selection.getRangeAt(0);
+  return element?.contains(range.startContainer) === true
+    ? range.cloneRange()
+    : null;
+};
 
 export interface HeldEditor extends TextEditorAdapter {
   /** A dialog opens over the panel, or has closed: the caret is held meanwhile, wherever the focus is. */
@@ -30,13 +48,16 @@ export interface HeldEditor extends TextEditorAdapter {
 }
 
 export const createHeldEditor = (
-  controller: TokenInputController
+  controller: TokenInputController,
+  panelId: string
 ): HeldEditor => {
   const listeners = new Set<(change: EditorChange) => void>();
   let stop: (() => void) | undefined;
   let covered = false;
   /** Where the caret is, as the editor said last. */
   let last: TextRange | null = null;
+  /** The page's range of it then: a browser may move the selection before it says the focus went. */
+  let lastRange: Range | null = null;
   /** Where it is held while the focus is elsewhere, and the page's own range of it. */
   let held: TextRange | null = null;
   let place: Range | null = null;
@@ -46,6 +67,8 @@ export const createHeldEditor = (
   // Nothing while the box isn't in the page.
   const inner = () => ("editor" in controller ? controller.editor : undefined);
 
+  const inPanel = () =>
+    openPanel(panelId)?.contains(document.activeElement) === true;
   const refocus = () => {
     inner()?.element?.focus({ preventScroll: true });
   };
@@ -73,18 +96,9 @@ export const createHeldEditor = (
   };
   /** Holds the caret as the focus goes; whether it stays is known once it has arrived. */
   const hold = () => {
-    const selection = document.getSelection();
-    const range =
-      selection !== null && selection.rangeCount > 0
-        ? selection.getRangeAt(0)
-        : null;
-    const element = inner()?.element;
     held = last;
     away = true;
-    place =
-      range !== null && element?.contains(range.startContainer) === true
-        ? range.cloneRange()
-        : null;
+    place = lastRange;
     setTimeout(settle, 0);
   };
   /** The focus is back: the browser may have put the caret elsewhere. */
@@ -106,18 +120,21 @@ export const createHeldEditor = (
   };
   const onChange = (change: EditorChange) => {
     const now = inner()?.selection() ?? null;
+    // Back, even where the page's selection is still elsewhere, so there is no caret to tell yet.
+    const back = now !== null || document.activeElement === inner()?.element;
+    if (change.type === "selection" && away && back) {
+      putBack();
+      return;
+    }
     if (change.type === "selection" && now === null) {
       if (!away && last !== null) {
         hold();
       }
       return;
     }
-    if (change.type === "selection" && away) {
-      putBack();
-      return;
-    }
     letGo();
     last = now;
+    lastRange = rangeIn(inner()?.element) ?? lastRange;
     tell(change);
   };
 

@@ -34,10 +34,18 @@ import type {
   TriggerMenuController,
   TriggerMenuItemState,
 } from "@ui-sdk/react/trigger-menu";
-import { lazy, Suspense, useEffect, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useState,
+} from "react";
+import type { KeyboardEvent as PanelKeyEvent } from "react";
 
 import { brands, isBrand } from "../connections/brands.ts";
-import { createHeldEditor } from "./held-editor.ts";
+import { createHeldEditor, openPanel } from "./held-editor.ts";
 import type { HeldEditor } from "./held-editor.ts";
 import { MentionRow, triggerOf } from "./mention-pills.tsx";
 import {
@@ -494,7 +502,7 @@ const useNothing = () => {
 };
 
 /** The focus goes from the words into the open panel with Shift+Tab: to its tabs, else its first button. */
-const useWayIn = (open: boolean, editor: HeldEditor) => {
+const useWayIn = (open: boolean, editor: HeldEditor, panelId: string) => {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (
@@ -506,7 +514,7 @@ const useWayIn = (open: boolean, editor: HeldEditor) => {
       ) {
         return;
       }
-      const panel = document.querySelector("[data-mention-panel]");
+      const panel = openPanel(panelId);
       const first =
         panel?.querySelector<HTMLElement>("[role=tab][aria-selected=true]") ??
         panel?.querySelector<HTMLElement>("button");
@@ -521,7 +529,29 @@ const useWayIn = (open: boolean, editor: HeldEditor) => {
     return () => {
       document.removeEventListener("keydown", onKey, true);
     };
-  }, [editor, open]);
+  }, [editor, open, panelId]);
+};
+
+/**
+ * The way back from the panel to the words: Down or Enter on a tab, to go
+ * on in the list it narrowed, and Tab past the panel's last control.
+ */
+const goesBack = ({ key, shiftKey, target, currentTarget }: PanelKeyEvent) => {
+  if (!(target instanceof Element)) {
+    return false;
+  }
+  if (key === "ArrowDown" || key === "Enter") {
+    return target.closest("[role=tab]") !== null;
+  }
+  return (
+    key === "Tab" &&
+    !shiftKey &&
+    [
+      ...currentTarget.querySelectorAll(
+        ":is(button, a[href]):not([tabindex='-1'])"
+      ),
+    ].at(-1) === target
+  );
 };
 
 export const MentionPanel = ({
@@ -540,8 +570,9 @@ export const MentionPanel = ({
   const sectionsOf = useSections();
   const nothing = useNothing();
   const { lists, load } = useMentionLists(chatId);
+  const panelId = useId();
   // oxlint-disable-next-line react/hook-use-state -- made once, never set
-  const [editor] = useState(() => createHeldEditor(controller));
+  const [editor] = useState(() => createHeldEditor(controller, panelId));
   const [open, setOpen] = useState(false);
   // What it shows, kept while it closes: the menu itself forgets at once.
   const [shown, setShown] = useState({ trigger: "/", query: "" });
@@ -553,7 +584,10 @@ export const MentionPanel = ({
   const [over, setOver] = useState<"preview" | "new">();
   const [looked, setLooked] = useState<Mentionable>();
   const [wrote, setWrote] = useState(false);
-  useWayIn(open, editor);
+  useWayIn(open, editor, panelId);
+  useLayoutEffect(() => {
+    editor.cover(over !== undefined);
+  }, [editor, over]);
 
   const skills = shown.trigger === "/";
   const tabKinds = tab === "all" ? mentionKinds : [tab];
@@ -591,13 +625,9 @@ export const MentionPanel = ({
       .find((each) => valueOf(each) === value);
     return mention === undefined ? "" : insertOf(mention);
   };
-  const openOver = (dialog: "preview" | "new") => {
-    editor.cover(true);
-    setOver(dialog);
-  };
-  const closeOver = () => {
-    editor.cover(false);
-    setOver(undefined);
+  /** Closes `dialog` alone: a save may end once another stands in its place. */
+  const closeOver = (dialog: "preview" | "new") => {
+    setOver((now) => (now === dialog ? undefined : now));
   };
   const close = () => {
     setClosedAt(menu.getMatch()?.start);
@@ -662,9 +692,15 @@ export const MentionPanel = ({
               )?.getBoundingClientRect() ?? new DOMRect(),
           }}
           collisionPadding={4}
-          data-mention-panel=""
+          data-mention-panel={panelId}
           onBlur={() => {
             editor.settle();
+          }}
+          onKeyDown={(event) => {
+            if (goesBack(event)) {
+              event.preventDefault();
+              editor.refocus();
+            }
           }}
           side="top"
           sideOffset={0}
@@ -682,7 +718,7 @@ export const MentionPanel = ({
                   <Button
                     onClick={() => {
                       setWrote(true);
-                      openOver("new");
+                      setOver("new");
                     }}
                     size="xs"
                     type="button"
@@ -792,7 +828,7 @@ export const MentionPanel = ({
                         skills
                           ? (each) => {
                               setLooked(each);
-                              openOver("preview");
+                              setOver("preview");
                             }
                           : undefined
                       }
@@ -809,7 +845,9 @@ export const MentionPanel = ({
           <SkillPreviewDialog
             finalFocus={finalFocus}
             mention={looked}
-            onClose={closeOver}
+            onClose={() => {
+              closeOver("preview");
+            }}
             onUse={() => {
               const match = menu.getMatch();
               if (match !== null) {
@@ -819,7 +857,7 @@ export const MentionPanel = ({
                   editor.replace({ start, end }, insertOf(looked));
                 });
               }
-              closeOver();
+              closeOver("preview");
             }}
             open={over === "preview"}
           />
@@ -827,10 +865,12 @@ export const MentionPanel = ({
         {wrote ? (
           <NewSkillDialog
             finalFocus={finalFocus}
-            onClose={closeOver}
+            onClose={() => {
+              closeOver("new");
+            }}
             onSaved={() => {
               load(skillKinds);
-              closeOver();
+              closeOver("new");
             }}
             open={over === "new"}
           />

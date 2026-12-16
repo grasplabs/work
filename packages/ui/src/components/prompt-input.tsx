@@ -1470,7 +1470,8 @@ const styles = stylex.create({
     opacity: size.opacityDisabled,
   },
   // On touch it stands in the pill's row. With a pointer it lies over the pill's end, inside its
-  // hairline, on a wash of the pill's own colour the label fades into.
+  // hairline, on a wash of the pill's own colour the label fades into; a press there is the
+  // label's, so only the cross itself takes the token out.
   tokenRemove: {
     display: "inline-flex",
     alignItems: "center",
@@ -1478,14 +1479,13 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     cursor: "pointer",
     position: { default: "static", [media.hover]: "absolute" },
+    // The wash stands behind the cross and over the label.
+    isolation: "isolate",
     insetBlock: { default: null, [media.hover]: size.hairline },
     insetInlineEnd: { default: null, [media.hover]: size.hairline },
-    paddingInlineStart: { default: 0, [media.hover]: space["4"] },
     paddingInlineEnd: { default: 0, [media.hover]: space["1"] },
-    backgroundImage: {
-      default: "none",
-      [media.hover]: `linear-gradient(to right, transparent, ${TOKEN_GROUND} 38%)`,
-    },
+    borderStartEndRadius: radius.full,
+    borderEndEndRadius: radius.full,
     opacity: {
       default: 1,
       [media.hover]: {
@@ -1497,11 +1497,22 @@ const styles = stylex.create({
     transitionProperty: { default: "opacity", [media.reducedMotion]: "none" },
     transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
+    "::before": {
+      content: { default: "none", [media.hover]: "''" },
+      position: "absolute",
+      zIndex: -1,
+      insetBlock: 0,
+      insetInlineEnd: 0,
+      insetInlineStart: `calc(-1 * ${space["4"]})`,
+      borderStartEndRadius: radius.full,
+      borderEndEndRadius: radius.full,
+      backgroundImage: `linear-gradient(to right, transparent, ${TOKEN_GROUND} 38%)`,
+      pointerEvents: "none",
+    },
   },
   tokenRemoveSelected: {
-    backgroundImage: {
-      default: "none",
-      [media.hover]: `linear-gradient(to right, transparent, ${colors.inputSelection} 38%)`,
+    "::before": {
+      backgroundImage: `linear-gradient(to right, transparent, ${colors.inputSelection} 38%)`,
     },
   },
   // The footer stands 24px under the text, its buttons 8px from the card's sides and foot.
