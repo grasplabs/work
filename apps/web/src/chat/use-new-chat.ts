@@ -2,20 +2,31 @@ import type { ChatMake } from "@grasp-os/shared/chat";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
-import { pageTransitionAs } from "../navigation.ts";
+import { pageTransitionAs, useCodeAhead } from "../navigation.ts";
+import { setActiveChat } from "./active-chat.ts";
+import { preloadThread } from "./chat-body.tsx";
+import { openChat } from "./chat-layout.ts";
 import { chatLink } from "./chat-link.ts";
 import { openedStarting } from "./chat-starts.ts";
 import { lacksModel } from "./composer.tsx";
-import { useGlobalChat } from "./global-chat.tsx";
+import { useStarterChat } from "./global-chat.tsx";
 import { useStarterReason } from "./starter-tip.tsx";
 import { useAsk } from "./use-ask.ts";
 
 // A starter always asks in a fresh chat, never the one open beside a page.
 // Only the start page has a composer to glide into that chat or take back
 // the prompt if core refuses it.
-export const useNewChat = (place: "start" | "page") => {
-  const { offered, modelsUnavailable, retry } = useGlobalChat();
+export const useNewChat = (
+  place: "start" | "page" | { onDock: () => void }
+) => {
+  const { offered, modelsUnavailable, retry, canDock } = useStarterChat();
   const navigate = useNavigate();
+  // Load the route and conversation while the starter is on screen so
+  // the first question can paint as soon as the chat opens.
+  useCodeAhead("/_shell/chats/$chatId");
+  useEffect(() => {
+    void preloadThread();
+  }, []);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -31,6 +42,12 @@ export const useNewChat = (place: "start" | "page") => {
     {
       onChat: (chatId) => {
         if (!alive.current) {
+          return;
+        }
+        if (typeof place === "object" && canDock) {
+          place.onDock();
+          setActiveChat(chatId, "chat");
+          openChat("docked");
           return;
         }
         openedStarting(chatId);
