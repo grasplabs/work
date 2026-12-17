@@ -694,6 +694,8 @@ describe("a connector made from a URL", slow, () => {
       count: await outcome(member.api.connections.connectorAccounts(id)),
       remove: await outcome(member.api.connections.removeConnector(id)),
       builtIn: await outcome(admin.api.connections.removeConnector("linear")),
+      dropsClient: await outcome(member.api.connections.dropCompanyClient(id)),
+      holdsNone: await outcome(admin.api.connections.dropCompanyClient(id)),
     };
     const accounts = await admin.api.connections.connectorAccounts(id);
     await admin.api.connections.removeConnector(id);
@@ -736,6 +738,8 @@ describe("a connector made from a URL", slow, () => {
         count: "role.forbidden",
         remove: "role.forbidden",
         builtIn: "connection.connector_not_removable",
+        dropsClient: "role.forbidden",
+        holdsNone: "connection.grasp_app_unavailable",
       },
       accounts: 2,
       audience: false,

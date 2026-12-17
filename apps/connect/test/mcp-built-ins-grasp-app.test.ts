@@ -3,6 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { catalog } from "../src/catalog.ts";
+import { dropCompanyClient } from "../src/connector-providers.ts";
 import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
 import { retryRevocations } from "../src/revocations.ts";
 import { accessTokenFor } from "../src/tokens.ts";
@@ -14,11 +15,13 @@ import {
   outcome,
   someone,
 } from "./connect.ts";
+import { sampleChatOrigin } from "./fixtures/sample-mcp-client-connector.ts";
 import { sampleNotesOrigin } from "./fixtures/sample-mcp-grasp-connector.ts";
 import { sampleWikiOrigin } from "./fixtures/sample-mcp-grasp-unrevoked-connector.ts";
 import { linearMcpFake } from "./linear-mcp-fake.ts";
 import type { LinearMcpFake } from "./linear-mcp-fake.ts";
 import {
+  addLinear,
   admin,
   builtConnector,
   chatAgent,
@@ -31,7 +34,7 @@ import {
   urlConnectorId,
 } from "./mcp-connectors-harness.ts";
 import { appClients } from "./provider-config.ts";
-import { racingDb } from "./racing-db.ts";
+import { racingBatch, racingDb } from "./racing-db.ts";
 
 // A built-in serving its vendor's MCP server that signs in with Grasp's
 // own app at the vendor (`registration: "grasp"`): Sample notes, its
@@ -91,6 +94,19 @@ import { racingDb } from "./racing-db.ts";
 //      anything is sent with Grasp's app, and a row that names any other,
 //      as one written for an older pin, binds no client of Grasp's to any
 //      request until a sign-in learns the pinned one again.
+// GA9  An admin going back from the company's client to Grasp's app
+//      (`dropCompanyClient`), as anyone else, or where it can't work: a
+//      member; a deployment without Grasp's app, which would be left with
+//      no client; a connector that holds no client of the company's, or
+//      that never signs in with Grasp's app (one made from a URL, one
+//      whose server registers Grasp, one that takes only the company's).
+//      What was the company's client's outliving it: its secret at rest,
+//      a connection's tokens or an owed revoke's copy, sent with Grasp's
+//      app or kept; a sign-in or a renewal under way that ends on the old
+//      client after the switch. Two admins at once: a client entered
+//      meanwhile is never overwritten, nor the switch by one entered
+//      before it, and one switch is recorded once. The vendor's server
+//      naming another sign-in: nothing changes (GA8).
 
 mcpInternet();
 const audit = auditEvents();
@@ -260,6 +276,52 @@ const companyClientIn = async (at: Env = env) => {
   return entries.find(({ id }) => id === "sample-notes")?.companyClient;
 };
 
+/** Whether the catalog offers an admin to go back to Grasp's app for `id`, in `at`. */
+const offersGrasps = async (
+  at: Env = env,
+  id = "sample-notes"
+): Promise<boolean> => {
+  const { entries } = await catalog(at);
+  return entries.find((entry) => entry.id === id)?.graspAppReady === true;
+};
+
+/** Has `connector` sign in with Grasp's app again, as `person` asks, in `at`. */
+const drop = async (
+  person: Person,
+  at: Env = env,
+  connector = "sample-notes"
+): Promise<void> => {
+  await dropCompanyClient(at, { person, connector, origin: hostedOrigin });
+};
+
+/**
+ * Sample notes' server, its row holding the company's client, which `ada`
+ * entered before the deployment had Grasp's app.
+ */
+const heldByCompany = async () => {
+  const server = notesServer();
+  const client = companys(server);
+  const ada = someone("admin");
+  await connect(server, ada, { at: withoutGrasps(), client, direct: true });
+  return { server, client, ada };
+};
+
+/** Answers the vendor's token requests only once `meanwhile` ran, at the first. */
+const duringExchange = (
+  server: LinearMcpFake,
+  meanwhile: () => Promise<unknown>
+): void => {
+  let ran = false;
+  servers.set(server.origin, async (request) => {
+    const answer = await server.handle(request);
+    if (!ran && new URL(request.url).pathname === "/token") {
+      ran = true;
+      await meanwhile();
+    }
+    return answer;
+  });
+};
+
 /** Sample notes' row, as connect keeps it. */
 const notesRow = async () =>
   await env.DB.prepare(
@@ -269,6 +331,12 @@ const notesRow = async () =>
     client_id: string;
     client_secret: string | null;
   }>();
+
+/** Every connector's row, as text. */
+const connectorRows = async (): Promise<string> => {
+  const { results } = await env.DB.prepare("SELECT * FROM connectors").all();
+  return JSON.stringify(results);
+};
 
 /** How Sample notes' row got its client. */
 const registrationNow = async () => {
@@ -1445,6 +1513,370 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
         "SELECT registration FROM connectors WHERE id = 'linear'"
       ).first("registration"),
     }).toStrictEqual({ bens: "ok", registration: registered });
+  });
+
+  it("GA9: goes back to Grasp's app as an admin asks, recorded once, the company's secret and everyone's tokens gone, and everyone signing in again through it", async () => {
+    const { server, client, ada } = await heldByCompany();
+    const anna = someone();
+    const ben = someone();
+    const annas = await connect(server, anna, { direct: true });
+    const bens = await connect(server, ben, { direct: true });
+    const bensSealed = await owedRevoke(server, ben, bens);
+    const held = await notesRow();
+    const offered = await offersGrasps();
+    const before = sent.length;
+    // Through connect's own entry, as core asks.
+    await exports.default.dropCompanyClient({
+      person: ada,
+      connector: "sample-notes",
+      origin: hostedOrigin,
+    });
+    const switched = {
+      row: await notesRow(),
+      secretKept: await stores(held?.client_secret ?? ""),
+      annas: await stateOf(annas),
+      used: await outcome(accessTokenFor(env, annas)),
+      bens: await revokeOf(bens),
+      bensTokenKept: await stores(bensSealed),
+      shown: await companyClientIn(),
+      offered: await offersGrasps(),
+    };
+    const again = await connect(server, anna);
+    await retryRevocations(env);
+    const token = await accessTokenFor(env, again);
+    expect({
+      sealed: typeof held?.client_secret,
+      offered,
+      switched,
+      again: { same: again === annas, ...(await stateOf(again)) },
+      issuedTo: server.tokens.get(token)?.clientId,
+      // Grasp's app sent one request: Anna's own code.
+      withGrasps: sent
+        .slice(before)
+        .filter((each) => carriesSecret(each))
+        .map(({ url, body }) => [
+          url,
+          new URLSearchParams(body).get("grant_type"),
+        ]),
+      withCompanys: sent
+        .slice(before)
+        .filter((each) => carriesSecret(each, client)),
+      recorded: await notesEvents("connector.client_dropped"),
+      secretStored: await stores(client.secret),
+    }).toStrictEqual({
+      sealed: "string",
+      offered: true,
+      switched: {
+        row: {
+          registration: "grasp",
+          client_id: grasp.id,
+          client_secret: null,
+        },
+        secretKept: false,
+        annas: { status: "needs_reauth", tokens: 0 },
+        used: "connect.connection_inactive",
+        bens: { tries: null, givenUp: "moved" },
+        bensTokenKept: false,
+        shown: undefined,
+        offered: false,
+      },
+      again: { same: true, status: "active", tokens: 1 },
+      issuedTo: grasp.id,
+      withGrasps: [[`${sampleNotesOrigin}/token`, "authorization_code"]],
+      withCompanys: [],
+      recorded: [
+        {
+          actor: "person",
+          connector: "sample-notes",
+          host: new URL(sampleNotesOrigin).host,
+          clientId: client.id,
+          outcome: "ok",
+          // Ada's and Anna's; Ben's is disconnected.
+          needsReauth: 2,
+          tokensDropped: 2,
+          revokesGivenUp: 1,
+          heldDropped: 0,
+          choicesCleared: 0,
+        },
+      ],
+      secretStored: false,
+    });
+  });
+
+  it("GA9: is refused for a member, and where the deployment has no app of Grasp's, changing nothing and asking the vendor nothing", async () => {
+    const { server, ada } = await heldByCompany();
+    const anna = someone();
+    const annas = await connect(server, anna, { direct: true });
+    const held = await notesRow();
+    const before = sent.length;
+    const broken = withClients({
+      ...appClients,
+      "connector:sample-notes": "not-a-client",
+    });
+    const refused = {
+      member: await outcome(drop(anna)),
+      without: await outcome(drop(ada, withoutGrasps())),
+      broken: await outcome(drop(ada, broken)),
+    };
+    const events = await notesEvents("connector.client_dropped");
+    expect({
+      refused,
+      offered: [
+        await offersGrasps(withoutGrasps()),
+        await offersGrasps(broken),
+      ],
+      unchanged: JSON.stringify(await notesRow()) === JSON.stringify(held),
+      annas: await stateOf(annas),
+      sent: sent.slice(before),
+      recorded: events.map(({ outcome: ended, reason }) => [ended, reason]),
+    }).toStrictEqual({
+      refused: {
+        member: "role.forbidden",
+        without: "connection.grasp_app_unavailable",
+        broken: "connection.grasp_app_unavailable",
+      },
+      offered: [false, false],
+      unchanged: true,
+      annas: { status: "active", tokens: 1 },
+      sent: [],
+      recorded: [
+        ["refused", "role.forbidden"],
+        ["refused", "connection.grasp_app_unavailable"],
+        ["refused", "connection.grasp_app_unavailable"],
+      ],
+    });
+  });
+
+  it.each([
+    [
+      "never connected",
+      () => {
+        notesServer();
+        return "sample-notes";
+      },
+    ],
+    [
+      "that signs in with Grasp's app already",
+      async () => {
+        await connect(notesServer(), someone());
+        return "sample-notes";
+      },
+    ],
+    [
+      "that takes only the company's client",
+      async () => {
+        const server = vendorServer(sampleChatOrigin, {
+          id: "unused",
+          secret: "unused",
+        });
+        await connect(server, someone("admin"), {
+          client: companys(server),
+          direct: true,
+          provider: "sample-chat",
+        });
+        return "sample-chat";
+      },
+    ],
+    [
+      "whose server registers Grasp itself",
+      async () => {
+        await connectLinear("linear", someone(), "personal", linearItself);
+        return "linear";
+      },
+    ],
+    [
+      "made from a URL, its row holding a client an admin gave",
+      async () => {
+        const id = await addLinear();
+        await env.DB.prepare(
+          "UPDATE connectors SET registration = 'preregistered' WHERE id = ?"
+        )
+          .bind(id)
+          .run();
+        return id;
+      },
+    ],
+  ])(
+    "GA9: is refused for a connector %s, which the catalog doesn't offer it for",
+    async (_, made) => {
+      const id = await made();
+      // Also where Grasp's apps name it: only its manifest says it signs in so.
+      const at = withClients({ ...appClients, [`connector:${id}`]: grasp });
+      const before = { rows: await connectorRows(), sent: sent.length };
+      expect({
+        refused: await outcome(drop(someone("admin"), at, id)),
+        offered: await offersGrasps(at, id),
+        unchanged: (await connectorRows()) === before.rows,
+        sent: sent.slice(before.sent),
+      }).toStrictEqual({
+        refused: "connection.grasp_app_unavailable",
+        offered: false,
+        unchanged: true,
+        sent: [],
+      });
+    }
+  );
+
+  it("GA9: keeps nothing of a sign-in through the company's client that the switch overtook, before it came back or as its code was exchanged", async () => {
+    const { server, ada } = await heldByCompany();
+    const anna = someone();
+    const ben = someone();
+    const annas = await start(anna, { direct: true });
+    const bens = await start(ben, { direct: true });
+    duringExchange(server, async () => {
+      await drop(ada);
+    });
+    const exchanging = await outcome(finish(anna, server.consent(annas.url)));
+    const exchanged = tokenRequests().length;
+    const waiting = await outcome(finish(ben, server.consent(bens.url)));
+    const kept = await env.DB.prepare(
+      "SELECT (SELECT count(*) FROM connections WHERE provider = 'sample-notes' AND status = 'active') AS active, (SELECT count(*) FROM connection_tokens WHERE connection_id IN (SELECT id FROM connections WHERE provider = 'sample-notes')) AS tokens"
+    ).first();
+    expect({
+      exchanging,
+      waiting,
+      waitingSent: tokenRequests().length - exchanged,
+      kept,
+      row: await registrationNow(),
+    }).toStrictEqual({
+      exchanging: "connection.flow_invalid",
+      waiting: "connection.flow_invalid",
+      waitingSent: 0,
+      kept: { active: 0, tokens: 0 },
+      row: "grasp",
+    });
+  });
+
+  it("GA9: keeps no token renewed with the company's client as the switch was made", async () => {
+    const { server, ada } = await heldByCompany();
+    const anna = someone();
+    const annas = await connect(server, anna, { direct: true });
+    await stale(annas);
+    duringExchange(server, async () => {
+      await drop(ada);
+    });
+    const renewed = await outcome(accessTokenFor(env, annas));
+    expect({
+      renewed: renewed === "ok",
+      annas: await stateOf(annas),
+      row: await registrationNow(),
+    }).toStrictEqual({
+      renewed: false,
+      annas: { status: "needs_reauth", tokens: 0 },
+      row: "grasp",
+    });
+  });
+
+  it.each([
+    [
+      "leaves a client another admin entered meanwhile, even one of the same ID,",
+      async (other: Person) => {
+        await start(other, {
+          client: { id: "acme-notes", secret: "acme-notes-rotated" },
+          direct: true,
+        });
+      },
+      {
+        row: "preregistered",
+        events: ["connector.client_entered", "connector.client_entered"],
+      },
+    ],
+    [
+      "is made once when another admin switched it meanwhile",
+      async (other: Person) => {
+        await drop(other);
+      },
+      {
+        row: "grasp",
+        events: ["connector.client_entered", "connector.client_dropped"],
+      },
+    ],
+  ])("GA9: %s and tells the admin who was second", async (_, first, after) => {
+    const { ada } = await heldByCompany();
+    const other = someone("admin");
+    let held: Awaited<ReturnType<typeof notesRow>> = null;
+    const racing: Env = {
+      ...env,
+      DB: racingBatch(/"connectors"/u, async () => {
+        await first(other);
+        held = await notesRow();
+      }),
+    };
+    const second = await outcome(drop(ada, racing));
+    const events = await audit.events();
+    expect({
+      second,
+      row: await registrationNow(),
+      unchanged: JSON.stringify(await notesRow()) === JSON.stringify(held),
+      events: events
+        .filter(
+          ({ detail }) =>
+            detail.connector === "sample-notes" && detail.outcome !== "refused"
+        )
+        .map(({ action }) => action),
+    }).toStrictEqual({
+      second: "connection.grasp_app_unavailable",
+      unchanged: true,
+      ...after,
+    });
+  });
+
+  it("GA9: stands when an admin was entering a client for the one it took the place of, who is told", async () => {
+    const { client, ada } = await heldByCompany();
+    const racing: Env = {
+      ...env,
+      DB: racingBatch(/"connectors"/u, async () => {
+        await drop(ada);
+      }),
+    };
+    expect({
+      entered: await outcome(
+        start(someone("admin"), { at: racing, client, direct: true })
+      ),
+      row: await registrationNow(),
+    }).toStrictEqual({
+      entered: "connection.client_changed",
+      row: "grasp",
+    });
+  });
+
+  it("GA9: changes nothing while the vendor's server names another sign-in than its manifest pins, and goes back once it names that one, also after a release moved the server", async () => {
+    const { server, ada } = await heldByCompany();
+    await env.DB.prepare(
+      "UPDATE connectors SET url = ?1, server = ?1 WHERE id = 'sample-notes'"
+    )
+      .bind("https://mcp.sample-notes-old.test/mcp")
+      .run();
+    const held = await notesRow();
+    answeringMetadata(
+      server,
+      "/.well-known/oauth-authorization-server",
+      (metadata) => ({ ...metadata, token_endpoint: `${offPin}/token` })
+    );
+    const offPinned = {
+      dropped: await outcome(drop(ada)),
+      unchanged: JSON.stringify(await notesRow()) === JSON.stringify(held),
+      withSecret: sent.filter((each) => carriesSecret(each)),
+    };
+    servers.set(server.origin, async (request) => await server.handle(request));
+    const offered = await offersGrasps();
+    const pinned = await outcome(drop(ada));
+    const annas = await connect(server, someone());
+    expect({
+      offPinned,
+      offered,
+      pinned,
+      annas: await stateOf(annas),
+    }).toStrictEqual({
+      offPinned: {
+        dropped: "connection.sign_in_unsupported",
+        unchanged: true,
+        withSecret: [],
+      },
+      offered: true,
+      pinned: "ok",
+      annas: { status: "active", tokens: 1 },
+    });
   });
 
   it("GA7: is no connector an admin makes from a URL, whose sign-in pinned as a built-in's is refused before its server is asked anything", async () => {

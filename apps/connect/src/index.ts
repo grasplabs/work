@@ -130,7 +130,7 @@ import {
 import { clock } from "./clock.ts";
 import { connectionOwners, personalAccounts } from "./connections.ts";
 import { manifestsFor } from "./connector-lookup.ts";
-import { connectorAt } from "./connector-providers.ts";
+import { connectorAt, dropCompanyClient } from "./connector-providers.ts";
 import { connectorAccounts, removeConnector } from "./connector-removal.ts";
 import {
   actionShape,
@@ -728,6 +728,13 @@ export default class Connect
 
   async removeConnector(request: unknown): Promise<{ shared: string[] }> {
     return await removeConnector(this.env, request);
+  }
+
+  // Has a built-in sign in with Grasp's app again, in place of the
+  // company's client (src/connector-providers.ts).
+
+  async dropCompanyClient(request: unknown): Promise<void> {
+    await dropCompanyClient(this.env, request);
   }
 
   // A client's connectors (src/client-connectors.ts, GRA-2455): versions

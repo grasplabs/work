@@ -71,6 +71,11 @@ export interface Integration {
    */
   companyClient?: "needed" | "entered";
   /**
+   * Set where an admin can have it sign in with Grasp's own app again, in
+   * place of the company's client (`CatalogEntry.graspAppReady`).
+   */
+  graspAppReady?: true;
+  /**
    * For a native app that signs in with a login, its fields by name and
    * the one that names the account (`CatalogEntry.login`).
    */
@@ -175,6 +180,7 @@ export const integrationsOf = (
     ...(entry.companyClient === undefined
       ? {}
       : { companyClient: entry.companyClient }),
+    ...(entry.graspAppReady === true && { graspAppReady: true }),
     ...(entry.login === undefined ? {} : { login: entry.login }),
     ...(entry.hosts === undefined ? {} : { hosts: entry.hosts }),
     ...(entry.sharedOnly === true && { sharedOnly: true }),

@@ -17,6 +17,8 @@ export interface AppIntegrationWords {
   connectAnother: string;
   /** For a built-in that signs in with the company's own client: enter it again. */
   newClient: string;
+  /** For one that can sign in with Grasp's own app in its place: go back to that. */
+  graspApp: string;
   disconnect: string;
   remove: string;
   close: string;
@@ -205,6 +207,7 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     signInAgain: t`Sign in again`,
     connectAnother: t`Connect another account`,
     newClient: t`Enter the client again`,
+    graspApp: t`Switch to Grasp's app`,
     disconnect: t`Disconnect`,
     remove: t`Remove connector`,
     close: t`Close`,

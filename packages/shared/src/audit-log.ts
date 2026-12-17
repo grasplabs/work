@@ -87,6 +87,8 @@ const typeRules: readonly {
   // An admin entering the client their company registered for a built-in
   // that signs in with one (`registration: "client"` or `"grasp"`).
   { action: "connector.client_entered", type: "config" },
+  // An admin having one sign in with Grasp's own app again, in its place.
+  { action: "connector.client_dropped", type: "config" },
   // A connector's server changing a connection's tool list (counts of
   // tools added, removed and changed), and an admin blocking some of a
   // connector's or a suite's tools or letting them through again, at once

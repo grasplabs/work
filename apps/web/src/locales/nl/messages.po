@@ -6225,6 +6225,7 @@ msgstr "Inklokken, verlof aanvragen en collega's opzoeken"
 #: src/chat/mention-panel.tsx
 #: src/connections/app/skills.tsx
 #: src/connections/app/words.ts
+#: src/connections/company-client.tsx
 #: src/connections/connection-list.tsx
 #: src/connections/remove-connector.tsx
 #: src/connections/request-app-dialog.tsx
@@ -7238,6 +7239,10 @@ msgstr "Kon niet delen"
 #: src/drafts/sharing.tsx
 msgid "Couldn't stop sharing"
 msgstr "Kon delen niet stoppen"
+
+#: src/connections/company-client.tsx
+msgid "Couldn't switch"
+msgstr "Overstappen mislukt"
 
 #: src/brain/upload-files-dialog.tsx
 msgid "Couldn't upload"
@@ -9413,6 +9418,10 @@ msgstr "Iedereen bij {company}"
 #: src/brain/sources-page.tsx
 msgid "Everyone can read this upload."
 msgstr "Iedereen kan deze upload lezen."
+
+#: src/connections/company-client.tsx
+msgid "Everyone connected to {name} has to sign in again, and Apps, agents and workflows can't use it until they do. Actions waiting on it are dropped, and what its tools may do is reset."
+msgstr "Iedereen die met {name} is verbonden, moet opnieuw inloggen. Tot die tijd kunnen apps, agents en workflows {name} niet gebruiken. Acties die erop wachten vervallen, en wat de tools mogen wordt teruggezet."
 
 #: src/onboarding/plan-story.tsx
 msgid "Everyone else gets their own link as soon as their lead has talked with me, and can do the chat whenever it suits them."
@@ -22458,6 +22467,10 @@ msgstr "Oppervlak"
 msgid "Suspended"
 msgstr "Geschorst"
 
+#: src/connections/company-client.tsx
+msgid "Switch {name} to Grasp's app?"
+msgstr "{name} laten overstappen op de app van Grasp?"
+
 #: src/interview/composer.tsx
 msgid "Switch back to voice"
 msgstr "Terug naar praten"
@@ -22490,6 +22503,11 @@ msgstr "Overstappen op de AI van Grasp"
 msgid "Switch to Grasp’s AI?"
 msgstr "Overstappen op de AI van Grasp?"
 
+#: src/connections/app/words.ts
+#: src/connections/company-client.tsx
+msgid "Switch to Grasp's app"
+msgstr "Overstappen op de app van Grasp"
+
 #: src/frame/light-dark-button.tsx
 msgid "Switch to light"
 msgstr "Wissel naar licht"
@@ -22505,6 +22523,10 @@ msgstr "Overstappen op je eigen sleutels?"
 #: src/settings/ai-providers.tsx
 msgid "Switched"
 msgstr "Overgestapt"
+
+#: src/activity/audit-words.ts
+msgid "Switched a connector from the company's own sign-in client to Grasp's app"
+msgstr "Een connector laten overstappen van de eigen inlogclient van het bedrijf op de app van Grasp"
 
 #: src/settings/ai-providers.tsx
 msgid "Switching"
@@ -23410,6 +23432,10 @@ msgstr "De client-ID die {app} toont voor de app die je hebt geregistreerd."
 #: src/connections/connector-form.tsx
 msgid "The client ID and secret go to"
 msgstr "De client-ID en het clientgeheim gaan naar"
+
+#: src/connections/company-client.tsx
+msgid "The client ID and secret your company entered are deleted from Grasp. Access given through your company's app stays valid at {name} until that app or its secret is turned off there."
+msgstr "De client-ID en het geheim die je bedrijf heeft ingevuld, worden uit Grasp verwijderd. Toegang die via de app van je bedrijf is gegeven, blijft bij {name} geldig totdat die app of het geheim daar wordt uitgeschakeld."
 
 #: src/error-words.ts
 msgid "The code package library can't be reached right now. Try again in a minute."
@@ -24713,6 +24739,10 @@ msgstr "Deze koppeling gebruikt nu een ander account dan toen dit werd gevraagd,
 #: src/error-words.ts
 msgid "This connection stopped working and needs to be connected again."
 msgstr "Deze koppeling werkt niet meer en moet opnieuw worden gekoppeld."
+
+#: src/error-words.ts
+msgid "This connector can't switch to Grasp's app as it is now, so nothing changed. Reload the page to see how people sign in to it."
+msgstr "Deze connector kan nu niet overstappen op de app van Grasp, dus er is niets gewijzigd. Laad de pagina opnieuw om te zien hoe je erbij inlogt."
 
 #: src/error-words.ts
 msgid "This connector isn't available."

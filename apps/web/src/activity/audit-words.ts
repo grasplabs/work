@@ -691,6 +691,10 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Entered the company's own sign-in client for a connector`,
   },
   {
+    action: "connector.client_dropped",
+    text: msg`Switched a connector from the company's own sign-in client to Grasp's app`,
+  },
+  {
     action: "connector.moved",
     text: msg`Moved a built-in connector to another server`,
   },

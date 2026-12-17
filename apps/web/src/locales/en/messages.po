@@ -6225,6 +6225,7 @@ msgstr "Clock in, request time off, and look up colleagues"
 #: src/chat/mention-panel.tsx
 #: src/connections/app/skills.tsx
 #: src/connections/app/words.ts
+#: src/connections/company-client.tsx
 #: src/connections/connection-list.tsx
 #: src/connections/remove-connector.tsx
 #: src/connections/request-app-dialog.tsx
@@ -7238,6 +7239,10 @@ msgstr "Couldn't share"
 #: src/drafts/sharing.tsx
 msgid "Couldn't stop sharing"
 msgstr "Couldn't stop sharing"
+
+#: src/connections/company-client.tsx
+msgid "Couldn't switch"
+msgstr "Couldn't switch"
 
 #: src/brain/upload-files-dialog.tsx
 msgid "Couldn't upload"
@@ -9413,6 +9418,10 @@ msgstr "Everyone at {company}"
 #: src/brain/sources-page.tsx
 msgid "Everyone can read this upload."
 msgstr "Everyone can read this upload."
+
+#: src/connections/company-client.tsx
+msgid "Everyone connected to {name} has to sign in again, and Apps, agents and workflows can't use it until they do. Actions waiting on it are dropped, and what its tools may do is reset."
+msgstr "Everyone connected to {name} has to sign in again, and Apps, agents and workflows can't use it until they do. Actions waiting on it are dropped, and what its tools may do is reset."
 
 #: src/onboarding/plan-story.tsx
 msgid "Everyone else gets their own link as soon as their lead has talked with me, and can do the chat whenever it suits them."
@@ -22458,6 +22467,10 @@ msgstr "Surface"
 msgid "Suspended"
 msgstr "Suspended"
 
+#: src/connections/company-client.tsx
+msgid "Switch {name} to Grasp's app?"
+msgstr "Switch {name} to Grasp's app?"
+
 #: src/interview/composer.tsx
 msgid "Switch back to voice"
 msgstr "Switch back to voice"
@@ -22490,6 +22503,11 @@ msgstr "Switch to Grasp’s AI"
 msgid "Switch to Grasp’s AI?"
 msgstr "Switch to Grasp’s AI?"
 
+#: src/connections/app/words.ts
+#: src/connections/company-client.tsx
+msgid "Switch to Grasp's app"
+msgstr "Switch to Grasp's app"
+
 #: src/frame/light-dark-button.tsx
 msgid "Switch to light"
 msgstr "Switch to light"
@@ -22505,6 +22523,10 @@ msgstr "Switch to your own keys?"
 #: src/settings/ai-providers.tsx
 msgid "Switched"
 msgstr "Switched"
+
+#: src/activity/audit-words.ts
+msgid "Switched a connector from the company's own sign-in client to Grasp's app"
+msgstr "Switched a connector from the company's own sign-in client to Grasp's app"
 
 #: src/settings/ai-providers.tsx
 msgid "Switching"
@@ -23410,6 +23432,10 @@ msgstr "The client ID {app} shows for the app you registered."
 #: src/connections/connector-form.tsx
 msgid "The client ID and secret go to"
 msgstr "The client ID and secret go to"
+
+#: src/connections/company-client.tsx
+msgid "The client ID and secret your company entered are deleted from Grasp. Access given through your company's app stays valid at {name} until that app or its secret is turned off there."
+msgstr "The client ID and secret your company entered are deleted from Grasp. Access given through your company's app stays valid at {name} until that app or its secret is turned off there."
 
 #: src/error-words.ts
 msgid "The code package library can't be reached right now. Try again in a minute."
@@ -24713,6 +24739,10 @@ msgstr "This connection now uses a different account than when this was asked, s
 #: src/error-words.ts
 msgid "This connection stopped working and needs to be connected again."
 msgstr "This connection stopped working and needs to be connected again."
+
+#: src/error-words.ts
+msgid "This connector can't switch to Grasp's app as it is now, so nothing changed. Reload the page to see how people sign in to it."
+msgstr "This connector can't switch to Grasp's app as it is now, so nothing changed. Reload the page to see how people sign in to it."
 
 #: src/error-words.ts
 msgid "This connector isn't available."

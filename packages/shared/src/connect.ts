@@ -721,6 +721,16 @@ export const connectorRequestSchema = z.strictObject({
 export type ConnectorRequest = z.input<typeof connectorRequestSchema>;
 
 /**
+ * What an admin asks to have a built-in sign in with Grasp's app again, in
+ * place of the company's client (`ConnectApi.dropCompanyClient`).
+ */
+export const dropCompanyClientSchema = connectorRequestSchema.extend({
+  /** The deployment's origin, from its config: its sign-in returns there. */
+  origin: z.url(),
+});
+export type DropCompanyClient = z.input<typeof dropCompanyClientSchema>;
+
+/**
  * A version of a client connector core proposes (`ConnectApi.
  * proposeConnectorVersion`): its connector's ID, the one ES module the
  * compiler's `connector` target built, and that compiler's version. No
@@ -1479,6 +1489,13 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    */
   removeConnector: (connector: string) => Promise<void>;
   /**
+   * Has a built-in sign in with Grasp's own app again, in place of the
+   * company's client an admin entered (`CatalogEntry.graspAppReady`), which
+   * is deleted: everyone connected through it signs in again. Admins only;
+   * audited.
+   */
+  dropCompanyClient: (connector: string) => Promise<void>;
+  /**
    * Asks the MCP server at `url` what adding it needs (`ServerCheck`),
    * through the same checks of the address as adding it: nothing is
    * registered there or kept. Refused as adding it would be where the
@@ -1841,6 +1858,12 @@ export interface CatalogEntry {
    * Grasp's app signs everyone in.
    */
   companyClient?: "needed" | "entered";
+  /**
+   * Set where the deployment keeps the company's client for a built-in
+   * that signs in with Grasp's own app, and has that app now: an admin can
+   * go back to it (`ConnectionsApi.dropCompanyClient`).
+   */
+  graspAppReady?: true;
   /**
    * For a native one, or a connector whose server signs in with OAuth,
    * the host its sign-in page is on (its authorization endpoint's), shown
@@ -3426,6 +3449,13 @@ export interface ConnectApi
    */
   removeConnector: (request: ConnectorRequest) => Promise<{ shared: string[] }>;
   /**
+   * Has a built-in sign in with Grasp's own app again, for an admin: the
+   * company's client it holds goes, its secret with it, and everyone
+   * signed in through it signs in again; audited once. Only while the
+   * deployment has that app.
+   */
+  dropCompanyClient: (request: DropCompanyClient) => Promise<void>;
+  /**
    * The connector serving the MCP server at `url` (`mcpServerKey`), if any:
    * a built-in of this release, else one made from a URL; `null` when none
    * serves it or `url` is not a valid HTTP/HTTPS URL.
@@ -3990,6 +4020,12 @@ export const connectionErrors = defineErrorFamily({
   /** Another admin entered a built-in's client at the same time: theirs stands. */
   "connection.client_changed":
     "Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now.",
+  /**
+   * Asked to sign in with Grasp's app again, a connector that can't: it has
+   * none here, holds no client of the company's, or was changed meanwhile.
+   */
+  "connection.grasp_app_unavailable":
+    "This connector can't switch to Grasp's app as it is now, so nothing changed. Reload the page to see how people sign in to it.",
   /**
    * A built-in's vendor turned down the client the company registered
    * (`invalid_client`, `unauthorized_client`, or scopes the app it

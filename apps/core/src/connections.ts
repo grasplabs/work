@@ -975,6 +975,25 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   }
 
   /**
+   * Has a built-in sign in with Grasp's app again, in place of the
+   * company's client, as the signed-in person: connect checks the role and
+   * that it can, has everyone connected through it sign in again and
+   * audits it (connect's `dropCompanyClient`).
+   */
+  async dropCompanyClient(connector: unknown): Promise<void> {
+    const person = await this.#person();
+    const config = signInConfig(this.#env);
+    if (config === undefined) {
+      throw connectionErrors.create("connection.provider_unavailable");
+    }
+    await this.#env.CONNECT.dropCompanyClient({
+      person,
+      connector: connectorNamed(connector),
+      origin: config.origin,
+    });
+  }
+
+  /**
    * What adding the MCP server at `url` needs, asked by the signed-in
    * person before they add it: connect checks the role again, then the
    * address as adding it does, keeps nothing and audits it; what core
