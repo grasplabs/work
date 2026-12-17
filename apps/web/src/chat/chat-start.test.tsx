@@ -148,6 +148,7 @@ const shown = async ({
       name: "book-a-trip",
       version: 2,
       scope: "company",
+      provider: "miro",
       description: "Plan a trip.",
     },
     {
@@ -1038,6 +1039,10 @@ describe("Chat's start", () => {
         "Instructions of company book-a-trip."
       );
     });
+    // The logo the web app ships for the built-in the skill needs.
+    expect(dialog()?.querySelector("img")?.getAttribute("src")).toMatch(
+      /\/built-in-logos\/miro\.png/u
+    );
     await press(buttonNamed("Use skill"));
     await vi.waitFor(() => {
       expect(draftText()).toBe("Please /Book a trip ");

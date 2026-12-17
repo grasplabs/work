@@ -1,13 +1,15 @@
 import { tileEdge } from "@grasp-os/ui/lib/styles";
-import { colors, font, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { font, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { logoGround } from "./logo-ground.ts";
+
 // An app's tile, as the prototype draws it (`components/app-logo.tsx`): its
 // own logo on a light tile, or its first letter when it has none. Damsko's
-// BrandIcon draws a brand's vector mark; a logo here is a picture core
-// serves, so the tile is the product's, on BrandIcon's ground, edge and
+// BrandIcon draws a brand's vector mark; a logo here is a picture the
+// deployment serves, so the tile is the product's, on BrandIcon's ground, edge and
 // corners.
 
 const styles = stylex.create({
@@ -17,11 +19,6 @@ const styles = stylex.create({
     alignItems: "center",
     justifyContent: "center",
     boxSizing: "border-box",
-    // A brand's picture is drawn for a light ground: the tile stays light
-    // in dark too, its tokens read on the light side.
-    colorScheme: "light",
-    backgroundColor: colors.card,
-    color: colors.foreground,
   },
   // `xs` sits inside a chip, a line of text.
   xs: {
@@ -68,8 +65,8 @@ type TileSize = "xs" | "sm" | "default" | "lg";
 
 /**
  * A brand's own logo on a light tile, or its first letter when it has no
- * logo. `logo` is where core serves it, on the deployment's own origin
- * (`CatalogEntry.logo`), never its provider's address. A logo that does
+ * logo. `logo` is where it is served, on the deployment's own origin
+ * (`Integration.logo`), never its provider's address. A logo that does
  * not load makes way for the letter, and one further down a long list is
  * fetched only as it comes near.
  */
@@ -89,7 +86,14 @@ export const AppLogo = ({
   const inText = size === "xs";
   const Tile = inText ? "span" : "div";
   return (
-    <Tile {...stylex.props(styles.tile, !inText && tileEdge, styles[size])}>
+    <Tile
+      {...stylex.props(
+        styles.tile,
+        logoGround.tile,
+        !inText && tileEdge,
+        styles[size]
+      )}
+    >
       {image === undefined ? (
         <span
           aria-hidden="true"

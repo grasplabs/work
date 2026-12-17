@@ -71,6 +71,7 @@ import type { ReactNode } from "react";
 
 import { brands, isBrand } from "../connections/brands.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
+import { logoOf } from "../connections/saved-logos.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatDate, formatList } from "../format.ts";
 import { loadFromCore } from "../load-from-core.tsx";
@@ -1074,7 +1075,7 @@ const Reader = ({
     return {
       id,
       name: listedProvider?.name ?? (isBrand(id) ? brands[id].name : id),
-      logo: listedProvider?.logo ?? null,
+      logo: logoOf(id, listedProvider?.logo ?? null),
     };
   });
   const marked = providers.find(

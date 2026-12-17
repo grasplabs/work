@@ -1,13 +1,15 @@
 import { Badge } from "@grasp-os/ui/components/badge";
 import { MessageAfter } from "@grasp-os/ui/components/message";
-import { LinkIcon } from "@grasp-os/ui/lib/icons";
+import { Icon, LinkIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { BareLogo } from "../connections/bare-logo.tsx";
 import { brands, isBrand } from "../connections/brands.ts";
+import { logoOf } from "../connections/saved-logos.ts";
 import { formatList } from "../format.ts";
 
 // Core reports what the whole chat read, so the sources stand under its
@@ -33,6 +35,13 @@ const styles = stylex.create({
   },
   listItem: {
     minWidth: 0,
+  },
+  // A logo is a picture, which Badge has no place for: in its words.
+  marked: {
+    display: "inline-flex",
+    alignItems: "center",
+    verticalAlign: "middle",
+    gap: space["1"],
   },
 });
 
@@ -70,11 +79,29 @@ export const useSourceList = (
   return formatList(list);
 };
 
-const SourceChip = ({ icon, name }: { icon: IconData; name: string }) => (
+const SourceChip = ({
+  icon,
+  logo = null,
+  name,
+}: {
+  icon: IconData;
+  /** Its logo (`logoOf`), drawn in the icon's place. */
+  logo?: string | null;
+  name: string;
+}) => (
   <li {...stylex.props(styles.listItem)}>
-    <Badge size="sm" variant="outline" icon={icon}>
-      {name}
-    </Badge>
+    {logo === null ? (
+      <Badge size="sm" variant="outline" icon={icon}>
+        {name}
+      </Badge>
+    ) : (
+      <Badge size="sm" variant="outline">
+        <span {...stylex.props(styles.marked)}>
+          <BareLogo fallback={<Icon icon={icon} />} src={logo} />
+          {name}
+        </span>
+      </Badge>
+    )}
   </li>
 );
 
@@ -96,10 +123,11 @@ export const ChatSources = ({
         role="list"
         {...stylex.props(styles.chips)}
       >
-        {known.map(({ id, source: { name, provider } }) => (
+        {known.map(({ id, source: { name, provider, logo } }) => (
           <SourceChip
             key={id}
             icon={isBrand(provider) ? brands[provider].logo : LinkIcon}
+            logo={logoOf(provider, logo)}
             name={name}
           />
         ))}

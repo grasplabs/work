@@ -16,6 +16,7 @@ import {
 import type { Read } from "../brain/skill-doc-dialog.tsx";
 import { brands, isBrand } from "../connections/brands.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
+import { logoOf } from "../connections/saved-logos.ts";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { marks } from "./mention-pills.tsx";
@@ -94,18 +95,19 @@ const Preview = ({
   const { provider, name, version } = skill;
   const brand =
     provider !== undefined && isBrand(provider) ? brands[provider] : undefined;
+  const logo = provider === undefined ? null : logoOf(provider, null);
   const source = sourceOf(skill);
   return (
     <>
       <TopBar
         mark={
-          brand === undefined || provider === undefined ? (
+          provider === undefined || (brand === undefined && logo === null) ? (
             <IconTile icon={marks.skill} variant="tinted" />
           ) : (
             <ProviderMark
               id={provider}
-              logo={null}
-              name={brand.name}
+              logo={logo}
+              name={brand?.name ?? provider}
               size="default"
             />
           )

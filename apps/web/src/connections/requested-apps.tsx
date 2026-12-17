@@ -50,6 +50,7 @@ import type { Loaded } from "../load-from-core.tsx";
 import { useMinute } from "../use-minute.ts";
 import { isBrand } from "./brands.ts";
 import { ProviderMark } from "./provider-mark.tsx";
+import { logoOf } from "./saved-logos.ts";
 
 // The apps people asked Grasp to add, until Grasp adds them: one icon
 // button beside the search on the Connectors page, with a dot while any
@@ -110,8 +111,9 @@ const letters = new Intl.Segmenter();
 
 const RequestedMark = ({ name }: { name: string }) => {
   const id = name.toLowerCase();
-  if (isBrand(id)) {
-    return <ProviderMark id={id} logo={null} name={name} />;
+  const logo = logoOf(id, null);
+  if (logo !== null || isBrand(id)) {
+    return <ProviderMark id={id} logo={logo} name={name} />;
   }
   let ink = 0;
   for (const letter of id) {

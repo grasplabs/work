@@ -707,14 +707,20 @@ describe("a workflow's canvas", () => {
     });
   });
 
-  it("shows the app a step acts in by its logo and in its line, the logo core serves once it has loaded, else the product's own mark, else the step's kind, as for a step whose app isn't known", async () => {
+  it("shows the app a step acts in by its logo and in its line, the product's own mark, else the logo the web app ships or core serves once it has loaded, else the step's kind, as for a step whose app isn't known", async () => {
+    const madeFromUrl = `mcp_${"0".repeat(32)}`;
     await drawn(
       {
         tasks: [
           calling("served", {
             kind: "connection",
             source: "connector",
-            id: "gmail",
+            id: madeFromUrl,
+          }),
+          calling("saved", {
+            kind: "connection",
+            source: "connector",
+            id: "miro",
           }),
           calling("broken", {
             kind: "connection",
@@ -743,10 +749,12 @@ describe("a workflow's canvas", () => {
       [
         entry(
           "connector",
-          "gmail",
-          "Gmail",
-          catalogLogoUrl("connector", "gmail")
+          madeFromUrl,
+          "Ledger",
+          catalogLogoUrl("connector", madeFromUrl)
         ),
+        // A built-in: the web app ships its logo, core serves none.
+        entry("connector", "miro", "Miro", null),
         entry(
           "connector",
           "trello",
@@ -759,12 +767,14 @@ describe("a workflow's canvas", () => {
       ]
     );
     const loading = markOf("served");
+    const saved = card("saved").querySelector("img")?.getAttribute("src");
     await act(async () => {
       card("served").querySelector("img")?.dispatchEvent(new Event("load"));
       card("broken").querySelector("img")?.dispatchEvent(new Event("error"));
       await Promise.resolve();
     });
 
+    expect(saved).toMatch(/\/built-in-logos\/miro\.png/u);
     expect({
       // What a screen reader hears of each card: its name, then its line.
       names: ["served", "own", "unlisted", "unknown", "notes"].map((id) =>
@@ -779,7 +789,7 @@ describe("a workflow's canvas", () => {
       notes: markOf("notes"),
     }).toStrictEqual({
       names: [
-        "servedDo · Gmail",
+        "servedDo · Ledger",
         "ownDo · Microsoft 365",
         "unlistedDo · unlisted · send",
         "unknownDo · unknown · send",
@@ -787,13 +797,13 @@ describe("a workflow's canvas", () => {
       ],
       // Until it has loaded: out of sight, the kind's icon in its place.
       loading: {
-        image: "/api/catalog/logos/connector/gmail",
+        image: `/api/catalog/logos/connector/${madeFromUrl}`,
         imageShown: false,
         brandMark: false,
         kindIcon: true,
       },
       served: {
-        image: "/api/catalog/logos/connector/gmail",
+        image: `/api/catalog/logos/connector/${madeFromUrl}`,
         imageShown: true,
         brandMark: false,
         kindIcon: false,
