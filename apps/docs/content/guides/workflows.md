@@ -229,7 +229,7 @@ export default defineWorkflow({
 });
 ```
 
-For a company-wide Brain search, use the default `brain` alias. The request and result match an [App action](/guides/server-functions). A workflow also records the step ID so that it can resume. Workflows cannot use the App-only `remember` and `forget` operations.
+For a company-wide Brain search, use the default `brain` alias. The request and result match an [App action](/guides/server-functions). A workflow also records the step ID so that it can resume. Recall and entity lookups exclude files synced from selected places on shared connections. Workflows cannot use the App-only `remember` and `forget` operations.
 
 ```json
 {

@@ -205,6 +205,8 @@ Every function of your App may use what the App's bindings declare, as its kind 
 
 An App action and a workflow step use the same Brain operations and request shapes. The five default reads are `recall`, `skills.select`, `skills.read`, `entities.find` and `entities.get`. They read company-wide content. Grasp determines what the caller can read on each call. Requests cannot supply a reader or select a person's private Brain.
 
+Recall can include channel messages (`channel`) and content from shared connections (`connected`) within that access. When an App reads a `connected` passage, Grasp records that the App holds outside data. Files synced from selected places on a shared connection are excluded from recall and entity lookups in Apps, workflows and chat code.
+
 Use `ctx.brain.recall` to find passages with citations. Handle an empty result and keep the source, version and position with any passage you quote.
 
 ```ts server/answers.ts
@@ -264,7 +266,7 @@ import type { BrainSkillText } from "@grasp-os/sdk";
 import { action } from "@server/_generated/server";
 
 export const howTo = action({
-  args: { task: v.string().min(1).max(2000) },
+  args: { task: v.string().max(2000).trim().min(1) },
   handler: async (ctx, args): Promise<BrainSkillText | null> => {
     const { skills } = await ctx.brain.skills.select({ task: args.task });
     const [best] = skills;
