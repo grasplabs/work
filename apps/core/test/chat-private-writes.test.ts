@@ -1055,12 +1055,15 @@ describe("what a chat writes for others once it used something only its person m
       const admin = await signedInApi(idp, "admin");
       const source = await liveNotes(builder);
       const team = teamIdSchema.parse(await newTeam(admin, [builder]));
-      await requestGranted(idp, builder, {
+      const grant = await requestGranted(idp, builder, {
         subject: { type: "app", appId: source.app },
         object: { type: "platform", teams: [team] },
         actions: ["brain"],
         binding: "TEAM_BRAIN",
       });
+      // Revoking future reads leaves whatever the App could already
+      // have stored under the original team restriction.
+      await admin.api.permissions.revoke(grant);
       const notes = await notesChat(copiesNotes(source, word()), { builder });
       await requestGranted(idp, builder, {
         subject: notes.chats.agent,

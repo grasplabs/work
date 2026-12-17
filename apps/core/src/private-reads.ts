@@ -61,6 +61,10 @@ import { conversation } from "./durable-objects.ts";
 // writes those are, subject to a separate audience check: a shared
 // Brain source must fit the receiving App or workflow, including an
 // offered start. A connector or a shared draft proves no team audience.
+// Even a search on a personal account sends its arguments to a provider.
+// The onboarding members group permits no copying elsewhere, and an
+// erased source can no longer prove its audience. Treat both as restricted
+// while an earlier reply or summary could still carry their words.
 // - A write to an App (`tools.appsCall`, a mutation or an action): its
 //   data is read by the App's members, and it may start a workflow that
 //   runs on its own. Held in the chat for its person

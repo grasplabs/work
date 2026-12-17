@@ -873,6 +873,9 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       const madeIn = { chat, personId: person.userId, callId };
       let failure: unknown;
       try {
+        // The plan names the new resources, and building continues in this
+        // chat. Neither destination has a team grant yet.
+        await session.requireBrainDestination(person.userId);
         await this.#requireNeeds(person, plan);
         if (appPart !== undefined) {
           const named = { name: appPart.name, description: appPart.does };

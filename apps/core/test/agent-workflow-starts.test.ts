@@ -17,9 +17,10 @@ import {
 } from "../src/brain-next.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import { confirmHeldStart, sweepHeldStartInputs } from "../src/held-starts.ts";
-import { brainPersonRead } from "../src/history-access.ts";
+import { brainPersonRead, brainVersionRead } from "../src/history-access.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { runsEvidence } from "../src/workflows/resource-reads.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
@@ -29,7 +30,7 @@ import {
   personalChatsOf,
   says,
 } from "./agent-chat.ts";
-import { requestGranted } from "./apps.ts";
+import { published, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
@@ -103,8 +104,15 @@ const chatOf = async (
   const { chat } = await chats.newChat();
   const chatId = chatIdSchema.parse(chat.id);
   /** the `workflows` API in a new code run of the chat. */
-  const inRun = async () => {
+  const inRun = async (reads: string[] = []) => {
     const runId = await openTestRun(chats.stub, chatId, person.userId);
+    if (reads.length > 0) {
+      await chatObjectOf(chats.stub, chatId).recordRunReads(
+        person.userId,
+        runId,
+        reads
+      );
+    }
     const scope: AgentScope = {
       workspaceId: chats.id,
       agentId: chats.agent.agentId,
@@ -750,6 +758,102 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     await expect(runsOf(workflow.id)).resolves.toHaveLength(0);
   });
 
+  it("withholds only runs whose chat had already read a source now narrower than the workflow", async () => {
+    const person = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const { workflow, builder } = await workflowFor(person.userId);
+    const chats = await personalChatsOf(person.userId);
+    await grantStart(builder, chats.agent.agentId, workflow.id);
+    const { inRun } = await chatOf(chats, person);
+
+    const greet = async (who: string) => {
+      const source = { producer: "upload" as const, id: crypto.randomUUID() };
+      const text = `Greet ${who}.`;
+      await addSource(env, {
+        source,
+        text,
+        change: crypto.randomUUID(),
+        readers: { kind: "everyone" },
+      });
+      const workflows = await inRun([brainVersionRead({ source, version: 1 })]);
+      const held = await workflows.start(workflow.id, { who }, who);
+      const listed = await person.api.heldStarts.list();
+      const shown = listed.find(({ id }) => id === held.held);
+      const confirmed = await person.api.heldStarts.confirm(
+        held.held,
+        shown?.argsHash ?? ""
+      );
+      const runId = confirmed.run ?? confirmed.start;
+      await expect(endOf(runId)).resolves.toMatchObject({
+        status: "completed",
+      });
+      return { runId, source, text };
+    };
+
+    const first = await greet("Ada");
+    const second = await greet("Bo");
+    const result = async () =>
+      await person.api.workflowResources.run(workflow.id, second.runId);
+    await expect(result()).resolves.toMatchObject({
+      result: { status: "Hello, Bo" },
+    });
+    const teamId = await newTeam(admin, [person, builder]);
+    await addSource(env, {
+      source: second.source,
+      text: second.text,
+      change: crypto.randomUUID(),
+      readers: { kind: "team", teamId },
+    });
+    await expect(
+      readSourceVersionAs(env, person.userId, {
+        source: second.source,
+        version: 1,
+      })
+    ).resolves.toMatchObject({ text: second.text });
+    const states = await runsEvidence(
+      env,
+      person.userId,
+      [first, second].map(({ runId }) => ({
+        runId,
+        workflowId: workflow.id,
+        principal: person.userId,
+      }))
+    );
+    const after = await result();
+    expect({
+      first: states.get(first.runId),
+      second: states.get(second.runId),
+      result: after.result,
+      error: after.error?.code,
+    }).toStrictEqual({
+      first: "holds",
+      second: "refused",
+      result: undefined,
+      error: "brain.revoked",
+    });
+
+    // An App that can start this workflow makes the same team mandatory
+    // for every reader of its runs.
+    const app = await builder.api.apps.create({ name: "Greetings" });
+    await published(app.id);
+    const subject = { type: "app" as const, appId: app.id };
+    await requestGranted(idp, builder, {
+      subject,
+      object: { type: "platform", teams: [teamId] },
+      actions: ["brain"],
+      binding: "TEAM_BRAIN",
+    });
+    await requestGranted(idp, builder, {
+      subject,
+      object: { type: "workflow", workflowId: workflow.id },
+      actions: ["start"],
+      binding: "GREET",
+    });
+    await expect(result()).resolves.toMatchObject({
+      result: { status: "Hello, Bo" },
+    });
+  });
+
   it("holds a confirmed start to what its chat had read: refused once the agent may no longer read it", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
@@ -788,9 +892,9 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     await admin.api.members.remove(named.userId);
     const revoked = await confirmedRun("revoked");
     const pinned = await env.DB.prepare(
-      "SELECT DISTINCT source_id AS source, chat_id AS chat FROM run_chat_sources WHERE agent_id = ?"
+      "SELECT DISTINCT source_id AS source, chat_id AS chat FROM run_chat_sources WHERE agent_id = ? AND person_id = ?"
     )
-      .bind(chats.agent.agentId)
+      .bind(chats.agent.agentId, person.userId)
       .all<{ source: string; chat: string }>();
 
     expect({ kept, revoked, pinned: pinned.results }).toStrictEqual({

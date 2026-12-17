@@ -11,7 +11,11 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { runOfStepKey } from "@grasp-os/shared/workflows";
 import { drizzle } from "drizzle-orm/d1";
 
-import { readableWorkflows, mayReadWorkflowData } from "../app-provenance.ts";
+import {
+  readableWorkflows,
+  mayReadWorkflowData,
+  workflowBrainTeamsOf,
+} from "../app-provenance.ts";
 import type { AppSources } from "../app-provenance.ts";
 import { readableMemoriesAs, readableVersionsAs } from "../brain-next.ts";
 import type { PinnedVersionRef } from "../brain-next.ts";
@@ -21,7 +25,7 @@ import {
   workflowResourceRuns,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { readableSources } from "../history-access.ts";
+import { brainReadsFit, readableSources } from "../history-access.ts";
 import { authorize } from "../permissions.ts";
 import {
   brainDefaultId,
@@ -145,6 +149,77 @@ const readOf = (
 };
 
 /**
+ * A chat's person may still read a source now restricted to a team.
+ * The workflow must enforce that team too. Check each start's own pins:
+ * an earlier start in the same chat needn't have read the same sources.
+ * Only look up workflow grants for reads that need a narrower audience.
+ */
+const chatAudienceChecked = async (
+  env: Env,
+  rows: EvidenceRead["pins"],
+  runs: ReadonlyMap<string, EvidenceRun>,
+  checked: Checked
+): Promise<void> => {
+  const restricted: {
+    runId: string;
+    workflowId: string;
+    personId: string;
+    sources: string[];
+  }[] = [];
+  await Promise.all(
+    [...Map.groupBy(rows, (row) => row.runId)].map(async ([runId, pins]) => {
+      const run = runs.get(runId);
+      const [first] = pins;
+      if (
+        !run ||
+        !first ||
+        checked.refused.has(runId) ||
+        checked.failed.has(runId)
+      ) {
+        return;
+      }
+      const { personId } = first;
+      const sources = pins.map(({ sourceId }) => sourceId);
+      try {
+        if (!(await brainReadsFit(env, personId, sources))) {
+          restricted.push({
+            runId,
+            workflowId: run.workflowId,
+            personId,
+            sources,
+          });
+        }
+      } catch (error) {
+        settled(checked, [runId], error);
+      }
+    })
+  );
+  if (restricted.length === 0) {
+    return;
+  }
+  const teams = workflowBrainTeamsOf(
+    env,
+    restricted.map((run) => run.workflowId)
+  );
+  await Promise.all(
+    restricted.map(async ({ runId, workflowId, personId, sources }) => {
+      try {
+        const byWorkflow = await teams;
+        const audience = byWorkflow.get(workflowId) ?? [];
+        if (
+          audience.length === 0 ||
+          !(await brainReadsFit(env, personId, sources, audience))
+        ) {
+          checked.refused.add(runId);
+        }
+      } catch (error) {
+        settled(checked, [runId], error);
+      }
+    })
+  );
+};
+
+/**
  * Of `runs`, those the chat whose agent had one started may no longer
  * read, for its person, something it had read then (GRA-1093,
  * workflow-starts.ts): as the chat's own history check decides it
@@ -155,6 +230,7 @@ const readOf = (
 const chatPinsChecked = async (
   env: Env,
   allRows: EvidenceRead["pins"],
+  runs: ReadonlyMap<string, EvidenceRun>,
   checked: Checked
 ): Promise<void> => {
   const erased = new Set(
@@ -208,6 +284,7 @@ const chatPinsChecked = async (
       }
     })
   );
+  await chatAudienceChecked(env, rows, runs, checked);
 };
 
 /** A version of a source, as one key. */
@@ -243,7 +320,7 @@ const ownEvidenceChecked = async (
   const evidence =
     read === undefined ? await evidenceReadOf(env, ids) : readOf(read, ids);
   const { versions: rows, memories: memoryRows } = evidence;
-  await chatPinsChecked(env, evidence.pins, checked);
+  await chatPinsChecked(env, evidence.pins, byId, checked);
   // Each permission its recalls came through still the run's, active, now
   // (`authorize`): decided by the run's workflow and person, once each.
   // None for what it read by default (`brainDefaultId`), with no grant to
@@ -413,21 +490,15 @@ const evidenceChecked = async (
   const byPerson = groupedBy(pairsOfRuns, ({ run }) => run.principal);
   await Promise.all(
     [...byPerson.values()].map(async (pairs) => {
-      const [first] = pairs;
-      if (first === undefined) {
-        return;
-      }
       let ofWriters: Checked;
       try {
         ofWriters = await ownEvidenceChecked(
           env,
-          [...new Set(pairs.map(({ writerRunId }) => writerRunId))].map(
-            (writerRunId) => ({
-              runId: writerRunId,
-              workflowId: first.run.workflowId,
-              principal: first.run.principal,
-            })
-          ),
+          pairs.map(({ writerRunId, run }) => ({
+            runId: writerRunId,
+            workflowId: run.workflowId,
+            principal: run.principal,
+          })),
           false,
           writersRead
         );

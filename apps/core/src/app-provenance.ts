@@ -751,6 +751,28 @@ const sourceGrantsOf = async <Node extends string>(
   return { granted, reach, outsideOf };
 };
 
+/** Permanent Brain teams enforced on workflow readers, including through
+ * Apps. An unresolved graph cannot establish a destination audience. */
+export const workflowBrainTeamsOf = async (
+  env: Env,
+  ids: readonly string[]
+): Promise<Map<string, string[]>> => {
+  const unique = [...new Set(ids)];
+  const { granted, reach } = await sourceGrantsOf(
+    env,
+    unique.map(workflowNode)
+  );
+  const teams = new Map<string, string[]>();
+  for (const id of unique) {
+    const node = workflowNode(id);
+    const held = granted.get(node);
+    if (held && reach.get(node)?.unresolved.size === 0) {
+      teams.set(id, held.teams);
+    }
+  }
+  return teams;
+};
+
 /** The Brain needs only the presence of a grant. No connection lookup
  * can turn an existing grant into a source-free workflow. */
 export const workflowsWithoutSources = async (
