@@ -213,6 +213,23 @@ const responseOf = (
   }
 };
 
+// Apply the same limit before a connector budgets its read and when the
+// runtime checks the answer. Excess facts must never cost us the body.
+const fitFactBytes = <T extends SyncAbout>(about: T): T | undefined => {
+  // Keep the meeting even if long names fill the facts budget. Trim the
+  // attendee list at whole entries, including the comma between entries.
+  let bytes = utf8Bytes(JSON.stringify(about));
+  if ("attendees" in about) {
+    while (bytes > syncItemLimits.aboutBytes && about.attendees.length) {
+      bytes -= utf8Bytes(JSON.stringify(about.attendees.pop()));
+      if (about.attendees.length > 0) {
+        bytes -= 1;
+      }
+    }
+  }
+  return bytes <= syncItemLimits.aboutBytes ? about : undefined;
+};
+
 /** Normalise Google's and Graph's calendar facts before formatting any text. */
 export const eventAbout = (event: {
   at: number;
@@ -234,7 +251,7 @@ export const eventAbout = (event: {
   if (!Number.isFinite(start.getTime())) {
     return undefined;
   }
-  return {
+  return fitFactBytes({
     at: start.toISOString(),
     end: end > start ? end.toISOString() : null,
     title: cutText(event.title, syncItemLimits.titleLength),
@@ -254,7 +271,7 @@ export const eventAbout = (event: {
     location: whole(event.location, syncItemLimits.titleLength),
     joinUrl: whole(event.joinUrl, syncItemLimits.linkLength),
     eventUrl: whole(event.eventUrl, syncItemLimits.linkLength),
-  };
+  });
 };
 
 // Shared by support desks and automated senders. Delivery through one
@@ -287,7 +304,7 @@ export const mailAbout = (
   if (!Number.isFinite(date.getTime())) {
     return undefined;
   }
-  return {
+  return fitFactBytes({
     at: date.toISOString(),
     title: cutText(message.title, syncItemLimits.titleLength),
     thread:
@@ -350,7 +367,7 @@ export const mailAbout = (
         }
       }
     }),
-  };
+  });
 };
 
 const instant = v.string().datetime().max(64);
@@ -423,21 +440,6 @@ export const hasBody = (
   );
 };
 
-const fitFactBytes = (about: SyncAbout): SyncAbout | undefined => {
-  // Keep the meeting even if long names fill the facts budget. Trim the
-  // attendee list at whole entries, including the comma between entries.
-  let bytes = utf8Bytes(JSON.stringify(about));
-  if ("attendees" in about) {
-    while (bytes > syncItemLimits.aboutBytes && about.attendees.length) {
-      bytes -= utf8Bytes(JSON.stringify(about.attendees.pop()));
-      if (about.attendees.length > 0) {
-        bytes -= 1;
-      }
-    }
-  }
-  return bytes <= syncItemLimits.aboutBytes ? about : undefined;
-};
-
 const aboutOf = (
   raw: unknown,
   content: SyncContent | null
@@ -455,11 +457,9 @@ const aboutOf = (
   if (!Number.isFinite(date.getTime())) {
     return undefined;
   }
-  if (
-    "pending" in value &&
-    value.end !== null &&
-    !Number.isFinite(Date.parse(value.end))
-  ) {
+  const end =
+    "pending" in value && value.end !== null ? new Date(value.end) : null;
+  if (end !== null && !Number.isFinite(end.getTime())) {
     return undefined;
   }
   const at = date.toISOString();
@@ -469,6 +469,7 @@ const aboutOf = (
       ? {
           ...value,
           at,
+          end: end !== null && end > date ? end.toISOString() : null,
           title,
           organizer:
             value.organizer === null ? null : calendarPerson(value.organizer),

@@ -18,6 +18,7 @@ export {
 export {
   brainContentVersion,
   brainItem,
+  contentBytes,
   eventAbout,
   mailAbout,
 } from "./brain-item.ts";

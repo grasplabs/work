@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { syncContentResultSchemaOf } from "../../src/connector/brain-content.ts";
-import { fitContents, mailAbout } from "../../src/connector/brain-item.ts";
+import {
+  eventAbout,
+  fitContents,
+  mailAbout,
+} from "../../src/connector/brain-item.ts";
 import { maxContentBytes } from "../../src/connector/content.ts";
 
 const id = "message";
@@ -102,6 +106,26 @@ describe("sync content answers", () => {
     ).toMatchObject({ automated: true });
   });
 
+  it.each([
+    ["2026-12-01T09:30:00-01:00", "2026-12-01T10:30:00.000Z"],
+    ["2026-12-01T12:00:00+02:00", null],
+    ["2026-12-01T11:30:00+02:00", null],
+  ])(
+    "keeps a meeting's UTC end only when %s follows its start",
+    (end, expected) => {
+      const event = { ...meeting, at: "2026-12-01T11:00:00+01:00", end };
+      const fitted = fitContents(
+        [id],
+        [{ id, content, about: event }],
+        maxContentBytes
+      );
+      expect(fitted).toStrictEqual([
+        { id, content, about: { ...meeting, end: expected } },
+      ]);
+      expect(answer(fitted?.[0])).toBeTruthy();
+    }
+  );
+
   it("keeps a meeting and the first attendees that fit its facts budget", () => {
     const attendees = Array.from({ length: 80 }, (_, i) => ({
       name: "李".repeat(900),
@@ -123,6 +147,15 @@ describe("sync content answers", () => {
       ...meeting,
       attendees: attendees.slice(0, kept.length),
     });
+    expect(
+      eventAbout({
+        ...meeting,
+        at: Date.parse(meeting.at),
+        end: Number.NaN,
+        myResponse: "needsAction",
+        attendees,
+      })
+    ).toStrictEqual(entry?.about);
   });
 
   it("takes only bounded mail and event facts with text", () => {
@@ -240,6 +273,7 @@ describe("sync content answers", () => {
       to: Array.from({ length: 50 }, () => "é".repeat(1024)),
     };
     const entry = { id, content, about: mail };
+    expect(mailAbout({ ...mail, at: Date.parse(mail.at) }, [])).toBeUndefined();
     expect(answer(entry)).toBeFalsy();
     expect(fitContents([id], [entry], maxContentBytes)).toStrictEqual([
       { id, content },

@@ -1906,12 +1906,23 @@ describe("a person's own mailbox's content", () => {
     mail.messages.escaped = message("escaped", {
       body: plain("\u0001".repeat(2 * 1024 * 1024)),
     });
+    // Two 3 KiB subjects fit in the 10 KiB left by the escaped body.
+    // Counting both titles again as facts leaves the second for later.
+    const subject = "€".repeat(1024);
+    const bodyBudget = 8 * 1024 * 1024 - 10 * 1024;
+    mail.messages.first = message("first", {
+      subject,
+      body: plain("\u0001".repeat(Math.floor(bodyBudget / 6))),
+    });
+    mail.messages.next = message("next", { subject });
     const ids = [
       ...many,
       ...big.map((id) => `${id}/1`),
       "understated/1",
       "after",
       "escaped",
+      "first",
+      "next",
       ...bodies,
     ];
     await held(connectionId, place, ids);
@@ -1925,6 +1936,8 @@ describe("a person's own mailbox's content", () => {
         read,
         asked: asked.length,
       })),
+      withFacts: await askedIn(["first", "next", "after"]),
+      deferred: await askedIn(["next", "after"]),
       bodies: await askedIn(bodies),
       big: await askedIn(big.map((id) => `${id}/1`)),
       understated: await askedIn(["b0/1", "understated/1", "after"]),
@@ -1939,6 +1952,17 @@ describe("a person's own mailbox's content", () => {
       many: {
         read: many.slice(0, 25).map((id) => [id, "file"]),
         asked: 50,
+      },
+      withFacts: {
+        read: [["first", "text"]],
+        asked: ["messages/first", "messages/next"],
+      },
+      deferred: {
+        read: [
+          ["next", "text"],
+          ["after", "text"],
+        ],
+        asked: ["messages/next", "messages/after"],
       },
       // The third, which Gmail's size says won't fit, never downloaded.
       bodies: {

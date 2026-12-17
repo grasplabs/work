@@ -1,6 +1,7 @@
 import {
   brainContentVersion,
   brainItem,
+  contentBytes,
   eventAbout,
   sync,
   ToolError,
@@ -779,10 +780,6 @@ const contentOf = async (
   };
 };
 
-/** What `content` takes of a read's answer: its bytes as JSON. */
-const bytesOf = (content: BrainContent["content"]): number =>
-  new TextEncoder().encode(JSON.stringify(content)).byteLength;
-
 /**
  * The content of `ids`, one event at a time, in order, while two requests
  * (the event's, and its series' once a read), time and the read's room
@@ -796,13 +793,18 @@ const contentsOf = async (
   deadline: number
 ): Promise<BrainContent[]> => {
   const [id, ...rest] = ids;
-  if (id === undefined || read.left < 2 || Date.now() >= deadline) {
+  if (
+    id === undefined ||
+    read.left < 2 ||
+    read.room < contentBytes(null) ||
+    Date.now() >= deadline
+  ) {
     return [];
   }
   // Nothing answered yet: every answer, none's too, takes bytes.
   const first = read.room === maxReadBytes;
   const each = await contentOf(read, id);
-  const size = bytesOf(each.content);
+  const size = contentBytes(each.content, each.about);
   if (size > read.room) {
     return first ? [{ id, content: null }] : [];
   }

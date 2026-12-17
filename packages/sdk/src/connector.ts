@@ -10,6 +10,7 @@ export {
   brainItem,
   checkReadable,
   contentAs,
+  contentBytes,
   defineConnector,
   event,
   eventAbout,

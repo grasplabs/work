@@ -1,6 +1,7 @@
 import {
   brainContentVersion,
   brainItem,
+  contentBytes,
   eventAbout,
   sync,
   ToolError,
@@ -535,13 +536,7 @@ const contentOf = async (api: Api, id: string): Promise<BrainContent> => {
  * The fewest bytes an event's answer takes: none's (`null`). With less
  * room left, no event's answer fits, so none is asked for.
  */
-const leastAnswerBytes = new TextEncoder().encode(
-  JSON.stringify(null)
-).byteLength;
-
-/** What `content` takes of a read's answer: its bytes as JSON. */
-const bytesOf = (content: BrainContent["content"]): number =>
-  new TextEncoder().encode(JSON.stringify(content)).byteLength;
+const leastAnswerBytes = contentBytes(null);
 
 /**
  * The content of `ids`, one event at a time, in order, until `deadline`
@@ -561,7 +556,7 @@ const contentsOf = async (
     return [];
   }
   const read = await contentOf(api, id);
-  const size = bytesOf(read.content);
+  const size = contentBytes(read.content, read.about);
   if (size > room) {
     return first ? [{ id, content: null }] : [];
   }
