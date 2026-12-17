@@ -494,7 +494,6 @@ export const rpcParamNames: ParamNames = {
   },
   "UnknownOutcomesRpc": {
     "list": ["before"],
-    "listAll": ["before"],
     "resolve": ["key","choice","claim"],
   },
   "VersionsRpc": {

@@ -43,8 +43,7 @@ export const Route = createFileRoute("/_shell/inbox")({
     typeof search.item === "string" ? { item: search.item } : {},
   pendingComponent: HomePending,
   // Read only once opened, never as its link is pointed at
-  // (navigation.ts): its read marks what it shows read, and lists
-  // everyone's unknown outcomes for an admin, which core audits.
+  // (navigation.ts): its read marks what it shows read.
   preload: false,
   loader: async ({ abortController, context: { core, identity } }) => {
     // Overlap the account read with Home. A populated feed never waits
@@ -52,19 +51,16 @@ export const Route = createFileRoute("/_shell/inbox")({
     const account = identity.staff
       ? undefined
       : loadFromCore(core, personalSuite, abortController.signal);
-    const waiting = await readWaiting(core, identity, {
-      left: abortController.signal,
-    });
+    const waiting = await readWaiting(core, identity);
     // The sidebar's Home row counts this very read, so the two agree.
     if (waiting.state === "ready") {
       keepRead(core, waitingFor(identity.role), waiting.data.feed);
     }
-    // Never displace a reminder, an admin's follow-up or a failed read.
+    // Never displace a reminder or a failed read.
     const suite =
       waiting.state === "ready" &&
       waiting.data.notRead.length === 0 &&
-      waiting.data.feed.items.length === 0 &&
-      (waiting.data.everyonesOutcomes?.listed.length ?? 0) === 0
+      waiting.data.feed.items.length === 0
         ? await account
         : undefined;
     const setup =

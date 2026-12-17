@@ -235,7 +235,6 @@ const listingColumns = {
   onBehalfOf: idempotentCalls.onBehalfOf,
   connectionId: idempotentCalls.connectionId,
   action: idempotentCalls.action,
-  claimedAt: idempotentCalls.claimedAt,
   resource: idempotentCalls.resource,
   createdAt: idempotentCalls.createdAt,
   listId: idempotentCalls.listId,
@@ -273,21 +272,6 @@ const listingOf = async (
     // exactly as with the log's `idempotencyKeyHash`, which they read
     // already, and no more.
     effectKeyHash: await effectKeyHashOfRow(row),
-    // Only tells rows apart, of what the admin is shown anyway and the
-    // row's random list ID, and of nothing derived from its key. The list
-    // ID makes it unique across every page, even for two calls alike in
-    // all the rest, claimed in the same millisecond.
-    id: await sha256Hex(
-      JSON.stringify([
-        row.subjectType,
-        row.subjectId,
-        row.onBehalfOf,
-        row.connectionId,
-        row.action,
-        row.claimedAt.getTime(),
-        row.listId,
-      ])
-    ),
     onBehalfOf: row.onBehalfOf,
     subject: codeSubjectSchema.parse(
       row.subjectType === "app"

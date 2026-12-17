@@ -1,4 +1,3 @@
-import { actorOf } from "@grasp-os/shared/audit";
 import {
   connectErrors,
   resolutionChoiceSchema,
@@ -10,17 +9,14 @@ import type {
   UnknownOutcome,
   UnknownOutcomeCursor,
   UnknownOutcomeKey,
-  UnknownOutcomeListing,
   UnknownOutcomesApi,
 } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
-import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
-import { appendAuditEvent } from "./audit-outbox.ts";
 import { personOf } from "./connections.ts";
 import { reauthorizedCapability } from "./decided-calls.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -41,10 +37,7 @@ import {
 // resolves exactly that call, that way, for that person (`decision`). A
 // caller whose permission is gone can't have its call resolved; the
 // refusal is recorded in connect. Nothing an App or agent holds reaches
-// this: it is only on `/rpc`, behind the person's session. The
-// organization's own admins list everyone's, read only and without what
-// was sent, to follow up with each call's person; they resolve only their
-// own, as anyone does.
+// this: it is only on `/rpc`, behind the person's session.
 
 /** The run that made the call of unknown outcome `outcome`, if a run made it. */
 const runOfOutcome = ({ key, origin }: UnknownOutcome) =>
@@ -231,34 +224,6 @@ export class UnknownOutcomesRpc
           page
         )
       );
-    });
-  }
-
-  /**
-   * Every person's open calls of unknown outcome, for the organization's
-   * own admins, to follow up with each call's person: read only, without
-   * what was sent (`UnknownOutcomeListing`). Everyone who isn't an admin
-   * is refused; connect checks the same again.
-   */
-  async listAll(
-    before?: UnknownOutcomeCursor
-  ): Promise<UnknownOutcomeListing[]> {
-    return await withPerson(this.#check, async (person) => {
-      if (!isAdmin(person.role)) {
-        throw roleErrors.create("role.forbidden");
-      }
-      const listed = await this.#env.CONNECT.listAllUnknownOutcomes(
-        await personOf(this.#env, person),
-        cursorOf(before)
-      );
-      // Recorded before the admin gets it, as reading the audit log is:
-      // who looked at everyone's activity, and how much they saw.
-      await appendAuditEvent(this.#env, {
-        actor: actorOf(person),
-        action: "connection.call.unknown_listed",
-        detail: { count: listed.length },
-      });
-      return listed;
     });
   }
 

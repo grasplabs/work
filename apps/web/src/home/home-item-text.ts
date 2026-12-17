@@ -3,6 +3,7 @@ import type {
   DroppedEventsItem,
   SkillShareItem,
   StoppedEventsItem,
+  WaitingItem,
 } from "@grasp-os/shared/waiting";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
@@ -16,10 +17,10 @@ import {
   connectionLabel,
   integrationKey,
 } from "../connections/integrations.ts";
+import { toolWords } from "../connections/tool-choices.ts";
 import type { Directory } from "../directory.ts";
 import { formatList } from "../format.ts";
 import type { Target } from "../inbox/target-link.tsx";
-import type { HomeSubject } from "./home-items.ts";
 
 // What an item on Home is called: its title, a verb first where there is
 // something to do; what it is about, in a few words; and where it can be
@@ -159,7 +160,7 @@ const shareTitle = ({ name, audience }: SkillShareItem["share"]): string => {
 
 /** The kinds Home draws as something to know. */
 type NoticeSubject = Extract<
-  HomeSubject,
+  WaitingItem,
   {
     kind:
       | "stoppedSchedule"
@@ -174,14 +175,9 @@ type NoticeSubject = Extract<
 
 /** The kinds Home asks a yes or a word of here. */
 type AskSubject = Extract<
-  HomeSubject,
+  WaitingItem,
   {
-    kind:
-      | "heldWrite"
-      | "heldStart"
-      | "unknownOutcome"
-      | "everyonesOutcome"
-      | "permissionRequest";
+    kind: "heldWrite" | "heldStart" | "unknownOutcome" | "permissionRequest";
   }
 >;
 
@@ -290,21 +286,15 @@ const askText = (subject: AskSubject, directory: Directory): ItemText => {
     }
     case "unknownOutcome": {
       const { outcome } = subject;
-      const title = outcome.description?.title ?? outcome.key.action;
       const connection = outcome.connectionName ?? outcome.key.connectionId;
+      // A tool that gives itself no title is named by its own name's words.
+      const title =
+        outcome.description?.title ??
+        toolWords(outcome.key.action, subject.source?.name ?? connection);
       const who = t`${title} on ${connection}`;
       return {
         title: t`Did this happen? ${who}`,
         context: connection,
-        target: undefined,
-      };
-    }
-    case "everyonesOutcome": {
-      const { listing, person } = subject;
-      const connection = listing.connectionName ?? listing.connectionId;
-      return {
-        title: listing.title ?? listing.action,
-        context: `${person} · ${connection}`,
         target: undefined,
       };
     }
@@ -328,14 +318,13 @@ const askText = (subject: AskSubject, directory: Directory): ItemText => {
 
 /** What Home calls the item, by its kind. */
 export const itemText = (
-  subject: HomeSubject,
+  subject: WaitingItem,
   directory: Directory
 ): ItemText => {
   switch (subject.kind) {
     case "heldWrite":
     case "heldStart":
     case "unknownOutcome":
-    case "everyonesOutcome":
     case "permissionRequest": {
       return askText(subject, directory);
     }
