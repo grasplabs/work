@@ -1,7 +1,13 @@
 import { toast } from "@grasp-os/ui/components/toast";
 import { useI18n } from "@grasp-os/ui/lib/i18n";
 import { focusRing } from "@grasp-os/ui/lib/styles";
-import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { announce, renamed } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
@@ -43,7 +49,13 @@ const styles = stylex.create({
     padding: 0,
     borderWidth: 0,
     borderRadius: `calc(${radius.sm} / 2)`,
-    outlineStyle: "none",
+    outlineStyle: { default: "none", [media.forcedColors]: "solid" },
+    outlineWidth: { default: 0, [media.forcedColors]: "2px" },
+    outlineColor: {
+      default: "transparent",
+      [media.forcedColors]: "Highlight",
+    },
+    outlineOffset: { default: 0, [media.forcedColors]: "2px" },
     backgroundColor: colors.accent,
     boxShadow: `0 0 0 ${space["1"]} ${colors.accent}`,
     color: "inherit",
@@ -69,8 +81,8 @@ const TitleField = ({
 }) => {
   const words = useI18n();
   const field = useRef<HTMLInputElement>(null);
-  // Nothing typed yet: the name as it is, also when it changes meanwhile.
-  const [typed, setTyped] = useState<string>();
+  // Freeze the draft on open so live server title updates never collapse the selection.
+  const [typed, setTyped] = useState(value);
   const [saving, setSaving] = useState(false);
   // Enter, and then leaving the field, are one save.
   const busy = useRef(false);
@@ -86,7 +98,7 @@ const TitleField = ({
     if (busy.current) {
       return;
     }
-    const next = renamed(typed ?? value, value);
+    const next = renamed(typed, value);
     if (next === undefined) {
       close();
       return;
@@ -144,7 +156,7 @@ const TitleField = ({
       readOnly={saving}
       ref={field}
       type="text"
-      value={typed ?? value}
+      value={typed}
       {...stylex.props(styles.field, saving && styles.saving)}
     />
   );

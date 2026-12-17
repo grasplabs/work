@@ -95,14 +95,21 @@
   );
 }
 
-:is([data-slot="token-input-token"], [data-slot="mention"]):has([data-orb]):dir(
-    rtl
-  ) {
+:is([dir="rtl"] *, [dir="rtl"]):is(
+    [data-slot="token-input-token"],
+    [data-slot="mention"]
+  ):has([data-orb]) {
   background-image: linear-gradient(
     to left,
     var(--agent-wash),
     transparent 78%
   );
+}
+
+@media (forced-colors: active) {
+  :is([data-slot="token-input-token"], [data-slot="mention"]):has([data-orb]) {
+    border: 1px solid ButtonBorder;
+  }
 }
 
 /* Chosen in the box, it shows the selection's own colour alone. */

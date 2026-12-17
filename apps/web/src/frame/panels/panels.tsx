@@ -1172,6 +1172,15 @@ const usePanelDrag = ({
     window.addEventListener("pointermove", follow, { signal });
     window.addEventListener("pointerup", follow, { signal });
     window.addEventListener("pointercancel", follow, { signal });
+    grip.addEventListener(
+      "lostpointercapture",
+      (lost) => {
+        if (lost.pointerId === event.pointerId) {
+          cancel();
+        }
+      },
+      { signal }
+    );
     // Listen alongside the resizer so it can also release pointer capture on Escape.
     grip.ownerDocument.addEventListener(
       "keydown",

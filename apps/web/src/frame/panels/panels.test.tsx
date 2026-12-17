@@ -89,6 +89,20 @@ describe(Panels, () => {
     expect(resize).not.toHaveBeenCalled();
   });
 
+  it("cancels the drag when pointer capture is lost mid-pull", async () => {
+    const { grip, pointer, close, resize } = await dock();
+    pointer("pointermove", 920);
+    act(() => {
+      grip.dispatchEvent(
+        new PointerEvent("lostpointercapture", { pointerId: 1, bubbles: true })
+      );
+    });
+    pointer("pointermove", 980);
+    pointer("pointerup", 980);
+    expect(close).not.toHaveBeenCalled();
+    expect(resize).not.toHaveBeenCalled();
+  });
+
   it.each([
     { edge: "close", direction: "ltr", short: 926, past: 927, back: 803 },
     { edge: "expand", direction: "ltr", short: 540, past: 539, back: 803 },
