@@ -476,8 +476,9 @@ const RunShown = ({
               onAnswered={onAnswered}
             />
           )}
-          {failed && run.error === undefined && !seesResult ? (
-            <RunResultView run={run} seesResult={false} />
+          {run.resultWithheld ||
+          (failed && run.error === undefined && !seesResult) ? (
+            <RunResultView run={run} seesResult={seesResult} />
           ) : null}
           {builder ? (
             <Steps

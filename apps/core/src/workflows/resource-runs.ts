@@ -38,6 +38,11 @@ import { z } from "zod";
 
 import { mayDispatchForMember } from "../app-access.ts";
 import {
+  mayReadWorkflowData,
+  readableWorkflows,
+  sourceWalkDepth,
+} from "../app-provenance.ts";
+import {
   auditedBatch,
   outboxed,
   outboxedEventWhere,
@@ -82,6 +87,7 @@ import { callingRunOf } from "./resource-authority.ts";
 import type { CallingRun } from "./resource-authority.ts";
 import {
   endedRunsResultWithheld,
+  isEvidenceRefusal,
   requireResourceRunEvidenceReadable,
 } from "./resource-reads.ts";
 import { detailsRemoved, removedText } from "./retention.ts";
@@ -476,10 +482,17 @@ const endActions: Partial<Record<WorkflowRunStatus, string>> = {
   cancelled: "workflow.run.cancelled",
 };
 
+/** A receipt can outlive the access its person had at admission. */
+const startSourcesReadable = async (env: Env, row: RunRow): Promise<boolean> =>
+  await mayReadWorkflowData(env, row.workflowResourceId, row.principalId);
+
 /** Sends `row`'s start to the engine; throws when the engine didn't take it. */
-const sendStart = async (env: Env, row: RunRow): Promise<void> => {
-  const receipt = await receiptOf(env, row.id);
-  if (receipt?.input === null || receipt?.input === undefined) {
+const sendStart = async (
+  env: Env,
+  row: RunRow,
+  input: string | null | undefined
+): Promise<void> => {
+  if (input === null || input === undefined) {
     // Nothing to start it with: the repair marks it failed.
     throw new Error(`Run ${row.id}'s receipt holds no input`);
   }
@@ -490,7 +503,7 @@ const sendStart = async (env: Env, row: RunRow): Promise<void> => {
       version: row.version,
       manifest: row.manifestHash,
     },
-    input: z.json().parse(JSON.parse(receipt.input)),
+    input: z.json().parse(JSON.parse(input)),
   });
 };
 
@@ -505,13 +518,30 @@ export const startResourceRun = async (
   env: Env,
   id: string
 ): Promise<string> => {
-  const row = await runOf(env, id);
-  if (row === undefined) {
+  // One read per start, fetching the input only while it can be sent.
+  const admitted = await drizzle(env.DB)
+    .select({ row: workflowResourceRuns, input: workflowStartReceipts.input })
+    .from(workflowResourceRuns)
+    .leftJoin(
+      workflowStartReceipts,
+      and(
+        eq(workflowStartReceipts.id, workflowResourceRuns.id),
+        eq(workflowResourceRuns.status, "starting")
+      )
+    )
+    .where(eq(workflowResourceRuns.id, id))
+    .get();
+  if (admitted === undefined) {
     throw new Error(`Start ${id} admitted no run`);
   }
+  const { row, input } = admitted;
   if (row.status === "starting") {
     try {
-      await sendStart(env, row);
+      // A repeated request may find an instance whose first notification
+      // is still in flight. Only repair can abandon it, after asking the engine.
+      if (await startSourcesReadable(env, row)) {
+        await sendStart(env, row, input);
+      }
     } catch (error) {
       log.error("workflow.resource_run_start_failed", {
         runId: row.id,
@@ -661,9 +691,8 @@ const appRefusesStart = async (env: Env, runId: string): Promise<boolean> => {
  * nothing more. Even one the engine says has ended waits for that end's
  * notification, which carries when it ended (the status doesn't): ended
  * now, its row would say the repair's time, and never change again.
- * Otherwise its start is sent again, counted, the next try backing off;
- * past {@link maxStartAttempts} tries or {@link maxStartingMs}, it is
- * marked failed.
+ * Otherwise resend only with current access. Lost access, or reaching
+ * {@link maxStartAttempts} tries or {@link maxStartingMs}, ends it failed.
  */
 const repairStart = async (env: Env, row: RunRow, now: Date): Promise<void> => {
   const backoff = Math.min(
@@ -672,11 +701,15 @@ const repairStart = async (env: Env, row: RunRow, now: Date): Promise<void> => {
   );
   const pastStarting = now.getTime() - row.createdAt.getTime() > maxStartingMs;
   let live: Awaited<ReturnType<ReturnType<typeof runEngine>["status"]>>;
-  let abandon = row.startAttempts >= maxStartAttempts || pastStarting;
+  let abandon = pastStarting || row.startAttempts >= maxStartAttempts;
   try {
     live = await runEngine(env).status(row.id);
+    // A lookup outage backs off without spending a send attempt. Only
+    // check access for a start the engine hasn't already taken.
     if (live === undefined && !abandon) {
-      abandon = await appRefusesStart(env, row.id);
+      abandon =
+        (await appRefusesStart(env, row.id)) ||
+        !(await startSourcesReadable(env, row));
     }
   } catch (error) {
     // Past its time to start, the run is abandoned all the same: the
@@ -687,8 +720,8 @@ const repairStart = async (env: Env, row: RunRow, now: Date): Promise<void> => {
       await startAbandoned(env, row, now);
       throw error;
     }
-    // The engine or App access check couldn't answer. Yield the run's
-    // place until its backoff is over without counting a start attempt.
+    // A lookup failed. The start is neither sent nor counted, but yields
+    // its place in the queue until its backoff is over.
     await drizzle(env.DB)
       .update(workflowResourceRuns)
       .set({ nextStartAt: new Date(now.getTime() + backoff) })
@@ -719,9 +752,6 @@ const repairStart = async (env: Env, row: RunRow, now: Date): Promise<void> => {
     await tellRunFollowersOf(env, row.id);
     return;
   }
-  // Started by an App archived since, or for someone who may no longer
-  // use it: nothing of it starts for them any more (app-status.ts), so the
-  // start is abandoned rather than sent again.
   if (abandon) {
     await startAbandoned(env, row, now);
     return;
@@ -742,7 +772,8 @@ const repairStart = async (env: Env, row: RunRow, now: Date): Promise<void> => {
     )
     .returning({ id: workflowResourceRuns.id });
   if (claimed.length > 0) {
-    await sendStart(env, row);
+    const receipt = await receiptOf(env, row.id);
+    await sendStart(env, row, receipt?.input);
   }
 };
 
@@ -800,7 +831,9 @@ export const repairResourceStarts = async (
     },
     // A repair reuses the frozen receipt. Even abandonment settles only
     // a cancel and one pending pause or resume, including their drains.
-    { queriesPerRow: 64 }
+    // A missing instance can require a full walk for both the App and
+    // the workflow before it can be resent, one query per level.
+    { queriesPerRow: 64 + 2 * sourceWalkDepth }
   );
 };
 
@@ -981,7 +1014,7 @@ const evidenceRefusal = async (
     await requireResourceRunEvidenceReadable(env, run);
     return undefined;
   } catch (error) {
-    if (workflowResourceErrors.codeOf(error) !== "brain.revoked") {
+    if (!isEvidenceRefusal(error)) {
       throw error;
     }
     return forIsolate(error);
@@ -1584,9 +1617,24 @@ export const resourceRunFor = async (
     endedAt: row.endedAt?.toISOString() ?? null,
   };
   const seesDetails = by.userId === row.principalId || isAdmin(by.role);
-  return seesDetails && row.endedAt !== null
+  if (!seesDetails || row.endedAt === null || row.status === "cancelled") {
+    return run;
+  }
+  const unchecked = new Set<string>();
+  const readable = await readableWorkflows(
+    env,
+    [row.workflowResourceId],
+    by.userId,
+    unchecked
+  );
+  return readable.has(row.workflowResourceId)
     ? { ...run, ...(await resultOf(env, row)) }
-    : run;
+    : {
+        ...run,
+        resultWithheld: unchecked.has(row.workflowResourceId)
+          ? "unchecked"
+          : "refused",
+      };
 };
 
 /** `actor`'s terminate of run `row`, as audited, the row then `status`. */

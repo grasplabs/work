@@ -21,13 +21,25 @@ import type { Json } from "@grasp-os/shared/json";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { executionErrors } from "@grasp-os/shared/workflows";
-import { and, desc, eq, exists, gt, inArray, lte, or, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  isNull,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
+import type { AppSources } from "../app-provenance.ts";
 import {
   auditedBatch,
   outboxed,
@@ -53,8 +65,12 @@ import {
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { value } from "../db/insert-where.ts";
+import {
+  workflowSourcesHold,
+  workflowPolicyHolds,
+} from "../workflow-source-access.ts";
 import { takesExactly } from "../workflows/exact-values.ts";
-import { runsEvidence } from "../workflows/resource-reads.ts";
+import { runsEvidenceWithSources } from "../workflows/resource-reads.ts";
 import type { EvidenceState } from "../workflows/resource-reads.ts";
 import { detailsRemoved, removedText } from "../workflows/retention.ts";
 import { tellDecisionFollowers } from "../workflows/run-changes.ts";
@@ -118,8 +134,10 @@ import type { ReviewContext } from "./confirmations.ts";
 //   decision is shown withheld (`withheldAskText`, no input), its review
 //   context too, so neither its words nor a fingerprint of them reach
 //   anyone; nobody approves what they can't read, so it takes a rejection
-//   alone (`decision.withheld`), which lets its run go on, to be refused at
-//   its next check (`brain.revoked`). One whose check fails otherwise (a
+//   alone (`decision.withheld`). A reviewer can lose access even when the
+//   run keeps it. The approval write checks the source audiences and the
+//   generation read before the source check, so a change to the audience
+//   or a new source cannot slip in. One whose check fails otherwise (a
 //   database or the Brain away) shows nothing of what it asks either
 //   (`uncheckedAskText`), and takes no answer at all
 //   (`decision.unavailable`): an outage is no reason to reject. The next
@@ -754,8 +772,10 @@ export const askDecision = async (
       status: workflowDecisions.status,
       expiresAt: workflowDecisions.expiresAt,
       live: sql<number>`${liveRunOf(run)}`,
+      policyGeneration: workflowResources.policyGeneration,
     })
     .from(workflowDecisions)
+    .leftJoin(workflowResources, eq(workflowResources.id, run.workflow))
     .where(and(eq(workflowDecisions.id, decision), ofRun(run)))
     .get();
   if (!row) {
@@ -789,10 +809,16 @@ export const askDecision = async (
     recipients,
     listed: whom !== undefined,
   });
+  // A share can change the policy without withdrawing access. Neither
+  // publish nor permanently refuse a decision using a stale source check.
   const liveDecision = and(eq(workflowDecisions.id, row.id), liveRunOf(run));
+  const checkedDecision = and(
+    liveDecision,
+    workflowPolicyHolds(run.workflow, row.policyGeneration)
+  );
   const timely = sql`${workflowDecisions.expiresAt} > ${databaseNow}`;
   const denied = and(
-    liveDecision,
+    checkedDecision,
     timely,
     inArray(workflowDecisions.status, ["prepared", "open"]),
     sql`NOT (${authority.allowed})`
@@ -809,7 +835,7 @@ export const askDecision = async (
       .set({ status: "open", openedAt: new Date() })
       .where(
         and(
-          liveDecision,
+          checkedDecision,
           eq(workflowDecisions.status, "prepared"),
           timely,
           authority.allowed
@@ -838,12 +864,18 @@ export const askDecision = async (
       .select({
         status: workflowDecisions.status,
         timely: sql<number>`${timely}`.as("timely"),
+        policyGeneration: workflowResources.policyGeneration,
       })
       .from(workflowDecisions)
-      .where(liveDecision),
+      .innerJoin(workflowResources, eq(workflowResources.id, run.workflow))
+      .where(and(liveDecision, isNull(workflowResources.deletedAt))),
   ]);
   if (!current) {
     throw executionErrors.create("execution.stale_attempt");
+  }
+  if (current.policyGeneration !== row.policyGeneration) {
+    await askDecision(env, run, decision, authorityOf, requireLease);
+    return;
   }
   await checkAskRefusal(env, run.runId, current.status);
   if (current.timely && current.status === "open") {
@@ -905,12 +937,9 @@ export const decisionOutcome = async (
 
 // Person side: the `decisions` RPC (rpc.ts).
 
-/**
- * What a decision shows in place of what it asks once its run may no
- * longer read what it read (`runEvidenceHolds`).
- */
+/** What a decision shows when the reviewer or the run lacks access. */
 export const withheldAskText =
-  "What this decision asks is withheld: the run that asked it may no longer read what it read.";
+  "Grasp can't show what this decision asks because access to its sources is restricted.";
 
 /**
  * What a decision shows in place of what it asks while its run's
@@ -953,6 +982,8 @@ interface DecisionWithRun {
    * read: unless it holds, what it asks is not shown.
    */
   evidence: EvidenceState;
+  policyGeneration: number | null;
+  sources: AppSources | undefined;
 }
 
 /** A decision's row with its run's, as `decisionWithRun` reads them. */
@@ -964,6 +995,7 @@ const decisionRead = async (db: DrizzleD1Database, id: string) =>
       detailsRemovedAt: workflowStartReceipts.detailsRemovedAt,
       resourceId: workflowResourceRuns.workflowResourceId,
       resourceName: workflowResources.name,
+      policyGeneration: workflowResources.policyGeneration,
       resourceVersion: workflowResourceRuns.version,
       principalId: workflowResourceRuns.principalId,
       goesOn: sql<number>`${runUnended()}`,
@@ -1016,7 +1048,9 @@ const runOfRead = (
 };
 
 /** A decision as `decisionWithRun` reads it, before its run is checked. */
-type DecisionRead = Omit<DecisionWithRun, "evidence"> & { principal: string };
+type DecisionRead = Omit<DecisionWithRun, "evidence" | "sources"> & {
+  principal: string;
+};
 
 /** Decision `decision` as read, its run unchecked; `decision.not_found` for none. */
 const decisionUnchecked = async (
@@ -1035,6 +1069,7 @@ const decisionUnchecked = async (
   return {
     ...ran,
     decision: retainedDecision(found),
+    policyGeneration: found.policyGeneration,
     goesOn: found.goesOn === 1,
     decidedByName: found.decidedByName,
   };
@@ -1047,10 +1082,12 @@ const decisionUnchecked = async (
  */
 const checkedAll = async (
   env: Env,
+  by: Identity,
   read: readonly DecisionRead[]
 ): Promise<DecisionWithRun[]> => {
-  const states = await runsEvidence(
+  const { states, readable } = await runsEvidenceWithSources(
     env,
+    by.userId,
     read.map(({ run, principal }) => ({
       runId: run.runId,
       workflowId: run.workflow,
@@ -1060,14 +1097,16 @@ const checkedAll = async (
   return read.map(({ principal: _principal, ...found }) => ({
     ...found,
     evidence: states.get(found.run.runId) ?? "unchecked",
+    sources: readable.get(found.run.workflow),
   }));
 };
 
 const decisionWithRun = async (
   env: Env,
+  by: Identity,
   decision: unknown
 ): Promise<DecisionWithRun> => {
-  const [found] = await checkedAll(env, [
+  const [found] = await checkedAll(env, by, [
     await decisionUnchecked(env, decision),
   ]);
   if (found === undefined) {
@@ -1102,7 +1141,7 @@ const allowedDecision = async (
   by: Identity,
   decision: unknown
 ): Promise<DecisionWithRun> => {
-  const found = await decisionWithRun(env, decision);
+  const found = await decisionWithRun(env, by, decision);
   if (!(await mayAnswerNow(env, by, found.decision))) {
     throw decisionErrors.create("decision.forbidden");
   }
@@ -1368,7 +1407,7 @@ export const waitingDecisions = async (
       }
     })
   );
-  const checked = await checkedAll(env, read.flat());
+  const checked = await checkedAll(env, by, read.flat());
   return await Promise.all(
     checked.map(async (found) => await toView(env, found))
   );
@@ -1533,7 +1572,7 @@ export const confirmDecision = async (
   answer: unknown,
   via?: PageVia
 ): Promise<DecisionConfirmation> => {
-  const found = await decisionWithRun(env, decision);
+  const found = await decisionWithRun(env, by, decision);
   const where = via === undefined ? {} : { via };
   const refuse = async (code: RefusalCode) => {
     await auditRefusal(env, by, found, code, { ...where, stage: "confirm" });
@@ -1648,7 +1687,7 @@ export const answerDecision = async (
   confirmation: unknown,
   via?: PageVia
 ): Promise<DecisionView> => {
-  const found = await decisionWithRun(env, decision);
+  const found = await decisionWithRun(env, by, decision);
   const refuse = async (code: RefusalCode) => {
     await auditRefusal(env, by, found, code, via === undefined ? {} : { via });
     return decisionErrors.create(code);
@@ -1665,7 +1704,7 @@ export const answerDecision = async (
   const notTaken = async (confirmed?: {
     context: string;
   }): Promise<DecisionView> => {
-    const current = await decisionWithRun(env, row.id);
+    const current = await decisionWithRun(env, by, row.id);
     const code = await refusalOf(env, by, current, response, confirmed);
     if (code === undefined) {
       return await toView(env, current);
@@ -1742,6 +1781,14 @@ export const answerDecision = async (
           sql`${workflowDecisions.expiresAt} > ${databaseNow}`,
           runUnended(),
           mayAnswer(db, by.userId, row.deciders),
+          response.approved
+            ? workflowSourcesHold(
+                found.run.workflow,
+                found.policyGeneration,
+                found.sources,
+                by.userId
+              )
+            : undefined,
           // The review context the confirmation was given against, as it
           // was read: what the person saw is what they answer.
           eq(workflowDecisions.description, row.description),

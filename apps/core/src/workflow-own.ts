@@ -17,7 +17,7 @@ import {
   workflowStartReceipts,
 } from "./db/core/schema.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
-import { runsEvidence } from "./workflows/resource-reads.ts";
+import { workflowFileEvidence } from "./workflows/resource-reads.ts";
 import type { EvidenceState } from "./workflows/resource-reads.ts";
 import { retentionCutoff } from "./workflows/retention.ts";
 
@@ -44,8 +44,8 @@ const pageSize = workflowOwnListed;
 
 /**
  * The files workflow `id`'s runs wrote, newest first, of the runs `by` may
- * see the results of, and only while each run may still read what it
- * read (resource-reads.ts `runsEvidence`, GRA-1985): a withheld run's
+ * see the results of, only while `by` can read the workflow's sources and
+ * each run may still read what it read (GRA-1985). A withheld run's
  * files are left out and the page filled past them, so it answers as if
  * that run wrote none, each run checked once.
  */
@@ -56,6 +56,10 @@ export const workflowFiles = async (
   now?: number
 ): Promise<WorkflowFile[]> => {
   const workflow = await requireWorkflowRole(env, by, id, "user");
+  const checkRuns = await workflowFileEvidence(env, workflow.id, by.userId);
+  if (checkRuns === null) {
+    return [];
+  }
   const files = workflowRunFiles;
   const runs = workflowResourceRuns;
   const db = drizzle(env.DB);
@@ -108,16 +112,8 @@ export const workflowFiles = async (
     const rows = await pageAfter(after);
     const pending = rows.filter(({ runId }) => !evidence.has(runId));
     if (pending.length > 0) {
-      // runsEvidence deduplicates runs within the page.
       // oxlint-disable-next-line no-await-in-loop -- fill past refused runs a page at a time
-      const states = await runsEvidence(
-        env,
-        pending.map(({ runId, principalId }) => ({
-          runId,
-          workflowId: workflow.id,
-          principal: principalId,
-        }))
-      );
+      const states = await checkRuns(pending);
       for (const [runId, state] of states) {
         evidence.set(runId, state);
       }

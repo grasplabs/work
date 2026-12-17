@@ -10,11 +10,16 @@ import {
   resourceRunFor,
   runOf,
   settleControl,
+  startResourceRun,
   terminateResourceRun,
 } from "../src/workflows/resource-runs.ts";
 import { removedText } from "../src/workflows/retention.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
-import { aroundEngine, whileEngineRefuses } from "./runs.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
+import { aroundEngine, sleeping, whileEngineRefuses, woken } from "./runs.ts";
+import { leaveTeam, newTeam } from "./teams.ts";
+import { connectionOwnerOutage } from "./test-env.ts";
+import { granted, person } from "./workflow-calls.ts";
 import { idleStep } from "./workflow-publishing.ts";
 import {
   builder,
@@ -253,6 +258,54 @@ describe("whose word a run's row takes, and whose clock", () => {
       status: "cancelled",
       meanwhile: "waiting",
       inEngine: "terminated",
+    });
+  });
+
+  it("backs off on a source outage and refuses delayed starts and output after team access ends", async () => {
+    const by = await person("builder");
+    const admin = await person("admin");
+    const workflow = await waitingWorkflow(by);
+    const teamId = await newTeam(by.userId, admin.userId);
+    const mail = await appConnection([], mailWithSearch, {
+      audience: { teamId },
+    });
+    await granted(by, admin, {
+      subject: { type: "workflow", workflowId: workflow.id },
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["mail.search"],
+      binding: "MAIL",
+    });
+    const delayed = async () =>
+      await whileEngineRefuses(
+        () => true,
+        async () => await start(by, workflow.id)
+      );
+    const { id } = await delayed();
+    const at = Number(await runColumn(id, "created_at")) + 2 * 60_000;
+    await repairResourceStarts(connectionOwnerOutage(), new Date(at));
+    expect({
+      attempts: await runColumn(id, "start_attempts"),
+      backoff: Number(await runColumn(id, "next_start_at")) > at,
+      status: await runColumn(id, "status"),
+    }).toStrictEqual({ attempts: 0, backoff: true, status: "starting" });
+    await repairResourceStarts(env, new Date(at + 60_000));
+    await sleeping(id, "pause:task");
+
+    const next = await delayed();
+    await leaveTeam(teamId, by.userId);
+    await startResourceRun(env, next.id);
+    await expect(engineStatus(next.id)).resolves.toBeUndefined();
+    await repairResourceStarts(
+      env,
+      new Date(Date.parse(next.createdAt) + 2 * 60_000)
+    );
+    await expect(runColumn(next.id, "status")).resolves.toBe("failed");
+    await expect(engineStatus(next.id)).resolves.toBeUndefined();
+
+    await woken(id, "pause:task");
+    await expect(ended(admin, workflow.id, id)).resolves.toMatchObject({
+      status: "failed",
+      error: { code: "workflow.call_denied" },
     });
   });
 

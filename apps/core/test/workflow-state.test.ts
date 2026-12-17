@@ -21,8 +21,12 @@ import {
   resetWorkflowState,
   writeWorkflowState,
 } from "../src/workflow-state.ts";
+import { racingDb } from "./apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { auditedDuring, outcome, unique } from "./sign-in.ts";
+import { storedGrant } from "./stored-grants.ts";
+import { leaveTeam, newTeam } from "./teams.ts";
 
 // What a workflow keeps between its runs (src/workflow-state.ts), from
 // its threat model: one workflow reading or writing another's state; a
@@ -126,6 +130,86 @@ const bytesFor = async (by: Acting, id: string): Promise<number> => {
 };
 
 describe("a workflow's state", () => {
+  it("records the step once when new shares race a state write", async () => {
+    const { ada, uma, workflow } = await counting();
+    const colleagues = [await person("user"), await person("user")];
+    const run = await running(workflow.id, uma);
+    const DB = racingDb(
+      async () => {
+        await shareWorkflowResource(env, ada, workflow.id, {
+          type: "person",
+          id: colleagues.pop()?.userId ?? "",
+          role: "user",
+        });
+      },
+      /insert into "workflow_state_writes"/iu,
+      2
+    );
+    const events = await auditedDuring(async () => {
+      await writeWorkflowState(
+        { ...env, DB },
+        run,
+        stepIdempotencyKey(run, "next"),
+        { cursor: 6 }
+      );
+      await write(run, "next", { cursor: 7 });
+    });
+    expect(
+      events.filter(({ action }) => action === "workflow.state.written")
+    ).toHaveLength(1);
+    await expect(entriesFor(ada, workflow.id)).resolves.toStrictEqual([
+      { key: "cursor", value: 6, runId: run },
+    ]);
+  });
+
+  it("keeps the previous value if the runner loses the audience during a write", async () => {
+    const { ada, uma, workflow } = await counting();
+    const teamId = await newTeam(ada.userId, uma.userId);
+    const mail = await appConnection([], mailWithSearch, {
+      audience: { teamId },
+    });
+    await storedGrant(
+      { type: "workflow", id: workflow.id },
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    const run = await running(workflow.id, uma);
+    await write(run, "first", { cursor: 5 });
+    const DB = racingDb(async () => {
+      await leaveTeam(teamId, uma.userId);
+    }, /insert into "workflow_state_writes"/iu);
+    await expect(
+      writeWorkflowState({ ...env, DB }, run, stepIdempotencyKey(run, "next"), {
+        cursor: 6,
+      })
+    ).rejects.toMatchObject({ code: "workflow.call_denied" });
+    await expect(entriesFor(ada, workflow.id)).resolves.toStrictEqual([
+      { key: "cursor", value: 5, runId: run },
+    ]);
+  });
+
+  it("keeps retained values with the connection owner even when another admin manages the workflow", async () => {
+    const { ada, workflow } = await counting();
+    const admin = await person("admin");
+    const run = await running(workflow.id, ada);
+    await write(run, "count", { cursor: 5 });
+    await ended(run);
+    const mail = await appConnection([], mailWithSearch, { owner: ada.userId });
+    await storedGrant(
+      { type: "workflow", id: workflow.id },
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    await expect(entriesFor(ada, workflow.id)).resolves.toStrictEqual([
+      { key: "cursor", value: 5, runId: run },
+    ]);
+    await expect(outcome(entriesFor(admin, workflow.id))).resolves.toBe(
+      "role.forbidden"
+    );
+  });
+
   it("is its own: a run writes only its own workflow's, and only its builders and admins read it", async () => {
     const { ada, uma, workflow } = await counting();
     const other = await counting();

@@ -18,6 +18,7 @@ import { greetingOf } from "./json-workflow-apps.ts";
 import { planOf, recordedQueries } from "./query-plans.ts";
 import { seedResourceRun } from "./runs.ts";
 import { unique } from "./sign-in.ts";
+import { storedGrant } from "./stored-grants.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A workflow's own files and activity (src/workflow-own.ts), as its page
@@ -190,6 +191,20 @@ describe("a workflow's own files and activity", () => {
     await expect(listed(ada)).resolves.toStrictEqual(
       ids.filter((_, index) => index % 2 === 0).toReversed()
     );
+
+    // Once a source is missing, even an admin has no eligible runs.
+    await storedGrant(
+      { type: "workflow", id: workflow.id },
+      { type: "connection", id: crypto.randomUUID() },
+      ["mail.search"],
+      "MAIL"
+    );
+    const blocked = await recordedQueries(async () => {
+      await expect(listed(admin)).resolves.toStrictEqual([]);
+    });
+    expect(
+      blocked.filter(({ query }) => query.includes("workflow_run_files"))
+    ).toHaveLength(0);
   });
 
   it("fills past a refused page, checking a run that spans pages once", async () => {
@@ -218,6 +233,9 @@ describe("a workflow's own files and activity", () => {
       query.includes("workflow_run_files")
     );
     expect(pages).toHaveLength(2);
+    expect(
+      queries.filter(({ query }) => query.includes("frontier"))
+    ).toHaveLength(1);
     const plans = await Promise.all(pages.map(planOf));
     for (const plan of plans) {
       expect(plan.join("\n")).toContain("workflow_run_files_newest_idx");

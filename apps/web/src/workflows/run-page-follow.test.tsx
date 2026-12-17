@@ -388,6 +388,23 @@ describe("a run's page, following its run", () => {
     });
   });
 
+  it("explains when a run ends but its result cannot be checked yet", async () => {
+    await opened(running);
+    await changed({ ...ended, resultWithheld: "unchecked" });
+    expect(pageText()).toContain(
+      "Grasp couldn't check your access to this result. Reload the page in a moment."
+    );
+  });
+
+  it("explains why the person it ran for cannot see the result when source access changes", async () => {
+    await opened(running);
+    await changed({ ...ended, resultWithheld: "refused" });
+
+    expect(pageText()).toContain(
+      "You need access to all of this workflow's sources to see the result or error."
+    );
+  });
+
   it("lets go of its follow once it read the run's end", async () => {
     await opened(running);
 

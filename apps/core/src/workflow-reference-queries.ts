@@ -22,6 +22,7 @@ import type { RunHistoryEntry } from "@grasp-os/shared/workflows";
 import { and, asc, desc, eq, gt, gte, lt, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import { mayReadWorkflowData } from "./app-provenance.ts";
 import type { Release } from "./app-releases.ts";
 import {
   appWorkflowBindings,
@@ -39,6 +40,7 @@ import {
   checkedValue,
   followableOrigins,
   mayStartNow,
+  needsOutcome,
   readRun,
 } from "./page-workflows.ts";
 import type { WorkflowCaller } from "./page-workflows.ts";
@@ -332,9 +334,7 @@ const sealedBound = (
  * through the reference's `useWorkflow` now, as page-workflows.ts serves
  * a watch: a run of the workflow the release binds, while the App's
  * binding names it, started by an App version whose contract the release
- * still declares, and once it completed not past its retention: its watch then
- * has no output
- * to show, and refuses it (`workflow.run_details_removed`).
+ * still declares, and whose outcome, if required, is still readable.
  */
 const followable = async (
   env: Env,
@@ -347,6 +347,9 @@ const followable = async (
   }
   const app = appIdSchema.parse(caller.app);
   const candidates = rows.filter((row) => row.workflowId === bound);
+  const canReadOutcome =
+    !candidates.some(({ status }) => needsOutcome(status)) ||
+    (await mayReadWorkflowData(env, bound, caller.userId));
   const origins = await followableOrigins(
     env,
     app,
@@ -364,6 +367,7 @@ const followable = async (
         (row) =>
           row.originAppVersion !== null &&
           origins.has(row.originAppVersion) &&
+          (canReadOutcome || !needsOutcome(row.status)) &&
           !(row.status === "completed" && detailsRemoved(row))
       )
       .map((row) => row.id)
@@ -718,7 +722,11 @@ const historyPage = async (
     endCursor === null || endCursor === undefined
       ? undefined
       : sequenceOf(endCursor);
-  if (detailsRemoved(run) || query.workflowId === undefined) {
+  if (
+    detailsRemoved(run) ||
+    query.workflowId === undefined ||
+    !(await mayReadWorkflowData(env, query.workflowId, caller.userId))
+  ) {
     return nothing;
   }
   // The run's own version's build: a binding follows the workflow's live
@@ -938,7 +946,12 @@ const decisionsPage = async (
   split?: string;
 }> => {
   const workflowId = sealedBound(query, bound);
-  if (workflowId === undefined || query.decisionKeys.size === 0) {
+  // A wait names the branch the run reached, even without the prompt.
+  if (
+    workflowId === undefined ||
+    query.decisionKeys.size === 0 ||
+    !(await mayReadWorkflowData(env, workflowId, caller.userId))
+  ) {
     return { items: [], hasMore: false };
   }
   const { after, until, runId } = options;
@@ -1081,7 +1094,7 @@ const decisionDetail = async (
   // can't be checked (GRA-1988), as its decision's page withholds it: the App's code gets
   // none of it, nor a context of its contract's type standing for it. Its
   // person answers it on its own page.
-  const states = await runsEvidence(env, [
+  const states = await runsEvidence(env, caller.userId, [
     {
       runId: row.runId,
       workflowId: row.workflowId,

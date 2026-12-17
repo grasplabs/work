@@ -356,7 +356,10 @@ const roleIn = async (
  */
 type DraftFollowed = Pick<
   typeof workflowResources.$inferSelect,
-  "draftGeneration" | "draftFromRevision" | "draftMadeLiveBy"
+  | "draftGeneration"
+  | "draftFromRevision"
+  | "draftMadeLiveBy"
+  | "policyGeneration"
 >;
 
 /** The live workflow `id`, or undefined. */
@@ -370,6 +373,7 @@ export const liveWorkflow = async (
   const row = await drizzle(env.DB)
     .select({
       ...liveColumns,
+      policyGeneration: workflowResources.policyGeneration,
       draftGeneration: workflowResources.draftGeneration,
       draftFromRevision: workflowResources.draftFromRevision,
       draftMadeLiveBy: workflowResources.draftMadeLiveBy,

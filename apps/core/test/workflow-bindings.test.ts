@@ -749,13 +749,14 @@ describe("approving a workflow's binding", () => {
     )
       .bind(app, ada.userId, Date.now())
       .run();
+    const mail = await appConnection([], undefined, { audience: "everyone" });
     const asked = async (subject: PermissionRequest["subject"]) =>
       await requestPermission(
         env,
         ada,
         {
           subject,
-          object: { type: "connection", connectionId: "connection-mail" },
+          object: { type: "connection", connectionId: mail.id },
           actions: ["mail.send"],
           binding: `MAIL_${unique().toUpperCase()}`,
         },
@@ -1318,9 +1319,10 @@ describe("bindings waiting on an admin", () => {
       })
     );
     const binding = `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`;
+    const mail = await appConnection([], undefined, { audience: "everyone" });
     const permissionId = await granted(ada, admin, {
       subject: { type: "workflow", workflowId: workflow.id },
-      object: { type: "connection", connectionId: "connection-mail" },
+      object: { type: "connection", connectionId: mail.id },
       actions: ["mail.send"],
       binding,
     });

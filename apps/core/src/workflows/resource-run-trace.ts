@@ -1,5 +1,6 @@
 import { isExpectedCode, isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { roleErrors } from "@grasp-os/shared/roles";
 import type {
   DiagramTask,
   TraceState,
@@ -13,6 +14,7 @@ import type {
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import { mayReadWorkflowData } from "../app-provenance.ts";
 import type { Acting } from "../auth/identity.ts";
 import { workflowStartReceipts } from "../db/core/schema.ts";
 import type { LoadedBuild } from "../workflow-builds.ts";
@@ -429,9 +431,16 @@ export const traceReading = (
  */
 export const tracedSteps = async (
   env: Env,
+  viewer: string,
+  workflowId: string,
   id: string,
   build: () => Promise<LoadedBuild>
 ): Promise<TracedSteps> => {
+  // Even without values, the branch taken or a specific raise can reveal
+  // a private answer. A manager can still see the run's overall status.
+  if (!(await mayReadWorkflowData(env, workflowId, viewer))) {
+    throw roleErrors.create("role.forbidden");
+  }
   const stub = runObjectOf(env, id);
   let sealed: SealedSteps;
   try {
@@ -591,7 +600,13 @@ export const resourceRunTrace = async (
   let build: Promise<LoadedBuild> | undefined;
   const builtOnce = async (): Promise<LoadedBuild> =>
     await (build ??= loadWorkflowBuild(env, workflow.id, run.version));
-  const { steps, truncated } = await tracedSteps(env, run.id, builtOnce);
+  const { steps, truncated } = await tracedSteps(
+    env,
+    by.userId,
+    workflow.id,
+    run.id,
+    builtOnce
+  );
   // A task's steps together: the most telling of their states, the most
   // attempts any made.
   const tasks = new Map<string, WorkflowRunTrace["tasks"][number]>();

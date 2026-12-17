@@ -158,8 +158,8 @@ const capabilityFor = async (
 };
 
 /**
- * Checks the permission of an App or agent working in `context` for one
- * call, then signs the capability connect needs for exactly this call,
+ * Checks the permission of an App, agent or workflow in `context`, then
+ * signs the capability connect needs for exactly this call,
  * saying whether the call may only read, and the permission and context
  * to check again should connect hold it for them.
  * `decision` is what a person decided of a call waiting for them: a held
@@ -183,9 +183,12 @@ export const signedCall = async (
     permissionId,
     context
   );
-  // The chat's agent reaches a shared connection only within its audience,
-  // whatever it was granted (ungranted-reads.ts).
-  if (authority.subject.type === "agent") {
+  // A grant cannot widen the shared connection's current audience, even
+  // when the person lost access after their workflow started.
+  if (
+    authority.subject.type === "agent" ||
+    authority.subject.type === "workflow"
+  ) {
     await requireAudienceOfGrant(
       env,
       authority,

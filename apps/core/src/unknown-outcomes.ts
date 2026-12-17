@@ -80,7 +80,7 @@ const resolutionCapability = async (
   }
   const run = runOfOutcome(found);
   if (choice === "not_happened" && run !== undefined) {
-    await requireCallRunEvidenceReadable(env, run);
+    await requireCallRunEvidenceReadable(env, identity.userId, run);
   }
   return await reauthorizedCapability(
     env,
@@ -178,10 +178,12 @@ const cursorOf = (before: unknown): UnknownOutcomeCursor | undefined => {
  */
 const withInputsChecked = async (
   env: Env,
+  reader: string,
   outcomes: UnknownOutcome[]
 ): Promise<UnknownOutcome[]> => {
   const states = await callRunsEvidence(
     env,
+    reader,
     outcomes.flatMap((outcome) => runOfOutcome(outcome) ?? [])
   );
   return outcomes.map((outcome) => {
@@ -219,6 +221,7 @@ export class UnknownOutcomesRpc
       const page = cursorOf(before);
       return await withInputsChecked(
         this.#env,
+        person.userId,
         await this.#env.CONNECT.listUnknownOutcomes(
           await personOf(this.#env, person),
           page

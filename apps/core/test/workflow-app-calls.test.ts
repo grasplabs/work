@@ -25,6 +25,7 @@ import { appOf, testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import { holdingFirst } from "./brain-writing-app.ts";
 import { functionRuns } from "./function-runs.ts";
 import { mockIdp } from "./idp.ts";
@@ -374,7 +375,9 @@ describe("a workflow calling an App's functions", () => {
       await ended(builder, workflow.id, runId);
       return runId;
     };
-    const before = await runOf(`Before ${unique()}`);
+    const beforeTitle = `Before ${unique()}`;
+    const before = await runOf(beforeTitle);
+    const keptBefore = await keptOnceHandedOver(builder.userId, before);
     // The App is granted a connection: what it answers may now hold a
     // third party's words, read or not.
     const mail = await appConnection([], mailWithSearch, {
@@ -386,11 +389,33 @@ describe("a workflow calling an App's functions", () => {
       ["mail.search"],
       `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`
     );
-    const after = await runOf(`After ${unique()}`);
-    const [keptBefore, keptAfter] = [
-      await keptOnceHandedOver(builder.userId, before),
-      await keptOnceHandedOver(builder.userId, after),
-    ];
+    const title = `After ${unique()}`;
+    const after = await runOf(title);
+    const admin = await signedInApi(idp, "admin");
+    const runs = admin.api.workflowResources;
+    const read = async () => await runs.run(workflow.id, after);
+    await expect(read()).resolves.toMatchObject({
+      result: { titles: [beforeTitle, title] },
+    });
+    await chooseAudience(admin.api, mail.id, { kind: "nobody" });
+    const restricted = await read();
+    expect({
+      status: restricted.status,
+      result: restricted.result,
+      error: restricted.error,
+    }).toStrictEqual({
+      status: "completed",
+      result: undefined,
+      error: undefined,
+    });
+    await expect(
+      refusal(runs.runTrace(workflow.id, after))
+    ).resolves.toMatchObject({ code: "role.forbidden" });
+    await chooseAudience(admin.api, mail.id, { kind: "everyone" });
+    await expect(read()).resolves.toMatchObject({
+      result: { titles: [beforeTitle, title] },
+    });
+    const keptAfter = await keptOnceHandedOver(builder.userId, after);
 
     expect({
       before: keptBefore?.startsWith("Workflow run completed.\n\n{"),

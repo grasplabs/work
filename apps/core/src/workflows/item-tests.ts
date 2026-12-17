@@ -15,6 +15,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { mayReadWorkflowData } from "../app-provenance.ts";
 import { auditedBatch, outboxed } from "../audit-outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
@@ -250,6 +251,9 @@ export const startItemTest = async (
   );
   // A draft moved past the revision refuses the test, not each item.
   const draft = await draftText(env, workflow, revision);
+  if (!(await mayReadWorkflowData(env, workflow.id, by.userId))) {
+    throw workflowResourceErrors.create("workflow.start_denied");
+  }
   const sources = await recentRuns(env, by, workflow.id, items);
   if (sources.length === 0) {
     throw workflowResourceErrors.create("workflow.item_test_empty");

@@ -10976,6 +10976,10 @@ msgstr "Grasp kon deze pagina niet controleren. Probeer het opnieuw."
 msgid "Grasp couldn't check your access just now, so the answer stopped."
 msgstr "Grasp kon je toegang nu niet controleren, dus het antwoord is gestopt."
 
+#: src/workflows/run-detail.tsx
+msgid "Grasp couldn't check your access to this result. Reload the page in a moment."
+msgstr "Grasp kon niet controleren of je dit resultaat mag zien. Laad de pagina over een moment opnieuw."
+
 #: src/drafts/publish-popover.tsx
 msgid "Grasp couldn't finish checking your changes. Try again in a moment."
 msgstr "Grasp kon je wijzigingen niet helemaal controleren. Probeer het zo opnieuw."
@@ -25719,6 +25723,10 @@ msgstr "Deze workflow is gepauzeerd, dus hij start geen nieuwe runs. Iemand die 
 msgid "This workflow isn't live yet. Its steps show here once it's published."
 msgstr "Deze workflow is nog niet live. De stappen verschijnen hier zodra hij gepubliceerd is."
 
+#: src/error-words.ts
+msgid "This workflow uses data some recipients can't access. Choose people with access to all its sources."
+msgstr "Deze workflow gebruikt gegevens waar sommige ontvangers geen toegang toe hebben. Kies mensen met toegang tot alle gegevensbronnen."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "This workflow was deleted or is no longer shared with you, so you can't add a trigger to it. Close this and go back to your workflows."
 msgstr "Deze workflow is verwijderd of niet meer met je gedeeld, dus je kunt er geen trigger aan toevoegen. Sluit dit venster en ga terug naar je workflows."
@@ -28909,10 +28917,6 @@ msgstr "Je hebt al een skill met deze naam. Kies een andere naam."
 msgid "You aren't allowed to change this data."
 msgstr "Je mag deze gegevens niet wijzigen."
 
-#: src/error-words.ts
-msgid "You aren't allowed to start this workflow, or your access just changed. Reload the page, then try again."
-msgstr "Je mag deze workflow niet starten, of je toegang is net veranderd. Laad de pagina opnieuw en probeer het dan nog eens."
-
 #: src/brain/skills-page.tsx
 msgid "You aren't in a team yet."
 msgstr "Je zit nog niet in een team."
@@ -29021,6 +29025,10 @@ msgstr "Je kunt deze versie niet lezen."
 msgid "You can't remove yourself or end your own sessions here. Ask another admin, or sign out."
 msgstr "Je kunt jezelf hier niet verwijderen of je eigen sessies beëindigen. Vraag het een andere beheerder, of log uit."
 
+#: src/error-words.ts
+msgid "You can't start this workflow. Check your access to the workflow, its teams and its connected accounts."
+msgstr "Je kunt deze workflow niet starten. Controleer of je toegang hebt tot de workflow, de teams en de gekoppelde accounts."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "You can't use this connection any more: it was disconnected, or it's someone else's. Choose another connection."
 msgstr "Je kunt deze verbinding niet meer gebruiken: ze is verbroken, of ze is van iemand anders. Kies een andere verbinding."
@@ -29109,6 +29117,10 @@ msgstr "Je hebt hem nog niet gedraaid. Alleen je eigen runs staan hier."
 #: src/connections/connection-list.tsx
 msgid "You lose access to this connection, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
 msgstr "Je hebt geen toegang meer tot deze koppeling. Dat geldt ook voor de Apps, agents en workflows die de koppeling gebruiken. Acties die erop wachten, vervallen, en Grasp verwijdert de toegang die het had bewaard. Koppel opnieuw om de koppeling weer te gebruiken."
+
+#: src/workflows/run-detail.tsx
+msgid "You need access to all of this workflow's sources to see the result or error."
+msgstr "Je hebt toegang tot alle gegevensbronnen van deze workflow nodig om het resultaat of de foutmelding te zien."
 
 #: src/error-words.ts
 msgid "You no longer have access to Grasp."

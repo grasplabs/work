@@ -322,7 +322,7 @@ export const sealedWorkflow = async (extra: readonly unknown[] = []) => {
       ],
     })
   );
-  const mail = await appConnection();
+  const mail = await appConnection([], undefined, { audience: "everyone" });
   const permissionId = await granted(by, admin, {
     subject: { type: "workflow", workflowId: workflow.id },
     object: { type: "connection", connectionId: mail.id },

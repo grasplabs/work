@@ -561,6 +561,28 @@ describe("a person starting a workflow", () => {
 });
 
 describe("authority changing under a start", () => {
+  it("refuses a start decided before the workflow gained an unreadable source", async () => {
+    const ada = await person("builder");
+    const admin = await person("admin");
+    const workflow = await workflowOf(ada);
+    const subject = {
+      type: "app",
+      appId: appIdSchema.parse(await appOwnedBy(ada)),
+    } as const;
+    await granted(ada, admin, startsOn(subject, workflow.id));
+    const before = await decide(personOf(ada), workflow.id, 1);
+    // The App can send what it reads to the workflow as input.
+    await granted(ada, admin, {
+      subject,
+      object: { type: "connection", connectionId: "connection-mail" },
+      actions: ["mail.list"],
+      binding: "MAIL",
+    });
+    await expect(outcome(admitWorkflowStart(env, before))).resolves.toBe(
+      "workflow.start_denied"
+    );
+  });
+
   it("refuses a start whose team membership ended after it was decided", async () => {
     const ada = await person("builder");
     const team = await newTeam();

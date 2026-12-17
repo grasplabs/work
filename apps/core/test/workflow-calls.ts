@@ -372,7 +372,7 @@ export const mailingWorkflow = async (
     values: { token },
     expectedRevision: 0,
   });
-  const mail = await appConnection(plan);
+  const mail = await appConnection(plan, undefined, { audience: "everyone" });
   const permissionId = await granted(by, admin, {
     subject: { type: "workflow", workflowId: workflow.id },
     object: { type: "connection", connectionId: mail.id },

@@ -2,6 +2,7 @@ import type {
   ConnectionAudience,
   ConnectionsApi,
 } from "@grasp-os/shared/connect";
+import { env } from "cloudflare:workers";
 
 // Choosing who may use a shared connection in a test as an admin
 // looking at it now would (connection-audiences.ts): from the audience
@@ -46,4 +47,16 @@ export const chooseAudience = async (
     await audienceNow(api, connectionId),
     audience
   );
+};
+
+/** Provision a shared test connection alongside its account row. */
+export const shareTestConnection = async (
+  id: string,
+  teamId: string | null = null
+): Promise<void> => {
+  await env.DB.prepare(
+    "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, ?, 'test-admin', ?)"
+  )
+    .bind(id, teamId, Date.now())
+    .run();
 };

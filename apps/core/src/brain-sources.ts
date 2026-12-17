@@ -6,6 +6,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
+import { workflowsWithoutSources } from "./app-provenance.ts";
 import { auditedBatch, outboxedWhere } from "./audit-outbox.ts";
 import { membersAmong } from "./auth/identity.ts";
 import {
@@ -61,6 +62,7 @@ import {
 } from "./personal-workspace.ts";
 import { proposeAfterRuns } from "./skill-proposals.ts";
 import { resultsOf } from "./workflows/resource-runs.ts";
+import type { RunRow } from "./workflows/resource-runs.ts";
 import { detailsRemoved } from "./workflows/retention.ts";
 import { readAnythingOf } from "./workflows/run-evidence.ts";
 
@@ -77,16 +79,12 @@ import { readAnythingOf } from "./workflows/run-evidence.ts";
 //   that text: a result is often a copy of what a connection answered;
 //   not yet behind an escaped newline in a JSON string, GRA-1880), for
 //   the person it acted for alone; nothing from a run whose details are
-//   past their retention. A run
-//   reads only what its person may read, so its person never reads more
-//   through the Brain than the run read for them. Core shows a run's raw
-//   result only while that person still holds the workflow's role, and so
-//   does the Brain: nothing is handed over for a person who no longer
-//   holds it (skipped `no_role`), and what was is taken out of use once
-//   they lose it (brain-run-sources.ts, GRA-1829). A run an App started
-//   for its person is shown on the App's page to whoever uses the App, so
-//   the workflow's role decides nothing of it: it is handed over as on its
-//   own, and its App's rule for taking it out of use is GRA-1926. A run that
+//   past their retention. Nothing is handed over for a person who no
+//   longer holds the workflow's role (skipped `no_role`), and what was is
+//   taken out of use once they lose it (brain-run-sources.ts, GRA-1829).
+//   A run an App started for its person requires no workflow role. For
+//   either kind of run, a workflow with sources whose access may change
+//   hands over only the status, even while the person can read them. A run that
 //   read anything that may be withheld later (run-evidence.ts
 //   `readAnythingOf`: a version its recalls were handed, a memory its entity
 //   reads rested on, what the chat that started it had read, a read it
@@ -161,6 +159,34 @@ const read = (handed: Handed): PromiseSettledResult<Handed> => ({
 });
 
 /**
+ * A run can echo data a caller supplied without ever reading the source
+ * itself. Personal Brain reads don't recheck a workflow's sources, so
+ * keep only the status for these runs, without fetching their results
+ * or failures. A later change of audience then leaves no copy behind.
+ */
+const resultsForBrain = async (env: Env, rows: readonly RunRow[]) => {
+  const withoutSources = await workflowsWithoutSources(
+    env,
+    rows.map(({ workflowResourceId }) => workflowResourceId)
+  );
+  const eligible: RunRow[] = [];
+  const results: Awaited<ReturnType<typeof resultsOf>> = new Map();
+  for (const row of rows) {
+    if (withoutSources.has(row.workflowResourceId)) {
+      eligible.push(row);
+    } else {
+      results.set(row.id, { status: "fulfilled", value: {} });
+    }
+  }
+  if (eligible.length > 0) {
+    for (const [id, result] of await resultsOf(env, eligible)) {
+      results.set(id, result);
+    }
+  }
+  return results;
+};
+
+/**
  * Runs `ids`, each ended, as it ended: how, and what it returned or failed
  * with; in their order. Read together: their rows, receipts, whether an
  * App started each and whether its person still holds its workflow in
@@ -209,8 +235,7 @@ const runsOfIds = async (
         // shows its result: a hand-over that read the role before they
         // lost it is of a run their revocation covers
         // (brain-run-sources.ts). Not for a run an App started for them,
-        // whose result its App shows them whether or not they hold the
-        // workflow.
+        // whose App can show the result without a workflow role.
         handed.set(id, read({ kind: "gone", skipped: "no_role" }));
       } else if (
         detailsRemoved({
@@ -235,7 +260,7 @@ const runsOfIds = async (
     return inOrder();
   }
   const [results, readAny] = await Promise.all([
-    resultsOf(env, kept),
+    resultsForBrain(env, kept),
     readAnythingOf(
       env,
       kept.map(({ id }) => id)

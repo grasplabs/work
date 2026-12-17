@@ -49,6 +49,7 @@ import {
 } from "../src/workflows/resource-runs.ts";
 import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
 import { allEvents } from "./audit-events.ts";
+import { shareTestConnection } from "./brain-audiences.ts";
 import {
   delivered,
   deliveredAgain,
@@ -156,6 +157,9 @@ const connection = async ({
       now
     )
     .run();
+  if (owner === undefined) {
+    await shareTestConnection(id);
+  }
   return id;
 };
 

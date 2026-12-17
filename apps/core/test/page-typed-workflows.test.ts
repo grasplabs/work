@@ -23,6 +23,7 @@ import {
   startCommand,
 } from "./json-workflow-apps.ts";
 import type { Person } from "./json-workflow-apps.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import {
   askingOf,
   boundApp,
@@ -35,6 +36,7 @@ import {
   waitsListed,
 } from "./page-typed-workflows-harness.ts";
 import { auditedDuring, unique } from "./sign-in.ts";
+import { storedGrant } from "./stored-grants.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A page's typed `useWorkflow` through the real host (spec 10.4,
@@ -46,6 +48,17 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // the descriptors the SDK generates.
 
 mockIdpWith(idp);
+
+const addPrivateSource = async (workflowId: string): Promise<void> => {
+  const owner = await signedIn("user");
+  const mail = await appConnection([], mailWithSearch, { owner: owner.userId });
+  await storedGrant(
+    { type: "workflow", id: workflowId },
+    { type: "connection", id: mail.id },
+    ["mail.search"],
+    "MAIL"
+  );
+};
 
 describe(
   "a page's typed workflow through the real host",
@@ -112,6 +125,14 @@ describe(
           waits: [],
         },
       });
+
+      await addPrivateSource(fixture.workflow);
+      const runs = queryCall(reference, "runs", { pagination: {} });
+      await expect(callOn(env, builder, app, runs)).resolves.toMatchObject({
+        items: [{ status: "completed", canWatch: false }],
+      });
+      const run = queryCall(reference, "run", { runId: handle.runId });
+      await expect(callOn(env, builder, app, run)).resolves.toBeNull();
     });
 
     it("publishes what a run waits on with its status: its task's sleep while it runs, nothing once it has ended", async () => {
@@ -300,7 +321,6 @@ describe(
       await vi.waitFor(() => {
         expect(channel.peekRun(handle.runId).value?.waits).toHaveLength(1);
       }, settles);
-      stopRun();
       /** The waits `who` is shown of the run. */
       const waitsShownTo = async (who: Person) => {
         const shown = await callOn(
@@ -325,6 +345,30 @@ describe(
         // The admin it asks watches it for that decision alone, which the
         // reviewer's filter keeps: answerable, so not dropped.
         reviewer: [{ kind: "decision", key: "approval", canRespond: true }],
+      });
+
+      const inbox = queryCall(reference, "decisions", { pagination: {} });
+      await expect(callOn(env, admin, app, inbox)).resolves.toMatchObject({
+        items: [{ wait: { key: "approval", taskId: "ask" } }],
+      });
+      // The workflow can now hold data from a mailbox neither viewer reads.
+      // Both still see the running status, but even a wait can name the
+      // branch the workflow took.
+      await addPrivateSource(workflow.id);
+      await tellQueryFollowers(env, handle.runId);
+      const restricted = { status: "running", waits: [] };
+      await vi.waitFor(() => {
+        expect(channel.peekRun(handle.runId).value).toMatchObject(restricted);
+      }, settles);
+      stopRun();
+      const run = queryCall(reference, "run", { runId: handle.runId });
+      await expect(callOn(env, admin, app, run)).resolves.toMatchObject(
+        restricted
+      );
+      await expect(callOn(env, admin, app, inbox)).resolves.toStrictEqual({
+        items: [],
+        hasMore: false,
+        nextCursor: null,
       });
     });
 

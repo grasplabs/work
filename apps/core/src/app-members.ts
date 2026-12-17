@@ -6,7 +6,6 @@ import {
   createAuditEvent,
 } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import { roleSchema } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   newSubjectMemberSchema,
@@ -33,7 +32,6 @@ import {
   sourcesOf,
   unreadableBy,
 } from "./app-provenance.ts";
-import type { Reader } from "./app-provenance.ts";
 import { appFor, editableApp } from "./apps.ts";
 import {
   auditedBatch,
@@ -41,21 +39,14 @@ import {
   outboxedEventWhere,
   storedEvent,
 } from "./audit-outbox.ts";
-import { activeMember, guestNow, mayAct, organizationId } from "./auth/auth.ts";
+import { activeMember, guestNow, organizationId } from "./auth/auth.ts";
 import { isGuestNow } from "./auth/guest-codes.ts";
-import {
-  apps,
-  appMembers,
-  members,
-  teamMembers,
-  teams,
-  users,
-} from "./db/core/schema.ts";
-import { inList } from "./db/d1.ts";
+import { apps, appMembers, teams, users } from "./db/core/schema.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import {
+  shareReaders,
   memberEntry,
   organizationGuests,
   organizationPeopleAndTeams,
@@ -193,72 +184,6 @@ const appMemberEntry = (
 const peopleOf = (member: SubjectMemberRef): string[] | null =>
   member.type === "person" ? [member.id] : null;
 
-/** The people a row reaches now, by user ID: the person, or a team's. */
-const peopleReachedBy = async (
-  env: Env,
-  member: SubjectMemberRef
-): Promise<string[]> => {
-  if (member.type === "person") {
-    return [member.id];
-  }
-  const inTeam = await drizzle(env.DB)
-    .select({ userId: teamMembers.userId })
-    .from(teamMembers)
-    .where(eq(teamMembers.teamId, member.id));
-  return inTeam.map(({ userId }) => userId);
-};
-
-/**
- * Check everyone the share reaches now, including owners and admins.
- * Former members no longer have access.
- */
-const checkedPeople = async (
-  env: Env,
-  member: SubjectMemberRef
-): Promise<Reader[]> => {
-  const db = drizzle(env.DB);
-  const people = await peopleReachedBy(env, member);
-  if (people.length === 0) {
-    return [];
-  }
-  const [roles, memberships] = await db.batch([
-    db
-      .select({ userId: members.userId, role: members.role })
-      .from(members)
-      .where(
-        and(
-          eq(members.organizationId, organizationId),
-          inList(members.userId, people),
-          mayAct(members.userId)
-        )
-      ),
-    db
-      .select({ userId: teamMembers.userId, teamId: teamMembers.teamId })
-      .from(teamMembers)
-      .innerJoin(teams, eq(teams.id, teamMembers.teamId))
-      .where(
-        and(
-          inList(teamMembers.userId, people),
-          eq(teams.organizationId, organizationId)
-        )
-      ),
-  ]);
-  const teamsByPerson = new Map<string, string[]>();
-  for (const { userId, teamId } of memberships) {
-    const teamIds = teamsByPerson.get(userId) ?? [];
-    teamIds.push(teamId);
-    teamsByPerson.set(userId, teamIds);
-  }
-  return roles.flatMap(({ userId, role }) => {
-    // A role that isn't one of ours is no access, as auth/identity.ts has it.
-    const known = roleSchema.safeParse(role);
-    if (!known.success) {
-      return [];
-    }
-    return [readerOf(userId, teamsByPerson.get(userId) ?? [])];
-  });
-};
-
 /**
  * Refuses sharing `app` with `member` when anyone it would reach now can't
  * read everything the App has read where it comes from, with
@@ -285,7 +210,7 @@ const requireReadable = async (
   if (unreadableBy(sources, builder).length > 0) {
     throw appErrors.create("app.unreadable");
   }
-  const people = await checkedPeople(env, member);
+  const people = await shareReaders(env, member);
   const refused = people
     .map((person) => ({
       userId: person.userId,

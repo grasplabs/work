@@ -26,6 +26,7 @@ import {
   storedEvent,
   uuidFromHash,
 } from "../audit-outbox.ts";
+import { sharedAudienceSql } from "../connection-audiences.ts";
 import {
   auditOutbox,
   bindingApprovals,
@@ -118,9 +119,9 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   a wait, so no one reading D1 can confirm a guess of a value (an
 //   address, a subject) by hashing it; hand-offs carry the run's own
 //   plain match, as its wait checks it. A shared connection's events
-//   reach every waiting run its grant names: the admin's grant is the
-//   gate, as for connector triggers and calls (GRA-2333 adds the
-//   connection's audience to every workflow path).
+//   reach a run only while its principal belongs to the audience. A team
+//   or audience change can land after registration, so the statement
+//   taking the event checks again, live or kept.
 // - An admin reading a person's mailbox. A personal connection's events
 //   wake a wait only where its owner approved the binding themself
 //   (`owner_consented_by` on the approval, `consented`): only an admin
@@ -686,6 +687,14 @@ const grantSql = (
       AND held.object_type = 'connection'
       AND EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value = ${action}))`;
 
+interface TakingParts {
+  grant: SQL;
+  approval: SQL;
+  consent: SQL;
+  audience: SQL;
+  live: SQL;
+}
+
 /**
  * `takingSql`'s parts, each as SQL, by which a take it denied names why
  * (`deniedFor`); a source's binding's all hold (`1`).
@@ -695,7 +704,7 @@ const takingParts = (
   alias: string,
   origin: string,
   action: string | SQL | undefined
-): { grant: SQL; approval: SQL; consent: SQL; live: SQL } | Refusal => {
+): TakingParts | Refusal => {
   const binding = run.bindings.get(alias);
   const target =
     binding?.kind === "event" && binding.target.kind === "event"
@@ -703,64 +712,55 @@ const takingParts = (
       : undefined;
   if (target?.source !== undefined) {
     return sourceOriginOf(target.source) === origin
-      ? { grant: sql`1`, approval: sql`1`, consent: sql`1`, live: sql`1` }
+      ? {
+          grant: sql`1`,
+          approval: sql`1`,
+          consent: sql`1`,
+          audience: sql`1`,
+          live: sql`1`,
+        }
       : "source_mismatch";
   }
+  const connection = connectionOf(origin)?.connection;
   if (
     target?.permissionId === undefined ||
     action === undefined ||
-    connectionOf(origin) === undefined
+    connection === undefined
   ) {
     // Its approval names another origin, or none: never this one's.
     return "source_mismatch";
   }
-  const connection = connectionOf(origin)?.connection ?? "";
-  const approval = (also: string): SQL =>
+  const approval = (also: SQL): SQL =>
     sql`EXISTS (SELECT 1 FROM ${bindingApprovals} AS approval
       WHERE approval.id = ${binding?.approval ?? ""} AND approval.status = 'active'
-        AND ${sql.raw(also)})`;
+        AND ${also})`;
   return {
     grant: grantSql(run.workflowId, target.permissionId, action),
-    approval: approval("1"),
-    consent: approval(consentedFor("approval", run.version)),
+    approval: approval(sql`1`),
+    consent: approval(sql.raw(consentedFor("approval", run.version))),
+    audience:
+      approval(sql`(json_extract(approval.event_listen, '$.owner') = ${run.principal}
+      OR (json_extract(approval.event_listen, '$.owner') IS NULL
+        AND ${sharedAudienceSql(connection, run.principal)}))`),
     live: notStoppedSql(connection),
   };
 };
 
 /**
- * What `run` requires, through binding `alias`, to take an event from
- * `origin` carrying `action` (a connection's), as SQL read in the
- * statement that takes it, live or kept: its grant; its approval still
- * active and, on a personal connection, its owner's consent to it
- * (`consented`), so an event an act that ended the use left for the
- * sweep (kept-events.ts `unusedKeptDeleted`) is handed to no run; and its
- * connection not stopped by a disconnect (`notStoppedSql`), so an event
- * delivered after the disconnect's deletion is handed to no run either;
- * or why it never takes it.
+ * Require the same grant, approval, consent, current audience and live
+ * connection in the statement taking either a live or a kept event.
  */
-const takingSql = (
-  run: CallingRun,
-  alias: string,
-  origin: string,
-  action: string | SQL | undefined
-): SQL | Refusal => {
-  const parts = takingParts(run, alias, origin, action);
-  return typeof parts === "string"
-    ? parts
-    : sql`${parts.grant} AND ${parts.approval} AND ${parts.consent} AND ${parts.live}`;
-};
+const takingSql = (parts: TakingParts): SQL =>
+  sql`${parts.grant} AND ${parts.approval} AND ${parts.consent} AND ${parts.audience} AND ${parts.live}`;
 
 /**
- * Why a take `takingSql` required was denied, read in one statement: its
- * connection stopped by a disconnect, its approval revoked or replaced,
- * its owner's consent gone, or the run's grant revoked; `stale` when
- * `also` (the secret it was checked with) no longer holds; `retry` when
- * all hold again, as a grant given back meanwhile, so the event is
- * delivered again and tried as it is then.
+ * Read the reason for a denied take in one statement. A changed secret
+ * (`also`) makes the delivery stale. If every condition holds again,
+ * retry the delivery under the current authority.
  */
 const deniedFor = async (
   env: Env,
-  parts: { grant: SQL; approval: SQL; consent: SQL; live: SQL },
+  parts: TakingParts,
   also: SQL | undefined
 ): Promise<Refusal | "stale" | "retry"> => {
   const now = await drizzle(env.DB).get<{
@@ -768,11 +768,12 @@ const deniedFor = async (
     grant: number;
     approval: number;
     consent: number;
+    audience: number;
     live: number;
   }>(
     sql`SELECT ${also ?? sql`1`} AS also, ${parts.grant} AS "grant",
       ${parts.approval} AS approval, ${parts.consent} AS consent,
-      ${parts.live} AS live`
+      ${parts.audience} AS audience, ${parts.live} AS live`
   );
   if (now.also !== 1) {
     return "stale";
@@ -786,7 +787,10 @@ const deniedFor = async (
   if (now.consent !== 1) {
     return "consent_withdrawn";
   }
-  return now.grant === 1 ? "retry" : "grant_revoked";
+  if (now.grant !== 1) {
+    return "grant_revoked";
+  }
+  return now.audience === 1 ? "retry" : "event_denied";
 };
 
 /**
@@ -795,10 +799,10 @@ const deniedFor = async (
  * more (it names another origin; its grant is revoked, which is final, or
  * its connection stopped; its approval is revoked, its workflow deleted,
  * or its person lost the workflow), so the wait is removed rather than
- * refuse every event after. `event_denied` covers a person losing their
- * role in the workflow too, which an admin may give back: the wait goes
- * all the same, and the run waits out its timeout, as it would with
- * nothing to take. `event_invalid` (the event's data doesn't fit) and
+ * refuse every event after. Losing a workflow role or a connection's
+ * audience (`event_denied`) removes the wait even if access is restored
+ * later. The run waits out its timeout.
+ * `event_invalid` (the event's data doesn't fit) and
  * `event_refused` (the run can't take it now: its inbox full, the event
  * too large, the run too old) are the event's own: the wait stays for
  * the next one, and never gets this one again (`event_wait_refusals`).
@@ -1260,7 +1264,7 @@ const handedLive = async (
   if (typeof parts === "string") {
     return await refused(env, wait, taken, parts);
   }
-  const requires = sql`${parts.grant} AND ${parts.approval} AND ${parts.consent} AND ${parts.live}`;
+  const requires = takingSql(parts);
   if (
     !(await holds(
       env,
@@ -1868,8 +1872,8 @@ const claimKept = async (
 ): Promise<Claimed | "answered" | undefined> => {
   const db = drizzle(env.DB);
   const { runId } = wait.run;
-  const requires = takingSql(wait.run, wait.binding, origin, sql`event.action`);
-  if (typeof requires === "string") {
+  const parts = takingParts(wait.run, wait.binding, origin, sql`event.action`);
+  if (typeof parts === "string") {
     return undefined;
   }
   const event = aliasOf(keptEvents, "event");
@@ -1894,7 +1898,7 @@ const claimKept = async (
             AND event.stamped_run IS NOT ${runId}
             AND ${originLiveSql(origin)}
             AND ${notRefusedSql(sql`event.id`, sql`${runId}`, sql`${wait.step}`)}
-            AND ${requires}`,
+            AND ${takingSql(parts)}`,
           not(inList(event.id, passed)),
           sql`NOT EXISTS (SELECT 1 FROM ${keptEventTakes}
             WHERE ${keptEventTakes.eventId} = event.id

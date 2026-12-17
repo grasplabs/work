@@ -837,7 +837,10 @@ export const revokedWith = (
  * and an ID that is no team, or another company's, is refused the same.
  * One bound list, whatever the number of teams.
  */
-const inEveryTeamSql = (userId: string, teams: readonly string[]): SQL =>
+export const inEveryTeamSql = (
+  userId: string | SQL,
+  teams: readonly string[]
+): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM json_each(${JSON.stringify(teams)}) AS named
     WHERE NOT EXISTS (SELECT 1 FROM team_members AS held
       JOIN teams AS team ON team.id = held.team_id

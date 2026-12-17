@@ -22,12 +22,12 @@ import { createTriggerResource } from "../src/trigger-resources.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { setWorkflowParams } from "../src/workflow-params.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
-import { markOutsideData } from "../src/workflows/run-evidence.ts";
 import { allEvents } from "./audit-events.ts";
 import { gmailConnection, gmailMessage } from "./gmail-mailbox.ts";
 import { mockIdp } from "./idp.ts";
+import { racingDb } from "./racing-db.ts";
 import { handedOver, keptOf } from "./run-hand-overs.ts";
-import { unique } from "./sign-in.ts";
+import { outcome, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import {
   descriptorOf,
@@ -633,96 +633,153 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     });
   });
 
-  it("keeps nothing of a read through a shared connection in anyone's own store, and hands the Brain only how its run ended", async () => {
+  it("requires a current audience for calls and for retained results, including when an admin opens a run", async () => {
     const [admin, ada] = await Promise.all([
       person("admin"),
       person("builder"),
     ]);
     const marker = markerOf();
-    // A colleague's own connection is no run's of Ada's at all: connect
-    // refuses the call (`connect.not_owner`). A shared one is the shared
-    // Brain's (GRA-1831), never a person's own.
     const shared = await mailOf(
       undefined,
       [marker],
       `The team's quote ${marker}`
     );
     const { workflow, serving } = await reading(ada, admin, shared);
-    const runId = await startedAs(
-      serving,
-      { type: "person", person: ada },
-      workflow.id,
-      marker
+    const start = async () =>
+      await startedAs(
+        serving,
+        { type: "person", person: ada },
+        workflow.id,
+        marker
+      );
+    await expect(start()).rejects.toMatchObject({
+      code: "workflow.start_denied",
+    });
+    await setConnectionAudience(
+      env,
+      admin,
+      shared.id,
+      { kind: "everyone" },
+      { kind: "nobody" },
+      { kind: "everyone" }
     );
-    const end = endOf(await ended(ada, workflow.id, runId));
-    const events = await captures(shared.id, 1);
+    const runId = await start();
+    const finished = await ended(ada, workflow.id, runId);
+    await captures(shared.id, 1);
+    expect({
+      result: finished.result,
+      recalled: await recalled(ada.userId, marker),
+    }).toStrictEqual({
+      result: { status: `The team's quote ${marker}` },
+      recalled: [
+        `connected:${shared.id}/0/${await sharedReadHashOf(readTool, marker)}`,
+      ],
+    });
+    // Lose the audience after the check, immediately before the admission
+    // batch. The caller cannot use the already checked permission.
+    let revoked = false;
+    const racing = racingDb(async () => {
+      if (!revoked) {
+        revoked = true;
+        await setConnectionAudience(
+          env,
+          admin,
+          shared.id,
+          { kind: "nobody" },
+          { kind: "everyone" }
+        );
+      }
+    });
+    await expect(
+      startedAs(
+        { ...serving, DB: racing },
+        { type: "person", person: ada },
+        workflow.id,
+        marker
+      )
+    ).rejects.toMatchObject({ code: "workflow.start_denied" });
+    expect({ revoked, fresh: await outcome(start()) }).toStrictEqual({
+      revoked: true,
+      fresh: "workflow.start_denied",
+    });
+    const restricted = await Promise.all(
+      [ada, admin].map(
+        async (reader) => await ended(reader, workflow.id, runId)
+      )
+    );
+    for (const result of restricted) {
+      expect({
+        status: result.status,
+        withheld: result.resultWithheld,
+        output: result.result,
+        error: result.error,
+      }).toStrictEqual({
+        status: "completed",
+        withheld: "refused",
+        output: undefined,
+        error: undefined,
+      });
+    }
     await handedOver();
     expect({
-      end: end.status,
-      events: events.map(({ action, detail }) => ({
-        action,
-        reason: detail.reason,
-      })),
-      ada: await recalled(ada.userId, marker),
-      handedOver: await keptOf(ada.userId, runId),
-    }).toStrictEqual({
-      end: "completed",
-      // No Brain audience chosen for it (GRA-1831): kept for nobody.
-      events: [{ action: "brain.capture.skipped", reason: "no_audience" }],
-      ada: [],
-      // Kept nowhere, yet what it returned copies the team's mail: the
-      // Brain keeps only how it ended, never a copy that would reach
-      // Ada's chats unmarked.
-      handedOver: "Workflow run completed.",
-    });
+      kept: await keptOf(ada.userId, runId),
+      recalled: await recalled(ada.userId, marker),
+    }).toStrictEqual({ kept: "Workflow run completed.", recalled: [] });
   });
 
-  it("hands the Brain what a run that called no connection returned, credentials redacted, though its workflow holds a grant on one", async () => {
+  it("keeps only the status before and after the audience narrows, even when the run just echoes its input", async () => {
     const [admin, ada] = await Promise.all([
       person("admin"),
       person("builder"),
     ]);
     const marker = markerOf();
-    const secret = `hunter${markerOf()}`;
     const shared = await mailOf(
       undefined,
       [marker],
       `The team's quote ${marker}`
     );
-    // Its runs read only when asked to: this one isn't, and ends with
-    // its input, a credential in it.
+    await setConnectionAudience(
+      env,
+      admin,
+      shared.id,
+      { kind: "everyone" },
+      { kind: "nobody" },
+      { kind: "everyone" }
+    );
+    // A caller can supply data it already read. The run itself never
+    // calls the connector, so its own reads alone wouldn't protect this.
     const { workflow, serving } = await reading(ada, admin, shared, {
       only: 'args.who === "read"',
       status: "args.who",
     });
-    const runId = await startedAs(
-      serving,
-      { type: "person", person: ada },
-      workflow.id,
-      `${marker} password=${secret}`
-    );
-    const end = endOf(await ended(ada, workflow.id, runId));
-    // A call it began as it ended marks it only now: an ended run takes
-    // nothing more in, so the mark leaves it as it is, and says nothing.
-    const lateMark = await markOutsideData(env, runId)
-      .then(() => "left as it ended")
-      .catch(String);
+    const echo = async () => {
+      const runId = await startedAs(
+        serving,
+        { type: "person", person: ada },
+        workflow.id,
+        marker
+      );
+      const run = await ended(ada, workflow.id, runId);
+      expect(run.result).toStrictEqual({ status: marker });
+      return runId;
+    };
+    const before = await echo();
     await handedOver();
-    const handed = (await keptOf(ada.userId, runId)) ?? "";
-
-    expect({
-      end: end.status,
-      lateMark,
-      handedOver: {
-        result: handed.includes(marker),
-        secret: handed.includes(secret),
-      },
-    }).toStrictEqual({
-      end: "completed",
-      lateMark: "left as it ended",
-      // Nothing from outside reached this run: what it returned is handed
-      // over, redacted, whatever its workflow may read in other runs.
-      handedOver: { result: true, secret: false },
-    });
+    await expect(keptOf(ada.userId, before)).resolves.toBe(
+      "Workflow run completed."
+    );
+    const after = await echo();
+    await setConnectionAudience(
+      env,
+      admin,
+      shared.id,
+      { kind: "nobody" },
+      { kind: "everyone" }
+    );
+    await handedOver();
+    await expect(keptOf(ada.userId, after)).resolves.toBe(
+      "Workflow run completed."
+    );
+    await expect(recalled(ada.userId, marker)).resolves.toStrictEqual([]);
   });
 });
