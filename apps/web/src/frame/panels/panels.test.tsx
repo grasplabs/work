@@ -9,6 +9,7 @@ import {
   chatWidth,
   closeChat,
   expandChat,
+  leaveExpandedChat,
   openChat,
   resetChatLayout,
   resizeChat,
@@ -184,6 +185,21 @@ describe(Panels, () => {
     expect(
       JSON.parse(localStorage.getItem("grasp.chat.layout") ?? "{}")
     ).toMatchObject({ width: chatWidth.initial, expanded: false });
+
+    // Navigating while chat is full screen closes the overlay and resets width;
+    // docked (non-expanded) chat stays open across page navigation.
+    openChat("docked");
+    resizeChat(520);
+    leaveExpandedChat();
+    expect(
+      JSON.parse(localStorage.getItem("grasp.chat.layout") ?? "{}")
+    ).toMatchObject({ open: true, width: 520, expanded: false });
+
+    expandChat(true);
+    leaveExpandedChat();
+    expect(
+      JSON.parse(localStorage.getItem("grasp.chat.layout") ?? "{}")
+    ).toMatchObject({ open: false, width: chatWidth.initial, expanded: false });
     resetChatLayout();
   });
 });

@@ -150,6 +150,13 @@ export const closeChat = (): void => {
   });
 };
 
+/** Closes a full-screen chat overlay when the person navigates to a page. */
+export const leaveExpandedChat = (): void => {
+  if (current().expanded) {
+    closeChat();
+  }
+};
+
 /** Keeps where the person moved the floating chat. */
 export const moveChat = (position: PanelPosition): void => {
   update({ position });
