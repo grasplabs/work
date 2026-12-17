@@ -453,13 +453,20 @@ const platformKeyOf = (
   return typeof key === "string" && key.trim() !== "" ? key.trim() : undefined;
 };
 
+const decisionSecretOf = (env: Env): string | undefined => {
+  const secret = env.VERTEX_DECISION_SERVICE_ACCOUNT;
+  return typeof secret === "string" && secret.trim() !== ""
+    ? secret.trim()
+    : undefined;
+};
+
 /** What core routes by: never a key. */
 export const aiProviderRoutes = async (env: Env): Promise<AiProviderRoutes> => {
   const keys = await listAiProviderKeys(env);
   const decision = decisionRouteOf(env);
   return {
     ...(decision &&
-    Boolean(env.VERTEX_DECISION_SERVICE_ACCOUNT) &&
+    decisionSecretOf(env) !== undefined &&
     env.AI_PROVIDER_ORIGIN === undefined &&
     !env.AI_NETWORK
       ? { decisionUrl: decision.url }
@@ -876,8 +883,8 @@ const sendDecision = async (
   if (remaining <= 0) {
     return refused("grant", claims);
   }
-  const secret = env.VERTEX_DECISION_SERVICE_ACCOUNT;
-  if (secret === undefined || secret === "") {
+  const secret = decisionSecretOf(env);
+  if (secret === undefined) {
     forgetDecisionToken();
     return refused("no_credential", claims);
   }

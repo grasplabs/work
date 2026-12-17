@@ -368,6 +368,36 @@ describe("Home decision gateway", () => {
     ).toThrow(/number/iu);
   });
 
+  it("handles long whitespace lines without backtracking and reads named questions regardless of key order", () => {
+    const padded = minimizeInboxEvidence({
+      ...item,
+      excerpt: `Weekly summary notice\n${" ".repeat(20_000)}X`,
+    });
+    expect(padded).not.toBe("abstain");
+
+    const [batch] = decisionBatches({ ...call, items: [item] });
+    if (!batch) {
+      throw new Error("Expected a batch");
+    }
+    const reordered = {
+      ...batch,
+      questions: Object.fromEntries(
+        Object.entries(batch.questions).toReversed()
+      ),
+    };
+    const parsed = readDecision(reordered, policy, {
+      response: { modelId: "gemini-decision-2", body: { usage } },
+      usage: { inputTokens: 250, outputTokens: 0, totalTokens: 250 },
+      answers: {
+        routine: { type: "boolean", probability: 0.99 },
+        action: { type: "boolean", probability: 0.01 },
+        consequence: { type: "boolean", probability: 0.01 },
+        update: { type: "boolean", probability: 0.01 },
+      },
+    });
+    expect(parsed.filtered).toStrictEqual([0]);
+  });
+
   it.each([429, 503, "timeout"])(
     "stops a refresh on %s and leaves the queue untouched",
     async (status) => {

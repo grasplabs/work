@@ -897,14 +897,22 @@ export const aiGrantHeader = "x-grasp-model-grant";
 // A decision is not a selectable chat provider. Both Workers independently
 // pin the deployment, project and destination before any credentials are read.
 export const decisionModelId = "gemini-decision-2";
-const decisionRoutes = {
+interface DecisionRouteTarget {
+  readonly location: "us" | "eu";
+  readonly host: string;
+  readonly apiVersion: "v1beta1";
+}
+const decisionRoutes: Readonly<{
+  eu: DecisionRouteTarget | null;
+  us: DecisionRouteTarget;
+}> = {
   eu: null,
   us: {
     location: "us",
     host: "aiplatform.us.rep.googleapis.com",
     apiVersion: "v1beta1",
   },
-} as const;
+};
 
 export const decisionRouteOf = (env: {
   RUNTIME_PROFILE?: string;
@@ -913,10 +921,13 @@ export const decisionRouteOf = (env: {
   VERTEX_DECISION_APPROVED?: string;
 }): DecisionRoute | null => {
   const project = env.VERTEX_DECISION_PROJECT;
-  const route =
-    env.DURABLE_OBJECT_JURISDICTION === "none"
-      ? decisionRoutes.us
-      : decisionRoutes.eu;
+  const jurisdiction = env.DURABLE_OBJECT_JURISDICTION;
+  let route: DecisionRouteTarget | null = null;
+  if (jurisdiction === "none") {
+    route = decisionRoutes.us;
+  } else if (jurisdiction === undefined || jurisdiction === "eu") {
+    route = decisionRoutes.eu;
+  }
   if (
     env.RUNTIME_PROFILE !== "cloudflare" ||
     env.VERTEX_DECISION_APPROVED !== "true" ||
@@ -929,7 +940,7 @@ export const decisionRouteOf = (env: {
   const baseURL = `https://${route.host}/${route.apiVersion}/projects/${project}/locations/${route.location}`;
   return { ...route, project, baseURL, url: `${baseURL}/decisions` };
 };
-export type DecisionRoute = typeof decisionRoutes.us & {
+export type DecisionRoute = DecisionRouteTarget & {
   baseURL: string;
   url: string;
   project: string;

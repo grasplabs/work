@@ -17,7 +17,8 @@ export interface InboxEvidence {
 }
 
 const history =
-  /^[\t ]*(?:>|(?:on|op|am|le|el) .+(?:wrote|schreef|schrieb|a écrit|escribió)\s*:|(?:from|van|von|de):|[- ]*(?:original message|forwarded message|oorspronkelijk bericht|ursprüngliche nachricht|message d'origine|mensaje original))/imu;
+  /^[\t ]*(?:>|(?:on|op|am|le|el) .+(?:wrote|schreef|schrieb|a écrit|escribió)\s*:|(?:from|van|von|de):|(?:-+[\t ]*)?(?:original message|forwarded message|oorspronkelijk bericht|ursprüngliche nachricht|message d'origine|mensaje original))/imu;
+const rawExcerptCap = 8192;
 const sensitive =
   /\b(?:password|passcode|secret|api[\s_-]?key|authorization|bearer|otp|pin|one[- ]time|code|sign[- ]?in|log[- ]?in|magic link|reset link|token|private key|wachtwoord|passwort|contraseña|mot de passe|inloggen|anmelden|código)\b|\b\d(?:[ -]?\d){3,7}\b|\b(?:sk|ghp|xox[baprs])[-_]\S+|eyJ[\w-]+\.[\w.-]+/iu;
 
@@ -44,7 +45,10 @@ export const minimizeInboxEvidence = (item: InboxEvidence) => {
     return "abstain";
   }
   const excerpt = (
-    item.excerpt.replaceAll("\r", "\n").split(history, 1)[0] ?? ""
+    item.excerpt
+      .slice(0, rawExcerptCap)
+      .replaceAll("\r", "\n")
+      .split(history, 1)[0] ?? ""
   ).normalize("NFKC");
   const title = item.title.normalize("NFKC");
   if (
@@ -174,6 +178,7 @@ export const readDecision = (
   policy: DecisionPolicy,
   value: unknown
 ) => {
+  const checkedPolicy = policySchema.parse(policy);
   const { answers, usage, response } = responseSchema.parse(value);
   const total = response.body.usage.total_tokens;
   const keys = Object.keys(batch.questions);
@@ -185,19 +190,23 @@ export const readDecision = (
   ) {
     throw new Error("Unusable decision response");
   }
+  const single =
+    batch.indexes.length === 1 && Object.hasOwn(batch.questions, "action");
   const filtered = batch.indexes.filter((_, position) => {
-    const [action, consequence, update, routine] = keys
-      .slice(position * 4, position * 4 + 4)
-      .map((key) => answers[key]?.probability);
+    const prefix = single ? "" : `i${String(position + 1).padStart(2, "0")}_`;
+    const action = answers[`${prefix}action`]?.probability;
+    const consequence = answers[`${prefix}consequence`]?.probability;
+    const update = answers[`${prefix}update`]?.probability;
+    const routine = answers[`${prefix}routine`]?.probability;
     return (
       routine !== undefined &&
-      routine >= policy.minRoutine &&
+      routine >= checkedPolicy.minRoutine &&
       action !== undefined &&
-      action <= policy.maxAction &&
+      action <= checkedPolicy.maxAction &&
       consequence !== undefined &&
-      consequence <= policy.maxConsequence &&
+      consequence <= checkedPolicy.maxConsequence &&
       update !== undefined &&
-      update <= policy.maxUpdate
+      update <= checkedPolicy.maxUpdate
     );
   });
   return { filtered, usage };

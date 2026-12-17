@@ -139,8 +139,7 @@ export const decideInbox = async (
   } finally {
     limit.clear();
   }
-  const success =
-    !signal.aborted && answered === batches.length && Date.now() < endsAt;
+  const success = !signal.aborted && answered === batches.length;
   if (requests > 0) {
     const at = Date.now();
     const failure = limit.stopped() === "timeout" ? "timeout" : "failed";
