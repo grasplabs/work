@@ -7,6 +7,7 @@ import {
   auditEvents,
   callAs,
   classesNow,
+  connectWith,
   outcome,
   someone,
 } from "./connect.ts";
@@ -15,19 +16,23 @@ import {
   admin,
   chatAgent,
   connectLinear,
+  generatedConnector,
+  keyServer,
   linear,
   mcpInternet,
   startLinear,
+  urlConnectorId,
 } from "./mcp-connectors-harness.ts";
-import { racingDb } from "./racing-db.ts";
+import { racingBatch, racingDb } from "./racing-db.ts";
 
 // Removing a connector an admin made from a URL, end to end in workerd
 // against a faithful fake of Linear's server, from its threat model
 // (src/connector-removal.ts): someone who may not removes it, or a
 // connector of another kind goes; a token, a held action or a block
 // outlives it; a connection made, or a call running, as it goes gets
-// through; the record misses it or counts wrong; the same server added
-// again is not a new one.
+// through; the record misses it; it fails halfway, or twice at once, and
+// core isn't told what to close; a server that hangs holds it up; the same
+// server added again is not a new one.
 
 mcpInternet();
 const { events } = auditEvents();
@@ -46,6 +51,7 @@ const left = async (connector: string) =>
       (SELECT COUNT(*) FROM connection_tokens WHERE connection_id IN (SELECT id FROM connections WHERE server = ?1)) AS tokens,
       (SELECT COUNT(*) FROM connection_tools WHERE connection_id IN (SELECT id FROM connections WHERE server = ?1)) AS tools,
       (SELECT COUNT(*) FROM connection_tool_choices WHERE connection_id IN (SELECT id FROM connections WHERE server = ?1)) AS choices,
+      (SELECT COUNT(*) FROM pending_actions WHERE connection_id IN (SELECT id FROM connections WHERE server = ?1)) AS held,
       (SELECT COUNT(*) FROM token_revocations WHERE connection_id IN (SELECT id FROM connections WHERE server = ?1)) AS owed`
   )
     .bind(connector)
@@ -59,6 +65,7 @@ const nothing = {
   tokens: 0,
   tools: 0,
   choices: 0,
+  held: 0,
   owed: 0,
 };
 
@@ -161,7 +168,7 @@ describe("a connector made from a URL, removed", () => {
       removals: await removals(),
       stopped: new Set(
         recorded
-          .filter(({ action }) => action === "connection.disconnect")
+          .filter(({ detail }) => detail.connectorRemoved === true)
           .map(({ target }) => target?.id)
       ),
       listed: await isListed(connector),
@@ -174,7 +181,7 @@ describe("a connector made from a URL, removed", () => {
         })
       ),
       start: await outcome(startLinear(connector, someone())),
-      again: await outcome(remove(person, connector)),
+      neverMade: await outcome(remove(person, urlConnectorId())),
     }).toStrictEqual({
       held: 1,
       counted: 3,
@@ -188,8 +195,8 @@ describe("a connector made from a URL, removed", () => {
           detail: {
             connector,
             host: new URL(linear.url).host,
-            connections: 3,
             revokesGivenUp: 0,
+            heldDropped: 0,
             outcome: "ok",
           },
         },
@@ -198,7 +205,7 @@ describe("a connector made from a URL, removed", () => {
       listed: false,
       call: "connect.connection_inactive",
       start: "connection.provider_unavailable",
-      again: "connect.catalog_entry_not_found",
+      neverMade: "connect.catalog_entry_not_found",
     });
   });
 
@@ -257,7 +264,7 @@ describe("a connector made from a URL, removed", () => {
     });
   });
 
-  it("takes with it a connection made while it is removed, and counts it", async () => {
+  it("takes with it a connection made while it is removed", async () => {
     const connector = await addLinear();
     const person = admin();
     let late = "";
@@ -276,9 +283,170 @@ describe("a connector made from a URL, removed", () => {
       left: await left(connector),
       live: [...linear.tokens.values()].filter(({ revoked }) => !revoked)
         .length,
-      counted: await removalsSay("connections"),
-    }).toStrictEqual({ made: true, left: nothing, live: 0, counted: [1] });
+      recorded: await removalsSay("outcome"),
+    }).toStrictEqual({ made: true, left: nothing, live: 0, recorded: ["ok"] });
   });
+
+  it("is removed by asking again after it failed halfway, and names the shared connection stopped by then for core to close", async () => {
+    const connector = await addLinear();
+    const person = admin();
+    const companys = await connectLinear(connector, person, "shared");
+    await callAs(chatAgent(person), {
+      connectionId: companys,
+      action: "save_issue",
+      input: { title: "Held as it failed", team: "Engineering" },
+    });
+    // Stopped, and not yet rid of the action held on it.
+    const failing = connectWith({
+      DB: racingBatch(/delete from "pending_actions"/iu, async () => {
+        await Promise.reject(new Error("D1 went away"));
+      }),
+    });
+
+    const tried = await outcome(failing.removeConnector({ person, connector }));
+    const halfway = await left(connector);
+    const removed = await remove(person, connector);
+
+    expect({
+      failed: tried !== "ok",
+      halfway: {
+        connectors: halfway?.connectors,
+        connected: halfway?.connected,
+        held: halfway?.held,
+      },
+      removed,
+      left: await left(connector),
+      dropped: await removalsSay("heldDropped"),
+      // For a core that couldn't close it the first time.
+      again: await remove(person, connector),
+      recorded: await removalsSay("outcome"),
+    }).toStrictEqual({
+      failed: true,
+      halfway: { connectors: 1, connected: 0, held: 1 },
+      removed: { shared: [companys] },
+      left: nothing,
+      dropped: [1],
+      again: { shared: [companys] },
+      recorded: ["ok"],
+    });
+  });
+
+  it("is removed once by two admins at once, each told of the shared connection, whoever stopped it", async () => {
+    const connector = await addLinear();
+    const first = admin();
+    const second = admin();
+    const companys = await connectLinear(connector, first, "shared");
+    let others: { shared: string[] } | undefined;
+    // The first stopped its connection; the second deletes it before them.
+    const racing = connectWith({
+      DB: racingBatch(/delete from "connectors"/iu, async () => {
+        others = await remove(second, connector);
+      }),
+    });
+
+    const own = await racing.removeConnector({ person: first, connector });
+    const recorded = await removals();
+
+    expect({
+      own,
+      others,
+      left: await left(connector),
+      by: recorded.map(({ by }) => by),
+    }).toStrictEqual({
+      own: { shared: [companys] },
+      others: { shared: [companys] },
+      left: nothing,
+      by: [second.userId],
+    });
+  });
+
+  it("keeps no key someone connects with as it goes", async () => {
+    const person = admin();
+    const { id: connector } = await exports.default.addConnector(
+      generatedConnector(person, {
+        name: "Notes",
+        url: keyServer("https://mcp.notes.example", "notes-key"),
+        auth: { kind: "header", header: "x-api-key" },
+      })
+    );
+    const key = {
+      classes: classesNow.classes,
+      provider: connector,
+      scope: "personal" as const,
+      key: "notes-key",
+    };
+    await exports.default.connectWithKey({ ...key, person: someone() });
+    let going: Promise<unknown> | undefined;
+    // The key passed every check, and is about to be kept.
+    const racing = connectWith({
+      DB: racingBatch(/insert into "connection_tokens"/iu, async () => {
+        going = remove(person, connector);
+        await going;
+      }),
+    });
+
+    const connected = await outcome(
+      racing.connectWithKey({ ...key, person: someone() })
+    );
+
+    expect({
+      went: going !== undefined,
+      refused: connected !== "ok",
+      left: await left(connector),
+    }).toStrictEqual({ went: true, refused: true, left: nothing });
+  });
+
+  it.each([
+    {
+      server: "doesn't answer",
+      answer: () => {
+        throw new DOMException("Timed out", "TimeoutError");
+      },
+      stopsAsking: true,
+    },
+    {
+      server: "is failing",
+      answer: () => new Response("Down", { status: 503 }),
+      stopsAsking: true,
+    },
+    {
+      server: "refuses each token",
+      answer: () =>
+        Response.json({ error: "invalid_request" }, { status: 400 }),
+      stopsAsking: false,
+    },
+  ])(
+    "has its revokes asked of a server that $server only while that may work, each left to make by hand",
+    async ({ answer, stopsAsking }) => {
+      const connector = await addLinear();
+      const person = admin();
+      const people = Array.from({ length: 8 }, () => someone());
+      for (const each of people) {
+        // oxlint-disable-next-line no-await-in-loop -- the fake signs in one at a time
+        await connectLinear(connector, each);
+      }
+      let asked = 0;
+      atTokenEndpoint(isRevoke, async () => {
+        asked += 1;
+        await Promise.resolve();
+        return answer();
+      });
+
+      await remove(person, connector);
+
+      const listed = await exports.default.revocationsByHand({ person });
+      expect({
+        // Those under way at once when the first failed, at most.
+        stoppedAsking: asked < people.length,
+        left: await left(connector),
+        byHand: listed.filter(({ provider }) => provider === connector).length,
+      }).toStrictEqual({
+        stoppedAsking: stopsAsking,
+        left: nothing,
+        byHand: people.length,
+      });
+    }
+  );
 
   it("stays, and says so, while people keep connecting to it", async () => {
     const connector = await addLinear();

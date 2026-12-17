@@ -101,6 +101,7 @@ import type {
   ProviderConfig,
 } from "./providers.ts";
 import { revokeAtProvider } from "./revocations.ts";
+import type { RevocationServer } from "./revocations.ts";
 import {
   apiKeyExpiresAt,
   discardMint,
@@ -1198,16 +1199,18 @@ const keepTokens = async (
  * One read while it needed connecting again had no grant to revoke, so it
  * is stopped only while it still needs that: if it was reconnected
  * meanwhile, it is read again and stopped as the active connection it is
- * now, with the new grant revoked, not only deleted.
+ * now, with the new grant revoked, not only deleted. `server` is the one
+ * asked for the revoke, where many are stopped in one go.
  */
 export const stop = async (
   env: Env,
   person: ConnectionPerson | null,
   connection: ConnectionRow,
-  detail: Record<string, AuditDetailValue> = {}
+  detail: Record<string, AuditDetailValue> = {},
+  server?: RevocationServer
 ): Promise<{ revoked: boolean; stopped: boolean }> => {
   const db = drizzle(env.DB);
-  const revokeOutcome = await revokeAtProvider(env, connection);
+  const revokeOutcome = await revokeAtProvider(env, connection, server);
   const revokedGrant = revokeOutcome === "revoked";
   const owed = revokeOutcome === "failed";
   // Recorded only by the disconnect that stops it, if two run at once.
@@ -1300,7 +1303,7 @@ export const stop = async (
           .get()
       : undefined;
   if (reconnected !== undefined) {
-    return await stop(env, person, reconnected, detail);
+    return await stop(env, person, reconnected, detail, server);
   }
   await dropPendingActions(
     env,

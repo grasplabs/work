@@ -11,6 +11,7 @@ import {
   linearMcpUrl,
 } from "../../connect/test/linear-mcp-fake.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
+import { personOf } from "../src/connections.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   codeResults,
@@ -690,7 +691,6 @@ describe("a connector made from a URL", slow, () => {
         .map(({ actor, detail }) => ({
           by: actor?.type === "person" ? actor.userId : null,
           outcome: detail.outcome,
-          connections: detail.connections,
         })),
       coreRows,
       listed: entries.some((entry) => entry.id === id),
@@ -705,14 +705,43 @@ describe("a connector made from a URL", slow, () => {
       accounts: 2,
       audience: false,
       recorded: [
-        { by: member.userId, outcome: "refused", connections: undefined },
-        { by: admin.userId, outcome: "ok", connections: 2 },
+        { by: member.userId, outcome: "refused" },
+        { by: admin.userId, outcome: "ok" },
       ],
       coreRows: { hidden: 0, integrations: 0 },
       listed: false,
       mine: false,
       again: { another: true, connected: true },
     });
+  });
+
+  it("already removed in connect as core went down has what the Brain kept of it closed when the admin asks again", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const { id } = await admin.api.connections.addConnector({
+      name: "Issues",
+      url: `${linearFoundOrigin}/mcp`,
+      auth: { kind: "oauth" },
+    });
+    const shared = await connect(admin, id, "shared");
+    await chooseAudience(admin.api, shared, { kind: "everyone" });
+    // What core asks of connect, answered to nobody.
+    await env.CONNECT.removeConnector({
+      person: await personOf(env, await admin.api.whoami()),
+      connector: id,
+    });
+
+    await admin.api.connections.removeConnector(id);
+
+    const audiences = await admin.api.connections.audiences();
+    const closed = await env.DB.prepare(
+      "SELECT closed FROM connection_brain_erasures WHERE connection_id = ?"
+    )
+      .bind(shared)
+      .first();
+    expect({
+      open: audiences.some(({ connectionId }) => connectionId === shared),
+      closed,
+    }).toStrictEqual({ open: false, closed: { closed: 1 } });
   });
 
   it("is kept as the platform generated it from its fields, so nothing an admin typed is ever code", async () => {

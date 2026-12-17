@@ -3429,8 +3429,9 @@ export interface ConnectApi
   connectorAccounts: (request: ConnectorRequest) => Promise<number>;
   /**
    * Removes a connector made from a URL, for an admin, and disconnects
-   * every connection to it, each as `disconnect` does; audited once, with
-   * how many. The shared connections it disconnected, by ID.
+   * every connection to it, each as `disconnect` does; audited once. The
+   * shared connections there were to it, by ID, each time it is asked:
+   * nothing more happens to one already removed.
    */
   removeConnector: (request: ConnectorRequest) => Promise<{ shared: string[] }>;
   /**

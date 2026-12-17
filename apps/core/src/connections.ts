@@ -955,7 +955,8 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
    * or its connections follows from connect's record of it
    * (audit-drains.ts), but that its shared connections' records in the
    * Brain are closed before this answers, as at a disconnect
-   * (`closeOnDisconnect`).
+   * (`closeOnDisconnect`): every one connect names, also for a connector it
+   * removed already, so asking again closes what failed to close here.
    */
   async removeConnector(connector: unknown): Promise<void> {
     const person = await this.#person();

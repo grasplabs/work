@@ -60,13 +60,14 @@ const useAccountCount = (connector: string): number | undefined => {
   return count;
 };
 
-const RemoveContent = ({ integration }: { integration: Integration }) => {
+/** The question: drawn anew each time it opens, so its count and what it says of a failure are this time's. */
+const RemoveQuestion = ({ integration }: { integration: Integration }) => {
   const { failure, change } = useChange({ leave: true });
   const count = useAccountCount(integration.id);
   const { t } = useLingui();
   const { name } = integration;
   return (
-    <AlertDialogContent>
+    <>
       <AlertDialogHeader>
         <AlertDialogTitle>{t`Remove the ${name} connector?`}</AlertDialogTitle>
         <AlertDialogDescription>
@@ -108,7 +109,7 @@ const RemoveContent = ({ integration }: { integration: Integration }) => {
           {t`Remove connector`}
         </Button>
       </AlertDialogFooter>
-    </AlertDialogContent>
+    </>
   );
 };
 
@@ -123,6 +124,8 @@ export const RemoveConnectorDialog = ({
   onOpenChange: (open: boolean) => void;
 }) => (
   <AlertDialog onOpenChange={onOpenChange} open={open}>
-    <RemoveContent integration={integration} />
+    <AlertDialogContent>
+      <RemoveQuestion integration={integration} />
+    </AlertDialogContent>
   </AlertDialog>
 );
