@@ -37,6 +37,7 @@ import {
   teams,
 } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { revokePermission } from "../src/permissions.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import {
   shareWorkflowResource,
@@ -1465,6 +1466,38 @@ describe("a person's run results as their own store serves them", () => {
       restored: true,
       left: withheld,
       afterTask: withheld,
+    });
+  });
+
+  it("withhold a deleted workflow even while the starting App still binds it", async () => {
+    const [owner, admin, user] = await Promise.all([
+      person("builder"),
+      person("admin"),
+      person("user"),
+    ]);
+    const secret = word();
+    const workflow = await published(
+      owner,
+      definitionOf([idleStep], { value: { status: secret } })
+    );
+    const fixture = await appStartingFor(owner, admin, workflow.id, user);
+    const run = await fixture.start();
+    await endedInRecords(run);
+    await handOverNow();
+    const before = await recalls(user.userId, secret, run);
+    const pending = await fixture.start();
+    await endedInRecords(pending);
+    await revokePermission(env, admin, fixture.permissionId);
+    await deleteWorkflowResource(env, owner, workflow.id);
+    await handOverNow();
+    expect({
+      before,
+      after: await servedOf(user.userId, secret, run),
+      pending: await endingsFor(pending),
+    }).toStrictEqual({
+      before: true,
+      after: withheld,
+      pending: ["brain.source.handover_skipped:no_role"],
     });
   });
 

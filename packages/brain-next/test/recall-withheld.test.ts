@@ -77,6 +77,46 @@ describe("recall after a personal source loses access", () => {
     await reset();
   });
 
+  it("keeps the same visible versions across point reads, changes and pins", async () => {
+    const sources = ["run:hidden", "run:visible"];
+    const versions = sources.map((source) => ({ source, version: 1 }));
+    for (const source of sources) {
+      // oxlint-disable-next-line no-await-in-loop -- write one version of each
+      await add(source, source);
+    }
+    await withdraw();
+    const source = "run:hidden";
+    const current = await store().readCurrent({ reader, sources });
+    const pins = await store().readableVersions({ reader, versions });
+    const point = await store().readVersion({ reader, source, version: 1 });
+    const change = await store().changeVersion({
+      reader,
+      source,
+      change: source,
+    });
+    const history = await store().listVersions({ reader, source });
+    const learned = await store().readVersionChange({
+      reader,
+      source,
+      version: 1,
+    });
+    expect({
+      current: current.map((row) => row.source),
+      pins,
+      point,
+      change,
+      history,
+      learned,
+    }).toStrictEqual({
+      current: ["run:visible"],
+      pins: [{ source: "run:visible", version: 1 }],
+      point: null,
+      change: null,
+      history: { versions: [], more: false },
+      learned: null,
+    });
+  });
+
   it("fills a page with readable sources and reports only readable continuations", async () => {
     await add("run:visible", "A visible answer");
     await add("run:hidden", "An answer the reader lost");

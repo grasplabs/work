@@ -10,8 +10,10 @@ import { activeMember, organizationId } from "./auth/auth.ts";
 // own, so the Brain's reads can ask it without importing the Brain back.
 
 /** That `person` is an active member of the organization, as SQL. */
-const activeSql = (env: Pick<Env, "SIGN_IN">, person: string): SQL =>
-  activeMember(env, person);
+const activeSql = (
+  env: Pick<Env, "SIGN_IN">,
+  person: string | SQLiteColumn
+): SQL => activeMember(env, person);
 
 /**
  * That App `app` lets `person` in now, as SQL, beside their role
@@ -21,7 +23,7 @@ const activeSql = (env: Pick<Env, "SIGN_IN">, person: string): SQL =>
  */
 const appStatusAdmitsSql = (
   env: Pick<Env, "SIGN_IN">,
-  person: string,
+  person: string | SQLiteColumn,
   app: string | SQLiteColumn
 ): SQL => sql`(
   EXISTS (SELECT 1 FROM apps AS lived
@@ -51,7 +53,7 @@ const appStatusAdmitsSql = (
  */
 export const appRoleSql = (
   env: Pick<Env, "SIGN_IN">,
-  person: string,
+  person: string | SQLiteColumn,
   app: string | SQLiteColumn
 ): SQL => sql`(${activeSql(env, person)}
   AND (${activeMember(env, person, ["admin"])}

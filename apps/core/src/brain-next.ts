@@ -306,15 +306,7 @@ const connectionIdSchema = brainConnectionIdSchema;
  * they proved are theirs, the sign-in config, connect and the secret their
  * tokens are keyed by.
  */
-type ReaderEnv = Pick<
-  Env,
-  | "DB"
-  | "SIGN_IN"
-  | "CONNECT"
-  | "BETTER_AUTH_SECRET"
-  | "FILES"
-  | "RELEASE_READ_MS"
->;
+type ReaderEnv = Pick<Env, "DB" | "SIGN_IN" | "CONNECT" | "BETTER_AUTH_SECRET">;
 
 /** A person's or a team's ID, as core passes it: never empty. */
 const idSchema = wellFormedString()
@@ -1660,33 +1652,13 @@ export const personalSourceAccess = (env: ReaderEnv) => ({
 });
 
 /**
- * What `read` answers of `reader`'s own store for `source`, as
- * `withheldOwnRuns` allows: nothing for a run they may not read now, as
- * for a source never handed over; none for a reader with no person.
- */
-const ownUnlessWithheld = async <T>(
-  env: BrainEnv & ReaderEnv,
-  reader: Reader,
-  source: string,
-  read: (own: Brain) => Promise<T>
-): Promise<T | undefined> => {
-  const own = ownBrainOf(env, reader);
-  if (own === undefined || reader.person === null) {
-    return undefined;
-  }
-  const withheld = await withheldOwnRuns(env, reader.person, [source]);
-  return withheld.has(source) ? undefined : await read(own);
-};
-
-/**
  * What every store `request`'s reader may read from finds for it: the shared
  * store, and their own when the reader names them (`ownBrainOf`), the
- * shared store first, as ties go to the store given first. With
- * `used`, each store is given the reader's use of its own memories
- * (`usedOf`).
+ * shared store first, as ties go to the store given first. With `used`,
+ * each store is given the reader's use of its own memories (`usedOf`).
  */
 const findingsOf = async (
-  env: BrainEnv & ReaderEnv,
+  env: BrainEnv,
   request: RecallRequest,
   used?: Used
 ): Promise<Findings> => {
@@ -2103,12 +2075,7 @@ export const readSourceVersionAs = async (
   const request = { source: sourceKeyOf(source), version, reader };
   const read =
     (await brain(env).readVersion(request)) ??
-    (await ownUnlessWithheld(
-      env,
-      reader,
-      request.source,
-      async (own) => await own.readVersion(request)
-    )) ??
+    (await ownBrainOf(env, reader)?.readVersion(request)) ??
     null;
   return read === null
     ? null
@@ -2203,7 +2170,11 @@ const openedSourcesAs = async (
     await Promise.all([
       brain(env).listSources(request),
       ownOr(
-        async () => await ownBrain(env, reader.person).listSources(request),
+        async () =>
+          (await ownBrainOf(env, reader)?.listSources(request)) ?? {
+            sources: [],
+            more: false,
+          },
         {
           sources: [],
           more: false,
@@ -2231,12 +2202,12 @@ const openedSourcesAs = async (
       ...(readAt === undefined ? {} : { readAt }),
     })
   );
-  const last = sources.at(-1);
+  const last = listed.at(-1);
   return {
     sources: listed,
     next:
       more && last !== undefined
-        ? { addedAt: last.addedAt, source: sourceRefOf(last.source) }
+        ? { addedAt: last.addedAt, source: last.source }
         : null,
   };
 };
@@ -2458,12 +2429,7 @@ export const listVersionsAs = async (
   const { versions, more } =
     shared.versions.length > 0
       ? shared
-      : ((await ownUnlessWithheld(
-          env,
-          reader,
-          request.source,
-          async (own) => await own.listVersions(request)
-        )) ?? shared);
+      : ((await ownBrainOf(env, reader)?.listVersions(request)) ?? shared);
   const last = versions.at(-1);
   return {
     versions: versions.map(({ version, addedAt }) => ({ version, addedAt })),
@@ -3416,21 +3382,10 @@ export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
   const shared = new Set(inShared.map((key) => versionKeyOf(key)));
   const rest = keys.filter((key) => !shared.has(versionKeyOf(key)));
   const own = ownBrainOf(env, reader);
-  const ownReadable =
+  const inOwn =
     rest.length === 0 || own === undefined
       ? []
       : await refusedOr(async () => await readableIn(own, reader, rest), []);
-  // A run they may not read now is no version they may read
-  // (`withheldOwnRuns`): what rests on it is withheld with it.
-  const withheld =
-    reader.person === null
-      ? new Set<string>()
-      : await withheldOwnRuns(
-          env,
-          reader.person,
-          ownReadable.map(({ source }) => source)
-        );
-  const inOwn = ownReadable.filter(({ source }) => !withheld.has(source));
   const kept = new Set([...shared, ...inOwn.map((key) => versionKeyOf(key))]);
   const seen = new Set<string>();
   // `asked` is `versions` checked, at the same places.
@@ -6327,15 +6282,8 @@ export const versionChangeAs = async (
   const shared = await brain(env).readVersionChange(request);
   const name: MemoryStoreName = shared === null ? "own" : "shared";
   const store = storeNamed(env, reader, name);
-  const page =
-    shared ??
-    (await ownUnlessWithheld(
-      env,
-      reader,
-      request.source,
-      async (own) => await own.readVersionChange(request)
-    ));
-  if (page === null || page === undefined) {
+  const page = shared ?? (await store.readVersionChange(request));
+  if (page === null) {
     return null;
   }
   const shown = async (memories: readonly Memory[]) =>

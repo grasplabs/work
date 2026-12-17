@@ -30,7 +30,7 @@ import { queriesPerInvocationMax } from "./db/d1.ts";
 //
 // Not a run an App started for its person (its receipt's invoker an App):
 // whoever uses the App sees its result on the App's page whether or not
-// they hold the workflow (brain-run-access.ts `seesRunSql`), so the
+// they hold the workflow (brain-run-access.ts `holdsRunSql`), so the
 // workflow's role decides nothing of it. It is handed over as any run, and
 // has no part here: its App's rule for taking it out of use is GRA-1926.
 //

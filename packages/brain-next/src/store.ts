@@ -836,12 +836,21 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * holds nothing, and answers as a store that never held anything does:
    * its person reads after their erasure what nothing gives.
    */
-  async #readable(): Promise<boolean> {
+  async #readable(source?: string): Promise<boolean> {
     if (await this.#erasedWhole()) {
       return false;
     }
     await this.#ready();
-    return this.#schema;
+    if (
+      !this.#schema ||
+      source === undefined ||
+      !this.personalAccess ||
+      !source.startsWith(this.personalAccess.prefix)
+    ) {
+      return this.#schema;
+    }
+    const withheld = await this.#withheld([source]);
+    return !withheld.has(source);
   }
 
   /** Whether this is a person's own store erased whole, once its ledger step is taken. */
@@ -1036,12 +1045,28 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     withheld: NonNullable<WorkContext["withheldSources"]>;
   };
 
+  /** Apply the same upstream rule to point reads and pins as to searches. */
+  async #withheld(keys: Iterable<string>): Promise<Set<string>> {
+    const access = this.personalAccess;
+    return this.#kind.kind === "person" && access !== undefined
+      ? await access.withheld(this.#kind.person, keys)
+      : new Set();
+  }
+
   /** Exclude inaccessible sources before ranking, limits and term counts.
    * Check only the indexed range for the host's revocable producer. Any
    * new keys that arrived during the check must wait for the next read. */
-  async #search<T>(read: (withheld?: ReadonlySet<string>) => T): Promise<T> {
+  async #search<T>(
+    read: (withheld?: ReadonlySet<string>) => T,
+    only?: RecallRequest["only"]
+  ): Promise<T> {
     const access = this.personalAccess;
-    if (this.#kind.kind !== "person" || access === undefined) {
+    // The host captures runs as passages only. They never supply memories.
+    if (
+      this.#kind.kind !== "person" ||
+      access === undefined ||
+      only === "memories"
+    ) {
       return read();
     }
     const current = () =>
@@ -1076,13 +1101,15 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       return packAcross(asked.question, asked.budget.tokens, [nothingFound]);
     }
     await this.#wakeForModel(asked);
-    return await this.#search((withheld) =>
-      recall(
-        this.ctx.storage.sql,
-        asked,
-        countingInto(this.#recallCounts),
-        withheld
-      )
+    return await this.#search(
+      (withheld) =>
+        recall(
+          this.ctx.storage.sql,
+          asked,
+          countingInto(this.#recallCounts),
+          withheld
+        ),
+      asked.only
     );
   }
 
@@ -1099,13 +1126,15 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       return nothingFound;
     }
     await this.#wakeForModel(asked);
-    return await this.#search((withheld) =>
-      find(
-        this.ctx.storage.sql,
-        asked,
-        countingInto(this.#recallCounts),
-        withheld
-      )
+    return await this.#search(
+      (withheld) =>
+        find(
+          this.ctx.storage.sql,
+          asked,
+          countingInto(this.#recallCounts),
+          withheld
+        ),
+      asked.only
     );
   }
 
@@ -1143,7 +1172,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async readVersion(request: VersionRequest): Promise<SourceVersion | null> {
     const asked = checked(versionRequestSchema, request);
     this.#mayRead(asked.reader);
-    return (await this.#readable())
+    return (await this.#readable(asked.source))
       ? await readVersion(this.#sources, asked)
       : null;
   }
@@ -1155,7 +1184,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async changeVersion(request: ChangeRequest): Promise<number | null> {
     const asked = checked(changeRequestSchema, request);
     this.#mayRead(asked.reader);
-    return (await this.#readable())
+    return (await this.#readable(asked.source))
       ? changeVersion(this.#sources, asked)
       : null;
   }
@@ -1164,9 +1193,14 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async readCurrent(request: CurrentRequest): Promise<SourceVersion[]> {
     const asked = checked(currentRequestSchema, request);
     this.#mayRead(asked.reader);
-    return (await this.#readable())
-      ? await readCurrent(this.#sources, asked)
-      : [];
+    if (!(await this.#readable())) {
+      return [];
+    }
+    const withheld = await this.#withheld(asked.sources);
+    return await readCurrent(this.#sources, {
+      ...asked,
+      sources: asked.sources.filter((key) => !withheld.has(key)),
+    });
   }
 
   /** The same readable current versions, without fetching their files. */
@@ -1379,7 +1413,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async listVersions(request: VersionListRequest): Promise<VersionList> {
     const asked = checked(versionListRequestSchema, request);
     this.#mayRead(asked.reader);
-    return (await this.#readable())
+    return (await this.#readable(asked.source))
       ? listVersions(this.ctx.storage.sql, asked)
       : { versions: [], more: false };
   }
@@ -1390,9 +1424,16 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   ): Promise<SourceVersionRef[]> {
     const asked = checked(readableRequestSchema, request);
     this.#mayRead(asked.reader);
-    return (await this.#readable())
-      ? readableVersions(this.#sources, asked)
-      : [];
+    if (!(await this.#readable())) {
+      return [];
+    }
+    const withheld = await this.#withheld(
+      asked.versions.map(({ source }) => source)
+    );
+    return readableVersions(this.#sources, {
+      ...asked,
+      versions: asked.versions.filter(({ source }) => !withheld.has(source)),
+    });
   }
 
   /**
@@ -2602,7 +2643,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   ): Promise<VersionChange | null> {
     const asked = checked(versionChangeRequestSchema, request);
     this.#mayRead(asked.reader);
-    if (!(await this.#readable())) {
+    if (!(await this.#readable(asked.source))) {
       return null;
     }
     return readVersionChange(this.ctx.storage.sql, {

@@ -1,24 +1,21 @@
-import { appIdSchema } from "@grasp-os/shared/ids";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { runsWithReadableSources } from "./app-provenance.ts";
-import type { ReleaseReaderEnv } from "./app-releases.ts";
 import { appRoleSql } from "./app-roles-sql.ts";
 import {
   apps,
+  appVersions,
   appWorkflowBindings,
+  sdkReleaseManifests,
   workflowResourceRuns,
   workflowStartReceipts,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { releaseRevocationSql } from "./release-in-force.ts";
 import { workflowRoleSql } from "./workflow-roles.ts";
-import {
-  originReleases,
-  runsWithFollowableOrigins,
-} from "./workflow-run-origins.ts";
 import { detailsRemoved } from "./workflows/run-retention.ts";
 
 // Threat model: what a workflow run handed a person's own Brain store
@@ -39,14 +36,17 @@ import { detailsRemoved } from "./workflows/run-retention.ts";
 // So every read of a person's own store decides each run source it would
 // serve by core's records now, as those pages do, and serves only those
 // that pass (brain-next.ts `withheldOwnRuns`): one statement for the runs'
-// roles and retention, one walk of their sources, and one load of each
-// distinct App release. A copy whose retention ended is withheld even
-// before the sweep erases it.
+// roles, retention and sealed App bindings, then one walk of their sources.
+// A copy whose retention ended is withheld even before the sweep erases it.
 // What can't be decided (a run gone, a connection's owner connect can't
 // tell now) is withheld, never served. The clock still takes what was
 // lost out of use for good; this only makes the loss take effect at once.
 // Nothing here widens what anyone reads: a run source is in its person's
 // own store alone, and is served to no one else.
+
+const liveWorkflowSql = (workflow: string | SQLiteColumn) =>
+  sql`EXISTS (SELECT 1 FROM workflow_resources AS live
+    WHERE live.id = ${workflow} AND live.deleted_at IS NULL)`;
 
 /**
  * That `person` holds workflow `workflow` now, as the run page decides it
@@ -58,8 +58,7 @@ export const holdsWorkflowSql = (
   env: Pick<Env, "SIGN_IN">,
   person: string | SQLiteColumn,
   workflow: string | SQLiteColumn
-): SQL => sql`(EXISTS (SELECT 1 FROM workflow_resources AS live
-    WHERE live.id = ${workflow} AND live.deleted_at IS NULL)
+): SQL => sql`(${liveWorkflowSql(workflow)}
   AND ${workflowRoleSql(env, person, workflow)})`;
 
 /**
@@ -72,9 +71,48 @@ export const appStartedSql = (run: string | SQLiteColumn): SQL =>
     WHERE ${workflowStartReceipts.id} = ${run}
       AND ${workflowStartReceipts.invokerType} = 'app')`;
 
-type RunReaderEnv = ReleaseReaderEnv & Pick<Env, "SIGN_IN" | "CONNECT">;
+type RunReaderEnv = Pick<Env, "DB" | "SIGN_IN" | "CONNECT">;
 
-/** The live bindings through which the person's App runs could still be read. */
+/**
+ * The canonical declaration under the live alias, including the bound
+ * workflow ID and all its contract fields (definitionText). The seal pins
+ * this immutable definition. Both releases must still be in force and
+ * the declarations identical. Reading the definition here keeps loading
+ * executable App artifacts out of personal searches.
+ */
+const sealedBinding = (version: SQLiteColumn): SQL => sql`(
+  SELECT binding.value
+  FROM ${appVersions} AS definition
+  JOIN ${sdkReleaseManifests} AS seal
+    ON seal.app_id = definition.app_id AND seal.version = definition.version
+  JOIN json_each(definition.definition, '$.bindings.workflows') AS binding
+    ON binding.key = ${appWorkflowBindings.alias}
+  WHERE definition.app_id = ${apps.id} AND definition.version = ${version}
+    AND CASE WHEN json_valid(seal.manifest) THEN
+      json_extract(seal.manifest, '$.definitionHash') = definition.definition_hash END
+    AND ${releaseRevocationSql(sql.raw("seal"))} IS NULL
+    AND json_extract(binding.value, '$.workflow') = ${workflowResourceRuns.workflowResourceId}
+)`;
+
+/** The run's role at capture and on every read. An App may show a run to
+ * someone with no workflow role, but never after the workflow is gone. */
+export const holdsRunSql = (env: Pick<Env, "SIGN_IN">): SQL => {
+  const runs = workflowResourceRuns;
+  const receipts = workflowStartReceipts;
+  const bindings = appWorkflowBindings;
+  return sql`(${liveWorkflowSql(runs.workflowResourceId)}
+    AND CASE WHEN ${receipts.invokerType} = 'app'
+      THEN EXISTS (
+        SELECT 1 FROM ${apps} JOIN ${bindings} ON ${bindings.appId} = ${apps.id}
+        WHERE ${apps.id} = ${receipts.invokerId} AND ${apps.removedAt} IS NULL
+          AND ${bindings.status} = 'active'
+          AND ${bindings.workflowResourceId} = ${runs.workflowResourceId}
+          AND ${appRoleSql(env, runs.principalId, receipts.invokerId)}
+          AND ${sealedBinding(apps.currentVersion)} = ${sealedBinding(receipts.originAppVersion)})
+      ELSE ${workflowRoleSql(env, runs.principalId, runs.workflowResourceId)} END)`;
+};
+
+/** The retained runs the person may still open. */
 const candidatesFor = async (
   env: RunReaderEnv,
   person: string,
@@ -82,76 +120,28 @@ const candidatesFor = async (
 ) => {
   const runs = workflowResourceRuns;
   const receipts = workflowStartReceipts;
-  const bindings = appWorkflowBindings;
   const rows = await drizzle(env.DB)
     .select({
       id: runs.id,
       workflowId: runs.workflowResourceId,
       endedAt: runs.endedAt,
       detailsRemovedAt: receipts.detailsRemovedAt,
-      app: apps.id,
-      current: apps.currentVersion,
-      alias: bindings.alias,
-      originAppVersion: receipts.originAppVersion,
+      app: sql<
+        string | null
+      >`CASE WHEN ${receipts.invokerType} = 'app' THEN ${receipts.invokerId} END`,
     })
     .from(runs)
     .innerJoin(receipts, eq(receipts.id, runs.id))
-    .leftJoin(
-      apps,
-      and(eq(receipts.invokerType, "app"), eq(apps.id, receipts.invokerId))
-    )
-    .leftJoin(
-      bindings,
-      and(
-        eq(bindings.appId, apps.id),
-        eq(bindings.status, "active"),
-        eq(bindings.workflowResourceId, runs.workflowResourceId)
-      )
-    )
     .where(
       and(
         inList(runs.id, ids),
         eq(runs.principalId, person),
         eq(receipts.principalId, person),
         isNotNull(runs.endedAt),
-        isNull(apps.removedAt),
-        sql`CASE WHEN ${receipts.invokerType} = 'app'
-        THEN ${apps.currentVersion} IS NOT NULL AND ${bindings.alias} IS NOT NULL
-          AND ${receipts.originAppVersion} IS NOT NULL
-          AND ${appRoleSql(env, person, receipts.invokerId)}
-        ELSE ${holdsWorkflowSql(env, person, runs.workflowResourceId)} END`
+        holdsRunSql(env)
       )
     );
   return rows.filter((row) => !detailsRemoved(row));
-};
-
-type Candidate = Awaited<ReturnType<typeof candidatesFor>>[number];
-
-/** As for a page's run list, an alias must still bind this workflow under
- * the starting contract. Any such alias lets the person follow the run. */
-const visibleInApp = async (
-  env: RunReaderEnv,
-  id: string,
-  runs: Candidate[]
-): Promise<string[]> => {
-  const app = appIdSchema.safeParse(id);
-  const current = runs[0]?.current;
-  if (!app.success || current === null || current === undefined) {
-    return [];
-  }
-  const read = originReleases(env, app.data);
-  const release = await read(current);
-  if (release === null) {
-    return [];
-  }
-  const shown = await Promise.all(
-    [...Map.groupBy(runs, (row) => row.alias)].map(async ([alias, rows]) =>
-      alias === null
-        ? []
-        : await runsWithFollowableOrigins(release, alias, rows, read)
-    )
-  );
-  return shown.flat();
 };
 
 /** Runs missing or no longer readable are withheld before the sweep. */
@@ -165,15 +155,10 @@ export const withheldRunsOf = async (
     return asked;
   }
   const rows = await candidatesFor(env, personId, [...asked]);
-  const readable = await runsWithReadableSources(env, personId, rows);
-  const shown = await Promise.all(
-    [...Map.groupBy(readable, (row) => row.app)].map(async ([app, runs]) =>
-      app === null
-        ? runs.map(({ id }) => id)
-        : await visibleInApp(env, app, runs)
-    )
-  );
-  for (const id of shown.flat()) {
+  if (rows.length === 0) {
+    return asked;
+  }
+  for (const { id } of await runsWithReadableSources(env, personId, rows)) {
     asked.delete(id);
   }
   return asked;

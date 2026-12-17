@@ -193,7 +193,7 @@ export const requestsApp = async (
     rolesOf(fixture.owner)
   );
   await grantPermission(env, admin, asked.id, { version: 1 });
-  return { ...fixture, release, binding };
+  return { ...fixture, release, binding, permissionId: asked.id };
 };
 
 /** `count` runs of `workflowId` App `app` started for `principal`, as their rows. */
