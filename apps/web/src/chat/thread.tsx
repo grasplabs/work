@@ -65,8 +65,19 @@ import type { ThinkingOf } from "../brain/thinking/play.ts";
 import { formatDateTime, formatDuration, formatList } from "../format.ts";
 import { useAdmin } from "../use-admin.ts";
 import { useToday } from "../use-minute.ts";
+import {
+  actionName,
+  answerParts,
+  groupActivity,
+  visibleTool,
+} from "./answer-parts.ts";
+import type {
+  AnswerParts,
+  AnswerStep,
+  AnswerWork,
+  StepKind,
+} from "./answer-parts.ts";
 import { AnswerSteps, stepAtWork, workWaits } from "./answer-steps.tsx";
-import type { AnswerStep, AnswerWork, StepKind } from "./answer-steps.tsx";
 import {
   SeeInBrain,
   useAnswerThinking,
@@ -109,8 +120,11 @@ import { useSendFlight } from "./send-flight.ts";
 import { readingFileOf, signOf } from "./sign.ts";
 import type { WorkState } from "./sign.ts";
 import type { SourceName } from "./sources.tsx";
+import { thinkingCueOf } from "./thinking-cue.ts";
+import { latestThoughtTitle } from "./thoughts.ts";
 import { turnsOf, workedFor } from "./turns.ts";
 import { Working } from "./working-words.tsx";
+import type { WorkingNow } from "./working-words.tsx";
 
 /**
  * An answer's thinking as a card (thinking-card.tsx), loaded once an
@@ -122,19 +136,8 @@ const ThinkingCard = lazy(async () => {
   return { default: card };
 });
 
-// A chat as the person reads it, on Damsko's chat parts: a Message
-// scroller holds the conversation (it follows the newest words, keeps the
-// reader's place when they scroll up, offers Jump to latest, and gives a
-// question just sent the room under it for its answer). Each turn is a
-// Message: the person's question in their bubble; Grasp's answer as plain
-// words, with all its work as one line that opens over them ("Thought for
-// 6 seconds", answer-steps.tsx: what the model thought, each step it took
-// and what it asked, in plain words), and the answer's Markdown
-// (MessageResponse, which paces it while it is written). While Grasp works
-// and has shown nothing yet, one working line says what it does; once
-// steps arrive, the chain's line does, so there is only ever one working
-// mark. What the stream reports is read as the parts' states in one place
-// (chat-states.ts).
+// A question's replies share one Message. The live narrative becomes the
+// work log when the answer ends, with the final words and cards outside it.
 
 type Result = Extract<ChatMessage, { role: "result" }>;
 type Answer = Extract<ChatMessage, { role: "assistant" }>;
@@ -526,7 +529,7 @@ const useCallStep = (): ((
     summary: ChatToolEvent["summary"],
     sourceNames: ReadonlyMap<string, SourceName>
   ): string | undefined => {
-    const { connectionId } = summary;
+    const connectionId = summary.connectionId ?? summary.connection;
     const name =
       typeof connectionId === "string"
         ? sourceNames.get(connectionId)?.name
@@ -544,7 +547,14 @@ const useCallStep = (): ((
     const words =
       (api === "connections" ? usedOf(summary, sourceNames) : undefined) ??
       wordsOf(api ?? "");
+    const connection = summary.connectionId ?? summary.connection;
     return {
+      ...(api === "connections"
+        ? {
+            connection: typeof connection === "string" ? connection : "",
+            action: actionName(summary.action),
+          }
+        : {}),
       id: `call-${id}`,
       kind: (api === undefined ? undefined : apiKinds[api]) ?? "tool",
       label: words,
@@ -568,53 +578,66 @@ const useAnswerSteps = (): ((
   const callStep = useCallStep();
   return (replies, writing, context) =>
     replies.map((reply, at) =>
-      stepsOf(reply).map((step): AnswerStep => {
-        const callId =
-          step.kind === "tool" ? step.call.callId : step.code.callId;
-        const result = context.results.get(callId);
-        const status = stepStatusOf({
-          result,
-          writing: writing[at] ?? false,
-          running: context.running,
-          recovered: context.recovered.has(callId),
-          held: context.held.get(callId),
-        });
-        // A step that never finished reads as it went: "Searching the brain",
-        // stopped; one that failed or waits for the person, as what it did.
-        const finished =
-          stepFinished(status) || status === "failed" || status === "waiting";
-        if (step.kind === "tool") {
+      stepsOf(reply)
+        .filter(
+          (step) =>
+            step.kind === "code" ||
+            visibleTool(step.call, context.results.get(step.call.callId))
+        )
+        .map((step): AnswerStep => {
+          const callId =
+            step.kind === "tool" ? step.call.callId : step.code.callId;
+          const result = context.results.get(callId);
+          const status = stepStatusOf({
+            result,
+            writing: writing[at] ?? false,
+            running: context.running,
+            recovered: context.recovered.has(callId),
+            held: context.held.get(callId),
+          });
+          // A step that never finished reads as it went: "Searching the brain",
+          // stopped; one that failed or waits for the person, as what it did.
+          const finished =
+            stepFinished(status) || status === "failed" || status === "waiting";
+          if (step.kind === "tool") {
+            return {
+              id: callId,
+              ...((step.call.tool === "connectionsSearch" ||
+                step.call.tool === "connectionsDescribe") &&
+              typeof step.call.input.connection === "string"
+                ? { connection: step.call.input.connection }
+                : {}),
+              kind: toolKinds[step.call.tool] ?? "tool",
+              label: summary(step.call, finished),
+              active: summary(step.call, false),
+              status,
+              from: "tool",
+              result: step.call.tool.startsWith("connections")
+                ? undefined
+                : result?.text,
+              calls: [],
+            };
+          }
+          // What the script does, in the model's words for the person; a
+          // step without them says what it is.
+          const said = step.code.description.trim();
+          const running = said === "" ? t`Running a code step` : said;
+          const ran = said === "" ? t`Ran a code step` : said;
           return {
             id: callId,
-            kind: toolKinds[step.call.tool] ?? "tool",
-            label: summary(step.call, finished),
-            active: summary(step.call, false),
+            kind: "code",
+            label: finished ? ran : running,
+            active: status === "writing" ? t`Writing a code step` : running,
             status,
-            from: "tool",
+            from: "code",
             result: result?.text,
-            calls: [],
+            calls: context.tools
+              .filter((call) => call.callId === callId)
+              .map((call) =>
+                callStep(call, context.held.get(callId), context.sourceNames)
+              ),
           };
-        }
-        // What the script does, in the model's words for the person; a
-        // step without them says what it is.
-        const said = step.code.description.trim();
-        const running = said === "" ? t`Running a code step` : said;
-        const ran = said === "" ? t`Ran a code step` : said;
-        return {
-          id: callId,
-          kind: "code",
-          label: finished ? ran : running,
-          active: status === "writing" ? t`Writing a code step` : running,
-          status,
-          from: "code",
-          result: result?.text,
-          calls: context.tools
-            .filter((call) => call.callId === callId)
-            .map((call) =>
-              callStep(call, context.held.get(callId), context.sourceNames)
-            ),
-        };
-      })
+        })
     );
 };
 
@@ -705,6 +728,8 @@ interface AnswerTurn {
   partial: ChatPartial | null;
   /** Grasp works on this answer now. */
   live: boolean;
+  /** What it answers, in the person's own words, while Grasp works on it. */
+  question?: string | undefined;
   /**
    * It answers a question asked again (`asksAgain`), which has no row of
    * its own: it is where the thread goes, as a question's row is.
@@ -911,6 +936,15 @@ const addReply = (rows: Row[], reply: Answer, again: boolean): void => {
   rows.push(...withdrawn);
 };
 
+/** The person's own words in a question: without what they quote, and its files. */
+const wordsAsked = ({
+  text,
+  files,
+}: {
+  text: string;
+  files?: readonly CardFile[] | undefined;
+}): string => bubbleText(quoteOf(text).words, files);
+
 /**
  * The thread's rows: each question, then its replies as one answer, the
  * reply being written joined to it. A question asked again
@@ -960,14 +994,24 @@ const rowsOf = (
   // Grasp works on the last question: its answer goes on, or begins.
   const withdrawn = withdrawnOff(rows);
   const last = rows.at(-1);
+  const message = messages.findLast((each) => each.role === "user");
+  const question = message === undefined ? undefined : wordsAsked(message);
   if (!again && last?.kind === "answer") {
     last.partial = partial;
     last.live = true;
+    last.question = question;
   } else {
     const asked = lastAsked(rows);
-    rows.push(
-      answerRow(answerRowId(asked.id, asked.answers), [], partial, again, true)
-    );
+    rows.push({
+      ...answerRow(
+        answerRowId(asked.id, asked.answers),
+        [],
+        partial,
+        again,
+        true
+      ),
+      question,
+    });
   }
   rows.push(...withdrawn);
   return rows;
@@ -1226,8 +1270,10 @@ const QueuedQuestion = ({
 /** Everything an answer is drawn from, beyond its own replies. */
 interface AnswerContext extends StepContext {
   chatId: string;
-  /** What Grasp does on this answer while it works on it. */
-  doing: WorkState | undefined;
+  /** Only pure thought rotates through placeholder words. */
+  thinkingOnly: boolean;
+  /** Nothing of the answer has come yet: what was asked is all there is to say. */
+  opening: boolean;
   /** What the line over it says while Grasp works on it. */
   workingLabel: string;
   /** Grasp checks the drafts it wrote, past its answer. */
@@ -1380,7 +1426,9 @@ const AnswerBody = ({
   context,
   ending,
   status,
+  text,
 }: {
+  text: string;
   turn: AnswerTurn;
   context: AnswerContext;
   ending: Ending;
@@ -1388,18 +1436,13 @@ const AnswerBody = ({
 }) => {
   const { replies, partial } = turn;
   const stepped: Stepped[] = partial === null ? replies : [...replies, partial];
-  const text = [...replies.map((reply) => reply.text), partial?.text ?? ""]
-    .filter((words) => words.trim() !== "")
-    .join("\n\n");
   return (
     <div {...stylex.props(styles.stack)}>
       {context.card}
       {context.again === undefined ? null : (
         <SeeInBrain chatId={context.chatId} thinking={context.again} />
       )}
-      {/* All its replies' words as one response, as Damsko draws a
-        Message: so a screen reader is told once that it was stopped,
-        and also when it was stopped before any. */}
+      {/* One response carries the stopped announcement, even before any words. */}
       {text === "" && status !== "stopped" ? null : (
         <MessageResponse streaming={partial !== null}>{text}</MessageResponse>
       )}
@@ -1461,13 +1504,83 @@ const hasWorkSummary = (
   return work.some((each) => each.kind !== "thought");
 };
 
+/** Round the display only. Keep the seconds on multi-minute turns. */
+const workTime = (durationMs: number) => {
+  const seconds = Math.max(1, Math.round(durationMs / 1000));
+  return [
+    Math.floor(seconds / 86_400) * 86_400,
+    (Math.floor(seconds / 3600) % 24) * 3600,
+    (Math.floor(seconds / 60) % 60) * 60,
+    seconds % 60,
+  ]
+    .filter((amount) => amount > 0)
+    .map((amount) => formatDuration(amount * 1000, "narrow"))
+    .join(" ");
+};
+
+const useWorkSummary = () => {
+  const { t } = useLingui();
+  return (work: readonly AnswerWork[], durationMs: number | undefined) => {
+    const worked = work.some(
+      (each) => each.kind === "step" || each.kind === "asked"
+    );
+    if (durationMs === undefined) {
+      return worked
+        ? t`Worked`
+        : t({ message: "Thought", context: "the model thought first" });
+    }
+    const time = worked
+      ? workTime(durationMs)
+      : formatDuration(
+          Math.max(1, Math.round(durationMs / 1000)) * 1000,
+          "narrow"
+        );
+    return worked ? t`Worked for ${time}` : t`Thought for ${time}`;
+  };
+};
+
 /** An answer's work, and what Grasp does on it now, while it does anything its words don't say. */
 interface WorkingOn {
   work: readonly AnswerWork[];
   line: string;
-  working: { words: string; says: boolean } | undefined;
+  working: WorkingNow | undefined;
   showSummary: boolean;
 }
+
+/** Whether Grasp only thinks, or hasn't begun; neither while it shows its thinking in the brain. */
+const pureThought = (
+  doing: WorkState | undefined,
+  inBrain: boolean
+): Pick<AnswerContext, "thinkingOnly" | "opening"> => ({
+  thinkingOnly: doing === "thinking" && !inBrain,
+  opening: (doing === undefined || doing === "reading") && !inBrain,
+});
+
+/**
+ * What the line says while Grasp works: the step, check or wait it is at;
+ * else the model's title for its thought; else what was asked, from the
+ * first moment; else that it thinks.
+ */
+const workingNow = (
+  work: readonly AnswerWork[],
+  question: string | undefined,
+  context: AnswerContext
+): WorkingNow => {
+  const step = stepAtWork(work);
+  if (step !== undefined || context.checking || context.modelWaits) {
+    return { words: step ?? context.workingLabel, says: true };
+  }
+  const cue =
+    context.thinkingOnly || context.opening
+      ? thinkingCueOf(question)
+      : undefined;
+  return {
+    words: context.workingLabel,
+    says: !context.thinkingOnly && cue === undefined,
+    title: context.thinkingOnly ? latestThoughtTitle(work) : undefined,
+    cue,
+  };
+};
 
 /**
  * What an answer's one line says: "Thought for 6s", how long Grasp worked
@@ -1481,79 +1594,78 @@ const useWorkOf = (): ((
   context: AnswerContext,
   /** Each reply's steps, the one being written last (`useAnswerSteps`). */
   steps: readonly AnswerStep[][],
-  thinking: boolean
+  thinking: boolean,
+  notes: AnswerParts["notes"]
 ) => WorkingOn) => {
-  const { t } = useLingui();
   const askedWords = useAskedWords();
-  return ({ replies, partial, live }, context, steps, thinking) => {
+  const summary = useWorkSummary();
+  return (
+    { replies, partial, live, question },
+    context,
+    steps,
+    thinking,
+    notes
+  ) => {
     // Each reply's work as it happened: what it thought, its steps, what it asked.
     const rounds = [
       ...replies.map((reply) => ({
+        text: reply.text,
         thought: reply.reasoning?.text ?? "",
         asked: reply.asked,
       })),
       ...(partial === null
         ? []
-        : [{ thought: partial.reasoning, asked: undefined }]),
-    ];
-    const work: AnswerWork[] = rounds.flatMap(({ thought, asked }, at) => [
-      ...(thought.trim() === ""
-        ? []
         : [
             {
-              kind: "thought" as const,
-              text: thought,
-              streaming: partial !== null && at === rounds.length - 1,
+              text: partial.text,
+              thought: partial.reasoning,
+              asked: undefined,
             },
           ]),
-      ...(steps[at] ?? []).map((step) => ({ kind: "step" as const, step })),
-      ...(asked === undefined
-        ? []
-        : [{ kind: "asked" as const, words: askedWords(asked) }]),
-    ]);
+    ];
+    const work: AnswerWork[] = rounds.flatMap(
+      ({ text, thought, asked }, at) => [
+        ...(thought.trim() === ""
+          ? []
+          : [
+              {
+                kind: "thought" as const,
+                text: thought,
+                streaming: partial !== null && at === rounds.length - 1,
+              },
+            ]),
+        ...(text.trim() === ""
+          ? []
+          : [{ kind: "note" as const, text, inBody: !notes.has(at) }]),
+        ...(steps[at] ?? []).map((step) => ({ kind: "step" as const, step })),
+        ...(asked === undefined
+          ? []
+          : [{ kind: "asked" as const, words: askedWords(asked) }]),
+      ]
+    );
     const hasReasoning = replies.some((reply) => reply.reasoning !== undefined);
     const firstId = replies[0]?.id;
     const durationMs =
       (firstId === undefined ? undefined : context.worked.get(firstId)) ??
       thoughtMsOf(replies, partial);
-    // Round only the label. The timeline's visibility uses the full duration.
-    const time =
-      durationMs === undefined
-        ? undefined
-        : formatDuration(
-            Math.max(1, Math.round(durationMs / 1000)) * 1000,
-            "narrow"
-          );
-    const step = stepAtWork(work);
     // Grasp works with nothing else to show for it: it thinks, checks,
     // waits on its model, or is between two replies.
     const busy =
-      step !== undefined ||
+      stepAtWork(work) !== undefined ||
       (live &&
         (thinking ||
           stillThinks(partial) ||
           context.checking ||
           context.modelWaits ||
           partial === null));
-    const words = step ?? context.workingLabel;
+    const activity = groupActivity(work);
     return {
-      work,
-      showSummary: hasWorkSummary(work, durationMs, live, hasReasoning),
-      line:
-        time === undefined
-          ? t({ message: "Thought", context: "the model thought first" })
-          : t({
-              message: `Thought for ${time}`,
-              comment:
-                "The one small line over an answer, which opens to what Grasp thought and did: how long it worked on the question, written short (4s, 2m).",
-            }),
+      work: activity,
+      showSummary: hasWorkSummary(activity, durationMs, live, hasReasoning),
+      line: summary(activity, durationMs),
       working:
         busy && !workWaits(work)
-          ? {
-              words,
-              // What it waits on is said as it is: the person may act on it.
-              says: step === undefined && context.modelWaits,
-            }
+          ? workingNow(work, question, context)
           : undefined,
     };
   };
@@ -1561,14 +1673,10 @@ const useWorkOf = (): ((
 
 /** Where an answer stands: its words so far, its last reply, and how it ended. */
 const answerStateOf = (
-  { replies, partial, live }: AnswerTurn,
-  steps: readonly AnswerStep[],
-  checking: boolean,
+  { replies, live }: AnswerTurn,
+  shows: boolean,
   admin: boolean
 ) => {
-  const words = [...replies.map(({ text }) => text), partial?.text ?? ""]
-    .map((text) => text.trim())
-    .filter((text) => text !== "");
   const last = replies.at(-1);
   const end = live ? undefined : last?.end;
   const failed = end === "failed";
@@ -1581,13 +1689,12 @@ const answerStateOf = (
     toProviders: failed && admin && mendedByAdmins.has(last?.failure),
   };
   return {
-    words,
     last,
     ending,
     status: answerStatusOf({
       live,
       // Before anything shows, the working line says what Grasp does.
-      shows: steps.length > 0 || words.length > 0 || checking,
+      shows,
       end,
       providerMissing,
     }),
@@ -1688,40 +1795,46 @@ const AnswerRow = ({
   const answerSteps = useAnswerSteps();
   const workOf = useWorkOf();
   const { replies, partial } = turn;
-  const stepped: Stepped[] = partial === null ? replies : [...replies, partial];
+  const stepped = partial === null ? replies : [...replies, partial];
   const writing = stepped.map(
     (_, at) => partial !== null && at === stepped.length - 1
   );
   const stepsByReply = answerSteps(stepped, writing, context);
-  const { words, last, ending, status } = answerStateOf(
+  const { notes, body, copyText } = answerParts(
+    stepped,
+    turn.live,
+    context.tools,
+    context.results
+  );
+  const written = copyText !== "";
+  const { last, ending, status } = answerStateOf(
     turn,
-    stepsByReply.flat(),
-    context.checking,
+    written ||
+      context.checking ||
+      stepsByReply.some((steps) => steps.length > 0),
     admin
   );
-  const copyText = words.join("\n\n");
   const retry = context.onRetry;
   const { onContinue } = context;
   const thinking = status === "thinking";
-  const written = words.length > 0;
   const { work, line, working, showSummary } = workOf(
     turn,
     context,
     stepsByReply,
-    thinking
+    thinking,
+    notes
   );
   return (
     <Message aria-label="Grasp" status={status}>
       <MessageContent>
-        {/* Before its first words the working line stands where they will;
-          after them it goes on under them, where the next ones come. */}
-        {showSummary || (working !== undefined && !written) ? (
+        {showSummary || working !== undefined || work.length > 0 ? (
           <AnswerSteps
-            late={written && turn.live}
+            showSummary={showSummary}
+            live={turn.live}
             line={line}
+            working={working}
             sourceNames={context.sourceNames}
             work={work}
-            working={written ? undefined : working}
           />
         ) : null}
         {thinking ? null : (
@@ -1729,14 +1842,10 @@ const AnswerRow = ({
             context={context}
             ending={ending}
             status={status}
+            text={body}
             turn={turn}
           />
         )}
-        {written && working !== undefined ? (
-          <MessageAfter>
-            <Working {...working} />
-          </MessageAfter>
-        ) : null}
         {status === "error" ? (
           <AnswerFailure
             failure={last?.failure}
@@ -1767,7 +1876,7 @@ const questionsOf = (rows: readonly Row[]): RailQuestion[] => {
       questions.push({
         id: row.id,
         rows: [row.id],
-        words: bubbleText(quoteOf(text).words, files).trim() || text.trim(),
+        words: wordsAsked({ text, files }).trim() || text.trim(),
         answer: "",
       });
     } else if (row.kind === "answer") {
@@ -1944,7 +2053,12 @@ const withLast = (
   // The first question opens the chat before its watch can say it is running.
   const answering: Row[] =
     live.running || again || rows.length === 0
-      ? [answerRow(answerId, [], live.partial, again, true)]
+      ? [
+          {
+            ...answerRow(answerId, [], live.partial, again, true),
+            question: wordsAsked(pendingMessage(pending)),
+          },
+        ]
       : [];
   return [...rows, ...asked, ...answering, ...queuedRows, ...ending];
 };
@@ -2298,8 +2412,8 @@ export const ChatThread = ({
       recovered,
       held,
       tools,
-      running,
-      doing: turn.live ? doing : undefined,
+      running: turn.live,
+      ...pureThought(doing, liveThinking !== undefined),
       workingLabel,
       checking: turn.live && checking,
       modelWaits: turn.live && modelWait !== null,

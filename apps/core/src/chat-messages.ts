@@ -105,19 +105,32 @@ const connectorProposalOf = (
   return proposal.success ? proposal.data : undefined;
 };
 
-/** The text parts of a message's content, joined. */
+/** Adjacent text streams together. After a tool call a new paragraph may start. */
 const textOf = (
   content: string | readonly { type: string; text?: string }[]
-): string =>
-  typeof content === "string"
-    ? content
-    : content
-        .flatMap((part) =>
-          part.type === "text" && typeof part.text === "string"
-            ? [part.text]
-            : []
-        )
-        .join("");
+): string => {
+  if (typeof content === "string") {
+    return content;
+  }
+  let text = "";
+  let afterCall = false;
+  for (const part of content) {
+    if (part.type === "toolCall") {
+      afterCall = true;
+    } else if (
+      part.type === "text" &&
+      typeof part.text === "string" &&
+      part.text !== ""
+    ) {
+      if (afterCall && /\S$/u.test(text) && /^\S/u.test(part.text)) {
+        text += "\n\n";
+      }
+      text += part.text;
+      afterCall = false;
+    }
+  }
+  return text;
+};
 
 /**
  * The scripts a response asked to run: each code tool call's code and
