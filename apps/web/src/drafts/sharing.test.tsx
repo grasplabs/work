@@ -22,7 +22,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { sharesApp } from "../apps/app-role.ts";
+import { appSharingMode } from "../apps/app-role.ts";
 import { Sharing } from "./sharing.tsx";
 
 // Sharing, in an App's or a workflow's settings, against core's members
@@ -151,7 +151,7 @@ const shown = async (
   const rootRoute = createRootRoute({
     component: () => (
       <Sharing
-        editable={sharesApp(viewed)}
+        mode={appSharingMode(viewed)}
         identity={viewer}
         owner={viewed.owner}
         subject={{ kind, id: viewed.id }}

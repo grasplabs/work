@@ -82,6 +82,23 @@ describe("an App's frame whose page failed", () => {
     expect(retries.count).toBe(1);
   });
 
+  it.each([false, true])(
+    "offers a new access check when a source can't be verified (preview %s)",
+    (preview) => {
+      const { host, retries } = shown(
+        { status: "failed", reason: "unreadable" },
+        preview
+      );
+      expect(host.textContent).toContain(
+        "Try again or ask the owner for help."
+      );
+      act(() => {
+        button(host, "Try again")?.click();
+      });
+      expect(retries.count).toBe(1);
+    }
+  );
+
   it("offers Fix with Grasp for a preview its draft broke, and the details folded", () => {
     const fixes = { count: 0 };
     const { host } = shown(

@@ -7,8 +7,21 @@
 export const buildsApp = (app: { role: "user" | "builder" }): boolean =>
   app.role === "builder";
 
-/** Whether the viewer may share `app`: a builder of it, while it isn't archived. */
-export const sharesApp = (app: {
+interface ShareableApp {
   role: "user" | "builder";
   archived: boolean;
-}): boolean => buildsApp(app) && !app.archived;
+}
+
+/** Archiving prevents new shares but still allows access to be withdrawn. */
+export const appSharingMode = (
+  app: ShareableApp
+): "edit" | "remove" | "view" => {
+  if (!buildsApp(app)) {
+    return "view";
+  }
+  return app.archived ? "remove" : "edit";
+};
+
+/** Whether the viewer may share the App with someone new. */
+export const sharesApp = (app: ShareableApp): boolean =>
+  appSharingMode(app) === "edit";

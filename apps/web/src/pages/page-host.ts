@@ -131,6 +131,7 @@ export type PageState =
 
 export type FailureReason =
   | "forbidden"
+  | "unreadable"
   | "not-found"
   | "not-running"
   | "broken"
@@ -176,7 +177,7 @@ const recheckTries = 6;
 
 const failures: Readonly<Record<string, FailureReason>> = {
   "role.forbidden": "forbidden",
-  "app.unreadable": "forbidden",
+  "app.unreadable": "unreadable",
   "permission.person_inactive": "forbidden",
   "app.not_found": "not-found",
   "page.not_found": "not-found",
