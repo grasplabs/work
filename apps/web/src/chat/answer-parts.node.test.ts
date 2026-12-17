@@ -159,33 +159,17 @@ describe("a turn's narration", () => {
 
 describe("pre-turn recall", () => {
   const recall = tool("searchBrain", "recall_1");
-  const result = (returned: unknown) => ({
-    role: "result" as const,
-    callId: recall.callId,
-    failed: false,
-    id: 2,
-    at,
-    text: JSON.stringify({ returned }),
-  });
 
-  it("shows only useful recall and every explicit search", () => {
-    const empty = result({ notFound: ["invoice"], evidence: [], memories: [] });
+  it("hides automatic pre-turn recall even when it has hits, while keeping explicit searches visible", () => {
     expect(visibleTool(recall)).toBeFalsy();
-    expect(visibleTool(recall, empty)).toBeFalsy();
-    expect(visibleTool(recall, { ...empty, text: "withheld" })).toBeFalsy();
     expect(
-      visibleTool(recall, result({ evidence: [{}], notFound: ["other"] }))
-    ).toBeTruthy();
-  });
-
-  it("shows a recalled memory even with no passages and keeps truncated recall visible", () => {
-    const empty = result({ evidence: [], memories: [] });
-    expect(visibleTool(recall, result({ memories: [{}] }))).toBeTruthy();
-    expect(visibleTool(tool("searchBrain"), empty)).toBeTruthy();
+      visibleTool({ ...recall, input: { query: "tell me about notion" } })
+    ).toBeFalsy();
+    expect(visibleTool(tool("searchBrain"))).toBeTruthy();
     expect(
-      visibleTool(recall, {
-        ...empty,
-        text: JSON.stringify({ returned: '{"evidence":[...]}', cut: true }),
+      visibleTool({
+        ...recall,
+        input: { question: "what is our Notion setup?" },
       })
     ).toBeTruthy();
   });
