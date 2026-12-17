@@ -7,6 +7,7 @@ import {
   compareRuns,
   estimate,
   evalArgs,
+  packUsageOf,
   questionResultSchema,
   report,
   signTest,
@@ -105,7 +106,103 @@ describe("the Brain evaluation's scoring", () => {
       "All answerable"
     );
     expect(scored?.brain.recall?.mean).toBe(0.5);
-    expect(scored?.brain.mrr?.mean).toBeCloseTo((1 + 1 / 5 + 1 / 6) / 4);
+    expect(scored?.brain.mrr?.mean).toBeCloseTo((1 + 1 / 5) / 4);
+  });
+
+  it("charges every pack against the top-five passage hits, including misses, hidden and absent questions", () => {
+    const results = [
+      result("short", 5),
+      result("long", 2, 2, { long: true }),
+      result("sixth", 6),
+      result("hidden", null, null, { expects: "hidden" }),
+      result("absent", null, null, { expects: "absent" }),
+    ].map((question, index) => ({
+      ...question,
+      brain: { ...question.brain, packTokens: (index + 1) * 100 },
+      chat: {
+        ...question.brain,
+        packTokens: 100,
+        rank: question.long ? null : question.brain.rank,
+        leaks: question.expects === "hidden" ? ["unreadable:private"] : [],
+      },
+    }));
+    const summary = summarize(results);
+    expect(summary.packUsage).toStrictEqual({
+      hits: 2,
+      answerable: 3,
+      tokens: 1500,
+      tokensPerQuestion: 300,
+      hitsPerThousandTokens: 2 / 1.5,
+    });
+    expect(summary.chatUsage).toStrictEqual({
+      hits: 1,
+      answerable: 3,
+      tokens: 500,
+      tokensPerQuestion: 100,
+      hitsPerThousandTokens: 2,
+    });
+    expect(summary.leaks).toStrictEqual([
+      { id: "hidden", leaks: ["unreadable:private"] },
+    ]);
+    const changes = compareRuns(results, results, unchanged);
+    expect(report(summary, changes, summary.packUsage)).toContain(
+      "Previous packs: 2/3 top-5 hits"
+    );
+    const recut = compareRuns(results, results, { judged: false });
+    expect(report(summary, recut, summary.packUsage)).not.toContain(
+      "Previous packs:"
+    );
+  });
+
+  it("distinguishes a free empty pack from an unmeasured one in an earlier run", () => {
+    const empty = result("empty", null);
+    empty.brain.packTokens = 0;
+    expect(packUsageOf([empty], "brain")).toMatchObject({
+      tokens: 0,
+      hitsPerThousandTokens: null,
+    });
+    expect(packUsageOf([empty, result("unmeasured", 1)], "brain")).toBeNull();
+    expect(packUsageOf([empty], "chat")).toBeNull();
+  });
+
+  it("counts retained quotes at any rank and separates other candidates from empty packs in each pass", () => {
+    const results = [
+      result("sixth", 6),
+      result("excerpt", 1, 1, { long: true }),
+      result("miss", null),
+      result("absent", null, null, { expects: "absent" }),
+      result("hidden", null, null, { expects: "hidden" }),
+    ].map((question) => ({
+      ...question,
+      brain: {
+        ...question.brain,
+        returned: question.expects === "hidden" ? 0 : 10,
+      },
+      chat: {
+        ...question.brain,
+        packTokens: 100,
+        rank: question.long ? null : question.brain.rank,
+        returned:
+          question.id === "miss" || question.expects === "absent" ? 0 : 10,
+      },
+    }));
+    const summary = summarize(results);
+    const empty = { supported: 0, candidatesOnly: 0, empty: 1 };
+    const candidates = { supported: 0, candidatesOnly: 1, empty: 0 };
+    expect(summary).toMatchObject({
+      answerable: {
+        questions: 3,
+        brain: { supported: 2, candidatesOnly: 1, empty: 0 },
+        chat: { supported: 1, candidatesOnly: 1, empty: 1 },
+      },
+      absent: { brain: candidates, chat: empty },
+      hidden: { brain: empty, chat: candidates },
+      leaks: [],
+    });
+    const text = report(summary, null);
+    expect(text).toMatch(/^Answerable\s+3\s+2\s+1\s+0\s+1\s+1\s+1\s+/mu);
+    expect(text).toMatch(/^Absent\s+1\s+0\s+1\s+0\s+0\s+0\s+1\s+/mu);
+    expect(text).toMatch(/^Hidden\s+1\s+0\s+0\s+1\s+0\s+1\s+0\s+/mu);
   });
 
   it("reports a language on its own documents apart from questions across languages, and ways only within a language", () => {
@@ -279,8 +376,8 @@ describe("the Brain evaluation's scoring", () => {
     expect(summary.groups[0]?.questions).toBe(1);
     expect(summary.absent).toStrictEqual({
       questions: 1,
-      brainEmpty: 1,
-      grepEmpty: 0,
+      brain: { supported: 0, candidatesOnly: 0, empty: 1 },
+      chat: null,
     });
     expect(summary.leaks).toStrictEqual([
       { id: "hidden", leaks: ["secret:3.980"] },
@@ -326,10 +423,23 @@ describe("the Brain evaluation's scoring", () => {
     expect(all).toMatchObject({ gained: 30, lost: 0, judged: false });
   });
 
+  it("withholds a verdict when token budgets differ or are unknown", () => {
+    const run = {
+      setDigest: "set",
+      passagesDigest: "cut",
+      recallLimit: 10,
+      resultBudget: 5,
+    };
+    const measured = { ...run, fullBudget: 32_000 };
+    expect(comparable(run, measured)).toBeFalsy();
+    expect(comparable(measured, { ...run, fullBudget: 3000 })).toBeFalsy();
+  });
+
   it("compares runs only on the same set, cut the same way, result limit and result budget", () => {
     const measure = {
       setDigest: "set",
       passagesDigest: "cut",
+      fullBudget: 32_000,
       recallLimit: 10,
       resultBudget: 5,
     };
