@@ -1281,6 +1281,10 @@ const handler = {
       return new Response(null, { status: 200 });
     }
     if (request.method === "POST" && url.href === "https://oauth2.googleapis.com/token") {
+      const form = new URLSearchParams(await request.clone().text());
+      if (form.get("grant_type") === "urn:ietf:params:oauth:grant-type:jwt-bearer") {
+        return Response.json({access_token:"test-vertex-bearer",token_type:"Bearer",expires_in:3600});
+      }
       const answered =
         (await googleConsent(request.clone())) ??
         (await googleRefresh(request.clone()));

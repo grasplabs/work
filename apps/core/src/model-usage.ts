@@ -1,5 +1,8 @@
 import type { ProviderTrouble } from "@grasp-os/shared/ai-providers";
-import { createAuditEvent } from "@grasp-os/shared/audit";
+import {
+  auditProvenanceMaxItems,
+  createAuditEvent,
+} from "@grasp-os/shared/audit";
 import type { AuditEntry, AuditEvent } from "@grasp-os/shared/audit";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { waitUntil } from "cloudflare:workers";
@@ -293,4 +296,36 @@ export const sweepModelUsage = async (
       usage.meta.changes === usageSweptAtMost ||
       turns.meta.changes === usageSweptAtMost,
   };
+};
+
+/** Whether `entry` makes an event the audit log takes. */
+const fitsAuditLog = (entry: AuditEntry): boolean => {
+  try {
+    createAuditEvent(entry, "core");
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A call's audit entry with as much of its provenance as the audit log
+ * holds, each ID once: at most {@link auditProvenanceMaxItems}, halved
+ * until the event fits (the rest of it is identifiers and small values,
+ * well within the limit), and how many it left out. The rules judged the
+ * call by all of it; the log names what fits, so a call that read a lot is
+ * still recorded, never refused for it.
+ */
+export const keepingProvenance = (
+  provenance: readonly string[],
+  entryWith: (kept: string[], dropped: number) => AuditEntry
+): AuditEntry => {
+  const unique = [...new Set(provenance)];
+  const entryKeeping = (kept: number): AuditEntry =>
+    entryWith(unique.slice(0, kept), unique.length - kept);
+  let kept = Math.min(unique.length, auditProvenanceMaxItems);
+  while (kept > 0 && !fitsAuditLog(entryKeeping(kept))) {
+    kept = Math.floor(kept / 2);
+  }
+  return entryKeeping(kept);
 };

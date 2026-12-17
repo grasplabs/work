@@ -2947,34 +2947,40 @@ export class Workspace extends CoreObject {
     personId: string,
     day: string,
     microDollars: number,
-    limit: { under: number; within: number } | null
-  ): boolean {
+    limit: { under: number; within: number } | null,
+    decision = 0
+  ): false | { decision: number } {
     this.#ownPersonal(personId);
-    const reserved = z.int().min(0).parse(microDollars);
-    return this.ctx.storage.transactionSync((): boolean => {
-      if (
-        this.#db.select({ id: homeBriefs.id }).from(homeBriefs).get() ===
-        undefined
-      ) {
-        return limit === null;
-      }
-      if (limit !== null) {
+    const triage = z.int().min(0).parse(microDollars);
+    const optional = z.int().min(0).parse(decision);
+    return this.ctx.storage.transactionSync(
+      (): false | { decision: number } => {
+        if (
+          this.#db.select({ id: homeBriefs.id }).from(homeBriefs).get() ===
+          undefined
+        ) {
+          return limit === null ? { decision: 0 } : false;
+        }
         const spent = this.homeSpendOn(personId, day);
-        if (spent >= limit.under || spent + reserved > limit.within) {
+        if (limit && (spent >= limit.under || spent + triage > limit.within)) {
           return false;
         }
+        // Leave the entire ordinary call covered even if every decision fails.
+        const admitted =
+          limit && spent + triage + optional <= limit.within ? optional : 0;
+        const reserved = triage + admitted;
+        this.#db.delete(homeSpend).where(lt(homeSpend.day, day)).run();
+        this.#db
+          .insert(homeSpend)
+          .values({ day, microDollars: reserved })
+          .onConflictDoUpdate({
+            target: homeSpend.day,
+            set: { microDollars: sql`${homeSpend.microDollars} + ${reserved}` },
+          })
+          .run();
+        return { decision: admitted };
       }
-      this.#db.delete(homeSpend).where(lt(homeSpend.day, day)).run();
-      this.#db
-        .insert(homeSpend)
-        .values({ day, microDollars: reserved })
-        .onConflictDoUpdate({
-          target: homeSpend.day,
-          set: { microDollars: sql`${homeSpend.microDollars} + ${reserved}` },
-        })
-        .run();
-      return true;
-    });
+    );
   }
 
   /**

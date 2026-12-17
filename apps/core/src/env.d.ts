@@ -5,6 +5,9 @@
 // interface worker-configuration.d.ts generates, which both `Env` and
 // `cloudflare:workers`' `env` extend.
 interface __BaseEnv_Env {
+  /** Per organization, absent until explicitly approved for US Decisions. */
+  VERTEX_DECISION_APPROVED?: string;
+  VERTEX_DECISION_PROJECT?: string;
   /** Sign-in (src/auth/config.ts): JSON, parsed with `deploymentConfig`. */
   SIGN_IN?: unknown;
   /**

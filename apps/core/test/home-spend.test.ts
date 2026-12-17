@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { workspace } from "../src/durable-objects.ts";
 import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
 import { companyDayOf, daysAround } from "../src/home-brief.ts";
+import { decisionSpend } from "../src/home-decision.ts";
 import { prepareCards } from "../src/home-drafts.ts";
 import { homeSpendLimits } from "../src/home-spend.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
@@ -149,5 +150,34 @@ describe("what Home spends in a day", slow, () => {
       triages: 1,
       asked: "ready",
     });
+  });
+});
+
+describe("ordinary and optional spend", () => {
+  it("meters zero-priced output but refuses unpriced input and missing counts", () => {
+    expect(decisionSpend(100, 50, { input: 0.1, output: 0 })).toBe(10);
+    expect(decisionSpend(100, 0, { output: 0 })).toBeNull();
+    expect(decisionSpend(0, 0)).toBeNull();
+  });
+
+  it("reserves the full fallback once before optional work competes for the last cent", async () => {
+    const userId = crypto.randomUUID();
+    const own = workspace(env, personalWorkspaceId(userId));
+    const day = "2027-03-10";
+    const claim = crypto.randomUUID();
+    await own.claimHomeBrief(userId, claim);
+    const limit = { under: 10_000, within: 10_000 };
+    const reserve = async () =>
+      await own.reserveHomeSpend(userId, day, 4500, limit, 1000);
+    const held = await Promise.all([reserve(), reserve()]);
+    expect(held).toStrictEqual([{ decision: 1000 }, { decision: 0 }]);
+    await expect(own.homeSpendOn(userId, day)).resolves.toBe(10_000);
+    await expect(
+      own.reserveHomeSpend(userId, day, 1, limit)
+    ).resolves.toBeFalsy();
+    await own.settleHomeSpend(userId, day, 1000, 12);
+    await own.settleHomeSpend(userId, day, 4500, 1200);
+    await expect(own.homeSpendOn(userId, day)).resolves.toBe(5712);
+    await own.releaseHomeBrief(userId, claim);
   });
 });

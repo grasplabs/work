@@ -1,3 +1,4 @@
+import { decisionRouteOf } from "@grasp-os/shared/ai-providers";
 import { actorOf } from "@grasp-os/shared/audit";
 import { modelErrors } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -5,6 +6,8 @@ import type { z } from "zod";
 
 import { aiRoutesOf, readAiSettings, smallModelOf } from "./ai-model-choice.ts";
 import { workspace } from "./durable-objects.ts";
+import { decisionBatches, projectedDecisionSpend } from "./home-decision.ts";
+import type { InboxDecision } from "./home-decision.ts";
 import type { HomePrompt } from "./home-skills.ts";
 import { parseModelRef } from "./model-catalog.ts";
 import { models } from "./models.ts";
@@ -103,6 +106,10 @@ export const homeModelCall = async <Output>(
   { day, caller }: { day: string; caller: HomeCaller },
   call: {
     prompt: HomePrompt;
+    /** A subset of the full triage prompt, only after a successful filter. */
+    decision?: InboxDecision & {
+      without: (filtered: readonly number[]) => HomePrompt;
+    };
     purpose: string;
     schema: z.ZodType<Output>;
     /** The sources the prompt holds, for the audit log. */
@@ -128,16 +135,54 @@ export const homeModelCall = async <Output>(
     call.maxTokens,
     asked ? 2 : 1
   );
+  const decision =
+    caller === "background" &&
+    projected > 0 &&
+    call.decision &&
+    decisionRouteOf(env)
+      ? call.decision
+      : undefined;
+  const optional = decision
+    ? decisionBatches(decision).reduce(
+        (sum, batch) => sum + projectedDecisionSpend(batch),
+        0
+      )
+    : 0;
   const reserved = await own.reserveHomeSpend(
     person.userId,
     day,
     projected,
     asked
       ? null
-      : { under: homeSpendLimits[caller], within: homeSpendLimits.background }
+      : { under: homeSpendLimits[caller], within: homeSpendLimits.background },
+    Number.isSafeInteger(optional) ? optional : 0
   );
-  if (!reserved) {
+  if (reserved === false) {
     throw new HomeSpentError();
+  }
+  let { prompt } = call;
+  if (decision && reserved.decision > 0) {
+    try {
+      const result = await models(env).decide({
+        ...decision,
+        provenance: call.provenance,
+        trigger: actorOf(person),
+      });
+      await own.settleHomeSpend(
+        person.userId,
+        day,
+        reserved.decision,
+        result.microDollars
+      );
+      if (result.filtered.length > 0) {
+        const reduced = decision.without(result.filtered);
+        if (projectedSpendOf(modelId, reduced, call.maxTokens) <= projected) {
+          prompt = reduced;
+        }
+      }
+    } catch {
+      // Unknown cost keeps its hold. Ordinary triage already owns its share.
+    }
   }
   const { output, cost } = await models(env).small({
     purpose: call.purpose,
@@ -148,8 +193,8 @@ export const homeModelCall = async <Output>(
     askAgain: asked,
     timeoutMs: call.timeoutMs,
     provenance: call.provenance,
-    system: call.prompt.system,
-    input: call.prompt.prompt,
+    system: prompt.system,
+    input: prompt.prompt,
     schema: call.schema,
   });
   await own.settleHomeSpend(

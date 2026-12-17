@@ -41,3 +41,8 @@ MICROSOFT_DOCUMENTS_CLIENT_SECRET=
 # keeps any other private address out. A cloud metadata address is refused
 # whatever this names.
 AI_PRIVATE_HOSTS=
+
+# US Decisions requires explicit organization approval in both hosted Workers.
+VERTEX_DECISION_APPROVED=false
+VERTEX_DECISION_PROJECT=
+VERTEX_DECISION_SERVICE_ACCOUNT=

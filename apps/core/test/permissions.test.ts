@@ -748,6 +748,7 @@ describe("permissions", () => {
       "CONNECT_DB",
       "CONNECT_MIGRATIONS",
       "CONNECT_PROVIDERS",
+      "DECISION_CONNECT",
       "BREAKABLE_EMBEDDER",
       // What a test sets of the package builder (test/package-builder.ts).
       "PACKAGE_BUILDER_CONTROL",

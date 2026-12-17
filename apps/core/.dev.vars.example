@@ -24,3 +24,7 @@ CAPABILITY_SIGNING_KEY=
 # least 32 characters, e.g. `openssl rand -base64 32`; never change it once
 # someone was erased, or they can sign in again.
 ERASURE_KEY=
+
+# US Decisions requires explicit organization approval in both hosted Workers.
+VERTEX_DECISION_APPROVED=false
+VERTEX_DECISION_PROJECT=

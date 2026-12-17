@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import { builtinModules } from "node:module";
 
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
@@ -366,6 +367,7 @@ export const coreProject = (
           serviceBindings: {
             ...services,
             CONNECT_PROVIDERS: "connect-providers",
+            DECISION_CONNECT: "decision-connect",
             ...(sandboxSocket === undefined
               ? {}
               : {
@@ -458,6 +460,36 @@ export const coreProject = (
               workerLoaders: { LOADER: {} },
               // Entra and the other providers, as connect reaches them
               // (test/connect-providers.ts).
+              outboundService: "connect-providers",
+            },
+            {
+              // A separately approved deployment. The ordinary connect
+              // Worker above stays on its default (disabled) profile.
+              name: "decision-connect",
+              modulesRoot: connectBundle,
+              modules: connectModules(connectBundle),
+              compatibilityDate: "2026-09-15",
+              compatibilityFlags: [
+                "nodejs_compat",
+                "global_fetch_strictly_public",
+              ],
+              bindings: Object.freeze({
+                RUNTIME_PROFILE: "cloudflare",
+                DURABLE_OBJECT_JURISDICTION: "none",
+                VERTEX_DECISION_APPROVED: "true",
+                VERTEX_DECISION_PROJECT: "approved-project",
+                VERTEX_DECISION_SERVICE_ACCOUNT: JSON.stringify({
+                  type: "service_account",
+                  project_id: "approved-project",
+                  client_email: "service@example.test",
+                  private_key: generateKeyPairSync("rsa", {
+                    modulusLength: 2048,
+                  }).privateKey.export({ format: "pem", type: "pkcs8" }),
+                }),
+                CAPABILITY_SIGNING_KEY: capabilitySigningKey,
+                OPENAI_API_KEY: platformOpenAiKey,
+              }),
+              d1Databases: { DB: "grasp-os-connect" },
               outboundService: "connect-providers",
             },
             {
