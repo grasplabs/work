@@ -1,0 +1,663 @@
+import {
+  canUseMeaning,
+  foundNothing,
+  packAcross,
+} from "@grasp-os/brain-next/across";
+import {
+  packItemTokens,
+  packMemoryTokens,
+} from "@grasp-os/brain-next/contract";
+import type {
+  Brain,
+  Finding,
+  Memory,
+  Pack,
+  Reader,
+  RecallRequest,
+} from "@grasp-os/brain-next/contract";
+import { exactsOf, foundIn } from "@grasp-os/brain-next/exact";
+import { termsOf } from "@grasp-os/brain-next/words";
+import { shippedModel } from "@grasp-os/embed/model-files";
+import { withinTime } from "@grasp-os/shared/deadline";
+import { log } from "@grasp-os/shared/log";
+
+import { workspace } from "../durable-objects.ts";
+import { questionVectorMs, questionVectorOf } from "../embedder.ts";
+import { personalWorkspaceId } from "../personal-workspace.ts";
+import { readableIn, readableMemoriesIn, versionKeyOf } from "./access.ts";
+import { memberGroupsOf, readerFor } from "./readers.ts";
+import type { Reach, ReaderEnv } from "./readers.ts";
+import { memoryKeyOf, questionSchema, saidOf } from "./recall-contract.ts";
+import type {
+  MemoryStore,
+  Recall,
+  RecalledItem,
+  RecalledMemory,
+  RecalledPack,
+  RecalledPassages,
+} from "./recall-contract.ts";
+import { sourceKeyOf, sourceRefOf, versionRefOf } from "./source-keys.ts";
+import { brain, ownBrainOf } from "./stores.ts";
+import type { BrainEnv } from "./stores.ts";
+import { checked } from "./validation.ts";
+
+/** Whether `vector` is one the Brain takes: finite numbers, not all zero. */
+const isUsableVector = (vector: readonly number[]): boolean =>
+  vector.length > 0 &&
+  vector.every((value) => Number.isFinite(value)) &&
+  vector.some((value) => value !== 0);
+
+/**
+ * `question`'s vector by core's question embedder, for the Brain to
+ * search by meaning too. Without a telling word or an exact part the
+ * Brain ignores a vector (`find`), though it still looks up entities
+ * such as Will in "Who is Will?". If the embedder fails to give a usable
+ * vector in time, the Brain counts the reason for staff and recall goes
+ * ahead by words and exact parts. No log names the question or the person.
+ */
+const meaningOf = async (
+  env: Pick<Env, "EMBEDDER" | "MODEL_FILES" | "DURABLE_OBJECT_JURISDICTION">,
+  question: string
+): Promise<Pick<RecallRequest, "meaning" | "withoutMeaning">> => {
+  if (!canUseMeaning(question)) {
+    return {};
+  }
+  const embedded = await questionVectorOf(env, question);
+  if (embedded.kind === "vector" && isUsableVector(embedded.vector)) {
+    // With the floor measured for the model core ships, the one that
+    // embeds its questions and passages.
+    return {
+      meaning: {
+        model: embedded.model,
+        vector: embedded.vector,
+        floor: shippedModel.meaningFloor,
+      },
+    };
+  }
+  if (embedded.kind === "files_missing") {
+    // Every recall goes so until the files are there: the clock says that
+    // at each start (`warmQuestionEmbedder`), and a deployment without
+    // them fails its probe, so a warning per recall would say nothing new.
+    // Staff still count each one.
+    return { withoutMeaning: "failed" };
+  }
+  const reason = embedded.kind === "none" ? embedded.reason : "unusable";
+  log.warn("brain.recall.without_meaning", { reason });
+  return { withoutMeaning: reason };
+};
+
+/**
+ * What a recall reads as: the person, with their own store (`person`),
+ * only with `personal` and not `company`: where its answer reaches them
+ * alone; their teams; or the company.
+ */
+const reachOf = ({ personal, company = false }: Recall): Reach => {
+  if (company) {
+    return "company";
+  }
+  return personal ? "person" : "teams";
+};
+
+/**
+ * The Brain's request of a recall by the member `personId`, as core counts
+ * them now: the question checked as the Brain checks it before the
+ * embedder sees any of it, and embedded while their reader is read. With
+ * `personal`, as the person (`person`: their own store too); without, as
+ * their teams (a reader with no person: no `owner` source matches); with
+ * `company`, as the company and, of `teams`, those they are in now.
+ */
+const recallRequestAs = async (
+  env: BrainEnv & ReaderEnv & Pick<Env, "EMBEDDER" | "MODEL_FILES">,
+  personId: string,
+  recall: Recall,
+  sources: "search" | "automatic" | "sdk"
+): Promise<{ request: RecallRequest; company?: Reader }> => {
+  const { question: asked, budget, asOf, teams } = recall;
+  // Code can never ask for memories or have them affect its budget.
+  const only = sources === "sdk" ? "passages" : recall.only;
+  const question = checked(questionSchema, asked);
+  const reach = reachOf(recall);
+  const [member, meaning] = await Promise.all([
+    memberGroupsOf(env, personId, sources === "sdk" ? "sdk" : reach),
+    // Only current passages can be found by meaning.
+    asOf === undefined && only !== "memories" ? meaningOf(env, question) : {},
+  ]);
+  return {
+    ...(sources === "automatic" && reach === "person"
+      ? { company: readerFor(member, "company") }
+      : {}),
+    request: {
+      question,
+      reader: readerFor(member, reach, teams),
+      budget,
+      ...(only === undefined ? {} : { only }),
+      ...(asOf === undefined ? {} : { asOf }),
+      ...meaning,
+    },
+  };
+};
+
+/**
+ * What a recall's stores found (`findingsOf`): the shared store's, then
+ * the reader's own when the reader names them.
+ */
+type Findings =
+  | readonly [shared: Finding]
+  | readonly [shared: Finding, own: Finding];
+
+/**
+ * What every store `request`'s reader may read from finds for it: the shared
+ * store, and their own when the reader names them (`ownBrainOf`), the
+ * shared store first, as ties go to the store given first. With `used`,
+ * each store is given the reader's use of its own memories (`usedOf`).
+ */
+const findingsOf = async (
+  env: BrainEnv,
+  request: RecallRequest,
+  used?: Used
+): Promise<Findings> => {
+  const own = ownBrainOf(env, request.reader);
+  const asked = (store: MemoryStore): RecallRequest =>
+    used === undefined ? request : { ...request, used: used[store] };
+  const [shared, ownFinding] = await Promise.all([
+    brain(env).find(asked("shared")),
+    own?.find(asked("own")),
+  ]);
+  return ownFinding === undefined ? [shared] : [shared, ownFinding];
+};
+
+/** `items` of a pack, each citing its source as its producer named it. */
+const recalledItems = (items: Pack["items"]): RecalledItem[] =>
+  items.map(({ source, version, position, text, whole, found, readAt }) => ({
+    source: sourceRefOf(source),
+    version,
+    position,
+    text,
+    whole,
+    found,
+    ...(readAt === undefined ? {} : { readAt }),
+  }));
+
+/**
+ * The store each memory `findings` found is in (`findingsOf`: the shared
+ * store's first, then the reader's own), by id.
+ */
+const storesOf = (findings: readonly Finding[]): Map<string, MemoryStore> =>
+  new Map(
+    findings.flatMap(({ memories }, at) =>
+      [...memories.words, ...memories.entities, ...memories.rivals].map(
+        ({ id }) => [id, at === 0 ? "shared" : "own"] as const
+      )
+    )
+  );
+
+/**
+ * What a pack hands over, as one comparable value: each item's citation,
+ * text and how it was found, the memories by id, the contested facts, the
+ * words it says were not found and whether it was cut short. A memory's
+ * way of being found is left out: the model is never told it (turn-recall.ts
+ * `forModel`), and `isThin` reads a memory found by words or by entities
+ * alike.
+ */
+const handedOver = ({
+  items,
+  memories,
+  contested,
+  notFound,
+  truncated,
+}: Pack): string =>
+  JSON.stringify([
+    items.map(({ source, version, position, text, found }) => [
+      source,
+      version,
+      position,
+      text,
+      found,
+    ]),
+    memories.map(({ memory }) => memory),
+    contested.map(({ about, attribute, memories: sides }) => [
+      about,
+      attribute,
+      sides,
+    ]),
+    notFound,
+    truncated,
+  ]);
+
+/**
+ * Whether `pack`, packed from `findings`, hands over anything else than
+ * the pack of the shared store's finding alone would: an item or memory
+ * of the reader's own store, the same items in another order (an own
+ * passage the budget left out still took a rank), or only a word it found
+ * that is then not said not found, or a passage of it the budget left
+ * out. Built again in memory from what was found, with no other read. An
+ * own match that changes nothing handed over (one ranked past what a way
+ * lists, say) gives nothing only the person may read.
+ */
+const differsByOwn = (
+  { question, budget }: RecallRequest,
+  [shared, own]: Findings,
+  pack: Pack
+): boolean =>
+  own !== undefined &&
+  !foundNothing(own) &&
+  handedOver(pack) !==
+    handedOver(packAcross(question, budget.tokens, [shared]));
+
+/** A person's use of memories, per store (`usedOf`), for its requests. */
+type Used = Record<MemoryStore, NonNullable<RecallRequest["used"]>>;
+
+/**
+ * When `personId` last used each memory they used, at or before `until`:
+ * when a recall as them last handed it over in their own chat, as their
+ * Workspace keeps it with the run (workspace.ts `memoriesUsed`), per
+ * store, for each store's recall to rank by (the contract's `used`), so a
+ * memory they never use fades among equals and is never dropped. Their
+ * own use alone, and only in the requests: no store keeps it. Read
+ * alongside the question's embedding, within the same bound
+ * (`questionVectorMs`), so it adds no wait to a recall that has one. A
+ * ranking hint: a lookup that fails or is slow leaves the recall unranked
+ * by use, logged by the error's name alone, never failed.
+ */
+const usedOf = async (
+  env: Pick<Env, "WORKSPACES" | "DURABLE_OBJECT_JURISDICTION">,
+  personId: string,
+  until: Date
+): Promise<Used> => {
+  try {
+    return await withinTime(
+      async () =>
+        await workspace(env, personalWorkspaceId(personId)).memoriesUsed(
+          until.getTime()
+        ),
+      questionVectorMs
+    );
+  } catch (error) {
+    log.warn("brain.recall.without_use", {
+      error: error instanceof Error ? error.name : "unknown",
+    });
+  }
+  return { own: new Map(), shared: new Map() };
+};
+
+const factKeyOf = ({ about, attribute }: Pick<Memory, "about" | "attribute">) =>
+  JSON.stringify([about, attribute]);
+
+const closeByMeaning = (hit: { score: number }) => hit.score >= 0.5;
+
+/**
+ * A weak automatic match can block every later connector call. For example,
+ * "mail" alone brings a team's inbox notes into a request to check email.
+ * Keep a restricted answer when the question names an entity, has an exact
+ * match, shares two telling words (one if there is only one), or matches by
+ * meaning well above the search floor. With the shipped model the team's
+ * inbox note scored below 0.50 on unrelated mail tasks and above it on the
+ * questions about that note. Explicit searches keep the full search floor.
+ */
+const sharedForTurn = async (
+  store: Brain,
+  request: RecallRequest,
+  reader: Reader,
+  shared: Finding,
+  used: Used["shared"]
+): Promise<Finding> => {
+  const minimum = Math.min(2, termsOf(request.question).telling.length);
+  const strong = (hit: { words: number }) => hit.words >= minimum;
+  const { words, stopWords, exact, meaning, memories } = shared;
+  if (
+    stopWords.length === 0 &&
+    words.every(strong) &&
+    meaning.every(closeByMeaning) &&
+    memories.words.every(strong) &&
+    memories.entities.every((hit) => hit.step === 0)
+  ) {
+    return shared;
+  }
+  const versions = new Map(
+    [...words, ...stopWords, ...meaning, ...exact].map((hit) => [
+      versionKeyOf(hit),
+      { source: hit.source, version: hit.version },
+    ])
+  );
+  const matched = [...memories.words, ...memories.entities, ...memories.rivals];
+  const ids = new Set(matched.map(({ id }) => id));
+  const [visible, readable] = await Promise.all([
+    readableIn(store, reader, [...versions.values()]),
+    readableMemoriesIn(store, reader, [...ids]),
+  ]);
+  if (visible.length === versions.size && readable.length === ids.size) {
+    return shared;
+  }
+  const open = new Set(visible.map(versionKeyOf));
+  const restricted = (hit: { source: string; version: number }) =>
+    !open.has(versionKeyOf(hit));
+  const allowed = new Set(readable);
+  // Count every side when deciding whether a contested fact is restricted.
+  // Never show just the company side of a disagreement the person can see.
+  const contested = new Set<string>();
+  const checkSides = (hits: readonly Memory[]) => {
+    for (const hit of hits) {
+      if (hit.contested && !allowed.has(hit.id)) {
+        contested.add(factKeyOf(hit));
+      }
+    }
+  };
+  checkSides(matched);
+  const common = (hit: Memory) =>
+    allowed.has(hit.id) && !contested.has(factKeyOf(hit));
+  // The index finds candidates containing the words in any order.
+  const parts = exactsOf(request.question);
+  if (
+    exact.some(
+      (hit) => restricted(hit) && foundIn(hit.text, parts, hit.parts).length > 0
+    ) ||
+    words.some((hit) => strong(hit) && restricted(hit)) ||
+    meaning.some((hit) => closeByMeaning(hit) && restricted(hit)) ||
+    memories.entities.some((hit) => hit.step === 0 && !common(hit)) ||
+    memories.words.some((hit) => strong(hit) && !common(hit))
+  ) {
+    return shared;
+  }
+  // Rebuild terms, caps and contested groups from the company search.
+  // Reuse the already ranked public meaning hits without another vector scan.
+  const company = await store.find({
+    question: request.question,
+    budget: request.budget,
+    reader,
+    used,
+    ...(request.asOf === undefined ? {} : { asOf: request.asOf }),
+    ...(request.only === undefined ? {} : { only: request.only }),
+  });
+  // Keep only memories both readers found. The company alone may see an
+  // older fact that a team correction superseded, or a different dispute.
+  for (const list of Object.values(company.memories)) {
+    checkSides(list);
+  }
+  return {
+    ...company,
+    meaning: meaning.filter((hit) => !restricted(hit)),
+    memories: {
+      words: company.memories.words.filter(common),
+      entities: company.memories.entities.filter(common),
+      rivals: company.memories.rivals.filter(common),
+    },
+  };
+};
+
+/**
+ * `recallAs`'s pack, with what it was packed from: the request, what each
+ * store found and the pack as the stores' contract gives it.
+ */
+const packedAs = async (
+  env: BrainEnv &
+    ReaderEnv &
+    Pick<Env, "EMBEDDER" | "MODEL_FILES" | "WORKSPACES">,
+  personId: string,
+  recall: Recall,
+  mode: "automatic" | "search" = "search"
+): Promise<{
+  pack: RecalledPack;
+  request: RecallRequest;
+  findings: Findings;
+  packed: Pack;
+}> => {
+  // Ranked by their use only where the answer reaches them alone: a
+  // recall as their teams or the company (a channel, a thread, a turn
+  // they didn't start, code) is ordered as for anyone, and
+  // their Workspace isn't asked.
+  const [{ request, company }, used] = await Promise.all([
+    recallRequestAs(env, personId, recall, mode),
+    reachOf(recall) === "person"
+      ? usedOf(env, personId, recall.asOf ?? new Date())
+      : undefined,
+  ]);
+  const found = await findingsOf(env, request, used);
+  const findings: Findings =
+    company && used && found[1]
+      ? [
+          await sharedForTurn(
+            brain(env),
+            request,
+            company,
+            found[0],
+            used.shared
+          ),
+          found[1],
+        ]
+      : found;
+  const packed = packAcross(request.question, request.budget.tokens, findings);
+  const { items, memories, contested, notFound, truncated } = packed;
+  const stores = storesOf(findings);
+  const recalledMemories = memories.map((memory) => {
+    const store = stores.get(memory.memory);
+    // A packed memory is one a store found: never one of none.
+    if (store === undefined) {
+      throw new Error("A packed memory no store found");
+    }
+    return {
+      ...memory,
+      store,
+      source: versionRefOf(memory.source),
+      said: saidOf(memory, personId),
+    };
+  });
+  return {
+    pack: {
+      items: recalledItems(items),
+      memories: recalledMemories,
+      contested,
+      notFound,
+      truncated,
+    },
+    request,
+    findings,
+    packed,
+  };
+};
+
+/**
+ * `recallAs`'s pack, and beside it whether the person's own store, where
+ * everything only they may read is kept, made it differ from what the
+ * shared store alone would hand over (`fromOwn`, `differsByOwn`): an item
+ * or a memory of it, or only which words it says were not found or that
+ * it was cut short. Core's own bookkeeping for marking the chat it goes to
+ * (private-reads.ts, turn-recall.ts), never part of what recall answers,
+ * nor handed to the model, code or a page.
+ */
+export const recallOwnedAs = async (
+  env: BrainEnv &
+    ReaderEnv &
+    Pick<Env, "EMBEDDER" | "MODEL_FILES" | "WORKSPACES">,
+  personId: string,
+  recall: Recall,
+  mode: "automatic" | "search" = "search"
+): Promise<{ pack: RecalledPack; fromOwn: boolean }> => {
+  const { pack, request, findings, packed } = await packedAs(
+    env,
+    personId,
+    recall,
+    mode
+  );
+  return { pack, fromOwn: differsByOwn(request, findings, packed) };
+};
+
+/**
+ * A pack of what the member `personId` may read for `question`, as core
+ * counts them now, within `budget.tokens` (the Brain's estimate,
+ * `tokensOf`), and, with `asOf`, of each source as it was then: the
+ * Brain's `recall`, by words, exact parts, the entities the question
+ * names and meaning: passages and memories, each
+ * citing its source, version and place, and the contested facts among
+ * them; what was not found and whether the budget cut it short, all from
+ * what they may read alone. With `personal`, from the shared store and
+ * their own together, packed as one store holding both would pack them
+ * (`packAcross`); without, from the shared store alone, as their teams
+ * may read it, or with `company` as the company and, of `teams`, those they
+ * are in. Refused once they are no longer a member, or when `personId`
+ * isn't an ID. Each memory names the store it is in. What the chat hands
+ * its model before a question (turn-recall.ts, each memory pinned and
+ * checked again before every later request: `readableMemoriesAs`) and the
+ * Brain page's search show. Code (`recallFor`) takes passages alone
+ * (`recallPassagesAs`).
+ */
+export const recallAs = async (
+  env: BrainEnv &
+    ReaderEnv &
+    Pick<Env, "EMBEDDER" | "MODEL_FILES" | "WORKSPACES">,
+  personId: string,
+  recall: Recall
+): Promise<RecalledPack> => {
+  const { pack } = await packedAs(env, personId, recall);
+  return pack;
+};
+
+/**
+ * A pack of the passages alone that the member `personId` may read for
+ * `question`, as `recallAs` finds them, the whole budget theirs: the
+ * stores find passages alone, so no memory is read,
+ * takes room, reaches the caller, or counts as found in `notFound`, and
+ * no memory way can fail the recall. What code recalls (`recallFor`, the
+ * SDK's `BrainPack`).
+ */
+export const recallPassagesAs = async (
+  env: BrainEnv & ReaderEnv & Pick<Env, "EMBEDDER" | "MODEL_FILES">,
+  personId: string,
+  recall: Recall
+): Promise<RecalledPassages> => {
+  // Code can never name a personal reader. Only sources the SDK can
+  // cite may compete for a place in its pack.
+  const { request } = await recallRequestAs(
+    env,
+    personId,
+    { ...recall, personal: false },
+    "sdk"
+  );
+  const { items, notFound, truncated } = packAcross(
+    request.question,
+    request.budget.tokens,
+    await findingsOf(env, request)
+  );
+  return { items: recalledItems(items), notFound, truncated };
+};
+
+/** Where an item of a pack is: its source, version and place. */
+const placeOf = ({ source, version, position }: RecalledItem): string =>
+  JSON.stringify([sourceKeyOf(source), version, position]);
+
+/** A passage of a pack as the Brain counts it (`packItemTokens`). */
+const itemTokens = (item: RecalledItem): number =>
+  packItemTokens({ ...item, source: sourceKeyOf(item.source) });
+
+/** A memory of a pack as the Brain counts it (`packMemoryTokens`). */
+const memoryTokens = (memory: RecalledMemory): number =>
+  packMemoryTokens({
+    ...memory,
+    source:
+      memory.source === null
+        ? null
+        : {
+            source: sourceKeyOf(memory.source.source),
+            version: memory.source.version,
+          },
+  });
+
+/**
+ * The tokens `pack` takes, as the Brain counts them (`packItemTokens`,
+ * `packMemoryTokens`): never more than the budget it was packed within.
+ */
+export const recalledTokens = ({ items, memories }: RecalledPack): number =>
+  items.reduce((sum, item) => sum + itemTokens(item), 0) +
+  memories.reduce((sum, memory) => sum + memoryTokens(memory), 0);
+
+/**
+ * Of two copies of one memory, the fuller: the one that takes more of the
+ * budget holds all the other does (its statement, then its quote, then the
+ * passage around it: a memory's quote and passage are its own, whatever
+ * the question), `one` on a tie.
+ */
+const fuller = (
+  one: RecalledMemory,
+  other: RecalledMemory | undefined
+): RecalledMemory =>
+  other !== undefined && memoryTokens(other) > memoryTokens(one) ? other : one;
+
+/**
+ * The copies of one passage two recalls hold, `one` and `other` (if any):
+ * one of them when its text holds the other's (the whole passage, or the
+ * same excerpt), else both. Each recall chose its excerpt for its own
+ * question (pack.ts `quoteOf`), so neither need hold the other: the
+ * opening one found and the answer the other did are both kept, which
+ * both recalls' budgets already paid for.
+ */
+const excerpts = (
+  one: RecalledItem,
+  other: RecalledItem | undefined
+): RecalledItem[] => {
+  if (other === undefined || one.text.includes(other.text)) {
+    return [one];
+  }
+  return other.text.includes(one.text) ? [other] : [one, other];
+};
+
+/**
+ * Two recalls for one reader as one pack, `second` packed within what
+ * `first` left of the budget (`recalledTokens`), so nothing of either is
+ * left out for room: the first's passages and memories in their order,
+ * then the second's others in theirs. A memory both hold is held once, as
+ * the fuller copy, which holds all the other does. A passage both hold
+ * (the same place of the same version) is held once when one excerpt
+ * holds the other, else as both excerpts, the second's right after the
+ * first's (`excerpts`). So nothing shows less than either recall gave,
+ * and the pack takes no more than both did: within the budget. What was
+ * not found is the second's (asked for what the first meant), true of the
+ * pack. A
+ * contested fact is listed with every side either recall listed: each
+ * packed every side of a fact or none. Cut short when either was.
+ */
+export const mergeRecalled = (
+  first: RecalledPack,
+  second: RecalledPack
+): RecalledPack => {
+  const secondItems = new Map(
+    second.items.map((item) => [placeOf(item), item])
+  );
+  const secondMemories = new Map(
+    second.memories.map((memory) => [memoryKeyOf(memory), memory])
+  );
+  const firstPlaces = new Set(first.items.map((item) => placeOf(item)));
+  const firstKeys = new Set(
+    first.memories.map((memory) => memoryKeyOf(memory))
+  );
+  const facts = new Map<string, Pack["contested"][number]>();
+  for (const { about, attribute, memories } of [
+    ...first.contested,
+    ...second.contested,
+  ]) {
+    const key = factKeyOf({ about, attribute });
+    const sides = facts.get(key)?.memories ?? [];
+    facts.set(key, {
+      about,
+      attribute,
+      memories: [...new Set([...sides, ...memories])],
+    });
+  }
+  return {
+    items: [
+      ...first.items.flatMap((item) =>
+        excerpts(item, secondItems.get(placeOf(item)))
+      ),
+      ...second.items.filter((item) => !firstPlaces.has(placeOf(item))),
+    ],
+    memories: [
+      ...first.memories.map((memory) =>
+        fuller(memory, secondMemories.get(memoryKeyOf(memory)))
+      ),
+      ...second.memories.filter(
+        (memory) => !firstKeys.has(memoryKeyOf(memory))
+      ),
+    ],
+    contested: [...facts.values()],
+    notFound: second.notFound,
+    truncated: first.truncated || second.truncated,
+  };
+};

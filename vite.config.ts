@@ -115,14 +115,18 @@ const brainStoreImports = {
     "Reach the Brain through @grasp-os/brain-next/contract (core's src/brain-next.ts), never its store.",
 };
 
-/**
- * The Brain's contract, inside core: only src/brain-next.ts holds it, so
- * the Brain's reader is made there alone, from core's own records.
- */
+// Callers, including the modules the permission harness probes, use
+// brain-next.ts. Only the host itself can import its implementation.
+const brainHostImports = {
+  group: ["**/brain-host/**"],
+  message: "Reach the Brain through core's src/brain-next.ts.",
+};
+const brainInternals = [brainStoreImports, brainHostImports];
+
 const brainContractImports = {
   group: ["@grasp-os/brain-next", "@grasp-os/brain-next/contract"],
   message:
-    "In core, only src/brain-next.ts reaches the Brain: add and recall through its addSource and recallAs.",
+    "In core, only the Brain host and its public module use the contract. Call src/brain-next.ts instead.",
 };
 
 /**
@@ -293,7 +297,13 @@ export default defineConfig({
         files: ["apps/**", "packages/**", "scripts/**", "e2e/**"],
         excludeFiles: ["packages/brain-next/**"],
         rules: {
-          "no-restricted-imports": ["error", { patterns: [brainStoreImports] }],
+          "no-restricted-imports": ["error", { patterns: brainInternals }],
+        },
+      },
+      {
+        files: ["packages/brain-next/**"],
+        rules: {
+          "no-restricted-imports": ["error", { patterns: [brainHostImports] }],
         },
       },
       {
@@ -313,6 +323,7 @@ export default defineConfig({
             "error",
             {
               patterns: [
+                brainHostImports,
                 {
                   ...brainStoreImports,
                   group: ["@grasp-os/brain-next/store", "**/brain-next/src/**"],
@@ -363,7 +374,7 @@ export default defineConfig({
             "error",
             {
               patterns: [
-                brainStoreImports,
+                ...brainInternals,
                 {
                   group: [
                     "*",
@@ -399,7 +410,7 @@ export default defineConfig({
             "error",
             {
               patterns: [
-                brainStoreImports,
+                ...brainInternals,
                 {
                   group: [
                     "@grasp-os/runtime",
@@ -457,7 +468,7 @@ export default defineConfig({
         rules: {
           "no-restricted-imports": [
             "error",
-            { patterns: [adminSourceImports] },
+            { patterns: [brainHostImports, adminSourceImports] },
           ],
         },
       },
@@ -471,7 +482,7 @@ export default defineConfig({
             {
               paths: unboundedTargetPaths,
               patterns: [
-                brainStoreImports,
+                ...brainInternals,
                 brainContractImports,
                 brainModuleImports,
               ],
@@ -489,7 +500,7 @@ export default defineConfig({
             {
               paths: unboundedTargetPaths,
               patterns: [
-                brainStoreImports,
+                ...brainInternals,
                 brainContractImports,
                 brainModuleImports,
                 oldDesignImports,
@@ -508,7 +519,7 @@ export default defineConfig({
             "error",
             {
               patterns: [
-                brainStoreImports,
+                ...brainInternals,
                 oldDesignImports,
                 deployerSourceImports,
               ],
@@ -527,18 +538,17 @@ export default defineConfig({
             "error",
             {
               paths: unboundedTargetPaths,
-              patterns: [brainStoreImports, brainContractImports],
+              patterns: [...brainInternals, brainContractImports],
             },
           ],
         },
       },
       {
-        // Core reaches the Brain's store binding only through
-        // src/brain-next.ts (and the provisioning probe, which lists every
-        // binding), so no module skips the reader brain-next.ts makes.
+        // Only the host's store adapter opens a store. The provisioning
+        // probe lists every binding.
         files: ["apps/core/src/**"],
         excludeFiles: [
-          "apps/core/src/brain-next.ts",
+          "apps/core/src/brain-host/stores.ts",
           "apps/core/src/provision-probe.ts",
         ],
         rules: {
@@ -568,18 +578,42 @@ export default defineConfig({
             "error",
             {
               paths: unboundedTargetPaths,
-              patterns: [brainContractImports],
+              patterns: [brainHostImports, brainContractImports],
             },
           ],
         },
       },
       {
-        // Core's one way to the Brain: its contract, never its store.
-        files: ["apps/core/src/brain-next.ts"],
+        // The public module and its implementation share the contract.
+        // Host modules import one another directly, never the public module.
+        files: ["apps/core/src/brain-next.ts", "apps/core/src/brain-host/**"],
+        excludeFiles: ["apps/core/src/brain-host/stores.ts"],
         rules: {
           "no-restricted-imports": [
             "error",
-            { paths: unboundedTargetPaths, patterns: [brainStoreImports] },
+            {
+              paths: [
+                ...unboundedTargetPaths,
+                {
+                  name: "@grasp-os/brain-next/contract",
+                  importNames: ["brainOf", "personalBrainOf"],
+                  message: "Only brain-host/stores.ts opens Brain stores.",
+                },
+              ],
+              patterns: [brainStoreImports, brainModuleImports],
+            },
+          ],
+        },
+      },
+      {
+        files: ["apps/core/src/brain-host/stores.ts"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: unboundedTargetPaths,
+              patterns: [brainStoreImports, brainModuleImports],
+            },
           ],
         },
       },
@@ -614,7 +648,7 @@ export default defineConfig({
                 },
               ],
               patterns: [
-                brainStoreImports,
+                ...brainInternals,
                 brainContractImports,
                 brainModuleImports,
               ],
@@ -628,7 +662,10 @@ export default defineConfig({
         // design's: the frontend's tests draw with Damsko too.
         files: ["apps/web/src/**/*.test.ts", "apps/web/src/**/*.test.tsx"],
         rules: {
-          "no-restricted-imports": ["error", { patterns: [oldDesignImports] }],
+          "no-restricted-imports": [
+            "error",
+            { patterns: [brainHostImports, oldDesignImports] },
+          ],
           "grasp/no-unbounded-rpc-target": "off",
         },
       },
@@ -653,7 +690,7 @@ export default defineConfig({
             "error",
             {
               patterns: [
-                brainStoreImports,
+                ...brainInternals,
                 {
                   group: [
                     "@lingui/**",
