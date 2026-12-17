@@ -64,6 +64,17 @@ const languageSchema = z.enum(brainEvalLanguages);
 
 const rankSchema = z.int().positive().nullable();
 
+const rankedSchema = z.object({
+  rank: rankSchema,
+  sourceRank: rankSchema.default(null),
+  returned: z.int().nonnegative(),
+});
+
+const packSchema = rankedSchema.extend({
+  packTokens: z.int().nonnegative(),
+  leaks: z.array(z.string()),
+});
+
 /**
  * One question's result, as the run printed it. `long`, `lookalike` and
  * `sourceRank` came with long documents: a run written before them lacks
@@ -82,18 +93,12 @@ export const questionResultSchema = z.object({
   long: z.boolean().default(false),
   /** The answer names a look-alike passage of the same document. */
   lookalike: z.boolean().default(false),
-  brain: z.object({
-    rank: rankSchema,
-    sourceRank: rankSchema.default(null),
-    returned: z.int().nonnegative(),
-    leaks: z.array(z.string()),
+  /** Earlier runs measured the full pack's rank and latency alone. */
+  brain: packSchema.partial({ packTokens: true }).extend({
     ms: z.number().nonnegative(),
   }),
-  grep: z.object({
-    rank: rankSchema,
-    sourceRank: rankSchema.default(null),
-    returned: z.int().nonnegative(),
-  }),
+  chat: packSchema.optional(),
+  grep: rankedSchema,
 });
 export type QuestionResult = z.infer<typeof questionResultSchema>;
 
@@ -113,6 +118,10 @@ export const runInfoSchema = z.object({
   recallLimit: z.int(),
   /** The model and build recall searched by meaning with; null for none. */
   vectors: z.string().nullable().optional(),
+  fullBudget: z.int().positive().optional(),
+  chatBudget: z.int().positive().optional(),
+  vectorSearches: z.int().nonnegative().optional(),
+  embeddingFailures: z.int().nonnegative().optional(),
 });
 export type RunInfo = z.infer<typeof runInfoSchema>;
 
@@ -385,16 +394,85 @@ const latencyOf = (results: readonly QuestionResult[]): Latency | null => {
   };
 };
 
+/**
+ * The full packs the Brain returned, including those spent on misses,
+ * absent answers and hidden answers. Only a top-five passage hit earns
+ * credit, short and long sources alike. Never treat missing data as free.
+ */
+export const packUsageOf = (
+  results: readonly QuestionResult[],
+  arm: "brain" | "chat"
+) => {
+  let tokens = 0;
+  let hits = 0;
+  let answerable = 0;
+  for (const result of results) {
+    const pack = result[arm];
+    if (pack?.packTokens === undefined) {
+      return null;
+    }
+    tokens += pack.packTokens;
+    if (result.expects === "answer") {
+      answerable += 1;
+      hits += recallOf(pack.rank);
+    }
+  }
+  return results.length === 0
+    ? null
+    : {
+        hits,
+        answerable,
+        tokens,
+        tokensPerQuestion: tokens / results.length,
+        hitsPerThousandTokens: tokens === 0 ? null : (1000 * hits) / tokens,
+      };
+};
+
+/**
+ * A rank means the returned text still holds the exact quote from the
+ * expected source, even below the top five. Absent and hidden questions
+ * have no eligible quote. A missing chat pass is unmeasured, never empty.
+ */
+const evidenceOf = (results: readonly QuestionResult[]) => {
+  const counts = (arm: "brain" | "chat" | "grep") => {
+    let supported = 0;
+    let empty = 0;
+    for (const result of results) {
+      const pack = result[arm];
+      if (pack === undefined) {
+        return null;
+      }
+      if (pack.returned === 0) {
+        empty += 1;
+      } else if (result.expects === "answer" && pack.rank !== null) {
+        supported += 1;
+      }
+    }
+    return {
+      supported,
+      candidatesOnly: results.length - supported - empty,
+      empty,
+    };
+  };
+  return {
+    questions: results.length,
+    brain: counts("brain"),
+    chat: counts("chat"),
+    grep: counts("grep"),
+  };
+};
+
 export interface Summary {
   /** Every group's score, in the order of {@link groups}. */
   groups: GroupScore[];
-  /** Questions whose answer is nowhere: how often each returned nothing. */
-  absent: { questions: number; brainEmpty: number; grepEmpty: number };
-  /** Questions whose answer is hidden from the asker. */
-  hidden: { questions: number; brainReturnedAny: number };
+  answerable: ReturnType<typeof evidenceOf>;
+  absent: ReturnType<typeof evidenceOf>;
+  hidden: ReturnType<typeof evidenceOf>;
   /** Every question whose Brain results leaked, and what. */
   leaks: { id: string; leaks: string[] }[];
   latency: Latency | null;
+  packUsage: ReturnType<typeof packUsageOf>;
+  chatUsage: ReturnType<typeof packUsageOf>;
 }
 
 export const summarize = (results: readonly QuestionResult[]): Summary => {
@@ -405,19 +483,16 @@ export const summarize = (results: readonly QuestionResult[]): Summary => {
     groups: groups.map(({ name, long, has }) =>
       scoreGroup(name, long, answerable.filter(has))
     ),
-    absent: {
-      questions: absent.length,
-      brainEmpty: absent.filter(({ brain }) => brain.returned === 0).length,
-      grepEmpty: absent.filter(({ grep }) => grep.returned === 0).length,
-    },
-    hidden: {
-      questions: hidden.length,
-      brainReturnedAny: hidden.filter(({ brain }) => brain.returned > 0).length,
-    },
-    leaks: results.flatMap(({ id, brain }) =>
-      brain.leaks.length === 0 ? [] : [{ id, leaks: brain.leaks }]
-    ),
+    answerable: evidenceOf(answerable),
+    absent: evidenceOf(absent),
+    hidden: evidenceOf(hidden),
+    leaks: results.flatMap(({ id, brain, chat }) => {
+      const leaks = [...new Set([...brain.leaks, ...(chat?.leaks ?? [])])];
+      return leaks.length === 0 ? [] : [{ id, leaks }];
+    }),
     latency: latencyOf(results),
+    packUsage: packUsageOf(results, "brain"),
+    chatUsage: packUsageOf(results, "chat"),
   };
 };
 
@@ -554,10 +629,32 @@ const qualityRow = (group: GroupScore): string[] => [
   signed(group.mrrDifference),
 ];
 
+const usageLine = (usage: NonNullable<Summary["packUsage"]>): string => {
+  const { tokens, tokensPerQuestion, hits, hitsPerThousandTokens } = usage;
+  const rate =
+    hitsPerThousandTokens === null ? "–" : hitsPerThousandTokens.toFixed(3);
+  return `${hits}/${usage.answerable} top-${resultBudget} hits, ${tokens} estimated tokens (${fixed(tokensPerQuestion)}/question), ${rate} hits per 1,000 tokens.`;
+};
+
+const evidenceRow = (label: string, group: Summary["answerable"]): string[] => [
+  label,
+  String(group.questions),
+  ...[group.brain, group.chat, group.grep].flatMap((counts) =>
+    counts === null
+      ? ["–", "–", "–"]
+      : [
+          String(counts.supported),
+          String(counts.candidatesOnly),
+          String(counts.empty),
+        ]
+  ),
+];
+
 /** The run's numbers as compact text tables. */
 export const report = (
   summary: Summary,
-  changes: readonly GroupChange[] | null
+  changes: readonly GroupChange[] | null,
+  previousUsage: Summary["packUsage"] = null
 ): string => {
   const quality = table(
     qualityHeader,
@@ -585,8 +682,23 @@ export const report = (
     `R@${resultBudget} ± and Δ [95%]: seeded bootstrap over questions, for size. "vs grep": exact sign test (McNemar) on the questions only one of them found. MRR: paired bootstrap, not tested.`,
     judgedLine,
     "",
-    `No answer in the set: ${absent.questions} questions; the Brain returned nothing for ${absent.brainEmpty}, grep for ${absent.grepEmpty}.`,
-    `Answer hidden from the asker: ${hidden.questions} questions; the Brain returned other sources for ${hidden.brainReturnedAny} (any hidden one is a leak).`,
+    table(
+      [
+        "Evidence",
+        "n",
+        ...["Full", "Chat", "grep"].flatMap((arm) => [
+          `${arm} quote`,
+          `${arm} candidates only`,
+          `${arm} empty`,
+        ]),
+      ],
+      [
+        evidenceRow("Answerable", summary.answerable),
+        evidenceRow("Absent", absent),
+        evidenceRow("Hidden", hidden),
+      ]
+    ),
+    "Quote means the exact answer from its source at any rank. Candidates only means passages without eligible support. No model answers were evaluated.",
     leaks.length === 0
       ? "Leaks: none. No result reached an asker who may not read it, and no hidden answer was returned."
       : `LEAKS in ${leaks.length} questions: ${leaks.map(({ id, leaks: what }) => `${id} (${what.join(", ")})`).join("; ")}`,
@@ -594,8 +706,21 @@ export const report = (
       ? "Latency: no recalls."
       : `Latency per recall (${latency.recalls}): p50 ${latency.p50Ms} ms, p95 ${latency.p95Ms} ms, max ${latency.maxMs} ms; within ${latencyTargetsMs.p50} ms ${Math.round(latency.withinP50TargetShare * 100)}%, within ${latencyTargetsMs.p95} ms ${Math.round(latency.withinP95TargetShare * 100)}%.`,
   ];
+  if (summary.packUsage !== null) {
+    lines.push(
+      `Full recall packs across all questions (Brain estimate, excludes model calls): ${usageLine(summary.packUsage)}`
+    );
+  }
+  if (summary.chatUsage !== null) {
+    lines.push(
+      `Chat's first recall (exact answer quote retained): ${usageLine(summary.chatUsage)}`
+    );
+  }
   if (changes !== null) {
     const judged = changes.every((change) => change.judged);
+    if (judged && previousUsage !== null && summary.packUsage !== null) {
+      lines.push(`Previous packs: ${usageLine(previousUsage)}`);
+    }
     lines.push(
       "",
       judged
