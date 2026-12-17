@@ -308,7 +308,7 @@ describe("Stephen on his stage", () => {
     expect(picture().body.x).toBe(300);
   });
 
-  it("comes to the language card a mouse points at, not one a finger scrolls past, and goes home after", async () => {
+  it("stays centered above the language heading while hovering cards", async () => {
     places.set("Pick your language", 500).set("Deutsch", 200);
     await show(
       <LanguageStep
@@ -318,11 +318,11 @@ describe("Stephen on his stage", () => {
     );
     expect(picture().body.x).toBe(500);
     await expect(pointed("Deutsch", "pointerover", "touch")).resolves.toBe(500);
-    await expect(pointed("Deutsch", "pointerover", "mouse")).resolves.toBe(200);
+    await expect(pointed("Deutsch", "pointerover", "mouse")).resolves.toBe(500);
     await expect(pointed("Deutsch", "pointerout", "mouse")).resolves.toBe(500);
   });
 
-  it("lands on the card pressed before it takes him on, in its language", async () => {
+  it("switches language and advances when a card is pressed", async () => {
     places.set("Pick your language", 500).set("Nederlands", 100);
     const told: string[] = [];
     await show(
@@ -338,13 +338,9 @@ describe("Stephen on his stage", () => {
     await after(() => {
       card("Nederlands").click();
     });
-    await advance(340);
-    expect(picture().body.x).toBe(100);
     expect(card("Nederlands").getAttribute("aria-current")).toBe("true");
-    expect(told).toStrictEqual([]);
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(100);
       await vi.waitFor(() => {
         if (told.length < 2) {
           throw new Error("The language isn't there yet");

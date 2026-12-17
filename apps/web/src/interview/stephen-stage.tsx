@@ -21,7 +21,12 @@ const styles = stylex.create({
     isolation: "isolate",
     height: "100svh",
     overflow: "hidden",
-    backgroundColor: colors.background,
+    backgroundColor: `light-dark(color-mix(in oklab, ${colors.brandMint} 5%, ${colors.background}), ${colors.background})`,
+    backgroundImage: [
+      `radial-gradient(76rem 38rem at 50% -6rem, light-dark(color-mix(in oklab, ${colors.brandMint} 24%, transparent), color-mix(in oklab, ${colors.brandPine} 48%, transparent)), transparent 72%)`,
+      `radial-gradient(56rem 36rem at 10% 106%, light-dark(color-mix(in oklab, ${colors.brandLime} 34%, transparent), color-mix(in oklab, ${colors.brandMint} 12%, transparent)), transparent 68%)`,
+      `radial-gradient(56rem 36rem at 90% 104%, light-dark(color-mix(in oklab, ${colors.brandMint} 20%, transparent), color-mix(in oklab, ${colors.brandPine} 34%, transparent)), transparent 68%)`,
+    ].join(", "),
   },
   // Decoration to whoever can't see him: the steps say what he does in words.
   layer: { position: "absolute", inset: 0, pointerEvents: "none" },

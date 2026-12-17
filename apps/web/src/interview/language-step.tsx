@@ -20,28 +20,24 @@ import { useResearch } from "./research.tsx";
 import { StephenSpot } from "./stephen-spot.tsx";
 
 // The first step: the language they talk in, on five cards, each a flag
-// over the language's own name. The sixth place in the grid is Stephen's:
-// he waits there until a card is pointed at or reached with the keyboard,
-// and hops onto it while its flag waves. He goes back as it is left, to
-// the card that is chosen when one is. A press chooses, and takes him on
-// to the next step. A finger has no hover: its press brings him to the
-// card, and then on.
+// over the language's own name. Stephen rests centered above the heading,
+// watching as the pointer moves across the cards while the hovered flag
+// waves. A press chooses the language and carries him straight onto the
+// welcome screen.
 
 const styles = stylex.create({
-  // Title stays cleanly above Stephen's resting perch and hop arcs so he never crosses text.
   page: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "safe center",
-    gap: { default: "5rem", [media.sm]: "7.25rem" },
+    gap: { default: space["6"], [media.sm]: space["8"] },
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
     boxSizing: "border-box",
     paddingInline: { default: space["4"], [media.sm]: space["8"] },
-    paddingBlockStart: space["4"],
-    paddingBlockEnd: { default: space["10"], [media.sm]: "5rem" },
+    paddingBlock: space["6"],
     textAlign: "center",
   },
   intro: {
@@ -89,10 +85,10 @@ const styles = stylex.create({
       },
     },
     boxShadow: {
-      default: "none",
+      default: `0 2px 10px -2px ${colors.shadowColorSoft}`,
       [media.hover]: {
-        default: "none",
-        ":hover": `0 6px 18px -4px ${colors.shadowColorSoft}`,
+        default: `0 2px 10px -2px ${colors.shadowColorSoft}`,
+        ":hover": `0 8px 22px -6px ${colors.shadowColorSoft}`,
       },
     },
     color: colors.foreground,
@@ -113,18 +109,6 @@ const styles = stylex.create({
     borderColor: `light-dark(color-mix(in oklab, ${colors.brandPine} 32%, transparent), color-mix(in oklab, ${colors.brandMint} 55%, transparent))`,
     backgroundColor: `light-dark(${colors.brandLime}, ${colors.brandPine})`,
   },
-  // On a card's top edge, to the right, where he covers neither its flag nor the name over him.
-  onCard: {
-    position: "absolute",
-    insetInlineEnd: { default: "6px", [media.sm]: "8px" },
-    // His box runs on a little under the ground he stands on.
-    insetBlockEnd: {
-      default: "calc(100% - 10px)",
-      [media.sm]: "calc(100% - 11px)",
-    },
-    width: { default: "64px", [media.sm]: "76px" },
-    height: { default: "64px", [media.sm]: "76px" },
-  },
   atHome: {
     width: { default: "92px", [media.sm]: "108px" },
     height: { default: "92px", [media.sm]: "108px" },
@@ -136,18 +120,6 @@ const order = ["en", "nl", "de", "es", "fr"] as const satisfies Locale[];
 // Every language of the product has its card: one added there without a place here doesn't compile.
 type Missing = Exclude<Locale, (typeof order)[number]>;
 const cards: readonly ([Missing] extends [never] ? Locale : never)[] = order;
-
-/** Long enough for him to land on a card before it takes him on. */
-const landed = async (): Promise<void> => {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    return;
-  }
-  const { promise, resolve } = Promise.withResolvers<null>();
-  window.setTimeout(() => {
-    resolve(null);
-  }, 420);
-  await promise;
-};
 
 /**
  * The very first step: a press chooses the language and goes on to the
@@ -167,29 +139,16 @@ export const LanguageStep = ({
   const chosen = useResearch()?.locale ?? keptLocale();
   // The card under the pointer or the keyboard's focus: its flag waves.
   const [lit, setLit] = useState<Locale | null>(null);
-  // The card he was last called to. Between two cards he waits, rather than set off home and back.
-  const [called, setCalled] = useState<Locale | null>(null);
   const [picked, setPicked] = useState<Locale | null>(null);
   const selected = picked ?? chosen;
-  const at = picked ?? called ?? chosen;
-  const come = (code: Locale) => {
-    setLit(code);
-    setCalled(code);
-  };
   const leave = (code: Locale) => {
     setLit((was) => (was === code ? null : was));
-  };
-  const returnNow = () => {
-    setCalled(null);
   };
   const pick = async (code: Locale): Promise<void> => {
     if (picked !== null) {
       return;
     }
     setPicked(code);
-    if (at !== code) {
-      await landed();
-    }
     onPicked();
     try {
       await chooseLocale(code);
@@ -202,9 +161,9 @@ export const LanguageStep = ({
   };
   return (
     <div {...stylex.props(styles.page, fadeIn)}>
-      <div onPointerEnter={returnNow} {...stylex.props(styles.intro)}>
+      <div {...stylex.props(styles.intro)}>
         <StephenSpot
-          here={at === null}
+          here
           id="home"
           layer="over"
           step="language"
@@ -212,18 +171,13 @@ export const LanguageStep = ({
         />
         <Heading level={1} size="xl">{t`Pick your language`}</Heading>
       </div>
-      <ul
-        aria-label={t`Your language`}
-        onPointerLeave={returnNow}
-        {...stylex.props(styles.cards)}
-      >
+      <ul aria-label={t`Your language`} {...stylex.props(styles.cards)}>
         {cards.map((code) => (
           <li key={code} {...stylex.props(styles.place)}>
             <button
               {...(selected === code && { "aria-current": true })}
               onBlur={() => {
                 leave(code);
-                returnNow();
               }}
               onClick={() => {
                 void pick(code);
@@ -231,13 +185,13 @@ export const LanguageStep = ({
               onFocus={(event: FocusEvent) => {
                 // Only as the keyboard brings it: a press focuses a card too.
                 if (event.target.matches(":focus-visible")) {
-                  come(code);
+                  setLit(code);
                 }
               }}
               onPointerEnter={(event: PointerEvent) => {
                 // A finger scrolling past points at nothing.
                 if (event.pointerType !== "touch") {
-                  come(code);
+                  setLit(code);
                 }
               }}
               onPointerLeave={() => {
@@ -253,13 +207,6 @@ export const LanguageStep = ({
               <FlagCloth locale={code} waves={lit === code} />
               <span lang={code}>{localeNames[code]}</span>
             </button>
-            <StephenSpot
-              here={at === code}
-              id={`card:${code}`}
-              layer="over"
-              step="language"
-              style={styles.onCard}
-            />
           </li>
         ))}
       </ul>
