@@ -4,6 +4,7 @@ import {
   asksForInstructions,
   automaticReply,
   consequential,
+  isBulkNewsletter,
   needsNobody,
   ownWordsOf,
   redactMail,
@@ -106,6 +107,18 @@ describe("a mail's own words", () => {
       asksForInstructions("Could you tell me which invoice is overdue?")
     ).toBeFalsy();
     expect(nobody(`${question}\n[Unsubscribe](https://a.test)`)).toBeFalsy();
+  });
+
+  it.each([
+    ["Winter sale", "Special offer on all plans."],
+    ["Newsletter: Action required", "New this week"],
+    ["Weekly digest", "Please reconnect your sender."],
+    ["Newsletter", "Your verification code is 123456."],
+    ["Nieuwsbrief: December", "Je bestelling is verzonden."],
+  ])("keeps other mail with an opt-out footer: %s, %s", (subject, body) => {
+    expect(
+      isBulkNewsletter(subject, `${body}\n[Unsubscribe](https://shop.test/u)`)
+    ).toBeFalsy();
   });
 
   it("keeps security questions and recognises service mail", () => {

@@ -87,7 +87,7 @@ import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import type { InsertedRow } from "./db/insert-where.ts";
 import { ExtractorUnavailableError, localExtractor } from "./files/extract.ts";
-import { consequential } from "./home-mail-text.ts";
+import { isBulkNewsletter, mailBodyMax } from "./home-mail-text.ts";
 import { nativeBrainSyncs } from "./native-tool-classes.gen.ts";
 import { brainCallsPerTick } from "./shared-reads.ts";
 import { erasureBegan, plainPrincipalOf } from "./source-readers.ts";
@@ -140,8 +140,8 @@ import { erasureBegan, plainPrincipalOf } from "./source-readers.ts";
 //   is throttled waits while the others go on.
 // - The audit log gets counts per page and connection, never an item's
 //   ID, title or readers.
-// - Memories are drawn from every item but marketing mail
-//   (`isMarketingMail`), which is kept and found all the same.
+// - A bulk newsletter in Promotions can skip a new extraction request.
+//   Its words and embeddings follow the same path as any other message.
 
 /**
  * Most subrequests one run of the clock spends on Brain sync: the same
@@ -1233,25 +1233,22 @@ const privateFacts = (
 };
 
 /**
- * Whether `about` is marketing mail, from which the Brain draws no
- * memories: it is still kept, found and cited, only not read by a model.
- * Two signals must agree, neither of them read from its words: the
- * provider filed it under Promotions (Gmail's own classifier) and its own
- * headers mark it bulk (`automated`: a list, an unsubscribe link, a
- * campaign). Anything less certain is drawn from: other categories
- * (updates hold receipts and invoices, forums and social a person's
- * words), a promotion without bulk headers, what its owner sent, and an
- * explicit alert (`consequential`), which only ever keeps a message
- * drawn. Its facts are part of its change key (`add`), so a message moved
- * out of Promotions is a new change, and the Brain draws from it then.
+ * Automation includes receipts and auto-replies. Require positive newsletter
+ * evidence in the complete body and subject too. Omitting `said` leaves
+ * pending work alone. A label change is a new change of the same text, so
+ * moving out of Promotions can still request extraction if due.
  */
-const isMarketingMail = (about: SyncAbout | undefined): boolean =>
+const skipExtractionRequest = (
+  about: SyncAbout | undefined,
+  text: string
+): boolean =>
   about !== undefined &&
   "thread" in about &&
   about.category === "promotions" &&
+  about.sent === false &&
   about.automated &&
-  about.sent !== true &&
-  !consequential(about.title);
+  about.bodyLength <= mailBodyMax &&
+  isBulkNewsletter(about.title, text.slice(text.length - about.bodyLength));
 
 /**
  * Adds `item`'s `text` to the Brain as `plan` says, after naming its key
@@ -1303,7 +1300,7 @@ const add = async (
         plan.store === "own"
           ? { kind: "owner", personId: ownerOf(source) }
           : plan.readers,
-      ...(isMarketingMail(about)
+      ...(skipExtractionRequest(about, text)
         ? {}
         : {
             said: {

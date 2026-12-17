@@ -313,6 +313,29 @@ export const needsAttention = (text: string): boolean =>
     );
   });
 
+// Be stricter than Home triage when deciding whether to request memories.
+// A receipt can contain an offer and an opt-out link. Require an explicit
+// newsletter subject and a footer link or row, and keep transactional mail.
+const newsletterSubject =
+  /^(?:newsletter|weekly digest|nieuwsbrief|boletín|lettre d'information)(?:$|\s*[:|–—-])/iu;
+const transactionalWords =
+  /\b(?:invoice|receipt|payment|order|refund|billing|shipment|delivery|confirmation|renewal|factuur|betaling|bestelling|rechnung|zahlung|bestellung|factura|pago|pedido|facture|paiement|commande)\b/iu;
+
+export const isBulkNewsletter = (subject: string, body: string): boolean => {
+  if (!newsletterSubject.test(subject)) {
+    return false;
+  }
+  const text = `${subject}\n${body}`;
+  const lines = body.trimEnd().split("\n");
+  return (
+    !transactionalWords.test(text) &&
+    !authWords.test(text) &&
+    !needsAttention(text) &&
+    !lines.some((line) => deliveryAlert.test(bare(line))) &&
+    lines.slice(-footerLines).some(offersWayOut)
+  );
+};
+
 export const needsNobody = ({
   from,
   name,
