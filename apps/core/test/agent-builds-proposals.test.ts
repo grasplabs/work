@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
+import { addSource } from "../src/brain-next.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import {
   createdApp,
@@ -21,6 +22,7 @@ import {
 import { codeResults, codeStep, says } from "./agent-chat.ts";
 import { mockIdpWith } from "./idp.ts";
 import { defineNotes, notesCode } from "./notes-client-app.ts";
+import { uniqueWord } from "./sign-in.ts";
 
 // the `build` API in a chat's code: the chat's agent building Apps for its
 // person in the App's shared draft, and repairing what its checks report,
@@ -219,6 +221,45 @@ export const titles = action({
       fixed: 0,
       passed: true,
     });
+  });
+
+  it("keeps a members-only recall out of a shared preview’s call arguments", async () => {
+    const topic = `Project ${uniqueWord()}`;
+    const marker = uniqueWord();
+    const { chat } = await setUp(
+      [
+        codeStep(`${findApp}
+        ${defineNotes}
+        await tools.buildWrite({ app: app.id, changes: ${JSON.stringify(notesCode)}, revision: (await tools.buildFiles({ app: app.id })).revision });
+        return await tools.buildCall({ app: app.id, method: "notes.echo", args: { word: "hi" } });`),
+        says("The preview works."),
+        codeStep(`${findApp}
+        const word = "${marker}";
+        try {
+          return await tools.buildCall({ app: app.id, method: "notes.echo", args: { word } });
+        } catch (error) {
+          return error.message;
+        }`),
+        says("That can't be shared."),
+      ],
+      "builder",
+      true
+    );
+    await chat.ask("Build a notes App");
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: `${topic} is led by ${marker}.`,
+      readers: { kind: "members" },
+    });
+    const next = chat.provider.requests.length;
+    await chat.ask(`Who leads ${topic}? Send it the answer.`);
+    expect(JSON.stringify(chat.provider.requests[next]?.body)).toContain(
+      marker
+    );
+    const [before, after] = await codeResults(chat.stub, chat.chat.id);
+    expect(returned(before?.text)).toStrictEqual({ ok: true, answer: "hi" });
+    expect(returned(after?.text)).toContain("Start a new chat");
   });
 
   it("marks every answer of a call that ran an older build than the draft's newest change, a function only that change adds among them", async () => {

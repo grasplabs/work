@@ -1,4 +1,7 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
+import { appIdSchema } from "@grasp-os/shared/ids";
+import type { AppId } from "@grasp-os/shared/ids";
 import type { Permission } from "@grasp-os/shared/permissions";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 import { sql } from "drizzle-orm";
@@ -8,10 +11,12 @@ import { z } from "zod";
 import { connectionGrants } from "./agent-connections.ts";
 import { chatAuthority, chatContext, connectionReadOf } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
+import { appBrainReadsFit } from "./app-provenance.ts";
 import { appFor } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
 import {
+  coversBrainReads,
   erasedForGoodAs,
   memoryKeyOf,
   pinnedVersionRefSchema,
@@ -902,6 +907,76 @@ const memoryPinOf = (source: string): MemoryPin | undefined =>
   brainMemoryOf(source, brainProfileMemoryPrefix) ??
   brainMemoryOf(source, brainRestingMemoryPrefix) ??
   brainMemoryOf(source, brainCompanyMemoryPrefix);
+
+/**
+ * Threat model: code can copy a passage, an entity name based on a
+ * memory, or a previous turn's summary into any argument. The private
+ * mark requests review. A confirmation cannot widen a source's audience.
+ * Check every dependency again at the destination, including withheld
+ * runs and the permanent Brain grants behind an App answer. Only count
+ * teams the destination itself enforces on future readers.
+ */
+export const brainReadsFit = async (
+  env: Env,
+  personId: string,
+  sources: readonly string[],
+  teams: readonly string[] = []
+): Promise<boolean> => {
+  const versions = [];
+  const memories = [];
+  const apps = new Set<AppId>();
+  for (const source of sources) {
+    // A public page requires confirmation for writes but has no Brain audience.
+    if (source === webRead) {
+      continue;
+    }
+    const kind = withheldKindOf(source);
+    if (kind === "passages") {
+      const pin = versionPinOf(source);
+      if (!pin) {
+        return false;
+      }
+      versions.push({
+        ...pin,
+        personal: source.startsWith(brainVersionPrefix),
+      });
+    } else if (kind === "memories") {
+      const pin = memoryPinOf(source);
+      if (!pin) {
+        return false;
+      }
+      if (pin.store === "shared") {
+        memories.push(pin.memory);
+      }
+    } else if (kind === "apps") {
+      const pin = appReadOf(source);
+      if (pin && pin.read !== "build") {
+        const app = appIdSchema.safeParse(pin.appId);
+        if (!app.success) {
+          return false;
+        }
+        apps.add(app.data);
+      }
+    } else if (kind === "unknown") {
+      return false;
+    }
+  }
+  if (apps.size > 0 && !(await appBrainReadsFit(env, [...apps], teams))) {
+    return false;
+  }
+  return await coversBrainReads(env, personId, teams, versions, memories);
+};
+
+export const requireBrainAccess = async (
+  env: Env,
+  personId: string,
+  sources: readonly string[],
+  teams: readonly string[]
+): Promise<void> => {
+  if (!(await brainReadsFit(env, personId, sources, teams))) {
+    throw agentErrors.create("agent.brain_destination_denied");
+  }
+};
 
 /**
  * The outside system a run's source names, if it hands over what a

@@ -6,14 +6,12 @@ import { chatAuthority } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { conversation } from "./durable-objects.ts";
 
-// What a chat wrote for others after it used something only its person
-// may read (GRA-1843; the threat model and the decisions are on the
-// issue). Confirm, don't block: a chat that handed its model or its code
-// something only its person may read is marked, for good; from then on
-// what its agent writes where others read waits for the person, who sees
-// exactly what will be sent before it goes. What it writes to their own
-// space (their own memory, their own connection's request) goes on as
-// before.
+// A chat that gave its model or code something restricted is marked
+// for good (GRA-1843). A review never grants another audience access.
+// Shared Brain reads must also fit the destination at execution time
+// (history-access.ts `brainReadsFit`), even for a confirmed action.
+// For personal content, the person reviews exactly what will be sent
+// before it goes to others. Writes to their own space continue as before.
 //
 // What marks a chat is what it handed over that the person may not have
 // in mind, never where it is, nor what they wrote or brought in
@@ -27,6 +25,10 @@ import { conversation } from "./durable-objects.ts";
 //   in their own word, from their own store: turn-recall.ts `profileOf`),
 //   until the owner rules otherwise (GRA-1745);
 // - a team or personal skill, even just its selected card (agent-skills.ts);
+// - a version or memory the whole company cannot read, including
+//   what a search, a code recall, an uploader or an entity name rests
+//   on (brain-search.ts), and answers from Apps with Brain team grants
+//   anywhere in their provenance (agent-apps.ts);
 // - an answer read through the person's own personal connection (their
 //   mailbox, their drive: agent-connections.ts), or through a shared one
 //   whose audience isn't everyone (one team, or nobody: GRA-2322), a
@@ -56,7 +58,13 @@ import { conversation } from "./durable-objects.ts";
 // answer or the Brain carried), which may carry instructions nobody in
 // the company wrote. A chat that used only the company's own data (its
 // Apps' own tables, its uploads, the person's words) isn't held. Which
-// writes those are, from the code:
+// writes those are, subject to a separate audience check: a shared
+// Brain source must fit the receiving App or workflow, including an
+// offered start. A connector or a shared draft proves no team audience.
+// Even a search on a personal account sends its arguments to a provider.
+// The onboarding members group permits no copying elsewhere, and an
+// erased source can no longer prove its audience. Treat both as restricted
+// while an earlier reply or summary could still carry their words.
 // - A write to an App (`tools.appsCall`, a mutation or an action): its
 //   data is read by the App's members, and it may start a workflow that
 //   runs on its own. Held in the chat for its person
@@ -79,7 +87,7 @@ import { conversation } from "./durable-objects.ts";
 //   asking for an App's npm packages (`tools.buildResolveDependencies`)
 //   keeps a `purpose` they read: GRA-1918.
 
-/** What a chat handed over that only its person may read. */
+/** What handed restricted content to a chat. */
 export type PrivateRead = "recall" | "connection";
 
 /** The chat a scope names, as its own object keeps it. */
@@ -101,7 +109,7 @@ export const privateReadEntry = (
 
 /**
  * Marks the chat of `scope`, for good, as having handed over something
- * only its person may read (`read`), audited in the same write the first
+ * restricted (`read`), audited in the same write the first
  * time. Throws `agent.chat_not_found` for a chat its own object doesn't
  * have: there is nowhere to keep the mark, so nothing may be handed over.
  */
@@ -119,8 +127,8 @@ export const markPrivateRead = async (
 };
 
 /**
- * Whether the chat of `scope` handed over something only its person may
- * read: what a write it holds warns of (pending-actions.ts). Read fresh,
+ * Whether the chat of `scope` handed over restricted content, which a
+ * held write warns of (pending-actions.ts). Read fresh,
  * from the chat's own object. A chat that can't be found answers as
  * marked.
  */
@@ -132,8 +140,8 @@ export const isPrivateRead = async (
 
 /**
  * Whether what the chat of `scope` writes where others read waits for its
- * person to confirm it: once it handed over something only they may read,
- * or what it read from outside, for good. Read fresh, from the chat's own
+ * person to confirm it: once it handed over restricted content or data
+ * from outside, for good. Read fresh, from the chat's own
  * object. A chat that can't be found answers as marked, so nothing is let
  * through for want of it.
  */

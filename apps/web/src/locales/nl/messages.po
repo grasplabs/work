@@ -24884,6 +24884,10 @@ msgid "This chat read private information or content from others. Check each val
 msgstr "Deze chat heeft privégegevens of inhoud van anderen gelezen. Controleer elke waarde."
 
 #: src/error-words.ts
+msgid "This chat used Brain information that can’t be shared here. Start a new chat and ask again without the restricted information."
+msgstr "Deze chat heeft informatie uit Brain gebruikt die hier niet gedeeld mag worden. Start een nieuwe chat en stel je vraag opnieuw zonder de afgeschermde informatie."
+
+#: src/error-words.ts
 msgid "This code package doesn't exist. Ask Grasp in the chat to use another."
 msgstr "Dit codepakket bestaat niet. Vraag Grasp in de chat om een ander te gebruiken."
 

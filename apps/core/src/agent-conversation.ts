@@ -35,6 +35,7 @@ import {
   chatAuthority,
   chatContext,
   revokedSince,
+  runRefusal,
 } from "./agent-scope.ts";
 import type {
   AgentScope,
@@ -50,7 +51,7 @@ import { heldWriteRefusal } from "./channels/stephen-rules.ts";
 import type { HeldWriteRefusal } from "./channels/stephen-rules.ts";
 import { typedOf } from "./chat-addresses.ts";
 import { audienceOf } from "./chat-audiences.ts";
-import { ChatCodeRuns } from "./chat-code-runs.ts";
+import { boundaryOf, ChatCodeRuns } from "./chat-code-runs.ts";
 import type { CodeRunOpening, MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import {
@@ -115,6 +116,7 @@ import { workspace } from "./durable-objects.ts";
 import { dropHeldStarts, withdrawHeldStarts } from "./held-starts.ts";
 import { heldStateOf } from "./held-steps.ts";
 import {
+  requireBrainAccess,
   erasedSources,
   readableSources,
   withheldDetail,
@@ -781,16 +783,28 @@ export class AgentConversation {
   async holdAppCall(
     personId: string,
     held: HeldAppCallInput,
-    now: number
+    now: number,
+    origin?: { teams: readonly string[]; runId: string }
   ): Promise<HeldAppCallRow> {
     const counted = await this.holdChecked(personId);
+    const boundary = await boundaryOf(
+      await this.requireBrainDestination(personId, origin?.teams)
+    );
     await this.#lapseHeld(now);
     this.stillHere();
     const kept = this.#ctx.storage.transactionSync(() => {
       if (this.#erasedCounted().length !== counted) {
         throw agentErrors.create("agent.erasure_unchecked");
       }
-      return this.#held.hold(personId, held, now);
+      if (origin) {
+        const { call } = this.runs.admit(origin.runId);
+        if (call !== "open") {
+          throw runRefusal(call);
+        }
+      }
+      const row = this.#held.hold(personId, held, now);
+      this.runs.pinSources(`app:${row.id}`, boundary);
+      return row;
     });
     // Shown to confirm at once, mid-turn too: the page reads it again.
     this.#bump("held");
@@ -1087,10 +1101,12 @@ export class AgentConversation {
   async keepHeld(
     personId: string,
     runId: string,
-    id: string
+    id: string,
+    sources: readonly string[]
   ): Promise<CodeRunAdmission["call"]> {
+    const boundary = await boundaryOf(sources);
     await this.ownedBy(personId);
-    return this.runs.keepHeld(runId, id);
+    return this.runs.keepHeld(runId, id, boundary);
   }
 
   /**
@@ -1427,17 +1443,48 @@ export class AgentConversation {
     return this.#worked.ofTurn(turnId);
   }
 
-  /**
-   * What the chat has read: each source of its code runs, once, withheld
-   * ones too, for a start its agent asks for to be held to (GRA-1093,
-   * workflow-starts.ts). `null` for a chat this object doesn't hold, or
-   * holds no more: its sources are gone with it, and the caller refuses
-   * the start.
-   */
-  async heldSourcesOf(): Promise<string[] | null> {
-    return (await this.factsOrNone()) === undefined
-      ? null
-      : this.runs.heldSources();
+  /** Check live access to exactly what could have influenced the input.
+   * For a new call, return the checked sources so a later hold pins the
+   * same inputs even if another tool answered while the call ran. */
+  async requireBrainDestination(
+    personId: string,
+    teams: readonly string[] = [],
+    release?: string
+  ): Promise<string[]> {
+    await this.ownedBy(personId);
+    const sources =
+      release === undefined
+        ? this.runs.heldSources()
+        : await this.runs.sourcesFor(release);
+    await requireBrainAccess(this.#env, personId, sources, teams);
+    return sources;
+  }
+
+  /** A workflow run keeps these same pins, including withheld runs.
+   * Deleting the chat takes the evidence with it and refuses the start. */
+  async heldSourcesOf(
+    boundary?:
+      | { hold: string }
+      | { release: string }
+      | { heldAppCallId: string }
+  ): Promise<string[] | null> {
+    if ((await this.factsOrNone()) === undefined) {
+      return null;
+    }
+    if (boundary && "heldAppCallId" in boundary) {
+      return await this.runs.sourcesFor(`app:${boundary.heldAppCallId}`);
+    }
+    if (boundary && "release" in boundary) {
+      return await this.runs.sourcesFor(`workflow:${boundary.release}`);
+    }
+    const sources = this.runs.heldSources();
+    if (boundary) {
+      this.runs.pinSources(
+        `workflow:${boundary.hold}`,
+        await boundaryOf(sources)
+      );
+    }
+    return sources;
   }
 
   /**

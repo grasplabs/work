@@ -3,7 +3,7 @@ import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import type { AppId, ChatId, WorkspaceId } from "@grasp-os/shared/ids";
+import type { AppId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Authority } from "@grasp-os/shared/permissions";
@@ -46,6 +46,7 @@ import {
   receiptQuery,
   refusedForNow,
 } from "./workflow-starts.ts";
+import type { StartingAgent } from "./workflow-starts.ts";
 
 // Starting workflows from an App's server functions (spec 7.4, 9.5): an
 // action's `ctx.workflows.<alias>.start`, made as it runs, and a
@@ -107,11 +108,22 @@ import {
 //   refused one, and one whose last attempt failed are each audited.
 
 /** The agent whose call of the App a start comes from (agent-apps.ts). */
-export interface CallingAgent {
-  readonly agentId: string;
-  readonly workspaceId: WorkspaceId;
-  readonly chatId: ChatId;
-}
+export type CallingAgent = StartingAgent;
+
+/** The chat and confirmed request behind a committed start or event. */
+export const intentAgentOf = (
+  agent: CallingAgent | null
+): WorkflowStartIntent["agent"] =>
+  agent === null
+    ? null
+    : {
+        agentId: agent.agentId,
+        workspaceId: agent.workspaceId,
+        chatId: agent.chatId,
+        ...(agent.heldAppCallId === undefined
+          ? {}
+          : { heldAppCallId: agent.heldAppCallId }),
+      };
 
 /** The handle of an App start, as App code gets it. */
 const handleOf = (start: WorkflowStart) => ({
@@ -130,7 +142,7 @@ const notedOf = (agent: CallingAgent | null): Record<string, string> =>
  * rule): an agent's permission revoked after that check, before the
  * receipt is written, admits nothing.
  */
-const agentAllowedSql = (
+export const agentAllowedSql = (
   app: AppId,
   principal: string,
   agent: CallingAgent
@@ -259,14 +271,7 @@ export const appWorkflowStarts = (
       principal: authority.onBehalfOf,
       alias,
       input,
-      agent:
-        agent === null
-          ? null
-          : {
-              agentId: agent.agentId,
-              workspaceId: agent.workspaceId,
-              chatId: agent.chatId,
-            },
+      agent: intentAgentOf(agent),
     };
     // As its dispatch will read it, or not staged at all.
     workflowStartIntentSchema.parse(intent);

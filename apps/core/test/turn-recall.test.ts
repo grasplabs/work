@@ -821,8 +821,9 @@ describe("the recall before a chat's question", setUpTime, () => {
       chat.provider.analysisReplies.push(analysis);
       await chat.ask(answer);
       const object = chatObjectOf(chat.stub, chat.chat.id);
-      await expect(object.isPrivateRead()).resolves.toBeFalsy();
-      return recallIn(chat.provider.requests.at(-1)?.body);
+      const recall = recallIn(chat.provider.requests.at(-1)?.body);
+      await expect(object.isPrivateRead()).resolves.toBe(recall !== undefined);
+      return recall;
     };
 
     const dutch = await accepted("ja graag", analysed(depot));
@@ -2791,6 +2792,109 @@ const mergeBudget = { tokens: 3000 };
 // its words said not found; a contested fact is shown one-sided; the
 // audit log counts what wasn't handed over.
 describe("the recall before a question hands over memories", setUpTime, () => {
+  it("leaves incidental team memories for explicit search while keeping company and personal answers", async () => {
+    const question = "Which Amsterdam weather forecast?";
+    const chat = await recallingChat(
+      toolStep("searchBrain", { question }),
+      says("Found it.")
+    );
+    const { group } = await teamOf(chat.personId);
+    const team = word();
+    const company = word();
+    const personal = word();
+    await remembered(group, `The depot's weather log is kept by ${team}.`);
+    await remembered("company", `Amsterdam weather forecast from ${company}.`);
+    await added(
+      `My Amsterdam weather forecast is from ${personal}.`,
+      owner(chat.personId)
+    );
+    await chat.ask(question);
+    const first = JSON.stringify(chat.provider.requests[0]?.body);
+    expect(first).toContain(company);
+    expect(first).toContain(personal);
+    expect(first).not.toContain(team);
+    expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(team);
+  });
+
+  it.each(["related", "contested", "superseded"] as const)(
+    "leaves an incidental %s team fact for an explicit search",
+    async (kind) => {
+      const name = `Depot ${word()}`;
+      const contact = `Lisa ${word()}`;
+      const question =
+        kind === "related" ? `Email ${contact}.` : "Check my mail";
+      const chat = await recallingChat(
+        toolStep("searchBrain", { question }),
+        says("Found it.")
+      );
+      const { group } = await teamOf(chat.personId);
+      const open = `Mail delivery starts on ${word()}`;
+      const closed =
+        kind === "superseded"
+          ? `Mail delivery stops on ${word()}`
+          : `Delivery stops on ${word()}`;
+      const system = { type: "fact", speaker: { kind: "system" } } as const;
+      const { entities } = await shared().addMemories({
+        change: crypto.randomUUID(),
+        access: { kind: "audience", group: "company" },
+        entities: [
+          { key: "d", kind: "customer", names: [name] },
+          ...(kind === "related"
+            ? [{ key: "p", kind: "person" as const, names: [contact] }]
+            : []),
+        ],
+        memories: [
+          {
+            ...system,
+            basis: { kind: "writer", writer: "crm" },
+            ...(kind === "related"
+              ? {
+                  about: "p",
+                  attribute: "owns",
+                  object: "d",
+                  statement: `${contact} manages ${name}.`,
+                }
+              : {
+                  about: "d",
+                  attribute: "status",
+                  value: "open",
+                  statement: open,
+                }),
+          },
+        ],
+      });
+      await shared().addMemories({
+        change: crypto.randomUUID(),
+        access: { kind: "audience", group },
+        reader: { person: chat.personId, groups: ["company", group] },
+        entities: [
+          { key: "d", id: entities.d ?? "", kind: "customer", names: [name] },
+        ],
+        memories: [
+          {
+            ...system,
+            about: "d",
+            attribute: "status",
+            value: "closed",
+            statement: closed,
+            basis: {
+              kind: "writer",
+              writer: kind === "superseded" ? "crm" : "ledger",
+            },
+          },
+        ],
+      });
+      await chat.ask(question);
+      const automatic = JSON.stringify(chat.provider.requests[0]?.body);
+      const searched = JSON.stringify(chat.provider.requests.at(-1)?.body);
+      expect(automatic).not.toContain(closed);
+      expect(searched).toContain(closed);
+      expect(automatic).not.toContain(open);
+      expect(automatic.includes(name)).toBe(kind === "related");
+      expect(searched.includes(open)).toBe(kind === "contested");
+    }
+  );
+
   it("hands the model what only a memory answers, with what it rests on, counts its words found, and audits how many it handed over", async () => {
     const depot = word();
     const chat = await recallingChat();

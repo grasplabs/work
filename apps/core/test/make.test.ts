@@ -5,6 +5,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { addSource } from "../src/brain-next.ts";
+import { newTeam } from "./admin-teams.ts";
 import {
   chatObjectOf,
   codeStep,
@@ -397,6 +399,43 @@ describe("Make something", { timeout: 120_000 }, () => {
       shown: [1],
       waiting: undefined,
     });
+  });
+
+  it("checks a plan's sources before naming a new App or workflow and leaves the plan available", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const admin = await signedInApi(idp, "admin");
+    const source = { producer: "upload" as const, id: crypto.randomUUID() };
+    const text =
+      "Keep track of the month-end close. Finance uses the late reminder.";
+    const publish = async (teamId?: string) =>
+      await addSource(env, {
+        source,
+        text,
+        change: crypto.randomUUID(),
+        readers:
+          teamId === undefined
+            ? { kind: "everyone" }
+            : { kind: "team", teamId },
+      });
+    await publish();
+    const { chat, callId } = await plannedChat(builder, closePlan);
+    const before = await madeBy(builder);
+    const build = async () =>
+      await builder.api.chats.build(chat.id, {
+        plan: callId,
+        text: "Build it",
+        model,
+      });
+    await publish(await newTeam(admin, [builder]));
+    await expect(outcome(build())).resolves.toBe(
+      "agent.brain_destination_denied"
+    );
+    await expect(madeBy(builder)).resolves.toStrictEqual(before);
+    await publish();
+    const made = await build();
+    await idle(builder, chat.id);
+    expect(made.app?.name).toBe(closePlan.parts[0].name);
+    expect(made.workflow?.name).toBe(closePlan.parts[1].name);
   });
 
   it("builds exactly what the plan lists, once, says it in the person's words, tells the agent what was made, and is the chat of each", async () => {

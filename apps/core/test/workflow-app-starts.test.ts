@@ -92,7 +92,7 @@ import {
   stopRetryMs,
 } from "../src/workflows/resource-runs.ts";
 import { admittedCallOf } from "./admitted-call.ts";
-import { chatObjectOf } from "./agent-chat.ts";
+import { chatObjectOf, openTestRun } from "./agent-chat.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import {
   endEarlierChatGrants,
@@ -1611,6 +1611,10 @@ const chatThatRead = async (fx: Fixture) => {
       read
     );
   });
+  await endEarlierChatGrants({
+    subject: { type: "agent", agentId: agent.agentId },
+    binding: "REQUESTS_READ",
+  });
   const asked = await requestPermission(
     env,
     fx.ada,
@@ -1755,6 +1759,42 @@ describe("what a start rechecks, and records", () => {
     });
   });
 
+  it("pins a staged workflow to the confirmed App request when the chat has continued", async () => {
+    const fx = await fixture();
+    const { agent, stub, chat } = await chatThatRead(fx);
+    const object = chatObjectOf(stub, chat.id);
+    const input = { who: "Bob" };
+    const request = JSON.stringify(input);
+    const held = await object.holdAppCall(
+      fx.bob.userId,
+      {
+        agentId: agent.agentId,
+        appId: fx.app,
+        function: "requests.submit",
+        kind: "mutation",
+        request,
+        requestHash: await sha256Hex(request),
+      },
+      Date.now()
+    );
+    const run = await openTestRun(stub, agent.chatId, fx.bob.userId);
+    await expect(
+      object.recordRunReads(fx.bob.userId, run, [appRead("build", fx.app)])
+    ).resolves.toBe("open");
+    await object.endTurnRun(fx.bob.userId, run, "completed");
+    const staged = await call(fx, fx.bob, "requests.submit", input, {
+      agent: { ...agent, heldAppCallId: held.id },
+    });
+    expect(staged.ok).toBeTruthy();
+    await delivered(fx.store);
+    const pinned = await env.DB.prepare(
+      "SELECT source_id AS source FROM run_chat_sources WHERE chat_id = ?"
+    )
+      .bind(chat.id)
+      .all();
+    expect(pinned.results).toStrictEqual([{ source: chat.read }]);
+  });
+
   it("delivers no start an agent's call staged once its chat is deleted, as its sources went with it", async () => {
     const fx = await fixture();
     const { agent } = await agentOf(fx);
@@ -1838,9 +1878,9 @@ describe("what a start rechecks, and records", () => {
     });
     const withheld = await ranFor();
     const pinned = await env.DB.prepare(
-      "SELECT DISTINCT source_id AS source, chat_id AS chat FROM run_chat_sources WHERE agent_id = ?"
+      "SELECT DISTINCT source_id AS source, chat_id AS chat FROM run_chat_sources WHERE agent_id = ? AND chat_id = ?"
     )
-      .bind(agent.agentId)
+      .bind(agent.agentId, chat.id)
       .all<{ source: string; chat: string }>();
 
     expect({ kept, revoked, withheld, pinned: pinned.results }).toStrictEqual({

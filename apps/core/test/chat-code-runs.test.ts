@@ -377,7 +377,7 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
   );
 
   it(
-    "withdraws every App write held in the chat once a source it read is erased: emptied, audited and listed no more; holds none while its model may still have it, and holds one after",
+    "withdraws held App writes after erasure and refuses later writes even after the next model check",
     slow,
     async () => {
       const { object, marker, erase, userId, ref } = await recalled();
@@ -394,12 +394,11 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
       const unseen = await outcome(
         object.holdAppCall(userId, await heldWrite("Again"), now)
       );
-      // The next model request's check keeps the run from the model.
+      // The next model check hides the original result. Earlier replies
+      // can still contain copies, and the erased audience cannot be verified.
       await object.turnGuard(userId);
-      const after = await object.holdAppCall(
-        userId,
-        await heldWrite("Afresh"),
-        now
+      const after = await outcome(
+        object.holdAppCall(userId, await heldWrite("Afresh"), now)
       );
       const withdrawn = await vi.waitFor(
         async () => {
@@ -421,13 +420,15 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
         listed,
         stored,
         unseen,
-        after: waiting.map(({ id }) => id),
+        after,
+        waiting,
         withdrawn: withdrawn.map(({ detail }) => detail?.held),
       }).toStrictEqual({
         listed: [],
         stored: { status: "withdrawn", request: null, function: "" },
         unseen: "agent.erasure_unchecked",
-        after: [after.id],
+        after: "agent.brain_destination_denied",
+        waiting: [],
         withdrawn: [before.id],
       });
     }

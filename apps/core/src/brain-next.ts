@@ -107,7 +107,9 @@ import type {
   VersionChangeCursor,
   VersionChangePart,
 } from "@grasp-os/brain-next/contract";
+import { exactsOf, foundIn } from "@grasp-os/brain-next/exact";
 import { skillCardOf, skillNameSchema } from "@grasp-os/brain-next/skills";
+import { termsOf } from "@grasp-os/brain-next/words";
 import { shippedModel } from "@grasp-os/embed/model-files";
 import {
   brainCatalog,
@@ -1197,15 +1199,17 @@ export const sourceTextProblem = (
  * (`Reach`), and with `company`, of `teams` those they are in now.
  * Refused once they have no current membership, whatever the reach.
  */
-const readerOf = async (
-  env: ReaderEnv,
-  personId: string,
+const readerFor = (
+  {
+    person,
+    groups,
+    audiences,
+    accountGroups,
+    sourceGroups,
+  }: Awaited<ReturnType<typeof memberGroupsOf>>,
   reach: Reach,
-  teams: readonly string[] = [],
-  sources: "all" | "sdk" = "all"
-): Promise<Reader> => {
-  const { person, groups, audiences, accountGroups, sourceGroups } =
-    await memberGroupsOf(env, personId, sources === "sdk" ? "sdk" : reach);
+  teams: readonly string[] = []
+): Reader => {
   switch (reach) {
     case "person": {
       return {
@@ -1239,6 +1243,19 @@ const readerOf = async (
     }
   }
 };
+
+const readerOf = async (
+  env: ReaderEnv,
+  personId: string,
+  reach: Reach,
+  teams: readonly string[] = [],
+  sources: "all" | "sdk" = "all"
+): Promise<Reader> =>
+  readerFor(
+    await memberGroupsOf(env, personId, sources === "sdk" ? "sdk" : reach),
+    reach,
+    teams
+  );
 
 /**
  * Refuses `readers` for `source` unless both are a shared connection's or
@@ -1589,25 +1606,30 @@ const recallRequestAs = async (
   env: BrainEnv & ReaderEnv & Pick<Env, "EMBEDDER" | "MODEL_FILES">,
   personId: string,
   recall: Recall,
-  sources: "all" | "sdk"
-): Promise<RecallRequest> => {
+  sources: "search" | "automatic" | "sdk"
+): Promise<{ request: RecallRequest; company?: Reader }> => {
   const { question: asked, budget, asOf, teams } = recall;
   // Code can never ask for memories or have them affect its budget.
   const only = sources === "sdk" ? "passages" : recall.only;
   const question = checked(questionSchema, asked);
   const reach = reachOf(recall);
-  const [reader, meaning] = await Promise.all([
-    readerOf(env, personId, reach, teams, sources),
+  const [member, meaning] = await Promise.all([
+    memberGroupsOf(env, personId, sources === "sdk" ? "sdk" : reach),
     // Only current passages can be found by meaning.
     asOf === undefined && only !== "memories" ? meaningOf(env, question) : {},
   ]);
   return {
-    question,
-    reader,
-    budget,
-    ...(only === undefined ? {} : { only }),
-    ...(asOf === undefined ? {} : { asOf }),
-    ...meaning,
+    ...(sources === "automatic" && reach === "person"
+      ? { company: readerFor(member, "company") }
+      : {}),
+    request: {
+      question,
+      reader: readerFor(member, reach, teams),
+      budget,
+      ...(only === undefined ? {} : { only }),
+      ...(asOf === undefined ? {} : { asOf }),
+      ...meaning,
+    },
   };
 };
 
@@ -1786,6 +1808,159 @@ const usedOf = async (
   return { own: new Map(), shared: new Map() };
 };
 
+/** A version as a key of the Brain names it, as one string. */
+const versionKeyOf = ({
+  source,
+  version,
+}: {
+  source: string;
+  version: number;
+}): string => `${version}:${source}`;
+
+/**
+ * What `check` answers of `asked`, asked of at most `readableCheckMax`
+ * at a time (the store's bound on one check), all at once.
+ */
+const checkedInParts = async <T, R>(
+  asked: readonly T[],
+  check: (part: T[]) => Promise<R[]>
+): Promise<R[]> => {
+  const parts = Array.from(
+    { length: Math.ceil(asked.length / readableCheckMax) },
+    (_, at) => asked.slice(at * readableCheckMax, (at + 1) * readableCheckMax)
+  );
+  const answered = await Promise.all(
+    parts.map(async (part) => await check(part))
+  );
+  return answered.flat();
+};
+
+/** Of `versions` (keys), those `reader` may read in `store` now. */
+const readableIn = async (
+  store: Brain,
+  reader: Reader,
+  versions: readonly { source: string; version: number }[]
+): Promise<{ source: string; version: number }[]> =>
+  await checkedInParts(
+    versions,
+    async (part) => await store.readableVersions({ versions: part, reader })
+  );
+
+/** Of `memories` (ids), those `reader` may read in `store` now, not retired. */
+const readableMemoriesIn = async (
+  store: Brain,
+  reader: Reader,
+  memories: readonly string[]
+): Promise<string[]> =>
+  await checkedInParts(
+    memories,
+    async (part) => await store.readableMemories({ memories: part, reader })
+  );
+
+const factKeyOf = ({ about, attribute }: Pick<Memory, "about" | "attribute">) =>
+  JSON.stringify([about, attribute]);
+
+const closeByMeaning = (hit: { score: number }) => hit.score >= 0.5;
+
+/**
+ * A weak automatic match can block every later connector call. For example,
+ * "mail" alone brings a team's inbox notes into a request to check email.
+ * Keep a restricted answer when the question names an entity, has an exact
+ * match, shares two telling words (one if there is only one), or matches by
+ * meaning well above the search floor. With the shipped model the team's
+ * inbox note scored below 0.50 on unrelated mail tasks and above it on the
+ * questions about that note. Explicit searches keep the full search floor.
+ */
+const sharedForTurn = async (
+  store: Brain,
+  request: RecallRequest,
+  reader: Reader,
+  shared: Finding,
+  used: Used["shared"]
+): Promise<Finding> => {
+  const minimum = Math.min(2, termsOf(request.question).telling.length);
+  const strong = (hit: { words: number }) => hit.words >= minimum;
+  const { words, stopWords, exact, meaning, memories } = shared;
+  if (
+    stopWords.length === 0 &&
+    words.every(strong) &&
+    meaning.every(closeByMeaning) &&
+    memories.words.every(strong) &&
+    memories.entities.every((hit) => hit.step === 0)
+  ) {
+    return shared;
+  }
+  const versions = new Map(
+    [...words, ...stopWords, ...meaning, ...exact].map((hit) => [
+      versionKeyOf(hit),
+      { source: hit.source, version: hit.version },
+    ])
+  );
+  const matched = [...memories.words, ...memories.entities, ...memories.rivals];
+  const ids = new Set(matched.map(({ id }) => id));
+  const [visible, readable] = await Promise.all([
+    readableIn(store, reader, [...versions.values()]),
+    readableMemoriesIn(store, reader, [...ids]),
+  ]);
+  if (visible.length === versions.size && readable.length === ids.size) {
+    return shared;
+  }
+  const open = new Set(visible.map(versionKeyOf));
+  const restricted = (hit: { source: string; version: number }) =>
+    !open.has(versionKeyOf(hit));
+  const allowed = new Set(readable);
+  // Count every side when deciding whether a contested fact is restricted.
+  // Never show just the company side of a disagreement the person can see.
+  const contested = new Set<string>();
+  const checkSides = (hits: readonly Memory[]) => {
+    for (const hit of hits) {
+      if (hit.contested && !allowed.has(hit.id)) {
+        contested.add(factKeyOf(hit));
+      }
+    }
+  };
+  checkSides(matched);
+  const common = (hit: Memory) =>
+    allowed.has(hit.id) && !contested.has(factKeyOf(hit));
+  // The index finds candidates containing the words in any order.
+  const parts = exactsOf(request.question);
+  if (
+    exact.some(
+      (hit) => restricted(hit) && foundIn(hit.text, parts, hit.parts).length > 0
+    ) ||
+    words.some((hit) => strong(hit) && restricted(hit)) ||
+    meaning.some((hit) => closeByMeaning(hit) && restricted(hit)) ||
+    memories.entities.some((hit) => hit.step === 0 && !common(hit)) ||
+    memories.words.some((hit) => strong(hit) && !common(hit))
+  ) {
+    return shared;
+  }
+  // Rebuild terms, caps and contested groups from the company search.
+  // Reuse the already ranked public meaning hits without another vector scan.
+  const company = await store.find({
+    question: request.question,
+    budget: request.budget,
+    reader,
+    used,
+    ...(request.asOf === undefined ? {} : { asOf: request.asOf }),
+    ...(request.only === undefined ? {} : { only: request.only }),
+  });
+  // Keep only memories both readers found. The company alone may see an
+  // older fact that a team correction superseded, or a different dispute.
+  for (const list of Object.values(company.memories)) {
+    checkSides(list);
+  }
+  return {
+    ...company,
+    meaning: meaning.filter((hit) => !restricted(hit)),
+    memories: {
+      words: company.memories.words.filter(common),
+      entities: company.memories.entities.filter(common),
+      rivals: company.memories.rivals.filter(common),
+    },
+  };
+};
+
 /**
  * `recallAs`'s pack, with what it was packed from: the request, what each
  * store found and the pack as the stores' contract gives it.
@@ -1795,7 +1970,8 @@ const packedAs = async (
     ReaderEnv &
     Pick<Env, "EMBEDDER" | "MODEL_FILES" | "WORKSPACES">,
   personId: string,
-  recall: Recall
+  recall: Recall,
+  mode: "automatic" | "search" = "search"
 ): Promise<{
   pack: RecalledPack;
   request: RecallRequest;
@@ -1806,13 +1982,26 @@ const packedAs = async (
   // recall as their teams or the company (a channel, a thread, a turn
   // they didn't start, code) is ordered as for anyone, and
   // their Workspace isn't asked.
-  const [request, used] = await Promise.all([
-    recallRequestAs(env, personId, recall, "all"),
+  const [{ request, company }, used] = await Promise.all([
+    recallRequestAs(env, personId, recall, mode),
     reachOf(recall) === "person"
       ? usedOf(env, personId, recall.asOf ?? new Date())
       : undefined,
   ]);
-  const findings = await findingsOf(env, request, used);
+  const found = await findingsOf(env, request, used);
+  const findings: Findings =
+    company && used && found[1]
+      ? [
+          await sharedForTurn(
+            brain(env),
+            request,
+            company,
+            found[0],
+            used.shared
+          ),
+          found[1],
+        ]
+      : found;
   const packed = packAcross(request.question, request.budget.tokens, findings);
   const { items, memories, contested, notFound, truncated } = packed;
   const stores = storesOf(findings);
@@ -1857,12 +2046,14 @@ export const recallOwnedAs = async (
     ReaderEnv &
     Pick<Env, "EMBEDDER" | "MODEL_FILES" | "WORKSPACES">,
   personId: string,
-  recall: Recall
+  recall: Recall,
+  mode: "automatic" | "search" = "search"
 ): Promise<{ pack: RecalledPack; fromOwn: boolean }> => {
   const { pack, request, findings, packed } = await packedAs(
     env,
     personId,
-    recall
+    recall,
+    mode
   );
   return { pack, fromOwn: differsByOwn(request, findings, packed) };
 };
@@ -1912,7 +2103,7 @@ export const recallPassagesAs = async (
 ): Promise<RecalledPassages> => {
   // Code can never name a personal reader. Only sources the SDK can
   // cite may compete for a place in its pack.
-  const request = await recallRequestAs(
+  const { request } = await recallRequestAs(
     env,
     personId,
     { ...recall, personal: false },
@@ -2023,7 +2214,7 @@ export const mergeRecalled = (
     ...first.contested,
     ...second.contested,
   ]) {
-    const key = JSON.stringify([about, attribute]);
+    const key = factKeyOf({ about, attribute });
     const sides = facts.get(key)?.memories ?? [];
     facts.set(key, {
       about,
@@ -2436,44 +2627,6 @@ export const listVersionsAs = async (
     before: more && last !== undefined ? last.version : null,
   };
 };
-
-/** A version as a key of the Brain names it, as one string. */
-const versionKeyOf = ({
-  source,
-  version,
-}: {
-  source: string;
-  version: number;
-}): string => `${version}:${source}`;
-
-/**
- * What `check` answers of `asked`, asked of at most `readableCheckMax`
- * at a time (the store's bound on one check), all at once.
- */
-const checkedInParts = async <T, R>(
-  asked: readonly T[],
-  check: (part: T[]) => Promise<R[]>
-): Promise<R[]> => {
-  const parts = Array.from(
-    { length: Math.ceil(asked.length / readableCheckMax) },
-    (_, at) => asked.slice(at * readableCheckMax, (at + 1) * readableCheckMax)
-  );
-  const answered = await Promise.all(
-    parts.map(async (part) => await check(part))
-  );
-  return answered.flat();
-};
-
-/** Of `versions` (keys), those `reader` may read in `store` now. */
-const readableIn = async (
-  store: Brain,
-  reader: Reader,
-  versions: readonly { source: string; version: number }[]
-): Promise<{ source: string; version: number }[]> =>
-  await checkedInParts(
-    versions,
-    async (part) => await store.readableVersions({ versions: part, reader })
-  );
 
 // Erasure: for good, apart from ordinary removal, where a new version
 // keeps the one before as history. Each erasure is in the Brain's ledger
@@ -3344,6 +3497,14 @@ const pinnedVersionRefsSchema = z.array(pinnedVersionRefSchema);
 /** A personal skill's key names no owner. Only their store can answer it. */
 const ownSkillPrefix = `${skillsKind}:person:`;
 
+const keyOfPin = ({ source, version }: PinnedVersionRef) => ({
+  source: sourceKeyOf(source),
+  version,
+});
+
+const mayBeShared = ({ source }: { source: string }): boolean =>
+  !source.startsWith(ownSkillPrefix);
+
 const mayBeOwn = (key: string): boolean =>
   !key.startsWith(`${skillsKind}:`) || key.startsWith(ownSkillPrefix);
 
@@ -3367,12 +3528,7 @@ export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
   versions: readonly Ref[],
   { reach = "person" }: { reach?: Reach } = {}
 ): Promise<Ref[]> => {
-  const asked = checked(pinnedVersionRefsSchema, versions).map(
-    ({ source, version }) => ({
-      source: sourceKeyOf(source),
-      version,
-    })
-  );
+  const asked = checked(pinnedVersionRefsSchema, versions).map(keyOfPin);
   if (asked.length === 0) {
     return [];
   }
@@ -3383,7 +3539,7 @@ export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
   const inShared = await readableIn(
     brain(env),
     reader,
-    keys.filter(({ source }) => !source.startsWith(ownSkillPrefix))
+    keys.filter(mayBeShared)
   );
   const shared = new Set(inShared.map((key) => versionKeyOf(key)));
   const rest = keys.filter(
@@ -3412,16 +3568,55 @@ const memoryPlacesSchema = z.array(
   z.strictObject({ store: memoryStoreSchema, memory: memoryIdSchema })
 );
 
-/** Of `memories` (ids), those `reader` may read in `store` now, not retired. */
-const readableMemoriesIn = async (
-  store: Brain,
-  reader: Reader,
+/**
+ * Can a destination gated on every one of `teams` receive the shared
+ * Brain data a chat read? Use the same reader as an App's recall, so the
+ * person must still belong to the relevant teams. The chat's own-store
+ * reads have a different rule (personal confirmation). Only a personal
+ * recall can have such a version, and only the owner's store can prove it.
+ */
+export const coversBrainReads = async (
+  env: BrainEnv & ReaderEnv,
+  personId: string,
+  teams: readonly string[],
+  versions: readonly (PinnedVersionRef & { personal: boolean })[],
   memories: readonly string[]
-): Promise<string[]> =>
-  await checkedInParts(
-    memories,
-    async (part) => await store.readableMemories({ memories: part, reader })
+): Promise<boolean> => {
+  if (versions.length === 0 && memories.length === 0) {
+    return true;
+  }
+  const reader = await readerOf(env, personId, "company", teams);
+  const keys = versions.map(keyOfPin);
+  const shared = brain(env);
+  const [visible, readable] = await Promise.all([
+    readableIn(shared, reader, keys.filter(mayBeShared)),
+    readableMemoriesIn(shared, reader, memories),
+  ]);
+  const allowed = new Set(readable);
+  if (!memories.every((id) => allowed.has(id))) {
+    return false;
+  }
+  const seen = new Set(visible.map(versionKeyOf));
+  const missing = [];
+  for (const [index, key] of keys.entries()) {
+    if (!seen.has(versionKeyOf(key))) {
+      if (versions[index]?.personal !== true || !mayBeOwn(key.source)) {
+        return false;
+      }
+      missing.push(key);
+    }
+  }
+  if (missing.length === 0) {
+    return true;
+  }
+  const own = await readableIn(
+    ownBrain(env, personId),
+    { person: personId, groups: [] },
+    missing
   );
+  const privateKeys = new Set(own.map(versionKeyOf));
+  return missing.every((key) => privateKeys.has(versionKeyOf(key)));
+};
 
 /**
  * Of `memories`, those the member `personId` may read now and their

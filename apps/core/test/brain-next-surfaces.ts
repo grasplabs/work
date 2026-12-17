@@ -2948,6 +2948,57 @@ export const coreProbes = {
     );
     return asked;
   },
+  coversBrainReads: async (probing) => {
+    const { personId, hiddenVersions } = probing;
+    const fixture = await recallFixture(probing);
+    const check = async (
+      name: string,
+      versions: typeof hiddenVersions,
+      memories: string[],
+      about: "nothing" | "hidden"
+    ) =>
+      await answer(
+        name,
+        async () =>
+          await coreBrain.coversBrainReads(
+            env,
+            personId,
+            [],
+            versions.map((ref) => ({
+              ...ref,
+              personal: probing.personal && !probing.company,
+            })),
+            memories
+          ),
+        about
+      );
+    return [
+      await check(
+        "an unknown source",
+        [{ source: missingSource(), version: 1 }],
+        [],
+        "nothing"
+      ),
+      await check(
+        "another group's memory",
+        [],
+        [fixture.hiddenMemory],
+        "hidden"
+      ),
+      await check(
+        "a memory drawn from a hidden version",
+        [],
+        [fixture.drawnMemory],
+        "hidden"
+      ),
+      ...(await Promise.all(
+        hiddenVersions.map(
+          async (version, index) =>
+            await check(`hidden version ${index}`, [version], [], "hidden")
+        )
+      )),
+    ];
+  },
   readableVersionsAs: async ({ personId, hiddenVersions, markers }) => {
     const check = async (
       name: string,

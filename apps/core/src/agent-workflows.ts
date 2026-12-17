@@ -231,7 +231,7 @@ export class WorkflowsApi extends RunApi {
         if (scope.via !== undefined && scope.via !== "web") {
           throw workflowResourceErrors.create("workflow.start_offer_only");
         }
-        await admitEffect(this.env, scope);
+        await admitEffect(this.env, scope, { destination: "internal" });
         // Never held with what an erasure took, as a held App write isn't:
         // refused while the chat's model may still have it, and withdrawn
         // when an erasure was found as it was held.

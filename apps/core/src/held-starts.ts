@@ -113,8 +113,10 @@ const startKeyOf = (chatId: ChatId, key: string): string =>
 
 /** The agent of `row` acting for its person, in its chat. */
 const invokerOf = (
-  row: Pick<AgentScope, "agentId" | "personId" | "workspaceId" | "chatId">
+  row: Pick<AgentScope, "agentId" | "personId" | "workspaceId" | "chatId">,
+  evidence: { hold: string } | { release: string }
 ): StartInvoker => ({
+  evidence,
   type: "agent",
   authority: chatAuthority(row),
   context: chatContext(row),
@@ -269,7 +271,8 @@ export const holdStart = async (
   // What the person sees, as they'd see it: a workflow they have no role
   // in is one that doesn't exist.
   const workflow = await requireWorkflowRole(env, person, workflowId, "user");
-  const invoker = invokerOf(scope);
+  const id = crypto.randomUUID();
+  const invoker = invokerOf(scope, { hold: id });
   // As the start would be decided, admitting nothing: its grant, its
   // person's role, its input as the version takes it.
   const decided = await decideWorkflowStart(env, invoker, workflow.id, {
@@ -279,7 +282,6 @@ export const holdStart = async (
   const accepted =
     "authorization" in decided ? decided.authorization.input : undefined;
   const text = accepted ?? canonicalJson(z.json().parse(input));
-  const id = crypto.randomUUID();
   const entry: AuditEntry = {
     actor: delegateActorOf(chatAuthority(scope)),
     action: "workflow.start.held",
@@ -468,7 +470,7 @@ const confirmedStart = async (
     // its admission refuses it as stale, left open to confirm again.
     started = await startWorkflow(
       env,
-      invokerOf(row),
+      invokerOf(row, { release: row.id }),
       row.workflowResourceId,
       {
         args: inputOf(row),

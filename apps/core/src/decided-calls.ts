@@ -11,6 +11,7 @@ import type { CodeSubject, WorkContext } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { signedCall, signedHomeCall, signedUngrantedCall } from "./bindings.ts";
+import { conversation } from "./durable-objects.ts";
 import { requireHeldBinding } from "./resource-bindings.ts";
 
 // A person deciding a call that waits for them, from their own session:
@@ -63,6 +64,29 @@ export const reauthorizedCapability = async (
   decision: CapabilityDecision
 ): Promise<string> => {
   const { subject, binding } = call;
+  // Recording that it happened closes the call and can never send it.
+  if (
+    call.context.type === "chat" &&
+    (decision.kind === "confirm" || decision.choice === "not_happened")
+  ) {
+    // Connect keys a chat call by its chat and pending action ID. A
+    // resolution must use that same evidence after the wait is gone.
+    const prefix = `${call.context.chatId}:`;
+    const id =
+      decision.kind === "confirm"
+        ? decision.pendingActionId
+        : call.idempotencyKey.slice(prefix.length);
+    if (call.idempotencyKey !== prefix + id) {
+      throw permissionErrors.create("permission.denied", {
+        action: call.action,
+      });
+    }
+    await conversation(env, call.context).requireBrainDestination(
+      identity.userId,
+      [],
+      `connection:${id}`
+    );
+  }
   // An App's call names the version whose code made it: one naming none
   // is refused, as `authorize` would refuse it.
   if (subject.type === "app") {

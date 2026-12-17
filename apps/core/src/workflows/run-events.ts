@@ -24,7 +24,8 @@ import type { StoredEvent } from "./event-envelopes.ts";
 import { quotaLimits } from "./quotas.ts";
 import { callingRunOf, requireCallAuthority } from "./resource-authority.ts";
 import { runOf } from "./resource-runs.ts";
-import { markOutsideData } from "./run-evidence.ts";
+import { markOutsideData, stageEventPins } from "./run-evidence.ts";
+import type { EventEvidence } from "./run-evidence.ts";
 
 // Events into a run's inbox (platform specification 13.5, 10.4.6, 14.3):
 // what a JSON workflow's `listen` task takes. Every event is admitted for
@@ -268,6 +269,25 @@ const eventBindingOf = async (
   return { binding, descriptor };
 };
 
+/** Mark outside data before the inbox can wake a waiting run. */
+const markEventSource = async (
+  env: Env,
+  row: NonNullable<Awaited<ReturnType<typeof runOf>>>,
+  sentBy: AppId | undefined
+): Promise<void> => {
+  // What anyone outside sent (a reply to the run's mail, a webhook
+  // source's event), or what an App that may hold such data sent, marks
+  // the run before the engine takes it: it then hands the Brain only how
+  // it ended (run-evidence.ts). What an App holding none sent is the
+  // company's own. A run marked already needs no walk of the App.
+  if (
+    row.outsideDataAt === null &&
+    (sentBy === undefined || outsideHeld(await heldBy(env, sentBy)))
+  ) {
+    await markOutsideData(env, row.id);
+  }
+};
+
 /**
  * Admits `delivery` to its run's inbox, as the header says: its ID, and
  * whether this delivery was the first of it. Refused before anything is
@@ -287,7 +307,8 @@ export const admitRunEvent = async (
    * `ctx.sendEvent`): then only a type its binding's contract lets a page
    * send (`pinnedEventDataOf`), whatever the App's release declares.
    */
-  sentBy?: AppId
+  sentBy?: AppId,
+  evidence?: EventEvidence
 ): Promise<AdmittedEvent> => {
   const parsed = deliverySchema.safeParse(delivery);
   if (!parsed.success) {
@@ -331,18 +352,15 @@ export const admitRunEvent = async (
   if (Date.now() - row.createdAt.getTime() >= quotaLimits(env).workflowAgeMs) {
     throw workflowResourceErrors.create("workflow.event_refused");
   }
-  // What anyone outside sent (a reply to the run's mail, a webhook
-  // source's event), or what an App that may hold such data sent, marks
-  // the run before the engine takes it: it then hands the Brain only how
-  // it ended (run-evidence.ts). What an App holding none sent is the
-  // company's own. A run marked already needs no walk of the App.
-  if (
-    row.outsideDataAt === null &&
-    (sentBy === undefined || outsideHeld(await heldBy(env, sentBy)))
-  ) {
-    await markOutsideData(env, event.runId);
-  }
   const id = await eventIdOf(event);
+  if (evidence && !(await stageEventPins(env, row.id, id, evidence))) {
+    return await unlessAccepted(
+      env,
+      event,
+      workflowResourceErrors.create("workflow.event_denied")
+    );
+  }
+  await markEventSource(env, row, sentBy);
   const stored: StoredEvent = {
     id,
     source: event.source,

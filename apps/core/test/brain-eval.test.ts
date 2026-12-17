@@ -167,11 +167,16 @@ describe("the Brain evaluation", () => {
       const asker = askerOf(question);
       const chatStarted = performance.now();
       // oxlint-disable-next-line no-await-in-loop -- one recall at a time
-      const { pack } = await recallOwnedAs(env, idIn(people, asker), {
-        personal: true,
-        question: question.question,
-        budget: turnRecallBudget,
-      });
+      const { pack } = await recallOwnedAs(
+        env,
+        idIn(people, asker),
+        {
+          personal: true,
+          question: question.question,
+          budget: turnRecallBudget,
+        },
+        "automatic"
+      );
       const chatMs = performance.now() - chatStarted;
       const scoredChat = scorePack(question, pack);
       expect(scoredChat.packTokens).toBeLessThanOrEqual(

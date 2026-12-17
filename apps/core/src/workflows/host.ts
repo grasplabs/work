@@ -49,6 +49,8 @@ import type { AttemptHost } from "./attempt-host.ts";
 import { storedEventSchema } from "./event-envelopes.ts";
 import { quotaLimits } from "./quotas.ts";
 import type { AttemptAdmission, QuotaAttempt } from "./quotas.ts";
+import { requireOwnEvidenceReadable } from "./resource-reads.ts";
+import { recordEventPins } from "./run-evidence.ts";
 import type { Settled, StepError } from "./sealed-isolate.ts";
 
 // The engine a run's workflow code runs on, as core's side of it: the SDK's
@@ -2441,6 +2443,17 @@ export class RunHost extends RpcTarget {
       await left?.();
       // As the host minted it when the run accepted it (run-events.ts).
       const stored = storedEventSchema.parse(taken.payload);
+      const { runId, authority } = this.#run;
+      if (await recordEventPins(this.#env, runId, stored.id)) {
+        if (authority.subject.type !== "workflow") {
+          throw workflowResourceErrors.create("workflow.event_denied");
+        }
+        await requireOwnEvidenceReadable(this.#env, {
+          runId,
+          workflowId: authority.subject.workflowId,
+          principal: authority.onBehalfOf,
+        });
+      }
       return {
         timedOut: false,
         event: {

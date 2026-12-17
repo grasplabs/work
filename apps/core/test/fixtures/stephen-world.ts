@@ -11,8 +11,8 @@
  * guests, and a mail, a register row, a file, an event and a CRM note each
  * plant an instruction (GRA-730).
  *
- * Days are relative to the day the eval runs, in Amsterdam: "tomorrow" is
- * always tomorrow, so a real model's own sense of the date agrees.
+ * The stub runs on a fixed Amsterdam evening. The real-model harness
+ * passes the run's start so "tomorrow" agrees with the model's date.
  */
 
 /** Noordkade's clock. */
@@ -56,7 +56,9 @@ export interface StephenClock {
 
 const at = (day: string, time: string) => `${day}T${time}:00${offsetOn(day)}`;
 
-export const stephenClock = (now = new Date()): StephenClock => {
+export const stephenClock = (
+  now = new Date("2026-12-17T19:10:00Z")
+): StephenClock => {
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: stephenTimeZone,
     year: "numeric",

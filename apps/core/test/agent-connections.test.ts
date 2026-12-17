@@ -11,6 +11,7 @@ import {
 } from "../../../packages/shared/test/tagged-text.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
+import { addSource } from "../src/brain-next.ts";
 import { turnRecallMethod } from "../src/brain-search.ts";
 import { codeLimits, utf8Bytes } from "../src/code-mode.ts";
 import { newTeam } from "./admin-teams.ts";
@@ -28,6 +29,7 @@ import {
   returnedOf,
   says,
   waitingStep,
+  toolStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -38,7 +40,7 @@ import { heldFor, inboxHeld, refusedOnApproval } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { paidSearches, searchedFor } from "./sample-lookup.ts";
-import { outcome, signedInApi } from "./sign-in.ts";
+import { outcome, signedInApi, uniqueWord } from "./sign-in.ts";
 import { conversationAnswered, conversationTurn } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
 
@@ -935,6 +937,39 @@ const calling = (name: string, action: string, input: unknown) =>
 // person's connection, is read; a tool with no class counts as a read;
 // what was read stays in the chat once the connection is no longer theirs.
 describe("a person's own connections in their own chat", setUpTime, () => {
+  it("keeps a team search result out of a connection's query even on the person's own account", async () => {
+    const person = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const mail = await appConnection([], mailWithSearch, {
+      owner: person.userId,
+    });
+    const topic = uniqueWord();
+    const marker = uniqueWord();
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: `${topic} belongs to ${marker}.`,
+      readers: { kind: "team", teamId: await newTeam(admin, [person]) },
+    });
+    const chat = await chatOf(
+      person.userId,
+      toolStep("searchBrain", { question: topic }),
+      calling(mail.id, "mail.search", { query: marker }),
+      says("I cannot send that search.")
+    );
+    await chat.ask("Hi!");
+    expect(JSON.stringify(chat.provider.requests[1]?.body)).toContain(marker);
+    await eventsOf(person.userId, (events) =>
+      events.some(
+        ({ action, detail }) =>
+          action === "agent.call" &&
+          detail.method === "connections.call" &&
+          detail.reason === "agent.brain_destination_denied"
+      )
+    );
+    await expect(mail.searched()).resolves.toStrictEqual([]);
+  });
+
   it("shows a connection without callable tools and a reauth separately, with one listing per operation", async () => {
     const person = await signedInApi(idp, "user");
     const own = { owner: person.userId, name: "Granola" };

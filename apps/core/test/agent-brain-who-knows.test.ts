@@ -18,6 +18,7 @@ import {
 } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
+  chatObjectOf,
   chatOf,
   codeResults,
   codeStep,
@@ -378,7 +379,17 @@ describe("a chat's code asking who knows about a topic", setUpTime, () => {
     });
     await leftTeam(ownTeam, moved);
 
-    const answer = await askedInOwnChat(admin, asker, topic);
+    const chat = await ownChatOf(
+      admin,
+      asker,
+      askingCode(topic, defaultTokens),
+      says("Asked.")
+    );
+    await chat.ask("Hi!");
+    const [answer] = await answersIn(chat.stub, chat.chat.id);
+    await expect(
+      chatObjectOf(chat.stub, chat.chat.id).isPrivateRead()
+    ).resolves.toBeTruthy();
     const cited = of(answer, {
       mate,
       colleague,

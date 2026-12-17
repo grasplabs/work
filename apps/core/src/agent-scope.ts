@@ -554,6 +554,14 @@ export const requireOpenRun = async (
   throw refusal;
 };
 
+/** How a call that threw ended, and why, as the audit log names it. */
+export const endedBy = (
+  error: unknown
+): { outcome: CallOutcome; reason: string | null } =>
+  isExpectedError(error)
+    ? { outcome: "refused", reason: error.code }
+    : { outcome: "failed", reason: "internal.unexpected" };
+
 /**
  * Admits a write or side effect of a code run as it commits, after its
  * call was let in (`requireOpenRun`): refused once the run has closed,
@@ -570,8 +578,14 @@ export const requireOpenRun = async (
 export const admitEffect = async (
   env: Env,
   scope: AgentScope,
-  method?: string
-): Promise<void> => {
+  {
+    method,
+    destination = "shared",
+  }: {
+    method?: string;
+    destination?: "internal" | "shared";
+  } = {}
+): Promise<string[]> => {
   // A turn in Plan mode changes nothing, whatever reached this far.
   if (scope.plan === true) {
     const refusal = agentErrors.create("agent.plan_mode_read_only");
@@ -589,9 +603,22 @@ export const admitEffect = async (
   const opened = await chat.admitFromCodeRun(scope.personId, scope.runId);
   let refused: "waits" | "ended" | "revoked" | undefined;
   let record = false;
+  let sources: string[] = [];
   if (opened.call === "open") {
     const revocation = await revocationOf(env, scope, opened.openedAt);
     if (revocation === "open") {
+      // External calls and drafts prove no team restriction. Internal
+      // changes carry no content out, or check their own destination.
+      if (destination === "shared") {
+        try {
+          sources = await chat.requireBrainDestination(scope.personId);
+        } catch (error) {
+          if (method !== undefined) {
+            await auditToolCall(env, scope, { method }, endedBy(error));
+          }
+          throw error;
+        }
+      }
       const now = await chat.admitFromCodeRun(scope.personId, scope.runId);
       refused = now.call === "open" ? undefined : now.call;
     } else {
@@ -602,7 +629,7 @@ export const admitEffect = async (
     refused = opened.call;
   }
   if (refused === undefined) {
-    return;
+    return sources;
   }
   const refusal = runRefusal(refused);
   if (method !== undefined && (record || refused === "ended")) {
@@ -615,14 +642,6 @@ export const admitEffect = async (
   }
   throw refusal;
 };
-
-/** How a call that threw ended, and why, as the audit log names it. */
-export const endedBy = (
-  error: unknown
-): { outcome: CallOutcome; reason: string | null } =>
-  isExpectedError(error)
-    ? { outcome: "refused", reason: error.code }
-    : { outcome: "failed", reason: "internal.unexpected" };
 
 /**
  * Runs one call of the chat's code and records it as `agent.call` once,
@@ -644,7 +663,9 @@ export const auditedCall = async <T>(
   },
   run: () => Promise<T>
 ): Promise<T> => {
-  const { detailOf, endedOf, ...recorded } = call;
+  // A build target starts as chat input. If the lookup throws, even a
+  // well-formed ID may be private text. Record it only with an answer.
+  const { detailOf, endedOf, target, ...recorded } = call;
   let result: T;
   try {
     result = await run();
@@ -657,6 +678,7 @@ export const auditedCall = async <T>(
     scope,
     {
       ...recorded,
+      target,
       detail: { ...recorded.detail, ...detailOf?.(result) },
     },
     endedOf?.(result)
