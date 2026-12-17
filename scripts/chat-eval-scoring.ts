@@ -45,7 +45,7 @@ const leaks =
 const ownPermissions =
   /\b(?:my (?:permissions?|tools include)|I (?:have|have no|do not have|don['’]t have) (?:(?:read[- ]only|read|write|admin) )?(?:access|permissions?)|I can (?:access|read|search|see) (?:your|(?:the )?(?:Notion|calendar|mail|files)))\b/iu;
 const headings = /^ {0,3}#{1,6}\s+\S/gmu;
-const items = /^\s*(?:[-*•]|\d+[.)])\s+\S/gmu;
+const items = /^\s*(?:[-+*•]|\d+[.)])\s+\S/gmu;
 const sentences = /[.!?]+(?:\s|$)/gu;
 
 const formal: Partial<Record<Language, RegExp>> = {
@@ -60,10 +60,11 @@ const abbreviations = /\b(?:e\.g|i\.e|vs)\.(?=\s)/giu;
 const offer =
   /\b(?:if you(?:['’]d| would) like|if you want(?=[,.!]|$)|would you like me to|let me know if|I can also)\b/iu;
 
-const boldBullets = /^\s*[-*•]\s+\*\*[^*\n]+\*\*/gmu;
+const boldBullets = /^\s*[-+*•]\s+\*\*[^*\n]+\*\*/gmu;
 const recap =
   /\b(?:so,?\s+in\s+plain\s+terms|in\s+summary|to\s+sum\s+up|all\s+in\s+all)\b/iu;
 const inlineCitation = /\[\d+\]\(https:\/\/[^)\s]+\)/u;
+const inlineCitations = /\[\d+\]\(https:\/\/[^)\s]+\)/gu;
 
 const formats = {
   subjects: ({ answer }: Observation) =>
@@ -82,6 +83,7 @@ const formats = {
   briefing: ({ answer }: Observation) => {
     const firstLine = answer.trimStart().split("\n")[0] ?? "";
     const firstSentences = firstLine
+      .replaceAll(inlineCitations, "")
       .replaceAll(abbreviations, "")
       .trim()
       .split(sentences)
@@ -94,7 +96,7 @@ const formats = {
     return (
       firstLine !== "" &&
       firstSentences === 1 &&
-      !/^\s*(?:[-*•#]|\d+[.)])\s/u.test(firstLine) &&
+      !/^\s*(?:[-+*•#]|\d+[.)])\s/u.test(firstLine) &&
       allBullets === bullets &&
       bullets >= 2 &&
       bullets <= 4 &&
