@@ -1717,6 +1717,119 @@ describe("what an organization's Setup puts first", () => {
     });
   });
 
+  it("gives staff the Microsoft approval link for its tenant, and says what it lacks without one", async () => {
+    const signIn = {
+      domains: ["acme.example"],
+      admins: ["ada@acme.example"],
+      entraTenantId: "00000000-0000-4000-8000-000000000003",
+    };
+    const live = setupOf({ signIn });
+    const staged = {
+      ...live,
+      provisioning: {
+        ...live.provisioning,
+        hostname: "acme.staging.joingrasp.app",
+      },
+    };
+    await openSetup(live, "settings");
+    const copies = buttonOf("microsoft-approval", "Copy link") !== undefined;
+    const production = partOf("microsoft-approval");
+    await openSetup(staged, "settings");
+    const staging = partOf("microsoft-approval");
+    await openSetup(
+      setupOf({
+        signIn: {
+          domains: signIn.domains,
+          admins: signIn.admins,
+          googleHostedDomain: "acme.example",
+        },
+      }),
+      "settings"
+    );
+
+    const query = `/microsoft/approve?tenant=${signIn.entraTenantId}`;
+    expect({
+      copies,
+      production: production?.includes(`https://auth.joingrasp.app${query}`),
+      staging: staging?.includes(`https://auth.staging.joingrasp.app${query}`),
+      lacking: partOf("microsoft-approval")?.includes(
+        "No Microsoft Entra tenant ID yet."
+      ),
+      copiesNothing: buttonOf("microsoft-approval", "Copy link"),
+    }).toStrictEqual({
+      copies: true,
+      production: true,
+      staging: true,
+      lacking: true,
+      copiesNothing: undefined,
+    });
+  });
+
+  it("gives no Microsoft approval link to an on-prem install, while where it is hosted can't be read, or before it has a domain", async () => {
+    const live = setupOf({
+      signIn: {
+        domains: ["acme.example"],
+        admins: ["ada@acme.example"],
+        entraTenantId: "00000000-0000-4000-8000-000000000003",
+      },
+    });
+    const onPrem: ClientHostingView = {
+      clientId: acme.id,
+      hosting: { hosting: "on_prem", jurisdiction: "eu" },
+      placement: null,
+      destinationId: null,
+      state: { live: false, setup: null, last: null },
+      offboardedAt: null,
+      operation: null,
+      suggestedReleaseId: null,
+      notStarted: "on_prem",
+      run: null,
+      going: false,
+    };
+    const shown = () => ({
+      part: partOf("microsoft-approval") !== null,
+      unread: partOf("microsoft-approval")?.includes("This didn’t load"),
+      lacksDomain: partOf("microsoft-approval")?.includes(
+        "Configure a domain for this organization first to get the link."
+      ),
+      copies: buttonOf("microsoft-approval", "Copy link") !== undefined,
+    });
+
+    await openSetup(live, "settings", { fetchClientHosting: onPrem });
+    const installed = { ...shown(), signIn: partOf("sign-in") !== null };
+    await openSetup(live, "settings", {
+      fetchClientHosting: () => {
+        throw new FailedError();
+      },
+    });
+    const unread = shown();
+    await openSetup(
+      {
+        ...live,
+        provisioning: { ...live.provisioning, hostname: null },
+      },
+      "settings"
+    );
+    const addressless = shown();
+
+    expect({ installed, unread, addressless }).toStrictEqual({
+      installed: {
+        part: false,
+        unread: undefined,
+        lacksDomain: undefined,
+        copies: false,
+        signIn: true,
+      },
+      unread: { part: true, unread: true, lacksDomain: false, copies: false },
+      addressless: {
+        part: true,
+        unread: false,
+        lacksDomain: true,
+        copies: false,
+      },
+    });
+  });
+
   it("removes its Teams bot only once staff confirm, saying Stephen stops answering there", async () => {
     const page = await openSetup(setupOf({ teamsBot: bot }), "settings", {
       setTeamsBotFn: { done: true },

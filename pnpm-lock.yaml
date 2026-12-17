@@ -1123,6 +1123,9 @@ importers:
       '@grasp-os/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@grasp-os/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       jose:
         specifier: 'catalog:'
         version: 6.2.12
