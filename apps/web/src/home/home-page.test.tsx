@@ -505,7 +505,7 @@ describe("Home", () => {
     await press(buttonIn(document, "Connect Click Up"));
     await press(buttonIn(document, "Sign in to Click Up"));
     expect({ offered, starts: asked.starts }).toStrictEqual({
-      offered: ["Basecamp", "Click Up", "Asana", "Dropbox"],
+      offered: ["Basecamp", "Asana", "Click Up", "Dropbox"],
       starts: [
         {
           provider,

@@ -244,7 +244,7 @@ const styles = stylex.create({
     alignItems: "center",
     columnGap: space["3"],
     paddingBlock: space["3"],
-    borderBlockEndWidth: sizes.hairline,
+    borderBlockEndWidth: { default: sizes.hairline, ":last-child": 0 },
     borderBlockEndStyle: "solid",
     borderBlockEndColor: colors.border,
   },

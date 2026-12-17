@@ -308,6 +308,9 @@ const stepOf = (
   return hasMatches && !none ? "matches" : "details";
 };
 
+/** The longest name a request takes, as core does. */
+const longestName = 128;
+
 const RequestFlow = ({
   integrations,
   named,
@@ -320,7 +323,7 @@ const RequestFlow = ({
   const core = useCore();
   const { busy, failure, run } = useCoreAction();
   const router = useRouter();
-  const [name, setName] = useState(named);
+  const [name, setName] = useState(named.trim().slice(0, longestName));
   const [url, setUrl] = useState("");
   const [why, setWhy] = useState("");
   // Pressed once the apps shown are none of what is meant.
@@ -409,7 +412,7 @@ const RequestFlow = ({
               <FieldLabel>{t`App`}</FieldLabel>
               <Input
                 id="request-name"
-                maxLength={128}
+                maxLength={longestName}
                 onValueChange={(typed) => {
                   setName(typed);
                   if (asName(typed) !== asName(name)) {

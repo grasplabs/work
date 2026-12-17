@@ -374,7 +374,8 @@ export const find = (
   if (needle === "") {
     return integrations.toSorted(
       (one, other) =>
-        rankOf(one) - rankOf(other) || one.name.localeCompare(other.name)
+        rankOf(one) - rankOf(other) ||
+        one.name.localeCompare(other.name, undefined, { numeric: true })
     );
   }
   // A product a suite reaches counts as its name: "Outlook" finds Microsoft 365.

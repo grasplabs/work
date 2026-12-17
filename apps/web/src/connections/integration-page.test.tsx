@@ -1449,13 +1449,18 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
-  it("starts the request from what the search that found nothing looked for, and from nothing in the page's head", async () => {
-    await shown("/connectors?q=nowhere", [], person(), kindsCatalog);
+  it("starts the request from what the search that found nothing looked for, trimmed and as long as a name may be, and from nothing in the page's head", async () => {
+    await shown(
+      "/connectors?q=%20%20nowhere%20%20",
+      [],
+      person(),
+      kindsCatalog
+    );
     await press(button("Request app"));
     const admin = requestName();
     unmounted();
     await shown(
-      "/connectors?q=nowhere",
+      `/connectors?q=%20${"n".repeat(130)}`,
       [],
       person({ role: "user" }),
       kindsCatalog
@@ -1467,7 +1472,7 @@ describe("the Connectors pages, back from a sign-in", () => {
 
     expect({ admin, member, fromHead: requestName() }).toStrictEqual({
       admin: "nowhere",
-      member: "nowhere",
+      member: "n".repeat(128),
       fromHead: "",
     });
   });

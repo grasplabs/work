@@ -79,8 +79,9 @@ const card = keptWord("grasp.home.connect-more", "shown");
 /**
  * The apps to offer: those this person can connect and the company hasn't,
  * first any unconnected work suite when the person has none yet, then the
- * ones recommended to them, then the best known. Never an app an active
- * suite already covers, and each app once by its name in catalog order.
+ * ones recommended to them, then the rest in `find`'s order, the best known
+ * first. Never an app an active suite already covers, and each app once by
+ * its name, as the first the catalog lists.
  */
 const moreOf = (
   entries: OfferedCatalog["entries"],
