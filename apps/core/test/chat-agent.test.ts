@@ -649,6 +649,43 @@ describe("the chat agent's prompt", () => {
     }).toStrictEqual({ oneLine: true, broken: false });
   });
 
+  it("lists the person's own skills first, then their team's and the company's, and leaves out those Grasp ships when not all fit", async () => {
+    const shipped = Array.from({ length: 50 }, (_, index) => ({
+      ...skill(`a-shipped-${String(index + 1).padStart(2, "0")}`),
+      scope: "grasp" as const,
+    }));
+    const chat = await openChat({
+      context: {
+        // By name, as a turn is given them.
+        skills: [
+          ...shipped,
+          skill("x-company"),
+          {
+            ...skill("y-team"),
+            scope: "team",
+            team: "team-1",
+            teamName: "Finance",
+          },
+          { ...skill("z-own-a"), scope: "person" },
+          { ...skill("z-own-b"), scope: "person" },
+        ],
+      },
+    });
+    await chat.ask("Hi", [chat.reply(says("Hello"))]);
+    const { skills } = sectionsIn(chat.requests[0] ?? []);
+    const listed = [...(skills ?? "").matchAll(/^- (?<name>\S+) \(/gmu)].map(
+      (line) => line.groups?.name
+    );
+    expect(listed).toStrictEqual([
+      "z-own-a",
+      "z-own-b",
+      "y-team",
+      "x-company",
+      ...shipped.slice(0, 46).map(({ name }) => name),
+    ]);
+    expect(skills).toContain("More skills than these");
+  });
+
   it("sends the same prefix on the next turn while nothing changed", async () => {
     const chat = await openChat();
     await chat.ask("Hi", [chat.reply(says("Hello"))]);

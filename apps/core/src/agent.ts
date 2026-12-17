@@ -406,18 +406,36 @@ const scopeOf = (skill: TurnSkill): string =>
     ? `team, of ${JSON.stringify(oneLine(skill.teamName).slice(0, turnSkillDescriptionMax))}, team ${skill.team}`
     : skill.scope;
 
-/** The skills this chat may use, as the model reads them; `null` without any. */
+/**
+ * Whose skills a turn lists first, so what doesn't fit `turnSkillsMax` is
+ * what Grasp ships before anything the person or their company wrote.
+ */
+const turnSkillOrder: Record<TurnSkill["scope"], number> = {
+  person: 0,
+  team: 1,
+  company: 2,
+  grasp: 3,
+};
+
+/**
+ * The skills this chat may use, as the model reads them, by whose they are
+ * (`turnSkillOrder`) and then in the order given, by name (brain-skills.ts
+ * `skillsFor`); `null` without any.
+ */
 const skillsSection = (skills: readonly TurnSkill[]): string | null =>
   skills.length === 0
     ? null
     : [
         "<skills>",
         "How things are done here. When one fits the task, read it with `skillsRead({ skill: { scope, name, version } })` (and `team`, its team's ID, for a team's) before you start, and follow it.",
-        ...skills.slice(0, turnSkillsMax).map(
-          (skill) =>
-            // One line each, whatever the description or a team's name holds.
-            `- ${skill.name} (${scopeOf(skill)}, version ${skill.version}): ${oneLine(skill.description).slice(0, turnSkillDescriptionMax)}`
-        ),
+        ...skills
+          .toSorted((a, b) => turnSkillOrder[a.scope] - turnSkillOrder[b.scope])
+          .slice(0, turnSkillsMax)
+          .map(
+            (skill) =>
+              // One line each, whatever the description or a team's name holds.
+              `- ${skill.name} (${scopeOf(skill)}, version ${skill.version}): ${oneLine(skill.description).slice(0, turnSkillDescriptionMax)}`
+          ),
         ...(skills.length > turnSkillsMax
           ? [
               "More skills than these: find the ones for a task with `tools.skillsSelect({ task })`.",
