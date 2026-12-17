@@ -28719,6 +28719,10 @@ msgid "Work through customer support threads"
 msgstr "Atiende hilos de soporte de clientes"
 
 #: src/connections/descriptions.ts
+msgid "Work with code, issues, and pull requests"
+msgstr "Trabaja con código, incidencias y pull requests"
+
+#: src/connections/descriptions.ts
 msgid "Work with issues, merge requests, and pipelines"
 msgstr "Trabaja con incidencias, merge requests y pipelines"
 

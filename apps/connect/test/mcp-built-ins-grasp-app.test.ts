@@ -701,6 +701,32 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
     });
   });
 
+  it("connects and renews where the vendor's answers say the token has no scopes, as for an app whose permissions are set at the vendor", async () => {
+    const server = notesServer();
+    const anna = someone();
+    servers.set(server.origin, async (request) => {
+      const answer = await server.handle(request);
+      if (new URL(request.url).pathname !== "/token") {
+        return answer;
+      }
+      const tokens: Record<string, unknown> = await answer.json();
+      return Response.json({ ...tokens, scope: "" }, answer);
+    });
+    const annas = await connect(server, anna);
+    const first = await accessTokenFor(env, annas);
+    await stale(annas);
+    const renewed = await accessTokenFor(env, annas);
+    expect({
+      issued: [first, renewed].map((token) => server.tokens.has(token)),
+      another: renewed !== first,
+      annas: await stateOf(annas),
+    }).toStrictEqual({
+      issued: [true, true],
+      another: true,
+      annas: { status: "active", tokens: 1 },
+    });
+  });
+
   it("GA4: sends no token of Grasp's old app with its new one, and moves everyone to the new app as they sign in again", async () => {
     const server = notesServer();
     const anna = someone();
