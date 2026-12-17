@@ -1864,7 +1864,7 @@ describe(
           },
         ],
       });
-      const mail = await appConnection();
+      const mail = await appConnection([], undefined, { audience: "everyone" });
       const permissionId = await granted(ada, admin, {
         subject: { type: "workflow", workflowId: workflow.id },
         object: { type: "connection", connectionId: mail.id },

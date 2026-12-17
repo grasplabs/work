@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { approveBinding } from "../src/binding-approvals.ts";
+import { admitCall } from "../src/call-admission.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { repairResourceTerminations } from "../src/workflows/resource-runs.ts";
@@ -126,13 +127,21 @@ describe(
         },
       });
 
+      // Even queries admitted before a new private source must withhold
+      // the result. A fresh request cannot enter the App at all.
+      const admitted = await admitCall(env, builder.acting, app);
       await addPrivateSource(fixture.workflow);
       const runs = queryCall(reference, "runs", { pagination: {} });
-      await expect(callOn(env, builder, app, runs)).resolves.toMatchObject({
-        items: [{ status: "completed", canWatch: false }],
-      });
+      await expect(callOn(env, builder, admitted, runs)).resolves.toMatchObject(
+        {
+          items: [{ status: "completed", canWatch: false }],
+        }
+      );
       const run = queryCall(reference, "run", { runId: handle.runId });
-      await expect(callOn(env, builder, app, run)).resolves.toBeNull();
+      await expect(callOn(env, builder, admitted, run)).resolves.toBeNull();
+      await expect(refusalOf(callOn(env, builder, app, run))).resolves.toBe(
+        "app.unreadable"
+      );
     });
 
     it("publishes what a run waits on with its status: its task's sleep while it runs, nothing once it has ended", async () => {
@@ -351,21 +360,26 @@ describe(
       await expect(callOn(env, admin, app, inbox)).resolves.toMatchObject({
         items: [{ wait: { key: "approval", taskId: "ask" } }],
       });
-      // The workflow can now hold data from a mailbox neither viewer reads.
-      // Both still see the running status, but even a wait can name the
-      // branch the workflow took.
+      // A new private source closes the live page. Queries admitted
+      // before the change must show neither the wait nor its prompt.
+      const starter = await admitCall(env, builder.acting, app);
+      const reviewer = await admitCall(env, admin.acting, app);
       await addPrivateSource(workflow.id);
       await tellQueryFollowers(env, handle.runId);
-      const restricted = { status: "running", waits: [] };
       await vi.waitFor(() => {
-        expect(channel.peekRun(handle.runId).value).toMatchObject(restricted);
+        expect(channel.peekRun(handle.runId)).toMatchObject({
+          value: undefined,
+          error: { code: "app.not_found" },
+        });
       }, settles);
       stopRun();
       const run = queryCall(reference, "run", { runId: handle.runId });
-      await expect(callOn(env, admin, app, run)).resolves.toMatchObject(
-        restricted
-      );
-      await expect(callOn(env, admin, app, inbox)).resolves.toStrictEqual({
+      const restricted = { status: "running", waits: [] };
+      expect({
+        starter: await callOn(env, builder, starter, run),
+        reviewer: await callOn(env, admin, reviewer, run),
+      }).toMatchObject({ starter: restricted, reviewer: restricted });
+      await expect(callOn(env, admin, reviewer, inbox)).resolves.toStrictEqual({
         items: [],
         hasMore: false,
         nextCursor: null,
