@@ -17,6 +17,7 @@ import {
   PlatformBoundError,
   platformWallMs,
   runPlatformCode,
+  warmThenFresh,
 } from "../platform-sandbox.ts";
 import {
   functionCapability,
@@ -35,11 +36,11 @@ import type { ExtractorWorker } from "./extractor/worker.ts";
 // deployment: nothing is sent out.
 
 // Parser code runs outside core with no bindings, network or subrequests.
-// Only Cloudflare syncs reuse HTML and document code. Both parsers run
-// synchronously with file-local state, so two parses cannot interleave in
-// one isolate. PDF.js has asynchronous work and caches. Give each PDF,
-// and every user upload, its own isolate. Never keep file data in core's
-// module cache or in a parser global.
+// A compromised parser could carry text into the next answer despite
+// having no network. Reuse only within one private store and connection.
+// Shared files (whose readers can change), uploads and asynchronous PDF.js
+// each get a fresh isolate. Reused readers are synchronous, so their parses
+// cannot interleave. All file state belongs to the individual call.
 //
 // Cloudflare lets one request have at most four distinct Dynamic Workers
 // with calls in flight (a Durable Object ten, across its requests), and
@@ -132,8 +133,7 @@ export class ExtractorUnavailableError extends Error {
 /**
  * How the extractor's isolate runs: no bindings, no importable env, no
  * network (`globalOutbound: null` and no subrequests), and at most 20 s of
- * CPU, many times what a large document takes. `nodejs_compat` is for
- * pdf.js, which reaches for Node's built-ins.
+ * CPU. Only the fresh PDF worker adds Node compatibility for PDF.js.
  */
 const isolateSettings = {
   ...isolateBase,
@@ -261,10 +261,19 @@ const extractionTurn = async (): Promise<Slot> => {
   }
 };
 
+/** Only Core's confirmed private destination may scope a reusable sync parser. */
+interface PrivateSync {
+  personId: string;
+  connectionId: string;
+  beforeRetry: () => void;
+}
+
+type Origin = "upload" | "sync" | PrivateSync;
+
 /** What the extractor answers in a Dynamic Worker of core's own, in its turn. */
 const extractedInCore = async (
   env: LocalExtractorEnv,
-  origin: "sync" | "upload",
+  origin: Origin,
   kind: ExtractorKind,
   bundle: ExtractorModule,
   { mediaType, bytes }: Pick<ExtractInput, "mediaType" | "bytes">
@@ -273,36 +282,59 @@ const extractedInCore = async (
   try {
     const loader = quietLoader(env.LOADER, {
       tracing,
-      purpose: origin === "sync" ? "extractSync" : "extract",
+      purpose: origin === "upload" ? "extract" : "extractSync",
     });
     const code = {
       mainModule: "extractor.js",
       modules: { "extractor.js": bundle.source },
     };
-    const reuse =
-      origin === "sync" &&
-      env.RUNTIME_PROFILE === "cloudflare" &&
-      kind !== "pdf";
-    const worker = reuse
-      ? loader.kept(
-          `extractor:${kind}`,
-          (bundle.hash ??= await sha256Hex(bundle.source)),
-          isolateSettings,
-          async () => await Promise.resolve(code)
-        )
-      : loader.load({
+    const run = async (worker: ReturnType<WorkerLoader["load"]>) =>
+      await boundedInCore(
+        async () =>
+          await worker
+            .getEntrypoint<ExtractorWorker>()
+            .extract({ mediaType, bytes })
+      );
+    const fresh = async () =>
+      await run(
+        loader.load({
           ...isolateSettings,
           compatibilityFlags:
             kind === "pdf"
               ? withNode(isolateBase.compatibilityFlags)
               : isolateBase.compatibilityFlags,
           ...code,
-        });
-    return await boundedInCore(
+        })
+      );
+    if (
+      typeof origin === "string" ||
+      env.RUNTIME_PROFILE !== "cloudflare" ||
+      kind === "pdf"
+    ) {
+      return await fresh();
+    }
+    const scope = await sha256Hex(
+      JSON.stringify([origin.personId, origin.connectionId])
+    );
+    bundle.hash ??= await sha256Hex(bundle.source);
+    const { hash } = bundle;
+    // Memory pressure can come from an earlier file. Confirm it once in
+    // isolation before rejecting this file. CPU time is already per call.
+    return await warmThenFresh(
       async () =>
-        await worker
-          .getEntrypoint<ExtractorWorker>()
-          .extract({ mediaType, bytes })
+        await run(
+          loader.kept(
+            `extractor:${kind}:${scope}`,
+            hash,
+            isolateSettings,
+            async () => await Promise.resolve(code)
+          )
+        ),
+      async () => {
+        origin.beforeRetry();
+        return await fresh();
+      },
+      true
     );
   } catch (error) {
     if (error instanceof PlatformBoundError) {
@@ -383,7 +415,7 @@ export type LocalExtractorEnv = Pick<
  * need a parser always go through the sandbox.
  */
 export const localExtractor =
-  (env: LocalExtractorEnv, origin: "upload" | "sync" = "upload"): Extractor =>
+  (env: LocalExtractorEnv, origin: Origin = "upload"): Extractor =>
   async ({ mediaType, bytes }) => {
     let host: Fetcher | undefined;
     try {
@@ -394,7 +426,7 @@ export const localExtractor =
       throw new ExtractorUnavailableError({ cause: error });
     }
     if (
-      origin === "sync" &&
+      origin !== "upload" &&
       host === undefined &&
       env.RUNTIME_PROFILE === "cloudflare" &&
       (mediaType === uploadTypes.txt || mediaType === uploadTypes.md) &&

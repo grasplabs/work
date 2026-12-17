@@ -388,7 +388,7 @@ const warmPrograms: Record<
  * CPU time is thrown as it is: the runtime and the supervisor count each
  * call's CPU on its own, so that stop is the call's wherever it ran.
  */
-const warmThenFresh = async (
+export const warmThenFresh = async (
   warm: () => Promise<unknown>,
   fresh: () => Promise<unknown>,
   once: boolean

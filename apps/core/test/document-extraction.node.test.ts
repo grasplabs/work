@@ -62,4 +62,51 @@ describe("document extraction", () => {
     const bytes = workbook(sheet, "é".repeat(4096));
     expect(() => xlsx(bytes)).toThrow(TooLargeError);
   });
+
+  it("renders a repeated worksheet in workbook order under each of its names", () => {
+    const bytes = zipSync({
+      "xl/workbook.xml": strToU8(
+        '<workbook><sheets><sheet name="A" r:id="1"/><sheet name="B" r:id="2"/></sheets></workbook>'
+      ),
+      "xl/_rels/workbook.xml.rels": strToU8(
+        '<Relationships><Relationship Id="1" Target="sheet.xml"/><Relationship Id="2" Target="./sheet.xml"/></Relationships>'
+      ),
+      "xl/sheet.xml": strToU8(
+        "<worksheet><row><c><v>42</v></c></row></worksheet>"
+      ),
+    });
+    expect(xlsx(bytes)).toBe(
+      "## A\n\n| 42 |\n| --- |\n\n## B\n\n| 42 |\n| --- |"
+    );
+  });
+
+  it("counts even unused parts against the archive limit", () => {
+    const bytes = zipSync({
+      "xl/workbook.xml": strToU8("<workbook/>"),
+      "xl/media/image.png": new Uint8Array(16 * 1024 * 1024),
+    });
+    expect(() => xlsx(bytes)).toThrow(TooLargeError);
+  });
+
+  it("counts paragraph breaks and slide headings against the output limit", () => {
+    const paragraph = "é".repeat(markdownMaxBytes / 4);
+    const word = zipSync({
+      "word/document.xml": strToU8(
+        `<w:p><w:r><w:t>${paragraph}</w:t></w:r></w:p>`.repeat(2)
+      ),
+    });
+    const deck = zipSync({
+      "ppt/presentation.xml": strToU8(
+        '<p:presentation><p:sldId r:id="first"/></p:presentation>'
+      ),
+      "ppt/_rels/presentation.xml.rels": strToU8(
+        '<Relationships><Relationship Id="first" Target="slides/1.xml"/></Relationships>'
+      ),
+      "ppt/slides/1.xml": strToU8(
+        `<a:p><a:t>${paragraph.repeat(2)}</a:t></a:p>`
+      ),
+    });
+    expect(() => formats[uploadTypes.docx](word)).toThrow(TooLargeError);
+    expect(() => formats[uploadTypes.pptx](deck)).toThrow(TooLargeError);
+  });
 });

@@ -59,10 +59,12 @@ describe("personal OneDrive through Microsoft Graph", () => {
   beforeEach(ownSourcesOnly);
 
   it(
-    "indexes plain text and Markdown directly while isolating the HTML parser on Cloudflare",
+    "indexes plain text directly and keeps shared HTML separate from a private parser",
     setUpTime,
     async () => {
       const owner = await signedInApi(idp, "user");
+      const colleague = await signedInApi(idp, "user");
+      await connectMicrosoft(colleague);
       const { connectionId, subject } = await connectMicrosoft(
         owner,
         "Files.Read.All"
@@ -71,13 +73,24 @@ describe("personal OneDrive through Microsoft Graph", () => {
       const memo = markerOf();
       const plan = markerOf();
       const page = markerOf();
-      const contents = { memo, plan: `# ${plan}`, page: `<b>${page}</b>` };
+      const shared = markerOf();
+      const contents = {
+        memo,
+        plan: `# ${plan}`,
+        page: `<b>${page}</b>`,
+        shared: `<b>${shared}</b>`,
+      };
       const files = [
         fileIn(driveId, "memo", memo),
         {
           ...fileIn(driveId, "plan", contents.plan),
           name: "plan.md",
           file: { mimeType: "text/markdown" },
+        },
+        {
+          ...fileIn(driveId, "shared", contents.shared),
+          name: "shared.html",
+          file: { mimeType: "text/html" },
         },
         {
           ...fileIn(driveId, "page", contents.page),
@@ -87,7 +100,10 @@ describe("personal OneDrive through Microsoft Graph", () => {
       ];
       await sharePointHolds(subject, {
         ...worldOf({ [driveId]: files }, contents),
-        personal: { driveId, readers: {} },
+        personal: {
+          driveId,
+          readers: { shared: [String(colleague.person.oid)] },
+        },
       });
       const loading = vi.spyOn(env.LOADER, "load");
       const getting = vi.spyOn(env.LOADER, "get");
@@ -97,7 +113,7 @@ describe("personal OneDrive through Microsoft Graph", () => {
           loading.mock.calls.filter(([code]) =>
             Object.hasOwn(code.modules, "extractor.js")
           )
-        ).toHaveLength(0);
+        ).toHaveLength(1);
         expect(
           getting.mock.calls.filter(
             ([key]) => key?.startsWith("extractor:html") === true
@@ -114,6 +130,8 @@ describe("personal OneDrive through Microsoft Graph", () => {
           )
         )
       ).resolves.toStrictEqual([true, true, true]);
+      await expect(finds(colleague.userId, shared)).resolves.toBeTruthy();
+      await expect(finds(colleague.userId, page)).resolves.toBeFalsy();
     }
   );
 

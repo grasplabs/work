@@ -30,8 +30,9 @@ const unzipParts = (
   let total = 0;
   // Lists the parts without unzipping any.
   unzipSync(bytes, {
-    filter: ({ originalSize }) => {
-      total += originalSize;
+    filter: ({ originalSize, compression, size }) => {
+      // Stored entries are copied at their stored size without inflation.
+      total += compression === 0 ? Math.max(size, originalSize) : originalSize;
       return false;
     },
   });
@@ -377,24 +378,8 @@ const partPath = (target: string, folder: string): string => {
   return segments.join("/");
 };
 
-const workbookParts = new Set([
-  "xl/workbook.xml",
-  "xl/_rels/workbook.xml.rels",
-  "xl/sharedStrings.xml",
-]);
-
-/**
- * An Excel workbook, a section per sheet. Only inflate each sheet when
- * we reach it in workbook order, after the whole archive's size check.
- */
-const xlsxMarkdown = (bytes: Uint8Array): string => {
-  const parts = unzipParts(bytes, (name) => workbookParts.has(name));
-  const workbook = parts.get("xl/workbook.xml");
-  if (workbook === undefined) {
-    throw new Error("The file has no workbook in it");
-  }
-  const relationships = parts.get("xl/_rels/workbook.xml.rels") ?? "";
-  const targets = new Map(
+const relationshipTargets = (relationships: string): Map<string, string> =>
+  new Map(
     tags(
       relationships,
       `${prefixOf(relationships, "Relationships")}Relationship`
@@ -403,6 +388,25 @@ const xlsxMarkdown = (bytes: Uint8Array): string => {
       attribute(tag, "Target") ?? "",
     ])
   );
+
+const workbookParts = new Set([
+  "xl/workbook.xml",
+  "xl/_rels/workbook.xml.rels",
+  "xl/sharedStrings.xml",
+]);
+
+/**
+ * Read the selected worksheet bytes in one pass over the ZIP directory.
+ * Decode and format one sheet at a time, in workbook order.
+ */
+const xlsxMarkdown = (bytes: Uint8Array): string => {
+  const parts = unzipParts(bytes, (name) => workbookParts.has(name));
+  const workbook = parts.get("xl/workbook.xml");
+  if (workbook === undefined) {
+    throw new Error("The file has no workbook in it");
+  }
+  const relationships = parts.get("xl/_rels/workbook.xml.rels") ?? "";
+  const targets = relationshipTargets(relationships);
   const strings = parts.get("xl/sharedStrings.xml") ?? "";
   const stringsPrefix = prefixOf(strings, "sst");
   const stringsPatterns = patternsFor(stringsPrefix);
@@ -410,65 +414,83 @@ const xlsxMarkdown = (bytes: Uint8Array): string => {
     elements(strings, `<${stringsPrefix}si`, `</${stringsPrefix}si>`),
     (item) => texts(item, stringsPatterns)
   );
-  const markdown = new Markdown();
-  const decoder = new TextDecoder();
-  for (const tag of tags(workbook, `${prefixOf(workbook, "workbook")}sheet`)) {
+  const sheets = tags(
+    workbook,
+    `${prefixOf(workbook, "workbook")}sheet`
+  ).flatMap((tag) => {
     const name = attribute(tag, "name");
     const target = targets.get(attribute(tag, "r:id") ?? "");
-    if (name === undefined || target === undefined) {
-      continue;
-    }
+    return name === undefined || target === undefined
+      ? []
+      : [{ name, path: partPath(target, "xl") }];
+  });
+  const paths = new Set(sheets.map(({ path }) => path));
+  const worksheets = unzipSync(bytes, {
+    filter: ({ name }) =>
+      paths.has(name) && (name.endsWith(".xml") || name.endsWith(".rels")),
+  });
+  const markdown = new Markdown();
+  const decoder = new TextDecoder();
+  const tables = new Map<string, string>();
+  for (const { name, path } of sheets) {
     if (markdown.toString() !== "") {
       markdown.append("\n\n");
     }
     markdown.append(`## ${name}\n\n`);
-    const path = partPath(target, "xl");
-    const sheet =
-      path.endsWith(".xml") || path.endsWith(".rels")
-        ? unzipSync(bytes, { filter: (entry) => entry.name === path })[path]
+    // Multiple relationships can point at the same part. Decode it once.
+    let table = tables.get(path);
+    if (table === undefined) {
+      const sheet = Object.hasOwn(worksheets, path)
+        ? worksheets[path]
         : undefined;
-    markdown.append(sheetTable(decoder.decode(sheet), shared));
+      table = sheetTable(decoder.decode(sheet), shared);
+      tables.set(path, table);
+    }
+    markdown.append(table);
   }
   return markdown.toString();
 };
 
-/**
- * A CSV or tab-separated file as one table, its first row as the header,
- * read as RFC 4180 has it (csv-parse), rows of any length. One that isn't
- * such a file after all is kept as the text it is.
- */
-const tableMarkdown =
+/** Returning null from on_record keeps csv-parse from collecting the rows. */
+const csvRows =
+  (text: string, delimiter: string): ReadRows =>
+  (append) => {
+    let overflow: TooLargeError | undefined;
+    parseCsv(text, {
+      bom: true,
+      delimiter,
+      relax_column_count: true,
+      skip_empty_lines: true,
+      on_record: (row: string[]) => {
+        if (overflow !== undefined) {
+          return null;
+        }
+        try {
+          append(row);
+        } catch (error) {
+          // Finish validating only if malformed input might fit as fenced text.
+          if (
+            !(error instanceof TooLargeError) ||
+            text.trim().length > markdownMaxBytes
+          ) {
+            throw error;
+          }
+          overflow = error;
+        }
+        return null;
+      },
+    });
+    if (overflow !== undefined) {
+      throw overflow;
+    }
+  };
+
+/** A CSV or tab-separated file as one table, or as text if malformed. */
+const delimitedMarkdown =
   (delimiter: string) =>
   (bytes: Uint8Array): string => {
-    const text = decoded(bytes);
     try {
-      return markdownTable((append) => {
-        let tooLarge = false;
-        parseCsv(text, {
-          bom: true,
-          delimiter,
-          relax_column_count: true,
-          skip_empty_lines: true,
-          on_record: (row: string[]) => {
-            // Validate through EOF even after overflow: a malformed file
-            // falls back to fenced text, which may still fit.
-            if (!tooLarge) {
-              try {
-                append(row);
-              } catch (error) {
-                if (!(error instanceof TooLargeError)) {
-                  throw error;
-                }
-                tooLarge = true;
-              }
-            }
-            return null;
-          },
-        });
-        if (tooLarge) {
-          throw new TooLargeError();
-        }
-      });
+      return markdownTable(csvRows(decoded(bytes), delimiter));
     } catch (error) {
       if (error instanceof TooLargeError) {
         throw error;
@@ -489,15 +511,7 @@ const slideText =
 const slidesInOrder = (parts: Map<string, string>): string[] => {
   const presentation = parts.get("ppt/presentation.xml") ?? "";
   const relationships = parts.get("ppt/_rels/presentation.xml.rels") ?? "";
-  const targets = new Map(
-    tags(
-      relationships,
-      `${prefixOf(relationships, "Relationships")}Relationship`
-    ).map((tag): [string, string] => [
-      attribute(tag, "Id") ?? "",
-      attribute(tag, "Target") ?? "",
-    ])
-  );
+  const targets = relationshipTargets(relationships);
   return tags(
     presentation,
     `${prefixOf(presentation, "presentation")}sldId`
@@ -558,8 +572,8 @@ export const formats = {
   "text/vtt": vttExtraction,
   "text/plain": textMarkdown,
   "text/markdown": textMarkdown,
-  "text/csv": tableMarkdown(","),
-  "text/tab-separated-values": tableMarkdown("\t"),
+  "text/csv": delimitedMarkdown(","),
+  "text/tab-separated-values": delimitedMarkdown("\t"),
   "application/json": dataMarkdown,
   "application/xml": dataMarkdown,
   "application/yaml": dataMarkdown,

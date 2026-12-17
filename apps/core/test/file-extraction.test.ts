@@ -165,6 +165,12 @@ const heldLoader = () => {
 const bytesOf = (text: string): Uint8Array<ArrayBuffer> =>
   Uint8Array.from(new TextEncoder().encode(text));
 
+const privateSync = {
+  personId: "person-a",
+  connectionId: "connection-a",
+  beforeRetry: () => {},
+};
+
 describe("core's extractor", { timeout: 60_000 }, () => {
   it("reads a PDF by page, a Word file by its headings and a workbook by sheet", async () => {
     const [policyPdf, policyDocx, officesXlsx] = await Promise.all([
@@ -268,7 +274,7 @@ describe("core's extractor", { timeout: 60_000 }, () => {
 
   it("reads synced UTF-8 directly on Cloudflare and sandboxes other encodings and HTML", async () => {
     const cloudflare = { ...env, RUNTIME_PROFILE: "cloudflare" };
-    const sync = localExtractor(cloudflare, "sync");
+    const sync = localExtractor(cloudflare, privateSync);
     const notes = {
       name: "notes.txt",
       mediaType: uploadTypes.txt,
@@ -336,7 +342,7 @@ describe("core's extractor", { timeout: 60_000 }, () => {
       },
     };
     const cloud = { ...env, RUNTIME_PROFILE: "cloudflare", LOADER: loader };
-    const sync = localExtractor(cloud, "sync");
+    const sync = localExtractor(cloud, privateSync);
     const html = {
       name: "message.html",
       mediaType: uploadTypes.html,
@@ -390,14 +396,56 @@ describe("core's extractor", { timeout: 60_000 }, () => {
     expect(second).toStrictEqual(first);
     await upload(html);
     await upload(doc);
-    expect(fresh).toBe(4);
+    await localExtractor(cloud, "sync")(html);
+    await localExtractor(cloud, { ...privateSync, personId: "person-b" })(html);
+    await localExtractor(cloud, {
+      ...privateSync,
+      connectionId: "connection-b",
+    })(html);
+    expect({ fresh, cold: cold.length }).toStrictEqual({ fresh: 5, cold: 4 });
+  });
+
+  it("confirms a warm memory stop in isolation before refusing a private file", async () => {
+    let fresh = 0;
+    const loader: WorkerLoader = {
+      get() {
+        return env.LOADER.load({
+          compatibilityDate,
+          mainModule: "stopped.js",
+          modules: {
+            "stopped.js": `import { WorkerEntrypoint } from "cloudflare:workers";
+              export default class extends WorkerEntrypoint {
+                extract() { throw new Error("Worker exceeded memory limit."); }
+              }`,
+          },
+        });
+      },
+      load(code) {
+        fresh += 1;
+        return env.LOADER.load(code);
+      },
+    };
+    const beforeRetry = vi.fn<() => void>();
+    const extract = localExtractor(
+      { ...env, RUNTIME_PROFILE: "cloudflare", LOADER: loader },
+      { ...privateSync, beforeRetry }
+    );
+    await expect(
+      extract({
+        name: "message.html",
+        mediaType: uploadTypes.html,
+        bytes: bytesOf("<p>Message</p>"),
+      })
+    ).resolves.toStrictEqual({ markdown: "Message" });
+    expect(beforeRetry).toHaveBeenCalledOnce();
+    expect(fresh).toBe(1);
   });
 
   it("keeps a bound sandbox host in charge of synced text", async () => {
     const { host } = sandboxStopping("busy");
     const sync = localExtractor(
       { ...env, RUNTIME_PROFILE: "cloudflare", SANDBOX_HOST: host },
-      "sync"
+      privateSync
     );
     await expect(
       sync({
@@ -411,7 +459,7 @@ describe("core's extractor", { timeout: 60_000 }, () => {
   it("bounds direct decoding by input bytes and sandboxed text by trimmed output bytes", async () => {
     const sync = localExtractor(
       { ...env, RUNTIME_PROFILE: "cloudflare" },
-      "sync"
+      privateSync
     );
     const read = async (text: string) =>
       await sync({
