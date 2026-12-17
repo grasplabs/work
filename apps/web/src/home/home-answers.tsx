@@ -11,7 +11,6 @@ import {
 import { Button } from "@grasp-os/ui/components/button";
 import { ArrowUpRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import * as stylex from "@stylexjs/stylex";
-import type { ReactNode } from "react";
 import { useState } from "react";
 
 import type { Target } from "../inbox/target-link.tsx";
@@ -139,18 +138,18 @@ const AnswerButton = ({ answer, busy }: { answer: Answer; busy: boolean }) => {
  * What the foot says after its buttons: why an answer waits (`held`, the
  * line that answer names as its description), for as long as it waits,
  * and why core refused what was asked, said at once to a screen reader.
- * A narrow card puts the reason for waiting above the buttons.
+ * Each a line at the row's end, under the buttons where the card is narrow.
  */
 const FootNote = ({
   problem,
   held,
 }: {
   problem: string | undefined;
-  held: { id: string; text: ReactNode } | undefined;
+  held: { id: string; text: string } | undefined;
 }) => (
   <>
     {held === undefined ? null : (
-      <p id={held.id} {...stylex.props(cardStyles.note, cardStyles.held)}>
+      <p id={held.id} {...stylex.props(cardStyles.note)}>
         {held.text}
       </p>
     )}
@@ -174,7 +173,7 @@ export const HomeAnswers = ({
   answers: readonly Answer[];
   act: Pick<CardAct, "busy" | "problem" | "tools">;
   /** Why an answer waits, while one does. */
-  held?: { id: string; text: ReactNode } | undefined;
+  held?: { id: string; text: string } | undefined;
 }) => (
   <div {...stylex.props(cardStyles.foot)}>
     {[

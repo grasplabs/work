@@ -51,6 +51,20 @@ export const cardStyles = stylex.create({
     marginInline: `calc(-1 * ${space["3"]})`,
     paddingInline: space["3"],
   },
+  // The edge of the next card under this one, a little narrower.
+  pileEdge: {
+    display: "block",
+    height: space["2"],
+    marginInline: space["3"],
+    backgroundColor: colors.card,
+    borderWidth: size.hairline,
+    borderBlockStartWidth: 0,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    borderEndStartRadius: radius.xl,
+    borderEndEndRadius: radius.xl,
+  },
+  pileEdgeLast: { marginInline: space["6"] },
   frame: {
     backgroundColor: colors.card,
     borderWidth: size.hairline,
@@ -76,15 +90,6 @@ export const cardStyles = stylex.create({
     transitionProperty: "background-color",
     transitionDuration: motionVars.ui,
     transitionTimingFunction: duration.ease,
-  },
-  mailBar: { backgroundColor: colors.muted },
-  sender: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    rowGap: space["1"],
-    columnGap: space["2"],
-    overflowWrap: "anywhere",
   },
   barDone: { backgroundColor: colors.card },
   mark: {
@@ -188,7 +193,8 @@ export const cardStyles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
-  // Narrow cards give the explanation its own line.
+  // The foot's note: muted, at its end, wrapping under the buttons when
+  // the card has no room beside them.
   note: {
     flexGrow: 1,
     flexBasis: "14rem",
@@ -199,15 +205,6 @@ export const cardStyles = stylex.create({
     lineHeight: font.textSmLine,
     color: colors.mutedForeground,
     textAlign: "end",
-  },
-  held: {
-    order: { default: 0, "@container (width < 36rem)": -1 },
-    flexBasis: { default: "14rem", "@container (width < 36rem)": "100%" },
-    textAlign: { default: "end", "@container (width < 36rem)": "start" },
-    paddingInlineStart: {
-      default: space["2"],
-      "@container (width < 36rem)": 0,
-    },
   },
   // Why core refused: the note's place, in the error's colour, as Undo's.
   problem: { color: colors.destructive },

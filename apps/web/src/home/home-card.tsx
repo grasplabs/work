@@ -5,8 +5,8 @@ import type { HomeItemStateEntry } from "@grasp-os/shared/waiting";
 import { nothing } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { z } from "zod";
 
 import { changeFailureText } from "../core-dropped-error.ts";
@@ -22,6 +22,8 @@ import { cardStyles } from "./home-card-styles.ts";
 import { CardTools } from "./home-card-tools.tsx";
 import { HomeDecisionBody } from "./home-decision-body.tsx";
 import type { DepartStage } from "./home-departed.ts";
+import { DraftRow } from "./home-draft-bundle.tsx";
+import type { Disclosure } from "./home-draft-bundle.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { HomeMailBody, useMailQuestion } from "./home-mail-body.tsx";
 import { isMail } from "./home-mail-stack.ts";
@@ -57,27 +59,53 @@ export type CardOutcome =
 /** The kinds of notice of what waits a person may mark done. */
 export type DismissibleKind = z.input<typeof dismissItemSchema>["kind"];
 
-interface CardRequest {
+export interface CardRequest {
   busy: boolean;
   problem?: string;
   refused?: string | undefined;
   closed?: boolean;
 }
 
-const useCardState = (open: boolean) => {
-  const [request, setRequest] = useState<CardRequest>({ busy: false });
+// Mail can move between an individual card and the bundle during an RPC.
+// Store its request beside the edits. Other cards keep their own state.
+const useCardState = (reply: MailReply | undefined, open: boolean) => {
+  const [local, setLocal] = useState<CardRequest>({ busy: false });
   const [hovered, setHovered] = useState(false);
   // Reopening a card clears a refusal from its receipt.
   const [wasOpen, setWasOpen] = useState(open);
   if (wasOpen !== open) {
     setWasOpen(open);
-    setRequest({ busy: request.busy });
+    setLocal({ busy: local.busy });
     if (open) {
       setHovered(false);
     }
   }
-  return { hovered, setHovered, request, update: setRequest };
+  const previousOpen = useRef(open);
+  useEffect(() => {
+    const reopened = !previousOpen.current && open;
+    previousOpen.current = open;
+    if (reopened && reply?.work.request !== undefined) {
+      reply.onWork({ request: { busy: reply.work.request.busy } });
+    }
+  }, [open, reply]);
+  return {
+    hovered,
+    setHovered,
+    request: reply?.work.request ?? local,
+    update: (request: CardRequest) => {
+      if (reply === undefined) {
+        setLocal(request);
+      } else {
+        reply.onWork({ request });
+      }
+    },
+  };
 };
+
+export interface MailAction {
+  bundled: boolean;
+  focusFrom: HTMLElement | null;
+}
 
 /** What a card's body acts with. */
 export interface CardAct {
@@ -286,6 +314,21 @@ const HomeCardBody = ({
   </div>
 );
 
+/** The edges of the cards that wait under this one, two at most. */
+const PileEdges = ({ count = 0 }: { count: number | undefined }) => (
+  <>
+    {count > 0 ? (
+      <span aria-hidden="true" {...stylex.props(cardStyles.pileEdge)} />
+    ) : null}
+    {count > 1 ? (
+      <span
+        aria-hidden="true"
+        {...stylex.props(cardStyles.pileEdge, cardStyles.pileEdgeLast)}
+      />
+    ) : null}
+  </>
+);
+
 /**
  * A card on Home. `outcome`: how it left what waits this visit, kept in
  * place until it fades out; `stage`: where it is in the two-beat leave;
@@ -299,6 +342,9 @@ export const HomeCard = ({
   flash,
   muteFull = false,
   reply,
+  disclosure,
+  regroupFocus,
+  pile,
   onOutcome,
   onHold,
 }: {
@@ -314,12 +360,17 @@ export const HomeCard = ({
   muteFull?: boolean;
   /** A mail's reply: what was prepared, and what the person did to it. */
   reply?: MailReply | undefined;
+  disclosure?: Disclosure;
+  /** Focus inside a standalone mail just before it joins a bundle. */
+  regroupFocus?: RefObject<string | undefined> | undefined;
+  /** How many more wait under it: the edges of two at most show. */
+  pile?: number;
   /** It left what waits (or came back, `undefined`), saying `said`. */
   onOutcome: (
     item: HomeItem,
     outcome: CardOutcome | undefined,
     said: string,
-    focusFrom?: HTMLElement | null
+    mail?: MailAction
   ) => Promise<void>;
   /** Pauses or resumes the 15 s hold timer while the done card is hovered or focused. */
   onHold?: (id: string, held: boolean) => void;
@@ -336,7 +387,7 @@ export const HomeCard = ({
   // Beat 2 (`done` / `leaving`): the card settles into its done form with Undo.
   const shownOutcome = stage === "striking" ? undefined : outcome;
   const open = shownOutcome === undefined;
-  const { request, update, hovered, setHovered } = useCardState(open);
+  const { request, update, hovered, setHovered } = useCardState(reply, open);
   const { busy, problem, refused, closed = false } = request;
   const done = stage === "done";
   const leaving = stage === "leaving";
@@ -348,6 +399,14 @@ export const HomeCard = ({
     hovered || busy || problem !== undefined,
     onHold
   );
+  useLayoutEffect(() => {
+    const node = cardRef.current;
+    return () => {
+      if (regroupFocus !== undefined && hasLiveFocus(node)) {
+        regroupFocus.current = itemId;
+      }
+    };
+  }, [regroupFocus, itemId]);
   const finish = async (result: CardOutcome | undefined, words: string) => {
     if (
       reply &&
@@ -359,7 +418,14 @@ export const HomeCard = ({
       }
       reply.onWork({ files: [] });
     }
-    await onOutcome(item, result, words, reply ? pendingFocus.current : null);
+    const mail =
+      reply === undefined
+        ? undefined
+        : {
+            bundled: disclosure !== undefined,
+            focusFrom: pendingFocus.current,
+          };
+    await onOutcome(item, result, words, mail);
   };
   /** Gives `work` to core, then `after` with its answer; refused, says why, and gives the code back. */
   const attempt = async <T,>(
@@ -495,6 +561,20 @@ export const HomeCard = ({
       }
     );
   };
+  if (disclosure !== undefined && isMail(item) && reply !== undefined) {
+    return (
+      <DraftRow disclosure={disclosure} item={item} ref={cardRef} reply={reply}>
+        <HomeMailBody
+          act={act}
+          bundled
+          item={item}
+          muteFull={muteFull}
+          onMute={mute}
+          reply={reply}
+        />
+      </DraftRow>
+    );
+  }
   return (
     <li
       aria-hidden={leaving ? true : undefined}
@@ -545,6 +625,7 @@ export const HomeCard = ({
             </CollapsibleSection>
           </section>
         </div>
+        <PileEdges count={open ? pile : 0} />
       </div>
     </li>
   );

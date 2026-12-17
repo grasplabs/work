@@ -1,6 +1,5 @@
 import { homeBriefLimits } from "@grasp-os/shared/home-preferences";
 import { placeholderRegex } from "@grasp-os/shared/home-skills";
-import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import { focusRingText } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -16,22 +15,9 @@ import { useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
 const styles = stylex.create({
-  draft: {
-    margin: 0,
-    minWidth: 0,
-    borderWidth: 0,
-    display: "flex",
-    flexDirection: "column",
-    paddingBlockStart: space["4"],
-    paddingBlockEnd: space["2"],
-    paddingInline: space["4"],
-    gap: space["2"],
-    backgroundColor: `color-mix(in oklab, ${colors.success} 9%, ${colors.card})`,
-    borderRadius: radius.lg,
-  },
-  copy: { alignSelf: "flex-end", marginInlineEnd: `calc(-1 * ${space["2"]})` },
   letter: {
     position: "relative",
+    marginBlock: space["5"],
     minWidth: 0,
   },
   text: {
@@ -159,65 +145,58 @@ export const HomeReplyEditor = ({
     from = gap.end;
   }
   return (
-    <fieldset aria-label={t`Your reply`} {...stylex.props(styles.draft)}>
-      <div {...stylex.props(styles.letter)}>
-        <p
-          aria-hidden={editing}
-          {...stylex.props(styles.text, editing && styles.mirror)}
-        >
-          {parts}
-          {text.slice(from)}
-          {editing ? "\u200B" : null}
-        </p>
-        {editing ? (
-          <textarea
-            {...stylex.props(styles.text, styles.editor)}
-            ref={editor}
-            aria-label={t`Your reply`}
-            disabled={disabled}
-            maxLength={homeBriefLimits.maxReplyLength}
-            value={text}
-            onChange={({ currentTarget }) => {
-              onChange(currentTarget.value);
-            }}
-            onClick={({ currentTarget: box }) => {
-              const at = box.selectionStart;
-              if (at === box.selectionEnd) {
-                const gap = gaps.find(
-                  ({ start, end }) => start <= at && at < end
-                );
-                if (gap) {
-                  selectGap(box, gap);
-                }
-              }
-            }}
-            onKeyDown={(event) => {
-              if (
-                event.key !== "Tab" ||
-                event.nativeEvent.isComposing ||
-                event.altKey ||
-                event.ctrlKey ||
-                event.metaKey
-              ) {
-                return;
-              }
-              const box = event.currentTarget;
-              const gap = event.shiftKey
-                ? gaps.findLast(({ end }) => end <= box.selectionStart)
-                : gaps.find(({ start }) => start >= box.selectionEnd);
+    <div {...stylex.props(styles.letter)}>
+      <p
+        aria-hidden={editing}
+        {...stylex.props(styles.text, editing && styles.mirror)}
+      >
+        {parts}
+        {text.slice(from)}
+        {editing ? "\u200B" : null}
+      </p>
+      {editing ? (
+        <textarea
+          {...stylex.props(styles.text, styles.editor)}
+          ref={editor}
+          aria-label={t`Your reply`}
+          disabled={disabled}
+          maxLength={homeBriefLimits.maxReplyLength}
+          value={text}
+          onChange={({ currentTarget }) => {
+            onChange(currentTarget.value);
+          }}
+          onClick={({ currentTarget: box }) => {
+            const at = box.selectionStart;
+            if (at === box.selectionEnd) {
+              const gap = gaps.find(
+                ({ start, end }) => start <= at && at < end
+              );
               if (gap) {
-                event.preventDefault();
                 selectGap(box, gap);
               }
-            }}
-          />
-        ) : null}
-      </div>
-      <CopyButton
-        style={styles.copy}
-        value={body}
-        disabled={body.trim() === ""}
-      />
-    </fieldset>
+            }
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.key !== "Tab" ||
+              event.nativeEvent.isComposing ||
+              event.altKey ||
+              event.ctrlKey ||
+              event.metaKey
+            ) {
+              return;
+            }
+            const box = event.currentTarget;
+            const gap = event.shiftKey
+              ? gaps.findLast(({ end }) => end <= box.selectionStart)
+              : gaps.find(({ start }) => start >= box.selectionEnd);
+            if (gap) {
+              event.preventDefault();
+              selectGap(box, gap);
+            }
+          }}
+        />
+      ) : null}
+    </div>
   );
 };

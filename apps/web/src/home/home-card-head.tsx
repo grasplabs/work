@@ -1,4 +1,3 @@
-import type { ReplyBriefEntry } from "@grasp-os/shared/home-preferences";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
@@ -158,30 +157,6 @@ const SourceMark = ({ item }: { item: HomeItem }) => {
   );
 };
 
-const Sender = ({
-  mail,
-  urgent,
-}: {
-  mail: ReplyBriefEntry;
-  urgent: boolean;
-}) => {
-  const { t } = useLingui();
-  const when = useWhen();
-  return (
-    <span {...stylex.props(cardStyles.sender)}>
-      {mail.from !== null && (
-        <Text as="span" size="sm" weight="medium">
-          {mail.from}
-        </Text>
-      )}
-      <Text as="span" size="xs" color="muted">
-        {when(mail.latestAt)}
-      </Text>
-      {urgent && <Badge size="sm" variant="warning">{t`Urgent`}</Badge>}
-    </span>
-  );
-};
-
 /** A card's head. */
 export const CardHead = ({
   item,
@@ -209,11 +184,10 @@ export const CardHead = ({
 }) => {
   const { t } = useLingui();
   const open = outcome === undefined;
-  const mail = open && isMail(item) ? item.subject.entry : undefined;
   const title = (
     <Text as="span" color={open ? "default" : "muted"} size="lg">
       <span {...stylex.props(open ? cardStyles.title : cardStyles.titleDone)}>
-        {mail?.subject ?? item.title}
+        {item.title}
       </span>
     </Text>
   );
@@ -228,11 +202,7 @@ export const CardHead = ({
       onPointerLeave={() => {
         onHoverChange?.(false);
       }}
-      {...stylex.props(
-        cardStyles.bar,
-        mail && cardStyles.mailBar,
-        !open && cardStyles.barDone
-      )}
+      {...stylex.props(cardStyles.bar, !open && cardStyles.barDone)}
     >
       <span {...stylex.props(cardStyles.lead)}>
         <span key={open ? "open" : "left"} {...stylex.props(cardStyles.mark)}>
@@ -243,7 +213,6 @@ export const CardHead = ({
           )}
         </span>
         <span {...stylex.props(cardStyles.heading)}>
-          {mail && <Sender mail={mail} urgent={item.urgent} />}
           <span
             id={titleId}
             ref={heading}
@@ -258,8 +227,11 @@ export const CardHead = ({
           )}
         </span>
       </span>
+      {open && item.urgent && isMail(item) ? (
+        <Badge size="sm" variant="warning">{t`Urgent`}</Badge>
+      ) : null}
       {/* Only what was put off, marked done or left out is undone: a verdict acted already. */}
-      {outcome && outcome.kind !== "settled" ? (
+      {outcome?.kind === "setAside" || outcome?.kind === "muted" ? (
         <span {...stylex.props(cardStyles.undo, arrival.fade)}>
           <Button disabled={busy} onClick={onUndo} size="sm" variant="ghost">
             {t({

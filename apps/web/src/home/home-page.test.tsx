@@ -1897,7 +1897,7 @@ describe("Home", () => {
     );
   });
 
-  it("renders brief meetings and mail replies as Home cards alongside approvals, and supports Mark done", async () => {
+  it("renders brief meetings and mail replies as ordinary Home rows and cards alongside approvals, and supports Mark done", async () => {
     const meetingToday = briefMeeting("1", "Van Dijk renewal", {
       start: "2026-11-17T10:00:00.000Z",
       end: "2026-11-17T10:30:00.000Z",
@@ -1948,7 +1948,12 @@ describe("Home", () => {
     });
     expect({ before, dismissed: asked.dismiss }).toStrictEqual({
       before: {
-        rows: ["Create an invoice", "Van Dijk renewal", "Product design sync"],
+        rows: [
+          "Create an invoice",
+          "Van Dijk renewal",
+          "Product design sync",
+          "Send the signed renewal contract",
+        ],
         counts: { home: 4, sidebar: 4 },
         attendees: true,
         pending: true,
@@ -1963,7 +1968,7 @@ describe("Home", () => {
         summary: true,
         mailButtons: [
           "Gmail (anna@acme.test)",
-          "Original email",
+          "Renewal contract",
           "Prepare reply",
           "Don't show similar",
           "Adjust in chat",
@@ -2068,11 +2073,11 @@ describe("Home", () => {
     expect({
       hasSyncNote,
       refreshes: asked.refreshes,
-      cards: order(),
+      rows: rows().map(({ title }) => title),
     }).toStrictEqual({
       hasSyncNote: true,
       refreshes: 1,
-      cards: [refreshed.id],
+      rows: ["New mail from Look again"],
     });
   });
 
@@ -3879,7 +3884,7 @@ describe("Home", () => {
     });
   });
 
-  it("expands quoted mail alongside a link to Gmail, shows email senders without NR initials, and uses short approval titles with a filled Confirm button", async () => {
+  it("expands quoted mail before offering a link to Gmail, shows email senders without NR initials, and uses short approval titles with a filled Confirm button", async () => {
     const gmailMail = briefReply("e", "Finish the onboarding verification", {
       from: "no-reply@onboarding.test",
       subject: "Complete your verification",
@@ -3941,7 +3946,7 @@ describe("Home", () => {
 
     const confirmButton = buttonIn(approvalCard, "Confirm");
     const declineButton = buttonIn(approvalCard, "Decline");
-    const preview = buttonIn(mailCard, "Original email");
+    const preview = buttonIn(mailCard, "Complete your verification");
     await press(preview);
     expect(preview?.getAttribute("aria-expanded")).toBe("true");
     const mailLinks = [
@@ -3969,7 +3974,11 @@ describe("Home", () => {
         "No context was found for this meeting."
       ),
     }).toStrictEqual({
-      rows: ["Send an email: Q4 revenue summary & hiring update", "Quick sync"],
+      rows: [
+        "Send an email: Q4 revenue summary & hiring update",
+        "Quick sync",
+        "Finish the onboarding verification",
+      ],
       confirmVariant: "default",
       declineVariant: "outline",
       mailLinkCount: 1,
