@@ -97,7 +97,13 @@ export const questionResultSchema = z.object({
   brain: packSchema.partial({ packTokens: true }).extend({
     ms: z.number().nonnegative(),
   }),
-  chat: packSchema.optional(),
+  chat: packSchema
+    .extend({
+      ms: z.number().nonnegative().optional(),
+      thin: z.boolean().optional(),
+      budgetLeft: z.int().nonnegative().optional(),
+    })
+    .optional(),
   grep: rankedSchema,
 });
 export type QuestionResult = z.infer<typeof questionResultSchema>;
@@ -377,8 +383,8 @@ export interface Latency {
   withinP95TargetShare: number;
 }
 
-const latencyOf = (results: readonly QuestionResult[]): Latency | null => {
-  const sorted = results.map(({ brain }) => brain.ms).toSorted((a, b) => a - b);
+const latencyFrom = (times: readonly number[]): Latency | null => {
+  const sorted = times.toSorted((a, b) => a - b);
   if (sorted.length === 0) {
     return null;
   }
@@ -391,6 +397,67 @@ const latencyOf = (results: readonly QuestionResult[]): Latency | null => {
     maxMs: sorted.at(-1) ?? 0,
     withinP50TargetShare: share(latencyTargetsMs.p50),
     withinP95TargetShare: share(latencyTargetsMs.p95),
+  };
+};
+
+const latencyOf = (results: readonly QuestionResult[]): Latency | null =>
+  latencyFrom(results.map(({ brain }) => brain.ms));
+
+export interface ChatRewriteSummary {
+  questions: number;
+  /** First pass already found exact/words passages or words/entities memories. */
+  sufficient: number;
+  /** First pass was thin, but already filled the recall budget (no room for a second pass). */
+  thinNoBudget: number;
+  /** First pass was thin and left room for a second pass. */
+  thinWithBudget: number;
+  /** First-pass chat recall latency across all measured questions. */
+  firstPassLatency: Latency | null;
+  /** First-pass chat recall latency on thin-with-budget questions (the wait before a deferred rewrite starts). */
+  thinFirstPassLatency: Latency | null;
+}
+
+/**
+ * How often chat's first recall pack would leave a follow-up query rewrite
+ * unused: either the first pass is already non-thin, or it is thin with no
+ * token budget left for a second pass.
+ */
+export const chatRewriteOf = (
+  results: readonly QuestionResult[]
+): ChatRewriteSummary | null => {
+  if (results.length === 0) {
+    return null;
+  }
+  let sufficient = 0;
+  let thinNoBudget = 0;
+  let thinWithBudget = 0;
+  const allTimes: number[] = [];
+  const thinTimes: number[] = [];
+  for (const { chat } of results) {
+    if (chat?.thin === undefined || chat.budgetLeft === undefined) {
+      return null;
+    }
+    if (chat.ms !== undefined) {
+      allTimes.push(chat.ms);
+    }
+    if (!chat.thin) {
+      sufficient += 1;
+    } else if (chat.budgetLeft < 1) {
+      thinNoBudget += 1;
+    } else {
+      thinWithBudget += 1;
+      if (chat.ms !== undefined) {
+        thinTimes.push(chat.ms);
+      }
+    }
+  }
+  return {
+    questions: results.length,
+    sufficient,
+    thinNoBudget,
+    thinWithBudget,
+    firstPassLatency: latencyFrom(allTimes),
+    thinFirstPassLatency: latencyFrom(thinTimes),
   };
 };
 
@@ -472,6 +539,7 @@ export interface Summary {
   latency: Latency | null;
   packUsage: ReturnType<typeof packUsageOf>;
   chatUsage: ReturnType<typeof packUsageOf>;
+  chatRewrite: ChatRewriteSummary | null;
 }
 
 export const summarize = (results: readonly QuestionResult[]): Summary => {
@@ -492,6 +560,7 @@ export const summarize = (results: readonly QuestionResult[]): Summary => {
     latency: latencyOf(results),
     packUsage: packUsageOf(results, "brain"),
     chatUsage: packUsageOf(results, "chat"),
+    chatRewrite: chatRewriteOf(results),
   };
 };
 
@@ -717,6 +786,30 @@ export const report = (
     lines.push(
       `Chat's first recall across all questions: ${usageLine(summary.chatUsage)}`
     );
+  }
+  if (summary.chatRewrite !== null) {
+    const {
+      questions,
+      sufficient,
+      thinNoBudget,
+      thinWithBudget,
+      firstPassLatency,
+      thinFirstPassLatency,
+    } = summary.chatRewrite;
+    const skippable = sufficient + thinNoBudget;
+    const pct = Math.round((skippable / questions) * 100);
+    lines.push(
+      `Chat follow-up rewrite eligibility (${questions}): ${sufficient} sufficient first pass, ${thinNoBudget} thin with no budget left (${skippable}/${questions}, ${pct}% rewrite unused), ${thinWithBudget} thin with budget left.`
+    );
+    if (firstPassLatency !== null) {
+      const thinPart =
+        thinFirstPassLatency === null
+          ? ""
+          : `; thin-with-budget (${thinFirstPassLatency.recalls}): p50 ${thinFirstPassLatency.p50Ms} ms, p95 ${thinFirstPassLatency.p95Ms} ms, max ${thinFirstPassLatency.maxMs} ms`;
+      lines.push(
+        `Chat first-pass latency (${firstPassLatency.recalls}): p50 ${firstPassLatency.p50Ms} ms, p95 ${firstPassLatency.p95Ms} ms, max ${firstPassLatency.maxMs} ms${thinPart}.`
+      );
+    }
   }
   if (changes !== null) {
     const judged = changes.every((change) => change.judged);

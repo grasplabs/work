@@ -42,9 +42,11 @@ import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainMemoryRead } from "../src/history-access.ts";
 import { channelWorkspaceId } from "../src/personal-workspace.ts";
 import {
+  analysisBudgetMs,
   analysisPurpose,
   recallTimeoutReason,
-  turnRecallDeadlineMs,
+  secondPassBudget,
+  turnRecallBudget,
 } from "../src/turn-recall.ts";
 import {
   askDeclining,
@@ -410,30 +412,15 @@ const counting = (namespace: object, calls: string[]): object =>
 const notesIn = (body: unknown) =>
   stringsIn(body).filter((text) => text.startsWith('<connected today="'));
 
-/**
- * The Brain's store, whose recalls end only once the chat's provider got
- * more than `seen` analyses: its request goes the long way, through core's
- * gateway and connect, so a quick first pass otherwise ends, and lets go
- * of it, before it is sent. Within the recall's own time, past which the
- * recall gives up anyway; one that never arrives fails the find, saying so.
- */
-const findingAfterAnalysis = (
-  chat: { provider: { analyses: readonly unknown[] } },
-  seen: number
-): object =>
-  answering(env.BRAIN_STORE, "find", async (own, request) => {
-    const giveUpAt = Date.now() + turnRecallDeadlineMs;
-    while (chat.provider.analyses.length <= seen) {
-      if (Date.now() > giveUpAt) {
-        throw new Error(
-          "The analysis never reached the provider within the recall's time"
-        );
-      }
-      // oxlint-disable-next-line no-await-in-loop -- until it is there
-      await scheduler.wait(20);
-    }
-    return await own(request);
-  });
+/** A part of the handbook's first passage, as recall gives it. */
+const handbookPassage = (text: string, whole = false): RecalledItem => ({
+  source: { producer: "upload", id: "handbook" },
+  version: 1,
+  position: 0,
+  text,
+  whole,
+  found: "words",
+});
 
 /** Whether `events`, an append's, hold a recall's `ok`. */
 const holdsRecalled = (events: unknown): boolean =>
@@ -446,7 +433,7 @@ const holdsRecalled = (events: unknown): boolean =>
   );
 
 describe("the recall before a chat's question", setUpTime, () => {
-  it("hands the model what the question finds without waiting for the analysis, a word nothing holds beside it too, asks none for a first message, and lets the analysis go", async () => {
+  it("skips the analysis for a first message and any sufficient follow-up, and waits only for a thin follow-up before letting it go", async () => {
     const depot = word();
     const fact = `Depot ${depot} opens at seven`;
     const chat = await recallingChat(
@@ -456,31 +443,16 @@ describe("the recall before a chat's question", setUpTime, () => {
       says("No idea.")
     );
     await added(fact, owner(chat.personId));
-    // The analysis held, each turn: it never answers until let go of.
-    chat.provider.analysisReplies.push(
-      { hang: true },
-      { hang: true },
-      { hang: true }
-    );
+    // The analysis held on the one thin follow-up: it never answers until let go of.
+    chat.provider.analysisReplies.push({ hang: true });
     const warnings = vi.spyOn(console, "warn");
-    /**
-     * What asking `question` handed over, and whether it waited on the
-     * analysis. A follow-up's first pass ends once its analysis reached
-     * the provider, so the provider sees each one it asks.
-     */
-    const asked = async (question: string, followUp = true) => {
+    const asked = async (question: string) => {
       const before = {
         requests: chat.provider.requests.length,
         analyses: chat.provider.analyses.length,
         warnings: warnings.mock.calls.length,
       };
-      await (followUp
-        ? withEnv(
-            chat,
-            { BRAIN_STORE: findingAfterAnalysis(chat, before.analyses) },
-            async () => await chat.ask(question)
-          )
-        : chat.ask(question));
+      await chat.ask(question);
       return {
         recalled:
           recallIn(chat.provider.requests[before.requests]?.body)?.includes(
@@ -496,24 +468,32 @@ describe("the recall before a chat's question", setUpTime, () => {
     };
     try {
       // Finds nothing, but has nothing before it to resolve.
-      const opening = await asked(`Who keeps the ${word()} keys?`, false);
+      const opening = await asked(`Who keeps the ${word()} keys?`);
+      // Both follow-ups find `fact` on the first pass: no analysis model call.
       const found = await asked(`When does depot ${depot} open?`);
       const besideUnknown = await asked(
         `When does depot ${depot} open on ${word()} days?`
       );
-      // The contrast: a follow-up that finds nothing waits, to its bound.
+      // The contrast: a follow-up that finds nothing asks and waits, to its bound.
       const thin = await asked(`Who keeps the ${word()} keys?`);
 
-      expect({ opening, found, besideUnknown, thin }).toStrictEqual({
+      expect({
+        opening,
+        found,
+        besideUnknown,
+        thin,
+        analyses: chat.provider.analyses.length,
+      }).toStrictEqual({
         opening: { recalled: false, analysed: false, waited: false },
-        found: { recalled: true, analysed: true, waited: false },
-        besideUnknown: { recalled: true, analysed: true, waited: false },
+        found: { recalled: true, analysed: false, waited: false },
+        besideUnknown: { recalled: true, analysed: false, waited: false },
         thin: { recalled: false, analysed: true, waited: true },
+        analyses: 1,
       });
     } finally {
       warnings.mockRestore();
     }
-    // Asked alongside, and let go of once each recall ended.
+    // Let go of once the thin recall's wait ended.
     await vi.waitFor(
       () => {
         expect(
@@ -522,6 +502,175 @@ describe("the recall before a chat's question", setUpTime, () => {
       },
       { timeout: 5000, interval: 20 }
     );
+  });
+
+  it("leaves no second-pass budget for a sufficient or budget-full first pass, and skips the analysis when a memory answers or the first pass fails", async () => {
+    const emptyPack: RecalledPack = {
+      items: [],
+      memories: [],
+      contested: [],
+      notFound: [],
+      truncated: false,
+    };
+    const sufficientPack: RecalledPack = {
+      ...emptyPack,
+      items: [handbookPassage("Depot opens at seven.", true)],
+    };
+    const fullMeaningItem: RecalledItem = {
+      ...handbookPassage("meaning ".repeat(5000), false),
+      found: "meaning",
+    };
+    const thinWithRoom: RecalledPack = {
+      ...emptyPack,
+      items: [{ ...handbookPassage("Related note."), found: "meaning" }],
+    };
+    const thinFullBudget: RecalledPack = {
+      ...emptyPack,
+      items: [fullMeaningItem],
+    };
+    expect({
+      sufficient: secondPassBudget(sufficientPack),
+      thinFull: secondPassBudget(thinFullBudget),
+      thinRoom: secondPassBudget(thinWithRoom) > 0,
+      empty: secondPassBudget(emptyPack),
+    }).toStrictEqual({
+      sufficient: 0,
+      thinFull: 0,
+      thinRoom: true,
+      empty: turnRecallBudget.tokens,
+    });
+
+    const depot = word();
+    const statement = `Depot ${depot} opens at seven`;
+    const chat = await recallingChat(
+      says("Hello."),
+      says("Seven."),
+      says("I can't say.")
+    );
+    await rememberAs(env, chat.personId, {
+      change: crypto.randomUUID(),
+      about: { kind: "customer", names: [`Depot ${depot}`] },
+      type: "fact",
+      statement,
+      quote: statement,
+    });
+    await chat.ask("Hi!");
+
+    // Follow-up answered by a memory on the first pass: no rewrite call.
+    await chat.ask(`When does depot ${depot} open?`);
+
+    // Failing first pass on a follow-up: no rewrite call.
+    await withEnv(
+      chat,
+      {
+        BRAIN_STORE: answering(
+          env.BRAIN_STORE,
+          "find",
+          async () => await Promise.reject(new Error("The Brain refused it"))
+        ),
+      },
+      async () => await chat.ask(`Who keeps the ${word()} keys?`)
+    );
+
+    expect({
+      recalledMemory: recallIn(chat.provider.requests[1]?.body)?.includes(
+        statement
+      ),
+      analyses: chat.provider.analyses.length,
+    }).toStrictEqual({ recalledMemory: true, analyses: 0 });
+  });
+
+  it("allows a full rewrite after a quick search and leaves time to record a slower one", () => {
+    expect([0, 500, 1300, 1500, 2800].map(analysisBudgetMs)).toStrictEqual([
+      1500, 1500, 1200, 0, 0,
+    ]);
+  });
+
+  it.each([
+    { elapsed: 1300, hang: false, analyses: 1, found: true },
+    { elapsed: 1300, hang: true, analyses: 1, found: false },
+    {
+      elapsed: 1550,
+      hang: true,
+      analyses: 0,
+      found: false,
+    },
+  ])(
+    "records a recall after a $elapsed ms first search and only starts a rewrite in time (hang: $hang)",
+    async ({ elapsed, hang, analyses, found }) => {
+      const depot = word();
+      const fact = `Depot ${depot} opens at seven`;
+      const chat = await recallingChat(says("Hello."), says("Seven."));
+      await added(fact, owner(chat.personId));
+      await chat.ask("Hi!");
+      chat.provider.analysisReplies.push(
+        hang ? { hang: true } : analysed(`When does depot ${depot} open?`)
+      );
+      const started = Date.now();
+      vi.useFakeTimers({ toFake: ["Date"], now: started });
+      try {
+        await withEnv(
+          chat,
+          {
+            BRAIN_STORE: answering(
+              env.BRAIN_STORE,
+              "find",
+              async (own, req) => {
+                vi.setSystemTime(started + elapsed);
+                return await own(req);
+              }
+            ),
+          },
+          async () => await chat.ask("And that one?")
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+      const body = chat.provider.requests[1]?.body;
+      const run = recallRunIn(body);
+      const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
+      expect({
+        analyses: chat.provider.analyses.length,
+        recalled: recallIn(body)?.includes(fact),
+        logged: outcomesOf(events, run),
+      }).toStrictEqual({
+        analyses,
+        recalled: found,
+        logged: [{ outcome: "ok", reason: null }],
+      });
+    }
+  );
+
+  it("still records the first search when the second never answers", async () => {
+    const chat = await recallingChat(says("Hello."), says("I can't say."));
+    await chat.ask("Hi!");
+    const query = `When does depot ${word()} open?`;
+    chat.provider.analysisReplies.push(analysed(query));
+    let searched = false;
+    await withEnv(
+      chat,
+      {
+        BRAIN_STORE: answering(env.BRAIN_STORE, "find", async (own, req) => {
+          if (
+            typeof req === "object" &&
+            req !== null &&
+            "question" in req &&
+            req.question === query
+          ) {
+            searched = true;
+            return await Promise.withResolvers<never>().promise;
+          }
+          return await own(req);
+        }),
+      },
+      async () => await chat.ask("And that one?")
+    );
+    const run = recallRunIn(chat.provider.requests[1]?.body);
+    const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
+    expect({ searched, logged: outcomesOf(events, run) }).toStrictEqual({
+      searched: true,
+      logged: [{ outcome: "ok", reason: null }],
+    });
   });
 
   it("searches as much of a long question as the Brain takes: an ID past its first 500 characters is found", async () => {
@@ -1300,30 +1449,33 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
     });
   });
 
-  it("lets go of the analysis as soon as a sufficient first pass ends, before its reads are recorded, and searches no rewrite", async () => {
+  it("starts no analysis for a sufficient first pass, and lets go of a slow thin analysis before its reads are recorded", async () => {
     const depot = word();
     const decoy = word();
     const fact = `Depot ${depot} opens at seven`;
     const chat = await recallingChat(
       says("Hello."),
       says("Seven."),
-      says("Still seven.")
+      says("No idea.")
     );
     await added(fact, owner(chat.personId));
     await added(`Warehouse ${decoy} locks at nine`, owner(chat.personId));
     await chat.ask("Hi!");
-    // Held: it answers only once let go of.
-    chat.provider.analysisReplies.push({ hang: true });
-    // The log holds the recall's event until the test saw the analysis go:
-    // flags, as what one object resolves the test can't go on from.
+    // Queued with a rewrite, yet never asked on a sufficient first pass.
+    chat.provider.analysisReplies.push(analysed(`warehouse ${decoy}`), {
+      hang: true,
+    });
+    await chat.ask(`And when does depot ${depot} open on Sundays?`);
+    const afterSufficient = chat.provider.analyses.length;
+    // The log holds the thin recall's event until the test saw the slow
+    // analysis aborted: flags, as what one object resolves the test can't
+    // go on from.
     const step = { reached: false, released: false };
+    chat.provider.analysisReplies.shift();
 
     await withEnv(
       chat,
       {
-        // The first pass ends only once the analysis reached the provider:
-        // one let go of before it was sent leaves nothing there to see go.
-        BRAIN_STORE: findingAfterAnalysis(chat, 0),
         AUDIT_LOG: answering(env.AUDIT_LOG, "append", async (own, events) => {
           if (holdsRecalled(events)) {
             step.reached = true;
@@ -1337,7 +1489,7 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
       },
       async () => {
         const asked = chat
-          .ask(`When does depot ${depot} open?`)
+          .ask(`Who keeps the ${word()} keys?`)
           .then(() => "answered")
           .catch((error: unknown) =>
             error instanceof Error ? error.message : ""
@@ -1359,15 +1511,18 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
         return await asked;
       }
     );
-    // Answered at once with words of its own: not searched.
-    chat.provider.analysisReplies.push(analysed(`warehouse ${decoy}`));
-    await chat.ask(`And when does depot ${depot} open on Sundays?`);
 
     expect({
-      first: recallIn(chat.provider.requests[1]?.body)?.includes(fact),
-      rewrite: recallIn(chat.provider.requests[2]?.body)?.includes(decoy),
-      found: recallIn(chat.provider.requests[2]?.body)?.includes(fact),
-    }).toStrictEqual({ first: true, rewrite: false, found: true });
+      afterSufficient,
+      analyses: chat.provider.analyses.length,
+      rewrite: recallIn(chat.provider.requests[1]?.body)?.includes(decoy),
+      found: recallIn(chat.provider.requests[1]?.body)?.includes(fact),
+    }).toStrictEqual({
+      afterSufficient: 0,
+      analyses: 1,
+      rewrite: false,
+      found: true,
+    });
   });
 
   it("logs a recall revoked after it was recorded and before it was handed over as failed for its run, and hands the model nothing of it", async () => {
@@ -3420,15 +3575,6 @@ const within = (pack: RecalledPack, tokens: number): RecalledPack => {
   return kept;
 };
 
-/** A part of the handbook's first passage, as recall gives it. */
-const handbookPassage = (text: string, whole = false): RecalledItem => ({
-  source: { producer: "upload", id: "handbook" },
-  version: 1,
-  position: 0,
-  text,
-  whole,
-  found: "words",
-});
 /** `items` as a pack cut short. */
 const cutPack = (items: RecalledItem[]): RecalledPack => ({
   items,
