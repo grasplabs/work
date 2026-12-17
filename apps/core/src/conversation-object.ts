@@ -99,6 +99,12 @@ export abstract class ConversationObject extends CoreObject {
     return await this.conversation.turnWorked(...args);
   }
 
+  async requireBrainDestination(
+    ...args: Parameters<AgentConversation["requireBrainDestination"]>
+  ) {
+    await this.conversation.requireBrainDestination(...args);
+  }
+
   async heldSourcesOf(...args: Parameters<AgentConversation["heldSourcesOf"]>) {
     return await this.conversation.heldSourcesOf(...args);
   }

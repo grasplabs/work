@@ -821,8 +821,9 @@ describe("the recall before a chat's question", setUpTime, () => {
       chat.provider.analysisReplies.push(analysis);
       await chat.ask(answer);
       const object = chatObjectOf(chat.stub, chat.chat.id);
-      await expect(object.isPrivateRead()).resolves.toBeFalsy();
-      return recallIn(chat.provider.requests.at(-1)?.body);
+      const recall = recallIn(chat.provider.requests.at(-1)?.body);
+      await expect(object.isPrivateRead()).resolves.toBe(recall !== undefined);
+      return recall;
     };
 
     const dutch = await accepted("ja graag", analysed(depot));

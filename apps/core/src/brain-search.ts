@@ -32,6 +32,7 @@ import {
   brainCompanyVersionRead,
   brainMemoryRead,
   brainProfileMemoryRead,
+  brainReadsFit,
   brainVersionRead,
   recalledMemoryPin,
 } from "./history-access.ts";
@@ -165,10 +166,28 @@ export const ownReadsAs = (personal: boolean): Reads =>
 export const readsOf = (reads: Reads): TurnRecallReads =>
   reads.personal ? "person" : "company";
 
+/** Mark restricted reads before the model or the very next code call
+ * can act on them. A team-capable reader can also get company data only. */
+export const recordBrainReads = async (
+  env: Env,
+  scope: AgentScope,
+  pins: readonly string[],
+  fromOwn = false
+): Promise<void> => {
+  if (
+    fromOwn ||
+    (scope.ownChat === true &&
+      !(await brainReadsFit(env, scope.personId, pins)))
+  ) {
+    await markPrivateRead(env, scope, "recall");
+  }
+  await recordRunReads(env, scope, pins);
+};
+
 /**
  * Hands `pack` over to the model of the run of `scope`, read as `reads`:
- * marks the chat first when something of the person's own store made it
- * differ (`fromOwn`), for good, so what it writes for others then waits
+ * marks the chat first for personal or restricted shared results
+ * (`recordBrainReads`), for good, so what it writes for others then waits
  * for them (private-reads.ts); pins every version and memory it holds
  * with the run, so a later request withholds it once it may no longer be
  * read (a memory of the person's profile, `profile`, as one that is no
@@ -212,10 +231,7 @@ export const handOver = async (
       reads: readsOf(reads),
     },
   };
-  if (fromOwn) {
-    await markPrivateRead(env, scope, "recall");
-  }
-  await recordRunReads(env, scope, [...versions, ...memories]);
+  await recordBrainReads(env, scope, [...versions, ...memories], fromOwn);
   await appendAuditEvent(env, agentCallEntry(scope, call));
   return call;
 };

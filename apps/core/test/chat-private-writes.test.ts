@@ -2,6 +2,7 @@ import { personalBrainOf, recallLimit } from "@grasp-os/brain-next/contract";
 import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatWaits } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { teamIdSchema } from "@grasp-os/shared/ids";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -66,7 +67,7 @@ import {
 } from "./notes-app.ts";
 import { keptOnceHandedOver } from "./run-hand-overs.ts";
 import { leave } from "./runs.ts";
-import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { conversationTurn } from "./teams-door.ts";
 import { testBinding } from "./test-env.ts";
@@ -502,6 +503,103 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
+    "holds a team recall and refuses confirmation into an App without that team's protection",
+    slow,
+    async () => {
+      const depot = word();
+      const marker = word();
+      const notes = await notesChat((app, release) => [
+        says("Found it."),
+        writesNote(app, release, marker),
+        says("Waiting."),
+      ]);
+      const { admin, person, chats, chat, ask, titles } = notes;
+      await addSource(env, {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text: `Depot ${depot} opens at ${marker}.`,
+        readers: { kind: "team", teamId: await newTeam(admin, [person]) },
+      });
+      await ask(`When does depot ${depot} open?`);
+      expect(JSON.stringify(chats.provider.requests[0]?.body)).toContain(
+        marker
+      );
+      await ask("Thanks!");
+      await expect(answers(chats.stub, chat.id)).resolves.toStrictEqual([
+        "held",
+      ]);
+      const [held] = await heldCallsOf(person.api.chats, chat.id);
+      await expect(
+        outcome(
+          person.api.chats.confirmHeldCall(
+            chat.id,
+            held?.id ?? "",
+            held?.requestHash ?? ""
+          )
+        )
+      ).resolves.toBe("permission.denied");
+      await expect(titles()).resolves.toStrictEqual([]);
+      await eventsOf("chat.private_read", chat.id, 1);
+    }
+  );
+
+  it(
+    "confirms a code recall into a team-gated App only while the person remains on the team",
+    slow,
+    async () => {
+      const depot = word();
+      const fact = `Depot ${depot} opens at seven.`;
+      const notes = await notesChat((app, release) => [
+        codeStep(`const pack = await tools.brainRecall({ question: "${depot}", budget: {tokens: 500} });
+        return await tools.appsCall({app: "${app}", request: {...JSON.parse(${JSON.stringify(callOf(release, "notes.create", { title: "" }))}), args: {title: pack.items[0].text}}});`),
+        writesNote(app, release, "Another copy"),
+        says("Waiting."),
+      ]);
+      const { admin, person, app, chats, chat, ask, titles } = notes;
+      const teamId = teamIdSchema.parse(await newTeam(admin, [person]));
+      await requestGranted(idp, person, {
+        subject: { type: "app", appId: app },
+        object: { type: "platform", teams: [teamId] },
+        actions: ["brain"],
+        binding: "TEAM_BRAIN",
+      });
+      await addSource(env, {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text: fact,
+        readers: { kind: "team", teamId },
+      });
+      await ask("Hi!");
+      await expect(answers(chats.stub, chat.id)).resolves.toStrictEqual([
+        "held",
+        "held",
+      ]);
+      const [first, second] = await heldCallsOf(person.api.chats, chat.id);
+      await person.api.chats.confirmHeldCall(
+        chat.id,
+        first?.id ?? "",
+        first?.requestHash ?? ""
+      );
+      await expect(titles()).resolves.toStrictEqual([fact]);
+      const removed = await callAuth(
+        "/organization/remove-team-member",
+        admin.session,
+        { teamId, userId: person.userId }
+      );
+      expect(removed.ok).toBeTruthy();
+      await expect(
+        outcome(
+          person.api.chats.confirmHeldCall(
+            chat.id,
+            second?.id ?? "",
+            second?.requestHash ?? ""
+          )
+        )
+      ).resolves.toBe("permission.denied");
+    }
+  );
+
+  it(
     "holds a write after a turn whose recall found nothing of the person's own but handed over their profile (GRA-1745)",
     slow,
     async () => {
@@ -917,6 +1015,45 @@ describe("what a chat writes for others once it used something only its person m
       ]);
       expect([confirm, decline]).toContain("agent.held_call_not_found");
       expect(after).toStrictEqual(confirm === "ok" ? [title] : []);
+    }
+  );
+
+  it(
+    "keeps the Brain teams of a queried App on the answer passed to the next App",
+    slow,
+    async () => {
+      const builder = await signedInApi(idp, "builder");
+      const admin = await signedInApi(idp, "admin");
+      const source = await liveNotes(builder);
+      const team = teamIdSchema.parse(await newTeam(admin, [builder]));
+      await requestGranted(idp, builder, {
+        subject: { type: "app", appId: source.app },
+        object: { type: "platform", teams: [team] },
+        actions: ["brain"],
+        binding: "TEAM_BRAIN",
+      });
+      const notes = await notesChat(copiesNotes(source, word()), { builder });
+      await requestGranted(idp, builder, {
+        subject: notes.chats.agent,
+        object: { type: "app", appId: source.app },
+        actions: ["read"],
+        binding: "READ_NOTES",
+      });
+      await notes.ask("Hi!");
+      const [held] = await heldCallsOf(builder.api.chats, notes.chat.id);
+      await expect(
+        answers(notes.chats.stub, notes.chat.id)
+      ).resolves.toStrictEqual(["held"]);
+      await expect(
+        outcome(
+          builder.api.chats.confirmHeldCall(
+            notes.chat.id,
+            held?.id ?? "",
+            held?.requestHash ?? ""
+          )
+        )
+      ).resolves.toBe("permission.denied");
+      await expect(notes.titles()).resolves.toStrictEqual([]);
     }
   );
 

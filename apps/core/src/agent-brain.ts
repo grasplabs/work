@@ -25,7 +25,6 @@ import {
   chatAuthority,
   chatContext,
   endedBy,
-  recordRunReads,
   recordToolCall,
   requireOpenRun,
   RunApi,
@@ -38,7 +37,11 @@ import type {
   WhoKnows,
 } from "./brain-recall.ts";
 import { brainGaps } from "./brain-rpc.ts";
-import { searchAnswer, searchBrainFor } from "./brain-search.ts";
+import {
+  recordBrainReads,
+  searchAnswer,
+  searchBrainFor,
+} from "./brain-search.ts";
 import {
   brainCompanyMemoryRead,
   brainCompanyVersionRead,
@@ -177,7 +180,7 @@ const entitiesRead = async (
         ...(ownChat ? { reach: "teams" as const } : {}),
         keep: async ({ versions, memories, handed: given }) => {
           const shown = new Set(given);
-          await recordRunReads(env, scope, [
+          await recordBrainReads(env, scope, [
             ...versions.map((version) =>
               ownChat
                 ? brainTeamVersionRead(version)
@@ -250,7 +253,7 @@ export class BrainAgentApi extends RunApi {
         ...caller,
         ...(ownChat ? { reach: "teams" as const } : {}),
         keep: async ({ items }) => {
-          await recordRunReads(
+          await recordBrainReads(
             this.env,
             scope,
             items.map(({ source, version }) =>
@@ -286,7 +289,7 @@ export class BrainAgentApi extends RunApi {
           ...caller,
           ...(ownChat ? { reach: "teams" as const } : {}),
           keep: async ({ versions, people }) => {
-            await recordRunReads(this.env, scope, [
+            await recordBrainReads(this.env, scope, [
               ...versions.map((version) =>
                 ownChat
                   ? brainTeamVersionRead(version)

@@ -1308,7 +1308,7 @@ export class ConnectionsApi extends RunApi {
     try {
       // Admitted as it goes to connect, not only as the call began; a
       // refusal here is recorded here, as nothing else records this call.
-      await admitEffect(this.env, scope, "connections.call");
+      await admitEffect(this.env, scope, { method: "connections.call" });
     } catch (error) {
       throw forSandbox(error);
     }

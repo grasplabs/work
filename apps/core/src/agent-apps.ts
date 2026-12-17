@@ -37,6 +37,7 @@ import {
 } from "./app-provenance.ts";
 import type { AppSources, Held as AppHeld } from "./app-provenance.ts";
 import { appFor, listApps, listVersions, readFiles } from "./apps.ts";
+import { conversation } from "./durable-objects.ts";
 import { grantsAppAction, holdAppCall } from "./held-app-calls.ts";
 import type { HeldAppCallAnswer } from "./held-app-calls.ts";
 import { appRead } from "./history-access.ts";
@@ -65,8 +66,8 @@ const actionFor = (kind: string): "read" | "write" =>
 
 /**
  * Marks the chat of `scope` (private-reads.ts) before an App's answer is
- * handed over when the App may read through a person's own connection
- * (their mailbox, their drive: its `sources`, through what it calls too),
+ * handed over when the App has a team Brain grant or may read through
+ * a personal connection (its `sources`, through what it calls too),
  * as connect lets it for the person it acts for, or a shared one whose
  * audience isn't everyone (GRA-2322); or through anything
  * `sourcesOf` can't place (a connection connect no longer names, an App
@@ -78,10 +79,12 @@ const actionFor = (kind: string): "read" | "write" =>
 const markIfReadsPrivate = async (
   env: Env,
   scope: AgentScope,
-  { connections, unresolved }: AppSources,
+  { connections, unresolved, brainTeams }: AppSources,
   unwalked: readonly string[]
 ): Promise<void> => {
-  if (
+  if (brainTeams.length > 0) {
+    await markPrivateRead(env, scope, "recall");
+  } else if (
     connections.some(
       ({ ownerUserId, audience }) =>
         ownerUserId !== null || audience.kind !== "everyone"
@@ -245,7 +248,7 @@ export class AppsApi extends RunApi {
                 if (inChatApp && scope.ownChat !== true) {
                   throw agentErrors.create("agent.held_call_in_chat_app");
                 }
-                await admitEffect(this.env, scope);
+                await admitEffect(this.env, scope, { destination: "hold" });
                 const held = await holdAppCall(
                   this.env,
                   scope,
@@ -261,6 +264,11 @@ export class AppsApi extends RunApi {
             // failure of the walk (connect's or D1's) then stops the call
             // before the App ran, never after a write it committed.
             const sources = await sourcesOf(this.env, appId);
+            // Queries also pass untrusted arguments to App code and logs.
+            await conversation(this.env, scope).requireBrainDestination(
+              scope.personId,
+              sources.brainTeams
+            );
             const answer = await callAppFunction(
               this.env,
               person,
@@ -271,7 +279,9 @@ export class AppsApi extends RunApi {
               async () => {
                 // The code run still open (not ended, cancelled or closed by a
                 // revocation), and the grant for the call's kind still held.
-                await admitEffect(this.env, scope);
+                await admitEffect(this.env, scope, {
+                  destination: sources.brainTeams,
+                });
                 const now = await grantedPermissions(
                   this.env,
                   chatAuthority(scope)
@@ -335,10 +345,7 @@ export class AppsApi extends RunApi {
             // reads handed it, is a third party's words: the run's
             // result names each as outside data (code-mode.ts
             // `describeRun`), and what it may hold from a source the
-            // platform can't place too, naming none. What the Brain
-            // handed it marks no chat private: an App reads the Brain
-            // as the company, or as its grant's teams (`brainTeams`,
-            // which don't either).
+            // platform can't place too, naming none.
             await noteOutsideText(
               this.env,
               scope,

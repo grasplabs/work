@@ -10,21 +10,32 @@ import type { AgentScope } from "../src/agent-scope.ts";
 import { WorkflowsApi } from "../src/agent-workflows.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { readSourceVersionAs, workBrain } from "../src/brain-next.ts";
+import {
+  addSource,
+  readSourceVersionAs,
+  workBrain,
+} from "../src/brain-next.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import { confirmHeldStart, sweepHeldStartInputs } from "../src/held-starts.ts";
 import { brainPersonRead } from "../src/history-access.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
-import { chatObjectOf, openTestRun, personalChatsOf } from "./agent-chat.ts";
+import { newTeam } from "./admin-teams.ts";
+import {
+  chatObjectOf,
+  codeStep,
+  openTestRun,
+  personalChatsOf,
+  says,
+} from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
-import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { outcome, signedInApi, unique, uniqueWord } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A chat's agent asking to start an independent workflow
@@ -698,6 +709,45 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
       runs: [person.userId],
       teams: "workflow.start_offer_only",
     });
+  });
+
+  it("checks a recalled source narrowed to one team again when confirming a workflow start", async () => {
+    const person = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const { workflow, builder } = await workflowFor(person.userId);
+    const topic = uniqueWord();
+    const source = { producer: "upload" as const, id: crypto.randomUUID() };
+    const text = `${topic} is run by Ada.`;
+    await addSource(env, {
+      source,
+      text,
+      change: crypto.randomUUID(),
+      readers: { kind: "everyone" },
+    });
+    const chats = await personalChatsOf(
+      person.userId,
+      codeStep(
+        `return await tools.workflowsStart({workflow: "${workflow.id}", args: {who: "Ada"}, key:"greet"});`
+      ),
+      says("Please confirm.")
+    );
+    await grantStart(builder, chats.agent.agentId, workflow.id);
+    const { ask } = await chats.newChat();
+    await ask(`Greet whoever runs ${topic}.`);
+    const [held] = await person.api.heldStarts.list();
+    expect(held?.args).toStrictEqual({ who: "Ada" });
+    await addSource(env, {
+      source,
+      text,
+      change: crypto.randomUUID(),
+      readers: { kind: "team", teamId: await newTeam(admin, [person]) },
+    });
+    await expect(
+      outcome(
+        person.api.heldStarts.confirm(held?.id ?? "", held?.argsHash ?? "")
+      )
+    ).resolves.toBe("workflow.start_denied");
+    await expect(runsOf(workflow.id)).resolves.toHaveLength(0);
   });
 
   it("holds a confirmed start to what its chat had read: refused once the agent may no longer read it", async () => {

@@ -1129,6 +1129,24 @@ export const unreadableTeamsBy = (
     reader.teamIds.includes(team) ? [] : [sourceId("brain", team)]
   );
 
+/** Only the permanent team grants matter for a chat's Brain check.
+ * Walking the graph needn't ask Connect about unrelated connections. */
+export const appBrainReadsFit = async (
+  env: Env,
+  apps: readonly AppId[],
+  teamIds: readonly string[]
+): Promise<boolean> => {
+  const { granted, reach } = await sourceGrantsOf(env, apps);
+  return apps.every((app) => {
+    const held = granted.get(app);
+    return (
+      held !== undefined &&
+      reach.get(app)?.unresolved.size === 0 &&
+      unreadableTeamsBy(held.teams, { teamIds }).length === 0
+    );
+  });
+};
+
 /** Whether an App has read from anything at all. */
 export const hasSources = (sources: AppSources): boolean =>
   sources.connections.length > 0 ||

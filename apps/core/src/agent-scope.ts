@@ -554,6 +554,14 @@ export const requireOpenRun = async (
   throw refusal;
 };
 
+/** How a call that threw ended, and why, as the audit log names it. */
+export const endedBy = (
+  error: unknown
+): { outcome: CallOutcome; reason: string | null } =>
+  isExpectedError(error)
+    ? { outcome: "refused", reason: error.code }
+    : { outcome: "failed", reason: "internal.unexpected" };
+
 /**
  * Admits a write or side effect of a code run as it commits, after its
  * call was let in (`requireOpenRun`): refused once the run has closed,
@@ -570,7 +578,13 @@ export const requireOpenRun = async (
 export const admitEffect = async (
   env: Env,
   scope: AgentScope,
-  method?: string
+  {
+    method,
+    destination = [],
+  }: {
+    method?: string;
+    destination?: "hold" | readonly string[];
+  } = {}
 ): Promise<void> => {
   // A turn in Plan mode changes nothing, whatever reached this far.
   if (scope.plan === true) {
@@ -592,6 +606,18 @@ export const admitEffect = async (
   if (opened.call === "open") {
     const revocation = await revocationOf(env, scope, opened.openedAt);
     if (revocation === "open") {
+      // A hold stays with the person. The destination is checked when
+      // released. External calls and drafts prove no team restriction.
+      if (destination !== "hold") {
+        try {
+          await chat.requireBrainDestination(scope.personId, destination);
+        } catch (error) {
+          if (method !== undefined) {
+            await auditToolCall(env, scope, { method }, endedBy(error));
+          }
+          throw error;
+        }
+      }
       const now = await chat.admitFromCodeRun(scope.personId, scope.runId);
       refused = now.call === "open" ? undefined : now.call;
     } else {
@@ -615,14 +641,6 @@ export const admitEffect = async (
   }
   throw refusal;
 };
-
-/** How a call that threw ended, and why, as the audit log names it. */
-export const endedBy = (
-  error: unknown
-): { outcome: CallOutcome; reason: string | null } =>
-  isExpectedError(error)
-    ? { outcome: "refused", reason: error.code }
-    : { outcome: "failed", reason: "internal.unexpected" };
 
 /**
  * Runs one call of the chat's code and records it as `agent.call` once,

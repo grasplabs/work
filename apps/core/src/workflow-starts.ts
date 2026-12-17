@@ -54,6 +54,7 @@ import {
 import { isUniqueViolation } from "./db/d1.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
 import { conversation } from "./durable-objects.ts";
+import { brainReadsFit } from "./history-access.ts";
 import { allowingPermissionSql } from "./permissions.ts";
 import { releaseRevocationSql } from "./release-in-force.ts";
 import { readWorkflowRow } from "./versions.ts";
@@ -1385,7 +1386,16 @@ export const decideWorkflowStart = async (
   // A trigger, an App or a manual start may all bring restricted data.
   const readable = await readableWorkflows(env, [id], rule.principal);
   const sources = readable.get(id);
-  if (sources === undefined) {
+  if (
+    sources === undefined ||
+    (pins !== undefined &&
+      !(await brainReadsFit(
+        env,
+        pins.scope.personId,
+        pins.sources,
+        sources.brainTeams
+      )))
+  ) {
     await refuse({ ...base, inputHash }, "workflow.start_denied");
     throw denied();
   }

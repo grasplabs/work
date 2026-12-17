@@ -52,7 +52,6 @@ import {
   setObjectEnv,
   storedInChat,
   transcriptIn,
-  turnEnded,
   waitingStep,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
@@ -572,8 +571,8 @@ const resultsSent = (updates: readonly ChatUpdate[]) =>
   resultsOf(updates.flatMap(({ messages }) => messages));
 
 /**
- * A new member's own chat whose turn read a marked source of a team of
- * theirs alone, then held a mail to Ben quoting it, which its card lists
+ * A new member's own chat whose turn read a marked company source,
+ * then held a mail to Ben quoting it, which its card lists
  * (`held`): read by the recall before the question (`recall`), or by the
  * turn's first code step, its second holding the mail (`step`), each a
  * run of its own. `read` is whether the model was sent the marker;
@@ -610,7 +609,7 @@ const readThenHeld = async (by: "recall" | "step") => {
     binding: "MAIL",
   });
   const { chat, ask } = await chats.newChat();
-  const readers = await theirsAlone(person.userId);
+  const readers: SourceReaders = { kind: "everyone" };
   const text = `Depot ${depot} keeps code ${marker} at the gate`;
   const source = await added(text, readers);
   await brainWorkedNow();
@@ -1505,7 +1504,7 @@ describe("what a chat shows of what it read from the Brain", () => {
         binding: `START_${unique().toUpperCase().replaceAll("-", "_")}`,
       });
       const { chat, ask } = await chats.newChat();
-      const readers = await theirsAlone(person.userId);
+      const readers: SourceReaders = { kind: "everyone" };
       const source = await added(`${quoted} ${marker}`, readers);
       await brainWorkedNow();
       await ask(`Greet whoever ${quoted} names.`);
@@ -1805,7 +1804,7 @@ describe("what a chat shows of what it read from the Brain", () => {
         binding: "MAIL",
       });
       const { chat, ask } = await chats.newChat();
-      const readers = await theirsAlone(person.userId);
+      const readers: SourceReaders = { kind: "everyone" };
       const source = await added(`${quoted} ${marker}`, readers);
       await brainWorkedNow();
       await ask("Mail Ben what you find.");
@@ -1877,7 +1876,7 @@ describe("what a chat shows of what it read from the Brain", () => {
         binding: "MAIL",
       });
       const { chat, ask } = await chats.newChat();
-      const readers = await theirsAlone(person.userId);
+      const readers: SourceReaders = { kind: "everyone" };
       const source = await added(`${quoted} ${word()}`, readers);
       await brainWorkedNow();
       await ask("Mail Ben what you find.");
@@ -1926,10 +1925,11 @@ describe("what a chat shows of what it read from the Brain", () => {
   );
 
   it.each(["another source its script read was erased", "it was narrowed"])(
-    "keeps a change to a connection held by a script that read nothing waiting once a source an earlier turn's script read is erased, that script withheld before the change was held as %s: approved, it is sent once",
+    "keeps a later turn's copy out of mail even once the original code result was withheld because %s",
     slow,
     async (way) => {
       const quoted = word();
+      const marker = word();
       const person = await signedInApi(idp, "user");
       const admin = await signedInApi(idp, "admin");
       const mail = await appConnection([], mailWithSearch, {
@@ -1942,10 +1942,11 @@ describe("what a chat shows of what it read from the Brain", () => {
           `return (await tools.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
         ),
         says("Found it."),
+        says(`The code is ${marker}.`),
         codeStep(
-          `return (await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "Lunch at noon" } })).pending?.id ?? null;`
+          `return (await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "${marker}" } })).pending?.id ?? null;`
         ),
-        says("Sent.")
+        says("Not sent.")
       );
       await requestGranted(idp, admin, {
         subject: chats.agent,
@@ -1953,15 +1954,19 @@ describe("what a chat shows of what it read from the Brain", () => {
         actions: ["mail.send"],
         binding: "MAIL",
       });
-      const { chat, ask } = await chats.newChat();
+      const { ask } = await chats.newChat();
       const readers = await theirsAlone(person.userId);
-      const text = `${quoted} ${word()}`;
+      const text = `${quoted} ${marker}`;
       const [source, other] = await Promise.all([
         added(text, readers),
         added(`${quoted} ${word()}`, readers),
       ]);
       await brainWorkedNow();
       // A question of no word runs no recall before it: only the code reads.
+      await ask("?");
+      expect(sentSoFar(chats.provider, marker)).toBeTruthy();
+      // A later answer may repeat the fact without another read. Hiding
+      // the original result leaves that answer in the model's context.
       await ask("?");
       // Withheld before the next turn's request: narrowed, or another
       // source the same run read erased.
@@ -1973,36 +1978,15 @@ describe("what a chat shows of what it read from the Brain", () => {
             text,
             access: { kind: "audience", group: `team:${crypto.randomUUID()}` },
           }));
-      const waiting = await ask("?");
-      const {
-        held: [held],
-      } = await waitingStep(person, chat.id);
-      if (held === undefined) {
-        throw new Error("Expected a held change");
-      }
-      await eraseSource(env, { source, readers, reason: "deleted" });
-      // Found as the chat is read again, a page further back.
-      await person.api.chats.history(chat.id, Number.MAX_SAFE_INTEGER);
-      const listed = await inboxHeld(person);
-      const {
-        decided: [pressed],
-      } = await person.api.chats.decide(chat.id, [
-        { id: held.id, decision: "approve", inputHash: held.inputHash },
-      ]);
-      const answer = await turnEnded({ ...chats, chat });
-
+      const reply = await ask("?");
       expect({
-        waiting: waiting.outcome,
-        listed: listed.map(({ id }) => id),
-        pressed: pressed?.outcome,
-        answer,
+        answer: reply.answer,
+        waiting: await connectHolds(person),
         sent: await mailSent(mail),
       }).toStrictEqual({
-        waiting: "waiting",
-        listed: [held.id],
-        pressed: "decided",
-        answer: "Sent.",
-        sent: 1,
+        answer: "Not sent.",
+        waiting: [],
+        sent: 0,
       });
     }
   );
@@ -2440,7 +2424,7 @@ describe("what a chat shows of what it read from the Brain", () => {
         actions: ["MAIL_READ"],
         binding: "MAIL",
       });
-      const readers = await theirsAlone(person.userId);
+      const readers: SourceReaders = { kind: "everyone" };
       const source = await added(`${depot} ${marker}`, readers);
       await brainWorkedNow();
       const asked = { question: depot, budget: { tokens: 800 } };
@@ -2487,7 +2471,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const mail = await appConnection([], mailWithSearch, {
         audience: "everyone",
       });
-      const readers = await theirsAlone(person.userId);
+      const readers: SourceReaders = { kind: "everyone" };
       const source = await added(`Depot ${depot} bills by invoice.`, readers);
       await brainWorkedNow();
       // The step recalls the source, then looks up a web address the

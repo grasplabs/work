@@ -16,6 +16,7 @@ import { memberMayAct } from "../auth/membership-sql.ts";
 import { chatRefOf, ofChat } from "../chat-ref.ts";
 import { chatWorkflowOffers, workflowResources } from "../db/core/schema.ts";
 import { notNullFailed } from "../db/d1.ts";
+import { conversation } from "../durable-objects.ts";
 import { requireWorkContext } from "../work-contexts.ts";
 import { requireWorkflowRole } from "../workflow-resources.ts";
 import {
@@ -147,6 +148,7 @@ export const offerStart = async (
     throw permissionErrors.create("permission.context_invalid");
   }
   await requireWorkContext(env, chatAuthority(scope), chatContext(scope));
+  await conversation(env, scope).requireBrainDestination(person.userId);
   const workflow = await requireWorkflowRole(env, person, workflowId, "user");
   const [open] = await drizzle(env.DB)
     .select({ askable: workflowResources.askable })
@@ -329,6 +331,7 @@ export const pressOffer = async (
     if (person === undefined) {
       return { line: "startRefused", workflow };
     }
+    await conversation(env, offer).requireBrainDestination(person.userId);
     // The version live as it is admitted, which the start checks the
     // input against; decided again while a decision goes stale.
     const start = await decidedAgain(

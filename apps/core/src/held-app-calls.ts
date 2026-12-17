@@ -16,6 +16,7 @@ import { chatAuthority, chatContext } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { callAppFunction } from "./app-functions.ts";
 import type { FunctionAnswer } from "./app-functions.ts";
+import { sourcesOf } from "./app-provenance.ts";
 import { appFor, findApp } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
@@ -249,6 +250,11 @@ const runConfirmed = async (
     ) {
       throw readDenied("write");
     }
+    const { brainTeams } = await sourcesOf(env, app);
+    await conversation(env, scope).requireBrainDestination(
+      person.userId,
+      brainTeams
+    );
   };
   await stillAllowed();
   // The chat is still the hold's agent's to work in, as for its held

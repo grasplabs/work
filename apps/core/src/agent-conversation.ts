@@ -115,6 +115,7 @@ import { workspace } from "./durable-objects.ts";
 import { dropHeldStarts, withdrawHeldStarts } from "./held-starts.ts";
 import { heldStateOf } from "./held-steps.ts";
 import {
+  brainReadsFit,
   erasedSources,
   readableSources,
   withheldDetail,
@@ -1425,6 +1426,24 @@ export class AgentConversation {
   async turnWorked(personId: string, turnId: string): Promise<ChatSubject[]> {
     await this.ownedBy(personId);
     return this.#worked.ofTurn(turnId);
+  }
+
+  /** Check the full chat even when the action was held in a later run. */
+  async requireBrainDestination(
+    personId: string,
+    teams: readonly string[] = []
+  ): Promise<void> {
+    await this.ownedBy(personId);
+    if (
+      !(await brainReadsFit(
+        this.#env,
+        personId,
+        this.runs.heldSources(),
+        teams
+      ))
+    ) {
+      throw permissionErrors.create("permission.denied", { action: "write" });
+    }
   }
 
   /**

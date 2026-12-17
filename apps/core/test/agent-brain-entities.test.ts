@@ -14,6 +14,7 @@ import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
   chatOf,
+  chatObjectOf,
   codeResults,
   codeStep,
   says,
@@ -443,6 +444,9 @@ describe("a chat's code reading the Brain's entities", setUpTime, () => {
     );
     await own.ask(word());
     const inOwnChat = await returnedIn(own.stub, own.chat.id);
+    await expect(
+      chatObjectOf(own.stub, own.chat.id).isPrivateRead()
+    ).resolves.toBeTruthy();
 
     /** What code returned through Teams, in a direct message or a shared thread. */
     const through = async (sharedThread: boolean) => {

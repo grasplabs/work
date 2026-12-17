@@ -3424,6 +3424,59 @@ const readableMemoriesIn = async (
   );
 
 /**
+ * Can a destination gated on every one of `teams` receive the shared
+ * Brain data a chat read? Use the same reader as an App's recall, so the
+ * person must still belong to the relevant teams. The chat's own-store
+ * reads have a different rule (personal confirmation). Only a personal
+ * recall can have such a version, and only the owner's store can prove it.
+ */
+export const coversBrainReads = async (
+  env: BrainEnv & ReaderEnv,
+  personId: string,
+  teams: readonly string[],
+  versions: readonly (SourceVersionRef & { personal: boolean })[],
+  memories: readonly string[]
+): Promise<boolean> => {
+  if (versions.length === 0 && memories.length === 0) {
+    return true;
+  }
+  const reader = await readerOf(env, personId, "company", teams);
+  const keys = versions.map(({ source, version }) => ({
+    source: sourceKeyOf(source),
+    version,
+  }));
+  const shared = brain(env);
+  const [visible, readable] = await Promise.all([
+    readableIn(shared, reader, keys),
+    readableMemoriesIn(shared, reader, memories),
+  ]);
+  const allowed = new Set(readable);
+  if (!memories.every((id) => allowed.has(id))) {
+    return false;
+  }
+  const seen = new Set(visible.map(versionKeyOf));
+  const missing = [];
+  for (const [index, key] of keys.entries()) {
+    if (!seen.has(versionKeyOf(key))) {
+      if (versions[index]?.personal !== true) {
+        return false;
+      }
+      missing.push(key);
+    }
+  }
+  if (missing.length === 0) {
+    return true;
+  }
+  const own = await readableIn(
+    ownBrain(env, personId),
+    { person: personId, groups: [] },
+    missing
+  );
+  const privateKeys = new Set(own.map(versionKeyOf));
+  return missing.every((key) => privateKeys.has(versionKeyOf(key)));
+};
+
+/**
  * Of `memories`, those the member `personId` may read now and their
  * writer has not retired, as the store judges it (`readableMemories`):
  * read with the teams core counts them in now, in the order given and
