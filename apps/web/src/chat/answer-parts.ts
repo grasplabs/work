@@ -1,0 +1,244 @@
+import type {
+  ChatMessage,
+  ChatPartial,
+  ChatToolCall,
+  ChatToolEvent,
+} from "@grasp-os/shared/chat";
+
+import type { StepStatus } from "./chat-states.ts";
+
+/** What kind of step it is: its mark. */
+export type StepKind =
+  | "search"
+  | "read"
+  | "write"
+  | "remember"
+  | "connect"
+  | "code"
+  | "tool";
+
+/** One step of an answer, as the line over it and its own line show it. */
+export interface AnswerStep {
+  id: string;
+  kind: StepKind;
+  /** What it did, in the past once finished; as it goes until then. */
+  label: string;
+  /** What it does while it works: the line over the steps says it. */
+  active: string;
+  status: StepStatus;
+  /** What ran: a code step, or a tool. */
+  from: "code" | "tool";
+  /** What it gave back, as core gave it to the model (step-result.ts). */
+  result: string | undefined;
+  /** The calls a code step's code made, in order, each a step of its own. */
+  calls: readonly AnswerStep[];
+  connection?: string;
+  action?: string | undefined;
+  count?: number;
+}
+
+/** One line of an answer's work, in the order it happened. */
+export type AnswerWork =
+  | {
+      kind: "thought";
+      /** What the model thought, in Markdown, as far as it came. */
+      text: string;
+      /** It is still arriving. */
+      streaming: boolean;
+    }
+  | { kind: "note"; text: string; inBody?: boolean }
+  | { kind: "step"; step: AnswerStep }
+  | { kind: "asked"; words: string };
+
+type Reply = Extract<ChatMessage, { role: "assistant" }>;
+type Result = Extract<ChatMessage, { role: "result" }>;
+
+export interface AnswerParts {
+  /** Replies whose words stand beside their steps, in reply order. */
+  notes: Set<number>;
+  /** Text outside the folded work, including any explanation a card needs. */
+  body: string;
+  copyText: string;
+}
+
+/** Classify the same transcript on every update and reload. A note remains
+ * the answer until a later reply actually contributes words. */
+export const answerParts = (
+  replies: readonly (Reply | ChatPartial)[],
+  live: boolean,
+  calls: readonly Pick<ChatToolEvent, "callId" | "outcome">[],
+  results: ReadonlyMap<string, Result>
+): AnswerParts => {
+  const pending = new Set(
+    calls
+      .filter((call) => call.outcome === "pending")
+      .map((call) => call.callId)
+  );
+  const last = replies.findLastIndex((reply) => reply.text.trim() !== "");
+  const notes = new Set<number>();
+  const body: string[] = [];
+  for (const [at, reply] of replies.entries()) {
+    if (reply.text.trim() === "") {
+      continue;
+    }
+    const steps = [...reply.tools, ...reply.code];
+    const card =
+      ("role" in reply &&
+        (reply.planned ??
+          reply.appPlan ??
+          reply.secretRequest ??
+          reply.asked) !== undefined) ||
+      steps.some(({ callId }) => {
+        const result = results.get(callId);
+        return (
+          pending.has(callId) ||
+          result?.connectorProposal !== undefined ||
+          result?.thinking !== undefined
+        );
+      });
+    const narrates =
+      reply.code.length > 0 ||
+      reply.tools.some(({ tool }) => tool !== "remember");
+    if (live ? steps.length > 0 || at < last : at < last && narrates && !card) {
+      notes.add(at);
+    } else {
+      body.push(reply.text);
+    }
+  }
+  return {
+    notes,
+    body: body.join("\n\n"),
+    copyText: replies[last]?.text.trim() ?? "",
+  };
+};
+
+/** Synthetic recall is a describeRun envelope around forModel's pack.
+ * notFound lists gaps and can coexist with evidence. */
+export const visibleTool = (call: ChatToolCall, result?: Result): boolean => {
+  if (
+    call.tool !== "searchBrain" ||
+    !call.callId.startsWith("recall_") ||
+    "question" in call.input
+  ) {
+    return true;
+  }
+  if (!result || result.failed) {
+    return false;
+  }
+  try {
+    const run: unknown = JSON.parse(result.text);
+    if (run === null || typeof run !== "object" || !("returned" in run)) {
+      return false;
+    }
+    const pack = run.returned;
+    return (
+      pack !== null &&
+      typeof pack === "object" &&
+      (("evidence" in pack &&
+        Array.isArray(pack.evidence) &&
+        pack.evidence.length > 0) ||
+        ("memories" in pack &&
+          Array.isArray(pack.memories) &&
+          pack.memories.length > 0))
+    );
+  } catch {
+    return false;
+  }
+};
+
+/** Format the vendor identifier alone. Reject payloads passed as names. */
+export const actionName = (action: unknown): string | undefined => {
+  if (typeof action !== "string") {
+    return undefined;
+  }
+  const clean = action.replaceAll(
+    /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu,
+    ""
+  );
+  if (!/^[\p{L}\p{N}_.:/ -]+$/u.test(clean)) {
+    return undefined;
+  }
+  const words = clean
+    .replaceAll(/(?<=\p{Ll})(?=\p{Lu})/gu, " ")
+    .split(/[_.:/ -]+/u)
+    .filter(Boolean);
+  return (
+    words
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+      .join(" ") || undefined
+  );
+};
+
+/** Aggregate only the displayed action and its outcome. */
+const countAction = (group: AnswerStep, call: AnswerStep): void => {
+  group.count = (group.count ?? 0) + 1;
+  if (
+    call.status === "waiting" ||
+    (group.status === "done" && call.status !== "done")
+  ) {
+    group.status = call.status;
+  }
+  const label = call.action ?? call.label;
+  const same = group.calls.find(
+    (each) => each.label === label && each.status === call.status
+  );
+  if (same) {
+    same.count = (same.count ?? 1) + 1;
+  } else {
+    group.calls = [...group.calls, { ...call, label, active: label, count: 1 }];
+  }
+};
+
+/** A connector occupies its first call's position until the next note.
+ * Keep calls with distinct outcomes separate so a refusal stays legible. */
+export const groupActivity = (work: readonly AnswerWork[]): AnswerWork[] => {
+  const groups = new Map<string, AnswerStep>();
+  const lines: AnswerWork[] = [];
+  for (const item of work) {
+    if (item.kind === "note" || item.kind === "asked") {
+      groups.clear();
+      // Promoting a note to the final answer on stop must not merge the
+      // two stretches of work on either side of it.
+      if (item.kind === "note" && item.inBody === true) {
+        continue;
+      }
+    }
+    if (
+      item.kind !== "step" ||
+      item.step.from !== "code" ||
+      !item.step.calls.some((call) => call.connection !== undefined)
+    ) {
+      lines.push(item);
+      continue;
+    }
+    const { step } = item;
+    const other = step.calls.filter((call) => call.connection === undefined);
+    if (
+      other.length > 0 ||
+      step.status === "failed" ||
+      step.status === "retried"
+    ) {
+      lines.push({ kind: "step", step: { ...step, calls: other } });
+    }
+    for (const call of step.calls) {
+      const { connection } = call;
+      if (connection === undefined) {
+        continue;
+      }
+      let group = groups.get(connection);
+      if (!group) {
+        group = {
+          ...call,
+          id: `group-${call.id}`,
+          status: "done",
+          count: 0,
+          calls: [],
+        };
+        groups.set(connection, group);
+        lines.push({ kind: "step", step: group });
+      }
+      countAction(group, call);
+    }
+  }
+  return lines;
+};

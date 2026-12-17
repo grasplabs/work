@@ -29,15 +29,8 @@ import type { PendingQuestion } from "./pending-question.ts";
 import { ChatSources } from "./sources.tsx";
 import { ChatThread } from "./thread.tsx";
 
-// All of an answer's work as one line in the thread: "Thinking" while the
-// model thinks, the step at work while one runs, and once the answer is
-// kept "Thought for 5s", folded. Opened, it holds everything in the order
-// it happened: what the model thought, each step in plain words opening to
-// what a person reads of it (why it didn't work, where it read from, the
-// calls its code made), and what it asked. A step waiting for the person
-// stays in view while it is folded; one that didn't work says so quietly
-// among the rest. While an answer is written, it is busy; a kept one is
-// done.
+// Live narration and steps stay in one answer. A finished turn folds its
+// work, with raw reasoning and vendor actions behind their own disclosures.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -707,7 +700,7 @@ describe(ChatThread, () => {
       ),
       focusInAnswer: document.activeElement === answer(),
     }).toStrictEqual({
-      summary: "Thought for 5s",
+      summary: "Worked for 5 s",
       line: ["Saved to memory"],
       notice: true,
       forgotten: [memory],
@@ -716,7 +709,7 @@ describe(ChatThread, () => {
     });
   });
 
-  it("keeps what the model thinks behind one Thinking line, closed, its thoughts inside once opened", async () => {
+  it("keeps raw reasoning behind a disclosure beside the live thinking indicator", async () => {
     await thread([asked], {
       text: "",
       code: [],
@@ -725,15 +718,15 @@ describe(ChatThread, () => {
     });
     const closed = firstStep();
     const shimmer = answer()?.querySelector(
-      'section[aria-busy="true"] button [data-slot="shimmer"][data-active]'
+      '[data-slot="working"] [data-slot="shimmer"][data-active]'
     );
     await openSteps();
 
     expect(shimmer?.textContent).toBeTruthy();
     expect({ closed, open: firstStep() }).toStrictEqual({
-      closed: { line: "Thinking", open: false, shows: undefined },
+      closed: { line: "Reasoning", open: false, shows: undefined },
       // Still arriving, as the answer's words do: its last word once whole.
-      open: { line: "Thinking", open: true, shows: "Add two to" },
+      open: { line: "Reasoning", open: true, shows: "Add two to" },
     });
   });
 
@@ -848,7 +841,7 @@ describe(ChatThread, () => {
     expect(answer()?.textContent).toMatch(/^Four\./u);
   });
 
-  it("keeps a short answer's thoughts on either side of the step they led to and followed", async () => {
+  it("keeps a short answer's reasoning together behind a second disclosure", async () => {
     await thread([
       asked,
       {
@@ -881,13 +874,14 @@ describe(ChatThread, () => {
       },
     ]);
 
-    expect(firstStep().line).toBe("Thought for 3s");
+    expect(firstStep().line).toBe("Worked for 3 s");
     await openSteps();
-    expect(stepLines()).toStrictEqual([
-      "Check 2 + 2.",
-      "Ran a code step",
-      "The sum is four.",
-    ]);
+    expect(stepLines()).toStrictEqual(["Ran a code step", "Reasoning"]);
+    await act(async () => {
+      answer()?.querySelector<HTMLElement>("li button")?.click();
+      await Promise.resolve();
+    });
+    expect(answer()?.textContent).toContain("The sum is four.");
     expect(answer()?.querySelector("li code")?.textContent).toBe("2 + 2");
   });
 
@@ -974,11 +968,11 @@ describe(ChatThread, () => {
 
     expect([folded, firstStep()]).toStrictEqual([
       { line: "Thought for 5s", open: false, shows: undefined },
-      { line: "Thought for 5s", open: true, shows: "Add two to two." },
+      { line: "Thought for 5s", open: true, shows: "Reasoning" },
     ]);
   });
 
-  it("says how long it worked up to its last kept reply while its words arrive, then all of it once they are kept", async () => {
+  it("shows live reasoning while writing and the full duration once kept", async () => {
     const first: ChatMessage = {
       id: 2,
       role: "assistant",
@@ -1017,7 +1011,7 @@ describe(ChatThread, () => {
     ]);
 
     expect({ writing, saved: firstStep().line }).toStrictEqual({
-      writing: "Thought for 2s",
+      writing: "Reasoning",
       saved: "Thought for 9s",
     });
   });
@@ -1081,9 +1075,9 @@ describe(ChatThread, () => {
     );
 
     expect({ parked, answering, answered }).toStrictEqual({
-      parked: "Thought for 9s",
-      answering: "Thought for 9s",
-      answered: "Thought for 13s",
+      parked: "Worked for 9 s",
+      answering: "Reasoning",
+      answered: "Worked for 13 s",
     });
   });
 
@@ -1468,11 +1462,11 @@ describe(ChatThread, () => {
       },
       waiting: true,
       opened: [
-        "Checking the invoicesI'll look them up first.",
         "Searched the brain for open invoices",
         "Ran a code step",
         "Read notes.md",
         "Ran a code step",
+        "Reasoning",
       ],
       failedSays: "Read notes.md, Didn't work",
     });
@@ -1631,26 +1625,115 @@ describe(ChatThread, () => {
       ]
     );
     await openSteps();
-    const trigger = document.querySelector<HTMLElement>(
+    const triggers = answer()?.querySelectorAll<HTMLButtonElement>(
       "li button[aria-expanded]"
     );
-    expect(trigger?.querySelector('[data-slot="badge"]')?.textContent).toBe(
-      "3"
+    expect([...(triggers ?? [])].map((button) => spoken(button))).toStrictEqual(
+      ["Ran a code step", "Used a connection · 2 calls, Refused"]
     );
-    expect(spoken(trigger)).toBe("Ran a code step, 3 calls");
     await act(async () => {
-      trigger?.click();
+      for (const button of triggers ?? []) {
+        button.click();
+      }
       await Promise.resolve();
     });
-    const code = document.querySelector("li");
-
     expect(
-      [...(code?.querySelectorAll("li") ?? [])].map((each) => each.textContent)
+      [...document.querySelectorAll("li li")].map((each) => each.textContent)
     ).toStrictEqual([
       "Looked in the brain",
       "Used a connection, Refused",
       "Used a connection",
     ]);
+  });
+
+  it("shows narration, then branded calls across scripts, without exposing their inputs or results", async () => {
+    const at = "2026-10-27T09:00:05.000Z";
+    const messages: ChatMessage[] = [asked];
+    for (const callId of ["one", "two"]) {
+      messages.push(
+        {
+          id: messages.length + 1,
+          role: "assistant",
+          at,
+          end: "done",
+          tools: [],
+          text: callId === "one" ? "Checking the inbox." : "",
+          code: [{ callId, description: "", code: "private script" }],
+        },
+        {
+          id: messages.length + 2,
+          role: "result",
+          callId,
+          at,
+          failed: false,
+          text: '{"returned":"private result"}',
+        }
+      );
+    }
+    const calls: ChatToolEvent[] = Array.from({ length: 46 }, (_, id) => ({
+      id,
+      callId: id < 23 ? "one" : "two",
+      at,
+      method: "connections.call",
+      outcome: "ok",
+      reason: null,
+      target: null,
+      summary: {
+        connectionId: "inbox",
+        action: "get_inbox_conversation",
+        query: "private query",
+      },
+    }));
+    const names = new Map([
+      ["inbox", { provider: "lemlist", name: "Lemlist", logo: null }],
+    ]);
+    await thread(
+      messages,
+      {
+        text: "",
+        code: [],
+        tools: [
+          {
+            callId: "describe",
+            tool: "connectionsDescribe",
+            codeBefore: 0,
+            input: { connection: "inbox", actions: ["private input"] },
+          },
+        ],
+        reasoning: "",
+      },
+      calls,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      names
+    );
+    const group = answer()?.querySelector<HTMLButtonElement>("li button");
+    expect([
+      stepLines(),
+      spoken(group),
+      group?.getAttribute("aria-expanded"),
+    ]).toStrictEqual([
+      ["Checking the inbox.", "Used Lemlist", "Checking a connected app"],
+      "Used Lemlist · 46 calls",
+      "false",
+    ]);
+    await openSteps();
+    const rows = [...document.querySelectorAll('li [data-slot="work-line"]')];
+    expect(rows.map((row) => spoken(row))).toStrictEqual([
+      "Used Lemlist · 46 calls",
+      "Get Inbox Conversation · 46 calls",
+      "Checking a connected app",
+    ]);
+    const marks = rows.map(
+      (row) => row.closest("li")?.querySelector("svg")?.innerHTML
+    );
+    expect(marks[0]).toBeTruthy();
+    expect(new Set(marks).size).toBe(1);
+    expect(answer()?.textContent).not.toContain("private");
   });
 
   it("shows what waits for the person in the last answer, under its words", async () => {

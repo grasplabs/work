@@ -736,7 +736,7 @@ describe("a connected app's page", () => {
       dialog: document.querySelector('[role="dialog"]') !== null,
       question: document.querySelector("article")?.textContent.includes(prompt),
       thinking: document
-        .querySelector('section[aria-busy="true"] button')
+        .querySelector('[data-slot="working"]')
         ?.textContent.includes("Thinking"),
       draft: box()?.textContent,
     };

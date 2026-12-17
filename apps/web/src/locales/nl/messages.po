@@ -405,7 +405,6 @@ msgstr "{count, plural, one {# blokkade} other {# blokkades}}"
 msgid "{count, plural, one {# branch} other {# branches}}"
 msgstr "{count, plural, one {# tak} other {# takken}}"
 
-#. Read aloud after a code step's label. The number of tool calls made by that step.
 #: src/chat/answer-steps.tsx
 msgid "{count, plural, one {# call} other {# calls}}"
 msgstr "{count, plural, one {# aanroep} other {# aanroepen}}"
@@ -18468,6 +18467,10 @@ msgstr "Echte run"
 msgid "Reason"
 msgstr "Reden"
 
+#: src/chat/answer-steps.tsx
+msgid "Reasoning"
+msgstr "Redenering"
+
 #: src/frame/ui-words.tsx
 msgctxt "a model's tokens"
 msgid "Reasoning"
@@ -25645,7 +25648,6 @@ msgctxt "the model thought first"
 msgid "Thought"
 msgstr "Nagedacht"
 
-#. The one small line over an answer, which opens to what Grasp thought and did: how long it worked on the question, written short (4s, 2m).
 #: src/chat/thread.tsx
 msgid "Thought for {time}"
 msgstr "{time} nagedacht"
@@ -26631,7 +26633,7 @@ msgstr "Via je privélink kun je je interview altijd verwijderen. Dan bewaren we
 #. A step of Grasp's code that used one of the person's connections, by its name: Used Outlook.
 #: src/chat/thread.tsx
 msgid "Used {name}"
-msgstr "{name} gebruikt"
+msgstr "Gebruikte {name}"
 
 #: src/activity/audit-words.ts
 msgid "Used a connected tool"
@@ -28438,6 +28440,14 @@ msgstr "Issues, merge requests en pipelines bekijken en bijwerken"
 #: src/connections/descriptions.ts
 msgid "Work with records, tables, and automations"
 msgstr "Werken met records, tabellen en automatiseringen"
+
+#: src/chat/thread.tsx
+msgid "Worked"
+msgstr "Gewerkt"
+
+#: src/chat/thread.tsx
+msgid "Worked for {time}"
+msgstr "{time} gewerkt"
 
 #: src/workflows/step-inspector.tsx
 msgid "Worked out from the run"

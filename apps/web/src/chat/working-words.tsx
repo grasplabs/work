@@ -13,10 +13,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
-// Grasp at work, where its answer will stand: one quiet word for thinking,
-// and after a moment another ("Thinking", "Pondering", "Working it out").
-// Each phrase shimmers while it is current. What Grasp does
-// meanwhile is in the line's steps, and read out by a screen reader here.
+// Only pure thinking rotates. A step, a check or a wait says what is happening.
 
 /** How long one stands before the next comes. */
 const eachMs = 2400;
@@ -52,7 +49,7 @@ const styles = stylex.create({
     insetInlineStart: 0,
     whiteSpace: "nowrap",
     opacity: 0,
-    animationName: goes,
+    animationName: { default: goes, [media.reducedMotion]: "none" },
     animationDuration: duration.mark,
     animationTimingFunction: "ease-in",
   },
@@ -141,7 +138,7 @@ const Thinking = () => {
           key={at}
           {...stylex.props(at === turn ? styles.coming : styles.going)}
         >
-          <Shimmer active={at === turn} variant="soft">
+          <Shimmer active={!reduced && at === turn} variant="soft">
             {wordsAt(at)}
           </Shimmer>
         </span>
@@ -150,11 +147,7 @@ const Thinking = () => {
   );
 };
 
-/**
- * What Grasp does now: that it thinks, with `words` read out; or, where
- * the person should know (`says`: it waits on its model), `words` as they
- * are.
- */
+/** Show a concrete label as-is. Announce pure thinking once. */
 export const WorkingWords = ({
   words,
   says,

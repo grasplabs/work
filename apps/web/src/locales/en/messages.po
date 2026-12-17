@@ -405,7 +405,6 @@ msgstr "{count, plural, one {# blocker} other {# blockers}}"
 msgid "{count, plural, one {# branch} other {# branches}}"
 msgstr "{count, plural, one {# branch} other {# branches}}"
 
-#. Read aloud after a code step's label. The number of tool calls made by that step.
 #: src/chat/answer-steps.tsx
 msgid "{count, plural, one {# call} other {# calls}}"
 msgstr "{count, plural, one {# call} other {# calls}}"
@@ -18468,6 +18467,10 @@ msgstr "Real run"
 msgid "Reason"
 msgstr "Reason"
 
+#: src/chat/answer-steps.tsx
+msgid "Reasoning"
+msgstr "Reasoning"
+
 #: src/frame/ui-words.tsx
 msgctxt "a model's tokens"
 msgid "Reasoning"
@@ -25645,7 +25648,6 @@ msgctxt "the model thought first"
 msgid "Thought"
 msgstr "Thought"
 
-#. The one small line over an answer, which opens to what Grasp thought and did: how long it worked on the question, written short (4s, 2m).
 #: src/chat/thread.tsx
 msgid "Thought for {time}"
 msgstr "Thought for {time}"
@@ -28438,6 +28440,14 @@ msgstr "Work with issues, merge requests, and pipelines"
 #: src/connections/descriptions.ts
 msgid "Work with records, tables, and automations"
 msgstr "Work with records, tables, and automations"
+
+#: src/chat/thread.tsx
+msgid "Worked"
+msgstr "Worked"
+
+#: src/chat/thread.tsx
+msgid "Worked for {time}"
+msgstr "Worked for {time}"
 
 #: src/workflows/step-inspector.tsx
 msgid "Worked out from the run"
