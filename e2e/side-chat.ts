@@ -37,6 +37,7 @@ export const resizeSideChat = async (chat: Locator, draft: string) => {
     return bounds?.x;
   };
   await expect(handle).toBeVisible();
+  const initial = await position();
   await handle.press("End");
   await expect.poll(separateRows).toBe(true);
   const minimum = await position();
@@ -52,6 +53,7 @@ export const resizeSideChat = async (chat: Locator, draft: string) => {
   await page.mouse.up();
   await expect.poll(position).toBe(saved);
   // Past an edge it goes while the button is still down, and letting go adds nothing.
+  // Going full screen resets the docked width to its normal starting width.
   await pull(handle, -480);
   await expect.poll(separateRows).toBe(false);
   await page.mouse.up();
@@ -59,14 +61,14 @@ export const resizeSideChat = async (chat: Locator, draft: string) => {
   await expect(box).toHaveText(draft);
   await chat.getByRole("button", { name: "Leave full screen" }).click();
   await expect(handle).toBeVisible();
-  await expect.poll(position).toBe(saved);
-  await pull(handle, 100);
+  await expect.poll(position).toBe(initial);
+  await pull(handle, 160);
   await expect(chat).toBeHidden();
   await page.mouse.up();
   await expect(chat).toBeHidden();
   await page.keyboard.press("ControlOrMeta+j");
   await expect(handle).toBeVisible();
-  await expect.poll(position).toBe(saved);
+  await expect.poll(position).toBe(initial);
   await expect(box).toHaveText(draft);
 };
 

@@ -419,7 +419,7 @@ export const useChatPanels = (): ChatPanels => {
     morph,
     onClose: closeChat,
     onExpand: () => {
-      expandChat(true);
+      expandChat(true, { resetWidth: true });
     },
   };
 };
