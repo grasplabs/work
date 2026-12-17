@@ -1282,6 +1282,8 @@ const forgetChat = async (): Promise<void> => {
   ]);
 };
 
+const notFound = (): Response => new Response("Not Found", { status: 404 });
+
 /** The client the company registered at the vendor for its deployment. */
 const registered = (server: LinearMcpFake) => {
   const client = { id: "acme-grasp", secret: "acme-grasp-secret" };
@@ -1437,6 +1439,76 @@ describe("a built-in serving its vendor's MCP server with a client each company 
           },
         },
       ],
+    });
+  });
+
+  it("signs in at an issuer on another host that publishes OpenID Connect's metadata alone, where the server's 401 says nothing of how", async () => {
+    await forgetChat();
+    const issuer = "https://login.sample-chat.test";
+    dns.set(new URL(sampleChatOrigin).hostname, ["34.120.10.3"]);
+    dns.set(new URL(issuer).hostname, ["34.120.10.4"]);
+    servers.set(sampleChatOrigin, (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/mcp") {
+        return new Response("A token is required", { status: 401 });
+      }
+      return pathname === "/.well-known/oauth-protected-resource/mcp"
+        ? Response.json({
+            resource: `${sampleChatOrigin}/mcp`,
+            authorization_servers: [issuer],
+            scopes_supported: ["chat_api", "refresh_token"],
+          })
+        : notFound();
+    });
+    servers.set(issuer, (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/.well-known/openid-configuration") {
+        return Response.json({
+          issuer,
+          authorization_endpoint: `${issuer}/oauth2/authorize`,
+          token_endpoint: `${issuer}/oauth2/token`,
+          revocation_endpoint: `${issuer}/oauth2/revoke`,
+          // It registers clients too: the company's own is used all the same.
+          registration_endpoint: `${issuer}/oauth2/register`,
+          code_challenge_methods_supported: ["S256"],
+          token_endpoint_auth_methods_supported: [
+            "client_secret_post",
+            "client_secret_basic",
+          ],
+        });
+      }
+      return pathname === "/oauth2/token"
+        ? Response.json({ error: "invalid_grant" }, { status: 400 })
+        : notFound();
+    });
+    const ada = someone("admin");
+    const url = new URL(
+      await startChat(ada, { id: "acme-grasp", secret: "acme-grasp-secret" })
+    );
+    const asked = Object.fromEntries(url.searchParams);
+    await outcome(
+      exports.default.finishConnection({
+        ...classesNow,
+        person: ada,
+        state: asked.state ?? "",
+        code: "a-code",
+      })
+    );
+    expect({
+      page: `${url.origin}${url.pathname}`,
+      asked,
+      posted: sent
+        .filter((each) => each.url.startsWith(issuer) && each.body !== "")
+        .map((each) => each.url),
+    }).toMatchObject({
+      page: `${issuer}/oauth2/authorize`,
+      asked: {
+        client_id: "acme-grasp",
+        scope: "chat_api refresh_token",
+        resource: `${sampleChatOrigin}/mcp`,
+        code_challenge_method: "S256",
+      },
+      posted: [`${issuer}/oauth2/token`],
     });
   });
 
