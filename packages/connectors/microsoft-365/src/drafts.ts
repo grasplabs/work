@@ -114,7 +114,7 @@ export const draftTools = {
         { label: "Text", arg: "text" },
       ],
     },
-    handler: async (call, api, { key }) => {
+    handler: async ({ api, call: { key } }, call) => {
       checkName(call.name);
       // Graph's 409 to a name taken reaches the caller as a failure, not
       // as their input's: a name taken is refused here first, and

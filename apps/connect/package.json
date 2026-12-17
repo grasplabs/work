@@ -24,13 +24,13 @@
     "@grasp-os/workerflow": "workspace:*",
     "drizzle-orm": "catalog:",
     "entities": "catalog:",
+    "jose": "catalog:",
     "tldts": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "catalog:",
     "@cloudflare/workers-types": "catalog:",
-    "@grasp-os/connector-kit": "workspace:*",
     "@grasp-os/connector-microsoft-365": "workspace:*",
     "@grasp-os/sdk": "workspace:*",
     "@modelcontextprotocol/sdk": "catalog:",

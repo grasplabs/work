@@ -25,6 +25,10 @@ export const actionWordList: readonly ActionWords[] = [
     action: "connection.call.unknown_listed",
     text: msg`Read everyone's calls of unknown outcome`,
   },
+  {
+    action: "connection.secret.sealed",
+    text: msg`Saved encrypted sign-in details`,
+  },
   { action: "connection.connect", text: msg`Connected an account` },
   {
     action: "channel.call",
@@ -669,6 +673,10 @@ export const actionWordList: readonly ActionWords[] = [
   {
     action: "connector.added",
     text: msg`Added a connector by its server's address`,
+  },
+  {
+    action: "connector.removed",
+    text: msg`Removed a connector, with every account connected to it`,
   },
   {
     action: "connector.checked",

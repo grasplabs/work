@@ -7,7 +7,6 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { Api } from "@grasp-os/runtime/connector";
 import { syncErrors } from "@grasp-os/shared/sync";
-import type { SyncItem } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -16,7 +15,12 @@ import { z } from "zod";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
-import { connections, eventSources, syncPicks } from "../src/db/schema.ts";
+import {
+  brainListedPlaces,
+  connections,
+  eventSources,
+  syncPicks,
+} from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
 import {
@@ -42,14 +46,10 @@ import { fakeProviders } from "./oauth-provider.ts";
 
 // The Google Workspace connector's picked shared drives as the Brain's
 // items (drive-items.ts), declared with `sync`, through connect's real
-// isolate and egress, against the Drive fake the native sync it replaces
-// (shared-drive-sync.ts) is tested on. Drive takes a shared drive in the
-// query, so the egress binds only `drives.get` to the place and `{item}`
-// to the IDs asked for: what holds the rest is the sync's code. What it
-// must never do comes first: say of an item anything the native sync
-// doesn't (an ID, a version, a title, a time, who changed it, its
-// readers), so the cutover adds the Brain's items again or leaves old
-// ones behind; read the connected account's own Drive, or another drive
+// isolate and egress. Drive takes a shared drive in the query, so the
+// egress binds only `drives.get` to the place and `{item}` to the IDs
+// asked for. The sync must preserve each item's identity and readers,
+// and never read the connected account's own Drive, or another drive
 // than the place; hand over content of a file that is in the bin, in
 // another drive, or changed while it came; keep reading from a page token
 // Drive no longer knows, or start a new listing on a failure that isn't
@@ -60,10 +60,8 @@ import { fakeProviders } from "./oauth-provider.ts";
 const providers = fakeProviders();
 const { internet, sentToGoogle } = googleDrive(providers);
 
-/** The native sync, and the declared one until the cutover renames it. */
-const nativeFeed = "shared-drives";
-const declared = "shared-drives-declared";
-const declaredType = `google-workspace/${declared}`;
+const feed = "shared-drives";
+const declaredType = `google-workspace/${feed}`;
 
 const docType = "application/vnd.google-apps.document";
 const sheetType = "application/vnd.google-apps.spreadsheet";
@@ -72,7 +70,7 @@ const folderType = "application/vnd.google-apps.folder";
 const xlsx =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-/** A Google account an admin connected for the company, both syncs' drives picked. */
+/** A Google account an admin connected for the company, with its picked shared drives. */
 const sharedConnection = async (picked: readonly string[] = []) => {
   reset();
   const admin = someone("admin");
@@ -86,7 +84,7 @@ const sharedConnection = async (picked: readonly string[] = []) => {
     await exports.default.pickSyncPlaces({
       person: admin,
       connectionId,
-      feed: nativeFeed,
+      feed,
       from: [],
       places: [...picked],
       audience: { kind: "everyone" },
@@ -114,7 +112,7 @@ const poll = async (
     .where(eq(connections.id, connectionId));
   const connector = nativeConnector("google-workspace");
   const events = connector?.manifest.events ?? {};
-  const sync = Object.hasOwn(events, declared) ? events[declared] : undefined;
+  const sync = Object.hasOwn(events, feed) ? events[feed] : undefined;
   const action =
     sync === undefined ? undefined : connector?.manifest.actions[sync.action];
   if (
@@ -124,7 +122,7 @@ const poll = async (
     action === undefined ||
     action.resource === null
   ) {
-    throw new Error(`No ${declared} to poll on ${connectionId}`);
+    throw new Error(`No ${feed} to poll on ${connectionId}`);
   }
   const server = await eventServer(
     env,
@@ -136,7 +134,7 @@ const poll = async (
     10_000
   );
   return await server.send(eventsPollMethod, {
-    name: declared,
+    name: feed,
     arguments: { [action.resource]: place },
     cursor: checkpoint,
     _meta: { [syncModeMetaKey]: mode },
@@ -250,44 +248,6 @@ const readOn = async (connectionId: string, place: string, kept: Kept) => {
   }
 };
 
-/** What the native sync on `connectionId` says of `place` from `cursor` until nothing more is due. */
-const nativeRead = async (
-  connectionId: string,
-  place: string,
-  cursor: string | null
-) => {
-  const items: SyncItem[] = [];
-  let at = cursor;
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- one page after another
-    const read = await exports.default.readSyncPage({
-      connectionId,
-      feed: nativeFeed,
-      place,
-      cursor: at,
-    });
-    items.push(...read.items);
-    at = read.cursor;
-    if (!read.more) {
-      return { items, cursor: at };
-    }
-  }
-};
-
-/** A drive's items as the native sync's reader keeps them: by ID, the last word on each. */
-const keptNatively = (
-  kept: Map<string, SyncItem>,
-  items: readonly SyncItem[]
-): void => {
-  for (const item of items) {
-    if (item.gone) {
-      kept.delete(item.id);
-    } else {
-      kept.set(item.id, item);
-    }
-  }
-};
-
 /**
  * Has the declared sync's `place` on `connectionId` read, as a source of
  * the Brain's, and its index hold `ids`, as a page core took would.
@@ -311,10 +271,14 @@ const held = async (
       updatedAt: now,
     })
     .onConflictDoNothing();
-  // Read only where an admin picked it.
+  // The drive is in both the admin's picks and the last whole listing.
+  await drizzle(env.DB)
+    .insert(brainListedPlaces)
+    .values({ connectionId, feed, place, whole: true })
+    .onConflictDoNothing();
   await drizzle(env.DB)
     .insert(syncPicks)
-    .values({ connectionId, feed: declared, place, pickedAt: now })
+    .values({ connectionId, feed, place, pickedAt: now })
     .onConflictDoNothing();
   const source = await drizzle(env.DB)
     .select({ id: eventSources.id })
@@ -397,38 +361,7 @@ const answeredOf = (read: Awaited<ReturnType<typeof contentOf>>) =>
     ? read
     : read.contents.map(({ id, content }) => [id, content?.type ?? null]);
 
-/**
- * Each item of a drive, as the native sync's reader and the declared
- * sync's would keep it, field by field, with its content: by ID, sorted.
- */
-const nativeView = (kept: Map<string, SyncItem>) =>
-  [...kept.values()]
-    .flatMap((item) => (item.gone ? [] : [item]))
-    .map(
-      ({
-        id,
-        kind,
-        version,
-        changedAt,
-        title,
-        readers,
-        changedBy,
-        partOf,
-        content,
-      }) => ({
-        id,
-        kind,
-        version,
-        changedAt,
-        title,
-        readers,
-        changedBy,
-        partOf,
-        content,
-      })
-    )
-    .toSorted((one, other) => one.id.localeCompare(other.id));
-
+/** The Brain's view of a drive, including each file's content, by ID. */
 const declaredView = async (
   connectionId: string,
   place: string,
@@ -447,8 +380,7 @@ const declaredView = async (
  */
 const choicesRead = async (
   admin: ReturnType<typeof someone>,
-  connectionId: string,
-  feed: string
+  connectionId: string
 ) => {
   const listed: { place: string; title: string }[] = [];
   let cursor: string | null = null;
@@ -508,7 +440,7 @@ const pdfOf = (text: string) => ({
 });
 
 describe("the picked shared drives as the Brain's items", () => {
-  it("says of every item what the native sync says, field by field, through a listing over Google's pages, an edit, a deletion, the bin, a move to another drive and folders", async () => {
+  it("keeps each file's identity, version, authorship and audience across pages, edits, deletions and moves between drives", async () => {
     const { connectionId } = await sharedConnection([sales.id, legal.id]);
     // The sales drive over Google's pages of three: stored files, Google's
     // own formats, a folder and a file already in the bin.
@@ -533,12 +465,6 @@ describe("the picked shared drives as the Brain's items", () => {
       nda: "secret",
     };
 
-    const nativeA = new Map<string, SyncItem>();
-    const nativeB = new Map<string, SyncItem>();
-    const listedA = await nativeRead(connectionId, sales.id, null);
-    const listedB = await nativeRead(connectionId, legal.id, null);
-    keptNatively(nativeA, listedA.items);
-    keptNatively(nativeB, listedB.items);
     const keptA = fresh();
     const keptB = fresh();
     const listingA = await readOn(connectionId, sales.id, keptA);
@@ -551,27 +477,62 @@ describe("the picked shared drives as the Brain's items", () => {
       a: await declaredView(connectionId, sales.id, keptA),
       b: await declaredView(connectionId, legal.id, keptB),
     };
+    const original = {
+      kind: "file",
+      version: "3",
+      changedAt: "2026-11-10T09:00:00.000Z",
+      changedBy: "owner@acme.test",
+      readers: null,
+      partOf: null,
+    };
+    const agendaItem = {
+      ...original,
+      id: "agenda",
+      title: "Agenda",
+      content: { type: "text", text: "Monday: plan" },
+    };
+    const priceList = {
+      ...original,
+      id: "price-list",
+      title: "Price list.pdf",
+      content: pdfOf("Coffee 3.20"),
+    };
+    const survey = {
+      ...original,
+      id: "survey",
+      title: "Survey",
+      content: null,
+    };
+    const nda = {
+      ...original,
+      id: "nda",
+      title: "nda.pdf",
+      content: pdfOf("secret"),
+    };
+    expect(listingA).toHaveLength(3);
     expect(first).toStrictEqual({
-      a: nativeView(nativeA),
-      b: nativeView(nativeB),
-    });
-    expect({
-      ids: first.a.map(({ id }) => id),
-      pages: listingA.length,
-      contents: first.a.map(({ id, content }) => [id, content]),
-    }).toStrictEqual({
-      ids: ["agenda", "contract", "forecast", "price-list", "survey"],
-      pages: 3,
-      contents: [
-        ["agenda", { type: "text", text: "Monday: plan" }],
-        ["contract", pdfOf("%PDF-1.7")],
-        [
-          "forecast",
-          { type: "file", contentType: xlsx, base64: btoa("PK workbook") },
-        ],
-        ["price-list", pdfOf("Coffee 3.20")],
-        ["survey", null],
+      a: [
+        agendaItem,
+        {
+          ...original,
+          id: "contract",
+          title: "contract.pdf",
+          content: pdfOf("%PDF-1.7"),
+        },
+        {
+          ...original,
+          id: "forecast",
+          title: "Forecast",
+          content: {
+            type: "file",
+            contentType: xlsx,
+            base64: btoa("PK workbook"),
+          },
+        },
+        priceList,
+        survey,
       ],
+      b: [nda],
     });
 
     // An edit, the agenda edited twice, a deletion, a file to the bin, a
@@ -642,10 +603,6 @@ describe("the picked shared drives as the Brain's items", () => {
       },
       [`${legal.id}-2`]: { newStartPageToken: `${legal.id}-2`, changes: [] },
     };
-    const changedA = await nativeRead(connectionId, sales.id, listedA.cursor);
-    const changedB = await nativeRead(connectionId, legal.id, listedB.cursor);
-    keptNatively(nativeA, changedA.items);
-    keptNatively(nativeB, changedB.items);
     const changesA = await readOn(connectionId, sales.id, keptA);
     await readOn(connectionId, legal.id, keptB);
     const after = {
@@ -653,30 +610,41 @@ describe("the picked shared drives as the Brain's items", () => {
       b: await declaredView(connectionId, legal.id, keptB),
     };
     expect(after).toStrictEqual({
-      a: nativeView(nativeA),
-      b: nativeView(nativeB),
+      a: [
+        {
+          ...agendaItem,
+          version: "6",
+          changedAt: "2026-11-17T10:07:00.000Z",
+          changedBy: "editor@acme.test",
+          content: { type: "text", text: "Monday: plan, again" },
+        },
+        { ...priceList, version: "4", changedAt: "2026-11-17T10:00:00.000Z" },
+        survey,
+      ],
+      b: [
+        {
+          ...original,
+          id: "brief",
+          title: "Brief.pdf",
+          changedAt: "2026-11-17T10:04:00.000Z",
+          content: pdfOf("the brief"),
+        },
+        nda,
+      ],
     });
     expect({
-      a: after.a.map(({ id, version }) => [id, version]),
-      b: after.b.map(({ id }) => id),
       // Gone from the sales drive: deleted, in the bin, moved to the legal
       // drive (which carries it), edited then deleted. Each file once a
       // page, as its last change has it: the agenda at 6, the forecast gone.
       deleted: changesA.flatMap(({ deleted }) => deleted ?? []).toSorted(),
       records: changesA.flatMap(({ records }) => records.map(({ id }) => id)),
     }).toStrictEqual({
-      a: [
-        ["agenda", "6"],
-        ["price-list", "4"],
-        ["survey", "3"],
-      ],
-      b: ["brief", "nda"],
       deleted: ["brief", "contract", "forecast", "memo"],
       records: ["price-list", "agenda"],
     });
   });
 
-  it("offers the shared drives the native sync offers, over Google's pages and more than one read, with the same IDs and names, none that no place can be", async () => {
+  it("offers valid shared drives across multiple reads with Google's IDs and names", async () => {
     const { admin, connectionId } = await sharedConnection();
     // 51 of Google's pages of 100: more than one read of 50 requests takes.
     google.drives = [
@@ -687,12 +655,13 @@ describe("the picked shared drives as the Brain's items", () => {
       { id: "own", name: "Not a place" },
       { id: "a:b", name: "No path segment" },
     ];
-    const native = await choicesRead(admin, connectionId, nativeFeed);
-    const offered = await choicesRead(admin, connectionId, declared);
-    expect({ same: offered, count: offered.length }).toStrictEqual({
-      same: native,
-      count: 5050,
-    });
+    const offered = await choicesRead(admin, connectionId);
+    expect(offered).toStrictEqual(
+      Array.from({ length: 5050 }, (_, index) => ({
+        place: `drive-${index}`,
+        title: `Drive ${index}`,
+      }))
+    );
   });
 
   it("goes on past a read whose pages of Google's offered no place", async () => {
@@ -706,9 +675,9 @@ describe("the picked shared drives as the Brain's items", () => {
       })),
       sales,
     ];
-    await expect(
-      choicesRead(admin, connectionId, declared)
-    ).resolves.toStrictEqual([{ place: sales.id, title: "Sales" }]);
+    await expect(choicesRead(admin, connectionId)).resolves.toStrictEqual([
+      { place: sales.id, title: "Sales" },
+    ]);
   });
 
   it("starts the choices over from a cursor it didn't write, or from a page token Google rejects", async () => {
@@ -718,7 +687,7 @@ describe("the picked shared drives as the Brain's items", () => {
         .syncPlaceChoices({
           person: admin,
           connectionId,
-          feed: declared,
+          feed,
           cursor,
         })
         .then(() => "listed")
@@ -732,7 +701,7 @@ describe("the picked shared drives as the Brain's items", () => {
       askedFor,
       // `bogus`, which Google answers 400 for.
       rejected: await outcome("Ym9ndXM"),
-      again: await choicesRead(admin, connectionId, declared),
+      again: await choicesRead(admin, connectionId),
     }).toStrictEqual({
       unwritten: "sync.restart",
       askedFor: [],
@@ -762,14 +731,31 @@ describe("the picked shared drives as the Brain's items", () => {
           url.searchParams.get("driveId") !== sales.id &&
           url.pathname !== `/drive/v3/drives/${sales.id}`
       ),
+      order: sent.map(({ pathname }) => pathname),
+      listing: sent
+        .find(({ pathname }) => pathname === "/drive/v3/files")
+        ?.searchParams.get("q"),
       corpora: sent
-        .filter(({ pathname }) => pathname === "/drive/v3/files")
-        .map((url) => url.searchParams.get("corpora")),
+        .find(({ pathname }) => pathname === "/drive/v3/files")
+        ?.searchParams.get("corpora"),
+      permissions: sent.filter(
+        (url) =>
+          url.searchParams.get("fields")?.includes("permissions") === true
+      ),
       elsewhere: internet.sent.filter(({ host }) => host !== apisHost),
     }).toStrictEqual({
       kept: ["price-list", "contract", "new"],
       unscoped: [],
-      corpora: ["drive"],
+      order: [
+        `/drive/v3/drives/${sales.id}`,
+        "/drive/v3/changes/startPageToken",
+        "/drive/v3/files",
+        `/drive/v3/drives/${sales.id}`,
+        "/drive/v3/changes",
+      ],
+      listing: `trashed = false and mimeType != '${folderType}'`,
+      corpora: "drive",
+      permissions: [],
       elsewhere: [],
     });
   });
@@ -997,6 +983,10 @@ describe("the picked shared drives' content", () => {
     const before = sentToGoogle().length;
 
     const read = await contentsOf(connectionId, sales.id, ids);
+    const workbook = sentToGoogle()
+      .slice(before)
+      .find(({ pathname }) => pathname === "/drive/v3/files/forecast/export");
+    expect(workbook?.searchParams.get("mimeType")).toBe(xlsx);
     const downloads = sentToGoogle()
       .slice(before)
       .filter(
@@ -1082,8 +1072,8 @@ describe("the picked shared drives' content", () => {
     await exports.default.pickSyncPlaces({
       person: admin,
       connectionId,
-      feed: declared,
-      from: await heldPicks(connectionId, declared),
+      feed,
+      from: await heldPicks(connectionId, feed),
       places: [],
       audience: { kind: "everyone" },
     });
@@ -1223,7 +1213,7 @@ describe("the picked shared drives' content", () => {
         last: pdfOf("bytes of last"),
       },
       // Each of the two: its metadata, its bytes, its metadata again.
-      files: ["first", "first", "first", "last", "last", "last"],
+      files: [sales.id, "first", "first", "first", "last", "last", "last"],
     });
   });
 
@@ -1261,6 +1251,34 @@ describe("the picked shared drives' content", () => {
       read,
       elsewhere: internet.sent.filter(({ host }) => host !== apisHost),
     }).toStrictEqual({ read: "sync.provider_failed", elsewhere: [] });
+  });
+
+  it("counts the drive membership check against the content request limit and resumes at the first unread file", async () => {
+    const { connectionId } = await sharedConnection();
+    // One membership check and 47 metadata-only forms leave two requests.
+    // The PDF needs three, including its final version check.
+    const forms = Array.from({ length: 47 }, (_, index) => `form-${index}`);
+    google.files.push(
+      ...forms.map((id) => fileIn(sales.id, id, { mimeType: formType }))
+    );
+    const ids = [...forms, "price-list"];
+    await held(connectionId, sales.id, ids);
+    const before = sentToGoogle().length;
+    const first = await contentOf(connectionId, sales.id, ids);
+    const asked = pathsSince(before);
+    const next = await contentOf(connectionId, sales.id, ["price-list"]);
+    expect({
+      first: answeredOf(first),
+      asked,
+      next: answeredOf(next),
+    }).toStrictEqual({
+      first: forms.map((id) => [id, null]),
+      asked: [
+        `/drive/v3/drives/${sales.id}`,
+        ...forms.map((id) => `/drive/v3/files/${id}`),
+      ],
+      next: [["price-list", "file"]],
+    });
   });
 
   it("reads no more files than a call's requests allow, nor more content together than a read answers, leaving the rest for later and asking nothing past the first that doesn't fit, and none for content past a whole read", async () => {
@@ -1338,10 +1356,13 @@ describe("the picked shared drives' content", () => {
       // room for it.
       understated: {
         read: [["b0", "file"]],
-        asked: ["b0", "b0", "b0", "understated", "understated"],
+        asked: [sales.id, "b0", "b0", "b0", "understated", "understated"],
       },
       alone: [["understated", "file"]],
-      sheets: { read: [["s0", "file"]], asked: ["s0", "s0", "s0", "s1", "s1"] },
+      sheets: {
+        read: [["s0", "file"]],
+        asked: [sales.id, "s0", "s0", "s0", "s1", "s1"],
+      },
       // Past a whole read: no read has room for it.
       escaped: [
         ["escaped", null],
@@ -1352,7 +1373,7 @@ describe("the picked shared drives' content", () => {
           ["t0", "file"],
           ["t1", "file"],
         ],
-        asked: ["t0", "t0", "t0", "t1", "t1", "t1"],
+        asked: [sales.id, "t0", "t0", "t0", "t1", "t1", "t1"],
       },
     });
   });
@@ -1389,6 +1410,9 @@ describe("the picked shared drives' content", () => {
     const asked: string[] = [];
     const answer = async (route: string): Promise<unknown> => {
       asked.push(route);
+      if (route === `${apisHost}/drive/v3/drives/{driveId}`) {
+        return { id: sales.id };
+      }
       vi.setSystemTime(deadline);
       return await Promise.resolve({
         id: "a",
@@ -1398,7 +1422,7 @@ describe("the picked shared drives' content", () => {
         driveId: sales.id,
       });
     };
-    // SAFETY: the stub answers only the file's metadata, as Drive does.
+    // SAFETY: the stub answers only the drive ID and the file's metadata.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const get = answer as Api["get"];
     const api: Api = { get, head: get, post: get, put: get, patch: get };
@@ -1409,7 +1433,10 @@ describe("the picked shared drives' content", () => {
       );
       expect({ read, asked }).toStrictEqual({
         read: [],
-        asked: [`${apisHost}/drive/v3/files/{item}`],
+        asked: [
+          `${apisHost}/drive/v3/drives/{driveId}`,
+          `${apisHost}/drive/v3/files/{item}`,
+        ],
       });
     } finally {
       vi.useRealTimers();

@@ -64,7 +64,7 @@ import { insertWhere } from "./db/insert-where.ts";
 // nothing races it in the background. Nobody reads its records from the
 // moment it starts, so waiting for the clock shows nobody anything.
 //
-// What native sync copied from the places picked on the connection
+// What Brain sync copied from the places picked on the connection
 // (brain-sync.ts, GRA-1719) is part of what the Brain kept of it, so an
 // erasure erases it too (GRA-2066): while it is under way, the sync run
 // drops every place picked on the connection (brain-sync.ts
@@ -89,7 +89,7 @@ const hashSchema = z.string().regex(/^[0-9a-f]{64}$/u);
  * none): the admin sets 1,000,000 on every client upload (the admin's
  * deploy/upload.ts `workerLimits`), where Cloudflare's default on Workers
  * Paid is 10,000. The shares here stay sized to that default, a tenth for
- * erasures and another for native sync (brain-sync.ts), so one run of the
+ * erasures and another for Brain sync (brain-sync.ts), so one run of the
  * clock does as much work as before and the room the raised limit gives
  * is left to the clock's other tasks in the same invocation (the audit
  * drain, the Brain's work queue and hand-overs, the onboarding's and the
@@ -323,7 +323,7 @@ interface Budget {
  * all erased, with its one event, in one batch: its count as the row has
  * it now, and only if it is still that erasure, under way, no older
  * record was named since (none can be, while it is under way), and no
- * copy its native sync made is left (brain-sync.ts `dropErasedPlaces`).
+ * copy its Brain sync made is left (brain-sync.ts `dropErasedPlaces`).
  */
 const ended = async (
   env: Env,
@@ -574,7 +574,7 @@ export const closeOnDisconnect = async (
 /**
  * An admin's "Erase what the Brain kept" of the shared connection
  * `connectionId`: everything, for good, its audience gone with it: what
- * agents read through it, and what native sync copied from its picked
+ * agents read through it, and what Brain sync copied from its picked
  * places. What agents read through it afterwards, and its picked places,
  * read again from nothing, are kept only once an admin chooses an
  * audience again. Admins only. Its request is audited

@@ -27,25 +27,13 @@ import {
   InputGroupInput,
 } from "@grasp-os/ui/components/input-group";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
-import {
-  ArrowLeftIcon,
-  ChevronDownIcon,
-  Icon,
-  LinkIcon,
-  PlusIcon,
-  SearchIcon,
-} from "@grasp-os/ui/lib/icons";
+import { Icon, LinkIcon, PlusIcon, SearchIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import {
-  Await,
-  createFileRoute,
-  Link,
-  useNavigate,
-} from "@tanstack/react-router";
+import { Await, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
@@ -74,6 +62,13 @@ import type {
   Integration,
   IntegrationSections,
 } from "../connections/integrations.ts";
+import {
+  AddButton,
+  BackToAll,
+  RequestButton,
+  useOverviewTabs,
+} from "../connections/overview-head.tsx";
+import { overviewStyles } from "../connections/overview-styles.ts";
 import { RecommendedApps } from "../connections/recommended-apps.tsx";
 import { recommendedOf } from "../connections/recommended.ts";
 import { RequestAppDialog } from "../connections/request-app-dialog.tsx";
@@ -132,41 +127,7 @@ interface IntegrationsSearch {
 /** How many apps are drawn at first, and with every step further down. */
 const step = 80;
 
-const PHONE = "@container page-header (width < 40rem)";
-
 const styles = stylex.create({
-  // The column: the page's full width, so the connectors stand one or two to a line.
-  column: {
-    display: "grid",
-    gap: space["7"],
-    width: "100%",
-    minWidth: 0,
-  },
-  // On a phone (the header under 40rem) the row is the column's width: the field takes what the
-  // buttons leave, and under 9rem of it they go to the next line (ui#93).
-  actions: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: space["2"],
-    width: { default: "auto", [PHONE]: "100cqi" },
-  },
-  search: {
-    width: { default: "16rem", [PHONE]: "auto" },
-    flexGrow: { default: 0, [PHONE]: 1 },
-    flexShrink: { default: 0, [PHONE]: 1 },
-    flexBasis: { default: "auto", [PHONE]: 0 },
-    minWidth: { default: null, [PHONE]: "9rem" },
-  },
-  // The way back from a kind to every app, quiet over the title.
-  back: { justifySelf: "start", marginInlineStart: `calc(-1 * ${space["3"]})` },
-  lists: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["10"],
-    minWidth: 0,
-  },
-  tabs: { marginBlockEnd: space["7"] },
   mark: { display: "block", height: "1px" },
   // The room #2503's Empty kept round its words for the faint cards it
   // drew behind them (its `shape`), which Damsko's Empty doesn't draw
@@ -189,7 +150,7 @@ const Search = ({ q }: { q: string | undefined }) => {
     }
   }
   return (
-    <InputGroup style={styles.search}>
+    <InputGroup style={overviewStyles.search}>
       <InputGroupAddon>
         <Icon icon={SearchIcon} />
       </InputGroupAddon>
@@ -644,39 +605,6 @@ const crumbsOf = (integrations: string, kind: string | undefined) =>
     ? [{ label: integrations }]
     : [{ label: integrations, to: "/connectors" as const }, { label: kind }];
 
-/** The pills over the overview: every app, what is connected, the company's, each person's own. */
-const useTabs = (integrations: readonly Integration[]) => {
-  const { t } = useLingui();
-  const connected = integrations.filter(
-    ({ connections }) => connections.length > 0
-  ).length;
-  return [
-    {
-      value: "all" as const,
-      label: t({ message: "All", context: "all connectors" }),
-    },
-    {
-      value: "connected" as const,
-      label: t({ message: "Connected", context: "apps that are connected" }),
-      count: connected === 0 ? undefined : connected,
-    },
-    {
-      value: "company" as const,
-      label: t({
-        message: "Company",
-        context: "connectors the company connects",
-      }),
-    },
-    {
-      value: "personal" as const,
-      label: t({
-        message: "Personal",
-        context: "connectors each person connects",
-      }),
-    },
-  ];
-};
-
 /** What the overview, a kind or a search shows: what is connected, recommended, and the rest. */
 const Lists = ({
   integrations,
@@ -706,7 +634,7 @@ const Lists = ({
     recommended.map(({ integration }) => integration.key)
   );
   return (
-    <div {...stylex.props(styles.lists)}>
+    <div {...stylex.props(overviewStyles.lists)}>
       <Await
         fallback={<Connected sections={first} uses={undefined} />}
         promise={uses}
@@ -741,23 +669,6 @@ const Lists = ({
   );
 };
 
-/** Within a kind: the way back to every connector, keeping the rest of the address. */
-const BackToAll = () => {
-  const { t } = useLingui();
-  return (
-    <Button asChild size="xs" style={styles.back} variant="ghost">
-      <Link
-        from="/connectors/"
-        search={(last) => ({ ...last, group: undefined })}
-        to="."
-      >
-        <Icon icon={ArrowLeftIcon} />
-        {t`All connectors`}
-      </Link>
-    </Button>
-  );
-};
-
 /** Said to a screen reader as a search narrows the list: how many connectors it shows. */
 const ShownCount = ({
   searched,
@@ -784,11 +695,7 @@ const AddMenu = ({ onRequest }: { onRequest: () => void }) => {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button>
-            <Icon icon={PlusIcon} />
-            {t({ message: "Add", context: "add a connector or request one" })}
-            <Icon icon={ChevronDownIcon} />
-          </Button>
+          <AddButton />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem
@@ -821,7 +728,9 @@ const Integrations = () => {
     catalog.state === "ready" ? catalog.data.entries : [],
     listed ?? []
   );
-  const tabs = useTabs(integrations);
+  const tabs = useOverviewTabs(
+    integrations.filter(({ connections: held }) => held.length > 0).length
+  );
   // The pills, and what they narrow the list to, are the overview's: a
   // kind's page shows the kind whole.
   const narrowedTo = group === undefined ? show : undefined;
@@ -881,11 +790,11 @@ const Integrations = () => {
         open={requesting}
       />
       <CalmPage>
-        <div {...stylex.props(styles.column)}>
+        <div {...stylex.props(overviewStyles.column)}>
           <PageHeader
             style={calmPageStyles.heading}
             actions={
-              <div {...stylex.props(styles.actions)}>
+              <div {...stylex.props(overviewStyles.actions)}>
                 {/* Before the search, so nothing moves as it arrives. */}
                 <RequestedApps requests={requests} />
                 <Search q={q} />
@@ -896,14 +805,11 @@ const Integrations = () => {
                     }}
                   />
                 ) : (
-                  <Button
+                  <RequestButton
                     onClick={() => {
                       setRequesting(true);
                     }}
-                  >
-                    <Icon icon={PlusIcon} />
-                    {t`Request app`}
-                  </Button>
+                  />
                 )}
               </div>
             }
@@ -935,7 +841,7 @@ const Integrations = () => {
                     }),
                   });
                 }}
-                style={styles.tabs}
+                style={overviewStyles.tabs}
                 tabs={tabs}
                 value={show ?? "all"}
               >

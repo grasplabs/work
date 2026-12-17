@@ -87,7 +87,7 @@ export const draftTools: Readonly<Record<string, ConnectorTool>> = {
         { label: "Text", arg: "text" },
       ],
     },
-    handler: async ({ name, mimeType: type, text }, api, { key }) => {
+    handler: async ({ api, call: { key } }, { name, mimeType: type, text }) => {
       if (notAName.test(name)) {
         throw new ToolError("Not a file name", { code: "invalid" });
       }

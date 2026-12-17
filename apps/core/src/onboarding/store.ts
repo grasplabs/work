@@ -10373,6 +10373,37 @@ export class Onboarding extends CoreObject {
     });
   }
 
+  /** Interviews waiting to be added, before reading any of their text. */
+  #pendingInterviews(person?: string) {
+    return this.#db
+      .select()
+      .from(brainInterviews)
+      .where(
+        and(
+          eq(brainInterviews.erase, false),
+          eq(brainInterviews.added, false),
+          person === undefined ? undefined : eq(brainInterviews.person, person)
+        )
+      );
+  }
+
+  /**
+   * One check for the clock when the Brain is caught up. An interview due
+   * a decision may create work even with every queue empty. Leave decisions
+   * and the order of erasures and adds to the usual settlement.
+   */
+  brainWorkDue(): boolean {
+    return (
+      this.kickoffErasuresOwed().length > 0 ||
+      this.rosterErasuresOwed().length > 0 ||
+      this.#interviewsDue().length > 0 ||
+      [
+        this.#pendingInterviews(),
+        ...Object.values(this.#erasureQueries()),
+      ].some((query) => query.limit(1).all().length > 0)
+    );
+  }
+
   /**
    * The interview sources core is to add to the new Brain now: each the
    * store decided stands and core hasn't added yet, with the account that
@@ -10386,17 +10417,7 @@ export class Onboarding extends CoreObject {
     person?: string
   ): { source: string; account: string; text: string }[] {
     this.#decideInterviews();
-    const rows = this.#db
-      .select()
-      .from(brainInterviews)
-      .where(
-        and(
-          eq(brainInterviews.erase, false),
-          eq(brainInterviews.added, false),
-          person === undefined ? undefined : eq(brainInterviews.person, person)
-        )
-      )
-      .all();
+    const rows = this.#pendingInterviews(person).all();
     return rows.flatMap((row) => {
       const wanted = this.#interviewWanted(row.person);
       return wanted === null ||
@@ -11264,8 +11285,9 @@ export class Onboarding extends CoreObject {
       | { account: string }
   ): OwedErasure[] {
     this.#decideInterviews();
+    const erasures = this.#allErasures();
     if (scope !== undefined && "account" in scope) {
-      return this.owedErasures().filter(
+      return erasures.filter(
         (owed) => owed.kind === "interview" && owed.account === scope.account
       );
     }
@@ -11281,7 +11303,7 @@ export class Onboarding extends CoreObject {
         }
       }
       // The company's opinions have no team: any owed is every scope's.
-      return this.owedErasures().filter((owed) =>
+      return erasures.filter((owed) =>
         "claims" in scope
           ? owed.kind !== "interview"
           : (owed.kind === "interview" &&
@@ -11291,10 +11313,38 @@ export class Onboarding extends CoreObject {
               ofTeams.has(owed.team))
       );
     }
-    const owedInterviews: OwedErasure[] = this.#db
-      .select()
-      .from(brainInterviews)
-      .where(eq(brainInterviews.erase, true))
+    return erasures;
+  }
+
+  /** The clock checks for a single row. Only a drain needs every source and its erasure reason. */
+  #erasureQueries() {
+    return {
+      interviews: this.#db
+        .select({
+          source: brainInterviews.source,
+          person: brainInterviews.person,
+          account: brainInterviews.account,
+        })
+        .from(brainInterviews)
+        .where(eq(brainInterviews.erase, true)),
+      claims: this.#db
+        .select({ source: brainClaims.source, team: brainClaims.team })
+        .from(brainClaims)
+        .where(eq(brainClaims.erase, true)),
+      drawings: this.#db
+        .select({ source: brainDrawings.source, team: brainDrawings.team })
+        .from(brainDrawings)
+        .where(eq(brainDrawings.erase, true)),
+      opinions: this.#db
+        .select({ source: brainOpinions.source })
+        .from(brainOpinions)
+        .where(eq(brainOpinions.erase, true)),
+    };
+  }
+
+  #allErasures(): OwedErasure[] {
+    const pending = this.#erasureQueries();
+    const owedInterviews: OwedErasure[] = pending.interviews
       .all()
       .map(({ source, person, account }) => ({
         kind: "interview",
@@ -11302,22 +11352,13 @@ export class Onboarding extends CoreObject {
         account,
         reason: this.#withdrawnAt(person) === null ? "deleted" : "withdrawn",
       }));
-    const claims: OwedErasure[] = this.#db
-      .select()
-      .from(brainClaims)
-      .where(eq(brainClaims.erase, true))
+    const claims: OwedErasure[] = pending.claims
       .all()
       .map(({ source, team }) => ({ kind: "claim", source, team }));
-    const drawings: OwedErasure[] = this.#db
-      .select({ source: brainDrawings.source, team: brainDrawings.team })
-      .from(brainDrawings)
-      .where(eq(brainDrawings.erase, true))
+    const drawings: OwedErasure[] = pending.drawings
       .all()
       .map(({ source, team }) => ({ kind: "drawing", source, team }));
-    const opinions: OwedErasure[] = this.#db
-      .select({ source: brainOpinions.source })
-      .from(brainOpinions)
-      .where(eq(brainOpinions.erase, true))
+    const opinions: OwedErasure[] = pending.opinions
       .all()
       .map(({ source }) => ({ kind: "opinion", source }));
     return [...owedInterviews, ...claims, ...drawings, ...opinions];

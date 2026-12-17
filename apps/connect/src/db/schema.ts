@@ -154,9 +154,9 @@ export const connections = sqliteTable(
     accountSenders: text("account_senders", { mode: "json" }).$type<string[]>(),
     /**
      * For a shared connection whose places an admin picks: one up with
-     * each save that changed them (sync.ts `pickSyncPlaces`), so core
-     * hides what a save un-picked only for a save newer than the last it
-     * hid for (brain-sync.ts `hideUnpickedPlaces`). Null before the first.
+     * change to the picks or the memberships that restrict them, so core
+     * applies only a newer set (brain-sync.ts `hideUnpickedPlaces`).
+     * Null before the first change.
      */
     syncPicksVersion: integer("sync_picks_version"),
     connectedBy: text("connected_by"),
@@ -219,7 +219,9 @@ export const connections = sqliteTable(
  * platform generated (`provenance`), with no number or status: its source
  * is exactly `mcpConnectorSource` of its manifest's own fields, which
  * connect checks as it writes the row (src/mcp-connectors.ts
- * `addConnector`), and its admin added it in one act.
+ * `addConnector`), and its admin added it in one act. It outlives its
+ * connector, once that is removed (src/connector-removal.ts): nothing runs
+ * it then, and what is left of the connector is named by it.
  *
  * A client's connector (`client_connectors`, GRA-2455) has a version for
  * each its builders proposed, numbered from 1 per connector, with the
@@ -353,8 +355,8 @@ export const connectors = sqliteTable(
     /** The server's URL, as the URL parser writes it. */
     url: text().notNull(),
     /**
-     * `url` as `mcpServerKey` writes it, for its unique index alone: one
-     * connector per server, however its URL is spelled.
+     * `url` as `mcpServerKey` writes it. A built-in and the URL connector
+     * that predates it keep separate sign-ins for the same server.
      */
     server: text().notNull(),
     /** A connector made from a URL: its version. None for a built-in. */
@@ -392,7 +394,14 @@ export const connectors = sqliteTable(
     createdBy: text("created_by").notNull(),
     createdAt: timestamp("created_at").notNull(),
   },
-  (table) => [uniqueIndex("connectors_server_idx").on(table.server)]
+  (table) => [
+    uniqueIndex("connectors_builtin_server_idx")
+      .on(table.server)
+      .where(sql`${table.version} IS NULL`),
+    uniqueIndex("connectors_url_server_idx")
+      .on(table.server)
+      .where(sql`${table.version} IS NOT NULL`),
+  ]
 );
 
 /**
@@ -807,16 +816,13 @@ export const syncPicks = sqliteTable(
 );
 
 /**
- * Connect's listing, for the Brain, of the places of a personal
- * connection's sync of places its account lists itself (`places:
- * "listed"`: a mailbox's folders), as brain-listings.ts reads it, a read a
- * sync: where the listing under way goes on from (`cursor`, null when none
- * is), when it is next read (`due_at`), when its list was last whole
- * (`listed_at`, null before the first), the version of that list, one
- * more each time a whole listing replaces it, which core's copy follows,
- * and its generation, one more at every write of a read of it, which
- * fences the next: a read lands only on the listing as it read it. Its
- * list is `brain_listed_places`.
+ * Connect lists personal places (mail folders) and memberships that
+ * restrict shared picks (Google shared drives) one page at a time.
+ * `cursor` and `due_at` say where and when to continue. Only a complete
+ * listing advances `listed_at` and `version`. Every write, including a
+ * pick change, advances `generation` so an older read cannot land.
+ * Core follows `version` for personal places and `syncPicksVersion` for
+ * shared ones.
  */
 export const brainListings = sqliteTable(
   "brain_listings",
@@ -836,12 +842,9 @@ export const brainListings = sqliteTable(
 );
 
 /**
- * A place of a personal connection's sync of listed places, as connect
- * listed it for the Brain (`brain_listings`): of its last whole listing
- * (`whole`), the only places the Brain reads that sync at
- * (brain-places.ts); or found by the listing under way, which replaces
- * the whole list only once it reaches its end, so a listing given up
- * part-way changes nothing the Brain reads.
+ * A place from the last complete listing (`whole`) or the one under way.
+ * Only a completed listing can change what the Brain reads. Partial
+ * results stay separate in case the listing fails or starts over.
  */
 export const brainListedPlaces = sqliteTable(
   "brain_listed_places",
@@ -895,10 +898,11 @@ export const tokenRevocations = sqliteTable(
 
 /**
  * Revokes connect gave up on (src/revocations.ts): its retries ran a year,
- * or the tokens it held stopped opening. The grant may still be live at
- * the provider, so the company's admins see it to revoke it there by hand
- * (src/revocations-by-hand.ts), for `givenUpShownMs` after. Nothing to
- * revoke with is kept: the row names the connection and how it ended.
+ * the tokens it held stopped opening, or its connector moved or was
+ * removed. The grant may still be live at the provider, so the company's
+ * admins see it to revoke it there by hand (src/revocations-by-hand.ts),
+ * for `givenUpShownMs` after. Nothing to revoke with is kept: the row
+ * names the connection and how it ended.
  */
 export const givenUpRevocations = sqliteTable(
   "given_up_revocations",
@@ -910,7 +914,9 @@ export const givenUpRevocations = sqliteTable(
     owedFor: text("owed_for", {
       enum: ["disconnected", "needs_reauth"],
     }).notNull(),
-    reason: text({ enum: ["expired", "unreadable", "moved"] }).notNull(),
+    reason: text({
+      enum: ["expired", "unreadable", "moved", "removed"],
+    }).notNull(),
     attempts: integer().notNull(),
     owedAt: timestamp("owed_at").notNull(),
     givenUpAt: timestamp("given_up_at").notNull(),
@@ -1131,3 +1137,30 @@ export const aiProviderKeys = sqliteTable("ai_provider_keys", {
   createdAt: timestamp("created_at").notNull(),
   updatedAt: timestamp("updated_at").notNull(),
 });
+
+/** One short-lived credential, redeemable only by the chat that requested it. */
+export const chatSecrets = sqliteTable(
+  "chat_secrets",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    chatId: text("chat_id").notNull(),
+    callId: text("call_id").notNull(),
+    target: text("target").notNull(),
+    sealed: text("sealed").notNull(),
+    mask: text("mask").notNull(),
+    status: text("status", {
+      enum: ["sealed", "redeemed", "expired"],
+    }).notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (table) => [
+    index("chat_secrets_expiry").on(table.expiresAt),
+    uniqueIndex("chat_secrets_call").on(
+      table.userId,
+      table.chatId,
+      table.callId
+    ),
+  ]
+);

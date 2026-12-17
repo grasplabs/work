@@ -23,7 +23,11 @@ import {
 import { Icon, LaptopIcon, SmartphoneIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  useRouteContext,
+  useRouter,
+} from "@tanstack/react-router";
 import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
@@ -256,10 +260,19 @@ const chatAccounts = async (
     };
   });
 
-/** The Chat apps card, then the devices, as many as fill the first screen. */
-const SecurityPending = () => (
-  <PageSkeletonSettings sections={[1, { rows: 10, variant: "items" }]} />
-);
+/** The Chat apps card (for non-staff), then the devices, as many as fill the first screen. */
+const SecurityPending = () => {
+  const { t } = useLingui();
+  const { identity } = useRouteContext({ from: "/_shell" });
+  return (
+    <PageSkeletonSettings
+      sections={[
+        ...(identity.staff ? [] : [{ rows: 1, title: t`Chat apps` }]),
+        { rows: 10, title: t`Devices`, variant: "items" as const },
+      ]}
+    />
+  );
+};
 
 export const Route = createFileRoute("/_shell/settings/security")({
   pendingComponent: SecurityPending,

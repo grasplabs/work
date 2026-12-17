@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { AppWindowIcon, Icon, WorkflowIcon } from "@grasp-os/ui/lib/icons";
 import { act } from "react";
 import type { ReactNode } from "react";
@@ -125,6 +128,30 @@ describe("mention pills", () => {
     );
   });
 
+  it("gives the stylesheet each palette's own Orb colour, for the wash of an agent's pill", () => {
+    const sheet = readFileSync(
+      path.join(import.meta.dirname, "../styles.css"),
+      "utf-8"
+    );
+    const washes = [
+      ...sheet.matchAll(
+        /\[data-orb="(?<palette>\w+)"\]\s*\)\s*\{\s*--agent-colour: (?<colour>#\w+);/gu
+      ),
+    ].map(({ groups }) => [groups?.palette, groups?.colour?.toUpperCase()]);
+    expect(Object.fromEntries(washes)).toStrictEqual(orbColours);
+    const host = render(
+      <MentionText
+        mentions={[
+          { kind: "agent", id: "a", label: "Scout", face: "orb-ember" },
+        ]}
+        text="@Scout"
+      />
+    );
+    expect(
+      host.querySelector('[data-slot="mention"] [data-orb="ember"]')
+    ).not.toBeNull();
+  });
+
   it("distinguishes connectors, apps and workflows without reading their icons aloud", () => {
     const text = "Send @Sales CRM to @Weekly Close via @Gmail.";
     const host = render(
@@ -207,5 +234,29 @@ describe("mention pills", () => {
     });
     expect(host.querySelector("svg text")?.textContent).toBe("E");
     expect(host.querySelector("img")).toBeNull();
+  });
+
+  it("shows the logo the web app ships for a built-in that core has none for, and for a skill that needs it", () => {
+    const host = render(
+      <MentionText
+        text="@Miro /Draw a board"
+        mentions={[
+          { kind: "connector", id: "connector:miro", label: "Miro" },
+          {
+            kind: "skill",
+            id: "draw",
+            label: "Draw a board",
+            provider: "miro",
+          },
+        ]}
+      />
+    );
+    const logos = [...host.querySelectorAll("img")].map((image) =>
+      image.getAttribute("src")
+    );
+    expect(logos).toHaveLength(2);
+    for (const logo of logos) {
+      expect(logo).toMatch(/\/built-in-logos\/miro\.png/u);
+    }
   });
 });

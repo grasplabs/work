@@ -12,6 +12,7 @@ export {
   defineConnector,
   event,
   fromBase64,
+  http,
   mailAbout,
   countedPage,
   page,

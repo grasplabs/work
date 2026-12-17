@@ -75,7 +75,7 @@ const exportPageSize = 500;
 const obligationPagesPerExport = 5;
 
 /** An open obligation as an export holds it: a listing, without its paging. */
-type ExportedObligation = Omit<UnknownOutcomeListing, "cursor" | "id">;
+type ExportedObligation = Omit<UnknownOutcomeListing, "cursor">;
 
 /** A JSON export's `openObligations`, as `AuditApi.export` describes it. */
 interface OpenObligations {
@@ -93,8 +93,8 @@ interface OpenObligations {
  * `complete` true, which speaks of the calls there were when it began; one
  * resolved meanwhile may still be listed. The audit log's own events of
  * each call are exact, and the next export lists what this one missed.
- * `null` for anyone but an admin, as the admin listing does. The read is
- * recorded, as the listing's is, before the export holds it.
+ * `null` for anyone but an admin. The read is recorded before the export
+ * holds it.
  */
 const openObligations = async (
   env: Env,
@@ -114,7 +114,7 @@ const openObligations = async (
       connectPerson,
       before
     );
-    for (const { cursor: _cursor, id: _id, ...obligation } of listed) {
+    for (const { cursor: _cursor, ...obligation } of listed) {
       obligations.push(obligation);
     }
     before = listed.at(-1)?.cursor;

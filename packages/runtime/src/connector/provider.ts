@@ -153,7 +153,7 @@ const egressFailure = (
  */
 const refusal = (
   { name, isServiceOff, isOrgBlocked }: ProviderDefinition,
-  status: number,
+  status: 401 | 403,
   code: string | undefined
 ): ToolError => {
   const named = code === undefined ? "" : ` (${code})`;
@@ -171,6 +171,7 @@ const refusal = (
   }
   return new ToolError(`${name} refused access${named}`, {
     code: "access_denied",
+    accessStatus: status,
     reason: code,
   });
 };
@@ -268,12 +269,18 @@ const failureOf = async (
 };
 
 /** Sending requests to the provider `definition` describes. */
-export const providerFetch = (definition: ProviderDefinition): Provider => {
+export const providerFetch = (
+  definition: ProviderDefinition,
+  request: (url: URL, init: RequestInit) => Promise<Response> = async (
+    url,
+    init
+  ) => await fetch(url, init)
+): Provider => {
   const send = async (url: URL, init: RequestInit = {}): Promise<Response> => {
     const method = init.method ?? "GET";
     let response: Response;
     try {
-      response = await fetch(url, init);
+      response = await request(url, init);
     } catch (error) {
       if (!isWrite(method)) {
         throw error;

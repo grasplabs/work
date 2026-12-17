@@ -283,8 +283,8 @@ export const mailSortingTools = {
     },
     returns: Moved,
     handler: async (
-      { mailbox: inMailbox, message, destinationId, folderName, ...shown },
-      api
+      { api },
+      { mailbox: inMailbox, message, destinationId, folderName, ...shown }
     ) => {
       await requireShown(api, { mailbox: inMailbox, message }, shown);
       // The destination is looked up in the same mailbox first, and the
@@ -346,8 +346,8 @@ export const mailSortingTools = {
     // leaves the same.
     repeatable: true,
     handler: async (
-      { mailbox: inMailbox, message, flag, categories, ...shown },
-      api
+      { api },
+      { mailbox: inMailbox, message, flag, categories, ...shown }
     ) => {
       if (flag === undefined && categories === undefined) {
         throw new ToolError("Invalid input: give a flag, categories or both", {

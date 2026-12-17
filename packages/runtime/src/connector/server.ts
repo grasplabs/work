@@ -1,9 +1,10 @@
 import type { AppProvider } from "@grasp-os/shared/connect";
-import { isPlainObject, isRecord } from "@grasp-os/shared/json";
+import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
-import { checkedManifest } from "#connector-manifest";
+import { builtOnce, checkedManifest } from "#connector-manifest";
 
+import type { ApiTransport } from "./api.ts";
 import type { DeclaredShapes } from "./declared.ts";
 import type {
   ActionManifest,
@@ -16,6 +17,8 @@ import type {
 } from "./manifest.ts";
 import {
   accountAddressesMethod,
+  clientManifestMaxBytes,
+  utf8Bytes,
   attachmentsMetaKey,
   confirmedMetaKey,
   declarationMethod,
@@ -36,23 +39,19 @@ import {
   stampMetaKey,
   stampPattern,
   syncContentMethod,
-  syncMethod,
-  syncPlacesMethod,
 } from "./protocol.ts";
+import { runExclusive } from "./runner.ts";
 import type { SignInInput } from "./sign-in.ts";
-import type { Sync } from "./sync.ts";
 
 // The MCP server a connector becomes in its isolate: its tools, each with
 // what connect decides by (`action`), how `tools/list` describes it and
 // how a call of it runs; and the errors, effect keys and recovery every
 // tool shares, however its connector was written.
 //
-// A connector reaches its provider with plain `fetch`. The isolate's only
-// way out is connect's egress handler, which adds the connection's token
-// and lets through only the requests the called tool declares: the token
-// is never in the isolate, and nothing else is reachable (threat model R9).
-// A fresh isolate serves each call, but code must still keep nothing in
-// module state: it would be a bug the day that changes.
+// Connect's egress is the only way out. It adds the connection's token
+// and lets through only the requests the called tool declares (R9).
+// Fresh isolates reach it through fetch. A retained isolate has no network:
+// pass its egress down the call stack, never into cached tools or events.
 
 /** What a tool returns: its output, and the IDs of what it read. */
 export interface ToolResult<Output> {
@@ -163,6 +162,8 @@ export const invalidCode: ToolErrorCode = "invalid";
  */
 export class ToolError extends Error {
   readonly details: ToolErrorDetails | undefined;
+  /** The provider's access denial, for the connector alone, never caller details. */
+  readonly accessStatus: 401 | 403 | undefined;
   readonly notPerformed: boolean;
   readonly outcomeUnknown: boolean;
   readonly reason: string | undefined;
@@ -172,12 +173,14 @@ export class ToolError extends Error {
     {
       notPerformed = false,
       outcomeUnknown = false,
+      accessStatus,
       code,
       retryAfterSeconds,
       reason,
     }: Partial<ToolErrorDetails> & {
       notPerformed?: boolean;
       outcomeUnknown?: boolean;
+      accessStatus?: 401 | 403;
       reason?: string | undefined;
     } = {}
   ) {
@@ -188,6 +191,7 @@ export class ToolError extends Error {
       );
     }
     this.name = "ToolError";
+    this.accessStatus = accessStatus;
     this.notPerformed = notPerformed;
     this.outcomeUnknown = outcomeUnknown;
     this.reason = reason;
@@ -230,7 +234,11 @@ export interface Tool {
   /** As `tools/list` describes it. */
   readonly description: JsonObject;
   /** Calls it with `args`, and the call's `_meta` as connect sent it. */
-  call: (args: unknown, meta?: unknown) => Promise<CallResult>;
+  call: (
+    args: unknown,
+    meta?: unknown,
+    transport?: ApiTransport
+  ) => Promise<CallResult>;
 }
 
 /** A JSON-RPC error, as a request that can't be answered gets it. */
@@ -251,17 +259,20 @@ export interface ServedEvent {
   /** As `events/list` describes it. */
   readonly description: JsonObject;
   /** Polls it with an `events/poll` request's params, as connect sent them. */
-  poll: (params: JsonObject) => Promise<PollAnswer>;
+  poll: (params: JsonObject, transport?: ApiTransport) => Promise<PollAnswer>;
   /**
    * A sync of Brain items' read of content, with a `syncContentMethod`
    * request's params, as connect sent them: none for any other.
    */
-  readonly content?: (params: JsonObject) => Promise<PollAnswer>;
+  readonly content?: (
+    params: JsonObject,
+    transport?: ApiTransport
+  ) => Promise<PollAnswer>;
   /**
    * Reads a sync's places once with a `placesMethod` request's params, as
    * connect sent them: refused for one that lists none.
    */
-  places: (params: JsonObject) => Promise<PollAnswer>;
+  places: (params: JsonObject, transport?: ApiTransport) => Promise<PollAnswer>;
 }
 
 /** What connect sends beside a call's input, in its `_meta`. */
@@ -340,46 +351,6 @@ export const checkOneWrite = (
   if (routes.filter(({ method }) => isWriteMethod(method)).length > 1) {
     throw new Error(`${name}: a tool declares at most one write route`);
   }
-};
-
-/** A JSON Schema as a generated contract holds it: JSON data. */
-type ContractSchema = ActionManifest["contract"]["input"];
-
-/** Whether `value` is JSON data: what `JSON.parse` could have made. */
-const isJsonData = (value: unknown): boolean => {
-  if (Array.isArray(value)) {
-    return value.every(isJsonData);
-  }
-  if (isPlainObject(value)) {
-    return Object.values(value).every(isJsonData);
-  }
-  return (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean" ||
-    (typeof value === "number" && Number.isFinite(value))
-  );
-};
-
-/** Whether each of an object's values is JSON data. */
-const isJsonObject = (
-  value: Record<string, unknown>
-): value is ContractSchema => Object.values(value).every(isJsonData);
-
-/**
- * A tool's input or output schema as its generated contract holds it:
- * JSON data, without the `$schema` marker, which says nothing about the
- * values it allows.
- */
-export const contractSchemaOf = (
-  schema: Record<string, unknown>
-): ContractSchema => {
-  const { $schema: _marker, ...rest } = schema;
-  const contract: Record<string, unknown> = structuredClone(rest);
-  if (!isJsonObject(contract)) {
-    throw new Error("A tool's schema must be JSON data");
-  }
-  return contract;
 };
 
 /** What an error result says of the call besides its message. */
@@ -470,14 +441,20 @@ export const lookUp = async <Data, Output>(
   return found ?? failure("The call's effect isn't there", undefined, "absent");
 };
 
+/** Only the release runner supplies a call's egress and its deadline. */
+interface RunnerProps {
+  egress: { fetch: (request: Request) => Promise<Response> };
+  expiresAt: number;
+}
+
 /** A connector: what connect knows of it, and its MCP server. */
 export interface Connector {
   readonly manifest: ConnectorManifest;
   /** Answers one MCP request (Streamable HTTP, JSON responses, stateless). */
-  fetch: (request: Request) => Promise<Response>;
+  fetch: (request: Request, props?: RunnerProps) => Promise<Response>;
 }
 
-/** What a connector is, besides its tools and syncs. */
+/** What a connector is, besides its tools and events. */
 export interface ConnectorBase {
   name: string;
   /** Its vendor's name, as people read it. */
@@ -502,7 +479,9 @@ export interface ConnectorBase {
  */
 export interface AddressesReader {
   routes: readonly Route[];
-  read: () => Promise<{ receives: string[]; sends: string[] }>;
+  read: (
+    transport?: ApiTransport
+  ) => Promise<{ receives: string[]; sends: string[] }>;
 }
 
 /** Whether `value` is absent or an object, as an optional JSON-RPC member is. */
@@ -570,59 +549,14 @@ const byName = <Named extends { name: string }>(
   return named;
 };
 
-/**
- * A connector's MCP server, from its tools, syncs and events, its
- * sign-in's reader of the account's addresses where it has one, and what
- * it answers `declarationMethod` with, where it is declared. Throws
- * if two tools, two syncs or two events share a name, or, outside a
- * connector's isolate, if the manifest they make isn't valid (a route to
- * a host it doesn't list, an event carried by a write). In the isolate
- * the manifest is built only when read (manifest-check.isolate.ts).
- */
-export const serveConnector = (
-  base: ConnectorBase,
-  toolList: readonly Tool[],
-  syncList: readonly Sync[] = [],
-  eventList: readonly ServedEvent[] = [],
+const connectorFetch = (
+  serverName: string,
+  tools: () => ReadonlyMap<string, Tool>,
+  events: ReadonlyMap<string, ServedEvent>,
   addresses?: AddressesReader,
-  shapes?: () => DeclaredShapes
-): Connector => {
-  const tools = byName("tools", toolList);
-  const syncs = byName("syncs", syncList);
-  const events = byName("events", eventList);
-  const manifest = checkedManifest(() => ({
-    ...base,
-    actions: Object.fromEntries(
-      toolList.map(({ name, action }) => [name, action])
-    ),
-    ...(syncs.size === 0
-      ? {}
-      : {
-          syncs: Object.fromEntries(
-            [...syncs.values()].map(({ name, manifest: declared }) => [
-              name,
-              declared,
-            ])
-          ),
-        }),
-    ...(events.size === 0
-      ? {}
-      : {
-          events: Object.fromEntries(
-            [...events.values()].map(({ name, manifest: declared }) => [
-              name,
-              declared,
-            ])
-          ),
-        }),
-    ...(addresses === undefined
-      ? {}
-      : { addresses: { routes: [...addresses.routes] } }),
-  }));
-
-  const syncOf = ({ name }: JsonObject): Sync | undefined =>
-    typeof name === "string" ? syncs.get(name) : undefined;
-
+  shapes?: () => DeclaredShapes,
+  manifest?: () => ConnectorManifest
+): Connector["fetch"] => {
   // A connector that declares no events doesn't serve the extension.
   const capabilities = {
     tools: { listChanged: false },
@@ -643,7 +577,8 @@ export const serveConnector = (
   const respondToEvents = async (
     id: Id,
     method: string,
-    params: JsonObject
+    params: JsonObject,
+    transport?: ApiTransport
   ): Promise<Response> => {
     if (events.size === 0) {
       return refusal(id, methodNotFound, "No such method");
@@ -663,8 +598,8 @@ export const serveConnector = (
     }
     const polled =
       method === placesMethod
-        ? await found.places(params)
-        : await found.poll(params);
+        ? await found.places(params, transport)
+        : await found.poll(params, transport);
     if ("result" in polled) {
       return answer(id, polled.result);
     }
@@ -672,22 +607,11 @@ export const serveConnector = (
     return refusal(id, code, message, data);
   };
 
-  /** Answers `syncPlacesMethod`: a native sync's places. */
-  const respondWithPlaces = async (
-    id: Id,
-    params: JsonObject
-  ): Promise<Response> => {
-    const found = syncOf(params);
-    if (found === undefined || found.manifest.places === "own") {
-      return refusal(id, invalidParams, "No such sync with places");
-    }
-    return answer(id, await found.places(params));
-  };
-
   /** Answers `syncContentMethod`: a sync of Brain items' content. */
   const respondWithContent = async (
     id: Id,
-    params: JsonObject
+    params: JsonObject,
+    transport?: ApiTransport
   ): Promise<Response> => {
     const { name } = params;
     const content =
@@ -695,7 +619,7 @@ export const serveConnector = (
     if (content === undefined) {
       return refusal(id, eventErrorCodes.notFound, "No such sync of content");
     }
-    const read = await content(params);
+    const read = await content(params, transport);
     if ("result" in read) {
       return answer(id, read.result);
     }
@@ -710,12 +634,15 @@ export const serveConnector = (
       : answer(id, shapes());
 
   /** Answers `accountAddressesMethod` with the sign-in's reader's read. */
-  const respondWithAddresses = async (id: Id): Promise<Response> => {
+  const respondWithAddresses = async (
+    id: Id,
+    transport?: ApiTransport
+  ): Promise<Response> => {
     if (addresses === undefined) {
       return refusal(id, methodNotFound, "No reader of addresses");
     }
     try {
-      return answer(id, await addresses.read());
+      return answer(id, await addresses.read(transport));
     } catch (error) {
       // Never what the vendor said: its answer may name addresses. Only
       // its reason, a code, for connect's log of the failure.
@@ -733,17 +660,18 @@ export const serveConnector = (
   const respond = async (
     id: Id,
     method: string,
-    params: JsonObject
+    params: JsonObject,
+    transport?: ApiTransport
   ): Promise<Response> => {
     if (eventMethods.has(method)) {
-      return await respondToEvents(id, method, params);
+      return await respondToEvents(id, method, params, transport);
     }
     switch (method) {
       case "initialize": {
         return answer(id, {
           protocolVersion: mcpProtocolVersion,
           capabilities,
-          serverInfo: { name: base.name, version: "1.0.0" },
+          serverInfo: { name: serverName, version: "1.0.0" },
         });
       }
       case "ping": {
@@ -751,7 +679,7 @@ export const serveConnector = (
       }
       case "tools/list": {
         return answer(id, {
-          tools: [...tools.values()].map(({ description }) => description),
+          tools: [...tools().values()].map(({ description }) => description),
         });
       }
       case "tools/call": {
@@ -761,36 +689,26 @@ export const serveConnector = (
           typeof name === "string" &&
           isOptionalRecord(args) &&
           isOptionalRecord(meta)
-            ? tools.get(name)
+            ? tools().get(name)
             : undefined;
         if (tool === undefined) {
           return refusal(id, invalidParams, "No such tool");
         }
-        return answer(id, await tool.call(args, meta));
-      }
-      case syncMethod: {
-        // The sync checks the rest of what it is asked, and fails a request
-        // it can't take (sync.ts).
-        const found = syncOf(params);
-        if (found === undefined) {
-          return refusal(id, invalidParams, "No such sync");
-        }
-        return answer(id, await found.call(params));
+        return answer(id, await tool.call(args, meta, transport));
       }
       case manifestMethod: {
-        return answer(id, manifest());
+        return manifest
+          ? answer(id, manifest())
+          : refusal(id, methodNotFound, "No such method");
       }
       case declarationMethod: {
         return respondWithShapes(id);
       }
       case accountAddressesMethod: {
-        return await respondWithAddresses(id);
+        return await respondWithAddresses(id, transport);
       }
       case syncContentMethod: {
-        return await respondWithContent(id, params);
-      }
-      case syncPlacesMethod: {
-        return await respondWithPlaces(id, params);
+        return await respondWithContent(id, params, transport);
       }
       default: {
         return refusal(id, methodNotFound, "No such method");
@@ -798,30 +716,124 @@ export const serveConnector = (
     }
   };
 
+  const handle = async (
+    request: Request,
+    transport?: ApiTransport
+  ): Promise<Response> => {
+    if (request.method !== "POST") {
+      return new Response(null, { status: 405 });
+    }
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return refusal(null, parseError, "Not JSON");
+    }
+    const message = requestOf(body);
+    if (message === undefined) {
+      return refusal(null, invalidRequest, "Not a JSON-RPC request");
+    }
+    const { id, method, params } = message;
+    // A notification (no ID) gets no answer.
+    if (id === undefined) {
+      return new Response(null, { status: 202 });
+    }
+    return await respond(id, method, params, transport);
+  };
+
+  return async (request, props) => {
+    if (props === undefined) {
+      return await handle(request);
+    }
+    const transport: ApiTransport = {
+      request: async (url, init) =>
+        await props.egress.fetch(new Request(url, init)),
+    };
+    return await runExclusive(
+      props.expiresAt,
+      async () => await handle(request, transport)
+    );
+  };
+};
+
+/**
+ * A connector's MCP server, from its tools and events, its
+ * sign-in's reader of the account's addresses where it has one, and what
+ * it answers `declarationMethod` with, where it is declared. Throws
+ * if two tools or two events share a name, or, outside a
+ * connector's isolate, if the manifest they make isn't valid (a route to
+ * a host it doesn't list, an event carried by a write). In the isolate
+ * the manifest is built only when read (manifest-check.isolate.ts).
+ */
+export const serveConnector = (
+  base: ConnectorBase,
+  toolList: readonly Tool[],
+  eventList: readonly ServedEvent[] = [],
+  addresses?: AddressesReader,
+  shapes?: () => DeclaredShapes
+): Connector => {
+  const tools = byName("tools", toolList);
+  const events = byName("events", eventList);
+  const manifest = checkedManifest(() => {
+    const result = {
+      ...base,
+      actions: Object.fromEntries(
+        toolList.map(({ name, action }) => [name, action])
+      ),
+      ...(events.size === 0
+        ? {}
+        : {
+            events: Object.fromEntries(
+              [...events.values()].map(({ name, manifest: declared }) => [
+                name,
+                declared,
+              ])
+            ),
+          }),
+      ...(addresses === undefined
+        ? {}
+        : { addresses: { routes: [...addresses.routes] } }),
+    };
+    // Optional execution metadata must not push an otherwise valid client
+    // connector past its approval limit. The bundled handlers still work.
+    if (
+      base.name.startsWith("cc_") &&
+      toolList.some(({ action }) => action.http !== undefined) &&
+      utf8Bytes(JSON.stringify(result)) > clientManifestMaxBytes
+    ) {
+      for (const [name, action] of Object.entries(result.actions)) {
+        const plain = { ...action };
+        delete plain.http;
+        result.actions[name] = plain;
+      }
+    }
+    return result;
+  });
+
   return {
     get manifest() {
       return manifest();
     },
-    fetch: async (request) => {
-      if (request.method !== "POST") {
-        return new Response(null, { status: 405 });
-      }
-      let body: unknown;
-      try {
-        body = await request.json();
-      } catch {
-        return refusal(null, parseError, "Not JSON");
-      }
-      const message = requestOf(body);
-      if (message === undefined) {
-        return refusal(null, invalidRequest, "Not a JSON-RPC request");
-      }
-      const { id, method, params } = message;
-      // A notification (no ID) gets no answer.
-      if (id === undefined) {
-        return new Response(null, { status: 202 });
-      }
-      return await respond(id, method, params);
-    },
+    fetch: connectorFetch(
+      base.name,
+      () => tools,
+      events,
+      addresses,
+      shapes,
+      manifest
+    ),
   };
 };
+
+// A handshake needs only the server name. Defer rebuilding the approved
+// GET and its schemas until a message actually reads the tool.
+export const serveRead = (name: string, build: () => Tool) => ({
+  fetch: connectorFetch(
+    name,
+    builtOnce(() => {
+      const read = build();
+      return new Map([[read.name, read]]);
+    }),
+    new Map()
+  ),
+});

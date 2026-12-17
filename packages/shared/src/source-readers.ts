@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { sha256Hex } from "./encoding.ts";
+
 // Who may read an item where it lives, as the system it lives in lists
 // them (GRA-1761): what a sync hands core for each item, and core turns
 // into the Brain's readers (core's source-readers.ts `principalOfReader`).
@@ -14,6 +16,30 @@ import { z } from "zod";
  * confirmed it within it (core's source-readers.ts).
  */
 export const readerProofMaxAgeMs = 24 * 60 * 60 * 1000;
+
+/**
+ * When `source`, listed last at `listedAt` (null for never, or before the
+ * index kept it), is due to be listed again: at its own time of day, from
+ * a hash of its connection, type and place, so that many sources don't
+ * relist in the same sync; the first such time after it was listed, so
+ * always within `readerProofMaxAgeMs` of it. One never listed is due now.
+ */
+export const relistDueAt = async (
+  source: { connectionId: string; type: string; resource: string },
+  listedAt: number | null
+): Promise<number> => {
+  if (listedAt === null) {
+    return 0;
+  }
+  const hash = await sha256Hex(
+    JSON.stringify([source.connectionId, source.type, source.resource])
+  );
+  const phase = Number.parseInt(hash.slice(0, 12), 16) % readerProofMaxAgeMs;
+  const since =
+    (((listedAt - phase) % readerProofMaxAgeMs) + readerProofMaxAgeMs) %
+    readerProofMaxAgeMs;
+  return listedAt - since + readerProofMaxAgeMs;
+};
 
 /** The systems whose sharing is copied: connect's provider IDs for them. */
 export const sourceReaderProviders = ["google", "microsoft"] as const;

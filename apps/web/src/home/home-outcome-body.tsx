@@ -1,21 +1,17 @@
 import type { UnknownOutcomeItem } from "@grasp-os/shared/waiting";
-import { KeyValueList } from "@grasp-os/ui/components/key-value";
-import { Text } from "@grasp-os/ui/components/text";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 
 import { useShown } from "../chat/held-writes.tsx";
-import { formatDateTime } from "../format.ts";
 import { isUnresolvable, OutcomeDetails } from "../inbox/outcome-details.tsx";
 import { HomeAnswers } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
-import type { EveryonesOutcomeItem, HomeItem } from "./home-items.ts";
+import type { HomeItem } from "./home-items.ts";
 
-// The bodies of a change whose answer was lost: the person's own, to say
-// whether it happened, and someone else's, for an admin to follow up.
-// Saying a change didn't happen lets it go out again, so that waits while
+// The body of a change whose answer was lost, for the person it was sent
+// for to say whether it happened. Saying a change didn't happen lets it go out again, so that waits while
 // any of it is unseen, or no longer kept (withheld).
 
 /** A change whose answer was lost: "It happened" or "It didn't happen", each asked once more. */
@@ -96,52 +92,6 @@ export const OutcomeBody = ({
           },
         ]}
       />
-    </div>
-  );
-};
-
-/** Someone else's lost answer, read only: only they can say what became of it. */
-export const EveryonesBody = ({
-  subject,
-}: {
-  subject: EveryonesOutcomeItem;
-}) => {
-  const { t } = useLingui();
-  const { listing, person } = subject;
-  const connection = listing.connectionName ?? listing.connectionId;
-  return (
-    <div {...stylex.props(cardStyles.parts)}>
-      <Text size="sm">
-        {t`Its answer was lost: nobody can tell whether it took effect.`}
-      </Text>
-      <KeyValueList
-        items={[
-          { id: "for", label: t`For`, value: person },
-          {
-            id: "connection",
-            label: t`Connection`,
-            value:
-              listing.resource === null
-                ? connection
-                : `${connection} · ${listing.resource}`,
-          },
-          { id: "sent", label: t`Sent`, value: formatDateTime(listing.sentAt) },
-          {
-            id: "receipt",
-            label: t`Receipt`,
-            value: (
-              <code {...stylex.props(cardStyles.receipt)}>
-                {listing.effectKeyHash}
-              </code>
-            ),
-            copyable: listing.effectKeyHash,
-          },
-        ]}
-        orientation="horizontal"
-      />
-      <Text color="muted" size="sm">
-        {t`Only ${person} can say whether it happened.`}
-      </Text>
     </div>
   );
 };

@@ -127,7 +127,9 @@ import { brainStyles } from "./brain-styles.ts";
 import { given } from "./brain.ts";
 import { LearnedSection } from "./learned-section.tsx";
 import { OwnExportSection } from "./own-export.tsx";
-import { ShelfHead, ShelfInspector, shelfStyles } from "./shelf-parts.tsx";
+import { PageSkeletonCards } from "./page-skeletons.tsx";
+import { SourcesHead } from "./shelf-head.tsx";
+import { ShelfInspector, shelfStyles } from "./shelf-parts.tsx";
 import type { PanelPart } from "./shelf-parts.tsx";
 import { SourceCard, SourceCardGrid } from "./source-card/source-card.tsx";
 import { sourceFormat } from "./source-card/source-mark.tsx";
@@ -2153,23 +2155,6 @@ const ShelfList = ({
   );
 };
 
-/** While the shelf is read: rows waiting in their own shape. */
-const ShelfWaiting = () => (
-  <Card padding="none">
-    <ItemGroup separated>
-      {["first", "second", "third"].map((each) => (
-        <Item key={each} loading>
-          <ItemMedia variant="icon" />
-          <ItemContent>
-            <ItemTitle />
-            <ItemDescription />
-          </ItemContent>
-        </Item>
-      ))}
-    </ItemGroup>
-  </Card>
-);
-
 /** The shelves, as the pills name them. */
 const useShelfTabs = () => {
   const { t } = useLingui();
@@ -2602,7 +2587,7 @@ export const SourcesPage = ({
             {current.state === "refused" ? (
               <ErrorText>{current.message}</ErrorText>
             ) : null}
-            {current.state === "loading" ? <ShelfWaiting /> : null}
+            {current.state === "loading" ? <PageSkeletonCards /> : null}
             {empty ? <ShelfEmpty shelf={shelf} /> : null}
             {current.state !== "loading" && !empty && rows.length > 0 ? (
               <ShelfList
@@ -2669,15 +2654,7 @@ export const SourcesPage = ({
         )}
       </PagePanel>
       <div {...stylex.props(brainStyles.wideColumn, shelfStyles.page)}>
-        <ShelfHead
-          heading={heading}
-          line={
-            <Trans>
-              What the Brain learns from, and who it may answer with each for.
-            </Trans>
-          }
-          title={<Trans context="the Brain's sources page">Sources</Trans>}
-        />
+        <SourcesHead heading={heading} />
         <PillTabs
           label={t`Who the Brain answers for`}
           onChange={(chosen) => {

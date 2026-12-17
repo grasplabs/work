@@ -24,7 +24,9 @@ import { hasNotLoaded } from "./load-from-core.tsx";
 // - A page opened again shows what was read last at once and reads again
 //   behind it, as the router does by default (`staleTime` 0): pages count
 //   on that to show what changed meanwhile (the Brain, Connectors).
-// - A page whose reads aren't in by 250 ms shows its skeleton. A warm read
+// - A page whose reads aren't in by 250 ms gives way to the next: its title
+//   and what else is known at once, its placeholders 150 ms later
+//   (frame/delayed-skeleton.ts). A warm read
 //   is one round trip and core's check of the session: under that on
 //   staging (where a warm save, which does more, answers in 165 to 206 ms),
 //   so a usual page swaps straight in, with no skeleton between. A slower

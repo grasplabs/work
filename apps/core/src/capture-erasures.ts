@@ -114,7 +114,7 @@ const eraseEach = async (
       });
     })
   );
-  // What native sync copied through a native connection (brain-sync.ts,
+  // What Brain sync copied through a native connection (brain-sync.ts,
   // GRA-1758, GRA-1719): a person's own store's copies erased, the
   // connection closed for the sync, and the shared store's copies owed,
   // before the disconnect leaves the outbox. A shared one (no person) put

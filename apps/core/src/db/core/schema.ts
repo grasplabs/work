@@ -2780,51 +2780,18 @@ export const connectionBrainErasures = sqliteTable(
 );
 
 /**
- * The sources native sync reads into the Brain (brain-sync.ts, GRA-1758),
- * one row per connection, sync (`feed`) and place: whose connection it is
- * (`personId`; null for a shared connection's picked places, which no
- * one person owns: GRA-1719) and how to name its items' readers
- * (`provider`, `tenant`,
- * `account`, its own account as its items' readers name it, as connect
- * last listed them), where its next page reads
- * on from (`cursor`, null to list it from the start), the number of its
- * latest listing (`listing`; an item a listing named carries it) and
- * whether that listing is under way (`listingOpen`: from a null cursor
- * until its first page with nothing more), when it is next due, the run
- * that holds it (`leaseId` until `leaseUntil`), when a page last applied
- * and the code of the latest failure and when it was (`lastErrorAt`),
- * kept after a later page applies, for the staff's view, and what the page under way did so
- * far in the Brain (`added`, `changed`, `removed`), counted once each,
- * whichever run did it, for the page's one audit event. Beside it, the
- * daily full relist: its own cursor (`relistCursor`), whether one is under
- * way (`relisting`), when its next page is due, or the next one starts
- * (`relistAt`), and when the one under way was due to start
- * (`relistSince`), by which an overdue relist is seen; and whether an
- * item of it may still be leaving a key a stopped run left unerased
- * (`leavesOwed`), cleared when a page commits. The kind of items it
- * brings (`kind`: mail and events relist names only), whether its place
- * is no longer listed (`dropped`: read no more, its keys erased by the
- * clock, then the row deleted), and whether its relist is fetching what
- * its names-only listing found unknown or changed (`relistCatchUp`).
- * For a sync that lists places, the places listing that named the place
- * last (`seenIn`); its listing itself is a row of its own here, place
- * `:places`, its cursor where the listing goes on, and, for a shared
- * connection's picked places, the version of the picks whose un-picked
- * places core last hid (`picksVersion`: connect's, one up with each save;
- * brain-sync.ts `hideUnpickedPlaces`). And how many of its reads in a
- * row its source rate limited (`throttled`), by which the next one waits
- * longer: raised with the wait it sets, back to 0 when a read gets through.
+ * One row per connection, feed and place the Brain reads. Connect owns
+ * the cursor, polls and retries. Core leases a page while applying it,
+ * keeps counts for its audit event across retries and finishes pending
+ * erasures before committing it. A dropped place is hidden immediately.
  *
- * A source of a connector's declared sync of Brain items (brain-sync.ts
- * `applyBrainPages`) is read by connect, which keeps where it stands:
- * here it has no cursor, is never due, and no kind, as each of its items
- * says its own (`kind` null, which no native sync's source has); the
- * last of its pages core applied, and the source at connect that read it,
- * are kept beside it (`brainSyncSequences`). Its listing is open
- * (`listingOpen`) from the first page of a source core hasn't applied a
- * page of (connect's index of the place new: the cut-over, a place read
- * again from nothing) until that source's first listing ends naming
- * something.
+ * A new Connect source opens a listing. Only a confirmed complete
+ * listing closes it and sweeps older items. The sequence and source ID
+ * live in brainSyncSequences. Core tracks the last delivered listing
+ * for staff health (relistAt, relisting and relistSince).
+ *
+ * The older cursor, scheduling and catch-up fields are still part of
+ * the stored schema. SDK sources have no kind and are never polled by Core.
  */
 export const brainSyncSources = sqliteTable(
   "brain_sync_sources",
@@ -2870,7 +2837,7 @@ export const brainSyncSources = sqliteTable(
 );
 
 /**
- * Each item native sync handed the Brain (brain-sync.ts), by connection,
+ * Each item Brain sync handed the Brain (brain-sync.ts), by connection,
  * sync and the provider's ID of it (unique within the connection), the
  * place whose source added it (`place`): its source's key under `sync:`
  * (`key`, its `generation` the key's middle part, one up each time the
@@ -3001,7 +2968,7 @@ export const brainSyncSequences = sqliteTable(
 );
 
 /**
- * The connections a disconnect closed for native sync (brain-sync.ts),
+ * The connections a disconnect closed for Brain sync (brain-sync.ts),
  * one row each, kept for good: nothing is synced or named under one again.
  * The disconnect it serves (connect's event's id), who disconnected and
  * when (`actor`, an audit actor as JSON, cleared once the erasure it owed

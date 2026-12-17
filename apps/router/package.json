@@ -12,6 +12,7 @@
   "dependencies": {
     "@better-auth/core": "catalog:",
     "@grasp-os/shared": "workspace:*",
+    "@grasp-os/ui": "workspace:*",
     "jose": "catalog:",
     "oauth4webapi": "catalog:",
     "zod": "catalog:"

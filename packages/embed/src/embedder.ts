@@ -191,6 +191,11 @@ export class Embedder extends DurableObject<EmbedderEnv> {
     }
   }
 
+  /** Loading already embeds the warm-up text. Callers need no vector back. */
+  async warm(): Promise<void> {
+    await this.loaded();
+  }
+
   /** The embedding of `text`, cut at the most tokens the model reads; throws when it can't be made. */
   async embed(text: string): Promise<Embedding> {
     const loaded = await this.loaded();

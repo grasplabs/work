@@ -315,7 +315,10 @@ export const proposeConnectAppTool = (
         env.CONNECT.listConnections(member.person),
       ]);
       const visible: VisibleEntry[] = catalog.entries
-        .filter(({ source, id }) => listing.listedTo(source, id))
+        .filter(
+          ({ source, id, supersededBy }) =>
+            supersededBy === undefined && listing.listedTo(source, id)
+        )
         .map((entry) => ({
           ...entry,
           offered: !listing.hidden.has(entryKey(entry.source, entry.id)),

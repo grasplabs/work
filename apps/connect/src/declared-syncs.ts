@@ -25,7 +25,7 @@ import {
   maxEventPayloadLength,
   maxPollEvents,
 } from "@grasp-os/shared/poll-limits";
-import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
+import { relistDueAt } from "@grasp-os/shared/source-readers";
 import {
   syncContentRequestSchema,
   syncErrors,
@@ -66,9 +66,9 @@ import { pausedWait } from "./tokens.ts";
 // `sync`), read where a listener names it, as declared events are
 // (events.ts): one page a poll, from where the source's index says
 // (sync-index.ts), staged there, told to core as `records.changed` in
-// connect's outbox (`recordsChangedSchema`), and committed. Offered as no
-// trigger's event yet (declared-events.ts `declaredSyncOf`): until a page
-// can reach a run (GRA-2311's step 6), production polls nothing here.
+// connect's outbox (`recordsChangedSchema`), and committed. The Brain
+// takes its own pages separately from workflow listeners (events.ts
+// `syncBrainSources`).
 //
 // One poll of a source, in order:
 //
@@ -84,7 +84,7 @@ import { pausedWait } from "./tokens.ts";
 //    at the source's own time (`relistDueAt`), its relist (sync-index.ts)
 //    reads it in full alongside its changes, a page of each in turn
 //    (`syncPositionOf`), and deletes what it didn't see.
-// 2. The page, read in a fresh isolate of the connector, checked as
+// 2. The page, read with its own egress and checked as
 //    outside input (declared-events.ts `pollDeclaredSync`). A page that
 //    failed stages nothing and sends nothing; the next poll reads it
 //    again. A `restart` gives up the listing under way (`restart(at)`); a
@@ -95,9 +95,9 @@ import { pausedWait } from "./tokens.ts";
 //    only daily, until a page of its changes is kept, its listing
 //    finishing in between telling nothing again.
 // 3. Staged in the index, each record by its hash, which answers what
-//    changed: an unchanged record is never sent again. Each record the
-//    page left out is kept as the index has it, never deleted. Not for a
-//    connection whose owner's erasure began.
+//    changed. A Brain record dropped by name requires a fresh reader
+//    check even if its next valid hash is unchanged. No page is staged
+//    for a connection whose owner's erasure began.
 // 4. Kept by events.ts in one batch with its audit event: the page's
 //    changed records and deleted IDs as `records.changed`, in as many
 //    parts as keep each within what core takes of an event
@@ -196,8 +196,9 @@ import { pausedWait } from "./tokens.ts";
 //   given up so too, and once the token is fixed the whole listing is
 //   read again from the start, not resumed.
 // - A listing that saw nothing: as an outage or a token that lost its
-//   scope answers one, it may be no listing at all. It finishes and
-//   deletes nothing (sync-index.ts), and the changes read on from where
+//   scope answers one, it may be no listing at all. The first finishes
+//   without deleting unseen records. Explicit refusals of Brain items
+//   still reach core on each page. The changes read on from where
 //   it ends, so what changed between the checkpoint before it and its
 //   start is never read. Staging its last page says so (sync-index.ts
 //   `emptyListing`), and the audit log records it with that page's
@@ -207,8 +208,8 @@ import { pausedWait } from "./tokens.ts";
 //   recording first.
 // - A listing cut short. A page that failed is never committed, and one
 //   given up deletes nothing; only a listing's own last page, committed,
-//   turns what it didn't see into deletions. One that left out a record
-//   it couldn't name deletes it, and the next listing brings it back.
+//   turns what it didn't see into deletions. A listing that left out a
+//   record it couldn't name never does.
 // - A page of deletions core never takes, or a commit of it lost: the
 //   index keeps them until a page of them is committed, and the next poll
 //   stages the same again, under the same event IDs (`pageDigest`, with
@@ -234,8 +235,9 @@ import { pausedWait } from "./tokens.ts";
 //   neither holds them back nor ends their stretch of failing, told once.
 // - A relist page that left out a record it couldn't name: that relist
 //   deletes nothing at its end (sync-index.ts [empty]).
-// - A relist that saw nothing: as a listing that saw nothing, it deletes
-//   nothing and is recorded as a gap.
+// - For the Brain's shared Google drives and OneDrive, a second whole
+//   empty listing or relist confirms the place is empty. Core can then
+//   sweep records from before the source started, even on a new index.
 // - Every source relisting at once: each relists at a time of day from a
 //   hash of its connection, type and place, so a connection's sources
 //   spread over the day.
@@ -258,9 +260,11 @@ const partBaseLength = utf8Length(
     parts: 2 * maxPollEvents,
     records: [],
     deleted: [],
+    kept: [],
     stream: "deletions",
     more: false,
     complete: false,
+    listedAt: Number.MAX_SAFE_INTEGER,
     source: "00000000-0000-0000-0000-000000000000",
   } satisfies BrainPagePart)
 );
@@ -424,37 +428,6 @@ export const eraseIndexOf = async (
 };
 
 /**
- * How often a source is listed again in full: once a day, the age a
- * copied reader list may reach (`readerProofMaxAgeMs`, one constant for
- * both, as core's own sync's `relistMs`). Some changes come with no signal
- * from the vendor (Microsoft gives none for unsharing one file): a relist
- * is what tells core of them, and of a record gone without a trace.
- */
-export const relistMs = readerProofMaxAgeMs;
-
-/**
- * When `source`, listed last at `listedAt` (null for never, or before the
- * index kept it), is due to be listed again: at its own time of day, from
- * a hash of its connection, type and place, so that many sources don't
- * relist in the same sync; the first such time after it was listed, so
- * always within `relistMs` of it. One never listed is due now.
- */
-export const relistDueAt = async (
-  source: Pick<EventSource, "connectionId" | "type" | "resource">,
-  listedAt: number | null
-): Promise<number> => {
-  if (listedAt === null) {
-    return 0;
-  }
-  const hash = await sha256Hex(
-    JSON.stringify([source.connectionId, source.type, source.resource])
-  );
-  const phase = Number.parseInt(hash.slice(0, 12), 16) % relistMs;
-  const since = (((listedAt - phase) % relistMs) + relistMs) % relistMs;
-  return listedAt - since + relistMs;
-};
-
-/**
  * A relist (sync-index.ts) that can't read on from its cursor: the
  * vendor's `restart`, or a page that leads back to a checkpoint it
  * already reached. A failure of the relist alone: never the sync's
@@ -591,26 +564,29 @@ export const relistReadAt = async (
  * What each part of a page of the Brain's says of the page beside its
  * records (`brainPagePartSchema`): the stream it was read from, a relist
  * told as the listing it is, whether that stream has more pages, whether
- * it ends a listing that saw every record of its place, and some, and the
- * source that read it.
+ * it ends a complete listing, and the source that read it.
  */
-type BrainTold = Pick<BrainPagePart, "stream" | "more" | "complete" | "source">;
+type BrainTold = Pick<
+  BrainPagePart,
+  "stream" | "more" | "complete" | "source" | "listedAt"
+>;
 
 /**
  * What a page of `source`, read from `stream` with `hasMore` after it,
  * tells core beside its records: for a source of the Brain's, its stream,
- * whether more follow, whether it ends a listing that saw every record of
- * its place, and some (`complete`: as its index deletes what that listing
- * didn't see, sync-index.ts `endsComplete`, core may take out what it
- * didn't name), and the source itself (`BrainTold`), so core knows a
- * source started again, its index erased, from the one it applied pages
- * of; nothing for a workflow's, whose triggers get its records alone
- * (`recordsChangedSchema`).
+ * whether more follow, whether core may remove records the listing
+ * didn't name (`complete`, see sync-index.ts `listingProgress`), and the
+ * source ID so core can tell when a new source starts with a fresh index.
+ * Workflow triggers get the records alone (`recordsChangedSchema`).
  */
 const toldOf = (
   source: Pick<EventSource, "consumer" | "id">,
   stream: IndexStream | "deletions",
-  { hasMore, complete }: { hasMore: boolean; complete: boolean }
+  {
+    hasMore,
+    complete,
+    listedAt,
+  }: { hasMore: boolean; complete: boolean; listedAt?: number | undefined }
 ): BrainTold | undefined => {
   if (source.consumer !== "brain") {
     return undefined;
@@ -619,9 +595,13 @@ const toldOf = (
     stream: stream === "relist" ? "listing" : stream,
     more: hasMore,
     complete,
+    ...(listedAt === undefined ? {} : { listedAt }),
     source: source.id,
   };
 };
+
+type PageChanges = Pick<RecordsChanged, "records" | "deleted"> &
+  Pick<BrainPagePart, "kept">;
 
 /**
  * `changes` as the payloads of one page, `sequence`: as many parts as keep
@@ -632,12 +612,12 @@ const toldOf = (
  */
 const partsOf = (
   sequence: number,
-  changes: Pick<RecordsChanged, "records" | "deleted">,
+  changes: PageChanges,
   told: BrainTold | undefined
 ): (RecordsChanged | BrainPagePart)[] => {
   // Each part is at most its base and its records' and IDs' JSON, a
   // comma each, all counted in bytes.
-  let current: Pick<RecordsChanged, "records" | "deleted"> = {
+  let current: PageChanges = {
     records: [],
     deleted: [],
   };
@@ -648,7 +628,10 @@ const partsOf = (
     const size = utf8Length(JSON.stringify(item)) + 1;
     if (
       length + size > maxEventPayloadLength &&
-      current.records.length + current.deleted.length > 0
+      current.records.length +
+        current.deleted.length +
+        (current.kept?.length ?? 0) >
+        0
     ) {
       current = { records: [], deleted: [] };
       parts.push(current);
@@ -662,6 +645,11 @@ const partsOf = (
   }
   for (const id of changes.deleted) {
     partFor(id).deleted.push(id);
+  }
+  for (const id of changes.kept ?? []) {
+    const part = partFor(id);
+    part.kept ??= [];
+    part.kept.push(id);
   }
   return parts.map((part, at) => {
     const payload = { sequence, part: at + 1, parts: parts.length, ...part };
@@ -797,7 +785,7 @@ const eventsOf = (
   digest: string,
   pageId: string,
   sequence: number,
-  changes: Pick<RecordsChanged, "records" | "deleted">,
+  changes: PageChanges,
   told: BrainTold | undefined
 ): ReadEvent[] =>
   partsOf(sequence, changes, told).map((payload) => ({
@@ -977,11 +965,15 @@ export const readSyncPage = async (
       partOf: partOfRecord(sync, record),
     }))
   );
+  const confirmEmpty =
+    source.consumer === "brain" && sync.declared.confirmEmpty === true;
   const staged = await index.stage({
     ...began,
     leaseEnds,
     readAt,
     whole: isWhole(page, mode),
+    record: sync.declared.record,
+    confirmEmpty,
     records: hashed,
     deleted: page.deleted,
     kept: page._meta[droppedIdsMetaKey],
@@ -1002,12 +994,16 @@ export const readSyncPage = async (
   const brain = toldOf(source, began.stream, {
     hasMore: page.hasMore,
     complete: staged.complete === true,
+    listedAt: staged.listedAt,
   });
+  // Core may already hold a pre-migration file that this index has
+  // never seen. A named drop is evidence of presence, never of access.
+  const kept = brain === undefined ? [] : page._meta[droppedIdsMetaKey];
   // A listing's end is told the Brain even where nothing it saw changed,
   // so core knows the listing ended (`brainPagePartSchema`): its relist's
   // too, a listing to core. Never an empty page of changes.
   const told =
-    records.length + deleted.length > 0 ||
+    records.length + deleted.length + kept.length > 0 ||
     (brain?.stream === "listing" && !page.hasMore);
   const read = told
     ? await pageDigest({
@@ -1025,7 +1021,7 @@ export const readSyncPage = async (
         read,
         staged.pageId,
         staged.sequence,
-        { records, deleted },
+        { records, deleted, kept },
         brain
       )
     : [];
@@ -1365,7 +1361,7 @@ export const withholdSyncRecords = async (
 
 /**
  * Reads the content of the items `request` names, of a release's sync of
- * Brain items on a connection, in a fresh isolate of its connector (the
+ * Brain items on a connection, with egress scoped to those items (the
  * threat model above), those its source's index holds; the others are
  * answered as not held. Refused as `brainContentSourceOf` says.
  */

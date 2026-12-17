@@ -52,6 +52,81 @@ export interface QuietableCode {
   readonly compatibilityFlags?: readonly string[];
 }
 
+/** Only fixed purposes reach a trace, never a Worker name, code, grant or ID. */
+const loadPurposes = [
+  "connector",
+  "connectorHttp",
+  "connectorRelease",
+  "connectorPoll",
+  "connectorContent",
+  "connectorPlaces",
+  "connectorAddresses",
+  "connectorOverflow",
+  "manifest",
+  "probe",
+  "app",
+  "appTest",
+  "codeMode",
+  "sandbox",
+  "workflow",
+  "extract",
+  "extractSync",
+  "compiler",
+  "type-checker",
+  "ultracite",
+  "bundler",
+  "spec-reader",
+] as const;
+export type LoadPurpose = (typeof loadPurposes)[number];
+
+interface LoadSpan {
+  readonly isTraced: boolean;
+  readonly setAttribute: (key: string, value: number) => unknown;
+}
+
+interface LoadTrace {
+  readonly purpose: LoadPurpose;
+  readonly tracing: { readonly getActiveSpan: () => LoadSpan | undefined };
+}
+
+// Count attempts on the existing sampled span. Only a kept lookup whose
+// code callback runs counts as cold, even if the callback itself fails.
+// Neither the lookup nor the callback is a billing record.
+const loadCounts = new WeakMap<LoadSpan, Map<string, number>>();
+type LoadCounter = (kind: "fresh" | "kept" | "cold") => void;
+
+const loadCounter = (trace?: LoadTrace): LoadCounter | undefined => {
+  try {
+    const span = trace?.tracing.getActiveSpan();
+    if (!trace || span?.isTraced !== true) {
+      return undefined;
+    }
+    const { purpose } = trace;
+    if (!loadPurposes.includes(purpose)) {
+      return undefined;
+    }
+    let counts = loadCounts.get(span);
+    if (!counts) {
+      counts = new Map();
+      loadCounts.set(span, counts);
+    }
+    // The callback can run later, outside the span that asked for the code.
+    return (kind) => {
+      try {
+        const key = `grasp.loader.${kind}.${purpose}`;
+        const count = (counts.get(key) ?? 0) + 1;
+        counts.set(key, count);
+        span.setAttribute(key, count);
+      } catch {
+        // An ended span must never break a load.
+      }
+    };
+  } catch {
+    // Tracing may be unavailable.
+    return undefined;
+  }
+};
+
 /** A Worker Loader, as `quietLoader` wraps one. */
 export interface QuietableLoader<Code extends QuietableCode, Stub> {
   readonly get: (
@@ -1095,19 +1170,20 @@ export const quietLoader = <
   Code extends QuietableCode,
   Stub extends QuietableStub,
 >(
-  loader: QuietableLoader<Code, Stub>
+  loader: QuietableLoader<Code, Stub>,
+  trace?: LoadTrace
 ): QuietLoader<Code, Stub> => ({
-  get: (_name, getCode) =>
-    quietStub(
-      (entrypoint) =>
-        loader.get(null, async () => quietCode(await getCode(), entrypoint)),
-      (className) =>
-        loader
-          .get(null, async () =>
-            quietCode(await getCode(), entrypointOf(className), "durableObject")
-          )
-          .getDurableObjectClass?.(className)
-    ),
+  get: (_name, getCode) => {
+    const fresh = (entrypoint?: string, kind?: ExportKind): Stub => {
+      loadCounter(trace)?.("fresh");
+      return loader.get(null, async () =>
+        quietCode(await getCode(), entrypointOf(entrypoint), kind)
+      );
+    };
+    return quietStub(fresh, (className) =>
+      fresh(className, "durableObject").getDurableObjectClass?.(className)
+    );
+  },
   kept: (name, contentHash, settings, getModules) => {
     refuseUnkeepable(settings);
     if (contentHash === "") {
@@ -1124,11 +1200,15 @@ export const quietLoader = <
       return { ...base, mainModule, modules } as Code;
     };
     return quietStub(
-      (entrypoint) =>
-        loader.get(
-          `${name}\u0000${contentHash}\u0000quiet:${entrypoint}:${keptDigestOf(settings, entrypoint, "entrypoint")}`,
-          async () => quietCode(await codeOf(), entrypoint)
-        ),
+      (entrypoint) => {
+        const key = `${name}\u0000${contentHash}\u0000quiet:${entrypoint}:${keptDigestOf(settings, entrypoint, "entrypoint")}`;
+        const count = loadCounter(trace);
+        count?.("kept");
+        return loader.get(key, async () => {
+          count?.("cold");
+          return quietCode(await codeOf(), entrypoint);
+        });
+      },
       // Entrypoints only: a Durable Object class from a kept isolate
       // would hold state for whoever reaches the isolate under its name,
       // and nothing kept is one.
@@ -1140,7 +1220,12 @@ export const quietLoader = <
   load: (code) => {
     // Refused as it is loaded, as the Loader refuses a module it can't
     // load: the isolate itself loads once an entrypoint is asked for.
-    quietCode(code, "default");
+    mainSource(code);
+    const fresh = (entrypoint: string, kind?: ExportKind): Stub => {
+      const wrapped = quietCode(code, entrypoint, kind);
+      loadCounter(trace)?.("fresh");
+      return loader.load(wrapped);
+    };
     // One isolate per entrypoint asked for, however often it is asked for,
     // as the Loader's `load` gives one isolate however many stubs of it.
     const loaded = new Map<string, Stub>();
@@ -1148,15 +1233,15 @@ export const quietLoader = <
       (entrypoint) => {
         let stub = loaded.get(entrypoint);
         if (stub === undefined) {
-          stub = loader.load(quietCode(code, entrypoint));
+          stub = fresh(entrypoint);
           loaded.set(entrypoint, stub);
         }
         return stub;
       },
       (className) =>
-        loader
-          .load(quietCode(code, entrypointOf(className), "durableObject"))
-          .getDurableObjectClass?.(className)
+        fresh(entrypointOf(className), "durableObject").getDurableObjectClass?.(
+          className
+        )
     );
   },
 });

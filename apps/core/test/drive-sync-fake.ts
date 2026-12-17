@@ -13,6 +13,9 @@ export type DriveFile = Record<string, unknown> & { id: string };
 
 /** What one person's Drive holds, as the test sets it. */
 export interface DriveWorld {
+  /** The shared drives the connected account can see, if this is a shared connection. */
+  drives?: string[];
+  failingDrives?: string[];
   /** Where the change feed stands before a listing starts. */
   start: string;
   /** Every file the person owns, in listing order. */
@@ -129,7 +132,14 @@ export const driveSyncFake = () => {
       world,
       query.startsWith("mimeType = ") ? "folders" : "owned"
     );
-    return pageOf(Array.isArray(listed) ? listed : [], url);
+    const driveId = url.searchParams.get("driveId");
+    const files: unknown[] = Array.isArray(listed) ? listed : [];
+    return pageOf(
+      driveId === null
+        ? files
+        : files.filter((file) => field(file, "driveId") === driveId),
+      url
+    );
   };
   /** One file's export, bytes or metadata (its version now). */
   const fileAnswer = (world: object, path: string, url: URL): Response => {
@@ -164,7 +174,30 @@ export const driveSyncFake = () => {
       version: field(answered, "version"),
       trashed: field(answered, "trashed") ?? false,
       ownedByMe: field(answered, "ownedByMe") ?? true,
+      driveId: field(answered, "driveId"),
     });
+  };
+  const sharedDriveAnswer = (
+    world: object,
+    path: string
+  ): Response | undefined => {
+    const drives = field(world, "drives");
+    if (Array.isArray(drives)) {
+      if (path === "/drive/v3/drives") {
+        return Response.json({
+          drives: drives.map((id: string) => ({ id, name: id })),
+        });
+      }
+      if (path.startsWith("/drive/v3/drives/")) {
+        const id = decodeURIComponent(path.slice("/drive/v3/drives/".length));
+        const failing = field(world, "failingDrives");
+        if (Array.isArray(failing) && failing.includes(id)) {
+          return Response.json({ error: { code: 500 } }, { status: 500 });
+        }
+        return drives.includes(id) ? Response.json({ id }) : notFound();
+      }
+    }
+    return undefined;
   };
   /** The error every read of `world` is answered with, if it sets one. */
   const failureOf = (world: object): Response | undefined => {
@@ -228,6 +261,10 @@ export const driveSyncFake = () => {
         return failure;
       }
       const path = url.pathname;
+      const drive = sharedDriveAnswer(world, path);
+      if (drive !== undefined) {
+        return drive;
+      }
       if (path === "/drive/v3/changes/startPageToken") {
         return Response.json({ startPageToken: field(world, "start") });
       }

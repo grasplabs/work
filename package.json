@@ -46,6 +46,7 @@
     "release:startup-size": "node scripts/release/startup-size.ts",
     "release:core-repeat": "node scripts/release/core-bundle-repeat.ts",
     "release:model-files": "node scripts/release/upload-model-files.ts",
+    "built-in-logos": "node scripts/built-in-logos.ts",
     "model-files": "node scripts/model-files.ts",
     "package:definition": "node scripts/package-definition.ts",
     "parity": "node scripts/parity/run.ts"
@@ -76,6 +77,7 @@
     "oxc-parser": "catalog:oxc",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
+    "parse5": "catalog:",
     "secretlint": "catalog:",
     "semver": "catalog:",
     "tar": "catalog:",

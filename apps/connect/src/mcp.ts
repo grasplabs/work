@@ -459,7 +459,7 @@ export interface NativeMcpServer extends McpServer {
   open: () => Promise<void>;
   /**
    * Sends one request of any method, after the handshake: a native
-   * connector's own (a sync page, `syncMethod`), or MCP's for a server
+   * connector's own (a sync poll, for example), or MCP's for a server
    * that speaks only older revisions (`modernMcpServer`). Its result,
    * unchecked. Throws {@link McpError} if it didn't answer.
    */

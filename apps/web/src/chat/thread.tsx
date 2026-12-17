@@ -78,7 +78,7 @@ import { AppPlanCard } from "./app-plan-card.tsx";
 import type { ThreadAppPlan } from "./app-plan-card.tsx";
 import { planStatesOf } from "./app-plan.ts";
 import type { PlanStates } from "./app-plan.ts";
-import { askedOf } from "./asked-questions.tsx";
+import { askedOf } from "./asked-questions-data.ts";
 import { ThreadPlan } from "./build-progress.tsx";
 import type { ThreadBuild } from "./build-progress.tsx";
 import { bubbleText, FileCards } from "./chat-files.tsx";
@@ -104,6 +104,7 @@ import { QuotedOver } from "./quoted.tsx";
 import { KeepReadingPlace, openingPosition } from "./reading-place.ts";
 import { recoveredSteps } from "./recovered.ts";
 import { SavedMemoryLine } from "./saved-memory.tsx";
+import { SecretRequestCard } from "./secret-request-card.tsx";
 import { useSendFlight } from "./send-flight.ts";
 import { readingFileOf, signOf } from "./sign.ts";
 import type { WorkState } from "./sign.ts";
@@ -683,7 +684,9 @@ const mendedByAdmins: ReadonlySet<unknown> = new Set([
 const useAskedWords = (): ((asked: ChatAsked) => string) => {
   const { t } = useLingui();
   return (asked) => {
-    const topics = asked.questions.flatMap(({ header }) => header ?? []);
+    const topics = asked.questions.flatMap((item) =>
+      item.kind === "choice" ? (item.header ?? []) : item.label
+    );
     const count = asked.questions.length;
     const list = formatList(topics);
     return topics.length === count
@@ -1274,6 +1277,7 @@ const AnswerAfter = ({
   });
   const { appPlan } = reply;
   if (
+    reply.secretRequest === undefined &&
     reply.planned === undefined &&
     appPlan === undefined &&
     proposals.length === 0
@@ -1282,6 +1286,13 @@ const AnswerAfter = ({
   }
   return (
     <MessageAfter>
+      {reply.secretRequest === undefined ? null : (
+        <SecretRequestCard
+          key={reply.secretRequest.callId}
+          chatId={context.chatId}
+          request={reply.secretRequest}
+        />
+      )}
       {appPlan === undefined ? null : (
         <AppPlanCard
           actions={context.appPlan}

@@ -164,7 +164,7 @@ export const pickSyncPlaces = async (
       { feed }
     );
   }
-  const { version } = await env.CONNECT.pickSyncPlaces({
+  const { version, places: effective } = await env.CONNECT.pickSyncPlaces({
     person: await person(),
     connectionId,
     feed,
@@ -175,7 +175,8 @@ export const pickSyncPlaces = async (
   await hideUnpickedPlaces(env, {
     connectionId,
     feed,
-    picks: places,
+    // Connect intersects picks with the last complete membership listing.
+    picks: effective,
     version,
     // An admin's picks, on a shared connection: no person's.
     personId: null,

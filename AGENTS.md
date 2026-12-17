@@ -31,7 +31,6 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `packages/ui` | `@grasp-os/ui`: Damsko, Grasp's design system, installed as source from its registry (StyleX); draws `apps/web` and `apps/admin` |
 | `packages/app-kit` | `@grasp-os/app-kit`: the component kit for App pages (the registry's default components, Tailwind v4) and its SDK-bound parts |
 | `packages/connectors/*` | Native connectors with tools of their own, each loaded by connect into its own isolate. A built-in that only serves its vendor's own MCP server is an entry in `apps/connect/vendor-servers.ts` instead |
-| `packages/connector-kit` | `@grasp-os/connector-kit`: the old Zod tool definitions, kept until Google Workspace and Microsoft 365 move to `@grasp-os/sdk/connector` |
 | `packages/mail` | `@grasp-os/mail`: the one mail sender (what an organization's mail may be) and its transport, Cloudflare's Email Sending |
 | `packages/shared` | `@grasp-os/shared`: types and Zod schemas |
 | `e2e` | Playwright journeys (`*.e2e.ts`; the admin's in `e2e/admin`) |

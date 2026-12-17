@@ -1,5 +1,5 @@
 import { page, tool, ToolError, v } from "@grasp-os/sdk/connector";
-import type { Api, ConnectorTool, Infer } from "@grasp-os/sdk/connector";
+import type { Api, Infer } from "@grasp-os/sdk/connector";
 
 import { apisHost, checkAddressed, googleScope, nextOf } from "./google.ts";
 
@@ -218,7 +218,7 @@ const eventsInRange = async (
   return { items, next: nextOf(nextPageToken) };
 };
 
-export const calendarTools: Readonly<Record<string, ConnectorTool>> = {
+export const calendarTools = {
   "calendar.calendars.events.list": tool({
     description:
       "Lists the events of any calendar that fall between timeMin and timeMax, recurring ones as their occurrences, earliest first, in UTC.",
@@ -229,7 +229,7 @@ export const calendarTools: Readonly<Record<string, ConnectorTool>> = {
     resource: "calendarId",
     scopes: [googleScope("calendar.events.readonly")],
     routes: [`GET ${events}`],
-    handler: async ({ calendarId, ...range }, api) => {
+    handler: async ({ api }, { calendarId, ...range }) => {
       checkAddressed("calendarId", calendarId);
       return await eventsInRange(api, events, { calendarId }, range);
     },
@@ -243,7 +243,7 @@ export const calendarTools: Readonly<Record<string, ConnectorTool>> = {
     reach: "own",
     scopes: [googleScope("calendar.events.readonly")],
     routes: [`GET ${primaryEvents}`],
-    handler: async (range, api) =>
+    handler: async ({ api }, range) =>
       await eventsInRange(api, primaryEvents, {}, range),
   }),
   "calendar.calendars.events.get": tool({
@@ -259,7 +259,7 @@ export const calendarTools: Readonly<Record<string, ConnectorTool>> = {
     resource: "calendarId",
     scopes: [googleScope("calendar.events.readonly")],
     routes: [`GET ${event}`],
-    handler: async ({ calendarId, eventId }, api) => {
+    handler: async ({ api }, { calendarId, eventId }) => {
       checkAddressed("calendarId", calendarId);
       const answered = await api.get(event, {
         path: { calendarId, eventId },
@@ -319,9 +319,8 @@ export const calendarTools: Readonly<Record<string, ConnectorTool>> = {
       },
     },
     handler: async (
-      { calendarId, start, end, transparency = "opaque", ...rest },
-      api,
-      { key }
+      { api, call: { key } },
+      { calendarId, start, end, transparency = "opaque", ...rest }
     ) => {
       checkAddressed("calendarId", calendarId);
       if (

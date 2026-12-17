@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import type { ChatSummary, ChatUpdate } from "@grasp-os/shared/chat";
+import { Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -215,6 +216,7 @@ const opened = async (
     root.render(
       <I18nProvider i18n={i18n}>
         <RouterProvider router={router} />
+        <Toaster />
       </I18nProvider>
     );
     await router.load();
@@ -287,22 +289,13 @@ const startRename = async (): Promise<void> => {
   await settled();
 };
 
-/** The rename's button `name`. */
-const renameButton = (name: string): HTMLButtonElement => {
-  const found = [
-    ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
-  ].find((button) => button.textContent?.trim() === name);
-  if (found === undefined) {
-    throw new Error(`No button ${name} in the rename`);
-  }
-  return found;
-};
+/** The field in the name's place, while it is renamed. */
+const openField = () =>
+  document.querySelector<HTMLInputElement>('input[aria-label="Rename"]');
 
 /** The field the chat's new name is typed in. */
 const nameField = (): HTMLInputElement => {
-  const found = document.querySelector<HTMLInputElement>(
-    'input[aria-label="Rename"]'
-  );
+  const found = openField();
   if (found === null) {
     throw new Error("No name field");
   }
@@ -321,6 +314,36 @@ const typeInto = async (field: HTMLInputElement, text: string) => {
     field.dispatchEvent(new Event("input", { bubbles: true }));
     await Promise.resolve();
   });
+};
+
+/** Presses `key` in the field. */
+const keyIn = async (key: string) => {
+  const event = new KeyboardEvent("keydown", {
+    key,
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => {
+    nameField().dispatchEvent(event);
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Presses the name `times` times with the pointer, as one click, then a double-click. */
+const pressName = async (times: 1 | 2) => {
+  const name = titleButton();
+  await act(async () => {
+    for (let detail = 1; detail <= times; detail += 1) {
+      name.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      name.dispatchEvent(new MouseEvent("click", { bubbles: true, detail }));
+    }
+    if (times === 2) {
+      name.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    }
+    await Promise.resolve();
+  });
+  await settled();
 };
 
 /** The dialog's button `name`. */
@@ -432,17 +455,51 @@ describe("the open chat's menu", () => {
     const { writes } = await opened(leave);
     await startRename();
     const field = nameField();
-    expect(field.value).toBe("Leave");
+    expect(document.activeElement).toBe(field);
+    expect(
+      field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0)
+    ).toBe("Leave");
     await typeInto(field, "  Annual leave  ");
-    await press(renameButton("Save"));
+    await keyIn("Enter");
     expect(writes).toStrictEqual(["rename chat-1 Annual leave"]);
+    expect(openField()).toBeNull();
+    // The keys go on from the name.
+    expect(titleButton().closest("button")).toBe(document.activeElement);
   });
 
-  it("keeps the name as it was on Cancel, and renames nothing", async () => {
+  it.each([
+    { typed: "   ", saved: [] },
+    { typed: "Leave ", saved: [] },
+    { typed: "Annual leave", saved: ["rename chat-1 Annual leave"] },
+  ])(
+    "saves “$typed” as the field is left only where it is a new name",
+    async ({ typed, saved }) => {
+      const { writes } = await opened(leave);
+      await startRename();
+      await typeInto(nameField(), typed);
+      await act(async () => {
+        nameField().blur();
+        await Promise.resolve();
+      });
+      await settled();
+      expect(writes).toStrictEqual(saved);
+      expect(openField()).toBeNull();
+    }
+  );
+
+  it("keeps the name as it was on Escape, which goes no further, and renames nothing", async () => {
     const { writes } = await opened(leave);
+    const heard: string[] = [];
+    const host = document.body;
+    const hear = ({ key }: KeyboardEvent) => {
+      heard.push(key);
+    };
+    host.addEventListener("keydown", hear);
     await startRename();
     await typeInto(nameField(), "Pay");
-    await press(renameButton("Cancel"));
+    await keyIn("Escape");
+    host.removeEventListener("keydown", hear);
+    expect(heard).toStrictEqual(["F2"]);
     expect(writes).toStrictEqual([]);
     expect(titleButton().textContent).toBe("Leave");
   });
@@ -460,7 +517,7 @@ describe("the open chat's menu", () => {
     });
     await startRename();
     await typeInto(nameField(), "Annual leave");
-    await press(renameButton("Save"));
+    await keyIn("Enter");
     const whileSaving = nameField().readOnly;
     fails = true;
     await act(async () => {
@@ -472,9 +529,9 @@ describe("the open chat's menu", () => {
     expect({
       whileSaving,
       stillOpen: nameField().value,
-      said: (
-        document.querySelector('[role="dialog"]')?.textContent ?? ""
-      ).includes("The chat couldn't be renamed. Try again."),
+      said: (document.body.textContent ?? "").includes(
+        "The chat couldn't be renamed. Try again."
+      ),
       writes,
       most: nameField().maxLength,
     }).toStrictEqual({
@@ -486,31 +543,27 @@ describe("the open chat's menu", () => {
     });
   });
 
-  it("opens the rename from F2 and Enter on the name, never from a pointer's press, which moves a floating window", async () => {
+  it("opens the rename from a double-click and Enter on the name, never from one press, which moves a floating window", async () => {
     await opened(leave);
-    const name = titleButton();
-    // A pointer's press on the name: down, then its click (one press).
-    await act(async () => {
-      name.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-      name.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
-      await Promise.resolve();
-    });
-    await settled();
-    const byPointer = document.querySelector('[role="dialog"]') !== null;
+    await pressName(1);
+    const byPress = openField() !== null;
+    await pressName(2);
+    const byDoubleClick = openField() !== null;
+    await keyIn("Escape");
     // Enter on the name's button: a click that counts no presses.
     await act(async () => {
-      name.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      titleButton().dispatchEvent(
+        new MouseEvent("click", { bubbles: true, detail: 0 })
       );
-      name.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
       await Promise.resolve();
     });
     await settled();
 
     expect({
-      byPointer,
-      byEnter: document.querySelector('[role="dialog"]') !== null,
-    }).toStrictEqual({ byPointer: false, byEnter: true });
+      byPress,
+      byDoubleClick,
+      byEnter: openField() !== null,
+    }).toStrictEqual({ byPress: false, byDoubleClick: true, byEnter: true });
   });
 
   it("deletes the chat only once the person confirms, and leaves it for a new chat", async () => {

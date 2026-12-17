@@ -1,6 +1,7 @@
 import { log } from "@grasp-os/shared/log";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase } from "@grasp-os/shared/runtime";
+import { tracing } from "cloudflare:workers";
 
 import { callWritesNamespace } from "./call-writes.ts";
 import { syncIndexNamespace } from "./sync-index.ts";
@@ -40,7 +41,10 @@ const answers = async (
 
 /** The Loader's no-op: an isolate with no env and no network answers its constant. */
 const loader = (env: Env) => async () => {
-  const entrypoint: unknown = quietLoader(env.LOADER)
+  const entrypoint: unknown = quietLoader(env.LOADER, {
+    tracing,
+    purpose: "probe",
+  })
     .load({
       ...isolateBase,
       mainModule: "probe.js",

@@ -258,6 +258,10 @@ const briefSourceSchema = z.strictObject({
   unreadAt: z.iso.datetime().nullable(),
   /** Whether more mail came in the window than the brief weighed. */
   more: z.boolean(),
+  /** Last delivered mail on an unfinished sweep of this connection. */
+  mailAfter: z
+    .strictObject({ at: z.iso.datetime(), id: z.string().min(1).max(256) })
+    .optional(),
   /**
    * How many more events today and tomorrow it holds than the brief
    * listed: events past what the brief read, which may be all-day ones

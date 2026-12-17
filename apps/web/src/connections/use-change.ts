@@ -18,7 +18,11 @@ import { useCoreAction } from "../use-core-action.ts";
 export const useChange = ({
   leave = false,
 }: {
-  /** The change takes the page away: go back to the list after it. */
+  /**
+   * The change takes the page away: go back to the list after it. One that
+   * failed may have too, so nothing is read again then: what asked for it
+   * stays, says why, and can ask once more.
+   */
   leave?: boolean;
 } = {}) => {
   const router = useRouter();
@@ -36,6 +40,9 @@ export const useChange = ({
           made = true;
         },
         async () => {
+          if (leave && !made) {
+            return;
+          }
           const { pathname, searchStr } = router.state.location;
           const params = new URLSearchParams(searchStr);
           params.delete("connection");

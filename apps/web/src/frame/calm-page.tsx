@@ -16,7 +16,11 @@ export const CalmPage = ({ children }: { children: ReactNode }) => (
   <AppShellPage style={calmPageStyles.clearance}>{children}</AppShellPage>
 );
 
-/** The same inset while the page loads. */
+/**
+ * The same inset while a page nothing is known of loads. The router already
+ * keeps the previous page up for its pending wait; without a real heading to
+ * anchor the view, adding another grace delay would leave a blank pane.
+ */
 export const CalmSkeleton = () => (
   <div
     {...stylex.props(calmPageStyles.skeletonOffset, calmPageStyles.clearance)}

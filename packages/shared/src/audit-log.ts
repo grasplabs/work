@@ -56,6 +56,7 @@ const typeRules: readonly {
   // A connector call that changed something at the provider, or only read.
   { action: "connection.call", sideEffect: true, type: "action" },
   { action: "connection.call", type: "read" },
+  { action: "connection.secret.sealed", type: "config" },
   { action: "connection.connect", type: "config" },
   // A disconnected account's access revoked at its provider by connect,
   // kept for one connected again, or given up on; an admin looking at what
@@ -74,6 +75,9 @@ const typeRules: readonly {
   { action: "connection.person_erased", type: "action" },
   // An admin adding a connector by its MCP server's URL (GRA-1375).
   { action: "connector.added", type: "config" },
+  // An admin removing one again, with how many revokes were given up and
+  // held actions dropped; each connection it ended has its own event.
+  { action: "connector.removed", type: "config" },
   // An admin asking what adding a server needs, which connect asks of the
   // host the event names. Nothing changes.
   { action: "connector.checked", type: "read" },
@@ -222,7 +226,7 @@ const typeRules: readonly {
   // and that erasure, or a disconnect's, ended (core's shared-reads.ts,
   // GRA-1831): the connection and how many records, by IDs and a count.
   { action: "brain.shared_reads", type: "action" },
-  // Native sync making a page of a connected system's changes into Brain
+  // Brain sync making a page of a connected system's changes into Brain
   // sources, and erasing what it copied once its connection was
   // disconnected (core's brain-sync.ts, GRA-1758): the connection, its
   // sync and counts, never an item.
@@ -787,8 +791,8 @@ export interface AuditApi {
    * reports. `openObligations` is every person's calls of unknown outcome
    * as the export ends, `{ listedAt, complete, obligations }`: the
    * export's filter doesn't apply to it, only to `records`. Each obligation
-   * is as `UnknownOutcomesApi.listAll` lists it, without its `id` and
-   * `cursor`; its `effectKeyHash` is the one the call's events and its
+   * is an `UnknownOutcomeListing` without its `cursor`; its
+   * `effectKeyHash` is the one the call's events and its
    * resolution's carry. It holds at most 1,000, and `complete` says whether
    * that is all of them; it is `null` for anyone but an admin (Grasp staff
    * reach it as admins, while their access lasts, as they do the log).

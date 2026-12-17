@@ -57,8 +57,8 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { loadWorkflowBuild } from "../workflow-builds.ts";
-import { requireWorkflowRole, versionContract } from "../workflow-resources.ts";
+import { loadRunVersion } from "../workflow-builds.ts";
+import { requireWorkflowRole } from "../workflow-resources.ts";
 import { aiWaitsOf } from "./ai-waits.ts";
 import { afterCpuKill, trackAttemptCalls } from "./attempt-calls.ts";
 import type { AttemptCall } from "./attempt-calls.ts";
@@ -909,24 +909,7 @@ const loadedRun = async (
   if (state === undefined) {
     throw new Error(`Run ${runId}'s snapshot isn't stored`);
   }
-  const build = await loadWorkflowBuild(
-    env,
-    pin.workflow,
-    pin.version,
-    pin.manifest
-  );
-  if (build.hash !== row.buildHash) {
-    log.error("workflow.build_corrupt", {
-      workflow: pin.workflow,
-      version: pin.version,
-      what: "run's build",
-    });
-    throw workflowResourceErrors.create("workflow.version_corrupt");
-  }
-  const contract = await versionContract(env, pin.workflow, pin.version);
-  if (contract === undefined) {
-    throw workflowResourceErrors.create("workflow.version_not_found");
-  }
+  const { build, output } = await loadRunVersion(env, pin, row.buildHash);
   const maxModelCalls = modelCallLimitOf(env);
   const calling = await callingRunOf(env, pin.workflow, runId);
   if (calling === undefined) {
@@ -949,7 +932,7 @@ const loadedRun = async (
       calling,
       maxModelCalls,
     },
-    output: JSON.stringify(contract.returns),
+    output,
   };
 };
 

@@ -233,20 +233,8 @@ describe("a call of unknown outcome", () => {
     const theirs = listed.filter(
       ({ onBehalfOf }) => onBehalfOf === connection.person.userId
     );
-    // Nothing in a listing comes of the key: not even its id, a digest a
-    // guess of the key could be checked against.
-    await env.DB.prepare(
-      "UPDATE idempotent_calls SET idempotency_key = 'run-guessed:send' WHERE connection_id = ?"
-    )
-      .bind(connection.id)
-      .run();
-    const relisted = await exports.default.listAllUnknownOutcomes(admin);
-    const rekeyed = relisted.find(
-      ({ onBehalfOf }) => onBehalfOf === connection.person.userId
-    );
     expect({
       theirs,
-      sameId: rekeyed?.id === theirs[0]?.id,
       leaked: /Paid today|run-admins|permission-mail/u.test(
         JSON.stringify(theirs)
       ),
@@ -264,33 +252,9 @@ describe("a call of unknown outcome", () => {
           resource: invoices,
         },
       ],
-      sameId: true,
       leaked: false,
       user: "role.forbidden",
       builder: "role.forbidden",
-    });
-  });
-
-  it("is listed for admins as rows told apart, even two calls alike in all they show, claimed in the same millisecond", async () => {
-    const connection = await connected();
-    graph.loseWriteAnswer();
-    await outcome(send(connection, "run-twin:send-1"));
-    graph.loseWriteAnswer();
-    await outcome(send(connection, "run-twin:send-2"));
-    await env.DB.prepare(
-      "UPDATE idempotent_calls SET claimed_at = (SELECT MIN(claimed_at) FROM idempotent_calls WHERE connection_id = ?1) WHERE connection_id = ?1"
-    )
-      .bind(connection.id)
-      .run();
-    const listed = await exports.default.listAllUnknownOutcomes(
-      someone("admin")
-    );
-    const ids = listed
-      .filter(({ onBehalfOf }) => onBehalfOf === connection.person.userId)
-      .map(({ id }) => id);
-    expect({ rows: ids.length, distinct: new Set(ids).size }).toStrictEqual({
-      rows: 2,
-      distinct: 2,
     });
   });
 
@@ -875,7 +839,7 @@ describe("a person's many calls of unknown outcome", () => {
     for (;;) {
       // oxlint-disable-next-line no-await-in-loop -- each page after the last
       const { page, mine } = await theirs(before);
-      listed.push(...mine.map(({ id }) => id));
+      listed.push(...mine.map(({ cursor }) => cursor));
       if (page.length < 200) {
         break;
       }

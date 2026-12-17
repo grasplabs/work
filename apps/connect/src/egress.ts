@@ -26,8 +26,8 @@ import { pauseAsked } from "./pause.ts";
 import { sessionAfterRefusal, sessionSince } from "./tokens.ts";
 import type { SessionRoute } from "./tokens.ts";
 
-// A native connector's only way out. Connect loads each call's connector
-// isolate with this as its `globalOutbound`, so every request the
+// A native connector's only way out. Connect binds this to the fresh
+// isolate or to one invocation of a networkless runner. Every request the
 // connector's code sends, by `fetch` or by following a redirect, arrives
 // here. Its props, which only connect sets and the connector can't read,
 // hold this call's credential (an access token, or an app's API key) and
@@ -188,9 +188,8 @@ const egressPropsSchema = z.strictObject({
   callId: z.string().min(1),
   /**
    * Which run of the connector's code this is, for the one-write rule
-   * (call-writes.ts): one isolate's. Never `callId`: a recovery's lookup
-   * and its send (call.ts `recover`) share their capability's ID, each in
-   * an isolate of its own.
+   * (call-writes.ts): one invocation's. Never `callId`: a recovery's lookup
+   * and its send (call.ts `recover`) share their capability's ID.
    */
   run: z.string().min(1),
   /** The connector's hosts, as declared: templates unfilled. */
@@ -625,8 +624,7 @@ const counted = async (
 };
 
 /**
- * The egress handler. Reached only as a connector isolate's
- * `globalOutbound`, with props connect sets for one call; without them
+ * The egress handler gets props connect sets for one call. Without them
  * (another Worker naming this entrypoint), nothing goes out.
  */
 export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {

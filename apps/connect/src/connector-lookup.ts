@@ -13,8 +13,7 @@ import { releaseOf } from "./connector-isolate.ts";
 // How connect finds a connection's connector: one lookup by ID, which
 // reads a release's connector from the release, and a client's from its
 // live version, which an admin approved (client-connectors.ts
-// `liveClientConnector`). Either runs the same way from here on: in a
-// fresh isolate with an empty env, the same limits and the same egress
+// `liveClientConnector`). Both run with an empty env, the same limits and egress
 // (connectors.ts). What runs none of its code reads its manifest alone
 // (`manifestFor`), never its code. Events and syncs read the release's connectors directly
 // (declared-events.ts, sync.ts), as do the lists of all of the release's

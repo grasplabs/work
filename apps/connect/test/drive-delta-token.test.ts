@@ -1,11 +1,8 @@
 import { tokenOf } from "@grasp-os/connector-microsoft-365/drive-delta";
 import { describe, expect, it } from "vite-plus/test";
 
-// The delta token of a link Graph hands back (drive-delta.ts `tokenOf`),
-// read as the native sync reads it (onedrive-sync.ts), never more: a link
-// read wrong either fails every page of a drive or reads a token Graph
-// never gave. Each form the delta page's examples write, the native
-// sync's own forms, and the malformed ones that must fail.
+// A malformed delta link must fail. Reading a token Graph never gave
+// could skip changes in OneDrive or a SharePoint document library.
 
 const base = "https://graph.microsoft.com/v1.0/drives/b!sales-docs/root";
 

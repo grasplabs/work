@@ -1,3 +1,4 @@
+import { canConnect, canSignInAgain } from "@grasp-os/shared/connect";
 import type {
   ListedConnection,
   OfferedCatalog,
@@ -65,6 +66,41 @@ const connection = (
 });
 
 describe(integrationsOf, () => {
+  it("keeps a superseded entry for renewal and removal, listing it only with a live account", () => {
+    const current = entry("linear", [], {
+      source: "connector",
+      name: "Linear",
+    });
+    const old = { ...current, id: "old", supersededBy: current.id };
+    const catalog = [current, old];
+    const account = {
+      ...connection(old.id, "personal", "needs_reauth"),
+      source: old.source,
+    };
+    const disconnected = { ...account, status: "disconnected" as const };
+    const overview = integrationsOf(catalog, [disconnected]);
+    const detail = integrationsOf(catalog, [], "connector:old");
+    const { lapsed, others } = sectionsOf(integrationsOf(catalog, [account]), {
+      show: "all",
+    });
+    const person = { role: "user" };
+    expect({
+      overview: overview.map(({ id }) => id),
+      detail: detail.map(({ id }) => id),
+      lapsed: lapsed.map(({ name, listed }) => ({ name, listed })),
+      newAccounts: [...lapsed, ...others]
+        .filter((each) => canConnect(each, person))
+        .map(({ id }) => id),
+      renew: canSignInAgain(account, lapsed[0], person),
+    }).toStrictEqual({
+      overview: ["linear"],
+      detail: ["linear", "old"],
+      lapsed: [{ name: "Linear", listed: true }],
+      newAccounts: ["linear"],
+      renew: true,
+    });
+  });
+
   it("lists the catalog in its order, each with its connections, newest first", () => {
     const older = connection("microsoft", "personal", "active");
     const newer = connection(
@@ -101,6 +137,26 @@ describe(integrationsOf, () => {
         listed: false,
       },
     ]);
+  });
+
+  it("keeps a URL account beside its built-in only until disconnected", () => {
+    const entries = [entry("linear", [], { source: "connector" })];
+    const account: ListedConnection = {
+      ...connection("mcp_0123456789abcdef0123456789abcdef", "shared", "active"),
+      source: "connector",
+    };
+    expect(integrationsOf(entries, [account])).toMatchObject([
+      { key: "connector:linear", listed: true, connections: [] },
+      {
+        key: `connector:${account.provider}`,
+        listed: false,
+        offered: false,
+        connections: [account],
+      },
+    ]);
+    expect(
+      integrationsOf(entries, [{ ...account, status: "disconnected" }])
+    ).toMatchObject([{ key: "connector:linear", connections: [] }]);
   });
 
   it("leaves out disconnected connections", () => {

@@ -266,16 +266,21 @@ as a \`.json\` file, or a YAML one renamed to \`.txt\` (not \`.yaml\` or
 \`.yml\`), of at most 1 MB of text: tell a person whose spec is larger that it
 can't come in through the chat yet. It answers \`ok: false\` with the spec's
 problems, creating nothing, or the new connector, whose draft holds the spec (\`openapi.json\` or \`openapi.yaml\`) and
-\`tools.gen.ts\`, generated from it: never edit that file.
+\`tools.gen.ts\`, generated from it. Never hand-edit generated code. For an older
+draft that needs new SDK signatures, use fresh output from the same pinned
+spec and generator options. If you cannot regenerate it, explain what the
+builder needs to replace. Creating from a spec makes a new connector ID.
 
 Then write \`connector.ts\`, the module that exports it, as
 \`export default defineConnector({ name, title, hosts, base, openapi, auth, tools })\`
 from \`@grasp-os/sdk/connector\`, with \`hosts\`, \`base\`, \`openapi\`, \`signIn\`
 and \`tools\` imported from \`./tools.gen.ts\`: \`name\` is the connector's ID,
 \`title\` the vendor's name, and \`auth\` is
-\`auth.apiKey({ ...signIn, account: { url, id, name, email } })\`, where \`url\` is
+\`auth.apiKey({ ...signIn, account: { url, id, name } })\`, where \`url\` is
 the vendor's route that answers the signed-in account and the others JSON
-Pointers into its answer (\`"/data/id"\`). A connector imports only
+Pointers into its answer (\`"/data/id"\`). Omit \`email\` for client connectors.
+Use \`handler: http.get(...)\` for direct reads or \`handler: async (ctx, args) => ...\`
+for custom tools. Keep existing registered tool names. A connector imports only
 \`@grasp-os/sdk/connector\` and its own files. Follow
 Grasp's guide to connectors: unless your instructions hold it
 (\`<connector-guide>\`), read it first (\`readDocs\`, \`/guides/connectors\`).

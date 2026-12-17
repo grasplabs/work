@@ -7,7 +7,7 @@
 /**
  * The bounds an item's fields keep, so no vendor's value can make an item
  * unbounded. `@grasp-os/runtime/connector` fits every item a sync
- * answers to them (`fitItem`, `fitBrainItem`): a title is cut, a part that
+ * answers to them (`fitBrainItem`): a title is cut, a part that
  * doesn't fit is left out.
  */
 export const syncItemLimits = {

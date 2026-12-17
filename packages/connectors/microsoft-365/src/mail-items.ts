@@ -18,7 +18,7 @@ import type {
 import { codeOf, itemId, requestsPerRead, restart } from "./drive-delta.ts";
 import { deltaTokenOf, graphId, tokenGoneCodes } from "./graph.ts";
 import type { DeltaToken } from "./graph.ts";
-import { ownFolderMessagesRoute } from "./mail.ts";
+import { mailTools, ownFolderMessagesRoute } from "./mail.ts";
 
 // A person's own Outlook mailbox as the Brain's items, on the declared
 // sync: every message of every mail folder, then what changed and what
@@ -1379,7 +1379,7 @@ const mailContent = async (
 export const mailItems = sync({
   description:
     "The messages and attached files of each folder of a person's own mailbox, with their changes and removals",
-  action: "me.mailFolders.messages.list",
+  action: mailTools["me.mailFolders.messages.list"],
   place: graphId,
   places: {
     routes: [`GET ${foldersDeltaRoute}`, `GET ${folderRoute}`],
@@ -1387,7 +1387,7 @@ export const mailItems = sync({
   },
   routes: [`GET ${deltaRoute}`],
   record: brainItem,
-  read: async ({ checkpoint, mode, args }, api) => {
+  handler: async ({ api, checkpoint, mode }, args) => {
     const position = checkpoint === null ? null : positionOf(checkpoint);
     if (mode === "listing") {
       // A checkpoint of changes, read as a listing's: the caller asked wrong.

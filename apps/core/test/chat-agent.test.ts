@@ -286,6 +286,7 @@ const openChat = async (
     assets: env.ASSETS,
     codeTimeoutMs: 10_000,
     history: [],
+    canRequestSecret: () => true,
     withheld: async () => await Promise.resolve(withheldNow()),
     holds: () => false,
     asking: () => {
@@ -527,9 +528,6 @@ const givenTimes = (messages: readonly Message[], name: string): number =>
 
 const returnsTwo = "return 1 + 1;";
 
-/** Code whose result holds `secret`, a word the code itself doesn't. */
-const readsSecret = 'return ["sec", "ret"].join("");';
-
 /** The last answer `chat` keeps: how it stopped, and why. */
 const lastAnswer = (messages: readonly Message[]) => {
   const last = messages.findLast(({ role }) => role === "assistant");
@@ -678,12 +676,22 @@ describe("the chat agent's prompt", () => {
   it("offers askQuestions in Grasp's own chat, and not in a chat app's, which asks in words", async () => {
     const own = await openChat();
     await own.ask("Hi", [own.reply(says("Hello"))]);
-    expect(toolsIn(own.requests[0] ?? [])).toContain("askQuestions");
+    expect(toolsIn(own.requests[0] ?? [])).toStrictEqual(
+      expect.arrayContaining([
+        "askQuestions",
+        "requestSecret",
+        "connectWithKey",
+      ])
+    );
     const channel = await openChat({
       context: { skills: [], channel: { mark: "slack", text: "Plain text." } },
     });
     await channel.ask("Hi", [channel.reply(says("Hello"))]);
-    expect(toolsIn(channel.requests[0] ?? [])).not.toContain("askQuestions");
+    expect(
+      toolsIn(channel.requests[0] ?? []).filter((name) =>
+        ["askQuestions", "requestSecret", "connectWithKey"].includes(name)
+      )
+    ).toStrictEqual([]);
     expect(sectionsIn(channel.requests[0] ?? []).channel).toContain(
       '<channel mark="slack">'
     );
@@ -727,13 +735,13 @@ describe("the chat agent's tools", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          code: readsSecret,
+          code: readsSecretWord,
         })
       ),
       chat.reply(says("It was revoked")),
     ]);
     const [result] = resultsIn(chat.requests[1] ?? []);
-    expect(result).not.toContain("secret");
+    expect(result).not.toContain(secretWord);
     expect(result).toContain(agentErrors.create("agent.run_revoked").message);
   });
 
@@ -782,10 +790,10 @@ describe("what a chat can no longer read", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          code: readsSecret,
+          code: readsSecretWord,
         })
       ),
-      chat.reply(says("It says secret")),
+      chat.reply(says(`It says ${secretWord}`)),
     ]);
     chat.revoked.add("run-1");
     const asked = chat.modelCalls();
@@ -804,10 +812,10 @@ describe("what a chat can no longer read", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          code: readsSecret,
+          code: readsSecretWord,
         })
       ),
-      chat.reply(says("It says secret")),
+      chat.reply(says(`It says ${secretWord}`)),
     ]);
     chat.revoked.add("run-1");
     const before = await chat.mustWithholdMore();
@@ -818,7 +826,7 @@ describe("what a chat can no longer read", () => {
     });
     await chat.ask("Again?", [chat.reply(says("Withheld"))]);
     const request = chat.requests.at(-1) ?? [];
-    expect(JSON.stringify(request)).not.toContain("secret");
+    expect(JSON.stringify(request)).not.toContain(secretWord);
     expect(resultsIn(request)).toStrictEqual([withheldResult]);
     // The system prompt, the question and the call before the result go
     // as they went: only what the result gave changed.
@@ -837,10 +845,10 @@ describe("what a chat can no longer read", () => {
         chat.requests.push(structuredClone(request.messages));
         await chat.steer("Build job 1 ended.");
         return call("codemode", {
-          code: readsSecret,
+          code: readsSecretWord,
         });
       },
-      chat.reply(says("It says secret")),
+      chat.reply(says(`It says ${secretWord}`)),
     ]);
     expect(JSON.stringify(chat.requests.at(-1))).toContain(
       "Build job 1 ended."
@@ -848,7 +856,7 @@ describe("what a chat can no longer read", () => {
     chat.revoked.add("run-1");
     await chat.withheld();
     await chat.ask("Again?", [chat.reply(says("Withheld"))]);
-    expect(JSON.stringify(chat.requests.at(-1))).not.toContain("secret");
+    expect(JSON.stringify(chat.requests.at(-1))).not.toContain(secretWord);
   });
 
   it("withholds a revoked recall a question carried, and what was written after it, once withheld", async () => {
@@ -856,15 +864,15 @@ describe("what a chat can no longer read", () => {
     await chat.ask(
       questionContent("Find it", [], {
         runId: "recall-1",
-        text: returnedText("the secret plan"),
+        text: returnedText(`the ${secretWord} plan`),
       }),
-      [chat.reply(says("It says secret"))]
+      [chat.reply(says(`It says ${secretWord}`))]
     );
     chat.revoked.add("recall-1");
     await chat.withheld();
     await chat.ask("Again?", [chat.reply(says("Withheld"))]);
     const request = JSON.stringify(chat.requests.at(-1));
-    expect(request).not.toContain("secret");
+    expect(request).not.toContain(secretWord);
     expect(request).toContain("Find it");
   });
 
@@ -874,7 +882,7 @@ describe("what a chat can no longer read", () => {
     await chat.ask(
       questionContent("Find it", [], {
         runId: "recall-1",
-        text: returnedText("the secret plan"),
+        text: returnedText(`the ${secretWord} plan`),
       }),
       [
         chat.reply(
@@ -904,7 +912,7 @@ describe("what a chat can no longer read", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          code: readsSecret,
+          code: readsSecretWord,
         })
       ),
       () => {
@@ -938,10 +946,10 @@ describe("what a chat can no longer read", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          code: readsSecret,
+          code: readsSecretWord,
         })
       ),
-      chat.reply(says("It says secret")),
+      chat.reply(says(`It says ${secretWord}`)),
     ]);
     failing = true;
     const asked = chat.modelCalls();
@@ -956,21 +964,21 @@ describe("what a chat can no longer read", () => {
     const chat = await openChat();
     // The note lands as the turn is over: the person asks before the
     // model wrote anything after it.
-    await chat.decided("run-1", "Sent. The reply says secret.");
-    await chat.ask("Did it go?", [chat.reply(says("It went: secret"))]);
+    await chat.decided("run-1", `Sent. The reply says ${secretWord}.`);
+    await chat.ask("Did it go?", [chat.reply(says(`It went: ${secretWord}`))]);
     chat.revoked.add("run-1");
     await chat.withheld();
     await chat.ask("Again?", [chat.reply(says("Withheld"))]);
     const sent = JSON.stringify(chat.requests.at(-1));
     expect({
-      secret: sent.includes("secret"),
+      secret: sent.includes(secretWord),
       asked: sent.includes("Did it go?"),
     }).toStrictEqual({ secret: false, asked: true });
   });
 
   it("withholds the first answer after a decided write's note though the model only called a tool between, its result never written", async () => {
     const chat = await openChat();
-    await chat.decided("run-1", "Sent. The reply says secret.");
+    await chat.decided("run-1", `Sent. The reply says ${secretWord}.`);
     // A call whose result pi never wrote, as when its tool's task faulted:
     // pi stands a missing result in for it. The model answered nothing.
     await chat.pi().root.submit(
@@ -983,13 +991,13 @@ describe("what a chat can no longer read", () => {
       },
       context
     );
-    await chat.ask("Did it go?", [chat.reply(says("It went: secret"))]);
+    await chat.ask("Did it go?", [chat.reply(says(`It went: ${secretWord}`))]);
     chat.revoked.add("run-1");
     await chat.withheld();
     await chat.ask("Again?", [chat.reply(says("Withheld"))]);
     const sent = JSON.stringify(chat.requests.at(-1));
     expect({
-      secret: sent.includes("secret"),
+      secret: sent.includes(secretWord),
       asked: sent.includes("Did it go?"),
     }).toStrictEqual({ secret: false, asked: true });
   });
@@ -997,16 +1005,16 @@ describe("what a chat can no longer read", () => {
   it("withholds a decided write's answer before the next turn when its step's run was withheld before the note came", async () => {
     const chat = await openChat();
     await chat.ask("Send it", [
-      chat.reply(call("codemode", { code: readsSecret })),
+      chat.reply(call("codemode", { code: readsSecretWord })),
       chat.reply(says("It waits for your OK.")),
     ]);
     chat.revoked.add("run-1");
     await chat.withheld();
-    await chat.decided("run-1", "Sent. The reply says secret.");
+    await chat.decided("run-1", `Sent. The reply says ${secretWord}.`);
     // As the chat's object does before the next turn.
     await chat.withheld();
     await chat.ask("Did it go?", [chat.reply(says("ok"))]);
-    expect(JSON.stringify(chat.requests.at(-1))).not.toContain("secret");
+    expect(JSON.stringify(chat.requests.at(-1))).not.toContain(secretWord);
   });
 });
 
@@ -1116,7 +1124,11 @@ describe("compaction", () => {
     // Access comes back, and goes again later: what was withheld stays out.
     chat.revoked.delete("run-1");
     await chat.ask("Again?", [chat.reply(says("Withheld"))]);
-    const next = JSON.stringify(chat.requests.at(-1));
+    // When the tool schemas fill the small window, the first reader
+    // after restart is pi's summarizer. It must see the same replacement.
+    const next = JSON.stringify(
+      chat.summaries[revoked.summaries] ?? chat.requests.at(-1)
+    );
     await fillUntilCompacted(chat);
     chat.revoked.add("run-1");
     await chat.ask("And now?", [chat.reply(says("Withheld"))]);
@@ -1581,7 +1593,7 @@ describe("withholding around pi's compaction and queue", () => {
   it("refuses to withhold from a context that changed since it was read, as a decided write's note landed, and withholds that note once asked again", async () => {
     const chat = await openChat();
     await chat.ask("Send it", [
-      chat.reply(call("codemode", { code: readsSecret })),
+      chat.reply(call("codemode", { code: readsSecretWord })),
       chat.reply(says("It waits for your OK.")),
     ]);
     chat.revoked.add("run-1");
@@ -1618,7 +1630,7 @@ describe("withholding around pi's compaction and queue", () => {
       }
     })();
     await read.promise;
-    await chat.decided("run-1", "Sent. The reply says secret.");
+    await chat.decided("run-1", `Sent. The reply says ${secretWord}.`);
     go.resolve(true);
     const first = await withholding;
     // As the chat's object does before the next turn: only when it must.
@@ -1630,7 +1642,7 @@ describe("withholding around pi's compaction and queue", () => {
     expect({
       first,
       again,
-      secret: JSON.stringify(chat.requests.at(-1)).includes("secret"),
+      secret: JSON.stringify(chat.requests.at(-1)).includes(secretWord),
     }).toStrictEqual({ first: "busy", again: true, secret: false });
   });
 

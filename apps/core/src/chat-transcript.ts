@@ -12,8 +12,9 @@ import { z } from "zod";
 
 import { resultRunId, textOf, withheldResult } from "./agent.ts";
 import { questionText } from "./chat-agent.ts";
+import { isSecretAnswer } from "./chat-entries.ts";
 import { chatMessageOf, planNameOf, savedOf } from "./chat-messages.ts";
-import type { ShownBody, ShownBuilt } from "./chat-messages.ts";
+import type { SecretCards, ShownBody, ShownBuilt } from "./chat-messages.ts";
 import { saidMax, saidOf } from "./chat-search.ts";
 import { answers } from "./db/chat/schema.ts";
 import { inList } from "./db/d1.ts";
@@ -155,6 +156,9 @@ export const withheldCopy = (message: ShownBody): ShownBody =>
 
 /** What the chat is (`ChatFacts`), kept with the transcript. */
 const factsKey = "chat";
+const secretPrefix = "secret-card:";
+const cardRecord = z.object({ id: z.int(), accepted: z.boolean() });
+const callKey = (callId: string) => `tool-call:${callId}`;
 
 /**
  * What the newest plan shown names the chat, until its person's list was
@@ -340,6 +344,10 @@ const foldAnswer = (
 /** `folded` with message `id`, `shown`, folded into it. */
 const fold = (folded: Folded, { id, shown }: Shown): void => {
   const { message } = shown;
+  if (isSecretAnswer(shown.key)) {
+    folded.through = id;
+    return;
+  }
   if (message.role === "assistant") {
     folded.asked = message.content.some(
       (part) => part.type === "toolCall" && part.name === "askQuestions"
@@ -591,7 +599,7 @@ export class ChatTranscript {
           return false;
         }
         read += 1;
-        const text = saidOf(shown.message);
+        const text = isSecretAnswer(shown.key) ? "" : saidOf(shown.message);
         if (text !== "") {
           said.push({ id, text });
           chars += text.length;
@@ -639,7 +647,10 @@ export class ChatTranscript {
   }> {
     let opening: Shown | undefined;
     await this.#each("descending", { before: after + 1 }, (each) => {
-      if (each.shown.message.role !== "user") {
+      if (
+        each.shown.message.role !== "user" ||
+        isSecretAnswer(each.shown.key)
+      ) {
         return true;
       }
       opening = each;
@@ -653,6 +664,9 @@ export class ChatTranscript {
     for (const row of rows) {
       const { message } = row.shown;
       const group = groups.at(-1);
+      if (isSecretAnswer(row.shown.key)) {
+        continue;
+      }
       if (message.role === "user") {
         groups.push({ question: row, text: "", rows: 1, through: row.id });
       } else if (group !== undefined) {
@@ -713,6 +727,7 @@ export class ChatTranscript {
    */
   keep(shown: readonly ShownMessage[]): void {
     for (const each of shown) {
+      this.#indexCall(each);
       const named = namedBy(each.message);
       if (named !== undefined) {
         this.#kv.put(namedKey, named);
@@ -756,9 +771,30 @@ export class ChatTranscript {
   async call(
     name: string,
     callId: string
-  ): Promise<{ args: unknown; at: number } | undefined> {
-    let found: { args: unknown; at: number } | undefined;
-    await this.#each("descending", {}, ({ shown: { message } }) => {
+  ): Promise<{ args: unknown; at: number; id: number } | undefined> {
+    if (name === "requestSecret") {
+      const id = this.secretMessageId(callId);
+      if (id === undefined) {
+        return undefined;
+      }
+      const shown = await this.#one(id);
+      const message = shown?.message;
+      if (
+        message?.role !== "assistant" ||
+        this.secretMessageId(callId) !== id
+      ) {
+        return undefined;
+      }
+      const part = message.content.find(
+        (each) =>
+          each.type === "toolCall" && each.name === name && each.id === callId
+      );
+      return part?.type === "toolCall"
+        ? { id, args: part.arguments, at: message.timestamp }
+        : undefined;
+    }
+    let found: { args: unknown; at: number; id: number } | undefined;
+    await this.#each("descending", {}, ({ id, shown: { message } }) => {
       if (message.role === "toolResult") {
         return !(message.toolCallId === callId && message.isError);
       }
@@ -772,16 +808,91 @@ export class ChatTranscript {
       if (part?.type !== "toolCall") {
         return true;
       }
-      found = { args: part.arguments, at: message.timestamp };
+      found = { id, args: part.arguments, at: message.timestamp };
       return false;
     });
     return found;
   }
 
+  // Indexed in the same commit as the shown cursor. A reused model ID
+  // invalidates both calls, even in one message or across a restart.
+  // Keep the first card's ID so a returning follower can remove it.
+  #indexCall({ message, entryId }: ShownMessage): void {
+    if (message.role === "assistant") {
+      for (const part of message.content) {
+        if (part.type !== "toolCall" || part.id.length > 512) {
+          continue;
+        }
+        const key = callKey(part.id);
+        const card = secretPrefix + part.id;
+        const prior = this.#kv.get(key);
+        if (prior === undefined) {
+          const secret = part.name === "requestSecret";
+          this.#kv.put(key, secret);
+          if (secret) {
+            this.#kv.put(card, {
+              id: messageIdOf(entryId, 0),
+              accepted: false,
+            });
+          }
+        } else {
+          this.#kv.put(key, false);
+          const first = this.#kv.get(card);
+          if (first !== undefined) {
+            this.#kv.put(card, { ...cardRecord.parse(first), accepted: false });
+          }
+        }
+      }
+    } else if (
+      message.role === "toolResult" &&
+      message.toolName === "requestSecret" &&
+      message.toolCallId.length <= 512 &&
+      this.#kv.get(callKey(message.toolCallId)) === true
+    ) {
+      this.#kv.put(callKey(message.toolCallId), false);
+      const key = secretPrefix + message.toolCallId;
+      this.#kv.put(key, {
+        ...cardRecord.parse(this.#kv.get(key)),
+        accepted: !message.isError,
+      });
+    }
+  }
+
+  // Tool execution may precede the assistant message's commit. Only an
+  // unseen ID or the first request still awaiting its result can pause chat.
+  canRequestSecret(callId: string): boolean {
+    return this.#kv.get(callKey(callId)) !== false;
+  }
+
+  secretMessageId(callId: string): number | undefined {
+    if (typeof callId !== "string" || callId.length > 512) {
+      return undefined;
+    }
+    const card = cardRecord.safeParse(this.#kv.get(secretPrefix + callId)).data;
+    return card?.accepted === true ? card.id : undefined;
+  }
+
+  secretCards(): Map<number, string> {
+    // One assistant message can contain both accepted and refused calls.
+    // Keep an empty entry too, so followers remove a revoked card.
+    const calls = new Map<number, string[]>();
+    for (const [key, value] of this.#kv.list({ prefix: secretPrefix })) {
+      const { id, accepted } = cardRecord.parse(value);
+      const ids = calls.get(id) ?? [];
+      if (accepted) {
+        ids.push(key.slice(secretPrefix.length));
+      }
+      calls.set(id, ids);
+    }
+    return new Map(
+      [...calls].map(([id, ids]) => [id, ids.toSorted().join("\n")])
+    );
+  }
+
   /** Message `id`: pi's, or a question a stop withdrew; `undefined` for none. */
   async message(id: number): Promise<ShownBody | undefined> {
     const shown = await this.#one(id);
-    return shown?.message;
+    return isSecretAnswer(shown?.key) ? undefined : shown?.message;
   }
 
   /** When answer `id` was said, in ms; `undefined` for a message that is no answer. */
@@ -830,7 +941,7 @@ export class ChatTranscript {
       "descending",
       before === undefined ? {} : { before },
       ({ shown }) => {
-        if (shown.message.role !== "user") {
+        if (shown.message.role !== "user" || isSecretAnswer(shown.key)) {
           return true;
         }
         asked = shown.message;
@@ -963,7 +1074,8 @@ export class ChatTranscript {
    */
   render(
     shown: readonly Shown[],
-    withheld: ReadonlySet<string>
+    withheld: ReadonlySet<string>,
+    secrets?: SecretCards
   ): ChatMessage[] {
     const asking = this.facts?.via === "web";
     const notes = new Map(
@@ -984,6 +1096,9 @@ export class ChatTranscript {
             .map((row) => [row.messageId, row] as const)
     );
     return shown.flatMap(({ id, shown: each }) => {
+      if (isSecretAnswer(each.key)) {
+        return [];
+      }
       const run = runOf(each.message);
       const note = notes.get(id);
       const message = chatMessageOf(
@@ -996,7 +1111,8 @@ export class ChatTranscript {
         asking,
         each.built,
         each.key,
-        each.plan
+        each.plan,
+        secrets
       );
       if (message === undefined) {
         return [];

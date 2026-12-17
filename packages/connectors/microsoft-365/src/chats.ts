@@ -139,7 +139,7 @@ export const chatTools = {
     routes: [`GET ${chatsRoute}`],
     args: { top, next },
     returns: page(Chat),
-    handler: async (args, api) => {
+    handler: async ({ api }, args) => {
       const answer = await api.get(chatsRoute, {
         query: {
           $expand: "members",
@@ -159,7 +159,7 @@ export const chatTools = {
     routes: [`GET ${messagesRoute}`, `GET ${chatRoute}`, "GET /me"],
     args: { chat: v.string().max(512), top, next },
     returns: page(ChatMessage),
-    handler: async (args, api) => {
+    handler: async ({ api }, args) => {
       if (!chatId.test(args.chat)) {
         throw new ToolError("Invalid input: chat isn't a Teams chat's ID", {
           code: "invalid",

@@ -241,7 +241,7 @@ export const listTools = {
       next,
     },
     returns: page(ListItem),
-    handler: async (args, api) => {
+    handler: async ({ api }, args) => {
       const { filter, select } = args;
       checkSite(args.site);
       // A column may carry more than one condition: a range is two.
@@ -295,7 +295,7 @@ export const listTools = {
         { label: "Item", arg: "fields" },
       ],
     },
-    handler: async (args, api, call) => {
+    handler: async ({ api, call }, args) => {
       checkSite(args.site);
       checkWritable("fields", args.fields);
       const added = await api.post(itemsRoute, {
@@ -337,7 +337,7 @@ export const listTools = {
         { label: "Will be", arg: "fields" },
       ],
     },
-    handler: async (args, api, call) => {
+    handler: async ({ api, call }, args) => {
       const { before, fields } = args;
       checkSite(args.site);
       checkColumns(

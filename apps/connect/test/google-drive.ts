@@ -4,7 +4,7 @@ import type { fakeProviders } from "./oauth-provider.ts";
 
 // Google Drive as a shared drive and a person's own My Drive answer it,
 // mocked at its host for the Google Workspace connector's syncs of the
-// picked shared drives (shared-drive-sync.ts, drive-items.ts) and of the
+// picked shared drives (drive-items.ts) and of the
 // person's own Drive (own-drive-items.ts), with Google's OpenID userinfo,
 // which says whose the token is. It follows the reference pages:
 // each method answers only the query options its page lists, a shared

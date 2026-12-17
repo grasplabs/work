@@ -6,7 +6,7 @@ import * as stylex from "@stylexjs/stylex";
 // panel alike (workflow-canvas.tsx `toneOf`): what starts the workflow a
 // mint wash, an Ask AI step a lavender one, an Ask a person step a warm
 // amber one, a step that acts in an app a plain white tile for the app's
-// own mark, and the rest (branch, loop, wait, try, stop) a neutral tile
+// own mark or its logo, and the rest (branch, loop, wait, try, stop) a neutral tile
 // with a pine mark. Only tones of Damsko's own, each mixed from a token:
 // in dark they follow their tokens, and in forced colours the system
 // draws the tile instead.
@@ -19,6 +19,12 @@ export const stepTones = stylex.create({
   },
   person: { backgroundColor: colors.warningSubtle, color: colors.warning },
   app: { backgroundColor: colors.card, color: colors.foreground },
+  // Its logo is a picture: light in dark too (connections/logo-ground.ts).
+  logo: {
+    colorScheme: "light",
+    backgroundColor: colors.card,
+    color: colors.foreground,
+  },
   plain: {
     backgroundColor: `color-mix(in oklab, ${colors.muted} 70%, ${colors.card})`,
     color: colors.pine,

@@ -17,6 +17,8 @@ allowBuilds:
   protobufjs: false
 
 catalog:
+  "@ai-sdk/google": 4.0.139
+  ai: 7.1.5
   # Tooling
   "@commitlint/cli": 21.2.3
   "@commitlint/config-conventional": 21.2.3

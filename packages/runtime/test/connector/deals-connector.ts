@@ -46,7 +46,7 @@ const listDeals = tool({
     cursor: v.string().optional(),
   },
   returns: page(Deal),
-  handler: async (args, api) => {
+  handler: async ({ api }, args) => {
     const { data, additional_data: more } = await api.get("/deals", {
       query: args,
       returns: DealsAnswer,
@@ -62,7 +62,7 @@ const updateDeal = tool({
   routes: ["PATCH /deals/{id}"],
   args: { id: v.string(), title: v.string() },
   returns: Deal,
-  handler: async ({ id, title }, api) => {
+  handler: async ({ api }, { id, title }) => {
     const { data } = await api.patch("/deals/{id}", {
       path: { id },
       body: { title },
@@ -203,14 +203,14 @@ const wonEvent = (deal: DealRecord) =>
 
 export const dealWon = event({
   description: "A deal is won",
-  action: "deals.list",
+  action: listDeals,
   args: { pipeline_id: v.number().integer().optional() },
   payload: v.object({
     id: v.number().integer(),
     title: v.string(),
     wonAt: v.string(),
   }),
-  poll: async ({ cursor, args }, api) => {
+  handler: async ({ api, cursor }, args) => {
     const position = cursor === null ? null : positionOf(cursor);
     // From now; or, from a cursor it can't read again, from now saying
     // that what lay between was skipped.
@@ -260,6 +260,6 @@ export const deals = defineConnector({
     isServiceOff: (answered, code) =>
       answered === 403 && code === "api_disabled",
   },
-  tools: { "deals.list": listDeals, "deals.update": updateDeal },
+  tools: [listDeals, updateDeal],
   events: { "deal.won": dealWon },
 });

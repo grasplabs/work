@@ -31,9 +31,9 @@ export const offeredApps = async (
   ]);
   const off = new Set(hidden.map(({ source, id }) => agentAppOf(source, id)));
   return new Map(
-    catalog.entries.flatMap(({ source, id, name, products }) => {
+    catalog.entries.flatMap(({ source, id, name, products, supersededBy }) => {
       const app = agentAppOf(source, id);
-      return off.has(app)
+      return supersededBy !== undefined || off.has(app)
         ? []
         : [
             [

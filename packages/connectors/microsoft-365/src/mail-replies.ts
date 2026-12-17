@@ -183,7 +183,7 @@ export const mailReplyTools = {
       comment: v.string().max(1024 * 1024),
     },
     returns: Draft,
-    handler: async (args, api, call) => {
+    handler: async ({ api, call }, args) => {
       await checkRecipients(api, args);
       // Graph puts the comment above the quoted message; the draft carries
       // the call's effect key, as users.messages.create's does, so `find`
@@ -253,7 +253,7 @@ export const mailReplyTools = {
     },
     // Graph answers 202, with nothing.
     returns: v.object({}),
-    handler: async (args, api, call) => {
+    handler: async ({ api, call }, args) => {
       const files = attachedFiles(args.attachments, call);
       const original = await checkRecipients(api, args, files.length > 0);
       const path = { mailbox: args.mailbox, message: args.message };

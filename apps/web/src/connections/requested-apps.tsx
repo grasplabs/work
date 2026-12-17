@@ -1,6 +1,7 @@
 import type { AppRequest } from "@grasp-os/shared/connect";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
+import { Card } from "@grasp-os/ui/components/card";
 import {
   Dialog,
   DialogBody,
@@ -13,17 +14,30 @@ import {
   DialogTrigger,
 } from "@grasp-os/ui/components/dialog";
 import {
+  Empty,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@grasp-os/ui/components/empty";
+import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemFooter,
   ItemGroup,
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, InboxIcon } from "@grasp-os/ui/lib/icons";
-import { colors, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  font,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -34,7 +48,9 @@ import { formatDate, formatDayMonth } from "../format.ts";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useMinute } from "../use-minute.ts";
+import { isBrand } from "./brands.ts";
 import { ProviderMark } from "./provider-mark.tsx";
+import { logoOf } from "./saved-logos.ts";
 
 // The apps people asked Grasp to add, until Grasp adds them: one icon
 // button beside the search on the Connectors page, with a dot while any
@@ -59,7 +75,57 @@ const styles = stylex.create({
   },
   waiting: { backgroundColor: colors.primary },
   notLoaded: { backgroundColor: colors.mutedForeground },
+  title: { display: "flex", alignItems: "center", gap: space["2"] },
+  monogram: {
+    display: "inline-grid",
+    placeItems: "center",
+    width: size.avatarSm,
+    height: size.avatarSm,
+    borderRadius: radius.base,
+    cornerShape: radius.shape,
+    backgroundColor: "color-mix(in oklab, currentColor 14%, transparent)",
+    fontSize: font.textBase,
+    fontWeight: font.weightSemibold,
+    lineHeight: 1,
+    userSelect: "none",
+  },
+  green: { color: colors.success },
+  blue: { color: colors.info },
+  amber: { color: colors.warning },
+  violet: { color: colors.lavender },
+  coral: { color: colors.destructive },
+  // On phones, let the requester wrap before the date drops to its own line.
+  words: { flexBasis: "6rem" },
+  // Start the note under the name, past the mark and the row's gap.
+  note: { marginInlineStart: `calc(${size.avatarSm} + ${space["3"]})` },
 });
+
+const inks = [
+  styles.green,
+  styles.blue,
+  styles.amber,
+  styles.violet,
+  styles.coral,
+];
+const letters = new Intl.Segmenter();
+
+const RequestedMark = ({ name }: { name: string }) => {
+  const id = name.toLowerCase();
+  const logo = logoOf(id, null);
+  if (logo !== null || isBrand(id)) {
+    return <ProviderMark id={id} logo={logo} name={name} />;
+  }
+  let ink = 0;
+  for (const letter of id) {
+    ink = (ink * 32 + (letter.codePointAt(0) ?? 0)) % inks.length;
+  }
+  const [first] = letters.segment(name);
+  return (
+    <span aria-hidden="true" {...stylex.props(styles.monogram, inks[ink])}>
+      {first?.segment.toUpperCase()}
+    </span>
+  );
+};
 
 const RequestedRow = ({ request }: { request: AppRequest }) => {
   const { t } = useLingui();
@@ -72,22 +138,26 @@ const RequestedRow = ({ request }: { request: AppRequest }) => {
     ? formatDayMonth(request.requestedAt)
     : formatDate(request.requestedAt);
   return (
-    <Item size="sm">
+    <Item size="xs">
       <ItemMedia align="center">
-        <ProviderMark id={request.name} logo={null} name={request.name} />
+        <RequestedMark name={request.name} />
       </ItemMedia>
-      <ItemContent>
+      <ItemContent style={styles.words}>
         <ItemTitle>{request.name}</ItemTitle>
         <ItemDescription>
           {asker === null ? t`Asked by a former member` : t`Asked by ${asker}`}
         </ItemDescription>
-        {request.why === null ? null : (
-          <ItemDescription>{request.why}</ItemDescription>
-        )}
       </ItemContent>
       <ItemActions>
         <Badge>{t`Requested ${date}`}</Badge>
       </ItemActions>
+      {request.why === null ? null : (
+        <ItemFooter style={styles.note}>
+          <Text size="sm" wrap="anywhere">
+            {request.why}
+          </Text>
+        </ItemFooter>
+      )}
     </Item>
   );
 };
@@ -99,17 +169,22 @@ const RequestedList = ({ requests }: { requests: Loaded<AppRequest[]> }) => {
   }
   if (requests.data.length === 0) {
     return (
-      <Text color="muted" size="sm">
-        {t`No requested apps right now.`}
-      </Text>
+      <Empty size="sm">
+        <EmptyHeader>
+          <EmptyMedia illustration="done" />
+          <EmptyTitle>{t`No requested apps right now.`}</EmptyTitle>
+        </EmptyHeader>
+      </Empty>
     );
   }
   return (
-    <ItemGroup aria-label={t`Requested apps`} separated>
-      {requests.data.map((request) => (
-        <RequestedRow key={request.id} request={request} />
-      ))}
-    </ItemGroup>
+    <Card padding="none" variant="outline">
+      <ItemGroup aria-label={t`Requested apps`} separated>
+        {requests.data.map((request) => (
+          <RequestedRow key={request.id} request={request} />
+        ))}
+      </ItemGroup>
+    </Card>
   );
 };
 
@@ -150,7 +225,12 @@ const RequestedButton = ({ requests }: { requests: Loaded<AppRequest[]> }) => {
       </span>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t`Requested apps`}</DialogTitle>
+          <DialogTitle>
+            <span {...stylex.props(styles.title)}>
+              <Icon icon={InboxIcon} />
+              {t`Requested apps`}
+            </span>
+          </DialogTitle>
           <DialogDescription>
             {t`Grasp checks what it takes to connect each app.`}
           </DialogDescription>

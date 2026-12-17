@@ -14,6 +14,7 @@ import type {
 import { internalErrors } from "@grasp-os/shared/errors";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
+import { Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -264,6 +265,7 @@ const opened = async (
     root.render(
       <I18nProvider i18n={i18n}>
         <RouterProvider router={router} />
+        <Toaster />
       </I18nProvider>
     );
     await router.load();
@@ -410,10 +412,10 @@ const buttonLabelled = (name: string): HTMLButtonElement | undefined =>
 
 /**
  * The chat page head's title: renamed where it stands once it is the
- * head's own (InlineEdit), else only shown.
+ * head's own (title-edit.tsx), else only shown.
  */
 const headTitle = () => {
-  const own = document.querySelector('header [data-slot="inline-edit"] button');
+  const own = document.querySelector('header [data-slot="title-edit"]');
   const shown = own ?? document.querySelector("header");
   return {
     renamable: own !== null,
@@ -433,9 +435,7 @@ const press = async (control: HTMLElement | undefined) => {
 };
 
 const renameField = () =>
-  document.querySelector<HTMLInputElement>(
-    '[role="dialog"] input[aria-label="Rename"]'
-  );
+  document.querySelector<HTMLInputElement>('header input[aria-label="Rename"]');
 
 const renameFromMenu = async (title: string) => {
   await press(buttonLabelled("More for this chat"));
@@ -457,7 +457,13 @@ const renameFromMenu = async (title: string) => {
     field.dispatchEvent(new Event("input", { bubbles: true }));
     await Promise.resolve();
   });
-  await press(buttonNamed("Save"));
+  await act(async () => {
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+    );
+    await Promise.resolve();
+  });
+  await settled();
   return openedWith;
 };
 
@@ -718,7 +724,7 @@ describe("a chat's own page", () => {
     seen.ask = undefined;
   });
 
-  it("opens Rename from the chat menu and waits for Save before closing the popup and showing the new title", async () => {
+  it("opens Rename from the chat menu and waits for core before the new title takes the field's place", async () => {
     const { rename } = await opened("leave");
     const saved = Promise.withResolvers<boolean>();
     rename.mockImplementationOnce(async () => {
@@ -741,15 +747,22 @@ describe("a chat's own page", () => {
     );
   });
 
-  it("keeps the typed title in the popup and the original on the page when the rename fails", async () => {
+  it("keeps the typed title in the field and says so when the rename fails, and Escape brings the original back", async () => {
     const { rename } = await opened("leave");
     rename.mockRejectedValueOnce(new Error("Core refused"));
     await renameFromMenu("Annual leave");
 
     expect(renameField()?.value).toBe("Annual leave");
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+    expect(renameField()?.readOnly).toBeFalsy();
+    expect(document.body.textContent).toContain(
       "The chat couldn't be renamed. Try again."
     );
+    await act(async () => {
+      renameField()?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await Promise.resolve();
+    });
     expect(document.querySelector("header")?.textContent).toContain(
       "Chat leave"
     );

@@ -23,9 +23,8 @@ export const connectBundle = path.join(testRun, "connect");
 
 /**
  * The native connectors core's tests bundle: the release's, and eight of
- * connect's sample connectors (its test/fixtures): the one that syncs,
- * whose items name what they are part of, as a mailbox's attachments do
- * (brain-sync.test.ts); an app that signs in with an API key, written on
+ * connect's sample connectors (its test/fixtures): an app that signs in
+ * with an API key, written on
  * `@grasp-os/sdk/connector`, which an App calls
  * (resource-connectors-sdk.test.ts); Pipedrive, generated from its
  * OpenAPI spec, which an App calls too (resource-connectors-openapi.test.ts);
@@ -40,7 +39,6 @@ export const connectBundle = path.join(testRun, "connect");
  */
 export const testConnectorEntries = (): string[] => [
   ...connectorEntries(),
-  path.join(connect, "test/fixtures/sample-sync-connector.ts"),
   path.join(connect, "test/fixtures/sample-key/connector.ts"),
   path.join(connect, "test/fixtures/pipedrive/connector.ts"),
   path.join(connect, "test/fixtures/sample-deals/connector.ts"),

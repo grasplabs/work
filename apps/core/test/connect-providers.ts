@@ -40,7 +40,6 @@ import {
   sampleLookupControlUrl,
   sampleLookupFake,
 } from "./sample-lookup-fake.ts";
-import { sampleSyncControlUrl, sampleSyncFake } from "./sample-sync-fake.ts";
 import {
   sharePointControlUrl,
   sharePointLibrariesFake,
@@ -646,7 +645,6 @@ const graphEvents = (${graphEventsFake.toString()})();
 const stephenGraph = (${stephenGraphFake.toString()})();
 const stephenGoogle = (${stephenGoogleFake.toString()})();
 const driveSync = (${driveSyncFake.toString()})();
-const sampleSync = (${sampleSyncFake.toString()})();
 const sharePointLibraries = (${sharePointLibrariesFake.toString()})();
 const sampleDeals = (${sampleDealsFake.toString()})();
 const sampleLogin = (${sampleLoginFake.toString()})();
@@ -1208,13 +1206,6 @@ const handler = {
     if (fromDriveSync !== undefined) {
       return fromDriveSync;
     }
-    if (url.origin + url.pathname === ${JSON.stringify(sampleSyncControlUrl)}) {
-      return await sampleSync.control(request);
-    }
-    const fromSampleSync = sampleSync.answer(request, url);
-    if (fromSampleSync !== undefined) {
-      return fromSampleSync;
-    }
     if (url.origin + url.pathname === ${JSON.stringify(sampleDealsControlUrl)}) {
       return await sampleDeals.control(request);
     }
@@ -1290,6 +1281,10 @@ const handler = {
       return new Response(null, { status: 200 });
     }
     if (request.method === "POST" && url.href === "https://oauth2.googleapis.com/token") {
+      const form = new URLSearchParams(await request.clone().text());
+      if (form.get("grant_type") === "urn:ietf:params:oauth:grant-type:jwt-bearer") {
+        return Response.json({access_token:"test-vertex-bearer",token_type:"Bearer",expires_in:3600});
+      }
       const answered =
         (await googleConsent(request.clone())) ??
         (await googleRefresh(request.clone()));

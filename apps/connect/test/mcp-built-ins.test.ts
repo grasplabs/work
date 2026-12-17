@@ -1047,15 +1047,15 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     });
   });
 
-  it("can't be connected while a connector made from a URL holds its server, and says so", async () => {
+  it("can't be connected while another built-in holds its server, and says so", async () => {
     await env.DB.prepare(
       "INSERT INTO connectors (id, url, server, auth, header, created_by, created_at) VALUES (?1, ?2, ?3, 'header', 'x-api-key', ?4, ?5)"
     )
       .bind(
-        `mcp_${"0".repeat(32)}`,
+        "sample-tracker",
         linearItself.url,
         mcpServerKey(linearItself.url),
-        "user-admin",
+        "release",
         Date.now()
       )
       .run();

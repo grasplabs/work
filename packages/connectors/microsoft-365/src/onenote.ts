@@ -117,7 +117,7 @@ export const onenoteTools = {
     routes: [`GET ${sectionsRoute}`],
     args: { top, next },
     returns: page(Section),
-    handler: async (args, api) => {
+    handler: async ({ api }, args) => {
       const answer = await api.get(sectionsRoute, {
         query: {
           $select: "id,displayName",
@@ -155,7 +155,7 @@ export const onenoteTools = {
     routes: [`GET ${sectionPagesRoute}`, `GET ${sectionRoute}`],
     args: { section: graphId, top, next },
     returns: page(NotePage),
-    handler: async ({ section, ...args }, api) => {
+    handler: async ({ api }, { section, ...args }) => {
       await ownSection(api, section);
       const answer = await api.get(sectionPagesRoute, {
         path: { section },
@@ -185,7 +185,7 @@ export const onenoteTools = {
       parentSection: v.object({ id: v.string() }).nullable().optional(),
       content: v.string(),
     }),
-    handler: async ({ page: id }, api) => {
+    handler: async ({ api }, { page: id }) => {
       const { parentNotebook, ...found } = await api.get(pageRoute, {
         path: { page: id },
         query: {
@@ -240,7 +240,7 @@ export const onenoteTools = {
         { label: "Text", arg: "content" },
       ],
     },
-    handler: async ({ section, title, content }, api, call) => {
+    handler: async ({ api, call }, { section, title, content }) => {
       await ownSection(api, section);
       const made = await api.post(sectionPagesRoute, {
         path: { section },

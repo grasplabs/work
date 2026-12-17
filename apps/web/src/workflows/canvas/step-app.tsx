@@ -19,17 +19,19 @@ import {
 import { useEffect, useState } from "react";
 
 import { brands, isBrand } from "../../connections/brands.ts";
+import { logoGround } from "../../connections/logo-ground.ts";
+import { logoOf } from "../../connections/saved-logos.ts";
 import type { Loaded } from "../../load-from-core.tsx";
 
 // The app a step acts in, as its card and its panel show it: core says
 // which (`DiagramTask.app`, a connection's catalog entry or an App's
 // title, as far as the reader may know it); its name and logo are the
-// catalog's, as Integrations shows them. A logo is the one core serves
-// from its own origin, else the product's own mark for that app, else
+// catalog's, as Integrations shows them. A logo is the product's own mark
+// for that app, else the one the web app ships or core serves, else
 // none: the step's kind then shows, as it does while the image loads or
 // when it doesn't. Nothing is ever fetched from outside.
 
-/** An app's logo: an image core serves, or a mark the product draws. */
+/** An app's logo: an image the deployment serves, or a mark the product draws. */
 type Logo = { src: string } | { mark: IconData };
 
 /** The app a step acts in: its name, and its logo if it has one. */
@@ -55,15 +57,18 @@ export const catalogOf = (entries: readonly CatalogEntry[]): StepCatalog =>
 const noCatalog: StepCatalog = new Map();
 
 /**
- * The logo of a catalog entry: an image core serves from its own route,
- * else the product's own mark by its ID, else none.
+ * The mark of a catalog entry: the product's own by its ID, else its logo,
+ * of those core lists only one from its own route, else none.
  */
-const logoOf = (entry: CatalogEntry): Logo | undefined => {
-  // Served: only a connector made from a URL has one (connect's logos.ts).
-  if (entry.logo?.startsWith(`${catalogLogoPath}/`) === true) {
-    return { src: entry.logo };
+const markOf = ({ id, logo }: CatalogEntry): Logo | undefined => {
+  if (isBrand(id)) {
+    return { mark: brands[id].logo };
   }
-  return isBrand(entry.id) ? { mark: brands[entry.id].logo } : undefined;
+  const src = logoOf(
+    id,
+    logo?.startsWith(`${catalogLogoPath}/`) === true ? logo : null
+  );
+  return src === null ? undefined : { src };
 };
 
 /**
@@ -81,7 +86,7 @@ export const stepAppOf = (
     app === null ? undefined : catalog.get(keyOf(app.source, app.id));
   return entry === undefined
     ? undefined
-    : { name: entry.name, logo: logoOf(entry) };
+    : { name: entry.name, logo: markOf(entry) };
 };
 
 /**
@@ -172,7 +177,7 @@ export const StepMark = ({
       {/* The class only: the UI SDK hides the image with its own style until it has loaded. */}
       <LogoImage
         alt=""
-        className={className(styles.image)}
+        className={className(styles.image, logoGround.bare)}
         decoding="async"
         src={logo.src}
       />
@@ -188,7 +193,14 @@ export const HeadLogo = ({ app, icon }: { app: StepApp; icon: IconData }) =>
   app.logo !== undefined && "mark" in app.logo ? (
     <BrandIcon decorative logo={app.logo.mark} name={app.name} />
   ) : (
-    <span aria-hidden="true" {...stylex.props(styles.headTile, tileEdge)}>
+    <span
+      aria-hidden="true"
+      {...stylex.props(
+        styles.headTile,
+        tileEdge,
+        app.logo !== undefined && logoGround.tile
+      )}
+    >
       <StepMark app={app} icon={icon} tile="default" />
     </span>
   );

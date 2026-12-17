@@ -1,7 +1,6 @@
 import type { Agent, AgentDetails } from "@grasp-os/shared/agents";
 import type { Member } from "@grasp-os/shared/members";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
-import { SectionHeader } from "@grasp-os/ui/components/section-header";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -10,7 +9,8 @@ import type { ReactNode } from "react";
 
 import { CalmPage } from "../frame/calm-page.tsx";
 import { pageText } from "../frame/page-text.ts";
-import { AgentCard, agentCardStyles, NewAgentCard } from "./agent-card.tsx";
+import { agentCardStyles } from "./agent-card-styles.ts";
+import { AgentCard, NewAgentCard } from "./agent-card.tsx";
 import { EmptyAgents } from "./agent-empty.tsx";
 import { wakesOn } from "./agent-facts.tsx";
 import { OfferedAgents } from "./agent-share.tsx";
@@ -18,6 +18,7 @@ import { AgentsOff } from "./agents-off.tsx";
 import { CardGlances } from "./card-gaze.tsx";
 import { paletteOf } from "./orb/palette.ts";
 import { weekOf } from "./schedule-read.ts";
+import { YoursHeader } from "./skeletons.tsx";
 import { AgentsPillTabs } from "./tabs.tsx";
 import type { AgentsTab } from "./tabs.tsx";
 
@@ -242,11 +243,7 @@ export const AgentsOverview = ({
         <PageHeader title={t`Agents`} />
         {managed === undefined ? (
           <section {...stylex.props(styles.group)}>
-            <SectionHeader
-              description={t`Only you see and ask these.`}
-              size="sm"
-              title={t`Yours`}
-            />
+            <YoursHeader />
             <CardGlances>
               <AgentGrid
                 agents={own}

@@ -53,7 +53,7 @@ export default defineConnector({
       routes: ["GET /items"],
       args: {},
       returns: page(Item),
-      handler: async (_args, api) => {
+      handler: async ({ api }, _args) => {
         const answer = await api.get("/items", { returns: Items });
         return { items: answer.items, next: null };
       },
@@ -84,7 +84,7 @@ export default defineConnector({
         },
       },
       returns: v.object({ id: v.string() }),
-      handler: async ({ message }, api) =>
+      handler: async ({ api }, { message }) =>
         await api.post("/items/send", {
           body: { message },
           returns: v.object({ id: v.string() }),

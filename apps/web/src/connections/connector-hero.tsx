@@ -19,6 +19,7 @@ import { useMarkTint } from "./app/mark-tint.ts";
 import { brands, isBrand } from "./brands.ts";
 import { promptsOf } from "./connector-prompts.ts";
 import type { Integration } from "./integrations.ts";
+import { logoGround } from "./logo-ground.ts";
 
 // The light at the top of a connector's page: three questions to ask of it, each a pane of frosted
 // glass on a wash of the connector's own colour that shines through it, the connector's mark and
@@ -221,7 +222,7 @@ const MiniMark = ({
             setMissing(logo);
           }}
           src={logo}
-          {...stylex.props(styles.miniLogo)}
+          {...stylex.props(styles.miniLogo, logoGround.bare)}
         />
       </span>
     );

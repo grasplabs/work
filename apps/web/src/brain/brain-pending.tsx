@@ -13,19 +13,23 @@ import * as stylex from "@stylexjs/stylex";
 
 import { useOpenedAt } from "../current-page.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
+import { useSkeletonReveal } from "../frame/delayed-skeleton.ts";
 import { BrainCrumb } from "./brain-crumb.tsx";
 import { brainStyles } from "./brain-styles.ts";
 import { InterviewsLoading } from "./interviews-loading.tsx";
-import { PageSkeletonList } from "./page-skeletons.tsx";
+import { OpportunitiesPending } from "./opportunities-frame.tsx";
+import { PageSkeletonCards, PageSkeletonList } from "./page-skeletons.tsx";
+import { MemoriesHead, SkillsHead, SourcesHead } from "./shelf-head.tsx";
 
 // The Brain while its records are read on the way in (the layout's
-// loader, which every page of it waits for), from the reference's frame
-// (#2503's BrainPending in `frame/page-skeletons-b.tsx`): the page the
-// address names, each in its own column and the shape it
-// will have, so nothing moves when it arrives. The map is a canvas: it
+// loader, which every page of it waits for): the page the address names,
+// its title as it will stand where it is known, and the rest in the shape
+// it will have, so nothing moves when it arrives. The map is a canvas: it
 // waits blank.
 
 const styles = stylex.create({
+  // A shelf's parts a calm step apart, as shelf-parts.tsx's page.
+  shelf: { gap: space["6"] },
   // A note's page, in its reading column with room before it for a gutter.
   notePage: {
     boxSizing: "border-box",
@@ -62,6 +66,8 @@ const styles = stylex.create({
     boxShadow: `inset 0 0 0 1px ${colors.input}`,
     color: colors.mutedForeground,
   },
+  // A shelf's search, at the end of its row: the width it has beside the pills.
+  searchAtEnd: { maxWidth: "21rem", marginInlineStart: "auto" },
 });
 
 /** Lines a paragraph of a note's text takes while it waits. */
@@ -70,7 +76,8 @@ const LINES = [3, 2];
 /** The Brain's page the address names, as the layout lays it out. */
 type BrainPage =
   | "map"
-  | "memory"
+  | "memories"
+  | "skills"
   | "opportunities"
   | "interviews"
   | "sources"
@@ -85,9 +92,11 @@ type BrainPage =
 const useBrainPage = (): BrainPage => {
   const opened = useOpenedAt();
   const at = (to: string) => opened({ to }) !== false;
-  // Memories and Skills: each a list of records under its title.
-  if (at("/brain/memories") || at("/brain/skills")) {
-    return "memory";
+  if (at("/brain/memories")) {
+    return "memories";
+  }
+  if (at("/brain/skills")) {
+    return "skills";
   }
   if (at("/brain/opportunities")) {
     return "opportunities";
@@ -107,7 +116,10 @@ const useBrainPage = (): BrainPage => {
 /** A note's page before it arrives: its title, then its text. */
 const NotePending = () => (
   <div {...stylex.props(brainStyles.pane)}>
-    <div aria-busy="true" {...stylex.props(styles.notePage)}>
+    <div
+      aria-busy="true"
+      {...stylex.props(styles.notePage, useSkeletonReveal("brain"))}
+    >
       <PageHeader loading title="" />
       <div aria-hidden="true" {...stylex.props(styles.paragraphs)}>
         {LINES.map((lines, index) => (
@@ -125,55 +137,74 @@ const NotePending = () => (
   </div>
 );
 
-/** The page's own placeholder, in its column; the map is a canvas, drawn when it comes. */
-const BrainBody = ({ page }: { page: BrainPage }) => {
-  if (page === "note") {
-    return <NotePending />;
-  }
-  if (page === "map") {
-    return null;
-  }
-  if (page === "interviews") {
-    return <InterviewsLoading />;
-  }
+/** The heads of the shelves, known before the Brain is read. */
+const HEADS = {
+  memories: MemoriesHead,
+  skills: SkillsHead,
+  sources: SourcesHead,
+};
+
+/** A shelf before its cards: its real head, its search's room, and its cards' own boxes. */
+const ShelfPending = ({ page }: { page: keyof typeof HEADS }) => {
+  const Head = HEADS[page];
+  const reveal = useSkeletonReveal("brain");
   return (
     <div {...stylex.props(brainStyles.pane)}>
-      <div {...stylex.props(brainStyles.wideColumn)}>
-        {page === "memory" || page === "opportunities" ? (
-          // Its records as Items under the title; its pills come with the records they sort.
-          <PageSkeletonList
-            descriptionLines={page === "opportunities" ? 0 : 1}
-            rows={6}
-            variant="items"
-          />
-        ) : null}
-        {page === "sources" ? (
-          // The search under the title, then the sources.
-          <PageSkeletonList
-            descriptionLines={0}
-            rows={6}
-            toolbar={
-              <div aria-hidden="true" {...stylex.props(styles.search)}>
-                <Icon icon={SearchIcon} />
-              </div>
-            }
-          />
-        ) : null}
-        {page === "section" ? (
-          // A list's filter and search under the title, then its rows.
-          <PageSkeletonList
-            descriptionLines={0}
-            rows={8}
-            toolbar={
-              <div aria-hidden="true" {...stylex.props(styles.search)}>
-                <Icon icon={SearchIcon} />
-              </div>
-            }
-          />
-        ) : null}
+      <div {...stylex.props(brainStyles.wideColumn, styles.shelf)}>
+        <Head />
+        <div
+          aria-hidden="true"
+          {...stylex.props(styles.search, styles.searchAtEnd, reveal)}
+        >
+          <Icon icon={SearchIcon} />
+        </div>
+        <PageSkeletonCards />
       </div>
     </div>
   );
+};
+
+/** The page's own placeholder, in its column; the map is a canvas, drawn when it comes. */
+const BrainBody = ({ page }: { page: BrainPage }) => {
+  switch (page) {
+    case "map": {
+      return null;
+    }
+    case "note": {
+      return <NotePending />;
+    }
+    case "interviews": {
+      return <InterviewsLoading />;
+    }
+    case "opportunities": {
+      return <OpportunitiesPending />;
+    }
+    case "section": {
+      // A list's search under its title, then its rows.
+      return (
+        <div {...stylex.props(brainStyles.pane)}>
+          <div {...stylex.props(brainStyles.wideColumn)}>
+            <PageSkeletonList
+              rows={8}
+              toolbar={
+                <div aria-hidden="true" {...stylex.props(styles.search)}>
+                  <Icon icon={SearchIcon} />
+                </div>
+              }
+            />
+          </div>
+        </div>
+      );
+    }
+    case "memories":
+    case "skills":
+    case "sources": {
+      return <ShelfPending page={page} />;
+    }
+    default: {
+      return page satisfies never;
+    }
+  }
 };
 
 /**

@@ -36,6 +36,7 @@ import type {
   SyncPage,
 } from "../../src/connector/connector.ts";
 import { connectorManifestSchema } from "../../src/connector/manifest.ts";
+import { mcpRequest, throughEgress } from "./mcp-request.ts";
 
 // A sync a connector declares: records kept in step with the vendor's,
 // served as an event is (`events/list`, `events/poll`), marked as a sync,
@@ -199,7 +200,7 @@ const shelfItems = tool({
   routes: ["GET /shelves/{shelf}/items", "GET /shelves/{shelf}/changes"],
   args: { shelf: v.string() },
   returns: v.object({ items: v.array(Item) }),
-  handler: async ({ shelf }, api) => {
+  handler: async ({ api }, { shelf }) => {
     const { items } = await api.get("/shelves/{shelf}/items", {
       path: { shelf },
       returns: ItemsPage,
@@ -216,7 +217,7 @@ const allItems = tool({
   routes: ["GET /items"],
   args: {},
   returns: v.object({ items: v.array(Item) }),
-  handler: async (_args, api) =>
+  handler: async ({ api }, _args) =>
     await api.get("/items", { returns: v.object({ items: v.array(Item) }) }),
 });
 
@@ -228,7 +229,7 @@ const oneItem = tool({
   routes: ["GET /items/{item}", "HEAD /heads/{item}"],
   args: { item: v.string().segment() },
   returns: Item,
-  handler: async ({ item }, api) =>
+  handler: async ({ api }, { item }) =>
     await api.get("/items/{item}", { path: { item }, returns: Item }),
 });
 
@@ -258,7 +259,7 @@ const queriedItems = tool({
   routes: ["GET /items"],
   args: { shelf: v.string() },
   returns: v.object({ items: v.array(Item) }),
-  handler: async ({ shelf }, api) =>
+  handler: async ({ api }, { shelf }) =>
     await api.get("/items", {
       query: { shelf },
       returns: v.object({ items: v.array(Item) }),
@@ -274,7 +275,7 @@ const mixedItems = tool({
   routes: ["GET /items", "GET /shelves/{shelf}/items"],
   args: { shelf: v.string() },
   returns: v.object({ items: v.array(Item) }),
-  handler: async ({ shelf }, api) => {
+  handler: async ({ api }, { shelf }) => {
     const { items } = await api.get("/shelves/{shelf}/items", {
       path: { shelf },
       returns: ItemsPage,
@@ -303,7 +304,7 @@ const addItem = tool({
   routes: ["POST /shelves/{shelf}/items"],
   args: { shelf: v.string(), name: v.string() },
   returns: Item,
-  handler: async ({ shelf, name }, api) =>
+  handler: async ({ api }, { shelf, name }) =>
     await api.post("/shelves/{shelf}/items", {
       path: { shelf },
       body: { name },
@@ -428,7 +429,7 @@ const shelfSync = sync({
   action: "items.list",
   place: v.string(),
   record: Item,
-  read: async ({ checkpoint, mode, args: { place } }, api) =>
+  handler: async ({ api, checkpoint, mode }, { place }) =>
     mode === "listing"
       ? await listed(api, place, checkpoint)
       : await changed(api, place, checkpoint),
@@ -492,6 +493,23 @@ const item = (id: string, count = 1): Stocked => ({
 
 describe("a sync's pages", () => {
   withVendor();
+
+  it("reads a page through the egress of this poll", async () => {
+    const answer = await throughEgress(
+      store,
+      mcpRequest("events/poll", {
+        name: "items",
+        arguments: { shelf: "front" },
+        _meta: { [syncModeMetaKey]: "listing" },
+      }),
+      Response.json({ items: [item("a")], seq: 1, next: null })
+    );
+    expect(answer).toMatchObject({
+      sent: [`GET https://${host}/shelves/front/items`],
+      message: { result: { records: [item("a")], hasMore: false } },
+    });
+    expect(vendor.asked).toStrictEqual([]);
+  });
 
   it("keep a shelf in step: a listing from null to its end, then the changes since it began, an update and a deletion, then caught up", async () => {
     for (const id of ["a", "b", "c"]) {
@@ -755,6 +773,10 @@ describe("a sync's listing and manifest", () => {
         routes: [
           route("/shelves/{shelf}/feed"),
           route("/shelves/{shelf}/feed", "HEAD"),
+          // Reads can name a reason, a language or a URL without delivering.
+          route("/shelves/{shelf}/decline-reasons"),
+          route("/shelves/{shelf}/accept-languages"),
+          route("/shelves/{shelf}/accept_url"),
         ],
       })
     ).toStrictEqual([]);
@@ -962,7 +984,7 @@ const syncOn = (
     action,
     ...(options.place === true ? { place: v.string() } : {}),
     record: options.record ?? Item,
-    read: async () =>
+    handler: async () =>
       await Promise.resolve({ records: [], checkpoint: "c", hasMore: false }),
   });
 
@@ -996,7 +1018,7 @@ const routedOn = (
       ? {}
       : { place: v.string() }),
     record: Item,
-    read: async () => await Promise.resolve(quietPage()),
+    handler: async () => await Promise.resolve(quietPage()),
   };
   Reflect.set(declaration, "routes", routes);
   return shelves({ items: sync(declaration) });
@@ -1012,7 +1034,7 @@ const twoHosted = (routes: readonly string[]) => {
     action: "items.query",
     place: v.string(),
     record: Item,
-    read: async () => await Promise.resolve(quietPage()),
+    handler: async () => await Promise.resolve(quietPage()),
   };
   Reflect.set(declaration, "routes", routes);
   return defineConnector({
@@ -1281,11 +1303,7 @@ describe("a sync's definition", () => {
 const hostileAnswers = new Map<string, Record<string, unknown>>();
 
 /** The hostile sync's answer for `place` (`hostileAnswers`). */
-const hostileRead = async ({
-  args: { place },
-}: {
-  args: { place: string };
-}) => {
+const hostileRead = async (_ctx: unknown, { place }: { place: string }) => {
   const answer = quietPage();
   for (const [field, value] of Object.entries(
     hostileAnswers.get(place) ?? {}
@@ -1301,7 +1319,7 @@ const hostile = shelves({
     action: "items.list",
     place: v.string(),
     record: Item,
-    read: hostileRead,
+    handler: hostileRead,
   }),
   // Its records' IDs trimmed, as its `record` says.
   "items.trimmed": sync({
@@ -1313,7 +1331,7 @@ const hostile = shelves({
       name: v.string(),
       count: v.number().integer(),
     }),
-    read: hostileRead,
+    handler: hostileRead,
   }),
   "items.fed": sync({
     description: "A shelf's items, from its feed",
@@ -1321,7 +1339,7 @@ const hostile = shelves({
     place: v.string(),
     routes: ["GET /shelves/{shelf}/feed"],
     record: Item,
-    read: async ({ args: { place } }, api) => {
+    handler: async ({ api }, { place }) => {
       // Its own route for the front shelf; for another, one it never
       // declared.
       await api.get(
@@ -1342,7 +1360,7 @@ const hostile = shelves({
     place: v.string(),
     routes: ["GET /items/changes"],
     record: Item,
-    read: async ({ args: { place } }, api) => {
+    handler: async ({ api }, { place }) => {
       // Its own route for the front shelf; for another, one it never
       // declared.
       await api.get(place === "front" ? "/items/changes" : "/items/elsewhere", {
@@ -1356,7 +1374,7 @@ const hostile = shelves({
     action: "items.list",
     place: v.string(),
     record: Item,
-    read: async () => {
+    handler: async () => {
       await Promise.resolve();
       throw new ToolError("Start over", { code: "restart" });
     },
@@ -1366,7 +1384,7 @@ const hostile = shelves({
     action: "items.list",
     args: { shelf: v.string() },
     payload: v.object({ id: v.string() }),
-    poll: async () => {
+    handler: async () => {
       await Promise.resolve();
       throw new ToolError("Start over", { code: "restart" });
     },
@@ -1376,7 +1394,7 @@ const hostile = shelves({
     action: "items.list",
     place: v.string(),
     record: Item,
-    read: async (_request, api) => {
+    handler: async ({ api }) => {
       // Past its read action's routes: a write to the shelf.
       await api.post("/shelves/{shelf}/items", { path: { shelf: "front" } });
       return quietPage();

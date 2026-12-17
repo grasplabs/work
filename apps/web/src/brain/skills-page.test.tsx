@@ -84,6 +84,8 @@ const ownTexts: Record<string, string> = {
   ].join("\n"),
   "plan-a-trip":
     "---\nname: plan-a-trip\ndescription: Plan it\n---\nBook the train first.\n",
+  "draw-a-board":
+    "---\nname: draw-a-board\ndescription: Draw it\nrequires:\n  connections: [miro]\n---\nStart with the goal.\n",
 };
 
 const asked =
@@ -334,7 +336,11 @@ const shown = async ({
       catalogReads += 1;
       await Promise.resolve();
       return {
-        entries: [{ id: "slack", name: "Slack", logo: "/logos/slack.svg" }],
+        entries: [
+          { id: "slack", name: "Slack", logo: "/logos/slack.svg" },
+          // A built-in: core serves no logo of it.
+          { id: "miro", name: "Miro", logo: null },
+        ],
       };
     },
   };
@@ -660,6 +666,18 @@ describe("the skills page", () => {
       focused: "Wochentlicher report",
       version: true,
     });
+  });
+
+  it("heads a skill with the logo the web app ships for the built-in it needs", async () => {
+    await shown({
+      admin: false,
+      more: [{ name: "draw-a-board", version: 1, description: "Draw a board" }],
+    });
+    await press(card("Draw a board"));
+    expect(dialogText()).toContain("Needs Miro");
+    expect(dialog()?.querySelector("img")?.getAttribute("src")).toMatch(
+      /\/built-in-logos\/miro\.png/u
+    );
   });
 
   it("edits the person's own skill in the composer, keeping what the fields don't show", async () => {

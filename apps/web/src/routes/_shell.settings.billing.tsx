@@ -105,9 +105,18 @@ const BillingPage = () => {
 };
 
 /** The billing details' card, the plan, then the billing emails. */
-const BillingPending = () => (
-  <PageSkeletonSettings sections={[{ rows: 2, title: false }, 2, 2]} />
-);
+const BillingPending = () => {
+  const { t } = useLingui();
+  return (
+    <PageSkeletonSettings
+      sections={[
+        { rows: 2, title: false },
+        { rows: 2, title: t`Plan` },
+        { rows: 2, title: t`Billing emails` },
+      ]}
+    />
+  );
+};
 
 export const Route = createFileRoute("/_shell/settings/billing")({
   pendingComponent: BillingPending,

@@ -63,7 +63,7 @@ const platformId =
  * an ID, only kinds.
  */
 const kindsOnly = (surface: string): boolean =>
-  surface.startsWith("onboarding");
+  surface.startsWith("onboarding") || surface === "chats.submitSecret";
 
 /** The most views one connection remembers, for telling repeats apart. */
 const rememberedMax = 1000;

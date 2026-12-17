@@ -152,6 +152,25 @@ describe("the access to remove by hand", () => {
     }).toStrictEqual({ declared: true, undeclared: true });
   });
 
+  it("names a connector that was removed as it was called, and a shared one with no account by that alone", async () => {
+    const { revokeByHand: _declared, ...undeclared } = toDo({
+      provider: "mcp_0123456789abcdef0123456789abcdef",
+      name: "Planner",
+      scope: "shared",
+      ownerUserId: null,
+      ownerName: null,
+      reason: "removed",
+    });
+    const text = await shown({ state: "ready", data: [undeclared] });
+    expect({
+      named: text.includes("Planner"),
+      shared: text.includes("shared:"),
+      where: text.includes(
+        "Remove Grasp's access in Planner's settings for connected apps."
+      ),
+    }).toStrictEqual({ named: true, shared: false, where: true });
+  });
+
   it("sends a former member's, their name still known, to the app's admin settings", async () => {
     const text = await shown({
       state: "ready",

@@ -19,7 +19,13 @@ import {
 } from "./home-brief.ts";
 import { homeChoicesOf, usableConnectionsFor } from "./home-choices.ts";
 import { prepareCards } from "./home-drafts.ts";
-import { activeSmallModel, HomeSpentError } from "./home-spend.ts";
+import { observeHomeShadow } from "./home-shadow.ts";
+import type { ShadowSample } from "./home-shadow.ts";
+import {
+  activeSmallModel,
+  HomeSpentError,
+  shadowEnabled,
+} from "./home-spend.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
 // The Home briefs refreshed in the background, on the clock task
@@ -145,6 +151,7 @@ export const autoRefreshHomeBrief = async (
     if (claimed.status === "busy" || claimed.status === "cooldown") {
       return { status: "reschedule", retryAt: claimed.retryAt };
     }
+    const shadow: ShadowSample = { candidates: [] };
     let published:
       | { status: "kept"; itemIds: string[] }
       | { status: "lapsed" | "changed" };
@@ -166,7 +173,11 @@ export const autoRefreshHomeBrief = async (
         now,
         priorBrief.brief,
         cachedMap,
-        { modelId, caller: "background" }
+        {
+          modelId,
+          caller: "background",
+          ...(shadowEnabled(env) ? { shadow } : {}),
+        }
       );
       published = await own.publishHomeBrief(
         personId,
@@ -202,6 +213,11 @@ export const autoRefreshHomeBrief = async (
     // Someone erased meanwhile keeps none of it: their object then holds
     // no card for it to be kept on (workspace.ts `keepHomeCards`).
     await prepareFirst(env, resolved.identity, now);
+    // Only a published brief can be compared. Its cards, cache and drafts
+    // are already committed and never depend on an optional answer.
+    if (shadow.candidates.length) {
+      await observeHomeShadow(env, resolved.identity, shadow);
+    }
     return { status: "refreshed" };
   } catch (error) {
     log.warn("home.auto_refresh_failed", errorFields(error));
@@ -212,7 +228,7 @@ export const autoRefreshHomeBrief = async (
 /**
  * Most full Home briefs refreshed in a single `home.auto_refresh` minute tick.
  * Sized for wall-time safety inside `clockLeaseMs` and model-cost pacing (each
- * brief takes up to `briefTimeoutMs` and ~160 subrequests worst-case, a small
+ * brief takes up to `briefTimeoutMs` and under 420 subrequests (home-brief.ts), a small
  * share of Cloudflare's 10,000 Workers Paid default / 1,000,000 admin-configured
  * limit — see `shared-reads.ts`).
  */

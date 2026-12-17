@@ -233,15 +233,15 @@ const takeTurn = (sql: SqlStorage): string | undefined => {
       .toArray()
       .at(0)?.source;
   const source = (turn === null ? undefined : firstAfter(turn)) ?? first();
-  if (source === undefined) {
-    // Nothing left: no key kept.
-    sql.exec("UPDATE memory_judging SET turn = NULL WHERE id = 1");
-  } else {
+  if (source !== undefined) {
     sql.exec(
       `INSERT INTO memory_judging (id, through, turn) VALUES (1, 0, ?1)
       ON CONFLICT (id) DO UPDATE SET turn = ?1`,
       source
     );
+  } else if (turn !== null) {
+    // Clear the last turn once, leaving later quiet ticks read-only.
+    sql.exec("UPDATE memory_judging SET turn = NULL WHERE id = 1");
   }
   return source;
 };

@@ -1,10 +1,10 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
 import { jsonSchemaOf, ruledDeclaration } from "@grasp-os/runtime/connector";
+import type { HttpMethod } from "@grasp-os/runtime/connector/names";
 import type { ToolReach } from "@grasp-os/shared/connect";
 
 import { readSpec } from "./openapi.ts";
 import type { Spec, SpecAuth, SpecOperation, SpecReading } from "./openapi.ts";
-import type { HttpMethod } from "./tool-names.ts";
 
 // The OpenAPI generator's writing (GRA-2319): a spec's tools as ordinary
 // `@grasp-os/sdk/connector` source, one `tool` per operation, in a file of
@@ -161,7 +161,7 @@ const handlerOf = (operation: SpecOperation, indent: string): string => {
       next = `(answer${items} ?? []).length === 0 ? null : ${page.counted.number ? after : `${after}?.toString() ?? null`}`;
     }
     return [
-      `async (${takes}, api) => {`,
+      `async ({ api }, ${takes}) => {`,
       `${indent}  const answer = await ${call};`,
       `${indent}  return { items: answer${items} ?? [], next: ${next} };`,
       `${indent}}`,
@@ -169,22 +169,60 @@ const handlerOf = (operation: SpecOperation, indent: string): string => {
   }
   if (operation.answer === undefined) {
     return [
-      `async (${takes}, api) => {`,
+      `async ({ api }, ${takes}) => {`,
       `${indent}  await ${call};`,
       `${indent}  return {};`,
       `${indent}}`,
     ].join("\n");
   }
   return operation.wrapped
-    ? `async (${takes}, api) => ({ answer: await ${call} })`
-    : `async (${takes}, api) => await ${call}`;
+    ? `async ({ api }, ${takes}) => ({ answer: await ${call} })`
+    : `async ({ api }, ${takes}) => await ${call}`;
 };
 
-const toolOf = (
-  operation: SpecOperation,
-  reach: ToolReach,
-  base: string
-): string => {
+/** Preserve the original handler whenever the vendor needs a transform
+ * or a different wire validator. Generated tools stay lazy in either case. */
+const directGet = (operation: SpecOperation): string | undefined => {
+  const { args, parameters } = operation;
+  if (
+    operation.method !== "GET" ||
+    operation.answer === undefined ||
+    operation.wrapped ||
+    operation.page !== undefined ||
+    operation.body.length > 0 ||
+    args.kind !== "object"
+  ) {
+    return undefined;
+  }
+  const query: string[] = [];
+  for (const parameter of parameters) {
+    const field = args.fields[parameter.name];
+    if (!field || parameter.separator !== undefined) {
+      return undefined;
+    }
+    if (parameter.in === "path") {
+      if (
+        field.nullable ||
+        field.presence !== "required" ||
+        (field.kind !== "string" && field.kind !== "number")
+      ) {
+        return undefined;
+      }
+    } else {
+      if (
+        field.kind !== "string" &&
+        field.kind !== "number" &&
+        field.kind !== "boolean"
+      ) {
+        return undefined;
+      }
+      query.push(parameter.name);
+    }
+  }
+  return `http.get(${json(operation.path)}${query.length === 0 ? "" : `, { query: ${json(query)} }`})`;
+};
+
+const toolOf = (operation: SpecOperation, reach: ToolReach, base: string) => {
   const indent = "      ";
   const declared = ruledDeclaration(
     operation.name,
@@ -203,8 +241,9 @@ const toolOf = (
     returns = "v.object({ answer: schema })";
   }
   const args = operation.args.kind === "object" ? operation.args.fields : {};
+  const direct = declared.readOnly ? directGet(operation) : undefined;
   const route = `${operation.method} ${operation.path}`;
-  return [
+  const source = [
     `  get ${name}() {`,
     // The answer's schema, built once for the tool and its handler.
     ...(operation.answer === undefined
@@ -217,13 +256,14 @@ const toolOf = (
     ...(operation.scopes.length === 0
       ? []
       : [`${indent}scopes: ${json(operation.scopes)},`]),
-    `${indent}routes: [${json(route)}],`,
+    ...(direct === undefined ? [`${indent}routes: [${json(route)}],`] : []),
     `${indent}args: ${plain.shapeOf(args, indent)},`,
     `${indent}returns: ${returns},`,
-    `${indent}handler: ${handlerOf(operation, indent)},`,
+    `${indent}handler: ${direct ?? handlerOf(operation, indent)},`,
     "    });",
     "  },",
   ].join("\n");
+  return { source, usesHttp: direct !== undefined };
 };
 
 /** What the SDK's `auth` takes for the spec's sign-in, but the account. */
@@ -281,8 +321,12 @@ const sourceOf = (
     )
   );
   const numbered = pages.filter(({ page }) => page.counted?.number === true);
+  const tools = spec.operations.map((operation) =>
+    toolOf(operation, reach, spec.base)
+  );
   const imports = [
     ...(numbered.length > 0 ? ["countedPage"] : []),
+    ...(tools.some(({ usesHttp }) => usesHttp) ? ["http"] : []),
     ...(pages.length > numbered.length ? ["page"] : []),
     "tool",
     "v",
@@ -341,7 +385,7 @@ const sourceOf = (
     "};",
     "",
     "export const tools = {",
-    ...spec.operations.map((operation) => toolOf(operation, reach, spec.base)),
+    ...tools.map(({ source }) => source),
     "};",
     "",
   ].join("\n");

@@ -9,6 +9,7 @@ import { connectionTokens } from "../src/db/schema.ts";
 import { accessTokenFor, grantedScopesOf } from "../src/tokens.ts";
 import { attach, bytesOf } from "./attachments.ts";
 import {
+  agentFor,
   appFor,
   callAs,
   classesNow,
@@ -16,6 +17,7 @@ import {
   outcome,
   ownAccount,
   someone,
+  trackRunners,
 } from "./connect.ts";
 import { planIds } from "./fixtures/graph-apps.ts";
 import {
@@ -82,7 +84,7 @@ import {
 import type { Connection, Input } from "./tool-calls.ts";
 
 // The Microsoft 365 connector against Graph's recorded answers, through
-// connect's real call path: capability, policy, a fresh isolate, the
+// connect's real call path: capability, policy, the connector isolate, the
 // egress (which adds the token and holds each call to its routes), and
 // back. Scoping comes first: a call for one mailbox or drive reaches only
 // that one, by construction.
@@ -340,6 +342,58 @@ const refusedRead = async (
 };
 
 describe("the Microsoft 365 connector's mail tools", () => {
+  it("serves another account while Graph holds a send, without repeating the send on a 503", async () => {
+    const sender = await connected();
+    const reader = await connected();
+    const { via, loads } = trackRunners();
+    const mail = async (
+      connection: Connection,
+      action: "users.messages.list" | "users.sendMail"
+    ) =>
+      await callAs(
+        agentFor(connection.person.userId),
+        {
+          connectionId: connection.id,
+          action,
+          input: { mailbox: invoices, ...mailboxInputs[action] },
+          resource: invoices,
+          ...(action === "users.sendMail"
+            ? { idempotencyKey: "run-7:send" }
+            : {}),
+        },
+        { mailboxes: [invoices] },
+        via
+      );
+    let overlapping: unknown;
+    graph.failWrite(503, undefined, async () => {
+      overlapping = await outputOf(mail(reader, "users.messages.list"));
+    });
+    await expect(outcome(mail(sender, "users.sendMail"))).resolves.toBe(
+      "connect.outcome_unknown"
+    );
+    const messages = {
+      items: [{ id: messageId(invoices, 1) }, { id: messageId(invoices, 2) }],
+    };
+    expect(overlapping).toMatchObject(messages);
+    await expect(
+      outputOf(mail(sender, "users.messages.list"))
+    ).resolves.toMatchObject(messages);
+    const first = `Bearer ${await accessTokenFor(env, sender.id)}`;
+    const second = `Bearer ${await accessTokenFor(env, reader.id)}`;
+    expect(
+      requests().map(({ method, path, headers }) => [
+        method,
+        path,
+        headers.authorization,
+      ])
+    ).toStrictEqual([
+      ["POST", `${mailboxPath}/sendMail`, first],
+      ["GET", `${mailboxPath}/messages`, second],
+      ["GET", `${mailboxPath}/messages`, first],
+    ]);
+    expect(loads()).toStrictEqual({ kept: 1, fresh: 1 });
+  });
+
   it("list a mailbox's messages, newest first, with the IDs they came from", async () => {
     const connection = await connected();
     const token = await accessTokenFor(env, connection.id);

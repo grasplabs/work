@@ -1,5 +1,9 @@
 import { compatibilityDate } from "@grasp-os/shared/runtime";
-import { uploadErrors, uploadTypes } from "@grasp-os/shared/uploads";
+import {
+  uploadErrors,
+  uploadMaxBytes,
+  uploadTypes,
+} from "@grasp-os/shared/uploads";
 import { env } from "cloudflare:workers";
 import { zipSync } from "fflate";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -10,8 +14,10 @@ import {
   extractionTurnWaitMs,
   localExtractor,
 } from "../src/files/extract.ts";
-import { extractorAsset } from "../src/files/extractor/asset.ts";
+import { extractorAssets } from "../src/files/extractor/asset.ts";
+import { markdownMaxBytes } from "../src/files/extractor/plain-text.ts";
 import { lookAgainMs } from "../src/load-slots.ts";
+import { sandboxStopping } from "./sandbox-stopping.ts";
 import { outcome } from "./sign-in.ts";
 
 // Core's extractor (src/files/extract.ts), as every file core reads goes
@@ -164,6 +170,12 @@ const heldLoader = () => {
 const bytesOf = (text: string): Uint8Array<ArrayBuffer> =>
   Uint8Array.from(new TextEncoder().encode(text));
 
+const privateSync = {
+  personId: "person-a",
+  connectionId: "connection-a",
+  beforeRetry: () => {},
+};
+
 describe("core's extractor", { timeout: 60_000 }, () => {
   it("reads a PDF by page, a Word file by its headings and a workbook by sheet", async () => {
     const [policyPdf, policyDocx, officesXlsx] = await Promise.all([
@@ -263,6 +275,249 @@ describe("core's extractor", { timeout: 60_000 }, () => {
       html: "# Handbook\n\n## Leave\n\nAsk your lead first.\n\n- Two weeks ahead\n\n```\nleave:\n  days: 25\n```",
       deck: "## Slide 1\n\nWho decides\n\n## Slide 2\n\nFirst & foremost",
     });
+  });
+
+  it("reads synced UTF-8 directly on Cloudflare and sandboxes other encodings and HTML", async () => {
+    const cloudflare = { ...env, RUNTIME_PROFILE: "cloudflare" };
+    const sync = localExtractor(cloudflare, privateSync);
+    const notes = {
+      name: "notes.txt",
+      mediaType: uploadTypes.txt,
+      bytes: bytesOf("\uFEFF  Café ☕\n"),
+    };
+    const loading = vi.spyOn(env.LOADER, "load");
+    try {
+      const direct = await Promise.all([
+        sync(notes),
+        sync({
+          name: "prices.md",
+          mediaType: uploadTypes.md,
+          bytes: bytesOf("  # Prices\n\n*Today*  "),
+        }),
+      ]);
+      expect(direct).toStrictEqual([
+        { markdown: "Café ☕" },
+        { markdown: "# Prices\n\n*Today*" },
+      ]);
+      expect(loading).toHaveBeenCalledTimes(0);
+
+      const sandboxed = await Promise.all([
+        localExtractor(cloudflare)(notes),
+        localExtractor(env, "sync")(notes),
+        sync({ ...notes, bytes: new Uint8Array([0x43, 0x61, 0x66, 0xe9]) }),
+        sync({
+          ...notes,
+          bytes: new Uint8Array([0xff, 0xfe, 0x48, 0, 0x69, 0]),
+        }),
+        sync({
+          name: "message.html",
+          mediaType: uploadTypes.html,
+          bytes: bytesOf("<b>Quote</b><script>hidden</script>"),
+        }),
+      ]);
+      expect(sandboxed).toStrictEqual([
+        { markdown: "Café ☕" },
+        { markdown: "Café ☕" },
+        { markdown: "Café" },
+        { markdown: "Hi" },
+        { markdown: "Quote" },
+      ]);
+      // The upload and unbounded workerd get fresh workers.
+      expect(loading).toHaveBeenCalledTimes(2);
+    } finally {
+      loading.mockRestore();
+    }
+  });
+
+  it("reuses separate synced HTML and document parsers, even after errors, and keeps PDFs and uploads fresh", async () => {
+    const prefix = crypto.randomUUID();
+    const cold: WorkerLoaderWorkerCode[] = [];
+    let fresh = 0;
+    const loader: WorkerLoader = {
+      get(key, getCode) {
+        return env.LOADER.get(`${prefix}:${key}`, async () => {
+          const code = await getCode();
+          cold.push(code);
+          return code;
+        });
+      },
+      load(code) {
+        fresh += 1;
+        return env.LOADER.load(code);
+      },
+    };
+    const cloud = { ...env, RUNTIME_PROFILE: "cloudflare", LOADER: loader };
+    const sync = localExtractor(cloud, privateSync);
+    const html = {
+      name: "message.html",
+      mediaType: uploadTypes.html,
+      bytes: bytesOf("<p>First message</p>"),
+    };
+    const doc = {
+      name: "letter.docx",
+      mediaType: uploadTypes.docx,
+      bytes: await fixture("travel-policy.docx"),
+    };
+    const pdf = {
+      name: "policy.pdf",
+      mediaType: uploadTypes.pdf,
+      bytes: await fixture("expense-policy.pdf"),
+    };
+    const firstMessage = await sync(html);
+    await expect(sync({ ...doc, bytes: bytesOf("broken") })).rejects.toThrow(
+      "couldn't read"
+    );
+    const [letters, messages] = await Promise.all([
+      sync(doc),
+      Promise.all(
+        Array.from(
+          { length: 10 },
+          async (_, i) =>
+            await sync({ ...html, bytes: bytesOf(`<b>Letter ${i}</b>`) })
+        )
+      ),
+    ]);
+    expect({
+      firstMessage,
+      letters: letters.markdown.includes("Travel policy"),
+      messages,
+      fresh,
+    }).toStrictEqual({
+      firstMessage: { markdown: "First message" },
+      letters: true,
+      messages: Array.from({ length: 10 }, (_, i) => ({
+        markdown: `Letter ${i}`,
+      })),
+      fresh: 0,
+    });
+    const isolated = {
+      globalOutbound: null,
+      limits: { cpuMs: 20_000, subRequests: 0 },
+    };
+    expect(cold).toMatchObject([isolated, isolated]);
+
+    const upload = localExtractor(cloud);
+    const [first, second] = await Promise.all([sync(pdf), sync(pdf)]);
+    expect(second).toStrictEqual(first);
+    await upload(html);
+    await upload(doc);
+    await localExtractor(cloud, "sync")(html);
+    await localExtractor(cloud, { ...privateSync, personId: "person-b" })(html);
+    await localExtractor(cloud, {
+      ...privateSync,
+      connectionId: "connection-b",
+    })(html);
+    expect({ fresh, cold: cold.length }).toStrictEqual({ fresh: 5, cold: 4 });
+  });
+
+  it("isolates large HTML pages and checks input size before loading the parser", async () => {
+    const sync = localExtractor(
+      { ...env, RUNTIME_PROFILE: "cloudflare" },
+      privateSync
+    );
+    const html = { name: "message.html", mediaType: uploadTypes.html };
+    const loading = vi.spyOn(env.LOADER, "load");
+    try {
+      const padding = " ".repeat(markdownMaxBytes);
+      await expect(
+        sync({ ...html, bytes: bytesOf(`<p>${padding}Visible</p>`) })
+      ).resolves.toStrictEqual({ markdown: "Visible" });
+      await expect(
+        outcome(
+          sync({
+            ...html,
+            bytes: bytesOf(
+              `<p>${"a".repeat(markdownMaxBytes)}</p><pre>b</pre>`
+            ),
+          })
+        )
+      ).resolves.toBe("upload.text_too_large");
+      await expect(
+        outcome(sync({ ...html, bytes: new Uint8Array(uploadMaxBytes + 1) }))
+      ).resolves.toBe("upload.too_large");
+      expect(loading).toHaveBeenCalledTimes(2);
+    } finally {
+      loading.mockRestore();
+    }
+  });
+
+  it("confirms a warm memory stop in isolation before refusing a private file", async () => {
+    let fresh = 0;
+    const loader: WorkerLoader = {
+      get() {
+        return env.LOADER.load({
+          compatibilityDate,
+          mainModule: "stopped.js",
+          modules: {
+            "stopped.js": `import { WorkerEntrypoint } from "cloudflare:workers";
+              export default class extends WorkerEntrypoint {
+                extract() { throw new Error("Worker exceeded memory limit."); }
+              }`,
+          },
+        });
+      },
+      load(code) {
+        fresh += 1;
+        return env.LOADER.load(code);
+      },
+    };
+    const beforeRetry = vi.fn<() => void>();
+    const extract = localExtractor(
+      { ...env, RUNTIME_PROFILE: "cloudflare", LOADER: loader },
+      { ...privateSync, beforeRetry }
+    );
+    await expect(
+      extract({
+        name: "message.html",
+        mediaType: uploadTypes.html,
+        bytes: bytesOf("<p>Message</p>"),
+      })
+    ).resolves.toStrictEqual({ markdown: "Message" });
+    expect(beforeRetry).toHaveBeenCalledOnce();
+    expect(fresh).toBe(1);
+  });
+
+  it("keeps a bound sandbox host in charge of synced text", async () => {
+    const { host } = sandboxStopping("busy");
+    const sync = localExtractor(
+      { ...env, RUNTIME_PROFILE: "cloudflare", SANDBOX_HOST: host },
+      privateSync
+    );
+    await expect(
+      sync({
+        name: "notes.txt",
+        mediaType: uploadTypes.txt,
+        bytes: bytesOf("Hi"),
+      })
+    ).rejects.toMatchObject({ name: "ExtractorUnavailableError", busy: true });
+  });
+
+  it("bounds direct decoding by input bytes and sandboxed text by trimmed output bytes", async () => {
+    const sync = localExtractor(
+      { ...env, RUNTIME_PROFILE: "cloudflare" },
+      privateSync
+    );
+    const read = async (text: string) =>
+      await sync({
+        name: "notes.txt",
+        mediaType: uploadTypes.txt,
+        bytes: bytesOf(text),
+      });
+    const atLimit = "é".repeat(markdownMaxBytes / 2);
+    const loading = vi.spyOn(env.LOADER, "load");
+    try {
+      await expect(read(atLimit)).resolves.toStrictEqual({ markdown: atLimit });
+      expect(loading).toHaveBeenCalledTimes(0);
+      await expect(read(` ${atLimit}`)).resolves.toStrictEqual({
+        markdown: atLimit,
+      });
+      await expect(outcome(read(`x${atLimit}`))).resolves.toBe(
+        "upload.text_too_large"
+      );
+      expect(loading).toHaveBeenCalledTimes(0);
+    } finally {
+      loading.mockRestore();
+    }
   });
 
   it("reads a sheet of thousands of rows", async () => {
@@ -508,16 +763,21 @@ export default class extends WorkerEntrypoint {
     }
   });
 
-  it("is served among core's static assets", async () => {
-    const response = await env.ASSETS.fetch(`https://assets/${extractorAsset}`);
-    const code = await response.text();
+  it.each(Object.values(extractorAssets))(
+    "serves %s as a Worker module",
+    async (extractorAsset) => {
+      const response = await env.ASSETS.fetch(
+        `https://assets/${extractorAsset}`
+      );
+      const code = await response.text();
 
-    expect({
-      ok: response.ok,
-      type: response.headers.get("content-type")?.includes("javascript"),
-      entrypoint: code.includes("WorkerEntrypoint"),
-    }).toStrictEqual({ ok: true, type: true, entrypoint: true });
-  });
+      expect({
+        ok: response.ok,
+        type: response.headers.get("content-type")?.includes("javascript"),
+        entrypoint: code.includes("WorkerEntrypoint"),
+      }).toStrictEqual({ ok: true, type: true, entrypoint: true });
+    }
+  );
 
   it("can't be reached while its code is missing from the deployment", async () => {
     // A deployment built without the extractor: the assets answer with the

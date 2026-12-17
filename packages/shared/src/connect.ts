@@ -5,7 +5,7 @@ import type { AiProviderConnectApi } from "./ai-providers.ts";
 import type { WebhookOutcome, WebhookPost } from "./app-webhooks.ts";
 import type { OutboxedAuditEvent, OutboxRejected } from "./audit.ts";
 import type { HeldBinding } from "./capability.ts";
-import { chatPlatformSchema } from "./chat.ts";
+import { chatPlatformSchema, chatSecretInputSchema, askLine } from "./chat.ts";
 import {
   companyToolClasses,
   companyToolClassSchema,
@@ -710,6 +710,17 @@ export const addBuiltConnectorSchema = z.strictObject({
 export type AddBuiltConnector = z.input<typeof addBuiltConnectorSchema>;
 
 /**
+ * What an admin asks of a connector as a whole: how many accounts are
+ * connected through it (`ConnectApi.connectorAccounts`), or that it is
+ * removed (`ConnectApi.removeConnector`).
+ */
+export const connectorRequestSchema = z.strictObject({
+  person: connectionPersonSchema,
+  connector: connectorIdSchema,
+});
+export type ConnectorRequest = z.input<typeof connectorRequestSchema>;
+
+/**
  * A version of a client connector core proposes (`ConnectApi.
  * proposeConnectorVersion`): its connector's ID, the one ES module the
  * compiler's `connector` target built, and that compiler's version. No
@@ -901,6 +912,53 @@ export const apiKeyMaxLength = 4096;
 /** Longest value a person gives a sign-in's field (a user name, a password). */
 export const loginFieldMaxLength = 1024;
 
+const apiKey = z
+  .string()
+  .min(1)
+  .max(apiKeyMaxLength)
+  .regex(/^[\u0021-\u007E]+$/u, "Not an API key");
+const loginFields = z.record(
+  z.string().max(64),
+  z.string().min(1).max(loginFieldMaxLength)
+);
+
+// A lone key goes into a header. A catalog login uses its provider's fields.
+export const isChatApiKey = (values: Record<string, string>) =>
+  Object.keys(values).length === 1 && values.key !== undefined;
+
+export const sealChatSecretSchema = z
+  .strictObject({
+    userId: identifierSchema,
+    staff: z.boolean(),
+    chatId: identifierSchema,
+    callId: askLine(512),
+    ...chatSecretInputSchema.pick({ target: true, fields: true }).shape,
+    values: z
+      .record(z.string(), z.string())
+      .refine((values) =>
+        isChatApiKey(values)
+          ? apiKey.safeParse(values.key).success
+          : loginFields.safeParse(values).success
+      ),
+  })
+  .refine(
+    ({ fields, values }) =>
+      Object.keys(values).length === fields.length &&
+      fields.every((f) => Object.hasOwn(values, f.name))
+  );
+export type SealChatSecret = z.infer<typeof sealChatSecretSchema>;
+export interface SealedChatSecret {
+  secretRef: string;
+  masks: Record<string, string>;
+  expiresAt: number;
+}
+const chatCredentialSchema = z.strictObject({
+  secretRef: z.uuid(),
+  chatId: identifierSchema,
+  callId: askLine(512),
+});
+export type ChatCredential = z.infer<typeof chatCredentialSchema>;
+
 /**
  * Connects an app that signs in with what the person typed: an API key,
  * which connect checks with the app (its provider record's account
@@ -924,21 +982,15 @@ export const connectWithKeySchema = z
       connectorIdSchema,
     ]),
     scope: connectionScopeSchema,
+    credential: chatCredentialSchema.optional(),
     /** Printable ASCII only: it goes into a request header as it is. */
-    key: z
-      .string()
-      .min(1)
-      .max(apiKeyMaxLength)
-      .regex(/^[\u0021-\u007E]+$/u, "Not an API key")
-      .optional(),
+    key: apiKey.optional(),
     /**
      * For an app that signs in with fields (`auth.login`, `auth.fields`),
      * in place of a key: each it asks for, by name, as the person gave it.
      * Sealed, and sent only in its login, or in the headers it names.
      */
-    fields: z
-      .record(z.string().max(64), z.string().min(1).max(loginFieldMaxLength))
-      .optional(),
+    fields: loginFields.optional(),
     /**
      * For an app's shared connection to a system inside the company's own
      * network: the one address its requests go to, through the
@@ -967,8 +1019,10 @@ export const connectWithKeySchema = z
     classes: consentAskedSchema.shape.classes,
   })
   .refine(
-    ({ key, fields }) => (key === undefined) !== (fields === undefined),
-    "A key or a sign-in's fields, one of them"
+    ({ key, fields, credential }) =>
+      [key, fields, credential].filter((value) => value !== undefined)
+        .length === 1,
+    "Supply one key, login or saved credential reference"
   );
 export type ConnectWithKey = z.input<typeof connectWithKeySchema>;
 
@@ -1058,7 +1112,12 @@ export interface RevocationByHand {
   attempts: number;
   /** When connect gave up (ISO 8601), and why; null while it still tries. */
   givenUpAt: string | null;
-  reason: "expired" | "unreadable" | "moved" | null;
+  reason: "expired" | "unreadable" | "moved" | "removed" | null;
+  /**
+   * The app's name, for a connector made from a URL: the catalog has none
+   * for one that was removed.
+   */
+  name?: string;
   /** A shared connection's account, as the provider named it. */
   accountName: string | null;
   /** A personal connection's owner, by ID (core adds their name). */
@@ -1408,6 +1467,18 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    */
   addConnector: (request: AddConnector) => Promise<{ id: string }>;
   /**
+   * How many accounts are connected through a connector, everyone's own
+   * ones too, which no list shows an admin: what removing it disconnects.
+   * Admins only.
+   */
+  connectorAccounts: (connector: string) => Promise<number>;
+  /**
+   * Removes a connector made from a URL, for good, and disconnects every
+   * account connected through it, whoever's it is. Its server can be added
+   * again, as a new connector. Admins only; audited.
+   */
+  removeConnector: (connector: string) => Promise<void>;
+  /**
    * Asks the MCP server at `url` what adding it needs (`ServerCheck`),
    * through the same checks of the address as adding it: nothing is
    * registered there or kept. Refused as adding it would be where the
@@ -1715,6 +1786,8 @@ export type CatalogEntryRef = z.infer<typeof catalogEntryRefSchema>;
 
 /** One thing that can be connected. */
 export interface CatalogEntry {
+  /** The built-in that takes new connections to this URL connector's server. */
+  supersededBy?: string;
   source: CatalogSource;
   /** A native provider (`microsoft`), or a connector's ID. */
   id: string;
@@ -1881,10 +1954,11 @@ export const canConnect = (
     | "companyNetwork"
     | "sharedOnly"
     | "companyClient"
+    | "supersededBy"
   > & { auth?: CatalogAuth | undefined },
   person: { role: string }
 ): boolean => {
-  if (!entry.offered) {
+  if (!entry.offered || entry.supersededBy !== undefined) {
     return false;
   }
   if (
@@ -2758,8 +2832,9 @@ export const unknownOutcomeCursorSchema = z
 export type UnknownOutcomeCursor = z.infer<typeof unknownOutcomeCursorSchema>;
 
 /**
- * A call of unknown outcome as an organization's admin sees it, to follow
- * up with the person it acted for: whose it is, what and where, and when.
+ * A call of unknown outcome as an organization's admin reads it in an
+ * export of the audit log (`AuditApi.export`): whose it is, what and
+ * where, and when.
  * Never what was sent, nor its key (App code chooses keys), its claim or
  * its origin: only that person resolves it, and only they see its input.
  */
@@ -2769,12 +2844,6 @@ export interface UnknownOutcomeListing {
    * resolution name it: a SHA-256 of its effect key, never the key.
    */
   effectKeyHash: string;
-  /**
-   * For telling rows apart, unique across every page: a digest of what
-   * the listing shows anyway and the call's random list ID, never of its
-   * key.
-   */
-  id: string;
   /** The person it acted for: theirs to resolve. */
   onBehalfOf: string;
   subject: CodeSubject;
@@ -2801,13 +2870,6 @@ export interface UnknownOutcomesApi {
    * a page: a full page goes on `before` its last one's `cursor`.
    */
   list: (before?: UnknownOutcomeCursor) => Promise<UnknownOutcome[]>;
-  /**
-   * Every person's open calls of unknown outcome, newest first, paged as
-   * `list` is, for the organization's admins only, to follow up with
-   * each call's person: read only, as `UnknownOutcomeListing` shows them. An admin resolves only their own,
-   * with `resolve`.
-   */
-  listAll: (before?: UnknownOutcomeCursor) => Promise<UnknownOutcomeListing[]>;
   /**
    * Says what became of the call `key` names: `happened` keeps it from
    * ever being sent again; `not_happened` lets it be sent once more, with
@@ -2893,8 +2955,22 @@ export const eventListenersSchema = z
   .array(eventListenerSchema)
   .max(eventListenersMax);
 
-/** Most connections core names for the Brain at once (`syncBrainSources`). */
-export const brainConnectionsMax = eventListenersMax;
+/** Connections per page, leaving room for each one's syncs in D1 and the RPC. */
+export const brainConnectionsMax = 500;
+
+/** Connection ranges use SQLite's binary order (UTF-8, hence code point order). */
+export const compareBrainConnections = (
+  left: string,
+  right: string
+): number => {
+  for (let i = 0; i < Math.min(left.length, right.length); i += 1) {
+    const difference = (left.codePointAt(i) ?? 0) - (right.codePointAt(i) ?? 0);
+    if (difference !== 0) {
+      return difference;
+    }
+  }
+  return left.length - right.length;
+};
 
 /** Most syncs core names for the Brain at once (`syncBrainSources`). */
 export const brainSyncsMax = 100;
@@ -2915,9 +2991,19 @@ export const brainPlaceSchema = z.strictObject({
 /** A place of a sync of the Brain's (`brainPlaceSchema`). */
 export type BrainPlace = z.infer<typeof brainPlaceSchema>;
 
+/** Passed back unchanged until adjacent ranges have circled back to the start. */
+const brainSyncProgressSchema = z.strictObject({
+  start: connectionIdSchema.nullable(),
+  after: connectionIdSchema.nullable(),
+  startedAt: z.int().nonnegative(),
+  left: z.int().nonnegative(),
+  unstopped: z.array(z.string()).max(brainDroppedMax).nullable(),
+});
+
 /**
- * What the Brain reads, as core names it, all of it each time
- * (`syncBrainSources`): the connections it reads into the Brain, by its
+ * What the Brain reads (`syncBrainSources`), complete within one ID range
+ * (after, through], null for an open end. Without a range the call covers
+ * all IDs. Within it, the connections core reads into the Brain, by its
  * own rules (an audience, no erasure under way, not closed by a
  * disconnect), and the release syncs of Brain items it takes, each by its
  * type (`<connector>/<sync>`), the syncs it can apply. Connect reads only
@@ -2929,11 +3015,36 @@ export type BrainPlace = z.infer<typeof brainPlaceSchema>;
  * core erases a place only once connect reads it no more, and a place
  * picked again is read from nothing.
  */
-export const brainSourcesSchema = z.strictObject({
-  connections: z.array(connectionIdSchema).max(brainConnectionsMax),
-  syncs: z.array(eventTypeSchema).max(brainSyncsMax),
-  dropped: z.array(brainPlaceSchema).max(brainDroppedMax),
-});
+export const brainSourcesSchema = z
+  .strictObject({
+    connections: z.array(connectionIdSchema).max(brainConnectionsMax),
+    range: z
+      .strictObject({
+        after: connectionIdSchema.nullable(),
+        through: connectionIdSchema.nullable(),
+        progress: brainSyncProgressSchema.optional(),
+      })
+      .optional(),
+    syncs: z.array(eventTypeSchema).max(brainSyncsMax),
+    dropped: z.array(brainPlaceSchema).max(brainDroppedMax),
+  })
+  .refine(({ connections, dropped, range }) => {
+    if (!range) {
+      return true;
+    }
+    const { after, through, progress } = range;
+    const covered = (id: string) =>
+      (after === null || compareBrainConnections(id, after) > 0) &&
+      (through === null || compareBrainConnections(id, through) <= 0);
+    return (
+      (progress === undefined || progress.after === after) &&
+      (after === null ||
+        through === null ||
+        compareBrainConnections(after, through) < 0) &&
+      connections.every(covered) &&
+      dropped.every(({ connectionId }) => covered(connectionId))
+    );
+  });
 
 /** What core names for the Brain (`brainSourcesSchema`). */
 export type BrainSources = z.infer<typeof brainSourcesSchema>;
@@ -2992,6 +3103,8 @@ export interface BrainSyncPlaces {
  * again at the next call).
  */
 export interface BrainSourcesHeld {
+  /** Present until the whole ID space has been reconciled. */
+  next?: z.infer<typeof brainSyncProgressSchema>;
   picks: BrainSyncPlaces[];
   listed: BrainSyncPlaces[];
   held: { connectionId: string; feed: string; place: string }[];
@@ -3037,8 +3150,8 @@ export const brainPageStreams = ["listing", "changes", "deletions"] as const;
  * (`takeBrainPages`): a part of the page (`records.changed`), with the
  * stream it was read from (`stream`), whether that stream has more
  * pages after this one (`more`), whether it ends a listing that saw
- * every record of its place, and some (`complete`: connect's index deletes
- * what it didn't see; never an empty listing, as an outage answers one,
+ * every record of its place (`complete`: connect's index deletes
+ * what it didn't see; never an unconfirmed empty listing,
  * nor a relist that left out a record it couldn't name), and the source
  * that read it (`source`, connect's ID of it): a source started again at
  * a place, its index erased, is another, whose first listing names all
@@ -3050,6 +3163,10 @@ export const brainPagePartSchema = recordsChangedSchema.extend({
   stream: z.enum(brainPageStreams),
   more: z.boolean(),
   complete: z.boolean(),
+  /** Named records left out of a drive page. Preserve existing copies only. */
+  kept: recordsChangedSchema.shape.deleted.optional(),
+  /** Start of the full listing that refreshed the reader check. */
+  listedAt: z.int().nonnegative().optional(),
   source: z.uuid(),
 });
 
@@ -3228,6 +3345,10 @@ export interface ConnectApi
   finishConnection: (
     request: FinishConnection
   ) => Promise<Connected & { returnTo: string }>;
+  sealedChatSecret: (
+    binding: Pick<SealChatSecret, "userId" | "chatId" | "callId" | "target">
+  ) => Promise<SealedChatSecret | undefined>;
+  sealChatSecret: (request: SealChatSecret) => Promise<SealedChatSecret>;
   /**
    * Connects an app that signs in with an API key, once the app accepted
    * the key: the new connection, or the one that needed connecting again
@@ -3292,6 +3413,18 @@ export interface ConnectApi
    * for an admin, as it answers now: nothing kept but the event.
    */
   findServer: (request: FindServer) => Promise<ServerSearch>;
+  /**
+   * How many connections to a connector aren't disconnected, anyone's: for
+   * an admin.
+   */
+  connectorAccounts: (request: ConnectorRequest) => Promise<number>;
+  /**
+   * Removes a connector made from a URL, for an admin, and disconnects
+   * every connection to it, each as `disconnect` does; audited once. The
+   * shared connections there were to it, by ID, each time it is asked:
+   * nothing more happens to one already removed.
+   */
+  removeConnector: (request: ConnectorRequest) => Promise<{ shared: string[] }>;
   /**
    * The connector serving the MCP server at `url` (`mcpServerKey`), if any:
    * a built-in of this release, else one made from a URL; `null` when none
@@ -3698,11 +3831,11 @@ export interface ConnectApi
    * Reads the release syncs of Brain items core takes (`syncs`) on
    * `connections` for the Brain, and only there: starts a source of each
    * where connect's rules let it (a sync of the whole connection, or a
-   * place an admin picked on a shared one), stops every other source of
-   * the Brain's, then reads the pages due into the Brain's own lane of the
-   * outbox, with reads, requests and time of its own. Core names every
-   * connection and sync each time, so one it no longer names stops at this
-   * call, its pages waiting in the outbox with it, as each place core names
+   * place an admin picked on a shared one), stops every other Brain source
+   * in the call's ID range and polls once in due order after the last
+   * range. Core names every connection and sync in that range,
+   * so one it no longer names stops at this call, its pages waiting in
+   * the outbox with it, as each place core names
    * as dropped does. Never a workflow's source, nor its events. Answers
    * the picks core's copy follows, and the dropped places it still reads.
    */
@@ -3743,6 +3876,8 @@ export const connectionErrors = defineErrorFamily({
     "Someone else changed who can use this connection. Reload the page, then make your change.",
   "connection.brain_erasing":
     "The Brain is still erasing what it kept from this connection. Choose who can use it once that's finished.",
+  "connection.secret_invalid":
+    "These credentials are unavailable. Request them again.",
   /**
    * This deployment can't connect it, or change its tools, now: no
    * sign-in, client or vault set up for it, a tenant it doesn't serve, or
@@ -3871,6 +4006,12 @@ export const connectionErrors = defineErrorFamily({
     "This server now names a different sign-in service, so the client ID and secret weren't sent. Check the server again, and enter them only if you trust the service it names.",
   /** Which connector holds the server is in the details (`connectorExistsSchema`). */
   "connection.connector_exists": "This MCP server is already added.",
+  /** A built-in of the release, or any other not made from a URL. */
+  "connection.connector_not_removable":
+    "Only a connector your company added by its address can be removed. This one wasn't, so it's still here.",
+  /** New connections to it kept coming while it was removed. */
+  "connection.connector_in_use":
+    "Someone connected an account while this connector was being removed, so it's still here. Try removing it again.",
   "connection.company_network_unavailable":
     "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.",
   /** Its domain isn't one a company has of its own on the public internet. */

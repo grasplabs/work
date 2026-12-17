@@ -33,6 +33,7 @@ import type {
   OwnReader,
 } from "../../src/connector/connector.ts";
 import { connectorManifestSchema } from "../../src/connector/manifest.ts";
+import { mcpRequest, throughEgress } from "./mcp-request.ts";
 
 // A sync of the Brain's items (brain-item.ts, event.ts): records whose
 // readers say who may open each, and the content the Brain reads by ID.
@@ -82,7 +83,7 @@ const folderDocs = tool({
   routes: ["GET /folders/{folder}/docs"],
   args: { folder: v.string() },
   returns: v.object({ ids: v.array(v.string()) }),
-  handler: async ({ folder }, api) =>
+  handler: async ({ api }, { folder }) =>
     await api.get("/folders/{folder}/docs", {
       path: { folder },
       returns: v.object({ ids: v.array(v.string()) }),
@@ -90,7 +91,10 @@ const folderDocs = tool({
 });
 
 /** What the sync's read answers as its records, whatever they are. */
-let listed: unknown[] = [];
+let listed: { records: unknown[]; deleted: string[] } = {
+  records: [],
+  deleted: [],
+};
 
 /** A document's text, as the vendor answers it. */
 const Text = v.object({ text: v.string() });
@@ -123,12 +127,14 @@ const docsSync = (
     action: "docs.list",
     place: v.string(),
     record: brainItem,
+    confirmEmpty: true,
     ...(content === null ? {} : { content }),
-    read: async () =>
+    handler: async () =>
       await Promise.resolve({
         // SAFETY: what a connector's code might answer, whatever its types say.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-        records: listed as never[],
+        records: listed.records as never[],
+        deleted: listed.deleted,
         checkpoint: "c",
         hasMore: false,
       }),
@@ -175,8 +181,8 @@ const rpc = async (
 };
 
 /** The listing's page of the folder `front`, as connect takes it, the sync answering `records`. */
-const pageOf = async (records: unknown[]) => {
-  listed = records;
+const pageOf = async (records: unknown[], deleted: string[] = []) => {
+  listed = { records, deleted };
   const { result, error } = await rpc(store, "events/poll", {
     name: "docs",
     arguments: { folder: "front" },
@@ -184,9 +190,11 @@ const pageOf = async (records: unknown[]) => {
     _meta: { [syncModeMetaKey]: "listing" },
   });
   expect(error).toBeUndefined();
-  return syncPollResultSchemaOf({ mode: "listing", cursor: null }).parse(
-    result
-  );
+  return syncPollResultSchemaOf({
+    mode: "listing",
+    cursor: null,
+    record: store.manifest.events?.docs?.record,
+  }).parse(result);
 };
 
 /** A Brain item that fits, with `changes`. */
@@ -245,6 +253,7 @@ describe("a sync of Brain items' definition", () => {
     expect(store.manifest.events?.docs).toMatchObject({
       sync: true,
       record: "brainItem",
+      confirmEmpty: true,
       content: {
         routes: [
           { method: "GET", host, path: "/folders/{folder}/docs/{item}/text" },
@@ -260,6 +269,27 @@ describe("a sync of Brain items' definition", () => {
     expect(store.manifest.signIn).toMatchObject({ ownReader: "subject" });
   });
 
+  it("rejects empty-listing confirmation for ordinary records", () => {
+    const Doc = v.object({ id: v.string() });
+    expect(() =>
+      folders({
+        docs: sync({
+          description: "Ordinary records",
+          action: "docs.list",
+          place: v.string(),
+          record: Doc,
+          confirmEmpty: true,
+          handler: async () =>
+            await Promise.resolve({
+              records: [],
+              checkpoint: "c",
+              hasMore: false,
+            }),
+        }),
+      })
+    ).toThrow("only a sync of Brain items can confirm empty listings");
+  });
+
   it("isn't built where content belongs to no sync of Brain items, or reaches past what the egress can hold it to", () => {
     const Doc = v.object({ id: v.string() });
     expect(() =>
@@ -270,7 +300,7 @@ describe("a sync of Brain items' definition", () => {
           place: v.string(),
           record: Doc,
           content: textContent,
-          read: async () =>
+          handler: async () =>
             await Promise.resolve({
               records: [],
               checkpoint: "c",
@@ -318,7 +348,7 @@ describe("a sync of Brain items' definition", () => {
           routes: ["GET /items/{item}/docs"],
           args: { item: v.string() },
           returns: Ids,
-          handler: async ({ item: each }, api) =>
+          handler: async ({ api }, { item: each }) =>
             await api.get("/items/{item}/docs", {
               path: { item: each },
               returns: Ids,
@@ -331,7 +361,7 @@ describe("a sync of Brain items' definition", () => {
           action: "items.docs.list",
           place: v.string(),
           record: v.object({ id: v.string() }),
-          read: async () =>
+          handler: async () =>
             await Promise.resolve({
               records: [],
               checkpoint: "c",
@@ -451,7 +481,7 @@ describe("a sync of Brain items' definition", () => {
             routes: ["GET /docs/{item}"],
             args: { item: v.string().segment() },
             returns: Text,
-            handler: async (args, api) =>
+            handler: async ({ api }, args) =>
               await api.get("/docs/{item}", {
                 path: { item: args.item },
                 returns: Text,
@@ -465,7 +495,7 @@ describe("a sync of Brain items' definition", () => {
             routes: ["GET /docs/{item}/readers"],
             record: brainItem,
             content: { routes, read: async () => await Promise.resolve([]) },
-            read: async () =>
+            handler: async () =>
               await Promise.resolve({
                 records: [],
                 checkpoint: "c",
@@ -559,7 +589,7 @@ describe("a sync of Brain items' definition", () => {
             free: "download",
             read: async () => await Promise.resolve([]),
           },
-          read: async () =>
+          handler: async () =>
             await Promise.resolve({
               records: [],
               checkpoint: "c",
@@ -634,6 +664,16 @@ describe("a sync of Brain items' definition", () => {
 
 describe("a Brain item's readers, never more than the source said", () => {
   withVendor();
+
+  it("reports explicit refusals on a listing and drops conflicting or invalid IDs", async () => {
+    const page = await pageOf([item("a"), item("b")], ["a", "c", "c", ""]);
+    expect(page.records).toStrictEqual([item("b")]);
+    expect(page.deleted).toStrictEqual(["c"]);
+    expect(page._meta).toStrictEqual({
+      [droppedEventsMetaKey]: 2,
+      [droppedIdsMetaKey]: ["a"],
+    });
+  });
 
   it("drop each reader that isn't one of the four shapes alone, and keep the rest", async () => {
     const page = await pageOf([
@@ -738,6 +778,27 @@ const answering = (answer: unknown) =>
 
 describe("a Brain item's content", () => {
   withVendor();
+
+  it("reads content through this invocation's egress", async () => {
+    const answer = await throughEgress(
+      store,
+      mcpRequest(syncContentMethod, {
+        name: "docs",
+        arguments: { folder: "front" },
+        ids: ["a"],
+      }),
+      Response.json({ text: "Alpha" })
+    );
+    expect(answer).toMatchObject({
+      sent: [`GET https://${host}/folders/front/docs/a/text`],
+      message: {
+        result: {
+          contents: [{ id: "a", content: { type: "text", text: "Alpha" } }],
+        },
+      },
+    });
+    expect(asked).toStrictEqual([]);
+  });
 
   it("is read by item in the sync's place, through its own routes", async () => {
     answers.set("/folders/front/docs/a/text", { text: "Alpha" });

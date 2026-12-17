@@ -315,7 +315,7 @@ const sourceReadersSchema = z.discriminatedUnion("kind", [
   }),
   // Whoever the shared connection's audience holds now, while the
   // place an admin picked on it is still picked (GRA-1719): only for what
-  // native sync copies from that place (`sync`).
+  // Brain sync copies from that place (`sync`).
   z.strictObject({
     kind: z.literal("place"),
     connectionId: connectionIdSchema,
@@ -413,7 +413,7 @@ const kindsWithoutColon = <const K extends string>(
 // `connected`: what agents read through a shared connection, readable by
 // whoever its audience holds now (`connection` readers, GRA-1831),
 // keyed under the connection's ID; in the shared store alone.
-// `sync`: an item native sync copied from where it lives (brain-sync.ts,
+// `sync`: an item Brain sync copied from where it lives (brain-sync.ts,
 // GRA-1758), keyed under its connection: its owner's alone in their own
 // store, in the connection's group, or read by the item's own readers in
 // the shared store.
@@ -870,7 +870,7 @@ const connectionGroup = (connectionId: string): string =>
 
 /**
  * A place picked on a shared connection, as the Brain's group (GRA-1719):
- * what native sync copies from it is kept for this group, and core puts a
+ * what Brain sync copies from it is kept for this group, and core puts a
  * reader in it beside the connection's own group while the place is
  * still picked (`withConnections`). Its connection's group, a "/", then a
  * hash of the sync and the place: a connection's ID holds neither "/" nor
@@ -1241,7 +1241,7 @@ const refuseOtherConnectionReaders = (
       "Refused: only what agents read through a shared connection is for its audience, keyed under it"
     );
   }
-  // What native sync copies from a place picked on a shared connection
+  // What Brain sync copies from a place picked on a shared connection
   // (GRA-1719), and only that, is for the place's group: keyed under the
   // connection (brain-sync.ts `keyOf`).
   if (

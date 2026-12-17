@@ -10,10 +10,8 @@ import type {
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { env } from "cloudflare:workers";
 import {
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -22,18 +20,19 @@ import {
 } from "vite-plus/test";
 
 import {
-  connectSampleFeed,
-  feedPage,
-  goneItem,
+  pickedLibrary,
+  settle,
+  runOnce,
+  worldOf,
+} from "./brain-sync-libraries-world.ts";
+import {
   idp,
-  mailItem,
-  ownSourcesOnly,
-  parkWorkerSources,
   setUpTime,
-  syncAt,
+  sharePointHolds,
+  ownSourcesOnly,
 } from "./brain-sync-world.ts";
 import { mockIdpWith } from "./idp.ts";
-import { auditedDuring, routed, signedInApi, unique } from "./sign-in.ts";
+import { auditedDuring, routed, signedInApi } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
 mockIdpWith(idp);
@@ -44,23 +43,9 @@ mockIdpWith(idp);
 // error by code and time, read through the admin's signed request and in
 // the company's audit log; each connection by a hash of its ID, never
 // whose it is, its account or anything it holds. The shared world, fakes
-// and parking of other files' sources are in test/brain-sync-world.ts;
-// each test runs at times of its own (`syncAt`), against the real clock
-// the report reads by.
+// and clock are in test/brain-sync-world.ts.
 
 const staffEmail = "grace.hopper@grasp.test";
-
-/** A mail holding `text`, as a sync item. */
-const mail = (id: string, text: string) => mailItem(id, text);
-
-/** A person's sample account connected, with its subject. */
-const connectSample = async (
-  person: Awaited<ReturnType<typeof signedInApi>>,
-  pages: Record<string, unknown>
-) => {
-  const connected = await connectSampleFeed(person, pages);
-  return { ...connected, subject: String(person.person.oid) };
-};
 
 /** Reads the report as the admin does, signed for a read, for `staffEmail`. */
 const readReport = async (): Promise<{
@@ -114,7 +99,7 @@ const rowsOf = async (
 const syncOf = async (
   report: BrainReport | null,
   connectionId: string,
-  feed = "files"
+  feed = "libraries"
 ): Promise<BrainSyncConnection> => {
   const rows = await rowsOf(report, connectionId);
   const row = rows.find((each) => each.feed === feed);
@@ -124,169 +109,48 @@ const syncOf = async (
   return row;
 };
 
-/**
- * A folder of the `folders` sync whose change feed holds `id`, then
- * nothing, and whose names-only listing (its daily relist) names it.
- */
-const folder = (id: string) => ({
-  changes: {
-    "": feedPage([mail(id, `Mail ${id}`)], "f1"),
-    f1: feedPage([], "f1"),
-  },
-  names: { "": feedPage([{ ...mail(id, ""), content: null }], "n") },
-});
-
-const hourMs = 60 * 60 * 1000;
-const dayMs = 24 * hourMs;
-
-describe("native sync, as Grasp's staff see it", () => {
-  beforeAll(parkWorkerSources, setUpTime.timeout);
+describe("sync as Grasp's staff see it", () => {
   beforeEach(ownSourcesOnly);
   afterEach(() => {
     vi.useRealTimers();
   });
 
   it(
-    "counts a page a run's budget stopped as no failure, for a source that never failed",
+    "reports only live items under the hash of the connection and audits the signed read",
     setUpTime,
     async () => {
-      const person = await signedInApi(idp, "user");
-      const { connectionId, world } = await connectSample(person, {
-        "": feedPage([mail("memo", "Memo")], "m1"),
-        m1: feedPage([], "m1"),
-      });
-      // Its folders list as none: that listing gets through too.
-      await world({ places: [] });
-      const first = Date.now();
-      await syncAt(first);
-      // Runs at one time, each with a call more, until one claims a source
-      // of the connection and runs out of calls before its page is done.
-      const said: unknown[] = [];
-      const spy = vi.spyOn(console, "info").mockImplementation((...line) => {
-        said.push(line);
-      });
-      let stopped = false;
-      try {
-        for (let left = 1; left < 60 && !stopped; left += 1) {
-          // oxlint-disable-next-line no-await-in-loop -- one run after another
-          await syncAt(first + 2 * 60_000, { left });
-          stopped = said.some((line) => {
-            const text = JSON.stringify(line);
-            return (
-              text.includes("brain.sync.budget_spent") &&
-              text.includes(connectionId)
-            );
-          });
-        }
-      } finally {
-        spy.mockRestore();
-      }
-
-      const { report } = await readReport();
-      const rows = await rowsOf(report, connectionId);
-
-      expect({
-        stopped,
-        rows: rows.map(({ feed, failing, error }) => ({
-          feed,
-          failing,
-          error,
-        })),
-      }).toStrictEqual({
-        stopped: true,
-        rows: [
-          { feed: "files", failing: false, error: null },
-          { feed: "folders", failing: false, error: null },
-        ],
-      });
-    }
-  );
-
-  it(
-    "shows a connection that synced, one that fails and one that is behind, by code and time, with nothing of whose or what, and records the read",
-    setUpTime,
-    async () => {
-      const [synced, failing, behind] = await Promise.all([
-        signedInApi(idp, "user"),
-        signedInApi(idp, "user"),
-        signedInApi(idp, "user"),
-      ]);
-      const word = `Quokka${unique()}`;
-      const ok = await connectSample(synced, {
-        "": feedPage([mail("memo", `Memo ${word}`)], "m1"),
-        m1: feedPage([], "m1"),
-      });
-      const broken = await connectSample(failing, { "": feedPage([], "m1") });
-      await broken.world({ failing: ["files"] });
-      const firstRun = Date.now();
-      await syncAt(firstRun);
-      // Connected two days ago, its sources made by a run whose budget
-      // ran out before it read anything: no run read it since.
-      const late = await connectSample(behind, { "": feedPage([], "m1") });
-      const twoDaysAgo = firstRun - 2 * dayMs;
-      let made = false;
-      for (let left = 1; left < 20 && !made; left += 1) {
-        // oxlint-disable-next-line no-await-in-loop -- one run after another
-        await syncAt(twoDaysAgo, { left });
-        // oxlint-disable-next-line no-await-in-loop -- read after each run
-        const row = await env.DB.prepare(
-          "SELECT count(*) AS count FROM brain_sync_sources WHERE connection_id = ?"
-        )
-          .bind(late.connectionId)
-          .first<{ count: number }>();
-        made = (row?.count ?? 0) > 0;
-      }
-
+      const library = await pickedLibrary();
+      const { connectionId, subject, docs, files, contents, notesId } = library;
+      await settle(connectionId);
+      const initial = await readReport();
+      const before = await syncOf(initial.report, connectionId);
+      const next = worldOf({ [docs]: files }, contents);
+      const pages = next.feeds[docs] ?? {};
+      pages.t1 = { entries: [{ id: notesId, deleted: {} }], end: "t2" };
+      pages.t2 = { entries: [], end: "t2" };
+      await sharePointHolds(subject, next);
+      await runOnce(connectionId);
       let read: Awaited<ReturnType<typeof readReport>> | undefined;
       const events = await auditedDuring(async () => {
         read = await readReport();
       });
-      const { status, text, report } = read ?? {
+      const { status, report, text } = read ?? {
         status: 0,
-        text: "",
         report: null,
+        text: "",
       };
-      const [okRow, brokenRow, lateRow] = await Promise.all([
-        syncOf(report, ok.connectionId),
-        syncOf(report, broken.connectionId),
-        syncOf(report, late.connectionId),
-      ]);
-      const ago = (at: string | null): number | null =>
-        at === null ? null : firstRun - Date.parse(at);
-
+      const after = await syncOf(report, connectionId);
       expect({
         status,
-        made,
-        ok: {
-          phase: okRow.phase,
-          items: okRow.items,
-          synced: ago(okRow.syncedAt) === 0,
-          behind: okRow.behindSince,
-          overdue: okRow.relistOverdue,
-          error: okRow.error,
-          failing: okRow.failing,
-        },
-        broken: {
-          phase: brokenRow.phase,
-          synced: brokenRow.syncedAt,
-          error: brokenRow.error?.code,
-          errorAt: ago(brokenRow.error?.at ?? null) === 0,
-          failing: brokenRow.failing,
-        },
-        late: {
-          synced: lateRow.syncedAt,
-          behindTwoDays: ago(lateRow.behindSince) === 2 * dayMs,
-          overdue: lateRow.relistOverdue,
-          error: lateRow.error,
-          failing: lateRow.failing,
-        },
+        items: [before.items, after.items],
+        synced: after.syncedAt !== null,
         named: [
-          ok.connectionId,
-          broken.connectionId,
-          late.connectionId,
-          ok.subject,
-          synced.userId,
-          word,
+          connectionId,
+          subject,
+          docs,
+          library.admin.userId,
+          library.plan,
+          notesId,
           "acme.test",
         ].filter((name) => text.includes(name)),
         audited: events
@@ -294,129 +158,11 @@ describe("native sync, as Grasp's staff see it", () => {
           .map(({ actor }) => actor),
       }).toStrictEqual({
         status: 200,
-        made: true,
-        ok: {
-          phase: "changes",
-          items: 1,
-          synced: true,
-          behind: null,
-          overdue: false,
-          error: null,
-          failing: false,
-        },
-        broken: {
-          phase: "listing",
-          synced: null,
-          error: "sync.provider_failed",
-          errorAt: true,
-          failing: true,
-        },
-        late: {
-          synced: null,
-          behindTwoDays: true,
-          overdue: true,
-          error: null,
-          failing: false,
-        },
+        items: [2, 1],
+        synced: true,
         named: [],
         audited: [{ type: "staff", userId: staffEmail, via: "console" }],
       });
-    }
-  );
-
-  it(
-    "keeps a connection's latest error, no longer failing, once a later read gets through",
-    setUpTime,
-    async () => {
-      const person = await signedInApi(idp, "user");
-      const { connectionId, world } = await connectSample(person, {
-        "": feedPage([], "m1"),
-        m1: feedPage([], "m1"),
-      });
-      await world({ failing: ["files"] });
-      const failedAt = Date.now() + hourMs;
-      await syncAt(failedAt);
-      await world({ failing: [] });
-      await syncAt(failedAt + hourMs);
-
-      const { report } = await readReport();
-      const row = await syncOf(report, connectionId);
-
-      expect({
-        error: row.error,
-        failing: row.failing,
-        synced: row.syncedAt,
-      }).toStrictEqual({
-        error: {
-          code: "sync.provider_failed",
-          at: new Date(failedAt).toISOString(),
-        },
-        failing: false,
-        synced: new Date(failedAt + hourMs).toISOString(),
-      });
-    }
-  );
-
-  it(
-    "leaves out a place the folders listing dropped, with its failures",
-    setUpTime,
-    async () => {
-      const person = await signedInApi(idp, "user");
-      const { connectionId, world } = await connectSample(person, {
-        "": feedPage([], "m1"),
-        m1: feedPage([], "m1"),
-      });
-      // Two folders, one of which fails every read.
-      await world({
-        places: ["inbox", "old"],
-        folders: { inbox: folder("inbox/a"), old: folder("old/b") },
-        failing: ["old"],
-      });
-      const now = Date.now();
-      await syncAt(now - 2 * dayMs);
-      const { report: earlier } = await readReport();
-      const before = await syncOf(earlier, connectionId, "folders");
-      // The folder deleted: the next day's listing drops it, after the run
-      // read it, and failed, once more.
-      await world({ places: ["inbox"] });
-      await syncAt(now - 30_000);
-
-      const { report } = await readReport();
-      const after = await syncOf(report, connectionId, "folders");
-
-      expect({
-        before: before.failing,
-        after: {
-          failing: after.failing,
-          error: after.error,
-          behind: after.behindSince,
-          items: after.items,
-        },
-      }).toStrictEqual({
-        before: true,
-        after: { failing: false, error: null, behind: null, items: 1 },
-      });
-    }
-  );
-
-  it(
-    "counts only the items a sync holds, not one that went away",
-    setUpTime,
-    async () => {
-      const person = await signedInApi(idp, "user");
-      const { connectionId } = await connectSample(person, {
-        "": feedPage([mail("kept", "Kept"), mail("memo", "Memo")], "m1"),
-        m1: feedPage([goneItem("memo")], "m2"),
-        m2: feedPage([], "m2"),
-      });
-      const at = Date.now() + 3 * hourMs;
-      await syncAt(at);
-      await syncAt(at + 2 * 60_000);
-
-      const { report } = await readReport();
-      const row = await syncOf(report, connectionId);
-
-      expect(row.items).toBe(1);
     }
   );
 

@@ -23,7 +23,18 @@ const answer = (entry: unknown) =>
     contents: [entry],
   }).success;
 
-describe("mail and event content answers", () => {
+describe("sync content answers", () => {
+  it("distinguishes lost access from a skipped or changed version", () => {
+    const unavailable = { id, content: null, unavailable: true };
+    expect(fitContents([id], [unavailable], maxContentBytes)).toStrictEqual([
+      unavailable,
+    ]);
+    expect(answer(unavailable)).toBeTruthy();
+    expect(answer({ ...unavailable, content })).toBeFalsy();
+    expect(answer({ ...unavailable, version: "1" })).toBeFalsy();
+    expect(answer({ ...unavailable, moved: true })).toBeFalsy();
+  });
+
   it.each([
     ["Feedback-ID", "campaign"],
     ["X-Auto-Response-Suppress", "All"],

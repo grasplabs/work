@@ -21,14 +21,15 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { miniOrbIcon, orbIcon } from "../agents/orb/orb-icon.ts";
 import { paletteFrom, stephensPalette } from "../agents/orb/palette.ts";
+import { BareLogo } from "../connections/bare-logo.tsx";
 import { brands, isBrand } from "../connections/brands.ts";
 import { parseIntegrationKey } from "../connections/integrations.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
+import { logoOf } from "../connections/saved-logos.ts";
 import { linkedText } from "./link-mark.tsx";
 
 export const marks: Record<ChatMentionKind, IconData> = {
@@ -73,7 +74,12 @@ const styles = stylex.create({
     fontWeight: font.weightMedium,
   },
   squircle: { borderRadius: radius.sm, cornerShape: radius.shape },
-  person: { borderRadius: radius.full, paddingInlineStart: space["1"] },
+  // Round at both ends in every browser, whatever their corners' shape.
+  pill: {
+    borderRadius: radius.full,
+    cornerShape: "round",
+    paddingInlineStart: space["1"],
+  },
   app: {
     backgroundColor: colors.infoSubtle,
     boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.info} 24%, transparent)`,
@@ -81,10 +87,6 @@ const styles = stylex.create({
   workflow: {
     backgroundColor: colors.warningSubtle,
     boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.warning} 28%, transparent)`,
-  },
-  agent: {
-    backgroundColor: colors.successSubtle,
-    boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.mint} 36%, transparent)`,
   },
   appIcon: { color: colors.info },
   workflowIcon: { color: colors.warning },
@@ -112,8 +114,8 @@ const styles = stylex.create({
     [iconVars.size]: size.iconDefault,
   },
   menuOrb: { [iconVars.size]: size.iconSm },
-  logo: { width: size.iconSm, height: size.iconSm, objectFit: "contain" },
-  words: { display: "grid", minWidth: 0 },
+  words: { display: "grid", minWidth: 0, flexGrow: 1 },
+  name: { fontWeight: font.weightMedium },
   line: {
     minWidth: 0,
     overflow: "hidden",
@@ -159,15 +161,21 @@ const initial = (name: string): IconData =>
     ],
   ]);
 
-/** Only ever load a catalog logo through core, including for a restored draft. */
+/** Only ever load a logo from the deployment itself, including for a restored draft. */
 const providerOf = ({ kind, id, provider, hasLogo }: ShownMention) => {
   const entry = kind === "connector" ? parseIntegrationKey(id) : undefined;
+  const known = entry?.id ?? provider;
   return {
-    id: entry?.id ?? provider,
+    id: known,
     logo:
-      entry !== undefined && hasLogo === true
-        ? catalogLogoUrl(entry.source, entry.id)
-        : null,
+      known === undefined
+        ? null
+        : logoOf(
+            known,
+            entry !== undefined && hasLogo === true
+              ? catalogLogoUrl(entry.source, entry.id)
+              : null
+          ),
   };
 };
 
@@ -200,7 +208,8 @@ const MenuMark = ({ mention }: { mention: ShownMention }) => {
   const { id, logo } = providerOf(mention);
   if (
     id !== undefined &&
-    (mention.kind === "connector" || (mention.kind === "skill" && isBrand(id)))
+    (mention.kind === "connector" ||
+      (mention.kind === "skill" && (logo !== null || isBrand(id))))
   ) {
     return <ProviderMark id={id} logo={logo} name={mention.label} size="xs" />;
   }
@@ -220,24 +229,14 @@ const MenuMark = ({ mention }: { mention: ShownMention }) => {
 
 const ConnectorMark = ({ mention }: { mention: ShownMention }) => {
   const { id, logo } = providerOf(mention);
-  const [missing, setMissing] = useState<string>();
-  return logo === null || logo === missing ? (
-    <Icon icon={iconOf(mention, id)} />
-  ) : (
-    <img
-      alt=""
-      onError={() => {
-        setMissing(logo);
-      }}
-      src={logo}
-      {...stylex.props(styles.logo)}
-    />
-  );
+  const icon = <Icon icon={iconOf(mention, id)} />;
+  return logo === null ? icon : <BareLogo fallback={icon} src={logo} />;
 };
 
 const InlineMention = ({ mention }: { mention: ShownMention }) => {
   const { kind, label, provider } = mention;
   if (kind === "skill") {
+    const { logo } = providerOf(mention);
     return (
       <span title={`/${label}`} {...stylex.props(styles.inline, styles.skill)}>
         <span {...stylex.props(styles.slash)}>/</span>
@@ -246,20 +245,21 @@ const InlineMention = ({ mention }: { mention: ShownMention }) => {
             <Icon icon={brands[provider].logo} />
           </span>
         )}
+        {logo === null ? null : <BareLogo fallback={null} src={logo} />}
         <span {...stylex.props(styles.line)}>{label}</span>
       </span>
     );
   }
   return (
     <span
+      data-slot="mention"
       title={`@${label}`}
       {...stylex.props(
         styles.inline,
         styles.chip,
-        kind === "person" ? styles.person : styles.squircle,
+        kind === "person" || kind === "agent" ? styles.pill : styles.squircle,
         kind === "app" && styles.app,
-        kind === "workflow" && styles.workflow,
-        kind === "agent" && styles.agent
+        kind === "workflow" && styles.workflow
       )}
     >
       <span {...stylex.props(visuallyHidden)}>@</span>
@@ -292,7 +292,7 @@ export const MentionRow = ({
   <>
     <MenuMark mention={mention} />
     <span {...stylex.props(styles.words)}>
-      <span {...stylex.props(styles.line)}>{mention.label}</span>
+      <span {...stylex.props(styles.line, styles.name)}>{mention.label}</span>
       {description === undefined ? null : (
         <span {...stylex.props(styles.line, styles.quiet)}>{description}</span>
       )}

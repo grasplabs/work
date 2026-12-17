@@ -1,21 +1,35 @@
-import { contentRowsOf, itemIdPartNames } from "@grasp-os/runtime/connector";
+import {
+  contentRowsOf,
+  httpProblem,
+  itemIdPartNames,
+} from "@grasp-os/runtime/connector";
 import type {
   ActionManifest,
+  HttpCall,
   EventManifest,
   Route,
-  SyncManifest,
 } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
-import { connectErrors } from "@grasp-os/shared/connect";
+import {
+  clientConnectorIdSchema,
+  connectErrors,
+} from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { exports } from "cloudflare:workers";
+
+import { httpRunner } from "#connectors";
 
 import type { NativeConnector } from "./bundled-connectors.ts";
 import { endRun, openRun, writesIn } from "./call-writes.ts";
 import type { Ending } from "./call-writes.ts";
 import type { VersionRefusal } from "./client-connectors.ts";
 import type { Connection } from "./connections.ts";
-import { connectorEndpoint, loadConnector } from "./connector-isolate.ts";
+import {
+  connectorEndpoint,
+  retainedEntrypoint,
+  loadConnector,
+} from "./connector-isolate.ts";
+import type { ReleasePurpose } from "./connector-isolate.ts";
 import { connectorLookup } from "./connector-lookup.ts";
 import type { Connector } from "./connector-lookup.ts";
 import type { EgressProps } from "./egress.ts";
@@ -29,22 +43,10 @@ import type {
 import { freesKey } from "./policy.ts";
 import { connectorCredentialFor } from "./tokens.ts";
 
-// Native connectors: our own MCP servers (packages/connectors), shipped in
-// connect's release (build.ts), and a client's connectors, each by its
-// live version, which an admin approved (client-connectors.ts): found
-// through one lookup (connector-lookup.ts), and run each in an isolate of
-// its own through the Worker Loader, the two kinds alike. The isolate has an empty env, can't import
-// connect's, and reaches the network only through the egress handler
-// (egress.ts), whose props carry this call's token and the requests the
-// called action declares. The token stays in connect: the connector's code
-// never sees it (threat model R1, R9, EG1).
-//
-// Every call loads its own isolate (`LOADER.load`, not a cached `get`):
-// the loader keeps an isolate's `globalOutbound` for as long as it keeps
-// the isolate, so a cached one would send a later call's requests with an
-// earlier call's token, for another connection or person. A fresh isolate
-// also leaves nothing from one call in module state for the next (EG5).
-//
+// A fresh isolate binds its outbound handler for life. Audited release
+// modules instead have no network and receive a new handler per invocation.
+// Both go through the same route checks, credentials and write tracking.
+// Customer code always gets a fresh isolate, even on a matching name.
 // Whatever a connector logs stays in its isolate: connector-isolate.ts
 // loads it silenced (GRA-940).
 
@@ -96,6 +98,19 @@ export const nativeAction = async (
   const declared = Object.hasOwn(actions, action) ? actions[action] : undefined;
   if (declared === undefined) {
     throw connectErrors.create("connect.action_not_found");
+  }
+  // Bundled plans are checked when the release loads. For an immutable
+  // client version, rebuild only this plan, before reading any credential.
+  if (
+    declared.http !== undefined &&
+    clientConnectorIdSchema.safeParse(connection.server).success &&
+    httpProblem(declared) !== undefined
+  ) {
+    ran.versionRefused = "manifest_refused";
+    log.error("client_connector.manifest_refused", {
+      version: connector.release,
+    });
+    throw connectErrors.create("connect.server_unavailable");
   }
   return {
     connector,
@@ -191,8 +206,37 @@ const writesUnopened: McpToolResult = {
   change: undefined,
 };
 
+const entrypointFor = (
+  loader: WorkerLoader,
+  connector: NativeConnector,
+  egress: Fetcher,
+  expiresAt: number,
+  operation: HttpCall | ReleasePurpose
+) => {
+  if (typeof operation !== "string") {
+    return retainedEntrypoint(
+      loader,
+      { ...httpRunner, name: "connector:http", purpose: "connectorHttp" },
+      { call: operation, egress, expiresAt }
+    );
+  }
+  if (connector.retainedHash === undefined) {
+    return loadConnector(loader, connector.code, egress).getEntrypoint();
+  }
+  return retainedEntrypoint(
+    loader,
+    {
+      name: `connector:release:${connector.manifest.name}`,
+      hash: connector.retainedHash,
+      code: connector.code,
+      purpose: operation,
+    },
+    { egress, expiresAt }
+  );
+};
+
 /**
- * A native connector's server in a fresh isolate, one run of it, its
+ * A native connector's server for one invocation, its
  * egress `props`, read up to `maxBytes` an answer within `timeoutMs` in
  * all, which is also how long its egress stays open. A run whose routes
  * can write is opened in its object (call-writes.ts) as the server is
@@ -203,19 +247,25 @@ const writesUnopened: McpToolResult = {
  */
 const serverWith = (
   env: Env,
-  { code }: NativeConnector,
+  connector: NativeConnector,
   props: Omit<EgressProps, "run" | "expiresAt">,
-  maxBytes = nativeResponseBytes,
-  timeoutMs = callTimeoutMs
+  maxBytes: number,
+  timeoutMs: number,
+  operation: HttpCall | ReleasePurpose
 ): NativeMcpServer => {
   const run = crypto.randomUUID();
   // The egress closes when connect's MCP client gives up on the call.
   const expiresAt = Date.now() + timeoutMs;
-  const entrypoint = loadConnector(
+  const egress = exports.ConnectorEgress({
+    props: { ...props, run, expiresAt },
+  });
+  const entrypoint = entrypointFor(
     env.LOADER,
-    code,
-    exports.ConnectorEgress({ props: { ...props, run, expiresAt } })
-  ).getEntrypoint();
+    connector,
+    egress,
+    expiresAt,
+    operation
+  );
   const server = mcpServer(
     connectorEndpoint,
     async (request) => await entrypoint.fetch(request),
@@ -261,7 +311,7 @@ const serverWith = (
 };
 
 /**
- * A native connector's server in a fresh isolate, its egress held to
+ * A native connector's server, its egress held to
  * `routes`, read up to `maxBytes` an answer within `timeoutMs` in all.
  */
 const isolateServer = async (
@@ -269,8 +319,9 @@ const isolateServer = async (
   connection: Connection,
   connector: NativeConnector,
   egress: Pick<EgressProps, "callId" | "routes" | "values" | "joint">,
-  maxBytes = nativeResponseBytes,
-  timeoutMs = callTimeoutMs
+  maxBytes: number,
+  timeoutMs: number,
+  operation: HttpCall | ReleasePurpose
 ): Promise<NativeMcpServer> =>
   serverWith(
     env,
@@ -286,7 +337,8 @@ const isolateServer = async (
       ...(await connectorCredentialFor(env, connection.id, connector)),
     },
     maxBytes,
-    timeoutMs
+    timeoutMs,
+    operation
   );
 
 /**
@@ -304,7 +356,7 @@ const addressesTimeoutMs = 10_000;
 
 /**
  * The server that reads the addresses of the account a sign-in just
- * signed in, with its new `credential`, in a fresh isolate of
+ * signed in, with its new `credential`, in an isolate of
  * `connector`: its egress lets through only the reads its sign-in
  * declares for them (`addresses` in its manifest), each answer small,
  * within `addressesTimeoutMs`. It is on no connection: a rate limit the
@@ -334,12 +386,12 @@ export const addressesServer = (
       answerBytes: addressesAnswerBytes,
     },
     addressesAnswerBytes,
-    addressesTimeoutMs
+    addressesTimeoutMs,
+    "connectorAddresses"
   );
 
 /**
- * The MCP server for one call of a native action, in a fresh isolate of
- * its connector. Only now is the connection's token read: every policy
+ * The MCP server for one call of a native action. Only now is the connection's token read: every policy
  * check that can refuse the call has passed by then. The egress lets
  * through only the action's routes, with a path segment named after its
  * resource property bound to the resource the capability names.
@@ -347,22 +399,40 @@ export const addressesServer = (
 export const nativeServer = async (
   env: Env,
   connection: Connection,
-  { connector, declared }: NativeAction,
+  { connector, declared, tool }: NativeAction,
   claims: Pick<CapabilityClaims, "jti" | "resource">,
-  routes: ActionManifest["routes"] = declared.routes
-): Promise<McpServer> =>
-  await isolateServer(env, connection, connector, {
-    callId: claims.jti,
-    routes,
-    values:
-      declared.resource === null || claims.resource === null
-        ? {}
-        : { [declared.resource]: claims.resource },
-  });
+  lookupRoutes?: ActionManifest["routes"]
+): Promise<McpServer> => {
+  const { name, title, hosts, credentialHosts } = connector.manifest;
+  const read =
+    declared.http !== undefined && lookupRoutes === undefined
+      ? {
+          name: tool.name,
+          action: declared,
+          connector: { name, title, hosts, credentialHosts },
+        }
+      : undefined;
+  return await isolateServer(
+    env,
+    connection,
+    connector,
+    {
+      callId: claims.jti,
+      routes: lookupRoutes ?? declared.routes,
+      values:
+        declared.resource === null || claims.resource === null
+          ? {}
+          : { [declared.resource]: claims.resource },
+    },
+    nativeResponseBytes,
+    callTimeoutMs,
+    read ?? "connectorRelease"
+  );
+};
 
 /**
  * The server for one poll of an event or a sync (`declared`) its
- * `action` carries (declared-events.ts), in a fresh isolate of
+ * `action` carries (declared-events.ts), in an isolate of
  * `connector`, as `nativeServer` opens one for a call of the action: the
  * egress lets through only the action's routes and a sync's own, with the
  * action's resource's path segment bound to `resource` in each that names
@@ -393,12 +463,13 @@ export const eventServer = async (
           : { [action.resource]: resource },
     },
     maxBytes,
-    timeoutMs
+    timeoutMs,
+    "connectorPoll"
   );
 
 /**
  * The server for one content read of a sync of Brain items `declared` of
- * `connector`, in a fresh isolate: the egress lets through only what a
+ * `connector`, in an isolate: the egress lets through only what a
  * poll of it may send (`eventServer`) and its content routes, with the
  * read action's resource bound to `resource`, and each content route's
  * `{item}` and the parts its shapes split an ID into (`content.itemId`)
@@ -439,12 +510,13 @@ export const contentServer = async (
     // deadline the SDK hands it (`syncPageLimits.millis`), the rest for
     // loading the isolate and answering.
     nativeResponseBytes,
-    callTimeoutMs
+    callTimeoutMs,
+    "connectorContent"
   );
 
 /**
- * The server for one read of a declared sync's places (sync.ts), in a
- * fresh isolate of `connector`: the egress lets through only the routes
+ * The server for one read of a declared sync's places (sync.ts), in an
+ * isolate of `connector`: the egress lets through only the routes
  * its listing declares (`PlacesManifest.routes`), each path parameter
  * unbound and one segment, whatever its code sends. None of them can
  * match a declared request of the sync or its action (the manifest's
@@ -469,24 +541,6 @@ export const placesServer = async (
       values: {},
     },
     nativeResponseBytes,
-    timeoutMs
+    timeoutMs,
+    "connectorPlaces"
   );
-
-/**
- * The server for one native sync page of `connector` (sync.ts), in a
- * fresh isolate: the egress lets through only the sync's routes, with a
- * `{place}` path segment bound to `place`. GRA-2311 removes it with the
- * native syncs; a declared sync is polled through `eventServer`.
- */
-export const syncServer = async (
-  env: Env,
-  connection: Connection,
-  connector: NativeConnector,
-  routes: SyncManifest["routes"],
-  place: string
-): Promise<NativeMcpServer> =>
-  await isolateServer(env, connection, connector, {
-    callId: `sync-${crypto.randomUUID()}`,
-    routes: [...routes],
-    values: { place },
-  });

@@ -20,6 +20,7 @@ import {
 import type { Connector, EventPoll } from "../../src/connector/connector.ts";
 import { connectorManifestSchema } from "../../src/connector/manifest.ts";
 import { deals, dealsHost, dealWon } from "./deals-connector.ts";
+import { mcpRequest, throughEgress } from "./mcp-request.ts";
 
 // An event a connector declares (MCP's Events extension, SEP-3415), and
 // the `events/list` and `events/poll` its server answers. The ways it can
@@ -144,7 +145,7 @@ const boardItems = tool({
   routes: ["GET /boards/{board}/items"],
   args: { board: v.string() },
   returns: v.object({ items: v.array(Item) }),
-  handler: async ({ board }, api) =>
+  handler: async ({ api }, { board }) =>
     await api.get("/boards/{board}/items", {
       path: { board },
       returns: v.object({ items: v.array(Item) }),
@@ -159,7 +160,7 @@ const addItem = tool({
   routes: ["POST /boards/{board}/items"],
   args: { board: v.string(), title: v.string() },
   returns: Item,
-  handler: async ({ board, title }, api) =>
+  handler: async ({ api }, { board, title }) =>
     await api.post("/boards/{board}/items", {
       path: { board },
       body: { title },
@@ -192,7 +193,7 @@ const itemEvent = (action: string, args: ValueShape) =>
     action,
     args,
     payload: Item,
-    poll: async () => await Promise.resolve(quiet()),
+    handler: async () => await Promise.resolve(quiet()),
   });
 
 const onBoard = { board: v.string() };
@@ -366,7 +367,7 @@ describe("an event's definition", () => {
       .safeParse({ ...manifest, events: deals.manifest.events })
       .error?.issues.map(({ message: text }) => text);
     expect(refusals).toContain(
-      "A connector serving an MCP server has no hosts, scopes, actions, syncs or events of its own"
+      "A connector serving an MCP server has no hosts, scopes, actions or events of its own"
     );
   });
 
@@ -438,7 +439,7 @@ describe("an event's definition", () => {
           action: "items.list",
           args: onBoard,
           payload: v.string(),
-          poll: async () =>
+          handler: async () =>
             await Promise.resolve({ events: [], cursor: "c", hasMore: false }),
         }),
       })
@@ -451,7 +452,7 @@ describe("an event's definition", () => {
           args: onBoard,
           // A free-form value is what payload minimality refuses.
           payload: v.object({ id: v.string(), raw: v.json() }),
-          poll: async () =>
+          handler: async () =>
             await Promise.resolve({ events: [], cursor: "c", hasMore: false }),
         }),
       })
@@ -472,7 +473,11 @@ describe("an event's definition", () => {
       title: "Deals",
       hosts: [dealsHost],
       credentialHosts: [dealsHost],
-      read: { routes: ["GET /deals"], resource: undefined },
+      read: {
+        action: "deals.list",
+        routes: ["GET /deals"],
+        resource: undefined,
+      },
     });
     expect(() =>
       serveConnector(
@@ -483,7 +488,6 @@ describe("an event's definition", () => {
           hosts: [dealsHost],
           credentialHosts: [dealsHost],
         },
-        [],
         [],
         [served, served]
       )
@@ -554,6 +558,22 @@ describe("its MCP server's events", () => {
 
 describe("a poll", () => {
   afterEach(forgetVendor);
+
+  it("reads events through the poll's egress", async () => {
+    vendorAnswers();
+    const answer = await throughEgress(
+      deals,
+      mcpRequest("events/poll", { name: "deal.won" }),
+      dealsPage([])
+    );
+    expect(answer).toMatchObject({
+      sent: [
+        `GET https://${dealsHost}/api/v2/deals?status=won&sort_by=update_time&sort_direction=desc&limit=1`,
+      ],
+      message: { result: { events: [], cursor: at("1970-01-01T00:00:00Z") } },
+    });
+    expect(asked).toStrictEqual([]);
+  });
 
   it("from a null cursor answers no events and where to go on from now, past every deal there is", async () => {
     // Deal 7 and 8 were won at the newest time there is when the listener
@@ -817,7 +837,7 @@ const hostile = boards({
     action: "items.list",
     args: onBoard,
     payload: Item,
-    poll: async ({ args }) =>
+    handler: async (_ctx, args) =>
       await Promise.resolve(hostileAnswers.get(args.board) ?? quiet()),
   }),
   "item.limited": event({
@@ -826,7 +846,7 @@ const hostile = boards({
     args: onBoard,
     payload: Item,
     // The connector's own error, with the wait its board names.
-    poll: async ({ args }) => {
+    handler: async (_ctx, args) => {
       await Promise.resolve();
       throw new ToolError("Slow down", {
         code: "throttled",
@@ -839,7 +859,7 @@ const hostile = boards({
     action: "items.list",
     args: onBoard,
     payload: Item,
-    poll: async (_request, api) => {
+    handler: async ({ api }) => {
       // Past its read action's routes: a write to the board.
       await api.post("/boards/{board}/items", { path: { board: "b" } });
       return quiet();
