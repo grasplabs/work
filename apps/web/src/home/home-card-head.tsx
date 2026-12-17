@@ -1,4 +1,3 @@
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
 import {
@@ -19,7 +18,6 @@ import { CompletionCheckmark } from "./completion-checkmark.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardOutcome } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
-import { isMail } from "./home-mail-stack.ts";
 import { HomeSourceMark } from "./home-source-badge.tsx";
 
 // A card's head: its source's mark and its title, what to do. The mark
@@ -30,6 +28,9 @@ import { HomeSourceMark } from "./home-source-badge.tsx";
 // muted, what became of it in a word and when, and Undo only for what was
 // put off or marked done: a verdict acted already, and is never undone
 // here. An Undo core refused says why beside it.
+
+/** How a card with this head left: a mail, the only one with a reply on its way, is drawn its own way. */
+export type HeadOutcome = Exclude<CardOutcome, { kind: "sending" }>;
 
 /** When `iso` was, from `now`: the time today, "yesterday" with it, else the date and time. */
 const useWhen = () => {
@@ -48,7 +49,7 @@ const useWhen = () => {
 };
 
 /** What the head says once the card left what waits: what became of it, in a word, and when. */
-const useResult = (outcome: CardOutcome): string => {
+const useResult = (outcome: HeadOutcome): string => {
   const { t } = useLingui();
   const when = useWhen();
   if (outcome.kind === "settled") {
@@ -58,9 +59,6 @@ const useResult = (outcome: CardOutcome): string => {
     }
     if (outcome.result === "declined") {
       return t`Declined · ${time}`;
-    }
-    if (outcome.result === "sent") {
-      return t`Sent · ${time}`;
     }
     return t`Answered · ${time}`;
   }
@@ -78,7 +76,7 @@ const useResult = (outcome: CardOutcome): string => {
 };
 
 /** What the head says once the card left what waits. */
-const Result = ({ outcome, id }: { outcome: CardOutcome; id: string }) => (
+const Result = ({ outcome, id }: { outcome: HeadOutcome; id: string }) => (
   <span id={id} {...stylex.props(cardStyles.result, arrival.fade)}>
     <Text as="span" color="muted" size="xs">
       {useResult(outcome)}
@@ -87,7 +85,7 @@ const Result = ({ outcome, id }: { outcome: CardOutcome; id: string }) => (
 );
 
 /** The mark for what became of a card that left. */
-const LeftMark = ({ outcome }: { outcome: CardOutcome }) => {
+const LeftMark = ({ outcome }: { outcome: HeadOutcome }) => {
   if (outcome.kind === "muted") {
     return (
       <span {...stylex.props(cardStyles.declined)}>
@@ -164,19 +162,16 @@ export const CardHead = ({
   busy,
   problem,
   onUndo,
-  onHoverChange,
   titleId,
   resultId,
   heading,
 }: {
   item: HomeItem;
-  outcome: CardOutcome | undefined;
+  outcome: HeadOutcome | undefined;
   busy: boolean;
   /** Why core refused what was last asked: said beside Undo once the card left. */
   problem: string | undefined;
   onUndo: () => void;
-  /** Pointer entered or left the done card's bar, pausing its 15 s fade-out. */
-  onHoverChange?: (hovered: boolean) => void;
   titleId: string;
   resultId: string;
   /** Where focus stays once the card's body went with the button pressed. */
@@ -192,18 +187,7 @@ export const CardHead = ({
     </Text>
   );
   return (
-    <div
-      onPointerEnter={(event) => {
-        if (event.pointerType === "touch") {
-          return;
-        }
-        onHoverChange?.(true);
-      }}
-      onPointerLeave={() => {
-        onHoverChange?.(false);
-      }}
-      {...stylex.props(cardStyles.bar, !open && cardStyles.barDone)}
-    >
+    <div {...stylex.props(cardStyles.bar, !open && cardStyles.barDone)}>
       <span {...stylex.props(cardStyles.lead)}>
         <span key={open ? "open" : "left"} {...stylex.props(cardStyles.mark)}>
           {outcome === undefined ? (
@@ -227,9 +211,6 @@ export const CardHead = ({
           )}
         </span>
       </span>
-      {open && item.urgent && isMail(item) ? (
-        <Badge size="sm" variant="warning">{t`Urgent`}</Badge>
-      ) : null}
       {/* Only what was put off, marked done or left out is undone: a verdict acted already. */}
       {outcome?.kind === "setAside" || outcome?.kind === "muted" ? (
         <span {...stylex.props(cardStyles.undo, arrival.fade)}>

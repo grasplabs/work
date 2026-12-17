@@ -1,5 +1,4 @@
 import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
-import { hasDraft } from "@grasp-os/shared/home-preferences";
 import {
   runFileSaveExtensions,
   runFileTypes,
@@ -58,16 +57,10 @@ const acceptedFiles = [
     .map((extension) => `.${extension}`),
 ].join(",");
 
-export const AttachFiles = ({
-  reply,
-  disabled,
-  sending,
-}: FileTools & { sending: boolean }) => {
+/** Adds files to a reply: a quiet paperclip under its words. */
+export const AttachFiles = ({ reply, disabled }: FileTools) => {
   const { t } = useLingui();
   const picker = useRef<HTMLInputElement>(null);
-  if (!sending || !reply.prepared?.recipients || !hasDraft(reply.prepared)) {
-    return null;
-  }
   return (
     <>
       <input
@@ -85,11 +78,11 @@ export const AttachFiles = ({
         }}
       />
       <Button
-        size="icon"
-        variant="outline"
         aria-label={t`Attach files`}
         disabled={disabled}
         onClick={() => picker.current?.click()}
+        size="icon-xs"
+        variant="ghost"
       >
         <Icon icon={PaperclipIcon} />
       </Button>

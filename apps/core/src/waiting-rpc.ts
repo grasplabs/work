@@ -52,7 +52,7 @@ import { z } from "zod";
 import type { AppsRpc } from "./apps-rpc.ts";
 import { activeMember } from "./auth/auth.ts";
 import type { BindingApprovalsRpc } from "./binding-approvals-rpc.ts";
-import { offeredAmong } from "./connections.ts";
+import { connectionOwnersOf, offeredAmong } from "./connections.ts";
 import type { ConnectionsRpc } from "./connections.ts";
 import {
   brainSyncItems,
@@ -66,6 +66,7 @@ import type { DecisionsRpc } from "./decisions/rpc.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
 import { expired, missingRestores } from "./home-brief.ts";
+import { suiteOf } from "./home-calls.ts";
 import { shownEntry, shownPrepared } from "./home-choices.ts";
 import { pilotRevision } from "./home-filter.ts";
 import { withMeetingPrep } from "./home-meeting-prep.ts";
@@ -791,8 +792,31 @@ const parts: Parts = {
           : [];
       })
     );
-    await Promise.all(
-      [...mailboxes].map(async (id) => {
+    // The address each reply goes out from, as a send picks it: without it
+    // the card names the account.
+    const sendsFrom = async () => {
+      const ids = new Set(
+        items.flatMap(({ entry, sending }) =>
+          sending === "none" ? [] : (entry.cites[0]?.connectionId ?? [])
+        )
+      );
+      if (ids.size === 0) {
+        return;
+      }
+      const owners = await connectionOwnersOf(env, [...ids]).catch(() => []);
+      const addresses = new Map(
+        owners.map((owner) => [owner.id, suiteOf(owner)?.mailbox])
+      );
+      for (const item of items) {
+        const mailbox = addresses.get(item.entry.cites[0]?.connectionId ?? "");
+        if (item.sending !== "none" && mailbox !== undefined) {
+          item.mailbox = mailbox;
+        }
+      }
+    };
+    await Promise.all([
+      sendsFrom(),
+      ...[...mailboxes].map(async (id) => {
         const signature = await own
           .homeSignature(person.userId, id)
           .catch(() => null);
@@ -806,8 +830,8 @@ const parts: Parts = {
             }
           }
         }
-      })
-    );
+      }),
+    ]);
     const syncIssues = await syncIssuesOf(
       env,
       person.userId,
@@ -966,7 +990,7 @@ const briefSourceOf = (
           account: connection.accountName,
         }
       : {
-          id: "microsoft",
+          id: "outlook",
           name: "Outlook",
           logo: null,
           account: connection.accountName,

@@ -12,7 +12,9 @@ import {
   homePreferencesVersionSchema,
   followUpSchema,
   muteSimilarSchema,
+  homeSignatureSchema,
   noHomePreferences,
+  originalEmailSchema,
   prepareCardsSchema,
   sendReplySchema,
   uploadAttachmentSchema,
@@ -25,6 +27,7 @@ import type {
   HomeBriefView,
   HomeMutedSimilar,
   HomePreferencesView,
+  OriginalEmail,
   PreparedCards,
 } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
@@ -56,6 +59,7 @@ import {
 } from "./home-brief.ts";
 import { homeChoicesOf, usableBy } from "./home-choices.ts";
 import { prepareCards } from "./home-drafts.ts";
+import { originalEmailOf, signatureOf } from "./home-mail-read.ts";
 import { clearReplyFiles, runFollowUp, sendReply } from "./home-send.ts";
 import { modelSettings } from "./models.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
@@ -573,6 +577,32 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
     });
   }
 
+  async originalEmail(
+    input: z.input<typeof originalEmailSchema>
+  ): Promise<OriginalEmail> {
+    return await withPerson(this.#check, async (person) => {
+      const { data } = originalEmailSchema.safeParse(input);
+      if (data === undefined) {
+        throw waitingErrors.create("waiting.invalid_item");
+      }
+      await this.#requireStanding(person);
+      return await originalEmailOf(this.#env, person, data);
+    });
+  }
+
+  async signature(
+    input: z.input<typeof homeSignatureSchema>
+  ): Promise<string | null> {
+    return await withPerson(this.#check, async (person) => {
+      const { data } = homeSignatureSchema.safeParse(input);
+      if (data === undefined) {
+        throw waitingErrors.create("waiting.invalid_item");
+      }
+      await this.#requireStanding(person);
+      return await signatureOf(this.#env, person, data.itemId);
+    });
+  }
+
   async uploadAttachment(
     input: z.input<typeof uploadAttachmentSchema>
   ): ReturnType<HomeApi["uploadAttachment"]> {
@@ -642,9 +672,13 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
     input: z.input<typeof sendReplySchema>
   ): Promise<{ updatedAt: string }> {
     return await withPerson(this.#check, async (person) => {
-      const { data } = sendReplySchema.safeParse(input);
+      const { data, error: refused } = sendReplySchema.safeParse(input);
       if (data === undefined) {
-        throw homePreferencesErrors.create("home.invalid_reply");
+        throw homePreferencesErrors.create(
+          refused.issues.every(({ path }) => path[0] === "recipients")
+            ? "home.invalid_recipients"
+            : "home.invalid_reply"
+        );
       }
       await this.#requireStanding(person);
       await sendReply(this.#env, person, data);

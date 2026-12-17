@@ -2,7 +2,7 @@ import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { WaitingRead } from "../inbox/read-waiting.ts";
 import type { CardOutcome } from "./home-card.tsx";
@@ -18,7 +18,9 @@ import type { HomeRow } from "./home-list.tsx";
 // `DEPART_HOLD_MS` (pausing while the pointer rests on the done card or
 // focus is inside it), and then both fade out together (`leaving`,
 // `DEPART_LEAVE_MS`). A card read open again since it left (put back
-// elsewhere, or a due reminder) is open again here.
+// elsewhere, or a due reminder) is open again here. A reply on its way
+// left too, but stays as it is for as long as core hasn't answered: the
+// reads that come meanwhile still list its mail as open.
 
 /** Beat between the left row's strike-through and the right card settling. */
 export const DEPART_BEAT_MS = durations.mark;
@@ -67,14 +69,22 @@ export const useDeparted = (
   const setAside = new Map(
     [...snoozedItems, ...dismissedItems].map((item) => [item.id, item.state])
   );
+  const { readAt: thisRead } = read.feed;
+  // What an act started before the last read finishes after it, in this one.
+  const latestRead = useRef(thisRead);
+  useLayoutEffect(() => {
+    latestRead.current = thisRead;
+  }, [thisRead]);
   const kept = departed.filter(
-    ({ item, readAt }) => !(openIds.has(item.id) && readAt !== read.feed.readAt)
+    ({ item, outcome, readAt }) =>
+      outcome.kind === "sending" ||
+      !(openIds.has(item.id) && readAt !== thisRead)
   );
   const keptIds = new Set(kept.map(({ item }) => item.id));
   const outcomeOf = ({ outcome, item }: Departed): CardOutcome => {
     const state = setAside.get(item.id);
     return outcome.kind === "setAside" && state !== undefined
-      ? { kind: "setAside", state }
+      ? { ...outcome, state }
       : outcome;
   };
 
@@ -131,6 +141,7 @@ export const useDeparted = (
         );
       } else if (
         entry.stage === "done" &&
+        entry.outcome.kind !== "sending" &&
         !entry.paused &&
         entry.startedAt !== null
       ) {
@@ -186,49 +197,57 @@ export const useDeparted = (
   ].toSorted(homeOrder);
   const outcomes = new Map(kept.map((left) => [left.item.id, outcomeOf(left)]));
   const stages = new Map(kept.map((left) => [left.item.id, left.stage]));
-  // Only a bundle's own departures omit a struck row. Undo and expiry
-  // remove this fact with the receipt it belongs to.
+  // What left from a bundle stays in it (home-mail-stack.ts). Undo and
+  // expiry remove this fact with the receipt it belongs to.
   const bundledIds = new Set(
     kept.filter((each) => each.bundled).map((each) => each.item.id)
   );
-  const rows: HomeRow[] = cards
-    .filter((item) => !bundledIds.has(item.id))
-    .map((item) => ({
-      item,
-      outcome: outcomes.get(item.id),
-      stage: stages.get(item.id),
-    }));
+  const rows: HomeRow[] = cards.map((item) => ({
+    item,
+    outcome: outcomes.get(item.id),
+    stage: stages.get(item.id),
+  }));
   const readAgain = async () => {
     // `sync` waits for the read: the sidebar's frame read follows it.
     await router.invalidate({ sync: true });
   };
-  /** A card left what waits (or stays, `undefined`), saying `words`. */
+  /**
+   * A card left what waits (or stays, `undefined`), saying `words`.
+   * `quiet`: nothing changed in core yet, so nothing is read again.
+   */
   const onOutcome = async (
     item: HomeItem,
     outcome: CardOutcome | undefined,
     words: string,
-    bundled = false
+    { bundled = false, quiet = false } = {}
   ): Promise<void> => {
-    const { readAt } = read.feed;
     const now = clock();
-    setDeparted((was) => [
-      ...was.filter((left) => left.item.id !== item.id),
-      ...(outcome === undefined
-        ? []
-        : [
-            {
-              item,
-              bundled,
-              outcome,
-              readAt,
-              stage: still ? ("done" as const) : ("striking" as const),
-              remainingMs: DEPART_HOLD_MS,
-              startedAt: now,
-              paused: false,
-            },
-          ]),
-    ]);
-    await readAgain();
+    if (outcome !== undefined) {
+      setDeparted((was) => {
+        const before = was.find((left) => left.item.id === item.id);
+        return [
+          ...was.filter((left) => left !== before),
+          {
+            item,
+            // An answer to what left before finds it where it was.
+            bundled: before?.bundled ?? bundled,
+            outcome,
+            readAt: latestRead.current,
+            stage: still ? "done" : "striking",
+            remainingMs: DEPART_HOLD_MS,
+            startedAt: now,
+            paused: before?.paused ?? false,
+          },
+        ];
+      });
+    }
+    if (!quiet) {
+      await readAgain();
+    }
+    if (outcome === undefined) {
+      // Back only once it is read as open, so it is never gone in between.
+      setDeparted((was) => was.filter((left) => left.item.id !== item.id));
+    }
     say(words);
   };
   /** One put off was brought back from under the list. */
@@ -275,6 +294,7 @@ export const useDeparted = (
     rows,
     outcomes,
     stages,
+    bundledIds,
     later: snoozedItems,
     onOutcome,
     onBack,

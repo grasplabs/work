@@ -381,6 +381,8 @@ export const ownOutlook = async (person: Person, mail: Mail) => {
         receivedDateTime: new Date(at).toISOString(),
         from: { emailAddress: { address: mail.from } },
         toRecipients: [{ emailAddress: { address: mailbox } }],
+        ccRecipients:
+          mail.cc === undefined ? [] : [{ emailAddress: { address: mail.cc } }],
       },
     ],
   });

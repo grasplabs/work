@@ -1,0 +1,97 @@
+import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
+import type {
+  OriginalEmail,
+  originalEmailSchema,
+} from "@grasp-os/shared/home-preferences";
+import { errorFields, log } from "@grasp-os/shared/log";
+import type { Identity } from "@grasp-os/shared/rpc";
+import type { z } from "zod";
+
+import { ownSyncedReaderAs } from "./brain-next.ts";
+import { workspace } from "./durable-objects.ts";
+import type { HomeCard } from "./home-brief-cache.ts";
+import { wordsAsWeighed } from "./home-brief.ts";
+import { homeConnectionsOf } from "./home-choices.ts";
+import { visibleCards } from "./home-drafts.ts";
+import { mailBodyMax } from "./home-mail-text.ts";
+import { personalWorkspaceId } from "./personal-workspace.ts";
+
+// What a person opens on a mail card of their Home: the mail it answers,
+// and the signature its mailbox adds. Read only when they ask, so neither
+// is in the feed or near a model. Both start from a card of their own
+// brief, never from a key the page names, and only while Home may use the
+// mailbox it came to. The mail is read from their own store, as the
+// version the card weighed, with sign-in codes left out as on the card.
+
+/** The card `itemId` of `person`'s own brief, while its mailbox is on for Home. */
+const ownCard = async (
+  env: Env,
+  person: Identity,
+  itemId: string
+): Promise<HomeCard> => {
+  const [stored, { enabled }] = await Promise.all([
+    workspace(env, personalWorkspaceId(person.userId)).homeCards(
+      person.userId,
+      [itemId]
+    ),
+    homeConnectionsOf(env, person),
+  ]);
+  const [card] = await visibleCards(env, person, stored);
+  if (card === undefined) {
+    throw homePreferencesErrors.create("home.thread_moved");
+  }
+  const on: ReadonlySet<string> = enabled;
+  if (!on.has(card.entry.cites[0]?.connectionId ?? "")) {
+    throw homePreferencesErrors.create("home.app_off");
+  }
+  return card;
+};
+
+/** The mail the card `itemId` answers, as it stood in `state`. */
+export const originalEmailOf = async (
+  env: Env,
+  person: Identity,
+  { itemId, state }: z.output<typeof originalEmailSchema>
+): Promise<OriginalEmail> => {
+  const card = await ownCard(env, person, itemId);
+  if (card.state !== state) {
+    throw homePreferencesErrors.create("home.thread_moved");
+  }
+  const { entry } = card;
+  const reader = await ownSyncedReaderAs(env, person.userId);
+  const read = await reader.version({
+    // A card cites only what a sync kept (home-brief.ts `citeKeyOf`).
+    source: {
+      producer: "sync",
+      id: (entry.cites[0]?.key ?? "").slice("sync:".length),
+    },
+    version: entry.version,
+  });
+  const words = read === null ? null : await wordsAsWeighed(entry, read);
+  if (read === null || words === null) {
+    throw homePreferencesErrors.create("home.filtered_unavailable");
+  }
+  return { text: words, truncated: read.body.length > mailBodyMax };
+};
+
+/** The signature the mailbox of the card `itemId` adds to a reply; null for none. */
+export const signatureOf = async (
+  env: Env,
+  person: Identity,
+  itemId: string
+): Promise<string | null> => {
+  const { entry } = await ownCard(env, person, itemId);
+  const connectionId = entry.cites[0]?.connectionId;
+  if (connectionId === undefined) {
+    return null;
+  }
+  try {
+    return await workspace(
+      env,
+      personalWorkspaceId(person.userId)
+    ).homeSignature(person.userId, connectionId);
+  } catch (error) {
+    log.warn("home.signature_unread", errorFields(error));
+    return null;
+  }
+};

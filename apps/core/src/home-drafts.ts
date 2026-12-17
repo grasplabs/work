@@ -983,7 +983,12 @@ const standingOf = (
   ),
 });
 
-const visibleCards = async (env: Env, person: Identity, cards: HomeCard[]) => {
+/** Those of `cards` whose mail, if brought back from filtered, is still there. */
+export const visibleCards = async (
+  env: Env,
+  person: Identity,
+  cards: HomeCard[]
+) => {
   const missing = await missingRestores(
     env,
     person,

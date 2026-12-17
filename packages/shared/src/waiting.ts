@@ -241,6 +241,8 @@ export interface BriefItem extends ItemBase {
   sending: "on" | "off" | "none";
   /** This card's own sending mailbox has a native signature. */
   hasSignature?: boolean;
+  /** The address its reply is sent from: absent where none can be. */
+  mailbox?: string;
 }
 
 /**

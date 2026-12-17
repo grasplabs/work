@@ -75,6 +75,10 @@ export const brainModules = {
   // again with core's ownSyncedReaderAs, as the brief does, for the same
   // person's model call and Workspace object alone.
   "apps/core/src/home-drafts.ts": "core",
+  // Opens the mail one of those cards answers: the version the card cites,
+  // read with core's ownSyncedReaderAs and answered to the same person
+  // alone, its own words only, with sign-in codes left out.
+  "apps/core/src/home-mail-read.ts": "core",
   // Meeting cards show a subset of recallAs's company-visible fact
   // statements, verbatim, only to the person whose calendar listed them.
   "apps/core/src/home-meeting-prep.ts": "core",
