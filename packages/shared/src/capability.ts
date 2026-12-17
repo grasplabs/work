@@ -451,18 +451,21 @@ export const verifyCapability = async (
 // the gateway binding and its signing key. Never sign raw query text.
 const webContext = "grasp-os connect.web v1\n";
 const webLifetimeMs = 10_000;
-export interface WebSearchInput {
-  actor: string;
-  workspace: string;
-  chat: string;
-  policyRevision: string;
-  query: string;
-}
-export interface WebSearchRequest extends WebSearchInput {
-  grant: string;
-}
+export const webQueryMaxLength = 500;
+export const webSearchRequestSchema = z.strictObject({
+  actor: identifierSchema,
+  agentId: identifierSchema,
+  workspace: identifierSchema,
+  chat: identifierSchema,
+  policyRevision: identifierSchema,
+  query: z.string().min(1).max(webQueryMaxLength).regex(/\S/u),
+  grant: z.string().min(1),
+});
+export type WebSearchRequest = z.infer<typeof webSearchRequestSchema>;
+type WebSearchInput = Omit<WebSearchRequest, "grant">;
 const webScope = async ({
   actor,
+  agentId,
   workspace,
   chat,
   policyRevision,
@@ -471,6 +474,7 @@ const webScope = async ({
   aud: "connect.web",
   operation: "web.search",
   actor,
+  agentId,
   workspace,
   chat,
   policyRevision,
@@ -506,6 +510,7 @@ export const verifyWebGrant = async (
       aud: z.literal(expected.aud),
       operation: z.literal(expected.operation),
       actor: identifierSchema,
+      agentId: identifierSchema,
       workspace: identifierSchema,
       chat: identifierSchema,
       policyRevision: identifierSchema,
@@ -521,6 +526,7 @@ export const verifyWebGrant = async (
   const claims = parsed.data;
   if (
     claims.actor !== input.actor ||
+    claims.agentId !== input.agentId ||
     claims.workspace !== input.workspace ||
     claims.chat !== input.chat ||
     claims.workspace !== `person:${claims.actor}` ||

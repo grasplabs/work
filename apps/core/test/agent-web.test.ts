@@ -1,5 +1,7 @@
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { addSource } from "../src/brain-next.ts";
 import { chatMessageOf } from "../src/chat-messages.ts";
 import {
   chatOf,
@@ -13,13 +15,66 @@ import {
   transcriptIn,
 } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
+import { saveInstructions } from "./instruction-saves.ts";
 import { connectorConnection } from "./mail-connection.ts";
-import { signedInWithRole } from "./sign-in.ts";
+import { signedInApi, signedInWithRole } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
 const idp = mockIdp();
 
 describe("web search in a personal chat", () => {
+  it("separates public searches from private instructions, recalled values and fresh tool results", async () => {
+    const { userId, api } = await signedInApi(idp, "user");
+    await saveInstructions(
+      api,
+      { scope: "person", personId: userId },
+      "Use the Zephyr style."
+    );
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: "The Lakeside depot contact is Callisto. Check the price of the office.",
+      readers: { kind: "owner", personId: userId },
+    });
+    const cases = [
+      ["Nightingale", false],
+      ["callisto", false],
+      ["Zephyr", false],
+      ["price of Notion", true],
+      ["Node.js 24.11.1 changelog", true],
+      ["GPT-5.5 pricing", true],
+      ["Lakeside", true],
+    ] as const;
+    const chat = await chatOf(
+      userId,
+      codeStep('return { version: 1, project: "Nightingale" };'),
+      ...cases.map(([query]) => toolStep("webSearch", { query })),
+      says("Done.")
+    );
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    const restore = await setObjectEnv(object, {
+      RUNTIME_PROFILE: "cloudflare",
+      CONNECT: testBinding("DECISION_CONNECT"),
+    });
+    try {
+      await chat.ask("Who is the Lakeside depot contact?");
+      const first = JSON.stringify(chat.provider.requests[0]?.body);
+      expect(first).toContain("Callisto");
+      expect(first).toContain("Zephyr");
+      expect(first).toContain(
+        "Check current prices, versions and news on the web"
+      );
+      const results = await toolResults(chat.stub, chat.chat.id);
+      expect(
+        results
+          .filter(({ tool }) => tool === "webSearch")
+          .map(({ text }) => readResult(text).readFrom ?? [])
+      ).toStrictEqual(cases.map(([, allowed]) => (allowed ? ["web"] : [])));
+    } finally {
+      await restore();
+    }
+  });
+
   it("exposes one model tool alongside connectors, pins before a later turn and hands on only escaped data", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     await connectorConnection(

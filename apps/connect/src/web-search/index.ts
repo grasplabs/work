@@ -1,7 +1,10 @@
-import { auditDetailMaxKeys } from "@grasp-os/shared/audit";
-import { verifyWebGrant } from "@grasp-os/shared/capability";
-import type { WebSearchRequest } from "@grasp-os/shared/capability";
+import { auditDetailMaxKeys, delegateActorOf } from "@grasp-os/shared/audit";
+import {
+  verifyWebGrant,
+  webSearchRequestSchema,
+} from "@grasp-os/shared/capability";
 import type { WebSearchHit } from "@grasp-os/shared/connect";
+import { authoritySchema } from "@grasp-os/shared/permissions";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { getDomain } from "tldts";
@@ -12,14 +15,25 @@ import { linkup } from "./linkup.ts";
 
 export interface WebSearchAdapter {
   millidollars: number;
-  search: (query: string, deadline: number) => Promise<WebSearchHit[]>;
+  /** Only explicit refusals release the reservation. Throws when the charge is uncertain. */
+  search: (
+    query: string,
+    deadline: number
+  ) => Promise<WebSearchHit[] | "unbilled">;
 }
 
 const configuration = (env: Env) => {
   const amount = env.WEB_SEARCH_DAILY_MILLIDOLLARS ?? "";
   const budget = Number(amount);
-  const policy =
-    env.DURABLE_OBJECT_JURISDICTION === "none" ? "standard" : "eu-zdr-approved";
+  const jurisdiction = env.DURABLE_OBJECT_JURISDICTION;
+  if (
+    jurisdiction !== undefined &&
+    jurisdiction !== "eu" &&
+    jurisdiction !== "none"
+  ) {
+    return null;
+  }
+  const policy = jurisdiction === "none" ? "standard" : "eu-zdr-approved";
   const key = env.LINKUP_API_KEY;
   if (
     env.RUNTIME_PROFILE !== "cloudflare" ||
@@ -60,13 +74,27 @@ const unavailable = () =>
 export const searchWeb = async (
   env: Env,
   keys: readonly string[],
-  request: WebSearchRequest
+  input: unknown
 ): Promise<WebSearchHit[]> => {
   const config = configuration(env);
-  if (!config || config.policy !== request.policyRevision) {
+  const parsed = webSearchRequestSchema.safeParse(input);
+  if (
+    !config ||
+    !parsed.success ||
+    config.policy !== parsed.data.policyRevision
+  ) {
     throw unavailable();
   }
-  const { actor, requestId, deadline } = await verifyWebGrant(keys, request);
+  const request = parsed.data;
+  const { actor, agentId, chat, requestId, deadline } = await verifyWebGrant(
+    keys,
+    request
+  );
+  const authority = authoritySchema.parse({
+    subject: { type: "agent", agentId },
+    onBehalfOf: actor,
+    mode: "interactive",
+  });
   const { budget, adapter } = config;
   const day = today();
   const db = drizzle(env.DB);
@@ -91,22 +119,26 @@ export const searchWeb = async (
   if (!reserved.length) {
     throw unavailable();
   }
-  const hits = await adapter.search(request.query, deadline).catch(() => null);
+  const outcome = await adapter
+    .search(request.query, deadline)
+    .catch(() => null);
+  const millidollars = outcome === "unbilled" ? 0 : adapter.millidollars;
+  const hits = outcome === "unbilled" ? null : outcome;
   const domains = new Set(hits?.flatMap(({ host }) => getDomain(host) ?? []));
   const detail = Object.fromEntries(
     [...domains]
-      .slice(0, auditDetailMaxKeys - 1)
+      .slice(0, auditDetailMaxKeys - 2)
       .map((domain, i) => [`domain${i + 1}`, domain])
   );
   await recordEvents(
     env,
     [
       {
-        actor: { type: "person", userId: actor },
+        actor: delegateActorOf(authority),
         action: hits ? "web.search" : "web.search_failed",
-        detail: { count: hits?.length ?? 0, ...detail },
+        detail: { chat, count: hits?.length ?? 0, ...detail },
         cost: {
-          amount: hits ? adapter.millidollars / 1000 : 0,
+          amount: millidollars / 1000,
           currency: "USD",
         },
       },
@@ -114,7 +146,7 @@ export const searchWeb = async (
     [
       db
         .update(usage)
-        .set({ millidollars: hits ? adapter.millidollars : 0 })
+        .set({ millidollars })
         .where(eq(usage.requestId, requestId)),
     ]
   );

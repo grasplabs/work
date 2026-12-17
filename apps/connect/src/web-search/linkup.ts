@@ -9,6 +9,15 @@ import { z } from "zod";
 
 import type { WebSearchAdapter } from "./index.ts";
 
+const maxResults = 5;
+const clipped = (text: string, limit: number) =>
+  text.length <= limit
+    ? text
+    : `${text
+        .slice(0, limit - 1)
+        .toWellFormed()
+        .trimEnd()}…`;
+
 const result = z.object({
   type: z.literal("text"),
   name: z.string(),
@@ -23,18 +32,28 @@ const page = (raw: unknown): WebSearchHit[] => {
   }
   const { name, content } = parsed.data;
   const url = URL.parse(parsed.data.url);
+  if (!url || url.protocol !== "https:" || url.username || url.password) {
+    return [];
+  }
+  const host = url.hostname.toLowerCase().replace(/\.$/u, "");
   if (
-    !url ||
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    isPrivateHost(url.hostname) ||
-    isMetadataHost(url.hostname) ||
-    carriesAddress(url.hostname)
+    host === "" ||
+    host.split(".").includes("") ||
+    isPrivateHost(host) ||
+    isMetadataHost(host) ||
+    carriesAddress(host)
   ) {
     return [];
   }
-  return [{ title: name, url: url.href, host: url.hostname, excerpt: content }];
+  url.hostname = host;
+  return [
+    {
+      title: clipped(name, 200),
+      url: url.href,
+      host,
+      excerpt: clipped(content, 2000),
+    },
+  ];
 };
 
 const bodyOf = (response: Response): ReadableStream<Uint8Array> | null =>
@@ -45,7 +64,7 @@ export const linkup = (key: string): WebSearchAdapter => ({
   search: async (query, deadline) => {
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
-      throw new Error("Search expired.");
+      return "unbilled";
     }
     const response = await fetch("https://api.linkup.so/v1/search", {
       method: "POST",
@@ -62,23 +81,31 @@ export const linkup = (key: string): WebSearchAdapter => ({
         depth: "standard",
         outputType: "searchResults",
         includeImages: false,
+        maxResults,
       }),
     });
     const body = bodyOf(response);
-    if (!response.ok || response.redirected || !body) {
-      await response.body?.cancel();
+    const left = deadline - Date.now();
+    if (left <= 0 || !response.ok || response.redirected || !body) {
+      await body?.cancel();
+      // Only explicit request, authentication, credit and rate refusals.
+      // A timeout, transport failure or server error may follow a billed search.
+      if (
+        left > 0 &&
+        !response.redirected &&
+        [400, 401, 402, 403, 429].includes(response.status)
+      ) {
+        return "unbilled";
+      }
       throw new Error("Search failed.");
     }
-    const bytes = await readAtMost(
-      body,
-      64 * 1024,
-      Math.max(1, deadline - Date.now())
-    );
+    const bytes = await readAtMost(body, 64 * 1024, left);
     if (!bytes || Date.now() >= deadline) {
       throw new Error("Search incomplete.");
     }
     return responseSchema
       .parse(JSON.parse(new TextDecoder().decode(bytes)))
-      .results.flatMap(page);
+      .results.flatMap(page)
+      .slice(0, maxResults);
   },
 });

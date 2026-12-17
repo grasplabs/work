@@ -762,21 +762,6 @@ export class ChatTranscript {
     return said.join("\n");
   }
 
-  /** Scan pi's original entries, including synthetic Brain recalls, one
-   * page at a time. A compacted context no longer has all these reads. */
-  async readMatches(matches: (text: string) => boolean): Promise<boolean> {
-    let found = false;
-    await this.#each("descending", {}, ({ shown: { message } }) => {
-      if (message.role === "toolResult" && message.toolName !== "webSearch") {
-        found = message.content.some(
-          (part) => part.type === "text" && matches(part.text)
-        );
-      }
-      return !found;
-    });
-    return found;
-  }
-
   /**
    * The arguments of the model's call `callId` to tool `name`, and when it
    * made it; `undefined` for a call the chat doesn't show, or one the tool

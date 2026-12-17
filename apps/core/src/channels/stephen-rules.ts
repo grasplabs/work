@@ -81,7 +81,7 @@ const shortestId = 6;
  * digit in it, that isn't a date, a time or a duration the model worked
  * out. Words ("high", "Europe/Amsterdam") and composed text aren't.
  */
-export const isIdLike = (value: string): boolean =>
+const isIdLike = (value: string): boolean =>
   value.length >= shortestId &&
   !/\s/u.test(value) &&
   /\d/u.test(value) &&

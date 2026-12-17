@@ -25,16 +25,17 @@ const configured = {
 const query = "public weather forecast";
 const scope = {
   actor: "alice",
+  agentId: "organization",
   workspace: "person:alice",
   chat: "chat-one",
   policyRevision: "eu-zdr-approved",
 };
-const request = async (now = Date.now()) => ({
+const request = async (now = Date.now(), text = query) => ({
   ...scope,
-  query,
+  query: text,
   grant: await signWebGrant(
     env.CAPABILITY_SIGNING_KEY,
-    { ...scope, query },
+    { ...scope, query: text },
     now
   ),
 });
@@ -49,6 +50,12 @@ describe("web search", () => {
   it("requires hosted processing approval and an organization budget on every dispatch", async () => {
     const call = await request();
     for (const change of [
+      { DURABLE_OBJECT_JURISDICTION: "" },
+      { DURABLE_OBJECT_JURISDICTION: "fedramp" },
+      {
+        DURABLE_OBJECT_JURISDICTION: undefined,
+        LINKUP_PROCESSING_POLICY: "standard",
+      },
       { LINKUP_PROCESSING_POLICY: "" },
       { LINKUP_PROCESSING_POLICY: "standard" },
       { RUNTIME_PROFILE: "workerd" },
@@ -61,6 +68,12 @@ describe("web search", () => {
       // oxlint-disable-next-line no-await-in-loop -- same signed request against each deployment
       await expect(connect.webSearch(call)).rejects.toThrow(Error);
     }
+    await expect(
+      connectWith({
+        ...configured,
+        DURABLE_OBJECT_JURISDICTION: undefined,
+      }).webSearchPolicy()
+    ).resolves.toBe("eu-zdr-approved");
     await expect(
       connectWith({
         ...configured,
@@ -81,7 +94,10 @@ describe("web search", () => {
         { ...call, grant: "invalid" },
         { ...call, grant: `${call.grant}a` },
         await request(Date.now() - 60_000),
+        await request(Date.now(), "a".repeat(501)),
+        await request(Date.now(), " "),
         { ...call, actor: "bob" },
+        { ...call, agentId: "another" },
         { ...call, chat: "other" },
         { ...call, workspace: "other" },
         { ...call, query: "another query" },
@@ -93,12 +109,12 @@ describe("web search", () => {
     await expect(events()).resolves.toStrictEqual([]);
   });
 
-  it("reserves once across competing calls, refunds failures without permitting replay and audits only domains", async () => {
+  it("reserves once across competing calls, refunds refusals without permitting replay and audits only domains", async () => {
     const connect = connectWith(configured);
     const failed = await request();
     const http = vi
       .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(new Response(query, { status: 500 }))
+      .mockResolvedValueOnce(new Response(query, { status: 429 }))
       .mockImplementation(
         async () =>
           await Promise.resolve(
@@ -108,6 +124,11 @@ describe("web search", () => {
                 "http://example.org",
                 "https://user@example.com",
                 "https://localhost",
+                "https://metadata.goog./",
+                "https://7f000001.nip.io./",
+                "https://foo.localtest.me./",
+                "https://localhost../",
+                "https://docs..example.com/",
                 "https://[::1]",
                 "https://127.1",
                 "https://10.0.0.1",
@@ -142,6 +163,18 @@ describe("web search", () => {
       ]
     );
     expect(http).toHaveBeenCalledTimes(2);
+    await expect(events()).resolves.toContainEqual(
+      expect.objectContaining({
+        action: "web.search_failed",
+        actor: {
+          type: "agent",
+          agentId: scope.agentId,
+          onBehalfOf: scope.actor,
+        },
+        detail: { count: 0, chat: scope.chat },
+        cost: { amount: 0, currency: "USD" },
+      })
+    );
   });
 
   it("sends a fixed Standard request and records only registrable domains and costs", async () => {
@@ -167,26 +200,73 @@ describe("web search", () => {
           depth: "standard",
           outputType: "searchResults",
           includeImages: false,
+          maxResults: 5,
         }),
       })
     );
     const audit = await events();
+    expect(audit[0]).toMatchObject({
+      action: "web.search",
+      cost: { amount: 0.005, currency: "USD" },
+      actor: { type: "agent", agentId: scope.agentId, onBehalfOf: scope.actor },
+    });
     expect(audit.map((each) => each.detail)).toStrictEqual([
-      { count: 1, domain1: "example.com" },
+      { chat: scope.chat, count: 1, domain1: "example.com" },
     ]);
-    expect(audit.map((each) => each.cost?.amount)).toStrictEqual([0.005]);
     expect(JSON.stringify(audit)).not.toContain(query);
     expect(JSON.stringify(audit)).not.toContain("city");
   });
 
-  it("refuses redirects and oversized responses even when the JSON would parse", async () => {
-    const connect = connectWith(configured);
-    vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(Response.redirect("https://example.com"))
-      .mockResolvedValueOnce(
-        Response.json({ results: [], padding: "x".repeat(65_536) })
-      );
-    await expect(connect.webSearch(await request())).rejects.toThrow(Error);
-    await expect(connect.webSearch(await request())).rejects.toThrow(Error);
+  it.each([
+    ["redirect", () => Response.redirect("https://example.com")],
+    [
+      "oversized body",
+      () => Response.json({ results: [], padding: "x".repeat(65_536) }),
+    ],
+    ["bad JSON", () => new Response("{")],
+    ["malformed results", () => Response.json({ results: null })],
+    ["server failure", () => new Response(null, { status: 500 })],
+    [
+      "timeout",
+      () => {
+        throw new DOMException("Timed out", "TimeoutError");
+      },
+    ],
+  ] as const)(
+    "keeps the reservation after a possible charge (%s)",
+    async (_, response) => {
+      const connect = connectWith(configured);
+      const http = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementationOnce(async () => await Promise.resolve(response()));
+      await expect(connect.webSearch(await request())).rejects.toThrow(Error);
+      await expect(connect.webSearchPolicy()).resolves.toBeNull();
+      expect(http).toHaveBeenCalledOnce();
+      await expect(events()).resolves.toMatchObject([
+        { action: "web.search_failed", cost: { amount: 0.005 } },
+      ]);
+    }
+  );
+
+  it("limits the number and length of returned results", async () => {
+    const result = {
+      type: "text",
+      url: "https://docs.example.com./",
+      name: "A".repeat(201),
+      content: "B".repeat(2001),
+    };
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({ results: Array.from({ length: 6 }, () => result) })
+    );
+    const hits = await connectWith(configured).webSearch(
+      await request(Date.now(), "q".repeat(500))
+    );
+    expect(hits).toHaveLength(5);
+    expect(hits[0]).toStrictEqual({
+      title: `${"A".repeat(199)}…`,
+      excerpt: `${"B".repeat(1999)}…`,
+      host: "docs.example.com",
+      url: "https://docs.example.com/",
+    });
   });
 });

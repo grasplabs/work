@@ -20603,6 +20603,10 @@ msgstr "In het brein gezocht naar je vraag"
 msgid "Searched the docs for {query}"
 msgstr "In de docs gezocht naar {query}"
 
+#: src/activity/audit-words.ts
+msgid "Searched the web"
+msgstr "Op internet gezocht"
+
 #: src/chat/thread.tsx
 msgid "Searched the web for {query}"
 msgstr "Op internet gezocht naar {query}"
@@ -27564,6 +27568,10 @@ msgstr "We zijn er bijna. Voordat ik iemand benader, helpt het als ze eerst van 
 #: src/onboarding/team-step.tsx
 msgid "We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start."
 msgstr "We zijn er bijna. Voordat ik iemand benader, helpt het als ze eerst van jou over mij horen. Mensen vertellen veel meer als ze weten waarom ik het vraag. Stuur ze dit bericht dus zelf, en kies daarna de dag waarop ik kan beginnen."
+
+#: src/activity/audit-words.ts
+msgid "Web search failed"
+msgstr "Zoeken op internet is mislukt"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-triggers.tsx

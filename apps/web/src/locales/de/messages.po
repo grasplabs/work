@@ -20603,6 +20603,10 @@ msgstr "Im Gehirn nach Ihrer Frage gesucht"
 msgid "Searched the docs for {query}"
 msgstr "In der Doku nach {query} gesucht"
 
+#: src/activity/audit-words.ts
+msgid "Searched the web"
+msgstr "Im Web gesucht"
+
 #: src/chat/thread.tsx
 msgid "Searched the web for {query}"
 msgstr "Im Web nach {query} gesucht"
@@ -27564,6 +27568,10 @@ msgstr "Wir sind fast da. Bevor ich jemanden anspreche, hilft es, wenn sie zuers
 #: src/onboarding/team-step.tsx
 msgid "We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start."
 msgstr "Wir sind fast da. Bevor ich jemanden anspreche, hilft es, wenn sie zuerst durch Sie von mir hören. Menschen erzählen viel mehr, wenn sie wissen, warum ich frage. Schicken Sie ihnen diese Nachricht also selbst und wählen Sie dann den Tag, an dem ich anfangen kann."
+
+#: src/activity/audit-words.ts
+msgid "Web search failed"
+msgstr "Websuche fehlgeschlagen"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-triggers.tsx

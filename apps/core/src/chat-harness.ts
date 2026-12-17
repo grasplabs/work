@@ -4200,7 +4200,10 @@ export class ChatHarness {
           env.RUNTIME_PROFILE === "cloudflare"
             ? await import("./agent-web.ts").then(
                 async ({ webFor }) =>
-                  await webFor(turn, request, this.#host.transcript)
+                  await webFor(turn, request, this.#conversation, async () => {
+                    await this.#synced();
+                    return await this.#host.transcript.said();
+                  })
               )
             : undefined,
         context: contextOf(request, history, this.#host.kv),
