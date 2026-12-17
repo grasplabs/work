@@ -69,6 +69,7 @@ const totals = () => ({
 interface Arm {
   model: string;
   status: string;
+  /** First incomplete case. A budget stop can happen before its first request. */
   failedCase: string | null;
   billingUncertain: boolean;
   attempts: number;
@@ -84,6 +85,7 @@ interface Arm {
     query: string | null | undefined;
     correct: boolean;
     ms?: number;
+    /** A correct answer can still arrive too late for production recall. */
     withinMaxWait?: boolean;
   }[];
   costs: Record<"facts" | "memories" | "searches", ReturnType<typeof totals>>;
