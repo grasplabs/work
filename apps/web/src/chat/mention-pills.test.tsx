@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { AppWindowIcon, Icon, WorkflowIcon } from "@grasp-os/ui/lib/icons";
 import { act } from "react";
 import type { ReactNode } from "react";
@@ -123,6 +126,30 @@ describe("mention pills", () => {
     expect(host.querySelector('[title="/Capture notes"] svg')?.innerHTML).toBe(
       render(<Icon icon={brands.notion.logo} />).firstElementChild?.innerHTML
     );
+  });
+
+  it("gives the stylesheet each palette's own Orb colour, for the wash of an agent's pill", () => {
+    const sheet = readFileSync(
+      path.join(import.meta.dirname, "../styles.css"),
+      "utf-8"
+    );
+    const washes = [
+      ...sheet.matchAll(
+        /\[data-orb="(?<palette>\w+)"\]\s*\)\s*\{\s*--agent-colour: (?<colour>#\w+);/gu
+      ),
+    ].map(({ groups }) => [groups?.palette, groups?.colour?.toUpperCase()]);
+    expect(Object.fromEntries(washes)).toStrictEqual(orbColours);
+    const host = render(
+      <MentionText
+        mentions={[
+          { kind: "agent", id: "a", label: "Scout", face: "orb-ember" },
+        ]}
+        text="@Scout"
+      />
+    );
+    expect(
+      host.querySelector('[data-slot="mention"] [data-orb="ember"]')
+    ).not.toBeNull();
   });
 
   it("distinguishes connectors, apps and workflows without reading their icons aloud", () => {

@@ -25,7 +25,7 @@ import { DeleteChatDialog } from "./delete-chat-dialog.tsx";
 import type { SourceName } from "./sources.tsx";
 
 // The open chat at the head of its panel (chat-panel.tsx): its name,
-// renamed where it stands (the panel's title: a press, F2 or Enter), and
+// renamed where it stands (the panel's title: a double-click, F2 or Enter), and
 // its menu: copy it as Markdown, download it as Markdown or PDF, and
 // delete it, as #2503 has it. Its row in the list of chats does the same,
 // but here it is where the chat is read, and nothing lies over the
@@ -52,8 +52,8 @@ interface ChatRename {
 /**
  * Renames chat `chatId` to a new name, trimmed, and reads the page again;
  * `onRenamed` shows the new name at once, for the chat it was given to.
- * Where core can't, the rename fails with `errorText`, which the field
- * says under the words typed (InlineEdit).
+ * Where core can't, the rename fails with `errorText`, said in a toast
+ * while the field keeps the words typed (title-edit.tsx).
  */
 export const useRenameChat = (
   chatId: string,

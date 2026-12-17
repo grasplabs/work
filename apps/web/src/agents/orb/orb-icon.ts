@@ -31,7 +31,11 @@ export const orbIcon: IconData = [
   ],
 ];
 
-/** The card's Orb at token size. Damsko scopes each gradient to its SVG. */
+/**
+ * The card's Orb at token size. Damsko scopes each gradient to its SVG. It
+ * says its palette (`data-orb`), so the pill it stands in takes its colour
+ * (styles.css), in the box too, where Damsko draws the pill.
+ */
 const makeMiniOrb = (palette: AgentPalette): IconData => {
   const colour = orbColours[palette];
   return filledMark([
@@ -45,7 +49,10 @@ const makeMiniOrb = (palette: AgentPalette): IconData => {
         stops: `0 ${colors.primaryForegroundOnColor};0.36 ${colour};0.58 ${colour};1 ${colors.brandInk}`,
       },
     ],
-    ["circle", { cx: "12", cy: "12", r: "12", fill: colour }],
+    [
+      "circle",
+      { cx: "12", cy: "12", r: "12", fill: colour, "data-orb": palette },
+    ],
     [
       "circle",
       {

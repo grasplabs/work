@@ -40,28 +40,28 @@ export const resizeSideChat = async (chat: Locator, draft: string) => {
   await handle.press("End");
   await expect.poll(separateRows).toBe(true);
   const minimum = await position();
-  await pull(handle, 80, 20);
+  await pull(handle, 48, 20);
   await page.mouse.up();
   await expect(handle).toBeVisible();
   expect(await position()).toBe(minimum);
 
   await handle.press("ArrowLeft");
   const saved = await position();
-  await pull(handle, 100);
+  await pull(handle, 80);
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await expect.poll(position).toBe(saved);
+  // Past an edge it goes while the button is still down, and letting go adds nothing.
   await pull(handle, -480);
-  await expect(box).toHaveText(draft);
-  await expect.poll(separateRows).toBe(true);
-  await page.mouse.up();
   await expect.poll(separateRows).toBe(false);
+  await page.mouse.up();
+  await expect(chat).toBeVisible();
   await expect(box).toHaveText(draft);
   await chat.getByRole("button", { name: "Leave full screen" }).click();
   await expect(handle).toBeVisible();
   await expect.poll(position).toBe(saved);
   await pull(handle, 100);
-  await expect(box).toHaveText(draft);
+  await expect(chat).toBeHidden();
   await page.mouse.up();
   await expect(chat).toBeHidden();
   await page.keyboard.press("ControlOrMeta+j");

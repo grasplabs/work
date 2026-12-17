@@ -24,7 +24,7 @@ const cardEdgeOffset = {
 };
 const mistEdgeTone = `light-dark(color-mix(in oklch, ${colors.foreground} 4%, transparent), color-mix(in oklch, ${colors.foreground} 6%, transparent))`;
 const mistMidTone = `light-dark(color-mix(in oklch, ${colors.foreground} 1.4%, transparent), color-mix(in oklch, ${colors.foreground} 2.2%, transparent))`;
-const gripTone = `light-dark(color-mix(in oklch, ${colors.foreground} 22%, transparent), color-mix(in oklch, ${colors.foreground} 30%, transparent))`;
+const gripTone = `light-dark(color-mix(in oklch, ${colors.foreground} 14%, transparent), color-mix(in oklch, ${colors.foreground} 20%, transparent))`;
 
 // Rendered inside SidebarProvider's isolated stacking context (outside AppShellCard
 // and Panels' overflow: clip containers) so the clickable edge strip extends cleanly
@@ -75,14 +75,14 @@ const styles = stylex.create({
       ":dir(rtl)": `linear-gradient(to right, ${mistEdgeTone}, ${mistMidTone} 54%, transparent)`,
     },
   },
-  // Delicate centered 3px x 32px soft rounded grip pill inside the card's end edge.
+  // Fine centered 2px x 32px soft rounded grip pill inside the card's end edge.
   grip: {
     insetBlockStart: "50%",
     insetInlineEnd: {
       default: `calc(${size.sidebarCardGap} + 6px)`,
       [media.lg]: `calc(${size.sidebarCardGap} + ${size.hairline} + 6px)`,
     },
-    width: "3px",
+    width: "2px",
     height: "32px",
     borderRadius: radius.full,
     backgroundColor: {
@@ -95,7 +95,7 @@ const styles = stylex.create({
       [media.reducedMotion]: "translate(0, -50%)",
     },
   },
-  // Damsko pill matching Grasp's pill buttons and controls.
+  // A Damsko pill on the cards' own hairline: the one its shadow draws, with no border beside it.
   label: {
     pointerEvents: {
       default: "none",
@@ -115,21 +115,15 @@ const styles = stylex.create({
     gap: space["2"],
     borderRadius: radius.full,
     cornerShape: "round",
-    borderWidth: size.hairline,
+    // Windows high contrast drops shadows: only there the edge is a border.
+    borderWidth: { default: 0, [media.forcedColors]: size.hairline },
     borderStyle: "solid",
-    borderColor: {
-      default: colors.border,
-      ":hover": colors.controlBorder,
-      [stylex.when.ancestor(":focus-visible")]: colors.ring,
-    },
+    borderColor: "CanvasText",
     backgroundColor: {
       default: colors.card,
       ":hover": colors.controlHover,
     },
-    boxShadow: {
-      default: shadow.sm,
-      ":hover": shadow.md,
-    },
+    boxShadow: shadow.sm,
     outlineWidth: {
       default: 0,
       [stylex.when.ancestor(":focus-visible")]: {
@@ -164,9 +158,8 @@ const styles = stylex.create({
       [stylex.when.ancestor(active)]: "translate(0, -50%) scale(1)",
       [media.reducedMotion]: "translate(0, -50%)",
     },
-    transitionProperty:
-      "opacity, transform, background-color, border-color, box-shadow",
-    transitionDuration: `${motionVars.popup}, ${motionVars.popup}, ${duration.hover}, ${duration.hover}, ${duration.hover}`,
+    transitionProperty: "opacity, transform, background-color",
+    transitionDuration: `${motionVars.popup}, ${motionVars.popup}, ${duration.hover}`,
     // Bridge the 12px gap between the pill (18px inset) and the 6px inner hit zone
     // with generous overlap so gliding from the edge onto the pill stays hovered.
     "::before": {

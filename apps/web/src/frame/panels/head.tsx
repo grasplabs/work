@@ -1,7 +1,6 @@
 import { Button } from "@grasp-os/ui/components/button";
 import { DropdownMenuMore } from "@grasp-os/ui/components/dropdown-menu";
 import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu";
-import { InlineEdit } from "@grasp-os/ui/components/inline-edit";
 import {
   AppWindowIcon,
   ArrowUpRightIcon,
@@ -28,27 +27,27 @@ import {
   use,
   useEffect,
   useId,
-  useRef,
   useState,
 } from "react";
 import type { ReactElement, ReactNode } from "react";
 
+import { TitleEdit } from "../title-edit.tsx";
 import { PanelPlaceContext } from "./float-window.tsx";
 import type { PanelPlacement } from "./float-window.tsx";
 import { NAME_HANDLE } from "./floating.ts";
+import { panelFoot } from "./open-margin.stylex.ts";
 import { SHELL } from "./shell.ts";
 
 // Below this the shell is a phone's: the panels lie over the page, so there is no placement to switch.
 const NARROW_REM = 40;
-// The panel's words and its Composer stand in one column: the page's room in from the panel's sides,
-// and, where the panel is wider than a chat's column (full screen), that column centred, the
-// Composer's width, as a chat's own page lays it out (patterns/chat-page). `cqi` is the panels'
-// card, a size container (panels.tsx `panels`).
-const COLUMN = `max(${size.appShellPageInline}, calc((100cqi - ${size.promptInputWidth}) / 2))`;
+// The thread's rows and the box at the panel's foot end on the same two lines, at every width: the
+// rows bring `space-4` of their own (MessageScrollerItem), and the body adds what the box's room
+// (`panelFoot`) has over it.
+const BESIDE_ROWS = `calc(${panelFoot.room} - ${space["4"]})`;
 
 const styles = stylex.create({
-  // One bar's height (shellBar), the name where the page's words begin and the last button's glyph
-  // the same room from the card's end (FRESH.md F63), as the page's bar. Its buttons are the
+  // One bar's height (shellBar), the name where the panel's words begin and the last button's glyph
+  // the page's room from the card's end (FRESH.md F63), as the page's bar. Its buttons are the
   // sidebar's fold's size (`icon-xs`), so the close's glyph ends where the chat button's does.
   head: {
     position: "relative",
@@ -58,7 +57,7 @@ const styles = stylex.create({
     flexShrink: 0,
     minWidth: 0,
     minHeight: size.appShellBar,
-    paddingInlineStart: size.appShellPageInline,
+    paddingInlineStart: panelFoot.room,
     paddingInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2)`,
     color: colors.sidebarForeground,
   },
@@ -120,21 +119,17 @@ const styles = stylex.create({
       ":dir(rtl)": `linear-gradient(to left, black calc(100% - ${space["8"]}), transparent)`,
     },
   },
-  // As a button, with no look of one: the name's own words, where they stood.
+  // Round the name, or the field in its place: in the name's type.
   renamable: {
-    margin: 0,
-    padding: 0,
-    borderWidth: 0,
-    backgroundColor: "transparent",
-    color: "inherit",
-    fontFamily: "inherit",
-    textAlign: "start",
-    cursor: "text",
+    minWidth: 0,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
   },
   // The words at their own width, so the name's box can tell when they outgrow it.
   words: { display: "inline-block" },
   // The panel's body: the page's room under the head's line (the page's own padding above its words
-  // under the bar), so the hairline keeps clear space on both sides, and the page's room at its sides.
+  // under the bar), so the hairline keeps clear space on both sides, and at its sides the box's room.
   // It scrolls with no bar of its own (the product's rule), its words going under the line, cut at
   // its foot, never over it.
   body: {
@@ -142,7 +137,7 @@ const styles = stylex.create({
     flexGrow: 1,
     overflowY: "auto",
     scrollbarWidth: "none",
-    paddingInline: COLUMN,
+    paddingInline: BESIDE_ROWS,
     paddingBlockStart: space["7"],
   },
   // The head's buttons: one gap apart, never a line between (#2503's bar actions).
@@ -503,12 +498,12 @@ export interface PanelTitleProps {
   children: string;
   /**
    * Runs with the new name when the person renames it; without it, the name cannot be renamed. A
-   * promise holds the popup open while it works, and open with the words typed if it rejects.
+   * promise holds the field open while it works, and open with the words typed if it rejects.
    */
   onRename?: (name: string) => unknown;
   /** The most a new name may hold. */
   renameMaxLength?: number;
-  /** Said under the field when the rename fails. */
+  /** Said when the rename fails. */
   renameErrorText?: string;
 }
 
@@ -528,9 +523,9 @@ const watchFit = (element: HTMLElement, setOver: (over: boolean) => void) => {
 };
 
 /**
- * The panel's name in its head: one line, faded at its end, renamed in a small popup
- * (InlineEdit's `popup`). The name is the floating window's handle too, so a press on it moves the
- * window and never opens the rename: the head's Rename item, F2 or Enter do.
+ * The panel's name in its head: one line, faded at its end, renamed where it stands (title-edit.tsx).
+ * The name is the floating window's handle too, so one press on it moves the window: a double-click,
+ * the head's Rename item, F2 or Enter rename it.
  */
 export const PanelTitle = ({
   children,
@@ -538,13 +533,10 @@ export const PanelTitle = ({
   renameMaxLength,
   renameErrorText,
 }: PanelTitleProps) => {
-  const { t } = useLingui();
   const { handleMovePress } = use(PanelPlaceContext);
   const [element, setElement] = useState<HTMLElement | null>(null);
   const [over, setOver] = useState(false);
   const [editing, setEditing] = useState(false);
-  // Set by a pointer's press on the name: the rename its click would open stays shut.
-  const pressed = useRef(false);
   useEffect(
     () =>
       element === null || typeof ResizeObserver === "undefined"
@@ -577,39 +569,17 @@ export const PanelTitle = ({
     return words;
   }
   return (
-    // The name's presses: a pointer's goes to the head's handle (a floating window moves by its
-    // name too) and opens nothing; a key (F2, Enter) opens it. Only the name's own: the popup's
-    // presses reach here too, through React's tree.
+    // A press on the name at rest may drag the window (`NAME_HANDLE`); one in its field never does.
     <span
-      {...{ [NAME_HANDLE]: "" }}
-      onKeyDownCapture={() => {
-        pressed.current = false;
-      }}
-      onPointerDown={(event) => {
-        if (
-          event.target instanceof Node &&
-          event.currentTarget.contains(event.target)
-        ) {
-          pressed.current = true;
-          handleMovePress?.(event);
-        }
-      }}
+      {...(editing ? {} : { [NAME_HANDLE]: "" })}
+      onPointerDown={editing ? undefined : handleMovePress}
       {...stylex.props(styles.renamable, styles.takesPresses)}
     >
-      <InlineEdit
-        aria-label={t`Rename`}
+      <TitleEdit
         editing={editing}
-        onEditingChange={(next) => {
-          // A pointer's press on the name moves the window: it opens nothing.
-          const byPointer = pressed.current;
-          pressed.current = false;
-          if (!(next && byPointer)) {
-            setEditing(next);
-          }
-        }}
-        onSubmit={onRename}
+        onEditingChange={setEditing}
+        onRename={onRename}
         value={children}
-        variant="popup"
         {...(renameMaxLength === undefined
           ? {}
           : { maxLength: renameMaxLength })}
@@ -618,7 +588,7 @@ export const PanelTitle = ({
           : { errorText: renameErrorText })}
       >
         {words}
-      </InlineEdit>
+      </TitleEdit>
     </span>
   );
 };
