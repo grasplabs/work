@@ -574,6 +574,11 @@ describe("the catalog", () => {
         auth: "managed",
       },
       {
+        entry: "native:shopify",
+        group: "Commerce",
+        auth: "key",
+      },
+      {
         entry: "native:sample-login",
         group: "Other",
         auth: "key",
@@ -779,6 +784,7 @@ describe("offering catalog entries", () => {
         "sample-pipedrive:true",
         "microsoft:true",
         "google:false",
+        "shopify:true",
         "sample-login:true",
         "sample-deals:true",
         "sample-key:true",
@@ -792,6 +798,7 @@ describe("offering catalog entries", () => {
       anna: [
         "native:sample-pipedrive",
         "native:microsoft",
+        "native:shopify",
         "native:sample-login",
         "native:sample-deals",
         "native:sample-key",
@@ -893,6 +900,7 @@ describe("offering catalog entries", () => {
       "native:sample-pipedrive",
       "native:microsoft",
       "native:google",
+      "native:shopify",
       "native:sample-login",
       "native:sample-deals",
       "native:sample-key",
