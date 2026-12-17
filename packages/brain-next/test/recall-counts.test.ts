@@ -96,6 +96,7 @@ describe("recall's counts, as staff see them", () => {
     await recall('"paid by the supplier"', { meaning });
     await recall("supplier", { meaning, asOf: new Date() });
     await recall("", { meaning });
+    await recall("INV-2026-17", { only: "passages" });
     const after = await counts();
 
     expect({ before, after }).toStrictEqual({
@@ -108,11 +109,11 @@ describe("recall's counts, as staff see them", () => {
         },
         withoutMeaning: noneWithout,
       },
-      // The entities way looks for names in every question of some word.
+      // Only searches that include memories look for names.
       after: {
         ways: {
-          words: way(4),
-          exact: way(2),
+          words: way(5),
+          exact: way(3),
           entities: way(4),
           meaning: way(1),
         },
@@ -141,6 +142,17 @@ describe("recall's counts, as staff see them", () => {
       "no such table: chunk_words"
     );
     const afterWords = await counts();
+    // Memory words and entity names stay searchable without passage FTS.
+    await recall("INV-2026-17 pallets", { only: "memories" });
+    await expect(counts()).resolves.toStrictEqual({
+      ways: {
+        words: way(3, 1),
+        exact: way(0),
+        entities: way(1),
+        meaning: way(1, 1),
+      },
+      withoutMeaning: noneWithout,
+    });
 
     expect({ afterMeaning, afterWords }).toStrictEqual({
       afterMeaning: {
@@ -164,6 +176,21 @@ describe("recall's counts, as staff see them", () => {
         withoutMeaning: noneWithout,
       },
     });
+  });
+
+  it("refuses unknown search modes and embeddings on memories-only searches", async () => {
+    await expect(
+      recall("pallets", { only: unchecked("other") })
+    ).rejects.toThrow("The Brain refused it");
+    await expect(
+      recall("pallets", {
+        only: "memories",
+        meaning: { model, vector, floor: shippedModel.meaningFloor },
+      })
+    ).rejects.toThrow("A memories-only search");
+    await expect(
+      recall("pallets", { only: "memories", withoutMeaning: "failed" })
+    ).rejects.toThrow("A memories-only search");
   });
 
   it("counts the recalls the host made without meaning by why, and refuses a reason with a vector or one it doesn't know", async () => {

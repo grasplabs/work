@@ -191,12 +191,13 @@ describe("recall through memories", () => {
     const whole = await recallAs(reader, `${name} payment`);
     const [memory] = whole.memories;
     const memories = await shared().recall({
-      question: `${name} payment`,
+      question: `${name} minutes`,
       reader,
       budget: { tokens: 800 },
       only: "memories",
     });
     expect(memories.items).toStrictEqual([]);
+    expect(memories.notFound).toStrictEqual(["minutes"]);
     expect(memories.memories).toStrictEqual([{ ...memory, context: null }]);
 
     // Room for the statement and its citation, not for the quote.

@@ -10022,16 +10022,28 @@ export const storeProbes = {
   // as lists with their order keys, must hold no marker either.
   find: async (probing) => {
     const fixture = await recallFixture(probing);
-    const find = async (asking: PackAsk) => {
-      const request = { ...asking, reader: probing.reader };
-      // An error in one mode must not hide another mode's answer.
-      return await Promise.allSettled([
-        store().find(request),
-        store().find({ ...request, only: "passages" }),
-        store().find({ ...request, only: "memories" }),
-      ]);
-    };
+    const find = async (asking: PackAsk) =>
+      await store().find({ ...asking, reader: probing.reader });
     const whole = { tokens: recallBudgetMax };
+    // Compare each mode on its own. A broken mode must not pass by
+    // refusing every question about both the markers and their twins.
+    const questions = async (only?: "passages" | "memories") => {
+      const mode = only ?? "both";
+      const answers = await askedOfMarkers(
+        probing,
+        momentsOf(probing),
+        async (asking) =>
+          await store().find({ ...asking, reader: probing.reader, only })
+      );
+      if (!answers.some(({ got }) => "value" in got)) {
+        throw new Error(`No find call answered for ${mode}`);
+      }
+      return answers.map((entry) => ({
+        ...entry,
+        call: `${mode}: ${entry.call}`,
+        like: `${mode}: ${entry.like ?? ""}`,
+      }));
+    };
     // A readable entity reached from the reader's "Plain" only through a
     // hidden relation: finding "Plain" must be what it was before the
     // relation was added.
@@ -10153,6 +10165,18 @@ export const storeProbes = {
             }),
         ],
       ];
+      for (const only of ["passages", "memories"] as const) {
+        reads.push([
+          `finding Plain and the markers in ${only}`,
+          async (reader) =>
+            await store().find({
+              question: `Plain ${probing.markers.join(" ")}`,
+              budget: whole,
+              reader,
+              only,
+            }),
+        ]);
+      }
       const answers: Answer[] = [];
       for (const [name, read] of reads) {
         const like = `as no person: ${name}`;
@@ -10179,7 +10203,9 @@ export const storeProbes = {
         "the reader's own entity, which hidden relations name",
         async () => await find({ question: "Plain", budget: whole })
       ),
-      ...(await askedOfMarkers(probing, momentsOf(probing), find)),
+      ...(await questions()),
+      ...(await questions("passages")),
+      ...(await questions("memories")),
       await answer(
         "the shared word",
         async () => await find({ question: probing.sharedWord, budget: whole })
