@@ -19,8 +19,6 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@grasp-os/ui/components/input-group";
-import { PageHeader } from "@grasp-os/ui/components/page-header";
-import { Text } from "@grasp-os/ui/components/text";
 import {
   EyeIcon,
   Icon,
@@ -47,6 +45,7 @@ import { useCore } from "../use-core.ts";
 import { callSkills, composedText, emptyComposer } from "./compose-skill.ts";
 import type { Skills } from "./compose-skill.ts";
 import { skillOf, useStartFrom } from "./opportunity-drafts.ts";
+import { SkillsHead } from "./shelf-head.tsx";
 import {
   miniatureOf,
   parseSkillDoc,
@@ -116,8 +115,6 @@ const styles = stylex.create({
     gap: space["6"],
     paddingBlockEnd: space["24"],
   },
-  // The title with its actions on its line, and the line under it close below.
-  head: { display: "grid", rowGap: space["1"] },
   // The search at the pills' end; the whole row under them when the bar stacks on a phone.
   search: {
     width: { default: "16rem", [BAR_NARROW]: "100%" },
@@ -1026,18 +1023,7 @@ export const SkillsPage = ({
     // A page of the brain, full width inside the Brain body.
     <>
       <div {...stylex.props(styles.page)}>
-        <div {...stylex.props(styles.head)}>
-          {/* The actions on the title's line, the line under the title below them both. */}
-          <PageHeader
-            actions={newSkill}
-            title={<Trans context="the Brain's skills page">Skills</Trans>}
-          />
-          <Text color="muted">
-            <Trans>
-              How things are done here: guidance that never grants access.
-            </Trans>
-          </Text>
-        </div>
+        <SkillsHead actions={newSkill} />
         {failed === undefined || (open && view !== null) ? null : (
           <ErrorText>{failed}</ErrorText>
         )}

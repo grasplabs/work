@@ -2677,7 +2677,7 @@ msgctxt "a panel section's action"
 msgid "Add"
 msgstr "Ajouter"
 
-#: src/routes/_shell.connectors.index.tsx
+#: src/connections/overview-head.tsx
 msgctxt "add a connector or request one"
 msgid "Add"
 msgstr "Ajouter"
@@ -3203,6 +3203,7 @@ msgstr "Agent introuvable"
 #: src/agents/agent-page.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
+#: src/agents/skeletons.tsx
 #: src/agents/tabs.tsx
 #: src/chat/mentions.tsx
 #: src/frame/app-sidebar.tsx
@@ -3275,7 +3276,7 @@ msgctxt "a filter of workflows"
 msgid "All"
 msgstr "Tous"
 
-#: src/routes/_shell.connectors.index.tsx
+#: src/connections/overview-head.tsx
 msgctxt "all connectors"
 msgid "All"
 msgstr "Tous"
@@ -3318,9 +3319,9 @@ msgstr "Toutes les apps"
 msgid "All chats"
 msgstr "Toutes les discussions"
 
+#: src/connections/overview-head.tsx
 #: src/home/home-connect-more.tsx
 #: src/home/home-preferences-parts.tsx
-#: src/routes/_shell.connectors.index.tsx
 msgid "All connectors"
 msgstr "Tous les connecteurs"
 
@@ -5770,6 +5771,7 @@ msgctxt "a source of the Brain"
 msgid "Chat app"
 msgstr "Application de chat"
 
+#: src/routes/_shell.settings.security.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Chat apps"
 msgstr "Applications de chat"
@@ -6363,7 +6365,7 @@ msgctxt "a skill's audience"
 msgid "Company"
 msgstr "Entreprise"
 
-#: src/routes/_shell.connectors.index.tsx
+#: src/connections/overview-head.tsx
 msgctxt "connectors the company connects"
 msgid "Company"
 msgstr "Entreprise"
@@ -6671,6 +6673,7 @@ msgctxt "a tool Grasp can reach"
 msgid "Connected"
 msgstr "Connecté"
 
+#: src/connections/overview-head.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgctxt "apps that are connected"
 msgid "Connected"
@@ -10661,7 +10664,7 @@ msgstr "Bien"
 msgid "Good afternoon"
 msgstr "Bonjour"
 
-#: src/home/home-greeting.tsx
+#: src/home/home-hello.tsx
 msgctxt "the day's greeting, before the name"
 msgid "Good afternoon"
 msgstr "Bon après-midi"
@@ -10674,7 +10677,7 @@ msgstr "Bonjour, {name}"
 msgid "Good evening"
 msgstr "Bonsoir"
 
-#: src/home/home-greeting.tsx
+#: src/home/home-hello.tsx
 msgctxt "the day's greeting, before the name"
 msgid "Good evening"
 msgstr "Bonsoir"
@@ -10687,7 +10690,7 @@ msgstr "Bonsoir, {name}"
 msgid "Good morning"
 msgstr "Bonjour"
 
-#: src/home/home-greeting.tsx
+#: src/home/home-hello.tsx
 msgctxt "the day's greeting, before the name"
 msgid "Good morning"
 msgstr "Bonjour"
@@ -11828,7 +11831,7 @@ msgstr "Comment ils le remarqueraient : pas encore précisé."
 msgid "How things are done here"
 msgstr "Comment on travaille ici"
 
-#: src/brain/skills-page.tsx
+#: src/brain/shelf-head.tsx
 msgid "How things are done here: guidance that never grants access."
 msgstr "Comment on fait les choses ici : des guides qui ne donnent jamais d'accès."
 
@@ -13574,8 +13577,8 @@ msgstr "Chargement de vos skills…"
 #: src/chat/mention-panel.tsx
 #: src/frame/page-states.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-pending.tsx
 #: src/settings/erasures.tsx
-#: src/settings/section.tsx
 #: src/settings/stephen-card.tsx
 #: src/workflows/runs.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -14116,8 +14119,8 @@ msgstr "Souvenirs"
 
 #: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
-#: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
+#: src/brain/shelf-head.tsx
 msgctxt "the Brain's memories page"
 msgid "Memories"
 msgstr "Souvenirs"
@@ -16525,7 +16528,7 @@ msgstr "Vous seul pouvez lire ce fichier importé."
 msgid "Only you can use it."
 msgstr "Vous seul pouvez l’utiliser."
 
-#: src/agents/agents-overview.tsx
+#: src/agents/skeletons.tsx
 msgid "Only you see and ask these."
 msgstr "Vous seul les voyez et les interrogez."
 
@@ -17382,7 +17385,7 @@ msgstr "Personne ou ID : {name}"
 msgid "Personal"
 msgstr "Personnel"
 
-#: src/routes/_shell.connectors.index.tsx
+#: src/connections/overview-head.tsx
 msgctxt "connectors each person connects"
 msgid "Personal"
 msgstr "Personnel"
@@ -19087,6 +19090,7 @@ msgid "Request an app"
 msgstr "Demander une app"
 
 #: src/connections/find-server.tsx
+#: src/connections/overview-head.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Request app"
 msgstr "Demander une app"
@@ -20179,6 +20183,7 @@ msgid "Search chats"
 msgstr "Rechercher dans les chats"
 
 #: src/apps/app-integrations.tsx
+#: src/connections/integrations-skeleton.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Search connectors"
 msgstr "Rechercher des connecteurs"
@@ -21437,7 +21442,7 @@ msgstr "Skills"
 
 #: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
-#: src/brain/skills-page.tsx
+#: src/brain/shelf-head.tsx
 msgctxt "the Brain's skills page"
 msgid "Skills"
 msgstr "Skills"
@@ -21757,7 +21762,7 @@ msgstr "Sources"
 
 #: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/shelf-head.tsx
 msgctxt "the Brain's sources page"
 msgid "Sources"
 msgstr "Sources"
@@ -21829,6 +21834,7 @@ msgctxt "how fast a sound plays"
 msgid "Speed"
 msgstr "Vitesse"
 
+#: src/routes/_shell.settings.ai-providers.tsx
 #: src/settings/ai-spend.tsx
 msgid "Spend"
 msgstr "Dépenses"
@@ -27706,7 +27712,7 @@ msgstr "Ce que le Brain a appris de cette version"
 msgid "What the Brain learns from sources and from what you tell it shows here."
 msgstr "Ce que le cerveau apprend des sources et de ce que vous lui dites s’affiche ici."
 
-#: src/brain/sources-page.tsx
+#: src/brain/shelf-head.tsx
 msgid "What the Brain learns from, and who it may answer with each for."
 msgstr "Les sources dont le cerveau apprend et les personnes auxquelles il peut répondre à partir de chaque source."
 
@@ -27715,7 +27721,7 @@ msgstr "Les sources dont le cerveau apprend et les personnes auxquelles il peut 
 msgid "What the Brain remembers"
 msgstr "Ce que retient le Brain"
 
-#: src/brain/memories-page.tsx
+#: src/brain/shelf-head.tsx
 msgid "What the Brain remembers, and where sources disagree."
 msgstr "Ce que retient le cerveau, et où les sources divergent."
 
@@ -27804,7 +27810,6 @@ msgid "What to talk about"
 msgstr "De quoi parler"
 
 #: src/home/home-list.tsx
-#: src/home/home-pending.tsx
 msgid "What waits on you"
 msgstr "Ce qui vous attend"
 
@@ -28076,6 +28081,7 @@ msgstr "Quelles apps"
 msgid "Which Apps and agents hold permissions"
 msgstr "Quelles Apps et quels agents ont des autorisations"
 
+#: src/connections/integrations-skeleton.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Which connectors"
 msgstr "Quels connecteurs"
@@ -29623,7 +29629,7 @@ msgstr "Votre rôle complet"
 msgid "Your work map"
 msgstr "Votre carte du travail"
 
-#: src/agents/agents-overview.tsx
+#: src/agents/skeletons.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/mentions.tsx
 msgid "Yours"

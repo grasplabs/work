@@ -257,9 +257,17 @@ const chatAccounts = async (
   });
 
 /** The Chat apps card, then the devices, as many as fill the first screen. */
-const SecurityPending = () => (
-  <PageSkeletonSettings sections={[1, { rows: 10, variant: "items" }]} />
-);
+const SecurityPending = () => {
+  const { t } = useLingui();
+  return (
+    <PageSkeletonSettings
+      sections={[
+        { rows: 1, title: t`Chat apps` },
+        { rows: 10, title: t`Devices`, variant: "items" },
+      ]}
+    />
+  );
+};
 
 export const Route = createFileRoute("/_shell/settings/security")({
   pendingComponent: SecurityPending,

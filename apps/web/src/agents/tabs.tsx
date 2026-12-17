@@ -74,9 +74,17 @@ export const AgentsPillTabs = ({
 };
 
 /**
- * An admin's pill tabs before the agents arrive, in their place over the skeleton's cards: on the
- * tab the address names, else Organization, which always holds the company's first agent.
+ * An admin's pill tabs before the agents arrive, over the cards that wait, on the tab the address
+ * names.
  */
-export const AgentTabsWaiting = ({ tab }: { tab: AgentsTab | undefined }) => (
-  <AgentsPillTabs onChange={noop} value={tab ?? "organization"} />
+export const AgentTabsWaiting = ({
+  tab,
+  children,
+}: {
+  tab: AgentsTab;
+  children: ReactNode;
+}) => (
+  <AgentsPillTabs onChange={noop} value={tab}>
+    {children}
+  </AgentsPillTabs>
 );

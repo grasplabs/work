@@ -14,14 +14,16 @@ import { Field, FieldError, FieldLabel } from "@grasp-os/ui/components/field";
 import { Form } from "@grasp-os/ui/components/form";
 import { ImageUpload } from "@grasp-os/ui/components/image-upload";
 import { Input } from "@grasp-os/ui/components/input";
+import { Skeleton } from "@grasp-os/ui/components/skeleton";
 import { GlobeIcon, Icon, MailIcon, PencilIcon } from "@grasp-os/ui/lib/icons";
-import { radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 import { formatList } from "../format.ts";
+import { useSkeletonReveal } from "../frame/delayed-skeleton.ts";
 import { organizationRenamed } from "../frame/organization-name.tsx";
 import { initials } from "../frame/person-menu.tsx";
 import { useCoreAction } from "../use-core-action.ts";
@@ -44,20 +46,20 @@ import { useOrganizationLogo } from "./workspace-name.tsx";
 // The card waiting (Workspace's pending page): the well and the pencil keep
 // their room, so the card is as tall loading as loaded and nothing under it drops.
 const waits = stylex.create({
-  // The well's own empty frame: its size (96px), its corner and its edge.
-  well: {
-    boxSizing: "border-box",
-    width: space["24"],
-    height: space["24"],
-    borderRadius: `min(${radius.base}, 28%)`,
-    cornerShape: radius.shape,
-    boxShadow: size.borderStrong,
-  },
+  // The well's size (96px).
+  well: { width: space["24"], height: space["24"] },
   // The pencil's room, kept for an admin: a small button's square.
   pencil: { display: "block", width: size.controlSm, height: size.controlSm },
 });
 
-/** The organization's card before it is read: the cover stands, the rest waits as frames. */
+/** The logo's well while the card is read. */
+const WaitingWell = () => (
+  <span {...stylex.props(useSkeletonReveal())}>
+    <Skeleton style={waits.well} variant="rectangular" />
+  </span>
+);
+
+/** The organization's card before it is read: the cover stands, the rest waits. */
 export const OrgCardLoading = ({ canChange }: { canChange: boolean }) => {
   const { t } = useLingui();
   return (
@@ -69,7 +71,7 @@ export const OrgCardLoading = ({ canChange }: { canChange: boolean }) => {
         aria-label={t`Organization`}
         cover
         loading
-        mark={<span {...stylex.props(waits.well)} />}
+        mark={<WaitingWell />}
       />
     </div>
   );

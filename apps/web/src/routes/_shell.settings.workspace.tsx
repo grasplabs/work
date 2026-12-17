@@ -120,11 +120,24 @@ const Workspace = () => {
 
 /** The organization's card, the time zone and sign-in, people's own agents, then staff access. */
 const WorkspacePending = () => {
+  const { t } = useLingui();
   const { identity } = Route.useRouteContext();
+  const admin = isAdmin(identity.role);
+  const settings = { rows: admin ? 2 : 1, title: t`Settings` };
   return (
     <>
-      <OrgCardLoading canChange={isAdmin(identity.role)} />
-      <PageSkeletonSettings sections={[2, 1, 1]} />
+      <OrgCardLoading canChange={admin} />
+      <PageSkeletonSettings
+        sections={
+          admin
+            ? [
+                settings,
+                { rows: 1, title: t`Personal agents`, described: 2 },
+                { rows: 1, title: t`Grasp support access`, described: 2 },
+              ]
+            : [settings]
+        }
+      />
     </>
   );
 };

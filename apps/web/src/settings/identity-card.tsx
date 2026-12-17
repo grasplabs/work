@@ -15,6 +15,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
+import { useSkeletonReveal } from "../frame/delayed-skeleton.ts";
+
 // Who the organization is, on a card at the head of Settings › Workspace:
 // a cover across the top with a faint dither of light, its mark (the logo
 // well) over the cover's lower edge, its name in the serif with one action
@@ -140,6 +142,7 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
     textWrap: "balance",
   },
+  waiting: { display: "block", flexGrow: 1, minWidth: 0 },
   nameWaiting: {
     width: "min(10rem, 60%)",
     maxWidth: "100%",
@@ -160,41 +163,51 @@ const styles = stylex.create({
   },
   fact: { display: "flex", minWidth: 0, maxWidth: "100%" },
   factWaiting: {
-    boxSizing: "border-box",
     width: `calc(${space["16"]} * 2)`,
     height: size.controlXs,
-    borderRadius: radius.full,
-    backgroundColor: colors.muted,
   },
 });
 
-/** The facts, as small labels; while loading, their pills' room. */
+/** The name while it is read, at its own line's height. */
+const WaitingName = () => (
+  <span {...stylex.props(styles.waiting, useSkeletonReveal())}>
+    <Skeleton size="lg" style={styles.nameWaiting} />
+  </span>
+);
+
+/** The facts while they are read: two pills' room. */
+const WaitingFacts = ({ beside }: { beside: boolean }) => (
+  <div
+    aria-hidden="true"
+    {...stylex.props(
+      styles.facts,
+      beside && styles.factsBeside,
+      useSkeletonReveal()
+    )}
+  >
+    <Skeleton style={styles.factWaiting} variant="rectangular" />
+    <Skeleton style={styles.factWaiting} variant="rectangular" />
+  </div>
+);
+
+/** The facts, as small labels. */
 const Facts = ({
   facts,
-  loading,
   beside,
 }: {
   facts: readonly IdentityCardFact[];
-  loading: boolean;
   /** Beside a mark, under the name. */
   beside: boolean;
 }) => {
   const { t } = useLingui();
-  const look = stylex.props(styles.facts, beside && styles.factsBeside);
-  if (loading) {
-    return (
-      <ul aria-hidden="true" {...look}>
-        {[0, 1].map((index) => (
-          <li key={index} {...stylex.props(styles.factWaiting)} />
-        ))}
-      </ul>
-    );
-  }
   if (facts.length === 0) {
     return null;
   }
   return (
-    <ul aria-label={t`Details`} {...look}>
+    <ul
+      aria-label={t`Details`}
+      {...stylex.props(styles.facts, beside && styles.factsBeside)}
+    >
       {facts.map((fact) => (
         <li key={fact.id} {...stylex.props(styles.fact)}>
           <Badge
@@ -238,7 +251,7 @@ export const IdentityCard = ({
   const marked = mark !== undefined;
   let named: ReactNode;
   if (loading) {
-    named = <Skeleton size="lg" style={styles.nameWaiting} />;
+    named = <WaitingName />;
   } else if (name === undefined || name === "") {
     named = <p {...stylex.props(styles.empty)}>{empty}</p>;
   } else {
@@ -286,7 +299,11 @@ export const IdentityCard = ({
                 </span>
               )}
             </div>
-            <Facts beside={marked} facts={facts} loading={loading} />
+            {loading ? (
+              <WaitingFacts beside={marked} />
+            ) : (
+              <Facts beside={marked} facts={facts} />
+            )}
           </div>
         </div>
       </section>

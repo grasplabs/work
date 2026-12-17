@@ -6,17 +6,16 @@
 //   <Skeleton variant="rectangular" style={chart} />   a rectangle, sized by the layout
 //   <Skeleton variant="circular" />                    an avatar
 //
-// `animation` picks how it waits. `wave`, the default: a fine field of pixels, almost still, with a wave
-// of light (mint into pine) crossing it, one wave for the whole page. `pulse`: the soft fill,
-// breathing slowly. `false`: the soft fill, still, for a long list. With reduced motion every one
-// is still.
+// Every one is the same soft neutral fill, with no colour of its own in any theme. `animation` picks
+// how it waits. `wave`, the default: a faint, wide light crosses the fill, one light for the whole
+// page. `pulse`: the fill breathes slowly. `false`: the fill, still. With reduced motion every one is
+// still.
 //
 // It is hidden from screen readers; the region it stands in carries `aria-busy` and a status that
 // says what is loading. A caller may set size and layout (the `style` prop): the content it stands
 // for decides how large it is.
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef } from "react";
-import type { RefObject } from "react";
 
 import {
   colors,
@@ -25,7 +24,6 @@ import {
   media,
   radius,
   size,
-  space,
 } from "../lib/tokens.stylex";
 import { skeletonWave } from "../lib/tokens.values";
 import type { LayoutStyle } from "../lib/utils";
@@ -50,8 +48,8 @@ export interface SkeletonProps {
    */
   size?: SkeletonSize;
   /**
-   * How it waits: `wave` a field of pixels a wave of light crosses; `pulse` the soft fill, breathing;
-   * `false` the soft fill, still, for a long list, where many breathing at once is noise.
+   * How it waits: `wave` the soft fill, a faint light crossing it; `pulse` the soft fill, breathing;
+   * `false` the soft fill, still.
    * @default "wave"
    */
   animation?: "pulse" | "wave" | false;
@@ -239,24 +237,10 @@ const breathe = stylex.keyframes({
   "50%": { opacity: size.skeletonLow },
 });
 
-// ---- The field's pixels ----
-//
-// A pixel is a 2px square, one in every 4px tile, every one on whole pixels. The pixels stand in a
-// box of as many whole tiles as fit, the room left over even at its edges in whole pixels, so a
-// line runs unbroken from end to end and no half pixel is cut at its foot. The box is the pixels'
-// colour with the tiles as its mask (columns crossed with rows), so the light inside it shows on
-// the same pixels. A picture's or an avatar's box stands a space inside its ground, clear of the
-// corner.
-const PIXELS =
-  "linear-gradient(90deg, transparent 1px, #000 1px 3px, transparent 3px), linear-gradient(transparent 1px, #000 1px 3px, transparent 3px)";
-const REST = `color-mix(in oklab, ${colors.foreground} 20%, transparent)`;
-
-// The pixels' box, `inset` inside the field: whole tiles across and down, in the middle. Each
-// `100%` is the field's width for left and width, its height for top and height.
-const room = (inset: string) => `(100% - 2 * ${inset})`;
-const tiles = (inset: string) => `round(down, ${room(inset)}, 4px)`;
-const edge = (inset: string) =>
-  `calc(${inset} + round(down, (${room(inset)} - ${tiles(inset)}) / 2, 1px))`;
+// The fill and the light: the foreground's own lightness with its hue taken out, thin enough that the
+// ground shows through, so both are a plain grey in every theme, light and dark.
+const FILL = `oklch(from ${colors.foreground} l 0 h / 0.07)`;
+const LIGHT = "light-dark(oklch(1 0 0 / 0.5), oklch(1 0 0 / 0.045))";
 
 const styles = stylex.create({
   skeleton: {
@@ -264,10 +248,6 @@ const styles = stylex.create({
     boxSizing: "border-box",
     minWidth: 0,
     maxWidth: "100%",
-    backgroundColor: {
-      default: colors.skeletonBg,
-      [media.forcedColors]: "GrayText",
-    },
     cursor: "progress",
   },
   pulse: {
@@ -277,14 +257,11 @@ const styles = stylex.create({
     animationIterationCount: "infinite",
   },
   // A line of text: the height of the text's line, with the fill only on the letters' height in
-  // the middle (background-clip), so stacked lines and the real words take the same room. It
+  // the middle (its content box), so stacked lines and the real words take the same room. It
   // gives way in a row beside other parts.
   text: {
     width: "100%",
     flexShrink: 1,
-    backgroundClip: "content-box",
-    borderRadius: radius.sm,
-    cornerShape: radius.shape,
   },
   sm: {
     height: font.textSmLine,
@@ -316,62 +293,34 @@ const styles = stylex.create({
     height: skeletonVars.size,
     borderRadius: radius.circle,
   },
-  // ---- The pixel field ----
-  // No fill of its own: the field inside it draws, in the content box (a line's letters' height).
-  bare: {
-    backgroundColor: "transparent",
-  },
-  field: {
+  // The fill, across the content box: a line's letters' height, a rectangle or a circle whole. It
+  // clips the light to its own corners. In forced colours it is an outline alone.
+  fill: {
     position: "relative",
     display: "block",
     height: "100%",
+    overflow: "hidden",
+    borderRadius: "inherit",
+    cornerShape: "inherit",
+    backgroundColor: { default: FILL, [media.forcedColors]: "transparent" },
     outlineWidth: { default: 0, [media.forcedColors]: 1 },
     outlineStyle: "solid",
     outlineColor: "GrayText",
     outlineOffset: -1,
   },
-  // A picture or an avatar stands on the soft ground; text does not. The ground is the outer
-  // shape's, with its corner.
-  groundOuter: {
-    backgroundColor: colors.muted,
+  // A line's ends, softened at its letters' height.
+  fillText: {
+    borderRadius: radius.sm,
+    cornerShape: radius.shape,
   },
-  // The pixels at rest, in a quiet foreground; square, as a line's pixels are its shape.
-  pixels: {
-    position: "absolute",
-    overflow: "hidden",
-    backgroundColor: { default: REST, [media.forcedColors]: "transparent" },
-    maskImage: { default: PIXELS, [media.forcedColors]: "none" },
-    maskSize: "4px 4px",
-    maskComposite: "intersect",
-  },
-  // Where they stand: a line's across its letters' height; a picture's space-1 inside its ground,
-  // where no corner reaches them; a circle's in the square inside it, clear of its curve.
-  inText: {
-    left: edge("0px"),
-    top: edge("0px"),
-    width: tiles("0px"),
-    height: tiles("0px"),
-  },
-  inGround: {
-    left: edge(space["1"]),
-    top: edge(space["1"]),
-    width: tiles(space["1"]),
-    height: tiles(space["1"]),
-  },
-  inCircle: {
-    left: edge(space["2"]),
-    top: edge(space["2"]),
-    width: tiles(space["2"]),
-    height: tiles(space["2"]),
-  },
-  // The light: a soft band of mint into pine, slanted, moved by lightUp.
+  // The light: a soft slanted band, faint at its middle and gone at its edges, moved by lightUp.
   band: {
     position: "absolute",
     insetBlock: 0,
     // Physical: lightUp moves it in pixels from the left edge, either way round.
     left: 0,
     width: size.skeletonBand,
-    backgroundImage: `linear-gradient(105deg, transparent 0%, color-mix(in oklab, ${colors.mint} 70%, transparent) 30%, ${colors.mint} 48%, color-mix(in oklab, ${colors.pine} 80%, transparent) 66%, transparent 100%)`,
+    backgroundImage: `linear-gradient(105deg, transparent 0%, ${LIGHT} 50%, transparent 100%)`,
     transform: `translateX(calc(-1 * ${size.skeletonBand}))`,
     willChange: "transform",
     display: {
@@ -382,38 +331,12 @@ const styles = stylex.create({
   },
 });
 
-const placements = {
-  text: styles.inText,
-  rectangular: styles.inGround,
-  circular: styles.inCircle,
-};
-
 const shapes = {
   text: styles.text,
   rectangular: styles.rectangular,
   circular: styles.circular,
 };
 const lines = { sm: styles.sm, default: styles.default, lg: styles.lg };
-
-/**
- * The pixel field inside a Skeleton, and the light that crosses its pixels. A line's pixels are its
- * shape; a rectangle's or a circle's stand inside its ground.
- */
-const Field = ({
-  variant,
-  pixels,
-  band,
-}: {
-  variant: SkeletonVariant;
-  pixels: RefObject<HTMLSpanElement | null>;
-  band: RefObject<HTMLSpanElement | null>;
-}) => (
-  <span {...stylex.props(styles.field)}>
-    <span ref={pixels} {...stylex.props(styles.pixels, placements[variant])}>
-      <span ref={band} {...stylex.props(styles.band)} />
-    </span>
-  </span>
-);
 
 export const Skeleton = ({
   variant = "text",
@@ -433,38 +356,26 @@ export const Skeleton = ({
     return lightUp(element, light);
   }, [wave]);
 
-  if (!wave) {
-    return (
-      <span
-        aria-hidden="true"
-        data-slot="skeleton"
-        data-variant={variant}
-        {...stylex.props(
-          styles.skeleton,
-          shapes[variant],
-          variant === "text" && lines[sized],
-          animation === "pulse" && styles.pulse,
-          style
-        )}
-      />
-    );
-  }
   return (
     <span
       aria-hidden="true"
       data-slot="skeleton"
       data-variant={variant}
-      data-animation="wave"
+      data-animation={wave ? "wave" : undefined}
       {...stylex.props(
         styles.skeleton,
         shapes[variant],
         variant === "text" && lines[sized],
-        styles.bare,
-        variant !== "text" && styles.groundOuter,
+        animation === "pulse" && styles.pulse,
         style
       )}
     >
-      <Field variant={variant} pixels={field} band={band} />
+      <span
+        ref={field}
+        {...stylex.props(styles.fill, variant === "text" && styles.fillText)}
+      >
+        {wave ? <span ref={band} {...stylex.props(styles.band)} /> : null}
+      </span>
     </span>
   );
 };

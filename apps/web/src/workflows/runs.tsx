@@ -26,6 +26,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
 import { formatSince } from "../format.ts";
+import { useSkeletonReveal } from "../frame/delayed-skeleton.ts";
 import { useMinute } from "../use-minute.ts";
 import { personOf } from "./activity-words.ts";
 import type { Names } from "./activity-words.ts";
@@ -246,6 +247,7 @@ const look = stylex.create({
     paddingBlock: space["2"],
     paddingInline: space["3"],
   },
+  waitingMark: { width: size.severityDot, height: size.severityDot },
   waitingName: { width: "40%" },
   waitingWhen: { width: space["12"], justifySelf: "end" },
   more: { paddingInline: space["3"], paddingBlockStart: space["3"] },
@@ -341,18 +343,15 @@ export const RunsListLoading = () => {
       <output
         aria-busy="true"
         aria-label={t`Loading…`}
-        {...stylex.props(look.list)}
+        {...stylex.props(look.list, useSkeletonReveal())}
       >
         {Array.from({ length: 6 }, (_, row) => (
           <span key={row} {...stylex.props(look.waitingRow)}>
-            <span
-              aria-hidden="true"
-              {...stylex.props(look.mark, look.stopped)}
-            />
-            <Skeleton animation={false} style={look.waitingName} />
+            <Skeleton style={look.waitingMark} variant="circular" />
+            <Skeleton style={look.waitingName} />
             <span {...stylex.props(look.wide)} />
             <span {...stylex.props(look.wide)} />
-            <Skeleton animation={false} style={look.waitingWhen} />
+            <Skeleton style={look.waitingWhen} />
           </span>
         ))}
       </output>

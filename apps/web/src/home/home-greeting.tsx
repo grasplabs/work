@@ -3,7 +3,6 @@ import type {
   WaitingBriefMeta,
   WaitingItem,
 } from "@grasp-os/shared/waiting";
-import { Heading } from "@grasp-os/ui/components/heading";
 import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { Text } from "@grasp-os/ui/components/text";
 import { focusRingText } from "@grasp-os/ui/lib/styles";
@@ -15,45 +14,14 @@ import { formatList } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import { arrival } from "./collapsible-section.tsx";
+import { HomeHello } from "./home-hello.tsx";
 import { greetingCounts } from "./home-items.ts";
 import { listStyles } from "./home-list-styles.ts";
 import { homeStyles } from "./home-styles.ts";
 
-// Home's greeting ("Good morning, Sanne") and, under it, in Grasp's voice,
-// how many things wait on the person now, with "Look again" (shimmering
+// Home's greeting (home-hello.tsx) and, under it, in Grasp's voice, how
+// many things wait on the person now, with "Look again" (shimmering
 // while it checks).
-
-/** The part of the day it is, at `hour`, for the greeting. */
-const partOfDay = (hour: number): "morning" | "afternoon" | "evening" => {
-  if (hour < 12) {
-    return "morning";
-  }
-  return hour < 18 ? "afternoon" : "evening";
-};
-
-/** The greeting, by the part of the day, and the person's first name. */
-const useGreeting = (name: string | undefined, now: Date) => {
-  const { t } = useLingui();
-  // Read as Home mounts and each minute, never while it renders.
-  const part = partOfDay(now.getHours());
-  return {
-    first: name?.trim().split(/\s+/u)[0] ?? "",
-    words: {
-      morning: t({
-        message: "Good morning",
-        context: "the day's greeting, before the name",
-      }),
-      afternoon: t({
-        message: "Good afternoon",
-        context: "the day's greeting, before the name",
-      }),
-      evening: t({
-        message: "Good evening",
-        context: "the day's greeting, before the name",
-      }),
-    }[part],
-  };
-};
 
 /** One calm sentence for stale or failing personal sync sources, or undefined when healthy. */
 const useSyncNote = (
@@ -129,9 +97,9 @@ const useSummary = (
 };
 
 /**
- * Home's title, the greeting (Damsko's serif at 32px), and how many
- * things wait on the person now, `open`: the sidebar's Home row counts the
- * same. They rise into place once, as Home first shows (`arrival`).
+ * Home's title, the greeting, and how many things wait on the person now,
+ * `open`: the sidebar's Home row counts the same. The count rises into place
+ * once, as Home first shows (`arrival`); the greeting stood there already.
  */
 export const HomeGreeting = ({
   name,
@@ -150,7 +118,6 @@ export const HomeGreeting = ({
 }) => {
   const { t } = useLingui();
   const time = useMinute();
-  const { first, words } = useGreeting(name, time);
   const [now, next] = useSummary(
     open,
     time,
@@ -165,11 +132,7 @@ export const HomeGreeting = ({
       : undefined;
   return (
     <div {...stylex.props(homeStyles.intro)}>
-      <div {...stylex.props(arrival.rise)}>
-        <Heading level={1} size="lg">
-          {words} <span {...stylex.props(homeStyles.name)}>{first}</span>
-        </Heading>
-      </div>
+      <HomeHello name={name} />
       <p {...stylex.props(homeStyles.said, arrival.rise)}>
         <Text as="span" color="muted" size="lg">
           {now}
