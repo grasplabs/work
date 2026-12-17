@@ -1920,14 +1920,19 @@ const isPartOf = ({ collection, beside }: ReadableRecords, part: string) =>
 /**
  * Whether `name` is a read of `records` as its route names it
  * (`standardRouteName`): its collections, then a verb that reads
- * (`customers.invoices.list`, `salesinvoices.id.get`), or the vendor's
- * name for such a read (`invoices.listInvoices`, `list_invoices`).
+ * (`customers.invoices.list`, `salesinvoices.get`), with or without `id`
+ * for a parameter, which that leaves out (`salesinvoices.id.get`), or the
+ * vendor's name for such a read (`invoices.listInvoices`,
+ * `list_invoices`). Its last part is plain words too, as `wordsOf` passes
+ * over anything else in it.
  */
 const namesReadOf = (records: ReadableRecords, name: string): boolean => {
   const parts = name.split(".");
-  const [verb = "", ...read] = wordsOf(parts.pop() ?? "");
+  const last = parts.pop() ?? "";
+  const [verb = "", ...read] = wordsOf(last);
   const named = [...parts, ...(read.length === 0 ? [] : [read.join("")])];
   return (
+    recordWordOf(last) !== "" &&
     readVerbs.has(verb) &&
     named.every((part) => part === "id" || isPartOf(records, part)) &&
     named.some((part) => records.collection.test(recordWordOf(part)))
@@ -1947,12 +1952,13 @@ export const namesPaymentRead = (name: string): boolean =>
  * the vendor's (`/invoices/{id}:pay`).
  */
 const isPathOf = (records: ReadableRecords, path: string): boolean => {
-  const segments = path.split("/").slice(1);
+  const [root, ...segments] = path.split("/");
   const first = segments.findIndex(
     (each) => each !== "api" && !isVersion(each)
   );
   const held = first === -1 ? [] : segments.slice(first);
   return (
+    root === "" &&
     held.some((segment) => records.collection.test(recordWordOf(segment))) &&
     held.every(
       (segment, index) =>

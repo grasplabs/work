@@ -16,6 +16,7 @@ import {
   httpServer,
   httpRunnerBusy,
   isPaid,
+  neverIn,
   page,
   runExclusive,
   tool,
@@ -1310,6 +1311,9 @@ describe("a connector's definition", () => {
       "list",
       "id.get",
       "customers.list",
+      // Not plain words, whatever verb is read in them.
+      "invoices.get---",
+      "invoices._get",
     ];
     const paths = [
       "/v1/invoices/{id}/forget",
@@ -1377,6 +1381,20 @@ describe("a connector's definition", () => {
     ];
     for (const [name, each] of tools) {
       expect(connectorWithTool(name, each)).toThrow(never);
+    }
+    // Refused by the rules too, though a manifest takes neither: a name
+    // outside plain ASCII, and a path that doesn't start at its host's root.
+    for (const [name, path] of [
+      ["invoices.getудалить", "/v1/invoices"],
+      ["invoices.list", "delete/invoices"],
+    ] as const) {
+      expect(
+        neverIn(name, {
+          readOnly: true,
+          reach: "company",
+          routes: [{ method: "GET", path }],
+        })
+      ).toBe("name");
     }
     // Who a read tells makes it reach others, and so no read.
     for (const [name, schema] of [
