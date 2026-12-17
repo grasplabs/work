@@ -15,6 +15,13 @@ export type Copy = (typeof copies)[number];
 
 const lines = ["to", ...copies] as const satisfies readonly Line[];
 
+/** Everyone on an envelope, whatever line they are on. */
+export const everyoneOf = ({ to, cc, bcc }: HomeRecipients): string[] => [
+  ...to,
+  ...cc,
+  ...bcc,
+];
+
 /** Whether a mail can be sent to this as it is written. */
 export const isAddress = (written: string): boolean =>
   recipientEmailSchema.safeParse(written).success;

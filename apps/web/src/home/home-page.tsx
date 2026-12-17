@@ -36,6 +36,7 @@ import { HomeListFoot } from "./home-list-foot.tsx";
 import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
 import { useLookAgain } from "./home-look-again.ts";
 import { useLookedAt } from "./home-looked-at.ts";
+import { repliesUnderWay } from "./home-mail-kept.ts";
 import { isMail, useMailStack } from "./home-mail-stack.ts";
 import type { Landing } from "./home-mail-stack.ts";
 import { HomePreferencesDialog } from "./home-preferences-dialog.tsx";
@@ -57,7 +58,9 @@ import { TuneButton } from "./home-tune.tsx";
 // chat's button, and opens Home's preferences (home-preferences-dialog.tsx).
 // A card under the list offers apps the person can connect — work suites
 // first when none is connected yet — until they dismiss it (home-connect-more.tsx).
-// The count here and the sidebar's are the same read (`countOpenHomeItems`).
+// The count here and the sidebar's are the same read (`countOpenHomeItems`),
+// with nothing taken off ahead of it: a reply still on its way waits, as it
+// can be taken back or refused, and both go down together once it was sent.
 
 // The shared clock ticks each minute and when the tab becomes visible.
 // Only bring back due cards still open for this person. A full reload
@@ -220,7 +223,7 @@ export const HomePage = ({
     onHold,
     said,
     say,
-  } = useDeparted(read);
+  } = useDeparted(read, () => repliesUnderWay(core));
   const mail = useMailStack({
     cards,
     outcomes,
@@ -362,9 +365,8 @@ export const HomePage = ({
   };
   const sends = useSendGrace({
     onSent: ({ item, to }) => {
-      const reply = mail.replyOf(item);
-      reply.onWork({ files: [] });
-      const words = t`Sent your reply: ${item.title}`;
+      const { title } = item;
+      const words = t`Sent your reply: ${title}`;
       const at = new Date().toISOString();
       void left(
         item,
@@ -373,16 +375,15 @@ export const HomePage = ({
       );
     },
     onRefused: ({ item, input: { revision } }, { reason, code }) => {
-      const reply = mail.replyOf(item);
-      if (code === "home.send_unknown") {
-        reply.onWork({ uncertain: revision });
-      }
       if (code === "home.thread_moved") {
-        reply.onStale(revision);
+        mail.replyOf(item).onStale(revision);
       }
-      reply.onRequest({ busy: false, problem: reason, refused: code });
       const { title } = item;
-      void onOutcome(item, undefined, t`Not sent: ${title}`, { quiet: true });
+      const words =
+        code === "home.send_unknown"
+          ? t`Your reply may have been sent: ${title}. Check your sent mail before you answer again.`
+          : t`Not sent: ${title}`;
+      void onOutcome(item, undefined, words, { quiet: true });
       if (bundledIds.has(item.id)) {
         mail.reveal(item.id);
       }
@@ -403,7 +404,7 @@ export const HomePage = ({
   const send = (reply: SentReply, action: MailAction) => {
     const { item, to } = reply;
     const { title } = item;
-    mail.replyOf(item).onRequest({ busy: false });
+    mail.replyOf(item).onSend();
     sends.hold(reply);
     void left(
       item,
@@ -501,9 +502,7 @@ export const HomePage = ({
                 onLookAgain={() => {
                   look.lookAgain();
                 }}
-                open={openWaitingItems(read.feed).filter(
-                  ({ id }) => !outcomes.has(id)
-                )}
+                open={openWaitingItems(read.feed)}
               />
               {rows.length === 0 ? null : (
                 <HomeList
@@ -541,7 +540,6 @@ export const HomePage = ({
                     item.id === bundle?.id ? (
                       <DraftBundle
                         bundle={bundle}
-                        flash={item.id === flash}
                         key="drafts"
                         leaving={
                           bundle.finished && stages.get(item.id) === "leaving"

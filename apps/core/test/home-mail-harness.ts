@@ -99,6 +99,10 @@ const sentSchema = z.object({
   ),
 });
 
+const headersSchema = z.object({
+  headers: z.array(z.object({ name: z.string(), value: z.string() })),
+});
+
 /** The text `base64` holds, over however many lines. */
 const textOf = (base64: string): string =>
   new TextDecoder().decode(
@@ -311,6 +315,29 @@ export const ownGmail = async (person: Person, clock?: Date) => {
         end: { dateTime: end },
       }));
       await set();
+    },
+    /** The latest mail of `thread` names `cc` in Cc from the next read of the calendar on. */
+    readdressedAfterCalendar: async (
+      thread: string,
+      cc: string
+    ): Promise<void> => {
+      const messageId = latest.get(thread);
+      await google({
+        ...world,
+        messagesAfterEvents: messages.map((message) => {
+          const { headers } = headersSchema.parse(message.payload);
+          return headers.some(({ value }) => value === messageId)
+            ? {
+                ...message,
+                payload: {
+                  headers: headers.map((header) =>
+                    header.name === "Cc" ? { ...header, value: cc } : header
+                  ),
+                },
+              }
+            : message;
+        }),
+      });
     },
     /** Google fails the next read of the conversation `thread`. */
     failRead: async (thread: string): Promise<void> => {

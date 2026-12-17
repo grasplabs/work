@@ -21,8 +21,9 @@ import type { HomeItem } from "./home-items.ts";
 import type { HomeRow } from "./home-list.tsx";
 import { fitsReply } from "./home-mail-files.tsx";
 import type { MailFile } from "./home-mail-files.tsx";
+import { useWorks } from "./home-mail-kept.ts";
 import { firstNames, markOf, progressWords } from "./home-mail-words.ts";
-import { copies, sameRecipients } from "./home-recipients.ts";
+import { copies, everyoneOf, sameRecipients } from "./home-recipients.ts";
 import type { Copy, Line } from "./home-recipients.ts";
 
 // Home shows one mail at a time, or the drafts ready to send as one bundle,
@@ -67,10 +68,12 @@ export interface MailWork {
   includeSignature?: boolean;
   /** Their own words for an answer, by its place. */
   texts: Readonly<Record<number, string>>;
-  /** The lines of the envelope they changed. */
-  people: Partial<HomeRecipients>;
-  /** The Cc and Bcc lines shown, once one was opened or closed. */
-  lines?: readonly Copy[];
+  /** Who they chose it goes to: all of them, so a newer draft adds nobody unasked. */
+  people?: HomeRecipients;
+  /** The Cc and Bcc lines they opened and put nobody on yet. */
+  lines: readonly Copy[];
+  /** Who the draft went to when they last worked on the mail: whom a newer draft adds is said. */
+  seen?: HomeRecipients | undefined;
   /** The draft their words were written on; null when there was none. */
   revision: string | null;
   /** A send with no certain outcome stays blocked even when a bundle becomes one card. */
@@ -125,7 +128,7 @@ const untouched: MailWork = {
   choice: 0,
   touched: false,
   texts: {},
-  people: {},
+  lines: [],
   revision: null,
 };
 
@@ -199,12 +202,36 @@ const following = (
   return mails.slice(at + 1).find(({ id }) => ids.has(id)) ?? open[0];
 };
 
-/** The Cc and Bcc lines an envelope shows: those opened, else those with people on them from the start. */
+/**
+ * The Cc and Bcc lines an envelope shows: each with people on it, whatever
+ * was closed before they came, and those opened by hand.
+ */
 const linesOf = (
   work: MailWork,
   people: HomeRecipients | null
 ): readonly Copy[] =>
-  work.lines ?? copies.filter((line) => (people?.[line].length ?? 0) > 0);
+  copies.filter(
+    (line) => (people?.[line].length ?? 0) > 0 || work.lines.includes(line)
+  );
+
+/** Whom the draft goes to that it didn't when the person last worked on the mail, and whom they haven't added. */
+const joinedOf = (
+  { seen, people }: MailWork,
+  ready: HomeRecipients | null
+): string[] => {
+  if (seen === undefined || ready === null) {
+    return [];
+  }
+  const known = new Set(
+    [
+      ...everyoneOf(seen),
+      ...(people === undefined ? [] : everyoneOf(people)),
+    ].map((address) => address.toLowerCase())
+  );
+  return everyoneOf(ready).filter(
+    (address) => !known.has(address.toLowerCase())
+  );
+};
 
 /** Where a press that takes itself away leads: a draft of the bundle, or its heading after the last. */
 export interface Landing {
@@ -391,7 +418,7 @@ export const useMailStack = ({
 }) => {
   const core = useCore();
   const router = useRouter();
-  const [works, setWorks] = useState<Readonly<Record<string, MailWork>>>({});
+  const [works, setWorks] = useWorks();
   const [made, setMade] = useState<Readonly<Record<string, HomePrepared>>>({});
   const [dropped, setDropped] = useState<readonly string[]>([]);
   const [asks, setAsks] = useState<Readonly<Record<string, Asked | undefined>>>(
@@ -794,7 +821,7 @@ export const useMailStack = ({
       const prepared = preparedOf(item);
       const work = works[item.id] ?? untouched;
       const ready = prepared?.recipients ?? null;
-      const people = ready === null ? null : { ...ready, ...work.people };
+      const people = ready === null ? null : (work.people ?? ready);
       return {
         ...fileActions(item),
         prepared,
@@ -812,33 +839,61 @@ export const useMailStack = ({
           people === null || ready === null || sameRecipients(people, ready)
             ? undefined
             : people,
-        lines: linesOf(work, ready),
+        lines: linesOf(work, people),
+        /** Who is new in the conversation since the person worked on the reply. */
+        joined: joinedOf(work, ready),
         onPeople: (line: Line, next: string[]) => {
           touch(item.id);
-          patch(item, (was) => ({
-            people: { ...was.people, [line]: next },
-            revision: prepared?.revision ?? null,
-          }));
+          patch(item, (was) => {
+            const before = was.people ?? ready;
+            return before === null
+              ? {}
+              : {
+                  people: { ...before, [line]: next },
+                  // With the last one taken off, the line waits for another.
+                  lines: copies.filter(
+                    (each) => each === line || was.lines.includes(each)
+                  ),
+                  revision: prepared?.revision ?? null,
+                  seen: ready ?? was.seen,
+                };
+          });
         },
         onLine: (line: Copy, shows: boolean) => {
           touch(item.id);
-          patch(item, (was) => ({
-            lines: copies.filter((each) =>
-              each === line ? shows : linesOf(was, ready).includes(each)
-            ),
-            ...(shows ? {} : { people: { ...was.people, [line]: [] } }),
-          }));
+          patch(item, (was) => {
+            const before = was.people ?? ready;
+            return {
+              lines: copies.filter((each) =>
+                each === line ? shows : was.lines.includes(each)
+              ),
+              seen: ready ?? was.seen,
+              // Closing a line nobody is on chooses nothing.
+              ...(shows || before === null || before[line].length === 0
+                ? {}
+                : {
+                    people: { ...before, [line]: [] },
+                    revision: prepared?.revision ?? null,
+                  }),
+            };
+          });
         },
         onTidy: () => {
-          patch(item, (was) => ({
-            lines: linesOf(was, ready).filter(
-              (line) => (was.people[line] ?? ready?.[line] ?? []).length > 0
-            ),
-          }));
+          patch(item, () => ({ lines: [] }));
         },
         onWork: (change: Partial<MailWork>) => {
           touch(item.id);
-          patch(item, () => change);
+          patch(item, (was) => ({
+            seen: was.seen ?? ready ?? undefined,
+            ...change,
+          }));
+        },
+        /** The person sent it as it stands. */
+        onSend: () => {
+          patch(item, (was) => ({
+            seen: ready ?? was.seen,
+            request: { busy: false },
+          }));
         },
         /** Where what was asked of core stands: nothing the person did to the reply. */
         onRequest: (request: CardRequest) => {

@@ -11,13 +11,14 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ComponentProps, RefObject } from "react";
 
-import { formatDateTime, formatSince, formatTime } from "../format.ts";
+import { formatSince, formatTime } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
 import { arrival } from "./collapsible-section.tsx";
 import { CompletionCheckmark } from "./completion-checkmark.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardOutcome } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
+import { backWords } from "./home-mail-words.ts";
 import { HomeSourceMark } from "./home-source-badge.tsx";
 
 // A card's head: its source's mark and its title, what to do. The mark
@@ -71,8 +72,7 @@ const useResult = (outcome: HeadOutcome): string => {
     const time = when(state.updatedAt);
     return t`Marked done · ${time}`;
   }
-  const back = formatDateTime(state.snoozeUntil);
-  return t`Back at ${back}`;
+  return backWords(state.snoozeUntil);
 };
 
 /** What the head says once the card left what waits. */

@@ -299,6 +299,7 @@ describe("Home's mail", () => {
     await keyboard(buttonIn(first ?? document, "Send"));
     const sending = {
       asked: asked.replies.length,
+      counts: counts(),
       progress: progress(),
       line: first?.textContent.includes("Sending to Lena de Vries"),
       focused: document.activeElement === toggle(draftRows()[1]),
@@ -318,6 +319,7 @@ describe("Home's mail", () => {
     }).toStrictEqual({
       sending: {
         asked: 0,
+        counts: { home: 4, sidebar: 4 },
         progress: "1 sending · 2 remaining",
         line: true,
         focused: true,
@@ -412,6 +414,124 @@ describe("Home's mail", () => {
     });
   });
 
+  it("gives the greeting and the sidebar one count while a reply is held, sent or taken back", async () => {
+    const { asked } = await delivery();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const [first] = draftRows();
+    await press(buttonIn(first ?? document, "Send"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(sendGraceMs - 1);
+    });
+    const held = counts();
+    await press(buttonIn(first ?? document, "Undo: Delivery date"));
+    const back = counts();
+    await send(first ?? document);
+    expect({
+      held,
+      back,
+      sent: counts(),
+      replies: asked.replies.length,
+    }).toStrictEqual({
+      held: { home: 4, sidebar: 4 },
+      back: { home: 4, sidebar: 4 },
+      sent: { home: 3, sidebar: 3 },
+      replies: 1,
+    });
+  });
+
+  it("keeps a reply refused after the person left Home as they wrote it, to the people they chose, a press away", async () => {
+    const [first] = pair();
+    const gate = Promise.withResolvers<null>();
+    const { asked, leave } = await openHome({
+      items: [first],
+      brief: canMake,
+      beforeSend: gate.promise,
+      sendRefusals: ["home.slot_taken"],
+    });
+    await write("Friday, then.");
+    await press(buttonIn(shown(), "+ Cc"));
+    await type(shown(), "Cc", "sam@client.test");
+    await press(buttonIn(shown(), "Send"));
+    await leave();
+    await release(gate);
+    const notice = document.querySelector('[data-slot="toast"]:not([inert])');
+    const told = notice?.textContent.includes("no longer free");
+    await press(buttonIn(notice ?? document, "Open it"));
+    await vi.waitFor(() => {
+      expect(shown().dataset.homeItem).toBe(first.id);
+    });
+    const back = {
+      body: shown().querySelector("textarea")?.value,
+      cc: people(shown(), "Cc"),
+      why: shown().querySelector('[role="alert"]')?.textContent,
+    };
+    await send(shown(), "Send anyway");
+    expect({ told, back, sent: asked.replies }).toMatchObject({
+      told: true,
+      back: {
+        body: "Friday, then.",
+        cc: ["sam@client.test"],
+        why: "A time in your reply is no longer free in your calendar. Change it, or send it anyway.",
+      },
+      sent: [false, true].map((anyway) => ({
+        body: "Friday, then.",
+        recipients: {
+          to: ["lena@client.test"],
+          cc: ["sam@client.test"],
+          bcc: [],
+        },
+        anyway,
+      })),
+    });
+  });
+
+  it("sends what is held once when a failed read takes Home's place, still on its way as Home comes back, and keeps what was written on another mail", async () => {
+    const [first, second] = pair();
+    const gate = Promise.withResolvers<null>();
+    const { asked, fail, mend, readAgain } = await openHome({
+      items: [first, second],
+      brief: canMake,
+      beforeSend: gate.promise,
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await press(buttonIn(draftRows()[0] ?? document, "Send"));
+    await write("Not sent yet.");
+    const held = asked.replies.length;
+    fail("waiting");
+    await readAgain();
+    const gone = {
+      cards: document.querySelectorAll("[data-home-item]").length,
+      sent: asked.replies.map(({ itemId }) => itemId),
+    };
+    mend("waiting");
+    await readAgain();
+    const [onItsWay] = stack().left;
+    const back = {
+      line: onItsWay?.textContent.includes("Sending to Lena de Vries"),
+      undo: buttonIn(onItsWay ?? document, "Undo"),
+      other: shown().querySelector("textarea")?.value,
+    };
+    await release(gate);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(sendGraceMs * 2);
+    });
+    expect({
+      held,
+      gone,
+      back,
+      said: said(),
+      sent: asked.replies.length,
+      counts: counts(),
+    }).toStrictEqual({
+      held: 0,
+      gone: { cards: 0, sent: [first.id] },
+      back: { line: true, undo: undefined, other: "Not sent yet." },
+      said: "Sent your reply: First",
+      sent: 1,
+      counts: { home: 1, sidebar: 1 },
+    });
+  });
+
   it("brings a snoozed draft back where it was with its edits on Undo", async () => {
     const first = briefReply("1", "Confirm", {
       priority: 1,
@@ -431,7 +551,7 @@ describe("Home's mail", () => {
     await menuItem("In an hour");
     const snoozed = {
       progress: progress(),
-      line: row?.textContent.includes("Back at"),
+      line: row?.textContent.includes("Back "),
       unfolded: unfolded(),
     };
     await press(buttonIn(row ?? document, "Undo: Renewal contract"));
@@ -910,6 +1030,106 @@ describe("Home's mail", () => {
     });
   });
 
+  it.each([
+    ["Cc", "cc"],
+    ["Bcc", "bcc"],
+  ] as const)(
+    "shows who a newer draft adds in %s, though the person closed that line, and says they are new",
+    async (name, field) => {
+      const [mail] = pair();
+      const { asked, change } = await openHome({
+        items: [mail],
+        brief: canMake,
+      });
+      await press(buttonIn(shown(), `+ ${name}`));
+      await type(shown(), name, "", "Escape");
+      const closed = people(shown(), name);
+      await change([
+        {
+          ...mail,
+          prepared: preparedReply({
+            revision: "newer",
+            recipients: {
+              to: ["lena@client.test"],
+              cc: [],
+              bcc: [],
+              [field]: ["kim@client.test"],
+            },
+          }),
+        },
+      ]);
+      const row = line(shown(), name);
+      const after = {
+        open: row !== null && row.closest("[inert]") === null,
+        people: people(shown(), name),
+        told: shown().textContent.includes(
+          "New in this conversation: kim@client.test. They get your reply too."
+        ),
+      };
+      await send(shown());
+      expect({
+        closed,
+        after,
+        sent: asked.replies.map(({ revision, recipients }) => [
+          revision,
+          recipients,
+        ]),
+      }).toStrictEqual({
+        closed: [],
+        after: { open: true, people: ["kim@client.test"], told: true },
+        sent: [["newer", undefined]],
+      });
+    }
+  );
+
+  it("sends to exactly whom the person chose once a newer draft goes to more people, and names those", async () => {
+    const [mail] = pair();
+    const { asked, change } = await openHome({
+      items: [
+        {
+          ...mail,
+          prepared: preparedReply({
+            revision: "one",
+            recipients: {
+              to: ["lena@client.test"],
+              cc: ["sam@client.test"],
+              bcc: [],
+            },
+          }),
+        },
+      ],
+      brief: canMake,
+    });
+    await press(buttonIn(shown(), "Remove Cc and all recipients"));
+    await change([
+      {
+        ...mail,
+        prepared: preparedReply({
+          revision: "newer",
+          recipients: {
+            to: ["lena@client.test"],
+            cc: ["sam@client.test", "kim@client.test"],
+            bcc: [],
+          },
+        }),
+      },
+    ]);
+    const told = shown().textContent.includes(
+      "New in this conversation: kim@client.test. Add them if they should get your reply."
+    );
+    const cc = people(shown(), "Cc");
+    await send(shown());
+    expect({
+      told,
+      cc,
+      sent: asked.replies.map(({ recipients }) => recipients),
+    }).toStrictEqual({
+      told: true,
+      cc: [],
+      sent: [{ to: ["lena@client.test"], cc: [], bcc: [] }],
+    });
+  });
+
   it("says under its line what is wrong with an address, and holds Send until it is put right", async () => {
     const mail = briefReply("1", "Confirm delivery", {
       prepared: preparedReply(),
@@ -1379,13 +1599,17 @@ describe("Home's mail", () => {
       sendRefusals: ["home.send_unknown"],
     });
     await send(draftRows()[0] ?? document);
+    const announced = said();
     await press(buttonIn(draftRows()[1] ?? document, "Dismiss"));
     expect({
+      announced,
       unfolded: unfolded(),
       blocked: isOff(buttonIn(draftRows()[0] ?? document, "Send")),
       sent: asked.replies.map((r) => r.itemId),
       why: shown().querySelector('[role="alert"]')?.textContent,
     }).toStrictEqual({
+      announced:
+        "Your reply may have been sent: Confirm. Check your sent mail before you answer again.",
       unfolded: ["true", undefined],
       blocked: true,
       sent: [first.id],

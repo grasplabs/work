@@ -8,6 +8,7 @@ import {
   formatTime,
 } from "../format.ts";
 import type { CardOutcome } from "./home-card.tsx";
+import { everyoneOf } from "./home-recipients.ts";
 
 // What Home's mail says of itself, in a few words: when it came, who gets
 // the reply, what became of a mail, and how a bundle of drafts stands. Read
@@ -36,18 +37,21 @@ export const firstNames = (names: readonly string[]): string =>
   formatList([...new Set(names.map(firstName))]);
 
 /**
- * Who a reply goes to: "Sophie Laurent", "Sophie Laurent and 2 more", or
- * the address where its first is someone other than who wrote (`sender`,
- * whom the reply made ready goes to first).
+ * Who a reply goes to: "sophie@laurent.example and 2 more", by the first
+ * address in To. Only who wrote (`sender`) has a name, and only while the
+ * mail goes to the very address they wrote from: a reply they asked to have
+ * elsewhere, or one to whom they introduced, goes to someone else.
  */
 export const whoGets = (
-  { to, cc, bcc }: HomeRecipients,
-  ready: HomeRecipients,
-  sender: string | null
+  people: HomeRecipients,
+  sender: { name: string | null; address: string | null }
 ): string => {
-  const [first = ""] = to;
-  const name = sender !== null && first === ready.to[0] ? sender : first;
-  const others = to.length + cc.length + bcc.length - 1;
+  const first = (people.to[0] ?? "").trim().toLowerCase();
+  const name =
+    sender.name !== null && first === sender.address?.trim().toLowerCase()
+      ? sender.name
+      : first;
+  const others = everyoneOf(people).length - 1;
   return others > 0
     ? plural(others, {
         one: `${name} and # more`,
@@ -101,8 +105,22 @@ export const markOf = (outcomes: readonly CardOutcome[]): MailMark => {
   return kinds.size === 1 ? only : "done";
 };
 
+/** When something put off comes back: the time alone today, else the day with it. */
+export const backWords = (until: string, now: Date = new Date()): string => {
+  const at = new Date(until);
+  if (at.toDateString() === now.toDateString()) {
+    const time = formatTime(at);
+    return t`Back at ${time}`;
+  }
+  const date = formatDateTime(at);
+  return t`Back on ${date}`;
+};
+
 /** What became of one mail, in a few words. */
-export const receiptWords = (outcome: CardOutcome): string => {
+export const receiptWords = (
+  outcome: CardOutcome,
+  now: Date = new Date()
+): string => {
   switch (outcome.kind) {
     case "sending": {
       const { to } = outcome;
@@ -117,8 +135,7 @@ export const receiptWords = (outcome: CardOutcome): string => {
     }
     case "setAside": {
       if (outcome.state.status === "snoozed") {
-        const back = formatDateTime(outcome.state.snoozeUntil);
-        return t`Back at ${back}`;
+        return backWords(outcome.state.snoozeUntil, now);
       }
       return outcome.unneeded === true ? t`Dismissed` : t`Marked done`;
     }

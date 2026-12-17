@@ -75,8 +75,8 @@ const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
 
 let root: Root | undefined;
 
-/** A read of connections core can be made to fail. */
-type Unavailable = "list" | "catalog" | "appRequests";
+/** A read core can be made to fail: of connections, or of what waits. */
+type Unavailable = "list" | "catalog" | "appRequests" | "waiting";
 
 /** Takes Home down after a test. */
 export const closeHome = () => {
@@ -228,7 +228,7 @@ export const openHome = async ({
   const unavailable = new Set<Unavailable>();
   const refuseIf = (call: Unavailable) => {
     if (unavailable.has(call)) {
-      throw new Error("Connections unavailable");
+      throw new Error("Core unavailable");
     }
   };
   let reads = 0;
@@ -402,7 +402,11 @@ export const openHome = async ({
       },
     },
     waiting: {
-      list: async () => await Promise.resolve(feed()),
+      list: async () => {
+        await Promise.resolve();
+        refuseIf("waiting");
+        return feed();
+      },
       settle: async (verdict: WaitingVerdict) => {
         asked.settle.push(verdict);
         await Promise.resolve();
@@ -749,6 +753,19 @@ export const openHome = async ({
     readAgain: async () => {
       await act(async () => {
         await router.invalidate({ sync: true });
+      });
+    },
+    /** Core lists `next` from now on, and Home reads it. */
+    change: async (next: WaitingItem[]) => {
+      listed = next;
+      await act(async () => {
+        await router.invalidate({ sync: true });
+      });
+    },
+    /** The person comes back to Home. */
+    comeBack: async () => {
+      await act(async () => {
+        await router.navigate({ href: "/inbox" });
       });
     },
     /** The person goes to another page of Grasp. */

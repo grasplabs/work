@@ -791,6 +791,7 @@ const preparedOf = async (
         ask: draft.missingDetail ?? draft.clarifyPrompt,
         slots: draft.proposedSlots,
         recipients,
+        sender: material.latest?.from ?? null,
         followUps: followUpsOf(draft, material, others, run),
       };
       return [

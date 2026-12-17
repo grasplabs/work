@@ -84,11 +84,6 @@ msgstr "{0, plural, one {# fallida} other {# fallidas}}"
 msgid "{0, plural, one {# found} other {# found}}"
 msgstr "{0, plural, one {# encontrada} other {# encontradas}}"
 
-#. placeholder {0}: bundle.left
-#: src/home/home-list.tsx
-msgid "{0, plural, one {# left} other {# left}}"
-msgstr "{0, plural, one {Queda #} other {Quedan #}}"
-
 #. placeholder {0}: visibleNotes.length
 #: src/brain/space-page.tsx
 msgid "{0, plural, one {# page} other {# pages}}"
@@ -1099,6 +1094,10 @@ msgstr "{leadsTalked} de {leads}"
 #: src/brain/interviews.tsx
 msgid "{leadsWaiting, plural, =0 {Every lead has talked} one {# still to talk} other {# still to talk}}"
 msgstr "{leadsWaiting, plural, =0 {Todos los responsables han hablado} one {Falta # por hablar} other {Faltan # por hablar}}"
+
+#: src/home/home-list.tsx
+msgid "{left, plural, one {# left} other {# left}}"
+msgstr "{left, plural, one {Queda #} other {Quedan #}}"
 
 #: src/workflows/workflow-settings.tsx
 msgid "{liveLabel} is live"
@@ -4795,11 +4794,13 @@ msgstr "Atrás"
 msgid "Back 10 seconds"
 msgstr "Retroceder 10 segundos"
 
-#: src/home/home-card-head.tsx
-#: src/home/home-list-foot.tsx
 #: src/home/home-mail-words.ts
-msgid "Back at {back}"
-msgstr "Vuelve el {back}"
+msgid "Back at {time}"
+msgstr "Vuelve a las {time}"
+
+#: src/home/home-mail-words.ts
+msgid "Back on {date}"
+msgstr "Vuelve el {date}"
 
 #: src/home/home-card.tsx
 #: src/home/home-departed.ts
@@ -7187,10 +7188,6 @@ msgstr "Copiar la URL"
 #: src/settings/event-sources.tsx
 msgid "Copy the URL of {name}"
 msgstr "Copiar la URL de {name}"
-
-#: src/home/home-send-grace.ts
-msgid "Copy your reply"
-msgstr "Copiar tu respuesta"
 
 #: src/chat/call-foot.tsx
 msgid "Copy: {name}"
@@ -14957,6 +14954,14 @@ msgstr "Nuevo chat"
 msgid "New field"
 msgstr "Campo nuevo"
 
+#: src/home/home-mail-body.tsx
+msgid "New in this conversation: {people}. Add them if they should get your reply."
+msgstr "Personas nuevas en esta conversación: {people}. Añádelas si deben recibir tu respuesta."
+
+#: src/home/home-mail-body.tsx
+msgid "New in this conversation: {people}. They get your reply too."
+msgstr "Personas nuevas en esta conversación: {people}. También recibirán tu respuesta."
+
 #: src/settings/ai-providers.tsx
 msgid "New key"
 msgstr "Clave nueva"
@@ -16947,6 +16952,7 @@ msgid "Open interview"
 msgstr "Abrir entrevista"
 
 #: src/home/home-page.tsx
+#: src/home/home-send-grace.ts
 msgid "Open it"
 msgstr "Abrir"
 
@@ -21113,10 +21119,9 @@ msgstr "Enviados por ti"
 msgid "Sent to {to}"
 msgstr "Enviado a {to}"
 
-#. placeholder {0}: item.title
 #: src/home/home-page.tsx
-msgid "Sent your reply: {0}"
-msgstr "Tu respuesta se ha enviado: {0}"
+msgid "Sent your reply: {title}"
+msgstr "Tu respuesta se ha enviado: {title}"
 
 #: src/chat/chat-chart-series.tsx
 msgid "Series shown"
@@ -29986,6 +29991,10 @@ msgstr "Tu respuesta"
 #: src/error-words.ts
 msgid "Your reply can only go to people in this conversation. Remove anyone else, or write to them from your mailbox."
 msgstr "Tu respuesta solo puede ir a personas de esta conversación. Quita a las demás o escríbeles desde tu buzón."
+
+#: src/home/home-page.tsx
+msgid "Your reply may have been sent: {title}. Check your sent mail before you answer again."
+msgstr "Puede que tu respuesta se haya enviado: {title}. Mira en tus correos enviados antes de volver a responder."
 
 #: src/error-words.ts
 msgid "Your reply may have been sent. Check your sent mail, and answer from your mailbox if it isn't there."

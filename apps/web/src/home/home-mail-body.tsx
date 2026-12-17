@@ -14,6 +14,7 @@ import { useEffect, useId, useState } from "react";
 import { useAskInChat } from "../chat/global-chat.tsx";
 import { ExactText } from "../chat/held-writes.tsx";
 import { codeText } from "../error-words.ts";
+import { formatList } from "../format.ts";
 import { useCore } from "../use-core.ts";
 import { Why } from "../why-tooltip.tsx";
 import { give } from "./give-core.ts";
@@ -283,10 +284,10 @@ const canSendAnyway = (refused: CardAct["refused"]) =>
   refused === "home.calendar_unread" ||
   refused === "home.times_changed";
 
-/** What there is to know before answering: what Grasp recommends or asks, and that the conversation went on. */
+/** What there is to know before answering: what Grasp recommends or asks, that the conversation went on, and who joined it. */
 const Notes = ({
   prepared,
-  reply: { preparing, canPrepare, work },
+  reply: { preparing, canPrepare, work, joined },
 }: {
   prepared: HomePrepared | null;
   reply: MailReply;
@@ -300,7 +301,8 @@ const Notes = ({
     ) : null;
   }
   const changed =
-    Object.keys(work.texts).length > 0 || Object.keys(work.people).length > 0;
+    Object.keys(work.texts).length > 0 || work.people !== undefined;
+  const people = formatList(joined);
   return (
     <>
       {prepared.recommendation === null ? null : (
@@ -312,6 +314,13 @@ const Notes = ({
           color="muted"
           size="sm"
         >{t`This conversation changed since you wrote your reply. Check it before you send it.`}</Text>
+      ) : null}
+      {hasDraft(prepared) && joined.length > 0 ? (
+        <Text color="muted" size="sm">
+          {work.people === undefined
+            ? t`New in this conversation: ${people}. They get your reply too.`
+            : t`New in this conversation: ${people}. Add them if they should get your reply.`}
+        </Text>
       ) : null}
     </>
   );
@@ -467,7 +476,7 @@ export const HomeMailBody = ({
         declines,
         anyway,
       },
-      to: whoGets(people, draft.recipients ?? people, entry.from),
+      to: whoGets(people, { name: entry.from, address: draft.sender }),
     });
   };
   const problem = problemOf(act, reply);

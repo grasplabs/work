@@ -84,11 +84,6 @@ msgstr "{0, plural, one {# mislukt} other {# mislukt}}"
 msgid "{0, plural, one {# found} other {# found}}"
 msgstr "{0, plural, one {# gevonden} other {# gevonden}}"
 
-#. placeholder {0}: bundle.left
-#: src/home/home-list.tsx
-msgid "{0, plural, one {# left} other {# left}}"
-msgstr "{0, plural, one {Nog #} other {Nog #}}"
-
 #. placeholder {0}: visibleNotes.length
 #: src/brain/space-page.tsx
 msgid "{0, plural, one {# page} other {# pages}}"
@@ -1099,6 +1094,10 @@ msgstr "{leadsTalked} van {leads}"
 #: src/brain/interviews.tsx
 msgid "{leadsWaiting, plural, =0 {Every lead has talked} one {# still to talk} other {# still to talk}}"
 msgstr "{leadsWaiting, plural, =0 {Elke teamleider heeft gepraat} one {# moet nog praten} other {# moeten nog praten}}"
+
+#: src/home/home-list.tsx
+msgid "{left, plural, one {# left} other {# left}}"
+msgstr "{left, plural, one {Nog #} other {Nog #}}"
 
 #: src/workflows/workflow-settings.tsx
 msgid "{liveLabel} is live"
@@ -2394,7 +2393,7 @@ msgstr "Een antwoord bereikt alleen mensen die al in dit gesprek zitten."
 
 #: src/error-words.ts
 msgid "A reply with files also goes to whoever wrote to you. Add them to To, or remove the files."
-msgstr "Een antwoord met bestanden gaat ook naar degene die je schreef. Zet die persoon bij Aan of verwijder de bestanden."
+msgstr "Een antwoord met bestanden gaat ook naar degene die je mailde. Zet die persoon bij Aan of verwijder de bestanden."
 
 #: src/activity/audit-log.tsx
 msgid "A row per event: when, what, who for whom, what it was about, and its place and hash in the chain."
@@ -4795,11 +4794,13 @@ msgstr "Terug"
 msgid "Back 10 seconds"
 msgstr "10 seconden terug"
 
-#: src/home/home-card-head.tsx
-#: src/home/home-list-foot.tsx
 #: src/home/home-mail-words.ts
-msgid "Back at {back}"
-msgstr "Terug op {back}"
+msgid "Back at {time}"
+msgstr "Terug om {time}"
+
+#: src/home/home-mail-words.ts
+msgid "Back on {date}"
+msgstr "Terug op {date}"
 
 #: src/home/home-card.tsx
 #: src/home/home-departed.ts
@@ -7187,10 +7188,6 @@ msgstr "URL kopiëren"
 #: src/settings/event-sources.tsx
 msgid "Copy the URL of {name}"
 msgstr "URL van {name} kopiëren"
-
-#: src/home/home-send-grace.ts
-msgid "Copy your reply"
-msgstr "Je antwoord kopiëren"
 
 #: src/chat/call-foot.tsx
 msgid "Copy: {name}"
@@ -14957,6 +14954,14 @@ msgstr "Nieuwe chat"
 msgid "New field"
 msgstr "Nieuw veld"
 
+#: src/home/home-mail-body.tsx
+msgid "New in this conversation: {people}. Add them if they should get your reply."
+msgstr "Nieuw in dit gesprek: {people}. Voeg ze toe als ze je antwoord moeten krijgen."
+
+#: src/home/home-mail-body.tsx
+msgid "New in this conversation: {people}. They get your reply too."
+msgstr "Nieuw in dit gesprek: {people}. Je antwoord gaat ook naar hen."
+
 #: src/settings/ai-providers.tsx
 msgid "New key"
 msgstr "Nieuwe sleutel"
@@ -16947,6 +16952,7 @@ msgid "Open interview"
 msgstr "Interview openen"
 
 #: src/home/home-page.tsx
+#: src/home/home-send-grace.ts
 msgid "Open it"
 msgstr "Openen"
 
@@ -21113,10 +21119,9 @@ msgstr "Door jou verstuurd"
 msgid "Sent to {to}"
 msgstr "Verstuurd naar {to}"
 
-#. placeholder {0}: item.title
 #: src/home/home-page.tsx
-msgid "Sent your reply: {0}"
-msgstr "Je antwoord is verstuurd: {0}"
+msgid "Sent your reply: {title}"
+msgstr "Je antwoord is verstuurd: {title}"
 
 #: src/chat/chat-chart-series.tsx
 msgid "Series shown"
@@ -29986,6 +29991,10 @@ msgstr "Je antwoord"
 #: src/error-words.ts
 msgid "Your reply can only go to people in this conversation. Remove anyone else, or write to them from your mailbox."
 msgstr "Je antwoord kan alleen naar mensen in dit gesprek. Verwijder anderen, of schrijf ze vanuit je mailbox."
+
+#: src/home/home-page.tsx
+msgid "Your reply may have been sent: {title}. Check your sent mail before you answer again."
+msgstr "Je antwoord is misschien verstuurd: {title}. Kijk bij je verzonden mail voordat je opnieuw antwoordt."
 
 #: src/error-words.ts
 msgid "Your reply may have been sent. Check your sent mail, and answer from your mailbox if it isn't there."

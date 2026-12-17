@@ -53,14 +53,12 @@ const styles = stylex.create({
 /** The bundle's tray. `children`: a DraftRow for each of its drafts. */
 export const DraftBundle = ({
   bundle,
-  flash,
   leaving,
   onNext,
   onRest,
   children,
 }: {
   bundle: NonNullable<ReturnType<typeof useMailStack>["bundle"]>;
-  flash: boolean;
   /** All of it left and it fades out now. */
   leaving: boolean;
   /** On to the next item that waits, if one does. */
@@ -105,11 +103,7 @@ export const DraftBundle = ({
           leaving && cardStyles.slotClipping
         )}
       >
-        <article
-          aria-label={title}
-          ref={tray}
-          {...stylex.props(surface.tray, flash && cardStyles.flash)}
-        >
+        <article aria-label={title} ref={tray} {...stylex.props(surface.tray)}>
           <div {...stylex.props(styles.head, layout.edge)}>
             <output {...stylex.props(styles.count)}>
               {mark === undefined ? null : <OutcomeMark mark={mark} />}

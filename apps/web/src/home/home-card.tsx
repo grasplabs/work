@@ -276,7 +276,6 @@ const CardSlot = ({
 const MailCard = ({
   item,
   stage,
-  flash,
   disclosure,
   receipt,
   ref,
@@ -284,7 +283,6 @@ const MailCard = ({
 }: {
   item: MailItem;
   stage: DepartStage | undefined;
-  flash: boolean;
   disclosure: Disclosure | undefined;
   receipt: ReceiptProps | undefined;
   ref: Ref<HTMLElement & HTMLLIElement>;
@@ -292,7 +290,7 @@ const MailCard = ({
 }) =>
   disclosure === undefined ? (
     <CardSlot itemId={item.id} mail stage={stage}>
-      <MailTray flash={flash} item={item} receipt={receipt} ref={ref}>
+      <MailTray item={item} receipt={receipt} ref={ref}>
         {children}
       </MailTray>
     </CardSlot>
@@ -338,7 +336,7 @@ export const HomeCard = ({
   outcome: CardOutcome | undefined;
   /** Departure stage: body stays open during `striking`, settles in `done`, collapses in `leaving`. */
   stage?: DepartStage | undefined;
-  /** Its row was just picked: a ring for a moment. */
+  /** Its row was just picked: a ring for a moment. A mail has none: it is the one shown. */
   flash: boolean;
   /** True when the person already keeps 20 "Don't show me" topics. */
   muteFull?: boolean;
@@ -568,7 +566,6 @@ export const HomeCard = ({
     return (
       <MailCard
         disclosure={disclosure}
-        flash={flash}
         item={item}
         receipt={
           shownOutcome === undefined

@@ -14,7 +14,6 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode, Ref } from "react";
 
 import { CollapsibleSection } from "./collapsible-section.tsx";
-import { cardStyles } from "./home-card-styles.ts";
 import { Chevron, MailLines, Receipt, WhoLine } from "./home-mail-parts.tsx";
 import type { ReceiptProps } from "./home-mail-parts.tsx";
 import type { MailItem } from "./home-mail-stack.ts";
@@ -63,24 +62,17 @@ const styles = stylex.create({
 /** One mail in a tray of its own: the mail while it waits, then the line it leaves. */
 export const MailTray = ({
   item,
-  flash,
   receipt,
   ref,
   children,
 }: {
   item: MailItem;
-  /** Its row was just picked: a ring for a moment. */
-  flash: boolean;
   /** What became of it, once it left. */
   receipt: ReceiptProps | undefined;
   ref: Ref<HTMLElement>;
   children: ReactNode;
 }) => (
-  <article
-    aria-label={item.title}
-    ref={ref}
-    {...stylex.props(surface.tray, flash && cardStyles.flash)}
-  >
+  <article aria-label={item.title} ref={ref} {...stylex.props(surface.tray)}>
     <div {...stylex.props(surface.block, surface.raised)}>
       {receipt === undefined ? (
         <>

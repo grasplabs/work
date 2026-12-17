@@ -9,6 +9,7 @@ import type { CardOutcome } from "./home-card.tsx";
 import { homeItemsOf, homeOrder } from "./home-items.ts";
 import type { HomeItem } from "./home-items.ts";
 import type { HomeRow } from "./home-list.tsx";
+import type { SentReply } from "./home-send-grace.ts";
 
 // What Home shows of what it read: what waits now, and each item that
 // left this visit (settled, put off, marked done or left out). When an
@@ -53,12 +54,25 @@ interface Departed {
 /** Home's cards and rows from what it read, and what left this visit. */
 export const useDeparted = (
   read: WaitingRead,
+  /** The replies on their way as Home opens: sent before it was last left. */
+  underWay: () => readonly Pick<SentReply, "item" | "to">[] = () => [],
   clock: () => number = Date.now
 ) => {
   const { t } = useLingui();
   const router = useRouter();
   const still = useReducedMotion();
-  const [departed, setDeparted] = useState<Departed[]>([]);
+  const [departed, setDeparted] = useState<Departed[]>(() =>
+    underWay().map(({ item, to }) => ({
+      item,
+      outcome: { kind: "sending", to },
+      bundled: false,
+      readAt: read.feed.readAt,
+      stage: "done",
+      remainingMs: DEPART_HOLD_MS,
+      startedAt: clock(),
+      paused: false,
+    }))
+  );
   // What Home said last, and how often it spoke: the same words said again are a new saying.
   const [said, setSaid] = useState({ words: "", count: 0 });
   const say = (words: string) => {

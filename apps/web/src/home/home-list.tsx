@@ -135,9 +135,10 @@ const RowMark = ({ item, outcome, bundle }: HomeRow) => {
 const RowEnd = ({ item, outcome, bundle }: HomeRow) => {
   const { t } = useLingui();
   if (bundle !== undefined) {
-    return bundle.left === 0 ? null : (
+    const { left } = bundle;
+    return left === 0 ? null : (
       <Badge size="sm">
-        {plural(bundle.left, { one: "# left", other: "# left" })}
+        {plural(left, { one: "# left", other: "# left" })}
       </Badge>
     );
   }

@@ -522,6 +522,12 @@ export const homePreparedSchema = z.strictObject({
     .max(homeSkillLimits.followUpActions),
   /** Null when the thread couldn't be read: then it can't be sent here. */
   recipients: homeRecipientsSchema.nullable(),
+  /**
+   * The address the mail it answers came from, as the mailbox has it: the
+   * one address the card's sender name (`ReplyBriefEntry.from`) stands for.
+   * A reply may go to another (Reply-To, or an introduction).
+   */
+  sender: z.string().min(3).max(254).nullable(),
 });
 export type HomePrepared = z.output<typeof homePreparedSchema>;
 

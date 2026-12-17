@@ -55,6 +55,7 @@ import { connectDb } from "./test-env.ts";
 //   conversation, the person themself, one address twice, no one, or text
 //   that starts another header. Bob sees whom a Bcc went to. A second press
 //   with other people sends a second mail.
+//   Someone leaves the conversation between the press and the send.
 // - Someone reads the mail or the signature behind another person's card,
 //   of another state than the one shown, or of a mailbox that is off; a
 //   sign-in code the card left out shows in the full mail.
@@ -404,6 +405,7 @@ describe("a mail card on Home", slow, () => {
           cc: ["ann@customer.test"],
           bcc: [],
         },
+        sender: "bob@customer.test",
       },
       pressedAgain: "ok",
       state: "dismissed",
@@ -1098,6 +1100,76 @@ describe("a mail card on Home", slow, () => {
       sentWhileTaken: 0,
       anyway: "ok",
       sentAnyway: 1,
+    });
+  });
+
+  it("checks who the reply goes to last, so nobody gets it who left the conversation while the calendar was read", async () => {
+    await homeModel({
+      triage: () => ({ cards: [triaged("t1", { needsCalendar: true })] }),
+      draft: (asked) => {
+        const [free] = offeredSlots(asked);
+        return {
+          c1: drafted(`Hi both,\n\nDoes ${free?.local} work?\n\nSam`, {
+            primaryDraft: {
+              mode: "reply_all",
+              body: `Hi both,\n\nDoes ${free?.local} work?\n\nSam`,
+            },
+            proposedSlots: [{ start: free?.start, end: free?.end }],
+          }),
+        };
+      },
+    });
+    const { person, gmail, cards } = await someoneWith([
+      { ...contract, cc: "ann@customer.test, cleo@customer.test" },
+    ]);
+    const itemId = cards[0]?.id ?? "";
+    const { revision, reply, recipients, sender } = await opened(
+      person,
+      itemId
+    );
+    const press = {
+      itemId,
+      revision,
+      body: reply ?? "",
+      declines: false,
+      anyway: false,
+    };
+    const bob = "bob@customer.test";
+    const ann = "ann@customer.test";
+    const cleo = "cleo@customer.test";
+    await gmail.readdressedAfterCalendar(contract.thread, ann);
+    const asShown = await outcome(person.api.home.sendReply(press));
+    const chosen = await outcome(
+      person.api.home.sendReply({
+        ...press,
+        recipients: { to: [bob], cc: [], bcc: [cleo] },
+      })
+    );
+    const sentMeanwhile = await gmail.sent();
+    const without = await outcome(
+      person.api.home.sendReply({
+        ...press,
+        recipients: { to: [bob], cc: [ann], bcc: [] },
+      })
+    );
+    const sent = await gmail.sent();
+
+    expect({
+      sender,
+      recipients,
+      asShown,
+      chosen,
+      sentMeanwhile,
+      without,
+      sent: sent.map(({ to, cc, bcc }) => [to, cc, bcc]),
+    }).toStrictEqual({
+      sender: bob,
+      recipients: { to: [bob], cc: [ann, cleo], bcc: [] },
+      asShown: "home.recipient_not_allowed",
+      chosen: "home.recipient_not_allowed",
+      sentMeanwhile: [],
+      without: "ok",
+      sent: [[bob, ann, undefined]],
     });
   });
 

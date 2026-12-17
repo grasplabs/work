@@ -1,19 +1,27 @@
 import type { sendReplySchema } from "@grasp-os/shared/home-preferences";
 import { toast } from "@grasp-os/ui/components/toast";
 import { useLingui } from "@lingui/react/macro";
-import { useBlocker } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useBlocker, useRouter } from "@tanstack/react-router";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { z } from "zod";
 
 import { useCore } from "../use-core.ts";
-import { give } from "./give-core.ts";
+import { hearReplies, useGiveReply } from "./home-mail-kept.ts";
+import type { Hears } from "./home-mail-kept.ts";
 import type { MailItem } from "./home-mail-stack.ts";
 
 // A reply on its way. Send holds it for a moment, in which Undo takes it
 // back with nothing sent; then it goes to core, once, and can't be taken
-// back. Going elsewhere in Grasp sends what is held at once, as the person
-// pressed Send; closing the tab asks first, and what is held then stays a
-// draft. Pages alone time it: core sends what it is given.
+// back. Once Home goes, what is held is sent at once, as the person pressed
+// Send: they went elsewhere in Grasp, or a read that failed took Home's
+// place, and Undo with it. Closing the tab asks first, and what is held
+// then stays a draft. Pages alone time it: core sends what it is given.
 
 /** How long Send can be undone. */
 export const sendGraceMs = 5000;
@@ -32,19 +40,25 @@ export interface Refusal {
 }
 
 /** What is held, how to hold more, and how to take one back. */
-export const useSendGrace = (hears: {
-  onSent: (reply: SentReply) => void;
-  onRefused: (reply: SentReply, refusal: Refusal) => void;
-}) => {
+export const useSendGrace = (hears: Hears) => {
   const { t } = useLingui();
   const core = useCore();
+  const router = useRouter();
   const [held, setHeld] = useState<readonly string[]>([]);
   const timers = useRef(new Map<string, { timer: number; reply: SentReply }>());
-  const here = useRef(true);
   // An answer comes long after the press: it is heard by the page as it is then.
-  const now = useRef(hears);
-  useLayoutEffect(() => {
-    now.current = hears;
+  useLayoutEffect(() => hearReplies(core, hears));
+  const giveReply = useGiveReply(({ item }, { reason }) => {
+    // Home is gone, but what was written is kept for when it is opened.
+    toast.error(reason, {
+      description: item.title,
+      action: {
+        label: t`Open it`,
+        onAction: async () => {
+          await router.navigate({ to: "/inbox", search: { item: item.id } });
+        },
+      },
+    });
   });
   /** No longer held: what it was, if it was. */
   const release = (id: string): SentReply | undefined => {
@@ -59,30 +73,8 @@ export const useSendGrace = (hears: {
   };
   const send = async (id: string) => {
     const reply = release(id);
-    if (reply === undefined) {
-      return;
-    }
-    const given = await give(
-      core,
-      async (session) => await session.home.sendReply(reply.input)
-    );
-    if (here.current) {
-      if (given.went) {
-        now.current.onSent(reply);
-      } else {
-        now.current.onRefused(reply, given);
-      }
-    } else if (!given.went) {
-      // Home is gone, and what was written with it: only here can it be kept.
-      toast.error(given.reason, {
-        description: reply.item.title,
-        action: {
-          label: t`Copy your reply`,
-          onAction: async () => {
-            await navigator.clipboard.writeText(reply.input.body);
-          },
-        },
-      });
+    if (reply !== undefined) {
+      await giveReply(reply);
     }
   };
   const sendAll = () => {
@@ -100,17 +92,13 @@ export const useSendGrace = (hears: {
     },
     enableBeforeUnload: () => held.length > 0,
   });
-  useEffect(() => {
-    const waiting = timers.current;
-    here.current = true;
-    return () => {
-      here.current = false;
-      for (const { timer } of waiting.values()) {
-        window.clearTimeout(timer);
-      }
-      waiting.clear();
-    };
-  }, []);
+  const onGone = useEffectEvent(sendAll);
+  useEffect(
+    () => () => {
+      onGone();
+    },
+    []
+  );
   return {
     /** The mails whose reply can still be taken back. */
     held,
