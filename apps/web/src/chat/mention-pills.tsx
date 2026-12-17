@@ -73,7 +73,12 @@ const styles = stylex.create({
     fontWeight: font.weightMedium,
   },
   squircle: { borderRadius: radius.sm, cornerShape: radius.shape },
-  person: { borderRadius: radius.full, paddingInlineStart: space["1"] },
+  // Round at both ends in every browser, whatever their corners' shape.
+  pill: {
+    borderRadius: radius.full,
+    cornerShape: "round",
+    paddingInlineStart: space["1"],
+  },
   app: {
     backgroundColor: colors.infoSubtle,
     boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.info} 24%, transparent)`,
@@ -81,10 +86,6 @@ const styles = stylex.create({
   workflow: {
     backgroundColor: colors.warningSubtle,
     boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.warning} 28%, transparent)`,
-  },
-  agent: {
-    backgroundColor: colors.successSubtle,
-    boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.mint} 36%, transparent)`,
   },
   appIcon: { color: colors.info },
   workflowIcon: { color: colors.warning },
@@ -253,14 +254,14 @@ const InlineMention = ({ mention }: { mention: ShownMention }) => {
   }
   return (
     <span
+      data-slot="mention"
       title={`@${label}`}
       {...stylex.props(
         styles.inline,
         styles.chip,
-        kind === "person" ? styles.person : styles.squircle,
+        kind === "person" || kind === "agent" ? styles.pill : styles.squircle,
         kind === "app" && styles.app,
-        kind === "workflow" && styles.workflow,
-        kind === "agent" && styles.agent
+        kind === "workflow" && styles.workflow
       )}
     >
       <span {...stylex.props(visuallyHidden)}>@</span>

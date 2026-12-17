@@ -26,6 +26,91 @@
 }
 
 /*
+ * An agent's mention, in the box (Damsko's token) and in what was sent
+ * (chat/mention-pills.tsx): the pill takes the colour of the Orb in it
+ * (agents/orb/palette.ts, the same nine), as the agent's card does: a soft
+ * wash that starts at the Orb and fades out under the name, and a hairline
+ * of the same hue. Here and not in StyleX, as Damsko draws the pill in the
+ * box and only the Orb in it is the app's.
+ */
+:is([data-slot="token-input-token"], [data-slot="mention"]):has(
+  [data-orb="evergreen"]
+) {
+  --agent-colour: #36bd7f;
+}
+:is([data-slot="token-input-token"], [data-slot="mention"]):has(
+  [data-orb="meadow"]
+) {
+  --agent-colour: #99ca50;
+}
+:is([data-slot="token-input-token"], [data-slot="mention"]):has(
+  [data-orb="ember"]
+) {
+  --agent-colour: #ed6b42;
+}
+:is([data-slot="token-input-token"], [data-slot="mention"]):has(
+  [data-orb="amber"]
+) {
+  --agent-colour: #efb146;
+}
+:is([data-slot="token-input-token"], [data-slot="mention"]):has(
+  [data-orb="ocean"]
+) {
+  --agent-colour: #5296df;
+}
+:is([data-slot="token-input-token"], [data-slot="mention"]):has(
+  [data-orb="moon"]
+) {
+  --agent-colour: #838ca5;
+}
+:is([data-slot="token-input-token"], [data-slot="mention"]):has(
+  [data-orb="dusk"]
+) {
+  --agent-colour: #957ed6;
+}
+:is([data-slot="token-input-token"], [data-slot="mention"]):has(
+  [data-orb="sage"]
+) {
+  --agent-colour: #4ebcb6;
+}
+:is([data-slot="token-input-token"], [data-slot="mention"]):has(
+  [data-orb="clay"]
+) {
+  --agent-colour: #c1727c;
+}
+
+:is([data-slot="token-input-token"], [data-slot="mention"]):has([data-orb]) {
+  --agent-wash: light-dark(
+    oklch(from var(--agent-colour) 0.69 0.135 h / 26%),
+    oklch(from var(--agent-colour) 0.42 0.085 h)
+  );
+  --damsko-border: light-dark(
+    oklch(from var(--agent-colour) 0.69 0.135 h / 34%),
+    oklch(from var(--agent-colour) 0.55 0.09 h / 60%)
+  );
+  background-image: linear-gradient(
+    to right,
+    var(--agent-wash),
+    transparent 78%
+  );
+}
+
+:is([data-slot="token-input-token"], [data-slot="mention"]):has([data-orb]):dir(
+    rtl
+  ) {
+  background-image: linear-gradient(
+    to left,
+    var(--agent-wash),
+    transparent 78%
+  );
+}
+
+/* Chosen in the box, it shows the selection's own colour alone. */
+[data-slot="token-input-token"][data-selected]:has([data-orb]) {
+  background-image: none;
+}
+
+/*
  * Paper is light: in print every colour of Damsko's takes its light side,
  * whatever the mode on screen, so a page printed from dark isn't light
  * text on white.

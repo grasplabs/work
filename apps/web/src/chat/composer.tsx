@@ -96,12 +96,14 @@ import { QuotedInBox } from "./quoted.tsx";
 // lists the models, each that thinks with how hard in a submenu beside it;
 // then the microphone, a quiet round button that dictates (dictation.ts),
 // there in every state, out of use with why where the box can't; then one
-// circle: Send, pale blue while nothing is typed or attached and blue once
-// something is, Stop while Grasp answers (its status from the chat:
+// circle: Send, pale green while nothing is typed or attached and full green
+// once something is, Stop while Grasp answers (its status from the chat:
 // chat-states.ts), and what the page adds. Each keeps its place whatever
 // the state: nothing at the end moves. While a dictation runs, Damsko's bar
 // takes the row, its microphone (mute) where the microphone stood and Done
-// in the circle's place. While
+// in the circle's place. Docked beside a page the words have the width to
+// themselves and the controls a row under them, all together at its start,
+// with Send alone at its end. While
 // Grasp answers the box still takes a question, which core queues for it
 // (`ChatsApi.send`): once something is typed or attached, Send takes
 // Stop's place and sends it; stopping waits until the box is empty again,
@@ -132,13 +134,21 @@ const styles = stylex.create({
   },
   modeLabel: { fontSize: font.textXs },
   chevron: { width: space["3"], height: space["3"] },
-  footerEnd: { flexBasis: 0, flexGrow: 1 },
+  // Docked, the tools take the room Send leaves, and the model's name is
+  // what gives way in it.
+  footerStart: { flexBasis: 0, flexGrow: 1 },
   modelChip: {
     flexBasis: 0,
     flexGrow: 1,
     maxWidth: "max-content",
     minWidth: 0,
-    marginInlineStart: "auto",
+  },
+  // Send with nothing to send, in the green of the person's own bubble: the
+  // names Damsko draws its pale blue with, for Send alone.
+  send: {
+    display: "contents",
+    "--damsko-info-subtle": colors.bubbleTinted,
+    "--damsko-info": colors.mintDeep,
   },
   modelName: {
     overflow: "hidden",
@@ -666,7 +676,9 @@ const Microphone = ({
  * The capsule's tools: at the start the + menu; at the end what answers,
  * the microphone, then Send (or Stop) and what the page adds. In one row
  * the text stands between the two; on a phone what answers shows only
- * once something is typed, as #2503's bar has it.
+ * once something is typed, as #2503's bar has it. In a row of their own
+ * under the text, what answers and the microphone follow the + menu, and
+ * the end is Send's.
  */
 const BoxTools = ({
   before,
@@ -710,31 +722,33 @@ const BoxTools = ({
   // placeholder keeps its room, as #2503's row does.
   const phone = useNarrow();
   const folded = compact && phone && !typed;
+  const microphone = <Microphone speech={speech} unavailable={unavailable} />;
   return (
     <>
-      <PromptInputTools>
+      <PromptInputTools
+        style={
+          !compact && before === undefined ? styles.footerStart : undefined
+        }
+      >
         {attaches || onMention !== undefined ? (
           <AddMenu attaches={attaches} onMention={onMention} />
         ) : null}
         {plan === undefined ? null : (
           <ModeMenu plan={plan} disabled={modeDisabled} />
         )}
+        {compact ? null : answerer}
+        {compact ? null : microphone}
       </PromptInputTools>
-      <PromptInputTools
-        align="end"
-        style={
-          !compact && before === undefined && answerer !== null
-            ? styles.footerEnd
-            : undefined
-        }
-      >
+      <PromptInputTools align="end">
         {before}
-        {folded ? null : answerer}
-        <Microphone speech={speech} unavailable={unavailable} />
-        <PromptInputSubmit
-          status={status}
-          {...(stop === undefined ? {} : { onStop: stop })}
-        />
+        {compact && !folded ? answerer : null}
+        {compact ? microphone : null}
+        <span {...stylex.props(styles.send)}>
+          <PromptInputSubmit
+            status={status}
+            {...(stop === undefined ? {} : { onStop: stop })}
+          />
+        </span>
         {children}
       </PromptInputTools>
     </>

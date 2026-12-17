@@ -1,7 +1,5 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
-import { InlineEdit } from "@grasp-os/ui/components/inline-edit";
 import { useSidebar } from "@grasp-os/ui/components/sidebar";
-import { useI18n } from "@grasp-os/ui/lib/i18n";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -13,6 +11,7 @@ import {
   NotFound,
   PageNotLoaded,
 } from "../frame/page-states.tsx";
+import { TitleEdit } from "../frame/title-edit.tsx";
 import { useAnswered } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { setActiveChat } from "./active-chat.ts";
@@ -139,7 +138,6 @@ export const ChatPage = ({
   const name = titled.name ?? words.title;
   const { state, isMobile } = useSidebar();
   const away = isMobile || state === "collapsed";
-  const uiWords = useI18n();
   const {
     onRename: handleRename,
     errorText,
@@ -157,18 +155,16 @@ export const ChatPage = ({
       >
         <div {...stylex.props(styles.title)}>
           {stage === "named" ? (
-            <InlineEdit
-              aria-label={uiWords.appShell.rename}
+            <TitleEdit
               editing={renaming}
               errorText={errorText}
               maxLength={maxLength}
               onEditingChange={setRenaming}
-              onSubmit={handleRename}
+              onRename={handleRename}
               value={name}
-              variant="popup"
             >
               <span {...stylex.props(styles.titleText)}>{name}</span>
-            </InlineEdit>
+            </TitleEdit>
           ) : (
             <ChatTitleComing name={name} stage={stage} />
           )}

@@ -9,8 +9,9 @@ import { Panels } from "./panels.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-const dock = async () => {
+const dock = async (direction = "ltr") => {
   const host = document.createElement("div");
+  host.style.direction = direction;
   document.body.append(host);
   const root = createRoot(host);
   const close = vi.fn<() => void>();
@@ -81,16 +82,41 @@ const dock = async () => {
 describe(Panels, () => {
   it("cancels a pull to close when the pointer is cancelled", async () => {
     const { pointer, close, resize } = await dock();
-    pointer("pointermove", 980);
-    pointer("pointercancel", 980);
+    pointer("pointermove", 920);
+    pointer("pointercancel", 920);
     pointer("pointerup", 980);
     expect(close).not.toHaveBeenCalled();
     expect(resize).not.toHaveBeenCalled();
   });
 
-  it("resizes instead of expanding when pulled back before release", async () => {
+  it.each([
+    { edge: "close", direction: "ltr", short: 926, past: 927, back: 803 },
+    { edge: "expand", direction: "ltr", short: 540, past: 539, back: 803 },
+    { edge: "close", direction: "rtl", short: 680, past: 679, back: 803 },
+    { edge: "expand", direction: "rtl", short: 1066, past: 1067, back: 803 },
+  ] as const)(
+    "goes ($edge, $direction) the moment a pull is past the edge, lets the drag go, and hears nothing more of it",
+    async ({ edge, direction, short, past, back }) => {
+      const { grip, pointer, resize, ...calls } = await dock(direction);
+      const commit = calls[edge];
+      pointer("pointermove", short);
+      expect(commit).not.toHaveBeenCalled();
+      pointer("pointermove", past);
+      expect(commit).toHaveBeenCalledOnce();
+      expect(grip.hasPointerCapture(1)).toBeFalsy();
+      // The button is still down: neither going back nor letting go resizes.
+      pointer("pointermove", back);
+      pointer("pointerup", back);
+      expect(
+        calls.close.mock.calls.length + calls.expand.mock.calls.length
+      ).toBe(1);
+      expect(resize).not.toHaveBeenCalled();
+    }
+  );
+
+  it("resizes instead of expanding when pulled back before the edge gives", async () => {
     const { pointer, expand, resize } = await dock();
-    pointer("pointermove", 480);
+    pointer("pointermove", 560);
     pointer("pointermove", 703);
     pointer("pointerup", 703);
     expect(expand).not.toHaveBeenCalled();
@@ -101,7 +127,7 @@ describe(Panels, () => {
     const { grip, pointer, close, resize } = await dock();
     const dismiss = vi.fn<() => void>();
     grip.addEventListener("keydown", dismiss);
-    pointer("pointermove", 980);
+    pointer("pointermove", 920);
     const escape = new KeyboardEvent("keydown", {
       key: "Escape",
       bubbles: true,
@@ -112,7 +138,7 @@ describe(Panels, () => {
     });
     expect(escape.defaultPrevented).toBeTruthy();
     expect(grip.hasPointerCapture(1)).toBeFalsy();
-    pointer("pointerup", 980);
+    pointer("pointerup", 920);
     expect(dismiss).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
     expect(resize).not.toHaveBeenCalled();

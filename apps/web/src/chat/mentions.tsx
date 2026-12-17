@@ -215,7 +215,7 @@ const tokenTone = {
   connector: "neutral",
   app: "info",
   workflow: "warning",
-  agent: "success",
+  agent: "pill",
 } as const;
 
 /** Drafts and picked items use the same token format. Damsko draws the label verbatim. */
