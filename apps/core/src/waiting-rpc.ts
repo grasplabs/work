@@ -65,8 +65,9 @@ import { insertWhere } from "./db/insert-where.ts";
 import type { DecisionsRpc } from "./decisions/rpc.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
-import { expired } from "./home-brief.ts";
+import { expired, missingRestores } from "./home-brief.ts";
 import { shownEntry, shownPrepared } from "./home-choices.ts";
+import { pilotRevision } from "./home-filter.ts";
 import { withMeetingPrep } from "./home-meeting-prep.ts";
 import { clearReplyFiles } from "./home-send.ts";
 import { modelSettings } from "./models.ts";
@@ -744,11 +745,18 @@ const parts: Parts = {
           );
     const enabledSet = new Set(enabledIds);
     const now = Date.now();
+    const missing = await missingRestores(
+      env,
+      person,
+      keptBrief.brief?.entries ?? [],
+      keptBrief.restored
+    );
     const entries = keptBrief.entries.filter(({ entry }) => {
       const connectionId = entry.cites[0]?.connectionId;
       return (
         connectionId !== undefined &&
         enabledSet.has(connectionId) &&
+        !missing.has(entry.key) &&
         !expired(entry, now)
       );
     });
@@ -821,6 +829,10 @@ const parts: Parts = {
         canMake: settings.models.length > 0,
         madeAt: keptBrief.brief?.madeAt ?? null,
         muteRuleCount: keptPrefs.preferences.muteRules.length,
+        ...(keptBrief.hasFilteredMail === true ||
+        (await pilotRevision(env, person)) !== null
+          ? { canReviewFiltered: true }
+          : {}),
         syncIssues,
       },
     };

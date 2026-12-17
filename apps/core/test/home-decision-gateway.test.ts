@@ -1,12 +1,17 @@
 // Mail cannot opt a deployment in, escape its own batch, expose a secret,
 // or suppress work with a malformed or late answer. The real Connect
 // Worker reaches only the fake Google token and decision endpoints.
-import { homeBriefSchema } from "@grasp-os/shared/home-preferences";
+import {
+  homeBriefSchema,
+  replyBriefEntrySchema,
+} from "@grasp-os/shared/home-preferences";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, beforeEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { removeSource } from "../src/brain-next.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
 import { homeBriefThreadDecisionSchema } from "../src/home-brief-cache.ts";
@@ -19,6 +24,7 @@ import {
   readDecision,
 } from "../src/home-decision.ts";
 import type { InboxEvidence } from "../src/home-decision.ts";
+import { pilotRevision } from "../src/home-filter.ts";
 import {
   homeModelCall,
   shadowModelCall,
@@ -95,6 +101,63 @@ const fund = async (source: string) => {
     .bind(JSON.stringify({ source }), Date.now())
     .run();
 };
+// A stale publisher, a changed source or a client-supplied receipt must
+// never turn a user's explicit choice back into a suppression.
+const pilot = () => ({
+  ...hosted(),
+  HOME_DECISION_FILTER: "true",
+  HOME_DECISION_POLICY: "validated-v1",
+});
+const mailbox = async (count: number) => {
+  await storeHomeSkills();
+  const person = await signedInApi(idp, "user");
+  const me = await person.api.whoami();
+  const now = new Date();
+  const gmail = await ownGmail(person, now);
+  const own = workspace(env, personalWorkspaceId(person.userId));
+  await person.api.home.makeBrief();
+  for (let index = 0; index < count; index += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- preserve arrival order
+    await gmail.receive({
+      subject: `Spring collection ${index}`,
+      from: `local${index}@customer.test`,
+      body: "Our spring collection is available.",
+      thread: `m${index}`,
+      ago: index + 1,
+    });
+  }
+  const refresh = async (deployment: Env, hoursLater = 0) => {
+    const { userId } = person;
+    const usable = await usableBy(deployment, me);
+    const prefs = await own.homePreferences(userId);
+    const { brief } = await own.homeBrief(userId);
+    const cached = await own.homeBriefThreads(userId);
+    const claim = crypto.randomUUID();
+    if (!(await own.claimHomeBrief(userId, claim))) {
+      throw new Error("Refresh already claimed");
+    }
+    const made = await makeHomeBrief(
+      deployment,
+      me,
+      homeChoicesOf(prefs, usable),
+      usable,
+      new Date(now.getTime() + hoursLater * 60 * 60 * 1000),
+      brief,
+      new Map(cached.map((row) => [row.threadKey, row])),
+      { caller: "background" }
+    );
+    await own.publishHomeBrief(
+      userId,
+      claim,
+      made.brief,
+      prefs.version,
+      made.threadDecisions
+    );
+    return made;
+  };
+  return { person, own, refresh, gmail, home: person.api.home };
+};
+
 describe("Home decision gateway", () => {
   beforeEach(async () => {
     await fund("grasp");
@@ -131,6 +194,403 @@ describe("Home decision gateway", () => {
       },
     };
   };
+
+  it("denies EU placement before opening a mailbox or calling Google", async () => {
+    const person = await signedInApi(idp, "user");
+    const me = await person.api.whoami();
+    const before = await sentCount(token);
+    const revision = await pilotRevision(
+      { ...pilot(), DURABLE_OBJECT_JURISDICTION: "eu" },
+      me
+    );
+    expect([revision, await sentCount(token)]).toStrictEqual([null, before]);
+  });
+
+  it.each(["off", "unvalidated"] as const)(
+    "takes mail straight to triage when the pilot is %s",
+    async (gate) => {
+      const { refresh } = await mailbox(1);
+      const before = await sentCount(token);
+      const on = pilot();
+      const variants = {
+        off: { ...on, HOME_DECISION_FILTER: "false" },
+        unvalidated: { ...on, HOME_DECISION_POLICY: "" },
+      };
+      await plan(platformOpenAiKey, [
+        modelReply({ cards: [triaged("t1")], resolvesCardIds: [] }),
+      ]);
+      const made = await refresh(variants[gate]);
+      expect([
+        made.threadDecisions.map((row) => row.verdict),
+        await sentCount(token),
+      ]).toStrictEqual([["reply"], before]);
+    }
+  );
+
+  it("recovers incoming mail across the owner's vacation reply", async () => {
+    const { gmail, refresh, home } = await mailbox(1);
+    await gmail.receive({
+      thread: "m0",
+      from: gmail.mailbox,
+      to: "local0@customer.test",
+      subject: "Out of office",
+      autoSubmitted: "auto-replied",
+      body: "Away this week",
+      ago: 0.5,
+    });
+    await plan(token, [{ status: 200, body: valid }]);
+    await refresh(pilot());
+    await expect(home.filtered()).resolves.toMatchObject([
+      { subject: "Spring collection 0" },
+    ]);
+  });
+
+  it("sends a subject with a late URL directly to ordinary triage", async () => {
+    const { gmail, refresh } = await mailbox(0);
+    await gmail.receive({
+      thread: "offers",
+      from: "news@customer.test",
+      subject:
+        "An introduction to our new spring collection and upcoming events at example.com",
+      body: "Our spring collection is available.",
+      ago: 1,
+    });
+    const before = await sentCount(token);
+    await plan(platformOpenAiKey, [
+      modelReply({ cards: [triaged("t1")], resolvesCardIds: [] }),
+    ]);
+    const made = await refresh(pilot());
+    expect([
+      made.threadDecisions.map((row) => row.verdict),
+      await sentCount(token),
+    ]).toStrictEqual([["reply"], before]);
+  });
+
+  it("returns only a superseded decision to triage when new mail arrives", async () => {
+    const { gmail, refresh, home } = await mailbox(2);
+    const marker = crypto.randomUUID();
+    const body = JSON.stringify(valid);
+    const before = await sentCount(token);
+    await plan(token, [
+      {
+        hold: body.slice(0, 1),
+        resume: { release: marker, rest: body.slice(1) },
+      },
+      { status: 200, body: valid },
+    ]);
+    await plan(platformOpenAiKey, [
+      modelReply({ cards: [triaged("t1")], resolvesCardIds: [] }),
+    ]);
+    const pending = refresh(pilot());
+    try {
+      await vi.waitFor(
+        async () => {
+          const requests = await carrying(token);
+          expect(
+            requests.slice(before).some((request) => request.begun)
+          ).toBeTruthy();
+        },
+        { timeout: 10_000, interval: 10 }
+      );
+      await gmail.receive({
+        thread: "m0",
+        from: "local0@customer.test",
+        subject: "New request",
+        body: "Please review today",
+        ago: 0.5,
+      });
+    } finally {
+      await release(marker);
+      await pending;
+    }
+    const made = await pending;
+    expect(made.brief.entries).toMatchObject([
+      { subject: "Spring collection 0" },
+    ]);
+    await expect(home.filtered()).resolves.toMatchObject([
+      { subject: "Spring collection 1" },
+    ]);
+  });
+
+  it("keeps the same receipt when daily triage ignores it and waits another day", async () => {
+    const { refresh, home } = await mailbox(1);
+    await plan(token, [{ status: 200, body: valid }]);
+    await refresh(pilot());
+    const [first] = await home.filtered();
+    if (!first) {
+      throw new Error("Missing receipt");
+    }
+    await plan(platformOpenAiKey, [
+      modelReply({ cards: [], resolvesCardIds: [] }),
+    ]);
+    const reviewed = await refresh(pilot(), 25);
+    const cached = await refresh(pilot(), 26);
+    expect([
+      reviewed.threadDecisions,
+      cached.threadDecisions,
+      await home.filtered(),
+    ]).toMatchObject([[{ verdict: "filtered" }], [], [first]]);
+    await home.restoreFiltered(first.id);
+    const restoredBrief = await home.brief();
+    expect(restoredBrief.brief?.entries).toMatchObject([
+      { subject: first.subject },
+    ]);
+  });
+
+  it("assigns the first local ID to the remaining mail after filtering", async () => {
+    const { refresh, home, gmail } = await mailbox(1);
+    await gmail.receive({
+      subject: "Payment failed",
+      from: "billing@customer.test",
+      thread: "service",
+      body: "Your service stops tomorrow.",
+      ago: 2,
+    });
+    await plan(token, [{ status: 200, body: valid }]);
+    await plan(platformOpenAiKey, [
+      modelReply({ cards: [triaged("t1")], resolvesCardIds: [] }),
+    ]);
+    const before = await sentCount(token);
+    const made = await refresh(pilot());
+    expect({
+      calls: (await sentCount(token)) - before,
+      visible: made.brief.entries,
+      quiet: await home.filtered(),
+    }).toMatchObject({
+      calls: 1,
+      visible: [{ subject: "Payment failed" }],
+      quiet: [{ subject: "Spring collection 0" }],
+    });
+  });
+
+  it("recovers a version immediately and refuses a late publisher and stale actions", async () => {
+    const { person, own, refresh, home } = await mailbox(4);
+    await plan(
+      token,
+      Array.from({ length: 4 }, () => ({ status: 200, body: valid }))
+    );
+    const made = await refresh(pilot());
+    const oldReader = await runInDurableObject(own, (_, state) =>
+      state.storage.sql
+        .exec<{ verdict: string; entry_json: string }>(
+          "SELECT verdict,entry_json FROM home_brief_threads"
+        )
+        .toArray()
+        .map(
+          (row) =>
+            row.verdict === "reply" &&
+            !replyBriefEntrySchema.safeParse(JSON.parse(row.entry_json)).success
+        )
+    );
+    expect(oldReader).toStrictEqual([true, true, true, true]);
+    const [first] = await home.filtered();
+    if (!first) {
+      throw new Error("Missing mail");
+    }
+    expect({
+      first,
+      verdicts: made.threadDecisions.map((row) => row.verdict),
+      leaked: /collection|customer.test/iu.test(
+        JSON.stringify(made.threadDecisions)
+      ),
+      link: new URL(await home.openFiltered(first.id)).hash,
+    }).toMatchObject({
+      first: {
+        subject: "Spring collection 0",
+        sender: "local0@customer.test",
+        reason: "routine",
+      },
+      verdicts: ["filtered", "filtered", "filtered", "filtered"],
+      leaked: false,
+      link: "#all/m0",
+    });
+    const { userId } = person;
+    await own.claimHomeBrief(userId, "late");
+    await home.restoreFiltered(first.id);
+    await expect(
+      own.publishHomeBrief(userId, "late", made.brief, 0, made.threadDecisions)
+    ).resolves.toStrictEqual({ status: "lapsed" });
+    await expect(home.brief()).resolves.toMatchObject({
+      brief: {
+        entries: [
+          {
+            subject: first.subject,
+            snippet: "Our spring collection is available.",
+          },
+        ],
+      },
+    });
+    const again = await refresh(pilot());
+    const [entry] = again.brief.entries;
+    const cite = entry?.cites[0];
+    if (!cite) {
+      throw new Error("Missing citation");
+    }
+    await removeSource(env, {
+      source: { producer: "sync", id: cite.key.slice("sync:".length) },
+      readers: { kind: "owner", personId: userId },
+    });
+    const removed = await home.brief();
+    const feed = await person.api.waiting.list();
+    expect([
+      again.brief.entries,
+      removed.brief?.entries,
+      feed.items.filter(({ kind }) => kind === "brief"),
+    ]).toMatchObject([[{ subject: first.subject }], [], []]);
+  });
+
+  it("protects new mail from the chosen sender while keeping a restored card visible", async () => {
+    const { refresh, home, gmail } = await mailbox(1);
+    await plan(token, [{ status: 200, body: valid }]);
+    await refresh(pilot());
+    const [first] = await home.filtered();
+    if (!first) {
+      throw new Error("Missing receipt");
+    }
+    const { preferences, version } = await home.preferences();
+    await home.setPreferences(
+      { ...preferences, focusRules: [first.sender] },
+      version
+    );
+    await home.restoreFiltered(first.id);
+    const before = await sentCount(token);
+    await gmail.receive({
+      thread: "next",
+      from: first.sender,
+      subject: "Summer collection",
+      body: "Our summer collection is available.",
+      ago: 0.5,
+    });
+    await plan(platformOpenAiKey, [
+      modelReply({ cards: [], resolvesCardIds: [] }),
+    ]);
+    const made = await refresh(pilot());
+    expect([
+      made.brief.entries,
+      await home.filtered(),
+      await sentCount(token),
+    ]).toMatchObject([[{ subject: first.subject }], [], before]);
+  });
+
+  it("retains the prepared draft state across an unchanged restored refresh", async () => {
+    const { own, person, refresh, home } = await mailbox(1);
+    await plan(token, [{ status: 200, body: valid }]);
+    await refresh(pilot());
+    const [first] = await home.filtered();
+    if (!first) {
+      throw new Error("Missing receipt");
+    }
+    await home.restoreFiltered(first.id);
+    const restored = await own.homeBriefForFeed(person.userId);
+    await refresh(pilot());
+    const next = await own.homeBriefForFeed(person.userId);
+    expect(restored.entries[0]?.state).toBeTruthy();
+    expect(next.entries[0]?.state).toBe(restored.entries[0]?.state);
+  });
+
+  it("checks deletion, supersession, opt-out and disconnect again at access time", async () => {
+    const { person, own, refresh, home, gmail } = await mailbox(4);
+    await plan(
+      token,
+      Array.from({ length: 4 }, () => ({ status: 200, body: valid }))
+    );
+    await refresh(pilot());
+    const [first, second, third, fourth] = await home.filtered();
+    if (!second || !third || !fourth) {
+      throw new Error("Missing mail");
+    }
+    const { userId } = person;
+    const receipts = await own.filteredHomeMail(userId);
+    const deleted = receipts.find((row) => row.filter.id === second.id);
+    if (!deleted) {
+      throw new Error("Missing receipt");
+    }
+    await removeSource(env, {
+      source: { producer: "sync", id: deleted.filter.sourceId },
+      readers: { kind: "owner", personId: userId },
+    });
+    await gmail.receive({
+      thread: "m2",
+      from: "local2@customer.test",
+      subject: "New terms",
+      body: "Please review today",
+      ago: 1,
+    });
+    await expect(home.filtered()).resolves.toStrictEqual([first, fourth]);
+    await expect(home.openFiltered(second.id)).rejects.toMatchObject({
+      code: "home.filtered_unavailable",
+    });
+    await expect(home.restoreFiltered(third.id)).rejects.toMatchObject({
+      code: "home.filtered_unavailable",
+    });
+    const { preferences, version } = await home.preferences();
+    const saved = await home.setPreferences(
+      { ...preferences, enabledConnectionIds: [] },
+      version
+    );
+    const disabled = await home.filtered();
+    await home.setPreferences(preferences, saved.version);
+    await person.api.connections.disconnect(gmail.connectionId);
+    expect([disabled, await home.filtered()]).toStrictEqual([[], []]);
+    await expect(home.openFiltered(fourth.id)).rejects.toMatchObject({
+      code: "home.filtered_unavailable",
+    });
+  });
+
+  it(
+    "protects a chosen sender, allows reversal and keeps filtered mail under the ordinary shortlist",
+    { timeout: 60_000 },
+    async () => {
+      const { refresh, home, own, person, gmail } = await mailbox(14);
+      await plan(
+        token,
+        Array.from({ length: 15 }, () => ({ status: 200, body: valid }))
+      );
+      const on = pilot();
+      const first = await refresh(on);
+
+      await refresh(on);
+      const all = await home.filtered();
+      expect([first.brief.sources[0]?.more, all.length]).toStrictEqual([
+        true,
+        14,
+      ]);
+      const before = await sentCount(token);
+      const { preferences, version } = await home.preferences();
+      const saved = await home.setPreferences(
+        { ...preferences, focusRules: ["local0@customer.test"] },
+        version
+      );
+      const empty = modelReply({ cards: [], resolvesCardIds: [] });
+      await plan(platformOpenAiKey, [empty, empty, empty, empty]);
+      const focused = await refresh(on);
+      expect([
+        focused.threadDecisions,
+        await sentCount(token),
+        await home.filtered(),
+      ]).toMatchObject([[{ verdict: "filtered" }], before, all]);
+      await home.setPreferences(preferences, saved.version);
+      await gmail.receive({
+        thread: "fresh",
+        from: "local0@customer.test",
+        subject: "Fresh collection",
+        body: "Our spring collection is available.",
+        ago: 1,
+      });
+      await refresh(on);
+      const after = await sentCount(token);
+      expect(after).toBeGreaterThan(before);
+      const off = { ...on, HOME_DECISION_FILTER: "false" };
+      const batch = await refresh(off);
+      expect([
+        batch.threadDecisions.length,
+        batch.brief.sources[0]?.more,
+      ]).toStrictEqual([12, true]);
+      await refresh(off);
+      const kept = await own.filteredHomeMail(person.userId);
+      expect([kept.length, await sentCount(token)]).toStrictEqual([15, after]);
+    }
+  );
 
   it(
     "publishes the ordinary brief and cache even when shadow disagrees",
@@ -508,7 +968,7 @@ describe("Home decision gateway", () => {
   });
 
   it("settles both stages, keeps the hold on denial and audits counts without mail", async () => {
-    const deployment = hosted();
+    const deployment = pilot();
     const userId = crypto.randomUUID();
     const person: Identity = {
       userId,
@@ -543,6 +1003,8 @@ describe("Home decision gateway", () => {
                 decision: {
                   items: [item],
                   policy,
+                  verify: async (indexes: readonly number[]) =>
+                    await Promise.resolve(indexes),
                   without: () => ({
                     system: "Triage",
                     prompt: `Kept ${userId}`,

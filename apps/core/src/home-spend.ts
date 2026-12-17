@@ -8,6 +8,7 @@ import { aiRoutesOf, readAiSettings, smallModelOf } from "./ai-model-choice.ts";
 import { workspace } from "./durable-objects.ts";
 import { decisionBatches, projectedDecisionSpend } from "./home-decision.ts";
 import type { InboxDecision } from "./home-decision.ts";
+import { pilotRoute } from "./home-filter.ts";
 import type { HomePrompt } from "./home-skills.ts";
 import { parseModelRef } from "./model-catalog.ts";
 import { models } from "./models.ts";
@@ -94,6 +95,14 @@ export const activeSmallModel = async (
  */
 export type HomeCaller = "asked" | "ahead" | "background";
 
+const optionalSpend = (decision: InboxDecision | undefined) =>
+  decision
+    ? decisionBatches(decision).reduce(
+        (sum, batch) => sum + projectedDecisionSpend(batch),
+        0
+      )
+    : 0;
+
 /**
  * One call of `person`'s Home to the organization's model for small tasks,
  * counted on the company's day `day`. Throws `HomeSpentError`, before
@@ -108,7 +117,9 @@ export const homeModelCall = async <Output>(
     prompt: HomePrompt;
     /** A subset of the full triage prompt, only after a successful filter. */
     decision?: InboxDecision & {
-      without: (filtered: readonly number[]) => HomePrompt;
+      verify: (filtered: readonly number[]) => Promise<readonly number[]>;
+      without: (filtered: readonly number[]) => HomePrompt | { empty: Output };
+      accepted?: (filtered: readonly number[]) => void;
     };
     purpose: string;
     schema: z.ZodType<Output>;
@@ -136,18 +147,10 @@ export const homeModelCall = async <Output>(
     asked ? 2 : 1
   );
   const decision =
-    caller === "background" &&
-    projected > 0 &&
-    call.decision &&
-    decisionRouteOf(env)
+    caller === "background" && projected > 0 && call.decision && pilotRoute(env)
       ? call.decision
       : undefined;
-  const optional = decision
-    ? decisionBatches(decision).reduce(
-        (sum, batch) => sum + projectedDecisionSpend(batch),
-        0
-      )
-    : 0;
+  const optional = optionalSpend(decision);
   const reserved = await own.reserveHomeSpend(
     person.userId,
     day,
@@ -161,6 +164,7 @@ export const homeModelCall = async <Output>(
     throw new HomeSpentError();
   }
   let { prompt } = call;
+  let empty: Output | undefined;
   if (decision && reserved.decision > 0) {
     try {
       const result = await models(env).decide({
@@ -175,14 +179,27 @@ export const homeModelCall = async <Output>(
         result.microDollars
       );
       if (result.filtered.length > 0) {
-        const reduced = decision.without(result.filtered);
-        if (projectedSpendOf(modelId, reduced, call.maxTokens) <= projected) {
-          prompt = reduced;
+        const verified = await decision.verify(result.filtered);
+        const reduced = decision.without(verified);
+        if (
+          "empty" in reduced ||
+          projectedSpendOf(modelId, reduced, call.maxTokens) <= projected
+        ) {
+          decision.accepted?.(verified);
+          if ("empty" in reduced) {
+            ({ empty } = reduced);
+          } else {
+            prompt = reduced;
+          }
         }
       }
     } catch {
       // Unknown cost keeps its hold. Ordinary triage already owns its share.
     }
+  }
+  if (empty !== undefined) {
+    await own.settleHomeSpend(person.userId, day, projected, 0);
+    return empty;
   }
   const { output, cost } = await models(env).small({
     purpose: call.purpose,

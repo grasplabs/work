@@ -29,6 +29,7 @@ import type { DepartStage } from "./home-departed.ts";
 import { HomeDoneShutter } from "./home-done-shutter.tsx";
 import type { ShutterMode } from "./home-done-shutter.tsx";
 import { DraftBundle } from "./home-draft-bundle.tsx";
+import { FilteredDialog } from "./home-filtered.tsx";
 import { HomeGreeting } from "./home-greeting.tsx";
 import { openWaitingItems } from "./home-items.ts";
 import type { HomeItem } from "./home-items.ts";
@@ -168,6 +169,7 @@ export const HomePage = ({
   const listRef = useRef<HTMLUListElement>(null);
   const stream = useRef<HTMLDivElement>(null);
   const [all, setAll] = useState(false);
+  const [filtered, setFiltered] = useState(false);
   const [dialog, setDialog] = useState({ open: false, round: 0 });
   const tune = () => {
     setDialog(({ round }) => ({ open: true, round: round + 1 }));
@@ -462,7 +464,26 @@ export const HomePage = ({
         </div>
       </div>
       {/* After the page, so the keyboard reaches it just before the chat's button. */}
-      <TuneButton onOpen={tune} />
+      <TuneButton
+        onOpen={tune}
+        onFiltered={
+          read.feed.brief?.canReviewFiltered === true
+            ? () => {
+                setFiltered(true);
+              }
+            : undefined
+        }
+      />
+      <FilteredDialog
+        key={identity.userId}
+        open={filtered}
+        onClose={() => {
+          setFiltered(false);
+        }}
+        onChange={() => {
+          void router.invalidate();
+        }}
+      />
       {/* What was done with a card or Home's preferences, for a screen
           reader: the card says it too. Each saying is a new node, so the
           same words said again are heard again. */}

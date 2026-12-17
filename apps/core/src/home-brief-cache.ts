@@ -8,6 +8,7 @@ import type {
   HomePrepared,
   ReplyBriefEntry,
 } from "@grasp-os/shared/home-preferences";
+import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { z } from "zod";
 
 /** How far back a Home brief reads mail: the last two weeks. */
@@ -21,13 +22,29 @@ export const homeBriefAutoMinIntervalMs = 5 * 60 * 1000;
 export const homeThreadPrefix = `${homeBriefFormat}:`;
 const fingerprintSchema = z.string().startsWith(homeThreadPrefix).max(128);
 
-/**
- * One cached per-thread mail triage decision persisted in `Workspace`'s
- * `home_brief_threads` table (`verdict: "reply"` with its rendered entry, or
- * `"ignore"` with `entry: null`), keyed by thread key and validated by its
- * fingerprint of its facts, citation, version and triage context.
- */
+/** The SQL constraint permits only a populated reply or an empty ignore.
+ * A tagged payload in the populated slot fails older readers' strict reply
+ * validation, so rollback treats it as a miss. Never encode it as ignore. */
+const filterReceiptSchema = z.strictObject({
+  id: z.uuid(),
+  connectionId: connectionIdSchema,
+  sourceId: z.string().min(1).max(1024),
+  version: z.int().positive(),
+  at: z.iso.datetime({ offset: true }),
+  reason: z.literal("routine"),
+  protected: z.boolean(),
+  reviewAt: z.int().positive(),
+  revision: z.string().max(128).nullable(),
+});
+
 export const homeBriefThreadDecisionSchema = z.discriminatedUnion("verdict", [
+  z.strictObject({
+    threadKey: z.string().min(1).max(homeBriefLimits.maxKeyLength),
+    fingerprint: z.string().startsWith(`filtered:${homeThreadPrefix}`).max(128),
+    verdict: z.literal("filtered"),
+    entry: z.null(),
+    filter: filterReceiptSchema,
+  }),
   z.strictObject({
     threadKey: z.string().min(1).max(homeBriefLimits.maxKeyLength),
     fingerprint: fingerprintSchema,
@@ -48,6 +65,13 @@ export const homeBriefThreadDecisionSchema = z.discriminatedUnion("verdict", [
 export type HomeBriefThreadDecision = z.output<
   typeof homeBriefThreadDecisionSchema
 >;
+
+export type FilteredDecision = Extract<
+  HomeBriefThreadDecision,
+  { verdict: "filtered" }
+>;
+
+export const restoredPrefix = `${homeThreadPrefix}restored:`;
 
 /** How long a run's claim to prepare cards holds: longer than one takes (home-drafts.ts). */
 export const homeCardClaimMs = 3 * 60 * 1000;
@@ -112,6 +136,7 @@ export const homeCardStateOf = async ({
 
 /** A mail card of a person's brief, with what is prepared for its state now. */
 export interface HomeCard {
+  restored?: boolean;
   itemId: string;
   entry: ReplyBriefEntry;
   state: string;

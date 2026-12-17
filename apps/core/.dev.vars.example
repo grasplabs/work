@@ -29,3 +29,6 @@ ERASURE_KEY=
 VERTEX_DECISION_APPROVED=false
 VERTEX_DECISION_PROJECT=
 HOME_DECISION_SHADOW=false
+HOME_DECISION_FILTER=false
+# Leave unset until the frozen policy passes independent holdout review.
+HOME_DECISION_POLICY=

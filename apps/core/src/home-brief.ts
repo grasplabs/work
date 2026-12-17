@@ -41,11 +41,21 @@ import { connectionOwnersOf } from "./connections.ts";
 import { homeItemState, personErasures, users } from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";
 import { workspace } from "./durable-objects.ts";
-import { homeBriefMailWindowMs, homeThreadPrefix } from "./home-brief-cache.ts";
-import type { HomeBriefThreadDecision } from "./home-brief-cache.ts";
+import {
+  homeBriefMailWindowMs,
+  homeThreadPrefix,
+  restoredPrefix,
+} from "./home-brief-cache.ts";
+import type {
+  FilteredDecision,
+  HomeBriefThreadDecision,
+} from "./home-brief-cache.ts";
 import { homeReachOf, ownAddressesOf } from "./home-calls.ts";
+import { homeConnectionsOf } from "./home-choices.ts";
 import type { BriefUsableConnection } from "./home-choices.ts";
+import type { InboxEvidence } from "./home-decision.ts";
 import { minimizeInboxEvidence } from "./home-decision.ts";
+import { pilotPolicy, pilotRevision } from "./home-filter.ts";
 import {
   automaticReply,
   automaticSubject,
@@ -1189,10 +1199,16 @@ interface MailRead {
   more: boolean;
 }
 
+const senderOf = (about: ListedMessage["about"]) =>
+  addressOf(
+    /<(?<address>[^<>]+)>\s*$/u.exec(about.from ?? "")?.groups?.address ??
+      about.from
+  );
+
 // Only explicit sender, domain or subject rules can be matched without
 // a model. Other preferences are still judged by the triage skill.
 const focused = (about: ListedMessage["about"], rules: readonly string[]) => {
-  const sender = addressOf(about.from);
+  const sender = senderOf(about);
   const domain = sender?.split("@")[1];
   return rules.some((rule) => {
     const topic = rule
@@ -1284,12 +1300,6 @@ const listMail = async (
 const requestOf = (thread: Thread) =>
   (thread.priorHuman ?? thread).latest.about;
 
-const senderOf = (about: ListedMessage["about"]) =>
-  addressOf(
-    /<(?<address>[^<>]+)>\s*$/u.exec(about.from ?? "")?.groups?.address ??
-      about.from
-  );
-
 const automatedMail = (about: ListedMessage["about"]) =>
   about.automated ||
   machineSender(senderOf(about)) ||
@@ -1334,6 +1344,11 @@ const sentByOwner = (
   return about.sent ?? (from !== null && connection.own.has(from));
 };
 
+const ownAutomaticReply = (
+  about: ListedMessage["about"],
+  connection: BriefConnection
+) => about.automated && sentByOwner(about, connection);
+
 const threadsOf = async (
   connection: BriefConnection,
   page: readonly AboutSource[],
@@ -1351,12 +1366,12 @@ const threadsOf = async (
     if (!isMail(about)) {
       continue;
     }
-    const theirs = sentByOwner(about, connection);
-    if (about.automated && theirs) {
+    if (ownAutomaticReply(about, connection)) {
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- preserve source order
     const key = await mailThreadKey(connection.id, about.thread, source.source);
+    const theirs = sentByOwner(about, connection);
     seen.add(key);
     if (!theirs && automatedMail(about)) {
       if (!human.has(key) && !answered.has(key)) {
@@ -1595,6 +1610,7 @@ const citesOf = ({ cites, connection }: Thread): ReplyBriefEntry["cites"] =>
 
 /** What a run read of every connection's mail, as the cards kept before are held against it. */
 interface MailRun {
+  complete: (id: ConnectionId) => boolean;
   threads: readonly FingerprintedThread[];
   answered: ReadonlySet<string>;
   /** Whether access was lost or a complete mailbox listing omitted this thread. */
@@ -1677,7 +1693,11 @@ const keptCardsOf = (
     kept.push({
       fingerprint,
       thread,
-      settled: thread === undefined || thread.fingerprint === fingerprint,
+      settled:
+        thread === undefined ||
+        thread.fingerprint === fingerprint ||
+        (fingerprint.startsWith(restoredPrefix) &&
+          sameMessage(entry, thread.thread)),
       aside: aside.has(threadKey),
       entry: {
         ...entry,
@@ -1707,7 +1727,9 @@ const unsettledOf = (
   threads: readonly FingerprintedThread[],
   kept: readonly KeptCard[],
   cachedThreads: ReadonlyMap<string, HomeBriefThreadDecision>,
-  protectedMail: (thread: Thread) => boolean
+  protectedMail: (thread: Thread) => boolean,
+  revision: string | null,
+  now: number
 ): FingerprintedThread[] => {
   const settled = new Map(
     kept
@@ -1743,6 +1765,21 @@ const unsettledOf = (
       const { key } = thread;
       const before = cachedThreads.get(key);
       if (deferred.has(key) || settled.get(key) === fingerprint) {
+        return false;
+      }
+      if (before?.verdict === "filtered") {
+        return (
+          revision !== before.filter.revision ||
+          before.filter.reviewAt <= now ||
+          (protectedMail(thread) && !before.filter.protected) ||
+          before.fingerprint !== `filtered:${fingerprint}`
+        );
+      }
+      if (
+        before?.entry &&
+        before.fingerprint.startsWith(restoredPrefix) &&
+        sameMessage(before.entry, thread)
+      ) {
         return false;
       }
       // An ignore is valid only until the sender or thread joins open work.
@@ -2289,16 +2326,14 @@ const completeMessage = ({ thread, words, wholeBody }: ReadableThread) =>
 // Match by thread, including secondary sources of a merged card. A
 // rejected card is undecided, never an implicit ignore. A previous card
 // (including a re-opened one) is outside the observation cohort.
-const shadowCandidate = (
+const decisionCandidate = (
   item: ReadableThread & { rank: number },
-  settled: Settled,
   prior: boolean
-): ShadowCandidate => {
+) => {
   const { thread, words, relation, rank } = item;
   const {
     connection,
     latest: { about },
-    key,
   } = thread;
   const { provider } = connection;
   const direct = about.to.some((to) => {
@@ -2314,13 +2349,6 @@ const shadowCandidate = (
     (provider !== "google" && provider !== "microsoft") ||
     !completeMessage(item)
   ) {
-    return null;
-  }
-  const action = settled.replies.some(
-    ({ entry }) =>
-      entry.key === key || entry.related.some((other) => other.key === key)
-  );
-  if (!action && !settled.ignored.some(({ threadKey }) => threadKey === key)) {
     return null;
   }
   const flags = {
@@ -2343,18 +2371,31 @@ const shadowCandidate = (
         connectionId: connection.id,
         provenance: thread.cites,
         evidence: { ...clean, ...flags },
-        home: action ? "action" : "ignore",
       };
 };
 
-/** The model's triage of `weighed`, beside the cards still `open`. */
-const triageOf = async (
-  env: Env,
-  person: Identity,
+const shadowCandidate = (
+  item: ReadableThread & { rank: number },
+  settled: Settled,
+  prior: boolean
+): ShadowCandidate => {
+  const candidate = decisionCandidate(item, prior);
+  const { key } = item.thread;
+  const action = settled.replies.some(
+    ({ entry }) =>
+      entry.key === key || entry.related.some((other) => other.key === key)
+  );
+  return candidate &&
+    (action || settled.ignored.some((other) => other.threadKey === key))
+    ? { ...candidate, home: action ? "action" : "ignore" }
+    : null;
+};
+
+const triagePrompt = (
   weighed: readonly ReadableThread[],
   open: readonly OpenCard[],
   context: TriageContext
-): Promise<z.output<typeof triageAnswerSchema>> => {
+) => {
   const { own, suite } = context;
   // Only their addresses the model meets in these messages.
   const named = new Set(
@@ -2386,48 +2427,37 @@ const triageOf = async (
       data: { you, threads },
     });
   const share = shareOf(promptOf([]), weighed.length);
-  const answer = await homeModelCall(
-    env,
-    person,
-    { day: context.companyDay, caller: context.caller },
-    {
-      prompt: promptOf(
-        weighed.map((item, index) =>
-          shownThread(`t${index + 1}`, item, own, share)
-        )
-      ),
-      purpose: "home.brief",
-      schema: triageAnswerSchema,
-      provenance: weighed.flatMap(({ thread }) => thread.cites),
-      maxTokens: triageAnswer.base + triageAnswer.thread * weighed.length,
-      timeoutMs: briefTimeoutMs,
-      modelId: context.modelId,
-    }
+  return promptOf(
+    weighed.map((item, index) => shownThread(`t${index + 1}`, item, own, share))
   );
-  // An answer can combine any of the threads and cards it saw. Reject
-  // the whole result if one of those accounts disconnected in flight.
-  const cited = new Set([
-    ...weighed.map(({ thread }) => thread.connection.id),
-    ...open.flatMap(({ original }) => [
-      ...original.cites.map((cite) => cite.connectionId),
-      ...original.related.map((other) => other.cite.connectionId),
-    ]),
-  ]);
-  const current = await connectionOwnersOf(env, [...cited]);
-  if (
-    current.length !== cited.size ||
-    current.some(
-      (owner) => owner.status !== "active" || !ownedBy(owner, person.userId)
-    )
-  ) {
-    throw new Error("A mailbox changed while Home was refreshing. Look again.");
-  }
-  return answer;
 };
 
 /** The most pressing first, and of those the latest. */
 const byPriority = (a: ReplyBriefEntry, b: ReplyBriefEntry): number =>
   a.priority - b.priority || cameAt(b) - cameAt(a);
+
+/**
+ * Of `cards`, those the model is told of: first those whose own thread it
+ * weighs, then those with someone who wrote now, then the most pressing.
+ */
+const toldOf = (
+  cards: readonly OpenCard[],
+  weighed: readonly ReadableThread[]
+): OpenCard[] => {
+  const senders = new Set(
+    weighed.flatMap(({ thread }) => addressOf(thread.latest.about.from) ?? [])
+  );
+  const keys = new Set(weighed.map(({ thread }) => thread.key));
+  const rank = ({ item, original: entry }: OpenCard): number => {
+    if (item !== undefined || entry.related.some(({ key }) => keys.has(key))) {
+      return 0;
+    }
+    return participants(entry).some((address) => senders.has(address)) ? 1 : 2;
+  };
+  return cards
+    .toSorted((a, b) => rank(a) - rank(b) || byPriority(a.entry, b.entry))
+    .slice(0, toldMax);
+};
 
 /**
  * Names the skills a card is prepared by, as they are now: the one that
@@ -2785,26 +2815,458 @@ const readThreads = async (
 };
 
 /**
- * Of `cards`, those the model is told of: first those whose own thread it
- * weighs, then those with someone who wrote now, then the most pressing.
+ * Of mail cards `cards`, by item ID and when their latest message came,
+ * the IDs of those `userId` marked done and no message came to since, or
+ * put off until later than `now`.
  */
-const toldOf = (
-  cards: readonly OpenCard[],
-  weighed: readonly ReadableThread[]
-): OpenCard[] => {
-  const senders = new Set(
-    weighed.flatMap(({ thread }) => addressOf(thread.latest.about.from) ?? [])
+export const setAsideAmong = async (
+  env: Env,
+  userId: string,
+  cards: readonly { itemId: string; at: number }[],
+  now: Date
+): Promise<Set<string>> => {
+  if (cards.length === 0) {
+    return new Set();
+  }
+  const cameLast = new Map(cards.map(({ itemId, at }) => [itemId, at]));
+  const states = await drizzle(env.DB)
+    .select({
+      itemId: homeItemState.itemId,
+      status: homeItemState.status,
+      snoozeUntil: homeItemState.snoozeUntil,
+      updatedAt: homeItemState.updatedAt,
+    })
+    .from(homeItemState)
+    .where(eq(homeItemState.userId, userId));
+  return new Set(
+    states
+      .filter(({ itemId, status, snoozeUntil, updatedAt }) => {
+        const at = cameLast.get(itemId);
+        return (
+          at !== undefined &&
+          // A date still to come says nothing of when it came (waiting-rpc.ts).
+          (status === "snoozed"
+            ? snoozeUntil !== null && snoozeUntil > now
+            : at <= updatedAt.getTime() || at > now.getTime())
+        );
+      })
+      .map(({ itemId }) => itemId)
   );
-  const keys = new Set(weighed.map(({ thread }) => thread.key));
-  const rank = ({ item, original: entry }: OpenCard): number => {
-    if (item !== undefined || entry.related.some(({ key }) => keys.has(key))) {
-      return 0;
+};
+
+const recoverableMail = (
+  connection: BriefConnection,
+  about: ListedMessage["about"]
+) => {
+  const sender = senderOf(about);
+  const subject = mailSubjectOf(about.title, "");
+  if (
+    sentByOwner(about, connection) ||
+    sender === null ||
+    sender.length > homePreferencesLimits.maxRuleLength ||
+    subject === null ||
+    shownLine(subject, homeBriefLimits.maxReplyTitleLength) === null ||
+    mailUrlOf(connection, about) === null
+  ) {
+    return null;
+  }
+  return { sender, subject };
+};
+
+const sameFilteredSource = ({ filter }: FilteredDecision, thread: Thread) =>
+  filter.sourceId === thread.latest.source.source.id &&
+  filter.version === thread.latest.source.version;
+
+// Receipts carry neither a sender nor a subject. Resolve against the live
+// personal index, newest first, so an answered or superseded thread never
+// offers an old version. Only a click needs the original's text and URL.
+export const recoverMail = async (
+  env: Env,
+  person: Identity,
+  receipts: FilteredDecision[],
+  now: Date
+) => {
+  if (!receipts.length) {
+    return [];
+  }
+  const [{ enabled, usable }, reader] = await Promise.all([
+    homeConnectionsOf(env, person),
+    ownSyncedReaderAs(env, person.userId),
+  ]);
+  const recent = receipts.filter(
+    ({ filter }) =>
+      enabled.has(filter.connectionId) &&
+      Date.parse(filter.at) >= now.getTime() - homeBriefMailWindowMs
+  );
+  const owned = ownAddressesOf(
+    person.userId,
+    await connectionOwnersOf(env, [
+      ...new Set(recent.map(({ filter }) => filter.connectionId)),
+    ])
+  );
+  const boxes = Object.groupBy(recent, ({ filter }) => filter.connectionId);
+  const pages = await inTurns(Object.values(boxes), async (items = []) => {
+    const id = items[0]?.filter.connectionId;
+    const box = id === undefined ? undefined : usable.get(id);
+    if (!box || id === undefined) {
+      return [];
     }
-    return participants(entry).some((address) => senders.has(address)) ? 1 : 2;
+    const connection: BriefConnection = {
+      ...box,
+      id,
+      source: box.source ?? null,
+      provider: box.provider ?? null,
+      own: owned.get(id) ?? new Set(),
+    };
+    const wanted = new Map(items.map((item) => [item.threadKey, item]));
+    const from = new Date(
+      Math.min(...items.map((item) => Date.parse(item.filter.at)))
+    );
+    const found: {
+      receipt: FilteredDecision;
+      thread: Thread;
+      sender: string;
+      subject: string;
+    }[] = [];
+    let after: AboutAfter | null = null;
+    do {
+      const page: Awaited<ReturnType<OwnSyncedReader["about"]>> =
+        // oxlint-disable-next-line no-await-in-loop -- each page supplies the next cursor
+        await reader.about(id, {
+          kind: "mail",
+          from,
+          until: now,
+          ...(after ? { after } : {}),
+        });
+      after = page.next;
+      for (const source of page.sources) {
+        const { about } = source;
+        if (!isMail(about) || ownAutomaticReply(about, connection)) {
+          continue;
+        }
+        // oxlint-disable-next-line no-await-in-loop -- take only the newest turn
+        const key = await mailThreadKey(id, about.thread, source.source);
+        const receipt = wanted.get(key);
+        if (!receipt) {
+          continue;
+        }
+        wanted.delete(key);
+        const mail = recoverableMail(connection, about);
+        if (
+          !mail ||
+          receipt.filter.sourceId !== source.source.id ||
+          receipt.filter.version !== source.version ||
+          receipt.filter.at !== about.at
+        ) {
+          continue;
+        }
+        found.push({
+          receipt,
+          ...mail,
+          thread: {
+            key,
+            connection,
+            latest: { connection, source, about },
+            participatedInThread: false,
+            messages: 1,
+            cites: [citeKeyOf(source)],
+          },
+        });
+      }
+    } while (after && wanted.size);
+    return found;
+  });
+  const found = pages
+    .flat()
+    .toSorted(
+      (a, b) =>
+        Date.parse(b.receipt.filter.at) - Date.parse(a.receipt.filter.at)
+    );
+  if (!found.length) {
+    return [];
+  }
+  const ids = await workspace(
+    env,
+    personalWorkspaceId(person.userId)
+  ).homeItemIds(
+    person.userId,
+    found.map(({ thread }) => thread.key)
+  );
+  const aside = await setAsideAmong(
+    env,
+    person.userId,
+    found.map(({ receipt }, index) => ({
+      itemId: ids[index] ?? "",
+      at: Date.parse(receipt.filter.at),
+    })),
+    now
+  );
+  return found.filter((_, index) => !aside.has(ids[index] ?? ""));
+};
+
+export const recoveredEntry = async (
+  env: Env,
+  person: Identity,
+  receipt: FilteredDecision
+) => {
+  const [item] = await recoverMail(env, person, [receipt], new Date());
+  if (!item) {
+    return null;
+  }
+  const { thread, sender } = item;
+  const reader = await ownSyncedReaderAs(env, person.userId);
+  const read = await readMail(reader, thread, {
+    calendar: new Set(),
+    sent: new Map(),
+    colleagues: new Set(),
+  });
+  if (read === null || read === "changed") {
+    return null;
+  }
+  const message = messageOf(
+    {
+      ...read,
+      fingerprint: receipt.fingerprint,
+      snippet: snippetOf(redactMail(read.words, thread.latest.about.title)),
+    },
+    new Set()
+  );
+  const text = shownLine(
+    message.subject ?? "",
+    homeBriefLimits.maxReplyTitleLength
+  );
+  const reach = await homeReachOf(env, person);
+  const suite = await resolveHomeSkillsForPerson(
+    env,
+    reach.authority,
+    async () => await Promise.resolve(reach.held)
+  );
+  if (text === null || !reach.connections.has(thread.connection.id)) {
+    return null;
+  }
+  return {
+    ...message,
+    people: [sender],
+    kind: "reply",
+    key: thread.key,
+    text,
+    card: "needs_action",
+    priority: 3,
+    consultSkills: [],
+    skills: await skillsOf(suite, []),
+    needsCalendar: false,
+    declineSuitable: false,
+    related: [],
+    dismissLabel: null,
+    summary: null,
+  } satisfies ReplyBriefEntry;
+};
+
+/** A restored card and its prepared work go away together when its
+ * source is no longer current. Check only the timestamp of that message,
+ * against the personal index rather than a historical version read. */
+export const missingRestores = async (
+  env: Env,
+  person: Identity,
+  entries: readonly HomeBriefEntry[],
+  restored: readonly string[] = []
+) => {
+  const missing = new Set<string>();
+  if (!restored.length) {
+    return missing;
+  }
+  const sources = await Promise.all([
+    homeConnectionsOf(env, person),
+    ownSyncedReaderAs(env, person.userId),
+  ]).catch(() => null);
+  if (!sources) {
+    return new Set(restored);
+  }
+  const [{ enabled }, reader] = sources;
+  await inTurns(
+    entries.filter((entry) => restored.includes(entry.key)),
+    async (entry) => {
+      if (entry.kind !== "reply") {
+        return;
+      }
+      const [source] = entry.cites;
+      const from = new Date(entry.latestAt);
+      if (
+        source &&
+        enabled.has(source.connectionId) &&
+        from.getTime() >= Date.now() - homeBriefMailWindowMs
+      ) {
+        let after: AboutAfter | null = null;
+        do {
+          const page: Awaited<ReturnType<OwnSyncedReader["about"]>> | null =
+            // oxlint-disable-next-line no-await-in-loop -- continue ties at this timestamp
+            await reader
+              .about(source.connectionId, {
+                kind: "mail",
+                from,
+                until: new Date(from.getTime() + 1),
+                ...(after ? { after } : {}),
+              })
+              .catch(() => null);
+          if (!page) {
+            break;
+          }
+          if (
+            page.sources.some(
+              (item) =>
+                citeKeyOf(item) === source.key && item.version === entry.version
+            )
+          ) {
+            return;
+          }
+          after = page.next;
+        } while (after);
+      }
+      missing.add(entry.key);
+    }
+  );
+  return missing;
+};
+
+const nextReview = (now: Date) => now.getTime() + 24 * 60 * 60 * 1000;
+
+const receiptOf = (
+  { thread, fingerprint }: FingerprintedThread,
+  revision: string,
+  now: Date
+): FilteredDecision => ({
+  threadKey: thread.key,
+  fingerprint: `filtered:${fingerprint}`,
+  verdict: "filtered",
+  entry: null,
+  filter: {
+    id: crypto.randomUUID(),
+    sourceId: thread.latest.source.source.id,
+    version: thread.latest.source.version,
+    connectionId: thread.connection.id,
+    at: thread.latest.about.at,
+    reason: "routine",
+    protected: false,
+    revision,
+    reviewAt: nextReview(now),
+  },
+});
+
+// Verify before constructing the reduced prompt. Mail that moved while
+// the decision ran stays in the already reserved ordinary triage call.
+const verifyReceipts = async (
+  env: Env,
+  person: Identity,
+  receipts: FilteredDecision[],
+  now: Date
+) => {
+  const checked = await recoverMail(
+    env,
+    person,
+    receipts,
+    new Date(Math.max(now.getTime(), Date.now()))
+  );
+  const revision = await pilotRevision(env, person);
+  return new Set(
+    checked
+      .filter(({ receipt }) => receipt.filter.revision === revision)
+      .map(({ receipt }) => receipt.filter.id)
+  );
+};
+
+const triageOf = async (
+  env: Env,
+  person: Identity,
+  weighed: readonly (ReadableThread & { rank: number })[],
+  open: readonly OpenCard[],
+  context: TriageContext,
+  candidates: readonly ({
+    evidence: InboxEvidence;
+    receipt: FilteredDecision;
+  } | null)[]
+) => {
+  const eligible = candidates.flatMap((candidate, index) =>
+    candidate ? [{ index, ...candidate }] : []
+  );
+  const partition = (filtered: readonly number[]) => {
+    const indexes = new Set(
+      eligible
+        .filter((_, index) => filtered.includes(index))
+        .map((item) => item.index)
+    );
+    const remaining = weighed.filter((_, index) => !indexes.has(index));
+    return {
+      remaining,
+      told: toldOf(open, remaining),
+      filtered: eligible
+        .filter(({ index }) => indexes.has(index))
+        .map(({ receipt }) => receipt),
+    };
   };
-  return cards
-    .toSorted((a, b) => rank(a) - rank(b) || byPriority(a.entry, b.entry))
-    .slice(0, toldMax);
+  let selected = partition([]);
+  const answer = await homeModelCall(
+    env,
+    person,
+    { day: context.companyDay, caller: context.caller },
+    {
+      prompt: triagePrompt(weighed, selected.told, context),
+      ...(eligible.length > 0
+        ? {
+            decision: {
+              policy: pilotPolicy,
+              items: eligible.map(({ evidence }) => evidence),
+              verify: async (indexes: readonly number[]) => {
+                const verified = await verifyReceipts(
+                  env,
+                  person,
+                  eligible
+                    .filter((_, index) => indexes.includes(index))
+                    .map(({ receipt }) => receipt),
+                  context.now
+                );
+                return indexes.filter((index) =>
+                  verified.has(eligible[index]?.receipt.filter.id ?? "")
+                );
+              },
+              without: (indexes: readonly number[]) => {
+                const { remaining, told } = partition(indexes);
+                return remaining.length === 0
+                  ? { empty: { cards: [], resolvesCardIds: [] } }
+                  : triagePrompt(remaining, told, context);
+              },
+              accepted: (indexes: readonly number[]) => {
+                selected = partition(indexes);
+              },
+            },
+          }
+        : {}),
+      purpose: "home.brief",
+      schema: triageAnswerSchema,
+      provenance: weighed.flatMap(({ thread }) => thread.cites),
+      maxTokens: triageAnswer.base + triageAnswer.thread * weighed.length,
+      timeoutMs: briefTimeoutMs,
+      modelId: context.modelId,
+    }
+  );
+  // An answer can combine any of the threads and cards it saw. Reject
+  // the whole result if one of those accounts disconnected in flight.
+  const cited = new Set([
+    ...weighed.map(({ thread }) => thread.connection.id),
+    ...selected.told.flatMap(({ original }) => [
+      ...original.cites.map((cite) => cite.connectionId),
+      ...original.related.map((other) => other.cite.connectionId),
+    ]),
+  ]);
+  const current = await connectionOwnersOf(env, [...cited]);
+  if (
+    current.length !== cited.size ||
+    current.some(
+      (owner) => owner.status !== "active" || !ownedBy(owner, person.userId)
+    )
+  ) {
+    throw new Error("A mailbox changed while Home was refreshing. Look again.");
+  }
+  return { answer, ...selected };
 };
 
 /** The mail of a brief: its cards, what to remember of its threads, and how much was weighed. */
@@ -2857,11 +3319,14 @@ const repliesOf = async (
     standing
   );
   const protection = protectionOf(kept, context.focusRules);
+  const revision = await pilotRevision(env, person);
   const unsettled = unsettledOf(
     run.threads,
     kept,
     cachedThreads,
-    protection.open
+    protection.open,
+    revision,
+    context.now.getTime()
   );
   if (unsettled.length > 0 && suite.triageSkill === null) {
     throw new Error("Home has no skill to triage with");
@@ -2908,33 +3373,58 @@ const repliesOf = async (
       open.push(...(item === undefined ? [] : [{ ...now, item }]));
     }
   }
-  const told = toldOf(open, weighed);
-  untold.push(...open.filter((card) => !told.includes(card)));
-  const settled = settledBy(
+  const prior = (thread: Thread) =>
+    priorReplies.has(thread.key) ||
+    standing.aside.has(thread.key) ||
+    cachedThreads.get(thread.key)?.verdict === "reply" ||
+    protection.open(thread);
+  const candidates =
+    revision !== null && context.caller === "background"
+      ? weighed.map((item) => {
+          const { thread } = item;
+          const before = cachedThreads.get(thread.key);
+          const candidate = decisionCandidate(item, prior(thread));
+          if (
+            !candidate ||
+            !run.complete(thread.connection.id) ||
+            (before?.verdict === "filtered" &&
+              sameFilteredSource(before, thread)) ||
+            item.subject === null ||
+            !recoverableMail(thread.connection, thread.latest.about)
+          ) {
+            return null;
+          }
+          return {
+            evidence: candidate.evidence,
+            receipt: receiptOf(item, revision, context.now),
+          };
+        })
+      : [];
+  const { answer, remaining, told, filtered } =
     weighed.length === 0 || suite.triageSkill === null
-      ? { cards: [], resolvesCardIds: [] }
-      : await triageOf(env, person, weighed, told, {
-          ...context,
-          triage: suite.triageSkill,
-        }),
-    weighed,
-    told,
-    context,
-    priorReplies
-  );
+      ? {
+          answer: { cards: [], resolvesCardIds: [] },
+          remaining: weighed,
+          told: toldOf(open, weighed),
+          filtered: [],
+        }
+      : await triageOf(
+          env,
+          person,
+          weighed,
+          open,
+          { ...context, triage: suite.triageSkill },
+          candidates
+        );
+  untold.push(...open.filter((card) => !told.includes(card)));
+  const settled = settledBy(answer, remaining, told, context, priorReplies);
   if (context.caller === "background" && context.shadow) {
     context.shadow.day = context.companyDay;
-    context.shadow.candidates.push(
-      ...weighed.map((item) => {
-        const { key } = item.thread;
-        const prior =
-          priorReplies.has(key) ||
-          standing.aside.has(key) ||
-          cachedThreads.get(key)?.verdict === "reply" ||
-          protection.open(item.thread);
-        return shadowCandidate(item, settled, prior);
-      })
-    );
+    for (const item of remaining) {
+      context.shadow.candidates.push(
+        shadowCandidate(item, settled, prior(item.thread))
+      );
+    }
   }
   const cards = await Promise.all(
     [...settled.replies, ...untold].map(async ({ entry, fingerprint }) => ({
@@ -2942,6 +3432,34 @@ const repliesOf = async (
       entry: { ...entry, skills: await skillsOf(suite, entry.consultSkills) },
     }))
   );
+  // A review can promote a receipt to a card. An ordinary ignore must
+  // leave the original receipt recoverable until the mail window ends.
+  const reviewed = (
+    decision: HomeBriefThreadDecision,
+    item?: FingerprintedThread
+  ): HomeBriefThreadDecision => {
+    const before = cachedThreads.get(decision.threadKey);
+    const protectedMail = !item || protection.open(item.thread);
+    if (
+      item &&
+      before?.verdict === "filtered" &&
+      sameFilteredSource(before, item.thread)
+    ) {
+      return {
+        ...before,
+        fingerprint: `filtered:${item.fingerprint}`,
+        filter: {
+          ...before.filter,
+          protected: protectedMail,
+          revision,
+          reviewAt: nextReview(context.now),
+        },
+      };
+    }
+    return protectedMail
+      ? { ...decision, fingerprint: `protected:${decision.fingerprint}` }
+      : decision;
+  };
   const { aside } = standing;
   const isAside = ({ key }: ReplyBriefEntry): boolean =>
     aside.has(key) && !byKey.has(key);
@@ -2954,23 +3472,11 @@ const repliesOf = async (
       )
       .slice(0, repliesMax),
     decisions: [
-      ...settled.ignored.map((decision) => {
-        const item = byKey.get(decision.threadKey);
-        return item === undefined || protection.open(item.thread)
-          ? {
-              ...decision,
-              fingerprint: `protected:${decision.fingerprint}`,
-            }
-          : decision;
-      }),
-      ...quiet.map((item) =>
-        ignoredAs(
-          item.thread.key,
-          protection.open(item.thread)
-            ? `protected:${item.fingerprint}`
-            : item.fingerprint
-        )
+      ...filtered,
+      ...settled.ignored.map((decision) =>
+        reviewed(decision, byKey.get(decision.threadKey))
       ),
+      ...quiet.map((item) => reviewed(ignored(item), item)),
       ...gone.map(ignored),
       ...closed.map((key) => ignoredAs(key, `${homeThreadPrefix}closed`)),
       ...cards.flatMap(({ entry, fingerprint }): HomeBriefThreadDecision[] => {
@@ -3006,46 +3512,6 @@ export const daysAround = async (env: Env, now: Date) => {
     throw new Error("The organization's days could not be read");
   }
   return { today, tomorrow, after, timeZone };
-};
-
-/**
- * Of mail cards `cards`, by item ID and when their latest message came,
- * the IDs of those `userId` marked done and no message came to since, or
- * put off until later than `now`.
- */
-export const setAsideAmong = async (
-  env: Env,
-  userId: string,
-  cards: readonly { itemId: string; at: number }[],
-  now: Date
-): Promise<Set<string>> => {
-  if (cards.length === 0) {
-    return new Set();
-  }
-  const cameLast = new Map(cards.map(({ itemId, at }) => [itemId, at]));
-  const states = await drizzle(env.DB)
-    .select({
-      itemId: homeItemState.itemId,
-      status: homeItemState.status,
-      snoozeUntil: homeItemState.snoozeUntil,
-      updatedAt: homeItemState.updatedAt,
-    })
-    .from(homeItemState)
-    .where(eq(homeItemState.userId, userId));
-  return new Set(
-    states
-      .filter(({ itemId, status, snoozeUntil, updatedAt }) => {
-        const at = cameLast.get(itemId);
-        return (
-          at !== undefined &&
-          // A date still to come says nothing of when it came (waiting-rpc.ts).
-          (status === "snoozed"
-            ? snoozeUntil !== null && snoozeUntil > now
-            : at <= updatedAt.getTime() || at > now.getTime())
-        );
-      })
-      .map(({ itemId }) => itemId)
-  );
 };
 
 /** The keys of the cards of `cachedThreads` that `person` set aside (`setAsideAmong`). */
@@ -3321,6 +3787,7 @@ export const makeHomeBrief = async (
     reader,
     {
       threads,
+      complete: (id) => !unread.has(id) && mailById.get(id)?.more === false,
       answered: new Set(reads.flatMap(({ mail }) => [...mail.answered])),
       isGone: (key, connectionId) => {
         const mail = mailById.get(connectionId);

@@ -26,6 +26,7 @@ import { workspace } from "./durable-objects.ts";
 import type { HomeCard } from "./home-brief-cache.ts";
 import {
   colleaguesAmong,
+  missingRestores,
   companyDayOf,
   cutText,
   daysAround,
@@ -982,6 +983,16 @@ const standingOf = (
   ),
 });
 
+const visibleCards = async (env: Env, person: Identity, cards: HomeCard[]) => {
+  const missing = await missingRestores(
+    env,
+    person,
+    cards.map((card) => card.entry),
+    cards.flatMap((card) => (card.restored === true ? [card.entry.key] : []))
+  );
+  return cards.filter((card) => !missing.has(card.entry.key));
+};
+
 /**
  * Prepares the cards `itemIds` of `person`'s brief that aren't yet, in one
  * model call, and says where each stands now. `ahead`: nobody asked for
@@ -999,10 +1010,11 @@ export const prepareCards = async (
 ): Promise<PreparedCards> => {
   const { userId } = person;
   const own = workspace(env, personalWorkspaceId(userId));
-  const [listed, connections] = await Promise.all([
+  const [stored, connections] = await Promise.all([
     own.homeCards(userId, [...itemIds]),
     homeConnectionsOf(env, person),
   ]);
+  const listed = await visibleCards(env, person, stored);
   const enabled: ReadonlySet<string> = connections.enabled;
   const cards = listed.filter(({ entry }) =>
     enabled.has(entry.cites[0]?.connectionId ?? "")
@@ -1061,9 +1073,13 @@ export const prepareCards = async (
     }
   }
   return standingOf(
-    await own.homeCards(
-      userId,
-      cards.map(({ itemId }) => itemId)
+    await visibleCards(
+      env,
+      person,
+      await own.homeCards(
+        userId,
+        cards.map(({ itemId }) => itemId)
+      )
     ),
     enabled,
     spent ? "paused" : "retryable"
