@@ -158,7 +158,7 @@ const pressNamed = async (name: string) => {
 
 /** Sends the form by its one submit button, whatever language it speaks. */
 const send = async () => {
-  const submit = document.querySelector('form button[type="submit"]');
+  const submit = document.querySelector('button[type="submit"]');
   if (!(submit instanceof HTMLButtonElement)) {
     throw new TypeError("Missing submit button");
   }

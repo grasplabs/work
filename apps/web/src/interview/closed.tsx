@@ -27,6 +27,7 @@ import { useEffect, useRef, useState } from "react";
 import { failureText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
+import { Actions, BandNote } from "./band.tsx";
 import { SaveTrouble } from "./composer.tsx";
 import { tool } from "./frame.tsx";
 import { sayingMs } from "./loop.ts";
@@ -41,8 +42,8 @@ import { SpokenText, useSaid } from "./spoken.tsx";
 // 2026-11-28: "something creative"): his orb, smaller, at rest after the
 // conversation, his thanks under it in one short line, and the one thing
 // asked here, how it was to talk to him, which he answers: pressed, his orb
-// swells and a ring of his mint leaves it. Adding something is a quiet way
-// at the foot, with how long the link still works. Deleting is top right,
+// swells and a ring of his mint leaves it. In the band, what becomes of it
+// and the one way back in, to add something. Deleting is top right,
 // out of the way, and has to be held before it even asks. Once the link's 7
 // days are over, it only reads: his thanks and a note, nothing to press.
 
@@ -116,8 +117,6 @@ const styles = stylex.create({
     animationDuration: duration.open,
     animationTimingFunction: duration.ease,
   },
-  // The way back in, quiet at the foot, well apart from the rest.
-  later: { marginBlockStart: space["8"] },
   // His thanks and the one question under it, as one group: a serif title, one quiet line, the faces.
   words: {
     display: "flex",
@@ -159,10 +158,13 @@ const AddToInterview = ({ onAdd }: { onAdd: () => void }) => {
   }
   if (!agree) {
     return (
-      <Button
-        onClick={onAdd}
-        variant="link"
-      >{t`Forgot something? Add it`}</Button>
+      <Actions>
+        <Button
+          onClick={onAdd}
+          size="lg"
+          variant="outline"
+        >{t`Forgot something? Add it`}</Button>
+      </Actions>
     );
   }
   const save = async () => {
@@ -206,7 +208,7 @@ const useClosingNote = (readOnly: boolean): string => {
   }
   return readOnly
     ? t`What you approved is saved. The 7 days to add something or delete it have passed.`
-    : "";
+    : t`You can change or delete everything up to 7 days after the conversation.`;
 };
 
 /** His thanks, and what they can still do: add something, and say how it was; or, once the link only reads, that it does. */
@@ -230,9 +232,10 @@ export const Closed = ({
   onAdd: () => void;
 }) => {
   const { t } = useLingui();
+  const research = useResearch();
   const title = t`Thank you, ${name}.`;
   const message = useClosingNote(readOnly);
-  const line = message === "" ? title : `${title} ${message}`;
+  const line = `${title} ${message}`;
   // He says his thanks once, as the screen comes.
   const [saying, setSaying] = useState(true);
   useEffect(() => {
@@ -283,12 +286,10 @@ export const Closed = ({
         <Heading level={1} size="xl">
           <SpokenText said={said} text={title} />
         </Heading>
-        {message === "" ? null : (
-          <Text aria-live="polite" color="muted">
-            {/* The line stands still: only the title is drawn as he says it. */}
-            {message}
-          </Text>
-        )}
+        <Text aria-live="polite" color="muted">
+          {/* The line stands still: only the title is drawn as he says it. */}
+          {message}
+        </Text>
         {readOnly ? null : (
           <Rating
             feedback={feedback}
@@ -312,14 +313,17 @@ export const Closed = ({
           />
         )}
       </div>
+      {/* Not a research interview's promise: its own notice says what becomes of it. */}
+      {research === null ? (
+        <BandNote>
+          {t`What you say about your work is only shared at team level, never traceable to you.`}
+        </BandNote>
+      ) : null}
       {readOnly ? null : (
         <>
           {/* A rating or their words not kept, or refused, shows here too. */}
           <SaveTrouble />
-          {/* The way back in, one quiet link at the foot (Ruben: no clutter). */}
-          <div {...stylex.props(styles.later)}>
-            <AddToInterview onAdd={onAdd} />
-          </div>
+          <AddToInterview onAdd={onAdd} />
         </>
       )}
     </div>

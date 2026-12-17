@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
+import { Actions, BandNote } from "./band.tsx";
 import { Composer, SaveTrouble } from "./composer.tsx";
 import { Guide } from "./guide.tsx";
 import { Heard } from "./heard.tsx";
@@ -25,17 +26,18 @@ import type { LoopState } from "./loop.ts";
 import { micProblem, muteMic, useMicMuted } from "./mic.ts";
 import { OrbPress, StephenOrb } from "./orb.tsx";
 import { withLineText, withoutLine } from "./progress.ts";
-import { useResearch } from "./research.tsx";
+import { PauseInterview, useResearch } from "./research.tsx";
 import { useSaidOf } from "./speech.ts";
 import { questionOf, wordsOf } from "./spoken.tsx";
-import { SpokenSummary } from "./summary.tsx";
-import { Transcript } from "./transcript.tsx";
+import { SpokenSummary, SummaryAnswer } from "./summary.tsx";
+import { TalkBand, TalkRoom, TranscriptButton } from "./talk-room.tsx";
 import { useInterviewWords } from "./words.ts";
 
 // The conversation, after the yes: one thing in the middle of the window,
 // Stephen's line, large, in the serif of what Grasp says, over it the
-// minutes left, alone; at its foot Damsko's PromptInput, spoken while it
-// may be (PromptInputVoice), typed otherwise. His words stream in as he
+// minutes left, alone; in the band under it Damsko's PromptInput, spoken
+// while it may be (PromptInputVoice), typed otherwise, with the pause before
+// it and the transcript and "I'm done" after it. His words stream in as he
 // says them: whole words, each fading in once, opacity only, on the
 // library's `ui` duration and its in-and-out curve, a word not yet said
 // keeping its room so the line never reflows; under reduced motion words
@@ -48,11 +50,8 @@ import { useInterviewWords } from "./words.ts";
 // narrow one. At the end he sums it up in the same place (summary.tsx):
 // the one summary, also when the minutes are over.
 
-/** From this wide the transcript has room beside the stage. */
-export const besideQuery = "(min-width: 80rem)";
 const compact = "@container interview (max-height: 40rem)";
 const short = "@container interview (max-height: 32rem)";
-const beside = `@media ${besideQuery}`;
 
 // Each word comes out of a soft blur as it fades in, slower than it takes him to say the next,
 // so the words run into each other as one stream rather than ticking in one at a time: the
@@ -90,56 +89,6 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: { default: space["3"], [short]: space["1"] },
   },
-  // The stage takes the window; the transcript, when open, a column at its end.
-  room: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr)",
-    flexGrow: 1,
-    minHeight: 0,
-    boxSizing: "border-box",
-    width: "100%",
-    paddingInline: { default: space["4"], [media.sm]: space["10"] },
-    paddingBlockEnd: {
-      default: space["3"],
-      [media.sm]: space["6"],
-      [short]: space["2"],
-    },
-    // Even with a keyboard and an error bar together, both the question
-    // and the bottom of the composer must be reachable.
-    overflowY: "auto",
-  },
-  // The stage stays where it stood, in the middle of the window: the transcript takes the room
-  // at its end, and the same room is left at its start, so opening it moves nothing.
-  roomBeside: {
-    gridTemplateColumns: {
-      default: "minmax(0, 1fr)",
-      [beside]: "minmax(18rem, 1fr) minmax(0, 44rem) minmax(18rem, 1fr)",
-    },
-    columnGap: space["10"],
-  },
-  // Closed, the transcript's column is no box at all, so the stage keeps the room's one row.
-  transcriptClosed: { display: "contents" },
-  centreBeside: { gridColumn: { default: null, [beside]: "2" } },
-  // The transcript's column: at the window's end, at most as wide as a chat reads well.
-  transcriptBeside: {
-    display: "flex",
-    flexDirection: "column",
-    minHeight: 0,
-    width: "100%",
-    maxWidth: { default: null, [beside]: "26rem" },
-    justifySelf: { default: null, [beside]: "end" },
-    gridColumn: { default: null, [beside]: "3" },
-  },
-  centre: {
-    display: "flex",
-    flexDirection: "column",
-    minHeight: 0,
-    width: "100%",
-    maxWidth: "44rem",
-    marginInline: "auto",
-  },
-  // On a narrow window the open transcript takes the stage's place.
-  hiddenNarrow: { display: { default: "none", [beside]: "flex" } },
   // The stage: his line a little above the middle of the room the card leaves, where the eye
   // rests. Its top stands still there: as the line grows while he says it, and the text under
   // the title comes, it grows downwards, and nothing already shown moves.
@@ -240,7 +189,6 @@ const styles = stylex.create({
     boxShadow: "0 6px 24px rgb(0 0 0 / 0.18)",
     pointerEvents: "none",
   },
-  composer: { flexShrink: 0, paddingBlockStart: space["2"] },
   // Spoken only: their words over it as they are heard, and the mute in the middle under them.
   voiceOnly: {
     position: "relative",
@@ -249,14 +197,11 @@ const styles = stylex.create({
     alignItems: "center",
   },
   // The room their words take over the box as they talk (heard.tsx: three lines and a half, and
-  // its gap), less what the stage and the box keep already: the line over it never runs under them.
+  // its gap), less what the stage and the band keep already: the line over it never runs under them.
   heardRoom: {
     flexShrink: { default: 0, [short]: 1 },
-    height: `calc(3.5 * ${font.textBaseLine} + ${space["3"]} - ${space["6"]})`,
+    height: `calc(3.5 * ${font.textBaseLine} + ${space["8"]} - ${space["3"]} - ${space["6"]})`,
   },
-  // Paused, the box's place keeps the box's height: the orb above it stays where it stood.
-  slot: { flexShrink: 0 },
-  slotHeld: (height: number) => ({ minHeight: height }),
 });
 
 /** Watches `element`'s height, telling it each time it changes; returns what stops it. */
@@ -376,8 +321,6 @@ const shownOf = (
  */
 const Asking = ({
   paused = false,
-  changing,
-  onChange,
   onPause,
   onResume,
 }: {
@@ -386,9 +329,6 @@ const Asking = ({
   /** They press his sleeping orb: it goes on. */
   onResume?: (() => void) | undefined;
   paused?: boolean;
-  /** They chose to change something in his summary. */
-  changing: boolean;
-  onChange: () => void;
 }) => {
   const { t } = useLingui();
   const loop = useLoop();
@@ -457,7 +397,7 @@ const Asking = ({
       </div>
       {summing ? (
         <div {...stylex.props(styles.layer, styles.layerSumming)}>
-          <SpokenSummary changing={changing} onChange={onChange} />
+          <SpokenSummary />
         </div>
       ) : null}
     </div>
@@ -504,7 +444,7 @@ const VoiceOnlyBox = () => {
     ({ from }) => from === "person"
   ).length;
   return (
-    <div {...stylex.props(styles.composer, styles.voiceOnly)}>
+    <div {...stylex.props(styles.voiceOnly)}>
       <SaveTrouble />
       <Heard sent={sent} text={said?.waiting === true ? said.text : ""} />
       <Button
@@ -537,7 +477,7 @@ const AnswerBox = ({
   const words = useInterviewWords();
   const { mode } = useProgress();
   return (
-    <div data-guide="answer" {...stylex.props(styles.composer)}>
+    <div data-guide="answer">
       <SaveTrouble />
       <Composer
         micTrouble={mode === "type" ? micProblem() : null}
@@ -560,53 +500,70 @@ const AnswerBox = ({
   );
 };
 
-/** The room: the stage and its foot in the middle, the transcript at its end when open. */
-const Room = ({
-  transcript,
-  alone,
-  children,
-}: {
-  /** The transcript is open. */
-  transcript: boolean;
-  /** No room beside the stage: the transcript takes its place. */
-  alone: boolean;
-  children: ReactNode;
-}) => {
-  const progress = useProgress();
+/** The pause, beside pressing him; once paused, that it is. */
+const PausePlace = ({ onPause }: { onPause: (() => void) | undefined }) => {
+  const { t } = useLingui();
+  return onPause === undefined ? (
+    <Text as="span" color="muted" size="sm">{t`Paused`}</Text>
+  ) : (
+    <PauseInterview onPause={onPause} />
+  );
+};
+
+/**
+ * The way to end it whenever they like: said to him as their own words, so he sums it up as he
+ * does at the end, or asks first. Once for each thing he says, and not before they said anything.
+ * In a research interview the pause is the only way out.
+ */
+const Finish = () => {
+  const { t } = useLingui();
+  const research = useResearch();
+  const { lines } = useProgress();
+  const { saying } = useLoop();
+  const [toldAt, setToldAt] = useState<number | null>(null);
+  if (research !== null || !lines.some(({ from }) => from === "person")) {
+    return null;
+  }
   return (
-    <div {...stylex.props(styles.room, transcript && styles.roomBeside)}>
-      <div
-        inert={alone}
-        {...stylex.props(
-          styles.centre,
-          transcript && styles.hiddenNarrow,
-          transcript && styles.centreBeside
-        )}
-      >
-        {children}
-      </div>
-      <div
-        {...stylex.props(
-          transcript ? styles.transcriptBeside : styles.transcriptClosed
-        )}
-      >
-        <Transcript
-          alone={alone}
-          lines={progress.lines}
-          onEdit={(at, text) => {
-            // Kept at once, as a removal is: their own words, put right.
-            update((now) => withLineText(now, at, text));
-            keepNow();
-          }}
-          onRemove={(at) => {
-            // Kept at once: removing can't wait for the next save.
-            update((now) => withoutLine(now, at));
-            keepNow();
-          }}
-          open={transcript}
-        />
-      </div>
-    </div>
+    <Button
+      disabled={toldAt === saying}
+      onClick={() => {
+        setToldAt(saying);
+        sendTyped(t`I’m done`);
+      }}
+      size="sm"
+      variant="outline"
+    >
+      {t`I’m done`}
+    </Button>
+  );
+};
+
+/** The band under his summary: what becomes of it, and their answer to it. */
+const SummaryFoot = ({
+  transcript,
+  onTranscript,
+  onChange,
+}: {
+  transcript: boolean;
+  onTranscript: () => void;
+  onChange: () => void;
+}) => {
+  const { t } = useLingui();
+  const research = useResearch();
+  return (
+    <>
+      {/* Not a research interview's promise: its own notice says what becomes of it. */}
+      {research === null ? (
+        <BandNote>
+          {t`What you say about your work is only shared at team level, never traceable to you.`}
+        </BandNote>
+      ) : null}
+      <Actions>
+        <SummaryAnswer onChange={onChange} />
+        <TranscriptButton onPress={onTranscript} open={transcript} size="lg" />
+      </Actions>
+    </>
   );
 };
 
@@ -624,7 +581,6 @@ const useSummaryAnswer = (onStage: boolean) => {
   const changing = round !== null && changingOf === round;
   return {
     answered: onStage && round !== null && !changing,
-    changing,
     change: () => {
       setChangingOf(round);
       changeSummary();
@@ -643,11 +599,12 @@ const useSummaryPlace = (paused: boolean) => {
     : { stage: stylex.props(styles.stage), lead: stylex.props(styles.lead) };
 };
 
-/** The conversation: the stage, and the box at its foot. */
+/** The conversation: the stage, and the box in the band under it. */
 export const Conversation = ({
   guiding = false,
   transcript,
   alone,
+  onTranscript,
   onTalk,
   paused = false,
   onResume,
@@ -657,6 +614,8 @@ export const Conversation = ({
   guiding?: boolean;
   transcript: boolean;
   alone: boolean;
+  /** They open the transcript, or put it away. */
+  onTranscript: () => void;
   onTalk: () => void;
   /**
    * Paused, in place (the owner's asks, 2026-11-26 and 27): his orb falls
@@ -679,6 +638,7 @@ export const Conversation = ({
       : watchHeight(element, setBoxHeight);
   }, [paused]);
   const placed = useSummaryPlace(paused);
+  const { lines } = useProgress();
   // A research interview is spoken only: no box to type in.
   const box =
     useResearch() === null ? (
@@ -692,35 +652,59 @@ export const Conversation = ({
       <VoiceOnlyBox />
     );
   // Over his summary the box gives way to its answer, unless they change something in it.
-  const { answered, changing, change } = useSummaryAnswer(!guiding && !paused);
+  const { answered, change } = useSummaryAnswer(!guiding && !paused);
   return (
     <>
       <TurnTrouble />
-      <Room alone={alone} transcript={transcript}>
+      <TalkRoom
+        alone={alone}
+        lines={lines}
+        onEdit={(at, text) => {
+          // Kept at once, as a removal is: their own words, put right.
+          update((now) => withLineText(now, at, text));
+          keepNow();
+        }}
+        onRemove={(at) => {
+          // Kept at once: removing can't wait for the next save.
+          update((now) => withoutLine(now, at));
+          keepNow();
+        }}
+        transcript={transcript}
+      >
         <div {...placed.stage}>
           <div aria-hidden="true" {...placed.lead} />
           {guiding && !paused ? (
             <Guide onPause={onPause} />
           ) : (
-            <Asking
-              changing={changing}
-              onChange={change}
-              onPause={onPause}
-              onResume={onResume}
-              paused={paused}
-            />
+            <Asking onPause={onPause} onResume={onResume} paused={paused} />
           )}
         </div>
         {answered ? null : (
           <div aria-hidden="true" {...stylex.props(styles.heardRoom)} />
         )}
-        <div
-          ref={slot}
-          {...stylex.props(styles.slot, paused && styles.slotHeld(boxHeight))}
-        >
-          {paused || answered ? null : box}
-        </div>
-      </Room>
+      </TalkRoom>
+      {answered ? (
+        <SummaryFoot
+          onChange={change}
+          onTranscript={onTranscript}
+          transcript={transcript}
+        />
+      ) : null}
+      <TalkBand
+        alone={alone}
+        box={paused || answered ? null : box}
+        boxHeight={paused ? boxHeight : null}
+        boxRef={slot}
+        end={
+          <>
+            <TranscriptButton onPress={onTranscript} open={transcript} />
+            {guiding || paused ? null : <Finish />}
+          </>
+        }
+        gone={answered}
+        start={<PausePlace onPause={paused ? undefined : onPause} />}
+        transcript={transcript}
+      />
     </>
   );
 };

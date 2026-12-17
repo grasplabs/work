@@ -59,7 +59,8 @@ const styles = stylex.create({
     bottom: "100%",
     display: "flex",
     justifyContent: "flex-end",
-    marginBlockEnd: space["4"],
+    // Clear of the frame's band, on the sheet, as their words are while they say them (heard.tsx).
+    marginBlockEnd: space["8"],
     pointerEvents: "none",
   },
   // It grows upward to the room kept over the box, newest words at its foot; its top fades out under the stage.

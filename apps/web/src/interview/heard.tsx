@@ -59,12 +59,13 @@ const goneMs = 260;
 const settle = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 const styles = stylex.create({
-  // Over the composer, as wide as it is; the words start where the composer's own would.
+  // Over the composer, as wide as it is; the words start where the composer's own would. The
+  // composer stands in the frame's band: they stand clear of the band, on the sheet.
   room: {
     position: "absolute",
     insetInline: 0,
     bottom: "100%",
-    marginBlockEnd: space["3"],
+    marginBlockEnd: space["8"],
     display: "flex",
     flexDirection: "column",
     justifyContent: "flex-end",

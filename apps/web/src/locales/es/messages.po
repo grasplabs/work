@@ -2470,7 +2470,7 @@ msgid "A skill"
 msgstr "Una skill"
 
 #: ../research/client/interview.tsx
-#: src/interview/start.tsx
+#: src/interview/language-step.tsx
 msgid "A spoken interview about your work"
 msgstr "Una entrevista hablada sobre tu trabajo"
 
@@ -12314,6 +12314,7 @@ msgstr "Soy una IA y todavía estoy aprendiendo, así que si me quedo callado o 
 msgid "I’m an AI and still learning, so if I pause or miss something, just cut in. What kind of work fills a normal week for you?"
 msgstr "Soy una IA y todavía estoy aprendiendo, así que si me quedo callado o se me escapa algo, interrúmpeme sin problema. ¿A qué dedicas tu tiempo en una semana normal?"
 
+#: src/interview/conversation.tsx
 #: src/interview/page.tsx
 #: src/interview/start.tsx
 msgid "I’m done"
@@ -17749,6 +17750,7 @@ msgstr "Al pausar, la conversación y la grabación se detienen a la vez. El aud
 
 #: src/agents/agent-status.tsx
 #: src/agents/agents-overview.tsx
+#: src/interview/conversation.tsx
 #: src/interview/start.tsx
 #: src/settings/stephen-card.tsx
 msgid "Paused"
@@ -26864,7 +26866,7 @@ msgstr "Se ha empezado a seguir una versión mejorada del flujo de trabajo de un
 msgid "Tracking down the details"
 msgstr "Localizando los detalles"
 
-#: src/interview/page.tsx
+#: src/interview/talk-room.tsx
 #: src/interview/transcript.tsx
 msgid "Transcript"
 msgstr "Transcripción"
@@ -28766,6 +28768,8 @@ msgstr "Lo que sabes"
 msgid "What you may read about “{asked}”"
 msgstr "Lo que puedes leer sobre «{asked}»"
 
+#: src/interview/closed.tsx
+#: src/interview/conversation.tsx
 #: src/interview/start.tsx
 msgid "What you say about your work is only shared at team level, never traceable to you."
 msgstr "Lo que cuentas sobre tu trabajo solo se comparte a nivel de equipo, nunca se puede rastrear hasta ti."
@@ -29759,6 +29763,7 @@ msgstr "También puedes configurarlo más tarde en Ajustes."
 msgid "You can answer this in a moment."
 msgstr "Podrás responder a esto en un momento."
 
+#: src/interview/closed.tsx
 #: src/interview/start.tsx
 msgid "You can change or delete everything up to 7 days after the conversation."
 msgstr "Puedes cambiar o borrar todo hasta 7 días después de la conversación."

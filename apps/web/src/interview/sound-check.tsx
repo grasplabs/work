@@ -13,7 +13,8 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
-import { Actions, Page, Words } from "./calm.tsx";
+import { Actions } from "./band.tsx";
+import { Page, Words } from "./calm.tsx";
 import {
   micLevel,
   micProblem,

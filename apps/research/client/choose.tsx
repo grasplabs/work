@@ -20,14 +20,14 @@ import { Button } from "@grasp-os/ui/components/button";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { failureText } from "../../web/src/error-words.ts";
 import { TopError } from "../../web/src/frame/top-error.tsx";
 import { chooseLocale } from "../../web/src/i18n.ts";
-import { Actions, Page, Quiet, Words } from "../../web/src/interview/calm.tsx";
+import { Actions } from "../../web/src/interview/band.tsx";
+import { Page, Words } from "../../web/src/interview/calm.tsx";
 import { Frame } from "../../web/src/interview/frame.tsx";
-import { fromTheTop } from "../../web/src/onboarding/field/poses.ts";
 import {
   LanguageField,
   pageInterviewLocale,
@@ -94,17 +94,16 @@ const DeleteInterview = ({
   return (
     <>
       {failed === null ? null : <TopError>{failed}</TopError>}
-      <Quiet>
-        <Button
-          disabled={disabled || busy}
-          onClick={() => {
-            setAsking(true);
-          }}
-          variant="link"
-        >
-          {t`Delete my interview`}
-        </Button>
-      </Quiet>
+      <Button
+        disabled={disabled || busy}
+        onClick={() => {
+          setAsking(true);
+        }}
+        size="lg"
+        variant="ghost"
+      >
+        {t`Delete my interview`}
+      </Button>
       <AlertDialog onOpenChange={setAsking} open={asking}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -175,6 +174,7 @@ export const ChooseInterview = ({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
+  const formId = useId();
   // With no fictional person to play, they talk about their own work.
   const shown: Role = personas.length === 0 ? "self" : role;
   const changeLanguage = async (locale: InterviewChoice["locale"]) => {
@@ -231,7 +231,7 @@ export const ChooseInterview = ({
   };
   if (deleted) {
     return (
-      <Frame pose={fromTheTop} startOver={false}>
+      <Frame startOver={false}>
         <Page>
           <Words
             live
@@ -242,7 +242,7 @@ export const ChooseInterview = ({
     );
   }
   return (
-    <Frame pose={fromTheTop} startOver={false} language={false}>
+    <Frame startOver={false} language={false}>
       <Page wide>
         <Words
           title={t`Before you start`}
@@ -253,6 +253,7 @@ export const ChooseInterview = ({
           }
         />
         <form
+          id={formId}
           {...stylex.props(styles.form)}
           onSubmit={(event) => {
             event.preventDefault();
@@ -280,19 +281,20 @@ export const ChooseInterview = ({
             />
           ) : null}
           {failure === null ? null : <TopError>{failure}</TopError>}
-          <Actions>
-            <Button disabled={busy} size="lg" type="submit">
-              {busy ? t`Saving your choice…` : t`Continue`}
-            </Button>
-          </Actions>
         </form>
-        <DeleteInterview
-          api={api}
-          disabled={busy}
-          onDeleted={() => {
-            setDeleted(true);
-          }}
-        />
+        <Actions>
+          {/* In the band, outside the form it sends. */}
+          <Button disabled={busy} form={formId} size="lg" type="submit">
+            {busy ? t`Saving your choice…` : t`Continue`}
+          </Button>
+          <DeleteInterview
+            api={api}
+            disabled={busy}
+            onDeleted={() => {
+              setDeleted(true);
+            }}
+          />
+        </Actions>
       </Page>
     </Frame>
   );

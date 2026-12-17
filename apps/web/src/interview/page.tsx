@@ -4,7 +4,6 @@ import type {
 } from "@grasp-os/shared/interview-links";
 import { interviewerNames } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
-import { Icon, MessageSquareIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import {
   isValidElement,
@@ -18,8 +17,6 @@ import type { ReactNode } from "react";
 import { formatDateTime, formatDay } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { isLocale } from "../i18n.ts";
-import type { Pose } from "../onboarding/field/engine.ts";
-import { beside } from "../onboarding/field/poses.ts";
 import { useMinute } from "../use-minute.ts";
 import {
   deleteInterview,
@@ -30,10 +27,11 @@ import {
   remindLater,
   withdrawInterview,
 } from "./api.ts";
-import { Actions, Page, Words } from "./calm.tsx";
+import { Actions } from "./band.tsx";
+import { Page, Words } from "./calm.tsx";
 import { Closed, DeleteInterview } from "./closed.tsx";
 import { SaveTrouble } from "./composer.tsx";
-import { besideQuery, Conversation } from "./conversation.tsx";
+import { Conversation } from "./conversation.tsx";
 import {
   Countdown,
   secondsLeft,
@@ -42,7 +40,7 @@ import {
 } from "./countdown.tsx";
 import { DevJump } from "./dev-jump.tsx";
 import type { Jump } from "./dev-jump.tsx";
-import { Frame, tool } from "./frame.tsx";
+import { Frame } from "./frame.tsx";
 import { guideVoicing, useGuided, useGuideOpening } from "./guide.tsx";
 import {
   forgetInterview,
@@ -89,7 +87,6 @@ import {
 } from "./progress.ts";
 import { primeRecording, useRecordingStatus } from "./research-audio.ts";
 import {
-  PauseInterview,
   RecordingHeld,
   recordingHold,
   RecordingSign,
@@ -109,6 +106,7 @@ import {
 } from "./speech.ts";
 import { Consent, NotNow, Paused, remindTimes, Reminded } from "./start.tsx";
 import type { RemindAt } from "./start.tsx";
+import { besideQuery } from "./talk-room.tsx";
 import { useLoopWords } from "./words.ts";
 
 // Someone's interview, as their own link opens it: full screen, outside
@@ -305,38 +303,6 @@ const talkAgain = async (): Promise<void> => {
   update((now) => ({ ...now, mode: "talk" }));
   stopLoop();
   startLoop();
-};
-
-/** The header while they talk: the transcript. The pause is his orb itself: press him (Ruben). */
-const TalkActions = ({
-  transcript,
-  onTranscript,
-}: {
-  transcript: boolean;
-  onTranscript: () => void;
-}) => {
-  const { t } = useLingui();
-  return (
-    <Button
-      aria-expanded={transcript}
-      aria-label={t`Transcript`}
-      // Where what they said is seen going while the transcript is closed (heard.tsx).
-      data-transcript-button=""
-      onClick={(event) => {
-        onTranscript();
-        // Pressed with a pointer, it lets go of focus: a key pressed later (Escape, to close it)
-        // would otherwise turn the press into keyboard focus and draw the ring round it.
-        if (event.detail > 0) {
-          event.currentTarget.blur();
-        }
-      }}
-      size={tool.button}
-      tooltip={t`Transcript`}
-      variant={transcript ? "secondary" : "ghost"}
-    >
-      <Icon icon={MessageSquareIcon} />
-    </Button>
-  );
 };
 
 /** The interviews are over: what was said can be deleted, no more. */
@@ -985,6 +951,7 @@ const Talking = ({
   guiding,
   transcript,
   alone,
+  onTranscript,
   paused = false,
   onResume,
   onPause,
@@ -993,6 +960,7 @@ const Talking = ({
   guiding: boolean;
   transcript: boolean;
   alone: boolean;
+  onTranscript: () => void;
   /** Paused where they were: his orb falls asleep in place, and the box is a button to go on. */
   paused?: boolean;
   onResume?: () => void;
@@ -1002,6 +970,7 @@ const Talking = ({
   <Conversation
     alone={alone}
     guiding={guiding}
+    onTranscript={onTranscript}
     onTalk={() => {
       void talkAgain();
     }}
@@ -1012,21 +981,13 @@ const Talking = ({
   />
 );
 
-/** The steps before the conversation stand on the clean ground, with Stephen himself on what is there. */
+/** Before the conversation. */
 const isBefore = (stage: ReactNode): boolean =>
   isValidElement(stage) && stage.type === BeforeTalk;
-
-/** Every screen after it but the conversation stands on Stephen's field; the conversation keeps its own room. */
-const poseOf = (stage: ReactNode): Pose | undefined =>
-  isValidElement(stage) && stage.type === Talking ? undefined : beside;
 
 /** The language is still to be picked, on the start: the header offers none yet. */
 const onLanguageScreen = (stage: ReactNode, picking: boolean): boolean =>
   picking && isBefore(stage);
-
-/** Past the language, before the conversation: the welcome, whose directions a local stack's header switches. */
-const onWelcomeScreen = (stage: ReactNode, choosing: boolean): boolean =>
-  !choosing && isBefore(stage);
 
 /**
  * The header's end: on a local stack the jump menu, then the page's own
@@ -1037,7 +998,6 @@ const HeaderEnd = ({
   inTalk,
   left,
   running,
-  welcome,
   onJumped,
 }: {
   actions: ReactNode;
@@ -1047,16 +1007,12 @@ const HeaderEnd = ({
   left: number;
   /** The conversation runs: the minutes count. */
   running: boolean;
-  /** Before the conversation, past the language: the welcome. */
-  welcome: boolean;
   onJumped: (jump: Jump) => void;
 }) => {
   const research = useResearch();
   return (
     <>
-      {research === null ? (
-        <DevJump onJumped={onJumped} welcome={welcome} />
-      ) : null}
+      {research === null ? <DevJump onJumped={onJumped} /> : null}
       {research?.recording === undefined ? null : (
         <RecordingSign recording={research.recording} />
       )}
@@ -1278,21 +1234,15 @@ const showResearchPause = (
   stopped: boolean
 ) => research !== null && gone !== "notThem" && (stopped || gone === "stopped");
 
-/** During a research call Pause is the only exit. Delete is on the paused screen. */
+/** During a research call Pause, in the band, is the only exit. Delete is on the paused screen. */
 const InterviewActions = ({
   talking,
-  transcript,
-  onTranscript,
-  onPause,
   onDelete,
   canDelete,
   stage,
   onWithdraw,
 }: {
   talking: boolean;
-  transcript: boolean;
-  onTranscript: () => void;
-  onPause: () => void;
   onDelete: () => void;
   canDelete: boolean;
   stage: ReactNode;
@@ -1303,10 +1253,6 @@ const InterviewActions = ({
   const paused = isValidElement(stage) && stage.type === ResearchPause;
   return (
     <>
-      {talking ? (
-        <TalkActions onTranscript={onTranscript} transcript={transcript} />
-      ) : null}
-      {active ? <PauseInterview onPause={onPause} /> : null}
       {canDelete ? <TrainingWithdrawal /> : null}
       {!active && canDelete && !paused ? (
         <DeleteInterview onDelete={onDelete} onWithdraw={onWithdraw} />
@@ -1405,7 +1351,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
     }
   }, [timeUp]);
   useEffect(() => (running ? runLoop() : undefined), [running]);
-  // The header's tools for talking are there from the guide on, which tells about them.
+  // The tools for talking are there from the guide on, which tells about them.
   const talkTools = running || guiding;
   // Paused, the transcript stays as it was, where it was: only his orb falls asleep.
   const inTalk = talkTools || stopped;
@@ -1414,6 +1360,9 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
     deleted !== "yes" &&
     deletable(progress, session, withdrawn, research && { agreed });
 
+  const onTranscript = () => {
+    setTranscript(!transcript);
+  };
   const pause = () => {
     pauseNow();
     setStopped(true);
@@ -1469,6 +1418,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
         alone={alone}
         guiding={false}
         onResume={resume}
+        onTranscript={onTranscript}
         paused
         transcript={floating}
       />
@@ -1488,6 +1438,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
         alone={alone}
         guiding={guiding}
         onPause={pause}
+        onTranscript={onTranscript}
         transcript={floating}
       />
     );
@@ -1520,11 +1471,6 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
           actions={
             <InterviewActions
               talking={talkTools}
-              transcript={transcript}
-              onTranscript={() => {
-                setTranscript(!transcript);
-              }}
-              onPause={pause}
               onDelete={deleteAll}
               canDelete={canDelete}
               stage={stage}
@@ -1534,7 +1480,6 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
           inTalk={inTalk}
           left={left}
           running={running}
-          welcome={onWelcomeScreen(stage, choosing)}
           onJumped={(jump) => {
             setStopped(false);
             if (jump === "language" || jump === "start") {
@@ -1545,8 +1490,6 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
           }}
         />
       }
-      plain={isBefore(stage)}
-      pose={poseOf(stage)}
     >
       {stage}
       <Failed message={deleteFailed ?? withdrawFailed} />

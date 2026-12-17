@@ -2,25 +2,32 @@ import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { colors, duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  duration,
+  media,
+  radius,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
 import { agreeToSummary, useLoop } from "./loop.ts";
 import { wordsOf } from "./spoken.tsx";
+import { StephenSpot } from "./stephen-spot.tsx";
 import { introducesSummary } from "./summary-words.ts";
 
 // The one summary (the owner's ask, 2026-11-27): what Stephen says when he
 // sums the conversation up, and nothing else. As he begins it his orb
-// steps back and the summary takes the middle of the stage, a sentence a
-// point (Ruben, 2026-11-28: easier to take in than one block), its words
+// steps back, he stands small over it, and the summary takes the middle of
+// the stage, a card for each sentence (Ruben, 2026-11-28: easier to take in than one block), its words
 // coming in as he says them. A first sentence that only says a summary
 // follows ("Here's what I wrote down") stands over the points, quieter. What he
 // says around it (that he gathers his notes, and his question at the end)
 // stays out: those are his words to them, not the summary. Once he asked,
-// the answer stands right under it: yes, or something to change, which
-// they then say or type to him as anything else.
+// the answer stands in the band under it: yes, or something to change,
+// which they then say or type to him as anything else.
 
 /** A sentence that leads in before the summary itself is short; one this long is the summary. */
 const leadInChars = 45;
@@ -97,17 +104,19 @@ export const summaryIn = (line: string): { from: number; to: number } => {
   return { from, to };
 };
 
+const low = "@media (max-height: 760px)";
+
 const styles = stylex.create({
-  // As tall as the window leaves under the header, at most: the bullets take what the title, his
-  // note and the answer leave, and scroll there, so the answer is always in view.
+  // As tall as the sheet leaves under the header, at most: the cards take what the title and his
+  // note leave, and scroll there.
   summary: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: { default: space["4"], "@media (max-height: 760px)": space["3"] },
+    gap: { default: space["4"], [low]: space["3"] },
     width: "100%",
-    maxWidth: "38rem",
-    // The title, update and actions can themselves exceed a short screen.
+    maxWidth: "44rem",
+    // The title and update can themselves exceed a short screen.
     overflowY: "auto",
     overflowWrap: "anywhere",
     // Fills the stage between header and either the foot of the screen or the composer when changing.
@@ -115,11 +124,17 @@ const styles = stylex.create({
     minHeight: 0,
     textAlign: "center",
   },
-  // The points: read down the left, as a list, under the centred title; a calm line height.
+  stephen: {
+    width: { default: "96px", [low]: "56px" },
+    height: { default: "96px", [low]: "56px" },
+    marginBlockEnd: `calc(-1 * ${space["2"]})`,
+  },
+  // The points: cards read down the left, under the centred title; a calm line height.
   points: {
     display: "grid",
     alignContent: "start",
-    gap: space["3"],
+    gap: space["2"],
+    boxSizing: "border-box",
     width: "100%",
     // What is left, and scrolls there.
     flexGrow: 0,
@@ -127,11 +142,11 @@ const styles = stylex.create({
     minHeight: "4rem",
     overflowY: "auto",
     margin: 0,
-    paddingInlineStart: space["6"],
+    padding: 0,
     paddingBlockEnd: space["2"],
     textAlign: "start",
     textWrap: "pretty",
-    listStyleType: "disc",
+    listStyleType: "none",
   },
   // More under the edge: the last lines fade out into it.
   more: {
@@ -139,9 +154,20 @@ const styles = stylex.create({
       "linear-gradient(to bottom, black calc(100% - 2.5rem), transparent)",
   },
   point: {
-    paddingInlineStart: space["1"],
-    "::marker": { color: colors.mint },
+    paddingBlock: { default: space["4"], [low]: space["3"] },
+    paddingInline: space["5"],
+    borderWidth: "1px",
+    borderStyle: "solid",
+    borderColor: colors.border,
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
+    backgroundColor: `light-dark(color-mix(in oklab, ${colors.brandSea} 12%, ${colors.card}), color-mix(in oklab, ${colors.brandMint} 6%, transparent))`,
+    transitionProperty: { default: "opacity", [media.reducedMotion]: "none" },
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
   },
+  // Its card comes with its first word.
+  pointUnseen: { opacity: 0 },
   word: {
     opacity: 1,
     filter: "blur(0)",
@@ -153,18 +179,6 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   unseen: { opacity: 0, filter: "blur(2px)" },
-  // Under the summary, always in view: the summary scrolls in its own room above it (`points`),
-  // so the answer neither falls below the fold nor covers its last lines.
-  answer: {
-    flexShrink: 0,
-    display: "flex",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    gap: space["3"],
-    width: "100%",
-    paddingBlock: space["3"],
-    backgroundColor: colors.background,
-  },
   update: {
     flexShrink: 0,
     width: "100%",
@@ -304,21 +318,17 @@ const lastSpokenPointWord = (
 
 type SummaryState = NonNullable<ReturnType<typeof useLoop>["summary"]>;
 
-const SpokenSummaryBody = ({
+const SummaryCards = ({
   summary,
   saying,
   fromOffset,
-  changing,
-  onChange,
 }: {
   summary: SummaryState;
   saying: boolean;
   fromOffset: number;
-  changing: boolean;
-  onChange: () => void;
 }) => {
   const { t } = useLingui();
-  const { line, asked, agreed, update, round } = summary;
+  const { line, asked, update, round } = summary;
   const { from, to } = summaryIn(line);
   const text = line.slice(from, to).trim();
   const reached = saying ? fromOffset - from : text.length;
@@ -349,11 +359,14 @@ const SpokenSummaryBody = ({
   return (
     <section
       aria-labelledby="interview-summary"
-      // Kept clear of his dots as a whole: its list is hidden from a screen reader, which the
-      // field's own reading skips, and dots showed between its lines (2026-11-29).
-      data-field-keep=""
       {...stylex.props(styles.summary, fadeIn)}
     >
+      <StephenSpot
+        id="summary"
+        state={saying ? "speaking" : "idle"}
+        step="talk"
+        style={styles.stephen}
+      />
       <Heading id="interview-summary" level={1} size="lg">
         {t`Summary`}
       </Heading>
@@ -378,7 +391,13 @@ const SpokenSummaryBody = ({
         {...stylex.props(styles.points, more && styles.more)}
       >
         {points.map(({ start, end }) => (
-          <li key={start} {...stylex.props(styles.point)}>
+          <li
+            key={start}
+            {...stylex.props(
+              styles.point,
+              start >= reached && styles.pointUnseen
+            )}
+          >
             <Text as="span" size="lg">
               {wordsIn(start, end)}
             </Text>
@@ -386,54 +405,56 @@ const SpokenSummaryBody = ({
         ))}
       </ul>
       <span {...stylex.props(visuallyHidden)}>{saying ? "" : text}</span>
-      {asked && !changing && !saying ? (
-        <div {...stylex.props(styles.answer, fadeIn)}>
-          <Button
-            onClick={() => {
-              agreeToSummary();
-            }}
-            size="lg"
-            status={agreed ? "loading" : "idle"}
-          >
-            {t`Yes, that's right`}
-          </Button>
-          <Button
-            disabled={agreed}
-            onClick={onChange}
-            size="lg"
-            variant="outline"
-          >
-            {t`Change something`}
-          </Button>
-        </div>
-      ) : null}
     </section>
   );
 };
 
-/** His summary, big in the middle; under it, once he asked, their answer to it. */
-export const SpokenSummary = ({
-  changing,
-  onChange,
-}: {
-  /** They chose to change something: the answer waits until he sums it up again. */
-  changing: boolean;
-  onChange: () => void;
-}) => {
+/** Whether he is saying `summary` now: its words come as he says them. */
+const isSaying = (
+  loop: ReturnType<typeof useLoop>,
+  summary: SummaryState
+): boolean => loop.line === summary.line && loop.doing === "speaking";
+
+/** His summary, big in the middle of the stage. */
+export const SpokenSummary = () => {
   const loop = useLoop();
   const { summary } = loop;
-  if (summary === null) {
-    return null;
-  }
-  // As far as he said it: while he says this line, its words come as he says them.
-  const saying = loop.line === summary.line && loop.doing === "speaking";
-  return (
-    <SpokenSummaryBody
-      changing={changing}
+  return summary === null ? null : (
+    <SummaryCards
       fromOffset={loop.from}
-      onChange={onChange}
-      saying={saying}
+      saying={isSaying(loop, summary)}
       summary={summary}
     />
+  );
+};
+
+/** Their answer to it, once he asked: yes, or something to change. */
+export const SummaryAnswer = ({ onChange }: { onChange: () => void }) => {
+  const { t } = useLingui();
+  const loop = useLoop();
+  const { summary } = loop;
+  if (summary === null || !summary.asked || isSaying(loop, summary)) {
+    return null;
+  }
+  return (
+    <>
+      <Button
+        onClick={() => {
+          agreeToSummary();
+        }}
+        size="lg"
+        status={summary.agreed ? "loading" : "idle"}
+      >
+        {t`Yes, that's right`}
+      </Button>
+      <Button
+        disabled={summary.agreed}
+        onClick={onChange}
+        size="lg"
+        variant="outline"
+      >
+        {t`Change something`}
+      </Button>
+    </>
   );
 };

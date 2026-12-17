@@ -86,7 +86,7 @@ test("an employee has their interview by typing on a phone, agrees to it, and de
   // The summary, and they agree to it as it is.
   const shown = page.getByRole("region", { name: "Summary" });
   await expect(shown).toContainText("you send it to Sam");
-  await shown.getByRole("button", { name: "Yes, that's right" }).click();
+  await page.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Mila." })
   ).toBeVisible();

@@ -69,20 +69,6 @@ const newestId = (): number => newest()?.id ?? 0;
 export const useNewestError = (): number =>
   useSyncExternalStore(subscribe, newestId, newestId);
 
-/** Whether the bar shows an error now: what is drawn behind the page turns red with it. */
-let alarmed = false;
-const isAlarmed = (): boolean => alarmed;
-
-/** Whether an error shows in the bar at the top now, for a dither of the page's own to turn red with it. */
-export const useAlarmed = (): boolean =>
-  useSyncExternalStore(subscribe, isAlarmed, isAlarmed);
-
-const alarm = (on: boolean): void => {
-  alarmed = on;
-  alarmField(on);
-  changed();
-};
-
 const put = (key: string, error: Omit<Shown, "id">): void => {
   made += 1;
   shown = [
@@ -198,9 +184,9 @@ export const TopErrorBar = ({
   }
   // While it shows, Stephen's light behind the page turns red with it.
   useEffect(() => {
-    alarm(showing);
+    alarmField(showing);
     return () => {
-      alarm(false);
+      alarmField(false);
     };
   }, [showing]);
   const close = (): void => {

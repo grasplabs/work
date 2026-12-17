@@ -31,7 +31,8 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { Actions, Page, Words } from "./calm.tsx";
+import { Actions } from "./band.tsx";
+import { Page, Words } from "./calm.tsx";
 import { tool } from "./frame.tsx";
 import { useInterviewer, useProgress } from "./kept.ts";
 import { byTopic, factsFor, roleFacts } from "./role-match.ts";

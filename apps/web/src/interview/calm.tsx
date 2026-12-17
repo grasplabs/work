@@ -7,9 +7,9 @@ import type { ReactNode } from "react";
 import { StephenSpot } from "./stephen-spot.tsx";
 
 // A calm screen of the interview link, as every one but the start and the
-// conversation stands: one column in the middle of the room under the
-// header, on one centred axis, the serif title and one line of the body's
-// words under it, then what there is to do.
+// conversation stands: one column in the middle of the sheet, on one
+// centred axis, the serif title and one line of the body's words under it;
+// what there is to do stands in the band (band.tsx).
 
 const short = "@container interview (max-height: 32rem)";
 
@@ -25,12 +25,11 @@ const styles = stylex.create({
     overflowY: "auto",
     boxSizing: "border-box",
     paddingInline: { default: space["4"], [media.sm]: space["10"] },
-    paddingBlockStart: { default: space["6"], [media.sm]: space["10"] },
-    // As much again under it as the header takes above it, so its middle is the window's middle,
-    // not the middle of the room under the header.
+    paddingBlockStart: space["6"],
+    // As much again under it as the header takes above it, so its middle is the sheet's middle.
     paddingBlockEnd: {
-      default: `calc(4rem + ${space["6"]})`,
-      [media.sm]: `calc(5rem + ${space["10"]})`,
+      default: `calc(3.5rem + ${space["6"]})`,
+      [media.sm]: `calc(4.5rem + ${space["6"]})`,
     },
   },
   column: {
@@ -52,13 +51,6 @@ const styles = stylex.create({
   stephen: {
     width: { default: "112px", [short]: "72px" },
     height: { default: "112px", [short]: "72px" },
-  },
-  actions: { display: "flex", flexDirection: "column", gap: space["3"] },
-  quiet: {
-    display: "flex",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    gap: space["2"],
   },
 });
 
@@ -93,14 +85,4 @@ export const Words = ({
     </Heading>
     {line === undefined ? null : <Text size="lg">{line}</Text>}
   </div>
-);
-
-/** What there is to do on a screen: its one button, and what stands with it. */
-export const Actions = ({ children }: { children: ReactNode }) => (
-  <div {...stylex.props(styles.actions)}>{children}</div>
-);
-
-/** The quiet ways to do something else: link buttons, side by side, centred. */
-export const Quiet = ({ children }: { children: ReactNode }) => (
-  <div {...stylex.props(styles.quiet)}>{children}</div>
 );

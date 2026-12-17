@@ -20,7 +20,7 @@ import type { ReactNode } from "react";
 
 import { GraspLogo } from "../../web/src/connections/brand-logos.ts";
 import { LightDarkButton } from "../../web/src/frame/light-dark-button.tsx";
-import { DitherOver } from "../../web/src/interview/frame.tsx";
+import { DitherOver } from "../../web/src/interview/dither.tsx";
 import { LanguagePicker } from "../../web/src/onboarding/language-picker.tsx";
 import { follow, reachedByMove } from "./router.ts";
 import { interviewPath } from "./routes.ts";

@@ -12,10 +12,10 @@ import type { ReactElement, ReactNode } from "react";
 
 import { failureText } from "../error-words.ts";
 import { TopError } from "../frame/top-error.tsx";
-import { fromTheTop } from "../onboarding/field/poses.ts";
 import { isRefused, leaveInterview, openInterview, reachLab } from "./api.ts";
 import type { Refused } from "./api.ts";
-import { Actions, Page, Words } from "./calm.tsx";
+import { Actions } from "./band.tsx";
+import { Page, Words } from "./calm.tsx";
 import { DeleteInterview } from "./closed.tsx";
 import { Frame } from "./frame.tsx";
 import { holdSession, releaseInterview } from "./kept.ts";
@@ -47,7 +47,7 @@ export const LabWelcome = ({
 }) => {
   const { t } = useLingui();
   return (
-    <Frame pose={fromTheTop} startOver={false}>
+    <Frame startOver={false}>
       <Page>
         <Words
           title={t`Your interview with Stephen`}
@@ -72,7 +72,7 @@ export const LabWelcome = ({
 export const LabEndedElsewhere = () => {
   const { t } = useLingui();
   return (
-    <Frame pose={fromTheTop} startOver={false}>
+    <Frame startOver={false}>
       <AfterVoiceStops>
         <Page>
           <Words live title={t`You stopped taking part`} />
@@ -130,7 +130,7 @@ const LabPrivacyChoices = ({
         }
       : undefined;
   return (
-    <Frame pose={fromTheTop} startOver={false}>
+    <Frame startOver={false}>
       <Page>
         {done === "deleted" ? (
           <Words
@@ -271,7 +271,7 @@ const Participant = ({
     return <InterviewPage session={opened} />;
   }
   return (
-    <Frame pose={fromTheTop} startOver={false}>
+    <Frame startOver={false}>
       <Page>
         {opened === null ? (
           <Words live title={t`Opening your conversation…`} />

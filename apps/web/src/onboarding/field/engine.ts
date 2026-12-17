@@ -297,7 +297,7 @@ const KEEPS = 24;
  * they are never the ones left out when a page has more than the shader takes.
  */
 const KEEP_FIRST =
-  'button, a[href], input, textarea, select, [role="button"], [role="dialog"], [role="alert"], [data-slot="prompt-input"], [data-slot="file-input-dropzone"], [data-field-keep]';
+  'button, a[href], input, textarea, select, [role="button"], [role="dialog"], [role="alert"], [data-slot="prompt-input"], [data-slot="file-input-dropzone"]';
 const KEEP_THEN =
   '[data-slot="card"], [data-slot="item"], [data-slot="badge"], [data-slot="bubble"], [data-slot="separator"], [role="separator"], hr, h1, h2, h3, p, li, label, output';
 /** How often the boxes are read from the page again, in ms: a layout that moves is followed this soon. */

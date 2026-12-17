@@ -32,7 +32,8 @@ import type { ReactNode } from "react";
 import { formatDate } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import type { Refused } from "./api.ts";
-import { Actions, Page, Words } from "./calm.tsx";
+import { Actions } from "./band.tsx";
+import { Page, Words } from "./calm.tsx";
 import { tool } from "./frame.tsx";
 import { useRecordingStatus } from "./research-audio.ts";
 

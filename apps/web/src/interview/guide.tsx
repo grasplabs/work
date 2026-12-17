@@ -726,7 +726,7 @@ export const Guide = ({
   const total = spots.length;
   return (
     // The guide shows the way here: the field doesn't also come to the controls it lights.
-    <div data-field="still" {...stylex.props(styles.guide)}>
+    <div {...stylex.props(styles.guide)}>
       {/* Again from the step it is on when the language changes, so he says it in the new one. */}
       <Walk
         atNow={atNow}

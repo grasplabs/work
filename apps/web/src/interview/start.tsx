@@ -17,42 +17,75 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Link } from "@grasp-os/ui/components/link";
+import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  media,
-  radius,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
-import { Actions, Page, Quiet, Words } from "./calm.tsx";
-import { DitherOver } from "./frame.tsx";
+import { Actions, BandNote } from "./band.tsx";
+import { Page, Words } from "./calm.tsx";
+import { DitherOver } from "./dither.tsx";
 import { budgetMinutes } from "./progress.ts";
-import { useWelcomeDirection } from "./welcome-direction.ts";
-import type { WelcomeDirection } from "./welcome-direction.ts";
-import { welcomeLayouts } from "./welcome-layouts.tsx";
+import { StephenSpot } from "./stephen-spot.tsx";
 
 // The start of the interview, once their language is picked
 // (language-step.tsx): one screen, one decision, agree and start. Stephen,
-// the title, one short paragraph, the one button and "Not right now", and
-// the line on their answers, whose last words, underlined, open what
-// becomes of them in a dialog; how they stand is welcome-layouts.tsx's.
+// the title and one short paragraph on the sheet; in the band under it the
+// one button and "Not right now", and the line on their answers, whose last
+// words, underlined, open what becomes of them in a dialog.
 // Then the way out of it, in as few words as honestly do: "Not now" offers
 // a time to be reminded. And the pause in the conversation, which keeps the
 // place and the minutes.
 
+/** A laptop's low window: he and the gaps draw in, so the whole of it is seen at once. */
+const low = "@media (max-height: 720px)";
+const inBlock = "min(40vw, 24svh, 13rem)";
+
 const styles = stylex.create({
-  screen: {
+  // The words in the sheet's middle: as much again under them as the header takes above.
+  page: {
     display: "flex",
     flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "safe center",
     flexGrow: 1,
     minHeight: 0,
+    overflowY: "auto",
+    boxSizing: "border-box",
+    paddingInline: { default: space["5"], [media.sm]: space["10"] },
+    paddingBlockEnd: {
+      default: "3.5rem",
+      [media.sm]: { default: "4.5rem", [low]: space["8"] },
+    },
+    textAlign: "center",
+  },
+  stephen: {
+    width: inBlock,
+    height: inBlock,
+    marginBlockEnd: { default: space["5"], [low]: space["2"] },
+  },
+  // Larger than the product's own titles: here the page is the title. In Damsko's serif, as they are.
+  title: {
+    margin: 0,
+    color: colors.foreground,
+    fontFamily: font.serif,
+    fontSize: "clamp(2rem, min(4.6vw, 8svh), 3.75rem)",
+    fontWeight: font.weightNormal,
+    lineHeight: 1.08,
+    letterSpacing: font.trackingTitle,
+    overflowWrap: "break-word",
+    textWrap: "balance",
+  },
+  // Its two lines, each on its own where the window has room for both.
+  line: { display: { default: "inline", [media.lg]: "block" } },
+  lead: {
+    maxWidth: "36rem",
+    marginBlockStart: { default: space["5"], [low]: space["4"] },
+    textWrap: "balance",
   },
   // The promises: a list in the dialog's words, its dots lined up at the start.
   list: {
@@ -67,50 +100,10 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     textWrap: "pretty",
   },
-  // The yes and "Not right now": one over the other at full width on a phone, else side by side.
-  reply: {
-    display: "flex",
-    flexDirection: { default: "column", [media.sm]: "row" },
-    alignItems: "center",
-    columnGap: space["2"],
-    rowGap: space["2"],
-    width: "100%",
-  },
-  replyCentred: { justifyContent: "center" },
-  // Both presses in one pill, as the controls of a call stand; on a phone one over the other, with no pill.
-  replyBar: {
-    width: { default: "100%", [media.sm]: "auto" },
-    columnGap: space["1"],
-    padding: { default: "0", [media.sm]: space["1"] },
-    borderRadius: radius.full,
-    backgroundColor: {
-      default: null,
-      [media.sm]: `light-dark(color-mix(in oklab, ${colors.card} 78%, transparent), ${colors.control})`,
-    },
-    boxShadow: { default: null, [media.sm]: size.borderStrong },
-  },
-  // At the end of its room, the yes last, as a dialog's footer has it.
-  replyEnd: {
-    flexDirection: { default: "column", [media.sm]: "row-reverse" },
-    width: { default: "100%", [media.sm]: "auto" },
-    flexShrink: 0,
-  },
-  button: { width: { default: "100%", [media.sm]: "auto" } },
-  // On the centred axis it is the words that count, not the unseen room round them.
-  quietCentred: {
-    marginInlineEnd: { default: null, [media.sm]: `calc(-1 * ${space["5"]})` },
-  },
   // The suggested time's words, above its dither: a layer of their own as a flex item, never the
   // box the Item's stretched press measures from, so the whole row still takes the press.
   suggested: { zIndex: 0 },
 });
-
-/** How the yes and "Not right now" stand in each direction; left out, side by side from the start. */
-const replies: Partial<Record<WelcomeDirection, stylex.StyleXStyles>> = {
-  1: styles.replyCentred,
-  5: styles.replyBar,
-  7: styles.replyEnd,
-};
 
 /** One promise about their answers: a lead to scan by, and what it means. */
 interface Pledge {
@@ -158,7 +151,7 @@ const Answers = ({
   );
 };
 
-/** What the interview is, and their yes, in the direction shown (welcome-direction.ts). */
+/** What the interview is, and their yes. */
 export const Consent = ({
   name,
   company: named,
@@ -179,7 +172,6 @@ export const Consent = ({
   onNotNow: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
-  const direction = useWelcomeDirection();
   const minutes = budgetMinutes;
   // Not the setup's "Your company": German speaks to the person interviewed with "du", to an admin with "Sie".
   const company =
@@ -218,50 +210,52 @@ to talk about your work?`.split("\n");
       text: t`An automated check rates how the interviewer did its job, for example whether it covered your work or went in circles, in fixed categories. Grasp sees those ratings only for your company as a whole, never what anyone said.`,
     },
   ];
-  const Layout = welcomeLayouts[direction];
   return (
-    // A frame of its own for each direction, so a change of it fades in as a screen does.
-    <div key={direction} {...stylex.props(styles.screen, fadeIn)}>
-      <Layout
-        // As the notice says (`participationNotice`): the first thing unsure people asked.
-        answers={
-          <Trans>
-            Your answers are only shared anonymously at team level. You decide{" "}
-            <Answers promises={promises}>what happens to them</Answers>.
-          </Trans>
-        }
-        // The leads of the promises alone, without the colon that leads on to what each means.
-        facts={[promises[2], promises[3], promises[4]].flatMap((promise) =>
-          promise === undefined ? [] : [promise.lead.replace(/\s*:$/u, "")]
+    <>
+      <div {...stylex.props(styles.page, fadeIn)}>
+        <StephenSpot
+          id="welcome"
+          layer="over"
+          step="welcome"
+          style={styles.stephen}
+        />
+        <h1 {...stylex.props(styles.title)}>
+          {lines.map((line, at) => (
+            <span key={line} {...stylex.props(styles.line)}>
+              {/* In one run the two lines need a space between them. */}
+              {at === 0 ? "" : " "}
+              {line}
+            </span>
+          ))}
+        </h1>
+        <div {...stylex.props(styles.lead)}>
+          <Text as="div" size="lg">
+            <Trans>
+              {company} asks everyone for a conversation with {who}, our AI
+              interviewer ({minutes} min at most).
+            </Trans>
+          </Text>
+        </div>
+      </div>
+      {/* As the notice says (`participationNotice`): the first thing unsure people asked. */}
+      <BandNote>
+        <Trans>
+          Your answers are only shared anonymously at team level. You decide{" "}
+          <Answers promises={promises}>what happens to them</Answers>.
+        </Trans>
+      </BandNote>
+      <Actions>
+        <Button onClick={onAgree} size="lg">
+          {t`Let’s start`}
+        </Button>
+        {onNotNow === undefined ? null : (
+          <Button onClick={onNotNow} size="lg" variant="ghost">
+            {t`Not right now`}
+          </Button>
         )}
-        kicker={t`A spoken interview about your work`}
-        lead={
-          <Trans>
-            {company} asks everyone for a conversation with {who}, our AI
-            interviewer ({minutes} min at most).
-          </Trans>
-        }
-        lines={lines}
-        reply={
-          <div {...stylex.props(styles.reply, replies[direction])}>
-            <Button onClick={onAgree} size="lg" style={styles.button}>
-              {t`Let’s start`}
-            </Button>
-            {onNotNow === undefined ? null : (
-              <Button
-                onClick={onNotNow}
-                size="lg"
-                style={[styles.button, direction === 1 && styles.quietCentred]}
-                variant="ghost"
-              >
-                {t`Not right now`}
-              </Button>
-            )}
-            {refusal === null ? null : <TopError>{refusal}</TopError>}
-          </div>
-        }
-      />
-    </div>
+        {refusal === null ? null : <TopError>{refusal}</TopError>}
+      </Actions>
+    </>
   );
 };
 
@@ -343,7 +337,7 @@ export const NotNow = ({
       />
       <ItemGroup aria-label={t`Remind me`}>
         {times.map((each) => {
-          // The one we would pick carries the header's calm dither, over its fill, under its words.
+          // The one we would pick carries a calm dither, over its fill, under its words.
           const dithered = each.id === suggested;
           return (
             <Item
@@ -363,11 +357,11 @@ export const NotNow = ({
           );
         })}
       </ItemGroup>
-      <Quiet>
-        <Button onClick={onBack} variant="link">
+      <Actions>
+        <Button onClick={onBack} size="lg" variant="ghost">
           {t`Back`}
         </Button>
-      </Quiet>
+      </Actions>
       <TopError>{refusal}</TopError>
     </Page>
   );

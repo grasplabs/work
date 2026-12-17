@@ -15,6 +15,7 @@ import type { FocusEvent, PointerEvent } from "react";
 
 import { chooseLocale, keptLocale, localeNames } from "../i18n.ts";
 import type { Locale } from "../i18n.ts";
+import { BandNote } from "./band.tsx";
 import { FlagCloth } from "./flag-cloth.tsx";
 import { useResearch } from "./research.tsx";
 import { StephenSpot } from "./stephen-spot.tsx";
@@ -37,9 +38,8 @@ const styles = stylex.create({
     overflowY: "auto",
     boxSizing: "border-box",
     paddingInline: { default: space["4"], [media.sm]: space["8"] },
-    // Offset the 5rem top header + orb height so title and cards sit dead-center in the viewport.
-    paddingBlockStart: space["2"],
-    paddingBlockEnd: { default: "5rem", [media.sm]: "7.5rem" },
+    // As much again under them as the header takes above, so they stand in the sheet's middle.
+    paddingBlockEnd: { default: space["5"], [media.sm]: "4.5rem" },
     textAlign: "center",
   },
   intro: {
@@ -112,8 +112,8 @@ const styles = stylex.create({
     backgroundColor: `light-dark(${colors.brandLime}, ${colors.brandPine})`,
   },
   atHome: {
-    width: { default: "92px", [media.sm]: "108px" },
-    height: { default: "92px", [media.sm]: "108px" },
+    width: { default: "92px", [media.sm]: "128px" },
+    height: { default: "92px", [media.sm]: "128px" },
   },
 });
 
@@ -212,6 +212,8 @@ export const LanguageStep = ({
           </li>
         ))}
       </ul>
+      {/* The band stands from here on, so the welcome comes without moving anything. */}
+      <BandNote>{t`A spoken interview about your work`}</BandNote>
     </div>
   );
 };

@@ -6,10 +6,10 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 import { CoreConnection } from "./core-connection.ts";
 import { TopError } from "./frame/top-error.tsx";
 import { UiWords } from "./frame/ui-words.tsx";
-import { Actions, Page as Calm, Words } from "./interview/calm.tsx";
+import { Actions } from "./interview/band.tsx";
+import { Page as Calm, Words } from "./interview/calm.tsx";
 import { Frame } from "./interview/frame.tsx";
 import { interviewsRoute } from "./interview/route.tsx";
-import { fromTheTop } from "./onboarding/field/poses.ts";
 import { useRouteErrorReason } from "./route-error-reason.ts";
 import { Route as rootRoute } from "./routes/__root.tsx";
 
@@ -38,7 +38,7 @@ const InterviewError = ({ error }: ErrorComponentProps) => {
   const { t } = useLingui();
   const reason = useRouteErrorReason(error);
   return (
-    <Frame pose={fromTheTop}>
+    <Frame>
       <Calm>
         <Words title={t`This page didn't load`} />
         <TopError>{reason}</TopError>
@@ -61,7 +61,7 @@ const InterviewError = ({ error }: ErrorComponentProps) => {
 const InterviewNotFound = () => {
   const { t } = useLingui();
   return (
-    <Frame pose={fromTheTop}>
+    <Frame>
       <Calm>
         <Words
           line={t`The address may be wrong, or the page was moved or removed.`}

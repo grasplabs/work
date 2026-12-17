@@ -10,6 +10,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { UiWords } from "../frame/ui-words.tsx";
+import { Frame } from "./frame.tsx";
 import { holdInterview, releaseInterview } from "./kept.ts";
 import { freshProgress } from "./progress.ts";
 import { RoleAgain, RoleBriefing } from "./role.tsx";
@@ -125,7 +126,11 @@ describe("role", () => {
 
   it("briefs the role's background, then its facts by topic, each a press away", async () => {
     const onContinue = vi.fn<() => void>();
-    await show(<RoleBriefing onContinue={onContinue} persona={persona} />);
+    await show(
+      <Frame>
+        <RoleBriefing onContinue={onContinue} persona={persona} />
+      </Frame>
+    );
     expect(page()).toContain("You plan the routes for twelve drivers.");
     await press("The tools you use");
     expect(section("What you know")).toContain(

@@ -14,7 +14,6 @@ import type { ReactNode } from "react";
 import { forgetTyped, loadCoreStatus, signOut } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { TopError } from "../frame/top-error.tsx";
-import { fromTheTop } from "../onboarding/field/poses.ts";
 import { Route as rootRoute } from "../routes/__root.tsx";
 import { signInErrorMessage, signInErrorSearch } from "../sign-in-errors.ts";
 import { SignInOptions } from "../sign-in-options.tsx";
@@ -24,7 +23,8 @@ import {
   openInterview,
   reachInterview,
 } from "./api.ts";
-import { Actions, Page as Calm, Words } from "./calm.tsx";
+import { Actions } from "./band.tsx";
+import { Page as Calm, Words } from "./calm.tsx";
 import { jumpOnOpen } from "./dev-jump.tsx";
 import { Frame } from "./frame.tsx";
 import { holdSession, releaseInterview } from "./kept.ts";
@@ -170,7 +170,7 @@ const Notice = ({
   /** What they can do about it, under what there is to say. */
   children?: ReactNode;
 }) => (
-  <Frame pose={fromTheTop}>
+  <Frame>
     <Calm>
       {/* A refusal is said in the bar at the top, as every error is; the page keeps its title. */}
       <Words line={failed ? undefined : message} title={title} />
@@ -184,7 +184,7 @@ const Notice = ({
 const Loading = () => {
   const { t } = useLingui();
   return (
-    <Frame plain>
+    <Frame>
       <Calm>
         <output {...stylex.props(styles.opening)}>
           <StephenSpot id="opening" step="opening" style={styles.stephen} />
@@ -244,7 +244,7 @@ const SignIn = ({
 }) => {
   const { t } = useLingui();
   return (
-    <Frame pose={fromTheTop}>
+    <Frame>
       <Calm>
         <Words
           line={

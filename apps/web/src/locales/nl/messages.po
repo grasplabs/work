@@ -2470,7 +2470,7 @@ msgid "A skill"
 msgstr "Een skill"
 
 #: ../research/client/interview.tsx
-#: src/interview/start.tsx
+#: src/interview/language-step.tsx
 msgid "A spoken interview about your work"
 msgstr "Een gesproken interview over je werk"
 
@@ -12314,6 +12314,7 @@ msgstr "Ik ben een AI en nog aan het leren, dus als ik even stilval of iets mis,
 msgid "I’m an AI and still learning, so if I pause or miss something, just cut in. What kind of work fills a normal week for you?"
 msgstr "Ik ben een AI en nog aan het leren, dus als ik even stilval of iets mis, onderbreek me gerust. Waar ben je in een normale week zoal mee bezig?"
 
+#: src/interview/conversation.tsx
 #: src/interview/page.tsx
 #: src/interview/start.tsx
 msgid "I’m done"
@@ -17749,6 +17750,7 @@ msgstr "Als je pauzeert, stoppen het gesprek en de opname tegelijk. De opgeslage
 
 #: src/agents/agent-status.tsx
 #: src/agents/agents-overview.tsx
+#: src/interview/conversation.tsx
 #: src/interview/start.tsx
 #: src/settings/stephen-card.tsx
 msgid "Paused"
@@ -26864,7 +26866,7 @@ msgstr "Een verbeterde versie van de workflow van een kans gevolgd"
 msgid "Tracking down the details"
 msgstr "Spoort de details op"
 
-#: src/interview/page.tsx
+#: src/interview/talk-room.tsx
 #: src/interview/transcript.tsx
 msgid "Transcript"
 msgstr "Transcript"
@@ -28766,6 +28768,8 @@ msgstr "Wat je weet"
 msgid "What you may read about “{asked}”"
 msgstr "Wat je mag lezen over ‘{asked}’"
 
+#: src/interview/closed.tsx
+#: src/interview/conversation.tsx
 #: src/interview/start.tsx
 msgid "What you say about your work is only shared at team level, never traceable to you."
 msgstr "Wat je vertelt over je werk wordt alleen op teamniveau gedeeld, nooit herleidbaar naar jou."
@@ -29759,6 +29763,7 @@ msgstr "Je kunt dit later ook instellen bij Instellingen."
 msgid "You can answer this in a moment."
 msgstr "Je kunt dit zo beantwoorden."
 
+#: src/interview/closed.tsx
 #: src/interview/start.tsx
 msgid "You can change or delete everything up to 7 days after the conversation."
 msgstr "Je kunt tot 7 dagen na het gesprek alles wijzigen of verwijderen."

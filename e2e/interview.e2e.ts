@@ -174,11 +174,11 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   await page.reload();
   const summary = page.getByRole("region", { name: "Summary" });
   await expect(summary).toContainText("you send it to Sam");
-  await summary.getByRole("button", { name: "Change something" }).click();
+  await page.getByRole("button", { name: "Change something" }).click();
   await answer.fill("Not Sam: I send it to Kim in finance.");
   await answer.press("Enter");
   await expect(summary).toContainText("you send it to Kim in finance");
-  await summary.getByRole("button", { name: "Yes, that's right" }).click();
+  await page.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Noor." })
   ).toBeVisible();
@@ -326,7 +326,7 @@ test("someone removes a line of theirs, it is never told to the agent again, and
   // The conversation goes on without it: he sums it up, and they agree.
   const summary = page.getByRole("region", { name: "Summary" });
   await expect(summary).toContainText("only you know");
-  await summary.getByRole("button", { name: "Yes, that's right" }).click();
+  await page.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Ria." })
   ).toBeVisible();
@@ -340,7 +340,7 @@ test("someone removes a line of theirs, it is never told to the agent again, and
   await answer.fill("Then I book it in Exact.");
   await answer.press("Enter");
   await expect(summary).toContainText("you book each of them in Exact");
-  await summary.getByRole("button", { name: "Yes, that's right" }).click();
+  await page.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Ria." })
   ).toBeVisible();
