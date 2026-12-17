@@ -51,7 +51,7 @@ import { followedChat, heldCallsOf, waitsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
-import { fakeProvider } from "./model-provider.ts";
+import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import {
   callOf,
@@ -69,6 +69,7 @@ import { leave } from "./runs.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { conversationTurn } from "./teams-door.ts";
+import { testBinding } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // What a chat writes for others once it used something only its person
@@ -304,6 +305,54 @@ const copiesNotes =
   ];
 
 describe("App writes held in one chat", () => {
+  it(
+    "holds an App write after a web search, even after compaction and search being disabled",
+    slow,
+    async () => {
+      const notes = await notesChat(() => [
+        toolStep("webSearch", { query: "Amsterdam weather" }),
+        says("Sunny."),
+      ]);
+      const object = chatObjectOf(notes.chats.stub, notes.chat.id);
+      const restore = await setObjectEnv(object, {
+        RUNTIME_PROFILE: "cloudflare",
+        CONNECT: testBinding("DECISION_CONNECT"),
+      });
+      try {
+        await notes.ask("Amsterdam weather");
+      } finally {
+        await restore();
+      }
+      const smallModel = "mistral/voxtral-small-latest";
+      const provider = await fakeProviderFor(
+        [model, smallModel],
+        ...Array.from({ length: 12 }, () => says("Noted."))
+      );
+      for (let index = 0; index < 6; index += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- each question extends this chat's history
+        await askIn(notes.chats.stub, notes.chat.id, {
+          text: "long words ".repeat(2600),
+          model: smallModel,
+        });
+      }
+      expect(
+        provider.requests.some(({ body }) =>
+          JSON.stringify(body).includes("context summarization assistant")
+        )
+      ).toBeTruthy();
+      await fakeProvider(
+        writesNote(notes.app, notes.release, "Forecast"),
+        says("It waits for you.")
+      );
+      await notes.ask("Write a note.");
+      const held = await heldCallsOf(notes.person.api.chats, notes.chat.id);
+      expect({
+        calls: held.map((call) => call.function),
+        written: await notes.titles(),
+      }).toStrictEqual({ calls: ["notes.create"], written: [] });
+    }
+  );
+
   it("keep the order asked, held in the same millisecond too: each later than the one before", async () => {
     const { userId } = await signedInApi(idp, "user");
     const chats = await personalChatsOf(userId);

@@ -51,6 +51,24 @@ const sentNow: string[] = [];
 /** What core answers the page's undo of a memory. */
 let forgetAnswer: "done" | "nothing" = "done";
 
+/** An answer. */
+const answerBy = (id: number, text: string): ChatMessage => ({
+  id,
+  role: "assistant",
+  text,
+  code: [],
+  tools: [],
+  end: "done",
+  at: "2026-10-27T09:00:01.000Z",
+});
+/** A question. */
+const questionOf = (id: number, text: string): ChatMessage => ({
+  id,
+  role: "user",
+  text,
+  at: "2026-10-27T09:00:00.000Z",
+});
+
 const asked: ChatMessage = {
   id: 1,
   role: "user",
@@ -1386,6 +1404,63 @@ describe(ChatThread, () => {
     expect(rows).toStrictEqual(["You", "Grasp", "Grasp"]);
   });
 
+  it("shows each cited web page once under its answer and the query in its work", async () => {
+    const { at } = asked;
+    const url = "https://weather.example.com/today";
+    await thread([
+      asked,
+      {
+        id: 2,
+        role: "assistant",
+        text: "",
+        code: [],
+        tools: [
+          {
+            callId: "weather",
+            tool: "webSearch",
+            codeBefore: 0,
+            input: { query: "Amsterdam weather" },
+          },
+        ],
+        end: "done",
+        at,
+      },
+      {
+        id: 3,
+        role: "result",
+        callId: "weather",
+        text: "{}",
+        failed: false,
+        at,
+        webSources: [
+          { title: "Forecast", url, host: "weather.example.com" },
+          { title: "Unused", url: "https://example.com/", host: "example.com" },
+        ],
+      },
+      answerBy(
+        4,
+        `[Sunny](${url}) [today](${url}). \`[unused](https://example.com/)\``
+      ),
+      questionOf(5, "Tomorrow?"),
+      answerBy(6, `[Tomorrow](${url})`),
+    ]);
+    await openSteps();
+    expect(stepLines()).toContain("Searched the web for Amsterdam weather");
+    act(() => {
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent.includes("1 source"))
+        ?.click();
+    });
+    expect(
+      [...document.querySelectorAll('article[aria-label="Grasp"]')].map(
+        (each) =>
+          [...each.querySelectorAll('[data-slot="source-link"]')].map((link) =>
+            link.getAttribute("href")
+          )
+      )
+    ).toStrictEqual([[url], []]);
+  });
+
   it("says what each call of Grasp's tools did in one line", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     await thread([
@@ -2452,24 +2527,6 @@ describe(ChatThread, () => {
       },
     });
   });
-});
-
-/** An answer. */
-const answerBy = (id: number, text: string): ChatMessage => ({
-  id,
-  role: "assistant",
-  text,
-  code: [],
-  tools: [],
-  end: "done",
-  at: "2026-10-27T09:00:01.000Z",
-});
-/** A question. */
-const questionOf = (id: number, text: string): ChatMessage => ({
-  id,
-  role: "user",
-  text,
-  at: "2026-10-27T09:00:00.000Z",
 });
 
 describe("message times", () => {

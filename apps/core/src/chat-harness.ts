@@ -4196,6 +4196,13 @@ export class ChatHarness {
           this.#asked.since = true;
         },
         ...turn,
+        web:
+          env.RUNTIME_PROFILE === "cloudflare"
+            ? await import("./agent-web.ts").then(
+                async ({ webFor }) =>
+                  await webFor(turn, request, this.#host.transcript)
+              )
+            : undefined,
         context: contextOf(request, history, this.#host.kv),
         assets: env.ASSETS,
         history,

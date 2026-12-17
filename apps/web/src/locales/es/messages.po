@@ -20603,6 +20603,10 @@ msgstr "Se buscó tu pregunta en el cerebro"
 msgid "Searched the docs for {query}"
 msgstr "Se buscó {query} en la documentación"
 
+#: src/chat/thread.tsx
+msgid "Searched the web for {query}"
+msgstr "Se buscó {query} en Internet"
+
 #: src/frame/ui-words.tsx
 msgctxt "a list fetching results"
 msgid "Searching"
@@ -20635,6 +20639,10 @@ msgstr "Buscando en el cerebro…"
 #: src/chat/thread.tsx
 msgid "Searching the docs for {query}"
 msgstr "Buscando {query} en la documentación"
+
+#: src/chat/thread.tsx
+msgid "Searching the web for {query}"
+msgstr "Buscando {query} en Internet"
 
 #: src/error-words.ts
 msgid "Searching your chats isn't available right now. Your chats are all still here."

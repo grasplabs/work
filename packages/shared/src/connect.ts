@@ -4,7 +4,7 @@ import type { AgentsApi } from "./agents.ts";
 import type { AiProviderConnectApi } from "./ai-providers.ts";
 import type { WebhookOutcome, WebhookPost } from "./app-webhooks.ts";
 import type { OutboxedAuditEvent, OutboxRejected } from "./audit.ts";
-import type { HeldBinding } from "./capability.ts";
+import type { HeldBinding, WebSearchRequest } from "./capability.ts";
 import { chatPlatformSchema, chatSecretInputSchema, askLine } from "./chat.ts";
 import {
   companyToolClasses,
@@ -3318,6 +3318,13 @@ export interface WebhookApi {
   webhookPost: (post: WebhookPost) => Promise<WebhookOutcome>;
 }
 
+export interface WebSearchHit {
+  title: string;
+  url: string;
+  host: string;
+  excerpt: string;
+}
+
 /**
  * What core reaches in connect, over the `CONNECT` service binding: the
  * npm registry among the rest (`PackageRegistryApi`), the chat platforms
@@ -3325,6 +3332,8 @@ export interface WebhookApi {
  */
 export interface ConnectApi
   extends PackageRegistryApi, ChannelApi, AiProviderConnectApi, WebhookApi {
+  webSearchPolicy: () => Promise<string | null>;
+  webSearch: (request: WebSearchRequest) => Promise<WebSearchHit[]>;
   call: (call: ConnectCall) => Promise<ConnectResult>;
   /**
    * The provider URL to send the person's browser to, and whether connect

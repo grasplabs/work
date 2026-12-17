@@ -69,8 +69,8 @@ export interface ToolDeps {
  * (`describeText`); what it threw, as its error. A call a revocation
  * closed hands on nothing.
  */
-const callAs = async (
-  { env, scope, runs }: ToolDeps,
+export const callAs = async (
+  { env, scope, runs }: Pick<ToolDeps, "env" | "scope" | "runs">,
   toolCallId: string,
   tool: string,
   input: unknown,

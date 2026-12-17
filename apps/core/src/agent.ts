@@ -727,6 +727,7 @@ const channelSection = (channel: ChannelText | undefined): string | null =>
 
 /** What decides a turn's system prompt. */
 export interface PromptTurn {
+  web?: { prompt: string } | undefined;
   context: TurnContext;
   /** Whether the turn offers `proposePlan` (`offersPlans`). */
   plans: boolean;
@@ -798,6 +799,7 @@ const promptSections: readonly {
     text: ({ context }) => personSection(context.person, context.admin),
   },
   { name: "channel", text: ({ context }) => channelSection(context.channel) },
+  { name: "web", text: ({ web }) => web?.prompt ?? null },
 ];
 
 /**
