@@ -64,7 +64,11 @@ export const reauthorizedCapability = async (
   decision: CapabilityDecision
 ): Promise<string> => {
   const { subject, binding } = call;
-  if (call.context.type === "chat") {
+  // Recording that it happened closes the call and can never send it.
+  if (
+    call.context.type === "chat" &&
+    (decision.kind === "confirm" || decision.choice === "not_happened")
+  ) {
     await conversation(env, call.context).requireBrainDestination(
       identity.userId
     );

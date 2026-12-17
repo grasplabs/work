@@ -576,7 +576,7 @@ const resultsSent = (updates: readonly ChatUpdate[]) =>
  * (`held`): read by the recall before the question (`recall`), or by the
  * turn's first code step, its second holding the mail (`step`), each a
  * run of its own. `read` is whether the model was sent the marker;
- * `narrow` narrows the source to a team they aren't in, `erase` erases it
+ * `narrow` restricts it to a team (by default one they aren't in), `erase` erases it
  * for good.
  */
 const readThenHeld = async (by: "recall" | "step") => {
@@ -629,12 +629,12 @@ const readThenHeld = async (by: "recall" | "step") => {
     held,
     read: sentSoFar(chats.provider, marker),
     object: () => chatObjectOf(chats.stub, chat.id),
-    narrow: async () => {
+    narrow: async (teamId: string = crypto.randomUUID()) => {
       await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addSource({
         source: `upload:${source.id}`,
         change: crypto.randomUUID(),
         text,
-        access: { kind: "audience", group: `team:${crypto.randomUUID()}` },
+        access: { kind: "audience", group: `team:${teamId}` },
       });
     },
     erase: async () => {
@@ -1608,7 +1608,7 @@ describe("what a chat shows of what it read from the Brain", () => {
   );
 
   it(
-    "withdraws a write to an App held for its person once a source its request quotes is erased: never confirmed, carried out, listed or handed over with it, kept nowhere in the chat's object, held again before its model is kept from it, and its agent told to ask afresh; a write held after is held and runs",
+    "withdraws a held App write after erasure and keeps later copies in that chat from reaching the App, while a fresh chat can write",
     slow,
     async () => {
       const depot = word();
@@ -1631,7 +1631,9 @@ describe("what a chat shows of what it read from the Brain", () => {
         ),
         says("It waits for you."),
         writesNote(app, release, later),
-        says("That one waits for you.")
+        says("That one waits for you."),
+        writesNote(app, release, later),
+        says("Written.")
       );
       await requestGranted(idp, builder, {
         subject: chats.agent,
@@ -1771,9 +1773,16 @@ describe("what a chat shows of what it read from the Brain", () => {
         sentAgain: false,
         kept: false,
         after: true,
-        afterConfirmed: "ok",
-        writtenAfter: [later],
+        // The erased source can no longer prove an audience. A later
+        // reply may have repeated it before the original was withheld.
+        afterConfirmed: "permission.denied",
+        writtenAfter: [],
       });
+      const fresh = await chats.newChat();
+      await fresh.ask("Hi!");
+      await expect(
+        noteTitles(builder.userId, app, release)
+      ).resolves.toStrictEqual([later]);
     }
   );
 
@@ -1988,6 +1997,25 @@ describe("what a chat shows of what it read from the Brain", () => {
         waiting: [],
         sent: 0,
       });
+    }
+  );
+
+  it(
+    "refuses to send a held email once its source narrows to a team the sender still belongs to",
+    slow,
+    async () => {
+      const set = await readThenHeld("recall");
+      await set.narrow(await teamOf(set.person.userId));
+      expect(set.read).toBeTruthy();
+      await expect(approvedOn(set, "inbox")).resolves.toBe("permission.denied");
+      await expect(decidedOn(set, "decline")).resolves.toBe("decided");
+      await vi.waitFor(
+        async () => {
+          await expect(activeTurnIn(set.object())).resolves.toBeUndefined();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await expect(mailSent(set.mail)).resolves.toBe(0);
     }
   );
 
