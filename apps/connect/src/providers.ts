@@ -246,9 +246,12 @@ export interface OAuthProviderConfig {
   /**
    * Set where its connector's row is off the sign-in its manifest pins, so
    * it has no `client` to sign in, renew or revoke with, ever: what it
-   * answers then.
+   * answers then, by whether an admin has to enter the company's client
+   * again or the next sign-in learns the pinned one by itself.
    */
-  offPin?: "connection.client_required" | "connection.provider_unavailable";
+  offPin?:
+    | "connection.client_reentry_required"
+    | "connection.provider_unavailable";
   /**
    * Whether its client is registered with the deployment's own callback,
    * as a connector's is unless it is Grasp's app: its flows never go

@@ -314,6 +314,20 @@ const revokeOf = async (id: string) =>
     .bind(id)
     .first<{ tries: number | null; givenUp: string | null }>();
 
+/** What the events of connection `id`'s disconnects say of its revoke. */
+const disconnectsOf = async (id: string) => {
+  const events = await audit.events();
+  return events
+    .filter(
+      ({ action, target }) =>
+        action === "connection.disconnect" && target?.id === id
+    )
+    .map(({ detail }) => ({
+      pending: detail.revokePending,
+      givenUp: detail.revokeGivenUp,
+    }));
+};
+
 /** Makes connection `id`'s access token stale, so its next use renews it. */
 const stale = async (id: string): Promise<void> => {
   await env.DB.prepare(
@@ -1368,6 +1382,7 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
         owed: await env.DB.prepare(
           "SELECT count(*) AS owed FROM token_revocations"
         ).first("owed"),
+        events: await disconnectsOf(annas),
         // For the company's admins to revoke by hand.
         revokes: [
           await revokeOf(annas),
@@ -1378,10 +1393,10 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
         shown: await companyClientIn(at),
         member: await outcome(start(someone(), { at, direct: true })),
       }).toStrictEqual({
-        redeemed: "connection.client_required",
-        called: "connection.client_required",
-        fresh: "connection.client_required",
-        renewed: "connection.client_required",
+        redeemed: "connection.client_reentry_required",
+        called: "connection.client_reentry_required",
+        fresh: "connection.client_reentry_required",
+        renewed: "connection.client_reentry_required",
         revoked: "ok",
         erased: ["ok", "ok"],
         sent: [],
@@ -1390,6 +1405,7 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
           { status: "disconnected", tokens: 0 },
         ],
         owed: 0,
+        events: [{ pending: undefined, givenUp: "moved" }],
         revokes: Array.from({ length: 3 }, () => ({
           tries: null,
           givenUp: "moved",
@@ -1401,7 +1417,7 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
     }
   );
 
-  it("GA8: owes the revoke of a sign-in made as its connection was stopped off the pin, rather than give it up", async () => {
+  it("GA8: owes the revoke of a sign-in made as its connection was stopped off the pin, rather than give it up, and its event says so", async () => {
     const server = notesServer();
     const client = companys(server);
     const ada = someone("admin");
@@ -1430,6 +1446,7 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
     const stopped = {
       annas: await stateOf(annas),
       revoke: await revokeOf(annas),
+      events: await disconnectsOf(annas),
     };
     await env.DB.prepare("UPDATE token_revocations SET retry_at = 0").run();
     await retryRevocations(env);
@@ -1443,10 +1460,74 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
       stopped: {
         annas: { status: "disconnected", tokens: 0 },
         revoke: { tries: 0, givenUp: null },
+        events: [{ pending: true, givenUp: undefined }],
       },
       // Made, at the pinned sign-in.
       revoked: true,
       after: { tries: null, givenUp: null },
+    });
+  });
+
+  it("GA8: says nothing of a revoke in the event of a connection whose row moved, its tokens gone, as it was stopped off the pin", async () => {
+    const server = notesServer();
+    const client = companys(server);
+    const ada = someone("admin");
+    const anna = someone();
+    await connect(server, ada, { client, direct: true });
+    const annas = await connect(server, anna, { direct: true });
+    await env.DB.prepare(
+      "UPDATE connectors SET token_endpoint = ? WHERE id = 'sample-notes'"
+    )
+      .bind(`${offPin}/token`)
+      .run();
+    // Just before her disconnect lands, an admin enters the client again.
+    let moved = false;
+    const racing: Env = {
+      ...env,
+      DB: racingDb(async () => {
+        if (!moved) {
+          moved = true;
+          await connect(server, ada, { client, direct: true });
+        }
+      }),
+    };
+    await disconnect(racing, { person: anna, connectionId: annas });
+    expect({
+      moved,
+      annas: await stateOf(annas),
+      events: await disconnectsOf(annas),
+    }).toStrictEqual({
+      moved: true,
+      annas: { status: "disconnected", tokens: 0 },
+      events: [{ pending: undefined, givenUp: undefined }],
+    });
+  });
+
+  it("GA8: says a row off the pin needs no client of an admin's where the next sign-in moves it to Grasp's app by itself", async () => {
+    const server = notesServer();
+    const anna = someone();
+    const annas = await connect(server, anna);
+    // As written when the server registered a client for the deployment,
+    // before a release had it sign in with Grasp's app.
+    await env.DB.prepare(
+      "UPDATE connectors SET registration = 'dynamic', token_endpoint = ? WHERE id = 'sample-notes'"
+    )
+      .bind(`${offPin}/token`)
+      .run();
+    const used = await outcome(accessTokenFor(env, annas));
+    const withNone = await outcome(accessTokenFor(withoutGrasps(), annas));
+    const bens = await connect(server, someone());
+    expect({
+      used,
+      withNone,
+      bens: await stateOf(bens),
+      row: await registrationNow(),
+    }).toStrictEqual({
+      used: "connection.provider_unavailable",
+      // With no app of Grasp's, only an admin's client moves it.
+      withNone: "connection.client_reentry_required",
+      bens: { status: "active", tokens: 1 },
+      row: "grasp",
     });
   });
 

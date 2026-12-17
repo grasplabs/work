@@ -25518,6 +25518,10 @@ msgid "This connection has no events that can start a workflow. Choose another c
 msgstr "Esta conexión no tiene eventos que puedan iniciar un flujo de trabajo. Elige otra conexión."
 
 #: src/error-words.ts
+msgid "This connection has to be set up again before it works. Someone who manages connections has to enter your company's client ID and secret again on the connector's page."
+msgstr "Esta conexión tiene que configurarse de nuevo para que funcione. Alguien que gestiona las conexiones tiene que volver a introducir el ID de cliente y el secreto de tu empresa en la página del conector."
+
+#: src/error-words.ts
 msgid "This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening."
 msgstr "Esta conexión está en pausa durante un tiempo, así que no se ha enviado nada. Vuelve a intentarlo más tarde o vuelve a conectarla si sigue pasando."
 

@@ -1939,7 +1939,7 @@ describe("a company's client at the sign-in its vendor's server names", () => {
         "SELECT token_endpoint FROM connectors WHERE id = 'sample-forms'"
       ).first("token_endpoint"),
     }).toStrictEqual({
-      renewed: "connection.client_required",
+      renewed: "connection.client_reentry_required",
       off: { shown: "needed", member: "connection.client_required" },
       toElsewhere: [],
       shown: "entered",

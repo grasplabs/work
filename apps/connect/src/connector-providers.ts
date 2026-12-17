@@ -509,11 +509,24 @@ export const holdsServer = (
 };
 
 /**
+ * Whether built-in `mcp`'s row can be made or moved only with a client an
+ * admin enters: it takes the company's, and the deployment has no app of
+ * Grasp's for it, or `row` holds the company's, which only an admin
+ * replaces.
+ */
+const needsEnteredClient = (
+  mcp: McpManifest,
+  row: ConnectorRow | undefined,
+  grasp: GraspClient | undefined
+): boolean =>
+  takesCompanyClient(mcp.registration) &&
+  (grasp === undefined || row?.registration === "preregistered");
+
+/**
  * The client a built-in's row is made or moved with, where it is given
  * one: the client an admin `entered`; for one that signs in with Grasp's
- * app, that app, unless `row` holds the company's client, which only an
- * admin replaces. One that takes the company's client and has neither
- * throws `connection.client_required`.
+ * app, that app. One that needs an admin's (`needsEnteredClient`) and is
+ * given none throws `connection.client_required`.
  */
 const givenClient = (
   { mcp }: BuiltIn,
@@ -524,13 +537,12 @@ const givenClient = (
   if (entered !== undefined) {
     return enteredClient(entered.client, mcp.oauth);
   }
-  if (!takesCompanyClient(mcp.registration)) {
-    return undefined;
-  }
-  if (grasp === undefined || row?.registration === "preregistered") {
+  if (needsEnteredClient(mcp, row, grasp)) {
     throw connectionErrors.create("connection.client_required");
   }
-  return { registration: "grasp", id: grasp.id, pinned: grasp.pinned };
+  return grasp === undefined
+    ? undefined
+    : { registration: "grasp", id: grasp.id, pinned: grasp.pinned };
 };
 
 /**
@@ -1006,12 +1018,10 @@ const providerOf = async (
     issuer: { id: issuer, inAnswers: row.issParameter === true },
     clientAuthentication,
     client: (now) => client?.(now),
-    // Grasp's app is entered by nobody: the next sign-in learns it again.
     ...(offPin && {
-      offPin:
-        row.registration === "grasp"
-          ? "connection.provider_unavailable"
-          : "connection.client_required",
+      offPin: needsEnteredClient(mcp, row, graspClientOf(env, row.id))
+        ? "connection.client_reentry_required"
+        : "connection.provider_unavailable",
     }),
     // Grasp's app names the relay; any other client this deployment's
     // own callback.
