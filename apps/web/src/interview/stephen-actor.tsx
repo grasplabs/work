@@ -222,7 +222,7 @@ const jumping = (
       Math.max(0, p.ground - p.lift - p.size * (stephenGround * 1.14 + 0.09))
     );
   const height = Math.min(
-    clamp(distance * 0.17, 28, 52),
+    clamp(distance * 0.16, 26, 46),
     (room(from) + room(to)) ** 2 / 4
   );
   // Never stack fresh arc height on top of mid-air lift when redirecting rapidly across cards.

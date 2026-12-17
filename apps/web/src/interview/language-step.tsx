@@ -34,7 +34,7 @@ const styles = stylex.create({
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "safe center",
-    gap: { default: "2.25rem", [media.sm]: "3.25rem" },
+    gap: { default: "5rem", [media.sm]: "7.25rem" },
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
@@ -48,7 +48,7 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: { default: space["4"], [media.sm]: space["6"] },
+    gap: space["3"],
   },
   cards: {
     display: "grid",
@@ -126,8 +126,8 @@ const styles = stylex.create({
     height: { default: "64px", [media.sm]: "76px" },
   },
   atHome: {
-    width: { default: "84px", [media.sm]: "92px" },
-    height: { default: "84px", [media.sm]: "92px" },
+    width: { default: "92px", [media.sm]: "108px" },
+    height: { default: "92px", [media.sm]: "108px" },
   },
 });
 
@@ -203,7 +203,6 @@ export const LanguageStep = ({
   return (
     <div {...stylex.props(styles.page, fadeIn)}>
       <div onPointerEnter={returnNow} {...stylex.props(styles.intro)}>
-        <Heading level={1} size="xl">{t`Pick your language`}</Heading>
         <StephenSpot
           here={at === null}
           id="home"
@@ -211,6 +210,7 @@ export const LanguageStep = ({
           step="language"
           style={styles.atHome}
         />
+        <Heading level={1} size="xl">{t`Pick your language`}</Heading>
       </div>
       <ul
         aria-label={t`Your language`}
