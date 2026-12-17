@@ -232,6 +232,9 @@ const MemberList = ({
               </ItemMedia>
               <ItemContent>
                 <ItemTitle>{name}</ItemTitle>
+                {member.guest === true ? (
+                  <Text color="muted" size="sm">{t`Guest`}</Text>
+                ) : null}
               </ItemContent>
               <ItemActions>
                 <Text as="span" color="muted" size="sm">

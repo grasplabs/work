@@ -519,6 +519,18 @@ describe(AppSettings, () => {
     );
   });
 
+  it("lets a builder revoke a share on a readable archived App without restoring it", async () => {
+    const fake = fakeCore("builder");
+    await fake.apps.archive();
+    await opened(fake, "page", "sharing", "builder");
+    expect(button("Add")).toBeUndefined();
+    expect(button("Access for Ann")).toBeUndefined();
+    await press("Remove Ann");
+    await press("Stop sharing");
+    expect(fake.calls).toStrictEqual(["archive", "unshare user-ann"]);
+    expect(document.body.textContent).toContain("It isn’t shared with anyone.");
+  });
+
   it("archives the App for a builder only once they confirm", async () => {
     const fake = fakeCore("builder");
     await opened(fake);

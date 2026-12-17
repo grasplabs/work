@@ -69,7 +69,7 @@ import { AppLinkDialog, linkAddress } from "./app-own-link.tsx";
 import { AppOwner } from "./app-owner.tsx";
 import { RemoveApp, removesApp } from "./app-remove.tsx";
 import { ResetAppData } from "./app-reset.tsx";
-import { buildsApp, sharesApp } from "./app-role.ts";
+import { appSharingMode, buildsApp } from "./app-role.ts";
 import { ArchiveDialog, useStatusMove, useStatusNote } from "./app-status.tsx";
 import { AppWebhooks, WebhookList } from "./app-webhooks.tsx";
 import { AppWorkflows } from "./app-workflows.tsx";
@@ -550,7 +550,7 @@ const AccessRow = ({
   } else if (!live) {
     summary = formatList(who);
   }
-  const label = sharesApp(app) ? t`Manage` : t`See all`;
+  const label = buildsApp(app) ? t`Manage` : t`See all`;
   return (
     <Field orientation="responsive">
       <FieldContent>
@@ -1064,7 +1064,7 @@ const SectionBody = ({
         identity={identity}
         owner={app.owner}
         subject={{ kind: "app", id: app.id }}
-        mode={sharesApp(app) ? "edit" : "view"}
+        mode={appSharingMode(app)}
       />
     );
   }
