@@ -697,10 +697,15 @@ const importRelease = async (
       `${oversized.key} is ${blobSize(oversized)} bytes; at most ${MAX_BLOB_BYTES} are read`
     );
   }
-  const before = await checkedBefore(reader, db);
+  const start = await resumeAt(db, id, manifestSha256);
+  // When only model files remain, nothing uses the previous manifest.
+  const before =
+    start < blobs.length
+      ? await checkedBefore(reader, db)
+      : new Map<string, ReadonlySet<string>>();
   let failure: Error | undefined;
   for (
-    let at = Math.min(await resumeAt(db, id, manifestSha256), blobs.length);
+    let at = start;
     at < blobs.length && failure === undefined;
     at += BATCH
   ) {
