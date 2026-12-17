@@ -645,7 +645,7 @@ const ServiceRow = ({
   );
 };
 
-/** Why a tool can't be turned on here, as a quiet lock that says it in a tooltip. */
+/** Why a tool can't be turned on here, as a quiet lock that says it in a tooltip, on a press too. */
 const Lock = ({
   words,
   tool,
@@ -656,7 +656,7 @@ const Lock = ({
   const why =
     tool.unavailable === "blocked" ? words.blockedWord : words.unavailableWord;
   return (
-    <Tooltip>
+    <Tooltip toggleable>
       <TooltipTrigger asChild>
         <button
           type="button"
@@ -717,7 +717,7 @@ const staleNoteOf = (tool: AppTool, words: AppIntegrationWords): string => {
   return tool.kind === "read" ? words.staleReadNote : words.staleNote;
 };
 
-/** One tool: its short name (all it does in a tooltip), its id where asked, and its control. */
+/** One tool: its short name (a press or a hover says all it does), its id where asked, and its control. */
 const ToolRow = ({
   tool,
   ids,
@@ -738,7 +738,7 @@ const ToolRow = ({
     description === "" || description === label ? (
       <span {...stylex.props(styles.ellipsis)}>{label}</span>
     ) : (
-      <Tooltip>
+      <Tooltip toggleable>
         <TooltipTrigger asChild>
           <button type="button" {...stylex.props(styles.bare, focusRing)}>
             <span {...stylex.props(styles.ellipsis)}>{label}</span>

@@ -4911,7 +4911,7 @@ msgstr "L'accès au Brain attend déjà une approbation."
 
 #: src/connections/connector-information.tsx
 msgid "Brain sync"
-msgstr "Synchronisation avec le Cerveau"
+msgstr "Synchronisation avec le Brain"
 
 #: src/workflows/step-inspector.tsx
 msgctxt "a workflow step that goes one way or another"
@@ -6755,7 +6755,6 @@ msgid "Connecting…"
 msgstr "Connexion…"
 
 #: src/apps/app-access-requests.tsx
-#: src/connections/app/words.ts
 #: src/home/home-item-text.ts
 #: src/settings/ai-providers.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -6807,11 +6806,6 @@ msgstr "Connecteur"
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.connectors.$integration.tsx
 #: src/routes/_shell.connectors.index.tsx
-msgid "Connectors"
-msgstr "Connecteurs"
-
-#: src/routes/_shell.connectors.index.tsx
-msgctxt "every other connector"
 msgid "Connectors"
 msgstr "Connecteurs"
 
@@ -9409,6 +9403,10 @@ msgstr "Tout le monde"
 #: src/onboarding/team-step.tsx
 msgid "Everyone at {company}"
 msgstr "Toute l’équipe de {company}"
+
+#: src/connections/connection-list.tsx
+msgid "Everyone at your company who can use this connection loses access to it, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
+msgstr "Toutes les personnes de votre entreprise qui peuvent utiliser cette connexion perdent l’accès à celle-ci, tout comme les Apps, les agents et les workflows qui l’utilisent. Les actions qui l’attendent sont abandonnées et Grasp supprime l’accès qu’il conservait. Pour l’utiliser à nouveau, reconnectez-la."
 
 #: src/brain/sources-page.tsx
 msgid "Everyone can read this upload."
@@ -12806,10 +12804,6 @@ msgstr "Son planning est en pause"
 #: src/apps/draft-changes.tsx
 msgid "Its tables may say who sees and changes which rows."
 msgstr "Ses tables peuvent dire qui voit et modifie quelles lignes."
-
-#: src/connections/connection-list.tsx
-msgid "Its tokens are deleted, every App and agent loses it, and actions waiting on it are dropped. Connect it again to use it again."
-msgstr "Ses jetons sont supprimés, chaque application et agent la perd, et les actions qui l’attendent sont abandonnées. Reconnectez-la pour l’utiliser à nouveau."
 
 #: src/connections/connection-tools.tsx
 msgid "Its tools show here once Grasp has loaded them."
@@ -29030,6 +29024,10 @@ msgstr "Vous n’avez pas choisi de modèle principal : l’IA s’arrête donc 
 #: src/workflows/runs-panel.tsx
 msgid "You haven't run it yet. Only your own runs show here."
 msgstr "Vous ne l’avez pas encore lancé. Seules vos propres exécutions apparaissent ici."
+
+#: src/connections/connection-list.tsx
+msgid "You lose access to this connection, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
+msgstr "Vous perdez l’accès à cette connexion, tout comme les Apps, les agents et les workflows qui l’utilisent. Les actions qui l’attendent sont abandonnées et Grasp supprime l’accès qu’il conservait. Pour l’utiliser à nouveau, reconnectez-la."
 
 #: src/error-words.ts
 msgid "You no longer have access to Grasp."

@@ -6755,7 +6755,6 @@ msgid "Connecting…"
 msgstr "Connecting…"
 
 #: src/apps/app-access-requests.tsx
-#: src/connections/app/words.ts
 #: src/home/home-item-text.ts
 #: src/settings/ai-providers.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -6807,11 +6806,6 @@ msgstr "Connector"
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.connectors.$integration.tsx
 #: src/routes/_shell.connectors.index.tsx
-msgid "Connectors"
-msgstr "Connectors"
-
-#: src/routes/_shell.connectors.index.tsx
-msgctxt "every other connector"
 msgid "Connectors"
 msgstr "Connectors"
 
@@ -9409,6 +9403,10 @@ msgstr "Everyone"
 #: src/onboarding/team-step.tsx
 msgid "Everyone at {company}"
 msgstr "Everyone at {company}"
+
+#: src/connections/connection-list.tsx
+msgid "Everyone at your company who can use this connection loses access to it, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
+msgstr "Everyone at your company who can use this connection loses access to it, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
 
 #: src/brain/sources-page.tsx
 msgid "Everyone can read this upload."
@@ -12806,10 +12804,6 @@ msgstr "Its schedule is paused"
 #: src/apps/draft-changes.tsx
 msgid "Its tables may say who sees and changes which rows."
 msgstr "Its tables may say who sees and changes which rows."
-
-#: src/connections/connection-list.tsx
-msgid "Its tokens are deleted, every App and agent loses it, and actions waiting on it are dropped. Connect it again to use it again."
-msgstr "Its tokens are deleted, every App and agent loses it, and actions waiting on it are dropped. Connect it again to use it again."
 
 #: src/connections/connection-tools.tsx
 msgid "Its tools show here once Grasp has loaded them."
@@ -29030,6 +29024,10 @@ msgstr "You haven’t chosen a main model, so AI stops for every chat, app, and 
 #: src/workflows/runs-panel.tsx
 msgid "You haven't run it yet. Only your own runs show here."
 msgstr "You haven't run it yet. Only your own runs show here."
+
+#: src/connections/connection-list.tsx
+msgid "You lose access to this connection, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
+msgstr "You lose access to this connection, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
 
 #: src/error-words.ts
 msgid "You no longer have access to Grasp."

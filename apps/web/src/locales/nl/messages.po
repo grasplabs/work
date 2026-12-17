@@ -4911,7 +4911,7 @@ msgstr "Toegang tot Brain wacht al op goedkeuring."
 
 #: src/connections/connector-information.tsx
 msgid "Brain sync"
-msgstr "Brein-sync"
+msgstr "Brain-sync"
 
 #: src/workflows/step-inspector.tsx
 msgctxt "a workflow step that goes one way or another"
@@ -6755,7 +6755,6 @@ msgid "Connecting…"
 msgstr "Bezig met koppelen…"
 
 #: src/apps/app-access-requests.tsx
-#: src/connections/app/words.ts
 #: src/home/home-item-text.ts
 #: src/settings/ai-providers.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -6807,11 +6806,6 @@ msgstr "Connector"
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.connectors.$integration.tsx
 #: src/routes/_shell.connectors.index.tsx
-msgid "Connectors"
-msgstr "Connectoren"
-
-#: src/routes/_shell.connectors.index.tsx
-msgctxt "every other connector"
 msgid "Connectors"
 msgstr "Connectoren"
 
@@ -7188,7 +7182,7 @@ msgstr "Verwijderen mislukt"
 
 #: src/connections/connection-list.tsx
 msgid "Couldn't disconnect"
-msgstr "Loskoppelen mislukt"
+msgstr "Ontkoppelen mislukt"
 
 #: src/onboarding/ai-choice.tsx
 msgid "Couldn’t disconnect"
@@ -9410,6 +9404,10 @@ msgstr "Iedereen"
 msgid "Everyone at {company}"
 msgstr "Iedereen bij {company}"
 
+#: src/connections/connection-list.tsx
+msgid "Everyone at your company who can use this connection loses access to it, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
+msgstr "Iedereen in je bedrijf die deze koppeling kan gebruiken, heeft er geen toegang meer toe. Dat geldt ook voor de Apps, agents en workflows die de koppeling gebruiken. Acties die erop wachten, vervallen, en Grasp verwijdert de toegang die het had bewaard. Koppel opnieuw om de koppeling weer te gebruiken."
+
 #: src/brain/sources-page.tsx
 msgid "Everyone can read this upload."
 msgstr "Iedereen kan deze upload lezen."
@@ -11083,7 +11081,7 @@ msgstr "Grasp heeft nog niet voorgesteld hoe je dit kunt bouwen."
 
 #: src/connections/connector-form.tsx
 msgid "Grasp hasn't tested this server and can't vouch for what its tools do or answer. Every tool starts off: you choose what Grasp may use once it is connected."
-msgstr "Grasp heeft deze server niet getest en kan niet instaan voor wat de tools doen of antwoorden. Elke tool staat eerst uit: na het verbinden kies je wat Grasp mag gebruiken."
+msgstr "Grasp heeft deze server niet getest en kan niet instaan voor wat de tools doen of antwoorden. Elke tool staat eerst uit: na het koppelen kies je wat Grasp mag gebruiken."
 
 #: src/apps/app-workspace.tsx
 msgid "Grasp is building"
@@ -12806,10 +12804,6 @@ msgstr "Zijn schema is gepauzeerd"
 #: src/apps/draft-changes.tsx
 msgid "Its tables may say who sees and changes which rows."
 msgstr "De tabellen kunnen bepalen wie welke rijen ziet en wijzigt."
-
-#: src/connections/connection-list.tsx
-msgid "Its tokens are deleted, every App and agent loses it, and actions waiting on it are dropped. Connect it again to use it again."
-msgstr "De tokens worden verwijderd, elke app en elke agent verliest hem en acties die erop wachten, vervallen. Koppel hem opnieuw om hem weer te gebruiken."
 
 #: src/connections/connection-tools.tsx
 msgid "Its tools show here once Grasp has loaded them."
@@ -25504,7 +25498,7 @@ msgstr "Deze tool brengt nu wijzigingen aan. Zet de tool aan om wijzigingen na b
 
 #: src/error-words.ts
 msgid "This tool only reads, so on your own connection it can be set to Read or Never."
-msgstr "Deze tool leest alleen, dus op je eigen verbinding kan hij op Lezen of Nooit staan."
+msgstr "Deze tool leest alleen, dus op je eigen koppeling kan hij op Lezen of Nooit staan."
 
 #: src/error-words.ts
 msgid "This trigger no longer exists or is turned off."
@@ -29030,6 +29024,10 @@ msgstr "Je hebt geen hoofdmodel gekozen. Daarom stopt AI voor elke chat, app en 
 #: src/workflows/runs-panel.tsx
 msgid "You haven't run it yet. Only your own runs show here."
 msgstr "Je hebt hem nog niet gedraaid. Alleen je eigen runs staan hier."
+
+#: src/connections/connection-list.tsx
+msgid "You lose access to this connection, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
+msgstr "Je hebt geen toegang meer tot deze koppeling. Dat geldt ook voor de Apps, agents en workflows die de koppeling gebruiken. Acties die erop wachten, vervallen, en Grasp verwijdert de toegang die het had bewaard. Koppel opnieuw om de koppeling weer te gebruiken."
 
 #: src/error-words.ts
 msgid "You no longer have access to Grasp."

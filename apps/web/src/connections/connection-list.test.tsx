@@ -100,10 +100,11 @@ const integrationOf = (connections: ListedConnection[]): Integration => ({
 
 let root: Root | undefined;
 
-/** The page showing the one connection `shown`, of `integration`. */
+/** The page showing the one connection `shown`, of `integration`, to `identity`. */
 const showing = async (
   shown: ListedConnection,
-  integration: Integration = integrationOf([shown])
+  integration: Integration = integrationOf([shown]),
+  identity: Identity = person
 ): Promise<void> => {
   const core = {
     withSession: async <T,>(action: (session: unknown) => Promise<T>) =>
@@ -114,10 +115,10 @@ const showing = async (
       <>
         <AccountActions
           connection={shown}
-          identity={person}
+          identity={identity}
           integration={integration}
         />
-        <Access identity={person} integration={integration} />
+        <Access identity={identity} integration={integration} />
       </>
     ),
   });
@@ -139,9 +140,12 @@ const showing = async (
   });
 };
 
-/** The text of the disconnect dialog of the one connection `shown`. */
-const disconnectDialog = async (shown: ListedConnection): Promise<string> => {
-  await showing(shown);
+/** The text of the disconnect dialog of the one connection `shown`, as `identity` opens it. */
+const disconnectDialog = async (
+  shown: ListedConnection,
+  identity?: Identity
+): Promise<string> => {
+  await showing(shown, integrationOf([shown]), identity);
   const trigger = [...document.querySelectorAll("button")].find(
     (button) => button.textContent === "Disconnect"
   );
@@ -176,6 +180,27 @@ describe("disconnecting a connection", () => {
       never: never.includes(erased),
       opened: never.includes("Disconnect Notes?"),
     }).toStrictEqual({ mayHold: true, never: false, opened: true });
+  });
+
+  it("says first who loses access: the person alone for their own, everyone who can use it for the company's", async () => {
+    const own = await disconnectDialog(connection({}));
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    const shared = await disconnectDialog(
+      connection({ scope: "shared", ownerUserId: null }),
+      { ...person, role: "admin" }
+    );
+
+    expect({
+      own: own.startsWith(
+        "Disconnect Notes?You lose access to this connection,"
+      ),
+      shared: shared.startsWith(
+        "Disconnect Notes?Everyone at your company who can use this connection loses access to it,"
+      ),
+    }).toStrictEqual({ own: true, shared: true });
   });
 });
 

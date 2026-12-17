@@ -229,6 +229,10 @@ const mode = async (service: string, choice: string): Promise<void> => {
 const switchOf = (name: string): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[aria-label="Allow ${name}"]`);
 
+/** What the open tooltip says; undefined while none is. */
+const opened = (): string | undefined =>
+  document.querySelector('[role="tooltip"][data-open]')?.textContent;
+
 /** What the first tool's row under Fine-tune says. */
 const firstTool = (): string =>
   wordsOf(
@@ -479,6 +483,36 @@ describe("what Grasp may do with a connection, posture first", () => {
       lock: "Send email",
       stale:
         "Create eventThis tool now makes changes. Turn it on to allow changes after confirmation.",
+    });
+  });
+
+  it("says what a tool does when its name is pressed, and why one is locked when its lock is", async () => {
+    await shown(
+      workspace(
+        { mail_send: "never" },
+        {
+          mail_list: { description: "Lists the messages in a mailbox." },
+          mail_send: { unavailable: "blocked" },
+        }
+      )
+    );
+    await press(
+      [
+        ...document.querySelectorAll(
+          '[data-slot="fine-tune"] [data-slot="app-tool"] button'
+        ),
+      ].find((each) => wordsOf(each) === "List messages")
+    );
+    const name = opened();
+    await press(
+      document.querySelector(
+        '[data-slot="fine-tune"] [aria-label="Blocked for your company"]'
+      )
+    );
+
+    expect({ name, lock: opened() }).toStrictEqual({
+      name: "Lists the messages in a mailbox.",
+      lock: "Blocked for your company",
     });
   });
 
