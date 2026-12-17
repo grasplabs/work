@@ -305,10 +305,23 @@ const toldTo = async (by: Identity) => {
   );
 };
 
-const messageFeeds = async (recipient: Identity) => {
+const grantSharedMail = async (app: AppId) => {
+  const shared = await appConnection([], ["mail.send"], {
+    audience: "everyone",
+  });
+  await storedGrant(
+    { type: "app", id: app },
+    { type: "connection", id: shared.id },
+    ["mail.send"],
+    "MAIL"
+  );
+  return shared;
+};
+
+const messageFeeds = async (recipient: Identity, runEnv: Env = env) => {
   const both = await Promise.all([
-    listNotifications(env, recipient),
-    waitingNotifications(env, recipient),
+    listNotifications(runEnv, recipient),
+    waitingNotifications(runEnv, recipient),
   ]);
   return both.map(({ notifications, unread }) => ({
     titles: notifications.map((item) =>
@@ -455,15 +468,7 @@ describe("an action's ctx.notifyPeople", () => {
   it("withholds stored messages and unread counts in both feeds after the App's connection audience narrows", async () => {
     const fx = await fixture();
     const admin = await person("admin");
-    const shared = await appConnection([], ["mail.send"], {
-      audience: "everyone",
-    });
-    await storedGrant(
-      { type: "app", id: fx.app },
-      { type: "connection", id: shared.id },
-      ["mail.send"],
-      "MAIL"
-    );
+    const shared = await grantSharedMail(fx.app);
     const recipients = await teamOf([fx.ada, admin, fx.bob]);
     const tellTeam = async () =>
       answerOf(
@@ -498,6 +503,37 @@ describe("an action's ctx.notifyPeople", () => {
       owner: [hidden, hidden],
       sentAfter: { delivered: 1 },
     });
+  });
+
+  it("keeps other notices and their unread count in both feeds while Connect cannot verify App sources", async () => {
+    const fx = await fixture();
+    await grantSharedMail(fx.app);
+    await call(fx, fx.bob, "orders.tell", {
+      to: fx.bob.userId,
+      title: "Approve order 42",
+    });
+    await env.DB.prepare(
+      "INSERT INTO notifications (id, person_id, type, connection_id, event_type, created_at, updated_at) VALUES (?, ?, 'events_dropped', ?, 'new_mail', 1, 1)"
+    )
+      .bind(crypto.randomUUID(), fx.bob.userId, crypto.randomUUID())
+      .run();
+    const down = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: () => {
+          throw new Error("Connect unavailable");
+        },
+      }),
+    };
+    const other = { titles: ["events_dropped"], unread: 1 };
+    await expect(messageFeeds(fx.bob, down)).resolves.toStrictEqual([
+      other,
+      other,
+    ]);
+    await expect(messageFeeds(fx.bob)).resolves.toStrictEqual([
+      { titles: ["Approve order 42", "events_dropped"], unread: 2 },
+      { titles: ["events_dropped", "Approve order 42"], unread: 2 },
+    ]);
   });
 
   it("skips whoever can't open the App, never refusing the send", async () => {

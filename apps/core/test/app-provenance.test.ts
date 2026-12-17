@@ -157,6 +157,35 @@ describe("sharing an App", () => {
     });
   });
 
+  it("keeps retained personal data with its owner during sign-in and closes it on disconnect", async () => {
+    const [owner, admin] = await Promise.all([
+      personApi("builder"),
+      personApi("admin"),
+    ]);
+    const app = await newApp(owner);
+    const mailbox = await mailboxOf(owner);
+    await grantConnection(owner, app, mailbox);
+    const accessAfter = async (status: "needs_reauth" | "disconnected") => {
+      await connectDb()
+        .prepare("UPDATE connections SET status = ? WHERE id = ?")
+        .bind(status, mailbox)
+        .run();
+      return await Promise.all(
+        [owner, admin].map(
+          async (person) => await outcome(person.api.apps.contents(app))
+        )
+      );
+    };
+    await expect(accessAfter("needs_reauth")).resolves.toStrictEqual([
+      "ok",
+      "app.unreadable",
+    ]);
+    await expect(accessAfter("disconnected")).resolves.toStrictEqual([
+      "app.unreadable",
+      "app.unreadable",
+    ]);
+  });
+
   it("stays refused once the App's grant is revoked: it may still hold what it read", async () => {
     const [owner, anna, admin] = await Promise.all([
       personApi("builder"),

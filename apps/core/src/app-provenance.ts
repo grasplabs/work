@@ -4,7 +4,7 @@ import type {
 } from "@grasp-os/shared/connect";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
-import { errorFields, log } from "@grasp-os/shared/log";
+import { errorFields, errorName, log } from "@grasp-os/shared/log";
 import type { PermissionObjectType } from "@grasp-os/shared/permissions";
 import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -72,7 +72,7 @@ import { inList } from "./db/d1.ts";
 // GRA-2322), as it is now: nobody until an admin chooses, one team, or
 // everyone, the group that alone may use it in chat too. One being erased
 // or closed by a disconnect has none, so nobody.
-// Missing and inactive connections close the App to every reader,
+// A missing or disconnected source closes the App to every reader,
 // including owners and admins. Management remains available.
 //
 // An App's code is treated as free of provenance: every file is taken
@@ -742,7 +742,14 @@ export const sourcesOfApps = async (
     connectionIds.length === 0
       ? [[], []]
       : await Promise.all([
-          connectionOwnersOf(env, connectionIds),
+          // A failed lookup grants no access. Keep unrelated Apps, the
+          // management view and unrelated notifications available.
+          connectionOwnersOf(env, connectionIds).catch((error: unknown) => {
+            log.warn("apps.connection_owners_failed", {
+              errorName: errorName(error),
+            });
+            return [];
+          }),
           audiencesRead(drizzle(env.DB)),
         ]);
   const ownerOf = new Map(owners.map((owner) => [owner.id, owner]));
@@ -997,106 +1004,6 @@ export const heldOnceAnswered = async (env: Env, app: AppId): Promise<Held> => {
 };
 
 /**
- * Whether any grant to read the Brain naming teams was ever granted, as a
- * statement to batch with others (`anyTeamGrant`): one row, or none.
- */
-const teamGrantRead = (db: DrizzleD1Database) =>
-  db
-    .select({ id: permissions.id })
-    .from(permissions)
-    // `permissions_team_grant_idx` holds exactly the rows the last two
-    // conditions keep: keep them as they are, or checking a deletion reads
-    // every grant of the platform.
-    .where(
-      and(
-        eq(permissions.objectType, "platform"),
-        isNotNull(permissions.teams),
-        isNotNull(permissions.grantedAt)
-      )
-    )
-    .limit(1);
-
-/**
- * Whether any grant to read the Brain naming teams was ever granted: one
- * statement, through `permissions_team_grant_idx`, which holds only such
- * grants, so it reads none in most deployments. Until one is, no App
- * holds a team's content and nobody's access depends on teams.
- */
-export const anyTeamGrant = async (env: Env): Promise<boolean> => {
-  const granted = await teamGrantRead(drizzle(env.DB));
-  return granted.length > 0;
-};
-
-/**
- * The teams whose Brain content each of `apps` may hold (`brainTeams`):
- * every team a grant to read the Brain ever named, of it or of the Apps
- * and workflows whose data it may hold through grants
- * (`reachedThroughCalls`), revoked or not; an App past the walk's caps
- * counts `unreadableTeam` while any grant names teams. Store deletion
- * needs this check even when a connection has disappeared.
- */
-const brainTeamsOfApps = async (
-  env: Env,
-  apps: readonly AppId[]
-): Promise<Map<AppId, string[]>> => {
-  // Most deployments have no team grant: then no App holds a team's
-  // content, and nothing is walked.
-  if (apps.length === 0 || !(await anyTeamGrant(env))) {
-    return new Map();
-  }
-  const reach = await reachedThroughCalls(env, apps);
-  const nodes = [
-    ...new Set([...reach.values()].flatMap((of) => [...of.nodes])),
-  ];
-  const rows = await drizzle(env.DB)
-    .select({
-      type: permissions.subjectType,
-      subject: permissions.subjectId,
-      teams: permissions.teams,
-    })
-    .from(permissions)
-    .where(
-      and(
-        isNotNull(permissions.grantedAt),
-        eq(permissions.objectType, "platform"),
-        isNotNull(permissions.teams),
-        or(
-          and(
-            eq(permissions.subjectType, "app"),
-            inList(permissions.subjectId, nodes.filter(isAppNode))
-          ),
-          and(
-            eq(permissions.subjectType, "workflow"),
-            inList(permissions.subjectId, idsAfter(workflowPrefix, nodes))
-          )
-        )
-      )
-    );
-  const own = new Map<string, string[]>();
-  for (const { type, subject, teams } of rows) {
-    const node = type === "workflow" ? workflowNode(subject) : appNode(subject);
-    own.set(node, [...(own.get(node) ?? []), ...teamsIn(teams)]);
-  }
-  // Past the walk's caps, what it holds can't be placed: closed (only
-  // ever reached while some grant names teams, above).
-  const cappedApps = new Set(
-    apps.filter(
-      (app) => reach.get(app)?.unresolved.has(sourceId("app", "*")) === true
-    )
-  );
-
-  return new Map(
-    apps.map((app) => {
-      const capped = cappedApps.has(app) ? [unreadableTeam] : [];
-      const teams = [...(reach.get(app)?.nodes ?? [app])].flatMap(
-        (node) => own.get(node) ?? []
-      );
-      return [app, [...new Set([...teams, ...capped])]];
-    })
-  );
-};
-
-/**
  * The Brain teams of `teams` that `reader` isn't in, as `brain:<team id>`:
  * none when they are in all. A team's content in the Brain is its
  * members' alone, an admin's and an App's owner's too.
@@ -1108,20 +1015,6 @@ export const unreadableTeamsBy = (
   teams.flatMap((team) =>
     reader.teamIds.includes(team) ? [] : [sourceId("brain", team)]
   );
-
-/**
- * Whether someone in the teams `teamIds` may read every team's Brain
- * content App `app` may hold. Only for deleting a store without
- * reading it. App reads must check all sources with `unreadableBy`.
- */
-export const mayReadBrainTeamsOf = async (
-  env: Env,
-  app: AppId,
-  teamIds: readonly string[]
-): Promise<boolean> => {
-  const teams = await brainTeamsOfApps(env, [app]);
-  return unreadableTeamsBy(teams.get(app) ?? [], { teamIds }).length === 0;
-};
 
 /** Whether an App has read from anything at all. */
 export const hasSources = (sources: AppSources): boolean =>
@@ -1137,13 +1030,14 @@ const readsConnection = (
   { ownerUserId, audience, status }: SourceConnection,
   reader: Reader
 ): boolean => {
-  // A provider revocation is reported as needs_reauth. Keep retained
-  // data private until the same account reconnects, as in activeAudiences.
+  // Like personal Brain captures, retained data remains the owner's
+  // while signing in again. Disconnecting ends that access.
+  if (ownerUserId !== null) {
+    return ownerUserId === reader.userId && status !== "disconnected";
+  }
+  // Shared data requires a live connection, as in activeAudiences.
   if (status !== "active") {
     return false;
-  }
-  if (ownerUserId !== null) {
-    return ownerUserId === reader.userId;
   }
   return (
     audience.kind === "everyone" ||

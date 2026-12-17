@@ -6,8 +6,9 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { deleteStore, openStore } from "../src/data-stores.ts";
+import { appStoreFor, deleteStore, openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { storeClosingMs } from "../src/store-deletion.ts";
 import { StoreHost } from "../src/store-host.ts";
@@ -21,6 +22,7 @@ import {
   newRecordId,
   tablesManifest,
 } from "./store-schemas.ts";
+import { storedGrant } from "./stored-grants.ts";
 
 // An App's store's lifecycle (data-stores.ts, store-host.ts), from the
 // threat model in data-stores.ts: who may delete a store, that a store
@@ -177,6 +179,35 @@ const eventsOf = async (id: string): Promise<string[]> => {
 };
 
 describe("deleting stores", () => {
+  it("allows only an admin to erase a removed App's store after its Brain team is gone", async () => {
+    const owner = await person("builder");
+    const admin = await person("admin");
+    const { id } = await createApp(env, owner, { name: "Team orders" });
+    const store = await appStoreFor(env, owner, id);
+    const grant = await storedGrant(
+      { type: "app", id },
+      { type: "platform", id: "platform" },
+      ["brain"],
+      "BRAIN"
+    );
+    await env.DB.batch([
+      env.DB.prepare("UPDATE permissions SET teams = ? WHERE id = ?").bind(
+        JSON.stringify([crypto.randomUUID()]),
+        grant
+      ),
+      env.DB.prepare(
+        "UPDATE apps SET removed_at = ?, removed_by = ? WHERE id = ?"
+      ).bind(Date.now(), owner.userId, id),
+    ]);
+    await expect(deleteStore(env, owner, store)).rejects.toMatchObject({
+      code: "data.store_unavailable",
+    });
+    await deleteStore(env, admin, store);
+    await expect(openStore(env, store)).rejects.toMatchObject({
+      code: "data.store_unavailable",
+    });
+  });
+
   it("is for whoever builds the store's App, and nobody else learns it exists", async () => {
     const owner = await person("builder");
     const admin = await person("admin");

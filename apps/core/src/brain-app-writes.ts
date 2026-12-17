@@ -192,20 +192,17 @@ const readersOf = ({ access, rules }: TableAccess): TableReaders => {
 
 /**
  * What of `sources` not everyone may read, as a refusal names it: the
- * first, of a kind that lasts (a connection, a team's part of the Brain),
- * or what can't be placed now.
+ * first restricted connection or Brain team. Unresolved sources
+ * already closed the App to this caller in `appRoleNow`.
  */
 const unreadableReachOf = (
   sources: AppSources
-): "connection" | "team_brain" | "unplaced" | undefined => {
+): "connection" | "team_brain" | undefined => {
   // Someone with no account or teams can read only company-wide sources.
   const unreadable = unreadableBy(sources, readerOf("", []));
   const [first] = unreadable;
   if (first === undefined) {
     return undefined;
-  }
-  if (sources.unresolved.includes(first)) {
-    return "unplaced";
   }
   return first.startsWith("connection:") ? "connection" : "team_brain";
 };
@@ -251,9 +248,6 @@ const writeRefusal = async (
     }
   }
   const reach = unreadableReachOf(sources);
-  if (reach === "unplaced") {
-    return functionErrors.create("permission.brain_write_unplaced");
-  }
   if (reach !== undefined) {
     return functionErrors.create("permission.brain_write_reach", { reach });
   }
