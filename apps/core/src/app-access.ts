@@ -18,7 +18,7 @@ import {
   sourcesOfApps,
   unreadableBy,
 } from "./app-provenance.ts";
-import type { AppSources } from "./app-provenance.ts";
+import type { AppSources, OnSourceFailure } from "./app-provenance.ts";
 import { memberFrom, memberReads } from "./auth/identity.ts";
 import { guestNow } from "./auth/membership-sql.ts";
 import {
@@ -315,6 +315,7 @@ export const requireAppRole = async (
   needed: MemberRole,
   {
     managing = false,
+    onSourceFailure = "deny",
     sources,
     read,
   }: {
@@ -323,6 +324,7 @@ export const requireAppRole = async (
      * removal, a reset): its owner and admins need no source access.
      */
     managing?: boolean;
+    onSourceFailure?: OnSourceFailure;
     /**
      * What the App may have read, when the caller read it already for
      * this same check (app-provenance.ts `holdingsOf`): not read again.
@@ -356,7 +358,7 @@ export const requireAppRole = async (
     (sources !== undefined || read?.hasGrants !== false)
   ) {
     const unreadable = unreadableBy(
-      sources ?? (await sourcesOf(env, app.id)),
+      sources ?? (await sourcesOf(env, app.id, onSourceFailure)),
       readerOf(
         by.userId,
         by.teams.map(({ id }) => id)
@@ -611,7 +613,8 @@ export const decidedFunctionRoles = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "guest">,
   app: AppId,
-  [rows, teams, shares, grants]: FunctionRoleRows
+  [rows, teams, shares, grants]: FunctionRoleRows,
+  onSourceFailure: OnSourceFailure = "deny"
 ): Promise<FunctionRoles> => {
   const [row] = rows;
   if (row === undefined) {
@@ -627,7 +630,7 @@ export const decidedFunctionRoles = async (
       archived: row.archivedAt !== null,
     },
     "user",
-    { read: appRoleRead(shares, grants) }
+    { read: appRoleRead(shares, grants), onSourceFailure }
   );
   // Nobody calls an archived App's functions, its builders included.
   if (row.archivedAt !== null) {
@@ -654,14 +657,16 @@ export const decidedFunctionRoles = async (
 export const functionRoles = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "guest">,
-  app: AppId
+  app: AppId,
+  onSourceFailure: OnSourceFailure = "deny"
 ): Promise<FunctionRoles> => {
   const db = drizzle(env.DB);
   return await decidedFunctionRoles(
     env,
     by,
     app,
-    await db.batch(functionRoleReads(env, db, by.userId, app))
+    await db.batch(functionRoleReads(env, db, by.userId, app)),
+    onSourceFailure
   );
 };
 

@@ -1,3 +1,4 @@
+import type { AppVersionPush } from "@grasp-os/shared/pages";
 import { guestRole } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -26,7 +27,12 @@ import {
   titlesOf,
 } from "./page-client.ts";
 import type { Opened } from "./page-client.ts";
-import { enteredFrame, frameCall, frameWatch } from "./page-frames.ts";
+import {
+  enteredFrame,
+  frameCall,
+  frameWatch,
+  markedBuild,
+} from "./page-frames.ts";
 import {
   countedRevocations,
   flakyDb,
@@ -40,6 +46,7 @@ import {
 import { clientOrigin } from "./sign-in-config.ts";
 import { callAuth, openRpc, outcome, routed, unique } from "./sign-in.ts";
 import { storedGrant, storedTrigger } from "./stored-grants.ts";
+import { connectionOwnerOutage } from "./test-env.ts";
 import { ended, published, started as runStarted } from "./workflow-calls.ts";
 
 // Revocation (spec 11.4) of what reaches an App otherwise than by whom it
@@ -401,6 +408,33 @@ describe(
       await expect(whenCleared(follower)).resolves.toStrictEqual(
         refusedAndLetGo
       );
+    });
+
+    it("refuses an open page and its next delivery when Connect cannot verify a new source", async () => {
+      const opened = await openedApp();
+      const { core } = await openRpc(opened.cookie, {
+        coreEnv: connectionOwnerOutage(),
+      });
+      const { pages } = core.authenticate();
+      const pushes: AppVersionPush[] = [];
+      await pages.watchVersion(opened.app, (push) => {
+        pushes.push(push);
+      });
+      // The socket has opened and rechecked the initial version.
+      await eventually(() => {
+        expect(pushes.at(-1)).toMatchObject({ type: "current", recheck: true });
+      });
+      using _clock = heldClock();
+      await grantedConnection(opened, "everyone");
+      await expect(
+        outcome(pages.delivery(opened.app, markedBuild(opened.frame)))
+      ).resolves.toBe("app.unreadable");
+      await eventually(() => {
+        expect(pushes.at(-1)).toMatchObject({
+          type: "refused",
+          error: { code: "app.unreadable" },
+        });
+      });
     });
 
     it("clears the idle page of someone the App is shared with once a shared connection it read is narrowed, or what the Brain kept of one is erased", async () => {

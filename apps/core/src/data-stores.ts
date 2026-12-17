@@ -459,8 +459,10 @@ const managedBy = async (
   if (app === undefined) {
     throw dataErrors.create("data.store_unavailable");
   }
-  // A live store requires normal builder access. After removal only
-  // an admin can erase it, even if the original team no longer exists.
+  // Deleting a live store requires normal builder access. An admin
+  // without source access can still reset records by confirming the App
+  // name (resetAppData). That keeps the store and its grant history.
+  // After removal only an admin can erase the store, even if its team is gone.
   if (app.removed && !isAdmin(by.role)) {
     throw dataErrors.create("data.store_unavailable");
   }

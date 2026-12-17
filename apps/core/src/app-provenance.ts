@@ -644,6 +644,9 @@ const guestsIn = (db: DrizzleD1Database, nodes: readonly string[]) =>
       )
     );
 
+/** Reads deny access on an outage. A queued delivery must retry it. */
+export type OnSourceFailure = "deny" | "retry";
+
 /**
  * The sources each of the Apps `apps` may have read, as they are now, and
  * those of the Apps whose data they may hold through calls between Apps
@@ -655,7 +658,8 @@ export const sourcesOfApps = async (
   env: Env,
   apps: readonly AppId[],
   /** The walk of `apps`, when the caller made it already (`holdingsOf`). */
-  walked?: ReadonlyMap<AppId, Reach>
+  walked?: ReadonlyMap<AppId, Reach>,
+  onFailure: OnSourceFailure = "deny"
 ): Promise<Map<AppId, AppSources>> => {
   const reach =
     walked ??
@@ -745,6 +749,9 @@ export const sourcesOfApps = async (
           // A failed lookup grants no access. Keep unrelated Apps, the
           // management view and unrelated notifications available.
           connectionOwnersOf(env, connectionIds).catch((error: unknown) => {
+            if (onFailure === "retry") {
+              throw error;
+            }
             log.warn("apps.connection_owners_failed", {
               errorName: errorName(error),
             });
@@ -809,8 +816,12 @@ export const holdingsOf = async (
 };
 
 /** The sources `app` may have read, as they are now. */
-export const sourcesOf = async (env: Env, app: AppId): Promise<AppSources> => {
-  const sources = await sourcesOfApps(env, [app]);
+export const sourcesOf = async (
+  env: Env,
+  app: AppId,
+  onFailure: OnSourceFailure = "deny"
+): Promise<AppSources> => {
+  const sources = await sourcesOfApps(env, [app], undefined, onFailure);
   return sources.get(app) ?? noSources();
 };
 

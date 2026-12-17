@@ -25,6 +25,28 @@ export const connectDb = (): D1Database => {
   return db;
 };
 
+/** Connect becomes unavailable after this many successful owner checks. */
+export const connectionOwnerOutage = (allowed = 0): Env => {
+  let checked = 0;
+  return {
+    ...env,
+    CONNECT: new Proxy(env.CONNECT, {
+      get: (target, name): unknown => {
+        if (name !== "connectionOwners") {
+          return Reflect.get(target, name);
+        }
+        return async (ids: string[]) => {
+          if (checked >= allowed) {
+            throw new Error("Connect unavailable");
+          }
+          checked += 1;
+          return await target.connectionOwners(ids);
+        };
+      },
+    }),
+  };
+};
+
 /**
  * Deletes connection `connectionId` from connect's registry with
  * everything connect keeps of it, as a release deletes every connection of

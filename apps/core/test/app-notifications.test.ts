@@ -48,6 +48,8 @@ import {
   listNotifications,
   waitingNotifications,
 } from "../src/notifications.ts";
+import { StoreHost } from "../src/store-host.ts";
+import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";
 import { admittedCallOf } from "./admitted-call.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { racingDb, standInLive } from "./apps.ts";
@@ -55,6 +57,7 @@ import { allEvents } from "./audit-events.ts";
 import { appConnection } from "./mail-connection.ts";
 import { applied } from "./store-schemas.ts";
 import { storedGrant } from "./stored-grants.ts";
+import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 
 // Apps telling people (app-notifications.ts): an action's
 // `ctx.notifyPeople` and a mutation's, staged with its commit, through the real function host,
@@ -517,14 +520,7 @@ describe("an action's ctx.notifyPeople", () => {
     )
       .bind(crypto.randomUUID(), fx.bob.userId, crypto.randomUUID())
       .run();
-    const down = {
-      ...env,
-      CONNECT: new Proxy(env.CONNECT, {
-        get: () => {
-          throw new Error("Connect unavailable");
-        },
-      }),
-    };
+    const down = connectionOwnerOutage();
     const other = { titles: ["events_dropped"], unread: 1 };
     await expect(messageFeeds(fx.bob, down)).resolves.toStrictEqual([
       other,
@@ -774,6 +770,64 @@ describe("a mutation's ctx.notifyPeople", () => {
           skipped: 0,
         },
       ],
+    });
+  });
+
+  it.each([
+    ["caller", 0],
+    ["recipient", 1],
+  ] as const)(
+    "retries after Connect cannot verify the %s's sources",
+    async (_, allowed) => {
+      const fx = await fixture();
+      await grantSharedMail(fx.app);
+      await call(fx, fx.bob, "orders.place", { to: fx.ada.userId });
+      const dispatch = async (runEnv: Env, now: Date) => {
+        await runInDurableObject(
+          env.DATA_STORES.getByName(fx.store.id),
+          async (_instance, state) => {
+            await new StoreHost(state, env).drainOutbox(
+              storeOutboxConsumers(runEnv),
+              { now }
+            );
+          }
+        );
+      };
+      await dispatch(connectionOwnerOutage(allowed), new Date());
+      expect({
+        queued: await settledOf(fx.store),
+        notified: await titlesTo(fx.ada),
+        refused: await countOf("app.notification.refused", fx.app),
+      }).toStrictEqual({
+        queued: [{ settled: false, undeliverable: null }],
+        notified: [],
+        refused: 0,
+      });
+      await dispatch(env, new Date(Date.now() + 60_000));
+      expect({
+        outbox: await settledOf(fx.store),
+        notified: await titlesTo(fx.ada),
+        sent: await countOf("app.notification.sent", fx.app),
+      }).toStrictEqual({
+        outbox: [{ settled: true, undeliverable: null }],
+        notified: ["An order was placed"],
+        sent: 1,
+      });
+    }
+  );
+
+  it("settles a refusal once Connect confirms the App's source is gone", async () => {
+    const fx = await fixture();
+    const shared = await grantSharedMail(fx.app);
+    await call(fx, fx.bob, "orders.place", { to: fx.ada.userId });
+    await goneFromConnect(shared.id);
+    await drain(fx);
+    expect({
+      outbox: await settledOf(fx.store),
+      refused: await countOf("app.notification.refused", fx.app),
+    }).toStrictEqual({
+      outbox: [{ settled: true, undeliverable: "app.unreadable" }],
+      refused: 1,
     });
   });
 

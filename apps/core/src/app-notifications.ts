@@ -178,7 +178,8 @@ const namedBy = async (env: Env, to: string): Promise<string[]> => {
 const openersOf = async (
   env: Env,
   app: Pick<App, "id" | "owner"> & AppOpening,
-  ids: readonly string[]
+  ids: readonly string[],
+  via: Send["via"]
 ): Promise<Set<string>> => {
   if (app.archived || ids.length === 0) {
     return new Set();
@@ -242,7 +243,11 @@ const openersOf = async (
     }
     // A notification can contain the same data as the App itself.
     // oxlint-disable-next-line no-await-in-loop -- read at most once
-    sources ??= await sourcesOf(env, app.id);
+    sources ??= await sourcesOf(
+      env,
+      app.id,
+      via === "mutation" ? "retry" : "deny"
+    );
     if (unreadableBy(sources, readerOf(row.userId, teamIds)).length > 0) {
       continue;
     }
@@ -327,7 +332,8 @@ const deliver = async (
       currentVersion: app.currentVersion,
       archived: app.archivedAt !== null,
     },
-    asked
+    asked,
+    send.via
   );
   const rows = await Promise.all(
     asked
@@ -537,7 +543,7 @@ export const dispatchAppNotifyIntent = async (
     if (person === undefined) {
       throw appErrors.create("app.not_found");
     }
-    await functionRoles(env, person, intent.app);
+    await functionRoles(env, person, intent.app, "retry");
     await requireAgentAllowed(env, intent.app, intent.principal, intent.agent);
     requireLive(entry.signal);
     await deliver(env, send);
