@@ -486,19 +486,26 @@ const walk = async <Start extends string>(
   }
   const reach = new Map<Start, Reach>(
     apps.map((app) => {
-      const reached = new Set<string>([app]);
-      const queue: string[] = [app];
-      for (let at = queue.shift(); at !== undefined; at = queue.shift()) {
+      // Share edge queries, never a starting node's allowance. A second
+      // start inside this graph could otherwise shorten a long path or
+      // let this start borrow extra width.
+      const unresolved = new Set<string>();
+      const reached = new Map<string, number>([[app, 0]]);
+      // Insertion order visits the nearest nodes first, including cycles.
+      for (const [at, distance] of reached) {
         for (const held of holds.get(at) ?? []) {
-          if (!reached.has(held)) {
-            reached.add(held);
-            queue.push(held);
+          if (reached.has(held)) {
+            continue;
           }
+          if (distance + 1 >= sourceWalkDepth || reached.size > maxReached) {
+            unresolved.add(sourceId("app", "*"));
+            break;
+          }
+          reached.set(held, distance + 1);
         }
       }
-      const unresolved = new Set<string>();
       const nodes = new Set<string>();
-      for (const id of reached) {
+      for (const id of reached.keys()) {
         const isApp = appIdSchema.safeParse(id).success;
         if (unexpanded.has(id)) {
           unresolved.add(sourceId("app", "*"));
