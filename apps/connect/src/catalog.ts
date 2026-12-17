@@ -31,7 +31,7 @@ import {
   storedManifest,
 } from "./connector-providers.ts";
 import { connectors, connectorVersions } from "./db/schema.ts";
-import { logoDomainOf } from "./logo-dev.ts";
+import { logoDomainOf } from "./logo-domain.ts";
 import { appProvider } from "./providers.ts";
 
 // The catalog: what an admin can connect. The native providers come from
@@ -186,7 +186,7 @@ const nativeEntries = async (env: Env): Promise<CatalogEntry[]> => {
  * tools are listed only to a connection, so none are counted here. The web
  * words the built-ins in each of its languages, by their ids. A built-in has
  * no logo, as the web draws its mark; one made from a URL has its server's
- * domain's, where that is a public one (src/logo-dev.ts).
+ * domain's, where that is a public one and Logo.dev is configured.
  */
 const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
   // A built-in's row is its state, with no version: listed as the built-in.
@@ -228,6 +228,7 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
         isBuiltIn: false,
         details: {
           logo:
+            (env.LOGO_DEV_SECRET_KEY ?? "") === "" ||
             logoDomainOf(mcp) === undefined
               ? null
               : catalogLogoUrl("connector", id),

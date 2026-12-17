@@ -16,11 +16,11 @@ A connector is separate from a Grasp App:
 
 Prefer these options in order:
 
-1. **The vendor's MCP server.** If the vendor operates an MCP server, an admin adds it by URL in Connectors, or a release ships it as a data entry in `apps/connect/vendor-servers.ts`. Every tool the server advertises runs under the server's own name, classified by Grasp's tool rules. See [Vendor MCP servers](#vendor-mcp-servers).
+1. **The vendor's MCP server.** An admin can add the server by URL in Connectors. A built-in connector can declare the same server with `defineConnector`. Grasp discovers tools from the server, keeps their names and classifies them using its tool rules. See [Vendor MCP servers](#vendor-mcp-servers).
 2. **An OpenAPI-generated connector.** When the vendor publishes an OpenAPI 3.x or Swagger 2.0 spec, generate tools from it with `scripts/connector-openapi.ts`. See [Generating tools from OpenAPI](#generating-tools-from-openapi).
 3. **Hand-written tools** on `@grasp-os/sdk/connector`, covered in the rest of this guide.
 
-Release connectors with their own tools live as packages under `packages/connectors/` and ship with a Grasp release. Both OpenAPI-generated and hand-written connectors must follow [the mirror rule](#the-mirror-rule).
+Each built-in connector lives in `packages/connectors/<id>/`. The entry point is `index.ts` for a vendor MCP server and `src/index.ts` for the Google Workspace and Microsoft 365 suites. Both OpenAPI-generated and hand-written tools must follow [the mirror rule](#the-mirror-rule).
 
 ## Isolation, credentials and policy limits
 
@@ -39,11 +39,11 @@ For a declarative `http.get` read with standard error handling (no custom `error
 
 ### Release connectors vs client connectors
 
-Connectors shipped in a Grasp release (`packages/connectors/`, `apps/connect/vendor-servers.ts`) are reviewed with the platform. Organizations can also build custom client connectors in Grasp (proposed by builders, approved by an admin per version and code hash, and run only on Cloudflare deployments where isolate CPU limits are enforced).
+Built-in connectors ship in a Grasp release and are reviewed with the platform. Organizations can also build custom client connectors in Grasp (proposed by builders, approved by an admin per version and code hash, and run only on Cloudflare deployments where isolate CPU limits are enforced).
 
 | Capability | Release connector | Client connector (built in Grasp) |
 | --- | --- | --- |
-| Identity (`name` / `provider`) | Package slug (e.g. `acme-billing`) | Must equal the connector's own ID (`cc_<32 hex>`) |
+| Identity (`id`) | Directory name (e.g. `acme-billing`) | Must equal the assigned connector ID (`cc_<32 hex>`), as must `provider` if set |
 | Sign-in (`auth`) | `apiKey`, `oauth2`, `fields`, `login` | `apiKey` only; no `account.email` (shared connections only) |
 | Hosts & network | Public hosts, templates, company network | Public internet hosts only (including redirect targets); no company network |
 | `mcp` & `catalog` | Supported | Not permitted |
@@ -65,7 +65,23 @@ An admin approves the version number and hash. Only one version is live at a tim
 
 ## Defining a connector
 
-`defineConnector` declares a connector's `name` (lowercase), user-facing `title`, exact `hosts`, optional `base` path prefix (e.g. `/v1`, omitted from route templates and prepended automatically), `auth`, `tools`, and optional `events`, `errors`, `openapi`, `provider` (defaults to `name`; set when sharing connections with another provider such as `microsoft` for `microsoft-365`), and `catalog` (`group`, `categories`, `products` — release connectors only).
+Every `defineConnector` declaration has a stable lowercase `id` and a display `name`. Keep the ID unchanged when renaming a connector. Existing connections and permissions depend on it.
+
+For a connector with its own tools, declare the exact `hosts`, `auth` and `tools`. Optional fields include `events`, `errors`, `openapi` and a `base` path prefix such as `/v1`, which Connect prepends to route templates. The sign-in `provider` defaults to `id`. Set it explicitly when a release connector uses another provider's connections, as `microsoft-365` does with `microsoft`.
+
+### Catalog and logos
+
+Every built-in connector requires a `catalog` entry. It controls how people find the connector in Integrations. Omit it for client connectors built in Grasp.
+
+- `category` sets the primary filter, such as `"Projects and tasks"`.
+- `tags` optionally lists search terms, such as `["Issue tracking", "Engineering"]`.
+- `products` optionally lists products people can search for by name. For example, searching for Outlook finds Microsoft 365.
+
+Grasp ships built-in logos with the web app. A `logo.png` in the connector's directory overrides the automatic logo. For a vendor MCP server the default lookup uses the public registrable domain of `mcp.url`. If the brand uses a different domain, set the optional top-level `domain` to that bare domain, such as `"linear.app"`. Grasp uses it only to prepare the logo through Logo.dev. It grants no network access and has no effect on sign-in.
+
+For an MCP server added by URL, Connect looks up the logo through Logo.dev on the server side when a key is configured. It sends only the public registrable domain, excluding tenant subdomains, paths and queries. Company-network servers and private domains are never sent to Logo.dev. If no logo is available, Integrations shows the first letter of the name.
+
+### Declaring API tools
 
 The examples in this guide target a fictional vendor, Acme Billing (`api.acme-billing.test`):
 
@@ -110,8 +126,9 @@ import { list, get } from "./contacts.ts";
 const host = "api.acme-billing.test";
 
 export default defineConnector({
-  name: "acme-billing",
-  title: "Acme Billing",
+  id: "acme-billing",
+  name: "Acme Billing",
+  catalog: { category: "Finance and accounting", tags: ["Billing"] },
   hosts: [host],
   base: "/v1",
   auth: auth.apiKey({
@@ -128,7 +145,7 @@ export default defineConnector({
 
 ### Registering tools
 
-There is no file auto-discovery: register every tool explicitly in `defineConnector`'s `tools` field using either form:
+Register every tool explicitly in the connector's `tools` field. Either form works.
 
 - **Array form (`tools: [list, get]`)**: `defineConnector` derives each tool's stable canonical name from its primary HTTP route and whether `returns` has a page shape (`page(...)` or `countedPage(...)`). Above, `list` becomes `customers.contacts.list` and `get` becomes `contacts.get`.
 - **Explicit name map (`tools: { ... }`)**: Use an object map when a tool has a nonstandard vendor operation name, when registering a qualified second tool on the same route (such as `files.own.list`), or when exposing tools as lazy getters (`get "customers.contacts.list"() { return tool({ ... }); }`). Generated `tools.gen.ts` files use a getter per operation so calls that load connector code can skip unrelated tools. Plain tool values and any tool referenced by an event or sync are evaluated on module load.
@@ -159,8 +176,9 @@ const merge = tool({
 });
 
 export default defineConnector({
-  name: "acme-billing",
-  title: "Acme Billing",
+  id: "acme-billing",
+  name: "Acme Billing",
+  catalog: { category: "Finance and accounting", tags: ["Billing"] },
   hosts: ["api.acme-billing.test"],
   base: "/v1",
   auth: auth.apiKey({
@@ -190,6 +208,8 @@ Release connectors such as Google Workspace and Microsoft 365 use `(ctx, args)` 
 
 | Before | Current SDK |
 | --- | --- |
+| Connector `name` (stable ID) and `title` (display name) | `id` and `name`, respectively |
+| `catalog.group` and `catalog.categories` | `catalog.category` and `catalog.tags` |
 | Tool `handler(args, api, call)` | `handler({ api, call }, args)` |
 | Event `poll({ args, cursor }, api)` | `handler({ api, cursor }, args)` |
 | Sync `read({ args, checkpoint, mode }, api)` | `handler({ api, checkpoint, mode }, args)` |
@@ -838,9 +858,9 @@ To expose a vendor's MCP server, pass `mcp` to `defineConnector` instead of `hos
 import { defineConnector } from "@grasp-os/sdk/connector";
 
 export default defineConnector({
-  name: "tracker",
-  title: "Tracker",
-  catalog: { group: "Projects and tasks", categories: ["Issue tracking"] },
+  id: "tracker",
+  name: "Tracker",
+  catalog: { category: "Projects and tasks", tags: ["Issue tracking"] },
   mcp: { url: "https://mcp.tracker.example/mcp", registration: "dcr" },
 });
 ```
@@ -849,16 +869,16 @@ export default defineConnector({
 
 - `"dcr"`: dynamic client registration on first connection.
 - `"client"`: admin enters the company's vendor OAuth client ID and secret (stored sealed, never in source). Re-entering the client or changing `mcp.url` drops tokens without revoking them and prompts users to sign in again.
-- `"grasp"`: uses Grasp's registered OAuth app from deployment env `APP_OAUTH_CLIENTS` under `connector:<name>` (falling back to `"client"` if unset). Must pin exact vendor metadata URLs in `oauth` (`issuer`, `authorizationEndpoint`, `tokenEndpoint`, optional `revocationEndpoint`) so Grasp's secret is never sent to unexpected endpoints.
+- `"grasp"`: uses Grasp's registered OAuth app from deployment env `APP_OAUTH_CLIENTS` under `connector:<id>` (falling back to `"client"` if unset). Must pin exact vendor metadata URLs in `oauth` (`issuer`, `authorizationEndpoint`, `tokenEndpoint`, optional `revocationEndpoint`) so Grasp's secret is never sent to unexpected endpoints.
 - `{ header: "X-Api-Key" }`: per-user API key sent in that header.
 
 ```ts notes.ts
 import { defineConnector } from "@grasp-os/sdk/connector";
 
 export default defineConnector({
-  name: "notes",
-  title: "Notes",
-  catalog: { group: "Files and documents" },
+  id: "notes",
+  name: "Notes",
+  catalog: { category: "Files and documents" },
   mcp: {
     url: "https://mcp.notes.example/mcp",
     registration: "grasp",
@@ -878,9 +898,9 @@ Mark paid MCP servers with `paid: true` or `paid: { except: [...] }` (listing on
 import { defineConnector } from "@grasp-os/sdk/connector";
 
 export default defineConnector({
-  name: "lookup",
-  title: "Lookup",
-  catalog: { group: "CRM" },
+  id: "lookup",
+  name: "Lookup",
+  catalog: { category: "CRM" },
   mcp: {
     url: "https://mcp.lookup.example/mcp",
     registration: "dcr",
@@ -895,19 +915,6 @@ Before adding a vendor MCP server to a release, inspect it from the repo root (s
 
 ```sh
 node scripts/connector-entry-check.ts https://mcp.tracker.example/mcp
-```
-
-Release MCP connectors are plain data entries in `apps/connect/vendor-servers.ts` (ordered by catalog name, immutable `name`, plus localized tagline in `apps/web/src/connections/descriptions.ts`):
-
-```ts vendor-servers.ts
-export const vendorServers = [
-  {
-    name: "tracker",
-    title: "Tracker",
-    catalog: { group: "Projects and tasks", categories: ["Issue tracking"] },
-    mcp: { url: "https://mcp.tracker.example/mcp", registration: "dcr" },
-  },
-];
 ```
 
 ## Generating tools from OpenAPI
@@ -928,7 +935,7 @@ Options:
 - `--server <URL>`: override the spec's server URL (supports `{name}.<host>` templates, refuses bare `{host}`).
 - `--list <property>` and `--page <parameter>`: map untyped or cursorless list endpoints to `page`/`countedPage`.
 
-The generator saves the spec (`openapi.yaml` or `openapi.json`) and writes `tools.gen.ts` exporting `openapi`, `hosts`, `base`, `signIn` and `tools` (a lazy getter map). Never hand-edit `tools.gen.ts` — re-run the generator instead. Your entry passes these into `defineConnector`, adding `name`, `title`, `auth` (with `account`), and `events`, and adds no extra tools outside the spec.
+The generator saves the spec (`openapi.yaml` or `openapi.json`) and writes `tools.gen.ts` exporting `openapi`, `hosts`, `base`, `signIn` and `tools` (a lazy getter map). Never hand-edit `tools.gen.ts` — re-run the generator instead. Your entry passes these into `defineConnector`, adding `id`, `name`, `auth` (with `account`), and optional `events`, and adds no extra tools outside the spec. Include `catalog` for a built-in connector only.
 
 Connect's build verifies the spec SHA-256 against `openapi.sha256`, checks `base` and host alignment, and checks every tool against its spec operation field by field. Skipped operations (`DELETE`, payments, untypeable or unnameable routes) are printed with reasons; untyped fields become `v.json()`, and untyped whole responses become `{ answer }`. Client connectors built in Grasp cannot declare `openapi.server` or `openapi.list`.
 

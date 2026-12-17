@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import { bindingTargetSchema } from "@grasp-os/shared/binding-approvals";
-import { describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 // Migration 0347 moves what an admin approved of Apps' and workflows'
@@ -32,19 +32,28 @@ const apply = (db: DatabaseSync, tag: string): void => {
 const { entries } = journalSchema.parse(
   JSON.parse(readFileSync(path.join(migrations, "meta/_journal.json"), "utf-8"))
 );
-const merging = entries.find(({ tag }) => tag === "0347_binding_approvals");
-
-/** Core's database before the given migration, its parents' foreign keys unchecked. */
-const before = (index = merging?.idx ?? 0): DatabaseSync => {
-  const db = new DatabaseSync(":memory:", {
-    enableForeignKeyConstraints: false,
-  });
-  for (const { idx, tag } of entries) {
-    if (idx < index) {
-      apply(db, tag);
-    }
+/** Replay hundreds of historical migrations as setup, keeping the normal
+ * test timeout for the migration under test and its assertions. */
+const databaseBefore = (tag: string) => {
+  const migration = entries.find((entry) => entry.tag === tag);
+  if (migration === undefined) {
+    throw new Error(`Missing migration ${tag}`);
   }
-  return db;
+  let db: DatabaseSync;
+  beforeEach(() => {
+    db = new DatabaseSync(":memory:", {
+      enableForeignKeyConstraints: false,
+    });
+    for (const entry of entries) {
+      if (entry.idx < migration.idx) {
+        apply(db, entry.tag);
+      }
+    }
+    return () => {
+      db.close();
+    };
+  }, 30_000);
+  return () => db;
 };
 
 /** `query`'s rows, as plain objects. */
@@ -65,6 +74,9 @@ const failed = (action: () => void): string => {
 };
 
 describe("migration 0347", () => {
+  const tag = "0347_binding_approvals";
+  const before = databaseBefore(tag);
+
   it("keeps every approval of both kinds, an owner's consent and HTTP rows among them, and each release's store", () => {
     const db = before();
     const appApproval = db.prepare(
@@ -179,7 +191,7 @@ describe("migration 0347", () => {
       "mail.received@1"
     );
 
-    apply(db, merging?.tag ?? "");
+    apply(db, tag);
     const migrated = rowsOf(db, "SELECT * FROM binding_approvals ORDER BY id");
     const parsedTargets = migrated.map((row) =>
       bindingTargetSchema.parse(JSON.parse(String(row.target)))
@@ -357,7 +369,7 @@ describe("migration 0347", () => {
     ).run();
     db.prepare("UPDATE apps SET removed_at = 5 WHERE id = 'removed-app'").run();
 
-    apply(db, merging?.tag ?? "");
+    apply(db, tag);
 
     const preserved = rowsOf(
       db,
@@ -400,14 +412,11 @@ describe("migration 0347", () => {
 });
 
 describe("migration 0357", () => {
+  const tag = "0357_connector_approval_versions";
+  const before = databaseBefore(tag);
+
   it("preserves approved connector writes and separates only workflow connector versions", () => {
-    const migration = entries.find(
-      ({ tag }) => tag === "0357_connector_approval_versions"
-    );
-    if (migration === undefined) {
-      throw new Error("Missing connector approval migration");
-    }
-    using db = before(migration.idx);
+    const db = before();
     const approve = (
       subject: string,
       kind: string,
@@ -438,7 +447,7 @@ describe("migration 0357", () => {
     approve("app", "connector", 1, "resealed");
     approve("workflow", "connector", 1);
     approve("workflow", "model", 1);
-    apply(db, migration.tag);
+    apply(db, tag);
     const event = db.prepare("SELECT event FROM audit_outbox").get();
     expect(
       auditEventSchema.parse(JSON.parse(z.string().parse(event?.event)))

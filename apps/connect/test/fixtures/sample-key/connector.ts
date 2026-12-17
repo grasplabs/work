@@ -34,8 +34,8 @@ const Items = v.object({
 });
 
 export default defineConnector({
-  name: "sample-key",
-  title: "Sample key app",
+  id: "sample-key",
+  name: "Sample key app",
   hosts: [sampleKeyApiHost, sampleKeyFilesHost],
   base: "/v1",
   auth: auth.apiKey({

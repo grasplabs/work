@@ -26,7 +26,7 @@ import type {
   FixtureCall,
   Fixtures,
 } from "@grasp-os/runtime/connector";
-import { afterAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, assert, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import {
@@ -60,8 +60,8 @@ const Item = v.object({ id: v.string() });
 let labels: unknown;
 
 export default defineConnector({
-  name: "replayed",
-  title: "Replayed",
+  id: "replayed",
+  name: "Replayed",
   hosts: ["api.replayed.test"],
   base: "/v1",
   auth: auth.apiKey({
@@ -468,8 +468,8 @@ const served = (name: string, mcp: string): string =>
   `import { defineConnector } from "@grasp-os/sdk/connector";
 
 export default defineConnector({
-  name: "${name}",
-  title: "Tracker",
+  id: "${name}",
+  name: "Tracker",
   mcp: ${mcp},
 });
 `;
@@ -534,8 +534,8 @@ describe(
           buildServed(`import { auth, defineConnector } from "@grasp-os/sdk/connector";
 
 export default defineConnector({
-  name: "cc_${"a".repeat(32)}",
-  title: "Tracker",
+  id: "cc_${"a".repeat(32)}",
+  name: "Tracker",
   hosts: ["api.tracker.test"],
   auth: auth.apiKey({
     hosts: ["api.tracker.test"],
@@ -582,8 +582,8 @@ const loading = (
 ${top}
 
 export default defineConnector({
-  name: ${name},
-  title: ${title},
+  id: ${name},
+  name: ${title},
   hosts: ["api.loading.test"],
   base: "/v1",
   auth: auth.apiKey({
@@ -641,8 +641,8 @@ const lookup = (resource: string) => tool({
 const getItem = lookup("items");
 
 export default defineConnector({
-  name: "inventory",
-  title: "Inventory",
+  id: "inventory",
+  name: "Inventory",
   hosts: ["api.inventory.test"],
   auth: auth.apiKey({
     header: "x-api-key",
@@ -671,9 +671,9 @@ export default defineConnector({
 const suiteApp = `import { auth, defineConnector, tool, v } from "@grasp-os/sdk/connector";
 
 export default defineConnector({
-  name: "suite-app",
+  id: "suite-app",
   provider: "suite",
-  title: "Suite",
+  name: "Suite",
   hosts: ["api.suite.test"],
   auth: auth.oauth2({
     authorizeUrl: "https://login.suite.test/{tenant}/oauth2/authorize",
@@ -701,6 +701,12 @@ export default defineConnector({
   },
 });
 `;
+
+const suiteWithDomain = (domain: string) =>
+  suiteApp.replace(
+    'name: "Suite",',
+    `name: "Suite", domain: ${JSON.stringify(domain)},`
+  );
 
 const readReleaseBundle = (file: string) => {
   const source = readFileSync(file, "utf-8");
@@ -749,6 +755,30 @@ describe(
   { timeout: 60_000 },
   () => {
     afterAll(removeFolders);
+
+    it("discovers suites first and refuses two entries in one connector folder", () => {
+      mkdirSync(scratch, { recursive: true });
+      const folder = mkdtempSync(path.join(scratch, "catalog-"));
+      folders.push(folder);
+      const suite = path.join(folder, "suite");
+      mkdirSync(path.join(suite, "src"), { recursive: true });
+      writeFileSync(
+        path.join(suite, "package.json"),
+        JSON.stringify({ exports: { ".": "./src/index.ts" } })
+      );
+      const entry = path.join(suite, "src/index.ts");
+      writeFileSync(entry, "");
+      const standalone = ["alpha", "beta"].map((id) => {
+        const dir = path.join(folder, id);
+        mkdirSync(dir);
+        const file = path.join(dir, "index.ts");
+        writeFileSync(file, "");
+        return file;
+      });
+      expect(connectorEntries(folder)).toStrictEqual([entry, ...standalone]);
+      writeFileSync(path.join(suite, "index.ts"), "");
+      expect(() => connectorEntries(folder)).toThrow("Two connector entries");
+    });
 
     it("allows a checkout alias but refuses a redirected connector tree inside it", () => {
       mkdirSync(scratch, { recursive: true });
@@ -869,7 +899,7 @@ describe(
       await expect(
         buildRelease(
           connectorEntries().filter((entry) =>
-            entry.endsWith("vendor-servers.ts#linear")
+            entry.endsWith(path.join("linear", "index.ts"))
           ),
           [],
           { file }
@@ -928,7 +958,7 @@ describe(
       const entries = [
         entry,
         ...connectorEntries().filter((each) =>
-          each.endsWith("vendor-servers.ts#linear")
+          each.endsWith(path.join("linear", "index.ts"))
         ),
       ];
       await expect(
@@ -946,7 +976,7 @@ describe(
 
     it("ships a vendor's MCP server as its manifest alone, and a connector with tools of its own with the code connect runs", async () => {
       const linear = connectorEntries().filter((entry) =>
-        entry.endsWith("vendor-servers.ts#linear")
+        entry.endsWith(path.join("linear", "index.ts"))
       );
       const shipped = await buildRelease(linear, [suiteApp]);
       expect(
@@ -958,6 +988,15 @@ describe(
         ["Linear", "manifest alone"],
         ["Suite", "with code"],
       ]);
+    });
+
+    it("accepts a public brand domain but refuses a tenant subdomain", async () => {
+      await expect(
+        buildRelease([], [suiteWithDomain("example.com")])
+      ).resolves.toHaveLength(1);
+      await expect(
+        buildRelease([], [suiteWithDomain("tenant.example.com")])
+      ).rejects.toThrow("registrable public domain");
     });
 
     it("requires a native connector's own provider record even alongside a suite for that provider", async () => {
@@ -995,13 +1034,13 @@ describe(
         import.meta.dirname,
         "test/fixtures/sample-deals/connector.ts"
       );
-      await expect(refuseUnwordedEvents([deals])).rejects.toThrow(
+      const [sample] = await buildRelease([deals], []);
+      assert.isDefined(sample);
+      expect(() => {
+        refuseUnwordedEvents(deals, sample.manifest);
+      }).toThrow(
         "declares the event sample-deals/deal.won, which isn't one of ownEventTypes"
       );
-      await expect(buildRelease([deals], [])).resolves.toHaveLength(1);
-      await expect(
-        refuseUnwordedEvents(connectorEntries())
-      ).resolves.toBeUndefined();
     });
   }
 );

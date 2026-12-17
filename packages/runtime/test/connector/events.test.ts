@@ -171,8 +171,8 @@ const addItem = tool({
 /** A board connector with `events`, besides its two tools. */
 const boards = (events: Parameters<typeof defineConnector>[0]["events"]) =>
   defineConnector({
-    name: "boards",
-    title: "Boards",
+    id: "boards",
+    name: "Boards",
     hosts: [dealsHost],
     auth: keyAuth,
     tools: { "items.list": boardItems, "items.add": addItem },
@@ -356,8 +356,8 @@ describe("an event's definition", () => {
 
   it("refuses events beside a vendor's MCP server, as it refuses tools there", () => {
     const { manifest } = defineConnector({
-      name: "tracker",
-      title: "Tracker",
+      id: "tracker",
+      name: "Tracker",
       mcp: {
         url: "https://mcp.tracker.test/mcp",
         registration: { header: "X-Api-Key" },
@@ -531,8 +531,8 @@ describe("its MCP server's events", () => {
 
   it("serves the Events extension only where it declares events", async () => {
     const plain = defineConnector({
-      name: "boards",
-      title: "Boards",
+      id: "boards",
+      name: "Boards",
       hosts: [dealsHost],
       auth: keyAuth,
       tools: { "items.list": boardItems },

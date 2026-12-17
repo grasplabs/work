@@ -27,14 +27,13 @@ interface __BaseEnv_Env {
    * as JSON: `{"<provider>": {"id": "...", "secret": "..."}}`, by the
    * provider an app's record names. An app without an entry can't be
    * connected with OAuth. A built-in that signs in with Grasp's app at its
-   * vendor (src/connector-providers.ts) is `connector:<name>`; without
+   * vendor (src/connector-providers.ts) is `connector:<id>`; without
    * one, an admin enters the company's client.
    */
   APP_OAUTH_CLIENTS?: string;
   /**
    * Grasp's logo.dev secret key (`sk_…`, src/logo-dev.ts): the logos of
-   * connectors made from a URL. Without it, they have the icon their
-   * server's domain serves, if any.
+   * connectors made from a URL. Without it, they show their first letter.
    */
   LOGO_DEV_SECRET_KEY?: string;
   /**

@@ -246,8 +246,8 @@ export const dealWon = event({
 });
 
 export const deals = defineConnector({
-  name: "deals",
-  title: "Deals",
+  id: "deals",
+  name: "Deals",
   hosts: [dealsHost],
   base: "/api/v2",
   auth: auth.apiKey({

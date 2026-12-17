@@ -8,9 +8,8 @@ import { logoGround } from "./logo-ground.ts";
 import { logoOf } from "./saved-logos.ts";
 
 // A provider's mark wherever a connector is named (Integrations, App
-// settings, and binding reviews), on Damsko's BrandIcon tile: the product's
-// own mark for a connector whose id is exactly one it has (brands.ts); else
-// its logo, shipped or served by core (saved-logos.ts); else BrandIcon's
+// settings, and binding reviews), on Damsko's BrandIcon tile: the logo
+// saved-logos.ts chooses by exact ID, the product's own mark or BrandIcon's
 // neutral first letter, as for a logo that doesn't load. Never by its name:
 // a name that starts like a brand's is not that brand. BrandIcon's sizes:
 // `xs` 24px in compact rows and pickers, `sm` 32px on a tile, `default` 40px

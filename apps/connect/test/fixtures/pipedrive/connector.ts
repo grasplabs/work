@@ -15,8 +15,8 @@ import { base, hosts, openapi, signIn, tools } from "./tools.gen.ts";
 
 export default defineConnector({
   // Not `pipedrive`, which is the release connector serving its MCP server.
-  name: "sample-pipedrive",
-  title: "Pipedrive",
+  id: "sample-pipedrive",
+  name: "Pipedrive",
   hosts,
   base,
   openapi,

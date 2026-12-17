@@ -7,17 +7,11 @@ import {
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { vendorServers } from "../../connect/vendor-servers.ts";
+import { vendorServers } from "../../../packages/connectors/testing.ts";
 import { requestGranted } from "./apps.ts";
 import { consentCode, tokensFor } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  logoDevDomain,
-  logoDevPng,
-  noLogoDomain,
-  siteIconDomain,
-  siteIconIco,
-} from "./logo-dev-fake.ts";
+import { logoDevDomain, logoDevPng, noLogoDomain } from "./logo-dev-fake.ts";
 import { addedConnector, appConnection } from "./mail-connection.ts";
 import { acmeTenant, clientOrigin, otherTenant } from "./sign-in-config.ts";
 import {
@@ -98,11 +92,14 @@ const removeConnectors = async (ids: readonly string[]): Promise<void> => {
 };
 
 /** The status core answers `session`'s browser for connector `id`'s logo. */
-const logoStatusOf = async (id: string, session: string): Promise<number> => {
+const logoStatusOf = async (id: string, session: string) => {
   const response = await routed(`/api/catalog/logos/connector/${id}`, {
     headers: { cookie: session },
   });
-  return response.status;
+  return {
+    status: response.status,
+    cache: response.headers.get("cache-control"),
+  };
 };
 
 describe("connecting an account", () => {
@@ -640,7 +637,7 @@ describe("the catalog", () => {
     expect(statuses).toStrictEqual([401, 404, 404, 404, 404]);
   });
 
-  it("serves a URL-made connector's logo from logo.dev, by its server's domain, to someone signed in", async () => {
+  it("serves a URL-made connector's logo from Logo.dev, by its server's domain, to someone signed in", async () => {
     const id = await addedConnector(
       "vendor-logos",
       "Vendor",
@@ -668,7 +665,7 @@ describe("the catalog", () => {
       status: 200,
       type: "image/png",
       sniffing: "nosniff",
-      caching: "private, max-age=86400",
+      caching: "private, no-store",
       readBy: "same-origin",
       body: logoDevPng,
     });
@@ -677,32 +674,7 @@ describe("the catalog", () => {
     expect(policy).toContain("sandbox");
   });
 
-  it("serves the icon of its server's website where logo.dev has none", async () => {
-    const id = await addedConnector(
-      "site-icon",
-      "Site icon",
-      `https://mcp.${siteIconDomain}/mcp`
-    );
-    const { session } = await person();
-    const response = await routed(`/api/catalog/logos/connector/${id}`, {
-      headers: { cookie: session },
-    });
-    const body = new Uint8Array(await response.arrayBuffer());
-    await removeConnectors([id]);
-    expect({
-      status: response.status,
-      type: response.headers.get("content-type"),
-      sniffing: response.headers.get("x-content-type-options"),
-      body: btoa(String.fromCodePoint(...body)),
-    }).toStrictEqual({
-      status: 200,
-      type: "image/x-icon",
-      sniffing: "nosniff",
-      body: siteIconIco,
-    });
-  });
-
-  it("serves no logo of a connector hidden from someone, nor of one neither logo.dev nor its website has one for", async () => {
+  it("serves no logo of a connector hidden from someone, or one Logo.dev has no image for", async () => {
     const hidden = await addedConnector(
       "vendor-logos-hidden",
       "Hidden vendor",
@@ -720,13 +692,16 @@ describe("the catalog", () => {
       hiddenToMember: await logoStatusOf(hidden, member.session),
       hiddenToAdmin: await logoStatusOf(hidden, admin.session),
       noLogo: await logoStatusOf(unknown, member.session),
+      absent: await logoStatusOf(`mcp_${"0".repeat(32)}`, member.session),
     };
     await admin.connections.setOffered("connector", hidden, true);
     await removeConnectors([hidden, unknown]);
+    const missing = { status: 404, cache: "private, no-store" };
     expect(statuses).toStrictEqual({
-      hiddenToMember: 404,
-      hiddenToAdmin: 200,
-      noLogo: 404,
+      hiddenToMember: missing,
+      hiddenToAdmin: { status: 200, cache: "private, no-store" },
+      noLogo: missing,
+      absent: missing,
     });
   });
 });

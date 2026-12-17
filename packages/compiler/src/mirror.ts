@@ -94,8 +94,8 @@ const descriptorSchema = z.unknown().transform((value, context) => {
 });
 
 /**
- * Printable ASCII and no space: what a route's target, a base and a
- * scheme are written in. Nothing a connector says of itself can then start
+ * Printable ASCII and no space: what a route's target, a domain, a base and
+ * a scheme are written in. Nothing a connector says of itself can then start
  * a line of what the build prints.
  */
 const unspaced = /^[!-~]+$/u;
@@ -113,6 +113,7 @@ const routeTextSchema = z
  * a digest too.
  */
 export const declaredShapesSchema: z.ZodType<DeclaredShapes> = z.strictObject({
+  domain: z.string().max(253).regex(unspaced).optional(),
   base: z.string().max(2048).regex(unspaced).optional(),
   openapi: z
     .strictObject({

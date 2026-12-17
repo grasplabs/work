@@ -1,13 +1,12 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { globSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
+import { vendorServers } from "../../../../packages/connectors/testing.ts";
 import { logoTypeOf } from "../../../connect/src/logo-type.ts";
-import { vendorServers } from "../../../connect/vendor-servers.ts";
-import { isBrand } from "./brands.ts";
 import { maxBuiltInLogoBytes } from "./built-in-logo-size.ts";
-import { logoOf } from "./saved-logos.ts";
+import { logoOf, savedLogos } from "./saved-logos.ts";
 
 // The logos the web app ships for the built-ins, as
 // scripts/built-in-logos.ts saves them, and which picture a connector shows.
@@ -18,32 +17,65 @@ const files = readdirSync(folder).map((file) => ({
   id: path.parse(file).name,
   ending: path.extname(file),
 }));
-const endings: Readonly<Record<string, string>> = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".webp": "image/webp",
-  ".ico": "image/x-icon",
-};
-
+const connectors = path.resolve(
+  import.meta.dirname,
+  "../../../../packages/connectors"
+);
+const overrides = globSync("*/logo.png", { cwd: connectors }).map((file) => ({
+  bytes: new Uint8Array(readFileSync(path.join(connectors, file))),
+  id: path.dirname(file),
+  ending: ".png",
+}));
 describe("the logos the web app ships", () => {
-  it("are each of a built-in that exists and has no mark of the product's own, one a built-in", () => {
+  it("have one cached file at most per built-in and an optional local override", () => {
     expect(files).not.toHaveLength(0);
-    const builtIns = new Set(vendorServers.map(({ name }) => name));
+    const builtIns = new Set([
+      ...vendorServers.map(({ name }) => name),
+      ...globSync("*/src/index.ts", { cwd: connectors }).map((file) =>
+        path.dirname(path.dirname(file))
+      ),
+    ]);
     expect(
-      files.filter(({ id }) => !builtIns.has(id) || isBrand(id))
+      [...files, ...overrides].filter(({ id }) => !builtIns.has(id))
     ).toStrictEqual([]);
     expect(new Set(files.map(({ id }) => id)).size).toBe(files.length);
   });
 
-  it("are each the raster image its name says, within the size the script saves", () => {
+  it("are PNG images within the size the script saves", () => {
     expect(
-      files.filter(
+      [...files, ...overrides].filter(
         ({ bytes, ending }) =>
-          endings[ending] === undefined ||
-          logoTypeOf(bytes) !== endings[ending] ||
+          ending !== ".png" ||
+          logoTypeOf(bytes) !== "image/png" ||
           bytes.byteLength > maxBuiltInLogoBytes
       )
     ).toStrictEqual([]);
+  });
+});
+
+describe(savedLogos, () => {
+  it("uses explicit overrides before brand marks and cached icons, by exact catalog ID", () => {
+    const saved = savedLogos(
+      {
+        "./built-in-logos/notion.png": "unused",
+        "./built-in-logos/linear.png": "unused",
+        "./built-in-logos/miro.png": "old",
+        "./built-in-logos/example.png": "example",
+      },
+      {
+        "../connectors/linear/logo.png": "linear",
+        "../connectors/miro/logo.png": "miro",
+        "../connectors/google-workspace/logo.png": "google",
+        "../connectors/microsoft-365/logo.png": "microsoft",
+      }
+    );
+    expect(Object.fromEntries(saved)).toStrictEqual({
+      linear: "linear",
+      miro: "miro",
+      google: "google",
+      microsoft: "microsoft",
+      example: "example",
+    });
   });
 });
 

@@ -298,6 +298,15 @@ describe("filters, search and sections", () => {
     ]);
   });
 
+  it("matches every tag independently of the primary category", () => {
+    const tagged = integrationsOf(
+      [entry("example", ["Messaging", "Productivity"], { group: "Chat" })],
+      []
+    );
+    expect(find(tagged, "messaging")).toStrictEqual(tagged);
+    expect(find(tagged, "productivity")).toStrictEqual(tagged);
+  });
+
   it("finds a suite by a product it reaches, among the apps found by name", () => {
     const suites = integrationsOf(
       [

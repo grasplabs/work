@@ -9,8 +9,8 @@ import { defineConnector } from "@grasp-os/sdk/connector";
 export const sampleTrackerOrigin = "https://mcp.sample-tracker.test";
 
 export default defineConnector({
-  name: "sample-tracker",
-  title: "Sample tracker",
+  id: "sample-tracker",
+  name: "Sample tracker",
   mcp: {
     url: `${sampleTrackerOrigin}/mcp`,
     registration: { header: "X-Api-Key" },

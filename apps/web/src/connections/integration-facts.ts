@@ -6,6 +6,7 @@ import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 
 import { descriptionOf } from "./descriptions.ts";
+import { groupLabel } from "./groups.ts";
 import type { Integration } from "./integrations.ts";
 
 // What the Integrations pages say about one app, in the same words
@@ -26,9 +27,15 @@ export const useNotOfferedTip = (identity: Pick<Identity, "role">): string => {
     : t`Not offered in your organization. Ask an admin to enable it.`;
 };
 
+/** The translated catalog category. Unclassified entries have no label. */
+export const categoryOf = (integration: Integration): string | undefined =>
+  integration.group === "Other"
+    ? undefined
+    : i18n._(groupLabel[integration.group]);
+
 /** What the app is for, in a short tagline for list rows where there is one, else its kind. */
 export const aboutOf = (integration: Integration): string | undefined =>
-  descriptionOf(integration) ?? integration.categories[0];
+  descriptionOf(integration) ?? categoryOf(integration);
 
 /**
  * What the app is for, always in a sentence, for its own page: its own

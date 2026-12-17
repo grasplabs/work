@@ -315,8 +315,8 @@ const addItem = tool({
 /** A shelves connector with `events`, besides its eight tools. */
 const shelves = (events: Readonly<Record<string, ConnectorEvent>>) =>
   defineConnector({
-    name: "shelves",
-    title: "Shelves",
+    id: "shelves",
+    name: "Shelves",
     hosts: [host],
     auth: keyAuth,
     tools: {
@@ -1038,8 +1038,8 @@ const twoHosted = (routes: readonly string[]) => {
   };
   Reflect.set(declaration, "routes", routes);
   return defineConnector({
-    name: "shelves",
-    title: "Shelves",
+    id: "shelves",
+    name: "Shelves",
     hosts: [host, otherHost],
     auth: auth.apiKey({
       header: "x-api-token",

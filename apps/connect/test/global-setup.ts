@@ -383,8 +383,8 @@ const writeClientConnector = async (): Promise<void> => {
 const Items = v.object({ items: v.array(v.object({ id: v.string() })) });
 
 export default defineConnector({
-  name: ${JSON.stringify(id)},
-  title: ${JSON.stringify(title)},
+  id: ${JSON.stringify(id)},
+  name: ${JSON.stringify(title)},
   hosts: [${JSON.stringify(host)}],
   auth: auth.apiKey({
     hosts: [${JSON.stringify(host)}],

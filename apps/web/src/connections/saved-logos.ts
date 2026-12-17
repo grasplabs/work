@@ -1,30 +1,46 @@
-import { isBrand } from "./brands.ts";
+import { isBrand, suiteByServer } from "./brands.ts";
 
-// The logos the web app ships: each built-in's that serves its vendor's MCP
-// server, as a file named by the connector's id in `built-in-logos/`. The
-// vendor's own website gave it once, to a person running
-// scripts/built-in-logos.ts, so showing one asks nobody outside the
-// deployment. A built-in without a file shows its first letter.
+// Vite ships only the assets. The browser never loads connector code or
+// asks a third party for a built-in's logo.
+type LogoFiles = Readonly<Record<string, string>>;
 
-const files = import.meta.glob<string>("./built-in-logos/*", {
-  eager: true,
-  import: "default",
-  query: "?url&no-inline",
-});
+const catalogId = (id: string): string => suiteByServer.get(id)?.provider ?? id;
 
-/** Each saved logo's address, by its connector's id: its file's name without the ending. */
-const saved: ReadonlyMap<string, string> = new Map(
-  Object.entries(files).map(([file, url]) => [
-    file.slice(file.lastIndexOf("/") + 1, file.lastIndexOf(".")),
-    url,
-  ])
+/** Index downloaded icons and connector-local overrides by their catalog IDs. */
+export const savedLogos = (
+  cached: LogoFiles,
+  overrides: LogoFiles
+): ReadonlyMap<string, string> => {
+  const logos = new Map<string, string>();
+  for (const [file, url] of Object.entries(cached)) {
+    const id = file.slice(file.lastIndexOf("/") + 1, file.lastIndexOf("."));
+    const provider = catalogId(id);
+    if (!isBrand(provider)) {
+      logos.set(provider, url);
+    }
+  }
+  for (const [file, url] of Object.entries(overrides)) {
+    const id = file.split("/").at(-2);
+    if (id !== undefined) {
+      logos.set(catalogId(id), url);
+    }
+  }
+  return logos;
+};
+
+const saved = savedLogos(
+  import.meta.glob<string>("./built-in-logos/*.png", {
+    eager: true,
+    import: "default",
+    query: "?url&no-inline",
+  }),
+  import.meta.glob<string>("../../../../packages/connectors/*/logo.png", {
+    eager: true,
+    import: "default",
+    query: "?url&no-inline",
+  })
 );
 
-/**
- * The picture to show for the connector `id`: none where the product draws
- * its mark itself (brands.ts); else the one the web app ships; else the one
- * core serves, `served` (`CatalogEntry.logo`), as it does for a connector
- * made from a URL. With none of them, its first letter stands in.
- */
+/** A local override wins, then a drawn mark, the cached logo and finally one served by core. */
 export const logoOf = (id: string, served: string | null): string | null =>
-  isBrand(id) ? null : (saved.get(id) ?? served);
+  saved.get(id) ?? (isBrand(id) ? null : served);

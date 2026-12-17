@@ -15,8 +15,8 @@ const Order = v.object({ id: v.string(), title: v.string() });
 const Orders = v.object({ items: v.array(Order) });
 
 export default defineConnector({
-  name: "sample-erp",
-  title: "Sample ERP",
+  id: "sample-erp",
+  name: "Sample ERP",
   hosts: [sampleErpHost],
   base: "/api",
   auth: auth.apiKey({

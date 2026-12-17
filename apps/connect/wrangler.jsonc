@@ -40,7 +40,7 @@
   // app, the suites' included, as JSON by provider. While one is unset, connecting that
   // provider is refused. So is LOGO_DEV_SECRET_KEY, Grasp's logo.dev key
   // (src/logo-dev.ts): while it is unset, connectors made from a URL have
-  // only the icon their server's domain serves. So are TEAMS_BOT_ID, TEAMS_BOT_TENANT_ID and
+  // only their first letter. So are TEAMS_BOT_ID, TEAMS_BOT_TENANT_ID and
   // TEAMS_BOT_SECRET, the client's own Teams bot, and SLACK_BOT_TOKEN, its
   // Slack app's (src/channels.ts): while one is unset, every request
   // to its platform is refused. So are OPENAI_API_KEY, ANTHROPIC_API_KEY,

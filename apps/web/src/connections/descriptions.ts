@@ -4,9 +4,8 @@ import { msg } from "@lingui/core/macro";
 
 // What Grasp's own connectors are for, in the web's words: connect sends
 // no description for the release's connectors, the suites (`native`) and
-// the built-ins that serve their vendor's MCP server (`connector`, each in
-// connect's vendor-servers.ts), so
-// each reads in the person's language, as a short tagline (a few words,
+// the built-ins that serve their vendor's MCP server (`connector`). Each
+// reads in the person's language, as a short tagline (a few words,
 // never the app's name, no closing period). Keyed by the catalog's source,
 // then the connector's id, as the catalog names it. A connector made from
 // a URL has an id no release takes, and so none.

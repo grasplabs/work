@@ -26,9 +26,8 @@ import type { Loaded } from "../../load-from-core.tsx";
 // The app a step acts in, as its card and its panel show it: core says
 // which (`DiagramTask.app`, a connection's catalog entry or an App's
 // title, as far as the reader may know it); its name and logo are the
-// catalog's, as Integrations shows them. A logo is the product's own mark
-// for that app, else the one the web app ships or core serves, else
-// none: the step's kind then shows, as it does while the image loads or
+// catalog's, as Integrations shows them. Without a logo the step's kind
+// shows, as it does while the image loads or
 // when it doesn't. Nothing is ever fetched from outside.
 
 /** An app's logo: an image the deployment serves, or a mark the product draws. */
@@ -56,19 +55,16 @@ export const catalogOf = (entries: readonly CatalogEntry[]): StepCatalog =>
 /** None yet: every step shows its kind. */
 const noCatalog: StepCatalog = new Map();
 
-/**
- * The mark of a catalog entry: the product's own by its ID, else its logo,
- * of those core lists only one from its own route, else none.
- */
+/** Only take a served logo from core's own route. */
 const markOf = ({ id, logo }: CatalogEntry): Logo | undefined => {
-  if (isBrand(id)) {
-    return { mark: brands[id].logo };
-  }
   const src = logoOf(
     id,
     logo?.startsWith(`${catalogLogoPath}/`) === true ? logo : null
   );
-  return src === null ? undefined : { src };
+  if (src !== null) {
+    return { src };
+  }
+  return isBrand(id) ? { mark: brands[id].logo } : undefined;
 };
 
 /**

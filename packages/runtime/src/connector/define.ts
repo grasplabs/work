@@ -1,5 +1,6 @@
 import type {
   ActionShows,
+  CatalogGroup,
   InputPath,
   ToolReach,
 } from "@grasp-os/shared/connect";
@@ -36,6 +37,7 @@ import { isClosed } from "./closed-schema.ts";
 import { fromBase64 } from "./content.ts";
 import type { DeclaredShapes, DeclaredSpec } from "./declared.ts";
 import type { ConnectorEvent } from "./event.ts";
+import { reachableHost } from "./hosts.ts";
 import { httpRead, runGet } from "./http.ts";
 import type { HttpGet } from "./http.ts";
 import type {
@@ -758,10 +760,12 @@ interface OwnClientDeclaration {
 }
 
 interface DeclarationBase {
-  /** Its name: lowercase, as permissions and the catalogue name it. */
+  /** Stable lowercase identifier used by connections and permissions. */
+  id: string;
+  /** Display name, e.g. `Acme CRM`. */
   name: string;
-  /** Its vendor's name, as people read it: `Acme CRM`. */
-  title: string;
+  /** Public brand domain for the catalog logo, e.g. `acme.com`. Grants no network access. */
+  domain?: string;
   /**
    * What a workflow can start on (`event`), and the records kept in step
    * with the vendor's (`sync`), by name.
@@ -770,19 +774,31 @@ interface DeclarationBase {
   catalog?: CatalogDeclaration;
 }
 
-/**
- * How the catalog shows a connector: its `group` among
- * Grasp's kinds of app, its `categories`, and the `products` it reaches,
- * by their own names, which a routine naming one of them is in.
- */
-export type CatalogDeclaration = ConnectorCatalogInput;
+/** How people discover a built-in connector. */
+export interface CatalogDeclaration {
+  /** Primary category in the Integrations filter. */
+  category: CatalogGroup;
+  /** Additional terms people can search for. */
+  tags?: string[];
+  /** Products in the suite that people can find by name. */
+  products?: string[];
+}
+
+/** Keep the published manifest independent of the SDK's authoring names. */
+const catalogOf = (catalog: CatalogDeclaration): ConnectorCatalogInput => {
+  const { category, tags, products, ...extra } = catalog;
+  if (Object.keys(extra).length > 0) {
+    throw new Error("A catalog entry takes only category, tags and products");
+  }
+  return { group: category, categories: tags, products };
+};
 
 /** A connector of its own tools, each a route of the vendor's API. */
 interface ApiConnectorDeclaration extends DeclarationBase {
   mcp?: never;
   /**
    * Whose connections its calls get, and whose sign-in its `auth` is:
-   * its `name` unless it says otherwise.
+   * its `id` unless it says otherwise.
    */
   provider?: string;
   /** Every host it may reach, exactly. */
@@ -1463,14 +1479,28 @@ export const defineConnector = (
       ? { ...definition, tools: registeredTools(definition.tools) }
       : definition;
   const {
+    id,
     name,
-    title,
+    domain,
+    catalog,
     hosts = [],
     base,
     errors,
     tools = {},
     events = {},
   } = declaration;
+
+  if (typeof id !== "string" || typeof name !== "string") {
+    throw new TypeError("A connector needs a stable id and a display name");
+  }
+  if (
+    domain !== undefined &&
+    (typeof domain !== "string" || !reachableHost(domain))
+  ) {
+    throw new Error(
+      "A connector's domain must be a public domain, e.g. acme.com"
+    );
+  }
 
   // An MCP server's sign-in is its own, sent by connect's MCP client: no
   // credential of a connection goes through the egress.
@@ -1482,7 +1512,7 @@ export const defineConnector = (
   // to a host it doesn't list says so before anything about where its
   // credential goes, and nothing served is used once it is refused.
   const connector: ApiConnector = {
-    title,
+    title: name,
     hosts,
     credentialHosts: credentialHosts ?? [],
     base,
@@ -1540,6 +1570,7 @@ export const defineConnector = (
   // Read only when asked: a generated connector's tools are getters, and
   // a call's isolate reads only the tool it calls (above).
   const shapes = (): DeclaredShapes => ({
+    ...(domain === undefined ? {} : { domain }),
     ...(base === undefined ? {} : { base }),
     ...(declaration.openapi === undefined
       ? {}
@@ -1556,14 +1587,12 @@ export const defineConnector = (
   return Object.assign(
     serveConnector(
       {
-        name,
-        title,
-        ...(declaration.catalog === undefined
-          ? {}
-          : { catalog: declaration.catalog }),
-        provider: declaration.provider ?? name,
+        name: id,
+        title: name,
+        ...(catalog === undefined ? {} : { catalog: catalogOf(catalog) }),
+        provider: declaration.provider ?? id,
         ...(declaration.mcp === undefined
-          ? { signIn: { ...declaration.auth.signIn, name: title } }
+          ? { signIn: { ...declaration.auth.signIn, name } }
           : { mcp: declaration.mcp }),
         // Read when the manifest is built, which reads every tool.
         get scopes() {

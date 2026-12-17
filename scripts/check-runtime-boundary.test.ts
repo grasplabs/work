@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -25,6 +25,7 @@ const violationsWith = (
   copies.push(copy);
   cpSync(fixture, copy, { recursive: true });
   for (const [file, source] of Object.entries(changes)) {
+    mkdirSync(path.dirname(path.join(copy, file)), { recursive: true });
     writeFileSync(path.join(copy, file), source);
   }
   return runtimeBoundaryViolations(copy);
@@ -172,6 +173,23 @@ describe(runtimeBoundaryViolations, () => {
           'export * from "./values.ts";\n',
       })
     ).toStrictEqual([]);
+  });
+
+  it("checks a standalone connector that imports App code", () => {
+    expect(
+      violationsWith({
+        "packages/connectors/vendor/index.ts":
+          'export { host } from "@grasp-os/runtime/host";\n',
+      })
+    ).toStrictEqual([
+      {
+        rule: "connector-package",
+        chain: [
+          "packages/connectors/vendor/index.ts",
+          "packages/runtime/src/app/host.js",
+        ],
+      },
+    ]);
   });
 
   it("refuses the App host reached from a connector's own file", () => {

@@ -240,7 +240,7 @@ const InlineMention = ({ mention }: { mention: ShownMention }) => {
     return (
       <span title={`/${label}`} {...stylex.props(styles.inline, styles.skill)}>
         <span {...stylex.props(styles.slash)}>/</span>
-        {provider !== undefined && isBrand(provider) && (
+        {logo === null && provider !== undefined && isBrand(provider) && (
           <span aria-hidden="true" {...stylex.props(styles.skillLogo)}>
             <Icon icon={brands[provider].logo} />
           </span>

@@ -33,8 +33,8 @@ const reach = async (origin: string, board: string) => {
 };
 
 export default defineConnector({
-  name: "sample-host",
-  title: "Sample host app",
+  id: "sample-host",
+  name: "Sample host app",
   hosts: [sampleHostTemplate],
   base: "/v1",
   auth: auth.apiKey({
