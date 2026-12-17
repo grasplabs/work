@@ -4,7 +4,7 @@ import {
   teammateSuffix,
 } from "@grasp-os/shared/inbound-mail";
 import type { ThreadBadge } from "@grasp-os/shared/teammates";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -69,7 +69,7 @@ const contentOf = (read: ReadMail) => {
     original === undefined ||
     original.length === 0 ||
     original.length > 20_000 ||
-    !validId(thread) ||
+    (thread !== undefined && !validId(thread)) ||
     !validId(messageId) ||
     new TextEncoder().encode(subject).length > 950 ||
     /[\p{Cc}\u2028\u2029]/u.test(subject) ||
@@ -81,7 +81,7 @@ const contentOf = (read: ReadMail) => {
   }
   return { contact, original, subject, thread, messageId };
 };
-// Even an authenticated sender must be replying to a known thread of theirs.
+// Only colleagues can introduce a conversation. Outside mail must match both sender and parent.
 export const receiveTeammateMail = async (
   message: InboundMessage,
   env: Env
@@ -110,7 +110,7 @@ export const receiveTeammateMail = async (
       and(
         eq(teammateMailboxes.address, recipient.address),
         eq(teammateMailboxes.retired, false),
-        eq(teammatePrincipals.status, "active"),
+        ne(teammatePrincipals.status, "revoked"),
         eq(teammatePrincipals.suffix, recipient.number ?? ""),
         memberMayAct(teammatePrincipals.sponsor)
       )
@@ -132,7 +132,7 @@ export const receiveTeammateMail = async (
   }
   const { contact, original, subject, thread, messageId } = parsedReply;
   const badge = await badgeOf(env, read, contact);
-  if (badge === "unverified") {
+  if (badge === "unverified" || (badge === "outside" && thread === undefined)) {
     message.setReject("Could not verify the sender.");
     return;
   }
@@ -144,7 +144,14 @@ export const receiveTeammateMail = async (
     contact,
     original,
     subject,
-    thread,
+    thread: thread ?? messageId,
+    ...(badge === "verified" &&
+    read.cc.some((a) => a.address.toLowerCase() === recipient.address) &&
+    read.to.length === 1 &&
+    read.to[0] &&
+    z.email().safeParse(read.to[0].address).success
+      ? { introduced: read.to[0].address.toLowerCase() }
+      : {}),
     messageId,
     badge,
     address: recipient.address,

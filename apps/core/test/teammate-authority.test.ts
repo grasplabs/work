@@ -1,5 +1,6 @@
 import { runIdSchema } from "@grasp-os/shared/ids";
 import { authoritySchema } from "@grasp-os/shared/permissions";
+import { teammatePageSchema } from "@grasp-os/shared/teammate-actions";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -25,7 +26,8 @@ import {
   decisionTimePassed,
   statusOnce,
 } from "./runs.ts";
-import { signedInApi } from "./sign-in.ts";
+import { clientOrigin } from "./sign-in-config.ts";
+import { routed, signedInApi } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 const idp = mockIdp();
@@ -52,6 +54,176 @@ const setup = async (sponsor?: { userId: string }) => {
 };
 
 describe("company mail authority", () => {
+  it("reserves one domain, holds mail and requires fresh approval from the new sponsor", async () => {
+    const first = await signedInApi(idp, "admin");
+    const second = await signedInApi(idp, "user");
+    const post = async (action: unknown, cookie = first.session) =>
+      await routed("/api/teammates", {
+        method: "POST",
+        headers: {
+          cookie,
+          origin: clientOrigin,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(action),
+      });
+    const read = async () => {
+      const response = await post({ type: "read" });
+      return teammatePageSchema.parse(await response.json());
+    };
+    const status = async (action: unknown, cookie = first.session) => {
+      const response = await post(action, cookie);
+      return response.status;
+    };
+    const { suffix, members } = await read();
+    const colleague = members.find((member) => member.id === first.userId);
+    if (!colleague) {
+      throw new Error("Missing member");
+    }
+    const hire = {
+      type: "hire",
+      handle: "nova",
+      display: "Nova",
+      palette: "dusk",
+      sponsor: second.userId,
+      brief: { focus: "reply", tone: "formal" },
+    };
+    const attempts = [
+      await status({ ...hire, sponsor: "missing" }),
+      await status(hire, second.session),
+      await status(hire),
+    ];
+    const { principal, mailbox, manager } = await read();
+    if (principal === null || !mailbox) {
+      throw new Error("Missing appointment");
+    }
+    const { address } = mailbox;
+    expect({ attempts, sponsor: manager?.id, address }).toStrictEqual({
+      attempts: [409, 403, 204],
+      sponsor: second.userId,
+      address: `nova${suffix}`,
+    });
+    const office = agentOffice(env, principal);
+    await simulateTeammateReply(env, address, "reply");
+    const [received] = await office.list(second.userId);
+    if (!received) {
+      throw new Error("Missing incoming mail");
+    }
+    await statusOnce(received.id, "waiting");
+    const [pending] = await office.list(second.userId);
+    if (!pending) {
+      throw new Error("Missing draft");
+    }
+    const pause = await status({ type: "pause", principal, generation: 1 });
+    const refused = await simulateTeammateReply(
+      env,
+      address,
+      "forward",
+      undefined,
+      colleague.email
+    );
+    const [held] = await office.list(second.userId);
+    if (!held) {
+      throw new Error("Missing held mail");
+    }
+    const change = await status({
+      type: "reassignSponsor",
+      principal,
+      generation: 2,
+      sponsor: first.userId,
+    });
+    const former = await office.list(second.userId);
+    const resume = await status({ type: "resume", principal, generation: 3 });
+    expect({
+      pause,
+      refused,
+      status: held.status,
+      badge: held.badge,
+      change,
+      former,
+      resume,
+    }).toStrictEqual({
+      pause: 204,
+      refused: false,
+      status: "held",
+      badge: "verified",
+      change: 204,
+      former: [],
+      resume: 204,
+    });
+    await runInDurableObject(office, async (instance) => {
+      await instance.alarm();
+    });
+    await statusOnce(held.id, "waiting");
+    const find = async () => {
+      const page = await read();
+      return page.items.find((item) => item.id === pending.id);
+    };
+    const fresh = await find();
+    if (!fresh) {
+      throw new Error("Missing preserved draft");
+    }
+    const accept = {
+      type: "approve",
+      body: fresh.body,
+      id: fresh.id,
+      digest: fresh.digest,
+    } as const;
+    expect({
+      body: fresh.body,
+      status: fresh.status,
+      stale: await office.decide(first.userId, {
+        ...accept,
+        digest: pending.digest,
+      }),
+      former: await office.decide(second.userId, accept),
+      current: await office.decide(first.userId, accept),
+    }).toStrictEqual({
+      body: pending.body,
+      status: "pending",
+      stale: false,
+      former: false,
+      current: true,
+    });
+    const approved = await find();
+    if (!approved) {
+      throw new Error("Missing decision");
+    }
+    await statusOnce(
+      `${fresh.id}-delivery-${approved.digest.slice(0, 16)}-3`,
+      "complete"
+    );
+    await expect(find()).resolves.toMatchObject({
+      status: "sent",
+      edited: false,
+    });
+    const revoke = await status({ type: "revoke", principal, generation: 4 });
+    const retired = await status(hire);
+    const rehire = await status({ ...hire, handle: "nova2" });
+    const replacement = await read();
+    const stale = await status({ type: "pause", principal, generation: 1 });
+    const release = await status({
+      type: "revoke",
+      principal: replacement.principal,
+      generation: 1,
+    });
+    expect({
+      revoke,
+      retired,
+      rehire,
+      stale,
+      release,
+      address: replacement.mailbox?.address,
+    }).toStrictEqual({
+      revoke: 204,
+      retired: 409,
+      rehire: 204,
+      stale: 409,
+      release: 204,
+      address: `nova2${suffix}`,
+    });
+  });
+
   it("presents a pending reply only to its sponsor and settles it through Home", async () => {
     const sponsor = await signedInApi(idp, "user");
     const other = await signedInApi(idp, "admin");
@@ -89,6 +261,85 @@ describe("company mail authority", () => {
     await statusOnce(received.id, "complete");
     const settled = await sponsor.api.waiting.list();
     expect(settled.teammate).toBeUndefined();
+  });
+
+  it("follows a colleague’s CC only for the introduced participant", async () => {
+    const { userId, address, office } = await setup();
+    const colleague = await signedInApi(idp, "user");
+    const sender = String(colleague.person.email);
+    const parent = "<sales-introduction@acme.test>";
+    const copied = await simulateTeammateReply(
+      env,
+      address,
+      "cc",
+      parent,
+      sender
+    );
+    const stranger = await simulateTeammateReply(
+      env,
+      address,
+      "hostile",
+      parent
+    );
+    const reply = await simulateTeammateReply(env, address, "reply", parent);
+    const items = await office.list(userId);
+    expect({
+      copied,
+      stranger,
+      reply,
+      people: items.map((item) => item.contact).toSorted(),
+    }).toStrictEqual({
+      copied: false,
+      stranger: true,
+      reply: false,
+      people: [sender, "femke@hofstra.test"].toSorted(),
+    });
+    await Promise.all(
+      items.map(async (item) => await statusOnce(item.id, "waiting"))
+    );
+    const drafts = await office.list(userId);
+    await Promise.all(
+      drafts.map(async (draft) => {
+        await office.decide(userId, {
+          type: "skip",
+          id: draft.id,
+          digest: draft.digest,
+        });
+        await statusOnce(draft.id, "complete");
+      })
+    );
+  });
+
+  it("keeps an authority wake scheduled beyond the usual retry budget", async () => {
+    const { office, principal, userId } = await setup();
+    const scheduled = await runInDurableObject(
+      office,
+      async (instance, state) => {
+        const { sql } = state.storage;
+        sql.exec("INSERT INTO wakeups VALUES(?,'authority',8,1)", principal);
+        await instance.alarm();
+        const retry = sql
+          .exec(
+            "SELECT attempts,next_at IS NOT NULL AS armed FROM wakeups WHERE phase='authority'"
+          )
+          .one();
+        sql.exec(
+          "INSERT INTO authority VALUES(?,2,'paused',?,0)",
+          principal,
+          userId
+        );
+        sql.exec("UPDATE wakeups SET next_at=1");
+        await instance.alarm();
+        return {
+          retry,
+          authority: sql.exec("SELECT generation,synced FROM authority").one(),
+        };
+      }
+    );
+    expect(scheduled).toStrictEqual({
+      retry: { attempts: 9, armed: 1 },
+      authority: { generation: 2, synced: 1 },
+    });
   });
 
   it("rejects outside instructions and retired addresses", async () => {
@@ -153,7 +404,18 @@ describe("company mail authority", () => {
     );
     expect(captures).toStrictEqual([{ body }]);
     const [sent] = await office.list(userId);
-    expect(sent?.digest).not.toBe(digest);
+    expect({
+      sent,
+      changed: sent?.digest !== digest,
+      dated: (sent?.at ?? 0) > 0,
+    }).toMatchObject({
+      changed: true,
+      dated: true,
+      sent: {
+        edited: true,
+        trust: "asks_first",
+      },
+    });
   });
 
   it("threads another reply and delivers after the original wait expired", async () => {
@@ -251,7 +513,7 @@ describe("company mail authority", () => {
       );
       expect({ changed, receipt, captures, fence }).toStrictEqual({
         changed: true,
-        receipt: "skipped",
+        receipt: action === "pause" ? "pending" : "skipped",
         captures: [],
         fence: 2,
       });
@@ -271,7 +533,7 @@ describe("company mail authority", () => {
       autonomous: {
         principal: { type: "company", id: principal, sponsor: userId },
         generation: 1,
-        trust: "ask_first",
+        trust: "asks_first",
         responsibility: "reply",
         proposalHash: "a".repeat(64),
       },
@@ -397,7 +659,7 @@ describe("company mail authority", () => {
         autonomous: {
           principal: { type: "company", id: chatAgentId, sponsor: "sponsor" },
           generation: 1,
-          trust: "bounded",
+          trust: "in_limits",
           responsibility: "reply",
           proposalHash: "a".repeat(64),
         },

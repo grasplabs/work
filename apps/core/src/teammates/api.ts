@@ -9,7 +9,7 @@ import type {
   TeammatePage,
   TeammateAction,
 } from "@grasp-os/shared/teammate-actions";
-import { and, eq, exists } from "drizzle-orm";
+import { and, eq, exists, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { drainSoon, outboxedIfChanged } from "../audit-outbox.ts";
@@ -18,6 +18,7 @@ import { identify } from "../auth/identity.ts";
 import { memberMayAct } from "../auth/membership-sql.ts";
 import {
   users,
+  teammateDomain,
   teammateMailboxes,
   teammatePrincipals,
 } from "../db/core/schema.ts";
@@ -35,7 +36,12 @@ const directory = async (env: Env, userId: string) => {
   const current = await db
     .select()
     .from(teammatePrincipals)
-    .where(eq(teammatePrincipals.role, "sdr"))
+    .where(
+      and(
+        eq(teammatePrincipals.role, "sdr"),
+        ne(teammatePrincipals.status, "revoked")
+      )
+    )
     .get();
   const sponsor = userId === current?.sponsor;
   const mailbox = current
@@ -63,7 +69,13 @@ export const waitingReplies = async (env: Env, person: Identity) => {
   const items = await agentOffice(env, current.id).list(person.userId);
   const proposals = items.filter((item) => item.status === "pending");
   return proposals.length
-    ? { teammate: { display: mailbox.display, proposals } }
+    ? {
+        teammate: {
+          display: mailbox.display,
+          palette: current.palette,
+          proposals,
+        },
+      }
     : {};
 };
 export const decideReply = async (
@@ -95,6 +107,7 @@ const changeAuthority = async (
     return denied();
   }
   if (
+    current.id !== action.principal ||
     current.status === "revoked" ||
     action.generation !== current.generation
   ) {
@@ -105,12 +118,7 @@ const changeAuthority = async (
       ? await db
           .select({ id: users.id })
           .from(users)
-          .where(
-            and(
-              eq(users.email, action.email.toLowerCase()),
-              memberMayAct(users.id)
-            )
-          )
+          .where(and(eq(users.id, action.sponsor), memberMayAct(users.id)))
           .get()
       : undefined;
   if (
@@ -126,6 +134,62 @@ const changeAuthority = async (
     next?.id
   );
   return changed ? new Response(null, { status: 204 }) : conflict();
+};
+const saveBrief = async (
+  db: Awaited<ReturnType<typeof directory>>["db"],
+  action: Extract<TeammateAction, { type: "brief" }>,
+  person: Identity,
+  env: Env
+) => {
+  if (!isAdmin(person.role)) {
+    return denied();
+  }
+  const [updated] = await db.batch([
+    db
+      .update(teammatePrincipals)
+      .set(action.brief)
+      .where(
+        and(
+          eq(teammatePrincipals.id, action.principal),
+          ne(teammatePrincipals.status, "revoked"),
+          memberMayAct(person.userId, ["admin"])
+        )
+      ),
+    outboxedIfChanged(db, {
+      actor: { type: "person", userId: person.userId },
+      target: { type: "agent", id: action.principal },
+      action: "teammate.brief",
+      detail: {},
+    }),
+  ]);
+  if (!updated.meta.changes) {
+    return conflict();
+  }
+  drainSoon(env);
+
+  return new Response(null, { status: 204 });
+};
+const simulate = async (
+  env: Env,
+  local: boolean,
+  address: string,
+  action: Extract<TeammateAction, { type: "simulate" }>,
+  person: Identity
+) => {
+  if (import.meta.env.DEV && local) {
+    const { simulateTeammateReply } = await import("./dev.ts");
+    const rejected = await simulateTeammateReply(
+      env,
+      address,
+      action.kind,
+      undefined,
+      person.email
+    );
+    return rejected === (action.kind === "hostile")
+      ? new Response(null, { status: 204 })
+      : conflict();
+  }
+  return denied();
 };
 const change = async (
   env: Env,
@@ -147,81 +211,69 @@ const change = async (
       if (!isAdmin(person.role)) {
         return denied();
       }
+      const address = action.handle + suffix;
+      const number = teammateRecipientOf(address)?.number;
+      if (number === undefined) {
+        return conflict();
+      }
       const id = `tm_${crypto.randomUUID()}`;
-      await db.batch([
-        db.insert(teammatePrincipals).values({
-          id,
-          role: "sdr",
-          generation: 1,
-          sponsor: person.userId,
-          suffix: String(
-            1000 + ((crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) % 9000)
-          ),
-        }),
+      const [created] = await db.batch([
+        insertWhere(
+          db,
+          teammatePrincipals,
+          {
+            id,
+            role: "sdr",
+            generation: 1,
+            status: "active",
+            sponsor: action.sponsor,
+            suffix: number,
+            palette: action.palette,
+            ...action.brief,
+            trust: "asks_first",
+          },
+          and(
+            memberMayAct(action.sponsor),
+            memberMayAct(person.userId, ["admin"])
+          )
+        ),
+        insertWhere(
+          db,
+          teammateMailboxes,
+          { retired: false, address, display: action.display, principal: id },
+          exists(
+            db
+              .select({ id: teammatePrincipals.id })
+              .from(teammatePrincipals)
+              .where(eq(teammatePrincipals.id, id))
+          )
+        ),
         audit(id),
       ]);
+      if (!created.meta.changes) {
+        return conflict();
+      }
       drainSoon(env);
     } else {
+      if (action.type === "brief") {
+        return await saveBrief(db, action, person, env);
+      }
       if ("generation" in action) {
         return current
           ? await changeAuthority(env, person, action, current, sponsor)
           : denied();
       }
-      if (!current || !sponsor || current.status !== "active") {
+      if (
+        !current ||
+        !sponsor ||
+        (current.status !== "active" && action.type !== "simulate")
+      ) {
         return denied();
       }
-      if (action.type === "setup") {
-        const address = action.handle + suffix;
-        if (!teammateRecipientOf(address)) {
-          return conflict();
-        }
-        const [created] = await db.batch([
-          insertWhere(
-            db,
-            teammateMailboxes,
-            {
-              retired: false,
-              address,
-              display: action.display,
-              principal: current.id,
-            },
-            exists(
-              db
-                .select({ id: teammatePrincipals.id })
-                .from(teammatePrincipals)
-                .where(
-                  and(
-                    eq(teammatePrincipals.id, current.id),
-                    eq(teammatePrincipals.generation, current.generation),
-                    eq(teammatePrincipals.status, "active"),
-                    eq(teammatePrincipals.sponsor, person.userId),
-                    memberMayAct(teammatePrincipals.sponsor)
-                  )
-                )
-            )
-          ),
-          audit(current.id),
-        ]);
-        if (!created.meta.changes) {
-          return conflict();
-        }
-        drainSoon(env);
-      } else if (!mailbox) {
+      if (!mailbox) {
         return conflict();
       } else if (action.type === "simulate") {
-        if (import.meta.env.DEV && local) {
-          const { simulateTeammateReply } = await import("./dev.ts");
-          const rejected = await simulateTeammateReply(
-            env,
-            mailbox.address,
-            action.kind
-          );
-          if (rejected !== (action.kind === "hostile")) {
-            return conflict();
-          }
-        } else {
-          return denied();
-        }
+        return await simulate(env, local, mailbox.address, action, person);
       } else if (
         !(await agentOffice(env, current.id).decide(person.userId, action))
       ) {
@@ -248,8 +300,32 @@ const pageOf = async (
     current && sponsor && mailbox
       ? await agentOffice(env, current.id).list(person.userId)
       : [];
+  const db = drizzle(env.DB);
+  const fields = { id: users.id, name: users.name, email: users.email };
+  const members = isAdmin(person.role)
+    ? await db
+        .select(fields)
+        .from(users)
+        .where(memberMayAct(users.id))
+        .orderBy(users.name)
+    : [];
+  const manager = current
+    ? await db
+        .select(fields)
+        .from(users)
+        .where(and(eq(users.id, current.sponsor), memberMayAct(users.id)))
+        .get()
+    : undefined;
   return Response.json(
     {
+      principal: current?.id ?? null,
+      manager: manager ?? null,
+      members,
+      brief: current
+        ? { focus: current.focus, tone: current.tone }
+        : { focus: "reply", tone: "warm" },
+      palette: current?.palette ?? "dusk",
+      trust: current?.trust ?? "asks_first",
       hired: !!current,
       generation: current?.generation ?? 0,
       status: current?.status ?? null,
@@ -287,8 +363,13 @@ export const teammateResponse = async (request: Request, env: Env) => {
   const local = import.meta.env.DEV && isLocalDevRequest(request, env);
   const { db, current, sponsor, mailbox } = await directory(env, person.userId);
   const inbox = mailInbox(env);
+  const domain = await db
+    .select()
+    .from(teammateDomain)
+    .where(eq(teammateDomain.id, 1))
+    .get();
   const suffix =
-    current && inbox !== undefined ? teammateSuffix(inbox, current.suffix) : "";
+    domain && inbox !== undefined ? teammateSuffix(inbox, domain.suffix) : "";
   if (action.type === "read") {
     return await pageOf(env, person, local, suffix, {
       current,

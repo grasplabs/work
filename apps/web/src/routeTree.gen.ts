@@ -52,6 +52,7 @@ import { Route as ShellSettingsSecurityRouteImport } from './routes/_shell.setti
 import { Route as ShellSettingsTeamsRouteImport } from './routes/_shell.settings.teams'
 import { Route as ShellSettingsWebhooksRouteImport } from './routes/_shell.settings.webhooks'
 import { Route as ShellSettingsWorkspaceRouteImport } from './routes/_shell.settings.workspace'
+import { Route as ShellTeammatesIndexRouteImport } from './routes/_shell.teammates.index'
 import { Route as ShellWorkflowsIndexRouteImport } from './routes/_shell.workflows.index'
 import { Route as ShellWorkflowsWorkflowRouteImport } from './routes/_shell.workflows.$workflow'
 import { Route as ShellWorkflowsRunsRouteImport } from './routes/_shell.workflows.runs'
@@ -60,6 +61,7 @@ import { Route as AppsAppDraftRouteImport } from './routes/apps.$app.draft'
 import { Route as AppsAppFullRouteImport } from './routes/apps.$app.full'
 import { Route as ShellAppsAppSettingsRouteImport } from './routes/_shell.apps.$app_.settings'
 import { Route as ShellBrainSectionsSectionIdRouteImport } from './routes/_shell.brain.sections.$sectionId'
+import { Route as ShellTeammatesHireRoleRouteImport } from './routes/_shell.teammates.hire.$role'
 import { Route as AppsAppDraftSplatRouteImport } from './routes/apps.$app.draft.$'
 import { Route as AppsAppFullSplatRouteImport } from './routes/apps.$app.full.$'
 import { Route as ShellAppsAppPagesSplatRouteImport } from './routes/_shell.apps.$app.pages.$'
@@ -282,6 +284,11 @@ const ShellSettingsWorkspaceRoute = ShellSettingsWorkspaceRouteImport.update({
   path: '/workspace',
   getParentRoute: () => ShellSettingsRoute,
 } as any)
+const ShellTeammatesIndexRoute = ShellTeammatesIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => ShellTeammatesRoute,
+} as any)
 const ShellWorkflowsIndexRoute = ShellWorkflowsIndexRouteImport.update({
   id: '/workflows/',
   path: '/workflows/',
@@ -323,6 +330,11 @@ const ShellBrainSectionsSectionIdRoute =
     path: '/sections/$sectionId',
     getParentRoute: () => ShellBrainRoute,
   } as any)
+const ShellTeammatesHireRoleRoute = ShellTeammatesHireRoleRouteImport.update({
+  id: '/hire/$role',
+  path: '/hire/$role',
+  getParentRoute: () => ShellTeammatesRoute,
+} as any)
 const AppsAppDraftSplatRoute = AppsAppDraftSplatRouteImport.update({
   id: '/$',
   path: '/$',
@@ -357,7 +369,7 @@ export interface FileRoutesByFullPath {
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/inbox': typeof ShellInboxRoute
   '/settings': typeof ShellSettingsRouteWithChildren
-  '/teammates': typeof ShellTeammatesRoute
+  '/teammates': typeof ShellTeammatesRouteWithChildren
   '/decisions/$decision': typeof DecisionsDecisionRoute
   '/onboarding/interviews': typeof OnboardingInterviewsRoute
   '/agents/$agent': typeof ShellAgentsAgentRoute
@@ -393,9 +405,11 @@ export interface FileRoutesByFullPath {
   '/brain/': typeof ShellBrainIndexRoute
   '/connectors/': typeof ShellConnectorsIndexRoute
   '/settings/': typeof ShellSettingsIndexRoute
+  '/teammates/': typeof ShellTeammatesIndexRoute
   '/workflows/': typeof ShellWorkflowsIndexRoute
   '/apps/$app/settings': typeof ShellAppsAppSettingsRoute
   '/brain/sections/$sectionId': typeof ShellBrainSectionsSectionIdRoute
+  '/teammates/hire/$role': typeof ShellTeammatesHireRoleRoute
   '/apps/$app/draft/$': typeof AppsAppDraftSplatRoute
   '/apps/$app/full/$': typeof AppsAppFullSplatRoute
   '/apps/$app/pages/$': typeof ShellAppsAppPagesSplatRoute
@@ -410,7 +424,6 @@ export interface FileRoutesByTo {
   '/$': typeof ShellSplatRoute
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/inbox': typeof ShellInboxRoute
-  '/teammates': typeof ShellTeammatesRoute
   '/decisions/$decision': typeof DecisionsDecisionRoute
   '/onboarding/interviews': typeof OnboardingInterviewsRoute
   '/': typeof ShellIndexRoute
@@ -447,9 +460,11 @@ export interface FileRoutesByTo {
   '/brain': typeof ShellBrainIndexRoute
   '/connectors': typeof ShellConnectorsIndexRoute
   '/settings': typeof ShellSettingsIndexRoute
+  '/teammates': typeof ShellTeammatesIndexRoute
   '/workflows': typeof ShellWorkflowsIndexRoute
   '/apps/$app/settings': typeof ShellAppsAppSettingsRoute
   '/brain/sections/$sectionId': typeof ShellBrainSectionsSectionIdRoute
+  '/teammates/hire/$role': typeof ShellTeammatesHireRoleRoute
   '/apps/$app/draft/$': typeof AppsAppDraftSplatRoute
   '/apps/$app/full/$': typeof AppsAppFullSplatRoute
   '/apps/$app/pages/$': typeof ShellAppsAppPagesSplatRoute
@@ -468,7 +483,7 @@ export interface FileRoutesById {
   '/_shell/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/_shell/inbox': typeof ShellInboxRoute
   '/_shell/settings': typeof ShellSettingsRouteWithChildren
-  '/_shell/teammates': typeof ShellTeammatesRoute
+  '/_shell/teammates': typeof ShellTeammatesRouteWithChildren
   '/decisions/$decision': typeof DecisionsDecisionRoute
   '/onboarding/interviews': typeof OnboardingInterviewsRoute
   '/_shell/': typeof ShellIndexRoute
@@ -505,9 +520,11 @@ export interface FileRoutesById {
   '/_shell/brain/': typeof ShellBrainIndexRoute
   '/_shell/connectors/': typeof ShellConnectorsIndexRoute
   '/_shell/settings/': typeof ShellSettingsIndexRoute
+  '/_shell/teammates/': typeof ShellTeammatesIndexRoute
   '/_shell/workflows/': typeof ShellWorkflowsIndexRoute
   '/_shell/apps/$app_/settings': typeof ShellAppsAppSettingsRoute
   '/_shell/brain/sections/$sectionId': typeof ShellBrainSectionsSectionIdRoute
+  '/_shell/teammates/hire/$role': typeof ShellTeammatesHireRoleRoute
   '/apps/$app/draft/$': typeof AppsAppDraftSplatRoute
   '/apps/$app/full/$': typeof AppsAppFullSplatRoute
   '/_shell/apps/$app/pages/$': typeof ShellAppsAppPagesSplatRoute
@@ -563,9 +580,11 @@ export interface FileRouteTypes {
     | '/brain/'
     | '/connectors/'
     | '/settings/'
+    | '/teammates/'
     | '/workflows/'
     | '/apps/$app/settings'
     | '/brain/sections/$sectionId'
+    | '/teammates/hire/$role'
     | '/apps/$app/draft/$'
     | '/apps/$app/full/$'
     | '/apps/$app/pages/$'
@@ -580,7 +599,6 @@ export interface FileRouteTypes {
     | '/$'
     | '/connect-microsoft'
     | '/inbox'
-    | '/teammates'
     | '/decisions/$decision'
     | '/onboarding/interviews'
     | '/'
@@ -617,9 +635,11 @@ export interface FileRouteTypes {
     | '/brain'
     | '/connectors'
     | '/settings'
+    | '/teammates'
     | '/workflows'
     | '/apps/$app/settings'
     | '/brain/sections/$sectionId'
+    | '/teammates/hire/$role'
     | '/apps/$app/draft/$'
     | '/apps/$app/full/$'
     | '/apps/$app/pages/$'
@@ -674,9 +694,11 @@ export interface FileRouteTypes {
     | '/_shell/brain/'
     | '/_shell/connectors/'
     | '/_shell/settings/'
+    | '/_shell/teammates/'
     | '/_shell/workflows/'
     | '/_shell/apps/$app_/settings'
     | '/_shell/brain/sections/$sectionId'
+    | '/_shell/teammates/hire/$role'
     | '/apps/$app/draft/$'
     | '/apps/$app/full/$'
     | '/_shell/apps/$app/pages/$'
@@ -999,6 +1021,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellSettingsWorkspaceRouteImport
       parentRoute: typeof ShellSettingsRoute
     }
+    '/_shell/teammates/': {
+      id: '/_shell/teammates/'
+      path: '/'
+      fullPath: '/teammates/'
+      preLoaderRoute: typeof ShellTeammatesIndexRouteImport
+      parentRoute: typeof ShellTeammatesRoute
+    }
     '/_shell/workflows/': {
       id: '/_shell/workflows/'
       path: '/workflows'
@@ -1054,6 +1083,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/brain/sections/$sectionId'
       preLoaderRoute: typeof ShellBrainSectionsSectionIdRouteImport
       parentRoute: typeof ShellBrainRoute
+    }
+    '/_shell/teammates/hire/$role': {
+      id: '/_shell/teammates/hire/$role'
+      path: '/hire/$role'
+      fullPath: '/teammates/hire/$role'
+      preLoaderRoute: typeof ShellTeammatesHireRoleRouteImport
+      parentRoute: typeof ShellTeammatesRoute
     }
     '/apps/$app/draft/$': {
       id: '/apps/$app/draft/$'
@@ -1146,6 +1182,20 @@ const ShellSettingsRouteWithChildren = ShellSettingsRoute._addFileChildren(
   ShellSettingsRouteChildren,
 )
 
+interface ShellTeammatesRouteChildren {
+  ShellTeammatesIndexRoute: typeof ShellTeammatesIndexRoute
+  ShellTeammatesHireRoleRoute: typeof ShellTeammatesHireRoleRoute
+}
+
+const ShellTeammatesRouteChildren: ShellTeammatesRouteChildren = {
+  ShellTeammatesIndexRoute: ShellTeammatesIndexRoute,
+  ShellTeammatesHireRoleRoute: ShellTeammatesHireRoleRoute,
+}
+
+const ShellTeammatesRouteWithChildren = ShellTeammatesRoute._addFileChildren(
+  ShellTeammatesRouteChildren,
+)
+
 interface ShellAppsAppRouteChildren {
   ShellAppsAppPagesSplatRoute: typeof ShellAppsAppPagesSplatRoute
 }
@@ -1164,7 +1214,7 @@ interface ShellRouteChildren {
   ShellConnectMicrosoftRoute: typeof ShellConnectMicrosoftRoute
   ShellInboxRoute: typeof ShellInboxRoute
   ShellSettingsRoute: typeof ShellSettingsRouteWithChildren
-  ShellTeammatesRoute: typeof ShellTeammatesRoute
+  ShellTeammatesRoute: typeof ShellTeammatesRouteWithChildren
   ShellIndexRoute: typeof ShellIndexRoute
   ShellAgentsAgentRoute: typeof ShellAgentsAgentRoute
   ShellAgentsNewRoute: typeof ShellAgentsNewRoute
@@ -1189,7 +1239,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellConnectMicrosoftRoute: ShellConnectMicrosoftRoute,
   ShellInboxRoute: ShellInboxRoute,
   ShellSettingsRoute: ShellSettingsRouteWithChildren,
-  ShellTeammatesRoute: ShellTeammatesRoute,
+  ShellTeammatesRoute: ShellTeammatesRouteWithChildren,
   ShellIndexRoute: ShellIndexRoute,
   ShellAgentsAgentRoute: ShellAgentsAgentRoute,
   ShellAgentsNewRoute: ShellAgentsNewRoute,

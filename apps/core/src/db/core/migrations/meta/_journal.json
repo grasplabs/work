@@ -2514,6 +2514,13 @@
       "when": 1797517177565,
       "tag": "0358_flippant_riptide",
       "breakpoints": true
+    },
+    {
+      "idx": 359,
+      "version": "6",
+      "when": 1797532076986,
+      "tag": "0359_high_jamie_braddock",
+      "breakpoints": true
     }
   ]
 }

@@ -1,11 +1,10 @@
-import { isAdmin } from "@grasp-os/shared/roles";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { TeammatesPage } from "../teammates/page.tsx";
+import { TeamPage } from "../teammates/page.tsx";
 
 const Page = () => {
   const { identity } = Route.useRouteContext();
-  return <TeammatesPage admin={isAdmin(identity.role)} />;
+  return <TeamPage identity={identity} />;
 };
 export const Route = createFileRoute("/_shell/teammates")({
   component: Page,

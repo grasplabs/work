@@ -26,6 +26,7 @@ import { grantReviewSchema } from "./permissions.ts";
 import type { Permission } from "./permissions.ts";
 import type { SkillShare } from "./skills.ts";
 import type {
+  Palette,
   TeammateAction,
   TeammateApprovalProposal,
 } from "./teammate-actions.ts";
@@ -426,6 +427,7 @@ export interface WaitingBriefMeta {
 export interface WaitingFeed {
   teammate?: {
     display: string;
+    palette: Palette;
     proposals: TeammateApprovalProposal[];
   };
   /** When core read it (ISO 8601): what an item without a date of its own waits as of. */

@@ -13,9 +13,9 @@ export type OperationalPrincipal =
   | { type: "person"; userId: string };
 export const trustLevelSchema = z.enum([
   "shadow",
-  "ask_first",
-  "notify",
-  "bounded",
+  "asks_first",
+  "tells_you",
+  "in_limits",
 ]);
 export type TrustLevel = z.infer<typeof trustLevelSchema>;
 export const autonomousContextSchema = z.strictObject({

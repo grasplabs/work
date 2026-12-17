@@ -7,7 +7,7 @@ import type {
   TeammateApprovalProposal,
 } from "@grasp-os/shared/teammate-actions";
 import { DurableObject } from "cloudflare:workers";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne, lt, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -27,6 +27,7 @@ const replySchema = z.strictObject({
   id: z.string(),
   principal: z.string(),
   contact: z.email(),
+  introduced: z.email().optional(),
   subject: z.string(),
   original: z.string(),
   messageId: z.string(),
@@ -49,6 +50,9 @@ interface Wake extends Record<string, SqlStorageValue> {
 const backoff = [5000, 15_000, 60_000, 300_000, 1_800_000];
 
 interface Stored extends Record<string, SqlStorageValue> {
+  at: number;
+  edited: number;
+  trust: "asks_first";
   attempt: number;
   content: string;
   draft: string;
@@ -68,7 +72,10 @@ const envelope = (reply: Reply, body: string) => ({
   text: body,
   headers: {
     "In-Reply-To": reply.messageId,
-    References: `${reply.thread} ${reply.messageId}`,
+    References:
+      reply.thread === reply.messageId
+        ? reply.messageId
+        : `${reply.thread} ${reply.messageId}`,
   },
 });
 
@@ -125,15 +132,26 @@ export class AgentOffice extends DurableObject<Env> {
   }
   async #attempt(wake: Wake) {
     const { id, phase, attempts } = wake;
+    const generation = this.#authority()?.generation;
     const { sql } = this.ctx.storage;
     try {
       await (phase === "authority"
         ? this.#pushAuthority(id)
         : this.#sync(id, phase));
-      sql.exec("DELETE FROM wakeups WHERE id=? AND phase=?", id, phase);
+      if (this.#authority()?.generation === generation) {
+        sql.exec("DELETE FROM wakeups WHERE id=? AND phase=?", id, phase);
+      }
       return true;
     } catch {
-      const delay = backoff[attempts];
+      if (this.#authority()?.generation !== generation) {
+        return false;
+      }
+      const delay =
+        backoff[
+          phase === "authority"
+            ? Math.min(attempts, backoff.length - 1)
+            : attempts
+        ];
       this.ctx.storage.transactionSync(() => {
         const changed = sql
           .exec(
@@ -201,19 +219,46 @@ export class AgentOffice extends DurableObject<Env> {
     }
     const { generation, principal, status, sponsor } = current;
     await this.env.CONNECT.fenceTeammate({ principal, generation });
-    await drizzle(this.env.DB)
+    const projected = await drizzle(this.env.DB)
       .update(teammatePrincipals)
       .set({ generation, status, sponsor })
       .where(
         and(
           eq(teammatePrincipals.id, principal),
-          eq(teammatePrincipals.generation, generation - 1)
+          or(
+            eq(teammatePrincipals.generation, generation - 1),
+            and(
+              eq(teammatePrincipals.generation, generation),
+              eq(teammatePrincipals.status, status),
+              eq(teammatePrincipals.sponsor, sponsor)
+            )
+          )
         )
-      );
-    this.ctx.storage.sql.exec(
-      "UPDATE authority SET synced=1 WHERE generation=?",
-      generation
-    );
+      )
+      .returning({ id: teammatePrincipals.id });
+    if (!projected.length) {
+      throw new Error("Teammate authority is out of sync");
+    }
+    const { sql } = this.ctx.storage;
+    this.ctx.storage.transactionSync(() => {
+      if (
+        !sql
+          .exec(
+            "UPDATE authority SET synced=1 WHERE generation=? AND synced=0 RETURNING principal",
+            generation
+          )
+          .toArray().length
+      ) {
+        return;
+      }
+      if (status === "active") {
+        sql.exec("UPDATE proposals SET status='drafting' WHERE status='held'");
+        sql.exec(
+          "INSERT OR REPLACE INTO wakeups(id,phase,next_at) SELECT id,status,? FROM proposals WHERE status IN ('drafting','pending')",
+          Date.now()
+        );
+      }
+    });
   }
   async changeAuthority(
     current: Principal,
@@ -258,11 +303,33 @@ export class AgentOffice extends DurableObject<Env> {
       ) {
         return false;
       }
+      // Fence the old workflow and approval token together. A claimed
+      // delivery stays uncertain until its own gateway receipt arrives.
       sql.exec(
-        "UPDATE proposals SET status='skipped' WHERE status IN ('drafting','pending','approved')"
+        "DELETE FROM wakeups WHERE id IN (SELECT id FROM proposals WHERE status IN ('drafting','pending','approved','held','failed'))"
       );
+      if (action === "revoke") {
+        sql.exec(
+          "UPDATE proposals SET status='skipped',at=? WHERE status IN ('drafting','pending','approved','held','failed')",
+          Date.now()
+        );
+      } else {
+        sql.exec(
+          "UPDATE mail_messages SET content=json_set(content,'$.generation',?) WHERE id IN (SELECT id FROM proposals WHERE status IN ('drafting','pending','approved','held','failed'))",
+          generation + 1
+        );
+        sql.exec(
+          "UPDATE proposals SET attempt=attempt+1,digest=lower(hex(randomblob(32))),status=CASE WHEN status='drafting' THEN 'held' WHEN status='approved' THEN 'pending' ELSE status END WHERE status IN ('drafting','pending','approved','failed')"
+        );
+      }
       this.#queue(id, "authority");
-      this.#record(id, `teammate.${action}`, actor);
+      this.#record(
+        id,
+        action === "reassignSponsor"
+          ? "teammate.reassign_sponsor"
+          : `teammate.${action}`,
+        actor
+      );
       return true;
     });
     if (changed) {
@@ -290,17 +357,21 @@ export class AgentOffice extends DurableObject<Env> {
   #read(id: string) {
     return this.ctx.storage.sql
       .exec<Stored>(
-        "SELECT content,draft,digest,status,attempt FROM proposals JOIN mail_messages USING(id) WHERE id=?",
+        "SELECT at,edited,trust,content,draft,digest,status,attempt FROM proposals JOIN mail_messages USING(id) WHERE id=?",
         id
       )
       .toArray()[0];
   }
-  async #owner(reply: Reply) {
+  async #owner(reply: Reply, receiving = false) {
     return await drizzle(this.env.DB)
       .select({
         principal: teammatePrincipals.id,
         sponsor: teammatePrincipals.sponsor,
+        generation: teammatePrincipals.generation,
         display: teammateMailboxes.display,
+        status: teammatePrincipals.status,
+        focus: teammatePrincipals.focus,
+        tone: teammatePrincipals.tone,
       })
       .from(teammatePrincipals)
       .innerJoin(
@@ -310,8 +381,12 @@ export class AgentOffice extends DurableObject<Env> {
       .where(
         and(
           eq(teammatePrincipals.id, reply.principal),
-          eq(teammatePrincipals.status, "active"),
-          eq(teammatePrincipals.generation, reply.generation),
+          receiving
+            ? ne(teammatePrincipals.status, "revoked")
+            : eq(teammatePrincipals.status, "active"),
+          receiving
+            ? undefined
+            : eq(teammatePrincipals.generation, reply.generation),
           eq(teammateMailboxes.address, reply.address),
           eq(teammateMailboxes.retired, false),
           memberMayAct(teammatePrincipals.sponsor)
@@ -360,21 +435,49 @@ export class AgentOffice extends DurableObject<Env> {
       .values({
         id,
         sponsor: owner.sponsor,
+        generation,
         status: row.status,
         digest: row.digest,
       })
       .onConflictDoUpdate({
         target: teammateDecisions.id,
-        set: { status: row.status, digest: row.digest },
-        setWhere:
-          phase === "pending" && attempt > 0
-            ? inArray(teammateDecisions.status, ["approved", "failed"])
-            : eq(
-                teammateDecisions.status,
-                phase === "dismissed" ? "unknown_outcome" : "pending"
-              ),
+        set: {
+          status: row.status,
+          digest: row.digest,
+          sponsor: owner.sponsor,
+          generation,
+        },
+        setWhere: or(
+          lt(teammateDecisions.generation, generation),
+          and(
+            eq(teammateDecisions.generation, generation),
+            phase === "pending" && attempt > 0
+              ? inArray(teammateDecisions.status, ["approved", "failed"])
+              : eq(
+                  teammateDecisions.status,
+                  phase === "dismissed" ? "unknown_outcome" : "pending"
+                )
+          )
+        ),
       });
     if (phase === "approved" || phase === "skipped") {
+      // A preserved draft has no waiting run under its new attempt.
+      if (
+        attempt > 0 &&
+        !(await db
+          .select({ id: teammateRuns.id })
+          .from(teammateRuns)
+          .where(eq(teammateRuns.id, draftId))
+          .get())
+      ) {
+        if (phase === "approved") {
+          await start(
+            `${id}-delivery-${row.digest.slice(0, 16)}-${attempt}`,
+            true
+          );
+        }
+        return;
+      }
       const sent = await runEngine(this.env).sendEvent(draftId, "decision", id);
       if (sent === "refused") {
         throw new Error("Decision delivery failed");
@@ -389,9 +492,9 @@ export class AgentOffice extends DurableObject<Env> {
     }
   }
   async receive(reply: Reply) {
-    const { id, thread, contact, principal, generation } = reply;
+    const { id, thread, contact, principal } = reply;
     const { sql } = this.ctx.storage;
-    const owner = await this.#owner(reply);
+    const owner = await this.#owner(reply, true);
     if (!owner) {
       return false;
     }
@@ -407,7 +510,14 @@ export class AgentOffice extends DurableObject<Env> {
           contact
         );
       }
-      if (
+      if (reply.badge === "verified") {
+        sql.exec(
+          "INSERT OR IGNORE INTO mail_threads VALUES(?,?)",
+          reply.messageId,
+          reply.introduced ?? contact
+        );
+      } else if (
+        reply.badge !== "outside" ||
         !sql
           .exec(
             "SELECT 1 FROM mail_threads WHERE id=? AND contact=?",
@@ -419,12 +529,14 @@ export class AgentOffice extends DurableObject<Env> {
         return false;
       }
       sql.exec(
-        "INSERT OR IGNORE INTO authority VALUES(?,?,'active',?,1)",
+        "INSERT OR IGNORE INTO authority VALUES(?,?,?,?,1)",
         principal,
-        generation,
+        owner.generation,
+        owner.status,
         owner.sponsor
       );
-      if (!this.#active(generation)) {
+      const authority = this.#authority();
+      if (!authority || authority.status === "revoked") {
         return false;
       }
       if (this.#read(id)) {
@@ -435,18 +547,25 @@ export class AgentOffice extends DurableObject<Env> {
         "INSERT INTO mail_messages VALUES(?,?,?)",
         id,
         thread,
-        JSON.stringify(reply)
+        JSON.stringify({ ...reply, generation: authority.generation })
       );
+      const held = !this.#active(authority.generation);
       sql.exec(
-        "INSERT INTO proposals(id,draft,digest,status) VALUES(?,'','','drafting')",
-        id
+        "INSERT INTO proposals(id,draft,digest,status,at) VALUES(?,'','',?,?)",
+        id,
+        held ? "held" : "drafting",
+        Date.now()
       );
-      this.#queue(id, "drafting");
+      if (!held) {
+        this.#queue(id, "drafting");
+      }
       this.#record(id, "teammate.received");
-      return true;
+      return held ? "held" : true;
     });
-    if (stored === true) {
+    if (stored === true || stored === "held") {
       this.#audit.deliverSoon();
+    }
+    if (stored === true) {
       await this.#attempt({ id, phase: "drafting", attempts: 0 });
     }
     return stored !== false;
@@ -471,7 +590,8 @@ export class AgentOffice extends DurableObject<Env> {
       this.env,
       owner.display,
       reply.subject,
-      reply.original
+      reply.original,
+      { focus: owner.focus, tone: owner.tone }
     ).catch(() => null);
     if (!result) {
       return this.#retry(id, row, "drafting");
@@ -563,7 +683,8 @@ export class AgentOffice extends DurableObject<Env> {
       }
       this.ctx.storage.transactionSync(() => {
         this.ctx.storage.sql.exec(
-          "UPDATE proposals SET status='dismissed' WHERE id=?",
+          "UPDATE proposals SET status='dismissed',at=? WHERE id=?",
+          Date.now(),
           id
         );
         this.#record(id, "teammate.dismissed", userId);
@@ -592,7 +713,9 @@ export class AgentOffice extends DurableObject<Env> {
       if (
         !sql
           .exec(
-            "UPDATE proposals SET status=?,draft=?,digest=? WHERE id=? AND digest=? AND status='pending' RETURNING id",
+            "UPDATE proposals SET at=?,edited=?,status=?,draft=?,digest=? WHERE id=? AND digest=? AND status='pending' RETURNING id",
+            Date.now(),
+            Number(row.edited === 1 || body !== row.draft),
             status,
             body,
             digest,
@@ -690,7 +813,12 @@ export class AgentOffice extends DurableObject<Env> {
           reply.contact
         );
       }
-      sql.exec("UPDATE proposals SET status=? WHERE id=?", status, id);
+      sql.exec(
+        "UPDATE proposals SET status=?,at=? WHERE id=?",
+        status,
+        Date.now(),
+        id
+      );
       this.#record(id, local ? "teammate.sent" : "teammate.dispatch");
       return true;
     });
@@ -722,7 +850,11 @@ export class AgentOffice extends DurableObject<Env> {
           sent.messageId,
           id
         );
-        sql.exec("UPDATE proposals SET status='sent' WHERE id=?", id);
+        sql.exec(
+          "UPDATE proposals SET status='sent',at=? WHERE id=?",
+          Date.now(),
+          id
+        );
         this.#record(id, "teammate.sent");
       });
       this.#audit.deliverSoon();
@@ -774,10 +906,10 @@ export class AgentOffice extends DurableObject<Env> {
     }
     return this.ctx.storage.sql
       .exec<Stored>(
-        "SELECT content,draft,digest,status FROM proposals JOIN mail_messages USING(id) ORDER BY proposals.rowid DESC"
+        "SELECT at,edited,trust,content,draft,digest,status FROM proposals JOIN mail_messages USING(id) ORDER BY at DESC,proposals.rowid DESC"
       )
       .toArray()
-      .map(({ content, draft, digest, status }) => {
+      .map(({ content, draft, digest, status, at, edited, trust }) => {
         const { id, contact, original, subject, badge }: Reply =
           replySchema.parse(JSON.parse(content));
         return {
@@ -787,6 +919,9 @@ export class AgentOffice extends DurableObject<Env> {
           subject,
           badge,
           body: draft,
+          at,
+          edited: edited === 1,
+          trust,
           digest,
           status,
         };

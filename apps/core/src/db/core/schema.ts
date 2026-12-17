@@ -5669,16 +5669,42 @@ export const opportunityDismissals = sqliteTable(
   (table) => [primaryKey({ columns: [table.routine, table.evidence] })]
 );
 
-export const teammatePrincipals = sqliteTable("teammate_principals", {
-  id: text().primaryKey(),
-  sponsor: text().notNull(),
-  role: text().notNull().unique(),
+export const teammateDomain = sqliteTable("teammate_domain", {
+  id: integer().primaryKey(),
   suffix: text().notNull(),
-  status: text({ enum: ["active", "paused", "revoked"] })
-    .notNull()
-    .default("active"),
-  generation: integer().notNull(),
 });
+export const teammatePrincipals = sqliteTable(
+  "teammate_principals",
+  {
+    id: text().primaryKey(),
+    sponsor: text().notNull(),
+    role: text().notNull(),
+    palette: text({
+      enum: ["dusk", "meadow", "ember", "amber", "ocean", "sage", "clay"],
+    })
+      .notNull()
+      .default("dusk"),
+    focus: text({ enum: ["reply", "warm", "book"] })
+      .notNull()
+      .default("reply"),
+    tone: text({ enum: ["warm", "direct", "formal"] })
+      .notNull()
+      .default("warm"),
+    trust: text({ enum: ["asks_first"] })
+      .notNull()
+      .default("asks_first"),
+    suffix: text().notNull(),
+    status: text({ enum: ["active", "paused", "revoked"] })
+      .notNull()
+      .default("active"),
+    generation: integer().notNull(),
+  },
+  (table) => [
+    uniqueIndex("teammate_live_role")
+      .on(table.role)
+      .where(sql`${table.status} <> 'revoked'`),
+  ]
+);
 // A retired address keeps its primary key forever.
 export const teammateMailboxes = sqliteTable("teammate_mailboxes", {
   address: text().primaryKey(),
@@ -5694,6 +5720,7 @@ export const teammateRuns = sqliteTable("teammate_runs", {
   sequence: integer().notNull().default(-1),
 });
 export const teammateDecisions = sqliteTable("teammate_decisions", {
+  generation: integer().notNull().default(1),
   id: text().primaryKey(),
   sponsor: text().notNull(),
   digest: text().notNull(),

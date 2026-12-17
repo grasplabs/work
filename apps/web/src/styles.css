@@ -423,6 +423,7 @@
 :root:active-view-transition-type(agent-made)
   [data-slot="agent-orb-trigger"]
   [data-slot="agent-orb"],
+:root:active-view-transition-type(teammate-hire) [data-slot="teammate-badge"],
 :root:active-view-transition-type(agent-new) [data-slot="agent-card-new-orb"],
 :root:active-view-transition-type(agent-new)
   [data-slot="first-run-hero"]

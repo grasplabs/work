@@ -48,19 +48,26 @@ export const useTeammates = () => {
       setRound(round + 1);
     };
     window.addEventListener("focus", refresh);
-    const timer = sending ? window.setTimeout(refresh, 1000) : undefined;
+    const timer =
+      page?.sponsor === true && !document.hidden
+        ? window.setTimeout(refresh, sending ? 1000 : 15_000)
+        : undefined;
     return () => {
       controller.abort();
       window.removeEventListener("focus", refresh);
       window.clearTimeout(timer);
     };
-  }, [round, sending]);
+  }, [round, sending, page?.sponsor]);
   const act = async (action: TeammateAction) => {
     setBusy(true);
     setFailed(false);
     let success = true;
     try {
       await request(action);
+      if (action.type === "hire") {
+        const response = await request({ type: "read" });
+        setPage(teammatePageSchema.parse(await response.json()));
+      }
     } catch {
       success = false;
       setFailed(true);

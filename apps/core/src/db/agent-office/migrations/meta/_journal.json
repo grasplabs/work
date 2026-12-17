@@ -15,6 +15,13 @@
       "when": 1797517691919,
       "tag": "0001_third_alex_wilder",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797532079141,
+      "tag": "0002_wonderful_thundra",
+      "breakpoints": true
     }
   ]
 }

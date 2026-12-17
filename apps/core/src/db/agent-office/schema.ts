@@ -22,6 +22,11 @@ export const wakeups = sqliteTable("wakeups", {
 export const proposals = sqliteTable("proposals", {
   id: text().primaryKey(),
   attempt: integer().notNull().default(0),
+  at: integer().notNull().default(0),
+  edited: integer({ mode: "boolean" }).notNull().default(false),
+  trust: text({ enum: ["asks_first"] })
+    .notNull()
+    .default("asks_first"),
   draft: text().notNull(),
   digest: text().notNull(),
   status: text().notNull(),

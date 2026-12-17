@@ -96,7 +96,7 @@ const misrouted = async (
     (managed &&
       managed.address.endsWith(teammateSuffix(inbox, managed.number ?? "")) &&
       (await env.DB.prepare(
-        "SELECT 1 FROM teammate_principals WHERE suffix=? AND status='active'"
+        "SELECT 1 FROM teammate_principals WHERE suffix=? AND status IN ('active','paused')"
       )
         .bind(managed.number)
         .first())) ||

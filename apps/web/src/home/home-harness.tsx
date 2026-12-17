@@ -285,7 +285,9 @@ export const openHome = async ({
   };
   const feed = (): WaitingFeed => ({
     readAt: `2026-11-17T09:${String((reads += 1) % 60).padStart(2, "0")}:00.000Z`,
-    ...(proposals ? { teammate: { display: "Nova", proposals } } : {}),
+    ...(proposals
+      ? { teammate: { display: "Nova", palette: "dusk", proposals } }
+      : {}),
     items: [...listed],
     itemStates: Object.fromEntries(
       [...states].filter(

@@ -63,6 +63,7 @@ export const runTeammate = async (
         .where(
           and(
             eq(teammateDecisions.id, proposal),
+            eq(teammateDecisions.generation, pin.generation),
             eq(teammateDecisions.status, "approved")
           )
         );

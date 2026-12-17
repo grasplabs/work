@@ -56,6 +56,7 @@ export const noPerson = { none: "holds no person" } as const;
 
 /** Every table of core's and the Brain's databases, by `<database>.<table>`. */
 export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
+  "core.teammate_domain": { company: "Company mail subdomain" },
   "core.teammate_principals": {
     company: "Company appointments and the sponsor's ID",
   },

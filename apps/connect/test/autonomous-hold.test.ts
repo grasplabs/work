@@ -42,7 +42,7 @@ const setup = async (personal = false) => {
   const call = { connectionId, action, idempotencyKey, input };
   const runId = "run-1";
   const permissionId = "permission-mail";
-  const make = async (trust: TrustLevel, generation = 1) => {
+  const make = async (trust: TrustLevel, generation = 1, approved = false) => {
     const principal = `tm_${connectionId}`;
     const responsibility = "reply";
     const digest = await proposalHash({
@@ -68,6 +68,7 @@ const setup = async (personal = false) => {
         generation,
         trust,
         proposalHash: digest,
+        ...(approved ? { approvedHash: digest } : {}),
       },
     });
     const capability = await signedAs(authority, {
@@ -81,7 +82,7 @@ const setup = async (personal = false) => {
 };
 
 describe("company connector authority", () => {
-  it.each(["shadow", "ask_first"] as const)(
+  it.each(["shadow", "asks_first", "tells_you", "in_limits"] as const)(
     "permits a scoped read in %s",
     async (trust) => {
       const person = someone("admin");
@@ -147,7 +148,7 @@ describe("company connector authority", () => {
     }
   );
 
-  it.each(["shadow", "ask_first"] as const)(
+  it.each(["shadow", "asks_first", "tells_you", "in_limits"] as const)(
     "checks %s without sending and binds its digest to the input",
     async (trust) => {
       const make = await setup();
@@ -177,7 +178,7 @@ describe("company connector authority", () => {
     }
   );
 
-  it.each(["bounded", "notify"] as const)(
+  it.each(["asks_first"] as const)(
     "leaves an uncertain %s write spent on replay",
     async (trust) => {
       const make = await setup();
@@ -200,7 +201,7 @@ describe("company connector authority", () => {
       await store.claim();
       await expect(store.spend()).resolves.toBeTruthy();
       await expect(
-        outcome(exports.default.call(await make(trust)))
+        outcome(exports.default.call(await make(trust, 1, true)))
       ).resolves.toBe("connect.outcome_unknown");
     }
   );
@@ -208,7 +209,7 @@ describe("company connector authority", () => {
   it("rejects a sponsor's personal connection", async () => {
     const make = await setup(true);
     await expect(
-      outcome(exports.default.call(await make("bounded")))
+      outcome(exports.default.call(await make("in_limits")))
     ).resolves.toBe("connect.connection_not_found");
   });
 });

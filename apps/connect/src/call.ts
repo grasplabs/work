@@ -398,10 +398,8 @@ const mayDispatch = (
     return false;
   }
   return (
-    autonomous.trust === "bounded" ||
-    autonomous.trust === "notify" ||
-    (autonomous.trust === "ask_first" &&
-      autonomous.approvedHash === autonomous.proposalHash)
+    autonomous.trust === "asks_first" &&
+    autonomous.approvedHash === autonomous.proposalHash
   );
 };
 

@@ -13,6 +13,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { AgentOrb } from "../agents/orb/agent-orb.tsx";
 import { keepRead } from "../frame/frame-read.ts";
 import { markListedRead, readWaitingFeed } from "../inbox/read-waiting.ts";
 import type { WaitingRead } from "../inbox/read-waiting.ts";
@@ -170,7 +171,10 @@ const ReviewRow = ({
         replies.current?.scrollIntoView({ block: "start" });
         replies.current?.focus({ preventScroll: true });
       }}
-    >{t`${display} · SDR — Review replies`}</Button>
+    >
+      <AgentOrb palette={teammate.palette} size="sm" state="listen" />
+      {t`${display} · SDR — Review replies`}
+    </Button>
   );
 };
 export const HomePage = ({
@@ -418,7 +422,7 @@ export const HomePage = ({
                 >
                   {teammate.proposals.map((proposal) => (
                     <Approval
-                      key={proposal.id}
+                      key={proposal.digest}
                       proposal={proposal}
                       display={teammate.display}
                     />
