@@ -154,6 +154,7 @@ describe("a connector's logo from logo.dev", () => {
         ...Object.fromEntries(vendorServers.map(({ name }) => [name, null])),
         "sample-tracker": null,
         "sample-chat": null,
+        "sample-forms": null,
         "sample-notes": null,
         "sample-lookup": null,
         "sample-outreach": null,

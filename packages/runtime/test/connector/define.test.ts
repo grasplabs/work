@@ -2229,7 +2229,7 @@ describe("a connector's definition", () => {
     });
   });
 
-  it("takes Grasp's own app at the vendor only with the vendor's sign-in pinned, and that sign-in with nothing else", () => {
+  it("takes Grasp's own app at the vendor only with the vendor's sign-in pinned, a company's with it or without, and that sign-in with nothing else", () => {
     const url = "https://mcp.tracker.test/mcp";
     const oauth = {
       issuer: "https://auth.tracker.test",
@@ -2237,7 +2237,7 @@ describe("a connector's definition", () => {
       tokenEndpoint: "https://auth.tracker.test/token",
     };
     const pinMessage =
-      "A server signed in to with Grasp's app (`registration: \"grasp\"`) names its vendor's sign-in (`oauth`), and no other does";
+      'A server signed in to with Grasp\'s app (`registration: "grasp"`) names its vendor\'s sign-in (`oauth`), one with a company\'s (`"client"`) may, and no other does';
     const refused = (mcp: unknown): string[] =>
       mcpManifestSchema
         .safeParse(mcp)
@@ -2257,6 +2257,8 @@ describe("a connector's definition", () => {
       unpinned: refused({ url, registration: "grasp" }),
       dcr: refused({ url, registration: "dcr", oauth }),
       client: refused({ url, registration: "client", oauth }),
+      clientUnpinned: refused({ url, registration: "client" }),
+      header: refused({ url, registration: { header: "x-api-key" }, oauth }),
       plainHttp: refused({
         url,
         registration: "grasp",
@@ -2267,7 +2269,9 @@ describe("a connector's definition", () => {
       revocation: [],
       unpinned: ["pin"],
       dcr: ["pin"],
-      client: ["pin"],
+      client: [],
+      clientUnpinned: [],
+      header: ["pin"],
       plainHttp: 1,
     });
   });
@@ -2295,6 +2299,9 @@ describe("a connector's definition", () => {
       endpoints.map((name) => takes({ [name]: value }));
     expect({
       written: takes({}),
+      revocationElsewhere: takes({
+        revocationEndpoint: "https://revoke.tracker.test/revoke",
+      }),
       issuerWithSlash: takes({ issuer: "https://auth.tracker.test/" }),
       issuerWithPath: takes({ issuer: "https://auth.tracker.test/oauth" }),
       issuerUserinfo: takes({ issuer: "https://me@auth.tracker.test" }),
@@ -2317,6 +2324,7 @@ describe("a connector's definition", () => {
       capitals: each("https://AUTH.tracker.test/token"),
     }).toStrictEqual({
       written: true,
+      revocationElsewhere: false,
       issuerWithSlash: true,
       issuerWithPath: true,
       issuerUserinfo: false,

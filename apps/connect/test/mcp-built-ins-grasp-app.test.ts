@@ -1,4 +1,5 @@
 import { connectionCallbackPath } from "@grasp-os/shared/connect";
+import type { AddBuiltConnector } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -20,6 +21,7 @@ import { linearMcpFake } from "./linear-mcp-fake.ts";
 import type { LinearMcpFake } from "./linear-mcp-fake.ts";
 import {
   admin,
+  answeringMetadata,
   builtConnector,
   chatAgent,
   connectLinear,
@@ -90,7 +92,8 @@ import { racingDb } from "./racing-db.ts";
 //      manifest (`mcp.oauth`): metadata naming any other is refused before
 //      anything is sent with Grasp's app, and a row that names any other,
 //      as one written for an older pin, binds no client of Grasp's to any
-//      request until a sign-in learns the pinned one again.
+//      request until a sign-in learns the pinned one again. The company's
+//      client, where it takes the place of Grasp's, is held to the same pin.
 
 mcpInternet();
 const audit = auditEvents();
@@ -230,25 +233,6 @@ const carriesSecret = (
   { headers, body }: (typeof sent)[number],
   client: { id: string; secret: string } = grasp
 ): boolean => holdsSecret(`${JSON.stringify(headers)}\n${body}`, client);
-
-/**
- * The vendor's server as `notesServer` stands it up, its metadata at
- * `path` answered as `change` makes it.
- */
-const answeringMetadata = (
-  server: LinearMcpFake,
-  path: string,
-  change: (metadata: Record<string, unknown>) => Record<string, unknown>
-): void => {
-  servers.set(server.origin, async (request) => {
-    const answer = await server.handle(request);
-    if (new URL(request.url).pathname !== path) {
-      return answer;
-    }
-    const metadata: Record<string, unknown> = await answer.json();
-    return Response.json(change(metadata));
-  });
-};
 
 /** The token requests that left connect for the vendor. */
 const tokenRequests = () =>
@@ -1277,6 +1261,94 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
     }
   );
 
+  it("GA8: sends the company's client an admin enters in place of Grasp's nowhere while the metadata is off the pin, and to the pinned token endpoint alone once it isn't", async () => {
+    const server = notesServer();
+    const client = companys(server);
+    const ada = someone("admin");
+    const without = withoutGrasps();
+    let tokensAt = offPin;
+    answeringMetadata(
+      server,
+      "/.well-known/oauth-authorization-server",
+      (metadata) => ({ ...metadata, token_endpoint: `${tokensAt}/token` })
+    );
+    dns.set(new URL(offPin).hostname, ["34.120.10.9"]);
+    const entered = await outcome(
+      start(ada, { at: without, client, direct: true })
+    );
+    const off = {
+      entered,
+      row: await notesRow(),
+      withSecret: sent.filter((each) => carriesSecret(each, client)),
+    };
+    tokensAt = sampleNotesOrigin;
+    const adas = await connect(server, ada, {
+      at: without,
+      client,
+      direct: true,
+    });
+    expect({
+      off,
+      adas: await stateOf(adas),
+      row: await registrationNow(),
+      secretTo: sent
+        .filter((each) => carriesSecret(each, client))
+        .map(({ url }) => url),
+    }).toStrictEqual({
+      off: {
+        entered: "connection.sign_in_unsupported",
+        row: null,
+        withSecret: [],
+      },
+      adas: { status: "active", tokens: 1 },
+      row: "preregistered",
+      secretTo: [`${sampleNotesOrigin}/token`],
+    });
+  });
+
+  it.each(["issuer", "token_endpoint", "revocation_endpoint"])(
+    "GA8: redeems, renews and revokes nothing with the company's client through a row whose %s is off the pin, and asks for it again",
+    async (column) => {
+      const server = notesServer();
+      const client = companys(server);
+      const ada = someone("admin");
+      const anna = someone();
+      const ben = someone();
+      const at = withoutGrasps();
+      await connect(server, ada, { at, client, direct: true });
+      const annas = await connect(server, anna, { at, direct: true });
+      const bens = await start(ben, { at, direct: true });
+      const answer = server.consent(bens.url);
+      // As kept from metadata the manifest doesn't pin.
+      await env.DB.prepare(
+        `UPDATE connectors SET ${column} = ? WHERE id = 'sample-notes'`
+      )
+        .bind(`${offPin}/${column}`)
+        .run();
+      await stale(annas);
+      const before = sent.length;
+      expect({
+        redeemed: await outcome(finish(ben, answer, at)),
+        renewed: await outcome(accessTokenFor(at, annas)),
+        revoked: await outcome(
+          disconnect(at, { person: anna, connectionId: annas })
+        ),
+        sent: sent.slice(before),
+        annas: await stateOf(annas),
+        shown: await companyClientIn(at),
+        member: await outcome(start(ben, { at, direct: true })),
+      }).toStrictEqual({
+        redeemed: "connection.provider_unavailable",
+        renewed: "connection.provider_unavailable",
+        revoked: "ok",
+        sent: [],
+        annas: { status: "disconnected", tokens: 0 },
+        shown: "needed",
+        member: "connection.client_required",
+      });
+    }
+  );
+
   it("GA8: refuses metadata naming a revocation endpoint its manifest pins none of, and connects once it names none", async () => {
     const wiki = appClients["connector:sample-wiki"];
     const server = vendorServer(sampleWikiOrigin, wiki);
@@ -1461,12 +1533,20 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
      * What core sends for its server, `declared` in its code in place of
      * how it registers, and `written` in its source.
      */
-    const claiming = (declared: string, written: string) => {
-      const built = builtConnector(admin(), {
-        name: urlConnectorId(),
-        title: "Own notes",
-        mcp: { url: own.url, registration: { header: "x-placeholder" } },
-      });
+    const claiming = (
+      declared: string,
+      written: string,
+      client?: AddBuiltConnector["client"]
+    ) => {
+      const built = builtConnector(
+        admin(),
+        {
+          name: urlConnectorId(),
+          title: "Own notes",
+          mcp: { url: own.url, registration: { header: "x-placeholder" } },
+        },
+        { client }
+      );
       return {
         ...built,
         code: built.code.replace('{header:"x-placeholder"}', () => declared),
@@ -1483,6 +1563,17 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
         claiming(`"grasp",oauth:${JSON.stringify(oauth)}`, '"grasp"')
       )
     );
+    const { host } = new URL(own.origin);
+    const companysRefused = await outcome(
+      exports.default.addConnector(
+        claiming(`"client",oauth:${JSON.stringify(oauth)}`, '"client"', {
+          id: "acme-notes",
+          secret: "acme-notes-secret",
+          tokenHost: host,
+          authorizationHost: host,
+        })
+      )
+    );
     const asked = own.metadataRequests.length + own.calls.length;
     const kept = await env.DB.prepare(
       "SELECT count(*) AS kept FROM connectors"
@@ -1491,8 +1582,15 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
     const registering = await outcome(
       exports.default.addConnector(claiming('"dcr"', '"dcr"'))
     );
-    expect({ refused, asked, kept, registering }).toStrictEqual({
+    expect({
+      refused,
+      companysRefused,
+      asked,
+      kept,
+      registering,
+    }).toStrictEqual({
       refused: "connection.invalid",
+      companysRefused: "connection.invalid",
       asked: 0,
       kept: 0,
       registering: "ok",
