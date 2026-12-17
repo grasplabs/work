@@ -6,10 +6,15 @@ import { coreProject } from "./vite.config.ts";
 
 // vp run brain:eval:background compares the eval default (or BRAIN_MODEL)
 // and its provider's Automatic choice on identical synthetic examples.
+// Both must be priced, with a cheaper choice from the same maker.
+// Live pairs are Mistral, Anthropic and OpenRouter's OpenAI models.
+// Direct OpenAI is scripted only. The gateway clamps extraction's low
+// and chat's default medium to supported levels (both high on Mistral
+// Small Latest). The comparison keeps each call’s production effort.
 // Scripted by default, even with other eval credentials in the shell.
 // Only BRAIN_BACKGROUND_LIVE=1 with BRAIN_MODEL_KEY and a shared
 // BRAIN_MODEL_BUDGET_USD sends requests. Set a hard cap on the key too:
-// the last unit and its retries can cross the budget.
+// the last request can cross the budget.
 const live = process.env.BRAIN_BACKGROUND_LIVE === "1";
 const model = process.env.BRAIN_MODEL ?? "mistral/mistral-large-latest";
 const candidate = smallModelFor(model);
