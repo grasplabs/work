@@ -114,6 +114,8 @@ export const agentErrors = defineErrorFamily({
   // reach): told apart from a "no".
   "agent.turn_unchecked":
     "Grasp couldn't check your access just now, so the answer stopped.",
+  "agent.brain_destination_denied":
+    "This chat used Brain information that can’t be shared here. Start a new chat and ask again without the restricted information.",
   "agent.erasure_unchecked":
     "Grasp couldn't check this chat just now. Try again in a moment.",
   "agent.turn_overdue": "This answer took too long, so it was stopped.",

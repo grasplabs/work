@@ -31,6 +31,7 @@ import {
   inJurisdiction,
   workspace,
 } from "../src/durable-objects.ts";
+import { brainTeamVersionRead } from "../src/history-access.ts";
 import { personOfWorkspace } from "../src/personal-workspace.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import {
@@ -2001,13 +2002,49 @@ describe("what a chat shows of what it read from the Brain", () => {
   );
 
   it(
+    "sends an already held email after an unrelated team read",
+    slow,
+    async () => {
+      const set = await readThenHeld("recall");
+      const { userId } = set.person;
+      const source = await added(word(), {
+        kind: "team",
+        teamId: await teamOf(userId),
+      });
+      const run = await openTestRun(
+        set.stub,
+        chatIdSchema.parse(set.chat.id),
+        userId
+      );
+      await expect(
+        set
+          .object()
+          .recordRunReads(userId, run, [
+            brainTeamVersionRead({ source, version: 1 }),
+          ])
+      ).resolves.toBe("open");
+      await set.object().endTurnRun(userId, run, "completed");
+      await expect(approvedOn(set, "inbox")).resolves.toBe("ok");
+      await vi.waitFor(
+        async () => {
+          await expect(activeTurnIn(set.object())).resolves.toBeUndefined();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await expect(mailSent(set.mail)).resolves.toBe(1);
+    }
+  );
+
+  it(
     "refuses to send a held email once its source narrows to a team the sender still belongs to",
     slow,
     async () => {
       const set = await readThenHeld("recall");
       await set.narrow(await teamOf(set.person.userId));
       expect(set.read).toBeTruthy();
-      await expect(approvedOn(set, "inbox")).resolves.toBe("permission.denied");
+      await expect(approvedOn(set, "inbox")).resolves.toBe(
+        "agent.brain_destination_denied"
+      );
       await expect(decidedOn(set, "decline")).resolves.toBe("decided");
       await vi.waitFor(
         async () => {

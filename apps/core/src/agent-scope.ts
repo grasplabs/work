@@ -580,12 +580,12 @@ export const admitEffect = async (
   scope: AgentScope,
   {
     method,
-    destination = [],
+    destination = "shared",
   }: {
     method?: string;
-    destination?: "hold" | readonly string[];
+    destination?: "internal" | "shared";
   } = {}
-): Promise<void> => {
+): Promise<string[]> => {
   // A turn in Plan mode changes nothing, whatever reached this far.
   if (scope.plan === true) {
     const refusal = agentErrors.create("agent.plan_mode_read_only");
@@ -603,14 +603,15 @@ export const admitEffect = async (
   const opened = await chat.admitFromCodeRun(scope.personId, scope.runId);
   let refused: "waits" | "ended" | "revoked" | undefined;
   let record = false;
+  let sources: string[] = [];
   if (opened.call === "open") {
     const revocation = await revocationOf(env, scope, opened.openedAt);
     if (revocation === "open") {
-      // A hold stays with the person. The destination is checked when
-      // released. External calls and drafts prove no team restriction.
-      if (destination !== "hold") {
+      // External calls and drafts prove no team restriction. Internal
+      // changes carry no content out, or check their own destination.
+      if (destination === "shared") {
         try {
-          await chat.requireBrainDestination(scope.personId, destination);
+          sources = await chat.requireBrainDestination(scope.personId);
         } catch (error) {
           if (method !== undefined) {
             await auditToolCall(env, scope, { method }, endedBy(error));
@@ -628,7 +629,7 @@ export const admitEffect = async (
     refused = opened.call;
   }
   if (refused === undefined) {
-    return;
+    return sources;
   }
   const refusal = runRefusal(refused);
   if (method !== undefined && (record || refused === "ended")) {

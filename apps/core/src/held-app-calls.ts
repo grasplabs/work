@@ -23,6 +23,7 @@ import type { Member } from "./auth/identity.ts";
 import { heldAppCallsPage } from "./chat-held-calls.ts";
 import type { HeldAppCallRow } from "./chat-held-calls.ts";
 import { conversation } from "./durable-objects.ts";
+import { requireBrainAccess } from "./history-access.ts";
 import { grantedPermissions } from "./permissions.ts";
 import {
   channelWorkspaceId,
@@ -106,10 +107,11 @@ export interface HeldAppCallAnswer {
  */
 export const holdAppCall = async (
   env: Env,
-  scope: Pick<AgentScope, "workspaceId" | "chatId" | "agentId" | "personId">,
+  scope: AgentScope,
   app: AppId,
   request: string,
-  kind: string
+  kind: string,
+  teams: readonly string[]
 ): Promise<HeldAppCallAnswer> => {
   const { reference } = referenceSchema.parse(JSON.parse(request));
   const held = await conversation(env, scope).holdAppCall(
@@ -122,7 +124,8 @@ export const holdAppCall = async (
       request,
       requestHash: await sha256Hex(request),
     },
-    Date.now()
+    Date.now(),
+    { teams, runId: scope.runId }
   );
   return {
     held: { id: held.id, expiresAt: new Date(held.expiresAt).toISOString() },
@@ -244,19 +247,24 @@ const runConfirmed = async (
   };
   const app = appIdSchema.parse(row.appId);
   const authority = chatAuthority(scope);
-  const stillAllowed = async () => {
+  const requireGrant = async () => {
     if (
       !grantsAppAction(app, "write")(await grantedPermissions(env, authority))
     ) {
       throw readDenied("write");
     }
-    const { brainTeams } = await sourcesOf(env, app);
-    await conversation(env, scope).requireBrainDestination(
-      person.userId,
-      brainTeams
-    );
   };
-  await stillAllowed();
+  await requireGrant();
+  const { brainTeams } = await sourcesOf(env, app);
+  const inputs = await conversation(env, scope).requireBrainDestination(
+    person.userId,
+    brainTeams,
+    `app:${row.id}`
+  );
+  const stillAllowed = async () => {
+    await requireGrant();
+    await requireBrainAccess(env, person.userId, inputs, brainTeams);
+  };
   // The chat is still the hold's agent's to work in, as for its held
   // connection calls: a write held under any other agent than the
   // platform's assistant (`chatAgentId`) is refused
@@ -277,6 +285,7 @@ const runConfirmed = async (
     undefined,
     {
       agentId: row.agentId,
+      heldAppCallId: row.id,
       workspaceId: scope.workspaceId,
       chatId: scope.chatId,
     }

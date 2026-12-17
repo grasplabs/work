@@ -59,8 +59,8 @@ import { conversation } from "./durable-objects.ts";
 // the company wrote. A chat that used only the company's own data (its
 // Apps' own tables, its uploads, the person's words) isn't held. Which
 // writes those are, subject to a separate audience check: a shared
-// Brain source must fit the receiving App or workflow. A connector,
-// a draft or an offer to start as a person proves no team audience.
+// Brain source must fit the receiving App or workflow, including an
+// offered start. A connector or a shared draft proves no team audience.
 // - A write to an App (`tools.appsCall`, a mutation or an action): its
 //   data is read by the App's members, and it may start a workflow that
 //   runs on its own. Held in the chat for its person

@@ -12,6 +12,7 @@ import {
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { addSource } from "../src/brain-next.ts";
 import { ChatsRpc } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { retryDisconnects } from "../src/members.ts";
@@ -34,7 +35,7 @@ import { allEvents } from "./audit-events.ts";
 import { connectionRequestsOf, followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
-import { outcome, signedInApi } from "./sign-in.ts";
+import { outcome, signedInApi, uniqueWord } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 // A chat's agent asking for a connection, and its person granting their
@@ -217,6 +218,31 @@ const refusedDecisions = async (
 };
 
 describe("a connection the chat's agent asks for", setUpTime, () => {
+  it("shows a private request after a members-only recall and keeps its words out of the audit log", async () => {
+    const person = await signedInApi(idp, "user");
+    const mail = await personalMail(person.userId);
+    const topic = uniqueWord();
+    const marker = uniqueWord().toUpperCase();
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: `${topic} is led by ${marker}.`,
+      readers: { kind: "members" },
+    });
+    const chats = await personalChatsOf(
+      person.userId,
+      asks(mail.id, marker),
+      says("Please confirm.")
+    );
+    const { chat, ask } = await chats.newChat();
+    await ask(`Who leads ${topic}?`);
+    expect(JSON.stringify(chats.provider.requests[0]?.body)).toContain(marker);
+    const [request] = await connectionRequestsOf(person.api.chats, chat.id);
+    expect(request?.binding).toBe(marker);
+    const events = await permissionEvents(request?.id ?? "", 1);
+    expect(JSON.stringify(events)).not.toContain(marker);
+  });
+
   it("is granted by its person, from the chat, as asked, in that chat alone, and audited", async () => {
     const person = await signedInApi(idp, "user");
     const mail = await personalMail(person.userId);

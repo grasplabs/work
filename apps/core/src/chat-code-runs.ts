@@ -1,6 +1,8 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import { auditProvenanceMaxItems } from "@grasp-os/shared/audit";
 import { chatToolEventsKept } from "@grasp-os/shared/chat";
 import type { ChatToolEvent } from "@grasp-os/shared/chat";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
@@ -139,6 +141,22 @@ const mailedSchema = z.array(z.string());
  * pruned, while the model still carries what it read.
  */
 const outsideReadKey = "outside-read";
+
+/** A held input depends on exactly the sources known when it was checked.
+ * Run records age out and a single run may read more after asking. The
+ * source rows only grow. Bind their distinct prefix by digest too, so a
+ * restore or a change in SQLite row order can only refuse a release. */
+export interface SourceBoundary {
+  count: number;
+  digest: string;
+}
+
+export const boundaryOf = async (
+  sources: readonly string[]
+): Promise<SourceBoundary> => ({
+  count: sources.length,
+  digest: await sha256Hex(JSON.stringify(sources)),
+});
 
 /** The code runs of the chat whose object holds `db`. */
 export class ChatCodeRuns {
@@ -325,7 +343,11 @@ export class ChatCodeRuns {
    * kept with its record, for good, in the same transaction as the wait
    * (`#waits`).
    */
-  keepHeld(runId: string, id: string): CodeRunAdmission["call"] {
+  keepHeld(
+    runId: string,
+    id: string,
+    boundary: SourceBoundary
+  ): CodeRunAdmission["call"] {
     const lease = this.#leases.get(runId);
     if (lease === undefined || "closed" in lease) {
       return lease?.closed ?? "ended";
@@ -341,6 +363,7 @@ export class ChatCodeRuns {
         return false;
       }
       if (!again) {
+        this.pinSources(`connection:${id}`, boundary);
         this.#db
           .update(codeRuns)
           .set({ heldWrite: true })
@@ -716,6 +739,7 @@ export class ChatCodeRuns {
     if (reads.length === 0) {
       return [];
     }
+    this.#sources = undefined;
     this.#db
       .insert(runSources)
       .select(
@@ -788,13 +812,45 @@ export class ChatCodeRuns {
       .map(({ sourceId }) => sourceId);
   }
 
-  /** Each source any run of the chat read, once, withheld or not. */
+  /** Only the immutable names, never their readability. Every insert
+   * goes through recordRunReads, including the answer to a held call. */
+  #sources: string[] | undefined;
+
+  /** Each source in first-read order, including withheld runs. */
   heldSources(): string[] {
-    return this.#db
-      .selectDistinct({ sourceId: runSources.sourceId })
+    this.#sources ??= this.#db
+      .select({ sourceId: runSources.sourceId })
       .from(runSources)
+      .groupBy(runSources.sourceId)
+      .orderBy(sql`min(rowid)`)
       .all()
       .map(({ sourceId }) => sourceId);
+    return this.#sources;
+  }
+
+  /** Repeating a request cannot replace its original evidence. */
+  pinSources(hold: string, boundary: SourceBoundary): void {
+    const key = `held-sources:${hold}`;
+    if (this.#storage.kv.get(key) === undefined) {
+      this.#storage.kv.put(key, boundary);
+    }
+  }
+
+  async sourcesFor(hold: string): Promise<string[]> {
+    const boundary = this.#storage.kv.get<SourceBoundary>(
+      `held-sources:${hold}`
+    );
+    if (boundary !== undefined) {
+      const prefix = this.heldSources().slice(0, boundary.count);
+      const current = await boundaryOf(prefix);
+      if (
+        current.count === boundary.count &&
+        current.digest === boundary.digest
+      ) {
+        return prefix;
+      }
+    }
+    throw agentErrors.create("agent.brain_destination_denied");
   }
 
   /** Every source of every run of the chat, as kept. */

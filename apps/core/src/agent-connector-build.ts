@@ -229,7 +229,7 @@ export class ConnectorBuildApi extends RunApi {
     changes: unknown
   ): Promise<{ revision: number }> {
     return await this.#as("connectorBuild.write", connector, async (by) => {
-      await this.#admit();
+      await admitEffect(this.env, this.scope, { destination: "internal" });
       const draft = await writeConnectorDraft(
         this.env,
         by,

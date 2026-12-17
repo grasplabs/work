@@ -746,7 +746,7 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
       outcome(
         person.api.heldStarts.confirm(held?.id ?? "", held?.argsHash ?? "")
       )
-    ).resolves.toBe("workflow.start_denied");
+    ).resolves.toBe("agent.brain_destination_denied");
     await expect(runsOf(workflow.id)).resolves.toHaveLength(0);
   });
 

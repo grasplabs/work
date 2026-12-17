@@ -69,8 +69,22 @@ export const reauthorizedCapability = async (
     call.context.type === "chat" &&
     (decision.kind === "confirm" || decision.choice === "not_happened")
   ) {
+    // Connect keys a chat call by its chat and pending action ID. A
+    // resolution must use that same evidence after the wait is gone.
+    const prefix = `${call.context.chatId}:`;
+    const id =
+      decision.kind === "confirm"
+        ? decision.pendingActionId
+        : call.idempotencyKey.slice(prefix.length);
+    if (call.idempotencyKey !== prefix + id) {
+      throw permissionErrors.create("permission.denied", {
+        action: call.action,
+      });
+    }
     await conversation(env, call.context).requireBrainDestination(
-      identity.userId
+      identity.userId,
+      [],
+      `connection:${id}`
     );
   }
   // An App's call names the version whose code made it: one naming none

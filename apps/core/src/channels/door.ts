@@ -266,6 +266,7 @@ const pressSaid = (
     case "startNotNow": {
       return say(said, locale, { workflow });
     }
+    case "startRestricted":
     case "startGone":
     case "notYours":
     case "alreadyAnswered": {

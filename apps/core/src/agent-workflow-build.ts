@@ -274,7 +274,7 @@ export class WorkflowBuildApi extends RunApi {
           overSchema,
           over
         );
-        await this.#admit();
+        await admitEffect(this.env, this.scope, { destination: "internal" });
         return agentDraft(
           await this.#written(
             async (chat) =>
@@ -316,7 +316,7 @@ export class WorkflowBuildApi extends RunApi {
           overSchema,
           over
         );
-        await this.#admit();
+        await admitEffect(this.env, this.scope, { destination: "internal" });
         const saved = await this.#written(
           async (chat) =>
             await editWorkflowStep(
@@ -354,7 +354,7 @@ export class WorkflowBuildApi extends RunApi {
     return await this.#build(
       "startTest",
       async (by) => {
-        await this.#admit();
+        await admitEffect(this.env, this.scope, { destination: "internal" });
         return await startCandidateRun(
           this.env,
           by,

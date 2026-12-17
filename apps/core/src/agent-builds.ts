@@ -1611,7 +1611,7 @@ export class BuildApi extends RunApi {
       async (by) => {
         const id = await this.#buildable(by, app);
         const subject = { type: "app", appId: id };
-        await admitEffect(this.env, this.scope);
+        await admitEffect(this.env, this.scope, { destination: "internal" });
         return await requestPermission(
           this.env,
           by,
@@ -1787,6 +1787,8 @@ export class BuildApi extends RunApi {
           return answeredBy(loaded, failed);
         }
         await turn?.(kind);
+        // Even a query can put its arguments in the shared preview log.
+        await this.#admit();
         // What the draft's code threw, for the agent's own call: as data
         // in its tool's result, never in any page's answer.
         let thrown: string | undefined;

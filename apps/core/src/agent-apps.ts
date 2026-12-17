@@ -40,7 +40,7 @@ import { appFor, listApps, listVersions, readFiles } from "./apps.ts";
 import { conversation } from "./durable-objects.ts";
 import { grantsAppAction, holdAppCall } from "./held-app-calls.ts";
 import type { HeldAppCallAnswer } from "./held-app-calls.ts";
-import { appRead } from "./history-access.ts";
+import { appRead, requireBrainAccess } from "./history-access.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { markPrivateRead, mustConfirmForOthers } from "./private-reads.ts";
@@ -227,6 +227,7 @@ export class AppsApi extends RunApi {
             if (!grantsAppAction(appId, action)(permissions)) {
               throw readDenied(action);
             }
+            const sources = await sourcesOf(this.env, appId);
             if (action === "write") {
               // Only someone with a role in the App reaches it at all, so
               // nothing is held for an App its person can't use.
@@ -248,27 +249,24 @@ export class AppsApi extends RunApi {
                 if (inChatApp && scope.ownChat !== true) {
                   throw agentErrors.create("agent.held_call_in_chat_app");
                 }
-                await admitEffect(this.env, scope, { destination: "hold" });
+                await admitEffect(this.env, scope, { destination: "internal" });
                 const held = await holdAppCall(
                   this.env,
                   scope,
                   appId,
                   text,
-                  kind ?? "mutation"
+                  kind ?? "mutation",
+                  sources.brainTeams
                 );
                 heldId = held.held.id;
                 return held;
               }
             }
-            // What the App may have read, walked before it is called: a
-            // failure of the walk (connect's or D1's) then stops the call
-            // before the App ran, never after a write it committed.
-            const sources = await sourcesOf(this.env, appId);
             // Queries also pass untrusted arguments to App code and logs.
-            await conversation(this.env, scope).requireBrainDestination(
-              scope.personId,
-              sources.brainTeams
-            );
+            const inputs = await conversation(
+              this.env,
+              scope
+            ).requireBrainDestination(scope.personId, sources.brainTeams);
             const answer = await callAppFunction(
               this.env,
               person,
@@ -279,9 +277,13 @@ export class AppsApi extends RunApi {
               async () => {
                 // The code run still open (not ended, cancelled or closed by a
                 // revocation), and the grant for the call's kind still held.
-                await admitEffect(this.env, scope, {
-                  destination: sources.brainTeams,
-                });
+                await requireBrainAccess(
+                  this.env,
+                  scope.personId,
+                  inputs,
+                  sources.brainTeams
+                );
+                await admitEffect(this.env, scope, { destination: "internal" });
                 const now = await grantedPermissions(
                   this.env,
                   chatAuthority(scope)

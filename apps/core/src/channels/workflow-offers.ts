@@ -1,3 +1,4 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import { actorOf } from "@grasp-os/shared/audit";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatRef } from "@grasp-os/shared/ids";
@@ -10,6 +11,7 @@ import { z } from "zod";
 
 import { chatAuthority, chatContext } from "../agent-scope.ts";
 import type { AgentScope } from "../agent-scope.ts";
+import { readableWorkflows } from "../app-provenance.ts";
 import type { Member } from "../auth/identity.ts";
 import { memberOf } from "../auth/identity.ts";
 import { memberMayAct } from "../auth/membership-sql.ts";
@@ -17,6 +19,7 @@ import { chatRefOf, ofChat } from "../chat-ref.ts";
 import { chatWorkflowOffers, workflowResources } from "../db/core/schema.ts";
 import { notNullFailed } from "../db/d1.ts";
 import { conversation } from "../durable-objects.ts";
+import { requireBrainAccess } from "../history-access.ts";
 import { requireWorkContext } from "../work-contexts.ts";
 import { requireWorkflowRole } from "../workflow-resources.ts";
 import {
@@ -148,7 +151,6 @@ export const offerStart = async (
     throw permissionErrors.create("permission.context_invalid");
   }
   await requireWorkContext(env, chatAuthority(scope), chatContext(scope));
-  await conversation(env, scope).requireBrainDestination(person.userId);
   const workflow = await requireWorkflowRole(env, person, workflowId, "user");
   const [open] = await drizzle(env.DB)
     .select({ askable: workflowResources.askable })
@@ -176,6 +178,16 @@ export const offerStart = async (
     });
   }
   const id = crypto.randomUUID();
+  const readable = await readableWorkflows(env, [workflow.id], person.userId);
+  const destination = readable.get(workflow.id);
+  if (!destination) {
+    throw workflowResourceErrors.create("workflow.start_denied");
+  }
+  const sources = await conversation(env, scope).heldSourcesOf({ hold: id });
+  if (sources === null) {
+    throw agentErrors.create("agent.chat_not_found");
+  }
+  await requireBrainAccess(env, person.userId, sources, destination.brainTeams);
   const now = Date.now();
   try {
     await drizzle(env.DB)
@@ -274,6 +286,7 @@ export type PressLine = Extract<
   | "started"
   | "startGone"
   | "startRefused"
+  | "startRestricted"
   | "startNotNow"
   | "notYours"
   | "alreadyAnswered"
@@ -331,14 +344,17 @@ export const pressOffer = async (
     if (person === undefined) {
       return { line: "startRefused", workflow };
     }
-    await conversation(env, offer).requireBrainDestination(person.userId);
     // The version live as it is admitted, which the start checks the
     // input against; decided again while a decision goes stale.
     const start = await decidedAgain(
       async (lastDecision) =>
         await startWorkflow(
           env,
-          { type: "person", person: actingIn(person, press.platform) },
+          {
+            type: "person",
+            person: actingIn(person, press.platform),
+            offer: { ...chatRefOf(offer), id: offer.id },
+          },
           offer.workflowId,
           {
             args: z.json().parse(JSON.parse(offer.input)),
@@ -395,6 +411,12 @@ export const pressOffer = async (
       workflowId: offer.workflowId,
       started: false,
     });
-    return { line: "startRefused", workflow };
+    return {
+      line:
+        agentErrors.codeOf(error) === "agent.brain_destination_denied"
+          ? "startRestricted"
+          : "startRefused",
+      workflow,
+    };
   }
 };

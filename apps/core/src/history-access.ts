@@ -1,3 +1,4 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -946,14 +947,31 @@ export const brainReadsFit = async (
     } else if (kind === "apps") {
       const pin = appReadOf(source);
       if (pin && pin.read !== "build") {
-        apps.add(appIdSchema.parse(pin.appId));
+        const app = appIdSchema.safeParse(pin.appId);
+        if (!app.success) {
+          return false;
+        }
+        apps.add(app.data);
       }
+    } else if (kind === "unknown") {
+      return false;
     }
   }
   if (apps.size > 0 && !(await appBrainReadsFit(env, [...apps], teams))) {
     return false;
   }
   return await coversBrainReads(env, personId, teams, versions, memories);
+};
+
+export const requireBrainAccess = async (
+  env: Env,
+  personId: string,
+  sources: readonly string[],
+  teams: readonly string[]
+): Promise<void> => {
+  if (!(await brainReadsFit(env, personId, sources, teams))) {
+    throw agentErrors.create("agent.brain_destination_denied");
+  }
 };
 
 /**

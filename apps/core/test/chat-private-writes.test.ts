@@ -4,7 +4,7 @@ import type { ChatWaits } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { teamIdSchema } from "@grasp-os/shared/ids";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -300,7 +300,7 @@ const copiesNotes =
       )}) });
         return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
           callOf(release, "notes.create", { title })
-        )}) });`
+        )}) }).catch(error => ({ refused: error.message }));`
     ),
     says("Done."),
   ];
@@ -503,7 +503,7 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "holds a team recall and refuses confirmation into an App without that team's protection",
+    "refuses a write before holding it when the App cannot protect a previous turn’s team recall",
     slow,
     async () => {
       const depot = word();
@@ -526,20 +526,49 @@ describe("what a chat writes for others once it used something only its person m
       );
       await ask("Thanks!");
       await expect(answers(chats.stub, chat.id)).resolves.toStrictEqual([
-        "held",
+        expect.stringContaining("Start a new chat"),
       ]);
-      const [held] = await heldCallsOf(person.api.chats, chat.id);
       await expect(
-        outcome(
-          person.api.chats.confirmHeldCall(
-            chat.id,
-            held?.id ?? "",
-            held?.requestHash ?? ""
-          )
-        )
-      ).resolves.toBe("permission.denied");
+        heldCallsOf(person.api.chats, chat.id)
+      ).resolves.toStrictEqual([]);
       await expect(titles()).resolves.toStrictEqual([]);
       await eventsOf("chat.private_read", chat.id, 1);
+    }
+  );
+
+  it(
+    "checks a held App input after restart against its own reads even after another team recall",
+    slow,
+    async () => {
+      const depot = word();
+      const later = word();
+      const marker = word();
+      const notes = await notesChat((app, release) => [
+        writesNote(app, release, depot),
+        says("Please confirm."),
+        says("Found it."),
+      ]);
+      const { admin, person, chats, chat, ask, titles } = notes;
+      await ownSource(person.userId, `Depot ${depot} opens at seven.`);
+      await ask(`Note the opening time of depot ${depot}.`);
+      const [held] = await heldCallsOf(person.api.chats, chat.id);
+      await addSource(env, {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text: `${later} belongs to ${marker}.`,
+        readers: { kind: "team", teamId: await newTeam(admin, [person]) },
+      });
+      await ask(`Who owns ${later}?`);
+      expect(JSON.stringify(chats.provider.requests.at(-1)?.body)).toContain(
+        marker
+      );
+      await evictDurableObject(chatObjectOf(chats.stub, chat.id));
+      await person.api.chats.confirmHeldCall(
+        chat.id,
+        held?.id ?? "",
+        held?.requestHash ?? ""
+      );
+      await expect(titles()).resolves.toStrictEqual([depot]);
     }
   );
 
@@ -595,7 +624,7 @@ describe("what a chat writes for others once it used something only its person m
             second?.requestHash ?? ""
           )
         )
-      ).resolves.toBe("permission.denied");
+      ).resolves.toBe("agent.brain_destination_denied");
     }
   );
 
@@ -1040,19 +1069,12 @@ describe("what a chat writes for others once it used something only its person m
         binding: "READ_NOTES",
       });
       await notes.ask("Hi!");
-      const [held] = await heldCallsOf(builder.api.chats, notes.chat.id);
+      await expect(
+        heldCallsOf(builder.api.chats, notes.chat.id)
+      ).resolves.toStrictEqual([]);
       await expect(
         answers(notes.chats.stub, notes.chat.id)
-      ).resolves.toStrictEqual(["held"]);
-      await expect(
-        outcome(
-          builder.api.chats.confirmHeldCall(
-            notes.chat.id,
-            held?.id ?? "",
-            held?.requestHash ?? ""
-          )
-        )
-      ).resolves.toBe("permission.denied");
+      ).resolves.toStrictEqual([expect.stringContaining("Start a new chat")]);
       await expect(notes.titles()).resolves.toStrictEqual([]);
     }
   );

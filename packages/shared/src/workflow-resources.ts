@@ -625,6 +625,8 @@ export const workflowStartIntentSchema = z.strictObject({
       agentId: identifierSchema,
       workspaceId: workspaceIdSchema,
       chatId: chatIdSchema,
+      /** A confirmed App call carries only the reads behind its request. */
+      heldAppCallId: z.uuid().optional(),
     })
     .nullable(),
 });

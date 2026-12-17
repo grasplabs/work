@@ -1209,12 +1209,12 @@ export class ConnectionsApi extends RunApi {
           method: "connections.request",
           detailOf: (asked: AskedConnection) => ({ permission: asked.id }),
         },
-        async () => {
-          await admitEffect(this.env, scope);
-          return await askInChat(this.env, scope, ask, async () => {
-            await admitEffect(this.env, scope);
-          });
-        }
+        // Only the person sees this request. Calling the tool, even
+        // through their own connection, checks its arguments below.
+        async () =>
+          await askInChat(this.env, scope, ask, async () => {
+            await admitEffect(this.env, scope, { destination: "internal" });
+          })
       );
     } catch (error) {
       throw forSandbox(error);
@@ -1281,13 +1281,8 @@ export class ConnectionsApi extends RunApi {
         await auditRefusal(
           this.env,
           scope,
-          {
-            method: "connections.call",
-            detail: {
-              connection: typeof connection === "string" ? connection : null,
-              action: typeof action === "string" ? action : null,
-            },
-          },
+          // Unverified names can themselves contain restricted text.
+          { method: "connections.call" },
           forSandbox(error)
         )
     );
@@ -1305,10 +1300,13 @@ export class ConnectionsApi extends RunApi {
         ...(shape === undefined ? {} : { app: shape.provider }),
       },
     };
+    let sources: string[];
     try {
       // Admitted as it goes to connect, not only as the call began; a
       // refusal here is recorded here, as nothing else records this call.
-      await admitEffect(this.env, scope, { method: "connections.call" });
+      sources = await admitEffect(this.env, scope, {
+        method: "connections.call",
+      });
     } catch (error) {
       throw forSandbox(error);
     }
@@ -1353,7 +1351,8 @@ export class ConnectionsApi extends RunApi {
         kept = await conversation(this.env, scope).keepHeld(
           scope.personId,
           scope.runId,
-          id
+          id,
+          sources
         );
       } finally {
         if (kept !== "open") {

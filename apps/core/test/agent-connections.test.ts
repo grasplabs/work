@@ -964,7 +964,7 @@ describe("a person's own connections in their own chat", setUpTime, () => {
         ({ action, detail }) =>
           action === "agent.call" &&
           detail.method === "connections.call" &&
-          detail.reason === "permission.denied"
+          detail.reason === "agent.brain_destination_denied"
       )
     );
     await expect(mail.searched()).resolves.toStrictEqual([]);
