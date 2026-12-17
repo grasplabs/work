@@ -91,8 +91,30 @@ export abstract class ConversationObject extends CoreObject {
     return await this.conversation.codeRunOf(...args);
   }
 
-  async worked(...args: Parameters<AgentConversation["worked"]>) {
-    return await this.conversation.worked(...args);
+  async agentMade(...args: Parameters<AgentConversation["agentMade"]>) {
+    await this.conversation.agentMade(...args);
+  }
+
+  async madeByAgent(...args: Parameters<AgentConversation["madeByAgent"]>) {
+    return await this.conversation.madeByAgent(...args);
+  }
+
+  async approvedGoesOn(
+    ...args: Parameters<AgentConversation["approvedGoesOn"]>
+  ) {
+    return await this.conversation.approvedGoesOn(...args);
+  }
+
+  async approvedNext(...args: Parameters<AgentConversation["approvedNext"]>) {
+    return await this.conversation.approvedNext(...args);
+  }
+
+  async approvedWrote(...args: Parameters<AgentConversation["approvedWrote"]>) {
+    await this.conversation.approvedWrote(...args);
+  }
+
+  async pauseApproved(...args: Parameters<AgentConversation["pauseApproved"]>) {
+    await this.conversation.pauseApproved(...args);
   }
 
   async turnWorked(...args: Parameters<AgentConversation["turnWorked"]>) {

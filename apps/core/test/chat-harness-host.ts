@@ -250,6 +250,9 @@ export const withHostedHarness = async <T>(
           return await conversation.turnGuard(person);
         },
         write: conversation.write,
+        planWritten: (callId, over) => {
+          conversation.planWritten(callId, over);
+        },
         keepHeldAnswer: (held, answered) => {
           const { event: _event, ...kept } = conversation.runs.keepHeldAnswer(
             held,
@@ -299,7 +302,11 @@ export const withHostedHarness = async <T>(
     const request = async (text: string): Promise<TurnRequest> => ({
       turnId: crypto.randomUUID(),
       sentAt: Date.now(),
-      scope: turnScopeOf(await conversation.turnChat(personId)),
+      scope: turnScopeOf(await conversation.turnChat(personId), {
+        plan: false,
+        targets: undefined,
+        approved: false,
+      }),
       question: { text, model, files: [] },
       shared: false,
       personal: true,

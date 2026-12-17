@@ -4,6 +4,7 @@ import {
   chatHeldDecisionSchema,
   chatMentionsSchema,
   chatListOptionsSchema,
+  chatModes,
   chatRatingReasonMax,
   chatStartSchema,
   chatTitleSchema,
@@ -13,6 +14,8 @@ import type {
   ChatBuild,
   ChatBuilt,
   ChatPlan,
+  ChatPlanApproval,
+  ChatMode,
   ChatFile,
   ChatFileInput,
   ChatHistoryPage,
@@ -42,13 +45,13 @@ import type { OfferedModels } from "@grasp-os/shared/models";
 import { isAdmin, requireBuilder } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { chatSubjectSchema } from "@grasp-os/shared/subject";
-import type { ChatSubject, ChatSubjectKind } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { workflowTitleSchema } from "@grasp-os/shared/workflow-resources";
 import { z } from "zod";
 
 import { createFromBlueprint } from "./app-blueprints.ts";
-import { appDraftedAt } from "./app-drafted.ts";
 import { createApp, editableApp } from "./apps.ts";
+import type { MadePart } from "./chat-binding.ts";
 import { decideInChat } from "./chat-connections.ts";
 import { deleteChatFile, putChatFile } from "./chat-file-store.ts";
 import { readChatFile, readChatPicture } from "./chat-files.ts";
@@ -57,12 +60,12 @@ import {
   mentionablePeople,
   mentionsOf,
 } from "./chat-mentions.ts";
+import { builtSubject } from "./chat-subjects.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
 import { personOf } from "./connections.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
 import { modelSettings, modelEffortsOf } from "./models.ts";
-import { chatsOfObject, keepMadeInObject } from "./object-drafts.ts";
 import { ownAgentsOn } from "./own-agents-switch.ts";
 import { stillOpenWhile } from "./page-callbacks.ts";
 import type { StillOpen } from "./page-callbacks.ts";
@@ -72,7 +75,6 @@ import {
   declinePendingAction,
 } from "./pending-actions.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
-import { objectDrafted } from "./publish.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -104,19 +106,29 @@ const ratedSchema = z.strictObject({
 const askedSchema = lazy(() =>
   questionSchema.omit({ built: true }).extend({
     model: questionSchema.shape.model.unwrap(),
-    subject: chatSubjectSchema.optional(),
+    about: chatSubjectSchema.optional(),
+    planMode: z.literal(true).optional(),
     mentions: chatMentionsSchema.optional(),
     key: requestKeySchema.optional(),
     start: chatStartSchema.optional(),
   })
 );
 
-/**
- * The model a continue goes on with, and whether in Plan mode, as the page
- * sends it (`ChatsApi.continueTurn`).
- */
+/** The model a continue goes on with, as the page sends it (`ChatsApi.continueTurn`). */
 const continuedSchema = lazy(() =>
-  questionSchema.pick({ model: true, effort: true, planMode: true })
+  questionSchema.pick({ model: true, effort: true })
+);
+
+/** The mode a page puts a chat in (`ChatsApi.setMode`). */
+const modeSchema = z.enum(chatModes);
+
+/** Approve as the page sends it (`ChatPlanApproval`). */
+const approvalSchema = lazy(() =>
+  questionSchema.pick({ text: true, effort: true }).extend({
+    model: questionSchema.shape.model.unwrap(),
+    plan: z.string().min(1).max(256),
+    revision: z.int().nonnegative(),
+  })
 );
 
 /** Build it as the page sends it (`ChatBuild`). */
@@ -195,11 +207,11 @@ const endDashes = /^-+|-+$/gu;
 
 /**
  * A workflow's name (`workflowNameSchema`: lowercase letters, digits and
- * dashes) from what its plan calls it, with a part nobody had, as a
- * workflow's name is its own for good: `late-reminder-1a2b3c`. People
- * see its title, which its agent gives it.
+ * dashes) from what its plan calls it, with a part of its ID, which nobody
+ * had, as a workflow's name is its own for good: `late-reminder-1a2b3c`.
+ * People see its title, which its agent gives it.
  */
-const workflowNameOf = (planned: string): string => {
+const workflowNameOf = (planned: string, id: string): string => {
   const words = planned
     .normalize("NFKD")
     .replaceAll(marks, "")
@@ -207,7 +219,7 @@ const workflowNameOf = (planned: string): string => {
     .replaceAll(notNameChars, "-")
     .slice(0, wordsAtMost)
     .replaceAll(endDashes, "");
-  const own = crypto.randomUUID().slice(0, 6);
+  const own = id.slice(0, 6);
   return `${words === "" ? "workflow" : words}-${own}`;
 };
 
@@ -303,49 +315,45 @@ const refusals = {
   closed: () => agentErrors.create("agent.chat_not_found"),
 };
 
-/** What Build it's question is about: the App it made, or else its workflow. */
-const subjectOfBuilt = ({ app, workflow }: ChatBuilt) => {
-  if (app !== undefined) {
-    return { subject: { kind: "app" as const, ...app } };
-  }
-  return workflow === undefined
-    ? {}
-    : { subject: { kind: "workflow" as const, ...workflow } };
-};
-
 /**
- * Keeps what Build it made, `subject`, as the chat's work: in the chat's
- * own object (`ChatSession.keepMade`), so the chat lists it at once, and
- * as made there (`keep`: its draft object's, object-drafts.ts
- * `keepMadeInObject`), so its page finds the
- * chat. Each apart, so one failing leaves the other; the chat's is made
- * again should a restart break it (`callObject`). A failure is logged for
- * Grasp and never fails the build, which made it all the same; the
- * chat's agent's first write keeps it as the chat's work then.
+ * Part `part` of a plan Build it makes, as `found` finds it by its ID, or
+ * as `create` makes it under that ID: found first where an earlier Build
+ * it set out to make it, and once more should making it fail, as another
+ * of the same plan may have made it meanwhile. So it is made once, however
+ * often it is asked.
  */
-const keptInChat = async (
-  env: Env,
-  {
-    chat,
-    personId,
-    callId,
-  }: { chat: ChatRef; personId: string; callId: string },
-  subject: ChatSubject,
-  keep: () => Promise<void>
-): Promise<void> => {
-  const kept = await Promise.allSettled([
-    callObject(async () => {
-      await chatSession(env, chat).keepMade(personId, subject, callId);
-    }),
-    keep(),
-  ]);
-  for (const outcome of kept) {
-    if (outcome.status === "rejected") {
-      log.error("chat.made_unkept", {
-        ...subject,
-        ...errorFields(outcome.reason),
-      });
+const partOf = async <T>(
+  part: MadePart,
+  found: () => Promise<T>,
+  create: () => Promise<T>
+): Promise<T> => {
+  const foundOrNone = async (): Promise<{ found: T } | undefined> => {
+    try {
+      return { found: await found() };
+    } catch (error) {
+      // None it can't reach is answered as none: an outage is thrown.
+      if (isExpectedError(error)) {
+        return undefined;
+      }
+      throw error;
     }
+  };
+  if (part.name !== null) {
+    // Made before: refused, as anywhere, where its person lost it since.
+    return await found();
+  }
+  const before = part.begun ? await foundOrNone() : undefined;
+  if (before !== undefined) {
+    return before.found;
+  }
+  try {
+    return await create();
+  } catch (error) {
+    const meanwhile = await foundOrNone();
+    if (meanwhile === undefined) {
+      throw error;
+    }
+    return meanwhile.found;
   }
 };
 
@@ -535,28 +543,26 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   }
 
   /**
-   * The person's chat for an App or a workflow they may change (`ChatsApi.forSubject`):
-   * the one that last worked on it, or null while none did.
+   * The person's own chats about an App or a workflow they may change
+   * (`ChatsApi.listForSubject`), from their list: a page of them, in its
+   * order.
    */
-  async forSubject(subject: ChatSubject): Promise<ChatSummary | null> {
+  async listForSubject(
+    subject: ChatSubject,
+    options?: ChatListOptions
+  ): Promise<ChatSummary[]> {
     return await withPerson(this.#check, async (person) => {
-      const parsed = chatSubjectSchema.safeParse(subject);
-      if (!parsed.success) {
+      const about = chatSubjectSchema.safeParse(subject);
+      const asked = chatListOptionsSchema.safeParse(options ?? {});
+      if (!about.success || !asked.success) {
         throw agentErrors.create("agent.invalid_request");
       }
       // One they may change: an archived App has no chat to carry on in.
-      const drafted = await objectDrafted(
-        this.#env,
-        person,
-        parsed.data.kind,
-        parsed.data.id,
-        { writes: true }
-      );
-      const workspaceId = personalWorkspaceId(person.userId);
-      return await this.#chatsOf(person.userId).subjectChat(
+      const { kind, id } = await builtSubject(this.#env, person, about.data);
+      return await this.#chatsOf(person.userId).chats(
         person.userId,
-        { kind: parsed.data.kind, id: drafted.subject.id },
-        await chatsOfObject(drafted, workspaceId)
+        asked.data,
+        { kind, id }
       );
     });
   }
@@ -785,16 +791,12 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             throw agentErrors.create("agent.invalid_question");
           }
           const {
-            subject: named,
+            about: named,
             mentions: picked,
             key,
             start,
             ...asked
           } = parsed.data;
-          // Plan mode only about an App, whose page shows the plan.
-          if (asked.planMode === true && named?.kind !== "app") {
-            throw agentErrors.create("agent.invalid_question");
-          }
           const id =
             start === undefined ? await this.#idOf(chatId) : chatIdOf(chatId);
           const chats = this.#chatsOf(person.userId);
@@ -812,8 +814,10 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
           ) {
             return;
           }
-          const [subject, mentions] = await Promise.all([
-            named === undefined ? undefined : this.#subjectOf(person, named),
+          const [about, mentions] = await Promise.all([
+            named === undefined
+              ? undefined
+              : builtSubject(this.#env, person, named),
             picked === undefined || picked.length === 0
               ? undefined
               : mentionsOf(this.#env, person, id, picked),
@@ -823,7 +827,9 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             person.userId,
             {
               ...asked,
-              ...(subject === undefined ? {} : { subject }),
+              ...(about === undefined
+                ? {}
+                : { about: { kind: about.kind, id: about.id } }),
               ...(mentions === undefined ? {} : { mentions }),
             },
             key
@@ -834,104 +840,67 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   }
 
   /**
-   * Build it (`ChatsApi.build`): takes the chat's plan once, makes what it
-   * lists, each through the same paths as anywhere (`createApp`, or
+   * Build it (`ChatsApi.build`): makes what the chat's plan lists, each
+   * through the same paths as anywhere (`createApp`, or
    * `createFromBlueprint` for an App part that names one,
-   * `createWorkflowResource`), then asks the chat's agent to build them, in the person's words, about
-   * the App (or the workflow, without one), told what was made. Each is
-   * kept as the chat's work the moment it is made (`keptInChat`), so
-   * its page finds this chat (`forSubject`) whatever happens next. A plan
-   * whose connections aren't all there yet makes nothing and stays to
-   * build once they are: nothing is promised and then left out. What the
-   * first make refuses (the person's role) leaves the plan to build again.
-   * A later failure (the next make, or the turn not starting) leaves what
-   * was made, as any App
-   * or workflow stays until a person removes it, and the plan taken: the
-   * chat keeps Build it with what was made all the same, and why it
-   * stopped (`ChatSession.keepBuilt`), and what was made is answered.
+   * `createWorkflowResource`), under the ID the chat keeps for it, then
+   * asks the chat's agent to build them, in the person's words, told what
+   * was made. Each is kept in the chat the moment it is made
+   * (`ChatSession.partMade`): a chat started to make one of its kind is
+   * about it from then on, any other stays about what it was. A plan whose
+   * connections aren't all there yet makes nothing and stays to build once
+   * they are: nothing is promised and then left out. What the first make
+   * refuses (the person's role) leaves the plan as it was. A later failure
+   * (the next make, or the turn not starting) leaves what was made, as any
+   * App or workflow stays until a person removes it: the chat keeps Build
+   * it with what was made, and why it stopped (`ChatSession.keepBuilt`), and
+   * what was made is answered. The same Build it again then goes on with
+   * what it made, until the agent has it (`planBuilt`).
    */
   async build(chatId: string, build: ChatBuild): Promise<ChatBuilt> {
     return await withPerson(this.#check, async (person) => {
       requireBuilder(person);
       const id = await this.#idOf(chatId);
-      const chat = {
-        workspaceId: personalWorkspaceId(person.userId),
-        chatId: id,
-      };
       const parsed = buildSchema().safeParse(build);
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
       const { plan: callId, ...asked } = parsed.data;
       const chats = this.#chatsOf(person.userId);
-      const session = chatSession(this.#env, chat);
-      const plan = await session.takePlan(person.userId, callId);
-      const appPart = plan.parts.find(({ kind }) => kind === "app");
-      const workflowPart = plan.parts.find(({ kind }) => kind === "workflow");
+      const session = chatSession(this.#env, refOf(person.userId, id));
+      const { make } = await chats.chatSummary(id, person.userId);
+      const { plan, parts } = await session.takePlan(person.userId, callId);
+      // The plan names the new resources, and building continues in this
+      // chat. Neither destination has a team grant yet.
+      await session.requireBrainDestination(person.userId);
+      await this.#requireNeeds(person, plan);
       const made: ChatBuilt = {};
-      // Where what it makes is kept as the chat's work (`keptInChat`).
-      const madeIn = { chat, personId: person.userId, callId };
       let failure: unknown;
       try {
-        // The plan names the new resources, and building continues in this
-        // chat. Neither destination has a team grant yet.
-        await session.requireBrainDestination(person.userId);
-        await this.#requireNeeds(person, plan);
-        if (appPart !== undefined) {
-          const named = { name: appPart.name, description: appPart.does };
-          const { blueprint } = appPart;
-          const { app } =
-            blueprint === undefined
-              ? { app: await createApp(this.#env, person, named) }
-              : await createFromBlueprint(this.#env, person, blueprint, named);
+        // The App first, which a workflow of the plan may be bound in.
+        for (const kind of ["app", "workflow"] as const) {
+          const planned = plan.parts.find((part) => part.kind === kind);
+          const part = parts.find((each) => each.kind === kind);
+          if (planned === undefined || part === undefined) {
+            continue;
+          }
+          // oxlint-disable-next-line no-await-in-loop -- one after the other, the App first
+          const name = await this.#makePart(person, planned, part);
           // Known as made at once: what fails after it leaves it made.
-          made.app = { id: app.id, name: app.name };
-          await keptInChat(
-            this.#env,
-            madeIn,
-            { kind: "app", id: app.id },
-            async () => {
-              await keepMadeInObject(
-                await appDraftedAt(this.#env, app.id),
-                person,
-                { ...chat, turnId: null, callId }
+          made[kind] = { id: part.id, name };
+          if (part.name === null) {
+            // oxlint-disable-next-line no-await-in-loop -- as above
+            await callObject(async () => {
+              await session.partMade(
+                person.userId,
+                { kind, id: part.id },
+                { name, callId, makes: make?.kind === kind }
               );
-            }
-          );
-        }
-        if (workflowPart !== undefined) {
-          // Called what the plan named it, where that is a title; a name
-          // that isn't one leaves it by its own name.
-          const title = workflowTitleSchema.safeParse(workflowPart.name);
-          const workflow = await createWorkflowResource(
-            this.#env,
-            person,
-            workflowNameOf(workflowPart.name),
-            title.success ? title.data : undefined
-          );
-          made.workflow = { id: workflow.id, name: workflowPart.name };
-          await keptInChat(
-            this.#env,
-            madeIn,
-            { kind: "workflow", id: workflow.id },
-            async () => {
-              const drafted = await objectDrafted(
-                this.#env,
-                person,
-                "workflow",
-                workflow.id
-              );
-              await keepMadeInObject(drafted, person, {
-                ...chat,
-                turnId: null,
-                callId,
-              });
-            }
-          );
+            });
+          }
         }
       } catch (error) {
         if (made.app === undefined && made.workflow === undefined) {
-          await session.releaseCall(person.userId, "proposePlan", callId);
           throw error;
         }
         failure = error;
@@ -939,29 +908,84 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       const built = { plan: callId, ...made };
       if (failure === undefined) {
         try {
-          await chats.send(id, person.userId, {
-            ...asked,
-            ...subjectOfBuilt(made),
-            built,
-          });
+          // The same question however often it is sent: asked once.
+          await chats.send(
+            id,
+            person.userId,
+            { ...asked, built },
+            `build:${id}:${callId}`
+          );
+          await session.planBuilt(person.userId, callId);
           return made;
         } catch (error) {
           failure = error;
         }
       }
-      // What was made stays made and the plan taken, so no retry makes it
-      // twice: the chat keeps Build it with what it made, and why it
-      // stopped, to go on from there.
-      await chatSession(this.#env, refOf(person.userId, id)).keepBuilt(
-        person.userId,
-        {
-          text: asked.text,
-          built,
-          stopped: stopReason(id, failure),
-        }
-      );
+      await session.keepBuilt(person.userId, {
+        text: asked.text,
+        built,
+        stopped: stopReason(id, failure),
+      });
       return made;
     });
+  }
+
+  /** Makes part `planned` of a plan, once, as `part` keeps it (`partOf`): its name. */
+  async #makePart(
+    person: Identity,
+    planned: ChatPlan["parts"][number],
+    part: MadePart
+  ): Promise<string> {
+    const { name, does } = planned;
+    if (planned.kind === "app") {
+      const { blueprint } = planned;
+      const named = { name, description: does };
+      const { name: called } = await partOf(
+        part,
+        async () => await editableApp(this.#env, person, part.id),
+        async () => {
+          if (blueprint === undefined) {
+            return await createApp(
+              this.#env,
+              person,
+              named,
+              undefined,
+              part.id
+            );
+          }
+          const { app } = await createFromBlueprint(
+            this.#env,
+            person,
+            blueprint,
+            named,
+            undefined,
+            part.id
+          );
+          return app;
+        }
+      );
+      return called;
+    }
+    // Called what the plan named it, where that is a title; a name that
+    // isn't one leaves it by its own name.
+    const title = workflowTitleSchema.safeParse(name);
+    await partOf(
+      part,
+      async () => {
+        await requireWorkflowRole(this.#env, person, part.id, "builder");
+      },
+      async () => {
+        await createWorkflowResource(
+          this.#env,
+          person,
+          workflowNameOf(name, part.id),
+          title.success ? title.data : undefined,
+          undefined,
+          part.id
+        );
+      }
+    );
+    return name;
   }
 
   /**
@@ -980,22 +1004,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     if (unmetNeeds(plan, usable).length > 0) {
       throw agentErrors.create("agent.plan_needs_connection");
     }
-  }
-
-  /**
-   * What a question is about, as core finds it: an App or a workflow the
-   * person builds, by its name; refused, as anywhere, for one they don't,
-   * or an archived App, which nothing changes.
-   */
-  async #subjectOf(
-    person: Identity,
-    { kind, id }: ChatSubject
-  ): Promise<{ kind: ChatSubjectKind; id: string; name: string }> {
-    const found =
-      kind === "app"
-        ? await editableApp(this.#env, person, id)
-        : await requireWorkflowRole(this.#env, person, id, "builder");
-    return { kind, id: found.id, name: found.name };
   }
 
   /** The person's own chat `chatId`, or refused as if there were none. */
@@ -1046,11 +1054,11 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             saved = await this.#env.CONNECT.sealedChatSecret(binding);
           } catch {
             // A lost seal reply is safe to retry. Connect admits one seal per call.
-            await session.releaseCall(person.userId, "requestSecret", callId);
+            await session.releaseSecret(person.userId, callId);
             throw agentErrors.create("agent.secret_failed");
           }
           if (!saved) {
-            await session.releaseCall(person.userId, "requestSecret", callId);
+            await session.releaseSecret(person.userId, callId);
             if (!sealChatSecretSchema.shape.values.safeParse(values).success) {
               throw agentErrors.create(
                 taken.fields.length === 1 && taken.fields[0]?.name === "key"
@@ -1162,11 +1170,11 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   async continueTurn(
     chatId: string,
-    model: Pick<ChatQuestion, "model" | "effort" | "planMode">
+    model: Pick<ChatQuestion, "model" | "effort">
   ): Promise<void> {
     await withPerson(this.#check, async (person) => {
-      // Its model, effort and Plan mode only: whatever else the page
-      // passed goes no further.
+      // Its model and effort only: whatever else the page passed goes no
+      // further.
       const parsed = continuedSchema().safeParse(model);
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
@@ -1176,6 +1184,32 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         person.userId,
         parsed.data
       );
+    });
+  }
+
+  async setMode(chatId: string, mode: ChatMode): Promise<void> {
+    await withPerson(this.#check, async ({ userId }) => {
+      const parsed = modeSchema.safeParse(mode);
+      if (!parsed.success) {
+        throw agentErrors.create("agent.invalid_request");
+      }
+      await chatSession(
+        this.#env,
+        refOf(userId, await this.#idOf(chatId))
+      ).setMode(userId, parsed.data);
+    });
+  }
+
+  async approvePlan(chatId: string, approval: ChatPlanApproval): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      const parsed = approvalSchema().safeParse(approval);
+      if (!parsed.success) {
+        throw agentErrors.create("agent.invalid_request");
+      }
+      await chatSession(
+        this.#env,
+        await this.#ownChat(person.userId, chatId)
+      ).approvePlan(person.userId, parsed.data, actorOf(person));
     });
   }
 

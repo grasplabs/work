@@ -168,9 +168,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "draftStore.blobs": {
     company: "drafts of Apps, workflows and connectors they wrote",
   },
-  "draftStore.chats": {
-    company: "the chats that worked on drafts of Apps and workflows",
-  },
   "draftStore.base": noPerson,
   "draftStore.base_files": { company: "a published version's files" },
   "draftStore.audit_outbox": {
@@ -513,6 +510,11 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "chat.pending_write": { erased: "workspace" },
   "chat.tool_events": { erased: "workspace" },
   "chat.work": { erased: "workspace" },
+  // What the chat is about and its mode, its latest plan with the person's
+  // word on it, and what was made in it.
+  "chat.binding": { erased: "workspace" },
+  "chat.app_plan": { erased: "workspace" },
+  "chat.made": { erased: "workspace" },
   // Its audit events until delivered: the chat's erasure delivers them first.
   "chat.audit_outbox": { erased: "workspace" },
   "workspace.chats": { erased: "workspace" },
@@ -995,12 +997,15 @@ export const reviewedPersonColumns: Readonly<
   "onboarding.referrals": ["person"],
   "onboarding.team_co_leads": ["person"],
   "workspace.chat_deletes": ["actor", "person"],
-  "workspace.chats": ["person_id"],
+  // Its subject is an App or a workflow, never a person.
+  "workspace.chats": ["person_id", "subject_id", "subject_kind"],
   // The claim of the run that made the kept brief: a random ID
   // (home-rpc.ts), never a person. The brief itself is its person's alone,
   // in their own object, and goes with it (`workspace` above).
   "workspace.home_briefs": ["made_by"],
   "chat.held_app_calls": ["person_id"],
   // An App or a workflow, never a person.
+  "chat.binding": ["subject_id", "subject_kind"],
+  "chat.made": ["subject_id", "subject_kind"],
   "chat.work": ["subject_id", "subject_kind"],
 };

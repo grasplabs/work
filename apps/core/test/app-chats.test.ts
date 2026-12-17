@@ -1,35 +1,56 @@
+import type { ChatQuestion, ChatSummary } from "@grasp-os/shared/chat";
+import type { ChatSubject } from "@grasp-os/shared/subject";
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { askIn, codeStep, model, personalChatsOf, says } from "./agent-chat.ts";
-import { workedOf } from "./chat-follow.ts";
+import {
+  askIn,
+  chatObjectOf,
+  codeResults,
+  codeStep,
+  model,
+  personalChatsOf,
+  refusingCallsOf,
+  says,
+  setObjectEnv,
+} from "./agent-chat.ts";
+import { followedChat, workedOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
+import { saveInstructions } from "./instruction-saves.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 
-// The person's chat for an App or a workflow (`chats.forSubject`), through
-// `/rpc` as its page reaches it: the chat whose agent last worked on it
-// with them, none before, when the next question starts one. What could
-// go wrong: someone who doesn't build it gets a chat for it, or one for
-// an App that is archived or isn't there; one person gets another's
-// chat; the agent isn't told what a question is about, and a build asked
-// there makes a second App instead of changing this one; a chat that
-// drafted it elsewhere is left behind for a new one.
+// What a chat is about (`ChatQuestion.about`, chat-binding.ts), through
+// `/rpc` as its App's or workflow's page reaches it, and the person's
+// chats about one (`chats.listForSubject`). What could go wrong: a chat
+// asked on an App's page isn't found there until its agent wrote
+// something, or ever, when its person's list couldn't be told; a later
+// question, its agent or a build moves a chat to another App; a chat
+// about one App changes another; someone who doesn't build an App, or
+// another builder of it, is shown its chats; one bound before its person
+// lost it goes on reading or writing it; a chat from before is guessed
+// to be about what it wrote.
 
 const idp = mockIdp();
 
-/** The App a question's note says it is about, as the request's JSON has it. */
-const aboutApp =
-  /workspace of the App \\"(?<name>[^"\\]+)\\" \((?<id>[^)]+)\)/u;
+type Person = Awaited<ReturnType<typeof signedInApi>>;
 
-/** The workflow a question's note says it is about, as the request's JSON has it. */
-const aboutWorkflow =
-  /page of the workflow \\"(?<name>[^"\\]+)\\" \((?<id>[^)]+)\)/u;
+/** What a question's note says its chat is about, as the request's JSON has it. */
+const aboutNote =
+  /This chat is about the (?<kind>App|workflow) \\"(?<name>[^"\\]+)\\" \((?<id>[^)]+)\)/u;
 
-/** What `who`'s chat for App `id` came to: their chat, or a refusal. */
-const forApp = async (
-  who: Awaited<ReturnType<typeof signedInApi>>,
-  id: string
-) => await outcome(who.api.chats.forSubject({ kind: "app", id }));
+const app = (id: string): ChatSubject => ({ kind: "app", id });
+
+/** Code of the agent's that writes `text` to App `id`'s notes, over its draft as it is. */
+const writes = (id: string, text: string): string =>
+  `await tools.buildWrite({ app: ${JSON.stringify(id)}, changes: { "notes.md": ${JSON.stringify(text)} }, revision: (await tools.buildFiles({ app: ${JSON.stringify(id)} })).revision }); return "wrote";`;
+
+/** App `id`'s notes in its draft now, as `person` reads it. */
+const notesOf = async (person: Person, id: string): Promise<unknown> => {
+  const files = await person.api.drafts.files(app(id));
+  return files["notes.md"];
+};
 
 /** A builder's App, and the people around it. */
 const anApp = async () => {
@@ -39,244 +60,384 @@ const anApp = async () => {
     signedInApi(idp, "user"),
   ]);
   const name = `Invoices ${unique()}`;
-  const app = await builder.api.apps.create({ name });
-  return { builder, other, user, app, name };
+  const { id } = await builder.api.apps.create({ name });
+  return { builder, other, user, id, name };
 };
 
-describe("the chat for an App", () => {
-  it("is none before a chat worked on the App, then the chat whose agent drafted it, the same each time", async () => {
-    const { builder, app } = await anApp();
-    const write = `await tools.buildWrite({ app: ${JSON.stringify(app.id)}, changes: { "notes.md": "from Chat" }, revision: (await tools.buildFiles({ app: ${JSON.stringify(app.id)} })).revision });`;
-    const { stub, newChat } = await personalChatsOf(
-      builder.userId,
-      codeStep(write),
-      says("Written.")
-    );
-    const subject = { kind: "app", id: app.id } as const;
-    const before = await builder.api.chats.forSubject(subject);
-    const { chat: started } = await newChat();
-    await askIn(stub, started.id, { text: "Add notes to it.", model });
+/** Waits for the agent's turn in `chatId` to end. */
+const idle = async (person: Person, chatId: string): Promise<void> => {
+  await vi.waitFor(
+    async () => {
+      const { running } = await person.api.chats.summary(chatId);
+      expect(running).toBeFalsy();
+    },
+    { timeout: 20_000 }
+  );
+};
 
-    const found = await builder.api.chats.forSubject(subject);
-    const again = await builder.api.chats.forSubject(subject);
-    const listed = await builder.api.chats.list();
-
-    expect({
-      before,
-      found: found?.id,
-      again: again?.id,
-      // Nothing new made: the chat that drafted it is the only one.
-      chats: listed.map(({ id }) => id),
-    }).toStrictEqual({
-      before: null,
-      found: started.id,
-      again: started.id,
-      chats: [started.id],
-    });
+/** A chat of `person`'s its page starts with `question`, as it names it, once its turn ended. */
+const started = async (
+  person: Person,
+  question: Partial<ChatQuestion> = {}
+): Promise<string> => {
+  const id = crypto.randomUUID();
+  await person.api.chats.send(id, {
+    text: "Go on.",
+    model,
+    ...question,
+    start: { key: crypto.randomUUID(), title: "Changes" },
   });
+  await idle(person, id);
+  return id;
+};
 
-  it("is each builder's own: another builder of the App finds none of theirs", async () => {
-    const { builder, other, app } = await anApp();
-    await builder.api.apps.members.add(app.id, {
-      type: "person",
-      id: other.userId,
-      role: "builder",
-    });
-    const write = `await tools.buildWrite({ app: ${JSON.stringify(app.id)}, changes: { "notes.md": "mine" }, revision: (await tools.buildFiles({ app: ${JSON.stringify(app.id)} })).revision });`;
-    const { stub, newChat } = await personalChatsOf(
-      builder.userId,
-      codeStep(write),
-      says("Written.")
-    );
-    const { chat } = await newChat();
-    await askIn(stub, chat.id, { text: "Add notes to it.", model });
-    const subject = { kind: "app", id: app.id } as const;
+/** The IDs of `person`'s chats about `subject`, once there are `count`. */
+const listed = async (
+  person: Person,
+  subject: ChatSubject,
+  count: number
+): Promise<string[]> =>
+  await vi.waitFor(
+    async () => {
+      const chats = await person.api.chats.listForSubject(subject);
+      expect(chats).toHaveLength(count);
+      return chats.map(({ id }) => id);
+    },
+    { timeout: 20_000 }
+  );
 
-    const mine = await builder.api.chats.forSubject(subject);
+/** What `who`'s list of chats about `subject` came to: a refusal's code, or `ok`. */
+const listedBy = async (who: Person, subject: ChatSubject) =>
+  await outcome(who.api.chats.listForSubject(subject));
 
-    expect({
-      mine: mine?.id,
-      theirs: await other.api.chats.forSubject(subject),
-    }).toStrictEqual({ mine: chat.id, theirs: null });
-  });
+/** What the page following chat `chatId` is shown it is about. */
+const aboutOf = async (
+  { stub }: Pick<Awaited<ReturnType<typeof personalChatsOf>>, "stub">,
+  chatId: string,
+  personId: string
+) => {
+  const { frames } = await followedChat(chatObjectOf(stub, chatId), personId);
+  await expect.poll(() => frames.length).toBeGreaterThan(0);
+  return frames[0]?.binding?.about;
+};
 
-  it("is refused to someone who doesn't build the App, for an archived App, and for one that isn't there, making no chat", async () => {
-    const { builder, other, user, app } = await anApp();
-    await builder.api.apps.members.add(app.id, {
-      type: "person",
-      id: user.userId,
-      role: "user",
-    });
-    const tried = {
-      user: await forApp(user, app.id),
-      stranger: await forApp(other, app.id),
-      nothing: await forApp(builder, `app-${unique()}`),
-    };
-    await builder.api.apps.archive(app.id);
-    const archived = await forApp(builder, app.id);
-
-    expect({
-      ...tried,
-      archived,
-      chats: {
-        user: await user.api.chats.list(),
-        stranger: await other.api.chats.list(),
-        builder: await builder.api.chats.list(),
-      },
-    }).toStrictEqual({
-      // Not one they may build: as if it weren't there.
-      user: "app.not_found",
-      stranger: "app.not_found",
-      nothing: "app.not_found",
-      archived: "app.archived",
-      chats: { user: [], stranger: [], builder: [] },
-    });
-  });
-
-  it("tells the agent, with a question asked on the App's workspace, which App it is about, and its build changes that one, in any chat", async () => {
-    const { builder, app, name } = await anApp();
-    const { newChat } = await personalChatsOf(builder.userId);
-    // A model that knows only what the question told it: the App it is
-    // about, as the note beside it names it. Its code writes to that App.
-    const told: (string | undefined)[] = [];
-    await answeringProvider((requests) => {
-      if (requests.length > 1) {
-        return says("Built it.");
-      }
-      const asked = JSON.stringify(requests.at(-1)?.body);
-      const named = aboutApp.exec(asked)?.groups;
-      told.push(named?.name, named?.id);
-      return codeStep(
-        `await tools.buildWrite({ app: ${JSON.stringify(named?.id)}, changes: { "src/routes/index.tsx": "import { createFileRoute } from \\"@tanstack/react-router\\";\\nconst Page = () => null;\\n\\nexport const Route = createFileRoute(\\"/\\")({ component: Page });\\n" }, revision: (await tools.buildFiles({ app: ${JSON.stringify(named?.id)} })).revision });`
+describe(
+  "a person's chats about an App or a workflow",
+  { timeout: 120_000 },
+  () => {
+    it("are found from their first question, changing nothing, the latest first, a page at a time, each its own, archived ones only when asked for", async () => {
+      const { builder, id } = await anApp();
+      await personalChatsOf(
+        builder.userId,
+        ...Array.from({ length: 5 }, () => says("Sure."))
       );
-    });
-    // An ordinary chat, as one started on Chat: no App of its own.
-    const { chat } = await newChat();
+      const about = app(id);
+      const before = await builder.api.chats.listForSubject(about);
+      const first = await started(builder, { about });
+      const second = await started(builder, { about });
+      const third = await started(builder, { about });
+      // One about nothing, which its App's page never lists.
+      await started(builder);
+      const all = await listed(builder, about, 3);
+      // The first is asked again: the latest now.
+      await builder.api.chats.send(first, { text: "And?", model });
+      await idle(builder, first);
+      const list = async (
+        options: Parameters<typeof builder.api.chats.listForSubject>[1]
+      ): Promise<ChatSummary[]> =>
+        await builder.api.chats.listForSubject(about, options);
+      const page = await list({});
+      const [latest] = page;
+      const rest = await list(
+        latest === undefined
+          ? {}
+          : { before: { lastAt: latest.lastAt, id: latest.id } }
+      );
+      await builder.api.chats.archive(second);
+      const open = await list({});
+      const archived = await list({ archived: true });
+      const { revision } = await builder.api.drafts.get(about);
 
-    await builder.api.chats.send(chat.id, {
-      text: "Build a list of open invoices.",
-      model,
-      subject: { kind: "app", id: app.id },
+      expect({
+        before,
+        all,
+        page: page.map((chat) => ({ id: chat.id, about: chat.about })),
+        rest: rest.map((chat) => chat.id),
+        open: open.map((chat) => chat.id),
+        archived: archived.map((chat) => chat.id),
+        draft: revision,
+      }).toStrictEqual({
+        before: [],
+        all: [third, second, first],
+        page: [
+          { id: first, about },
+          { id: third, about },
+          { id: second, about },
+        ],
+        rest: [third, second],
+        open: [first, third],
+        archived: [second],
+        draft: 0,
+      });
     });
-    await vi.waitFor(
-      async () => {
-        const chats = await builder.api.chats.list();
-        expect(chats.find(({ id }) => id === chat.id)?.running).toBeFalsy();
-      },
-      { timeout: 20_000 }
+
+    it("are each person's own, and refused to someone who doesn't build it, for an archived App, and for one that isn't there", async () => {
+      const { builder, other, user, id } = await anApp();
+      await builder.api.apps.members.add(id, {
+        type: "person",
+        id: user.userId,
+        role: "user",
+      });
+      await personalChatsOf(builder.userId, says("Sure."));
+      const chat = await started(builder, { about: app(id) });
+      const mine = await listed(builder, app(id), 1);
+      const stranger = await listedBy(other, app(id));
+      await builder.api.apps.members.add(id, {
+        type: "person",
+        id: other.userId,
+        role: "builder",
+      });
+      const theirs = await other.api.chats.listForSubject(app(id));
+      const workflow = await builder.api.workflowResources.create(
+        `quotes-${unique()}`
+      );
+      const refused = {
+        stranger,
+        user: await listedBy(user, app(id)),
+        nothing: await listedBy(builder, app(`app-${unique()}`)),
+        workflow: await listedBy(user, { kind: "workflow", id: workflow.id }),
+      };
+      await builder.api.apps.archive(id);
+      const { id: stays } = await builder.api.chats.summary(chat);
+
+      expect({
+        mine,
+        theirs,
+        refused: { ...refused, archived: await listedBy(builder, app(id)) },
+        // Its own address opens it still, whatever became of the App.
+        stays,
+      }).toStrictEqual({
+        mine: [chat],
+        theirs: [],
+        refused: {
+          stranger: "app.not_found",
+          user: "app.not_found",
+          nothing: "app.not_found",
+          workflow: "workflow.resource_unavailable",
+          archived: "app.archived",
+        },
+        stays: chat,
+      });
+    });
+
+    it("are found once their person's list can be told again, the chat about it all along", async () => {
+      const { builder, id } = await anApp();
+      const chats = await personalChatsOf(
+        builder.userId,
+        says("Sure."),
+        says("Ok.")
+      );
+      const { chat } = await chats.newChat();
+      const ask = async (about?: ChatSubject) =>
+        await askIn(chats.stub, chat.id, {
+          text: "Go on.",
+          model,
+          ...(about === undefined ? {} : { about }),
+        });
+      // Its person's object out of reach of the chat's, as across a deploy.
+      const restore = await setObjectEnv(chatObjectOf(chats.stub, chat.id), {
+        WORKSPACES: refusingCallsOf(env.WORKSPACES, "chatChanged"),
+      });
+      let untold: ChatSummary[];
+      let shown: ChatSubject | null | undefined;
+      try {
+        await ask(app(id));
+        untold = await builder.api.chats.listForSubject(app(id));
+        shown = await aboutOf(chats, chat.id, builder.userId);
+      } finally {
+        await restore();
+      }
+      await ask();
+
+      expect({
+        untold,
+        shown,
+        told: await listed(builder, app(id), 1),
+      }).toStrictEqual({ untold: [], shown: app(id), told: [chat.id] });
+    });
+  }
+);
+
+describe("what a chat is about", { timeout: 120_000 }, () => {
+  it("is told its agent with every question, by name, with its App's instructions from the first on, and never moves", async () => {
+    const { builder, id, name } = await anApp();
+    const { id: another } = await builder.api.apps.create({
+      name: `Orders ${unique()}`,
+    });
+    const instructions = `Dates as ISO ${unique()}`;
+    await saveInstructions(
+      builder.api,
+      { scope: "app", appId: id },
+      instructions
     );
-    const worked = await workedOf(builder.api.chats, chat.id);
+    const chats = await personalChatsOf(builder.userId);
+    // A model that knows only what the question told it.
+    const told: unknown[] = [];
+    await answeringProvider((requests) => {
+      const body = JSON.stringify(requests.at(-1)?.body);
+      const named = aboutNote.exec(body.slice(body.lastIndexOf("Go on.")));
+      told.push({
+        name: named?.groups?.name,
+        id: named?.groups?.id,
+        instructed: body.includes(instructions),
+      });
+      return says("Noted.");
+    });
+    const chat = await started(builder, { about: app(id) });
+    await builder.api.chats.send(chat, { text: "Go on.", model });
+    await idle(builder, chat);
+    const moved = await outcome(
+      builder.api.chats.send(chat, {
+        text: "Go on.",
+        model,
+        about: app(another),
+      })
+    );
+    // One about nothing stays so.
+    const general = await started(builder);
+    const generalMoved = await outcome(
+      builder.api.chats.send(general, {
+        text: "Go on.",
+        model,
+        about: app(id),
+      })
+    );
 
     expect({
       told,
-      drafted: worked.map(({ id }) => id),
-    }).toStrictEqual({ told: [name, app.id], drafted: [app.id] });
-  });
-
-  it("refuses a question about an App the person doesn't build, or one archived, taking no turn", async () => {
-    const { builder, other, app } = await anApp();
-    const { newChat } = await personalChatsOf(other.userId);
-    const { chat } = await newChat();
-    const theirs = await outcome(
-      other.api.chats.send(chat.id, {
-        text: "Change it.",
-        model,
-        subject: { kind: "app", id: app.id },
-      })
-    );
-    await builder.api.apps.archive(app.id);
-    const mine = await personalChatsOf(builder.userId);
-    const { chat: own } = await mine.newChat();
-    const archived = await outcome(
-      builder.api.chats.send(own.id, {
-        text: "Change it.",
-        model,
-        subject: { kind: "app", id: app.id },
-      })
-    );
-
-    expect({ theirs, archived }).toStrictEqual({
-      theirs: "app.not_found",
-      archived: "app.archived",
+      moved,
+      generalMoved,
+      about: [
+        await aboutOf(chats, chat, builder.userId),
+        await aboutOf(chats, general, builder.userId),
+      ],
+    }).toStrictEqual({
+      told: [
+        { name, id, instructed: true },
+        { name, id, instructed: true },
+        { name: undefined, id: undefined, instructed: false },
+      ],
+      moved: "agent.chat_about_other",
+      generalMoved: "agent.chat_about_other",
+      about: [app(id), null],
     });
   });
 
-  it("tells the agent, with a question asked on a workflow's page, which workflow it is about; refuses one the person doesn't build", async () => {
-    const { builder, other } = await anApp();
+  it("tells the agent which workflow, and refuses a first question about one, or an App, the person doesn't build, keeping no subject", async () => {
+    const { builder, other, id } = await anApp();
     const workflow = await builder.api.workflowResources.create(
       `intake-${unique()}`
     );
-    // Both people's chats first: the model, as it answers, after them.
-    const { newChat } = await personalChatsOf(builder.userId);
-    const { chat } = await newChat();
-    const theirs = await personalChatsOf(other.userId);
-    const { chat: others } = await theirs.newChat();
-
+    const about = { kind: "workflow", id: workflow.id } as const;
+    await personalChatsOf(builder.userId);
     const told: (string | undefined)[] = [];
     await answeringProvider((requests) => {
-      const named = aboutWorkflow.exec(
+      const named = aboutNote.exec(
         JSON.stringify(requests.at(-1)?.body)
       )?.groups;
-      told.push(named?.name, named?.id);
+      told.push(named?.kind, named?.name, named?.id);
       return says("Noted.");
     });
-    await builder.api.chats.send(chat.id, {
-      text: "Add an approval step.",
-      model,
-      subject: { kind: "workflow", id: workflow.id },
-    });
-    await vi.waitFor(
-      () => {
-        expect(told).not.toHaveLength(0);
-      },
-      { timeout: 20_000 }
-    );
-    const refused = await outcome(
-      other.api.chats.send(others.id, {
-        text: "Change it.",
-        model,
-        subject: { kind: "workflow", id: workflow.id },
-      })
-    );
+    const chat = await started(builder, { about });
+    const theirs = {
+      workflow: await outcome(started(other, { about })),
+      app: await outcome(started(other, { about: app(id) })),
+    };
+    await builder.api.apps.archive(id);
+    const others = await other.api.chats.list();
 
-    expect({ told, refused }).toStrictEqual({
-      told: [workflow.name, workflow.id],
-      refused: "workflow.resource_unavailable",
+    expect({
+      told,
+      listed: await listed(builder, about, 1),
+      theirs,
+      archived: await outcome(started(builder, { about: app(id) })),
+      // What they started stands, about nothing.
+      others: others.map((each) => each.about),
+    }).toStrictEqual({
+      told: ["workflow", workflow.name, workflow.id],
+      listed: [chat],
+      theirs: {
+        workflow: "workflow.resource_unavailable",
+        app: "app.not_found",
+      },
+      archived: "app.archived",
+      others: [null, null],
     });
   });
-});
 
-describe("the chat for a workflow", () => {
-  it("is the person's chat whose agent last drafted it, none before, and refused to someone who doesn't build it", async () => {
-    const [builder, user] = await Promise.all([
-      signedInApi(idp, "builder"),
-      signedInApi(idp, "user"),
-    ]);
-    const made = await builder.api.workflowResources.create(
-      `quotes-${unique()}`
-    );
-    const id = JSON.stringify(made.id);
-    const draft = `const draft = await tools.workflowBuildDraft({ workflow: ${id} });
-  await tools.editWorkflow({ workflow: ${id}, source: draft.source + "\\n", revision: draft.revision });`;
-    const { stub, newChat } = await personalChatsOf(
-      builder.userId,
-      codeStep(draft),
-      says("Drafted.")
-    );
-    const subject = { kind: "workflow", id: made.id } as const;
-    const before = await builder.api.chats.forSubject(subject);
-    const { chat } = await newChat();
-    await askIn(stub, chat.id, { text: "Draft it.", model });
-
-    const after = await builder.api.chats.forSubject(subject);
-    expect({
-      before,
-      after: after?.id,
-      refused: await outcome(user.api.chats.forSubject(subject)),
-    }).toStrictEqual({
-      before: null,
-      after: chat.id,
-      refused: "workflow.resource_unavailable",
+  it("is all its agent may change, another App refused however its person asks; one about nothing changes what its person may", async () => {
+    const { builder, id } = await anApp();
+    const { id: another } = await builder.api.apps.create({
+      name: `Orders ${unique()}`,
     });
+    const { stub } = await personalChatsOf(
+      builder.userId,
+      codeStep(writes(another, "from the App's chat")),
+      codeStep(writes(id, "its own")),
+      says("Done."),
+      codeStep(writes(another, "from any chat")),
+      says("Done.")
+    );
+    const chat = await started(builder, { about: app(id) });
+    const [refused, wrote] = await codeResults(stub, chat);
+    const before = {
+      own: await notesOf(builder, id),
+      another: await notesOf(builder, another),
+    };
+    const general = await started(builder);
+    const worked = await workedOf(builder.api.chats, general);
+
+    expect({
+      refused: refused?.isError,
+      why: refused?.text.includes("changes only what it is about"),
+      wrote: wrote?.isError,
+      before,
+      after: await notesOf(builder, another),
+      worked: worked.map(({ kind, id: subject }) => ({ kind, id: subject })),
+      // Writing it makes the chat no more about it than it was.
+      about: await builder.api.chats.listForSubject(app(another)),
+    }).toStrictEqual({
+      refused: true,
+      why: true,
+      wrote: false,
+      before: { own: "its own", another: undefined },
+      after: "from any chat",
+      worked: [app(another)],
+      about: [],
+    });
+  });
+
+  it("is nothing for a chat with questions from before chats were about something, whatever it wrote", async () => {
+    const { builder, id } = await anApp();
+    const { stub } = await personalChatsOf(
+      builder.userId,
+      codeStep(writes(id, "from before")),
+      says("Done."),
+      says("Still here.")
+    );
+    const chat = await started(builder, { about: app(id) });
+    // As a chat a release before this one kept: no word of what it is about.
+    await runInDurableObject(chatObjectOf(stub, chat), (_object, state) => {
+      state.storage.sql.exec("DELETE FROM binding");
+    });
+    await builder.api.chats.send(chat, { text: "Go on.", model });
+    await idle(builder, chat);
+
+    expect({
+      about: await aboutOf({ stub }, chat, builder.userId),
+      moved: await outcome(
+        builder.api.chats.send(chat, { text: "Go on.", model, about: app(id) })
+      ),
+    }).toStrictEqual({ about: null, moved: "agent.chat_about_other" });
   });
 });

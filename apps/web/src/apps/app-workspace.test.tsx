@@ -4,6 +4,10 @@ import type { PageBridge } from "@grasp-os/runtime/page";
 import type { AppReview } from "@grasp-os/shared/app-review";
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type {
+  ChatBinding,
+  ChatMode,
+  ChatPlanApproval,
+  ChatPlanStanding,
   ChatQuestion,
   ChatUpdate,
   ChatWaits,
@@ -393,12 +397,14 @@ const opened = async (
   /** How wide the preview is drawn, as the address says (`?width=`); by default as wide as there is room. */
   width?: PreviewWidth
 ) => {
-  // The App's chat: core never answers `forSubject` here. A chat that is
+  // The App's chat: core never answers `listForSubject` here. A chat that is
   // followed sends nothing yet and worked on nothing.
   const askedForApp: string[] = [];
   const sent: { chatId: string; question: ChatQuestion }[] = [];
+  const modes: ChatMode[] = [];
+  const approvals: ChatPlanApproval[] = [];
   const chats = {
-    forSubject: async ({ id }: { kind: string; id: string }) => {
+    listForSubject: async ({ id }: { kind: string; id: string }) => {
       askedForApp.push(id);
       return await forApp();
     },
@@ -407,6 +413,14 @@ const opened = async (
       await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
     send: async (chatId: string, question: ChatQuestion) => {
       sent.push({ chatId, question });
+      await Promise.resolve();
+    },
+    setMode: async (_chatId: string, mode: ChatMode) => {
+      modes.push(mode);
+      await Promise.resolve();
+    },
+    approvePlan: async (_chatId: string, approval: ChatPlanApproval) => {
+      approvals.push(approval);
       await Promise.resolve();
     },
     summary: async () => await Promise.withResolvers<never>().promise,
@@ -572,7 +586,7 @@ const opened = async (
     );
     await router.load();
   });
-  return { askedForApp, router, sent };
+  return { approvals, askedForApp, modes, router, sent };
 };
 
 /** Lets every pending promise and render settle, the page's reload too. */
@@ -839,8 +853,39 @@ const toasts = (): string[] =>
     (each) => each.textContent?.trim() ?? ""
   );
 
-/** The plan of a board of late tasks the agent wrote, in Plan mode, and `after` it. */
-const plannedUpdate = (after: ChatUpdate["messages"] = []): ChatUpdate => ({
+/** The chat about the App, in `mode`, its plan standing as `plan` says. */
+const boundTo = (
+  mode: ChatMode,
+  plan: ChatPlanStanding | null = null
+): ChatBinding => ({ about: { kind: "app", id: "invoice-desk" }, mode, plan });
+
+/** Core's word on the chat alone, with nothing new in it. */
+const onlyBinding = (binding: ChatBinding): ChatUpdate => ({
+  messages: [],
+  partial: null,
+  running: false,
+  stopped: null,
+  cutOff: false,
+  worked: [],
+  binding,
+});
+
+/** The plan of `plannedUpdate`, as it waits for approval. */
+const pendingPlan: ChatPlanStanding = {
+  callId: "call-app-plan",
+  state: "pending",
+  revision: 4,
+  changed: [],
+};
+
+/**
+ * The plan of a board of late tasks the agent wrote, in Plan mode, and
+ * `after` it, the chat standing as `binding`.
+ */
+const plannedUpdate = (
+  after: ChatUpdate["messages"] = [],
+  binding: ChatBinding = boundTo("plan", pendingPlan)
+): ChatUpdate => ({
   messages: [
     {
       id: 1,
@@ -871,6 +916,7 @@ const plannedUpdate = (after: ChatUpdate["messages"] = []): ChatUpdate => ({
   stopped: null,
   cutOff: false,
   worked: [],
+  binding,
 });
 
 /** The plan, full size over the preview, while open. */
@@ -980,16 +1026,28 @@ const typeAndSend = async (text: string): Promise<void> => {
 /** Core returns the question with its key on the watch before the next send. */
 const askingInApp = async (chat: string) => {
   let update: ((value: ChatUpdate) => void) | undefined;
-  const { sent } = await opened(
+  const { sent, modes } = await opened(
     fakeApps().apps,
     builder,
     chat,
     async (_chat, _after, received) => {
       update = received;
+      // Nothing asked in it yet, so it is about nothing yet.
+      received(onlyBinding({ about: null, mode: "default", plan: null }));
       return await Promise.resolve(watching());
     }
   );
   await settled();
+  // The chat's mode, as core keeps it.
+  let kept: ChatMode = "default";
+  /** Core's word on the chat's mode, as another tab or its own answer has it. */
+  const told = async (mode: ChatMode) => {
+    kept = mode;
+    await act(async () => {
+      update?.(onlyBinding(boundTo(mode)));
+      await Promise.resolve();
+    });
+  };
   const ask = async (text: string) => {
     await typeAndSend(text);
     const question = sent.at(-1)?.question;
@@ -998,6 +1056,7 @@ const askingInApp = async (chat: string) => {
       throw new Error("Expected a question in the open chat");
     }
     const { key, planMode } = question;
+    kept = planMode === true ? "plan" : kept;
     act(() => {
       received({
         messages: [
@@ -1015,10 +1074,11 @@ const askingInApp = async (chat: string) => {
         stopped: null,
         cutOff: false,
         worked: [],
+        binding: boundTo(kept),
       });
     });
   };
-  return { ask, sent };
+  return { ask, sent, modes, told };
 };
 
 /**
@@ -1560,7 +1620,10 @@ describe(AppWorkspace, () => {
       fakeApps({ currentVersion: null }).apps,
       builder,
       "chat-first",
-      async () => await Promise.resolve(watching()),
+      async (_chat, _after, received) => {
+        received(onlyBinding({ about: null, mode: "default", plan: null }));
+        return await Promise.resolve(watching());
+      },
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk", []))
     );
@@ -1585,13 +1648,13 @@ describe(AppWorkspace, () => {
       sent.map(({ chatId, question }) => ({
         chatId,
         text: question.text,
-        subject: question.subject,
+        about: question.about,
       }))
     ).toStrictEqual([
       {
         chatId: "chat-first",
         text: "A board of open invoices",
-        subject: { kind: "app", id: "invoice-desk" },
+        about: { kind: "app", id: "invoice-desk" },
       },
     ]);
   });
@@ -2274,7 +2337,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("asks about the App: each question carries it, named on the band above the box", async () => {
+  it("asks about the App: its first question makes the chat about it, the rest say it is open, and the band above the box names it", async () => {
     const { ask, sent } = await askingInApp("chat-about-app");
     const bar = document.querySelector(
       '[data-slot="prompt-input-banner"]'
@@ -2287,17 +2350,25 @@ describe(AppWorkspace, () => {
       sent: sent.map(({ chatId, question }) => ({
         chatId,
         text: question.text,
-        subject: question.subject,
+        about: question.about,
+        viewing: question.viewing,
       })),
     }).toStrictEqual({
       bar: "Invoices",
-      sent: ["Add a due date column", "What's a good name for it?"].map(
-        (text) => ({
+      sent: [
+        {
           chatId: "chat-about-app",
-          text,
-          subject: { kind: "app", id: "invoice-desk" },
-        })
-      ),
+          text: "Add a due date column",
+          about: { kind: "app", id: "invoice-desk" },
+          viewing: undefined,
+        },
+        {
+          chatId: "chat-about-app",
+          text: "What's a good name for it?",
+          about: undefined,
+          viewing: { kind: "app", id: "invoice-desk" },
+        },
+      ],
     });
   });
 
@@ -2832,19 +2903,26 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("asks in Plan mode while the person has Plan on in the App's chat, and as before once they turn it off", async () => {
-    const { ask, sent } = await askingInApp("chat-plan-mode");
+  it("starts the App's chat in Plan mode where the person has Plan on, then shows and changes the mode core keeps", async () => {
+    const { ask, sent, modes, told } = await askingInApp("chat-plan-mode");
     const before = button("Build").getAttribute("aria-pressed");
     await changeMode("Build");
     const on = button("Plan").getAttribute("aria-pressed");
     await ask("Plan a board of late tasks.");
+    await ask("Sort it by customer.");
     await changeMode("Plan");
+    await told("default");
+    const turnedOff = button("Build").getAttribute("aria-pressed");
     await ask("Add a filter by customer.");
+    // Turned on in another tab.
+    await told("plan");
 
     expect({
       before,
       on,
-      off: button("Build").getAttribute("aria-pressed"),
+      off: turnedOff,
+      modes,
+      elsewhere: button("Plan").getAttribute("aria-pressed"),
       asked: sent.map(({ question }) => ({
         text: question.text,
         planMode: question.planMode,
@@ -2853,8 +2931,12 @@ describe(AppWorkspace, () => {
       before: "false",
       on: "true",
       off: "false",
+      modes: ["default"],
+      elsewhere: "true",
       asked: [
         { text: "Plan a board of late tasks.", planMode: true },
+        // Core keeps the mode: the question needs not say it.
+        { text: "Sort it by customer.", planMode: undefined },
         { text: "Add a filter by customer.", planMode: undefined },
       ],
     });
@@ -2932,7 +3014,7 @@ describe(AppWorkspace, () => {
         says: true,
         actions: ["Review", "Approve"],
         plan: false,
-        // The chat goes on in Plan mode as its last question went.
+        // As core keeps it.
         toggle: "true",
       },
       reviewing: { title: "Late board", says: true, approve: true },
@@ -3016,7 +3098,7 @@ describe(AppWorkspace, () => {
 
   it("builds the plan once the person approves it over the preview: out of Plan mode, with the preview shown again, and the card says Approved", async () => {
     let send: ((update: ChatUpdate) => void) | undefined;
-    const { sent } = await opened(
+    const { sent, approvals } = await opened(
       fakeApps().apps,
       builder,
       "chat-plan-approve",
@@ -3028,31 +3110,26 @@ describe(AppWorkspace, () => {
     await settled();
     await planShown(send);
     await reviewed();
-    const approve = planView()?.querySelector("header")?.lastElementChild;
-    if (!(approve instanceof HTMLButtonElement)) {
+    const approve = reachable("Approve");
+    if (approve === undefined) {
       throw new TypeError("No Approve over the preview");
     }
-    const named = nameOf(approve);
     await press(approve);
-    const asked = sent.map(({ question }) => ({
-      text: question.text,
-      planMode: question.planMode,
-    }));
-    const after = {
-      plan: planView() !== null,
-      toggle: button("Build").getAttribute("aria-pressed"),
-    };
+    const closed = planView() === null;
     // Core's transcript, with the approval after the plan.
     await act(async () => {
       send?.(
-        plannedUpdate([
-          {
-            id: 3,
-            role: "user",
-            text: "Approved. Build it as planned.",
-            at: "2026-11-11T09:02:00.000Z",
-          },
-        ])
+        plannedUpdate(
+          [
+            {
+              id: 3,
+              role: "user",
+              text: "Approved. Build it as planned.",
+              at: "2026-11-11T09:02:00.000Z",
+            },
+          ],
+          boundTo("default", { ...pendingPlan, state: "approved" })
+        )
       );
       await Promise.resolve();
     });
@@ -3060,17 +3137,71 @@ describe(AppWorkspace, () => {
     const card = cardOf("Late board");
 
     expect({
-      named,
-      asked,
-      after,
+      approvals,
+      sent,
+      closed,
+      toggle: button("Build").getAttribute("aria-pressed"),
       approved: card === null ? undefined : off(button("Approved")),
       approve: reachable("Approve"),
     }).toStrictEqual({
-      named: "Approve",
-      asked: [{ text: "Approved. Build it as planned.", planMode: undefined }],
-      after: { plan: false, toggle: "false" },
+      approvals: [
+        {
+          plan: "call-app-plan",
+          revision: 4,
+          text: "Approved. Build it as planned.",
+          model: "openai/gpt-5",
+        },
+      ],
+      // Core asks the build's question itself.
+      sent: [],
+      closed: true,
+      toggle: "false",
       approved: true,
       approve: undefined,
+    });
+  });
+
+  it("says on the plan what changed in the App under it, to approve again, and offers no Approve once Plan mode was left", async () => {
+    let send: ((update: ChatUpdate) => void) | undefined;
+    const { approvals } = await opened(
+      fakeApps().apps,
+      builder,
+      "chat-plan-moved",
+      async (_chat, _after, received) => {
+        send = received;
+        return await Promise.resolve(watching());
+      }
+    );
+    await settled();
+    await planShown(send);
+    const core = async (binding: ChatBinding) => {
+      await act(async () => {
+        send?.(onlyBinding(binding));
+        await Promise.resolve();
+      });
+    };
+    const moved: ChatPlanStanding = {
+      ...pendingPlan,
+      revision: 6,
+      changed: ["a.tsx", "b.tsx", "c.tsx", "d.tsx", "definition"],
+    };
+    await core(boundTo("plan", moved));
+    const named = cardOf("Late board")?.textContent.includes(
+      "The app changed since this plan: a.tsx, b.tsx, c.tsx, and 2 more."
+    );
+    await press(button("Approve"));
+    await core(boundTo("default", { ...moved, state: "cancelled" }));
+
+    expect({
+      says: named,
+      revision: approvals.map(({ revision }) => revision),
+      approve: reachable("Approve"),
+      approved: reachable("Approved"),
+    }).toStrictEqual({
+      says: true,
+      revision: [6],
+      approve: undefined,
+      approved: undefined,
     });
   });
 

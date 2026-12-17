@@ -87,8 +87,6 @@ import { AnswerLinks } from "./answer-words.tsx";
 import { answeredOf } from "./answered.ts";
 import { AppPlanCard } from "./app-plan-card.tsx";
 import type { ThreadAppPlan } from "./app-plan-card.tsx";
-import { planStatesOf } from "./app-plan.ts";
-import type { PlanStates } from "./app-plan.ts";
 import { askedOf } from "./asked-questions-data.ts";
 import { ThreadPlan } from "./build-progress.tsx";
 import type { ThreadBuild } from "./build-progress.tsx";
@@ -1307,8 +1305,6 @@ interface AnswerContext extends StepContext {
   waiting: string | undefined;
   /** What an App's plan cards do, in its chat; none elsewhere. */
   appPlan: ThreadAppPlan | undefined;
-  /** How the chat's App plans stand: the newest, and those approved. */
-  plans: PlanStates;
   /** What the chat read, under its words: the last answer's alone, once it is done. */
   sources: ReactNode;
 }
@@ -1344,12 +1340,7 @@ const AnswerAfter = ({
         />
       )}
       {appPlan === undefined ? null : (
-        <AppPlanCard
-          actions={context.appPlan}
-          approved={context.plans.approved.has(appPlan.callId)}
-          latest={context.plans.latest === appPlan.callId}
-          plan={appPlan}
-        />
+        <AppPlanCard actions={context.appPlan} plan={appPlan} />
       )}
       {proposals.map(({ callId, proposal }) => (
         <ConnectorProposalCard key={callId} proposal={proposal} />
@@ -2384,7 +2375,6 @@ export const ChatThread = ({
   const recovered = recoveredSteps(messages);
   // The plan that waits for the person, if one does.
   const waiting = pendingCard(messages, running)?.callId;
-  const plans = planStatesOf(messages);
   const cardOf = (turn: AnswerTurn): ReactNode => {
     const id = turn.replies[0]?.id;
     const thinking =
@@ -2444,7 +2434,6 @@ export const ChatThread = ({
       build,
       waiting,
       appPlan,
-      plans,
       sources:
         turn.id === lastAnswerRow?.id && !turn.live ? sources : undefined,
     };

@@ -1,6 +1,7 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { applyPartial, chatToolEventsKept } from "@grasp-os/shared/chat";
 import type {
+  ChatBinding,
   ChatHistoryPage,
   ChatMessage,
   ChatPartial,
@@ -48,6 +49,12 @@ export interface ChatView {
    * until what it worked on changes (`ChatUpdate.worked`).
    */
   worked: readonly ChatWork[];
+  /**
+   * What the chat is about, its mode and where its plan stands
+   * (`ChatUpdate.binding`): the same until it changes; none before the
+   * first update.
+   */
+  binding?: ChatBinding;
   /**
    * The connections and packages its agent asked for that wait (`ChatWaits`):
    * the same until they change; none before the first update.
@@ -146,6 +153,7 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
     stopped: update.stopped,
     cutOff: update.cutOff,
     worked: sameOr(view.worked, update.worked),
+    binding: sameOr(view.binding, update.binding),
     waits: sameOr(view.waits, update.waits),
     checking: update.checking ?? false,
     waiting: update.waiting ?? null,

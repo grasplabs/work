@@ -1,11 +1,10 @@
-import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import { workspace } from "../src/durable-objects.ts";
 import { askIn, codeStep, model, returnedText, says } from "./agent-chat.ts";
 import { botConnectorMembersUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
@@ -161,7 +160,7 @@ describe("in a group chat", setUpTime, () => {
     });
   });
 
-  it("gives an App's file to its builder in their own chat, in Grasp and in their direct message", async () => {
+  it("gives an App's file to its builder in their own chat about it, from its first question, never in their direct message, whatever was built there", async () => {
     const replies: ProviderReply[] = [];
     const provider = await answeringProvider(() => replies.shift());
     const ada = await memberAnsweredBy(idp, provider, "builder");
@@ -181,20 +180,19 @@ describe("in a group chat", setUpTime, () => {
     await post(messageFrom(ada.teams, { text: "And now?" }));
     const own = workspace(env, personalWorkspaceId(ada.userId));
     const web = await own.createChat("In Grasp", ada.userId);
-    // Kept as having worked on the App last, as Build it does.
-    await chatSession(env, {
-      workspaceId: personalWorkspaceId(ada.userId),
-      chatId: chatIdSchema.parse(web.id),
-    }).keepMade(ada.userId, { kind: "app", id: appId }, "call-plan");
-    await askIn(own, web.id, { text: "And here?", model });
+    await askIn(own, web.id, {
+      text: "And here?",
+      model,
+      about: { kind: "app", id: appId },
+    });
 
     const told = (index: number) =>
       JSON.stringify(provider.requests[index]?.body ?? null).includes(
         `App ${u}`
       );
-    // Her direct message is her own chat, as in Grasp (GRA-1821).
+    // A conversation on a chat app is about no App, whoever it is with.
     expect({ direct: told(2), web: told(3) }).toStrictEqual({
-      direct: true,
+      direct: false,
       web: true,
     });
   });

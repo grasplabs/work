@@ -37,6 +37,7 @@ import { chatFileOf } from "./agent-chat-files.ts";
 import { asPerson } from "./agent-person.ts";
 import { admitEffect, RunApi } from "./agent-scope.ts";
 import type { AgentApi } from "./agent-scope.ts";
+import { requireTarget } from "./agent-targets.ts";
 import type { Acting } from "./auth/identity.ts";
 import type { AgentWrite } from "./client-connectors.ts";
 import {
@@ -149,6 +150,20 @@ export class ConnectorBuildApi extends RunApi {
     admit: this.#admit,
   };
 
+  /**
+   * `connector`, which this run just made: in a chat whose turn may change
+   * only some things (`AgentScope.targets`), one of them from now on.
+   */
+  async #made(connector: ClientConnector): Promise<ClientConnector> {
+    if (this.scope.targets !== undefined) {
+      await conversation(this.env, this.scope).agentMade(this.scope.personId, {
+        kind: "connector",
+        id: connector.id,
+      });
+    }
+    return connector;
+  }
+
   async list(): Promise<ClientConnector[]> {
     return await this.#as(
       "connectorBuild.list",
@@ -160,7 +175,7 @@ export class ConnectorBuildApi extends RunApi {
   async create(title: unknown): Promise<ClientConnector> {
     return await this.#as("connectorBuild.create", undefined, async (by) => {
       await this.#admit();
-      return await createClientConnector(this.env, by, title);
+      return await this.#made(await createClientConnector(this.env, by, title));
     });
   }
 
@@ -182,12 +197,7 @@ export class ConnectorBuildApi extends RunApi {
         // Refused before the file is read, as the creation would be.
         requireBuilder(by);
         if (file === undefined) {
-          return await createClientConnectorFromSpec(
-            this.env,
-            by,
-            rest,
-            this.#write
-          );
+          return await this.#fromSpec(by, rest);
         }
         if (rest.spec !== undefined) {
           throw clientConnectorErrors.create("connector.invalid");
@@ -201,15 +211,26 @@ export class ConnectorBuildApi extends RunApi {
         if (attached === undefined) {
           throw agentErrors.create("agent.file_not_found");
         }
-        return await createClientConnectorFromSpec(
-          this.env,
-          by,
-          { ...rest, spec: attached.text },
-          this.#write
-        );
+        return await this.#fromSpec(by, { ...rest, spec: attached.text });
       },
       fileId === undefined ? undefined : () => ({ file: fileId })
     );
+  }
+
+  async #fromSpec(
+    by: Acting,
+    input: unknown
+  ): Promise<ClientConnectorFromSpecAnswer> {
+    const answer = await createClientConnectorFromSpec(
+      this.env,
+      by,
+      input,
+      this.#write
+    );
+    if (answer.ok) {
+      await this.#made(answer.connector);
+    }
+    return answer;
   }
 
   async files(
@@ -229,6 +250,10 @@ export class ConnectorBuildApi extends RunApi {
     changes: unknown
   ): Promise<{ revision: number }> {
     return await this.#as("connectorBuild.write", connector, async (by) => {
+      await requireTarget(this.env, this.scope, {
+        kind: "connector",
+        id: String(connector),
+      });
       await admitEffect(this.env, this.scope, { destination: "internal" });
       const draft = await writeConnectorDraft(
         this.env,

@@ -37,29 +37,43 @@ export class ChatTakenCalls {
   /**
    * The arguments of the call `callId` to `tool`, as the tool took them
    * (`call`, as the transcript read it: `ChatTranscript.call`), and when
-   * the model made it, marked taken so none is taken twice: `notFound`
-   * for a call the chat doesn't hold, one the tool refused, or one taken
-   * already. Synchronous: no other call takes it between the check and
-   * the mark.
+   * the model made it, while none was taken: `notFound` for a call the chat
+   * doesn't hold, one the tool refused, or one taken already.
    */
-  take(
+  open(
     tool: TakenTool,
     callId: unknown,
     call: { args: unknown; at: number } | undefined,
     notFound: "agent.plan_not_found" | "agent.secret_not_found"
-  ): Taken {
+  ): Taken & { callId: string } {
     const args = takenSchemas[tool].safeParse(call?.args);
-    const taken = this.#taken(tool);
     if (
       typeof callId !== "string" ||
       call === undefined ||
       !args.success ||
-      taken.includes(callId)
+      this.taken(tool, callId)
     ) {
       throw agentErrors.create(notFound);
     }
-    this.#kv.put(takenKey(tool), [...taken, callId]);
-    return { args: args.data, at: new Date(call.at) };
+    return { callId, args: args.data, at: new Date(call.at) };
+  }
+
+  /**
+   * Takes the call as `open` finds it, marked taken so none is taken twice.
+   * Synchronous: no other call takes it between the check and the mark.
+   */
+  take(...asked: Parameters<ChatTakenCalls["open"]>): Taken {
+    const [tool] = asked;
+    const { callId, ...found } = this.open(...asked);
+    this.mark(tool, callId);
+    return found;
+  }
+
+  /** Marks the call `callId` to `tool` taken. */
+  mark(tool: TakenTool, callId: string): void {
+    if (!this.taken(tool, callId)) {
+      this.#kv.put(takenKey(tool), [...this.#taken(tool), callId]);
+    }
   }
 
   taken(tool: TakenTool, callId: string): boolean {

@@ -8,21 +8,16 @@ import {
 } from "@grasp-os/ui/components/popover";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
-import {
-  ArrowLeftIcon,
-  CheckIcon,
-  Icon,
-  ListChecksIcon,
-} from "@grasp-os/ui/lib/icons";
+import { ArrowLeftIcon, Icon, ListChecksIcon } from "@grasp-os/ui/lib/icons";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
 import { AnswerLinks } from "../chat/answer-words.tsx";
-import { latestPlanIn, planStatesOf } from "../chat/app-plan.ts";
+import { ApprovePlan, PlanChanged } from "../chat/app-plan-card.tsx";
+import { latestPlanIn } from "../chat/app-plan.ts";
 import { useGlobalChat } from "../chat/global-chat.tsx";
-import type { ChatPlan } from "../chat/global-chat.tsx";
 
 // An App's plan, full size over its preview (chat/app-plan.ts), while the
 // person reviews it: Back to the preview, the plan's title, and Approve,
@@ -197,32 +192,6 @@ const PlanComment = ({
   );
 };
 
-/** Approve, at the bar's end: Approved, once the person approved it. */
-const Approve = ({
-  plan,
-  approved,
-  ready,
-}: {
-  plan: ChatPlan;
-  approved: boolean;
-  ready: boolean;
-}) =>
-  approved ? (
-    <Button disabled size="sm" style={styles.end} variant="outline">
-      <Icon icon={CheckIcon} />
-      <Trans>Approved</Trans>
-    </Button>
-  ) : (
-    <Button
-      disabled={!ready}
-      onClick={async () => await plan.approve()}
-      size="sm"
-      style={styles.end}
-    >
-      <Trans>Approve</Trans>
-    </Button>
-  );
-
 /**
  * App `appId`'s plan, full size over its preview: the newest its chat's
  * agent wrote, with Back (`onBack`) and Approve.
@@ -239,8 +208,10 @@ export const AppPlanView = ({
   const { messages, running } = chat.view;
   const plan = chat.plan?.appId === appId ? chat.plan : undefined;
   const latest = plan === undefined ? undefined : latestPlanIn(messages);
-  const approved =
-    latest !== undefined && planStatesOf(messages).approved.has(latest.callId);
+  // Core's word on it, once that is of this plan.
+  const kept = plan?.standing ?? undefined;
+  const standing =
+    kept !== undefined && kept.callId === latest?.callId ? kept : undefined;
   const ready = !running && !chat.composer.busy;
   const column = useRef<HTMLElement>(null);
   const [picked, setPicked] = useState<Picked>();
@@ -289,11 +260,15 @@ export const AppPlanView = ({
               : latest.title}
           </span>
         </span>
-        {plan === undefined || latest === undefined ? (
-          <span />
-        ) : (
-          <Approve approved={approved} plan={plan} ready={ready} />
-        )}
+        <span {...stylex.props(styles.end)}>
+          {plan === undefined || standing === undefined ? null : (
+            <ApprovePlan
+              onApprove={async () => await plan.approve()}
+              ready={ready}
+              standing={standing}
+            />
+          )}
+        </span>
       </header>
       <div {...stylex.props(styles.scroll)}>
         <article ref={column} {...stylex.props(styles.column)}>
@@ -307,6 +282,9 @@ export const AppPlanView = ({
           ) : (
             <>
               <Heading level={1}>{latest.title}</Heading>
+              {standing === undefined ? null : (
+                <PlanChanged standing={standing} />
+              )}
               {running && plan?.on === true ? (
                 <Text color="muted" size="sm">
                   <Trans>Grasp is revising the plan…</Trans>

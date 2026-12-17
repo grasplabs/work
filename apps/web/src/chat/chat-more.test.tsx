@@ -41,6 +41,8 @@ const leave: ChatSummary = {
   make: null,
   madeAgentId: null,
   archived: false,
+  about: null,
+  planMode: false,
 };
 
 /** The chat as core's watch first answers it: a question and its answer. */

@@ -1,4 +1,5 @@
 import type {
+  ChatBinding,
   ChatMessage,
   ChatPartial,
   ChatPartialUpdate,
@@ -29,6 +30,8 @@ export interface ChatState {
   held: number;
   /** What the chat's agent worked on, the most recently first. */
   worked: ChatWork[];
+  /** What the chat is about, its mode and its latest plan. */
+  binding: ChatBinding;
   /** What the chat's answers may hold. */
   provenance: ChatProvenance;
   /** What waits for its person; none before it is read. */
@@ -115,6 +118,8 @@ export class ChatUpdates {
   #shown: ChatPartial | null = null;
   /** What the chat worked on, as this follower has it, as JSON; none at first. */
   #workedSent: string | undefined;
+  /** What the chat is about, as this follower has it, as JSON; none at first. */
+  #bindingSent: string | undefined;
   /** The chat's provenance, as this follower has it, as JSON; none at first. */
   #provenanceSent: string | undefined;
   /** What waits for the chat's person, as this follower has it, as JSON; none at first. */
@@ -158,6 +163,7 @@ export class ChatUpdates {
       stopped,
       cutOff,
       worked,
+      binding,
       provenance,
       waits,
       checking,
@@ -165,6 +171,7 @@ export class ChatUpdates {
     } = state;
     // Each whole, and only when it isn't what the follower has.
     const workedNow = json(worked);
+    const bindingNow = json(binding);
     const provenanceNow = json(provenance);
     const waitsNow = waits === undefined ? this.#waitsSent : json(waits);
     const tools = this.#unsentTools.splice(0);
@@ -182,6 +189,7 @@ export class ChatUpdates {
       stopped,
       cutOff,
       ...(workedNow === this.#workedSent ? {} : { worked }),
+      ...(bindingNow === this.#bindingSent ? {} : { binding }),
       checking,
       waiting,
       ...(provenanceNow === this.#provenanceSent ? {} : { provenance }),
@@ -189,6 +197,7 @@ export class ChatUpdates {
     };
     this.#shown = partial;
     this.#workedSent = workedNow;
+    this.#bindingSent = bindingNow;
     this.#provenanceSent = provenanceNow;
     this.#waitsSent = waitsNow;
     return update;

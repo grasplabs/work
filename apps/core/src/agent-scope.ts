@@ -16,6 +16,7 @@ import {
   permissionErrors,
 } from "@grasp-os/shared/permissions";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { and, eq, gte, isNotNull, isNull, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -75,13 +76,33 @@ export interface AgentScope extends ChatRef {
    */
   shared?: boolean;
   /**
-   * A turn in Plan mode (`ChatQuestion.planMode`): it only reads. Its
+   * What the turn may change, as it was admitted (chat-binding.ts
+   * `targets`): what its chat is about and what was made there, or, in the
+   * turn Build it asks in any other chat, what it made. Any other change is
+   * refused (agent-targets.ts). None for a turn that may change whatever
+   * its person may.
+   */
+  targets?: readonly ChatSubject[];
+  /**
+   * The turn builds the plan its person approved: it changes its App's
+   * draft only as it left it itself (agent-targets.ts `requireApproved`).
+   */
+  approved?: true;
+  /**
+   * A turn in Plan mode (`ChatMode`): it only reads. Its
    * turn is offered only the capabilities that read (`Capability.reads`,
    * agent-apis.ts `apisFor`), any other is refused as it is called
    * (agent-tools.ts), and every effect is refused as it commits
    * (`admitEffect`), whatever reached it.
    */
   plan?: true;
+  /**
+   * In Plan mode, the revision the chat's App's draft was at as the turn
+   * began, which what it read, and so its plan, is over at the earliest
+   * (chat-binding.ts `planWritten`). None where its person may not change
+   * the App: it writes no plan then.
+   */
+  planOver?: number;
   /** The code run the stub was made for: it answers only while that runs. */
   runId: string;
 }

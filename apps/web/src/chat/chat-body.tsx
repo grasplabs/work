@@ -382,6 +382,7 @@ const useThreadPlan = ({
             openPlan(plan.appId);
           },
           onApprove: plan.approve,
+          standing: plan.standing,
           ready: !view.running && !composer.busy,
         },
       };
@@ -419,7 +420,7 @@ export const ChatConversation = ({
     view,
     failure,
     empty,
-    ask,
+    askAgain,
     sendNow,
     continueTurn,
     composer,
@@ -462,7 +463,9 @@ export const ChatConversation = ({
       <div {...stylex.props(styles.grow, styles.greeting)}>{greeting}</div>
     );
   }
-  const lastQuestion = view.messages.findLast(({ role }) => role === "user");
+  const lastQuestion = view.messages.findLast(
+    (message) => message.role === "user"
+  );
   // A turn cut off says why in the thread, with Continue, where core said
   // (core says an unplanned failure in no words: the thread says it was
   // cut off).
@@ -485,7 +488,7 @@ export const ChatConversation = ({
         onRetry={whileAsked(view, () => {
           if (lastQuestion !== undefined) {
             focusBox();
-            void ask(lastQuestion.text);
+            void askAgain(chatId, lastQuestion);
           }
         })}
         // It goes on in the answer it cut off: the person is taken to the
@@ -540,7 +543,7 @@ export const ChatConversation = ({
                   // It goes as the question runs again: the box takes the focus.
                   onClick={() => {
                     focusBox();
-                    void ask(lastQuestion.text);
+                    void askAgain(chatId, lastQuestion);
                   }}
                   size="sm"
                   variant="outline"

@@ -16,10 +16,9 @@ import { mockIdp } from "./idp.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
-// Build it takes a call of the chat's agent once, in the chat's own
-// object (chat-session.ts `takePlan`): the behaviour its Workspace's take
-// has (make.test.ts), asserted again where it now lives, and kept across
-// the take-over.
+// Build it reads a plan of the chat's agent from the chat's own object, with
+// the parts it makes of it (chat-session.ts `takePlan`), until it is built
+// (`planBuilt`). How Build it goes: make.test.ts.
 
 const idp = mockIdp();
 
@@ -60,32 +59,38 @@ const chatFor = async (...replies: ProviderReply[]) => {
 };
 
 describe("a press taking a call in the chat's own object", () => {
-  it("takes a plan once, gives it back when Build it made nothing, and refuses another person or a call the chat doesn't hold", async () => {
+  it("gives the same parts of a plan until it is built, then none, and refuses another person or a call the chat doesn't hold", async () => {
     const proposed = called("proposePlan", plan);
     const chat = await chatFor(proposed.step);
     await chat.asked("Keep track of open questions.", proposed.callId);
     const { userId: other } = await signedInWithRole(idp, "builder");
 
     const taken = await chat.object.takePlan(chat.userId, proposed.callId);
-    const again = await outcome(
-      chat.object.takePlan(chat.userId, proposed.callId)
-    );
-    await chat.object.releaseCall(chat.userId, "proposePlan", proposed.callId);
-    const released = await chat.object.takePlan(chat.userId, proposed.callId);
+    // Nothing said it was built: the same parts, to go on with.
+    const again = await chat.object.takePlan(chat.userId, proposed.callId);
+    await chat.object.planBuilt(chat.userId, proposed.callId);
 
     expect({
-      taken,
+      taken: {
+        plan: taken.plan,
+        parts: taken.parts.map(({ kind, name, begun }) => ({
+          kind,
+          name,
+          begun,
+        })),
+      },
       again,
-      released,
+      built: await outcome(chat.object.takePlan(chat.userId, proposed.callId)),
       unknown: await outcome(chat.object.takePlan(chat.userId, "call_none")),
-      notAString: await outcome(chat.object.takePlan(chat.userId, 7)),
       otherPerson: await outcome(chat.object.takePlan(other, proposed.callId)),
     }).toStrictEqual({
-      taken: plan,
-      again: "agent.plan_not_found",
-      released: plan,
+      taken: { plan, parts: [{ kind: "app", name: null, begun: false }] },
+      again: {
+        plan,
+        parts: taken.parts.map((part) => ({ ...part, begun: true })),
+      },
+      built: "agent.plan_not_found",
       unknown: "agent.plan_not_found",
-      notAString: "agent.plan_not_found",
       otherPerson: "agent.chat_not_found",
     });
   });
@@ -125,9 +130,10 @@ describe("a press taking a call in the chat's own object", () => {
       { timeout: 10_000, interval: 100 }
     );
 
-    expect({
-      busy,
-      after: await chat.object.takePlan(chat.userId, proposed.callId),
-    }).toStrictEqual({ busy: "agent.busy", after: plan });
+    const after = await chat.object.takePlan(chat.userId, proposed.callId);
+    expect({ busy, after: after.plan }).toStrictEqual({
+      busy: "agent.busy",
+      after: plan,
+    });
   });
 });

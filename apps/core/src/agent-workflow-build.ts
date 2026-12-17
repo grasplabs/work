@@ -41,6 +41,7 @@ import { defineCapability } from "./agent-capabilities.ts";
 import { asPerson } from "./agent-person.ts";
 import { admitEffect, RunApi } from "./agent-scope.ts";
 import type { AgentApi } from "./agent-scope.ts";
+import { requireTarget } from "./agent-targets.ts";
 import { appFor } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter } from "./draft-store.ts";
@@ -199,6 +200,7 @@ export class WorkflowBuildApi extends RunApi {
    * (chat-work.ts).
    */
   readonly #writer = async (subject: ChatSubject): Promise<ChatWriter> => {
+    await requireTarget(this.env, this.scope, subject);
     const { workspaceId, chatId, personId, runId } = this.scope;
     const run = await conversation(this.env, { workspaceId, chatId }).codeRunOf(
       personId,
@@ -354,6 +356,10 @@ export class WorkflowBuildApi extends RunApi {
     return await this.#build(
       "startTest",
       async (by) => {
+        await requireTarget(this.env, this.scope, {
+          kind: "workflow",
+          id: String(workflow),
+        });
         await admitEffect(this.env, this.scope, { destination: "internal" });
         return await startCandidateRun(
           this.env,
@@ -407,6 +413,10 @@ export class WorkflowBuildApi extends RunApi {
         // The workflow alone is the subject: never the agent, whatever
         // the code passed.
         const subject = { type: "workflow", workflowId: parsed.data };
+        await requireTarget(this.env, this.scope, {
+          kind: "workflow",
+          id: parsed.data,
+        });
         const requested = await requestPermission(
           this.env,
           by,

@@ -127,6 +127,8 @@ const summaryOf = (id: string): ChatSummary => ({
   make: null,
   madeAgentId: null,
   archived: false,
+  about: null,
+  planMode: false,
 });
 
 /**

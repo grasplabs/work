@@ -1158,6 +1158,10 @@ msgstr "{more, plural, one {{words}, and # more} other {{words}, and # more}}"
 msgid "{more, plural, one {# more file} other {# more files}}"
 msgstr "{more, plural, one {# more file} other {# more files}}"
 
+#: src/chat/app-plan-card.tsx
+msgid "{more, plural, one {# more} other {# more}}"
+msgstr "{more, plural, one {# more} other {# more}}"
+
 #: src/chat/approvals.tsx
 #: src/drafts/publish-popover.tsx
 msgid "{more, plural, one {and # more} other {and # more}}"
@@ -3962,7 +3966,6 @@ msgid "Approvals"
 msgstr "Approvals"
 
 #: src/apps/app-access-requests.tsx
-#: src/apps/app-plan-view.tsx
 #: src/apps/app-webhooks.tsx
 #: src/binding-approvals.tsx
 #: src/brain/skill-doc-dialog.tsx
@@ -4011,7 +4014,6 @@ msgstr "Approve the packages for {subject}"
 msgid "Approve what {name} reaches"
 msgstr "Approve what {name} reaches"
 
-#: src/apps/app-plan-view.tsx
 #: src/apps/app-webhooks.tsx
 #: src/chat/app-plan-card.tsx
 #: src/chat/approval-parts.tsx
@@ -4026,6 +4028,10 @@ msgstr "Approved · {time}"
 #: src/activity/audit-words.ts
 msgid "Approved a page's code"
 msgstr "Approved a page's code"
+
+#: src/activity/audit-words.ts
+msgid "Approved a plan to change an app"
+msgstr "Approved a plan to change an app"
 
 #: src/activity/audit-words.ts
 msgid "Approved a version of the company's own connector"
@@ -12805,6 +12811,10 @@ msgstr "Its current version and the workflows it uses, in one file to keep or mo
 #: src/apps/app-settings.tsx
 msgid "Its data"
 msgstr "Its data"
+
+#: src/chat/app-plan-card.tsx
+msgid "its data model"
+msgstr "its data model"
 
 #: src/settings/event-source-activity.tsx
 msgid "Its data, as JSON"
@@ -23385,6 +23395,14 @@ msgid "The App can no longer use it, and actions waiting on it are cancelled. Co
 msgstr "The App can no longer use it, and actions waiting on it are cancelled. Connect it again to use it."
 
 #: src/error-words.ts
+msgid "The app changed since this plan was written. Check what changed, then approve the plan again."
+msgstr "The app changed since this plan was written. Check what changed, then approve the plan again."
+
+#: src/chat/app-plan-card.tsx
+msgid "The app changed since this plan: {files}."
+msgstr "The app changed since this plan: {files}."
+
+#: src/error-words.ts
 msgid "The App changed since this preview opened. Reload the page."
 msgstr "The App changed since this preview opened. Reload the page."
 
@@ -24863,6 +24881,10 @@ msgid "This chat has read private information, and this could share it with othe
 msgstr "This chat has read private information, and this could share it with others."
 
 #: src/error-words.ts
+msgid "This chat is about something else. Start a new chat to ask about this."
+msgstr "This chat is about something else. Start a new chat to ask about this."
+
+#: src/error-words.ts
 msgid "This chat is full. Start a new one to continue."
 msgstr "This chat is full. Start a new one to continue."
 
@@ -25219,6 +25241,10 @@ msgstr "This isn't the account you sign in to Grasp with. Connect that one."
 #: src/error-words.ts
 msgid "This isn't the directory your company signs in to Grasp with. Connect that one instead."
 msgstr "This isn't the directory your company signs in to Grasp with. Connect that one instead."
+
+#: src/error-words.ts
+msgid "This isn't the plan to approve any more. Check the latest plan in the chat."
+msgstr "This isn't the plan to approve any more. Check the latest plan in the chat."
 
 #: src/workflows/step-inspector.tsx
 msgid "This isn't valid JSON."

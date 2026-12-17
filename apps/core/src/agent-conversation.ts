@@ -13,6 +13,7 @@ import { createAuditEvent, delegateActorOf } from "@grasp-os/shared/audit";
 import type {
   ChatChannel,
   ChatHeldStep,
+  ChatMake,
   ChatProvenance,
   ChatToolEvent,
   ChatWork,
@@ -24,7 +25,7 @@ import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
-import type { ChatSubject } from "@grasp-os/shared/subject";
+import type { ChatSubject, Subject } from "@grasp-os/shared/subject";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
@@ -42,15 +43,17 @@ import type {
   CodeRunAdmission,
   CodeRunCall,
 } from "./agent-scope.ts";
-import type { CodeRunEnd } from "./agent.ts";
+import type { CodeRunEnd, QuestionSubject } from "./agent.ts";
 import { drainObjectOutbox } from "./audit-outbox.ts";
 import { memberRole } from "./auth/identity.ts";
+import type { Member } from "./auth/identity.ts";
 import { doublingMs } from "./backoff.ts";
 import { eraseChat } from "./brain-next-origins.ts";
 import { heldWriteRefusal } from "./channels/stephen-rules.ts";
 import type { HeldWriteRefusal } from "./channels/stephen-rules.ts";
 import { typedOf } from "./chat-addresses.ts";
 import { audienceOf } from "./chat-audiences.ts";
+import { ChatBindingRecord, sameSubject } from "./chat-binding.ts";
 import { boundaryOf, ChatCodeRuns } from "./chat-code-runs.ts";
 import type { CodeRunOpening, MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
@@ -82,13 +85,13 @@ import type {
   HeldOutcome,
 } from "./chat-held-calls.ts";
 import type { ShownBody } from "./chat-messages.ts";
+import { boundSubject, draftRevisionOf } from "./chat-subjects.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { ChatTranscript, messageIdOf } from "./chat-transcript.ts";
 import type { ChatFacts, TranscriptLog } from "./chat-transcript.ts";
 import {
   answersAlone,
   liveTurnOf,
-  mayTakeTurn,
   memberTakingTurn,
   questionSchema,
   turnContext,
@@ -451,6 +454,12 @@ export class AgentConversation {
    */
   readonly marks: DeliveryMarks;
 
+  /**
+   * What the chat is about, its mode, its plan and what was made in it
+   * (chat-binding.ts): read and changed only once its person is checked.
+   */
+  readonly binding: ChatBindingRecord;
+
   /** What the chat worked on (chat-work.ts). */
   readonly #worked: ChatWorkRecord;
 
@@ -473,7 +482,10 @@ export class AgentConversation {
    * (chat-updates.ts `ChatState`); whether a turn runs from before that
    * too (`runningKey`).
    */
-  readonly shown: Omit<ChatState, "worked" | "provenance" | "waits">;
+  readonly shown: Omit<
+    ChatState,
+    "worked" | "binding" | "provenance" | "waits"
+  >;
 
   #opened: Promise<ChatHarness> | undefined;
 
@@ -545,6 +557,7 @@ export class AgentConversation {
       surface.changed
     );
     this.marks = new DeliveryMarks(ctx.storage.kv);
+    this.binding = new ChatBindingRecord(this.#db, ctx.storage);
     this.#worked = new ChatWorkRecord(this.#db, ctx.storage);
     // Read from pi's own log, through the Harness that keeps it.
     this.transcript = new ChatTranscript(
@@ -639,6 +652,9 @@ export class AgentConversation {
         runOf: (toolCallId) => this.runs.of(toolCallId),
         endRun: async (runId, status) => await this.#endRun(runId, status),
         turnGuard: async (personId) => await this.#guardOf(personId),
+        planWritten: (callId, over) => {
+          this.planWritten(callId, over);
+        },
         write: this.write,
         keepHeldAnswer: (held, answered) =>
           this.#keepHeldAnswer(held, answered),
@@ -1416,25 +1432,95 @@ export class AgentConversation {
   }
 
   /**
-   * Keeps `subject`, which Build it just made from the chat's plan
-   * `callId` (chats-rpc.ts), as the chat's work, before its agent writes
-   * a thing: so the chat lists it the moment it is made.
+   * Keeps `subject`, called `name`, which Build it just made from the
+   * chat's plan `callId` (chats-rpc.ts), in one step: as made, so no build
+   * of that plan makes it again and the chat may change it; as the chat's
+   * work, which its page lists at once; and, in a chat started to make one
+   * of its kind (`makes`) that is about nothing yet, as what the chat is
+   * about from now on. Any other chat stays about what it was.
    */
-  async keepMade(
+  async partMade(
     personId: string,
     subject: ChatSubject,
-    callId: string
+    { name, callId, makes }: { name: string; callId: string; makes: boolean }
   ): Promise<void> {
     await this.ownedBy(personId);
-    this.#worked.keep(subject, { turnId: null, callId });
+    this.stillHere();
+    this.#ctx.storage.transactionSync(() => {
+      this.binding.partMade(subject, name);
+      this.#worked.keep(subject, { turnId: null, callId });
+      if (makes) {
+        this.binding.settle(subject);
+      }
+    });
     this.#shownWorked = undefined;
     this.#surface.changed();
+    void this.#surface.tellList?.();
   }
 
-  /** What the chat worked on, the latest first (chat-turn.ts `lastAppOf`). */
-  async worked(personId: string): Promise<ChatWork[]> {
+  /** Keeps `subject` as made by the chat's agent itself (agent-targets.ts). */
+  async agentMade(personId: string, subject: Subject): Promise<void> {
     await this.ownedBy(personId);
-    return this.#worked.list();
+    this.stillHere();
+    this.binding.agentMade(subject);
+  }
+
+  /** Whether the chat's agent made `subject` itself (`agentMade`). */
+  async madeByAgent(personId: string, subject: Subject): Promise<boolean> {
+    await this.ownedBy(personId);
+    return this.binding.madeByAgent(subject);
+  }
+
+  /** Whether the approved plan's build may change anything still (`ChatBindingRecord.building`). */
+  async approvedGoesOn(personId: string): Promise<boolean> {
+    await this.ownedBy(personId);
+    return this.binding.building();
+  }
+
+  /**
+   * The revision of App `appId`'s draft the approved build's next write
+   * goes over (`ChatBindingRecord.nextRevision`); null once it may write
+   * no more.
+   */
+  async approvedNext(personId: string, appId: string): Promise<number | null> {
+    await this.ownedBy(personId);
+    return this.binding.nextRevision(appId);
+  }
+
+  /** The approved build left App `appId`'s draft at `revision`. */
+  async approvedWrote(
+    personId: string,
+    appId: string,
+    revision: number
+  ): Promise<void> {
+    await this.ownedBy(personId);
+    this.binding.buildWrote(appId, revision);
+  }
+
+  /** Someone else changed App `appId`'s draft under the approved build (`ChatBindingRecord.pause`). */
+  async pauseApproved(
+    personId: string,
+    appId: string,
+    now: number,
+    changed: readonly string[]
+  ): Promise<void> {
+    await this.ownedBy(personId);
+    this.binding.pause(appId, now, changed);
+    this.#surface.changed();
+    void this.#surface.tellList?.();
+  }
+
+  /**
+   * The chat's agent showed its person a plan of a change to the chat's
+   * App, in call `callId` of the turn whose plan is over revision `over`
+   * of its draft: what they approve from now on.
+   */
+  planWritten(callId: string, over: number): void {
+    const about = this.binding.about();
+    if (about?.kind === "app") {
+      this.binding.planWritten(callId, about.id, over);
+      this.#surface.changed();
+    }
   }
 
   /** What the chat's turn `turnId` worked on (agent-builds.ts `turnCheck`). */
@@ -2094,7 +2180,11 @@ export class AgentConversation {
   /** Stores an event of the chat by `by` in its outbox, in the caller's transaction. */
   outbox(
     by: AuditActor,
-    action: "chat.file_attached" | "chat.file_removed" | "chat.answer_rated",
+    action:
+      | "chat.file_attached"
+      | "chat.file_removed"
+      | "chat.answer_rated"
+      | "chat.plan_approved",
     detail: Record<string, AuditDetailValue>
   ): void {
     const { workspaceId, chatId } = this.ref();
@@ -2800,10 +2890,7 @@ export class AgentConversation {
   /** A secret card's stable pi request ID and whether pi already took it. */
   async secretTurn(key: string) {
     const turnId = key.slice(secretAnswerPrefix.length);
-    const accepted = await this.work(
-      async (harness) => (await harness.submissionFor(turnId)) !== undefined
-    );
-    return { turnId, accepted };
+    return { turnId, accepted: await this.asked(turnId) };
   }
 
   /**
@@ -2828,18 +2915,14 @@ export class AgentConversation {
       // Workspace may have lost the acknowledgement. Give this decision
       // its own stable pi request ID, even across a restart. Never queue
       // a replay into a live turn under a different request ID.
-      const { turnId, accepted } = await this.secretTurn(as.key);
-      if (!accepted) {
-        this.#begin(
-          chat,
-          listed,
-          question,
-          { turnId, key: as.key },
-          started,
-          ended
-        );
-        await started.promise;
-      }
+      const { turnId } = await this.secretTurn(as.key);
+      await this.askOnce(
+        chat,
+        listed,
+        question,
+        { turnId, key: as.key },
+        ended
+      );
       return;
     }
     const queued = await this.takeQuestion(chat, as, question, () => {
@@ -2858,6 +2941,33 @@ export class AgentConversation {
   }
 
   /**
+   * Asks `question` in a turn of its own, under the ID it is always asked
+   * with (`turnId`): nothing once pi has it, however often it is asked, a
+   * restart between included; never queued into another turn.
+   */
+  async askOnce(
+    chat: TurnChat,
+    listed: TurnListed,
+    question: Question,
+    as: { turnId: string; key?: string },
+    ended: TurnEnded
+  ): Promise<void> {
+    if (await this.asked(as.turnId)) {
+      return;
+    }
+    const started = Promise.withResolvers<boolean>();
+    this.#begin(chat, listed, question, as, started, ended);
+    await started.promise;
+  }
+
+  /** Whether pi took the question of turn `turnId`. */
+  async asked(turnId: string): Promise<boolean> {
+    return await this.work(
+      async (harness) => (await harness.submissionFor(turnId)) !== undefined
+    );
+  }
+
+  /**
    * Picks up `chat`'s last turn where it was cut off (chat-harness.ts
    * `cutOffIn`), with `model` at its effort: a turn of its own, as `ask`
    * starts one, that asks nothing new, its person's last question the one
@@ -2867,7 +2977,7 @@ export class AgentConversation {
   async continueTurn(
     chat: TurnChat,
     listed: TurnListed,
-    model: Pick<Question, "model" | "effort" | "planMode">,
+    model: Pick<Question, "model" | "effort">,
     ended: TurnEnded
   ): Promise<void> {
     const text = await this.transcript.lastQuestion();
@@ -3005,14 +3115,7 @@ export class AgentConversation {
     if (!parsed.success) {
       throw agentErrors.create("agent.invalid_question");
     }
-    const {
-      text,
-      files = [],
-      subject,
-      mentions,
-      built,
-      planMode,
-    } = parsed.data;
+    const { text, files = [], viewing, mentions, built } = parsed.data;
     if (!(await live.underWay)) {
       return false;
     }
@@ -3020,8 +3123,12 @@ export class AgentConversation {
     if (this.erasing || this.erased()) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    await mayTakeTurn(this.#env, chat.personId);
+    const member = await memberTakingTurn(this.#env, chat.personId);
     const carried = await this.#admitted(chat.personId, files);
+    const subject = await this.#aboutFor(member);
+    // As the chat's next turn would be asked, and only into one asked so
+    // (`ChatHarness.queueQuestion`).
+    const plan = this.binding.mode() === "plan";
     return await this.queueQuestion(live.id, {
       id,
       ...(key === undefined ? {} : { key }),
@@ -3030,8 +3137,89 @@ export class AgentConversation {
       ...(subject === undefined ? {} : { subject }),
       ...(mentions === undefined ? {} : { mentions }),
       ...(built === undefined ? {} : { built }),
-      ...(planMode === true ? { plan: true as const } : {}),
+      ...(plan ? { plan: true as const } : {}),
+      ...this.#besides(viewing),
     });
+  }
+
+  /**
+   * What the chat is about, for a turn or a question of it, as `member`,
+   * its person, may change it now: none for a chat about nothing, and once
+   * they may not or it is gone (chat-subjects.ts `boundSubject`).
+   */
+  async #aboutFor(member: Member): Promise<QuestionSubject | undefined> {
+    const about = this.binding.about() ?? undefined;
+    return about === undefined
+      ? undefined
+      : await boundSubject(this.#env, member, about);
+  }
+
+  /**
+   * What turn `turnId` of `chat`, as `member`, its person, is about, and
+   * its scope: what it may change, settled here, as the turn is admitted,
+   * whatever mode the chat is put in after. In Plan mode nothing
+   * (`AgentScope.plan`), its plan over the draft as it is now; else what
+   * the chat's binding allows, with what Build it made (`built`), and, in
+   * the build of an approved plan, only as that allows.
+   */
+  async #turnScope(
+    chat: TurnChat,
+    member: Member,
+    built: Question["built"],
+    { turnId, continues }: { turnId: string; continues: boolean }
+  ) {
+    const about = await this.#aboutFor(member);
+    const plan = this.binding.mode() === "plan";
+    const over =
+      plan && about?.kind === "app"
+        ? await draftRevisionOf(this.#env, about.id)
+        : undefined;
+    const made: ChatSubject[] = [
+      ...(built?.app === undefined
+        ? []
+        : [{ kind: "app" as const, id: built.app.id }]),
+      ...(built?.workflow === undefined
+        ? []
+        : [{ kind: "workflow" as const, id: built.workflow.id }]),
+    ];
+    return {
+      about,
+      plan,
+      scope: {
+        // Its person's own skills steer only a turn in their own chat
+        // (`AgentScope.ownChat`): never a thread others share.
+        ...turnScopeOf(chat, {
+          plan,
+          targets: this.binding.targets(made),
+          approved: this.binding.builds(turnId, continues),
+        }),
+        ...(over === undefined ? {} : { planOver: over }),
+      },
+    };
+  }
+
+  /** What its person has open, as a turn keeps it: but for what the chat is about, which that is told already. */
+  #besides(viewing: ChatSubject | undefined): { viewing?: ChatSubject } {
+    const about = this.binding.about() ?? undefined;
+    return viewing === undefined ||
+      (about !== undefined && sameSubject(viewing, about))
+      ? {}
+      : { viewing };
+  }
+
+  /**
+   * What the chat still has to make, of what its person's list says it was
+   * started for: an App or a workflow no more once the chat is about one,
+   * had one made or worked on one, so its agent isn't told to make one
+   * again. An agent always, as its chat sets that one up for good.
+   */
+  #stillMakes(make: ChatMake | null): ChatMake | null {
+    return make === null ||
+      make.kind === "agent" ||
+      (this.binding.about()?.kind !== make.kind &&
+        !this.#worked.list().some(({ kind }) => kind === make.kind))
+      ? make
+      : null;
   }
 
   /**
@@ -3337,10 +3525,13 @@ export class AgentConversation {
       // the question names that the chat hasn't or another question
       // carried, refuses it.
       const files = await this.#admitted(personId, parsed.data.files ?? []);
-      // Its person's own skills steer only a turn in their own chat
-      // (`AgentScope.ownChat`): never a thread others share. In Plan mode
-      // it only reads (`AgentScope.plan`).
-      const scope = turnScopeOf(chat, parsed.data.planMode === true);
+      const { about, plan, scope } = await this.#turnScope(
+        chat,
+        member,
+        parsed.data.built,
+        { turnId, continues }
+      );
+      const make = this.#stillMakes(listed.make);
       // The platform's assistant, acting for the chat's person, in this
       // chat: the audit log's actor, and the rules' context.
       const authority = chatAuthority(scope);
@@ -3362,11 +3553,11 @@ export class AgentConversation {
         (isBareGreetingTurn(parsed.data.text, {
           continues,
           files,
-          subject: parsed.data.subject,
+          subject: about,
           mentions: parsed.data.mentions ?? [],
           built: parsed.data.built,
-          planMode: parsed.data.planMode === true,
-          make: listed.make,
+          planMode: plan,
+          make,
         })
           ? await this.#greetingEffort(parsed.data.text)
           : undefined);
@@ -3396,7 +3587,7 @@ export class AgentConversation {
           chat,
           scope,
           authority,
-          { shared, personal, setsUp: listed.make?.kind === "agent" },
+          { shared, personal, setsUp: make?.kind === "agent", about },
           member
         ),
         admitting,
@@ -3408,6 +3599,8 @@ export class AgentConversation {
       // recall, far longer than one call to the list.
       live.started = true;
       live.underWay.resolve(true);
+      // What its person approved covers nothing more, unless this builds it.
+      this.binding.startedTurn(turnId, continues);
       void this.#surface.tellList?.();
       await this.#surface.turnStarted?.(parsed.data.text, listed, scope);
       const end = await this.run(
@@ -3422,9 +3615,15 @@ export class AgentConversation {
               ...(effort === undefined ? {} : { effort }),
             },
             files,
-            listed.make,
-            key
+            {
+              subject: about,
+              make,
+              madeAgent: listed.madeAgent === true,
+              plan,
+              key,
+            }
           ),
+          ...this.#besides(parsed.data.viewing),
           ...(continues ? { continues: {} } : {}),
           shared,
           audience,
@@ -3665,9 +3864,15 @@ export class AgentConversation {
   async draftWritten(
     personId: string,
     runId: string,
-    subject: ChatSubject
+    subject: ChatSubject,
+    /** What the write left the draft at, for an App's. */
+    revision?: number
   ): Promise<void> {
     await this.ownedBy(personId);
+    // An approved plan's next write goes over this one (agent-targets.ts).
+    if (subject.kind === "app" && revision !== undefined) {
+      this.binding.buildWrote(subject.id, revision);
+    }
     if (this.runs.admit(runId).call === "open") {
       this.#worked.keep(subject, this.runs.codeRunOf(runId));
       this.#shownWorked = undefined;

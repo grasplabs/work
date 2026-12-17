@@ -672,7 +672,7 @@ describe("chat agent after a restart", () => {
 
     // A read that runs nothing wakes the object, by a stub of its own (one
     // to an object that restarted stays broken): its turn goes on.
-    await channelConversation(env, at.ref).worked(userId);
+    await channelConversation(env, at.ref).holdsChat();
     await vi.waitFor(
       () => {
         expect(provider.requests).toHaveLength(2);

@@ -29,6 +29,13 @@
       "when": 1797061202765,
       "tag": "0003_base_read_again",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797506941809,
+      "tag": "0004_chats_dropped",
+      "breakpoints": true
     }
   ]
 }

@@ -51,6 +51,8 @@ const chat: ChatSummary = {
   make: null,
   madeAgentId: null,
   archived: false,
+  about: null,
+  planMode: false,
 };
 
 /** The sidebar with the recent chats, and the phone's sheet: whether it is open, and a way to open it. */

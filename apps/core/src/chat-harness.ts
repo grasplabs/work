@@ -62,6 +62,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { ModelEffort, ModelWait } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { chatSkillTitle } from "@grasp-os/shared/skills";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
 import { apisFor } from "./agent-apis.ts";
@@ -105,6 +106,7 @@ import {
   withhold,
 } from "./chat-agent.ts";
 import type { Audience } from "./chat-audiences.ts";
+import { sameSubject } from "./chat-binding.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
 import { isSecretAnswer, questionKind, ShownDoc } from "./chat-entries.ts";
 import { guidesFor } from "./chat-guides.ts";
@@ -116,6 +118,7 @@ import {
 } from "./chat-messages.ts";
 import type { ShownBody, ShownBuilt } from "./chat-messages.ts";
 import { chatRefOf } from "./chat-ref.ts";
+import { viewedSubject } from "./chat-subjects.ts";
 import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
 import { codeTimeoutMs, describeRun } from "./code-mode.ts";
@@ -262,6 +265,8 @@ export interface ChatOwn {
   endRun: (runId: string, status: CodeRunStatus) => Promise<CodeRunEnd>;
   /** What the turn of person `personId` may send now. */
   turnGuard: (personId: string) => Promise<TurnGuard>;
+  /** The turn's agent wrote a plan, in call `callId`, over revision `over` of the chat's App's draft (chat-binding.ts). */
+  planWritten: (callId: string, over: number) => void;
   /** The write the chat waits on (pending-write.ts). */
   write: PendingWrite;
   /**
@@ -313,12 +318,14 @@ export interface TurnRequest {
     effort?: ModelEffort;
     /** The files it carries: their IDs and types. */
     files: { id: string; type: string }[];
-    /** What it is about: the page it was asked on, by name. */
+    /** What its chat is about, by name. */
     subject?: QuestionSubject;
     /** What the person picked with `@` in it, each by name. */
     mentions?: QuestionMention[];
-    /** What the chat was started to make, if it was. */
+    /** What the chat was started to make, if it was, and still makes. */
     make?: ChatMake;
+    /** In a chat started to make an agent: it made it. */
+    madeAgent?: true;
     /** Build it, said to the chat's plan: what core made of it (`ChatsApi.build`). */
     built?: QuestionBuilt;
     /**
@@ -334,6 +341,15 @@ export interface TurnRequest {
      */
     key?: string;
   };
+  /**
+   * The App or workflow its person had open beside the chat as they asked,
+   * which the chat isn't about: told with the question in each request of
+   * the turn (chat-agent.ts `viewingShown`), read again by name, for them,
+   * each time the turn is set up (`#setUp`). Kept here alone, for a restart
+   * of the turn, until it settles (`#settle`): never in an entry, so no
+   * later turn and no summary has it.
+   */
+  viewing?: ChatSubject;
   /**
    * Set for a continue (`ChatSession.continueTurn`): the turn picks up the
    * chat's last, which was cut off (`cutOffIn`), from what pi kept of it,
@@ -430,6 +446,8 @@ export interface QueuedQuestion {
   built?: QuestionBuilt;
   /** Asked in Plan mode: only into a turn in Plan mode (`queueQuestion`). */
   plan?: true;
+  /** What its person has open: only into a turn asked with the same (`queueQuestion`). */
+  viewing?: ChatSubject;
   /** The key its page sent it with, kept as its turn's own question's is. */
   key?: string;
 }
@@ -815,6 +833,7 @@ const questionInput = (
     | "subject"
     | "mentions"
     | "make"
+    | "madeAgent"
     | "built"
     | "plan"
     | "key"
@@ -831,6 +850,7 @@ const questionInput = (
       subject: question.subject,
       mentions: question.mentions,
       make: question.make,
+      madeAgent: question.madeAgent,
       built: question.built,
       plan: question.plan,
     },
@@ -993,6 +1013,13 @@ const recallStepOf = (
 const turnRequestSchema = z.custom<TurnRequest>(
   (value) => typeof value === "object" && value !== null
 );
+
+/** Whether two questions were asked with the same open beside the chat, or with nothing. */
+const sameViewing = (
+  a: ChatSubject | undefined,
+  b: ChatSubject | undefined
+): boolean =>
+  a === undefined || b === undefined ? a === b : sameSubject(a, b);
 
 /** The request a turn's record holds, if it holds one. */
 const requestOf = (turn: Readonly<TurnRecord>): TurnRequest | undefined =>
@@ -2440,7 +2467,8 @@ export class ChatHarness {
         return null;
       }
       turn.ended = true;
-      turn.request = JSON.stringify({ ...settling, context: { skills: [] } });
+      const { viewing: _over, ...kept } = settling;
+      turn.request = JSON.stringify({ ...kept, context: { skills: [] } });
       if (end !== undefined && end.stopped === undefined) {
         const owed: TurnCapture = {
           outcome: end.outcome,
@@ -3252,12 +3280,14 @@ export class ChatHarness {
     }
     // Only into a turn of its own mode: a question asked in Plan mode is
     // never answered by a turn that may change things, nor the other way
-    // round. Refused as the chat is busy, for its person to send it once
-    // the turn ended.
+    // round. And only into one asked with the same open beside the chat,
+    // which every request of the turn is told. Refused as the chat is busy,
+    // for its person to send it once the turn ended.
     const open = await this.#requestNow();
     if (
       open?.turnId !== turnId ||
-      (open.scope.plan === true) !== (question.plan === true)
+      (open.scope.plan === true) !== (question.plan === true) ||
+      !sameViewing(open.viewing, question.viewing)
     ) {
       throw agentErrors.create("agent.busy");
     }
@@ -4051,6 +4081,32 @@ export class ChatHarness {
   }
 
   /**
+   * What the person had open as they asked `request`, by name, as they may
+   * open it now: none for what they may not, or when it can't be read, as
+   * the question stands without it.
+   */
+  async #viewedBy({
+    scope: { personId },
+    viewing,
+  }: TurnRequest): Promise<QuestionSubject | undefined> {
+    if (viewing === undefined) {
+      return undefined;
+    }
+    try {
+      const member = await memberOf(this.#env, personId);
+      return member === undefined
+        ? undefined
+        : await viewedSubject(this.#env, member, viewing);
+    } catch (error) {
+      log.warn("chat.viewing_unread", {
+        chatSession: this.#name,
+        ...errorFields(error),
+      });
+      return undefined;
+    }
+  }
+
+  /**
    * Admits the turn's model through the gateway, refused before anything
    * runs, and installs the chat's extension with what the turn runs with:
    * `turn`, and `history`, the transcript as the turn starts. After the
@@ -4065,6 +4121,7 @@ export class ChatHarness {
     const env = this.#env;
     const { scope } = request;
     const authority = chatAuthority(scope);
+    const viewing = await this.#viewedBy(request);
     // Shown in the chat as it goes (`#sync`): a rate limit waited out,
     // another model answering instead. Counted in the turn's record.
     const onWait = (waiting: ModelWait | null) => {
@@ -4211,6 +4268,17 @@ export class ChatHarness {
         history,
         canRequestSecret: (callId) =>
           this.#host.transcript.canRequestSecret(callId),
+        planWritten: (callId) => {
+          if (scope.planOver === undefined) {
+            throw new Error(
+              "There is no App here the person may change now, so there is nothing to plan: tell them so."
+            );
+          }
+          this.#host.own.planWritten(callId, scope.planOver);
+        },
+        ...(viewing === undefined
+          ? {}
+          : { viewing: { question: request.question.text, subject: viewing } }),
         // Only where the answer reaches the person alone, in a turn they
         // started (`personal`, workspace.ts `answersAlone`): their own chat
         // in Grasp's app, or their direct message on a chat app (GRA-1920),

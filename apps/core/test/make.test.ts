@@ -171,6 +171,7 @@ const madeBy = async (person: Person) => {
 const plannedChat = async (
   builder: Person,
   plan: ChatPlan,
+  started: Parameters<typeof startedChat>[2] = {},
   ...steps: ReturnType<typeof codeStep>[]
 ) => {
   const chats = await personalChatsOf(
@@ -179,7 +180,7 @@ const plannedChat = async (
     ...steps,
     says("It's ready to try.")
   );
-  const chat = await startedChat(builder, "Something new");
+  const chat = await startedChat(builder, "Something new", started);
   await make(builder, chat.id, "Keep track of the month-end close.");
   const messages = await messagesOf(chats.stub, chat.id, builder.userId);
   const planned = messages.findLast(
@@ -438,7 +439,7 @@ describe("Make something", { timeout: 120_000 }, () => {
     expect(made.workflow?.name).toBe(closePlan.parts[1].name);
   });
 
-  it("builds exactly what the plan lists, once, says it in the person's words, tells the agent what was made, and is the chat of each", async () => {
+  it("builds exactly what the plan lists, once, says it in the person's words, tells the agent what was made, and stays about nothing itself", async () => {
     const builder = await signedInApi(idp, "builder");
     const before = await madeBy(builder);
     const { chat, callId, stub, provider } = await plannedChat(
@@ -466,8 +467,8 @@ describe("Make something", { timeout: 120_000 }, () => {
       made.workflow?.id ?? ""
     );
     const chatOf = async (subject: ChatSubject) => {
-      const found = await builder.api.chats.forSubject(subject);
-      return found?.id;
+      const found = await builder.api.chats.listForSubject(subject);
+      return found.map(({ id }) => id);
     };
     const worked = await workedOf(builder.api.chats, chat.id);
 
@@ -489,7 +490,7 @@ describe("Make something", { timeout: 120_000 }, () => {
         (id) => id !== undefined && told.includes(id)
       ),
       again,
-      // Its agent wrote neither yet: Build it made them in this chat.
+      // An ordinary chat: Build it makes it neither's.
       chats: [
         await chatOf({ kind: "app", id: made.app?.id ?? "" }),
         await chatOf({ kind: "workflow", id: made.workflow?.id ?? "" }),
@@ -507,7 +508,7 @@ describe("Make something", { timeout: 120_000 }, () => {
       ],
       told: true,
       again: "agent.plan_not_found",
-      chats: [chat.id, chat.id],
+      chats: [[], []],
       worked: [
         { kind: "workflow", id: made.workflow?.id, call: callId },
         { kind: "app", id: made.app?.id, call: callId },
@@ -533,6 +534,7 @@ describe("Make something", { timeout: 120_000 }, () => {
     const { chat, callId, provider } = await plannedChat(
       builder,
       closePlan,
+      {},
       codeStep('return await tools.skillsSelect({ task: "build a close" });')
     );
     const made = await builder.api.chats.build(chat.id, {
@@ -659,9 +661,11 @@ describe("Make something", { timeout: 120_000 }, () => {
     });
   });
 
-  it("keeps what it made when a later part fails: shown as built, the chat the App's, why it stopped said, and nothing made twice", async () => {
+  it("keeps what it made when a later part fails: shown as built, a chat that came to make an App that App's, why it stopped said, and the same Build it goes on with only what is left", async () => {
     const builder = await signedInApi(idp, "builder");
-    const { chat, callId, stub } = await plannedChat(builder, closePlan);
+    const { chat, callId, stub } = await plannedChat(builder, closePlan, {
+      make: { kind: "app" },
+    });
     const build = async () =>
       await builder.api.chats.build(chat.id, {
         plan: callId,
@@ -682,13 +686,11 @@ describe("Make something", { timeout: 120_000 }, () => {
     } finally {
       env.TEST_QUOTA_LIMITS = configuredLimits;
     }
-    const again = await outcome(build());
-    const after = await madeBy(builder);
+    const stoppedAt = await madeBy(builder);
     const updates = await watched(stub, chat.id, builder.userId);
-    const appChat = await builder.api.chats.forSubject({
-      kind: "app",
-      id: made.app?.id ?? "",
-    });
+    // As it stands before the next Build it, which shows it no more.
+    const stopped = updates.at(-1)?.stopped;
+    const app = { kind: "app" as const, id: made.app?.id ?? "" };
     const said = updates
       .flatMap(({ messages }) => messages)
       .findLast(({ role }) => role === "user");
@@ -701,106 +703,49 @@ describe("Make something", { timeout: 120_000 }, () => {
       { timeout: 10_000 }
     );
 
+    // Room again: only the workflow is left to make.
+    const rest = await build();
+    await idle(builder, chat.id);
+    const after = await madeBy(builder);
+    const appChats = await vi.waitFor(
+      async () => {
+        const found = await builder.api.chats.listForSubject(app);
+        expect(found).not.toHaveLength(0);
+        return found;
+      },
+      { timeout: 10_000 }
+    );
+
     expect({
       made,
+      stoppedAt: {
+        apps: stoppedAt.apps.filter((id) => !before.apps.includes(id)),
+        workflows: stoppedAt.workflows.filter(
+          (id) => !before.workflows.includes(id)
+        ),
+      },
+      said,
+      stopped,
+      rest,
       apps: after.apps.filter((id) => !before.apps.includes(id)),
       workflows: after.workflows.filter((id) => !before.workflows.includes(id)),
-      said,
-      stopped: updates.at(-1)?.stopped,
-      appChat: appChat?.id,
-      again,
+      appChats: appChats.map(({ id, about }) => ({ id, about })),
+      again: await outcome(build()),
     }).toMatchObject({
       made: { app: { name: "Month-end close" } },
-      apps: [made.app?.id],
-      workflows: [],
+      stoppedAt: { apps: [made.app?.id], workflows: [] },
       said: { text: "Build it", built: { plan: callId, app: made.app } },
       stopped: { code: "workflow.resource_limit" },
-      appChat: chat.id,
+      rest: { app: made.app, workflow: { name: "Late reminder" } },
+      apps: [made.app?.id],
+      workflows: [rest.workflow?.id],
+      appChats: [{ id: chat.id, about: app }],
       again: "agent.plan_not_found",
     });
     expect(made.workflow).toBeUndefined();
   });
 
-  it("builds all it lists, its turn going on, when keeping what it made as the chat's work fails", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const { chat, callId, stub } = await plannedChat(builder, closePlan);
-
-    // The App's and the workflow's draft objects refuse to keep the
-    // chat's checkpoint of what it made.
-    const { APP_PREVIEWS: previews, DRAFT_WATCHES: watches } = env;
-    Reflect.set(env, "APP_PREVIEWS", refusingCallsOf(previews, "keepMade"));
-    Reflect.set(env, "DRAFT_WATCHES", refusingCallsOf(watches, "keepMade"));
-    let made: Awaited<ReturnType<typeof builder.api.chats.build>>;
-    try {
-      made = await builder.api.chats.build(chat.id, {
-        plan: callId,
-        text: "Build it",
-        model,
-      });
-      // Build it goes on in a turn, which keeps it once under way, after
-      // `build` answered: read the chat once that turn ended.
-      await idle(builder, chat.id);
-    } finally {
-      Reflect.set(env, "APP_PREVIEWS", previews);
-      Reflect.set(env, "DRAFT_WATCHES", watches);
-    }
-    const updates = await watched(stub, chat.id, builder.userId);
-    const worked = await workedOf(builder.api.chats, chat.id);
-
-    expect({
-      made: { app: made.app?.name, workflow: made.workflow?.name },
-      said: updates
-        .flatMap(({ messages }) => messages)
-        .findLast(({ role }) => role === "user"),
-      stopped: updates.at(-1)?.stopped,
-      // The chat's own record of them is kept apart, and stands.
-      worked: worked.map(({ kind }) => kind),
-    }).toMatchObject({
-      made: { app: "Month-end close", workflow: "Late reminder" },
-      said: { text: "Build it", built: { plan: callId, ...made } },
-      stopped: null,
-      worked: ["workflow", "app"],
-    });
-  });
-
-  it("keeps what it made where each one's page finds the chat, when the chat's own object can't keep it", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const { chat, callId } = await plannedChat(builder, closePlan);
-    const { CHAT_SESSIONS: sessions } = env;
-    // The chat's object refuses to keep what Build it made.
-    Reflect.set(env, "CHAT_SESSIONS", refusingCallsOf(sessions, "keepMade"));
-    let made: Awaited<ReturnType<typeof builder.api.chats.build>>;
-    try {
-      made = await builder.api.chats.build(chat.id, {
-        plan: callId,
-        text: "Build it",
-        model,
-      });
-    } finally {
-      Reflect.set(env, "CHAT_SESSIONS", sessions);
-    }
-    await idle(builder, chat.id);
-    const chatOf = async (subject: ChatSubject) => {
-      const found = await builder.api.chats.forSubject(subject);
-      return found?.id;
-    };
-
-    expect({
-      made: { app: made.app?.name, workflow: made.workflow?.name },
-      chats: [
-        await chatOf({ kind: "app", id: made.app?.id ?? "" }),
-        await chatOf({ kind: "workflow", id: made.workflow?.id ?? "" }),
-      ],
-      // Listed once its agent writes them, which this one never did.
-      worked: await workedOf(builder.api.chats, chat.id),
-    }).toStrictEqual({
-      made: { app: "Month-end close", workflow: "Late reminder" },
-      chats: [chat.id, chat.id],
-      worked: [],
-    });
-  });
-
-  it("keeps the App it made when making the workflow then fails, the chat the App's, and never makes it twice", async () => {
+  it("goes on with what it made when the chat couldn't keep it as made, making nothing twice and staying about nothing", async () => {
     const owner = await signedInApi(idp, "builder");
     const { chat, callId, stub } = await plannedChat(owner, closePlan);
     const before = await madeBy(owner);
@@ -811,38 +756,91 @@ describe("Make something", { timeout: 120_000 }, () => {
         model,
       });
 
+    // The App is made, and the chat's object refuses to hear of it.
+    const { CHAT_SESSIONS: sessions } = env;
+    Reflect.set(env, "CHAT_SESSIONS", refusingCallsOf(sessions, "partMade"));
+    let first: Awaited<ReturnType<typeof build>>;
+    try {
+      first = await build();
+    } finally {
+      Reflect.set(env, "CHAT_SESSIONS", sessions);
+    }
     // The database refuses the workflow, after the App was made.
     const refusing = `refuse_workflow_${unique().replaceAll("-", "_")}`;
     await env.DB.prepare(
       `CREATE TRIGGER ${refusing} BEFORE INSERT ON workflow_resources WHEN NEW.owner_id = '${owner.userId}' BEGIN SELECT RAISE(ABORT, 'refused'); END`
     ).run();
-    let made: Awaited<ReturnType<typeof build>>;
+    let second: Awaited<ReturnType<typeof build>>;
     try {
-      made = await build();
+      second = await build();
     } finally {
       await env.DB.prepare(`DROP TRIGGER ${refusing}`).run();
     }
-    const again = await outcome(build());
+    const last = await build();
+    await idle(owner, chat.id);
     const after = await madeBy(owner);
     const messages = await messagesOf(stub, chat.id, owner.userId);
-    const appChat = await owner.api.chats.forSubject({
-      kind: "app",
-      id: made.app?.id ?? "",
-    });
+    const worked = await workedOf(owner.api.chats, chat.id);
 
     expect({
       apps: after.apps.filter((id) => !before.apps.includes(id)),
       workflows: after.workflows.filter((id) => !before.workflows.includes(id)),
-      said: messages.findLast(({ role }) => role === "user"),
-      chat: appChat?.id,
-      again,
-    }).toMatchObject({
-      apps: [made.app?.id],
-      workflows: [],
-      said: { text: "Build it", built: { plan: callId, app: made.app } },
-      chat: chat.id,
-      again: "agent.plan_not_found",
+      built: messages.flatMap((message) =>
+        message.role === "user" && message.built !== undefined
+          ? [message.built]
+          : []
+      ),
+      worked: worked.map(({ kind, id }) => ({ kind, id })),
+      about: await owner.api.chats.listForSubject({
+        kind: "app",
+        id: first.app?.id ?? "",
+      }),
+    }).toStrictEqual({
+      apps: [first.app?.id],
+      workflows: [last.workflow?.id],
+      built: [
+        { plan: callId, app: first.app },
+        { plan: callId, app: first.app },
+        { plan: callId, app: first.app, workflow: last.workflow },
+      ],
+      worked: [
+        { kind: "workflow", id: last.workflow?.id },
+        { kind: "app", id: first.app?.id },
+      ],
+      about: [],
     });
+    expect({ second, last: last.app }).toStrictEqual({
+      second: first,
+      last: first.app,
+    });
+  });
+
+  it("makes each part once and asks once when Build it is pressed twice at the same time", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { chat, callId, stub } = await plannedChat(builder, closePlan);
+    const before = await madeBy(builder);
+    const build = async () =>
+      await outcome(
+        builder.api.chats.build(chat.id, {
+          plan: callId,
+          text: "Build it",
+          model,
+        })
+      );
+
+    const pressed = await Promise.all([build(), build()]);
+    await idle(builder, chat.id);
+    const after = await madeBy(builder);
+    const messages = await messagesOf(stub, chat.id, builder.userId);
+
+    expect({
+      answered: pressed.includes("ok"),
+      apps: after.apps.length - before.apps.length,
+      workflows: after.workflows.length - before.workflows.length,
+      asked: messages.filter(
+        (message) => message.role === "user" && message.built !== undefined
+      ).length,
+    }).toStrictEqual({ answered: true, apps: 1, workflows: 1, asked: 1 });
   });
 
   it("refuses a plan the chat doesn't hold, and anyone who doesn't build", async () => {

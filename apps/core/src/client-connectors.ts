@@ -534,7 +534,10 @@ export const writeConnectorDraft = async (
   }
   const writer = await chat?.();
   await admit?.();
-  return await writeToObject(drafted, by, {
+  // Checked again last, right before the write: a connector deleted
+  // meanwhile, or a person who no longer builds, writes nothing.
+  const writable = await connectorDrafted(env, by, drafted.subject.id);
+  return await writeToObject(writable, by, {
     revision,
     changes: parsed,
     detail: { files: Object.keys(parsed).length },

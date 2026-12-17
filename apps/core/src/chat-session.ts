@@ -4,8 +4,10 @@ import { isChatPictureType, seedTitleOf } from "@grasp-os/shared/chat";
 import type {
   ChatFile,
   ChatMessage,
+  ChatMode,
   ChatPictureType,
   ChatPlan,
+  ChatPlanApproval,
   ChatSearchSnippet,
   ChatRating,
   ChatStop,
@@ -19,15 +21,20 @@ import type { SealedChatSecret } from "@grasp-os/shared/connect";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import { AgentConversation } from "./agent-conversation.ts";
 import type { ConversationSurface, TurnEnded } from "./agent-conversation.ts";
 import type { AgentScope } from "./agent-scope.ts";
+import { changedSince } from "./agent-targets.ts";
 import { builtNoteText } from "./agent.ts";
 import type { QuestionBuilt } from "./agent.ts";
+import { editableApp } from "./apps.ts";
 import { doublingMs } from "./backoff.ts";
+import { sameSubject } from "./chat-binding.ts";
+import type { MadePart } from "./chat-binding.ts";
 import { chatRequests } from "./chat-connections.ts";
 import { secretAnswerPrefix } from "./chat-entries.ts";
 import { ChatFileRecords } from "./chat-file-records.ts";
@@ -49,8 +56,8 @@ import {
   endChatWatches,
   pushChatUpdates,
 } from "./chat-sockets.ts";
+import { draftRevisionOf } from "./chat-subjects.ts";
 import { ChatTakenCalls, takenSchemas } from "./chat-taken-calls.ts";
-import type { Taken, TakenTool } from "./chat-taken-calls.ts";
 import { frameBytes, shownBytes, turnToldSchema } from "./chat-transcript.ts";
 import type {
   ChatListed,
@@ -59,8 +66,13 @@ import type {
   Shown,
   TurnTold,
 } from "./chat-transcript.ts";
-import { proposedTitle, stopReason, turnStopReason } from "./chat-turn.ts";
-import type { Question, TurnListed } from "./chat-turn.ts";
+import {
+  memberTakingTurn,
+  proposedTitle,
+  stopReason,
+  turnStopReason,
+} from "./chat-turn.ts";
+import type { AskedQuestion, Question, TurnListed } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
 import { memberOf } from "./connections.ts";
@@ -132,6 +144,15 @@ const turnToldKey = "turnTold";
  * seed it replaces, until its list is told it (`#tellListNow`).
  */
 const titledKey = "titled";
+
+/** The build of a plan its person approved, as the object starts it (`DeliveryMarks`). */
+const buildDestination = "approvedBuild";
+
+/**
+ * How long after an approval the alarm starts its build, should the object
+ * have stopped before the approval itself did.
+ */
+const buildStartMs = 30_000;
 
 /** The first pause before the list is told again, doubling, and the longest. */
 const listRetryMs = 500;
@@ -284,6 +305,28 @@ export class ChatSession extends ConversationObject {
       await this.#nameChat(text, listed.title, scope);
     },
     chores: async () => {
+      const { marks } = this.conversation;
+      const build = marks.dueNow(buildDestination);
+      if (build !== undefined) {
+        try {
+          await this.#startBuild();
+        } catch (error) {
+          // The plan waits to be approved again, as the chat shows; one
+          // still owed, as pi couldn't be asked, is tried again.
+          log.warn("chat.approved_build_refused", {
+            chatSession: this.ctx.id.name,
+            ...errorFields(error),
+          });
+        }
+        if (this.conversation.binding.owedBuild() === undefined) {
+          marks.done(buildDestination, build);
+        } else {
+          marks.failed(buildDestination, ({ tries }) =>
+            doublingMs(listRetryMs, tries, listRetryMostMs)
+          );
+          await this.conversation.armChores();
+        }
+      }
       if (this.conversation.marks.dueNow(waitsDestination) !== undefined) {
         this.#waitsDue();
       }
@@ -590,10 +633,9 @@ export class ChatSession extends ConversationObject {
     return message === undefined ? null : snippetOf(saidOf(message), query);
   }
 
-  // Build it (chats-rpc.ts): takes a call of the chat's agent once, for its person in their own chat in Grasp,
-  // never while its agent works, as its question would be refused; given
-  // back when nothing was made of it. What the chat was started to make is
-  // its person's list's (`ChatSummary.make`).
+  // A credential request (chats-rpc.ts): a press takes the call once, for
+  // the chat's person in their own chat in Grasp, never while its agent
+  // works, as its question would be refused.
 
   // The card stays pending until Workspace accepts its continuation.
   // Retries use the same send key, even if the first acknowledgement was lost.
@@ -761,60 +803,219 @@ export class ChatSession extends ConversationObject {
   }
 
   /**
-   * The plan the call `callId` proposed (`proposePlan`), taken for Build
-   * it: `agent.plan_not_found` for a call the chat doesn't hold, one the
-   * tool refused, or a plan taken already; `agent.busy` while the chat's
-   * agent works.
+   * The plan the call `callId` proposed (`proposePlan`), for Build it, with
+   * the parts it makes, each with the ID it is made with and whether it was
+   * before: the same ones however often it is asked, so one that stopped
+   * partway goes on with what it made, and two at once make the same.
+   * `agent.plan_not_found` for a call the chat doesn't hold, one the tool
+   * refused, or a plan built already (`planBuilt`); `agent.busy` while the
+   * chat's agent works.
    */
-  async takePlan(personId: string, callId: unknown): Promise<ChatPlan> {
-    const { args } = await this.#take(
-      personId,
+  async takePlan(
+    personId: string,
+    callId: string
+  ): Promise<{ plan: ChatPlan; parts: MadePart[] }> {
+    await this.conversation.ownChat(personId);
+    const call = await this.conversation.transcript.call("proposePlan", callId);
+    const active = await this.conversation.activeTurn();
+    const { args } = this.#taken.open(
       "proposePlan",
       callId,
+      call,
       "agent.plan_not_found"
     );
-    return takenSchemas.proposePlan.parse(args);
-  }
-
-  /** Gives back the call `callId` to `tool` a press took, of which nothing was made. */
-  async releaseCall(
-    personId: string,
-    tool: TakenTool,
-    callId: string
-  ): Promise<void> {
-    await this.conversation.ownChat(personId);
-    if (
-      tool === "requestSecret" &&
-      (this.#pending(callId) ||
-        this.ctx.storage.kv.get(answeredSecret(callId)) !== undefined)
-    ) {
-      return;
-    }
-    this.#taken.release(tool, callId);
-  }
-
-  /**
-   * Takes the call `callId` to `tool` for `personId`'s press
-   * (`ChatTakenCalls.take`), never while the chat's agent works.
-   */
-  async #take(
-    personId: string,
-    tool: TakenTool,
-    callId: unknown,
-    notFound: "agent.plan_not_found" | "agent.secret_not_found"
-  ): Promise<Taken> {
-    await this.conversation.ownChat(personId);
-    // The call read from pi's log first: the turn's check and the mark
-    // then go with no await between, so no turn starts before the mark.
-    const call =
-      typeof callId === "string"
-        ? await this.conversation.transcript.call(tool, callId)
-        : undefined;
-    const active = await this.conversation.activeTurn();
     if (this.conversation.live !== undefined || active !== undefined) {
       throw agentErrors.create("agent.busy");
     }
-    return this.#taken.take(tool, callId, call, notFound);
+    this.conversation.stillHere();
+    const plan = takenSchemas.proposePlan.parse(args);
+    return {
+      plan,
+      parts: this.conversation.binding.parts(
+        callId,
+        plan.parts.map(({ kind }) => kind)
+      ),
+    };
+  }
+
+  /** The chat's agent has Build it of plan `callId`, all it lists made: it is built once. */
+  async planBuilt(personId: string, callId: string): Promise<void> {
+    await this.conversation.ownChat(personId);
+    this.conversation.stillHere();
+    this.#taken.mark("proposePlan", callId);
+  }
+
+  /** Gives back the credential request `callId` a press took, of which nothing was kept. */
+  async releaseSecret(personId: string, callId: string): Promise<void> {
+    await this.conversation.ownChat(personId);
+    if (
+      this.#pending(callId) ||
+      this.ctx.storage.kv.get(answeredSecret(callId)) !== undefined
+    ) {
+      return;
+    }
+    this.#taken.release("requestSecret", callId);
+  }
+
+  // What the chat is about, its mode and its plan (chat-binding.ts).
+
+  /**
+   * Settles what the chat is about with its first question, for good:
+   * `about`, else nothing in particular. One that came to make something
+   * (`listed.make`) and has no subject is settled as Build it makes it
+   * (`AgentConversation.partMade`). A chat with questions from before
+   * chats were bound is about nothing: what it wrote says nothing of what
+   * it is about. A question about something else is refused
+   * (`agent.chat_about_other`).
+   */
+  async #bind(
+    about: ChatSubject | undefined,
+    { make }: TurnListed
+  ): Promise<void> {
+    const { binding, transcript } = this.conversation;
+    if (binding.about() === undefined) {
+      const asked = (await transcript.lastId()) > 0;
+      this.conversation.stillHere();
+      // One that came to make something, and may still.
+      const makes =
+        make !== null &&
+        (asked
+          ? this.conversation.workedNow().length === 0
+          : about === undefined);
+      if (!makes) {
+        binding.settle(asked ? null : (about ?? null));
+        // Its list finds it by its subject from now on.
+        this.#tellList();
+        this.#watchChanged();
+      }
+    }
+    const bound = binding.about() ?? null;
+    if (about !== undefined && (bound === null || !sameSubject(bound, about))) {
+      throw agentErrors.create("agent.chat_about_other");
+    }
+  }
+
+  /** Puts `personId`'s own chat in `mode` (`ChatBindingRecord.setMode`), as its list and followers are told. */
+  async setMode(personId: string, mode: ChatMode): Promise<void> {
+    await this.conversation.ownChat(personId);
+    this.conversation.stillHere();
+    if (this.conversation.binding.setMode(mode)) {
+      this.#tellList();
+      this.#watchChanged();
+    }
+  }
+
+  /**
+   * Approves the plan of `personId`'s own chat (`ChatsApi.approvePlan`), as
+   * `by`: their rights on the App and its draft's revision read now, then
+   * in one step, with nothing awaited, the chat idle, the plan its latest
+   * and waiting, and the draft where they saw it (`ChatBindingRecord.approve`),
+   * with its audit event. The build it starts is kept with it, so a restart
+   * before pi has it starts it again, by the same ID, once. The same
+   * approval again only makes sure of that.
+   */
+  async approvePlan(
+    personId: string,
+    { plan: callId, revision, ...question }: ChatPlanApproval,
+    by: AuditActor
+  ): Promise<void> {
+    await this.conversation.ownChat(personId);
+    const { binding } = this.conversation;
+    const repeated = () => binding.approvedBefore(callId, revision);
+    if (!repeated()) {
+      const planned = binding.approvable(callId);
+      const active = await this.conversation.activeTurn();
+      const person = await memberTakingTurn(this.ownEnv, personId);
+      const app = await editableApp(this.ownEnv, person, planned.appId);
+      const now = await draftRevisionOf(this.ownEnv, app.id);
+      const { paths: changed } = await changedSince(
+        this.ownEnv,
+        app.id,
+        planned.revision,
+        { chatId: this.conversation.ref().chatId, personId }
+      );
+      // No await from here until it is kept. Pressed twice: the first stands.
+      if (repeated()) {
+        await this.#startBuild();
+        return;
+      }
+      if (this.conversation.live !== undefined || active !== undefined) {
+        throw agentErrors.create("agent.busy");
+      }
+      this.conversation.stillHere();
+      try {
+        binding.approve({ callId, revision, now, changed, question }, () => {
+          this.conversation.outbox(by, "chat.plan_approved", {
+            app: app.id,
+            plan: callId,
+            revision,
+          });
+        });
+        this.conversation.marks.due(
+          buildDestination,
+          Date.now() + buildStartMs
+        );
+      } finally {
+        // Approved, or shown what changed, to approve again.
+        this.#tellList();
+        this.#watchChanged();
+      }
+      this.conversation.deliverAudit();
+      await this.conversation.armChores();
+    }
+    await this.#startBuild();
+  }
+
+  /** The start of the approved build under way (`#startBuild`). */
+  #building: Promise<void> | undefined;
+
+  /**
+   * Has the chat's agent build the plan its person approved, once, whoever
+   * asks and however often: resolves once pi has it, at once when it has it
+   * already or none is owed. A build that can't start leaves its plan
+   * waiting for approval again, with why (thrown).
+   */
+  async #startBuild(): Promise<void> {
+    this.#building ??= (async () => {
+      try {
+        await this.#startOwedBuild();
+      } finally {
+        this.#building = undefined;
+      }
+    })();
+    await this.#building;
+  }
+
+  async #startOwedBuild(): Promise<void> {
+    const { binding, marks } = this.conversation;
+    const owed = binding.owedBuild();
+    const facts = await this.conversation.factsOrNone();
+    if (owed === undefined || facts === undefined) {
+      return;
+    }
+    const { turnId, question } = owed;
+    const due = marks.of(buildDestination);
+    try {
+      const chat = await this.conversation.turnChat(facts.personId);
+      await this.conversation.askOnce(
+        chat,
+        // Named by now, as it was asked for the plan.
+        { title: "", make: null },
+        question,
+        { turnId },
+        this.#turnEnded(chat.ref.chatId)
+      );
+    } catch (error) {
+      // A failure that came after pi had it lost only its answer.
+      if (!(await this.conversation.asked(turnId))) {
+        binding.buildRefused(turnId);
+        this.#tellList();
+        this.#watchChanged();
+        throw error;
+      }
+    }
+    binding.buildTaken(turnId);
+    marks.done(buildDestination, due);
   }
 
   /**
@@ -1049,7 +1250,8 @@ export class ChatSession extends ConversationObject {
    * person (`conversation.write`), as the Inbox lists it. Its page's card
    * also needs the run that waits on it, so the mark can outlast the card
    * where a Stop's decline couldn't be told to connect, until it is.
-   * None before the chat knows what it is (`#factsOrNone`).
+   * None before the chat knows what it is (`#factsOrNone`). And what the
+   * chat is about and its mode, the copy its list finds it by.
    */
   #turnTold(): TurnTold | undefined {
     const { conversation } = this;
@@ -1062,6 +1264,8 @@ export class ChatSession extends ConversationObject {
     return {
       running,
       waiting: !running && conversation.write.get() !== undefined,
+      about: conversation.binding.about() ?? null,
+      planMode: conversation.binding.mode() === "plan",
     };
   }
 
@@ -1211,16 +1415,35 @@ export class ChatSession extends ConversationObject {
    * has it (`ask`); refused when it can't start or fails before then. The turn goes on with nobody waiting: its messages go to the
    * chat's followers as they come, and why it stopped, if it stopped
    * short of an answer (`ChatUpdate.stopped`). With the page's `key`,
-   * the question's ID in its turn (workspace.ts `send` keeps the key).
+   * the question's ID in its turn (workspace.ts `send` keeps the key). Its
+   * first question settles what the chat is about (`#bind`); one that puts
+   * the chat in Plan mode leaves it there.
    */
   async send(
     personId: string,
     listed: TurnListed,
-    question: Question,
+    { about, planMode, ...question }: AskedQuestion,
     key?: string
   ): Promise<void> {
     await this.conversation.ownChat(personId);
     const chat = await this.conversation.turnChat(personId);
+    try {
+      // One approved just before a restart goes first.
+      await this.#startBuild();
+    } catch {
+      // Its plan waits to be approved again, and this question goes on.
+    }
+    if (
+      planMode === true &&
+      (this.conversation.binding.about() ?? about)?.kind !== "app"
+    ) {
+      // Refused before it settles what the chat is about.
+      throw agentErrors.create("agent.invalid_question");
+    }
+    await this.#bind(about, listed);
+    if (planMode === true) {
+      await this.setMode(personId, "plan");
+    }
     // Its own ID in its turn: the same however often it is sent there, as
     // the page's key is.
     const as = { id: key ?? crypto.randomUUID(), key };
@@ -1241,7 +1464,7 @@ export class ChatSession extends ConversationObject {
   async continueTurn(
     personId: string,
     listed: TurnListed,
-    model: Pick<Question, "model" | "effort" | "planMode">
+    model: Pick<Question, "model" | "effort">
   ): Promise<void> {
     await this.conversation.ownChat(personId);
     const chat = await this.conversation.turnChat(personId);
@@ -1543,6 +1766,7 @@ export class ChatSession extends ConversationObject {
     return {
       ...this.conversation.shown,
       worked: this.conversation.workedNow(fresh),
+      binding: this.conversation.binding.shown(),
       provenance: this.conversation.provenance(fresh),
       waits,
     };
@@ -1864,8 +2088,8 @@ export class ChatSession extends ConversationObject {
     return await this.conversation.endTurnRun(...args);
   }
 
-  async keepMade(...args: Parameters<AgentConversation["keepMade"]>) {
-    await this.conversation.keepMade(...args);
+  async partMade(...args: Parameters<AgentConversation["partMade"]>) {
+    await this.conversation.partMade(...args);
   }
 
   async turnGuard(...args: Parameters<AgentConversation["turnGuard"]>) {

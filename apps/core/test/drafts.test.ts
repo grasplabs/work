@@ -980,39 +980,6 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     }).toStrictEqual({ complete: true, kept: 1 });
   });
 
-  it("keeps the newest hundred chats of a workspace that worked on the draft", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const app = await deskOf(builder);
-    const drafted = await appDraftedAt(env, app);
-    const workspaceId = personalWorkspaceId(builder.userId);
-    for (let at = 0; at <= 100; at += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- in order
-      await drafted.object().keepMade(
-        drafted.live,
-        {
-          personId: builder.userId,
-          actor: { type: "person", userId: builder.userId },
-          chat: {
-            workspaceId,
-            chatId: chatIdSchema.parse(`chat-${at}`),
-            turnId: null,
-            callId: null,
-          },
-          detail: {},
-        },
-        `made-${at}`
-      );
-    }
-
-    const chats = await drafted.object().chats(drafted.live, workspaceId);
-
-    expect({
-      count: chats.length,
-      newest: chats[0],
-      oldestGone: chats.includes("chat-0"),
-    }).toStrictEqual({ count: 100, newest: "chat-100", oldestGone: false });
-  });
-
   it("lands a write let in just before an archive, as its last check allowed, and refuses the next at its check", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await deskOf(builder);

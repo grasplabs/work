@@ -168,7 +168,7 @@ export const activeChat = (slot: ChatSlot = shown.slot): string | undefined =>
 
 /**
  * Leaves `slot` with no chat and none to find (a subject's, which would
- * otherwise find the one that last worked on it): its next question
+ * otherwise find the last one about it): its next question
  * starts one.
  */
 export const startAfresh = (slot: ChatSlot): void => {

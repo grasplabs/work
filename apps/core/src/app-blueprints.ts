@@ -449,7 +449,7 @@ const readBlueprintCode = async (
 };
 
 /**
- * Creates an App of `by`'s own from the blueprint `id`: its code as the
+ * Creates an App of `by`'s own from the blueprint `from`: its code as the
  * App's first version, and requests for what it
  * declares. All of it lands in one batch, or none of it (the files,
  * stored first, are only named once it lands), and only while the
@@ -466,13 +466,15 @@ const readBlueprintCode = async (
 export const createFromBlueprint = async (
   env: Env,
   by: Acting & Identity,
-  id: unknown,
+  from: unknown,
   input: unknown,
   /** Admits the write, called right before it is committed: throws to refuse it. */
-  admit?: () => Promise<void>
+  admit?: () => Promise<void>,
+  /** Its ID, where one was kept for it before (chat-binding.ts `parts`). */
+  id: string = crypto.randomUUID()
 ): Promise<CreatedFromBlueprint> => {
   requireBuilder(by);
-  const parsed = blueprintIdSchema.safeParse(id);
+  const parsed = blueprintIdSchema.safeParse(from);
   const blueprint = parsed.success
     ? await blueprintRow(env, parsed.data)
     : undefined;
@@ -494,7 +496,7 @@ export const createFromBlueprint = async (
   // the blueprint holds already (its version's, or a built-in's, which
   // its build checks).
   withGeneratedCode(files, definition);
-  const app = appIdSchema.parse(crypto.randomUUID());
+  const app = appIdSchema.parse(id);
   // Its requests checked before anything is stored: one the blueprint may
   // no longer declare refuses the copy with nothing left behind in R2.
   const requests = declaredRequests(
