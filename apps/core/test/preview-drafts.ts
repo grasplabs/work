@@ -65,7 +65,7 @@ export const notesFiles = (marker: string): TestApp =>
       bindings: ["binding.model({ maxOutputTokens: 100 })"],
     },
     {
-      "server/notes.ts": `import { paginationOptionsValidator, paginationResultValidator, v } from "@grasp-os/sdk";
+      "server/notes.ts": `import { paginationOptionsValidator, paginationResultValidator, v } from "@grasp-os/sdk/app";
 import { action, doc, mutation, query } from "@server/_generated/server";
 import { bindings } from "../grasp.config.ts";
 
@@ -263,7 +263,7 @@ export const consult = action({
 `,
 
       "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@grasp-os/sdk/react";
+import { useQuery } from "@grasp-os/sdk/app/react";
 import { api } from "@server/_generated/api";
 
 const Desk = () => {

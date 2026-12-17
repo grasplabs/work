@@ -1,6 +1,10 @@
-// `@grasp-os/sdk/connector`: how a connector is written. Re-exported by
-// name from @grasp-os/runtime, which implements it. A connector's files
-// import this and nothing else.
+/**
+ * Define how a connector signs in, which hosts it can contact and what
+ * tools, events and syncs it offers. Connector files can also import
+ * `@grasp-os/sdk/connector/formats` and their own local modules.
+ *
+ * @module
+ */
 
 export {
   attachedFiles,

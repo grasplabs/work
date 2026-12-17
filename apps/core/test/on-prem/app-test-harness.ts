@@ -31,7 +31,7 @@ export const appFiles: TestApp = appOf(
 /** A suite of one test, `body`, with an owner and a page at hand. */
 export const suiteOf = (
   body: string
-): string => `import { appTest } from "@grasp-os/sdk/testing";
+): string => `import { appTest } from "@grasp-os/sdk/app/testing";
 import { ${["api", "workflows"].filter((name) => body.includes(`${name}.`)).join(", ")} } from "@server/_generated/api";
 ${body.includes("expect(") ? 'import { expect } from "vitest";' : ""}
 import schema from "../server/schema.ts";

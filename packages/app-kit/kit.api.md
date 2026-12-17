@@ -5,8 +5,8 @@
 What an App page can import from the kit and the page-side SDK, as its
 type check gets them: the libraries a page can name, at the part of
 their version whose change may break it (the major; the minor below
-1.0.0), then each module of `@grasp-os/app-kit`, `@grasp-os/sdk` and
-`@grasp-os/sdk/react` rolled up into one declaration without doc
+1.0.0), then each module of `@grasp-os/app-kit`, `@grasp-os/sdk/app` and
+`@grasp-os/sdk/app/react` rolled up into one declaration without doc
 comments, and the chunks they share. The connector catalog is the
 release's, not the kit's, so its `ConnectorCatalog` is empty here.
 When this changes, add an entry to CHANGELOG.md beside it.
@@ -2470,7 +2470,7 @@ type DecisionContextOf<Reference> = Reference extends WorkflowDecisionReference<
 export { WorkflowDecisionReference as a, WorkflowDecisionDetail as c, WorkflowEngineWait as d, WorkflowEventWait as f, WorkflowEventReference as g, EventDataOf as h, DecisionValueOf as i, WorkflowDecisionInboxItem as l, WorkflowWait as m, DecisionContextOf as n, AppErrorPayload as o, WorkflowQueryPage as p, DecisionOutputOf as r, RunHandle as s, AnyWorkflowDecisionReference as t, WorkflowDecisionWait as u };
 ```
 
-## `@grasp-os/sdk` (`@grasp-os/sdk/src/index.d.ts`)
+## `@grasp-os/sdk/app` (`@grasp-os/sdk/src/app.d.ts`)
 
 ```ts
 import { A as ValueShape, C as NumberSchema, D as ScheduleValue, E as ObjectSchema, F as ValueDescriptor, I as ValueIssue, L as ValueIssueCode, M as FrozenJson, N as JsonValue, O as SimpleSchema, P as ValueDefinitionCode, R as ValueResult, S as MoneyValue, T as ObjectOutput, _ as ArraySchema, a as FunctionReference, b as Infer, c as ProgressOf, g as LinksReference, h as FilesReference, i as FunctionArgs, j as AnySchema, k as StringSchema, l as ReferenceKind, m as FilesOperation, n as ErrorCategory, o as FunctionReferenceFromExport, r as AnyFunctionReference, s as FunctionReturn, u as ReferenceVisibility, v as FileValue, w as ObjectInput, x as InferInput, y as Id, z as ValueSchema } from "../../runtime/src/app/query-reads.shared.js";
@@ -3116,7 +3116,7 @@ type BrainClient<Operations extends readonly BrainOperation[]> = BrainMembersOf<
 export type { AccessMode, ActionBindingKind, AiClient, AnyBinding, AnyFunctionReference, AnyWorkflowDecisionReference, AnyWorkflowReference, App, AppBinding, AppBindings, AppConfig, AppErrorPayload, ArraySchema, BrainBinding, BrainCard, BrainClient, BrainEntity, BrainFound, BrainMemory, BrainOperation, BrainPack, BrainPackItem, BrainRecall, BrainRemember, BrainSkill, BrainSkillText, BrowserBinding, ConnectionClient, ConnectorAction, ConnectorBinding, ConnectorContract, DecisionContextOf, DecisionOutputOf, DecisionValueOf, ErrorCategory, EventDataOf, FileValue, FilesBinding, FilesOperation, FilesReference, FunctionArgs, FunctionReference, FunctionReferenceFromExport, FunctionReturn, Id, IndexDefinition, IndexField, Infer, InferInput, JsonValue, LinksBinding, LinksReference, Migration, MigrationContext, MigrationDefinition, ModelBinding, MoneyValue, NumberSchema, ObjectInput, ObjectOutput, ObjectSchema, PageOptions, PeopleDirectory, PeoplePage, Person, ProgressOf, ReferenceKind, ReferenceVisibility, RowRole, RowRule, RowRules, RunHandle, ScheduleValue, SchemaDefinition, SimpleSchema, StringSchema, TableAccess, TableDefinition, TeamRef, User, ValueDefinitionCode, ValueDescriptor, ValueIssue, ValueIssueCode, ValueResult, ValueSchema, ValueShape, WorkflowArgsOf, WorkflowBinding, WorkflowConfig, WorkflowDecisionDetail, WorkflowDecisionInboxItem, WorkflowDecisionReference, WorkflowDecisionWait, WorkflowDecisionsOf, WorkflowEngineWait, WorkflowEventReference, WorkflowEventWait, WorkflowEventsOf, WorkflowQueryPage, WorkflowReference, WorkflowReturnOf, WorkflowWait, WorkflowWaitOf };
 ```
 
-## `@grasp-os/sdk/react` (`@grasp-os/sdk/src/react.d.ts`)
+## `@grasp-os/sdk/app/react` (`@grasp-os/sdk/src/react.d.ts`)
 
 ```ts
 import { n as FileRef, r as GraspError, t as Declaring } from "../../runtime/src/app/file-references.shared.js";

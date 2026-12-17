@@ -1,6 +1,11 @@
-// `@grasp-os/sdk/server`: an App's server functions (`query`,
-// `mutation`, `action`) and the `ctx` they run with. Re-exported by name
-// from @grasp-os/runtime, which implements them.
+/**
+ * Grasp uses this module to generate the server API for your schema and
+ * bindings. In your server files, import `query`, `mutation`, `action` and
+ * their context types from `@server/_generated/server`. Only generated code
+ * imports runtime values from `@grasp-os/sdk/app/server`.
+ *
+ * @module
+ */
 
 export { serverModule } from "@grasp-os/runtime/server";
 export type {

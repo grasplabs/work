@@ -1,6 +1,10 @@
-// `@grasp-os/sdk`: an App's values, schema, bindings, errors and
-// migrations, and the references its code is typed by. Re-exported by
-// name from @grasp-os/runtime, which implements them.
+/**
+ * Define an App's tables, bindings and migrations. Grasp generates the
+ * configuration and schema from the App definition. In page code, import
+ * only `v` and types from this module. Use `@grasp-os/sdk/app/react` for hooks.
+ *
+ * @module
+ */
 
 export {
   AppError,

@@ -95,7 +95,7 @@ const socketClosedWith = async (own: AppFrame | undefined) => {
 const desk = (
   marker: string
 ): string => `import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@grasp-os/sdk/react";
+import { useQuery } from "@grasp-os/sdk/app/react";
 import { api } from "@server/_generated/api";
 
 const Desk = () => {
@@ -118,7 +118,7 @@ const deskFiles = (marker: string): TestApp =>
       },
     },
     {
-      "server/notes.ts": `import { v } from "@grasp-os/sdk";
+      "server/notes.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 
 export const titles = query({

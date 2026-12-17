@@ -335,9 +335,9 @@ const bindingReference = (alias: string): Code => ({
 const printed = (path: string, statements: string[]): string =>
   `${banner(path)}${statements.join("\n")}\n`;
 
-/** `import { names } from "@grasp-os/sdk";`, the names sorted. */
+/** `import { names } from "@grasp-os/sdk/app";`, the names sorted. */
 const sdkImport = (names: readonly string[]): string =>
-  `import { ${names.toSorted().join(", ")} } from "@grasp-os/sdk";`;
+  `import { ${names.toSorted().join(", ")} } from "@grasp-os/sdk/app";`;
 
 /** The kinds of binding the config lists, in config order. */
 const configKinds = [

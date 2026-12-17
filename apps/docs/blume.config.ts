@@ -15,7 +15,7 @@ const variableFont = (
 
 export default defineConfig({
   title: "Grasp",
-  description: "How to build Apps and workflows with Grasp.",
+  description: "Build Apps, workflows and connectors with Grasp.",
   content: { root: "content" },
   // Each deployment serves its own docs at /docs, from core's static files
   // (apps/core/src/docs.ts).
@@ -49,7 +49,7 @@ export default defineConfig({
   agents: {
     llmsTxt: {
       details:
-        "Grasp runs Apps and workflows inside a company's own deployment. An App is a TypeScript project on `@grasp-os/sdk`: a schema, server functions and Pages. These docs are the version this deployment runs.",
+        "Use the guides to build an App, define a workflow or connect a service. The API reference describes the SDK shipped with this deployment of Grasp.",
     },
     api: false,
     agentReadability: false,

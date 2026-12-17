@@ -14,7 +14,7 @@ import { origin } from "./stack.ts";
 // workflows and who opens it are in its settings. Only the people core
 // opens Apps to see them.
 
-const serverCode = `import { v } from "@grasp-os/sdk";
+const serverCode = `import { v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 
 export const count = query({
@@ -31,7 +31,7 @@ export const addOne = mutation({
 `;
 
 const appPage = `import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery } from "@grasp-os/sdk/react";
+import { useMutation, useQuery } from "@grasp-os/sdk/app/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import { api } from "@server/_generated/api";
 

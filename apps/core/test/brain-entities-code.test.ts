@@ -229,7 +229,7 @@ const entitiesApp = () =>
       ],
     },
     {
-      "server/entities.ts": `import { v } from "@grasp-os/sdk";
+      "server/entities.ts": `import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
 export const ask = action({

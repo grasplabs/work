@@ -1,6 +1,10 @@
-// `@grasp-os/sdk/workflow`: `defineWorkflow` and what a workflow's
-// handler reaches through `ctx`. Re-exported by name from
-// @grasp-os/runtime, which implements them.
+/**
+ * Grasp generates workflow code from a workflow definition. Use this
+ * reference to understand the values and operations available to a running
+ * workflow. An App starts a bound workflow through its own bindings.
+ *
+ * @module
+ */
 
 export {
   AppError,

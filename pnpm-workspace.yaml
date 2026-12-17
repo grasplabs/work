@@ -266,7 +266,7 @@ catalog:
   "@stylexjs/unplugin": 0.19.2
   "@tailwindcss/vite": 4.3.3
   # The state, subscriptions and lifecycle under the SDK's forms (useForm,
-  # @grasp-os/sdk/react) and their fields (@grasp-os/app-kit/form).
+  # @grasp-os/sdk/app/react) and their fields (@grasp-os/app-kit/form).
   "@tanstack/react-form": 1.33.5
   "@tanstack/react-router": 1.170.46
   # The columns and rows under Damsko's DataTable (packages/ui).

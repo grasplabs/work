@@ -707,7 +707,7 @@ export interface AppsApi {
   dataModel: (app: string) => Promise<DraftDataModel>;
   /**
    * Changes the definition in the App's draft by `operation` (an
-   * operation of `@grasp-os/sdk/definition`, or a few made as one), or
+   * operation of `@grasp-os/runtime/definition`, or a few made as one), or
    * writes it whole (`{ op: "setDefinition", definition }`, an
    * `AppDefinition` of `@grasp-os/runtime`), over `revision`, the one the
    * person read (`draft.conflict` once the draft moved past it, as

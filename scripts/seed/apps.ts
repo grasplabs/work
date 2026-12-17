@@ -116,7 +116,7 @@ export const decisionResponse = JSON.stringify(
  * desk's, starts each run.
  */
 const suite = (tests: Record<string, string>): string =>
-  `import { appTest } from "@grasp-os/sdk/testing";
+  `import { appTest } from "@grasp-os/sdk/app/testing";
 import { workflows } from "@server/_generated/api";
 import { expect } from "vitest";
 import schema from "../server/schema.ts";

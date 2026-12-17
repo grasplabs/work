@@ -1,5 +1,5 @@
 // The namespaces (first segments) of the platform's error codes, apart and
-// with nothing imported, so the SDK's root module (what pages import) can
+// with nothing imported, so the App SDK (what pages import) can
 // refuse an App's error code in one of them without loading every error
 // family and Zod with it.
 //

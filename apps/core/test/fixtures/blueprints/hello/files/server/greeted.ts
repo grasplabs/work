@@ -1,7 +1,7 @@
 import {
   paginationOptionsValidator,
   paginationResultValidator,
-} from "@grasp-os/sdk";
+} from "@grasp-os/sdk/app";
 import { doc, query } from "@server/_generated/server";
 
 /** The greetings given, newest first, a page at a time. */

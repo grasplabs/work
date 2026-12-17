@@ -181,7 +181,7 @@ const versionsOf = async (builder: Person, app: AppId): Promise<number[]> => {
 };
 
 /** An App test that takes a second. */
-const aSecondsSuite = `import { appTest } from "@grasp-os/sdk/testing";
+const aSecondsSuite = `import { appTest } from "@grasp-os/sdk/app/testing";
 import schema from "../server/schema.ts";
 
 export default appTest(schema, {
@@ -219,7 +219,7 @@ const notesWithTests = (suite: string): TestApp =>
       },
     },
     {
-      "server/notes.ts": `import { v } from "@grasp-os/sdk";
+      "server/notes.ts": `import { v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 
 export const create = mutation({
@@ -244,7 +244,7 @@ export const titles = query({
 /** An App test that expects `titles` of the note it creates. */
 const suiteExpecting = (
   titles: string[]
-): string => `import { appTest } from "@grasp-os/sdk/testing";
+): string => `import { appTest } from "@grasp-os/sdk/app/testing";
 import { api } from "@server/_generated/api";
 import schema from "../server/schema.ts";
 

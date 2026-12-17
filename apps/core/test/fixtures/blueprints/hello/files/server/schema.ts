@@ -3,7 +3,7 @@
 // renameField, renameTable, moveField, setAccess, addIndex, addBinding,
 // bindWorkflow, renameFunction, removeTable, removeField, removeIndex,
 // removeBinding).
-import { defineSchema, defineTable, v } from "@grasp-os/sdk";
+import { defineSchema, defineTable, v } from "@grasp-os/sdk/app";
 export default defineSchema({
   greetings: defineTable({
     name: v.string().min(1).max(200)

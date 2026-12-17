@@ -346,7 +346,7 @@ const packagedFiles = (server: string) =>
   testApp(
     {},
     {
-      "server/sums.ts": `import { v } from "@grasp-os/sdk";
+      "server/sums.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 import { double } from ${JSON.stringify(server)};
 

@@ -1,22 +1,22 @@
 ---
 title: Data
-description: Tables, fields and indexes; who may read and write them; and how server functions read and write records.
+description: Tables, validators, access rules, queries, writes and schema migrations for an App's store.
 sidebar:
   order: 3
 ---
 
-Each App has a store of its own. Its definition declares its tables and who may read and write each, Grasp generates `server/schema.ts` from it, and you read and write records from server functions through `ctx.db`.
+Each App has its own isolated store. Tables, indexes and access rules live in the App's definition, Grasp generates `server/schema.ts` from that definition, and server functions read and write records through `ctx.db`.
 
 ## Tables and fields
 
-A table is a set of fields, each typed with `v`. Every record also has the fields Grasp keeps for it: `_id`, `_ownerId` (who inserted it), `_createdAt` and `_updatedAt`. (`_rev` is reserved internally by Grasp, so no table may declare a field named `_rev`, and it is not returned on records.)
+A table is a named set of fields, each typed with `v` from `@grasp-os/sdk/app`. Every stored record also carries four host-managed fields (`_id`, `_ownerId` for the person who inserted it, `_createdAt` and `_updatedAt`). `_rev` is reserved internally by Grasp, cannot be declared as a field, and is not returned on records.
 
-Tables live in the App's definition. Grasp adds and changes them with its definition tools: `addTable` adds a table, `addField` a field, `changeField` gives a field another type, `renameField` renames one and `renameTable` a table (their IDs stay, so their records, values, indexes and rules follow them), `addIndex` adds an index and `addSearchIndex` the table's search index. A field's type is written as code writes it, such as `v.string().max(200)`. Each change answers what it does to the records the App already holds: a field they lack, for instance, takes a default or an answer to fill it in.
+Change tables through Grasp's definition tools (`addTable`, `addField`, `changeField`, `renameField`, `renameTable`, `moveField`, `addIndex`, `addSearchIndex`, `removeTable`, `removeField`, `removeIndex`, `removeSearchIndex`, or several at once with `changeDefinition`). Tables and fields keep stable IDs across renames, so existing records, values, indexes and access rules follow automatically. Every change reports its effect on existing records, such as when a new required field needs a default or backfill answer.
 
-From the definition, Grasp generates `server/schema.ts`:
+Grasp generates `server/schema.ts` from the definition.
 
 ```ts server/schema.ts
-import { defineSchema, defineTable, v } from "@grasp-os/sdk";
+import { defineSchema, defineTable, rows, v } from "@grasp-os/sdk/app";
 
 export default defineSchema({
   tasks: defineTable({
@@ -30,41 +30,97 @@ export default defineSchema({
     .access({ read: "appMembers", write: "appMembers" }),
   projects: defineTable({
     name: v.string().trim().min(1).max(100),
+    summary: v.string().max(500).optional(),
+    lead: v.person().nullable().default(null),
+    teamId: v.string().nullable().default(null),
   })
     .searchIndex(["name"])
-    .access({ read: "appMembers", write: "appBuilders" }),
+    .access({
+      read: "appMembers",
+      write: "appMembers",
+      rows: {
+        read: [
+          rows.owner(),
+          rows.person("lead"),
+          rows.team("teamId"),
+          rows.role("builder"),
+        ],
+        write: [rows.owner(), rows.role("builder")],
+      },
+    }),
 });
 ```
 
-`v` has the types you'd expect (`string`, `number`, `boolean`, `literal`, `enum`, `array`, `object`, `record`, `union`, `null`, and `json` for any JSON value) and some that mean something to Grasp: `id` for a record of a table, `timestamp`, `duration`, `money`, `person`, `file` and `schedule`. Constraints such as `.min()`, `.max()` and `.trim()`, and a string's format (`.email()`, `.date()`, `.datetime()`, `.url()`, `.segment()`), are checked on every write, `.nullable()` allows `null`, and `.default()` fills in a value a write leaves out.
+Never edit `server/schema.ts`. Share validators and constants across server modules, migrations and tests through `values.ts` at the App root. Pages cannot import this file. For validation in a page, import `v` from `@grasp-os/sdk/app`.
 
-To share constants with your server code, such as a field's type, put them in a module of your own (`values.ts`, say): the generated schema is never edited.
+### Value types and constraints
+
+`v` validates JSON values on every write, query argument and declared return.
+
+| Category | Validators |
+| --- | --- |
+| Primitives and composites | `v.string()`, `v.number()`, `v.boolean()`, `v.null()`, `v.literal(value)`, `v.enum([...])`, `v.array(item)`, `v.object(shape)`, `v.record(value)`, `v.union(...)`, `v.json()` |
+| Grasp domain types | `v.id(table, options?)`, `v.timestamp()` (UTC ms since epoch), `v.duration()` (positive whole ms), `v.money()` (`{ minorUnits, currency }` ISO 4217), `v.person()`, `v.file()` (`{ id }`, grants no access on its own), `v.schedule()` (`{ cron, timeZone }`), `v.model()`, `v.template()` |
+
+Modifiers return new immutable schemas so base validators can be shared safely.
+
+- `.nullable()` allows `null`.
+- `.optional()` allows a field to be omitted.
+- `.default(value)` supplies a value when a field is omitted (never for `null`, `""` or `0`), and cannot be combined with `.optional()`.
+- Strings support `.trim()`, `.min()`, `.max()` and at most one format (`.email()`, `.date()`, `.datetime()`, `.url()` or `.segment()`).
+- Numbers support `.integer()`, `.min()` and `.max()`. Arrays support `.min()` and `.max()`.
+- Objects are strict (unknown keys are refused) and support `.extend()`, `.omit()`, `.pick()` and `.partial()`.
+
+A `v.id(table)` field enforces referential integrity. By default (`onDelete: "restrict"`), deleting a record is refused while another record references its ID. Passing `{ onDelete: "cascade" }` deletes referring records along with the target record, up to 10,000 total records in a cascade. Larger deletions belong in a workflow in batches.
+
+### Naming and schema limits
+
+Table, field and index names must start with an ASCII letter, contain only ASCII letters, digits or underscores (up to 64 characters), and remain unique ignoring case. Field names cannot start with `_` and cannot be `AND`, `OR` or `NOT` in any case.
+
+Each App store supports up to 64 tables, up to 32 indexes per table (up to 16 fields per index, and up to 256 physical indexes across the store including retained indexes), and one search index per table covering 1 to 8 text fields (strings, string enums or templates).
 
 ## Who may read and write
 
-`setAccess` declares, per table, who may read it and who may write it, and the schema's `.access()` holds it:
+Use `setAccess` to declare who may read and write each table. Grasp writes the modes into `.access(...)` in `server/schema.ts` and enforces them in the store on every read and write, regardless of what a server function requests.
 
-| Mode          | Who                                              |
-| ------------- | ------------------------------------------------ |
-| `owner`       | the person who inserted the record               |
-| `appMembers`  | everyone with a role in the App                  |
-| `appBuilders` | the App's builders; an admin is one on every App |
-| `none`        | nobody; a mode left out is `none`                |
+| Mode | Who can access |
+| --- | --- |
+| `owner` | Only the person who inserted the record (`_ownerId`) |
+| `appMembers` | Everyone with a role in the App (builders and admins included) |
+| `appBuilders` | The App's builders (company admins count as builders on every App) |
+| `none` | Nobody (the default when `read`, `write` or `.access()` is omitted) |
 
-Row rules narrow a table its members read to the rows that name them: the person a field holds, a team, or the record's owner. A table can also be declared sensitive: its change history keeps no values, every read of it is recorded, and it stays sensitive.
+If the caller cannot read the table, a read fails with `data.access_denied`. Within a readable table, owner restrictions and row rules hide individual records. For a hidden record, `ctx.db.get` returns `null` and queries omit it.
 
-The store checks this on every read and write, whatever the function asks. A record someone may not see is missing to them: `get` returns `null`, and queries leave it out.
+### Row rules
+
+Row rules narrow a table whose `read` or `write` mode is `appMembers` or `appBuilders` down to specific rows. Each direction (`rows.read` and `rows.write`) lists between 1 and 8 rules from `rows` (`@grasp-os/sdk/app`), and a caller matches a row when any rule in the list admits them.
+
+| Rule | Admits |
+| --- | --- |
+| `rows.owner()` | The person who inserted the row (`_ownerId`) |
+| `rows.person(field)` | The person referenced by a `v.person()` field on the row |
+| `rows.team(field)` | Any member of the team whose ID is stored in a text field on the row |
+| `rows.role(role)` | Everyone with App role `"builder"` or `"user"` (`"user"` includes every App member) |
+
+If you set `rows.read` without `rows.write`, the read rules apply to writes too. If you omit `rows.read`, reading follows the table's `read` mode alone. A direction with row rules cannot use `owner` (include `rows.owner()` in the rule list instead) or `none`.
+
+Writing a row requires passing both read and write rules before and after the change. Attempting to patch, replace or delete a row that is missing or hidden by read or write rules fails with `data.conflict`. Attempting a write that the table mode disallows or that would move the row outside the caller's rules fails with `data.write_denied`.
+
+### Sensitive tables
+
+Passing `sensitive: true` to `setAccess` adds `.sensitive()` to the table in `server/schema.ts`. For a sensitive table, change history records only which fields changed and never their values, and every read is written to the audit log with who read, through which function, and counts (never field values). Once a table is declared sensitive in any published version, it stays sensitive permanently.
 
 ## Reading
 
-`ctx.db.get` reads one record by its ID. `ctx.db.query` reads many: pick an index with `withIndex`, narrow it, order it and read it with a terminal.
+`ctx.db.get(table, id)` fetches a single record by ID. `ctx.db.query(table)` builds a query chain that executes only when you call a terminal method.
 
 ```ts server/reads.ts
 import {
   paginationOptionsValidator,
   paginationResultValidator,
   v,
-} from "@grasp-os/sdk";
+} from "@grasp-os/sdk/app";
 import { doc, query } from "@server/_generated/server";
 
 export const get = query({
@@ -94,20 +150,52 @@ export const overdue = query({
       .filter({ due: { lt: args.now } })
       .take(50),
 });
+
+export const searchProjects = query({
+  args: { text: v.string().trim().min(1).max(256) },
+  returns: v.array(doc("projects")).max(20),
+  handler: async (ctx, args) =>
+    await ctx.db.search("projects", args.text).take(20),
+});
 ```
 
-The terminals are `take(n)`, `first()`, `unique()`, `collect()` (all of them), `count()` and `paginate()`, which pages through a table of any size. As in Convex, a read is bounded by what it reads, not by what it answers: one terminal examines at most 10,000 index entries and 16 MiB of records, and fails with `data.scan_limit` rather than answer part. So `collect()` is fine for a list you know stays small, and `paginate()` is for one that grows. Index your reads: a range on an index is as cheap on the thousandth page as on the first, while `filter` checks records one by one.
+### Indexes, filters and limits
 
-Pass `args.pagination` on to `paginate` as it came. A Page's `usePaginatedQuery` follows each loaded page as a live query of its own, and once it loads the next page it gives the one before an `endCursor`: that page then holds every record up to where the next starts, however many, so records saved, moved or deleted never show twice or go missing between pages, and a change re-renders only the pages it touched.
+Queries follow the chosen index's order (or creation time when no index is chosen), breaking ties by `_id`, ascending unless `.order("desc")` is set. Inside `.withIndex(name, range)`, narrow leading index fields with `.eq(field, value)` in order, followed optionally by a lower bound (`.gt` or `.gte`) and upper bound (`.lt` or `.lte`) on the next field.
 
-A table with a search index can be searched by its words with `ctx.db.search("projects", text)`, best match first.
+`.filter(...)` takes a declarative filter object (never a callback function) over scalar fields. A bare value checks equality. Condition objects support `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in` and `exists`, combined with `AND`, `OR` and `NOT`.
+
+- `eq` with a non-null value, `neq` with a non-null value, `gt`, `gte`, `lt` and `lte` match only fields holding a non-null value. `{ neq: null }` matches any non-null value.
+- Bare `null`, `{ eq: null }` and `in` containing `null` match explicit `null` only.
+- `{ exists: false }` matches omitted optional fields only, while `{ exists: true }` matches either `null` or a value.
+- A filter may nest up to 8 levels deep with up to 64 total conditions and logic nodes, and a query binds at most 64 parameter values.
+
+The query terminals are `take(n)`, `first()`, `unique()` (returns the single match or `null`, failing with `data.not_unique` if more than one matches), `collect()` (all matches), `count()`, `paginate()`, `aggregate()` and `group()`.
+
+Every terminal is bounded by what it examines, not by how many rows it returns. One read examines at most 10,000 index entries and 16 MiB of UTF-8 JSON documents, failing with `data.scan_limit` rather than returning partial results. Use `collect()` only for bounded lists, index hot filters so ranges stay selective, and page with `paginate()` for tables that grow. A live query pushed to a Page in the browser is also capped at 256 KiB per push.
+
+### Pagination
+
+Accept `paginationOptionsValidator` and return `paginationResultValidator(doc("..."))`, passing `args.pagination` straight to `.paginate(args.pagination)` without stripping fields. `pageSize` defaults to 50.
+
+On a Page, `usePaginatedQuery` subscribes to each loaded page independently and passes `endCursor` to keep earlier pages pinned at the boundary where the next page starts. That prevents duplicates or skipped rows as records are inserted, updated or deleted, and re-renders only affected pages. If a pinned page grows past platform bounds, the host returns `splitCursor` so the client splits it cleanly.
+
+### Full-text search
+
+Tables with `.searchIndex([...fields])` support `ctx.db.search(table, text)`, returning matches ranked best match first (ties broken by `_id`). Every word in `text` must match across the indexed fields, with the final word matched as a prefix and ignoring case and accents.
+
+A search accepts up to 8 words and 256 characters, and text with no words returns no matches. `search` supports `.filter(...)`, `.with(...)` and record terminals (`take`, `first`, `count`, `collect`, `paginate`), and does not support `.order(...)`, `.unique()`, `.aggregate()` or `.group()`. Matching more than the scan bound fails with `data.scan_limit`. Because relevance shifts on writes, a search pagination cursor whose anchor record is deleted or stops matching fails with `data.cursor_expired`, signaling the caller to restart from the first page.
 
 ### Totals, groups and related records
 
-`aggregate` counts the records a query reads (`{ operation: "count" }`), or sums them, or finds the least or greatest value of one of their number fields (`"sum"`, `"min"`, `"max"`, with its `field`). `group` counts them per distinct value of one or more fields (`by`), with each group's `sum`, `avg`, `min` and `max` of number fields, ordered by key. `.with(...)` loads, with each record a terminal returns, the records its `v.id` fields name, under `_with`: the record, `null` for one the person may not see or that's gone, or `{ _withheld: true }` when they can't read that table at all.
+`aggregate` computes `{ operation: "count" }`, `{ operation: "sum", field }` (returning `0` when empty), or `{ operation: "min" | "max", field }` (returning `null` when empty) over any declared numeric field (never managed fields).
+
+`group` groups records by one or more scalar fields (`by`), ordered by key, computing `count` plus optional `sum`, `avg`, `min` and `max` over declared numeric fields. Empty sums are `0`, while empty `avg`, `min` and `max` are `null`.
+
+`.with(...fields)` batch-loads records referenced by `v.id(...)` fields (or arrays of `v.id(...)` fields) and attaches them under `_with`, enforcing the caller's read access to each target table. Each entry is the related record (or array of records and `null`s), `null` when the target is missing, deleted or hidden by row rules or owner access, or `{ _withheld: true }` when the caller cannot read that table at all.
 
 ```ts server/reports.ts
-import { v } from "@grasp-os/sdk";
+import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 
 export const openHours = query({
@@ -163,19 +251,21 @@ export const recentWithProjects = query({
 });
 ```
 
-They are bounded as every terminal is: by the 10,000 index entries and 16 MiB a read examines, not by how many records or groups they answer. `aggregate` and `group` fail with `data.scan_limit` rather than total part of a table, so a report over more records than that is a workflow's, in pages. Each ID `.with` looks up, and each related record it loads, counts toward the same bound as the records the read examined itself.
+`aggregate`, `group` and `.with` share the same 10,000-entry and 16 MiB scan limit as every other read terminal. `aggregate` and `group` fail with `data.scan_limit` rather than computing a partial total, so reports spanning larger tables belong in a workflow reading in pages. Every ID `.with` looks up and every related record it loads counts toward that read's scan budget.
 
 ## Writing
 
-Mutations write through `ctx.db`:
+Mutations write through `ctx.db`. All writes are staged while the handler runs and commit atomically once it returns.
 
-- `insert(table, fields)` adds a record and returns its ID; the caller owns it.
-- `patch(table, id, fields)` sets some fields and leaves the others as they are. `{ unset: [...] }` as a fourth argument removes optional fields.
-- `replace(table, id, fields)` sets all of them.
-- `delete(table, id)` removes the record.
+| Method | Behavior |
+| --- | --- |
+| `ctx.db.insert(table, fields)` | Inserts a new record with defaults applied, sets `_ownerId` to the caller, and returns the minted `Id<table>` |
+| `ctx.db.patch(table, id, fields, options?)` | Updates the specified fields and leaves all other fields untouched. Pass `{ unset: ["field"] }` as the fourth argument to remove optional fields |
+| `ctx.db.replace(table, id, fields)` | Replaces every declared field on the record |
+| `ctx.db.delete(table, id)` | Deletes the record (subject to `v.id` referential integrity and cascade limits) |
 
 ```ts server/projects.ts
-import { v } from "@grasp-os/sdk";
+import { v } from "@grasp-os/sdk/app";
 import { mutation } from "@server/_generated/server";
 
 export const assign = mutation({
@@ -186,14 +276,27 @@ export const assign = mutation({
     return null;
   },
 });
+
+export const clearSummary = mutation({
+  args: { project: v.id("projects") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await ctx.db.patch("projects", args.project, {}, { unset: ["summary"] });
+    return null;
+  },
+});
 ```
 
-A mutation is one transaction: if a table it read changes before it commits, Grasp runs it again, so what it decides from its reads always holds. Between mutations, the last write wins. When two people change the same field of a record at once, the later save stays, and the record's history keeps the earlier value and who changed it. A change to a record that's gone fails with `data.conflict`.
+### Transactions, conflicts and partial edits
 
-Change only what someone edited, so two people who edit different fields of a record both keep their changes. A form does this for you: `useForm` sends the fields its mutation requires, and only the optional fields the person changed. An editing mutation takes the record's ID and its fields as optional, and patches what it gets:
+Each mutation runs as a single serializable transaction. If a table the mutation read changes before commit, Grasp retries the mutation automatically so decisions made from its reads always hold. If the handler throws, no writes are committed.
+
+Across separate mutations, last write wins per patched field. When two people update the same field concurrently, the later commit stays and the record's history keeps the earlier value and who changed it. Patching, replacing or deleting a record that is gone (or hidden by row rules) fails with `data.conflict`.
+
+Patch only the fields someone actually edited so concurrent edits to different fields both survive. `useForm` handles this automatically by sending required mutation arguments together with only the optional fields the person modified. Write editing mutations with the record ID and optional fields, then pass the received fields straight to `ctx.db.patch`.
 
 ```ts server/edits.ts
-import { v } from "@grasp-os/sdk";
+import { v } from "@grasp-os/sdk/app";
 import { mutation } from "@server/_generated/server";
 
 export const editTask = mutation({
@@ -212,12 +315,32 @@ export const editTask = mutation({
 
 ## Changing the schema
 
-Grasp applies most changes to the schema on its own as a version is published: a new table, a new optional or defaulted field, a field widened so every value it holds still fits, a renamed table or field (by its ID, so its records and values follow), and changed access, row rules and indexes. A table or field the definition removes is kept in the store with its values, so a later version that brings it back finds them. A field records may lack that the version requires takes its default, or an answer: a value given with the change, filled into each record that lacks it. A field narrowed or given another type needs a migration, and so does a required field with neither; publishing without one is refused with `migration.required`, naming each table.
+Grasp applies most schema changes automatically when a version is published.
 
-A migration is the default export of one file in `server/migrations/`, `server/migrations/<name>.ts`, never in a folder. It transforms one table's records from the schema the store holds (`fromSchema`, the 64-character lower-case hexadecimal SHA-256 hash of the published version's schema) to the version's own (`toSchema`, a different 64-character lower-case hexadecimal SHA-256 hash; a save whose migration names another valid 64-character hex hash tells you the hash to set), one record at a time, with nothing else to reach: its handler takes the record's fields as `input` declares them and returns exactly the fields `output` declares, the table's own, and Grasp keeps each record's managed fields itself. Its `fixtures` are records it runs on as the version is sealed, before it touches the store: at least one, each with the fields it should give (`expect`) when you say. A migration whose fixture fails runs on no records, and its version can't be published.
+- Adding a table, an optional field or a field with a default applies directly.
+- Widening a field type so every existing value remains valid applies directly.
+- Renaming a table or field follows its stable ID so records, values, indexes and rules move with it.
+- Updating access modes, row rules, indexes and search indexes applies directly.
+- Adding a required field (or changing a field) that existing records lack can be backfilled with its default or an explicit `answer` supplied on `addField` or `changeField`.
+- Removing a table or field stops new code from reading it while keeping its underlying stored data intact, so a later version that restores it finds its values. A table referenced by another table's `v.id` cannot be removed until that reference is removed, and a field used by an index, search index or row rule cannot be removed until those are updated first.
+
+Narrowing a field, changing its type incompatibly, or requiring a field that existing records lack without a default or answer requires a migration. Publishing without one fails with `migration.required`, naming each affected table.
+
+### Writing a migration
+
+Place each migration in its own file directly under `server/migrations/<name>.ts` (never inside a subfolder), exporting `defineMigration(...)` from `@grasp-os/sdk/app` as the default export. An App may register up to 16 migrations and at most one migration per table in a version.
+
+A migration file may import only `@grasp-os/sdk/app`, `server/schema.ts` and `values.ts` (never server modules or `server/_generated/`). Its `handler` is pure and synchronous with no promises, clock, randomness, database or network access. `ctx` supplies only deterministic metadata (`migration`, `table`, `fromSchema`, `toSchema` and `id`). Grasp preserves managed fields automatically.
+
+- `name` uses lower-case letters, digits and dashes, starting with a letter (up to 64 characters).
+- `fromSchema` and `toSchema` are two distinct 64-character lower-case hexadecimal SHA-256 schema hashes (the published schema and the new version's schema). Copy `fromSchema` from `app.provenance.schemaHash` in the published version’s definition export. If you save a draft with a different valid hash for `toSchema`, Grasp reports the target hash to substitute. It cannot infer the source hash for you.
+- `input` (optional, required `v.object` when given) validates each stored row before the handler runs. `output` (required `v.object`) must declare the exact fields of the target table in `server/schema.ts`.
+- `fixtures` lists 1 to 16 representative records (at most 64 KiB JSON total), each with `row` and optional `expect`. Grasp runs every fixture when sealing the version before touching stored records. If any fixture fails, the migration never runs on live records and the version cannot be published.
+
+This example assumes the published table already has an `hours` field stored as a string. The migration converts it to a number. The introductory Tasks App has no `hours` field, so adding it with a default there needs no migration.
 
 ```ts server/migrations/hours-from-text.ts
-import { defineMigration, v } from "@grasp-os/sdk";
+import { defineMigration, v } from "@grasp-os/sdk/app";
 
 const fields = {
   title: v.string().trim().min(1).max(200),
@@ -252,3 +375,5 @@ export default defineMigration({
   }),
 });
 ```
+
+See [`@grasp-os/sdk/app`](/reference/app) for the full validator, schema and migration API reference.

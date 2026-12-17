@@ -85,7 +85,7 @@ export const memoriesApp = (tables: Readonly<Record<string, TableSpec>> = {}) =>
       ],
     },
     {
-      "server/memories.ts": `import { v } from "@grasp-os/sdk";
+      "server/memories.ts": `import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
 export const ask = action({

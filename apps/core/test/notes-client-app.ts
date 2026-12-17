@@ -27,14 +27,14 @@ export const notesSpec = {
 } satisfies AppSpec;
 
 export const notesFiles: TestApp = testApp(notesSpec, {
-  "values.ts": `import { v } from "@grasp-os/sdk";
+  "values.ts": `import { v } from "@grasp-os/sdk/app";
 
 export const noteFields = {
   title: v.string().trim().min(1).max(200),
   body: v.string().max(100_000).default(""),
 };
 `,
-  "server/notes.ts": `import { AppError, paginationOptionsValidator, paginationResultValidator, v } from "@grasp-os/sdk";
+  "server/notes.ts": `import { AppError, paginationOptionsValidator, paginationResultValidator, v } from "@grasp-os/sdk/app";
 import { action, doc, mutation, query } from "@server/_generated/server";
 import { noteFields } from "../values.ts";
 
@@ -138,7 +138,7 @@ export const big = action({
 `,
 
   "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery } from "@grasp-os/sdk/react";
+import { useMutation, useQuery } from "@grasp-os/sdk/app/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import { api } from "@server/_generated/api";
 
@@ -205,7 +205,7 @@ export const defineNotes = `{
  * generated, so its fields' validators are its own values.
  */
 export const notesCode: Record<string, string> = {
-  "values.ts": `import { v } from "@grasp-os/sdk";
+  "values.ts": `import { v } from "@grasp-os/sdk/app";
 
 export const noteFields = {
   title: v.string().trim().min(1).max(200),

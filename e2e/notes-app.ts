@@ -4,7 +4,7 @@ import type { AppSpec, TestApp } from "../apps/core/test/app-definitions.ts";
 /**
  * The Notes App of spec 8 and 9.4, as a builder writes it: a schema, its
  * functions and registration, and a page on the React SDK
- * (`@grasp-os/sdk/react`) that reaches them only through the references
+ * (`@grasp-os/sdk/app/react`) that reaches them only through the references
  * the host generates (`@server/_generated/api`).
  */
 
@@ -26,7 +26,7 @@ const notesSpec = {
   ],
 } satisfies AppSpec;
 
-const serverCode = `import { AppError, paginationOptionsValidator, paginationResultValidator, v } from "@grasp-os/sdk";
+const serverCode = `import { AppError, paginationOptionsValidator, paginationResultValidator, v } from "@grasp-os/sdk/app";
 import { doc, mutation, query } from "@server/_generated/server";
 import { noteFields } from "../values.ts";
 
@@ -112,8 +112,8 @@ export const detachFile = mutation({
 });
 `;
 
-const attachmentsList = `import { GraspError, useClient, useFile, useMutation, useUpload } from "@grasp-os/sdk/react";
-import type { FileRef } from "@grasp-os/sdk/react";
+const attachmentsList = `import { GraspError, useClient, useFile, useMutation, useUpload } from "@grasp-os/sdk/app/react";
+import type { FileRef } from "@grasp-os/sdk/app/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import { Input } from "@grasp-os/app-kit/components/input";
 import { Label } from "@grasp-os/app-kit/components/label";
@@ -229,7 +229,7 @@ export const Attachments = ({ note }: { note: Note }) => {
 };
 `;
 
-const createNote = `import { useForm } from "@grasp-os/sdk/react";
+const createNote = `import { useForm } from "@grasp-os/sdk/app/react";
 import { Form, FormError, SubmitButton, TextareaField, TextField } from "@grasp-os/app-kit/form";
 import { api } from "@server/_generated/api";
 
@@ -250,8 +250,8 @@ export const CreateNote = () => {
 };
 `;
 
-const noteEditor = `import type { FunctionReturn } from "@grasp-os/sdk";
-import { useForm } from "@grasp-os/sdk/react";
+const noteEditor = `import type { FunctionReturn } from "@grasp-os/sdk/app";
+import { useForm } from "@grasp-os/sdk/app/react";
 import { Form, FormError, SubmitButton, TextareaField, TextField } from "@grasp-os/app-kit/form";
 import { api } from "@server/_generated/api";
 
@@ -285,8 +285,8 @@ export const NoteEditor = ({
 `;
 
 const appPage = `import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, usePaginatedQuery, useQuery } from "@grasp-os/sdk/react";
-import type { Id } from "@grasp-os/sdk";
+import { useMutation, usePaginatedQuery, useQuery } from "@grasp-os/sdk/app/react";
+import type { Id } from "@grasp-os/sdk/app";
 import { Button } from "@grasp-os/app-kit/components/button";
 import { useState } from "react";
 import { api } from "@server/_generated/api";
@@ -380,7 +380,7 @@ export const Route = createFileRoute("/")({ component: Notes });
 /** The Notes App's files. */
 export const notesAppFiles = (): TestApp =>
   testApp(notesSpec, {
-    "values.ts": `import { v } from "@grasp-os/sdk";
+    "values.ts": `import { v } from "@grasp-os/sdk/app";
 
 export const noteFields = {
   title: v.string().trim().min(1).max(200),
@@ -396,8 +396,8 @@ export const noteFields = {
   });
 
 const fileViewPage = `import { createFileRoute } from "@tanstack/react-router";
-import { useClient, useFile, useUpload } from "@grasp-os/sdk/react";
-import type { FileRef } from "@grasp-os/sdk/react";
+import { useClient, useFile, useUpload } from "@grasp-os/sdk/app/react";
+import type { FileRef } from "@grasp-os/sdk/app/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import { Input } from "@grasp-os/app-kit/components/input";
 import { Label } from "@grasp-os/app-kit/components/label";
@@ -508,7 +508,7 @@ export const fileViewFiles = (): TestApp =>
   });
 
 const linksPage = `import { createFileRoute } from "@tanstack/react-router";
-import { GraspError, useClient } from "@grasp-os/sdk/react";
+import { GraspError, useClient } from "@grasp-os/sdk/app/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import { useState } from "react";
 import { bindings } from "@server/_generated/api";
@@ -590,7 +590,7 @@ const Start = () => {
 export const Route = createFileRoute("/start")({ component: Start });
 `,
     "src/routes/notes.$id.tsx": `import { createFileRoute, Link } from "@tanstack/react-router";
-import { useForm } from "@grasp-os/sdk/react";
+import { useForm } from "@grasp-os/sdk/app/react";
 import { Form, TextField } from "@grasp-os/app-kit/form";
 import { api } from "@server/_generated/api";
 

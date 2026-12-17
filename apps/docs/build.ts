@@ -29,6 +29,7 @@ import path from "node:path";
 import { defaultTreeAdapter, parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
 
+import manifest from "../../packages/sdk/package.json" with { type: "json" };
 import { packageBin } from "../../scripts/package-bin.ts";
 import { writeReference } from "./reference.ts";
 import type { ReferenceOptions } from "./reference.ts";
@@ -41,21 +42,14 @@ const site = path.join(root, "dist");
 /** Where the site's inline hashes are, as core reads them (src/docs.ts). */
 const inlineHashesFile = "inline-hashes.json";
 
-/**
- * The SDK's modules App code imports, one reference page each: the root
- * (values, schemas, `defineApp`, permissions), what server functions get
- * (`@server/_generated/server` re-exports its types) with the database, the
- * Pages' hooks, and what an App's tests run on.
- */
-const modules: Readonly<Record<string, string>> = {
-  index: "@grasp-os/sdk",
-  server: "@grasp-os/sdk/server",
-  react: "@grasp-os/sdk/react",
-  testing: "@grasp-os/sdk/testing",
-};
-
-/** A module's page, by its file: the root's is `sdk`, beside the index. */
-const pageOf = (file: string): string => (file === "index" ? "sdk" : file);
+// TypeDoc uses the source file's name for its page. Show the import
+// specifier on that page and pick up every SDK entry in the release.
+const modules = new Map(
+  Object.entries(manifest.exports).map(([entry, file]) => [
+    path.basename(file, ".ts"),
+    manifest.name + entry.slice(1),
+  ])
+);
 
 /**
  * The reference's options. A broken `{@link}` or a doc comment TypeDoc
@@ -64,20 +58,17 @@ const pageOf = (file: string): string => (file === "index" ? "sdk" : file);
 const referenceOptions: ReferenceOptions = {
   // TypeDoc reads an entry point as a glob, which takes only forward
   // slashes, on Windows too.
-  entryPoints: Object.keys(modules).map((file) =>
-    path.join(sdk, "src", `${file}.ts`).replaceAll(path.sep, path.posix.sep)
+  entryPoints: Object.values(manifest.exports).map((file) =>
+    path.join(sdk, file).replaceAll(path.sep, path.posix.sep)
   ),
   tsconfig: path.join(sdk, "tsconfig.json"),
   out: reference,
   readme: "none",
   router: "module",
   entryFileName: "index",
-  // Each page is titled by the specifier App code imports it by.
   pageTitleTemplates: {
     index: "API reference",
-    module: ({ rawName }) =>
-      Object.entries(modules).find(([file]) => pageOf(file) === rawName)?.[1] ??
-      rawName,
+    module: ({ rawName }) => modules.get(rawName) ?? rawName,
   },
   parametersFormat: "table",
   interfacePropertiesFormat: "table",
@@ -100,7 +91,7 @@ const referenceOptions: ReferenceOptions = {
 
 const buildReference = async (): Promise<void> => {
   rmSync(reference, { force: true, recursive: true });
-  await writeReference(referenceOptions, pageOf);
+  await writeReference(referenceOptions);
 };
 
 /** `text`'s hash as a policy names it: `'sha256-<base64>'`. */

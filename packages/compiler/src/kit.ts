@@ -184,21 +184,23 @@ export const kitModule = "kit.json";
 export const typesModule = "types-index.json";
 
 /**
- * The React SDK pages use (spec 10.1, 10.7.1): the platform's session
- * client and the App's queries, mutations and actions through `@server/_generated/api`.
+ * The App SDK. Pages use its types (including the generated references'
+ * `FunctionReference` and `Id`) and its native values (`v`) for local
+ * form validation. The rest is server code.
  */
-export const pageSdk = "@grasp-os/sdk/react";
+export const appSdk = "@grasp-os/sdk/app";
 
-/**
- * The SDK's root module: its types, which the generated `@server/_generated/api`
- * references import (`FunctionReference`, `Id`, …), and its native
- * values (`v`), which a page's local form validates with (spec 10.2.4).
- * Nothing else of it: the rest is server code (`pageRootNames`).
- */
-export const sdkRoot = "@grasp-os/sdk";
+/** What pages may import from the App SDK besides its types. */
+export const pageValueNames: ReadonlySet<string> = new Set(["v"]);
 
-/** What pages may import of the SDK's root module, besides its types. */
-export const pageRootNames: ReadonlySet<string> = new Set(["v"]);
+/** The React hooks pages use to call the App's functions. */
+export const pageSdk = "@grasp-os/sdk/app/react";
+
+/** The server constructors only the App's generated code imports. */
+export const serverSdk = "@grasp-os/sdk/app/server";
+
+/** The test helpers only the App's tests import. */
+export const testingSdk = "@grasp-os/sdk/app/testing";
 
 /**
  * The references the host generates for an App's server code, which its

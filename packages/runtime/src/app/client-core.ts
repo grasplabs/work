@@ -30,7 +30,7 @@ import { Submissions } from "./submissions.ts";
 // The session client: the one object a page's
 // queries, mutations and actions go through. The platform makes one per
 // App session and mounts it (page-runtime.ts); App code reaches it
-// through `useClient()` and the hooks of `@grasp-os/sdk/react`, and gets
+// through `useClient()` and the hooks of `@grasp-os/sdk/app/react`, and gets
 // direct values and structured errors (client-error.ts), never a
 // transport envelope.
 //
@@ -39,8 +39,8 @@ import { Submissions } from "./submissions.ts";
 // interpreter the host uses, one logical submission per explicit call,
 // receipt recovery after a lost response, and live queries:
 // over the platform's frame, one subscription per query, shared by the
-// components that read it, whose snapshots core pushes after every write
-// that changed what the query read, whoever made it, ordered and
+// components that read it. Core pushes snapshots after changes to what
+// the query read, possibly combining several writes, ordered and
 // authorized, followed again after a lost connection; a client never
 // reads a followed query again on its own. Failure modes, and how each
 // is closed:
@@ -58,11 +58,10 @@ import { Submissions } from "./submissions.ts";
 //   or joins it while it still runs, and never runs it a second time. An
 //   outcome the host itself can't tell (`function.sandbox_lost`) is that
 //   receipt: it rejects at once, with its key.
-// - A page shows what was there before a save it awaited: core answers a
-//   mutation's commit only once every query the page follows that the
-//   commit changed was pushed its new result and the page took it
-//   (core's query-subscriptions.ts `settled`), so the client neither
-//   waits nor counts on its own.
+// - A page shows what was there before a save it awaited: core normally
+//   waits for the page's affected queries to catch up with the commit.
+//   Deferred subscriptions and excess pending saves can catch up later
+//   (core's query-subscriptions.ts `settled`).
 // - Retries spend the person's request budget: reads run at most
 //   `maxReadsInFlight` at once, a refusal for the budget waits as long as it
 //   says, a save is sent again for `submissionBudgetMs` rather than a few
@@ -115,10 +114,11 @@ export interface SubmitOptions {
   readonly signal?: AbortSignal;
   /**
    * The caller's key for this logical submission: 1 to 128 printable
-   * ASCII characters. The same key with the same input recovers the
-   * first call's outcome; with other input it is refused
-   * (`submission.key_conflict`); one whose receipt expired is refused
-   * (`submission.expired`). Without one, every call is a new submission.
+   * ASCII characters. While the receipt is retained, the same key and
+   * input recover the first outcome. Different input is refused
+   * (`submission.key_conflict`). An expired key is refused
+   * (`submission.expired`) until its record is removed. Reusing it then
+   * can repeat the change. Without a key, every call is a new submission.
    */
   readonly idempotencyKey?: string;
 }
@@ -128,11 +128,9 @@ export interface MutationOptions<
   Args = Record<string, unknown>,
 > extends SubmitOptions {
   /**
-   * Shows the mutation's expected result at once: changes the results of
-   * queries the page shows (`OptimisticLocalStore`) until the mutation
-   * settles: Grasp's own results then, which include the commit, or, when
-   * it fails, show them as they are again. It may run more than once, over
-   * newer results.
+   * Shows the expected result in the page's queries (`OptimisticLocalStore`)
+   * until the mutation settles. The page then shows the latest results
+   * from Grasp. This callback may run again over newer results.
    */
   readonly optimisticUpdate?: OptimisticUpdate<Args>;
 }
@@ -387,11 +385,9 @@ export class GraspClient {
   }
 
   /**
-   * Runs the mutation `reference` names with `args` as one logical
-   * submission: resolves with its declared result once the host confirms
-   * the commit, which it does once every query the page follows that the
-   * commit changed shows it (Grasp's value, if its server changed what
-   * was sent), or rejects with a structured error. See `MutationOptions`.
+   * Runs the mutation as one submission. Resolves with its result once
+   * the host confirms the commit, or rejects with a structured error.
+   * Updates to deferred live queries can arrive later. See `MutationOptions`.
    */
   async mutation<Reference extends MutationReference>(
     reference: Reference,
@@ -413,8 +409,7 @@ export class GraspClient {
   /**
    * Runs the action `reference` names with `args`: resolves with its
    * declared result, or rejects with a structured error. A lost response
-   * is recovered from its receipt under its key, never run again (see the
-   * header). See `SubmitOptions`.
+   * can be recovered while the receipt is retained. See `SubmitOptions`.
    */
   async action<Reference extends ActionReference>(
     reference: Reference,

@@ -1,25 +1,29 @@
 ---
 title: Testing
-description: An App's tests, run against the real host whenever a version is published, with vitest's expect.
+description: Test server functions, permissions, live queries, and bound workflows against the real Grasp host before publishing.
 sidebar:
   order: 6
 ---
 
-An App's tests live in `tests/`, each suite a file named `*.test.ts`. Grasp runs every suite whenever a version of the App is published, and refuses the version while any test fails, naming each failing test and why. Nothing is mocked: each call a test makes runs through the same host as a Page's, on a store of the test's own that starts empty and is thrown away after it. No outside system is ever reached.
+Place your App's test suites in `tests/` as files named `*.test.ts`. Grasp executes every suite automatically whenever you publish a version and blocks publishing if any test fails, reporting each failing test name and reason.
 
-## A suite
+Every test runs against the real Grasp function host on a fresh empty store that is discarded when the test finishes. Nothing in Grasp's core or database layer is mocked, and tests never reach external networks or outside systems.
 
-A suite is the default export of `appTest`, over the App's schema. Each test acts as someone, with `t.withIdentity`, and asserts with `expect`, which tests import from `vitest`:
+Import `appTest` and `GraspError` from `@grasp-os/sdk/app/testing`. See the [Testing API reference](/reference/testing) for complete types.
+
+## Write a test suite
+
+Each test file default-exports `appTest(schema, tests)`, passing the App's generated `schema` from `../server/schema` and an object mapping test names to async test functions. Assert results using `expect` imported from `vitest`.
 
 ```ts tests/tasks.test.ts
-import { appTest } from "@grasp-os/sdk/testing";
+import { appTest } from "@grasp-os/sdk/app/testing";
 import { api } from "@server/_generated/api";
 import { expect } from "vitest";
 
 import schema from "../server/schema";
 
 export default appTest(schema, {
-  "a task added is listed until it's done": async (t) => {
+  "a task added is listed until it is done": async (t) => {
     const ada = t.withIdentity({ name: "Ada" });
     const id = await ada.mutation(api.tasks.add, { title: "Call the bank" });
     const open = await ada.query(api.tasks.list, { done: false });
@@ -30,7 +34,7 @@ export default appTest(schema, {
       ada.query(api.tasks.list, { done: false })
     ).resolves.toStrictEqual([]);
   },
-  "a task needs a title": async (t) => {
+  "a task requires a non-empty title": async (t) => {
     const ada = t.withIdentity({ name: "Ada" });
     await expect(
       ada.mutation(api.tasks.add, { title: " " })
@@ -39,23 +43,25 @@ export default appTest(schema, {
 });
 ```
 
-`t.withIdentity({ name, role, teams })` is someone with a role in the App: `user` unless you say `builder`, in the teams you name (by team ID, as a table's `team` rules match them). The same name in one test is the same person. They call the App's public functions through `api`, as a Page does, and the App's access rules hold for them as for anyone: what they may not read, they don't get. A call that fails rejects with the error a Page gets, so match its `code` with `rejects.toMatchObject`.
+Create test callers with `t.withIdentity({ name, role, teams })`. The `role` defaults to `"user"` (pass `"builder"` to act as an App builder), and `teams` defaults to `[]` (pass team IDs matching your table `team` row rules). Reusing the same `name` within a test refers to the same person, and redefining that person with a different role or team list fails the test.
 
-`expect` is vitest's own: `toBe`, `toEqual`, `toMatchObject`, `rejects` and the rest read as in any vitest test. Suites run in Grasp's sandbox, not under vitest's runner, so `test`, `describe` and `vi` aren't there: a suite's tests are the functions `appTest` is given, each run on its own, one after another.
+Each identity calls your App's public functions through `api` (`identity.query`, `identity.mutation`, and `identity.action`) with full table access modes and row rules enforced. Failures reject with the same `GraspError` a Page receives, so match error codes with `rejects.toMatchObject({ code: "..." })`. Because tests bind no external permissions, any action call that touches a model, connector, or Brain permission rejects with `permission.unavailable`. Streaming actions cannot be called with `identity.action` (rejected both by TypeScript types and by the host with `function.mode_mismatch`).
 
-## Seeding and inspecting data
+`expect` is Vitest's assertion library (`toBe`, `toEqual`, `toMatchObject`, `resolves`, `rejects`, and standard matchers). Suites run inside Grasp's test sandbox rather than Vitest's CLI runner, so `test`, `describe`, and `vi` are not available. Tests in a suite run sequentially, each in its own isolated store.
 
-`t.run` reads and writes the App's tables directly, with `ctx.db`, as one transaction. The App's access rules don't apply to it, so a test can set up what it needs and look at everything there is:
+## Seed and inspect tables directly
+
+Use `t.run(async (ctx) => ...)` to read or write tables directly through `ctx.db` inside a single atomic transaction. `t.run` bypasses table access modes and row rules so tests can seed fixtures and inspect raw store state, while still enforcing schema validation. It commits when the callback returns and rolls back if the callback throws.
 
 ```ts tests/seeded.test.ts
-import { appTest } from "@grasp-os/sdk/testing";
+import { appTest } from "@grasp-os/sdk/app/testing";
 import { api } from "@server/_generated/api";
 import { expect } from "vitest";
 
 import schema from "../server/schema";
 
 export default appTest(schema, {
-  "done tasks aren't listed as open": async (t) => {
+  "done tasks are excluded from the open list": async (t) => {
     await t.run(async (ctx) => {
       await ctx.db.insert("tasks", { title: "Filed", done: true });
     });
@@ -72,27 +78,79 @@ export default appTest(schema, {
 });
 ```
 
-What `t.run` inserts belongs to the test itself, nobody in the App; `ada.run(...)` inserts records that are Ada's. A `t.run` commits once its function returns, and commits nothing if it throws. Its writes are checked against the schema as any mutation's are.
+Records inserted inside `t.run` belong to the test harness itself rather than any App user. Call `ada.run(async (ctx) => ...)` instead when you need seeded records owned by a specific identity (`_ownerId` set to Ada) to verify `owner`-scoped tables or row rules.
 
-## Workflow runs
+## Assert live query updates
 
-An identity starts the workflows the App binds as a Page does, with `start`: a real run of the bound workflow's live version, on Grasp's workflow engine, with nothing of your organization's around it. What it would ask outside, the test answers in the start's options:
+Call `await identity.subscribe(ref, args)` to follow a public query. Grasp may combine several writes in one update. Pass a predicate to `live.next` to wait for the state you care about. Counting updates can miss the change or leave the test waiting for a snapshot that never arrives.
 
-- `models`: what each of its model bindings answers, by alias. No model is ever asked, and a model call the test gives no answer fails the run (`workflow.test_unfixtured`).
-- `params`: its parameter values. Any other takes its declared default, never the value your organization set.
-- `deciders`: who may answer each of its decisions, by binding, as identities of the test. They answer with `respond`.
+- `await live.next(predicate?)` resolves with the next pushed snapshot (or skips ahead until a snapshot satisfies `predicate`), bounded by the test's timeout.
+- `await live.close()` releases the subscription early. Any subscription left open is closed automatically when the test finishes.
 
-Its calls of the App's own functions run on the test's store. Calls of connections, the Brain and actions are refused.
+```ts tests/live.test.ts
+import { appTest } from "@grasp-os/sdk/app/testing";
+import { api } from "@server/_generated/api";
+import { expect } from "vitest";
 
-`t.runs.untilTerminal(run)` waits for the run to end and says how: completed with its result, failed with the platform's code, or cancelled. `t.effects` says what its steps did: `completedCount(run, task)` counts a task's completed steps as the engine journaled them, and `modelRequestCount(run, task)` counts the model requests the test answered for it.
+import schema from "../server/schema";
 
-Tests can also break a run on purpose, and move its clock:
+export default appTest(schema, {
+  "open task subscribers receive newly added tasks": async (t) => {
+    const ada = t.withIdentity({ name: "Ada" });
+    const live = await ada.subscribe(api.tasks.list, { done: false });
+    try {
+      await expect(live.next()).resolves.toStrictEqual([]);
 
-- `restartAfterStep: "<task>"` ends the run's execution right after that task's model call succeeds and is journaled, as if its process died. The engine replays the run from its journal, so the step isn't run again, and its model request isn't repeated. Only a task that calls a model takes one.
-- `t.clock.advance(ms)` moves the time of the test's runs on: a sleep, a wait's timeout or a retry that comes due by then runs now, without waiting for it. A sleep counts from when the run reaches it, so wait for the run with `t.runs.untilWaiting(run)` first.
+      const id = await ada.mutation(api.tasks.add, { title: "Send invoice" });
+      const updated = await live.next((rows) => rows.length === 1);
+      expect(updated).toMatchObject([{ _id: id, title: "Send invoice" }]);
+    } finally {
+      await live.close();
+    }
+  },
+});
+```
+
+## Test bound workflow runs
+
+An identity can start any workflow bound in `grasp.config.ts` with `await identity.start(workflows.<alias>, args, options)`, importing `workflows` from `@server/_generated/api`. Grasp executes the bound workflow's live version on the real workflow engine, isolated from organization data and cleaned up when the test ends.
+
+Calls the workflow makes to this App's queries and mutations execute against the test's own store. Calls to external connections, the Brain, or actions reject with `permission.unavailable`.
+
+Supply external fixtures and fault injection through `options`.
+
+- `models` maps each model binding alias to its fixture response. No real model is ever called, and any unfixtured model request fails the run with `workflow.test_unfixtured`.
+- `params` overrides workflow parameters. Any omitted parameter uses its declared default rather than your organization's live setting.
+- `deciders` maps each decision binding alias to an array of test identities allowed to answer via `await identity.respond(run, task, { approved, value, run })` (pass `run` as a zero-based index when targeting a specific iteration of a decision inside a loop). Answering without permission, with invalid data, after closure, or for a missing decision rejects with `decision.forbidden`, `decision.invalid`, `decision.closed`, or `decision.not_found`.
+- `restartAfterStep` terminates the run's execution right after the named model-calling task succeeds and journals its result, forcing the engine to replay from the journal. Only tasks that call a model accept this option, and naming any other task refuses the start.
+
+Inspect run state, durability counts, and virtual time through `t.runs`, `t.effects`, and `t.clock`.
+
+- `await t.runs.untilWaiting(run)` waits until the run pauses on a sleep, wait, or decision, or ends. Always call this before advancing the clock past a sleep because sleeps measure from the moment the run reaches them.
+- `await t.clock.advance(ms)` moves virtual time forward by a non-negative integer number of milliseconds for all runs in the test so due sleeps, wait timeouts, and retries execute immediately.
+- `await t.runs.untilTerminal(run)` waits for the run to finish and resolves to `{ status: "completed", result }`, `{ status: "failed", code, message }`, or `{ status: "cancelled" }`.
+- `await t.effects.completedCount(run, task)` returns how many times the engine journaled completion for `task`.
+- `await t.effects.modelRequestCount(run, task)` returns how many model requests the test harness actually answered for `task` (stays `1` when a step replays from its journal after a restart).
+
+The example below binds a `review` workflow whose `assess` task calls a model aliased as `ai` and then sleeps for 24 hours before sending a reminder. See [Workflows](/guides/workflows) for workflow binding details.
+
+```ts grasp.config.ts
+import { binding, defineApp, v } from "@grasp-os/sdk/app";
+
+export const bindings = {
+  review: binding.workflow("review", {
+    args: v.object({ task: v.id("tasks") }),
+    returns: v.object({ approved: v.boolean() }),
+  }),
+};
+
+export default defineApp({
+  bindings: { workflows: [bindings.review] },
+});
+```
 
 ```ts tests/review.test.ts
-import { appTest } from "@grasp-os/sdk/testing";
+import { appTest } from "@grasp-os/sdk/app/testing";
 import { api, workflows } from "@server/_generated/api";
 import { expect } from "vitest";
 
@@ -107,7 +165,7 @@ export default appTest(schema, {
       { task },
       { models: { ai: { approved: true } }, restartAfterStep: "assess" }
     );
-    // Past its day's wait before the reminder, then to its end.
+    // Advance past the 24-hour reminder sleep, then wait for completion.
     await t.runs.untilWaiting(run);
     await t.clock.advance(24 * 60 * 60 * 1000);
     await expect(t.runs.untilTerminal(run)).resolves.toStrictEqual({
@@ -117,15 +175,13 @@ export default appTest(schema, {
     await expect(t.effects.completedCount(run, "assess")).resolves.toBe(1);
     await expect(t.effects.modelRequestCount(run, "assess")).resolves.toBe(1);
   },
-  "a review waits a day before it reminds": async (t) => {
+  "a review waits a day before finishing": async (t) => {
     const ada = t.withIdentity({ name: "Ada" });
     const task = await ada.mutation(api.tasks.add, { title: "Call the bank" });
     const run = await ada.start(
       workflows.review,
       { task },
-      {
-        models: { ai: { approved: true } },
-      }
+      { models: { ai: { approved: true } } }
     );
     await t.runs.untilWaiting(run);
     await t.clock.advance(24 * 60 * 60 * 1000);
@@ -136,21 +192,14 @@ export default appTest(schema, {
 });
 ```
 
-The workflows an App's tests start are declared as for any start (see [Workflows](/guides/workflows)): here the App binds a `review` workflow whose task `assess` asks the model bound as `ai`, and which then waits a day before it reminds anyone.
+## Limits
 
-```ts grasp.config.ts
-import { binding, defineApp, v } from "@grasp-os/sdk";
+Grasp enforces hard bounds on test execution during publish.
 
-export const bindings = {
-  review: binding.workflow("review", {
-    args: v.object({ task: v.id("tasks") }),
-    returns: v.object({ approved: v.boolean() }),
-  }),
-};
-
-export default defineApp({
-  bindings: { workflows: [bindings.review] },
-});
-```
-
-Each test may run 30 seconds, and starts at most 10 runs. A suite holds at most 100 tests, and an App at most 20 suites.
+| Limit                          | Maximum                                    |
+| ------------------------------ | ------------------------------------------ |
+| Duration per test              | 30 seconds                                 |
+| Workflow runs started per test | 10                                         |
+| Identities created per test    | 20                                         |
+| Tests per suite                | 100 (minimum 1, names 1 to 200 characters) |
+| Suites per App                 | 20                                         |

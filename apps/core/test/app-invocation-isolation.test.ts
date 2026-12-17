@@ -761,7 +761,7 @@ const idp = mockIdp();
  * App tests that leave a secret in module state, and find it there for
  * their next call: calls of the App's tests share an isolate too.
  */
-const rememberingSuite = `import { appTest } from "@grasp-os/sdk/testing";
+const rememberingSuite = `import { appTest } from "@grasp-os/sdk/app/testing";
 import { api } from "@server/_generated/api";
 import { expect } from "vitest";
 import schema from "../server/schema.ts";
@@ -776,7 +776,7 @@ export default appTest(schema, {
 `;
 
 /** App tests that count on starting with the App's module state as loaded. */
-const countingSuite = `import { appTest } from "@grasp-os/sdk/testing";
+const countingSuite = `import { appTest } from "@grasp-os/sdk/app/testing";
 import { api } from "@server/_generated/api";
 import { expect } from "vitest";
 import schema from "../server/schema.ts";

@@ -85,7 +85,7 @@ export const review = bindings.review;
       // Only where the App declares the event it names.
       ...(Object.hasOwn(declares.events, "jobEvents")
         ? {
-            "server/jobs.ts": `import { v } from "@grasp-os/sdk";
+            "server/jobs.ts": `import { v } from "@grasp-os/sdk/app";
 import { workflows } from "@server/_generated/api";
 import { mutation } from "@server/_generated/server";
 

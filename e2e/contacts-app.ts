@@ -17,7 +17,7 @@ export const contactsApp: TestApp = testApp(
     },
   },
   {
-    "server/contacts.ts": `import { v } from "@grasp-os/sdk";
+    "server/contacts.ts": `import { v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 
 export const list = query({
@@ -36,7 +36,7 @@ export const add = mutation({
 });
 `,
     "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery } from "@grasp-os/sdk/react";
+import { useMutation, useQuery } from "@grasp-os/sdk/app/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import { Input } from "@grasp-os/app-kit/components/input";
 import { useState } from "react";

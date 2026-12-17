@@ -25,7 +25,7 @@ const symbolicTree = "symbolic()";
  */
 /** The SDK's type the stand-in trees name, imported as a type. */
 const standInImport =
-  'import type { FunctionReference } from "@grasp-os/sdk";\n';
+  'import type { FunctionReference } from "@grasp-os/sdk/app";\n';
 
 /**
  * The stand-in trees' type: at every path, a reference that takes and
@@ -72,6 +72,6 @@ export const symbolicModules = (): Record<string, string> => {
     [generatedPaths.functions]: `${banner}export const ${pageFunctionsExport} = {};\n`,
     // No schema's descriptors yet to write records from: any table's
     // record passes, as any reference does.
-    [generatedPaths.pageDataModel]: `${banner}import type { Id as SdkId } from "@grasp-os/sdk";\n\nexport type TableNames = string;\nexport type Id<Table extends TableNames> = SdkId<Table>;\nexport type Doc<_Table extends TableNames> = any;\n`,
+    [generatedPaths.pageDataModel]: `${banner}import type { Id as SdkId } from "@grasp-os/sdk/app";\n\nexport type TableNames = string;\nexport type Id<Table extends TableNames> = SdkId<Table>;\nexport type Doc<_Table extends TableNames> = any;\n`,
   };
 };

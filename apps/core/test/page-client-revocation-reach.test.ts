@@ -86,7 +86,7 @@ const withTeamDesk = (): TestApp =>
     },
     {
       ...withoutDefinition(notesFiles),
-      "server/desk.ts": `import { v } from "@grasp-os/sdk";
+      "server/desk.ts": `import { v } from "@grasp-os/sdk/app";
 import { doc, mutation, query } from "@server/_generated/server";
 
 export const list = query({
@@ -177,7 +177,7 @@ const linked = async (
   );
 
 /** An action that recalls the Brain, declaring no permission to. */
-const askCode = `import { v } from "@grasp-os/sdk";
+const askCode = `import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
 export const ask = action({

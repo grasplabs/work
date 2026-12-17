@@ -16,9 +16,10 @@ type FunctionCallable<Reference, Options = SubmitOptions> = (
 /**
  * The mutation `reference` names, as a stable function: each call is one
  * logical submission, resolving with the declared result once the host
- * confirms its commit and the page's live queries show it. A call's
- * `optimisticUpdate` shows its expected result at once
- * (`MutationOptions`).
+ * confirms the commit. The host normally waits for the page's affected
+ * live queries to catch up. Deferred subscriptions or a busy connection
+ * can show the change later. Use `optimisticUpdate` to show the expected
+ * result immediately (`MutationOptions`).
  */
 export const useMutation = <Reference extends MutationReference>(
   reference: Reference
@@ -30,7 +31,8 @@ export const useMutation = <Reference extends MutationReference>(
 /**
  * The action `reference` names, as a stable function: each call is one
  * logical submission, resolving with its declared result. A lost
- * response is recovered from the action's receipt, never run again.
+ * response can be recovered while the action's receipt is retained.
+ * Reuse the same idempotency key and input when retrying a submission.
  */
 export const useAction = <Reference extends ActionReference>(
   reference: Reference

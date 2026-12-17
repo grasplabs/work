@@ -51,7 +51,7 @@ describe("an App's server package as large as one may be, on-prem", () => {
   it("runs a function that calls another, both loading a 7 MiB package: the nested call reads its own texts, never waiting on its caller's", async () => {
     const [page, server] = [await chart(), await mathsOf(7 * 1024 * 1024)];
     const files = withFiles(appFiles(page, server), {
-      "server/points.ts": `import { v } from "@grasp-os/sdk";
+      "server/points.ts": `import { v } from "@grasp-os/sdk/app";
 import { api } from "@server/_generated/api";
 import { action, query } from "@server/_generated/server";
 import { double } from ${JSON.stringify(server)};

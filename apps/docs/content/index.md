@@ -1,21 +1,34 @@
 ---
 title: Introduction
-description: Build Apps and workflows that run inside your company's Grasp.
+description: Build a Tasks App, automate work with workflows and connect an external service to Grasp.
 ---
 
-Grasp runs your company's Apps and workflows in its own deployment. You write an App as a small TypeScript project on `@grasp-os/sdk`, and Grasp hosts it: it stores the App's data, runs its server code, renders its Pages and checks every call against the access you declared.
+Start with [a small Tasks App](/guides/project). You'll define a table, write functions to list and complete tasks, and build a React page that updates when someone changes a record.
 
-An App has four parts:
+## Choose what to build
 
-- **A definition**: what the App is, as data: the tables it keeps, with a type for every field, who may read and write them, and its bindings. Grasp changes it with its definition tools and generates the App's config and schema from it. See [An App's project](/guides/project) and [Data](/guides/data).
-- **Server functions**: queries that read, mutations that write and actions that reach outside the App. See [Server functions](/guides/server-functions).
-- **Pages**: React components people open in Grasp, which call the server functions and stay up to date as data changes. See [Pages](/guides/pages).
-- **Bindings**: everything the App reaches beyond its own data, such as the workflows it starts. A binding grants nothing: an App starts with access to nothing, and an admin grants each. See [Workflows](/guides/workflows).
+- **An App** gives people a place to work. Use [server functions](/guides/server-functions) to read and change [data](/guides/data), build [pages](/guides/pages) to call them, then [test](/guides/testing) the App with different users.
+- **A [workflow](/guides/workflows)** runs in the background. For example, a workflow can wait for someone to approve an invoice, then update the App. You describe its steps in a JSON definition. Grasp generates the code that runs them.
+- **A [connector](/guides/connectors)** lets Grasp talk to an external service. For example, an invoice workflow could use an accounting connector to look up a supplier. The connector handles sign-in and exposes tools, events and syncs.
 
-Start with [An App's project](/guides/project), which builds a small Tasks App that the other guides extend.
+An App declares the workflows and connections it needs. Each call still needs permission. A binding tells Grasp which resource to use and what the App expects from it.
 
-## These docs and your deployment
+## Choose an import
 
-These docs ship with Grasp. Each deployment serves the docs of the release it runs, at `/docs`, so what you read here is what your deployment runs. The [API reference](/reference) is generated from the SDK's own types on every release.
+The [API reference](/reference) comes from the SDK shipped with this deployment. Each module has its own import path.
 
-Agents read the same docs: [llms.txt](/llms.txt) lists every page, and any page's Markdown is at its address with `.md` added.
+| Module | When to use it |
+| --- | --- |
+| [`@grasp-os/sdk/app`](/reference/app) | Define validators, tables, access rules, bindings and migrations. Pages can import `v` and types. |
+| [`@grasp-os/sdk/app/react`](/reference/react) | Subscribe to queries, run mutations and actions, and manage forms on a page. |
+| [`@grasp-os/sdk/app/testing`](/reference/testing) | Run App tests with different identities and workflow fixtures. |
+| [`@grasp-os/sdk/app/server`](/reference/server) | Grasp uses this to generate your App's typed server functions. Import constructors from `@server/_generated/server` in your own code. |
+| [`@grasp-os/sdk/workflow`](/reference/workflow) | Inspect the types and operations Grasp uses to run a workflow definition. |
+| [`@grasp-os/sdk/connector`](/reference/connector) | Define a connector's sign-in method, tools, events and syncs. |
+| [`@grasp-os/sdk/connector/formats`](/reference/connector-formats) | Work with HTML, XML, email and ZIP files in a connector. |
+
+Grasp also [generates modules for each App](/guides/project#what-grasp-generates). For example, a page imports `useQuery` from `@grasp-os/sdk/app/react` and `api` from `@server/_generated/api`. Calling `useQuery(api.tasks.list, { done: false })` then checks the arguments and infers the result from your own `tasks.list` function.
+
+## Read the docs as Markdown
+
+Every deployment serves its own docs under `/docs`. Use [llms.txt](/llms.txt) to find a page or append `.md` to a guide's URL to read its Markdown.

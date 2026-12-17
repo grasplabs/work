@@ -80,7 +80,7 @@ const vitestOverride = () => {
 
 /**
  * The SDK's test blocks, by name: the functions an App test gives
- * `appTest` (@grasp-os/sdk/testing) are where its `expect`s belong, as a
+ * `appTest` (@grasp-os/sdk/app/testing) are where its `expect`s belong, as a
  * function given vitest's `it` is.
  */
 const sdkTestBlocks = ["appTest"] as const;

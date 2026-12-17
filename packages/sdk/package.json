@@ -1,16 +1,16 @@
 {
   "name": "@grasp-os/sdk",
   "private": true,
-  "description": "The Apps and workflows SDK: what App code imports, re-exported by name from @grasp-os/runtime",
+  "description": "The Grasp SDK for Apps, workflows and connectors",
   "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts",
-    "./server": "./src/server.ts",
-    "./react": "./src/react.ts",
+    "./app": "./src/app.ts",
+    "./app/server": "./src/server.ts",
+    "./app/react": "./src/react.ts",
+    "./app/testing": "./src/testing.ts",
     "./workflow": "./src/workflow.ts",
-    "./testing": "./src/testing.ts",
     "./connector": "./src/connector.ts",
     "./connector/formats": "./src/connector-formats.ts"
   },

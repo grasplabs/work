@@ -41,7 +41,7 @@ export const files: TestApp = testApp(
     },
   },
   {
-    "server/notes.ts": `import { paginationOptionsValidator, paginationResultValidator, v } from "@grasp-os/sdk";
+    "server/notes.ts": `import { paginationOptionsValidator, paginationResultValidator, v } from "@grasp-os/sdk/app";
 import { action, doc, mutation, query } from "@server/_generated/server";
 
 export const pause = async (ms: number) => await new Promise((resolve) => setTimeout(resolve, ms));
@@ -74,7 +74,7 @@ export const waits = action({
   },
 });
 `,
-    "server/writer.ts": `import { v } from "@grasp-os/sdk";
+    "server/writer.ts": `import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
 import { create, list, pause } from "./notes.ts";
@@ -159,7 +159,7 @@ export const huge = action({
 });
 `,
     "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
-import { useStream } from "@grasp-os/sdk/react";
+import { useStream } from "@grasp-os/sdk/app/react";
 import { api } from "@server/_generated/api";
 
 function Writer() {

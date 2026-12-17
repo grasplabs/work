@@ -150,7 +150,7 @@ const filesWith = (tests: Record<string, string> = {}): TestApp =>
       },
     },
     {
-      "server/invoices.ts": `import { v } from "@grasp-os/sdk";
+      "server/invoices.ts": `import { v } from "@grasp-os/sdk/app";
 import { bindings } from "../grasp.config.ts";
 
 export const approval = bindings.approval;
@@ -782,7 +782,7 @@ describe(
         {},
         {
           tests: {
-            "tests/approval.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
+            "tests/approval.test.ts": `import { appTest } from "@grasp-os/sdk/app/testing";
 import { workflows } from "@server/_generated/api";
 import { expect } from "vitest";
 import schema from "../server/schema.ts";

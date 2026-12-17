@@ -111,12 +111,12 @@ import type { FixtureRunStarted } from "./workflows/fixture-runs.ts";
 // and a failing test refuses it (`requireAppTestsPass`, called by
 // app-publish.ts), an older version restored and published included. The
 // suites are
-// App code, written with `appTest` (`@grasp-os/sdk/testing`); the host
+// App code, written with `appTest` (`@grasp-os/sdk/app/testing`); the host
 // they call is core's, and real. Threat model, and how each is closed:
 //
 // - Test code reaches what it shouldn't: it runs in a Loader isolate with
 //   no env and no network, as App code does, holding only the host below.
-//   The compiler holds it to the SDK's root and testing modules, its own
+//   The compiler holds it to the App SDK and its testing module, its own
 //   files, the schema and the public `@server/_generated/api` references (app-code.ts):
 //   never the App's handlers, so a test can't run a function except
 //   through the host.

@@ -37,7 +37,7 @@ export const releaseArtifactSchema = z.strictObject({
     .string()
     .min(1)
     .max(512)
-    // Flat module names, `@` included (the SDK's, `sdk/@grasp-os~sdk.js`);
+    // Flat module names, `@` included (the SDK's, `sdk/@grasp-os~sdk~app.js`);
     // no segment can step out of its folder.
     .regex(/^[\w.~@-]+(?:\/[\w.~@-]+)*$/u)
     .refine((path) => !path.split("/").some((part) => /^\.+$/u.test(part)), {

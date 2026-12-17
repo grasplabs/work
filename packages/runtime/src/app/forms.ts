@@ -3,7 +3,7 @@ import type { ValueDescriptor } from "../common/value-descriptor.ts";
 // data tables read beside their TanStack state: a form's submission status, how
 // to subscribe to it, what its validator declares of each field, and what
 // a query declares it answers. Not an App's import: pages get `useForm`
-// from `@grasp-os/sdk/react` and the components from `@grasp-os/app-kit`.
+// from `@grasp-os/sdk/app/react` and the components from `@grasp-os/app-kit`.
 import { clientInternals } from "./client-core.ts";
 import type { GraspClient } from "./client-core.ts";
 

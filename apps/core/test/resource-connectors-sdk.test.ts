@@ -40,7 +40,7 @@ const boardsFiles = () =>
       ],
     },
     {
-      "server/boards.ts": `import { v } from "@grasp-os/sdk";
+      "server/boards.ts": `import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 import { bindings } from "../grasp.config.ts";
 

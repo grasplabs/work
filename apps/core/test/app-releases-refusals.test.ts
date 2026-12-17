@@ -181,7 +181,7 @@ describe("App code that a seal refuses", { timeout: 120_000 }, () => {
     const fixture = await appWith(
       withFiles(notesFiles(), {
         "server/__proto__.ts":
-          'import { v } from "@grasp-os/sdk";\nimport { query } from "@server/_generated/server";\n\nexport const hello = query({ args: {}, returns: v.string(), handler: () => "hello" });\n',
+          'import { v } from "@grasp-os/sdk/app";\nimport { query } from "@server/_generated/server";\n\nexport const hello = query({ args: {}, returns: v.string(), handler: () => "hello" });\n',
       })
     );
     const refused: unknown = await seal(fixture)
@@ -353,7 +353,7 @@ JSON.stringify = (value, ...rest) => {
   it("seals functions at any segment a reference doesn't answer, `preferences` among them", async () => {
     const fixture = await appWith(
       withFiles(notesFiles(), {
-        "server/preferences.ts": `import { v } from "@grasp-os/sdk";
+        "server/preferences.ts": `import { v } from "@grasp-os/sdk/app";
 import { api } from "@server/_generated/api";
 import { action, query } from "@server/_generated/server";
 

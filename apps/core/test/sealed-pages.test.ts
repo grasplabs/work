@@ -214,7 +214,7 @@ const Desk = () => <p>Desk</p>;
 
 export const Route = createFileRoute("/")({ component: Desk });
 `,
-    "server/hello.ts": `import { v } from "@grasp-os/sdk";
+    "server/hello.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 
 export const hello = query({

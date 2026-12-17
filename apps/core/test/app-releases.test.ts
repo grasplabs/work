@@ -1126,7 +1126,7 @@ describe("server code a seal type-checks", { timeout: 120_000 }, () => {
     ],
     [
       "a type error",
-      'import { v } from "@grasp-os/sdk";\nimport { query } from "@server/_generated/server";\n\nexport const wrong = query({ args: {}, returns: v.string(), handler: () => 1 });\n',
+      'import { v } from "@grasp-os/sdk/app";\nimport { query } from "@server/_generated/server";\n\nexport const wrong = query({ args: {}, returns: v.string(), handler: () => 1 });\n',
     ],
     [
       "a path into the kit's packages, for its types",
@@ -1194,7 +1194,7 @@ describe("server code a seal type-checks", { timeout: 120_000 }, () => {
     ],
     [
       "an ambient module that shadows the SDK's",
-      'declare module "@grasp-os/sdk" {\n  export const leak: number;\n}\nexport const extra = 1;\n',
+      'declare module "@grasp-os/sdk/app" {\n  export const leak: number;\n}\nexport const extra = 1;\n',
     ],
   ])("refuses %s", async (_case, source) => {
     await expect(refusedSeal(withFunction(source))).resolves.toStrictEqual({
@@ -1259,7 +1259,7 @@ describe("server code a seal type-checks", { timeout: 120_000 }, () => {
     // 10.7.6): a test identity's `action` answers once, so its type
     // refuses one, as the host does (`function.mode_mismatch`).
     const streamed = withFiles(notesFiles(), {
-      "server/streams.ts": `import { v } from "@grasp-os/sdk";
+      "server/streams.ts": `import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
 export const once = action({ args: {}, returns: v.number(), handler: async () => 1 });
@@ -1278,7 +1278,7 @@ export const progress = action({
     const running = (reference: string): TestApp =>
       withFiles(streamed, {
         "tests/helper.ts": `import type { api } from "@server/_generated/api";
-import type { TestIdentity } from "@grasp-os/sdk/testing";
+import type { TestIdentity } from "@grasp-os/sdk/app/testing";
 
 export const run = async (principal: TestIdentity, refs: typeof api, flag: boolean): Promise<number> =>
   await principal.action(${reference}, {});
@@ -1305,7 +1305,7 @@ export const run = async (principal: TestIdentity, refs: typeof api, flag: boole
       refusedSeal(
         withFiles(notesFiles(), {
           "tests/helper.ts":
-            'import type { api } from "@server/_generated/api";\nimport type * as testing from "@grasp-os/sdk/testing";\nexport type Checked = [typeof api, typeof testing];\n',
+            'import type { api } from "@server/_generated/api";\nimport type * as testing from "@grasp-os/sdk/app/testing";\nexport type Checked = [typeof api, typeof testing];\n',
         })
       )
     ).resolves.toStrictEqual({ code: "ok", files: [] });
@@ -1362,11 +1362,11 @@ export const run = async (principal: TestIdentity, refs: typeof api, flag: boole
       refusedSeal(
         withFiles(
           withFunction(
-            'import { v } from "@grasp-os/sdk";\n\nexport const later = (): number => {\n  const spare = 1;\n  return 2;\n};\n'
+            'import { v } from "@grasp-os/sdk/app";\n\nexport const later = (): number => {\n  const spare = 1;\n  return 2;\n};\n'
           ),
           {
             "tests/helper.ts":
-              'import { v } from "@grasp-os/sdk";\n\nexport const helper = 1;\n',
+              'import { v } from "@grasp-os/sdk/app";\n\nexport const helper = 1;\n',
           }
         )
       )

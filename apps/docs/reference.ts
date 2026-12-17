@@ -13,13 +13,11 @@ import type { PluginOptions } from "typedoc-plugin-markdown";
 export type ReferenceOptions = Partial<TypeDocOptions & PluginOptions>;
 
 /**
- * Writes the reference `options` describe, each module under the name
- * `moduleName` gives it. Throws, writing nothing, if TypeDoc reports an
+ * Writes the reference `options` describe. Throws if TypeDoc reports an
  * error or its validation a warning.
  */
 export const writeReference = async (
-  options: ReferenceOptions,
-  moduleName: (name: string) => string = (name) => name
+  options: ReferenceOptions
 ): Promise<void> => {
   const app = await Application.bootstrapWithPlugins({
     ...options,
@@ -52,9 +50,6 @@ export const writeReference = async (
     throw new Error(
       "TypeDoc's validation failed, such as a {@link} to nothing (see its warnings above)."
     );
-  }
-  for (const module of project.children ?? []) {
-    module.name = moduleName(module.name);
   }
   await app.generateOutputs(project);
   if (app.logger.hasErrors()) {

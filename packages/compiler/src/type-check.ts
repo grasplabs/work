@@ -46,7 +46,7 @@ import { sdkEntries } from "./connector-imports.ts";
 import { errorDiagnostic } from "./diagnostic.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 import { hostGeneratedFolder, isGeneratedPath } from "./inputs.ts";
-import { pageDataModel, pageReferences } from "./kit.ts";
+import { pageDataModel, pageReferences, testingSdk } from "./kit.ts";
 
 /** A tsconfig's `compilerOptions`, as JSON. */
 export type CompilerOptions = Readonly<Record<string, unknown>>;
@@ -147,15 +147,15 @@ export const serverTarget = (
 /**
  * How an App's server code is type-checked: the
  * generated modules by their aliases, and by name the SDK's modules it
- * and they import: its root, the server constructors and their types,
- * and nothing else.
+ * and they import: the App SDK, the server constructors, the
+ * test helpers and their types.
  */
 export const appCodeTarget = serverTarget(
   generatedModules,
   new Set([
     ...serverSdkImports,
     // Its tests' (app-code.ts): what the source checks give tests alone.
-    "@grasp-os/sdk/testing",
+    testingSdk,
     testExpect.module,
   ])
 );

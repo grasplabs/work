@@ -64,7 +64,7 @@ const files: TestApp = testApp(
     },
   },
   {
-    "server/pay.ts": `import { AppError, v } from "@grasp-os/sdk";
+    "server/pay.ts": `import { AppError, v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 
 export const pay = mutation({
