@@ -635,7 +635,7 @@ const usageLine = (usage: NonNullable<Summary["packUsage"]>): string => {
   const { tokens, tokensPerQuestion, hits, hitsPerThousandTokens } = usage;
   const rate =
     hitsPerThousandTokens === null ? "–" : hitsPerThousandTokens.toFixed(3);
-  return `${hits}/${usage.answerable} top-${resultBudget} hits, ${tokens} estimated tokens (${fixed(tokensPerQuestion)}/question), ${rate} hits per 1,000 tokens.`;
+  return `${hits}/${usage.answerable} top-${resultBudget} hits, ${tokens} estimated tokens (${fixed(tokensPerQuestion)}/question), ${rate} top-${resultBudget} hits per 1,000 tokens across the whole pack.`;
 };
 
 const evidenceRow = (label: string, group: Summary["answerable"]): string[] => [
@@ -715,7 +715,7 @@ export const report = (
   }
   if (summary.chatUsage !== null) {
     lines.push(
-      `Chat's first recall (exact answer quote retained): ${usageLine(summary.chatUsage)}`
+      `Chat's first recall across all questions: ${usageLine(summary.chatUsage)}`
     );
   }
   if (changes !== null) {

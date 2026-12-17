@@ -54,8 +54,8 @@ import { mockIdp } from "./idp.ts";
 // survives in chat's first recall pack, after all timed recalls are done.
 // Both passes must respect permissions and run with working embeddings.
 //
-// It first has core embed every passage with the model it runs
-// (`BRAIN_EVAL_MODEL`, vite.brain-eval.config.ts), through the Brain's
+// It first has core embed every passage with the shipped model
+// by default (vite.brain-eval.config.ts), through the Brain's
 // queue and core's bulk embedders as core's clock would, and loads the
 // question embedder, so every recall searches by meaning too, its
 // question embedded inside the recall's time.
@@ -103,11 +103,14 @@ const embedPassages = async () => {
       async (name) => await stores.getByName(name).workOverview()
     )
   );
-  const indexed = [shared, ...own].reduce(
-    (total, { embedding }) => total + embedding.embedded,
-    0
-  );
-  expect(indexed).toBe(passages.length);
+  let chunks = 0;
+  for (const { embedding } of [shared, ...own]) {
+    expect(embedding.embedded).toBe(embedding.chunks);
+    expect(embedding.unembeddable).toBe(0);
+    chunks += embedding.chunks;
+  }
+  expect(chunks).toBe(passages.length);
+  return shared.recall.ways.meaning.recalls;
 };
 
 describe("the Brain evaluation", () => {
@@ -116,7 +119,7 @@ describe("the Brain evaluation", () => {
 
     const people = await setUpEvalCompany(idp, sources);
 
-    await embedPassages();
+    const before = await embedPassages();
     const vectors = vectorModelNameOf(await embedderModel());
 
     const leaking: string[] = [];
@@ -155,7 +158,7 @@ describe("the Brain evaluation", () => {
       }
     }
     const full = await brainWorkOverview(env);
-    const fullSearches = full.recall.ways.meaning.recalls;
+    const fullSearches = full.recall.ways.meaning.recalls - before;
     for (const { question, brain } of measured) {
       const asker = askerOf(question);
       // oxlint-disable-next-line no-await-in-loop -- one recall at a time
@@ -189,6 +192,7 @@ describe("the Brain evaluation", () => {
     // Measure coverage of the vector search itself. A model can be
     // installed while a failing question embedder leaves recall lexical.
     const { recall } = await brainWorkOverview(env);
+    const vectorSearches = recall.ways.meaning.recalls - before;
     const embeddingFailures = Object.values(recall.withoutMeaning).reduce(
       (total, count) => total + count,
       0
@@ -206,7 +210,7 @@ describe("the Brain evaluation", () => {
         vectors,
         chatBudget: turnRecallBudget.tokens,
         fullBudget: recallBudgetMax,
-        vectorSearches: recall.ways.meaning.recalls,
+        vectorSearches,
         embeddingFailures,
       })}`
     );
@@ -219,7 +223,7 @@ describe("the Brain evaluation", () => {
     expect({
       embeddingFailures,
       fullSearches,
-      chatSearches: recall.ways.meaning.recalls - fullSearches,
+      chatSearches: vectorSearches - fullSearches,
     }).toStrictEqual({
       embeddingFailures: 0,
       fullSearches: eligible,

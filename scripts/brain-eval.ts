@@ -176,7 +176,7 @@ const passagesLine = ` (${info.longDocuments} long documents, ${info.passages} p
 const head = [
   `Brain evaluation · set ${info.set} · ${info.questions} questions over ${info.sources} sources${passagesLine} · vectors: ${info.vectors ?? "none"} · ${run.identity.target} · ${sha.slice(0, 8)}${run.identity.dirty ? " (uncommitted changes)" : ""}`,
   `R@${resultBudget}: the passage that answers the question among the first ${resultBudget} results. Both ranking metrics use this cutoff. The coverage table checks the whole returned pack. Latency targets (${latencyTargetsMs.p50} ms / ${latencyTargetsMs.p95} ms) are for production.`,
-  `Each question runs twice, first at ${info.fullBudget} tokens (timed), then at chat's ${info.chatBudget} tokens. Shared-store vector searches: ${info.vectorSearches}. Question embedding failures: ${info.embeddingFailures}.`,
+  `Each question runs twice, first at ${info.fullBudget} tokens (timed), then at chat's ${info.chatBudget} tokens. Shared-store vector searches across both passes: ${info.vectorSearches}. Question embedding failures: ${info.embeddingFailures}.`,
   before === undefined
     ? "No earlier run to compare with."
     : `Compared with ${againstPath} (set ${before.identity.run.set}, ${before.identity.sha.slice(0, 8)}).`,
