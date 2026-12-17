@@ -24584,6 +24584,10 @@ msgstr "This AI model can't write answers as long as this App needs. Choose anot
 msgid "This AI model isn't allowed for your company. Choose another one."
 msgstr "This AI model isn't allowed for your company. Choose another one."
 
+#: src/apps/app-data-confirmation.tsx
+msgid "This also erases what the App saved in the Brain. Actions already running can no longer change those memories."
+msgstr "This also erases what the App saved in the Brain. Actions already running can no longer change those memories."
+
 #: src/error-words.ts
 msgid "This answer can't be saved. Check that it isn't empty or too long."
 msgstr "This answer can't be saved. Check that it isn't empty or too long."
@@ -27894,10 +27898,6 @@ msgstr "What it’s for"
 #: src/workflows/item-test.tsx
 msgid "What its calls answer"
 msgstr "What its calls answer"
-
-#: src/apps/app-data-confirmation.tsx
-msgid "What its code remembered in the Brain until now goes too; a call already running may still remember what it read before."
-msgstr "What its code remembered in the Brain until now goes too; a call already running may still remember what it read before."
 
 #: src/workflows/kept-state.tsx
 msgid "What its steps keep for later runs, which each run reads as it starts."

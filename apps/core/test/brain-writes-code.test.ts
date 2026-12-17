@@ -1,7 +1,11 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { redact } from "@grasp-os/shared/redact";
 import { guestRole } from "@grasp-os/shared/roles";
-import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import {
+  evictDurableObject,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -1639,8 +1643,8 @@ describe("an App's memories go with its data", setUpTime, () => {
       await restore();
     }
     await evictDurableObject(host);
-    await demote(admin);
     const other = await person("admin");
+    await demote(admin);
     await eraseRemovedAppData(env, other, app.app, "Accounts");
     await eraseRemovedAppData(env, other, app.app, "Accounts");
     await tick(shared());
@@ -1652,6 +1656,41 @@ describe("an App's memories go with its data", setUpTime, () => {
         detail: { cause: "removed_app_data_erased", memories: 1 },
       },
     ]);
+  });
+
+  it("finishes auditing a removed App after losing the outbox between erasure and restart", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const app = await appOf(ada, admin, { store: false });
+    await onPage(app, ada, "remember", fact(`Laterco ${unique()}`));
+    await setArchived(env, ada, app.app, true);
+    await removeApp(env, ada, app.app);
+    const host = appHost(env, app.app);
+    const restoreDb = await setObjectEnv(host, {
+      DB: racingDb(() => {
+        throw new Error("Outbox unavailable");
+      }),
+    });
+    try {
+      await expect(
+        eraseRemovedAppData(env, admin, app.app, "Accounts")
+      ).rejects.toThrow("Outbox unavailable");
+    } finally {
+      await restoreDb();
+    }
+    expect({
+      held: await heldBy(`app:${app.app}`),
+      events: await erasuresOf(app.app),
+    }).toStrictEqual({ held: 0, events: [] });
+    await evictDurableObject(host);
+    await expect(runDurableObjectAlarm(host)).resolves.toBeTruthy();
+    await expect(erasuresOf(app.app)).resolves.toMatchObject([
+      {
+        actor: { type: "person", userId: admin.userId },
+        detail: { cause: "removed_app_data_erased", memories: 1 },
+      },
+    ]);
+    await expect(runDurableObjectAlarm(host)).resolves.toBeFalsy();
   });
 
   it("erases memories across a reset, store deletion and final erasure of a tableless App", async () => {

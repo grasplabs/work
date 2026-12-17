@@ -41,14 +41,16 @@ export const AppDataConfirmation = ({
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const formId = useId();
-  const { name } = app;
+  // A single-line input strips line breaks. Show those names quoted
+  // with visible escapes and send the exact stored name after a match.
+  const name = /[\r\n]/u.test(app.name) ? JSON.stringify(app.name) : app.name;
   const erasing = action === "eraseRemoved";
   const change = useAction(
     async () => {
       await core.withSession(async (session) => {
         await (erasing
-          ? session.apps.eraseRemovedData(app.id, typed)
-          : session.apps.resetData(app.id, typed));
+          ? session.apps.eraseRemovedData(app.id, app.name)
+          : session.apps.resetData(app.id, app.name));
       });
       setOpen(false);
       await router.invalidate({ sync: true });
@@ -94,7 +96,7 @@ export const AppDataConfirmation = ({
             ) : (
               <>
                 {t`Every record it holds and every file in them is gone for good, and its current version runs again with no records. Its pages, versions, members and history stay.`}{" "}
-                {t`What its code remembered in the Brain until now goes too; a call already running may still remember what it read before.`}
+                {t`This also erases what the App saved in the Brain. Actions already running can no longer change those memories.`}
               </>
             )}
           </DialogDescription>

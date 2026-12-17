@@ -48,6 +48,8 @@ const appBucket = "app";
 const invocationHoldsKey = (userId: string, streaming: boolean): string =>
   `${streaming ? "stream" : "action"}-holds:${userId}`;
 
+const erasureKey = "removed-app-erasure";
+const erasureRetryMs = 60_000;
 const finalStoreErasureKey = (store: StoreId): string =>
   `final-store-erasure:${store}`;
 
@@ -133,9 +135,8 @@ export class App extends CoreObject {
     if (!(await stillAdmin(this.env, by.userId))) {
       return false;
     }
-    const key = "removed-app-erasure";
     const { kv } = this.ctx.storage;
-    const pending = kv.get<AuditActor | "done">(key);
+    const pending = kv.get<AuditActor | "done">(erasureKey);
     if (
       pending === "done" ||
       (deletedStore !== null &&
@@ -145,11 +146,27 @@ export class App extends CoreObject {
     }
     const actor = pending ?? actorOf(by);
     if (pending === undefined) {
-      kv.put(key, actor);
+      kv.put(erasureKey, actor);
     }
-    await eraseStorelessAppMemories(this.env, this.#app, actor);
-    kv.put(key, "done");
+    await this.#finishErasure(actor);
     return true;
+  }
+
+  // Arm before the Brain write. A restart between erasure and its audit
+  // must replay both with the original change ID and initiating actor.
+  async #finishErasure(actor: AuditActor): Promise<void> {
+    const { storage } = this.ctx;
+    await storage.setAlarm(Date.now() + erasureRetryMs);
+    await eraseStorelessAppMemories(this.env, this.#app, actor);
+    storage.kv.put(erasureKey, "done");
+    await storage.deleteAlarm();
+  }
+
+  override async alarm(): Promise<void> {
+    const pending = this.ctx.storage.kv.get<AuditActor | "done">(erasureKey);
+    if (pending !== undefined && pending !== "done") {
+      await this.#finishErasure(pending);
+    }
   }
 
   /**

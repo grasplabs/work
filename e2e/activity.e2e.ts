@@ -172,7 +172,7 @@ test("an admin erases a removed App’s retained data from its audit event after
   const reader = apiOf(admin);
   try {
     const { id, name } = await owner.api.apps.create({
-      name: `Accounts ${crypto.randomUUID()}`,
+      name: `Accounts\r\n${crypto.randomUUID()}`,
     });
     await owner.api.apps.archive(id);
     await owner.api.apps.remove(id);
@@ -190,12 +190,12 @@ test("an admin erases a removed App’s retained data from its audit event after
       .click();
     await page.getByRole("button", { name: "Erase retained data" }).click();
     const dialog = page.getByRole("dialog", {
-      name: `Erase ${name}’s retained data?`,
+      name: `Erase ${JSON.stringify(name)}’s retained data?`,
     });
     const confirm = dialog.getByRole("button", { name: "Erase for good" });
-    await dialog.getByRole("textbox").fill(name.toLowerCase());
-    await expect(confirm).toBeDisabled();
     await dialog.getByRole("textbox").fill(name);
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole("textbox").fill(JSON.stringify(name));
     await confirm.click();
     await expect(dialog).toBeHidden();
     await expect.poll(actions).toContain("brain.memory.erased");
