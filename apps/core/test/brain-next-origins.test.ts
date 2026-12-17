@@ -290,7 +290,11 @@ describe("a person erased", { timeout: 120_000 }, () => {
       erased,
       restored,
     }).toStrictEqual({
-      before: 2,
+      // The upload alone: a run's source is served only while core's
+      // records let its person read the run (brain-run-access.ts), and
+      // core has no record of this one. The erasure covers both, as the
+      // store answers them (`recalled`, `erased`).
+      before: 1,
       pending: {
         completed: null,
         brain: { area: "brain_sources", state: "pending" },

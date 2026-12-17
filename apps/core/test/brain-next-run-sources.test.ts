@@ -17,7 +17,9 @@ import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { runRemovalsMax, runSource } from "../src/brain-next-origins.ts";
 import {
+  listSourcesAs,
   listVersionsAs,
+  readableVersionsAs,
   readSourceVersionAs,
   recallAs,
   workBrain,
@@ -41,7 +43,10 @@ import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { standInBinding, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { storedGrant } from "./stored-grants.ts";
+import { leaveTeam, newTeam } from "./teams.ts";
 import { granted, person } from "./workflow-calls.ts";
 import { idleStep } from "./workflow-publishing.ts";
 import {
@@ -1218,6 +1223,205 @@ describe("a person's run results once they lose the workflow", () => {
       actions: ["brain.run_sources.removed"],
       byAction: ["brain.run_sources.removed"],
       reads: [],
+    });
+  });
+});
+
+/** Whether `personId`'s Sources page lists run `runId`'s source. */
+const listed = async (personId: string, runId: string): Promise<boolean> => {
+  const { sources } = await listSourcesAs(env, personId);
+  return sources.some(
+    ({ source }) => source.producer === "run" && source.id === runId
+  );
+};
+
+/** Whether `personId` may still send a pin of run `runId`'s first version. */
+const pinned = async (personId: string, runId: string): Promise<boolean> => {
+  const versions = await readableVersionsAs(env, personId, [
+    { source: runSource(runId), version: 1 },
+  ]);
+  return versions.length === 1;
+};
+
+/** Everything `personId`'s own store serves of run `runId` for `question`. */
+const servedOf = async (personId: string, question: string, runId: string) => {
+  const reads = await readsOf(personId, runId);
+  return {
+    recalls: await recalls(personId, question, runId),
+    reads: reads.version === neverHandedOver.version ? "never" : "read",
+    history: reads.history === neverHandedOver.history ? "never" : "listed",
+    listed: await listed(personId, runId),
+    pinned: await pinned(personId, runId),
+  };
+};
+
+/** What a run source served, and withheld, answers in `servedOf`. */
+const served = {
+  recalls: true,
+  reads: "read",
+  history: "listed",
+  listed: true,
+  pinned: true,
+};
+const withheld = {
+  recalls: false,
+  reads: "never",
+  history: "never",
+  listed: false,
+  pinned: false,
+};
+
+// The same loss, as each read of the person's own store decides it, before
+// the clock's task takes anything out of use (brain-run-access.ts). From
+// the threat model:
+//
+// - From the moment they lose the workflow, the App that started the run,
+//   or the workflow's sources, nothing of the run's result is served from
+//   their own store: not recalled, read, listed in history or on the
+//   Sources page, and no chat pin or run that rests on its version reads
+//   it.
+// - Someone who still may read it, the workflow's owner and a person who
+//   keeps the role or the App, loses nothing, and a loss undone before the
+//   task serves it again.
+// - The task still takes the loss out of use for good, recorded once.
+describe("a person's run results as their own store serves them", () => {
+  it("are withheld from every read the moment the person loses the workflow, before the clock's task, which still removes them once", async () => {
+    const [owner, leaving, staying] = await Promise.all([
+      builder(),
+      builder("user"),
+      builder("user"),
+    ]);
+    const secret = word();
+    const id = await sharedWorkflow(owner, secret, leaving, staying);
+    const [leavingRun, stayingRun, ownerRun] = await Promise.all([
+      endedRun(leaving, id),
+      endedRun(staying, id),
+      endedRun(owner, id),
+    ]);
+    await handOverNow();
+    const before = await servedOf(leaving.userId, secret, leavingRun);
+
+    await unshared(owner, id, leaving);
+    const lost = {
+      leaving: await servedOf(leaving.userId, secret, leavingRun),
+      staying: await servedOf(staying.userId, secret, stayingRun),
+      owner: await servedOf(owner.userId, secret, ownerRun),
+      // Nothing was taken out of use yet: the reads alone withhold it.
+      row: await rowOf(leaving.userId, id),
+    };
+    await removeLostRunSources(env);
+
+    expect({
+      before,
+      lost,
+      removed: {
+        served: await servedOf(leaving.userId, secret, leavingRun),
+        removals: await removedOf(id),
+      },
+    }).toStrictEqual({
+      before: served,
+      lost: {
+        leaving: withheld,
+        staying: served,
+        owner: served,
+        row: { inUse: 1, owed: 0, runs: null },
+      },
+      removed: {
+        served: withheld,
+        removals: [{ personId: leaving.userId, runs: 1 }],
+      },
+    });
+  });
+
+  it("are served again when the role comes back before the clock's task", async () => {
+    const [owner, user] = await Promise.all([builder(), builder("user")]);
+    const secret = word();
+    const id = await sharedWorkflow(owner, secret, user);
+    const runId = await endedRun(user, id);
+    await handOverNow();
+
+    await unshared(owner, id, user);
+    const lost = await servedOf(user.userId, secret, runId);
+    await shareWorkflowResource(env, owner, id, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
+    await removeLostRunSources(env);
+
+    expect({
+      lost,
+      back: await servedOf(user.userId, secret, runId),
+      removals: await removalCountOf(id),
+    }).toStrictEqual({ lost: withheld, back: served, removals: 0 });
+  });
+
+  it("withhold a run an App started the moment its person may no longer use the App, while the workflow's role decides nothing of it", async () => {
+    const [ada, admin, bob] = await Promise.all([
+      person("builder"),
+      person("admin"),
+      person("user"),
+    ]);
+    const secret = word();
+    const workflow = await published(
+      ada,
+      definitionOf([idleStep], { value: { status: secret } })
+    );
+    const app = await appStartingFor(ada, admin, workflow.id, bob);
+    const appRun = await app.start();
+    await endedInRecords(appRun);
+    await handOverNow();
+    // Bob holds no role in the workflow: the App alone lets him see it.
+    const using = await servedOf(bob.userId, secret, appRun);
+
+    await env.DB.prepare(
+      "DELETE FROM app_members WHERE member_type = 'person' AND member_id = ?"
+    )
+      .bind(bob.userId)
+      .run();
+    const left = await servedOf(bob.userId, secret, appRun);
+    await removeLostRunSources(env);
+
+    expect({
+      using,
+      left,
+      // The clock has no rule for it yet (GRA-1926): the reads keep it
+      // withheld.
+      afterTask: await servedOf(bob.userId, secret, appRun),
+    }).toStrictEqual({ using: served, left: withheld, afterTask: withheld });
+  });
+
+  it("withhold an earlier copy of a result once its person may no longer read the workflow's sources, though they keep its role", async () => {
+    const [owner, user] = await Promise.all([builder(), builder("user")]);
+    const secret = word();
+    const id = await sharedWorkflow(owner, secret, user);
+    // Handed over whole while the workflow had no sources: a copy a later
+    // source of it makes as sensitive as what that source gives.
+    const runId = await endedRun(user, id);
+    await handOverNow();
+    const teamId = await newTeam(owner.userId, user.userId);
+    const mail = await appConnection([], mailWithSearch, {
+      audience: { teamId },
+    });
+    await storedGrant(
+      { type: "workflow", id },
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    const inAudience = await servedOf(user.userId, secret, runId);
+
+    await leaveTeam(teamId, user.userId);
+
+    expect({
+      inAudience,
+      left: await servedOf(user.userId, secret, runId),
+      owner: await recalls(owner.userId, secret, runId),
+    }).toStrictEqual({
+      inAudience: served,
+      left: withheld,
+      // Never anyone else's to recall: a run's source is its person's own.
+      owner: false,
     });
   });
 });

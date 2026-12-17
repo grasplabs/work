@@ -2173,7 +2173,7 @@ export const brainDefaultReads = sqliteTable(
 
 /**
  * Each App or workflow the Brain handed what it kept of a connection
- * (brain-next-origins.ts `connectionOfSource`: a passage of a
+ * (source-connections.ts `connectionOfSource`: a passage of a
  * connection's record, a memory drawn from one), granted or by default,
  * from the first such read on (resource-brain.ts, workflows/
  * brain-calls.ts): written before what it read is handed over, never

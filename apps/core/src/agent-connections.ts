@@ -70,7 +70,7 @@ import {
 import type { AskedConnection } from "./chat-connections.ts";
 import { connectionAudienceOf } from "./connection-audiences.ts";
 import { captureRead } from "./connection-capture.ts";
-import { connectionOwnersOf } from "./connections.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
 import { channelConversation, conversation } from "./durable-objects.ts";
 import { endOfCompanyDay } from "./organization.ts";
 import type { OutsideTextNote } from "./outside-text.ts";

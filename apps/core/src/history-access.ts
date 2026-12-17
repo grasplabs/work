@@ -11,7 +11,6 @@ import type { AgentScope } from "./agent-scope.ts";
 import { appFor } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
-import { connectionOfSource } from "./brain-next-origins.ts";
 import {
   erasedForGoodAs,
   memoryKeyOf,
@@ -28,10 +27,11 @@ import type {
 } from "./brain-next.ts";
 import { audienceOf } from "./chat-audiences.ts";
 import type { OutsideRead } from "./code-mode.ts";
-import { connectionOwnersOf } from "./connections.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
 import { personErasures } from "./db/core/schema.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { refusedOr } from "./refused.ts";
+import { connectionOfSource } from "./source-connections.ts";
 import {
   readsWithoutGrant,
   sharedFor,

@@ -32,11 +32,8 @@ import type {
   Producers,
   SourceRef,
 } from "./brain-next.ts";
-import {
-  appStartedSql,
-  holdsWorkflowSql,
-  runSourceInUse,
-} from "./brain-run-sources.ts";
+import { appStartedSql, holdsWorkflowSql } from "./brain-run-access.ts";
+import { runSourceInUse } from "./brain-run-sources.ts";
 import {
   brainHandOvers,
   workflowResourceRuns,

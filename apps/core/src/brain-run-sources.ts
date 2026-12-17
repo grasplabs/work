@@ -14,13 +14,9 @@ import {
   uuidFromHash,
 } from "./audit-outbox.ts";
 import { removeRunSources, runRemovalsMax } from "./brain-next-origins.ts";
-import {
-  brainRunSources,
-  workflowResourceRuns,
-  workflowStartReceipts,
-} from "./db/core/schema.ts";
+import { appStartedSql, holdsWorkflowSql } from "./brain-run-access.ts";
+import { brainRunSources, workflowResourceRuns } from "./db/core/schema.ts";
 import { queriesPerInvocationMax } from "./db/d1.ts";
-import { workflowRoleSql } from "./workflow-roles.ts";
 
 // A person's run results leave use in the Brain once they lose the
 // workflow (GRA-1829, decided as its option 2; built in GRA-1816, whose
@@ -34,9 +30,14 @@ import { workflowRoleSql } from "./workflow-roles.ts";
 //
 // Not a run an App started for its person (its receipt's invoker an App):
 // whoever uses the App sees its result on the App's page whether or not
-// they hold the workflow (workflow-starts.ts `appStartHoldsSql`), so the
+// they hold the workflow (brain-run-access.ts `seesRunSql`), so the
 // workflow's role decides nothing of it. It is handed over as any run, and
 // has no part here: its App's rule for taking it out of use is GRA-1926.
+//
+// What follows takes a loss out of use for good, in the background. Every
+// read of the person's own store already serves a run source only while
+// they may read it now (brain-run-access.ts), so nothing a loss covers is
+// served in between, a run an App started included.
 //
 // A role is lost in many ways (unshared, a team left or deleted, the
 // workflow deleted or given another owner, an admin demoted,
@@ -70,30 +71,6 @@ import { workflowRoleSql } from "./workflow-roles.ts";
 // from the last page it kept, never by anyone's action. Nothing brings
 // removed sources back: a person who regains the role finds only what runs
 // of theirs make from then on.
-
-/**
- * That `person` holds workflow `workflow` now, as the run page decides it
- * (`resourceRunFor`): the workflow is live and they have a role in it
- * (`workflowRoleSql`), read in the statement it stands in. Each an ID, or a
- * column holding one.
- */
-export const holdsWorkflowSql = (
-  env: Pick<Env, "SIGN_IN">,
-  person: string | SQLiteColumn,
-  workflow: string | SQLiteColumn
-): SQL => sql`(EXISTS (SELECT 1 FROM workflow_resources AS live
-    WHERE live.id = ${workflow} AND live.deleted_at IS NULL)
-  AND ${workflowRoleSql(env, person, workflow)})`;
-
-/**
- * That run `run` (an ID, or a column holding one) was started by an App
- * for its person, as SQL: its result shown on the App's page to whoever
- * uses the App, so the workflow's role decides nothing of it.
- */
-export const appStartedSql = (run: string | SQLiteColumn): SQL =>
-  sql`EXISTS (SELECT 1 FROM ${workflowStartReceipts}
-    WHERE ${workflowStartReceipts.id} = ${run}
-      AND ${workflowStartReceipts.invokerType} = 'app')`;
 
 /**
  * The statement that records run `runId`'s person and workflow as holding

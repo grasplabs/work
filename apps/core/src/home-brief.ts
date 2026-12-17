@@ -37,7 +37,7 @@ import { ownSyncedReaderAs } from "./brain-next.ts";
 import type { AboutAfter, AboutSource, OwnSyncedReader } from "./brain-next.ts";
 import type { HomeSkillCard } from "./brain-skills.ts";
 import { companyMidnightsBetween } from "./company-day.ts";
-import { connectionOwnersOf } from "./connections.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
 import { homeItemState, personErasures, users } from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";
 import { workspace } from "./durable-objects.ts";

@@ -15,7 +15,6 @@ import { markBrainOutsideRead } from "./app-provenance.ts";
 import { auditedBatch } from "./audit-outbox.ts";
 import { isGuestNow } from "./auth/guest-codes.ts";
 import { appUsersReadBy, appWriteFor } from "./brain-app-writes.ts";
-import { connectionOfSource } from "./brain-next-origins.ts";
 import { entitiesCallFor, recallFor, skillsCallFor } from "./brain-recall.ts";
 import type {
   EntitiesCaller,
@@ -34,6 +33,7 @@ import type {
 } from "./resource-adapter.ts";
 import { brainContractId } from "./resource-declarations.ts";
 import { platformGrantOf } from "./resource-platform.ts";
+import { connectionOfSource } from "./source-connections.ts";
 
 // A brain resource (resource-bindings.ts): `ctx.brain.recall`,
 // `ctx.brain.skills` and `ctx.brain.entities` for an App's actions, as an
@@ -50,7 +50,7 @@ import { platformGrantOf } from "./resource-platform.ts";
 
 /**
  * Notes with the invocation (`sources`) each connection whose data the
- * Brain kept that a read hands it (brain-next-origins.ts
+ * Brain kept that a read hands it (source-connections.ts
  * `connectionOfSource`): a passage of a shared connection's record, a
  * memory drawn from one. The App's answer is then named as outside data
  * where a chat's code called it (agent-apps.ts), from what the Brain

@@ -16,7 +16,7 @@ import { z } from "zod";
 import { chatAgentId, chatAuthority } from "./agent-scope.ts";
 import { signedHomeCall } from "./bindings.ts";
 import { midnight } from "./company-day.ts";
-import { connectionOwnersOf } from "./connections.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
 import type { ReplyFiles } from "./home-attachments.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
 import type { HomeConnections } from "./home-choices.ts";

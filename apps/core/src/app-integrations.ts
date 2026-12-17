@@ -14,7 +14,8 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { appFor, findApp } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { connectionOwnersOf, entryKey } from "./connections.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
+import { entryKey } from "./connections.ts";
 import { appIntegrations, apps, permissions } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";

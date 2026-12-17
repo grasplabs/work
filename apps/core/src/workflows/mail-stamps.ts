@@ -7,7 +7,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { connectionOwnersOf } from "../connections.ts";
+import { connectionOwnersOf } from "../connection-owners.ts";
 import { resourceRunMailCalls, runMailStampClaims } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { nativeMailTools } from "../native-tool-classes.gen.ts";

@@ -188,6 +188,7 @@ import {
   ownStoresTotals,
 } from "./brain-own-stores.ts";
 import type { OwnStoreHealth } from "./brain-own-stores.ts";
+import { withheldRunsOf } from "./brain-run-access.ts";
 import {
   largeEnoughAudiences,
   teamsOfAtLeast,
@@ -1618,17 +1619,112 @@ type Findings =
   | readonly [shared: Finding]
   | readonly [shared: Finding, own: Finding];
 
+/** What the key of every run's source starts with (`runSource`). */
+const runKeyPrefix = sourceKeyOf({ producer: "run", id: "" });
+
+/**
+ * Of `keys`, sources the own store of `personId` would serve them, the
+ * keys of the runs whose result they may not read now
+ * (brain-run-access.ts): each served as if it was never handed over,
+ * from the read that finds the loss, before the clock takes it out of use
+ * (brain-run-sources.ts). Asked only when there is a run among them.
+ */
+const withheldOwnRuns = async (
+  env: ReaderEnv,
+  personId: string,
+  keys: Iterable<string>
+): Promise<Set<string>> => {
+  const runIds = [...new Set(keys)].flatMap((key) =>
+    key.startsWith(runKeyPrefix) ? [key.slice(runKeyPrefix.length)] : []
+  );
+  if (runIds.length === 0) {
+    return new Set();
+  }
+  const withheld = await withheldRunsOf(env, personId, runIds);
+  return new Set([...withheld].map((id) => `${runKeyPrefix}${id}`));
+};
+
+/**
+ * `finding`, of `personId`'s own store, without what rests on a run they
+ * may not read now (`withheldOwnRuns`): its passages, and the memories
+ * drawn from them. Packed from what is left, so nothing of such a run
+ * takes room or reaches anyone. Which telling words its passages held
+ * (`terms`) can't be told apart by passage, so once one is withheld,
+ * none counts as found here: what the pack says was not found may name a
+ * word a passage it holds says, never hint at what it withholds.
+ */
+const withoutWithheldRuns = async (
+  env: ReaderEnv,
+  personId: string,
+  finding: Finding
+): Promise<Finding> => {
+  const { words, stopWords, exact, meaning, memories } = finding;
+  const found = [...memories.words, ...memories.entities, ...memories.rivals];
+  const withheld = await withheldOwnRuns(env, personId, [
+    ...[...words, ...stopWords, ...exact, ...meaning].map(
+      ({ source }) => source
+    ),
+    ...found.flatMap(({ source }) => (source === null ? [] : [source.source])),
+  ]);
+  if (withheld.size === 0) {
+    return finding;
+  }
+  const kept = <T extends { source: string }>(list: readonly T[]): T[] =>
+    list.filter(({ source }) => !withheld.has(source));
+  const keptMemories = <T extends { source: { source: string } | null }>(
+    list: readonly T[]
+  ): T[] =>
+    list.filter(
+      ({ source }) => source === null || !withheld.has(source.source)
+    );
+  return {
+    ...finding,
+    words: kept(words),
+    stopWords: kept(stopWords),
+    exact: kept(exact),
+    meaning: kept(meaning),
+    terms: [],
+    memories: {
+      words: keptMemories(memories.words),
+      entities: keptMemories(memories.entities),
+      rivals: keptMemories(memories.rivals),
+    },
+  };
+};
+
+/**
+ * What `read` answers of `reader`'s own store for `source`, as
+ * `withheldOwnRuns` allows: nothing for a run they may not read now, as
+ * for a source never handed over; none for a reader with no person.
+ */
+const ownUnlessWithheld = async <T>(
+  env: BrainEnv & ReaderEnv,
+  reader: Reader,
+  source: string,
+  read: (own: Brain) => Promise<T>
+): Promise<T | undefined> => {
+  const own = ownBrainOf(env, reader);
+  if (own === undefined || reader.person === null) {
+    return undefined;
+  }
+  const withheld = await withheldOwnRuns(env, reader.person, [source]);
+  return withheld.has(source) ? undefined : await read(own);
+};
+
 /**
  * What every store `request`'s reader may read from finds for it: the shared
  * store, and their own when the reader names them (`ownBrainOf`), the
- * shared store first, as ties go to the store given first. With `used`,
- * each store is given the reader's use of its own memories (`usedOf`).
+ * shared store first, as ties go to the store given first; their own
+ * without the runs they may not read now (`withoutWithheldRuns`). With
+ * `used`, each store is given the reader's use of its own memories
+ * (`usedOf`).
  */
 const findingsOf = async (
-  env: BrainEnv,
+  env: BrainEnv & ReaderEnv,
   request: RecallRequest,
   used?: Used
 ): Promise<Findings> => {
+  const { person } = request.reader;
   const own = ownBrainOf(env, request.reader);
   const asked = (store: MemoryStore): RecallRequest =>
     used === undefined ? request : { ...request, used: used[store] };
@@ -1636,7 +1732,9 @@ const findingsOf = async (
     brain(env).find(asked("shared")),
     own?.find(asked("own")),
   ]);
-  return ownFinding === undefined ? [shared] : [shared, ownFinding];
+  return ownFinding === undefined || person === null
+    ? [shared]
+    : [shared, await withoutWithheldRuns(env, person, ownFinding)];
 };
 
 /** `items` of a pack, each citing its source as its producer named it. */
@@ -2042,7 +2140,12 @@ export const readSourceVersionAs = async (
   const request = { source: sourceKeyOf(source), version, reader };
   const read =
     (await brain(env).readVersion(request)) ??
-    (await ownBrainOf(env, reader)?.readVersion(request)) ??
+    (await ownUnlessWithheld(
+      env,
+      reader,
+      request.source,
+      async (own) => await own.readVersion(request)
+    )) ??
     null;
   return read === null
     ? null
@@ -2149,7 +2252,15 @@ const openedSourcesAs = async (
       ),
     ])
   );
-  const listed = sources.map(
+  // What it lists of a run they may not read now takes no place
+  // (`withheldOwnRuns`); the next page still starts after the last the
+  // stores listed.
+  const withheld = await withheldOwnRuns(
+    env,
+    reader.person,
+    sources.map(({ source }) => source)
+  );
+  const listed = sources.flatMap(
     ({
       source,
       version,
@@ -2158,23 +2269,28 @@ const openedSourcesAs = async (
       personal,
       versions,
       readAt,
-    }): OpenedSource => ({
-      source: sourceRefOf(source),
-      version,
-      addedAt,
-      firstLine: firstLineOf(opening),
-      opening,
-      personal,
-      versions,
-      ...(readAt === undefined ? {} : { readAt }),
-    })
+    }): OpenedSource[] =>
+      withheld.has(source)
+        ? []
+        : [
+            {
+              source: sourceRefOf(source),
+              version,
+              addedAt,
+              firstLine: firstLineOf(opening),
+              opening,
+              personal,
+              versions,
+              ...(readAt === undefined ? {} : { readAt }),
+            },
+          ]
   );
-  const last = listed.at(-1);
+  const last = sources.at(-1);
   return {
     sources: listed,
     next:
       more && last !== undefined
-        ? { addedAt: last.addedAt, source: last.source }
+        ? { addedAt: last.addedAt, source: sourceRefOf(last.source) }
         : null,
   };
 };
@@ -2396,7 +2512,12 @@ export const listVersionsAs = async (
   const { versions, more } =
     shared.versions.length > 0
       ? shared
-      : ((await ownBrainOf(env, reader)?.listVersions(request)) ?? shared);
+      : ((await ownUnlessWithheld(
+          env,
+          reader,
+          request.source,
+          async (own) => await own.listVersions(request)
+        )) ?? shared);
   const last = versions.at(-1);
   return {
     versions: versions.map(({ version, addedAt }) => ({ version, addedAt })),
@@ -3349,10 +3470,21 @@ export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
   const shared = new Set(inShared.map((key) => versionKeyOf(key)));
   const rest = keys.filter((key) => !shared.has(versionKeyOf(key)));
   const own = ownBrainOf(env, reader);
-  const inOwn =
+  const ownReadable =
     rest.length === 0 || own === undefined
       ? []
       : await refusedOr(async () => await readableIn(own, reader, rest), []);
+  // A run they may not read now is no version they may read
+  // (`withheldOwnRuns`): what rests on it is withheld with it.
+  const withheld =
+    reader.person === null
+      ? new Set<string>()
+      : await withheldOwnRuns(
+          env,
+          reader.person,
+          ownReadable.map(({ source }) => source)
+        );
+  const inOwn = ownReadable.filter(({ source }) => !withheld.has(source));
   const kept = new Set([...shared, ...inOwn.map((key) => versionKeyOf(key))]);
   const seen = new Set<string>();
   // `asked` is `versions` checked, at the same places.

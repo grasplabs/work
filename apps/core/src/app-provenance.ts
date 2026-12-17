@@ -14,9 +14,8 @@ import { union } from "drizzle-orm/sqlite-core";
 
 import { teamsOf } from "./auth/identity.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
-import { connectionOfSource } from "./brain-next-origins.ts";
 import { audienceOf, audiencesRead } from "./connection-audiences.ts";
-import { connectionOwnersOf } from "./connections.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
 import {
   apps as appsTable,
   brainDefaultReads,
@@ -27,6 +26,10 @@ import {
   workflowCatalogContracts,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { connectionOfSource } from "./source-connections.ts";
+
+/** What the walk reads: core's database, members' teams and connect's owners. */
+type ProvenanceEnv = Pick<Env, "DB" | "SIGN_IN" | "CONNECT">;
 
 // Workflow threat model. The runner, a builder, an admin, and a decision's
 // recipient can all be different people. A workflow can retain an App's
@@ -347,7 +350,7 @@ const edgesSql = (nodes: readonly (readonly [string, string])[]): SQL => {
  * query; none for a frontier with nothing to look up.
  */
 const edgesOf = async (
-  env: Env,
+  env: ProvenanceEnv,
   frontier: { apps: AppId[]; workflows: string[] }
 ): Promise<Map<string, Edges>> => {
   const { apps: frontierApps, workflows } = frontier;
@@ -386,7 +389,7 @@ const edgesOf = async (
  * and may not.
  */
 const edgesThrough = async (
-  env: Env,
+  env: ProvenanceEnv,
   walked: Walked,
   nodes: readonly string[],
   mayQuery: () => boolean
@@ -422,7 +425,7 @@ interface Budget {
  * runs out, as at a cap.
  */
 const walk = async <Start extends string>(
-  env: Env,
+  env: ProvenanceEnv,
   walked: Walked,
   apps: readonly Start[],
   budget: Budget
@@ -522,7 +525,7 @@ const walk = async <Start extends string>(
  * caps (`app:*`). One query a level of the graph, both directions at once.
  */
 const reachedThroughCalls = async <Node extends string>(
-  env: Env,
+  env: ProvenanceEnv,
   apps: readonly Node[]
 ): Promise<Map<Node, Reach>> => {
   const walked: Walked = { edges: new Map(), known: new Map() };
@@ -658,7 +661,7 @@ export type OnSourceFailure = "deny" | "retry";
 
 /** Grants and unresolved sources in Core, before asking Connect who owns them. */
 const sourceGrantsOf = async <Node extends string>(
-  env: Env,
+  env: ProvenanceEnv,
   apps: readonly Node[],
   walked?: ReadonlyMap<Node, Reach>
 ) => {
@@ -744,7 +747,7 @@ const sourceGrantsOf = async <Node extends string>(
 /** The Brain needs only the presence of a grant. No connection lookup
  * can turn an existing grant into a source-free workflow. */
 export const workflowsWithoutSources = async (
-  env: Env,
+  env: ProvenanceEnv,
   ids: readonly string[]
 ): Promise<Set<string>> => {
   const unique = [...new Set(ids)];
@@ -773,7 +776,7 @@ export const workflowsWithoutSources = async (
  * pages to connect for all their connections.
  */
 const sourcesOfNodes = async <Node extends string>(
-  env: Env,
+  env: ProvenanceEnv,
   apps: readonly Node[],
   /** The walk of `apps`, when the caller made it already (`holdingsOf`). */
   walked?: ReadonlyMap<Node, Reach>,
@@ -854,7 +857,7 @@ export const sourcesOfApps = sourcesOfNodes<AppId>;
  * past its caps, is among `sources.unresolved`.
  */
 export const holdingsOf = async (
-  env: Env,
+  env: ProvenanceEnv,
   app: AppId
 ): Promise<{ sources: AppSources; otherApps: string[] }> => {
   const reach = await reachedThroughCalls(env, [app]);
@@ -869,7 +872,7 @@ export const holdingsOf = async (
 
 /** The sources `app` may have read, as they are now. */
 export const sourcesOf = async (
-  env: Env,
+  env: ProvenanceEnv,
   app: AppId,
   onFailure: OnSourceFailure = "deny"
 ): Promise<AppSources> => {
@@ -880,7 +883,7 @@ export const sourcesOf = async (
 /** One graph walk per batch. Only display callers can opt to keep
  * unrelated results if connection ownership cannot be checked. */
 const workflowSourcesById = async (
-  env: Env,
+  env: ProvenanceEnv,
   ids: readonly string[],
   unchecked?: Set<string>
 ): Promise<Map<string, AppSources>> => {
@@ -903,7 +906,7 @@ const workflowSourcesById = async (
 };
 
 export const workflowSourcesOf = async (
-  env: Env,
+  env: ProvenanceEnv,
   id: string
 ): Promise<AppSources> => {
   const sources = await workflowSourcesById(env, [id]);
@@ -951,7 +954,7 @@ const unplacedHeld: Held = {
  * company (`outsideHeld`). One walk, and one round trip past it; no call
  * to connect.
  */
-export const heldBy = async (env: Env, app: AppId): Promise<Held> => {
+export const heldBy = async (env: ProvenanceEnv, app: AppId): Promise<Held> => {
   const walked = await reachedThroughCalls(env, [app]);
   const reach = walked.get(app);
   if (reach === undefined || reach.unresolved.size > 0) {
@@ -1063,7 +1066,7 @@ export const outsideHeld = (held: Held): boolean =>
  * marks nothing. A mark that can't be written refuses the read.
  */
 export const markBrainOutsideRead = async (
-  env: Env,
+  env: ProvenanceEnv,
   subject: { type: "app" | "workflow"; id: string },
   restsOn: readonly {
     readonly source: Parameters<typeof connectionOfSource>[0];
@@ -1091,7 +1094,10 @@ export const markBrainOutsideRead = async (
  * every one the answer may hold. A failure of the walk can't undo a
  * call that ran, so it counts as what the walk can't place.
  */
-export const heldOnceAnswered = async (env: Env, app: AppId): Promise<Held> => {
+export const heldOnceAnswered = async (
+  env: ProvenanceEnv,
+  app: AppId
+): Promise<Held> => {
   try {
     return await heldBy(env, app);
   } catch (error) {
@@ -1169,7 +1175,7 @@ export const unreadableBy = (sources: AppSources, reader: Reader): string[] => [
  * including past grants. An unresolved source keeps the data private.
  */
 export const readableWorkflows = async (
-  env: Env,
+  env: ProvenanceEnv,
   ids: readonly string[],
   person: string,
   unchecked?: Set<string>
@@ -1192,7 +1198,7 @@ export const readableWorkflows = async (
 };
 
 export const mayReadWorkflowData = async (
-  env: Env,
+  env: ProvenanceEnv,
   id: string,
   person: string
 ): Promise<boolean> => {

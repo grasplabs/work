@@ -12,7 +12,8 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { appFor } from "../apps.ts";
 import type { Acting } from "../auth/identity.ts";
-import { catalogListing, connectionOwnersOf } from "../connections.ts";
+import { connectionOwnersOf } from "../connection-owners.ts";
+import { catalogListing } from "../connections.ts";
 import {
   permissions,
   bindingApprovals,

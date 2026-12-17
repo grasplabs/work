@@ -17,7 +17,7 @@ import {
   settleOwnSkillProposal,
 } from "./brain-next.ts";
 import type { OwnSkillProposal, SourceRef } from "./brain-next.ts";
-import { holdsWorkflowSql } from "./brain-run-sources.ts";
+import { holdsWorkflowSql } from "./brain-run-access.ts";
 import {
   workflowResourceRuns,
   workflowResources,
