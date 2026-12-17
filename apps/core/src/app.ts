@@ -6,7 +6,7 @@ import {
   streamMaxRunning,
 } from "@grasp-os/shared/function-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import type { AppId } from "@grasp-os/shared/ids";
+import type { AppId, StoreId } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import { liveReadLimitsOf, pageLimits } from "@grasp-os/shared/pages";
 import type { AppErrorLog } from "@grasp-os/shared/pages";
@@ -47,6 +47,9 @@ const appBucket = "app";
 /** Where the App's object keeps `userId`'s held places of one kind. */
 const invocationHoldsKey = (userId: string, streaming: boolean): string =>
   `${streaming ? "stream" : "action"}-holds:${userId}`;
+
+const finalStoreErasureKey = (store: StoreId): string =>
+  `final-store-erasure:${store}`;
 
 /**
  * One App's host object (see above): core reaches it through `appHost`;
@@ -103,13 +106,27 @@ export class App extends CoreObject {
   }
 
   /**
-   * Only after core confirms removal and no store (eraseRemovedAppData).
+   * Only a deletion begun after removal covers the App's final memories.
+   * Decide before the Brain write. The alarm can resume a live App's
+   * deletion after removal, replaying the old change and erasing no more.
+   */
+  beginStoreErasure(store: StoreId, removed: boolean): void {
+    const { kv } = this.ctx.storage;
+    const key = finalStoreErasureKey(store);
+    if (kv.get(key) === undefined) {
+      kv.put(key, removed);
+    }
+  }
+
+  /**
+   * Only after core confirms removal and no live store (eraseRemovedAppData).
    * Keep the first admin until the Brain and audit write finish. Two
    * admins retrying must never submit different actors for one event ID.
    * After that even a retry past audit retention has nothing left to do.
    */
   async eraseRemovedMemories(
-    by: Pick<Identity, "userId" | "staff">
+    by: Pick<Identity, "userId" | "staff">,
+    deletedStore: StoreId | null
   ): Promise<boolean> {
     // Check the caller before reading the saved actor. Another admin can
     // claim the erasure while the membership check is in flight.
@@ -119,7 +136,11 @@ export class App extends CoreObject {
     const key = "removed-app-erasure";
     const { kv } = this.ctx.storage;
     const pending = kv.get<AuditActor | "done">(key);
-    if (pending === "done") {
+    if (
+      pending === "done" ||
+      (deletedStore !== null &&
+        kv.get<boolean>(finalStoreErasureKey(deletedStore)) === true)
+    ) {
       return true;
     }
     const actor = pending ?? actorOf(by);

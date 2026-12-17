@@ -353,7 +353,7 @@ An App writes only while what it writes can't say more than everyone who uses it
 
 Resetting an App’s data or deleting its store permanently erases the memories its code wrote, even if the App has no tables. If an action’s handler was already running when the memories were erased, the Brain refuses any later attempt by that action to remember or forget a memory (`permission.brain_write_erased`). Reload the App to work with the new data. New actions can write memories again. Archiving or removing an App keeps its data and memories inaccessible through the App. You can restore an archived App.
 
-An organization admin can permanently erase a removed App’s retained records, files and Brain memories, even if the App never had a store. In **Settings → Audit trail**, open **Removed an App**, choose **Erase retained data** and type the App’s exact name. A version still bound to the store or an outstanding receipt blocks deletion. Try again once those are gone. The audit trail stays.
+An organization admin can permanently erase a removed App’s retained records, files and Brain memories, even if the App never had a store. In **Settings → Audit trail**, open **Removed an App**, choose **Erase retained data** and type the App’s exact name. An outstanding receipt or a retained version bound to the store blocks deletion. For a held version, check the hold before retrying. Grasp keeps revoked versions for audit, so a revoked version bound to the store prevents permanent deletion. The audit trail stays.
 
 Every write is recorded in the audit log, by ids, never what a memory says.
 

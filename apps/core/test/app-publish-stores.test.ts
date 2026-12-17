@@ -631,6 +631,25 @@ describe("an App's store", { timeout: 120_000 }, () => {
     ]);
   });
 
+  it("identifies a revoked version that still binds the store", async () => {
+    const { owner, app } = await appWith(notesFiles());
+    await makeLive(env, owner, app, 1);
+    const [recorded] = await defaultStores(app);
+    const admin = await person("admin");
+    await revokeRelease(
+      env,
+      admin,
+      { app, version: 1 },
+      "Withdraw this release"
+    );
+    await expect(
+      deleteStore(env, admin, recorded?.storeId ?? "")
+    ).rejects.toMatchObject({
+      code: "data.store_bound",
+      details: { version: 1, revoked: true },
+    });
+  });
+
   it("is managed by none of the App's users, nor anyone outside it, nor a builder whose organization role no longer builds", async () => {
     const { owner, app } = await appWith(notesFiles());
     await makeLive(env, owner, app, 1);

@@ -14,7 +14,8 @@ import {
 } from "./audit-outbox.ts";
 import { landed } from "./brain-audited.ts";
 import { eraseWriter } from "./brain-next.ts";
-import { appDefaultStores } from "./db/core/schema.ts";
+import { appDefaultStores, apps } from "./db/core/schema.ts";
+import { appHost } from "./durable-objects.ts";
 
 // What an App's code remembered goes with its data (GRA-1883, threat
 // model on the issue): deleting the App's store or resetting its data
@@ -87,9 +88,9 @@ const eraseAppMemories = async (
     at: erasedAt.toISOString(),
     source: "core",
   });
-  if (cause === "removed_app_data_erased") {
-    // The App object marks this done only once the outbox holds the
-    // event. A lost answer repeats the same Brain change and event.
+  if (cause !== "data_reset") {
+    // Deletions have a durable retry with a stable change ID. Neither
+    // the inventory nor the App may mark one done before the audit lands.
     await auditedBatch(env, db, [outboxedEvent(db, event)]);
     return;
   }
@@ -123,22 +124,25 @@ export const eraseDeletedStoresMemories = async (
   // Still the App's while core's inventory hasn't marked the store
   // deleted: a store that replaces it is minted only after that.
   const row = await drizzle(env.DB)
-    .select({ app: appDefaultStores.appId })
+    .select({ app: appDefaultStores.appId, removedAt: apps.removedAt })
     .from(appDefaultStores)
+    .leftJoin(apps, eq(apps.id, appDefaultStores.appId))
     .where(eq(appDefaultStores.storeId, store))
     .get();
   if (row === undefined) {
     return;
   }
+  const app = appIdSchema.parse(row.app);
+  await appHost(env, app).beginStoreErasure(store, row.removedAt !== null);
   await eraseAppMemories(env, {
-    app: appIdSchema.parse(row.app),
+    app,
     change: `app-store-deleted:${store}`,
     actor,
     cause: "store_deleted",
   });
 };
 
-/** A removed App without a store has one permanent change, keyed by its ID. */
+/** A removed App without a live store has one final change, keyed by its ID. */
 export const eraseStorelessAppMemories = async (
   env: Env,
   app: AppId,

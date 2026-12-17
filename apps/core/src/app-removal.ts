@@ -299,9 +299,9 @@ export const removeApp = async (
 /**
  * A separate, permanent decision after removal. Never accept a store ID
  * from the caller or open the App. A tombstone cannot be restored or get
- * a first store, so a storeless App has one final erasure. Otherwise only
- * deleteStore may erase its memories, after the release and receipt checks.
- * Its inventory mark already certifies that erasure on a retry.
+ * a new store. A live store must pass the release and receipt checks
+ * before erasure. A deleted store covers only the memories the App had
+ * then: a tableless version can remember more until removal.
  */
 export const eraseRemovedAppData = async (
   env: Env,
@@ -333,18 +333,16 @@ export const eraseRemovedAppData = async (
   if (name !== removed.name) {
     throw appErrors.create("app.erase_name_mismatch");
   }
-  if (removed.store === null) {
-    const accepted = await appHost(env, app.data).eraseRemovedMemories({
-      userId: by.userId,
-      staff: by.staff,
-    });
-    if (!accepted) {
-      throw roleErrors.create("role.forbidden");
-    }
-    return;
-  }
-  const store = storeIdSchema.parse(removed.store);
-  if (!(await inventoriedDeleted(env, store))) {
+  const store =
+    removed.store === null ? null : storeIdSchema.parse(removed.store);
+  if (store !== null && !(await inventoriedDeleted(env, store))) {
     await deleteStore(env, by, store);
+  }
+  const accepted = await appHost(env, app.data).eraseRemovedMemories(
+    { userId: by.userId, staff: by.staff },
+    store
+  );
+  if (!accepted) {
+    throw roleErrors.create("role.forbidden");
   }
 };

@@ -2335,8 +2335,8 @@ msgid "A run starts with a JSON value."
 msgstr "A run starts with a JSON value."
 
 #: src/error-words.ts
-msgid "A saved App version still uses this data. Try again after that version is removed."
-msgstr "A saved App version still uses this data. Try again after that version is removed."
+msgid "A saved App version still needs this data. Check whether the version is on hold or was revoked."
+msgstr "A saved App version still needs this data. Check whether the version is on hold or was revoked."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "A schedule"
@@ -3926,6 +3926,10 @@ msgstr "App not found"
 #: src/apps/app-workspace.tsx
 msgid "App version"
 msgstr "App version"
+
+#: src/error-words.ts
+msgid "App version {version} still needs this data. Check for a hold before trying again."
+msgstr "App version {version} still needs this data. Check for a hold before trying again."
 
 #: src/frame/person-menu.tsx
 #: src/settings/sections.ts
@@ -11228,6 +11232,10 @@ msgstr "Grasp keeps no audio and never trains AI on your interview. We keep your
 #: src/settings/erasures.tsx
 msgid "Grasp keeps no copy of it, so type it in full."
 msgstr "Grasp keeps no copy of it, so type it in full."
+
+#: src/error-words.ts
+msgid "Grasp keeps revoked App version {version} for audit. Its data can’t be erased."
+msgstr "Grasp keeps revoked App version {version} for audit. Its data can’t be erased."
 
 #: src/connections/connect-dialog.tsx
 msgid "Grasp keeps these sign-in details sealed, uses them only to sign in to {app}, and never shows them again."

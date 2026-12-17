@@ -167,7 +167,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "data.reference_invalid": msg`This links to a record that no longer exists or that you can't see. Choose another.`,
   "data.cascade_limit": msg`Deleting this would also delete more than ${linkedMax} linked records. Delete some of those first.`,
   "data.deleting": msg`This record is being deleted, so it can't be changed.`,
-  "data.store_bound": msg`A saved App version still uses this data. Try again after that version is removed.`,
+  "data.store_bound": msg`A saved App version still needs this data. Check whether the version is on hold or was revoked.`,
   "data.store_closing": msg`This data is already being deleted.`,
   "data.store_in_use": msg`This data can't be deleted yet. Try again later.`,
   "migration.required": msg`This change to the App's data needs existing records to be updated first. Ask Grasp in the chat to handle it, then publish.`,
@@ -697,6 +697,19 @@ export const errorMessage = (
   reader: Reader = "any"
 ): string => {
   const code = codeOf(error);
+  if (code === "data.store_bound") {
+    const details = fieldOf(error, "details");
+    const version = fieldOf(details, "version");
+    if (typeof version === "number" && Number.isSafeInteger(version)) {
+      return fieldOf(details, "revoked") === true
+        ? i18n._(
+            msg`Grasp keeps revoked App version ${version} for audit. Its data can’t be erased.`
+          )
+        : i18n._(
+            msg`App version ${version} still needs this data. Check for a hold before trying again.`
+          );
+    }
+  }
   if (code === "connection.connector_exists") {
     const details = connectorExistsSchema.safeParse(fieldOf(error, "details"));
     if (

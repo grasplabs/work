@@ -1381,19 +1381,39 @@ describe("an App's memories go with its data", setUpTime, () => {
         throw new Error("The batch was cut off (a test's)");
       }),
     };
-    const { cutOff, marked } = await withStoreEnv(
+    const beforeAlarm = await withStoreEnv(
       app,
       { BRAIN_STORE: failing(env.BRAIN_STORE, "brain", "eraseWriter") },
-      async () => ({
-        cutOff: await failureOf(async () => {
+      async () => {
+        const cutOff = await failureOf(async () => {
           await deleteStore(cut, ada, storeOf(app));
-        }),
-        marked: await env.DB.prepare(
+        });
+        const marked = await env.DB.prepare(
           "SELECT deleted_at FROM business_stores WHERE id = ?"
         )
           .bind(storeOf(app))
-          .first<{ deleted_at: number | null }>(),
-      })
+          .first<{ deleted_at: number | null }>();
+        const card = await codeCardAs(
+          env,
+          ada.userId,
+          "company",
+          { entity: written.entity },
+          app.app
+        );
+        // The alarm will see a removed App, but its erasure started
+        // while the App could still remember more.
+        rememberedSchema.parse(
+          await onPage(app, ada, "remember", fact(`Laterco ${unique()}`))
+        );
+        await setArchived(env, ada, app.app, true);
+        await removeApp(env, ada, app.app);
+        return {
+          cutOff,
+          markedThen: marked?.deleted_at ?? null,
+          card,
+          beforeRetry: await erasuresOf(app.app),
+        };
+      }
     );
     // The store's alarm, run here rather than waited for.
     await inHost(storeOf(app), async (host) => {
@@ -1406,24 +1426,22 @@ describe("an App's memories go with its data", setUpTime, () => {
       .first<{ deleted_at: number | null }>();
     const events = await erasuresOf(app.app);
     expect({
-      cutOff,
-      markedThen: marked?.deleted_at ?? null,
+      ...beforeAlarm,
       markedNow: done?.deleted_at !== null && done?.deleted_at !== undefined,
-      card: await codeCardAs(
-        env,
-        ada.userId,
-        "company",
-        { entity: written.entity },
-        app.app
-      ),
       events: events.map(({ detail }) => detail),
     }).toStrictEqual({
       cutOff: "Error: The batch was cut off (a test's)",
       markedThen: null,
+      beforeRetry: [],
       markedNow: true,
       card: null,
       events: [{ cause: "store_deleted", memories: 1 }],
     });
+    await tick(shared());
+    await expect(heldBy(`app:${app.app}`)).resolves.toBe(1);
+    await eraseRemovedAppData(env, admin, app.app, "Accounts");
+    await tick(shared());
+    await expect(heldBy(`app:${app.app}`)).resolves.toBe(0);
   });
 
   it("erases once for a reset whose erasure's reply was lost, under the same change, and erases nothing more", async () => {
@@ -1636,7 +1654,7 @@ describe("an App's memories go with its data", setUpTime, () => {
     ]);
   });
 
-  it("erases what an App remembered while it had no store when a store it gets later is reset, and when that store is deleted", async () => {
+  it("erases memories across a reset, store deletion and final erasure of a tableless App", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
     const app = await appOf(ada, admin, { store: false });
@@ -1660,6 +1678,7 @@ describe("an App's memories go with its data", setUpTime, () => {
     if (store === null) {
       throw new Error("The App got no store");
     }
+    await published(app, 3, {});
     await freed({ ...app, store });
     await deleteStore(env, ada, store);
     const events = await erasuresOf(app.app);
@@ -1681,6 +1700,27 @@ describe("an App's memories go with its data", setUpTime, () => {
         { cause: "store_deleted", memories: 1 },
       ],
     });
+
+    // The tableless version can still write after the store is gone.
+    rememberedSchema.parse(
+      await onPage(app, ada, "remember", fact(`Laterco ${unique()}`))
+    );
+    await setArchived(env, ada, app.app, true);
+    await removeApp(env, ada, app.app);
+    await tick(shared());
+    await expect(heldBy(`app:${app.app}`)).resolves.toBe(1);
+
+    await eraseRemovedAppData(env, admin, app.app, "Accounts");
+    await eraseRemovedAppData(env, admin, app.app, "Accounts");
+    await tick(shared());
+    await expect(heldBy(`app:${app.app}`)).resolves.toBe(0);
+    await expect(erasuresOf(app.app)).resolves.toMatchObject([
+      ...events,
+      {
+        actor: { type: "person", userId: admin.userId },
+        detail: { cause: "removed_app_data_erased", memories: 1 },
+      },
+    ]);
   });
 
   it("keeps a removed App's memories with its store, and erases them when an admin deletes that store", async () => {

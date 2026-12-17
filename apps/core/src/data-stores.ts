@@ -22,7 +22,7 @@ import type {
   StoredRecord,
 } from "@grasp-os/shared/stores";
 import { submissionErrors } from "@grasp-os/shared/submissions";
-import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -32,7 +32,13 @@ import { requireAppRole, requireNotArchived } from "./app-access.ts";
 import { eraseResetMemories } from "./app-memory-erasure.ts";
 import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
-import { appDefaultStores, apps, businessStores } from "./db/core/schema.ts";
+import {
+  appDefaultStores,
+  appReleaseStores,
+  apps,
+  businessStores,
+  sdkReleaseManifests,
+} from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { callObject, inJurisdiction } from "./durable-objects.ts";
 import type { FileReader } from "./file-host.ts";
@@ -533,14 +539,18 @@ const markClosing = async (
   return marked[0]?.owner === owner;
 };
 
-/** Whether some sealed release is bound to store `id`. */
-const boundToRelease = async (env: Env, id: StoreId): Promise<boolean> => {
-  const row = await drizzle(env.DB)
-    .select({ one: sql`1` })
-    .from(businessStores)
-    .where(and(eq(businessStores.id, id), boundSql(id)))
+/** Explain a refused deletion, with a permanent blocker first. The
+ * closing write itself still checks every binding, even a missing seal. */
+const blockingRelease = async (env: Env, id: StoreId) => {
+  const { appId, version, storeId } = appReleaseStores;
+  const seal = sdkReleaseManifests;
+  return await drizzle(env.DB)
+    .select({ version, revokedAt: seal.revokedAt })
+    .from(appReleaseStores)
+    .leftJoin(seal, and(eq(seal.appId, appId), eq(seal.version, version)))
+    .where(eq(storeId, id))
+    .orderBy(desc(seal.revokedAt), desc(version))
     .get();
-  return row !== undefined;
 };
 
 /**
@@ -573,14 +583,19 @@ export const deleteStore = async (
     if (removed) {
       await requireStillAdmin(env, by);
     }
-    const reason = (await boundToRelease(env, store))
-      ? "data.store_bound"
-      : "data.store_closing";
+    const binding = await blockingRelease(env, store);
+    const reason = binding ? "data.store_bound" : "data.store_closing";
     const db = drizzle(env.DB);
     await auditedBatch(env, db, [
       outboxed(db, storeEntry(by, "store.delete_refused", store, { reason })),
     ]);
-    throw dataErrors.create(reason);
+    throw dataErrors.create(
+      reason,
+      binding && {
+        version: binding.version,
+        revoked: binding.revokedAt !== null,
+      }
+    );
   }
   let mark: StoreDeletionMark;
   try {
