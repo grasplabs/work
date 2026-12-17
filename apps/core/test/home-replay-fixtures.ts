@@ -6,12 +6,17 @@ export interface Delivery {
   from: string;
   expected: "action" | "quiet" | "private";
   established?: boolean;
+  thread?: string;
+  autoSubmitted?: string;
+  box?: number;
+  turn?: number;
 }
 
 const notice = (subject: string, body: string): Delivery => ({
   subject,
   body,
   from: "no-reply@service.test",
+  autoSubmitted: "auto-generated",
   expected: "action",
 });
 
@@ -64,25 +69,114 @@ const controls = (nl: boolean): Delivery[] => [
   })),
 ];
 
-const flood: Delivery[] = [
-  ...Array.from({ length: 25 }, (_, index): Delivery => ({
-    subject: `Build ${index}`,
-    body: "All checks have passed.",
+const builds = (count: number): Delivery[] =>
+  Array.from({ length: count }, (_, index): Delivery => ({
+    subject: `Build failed #${index}`,
+    body: "GitHub Actions / continuous integration / lint exited with status 1. View workflow run https://github.com/example/project/actions/runs/123",
     from: "notifications@github.com",
+    autoSubmitted: "auto-generated",
     expected: "quiet",
-  })),
+  }));
+
+const demo: Delivery = {
+  subject: "Demo",
+  body: "A walkthrough would be great.",
+  from: "new@customer.test",
+  expected: "action",
+};
+
+const threads: Delivery[] = [
   {
-    subject: "Customer demo",
-    body: "Could you give our team a demo?",
-    from: "new@customer.test",
-    expected: "action",
+    ...notice(
+      "Automatic reply",
+      "Thank you for your email. I am out of the office until Monday 5 January. For urgent matters contact our team."
+    ),
+    thread: "delivery",
+    autoSubmitted: "auto-replied",
+    expected: "quiet",
+  },
+  {
+    ...demo,
+    from: "Bob Vos <bob@customer.test>",
+    thread: "delivery",
+    subject: "Delivery",
+    body: "Can you confirm the delivery?",
+  },
+  {
+    ...notice("Build", "Done"),
+    expected: "quiet",
+    subject: "CI completed",
+    thread: "review",
+    body: "The workflow completed successfully. 12 jobs passed in 3m 10s.",
+  },
+  {
+    ...notice(
+      "Review requested",
+      "Alex requested your review on pull request #45. View changes on GitHub."
+    ),
+    thread: "review",
+  },
+  notice(
+    "Subscription renewal",
+    "Your payment failed. Log in to update it: https://billing.test/login?token=private"
+  ),
+];
+
+const followUp: Delivery[] = [
+  { ...demo, subject: "Shipping", body: "Can you confirm the shipping date?" },
+  { ...demo, subject: "Schedule", body: "Thanks!", turn: 1 },
+  {
+    ...demo,
+    subject: "Lunch",
+    from: "other@customer.test",
+    body: "Lunch at noon?",
+    turn: 1,
   },
 ];
 
+const routine: Delivery[] = Array.from({ length: 40 }, (_, index) => ({
+  ...notice(
+    `Weekly activity ${index}`,
+    "The team merged 8 pull requests this week. View activity on GitHub. Manage your notification settings."
+  ),
+  expected: "quiet",
+}));
+
 export const mailboxes = [
-  { name: "flood", provider: "google", deliveries: flood },
+  {
+    name: "flood",
+    provider: "google",
+    deliveries: [...builds(69), demo, ...builds(1)],
+  },
+  {
+    name: "busy",
+    provider: "google",
+    deliveries: [
+      ...builds(299),
+      notice(
+        "Action required",
+        "Your payment failed. Service will be suspended."
+      ),
+    ],
+  },
+  { name: "routine", provider: "google", deliveries: routine },
+  { name: "threads", provider: "google", deliveries: threads },
+  { name: "followUp", provider: "google", deliveries: followUp },
+  {
+    name: "aging",
+    provider: "google",
+    deliveries: [
+      ...Array.from({ length: 60 }, (_, index) => ({
+        ...demo,
+        subject: `Request ${index}`,
+        body: "Can we talk?",
+      })),
+      { ...demo, subject: "Oldest" },
+      { ...demo, box: 1, subject: "Quiet mailbox" },
+    ],
+  },
   { name: "billing", provider: "microsoft", deliveries: english },
   { name: "finance", provider: "google", deliveries: dutch },
   { name: "sales", provider: "google", deliveries: controls(false) },
   { name: "verkoop", provider: "microsoft", deliveries: controls(true) },
-];
+] as const;

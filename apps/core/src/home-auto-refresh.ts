@@ -212,7 +212,7 @@ export const autoRefreshHomeBrief = async (
 /**
  * Most full Home briefs refreshed in a single `home.auto_refresh` minute tick.
  * Sized for wall-time safety inside `clockLeaseMs` and model-cost pacing (each
- * brief takes up to `briefTimeoutMs` and ~160 subrequests worst-case, a small
+ * brief takes up to `briefTimeoutMs` and under 420 subrequests (home-brief.ts), a small
  * share of Cloudflare's 10,000 Workers Paid default / 1,000,000 admin-configured
  * limit — see `shared-reads.ts`).
  */

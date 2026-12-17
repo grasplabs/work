@@ -110,25 +110,50 @@ export const asksForInstructions = (body: string): boolean => {
 const unreadSender =
   /^(?:(?:no|do-?not|auto)[._-]?reply|mailer-daemon|postmaster|bounces?|notifications?|newsletters?)(?:[._+-]|$)/iu;
 
-// Credentials never take the ordinary path, even from a focused sender
-// or in a conversation that already has an open card.
+// Treat authentication language as a reason to redact, never by itself to discard.
 const credential =
   /\b(?:verification (?:code|link)|one[- ]time (?:code|password|passcode|link)|otp|(?:login|log[ -]?in|sign[ -]?in|security|access|authentication) (?:code|link)|magic link|verificatie(?:code|link)|bevestigingscode|inlog(?:code|link)|eenmalige code|anmelde(?:code|link)|bestätigungscode|einmalpasswort|sicherheitscode|código de (?:verificación|acceso|seguridad|un solo uso)|enlace de (?:acceso|inicio de sesión)|code (?:de vérification|de sécurité|de connexion|à usage unique)|lien de connexion)\b/iu;
 
-export const isSignIn = (subject: string, words: string): boolean =>
-  /^(?:confirm (?:your )?(?:[\w.-]+ )?(?:sign[ -]?in|login)|(?:your )?(?:[\w.-]+ )?password reset|reset your password|sign[ -]?in to|bevestig je aanmelding)\b/iu.test(
+const authWords =
+  /\b(?:code|pin|otp|passcode|verify|verification|verificatie|sign[ -]?in|log[ -]?in|reset|password|inloggen|anmelden|iniciar sesión|se connecter)\b/iu;
+
+export const machineSender = (from: string | null): boolean =>
+  from !== null && unreadSender.test(from.split("@")[0] ?? "");
+
+/** Redact before truncating, including a bare secret under an authentication subject. */
+export const redactMail = (text: string, context = ""): string => {
+  const auth = credential.test(context) || authWords.test(context);
+  const links = auth || credential.test(text) || authWords.test(text);
+  return text.replaceAll(
+    /https?:\/\/[^\s<>"]+|\b\d{4,8}\b/giu,
+    (value, at: number) => {
+      if (value.includes("://")) {
+        return links ||
+          /token|verify|verification|reset|login|sign[-_]?in|magic|auth|[?&]code=/iu.test(
+            value
+          )
+          ? "[redacted sign-in link]"
+          : value;
+      }
+      const nearby = text.slice(Math.max(0, at - 64), at + value.length + 64);
+      return auth || credential.test(nearby) || authWords.test(nearby)
+        ? "[redacted verification code]"
+        : value;
+    }
+  );
+};
+
+// Match the whole notice. A request that merely mentions a code or link
+// must still reach triage, even if sent by an automated service.
+const pureSignIn = (subject: string, words: string): boolean =>
+  words.length <= 300 &&
+  /^(?:(?:your |je )?(?:(?:verification|security|login|sign-in|one-time) )?(?:code|otp|pin|verificatiecode|inloglink)|confirm (?:your )?sign-in|sign in|verify your email|reset your password|set a new password)$/iu.test(
     subject
-  ) ||
-  credential.test(subject) ||
-  credential.test(words) ||
-  /\b(?:code|pin)\s*(?:is|:)?\s*\d{4,10}\b/iu.test(subject) ||
-  /\b(?:your code is|je code is|dein code ist|tu código es|votre code est)\s*[:：]?\s*\d{4,10}\b/iu.test(
+  ) &&
+  /^(?:(?:your (?:verification )?code is|enter this code|sign in|verify your email|reset your password)[: ]+)?(?:\d{4,8}(?:\s+|$))?(?:https?:\/\/\S+)?$/iu.test(
     words
-  ) ||
-  (/https?:\/\//iu.test(words) &&
-    /\b(?:sign[ -]?in|log[ -]?in|inloggen|anmelden|iniciar sesión|se connecter)\b/iu.test(
-      `${subject}\n${words}`
-    ));
+  ) &&
+  /\d{4,8}|https?:\/\//iu.test(words);
 
 const deliveryAlert =
   /^(?:please reconnect your sender\b|(?:your )?(?:sender|mailbox|email (?:sending|warm-?up)|deliverability monitoring) (?:is |has been )?paused\b)/iu;
@@ -250,7 +275,7 @@ const acknowledges = (words: string, sender: string): boolean => {
 // These are reasons to include mail, never evidence that a card is
 // settled. Err on the side of sending an ambiguous notice to triage.
 const consequences = [
-  /\b(?:send|approve|review required|payment|billing|overdue|failed|service (?:paused|unavailable)|suspend\w*|interruption|outage|disconnected|service (?:stops|ends)|account|admin(?:istrator)?|permissions?|access|password changed|security change|deadline|due|expires?|tomorrow|midnight|legal|court|tax|payroll|assigned (?:to )?you|review requested|action required|by (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|your review|attachment|attached)\b/iu,
+  /\b(?:signature|approve|review required|payment|billing|overdue|security alert|security incident|unauthorized|password reset requested|service (?:paused|unavailable)|suspend\w*|interruption|outage|disconnected|service (?:stops|ends)|account (?:locked|disabled|compromised)|admin(?:istrator)?|permissions?|security change|deadline|due|expires?|midnight|legal|court|tax|payroll|assigned (?:to )?you|review requested|action required|by (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|your review|attachment|attached)\b/iu,
   /\b(?:betaling|facturering|mislukt|onderbroken|opgeschort|storing|dienst stopt|beheerder|rechten|toegang|uiterste datum|vervalt|morgen|middernacht|juridische|belasting\w*|loon\w*|aan jou toegewezen|bijlage\w*)\b/iu,
   /\b(?:zahlung|abrechnung|fehlgeschlagen|gesperrt|unterbrochen|konto|berechtigungen|zugriff|frist|fällig|mitternacht|steuer\w*|gehalt\w*|zugewiesen|anhang|anbei)\b/iu,
   /\b(?:pago|facturación|fallido|suspendido|interrupción|cuenta|administrador|permisos|acceso|plazo|vence|mañana|impuestos|nómina|asignado|adjunto)\b/iu,
@@ -258,8 +283,14 @@ const consequences = [
   /\.(?:pdf|docx?|xlsx?|pptx?|csv|zip)\b/iu,
 ];
 
-export const needsAttention = (text: string): boolean =>
+export const consequential = (text: string): boolean =>
   consequences.some((pattern) => pattern.test(text)) ||
+  /\b(?:requested (?:a review from you|your review)|assigned you|please sign|service interruption|new sign-in|suspicious activity|new login|security settings|access (?:has been |was )?(?:revoked|granted|removed)|password (?:has been |was )?changed)\b/iu.test(
+    text
+  );
+
+export const needsAttention = (text: string): boolean =>
+  consequential(text) ||
   text.split("\n").some((line) => {
     const prose = line.replaceAll(/https?:\/\/\S+/gu, "");
     return (
@@ -270,17 +301,6 @@ export const needsAttention = (text: string): boolean =>
     );
   });
 
-const routineNotice = (from: string | null, words: string) =>
-  from !== null &&
-  unreadSender.test(from.split("@")[0] ?? "") &&
-  /^(?:your code|your parcel is on its way|all checks have passed)[.!]?$/iu.test(
-    words
-  );
-
-const routineSecurityCheck = (subject: string, words: string) =>
-  /^security alert$/iu.test(subject) && /^was this you\?$/iu.test(words);
-
-/** A sender or footer alone cannot establish that a message is routine. */
 export const needsNobody = ({
   from,
   name,
@@ -298,28 +318,26 @@ export const needsNobody = ({
   viaService?: boolean;
   automated?: boolean;
 }): boolean => {
-  if (isSignIn(subject, words)) {
-    return true;
-  }
-  if (routineSecurityCheck(subject, words)) {
-    return true;
-  }
   if (needsAttention(subject) || needsAttention(words)) {
     return false;
   }
-  if (
-    automated === true &&
-    /^(?:(?:our|weekly|monthly) )?(?:sale|newsletter|digest)$/iu.test(
-      subject
-    ) &&
-    words !== ""
-  ) {
+  const machine = automated === true || machineSender(from);
+  if (machine && pureSignIn(subject, words)) {
     return true;
   }
+  if (
+    /\b(?:code|pin)\b.{0,32}\d{4,8}\b/iu.test(`${subject}\n${words}`) ||
+    credential.test(subject) ||
+    credential.test(words) ||
+    /\b(?:sign[ -]?in|log[ -]?in|verify your email|password)\b/iu.test(
+      `${subject}\n${words}`
+    )
+  ) {
+    return false;
+  }
   return (
-    (known !== true &&
-      ((viaService === true && deliveryAlert.test(subject)) ||
-        routineNotice(from, words))) ||
+    machine ||
+    (known !== true && viaService === true && deliveryAlert.test(subject)) ||
     (invitationSubject.test(subject) &&
       (words === "" || invitationText.test(words))) ||
     hasUnsubscribe(words) ||
@@ -327,8 +345,8 @@ export const needsNobody = ({
   );
 };
 
-/** Only provider-marked automatic replies can yield to the human turn. */
+/** A vacation response or receipt can have a greeting, dates and a footer. */
 export const automaticReply = (words: string) =>
-  /^(?:out of office|i['’]m away until [\p{L} ]+|(?:this )?ticket (?:has been )?(?:created|logged|received)|afwezig|abwesenheitsnotiz|fuera de la oficina|absence du bureau)[.!]?$/iu.test(
+  /\b(?:out of (?:the )?office|on vacation|on annual leave|automatic reply|auto[- ]reply|i(?:['’]m| am) away until|(?:this )?ticket (?:has been )?(?:created|logged|received)|afwezig|abwesenheitsnotiz|fuera de la oficina|absence du bureau)\b/iu.test(
     words
   );

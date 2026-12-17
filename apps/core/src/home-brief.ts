@@ -3,6 +3,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   homeBriefFormat,
   homeBriefLimits,
+  homePreferencesLimits,
 } from "@grasp-os/shared/home-preferences";
 import type {
   BriefAttendee,
@@ -34,12 +35,7 @@ import { z } from "zod";
 import { signInConfig } from "./auth/config.ts";
 import { activeMember } from "./auth/membership-sql.ts";
 import { ownSyncedReaderAs } from "./brain-next.ts";
-import type {
-  AboutAfter,
-  AboutSource,
-  AboutWanted,
-  OwnSyncedReader,
-} from "./brain-next.ts";
+import type { AboutAfter, AboutSource, OwnSyncedReader } from "./brain-next.ts";
 import type { HomeSkillCard } from "./brain-skills.ts";
 import { companyMidnightsBetween } from "./company-day.ts";
 import { connectionOwnersOf } from "./connections.ts";
@@ -52,10 +48,12 @@ import { homeReachOf, ownAddressesOf } from "./home-calls.ts";
 import type { BriefUsableConnection } from "./home-choices.ts";
 import {
   automaticReply,
-  isSignIn,
+  consequential,
+  machineSender,
   needsAttention,
   needsNobody,
   ownWordsOf,
+  redactMail,
   triageTextMax,
 } from "./home-mail-text.ts";
 import { resolveHomeSkillsForPerson } from "./home-skills-resolve.ts";
@@ -178,7 +176,7 @@ import { ownedBy } from "./ungranted-reads.ts";
 //   last brief stays as it was.
 
 /** Version of the mail-triage prompt and output shape; bump to invalidate cached verdicts. */
-const briefPromptVersion = 5;
+const briefPromptVersion = 6;
 
 /**
  * Most threads the model weighs in a run. Deferred mail remains
@@ -207,12 +205,11 @@ const triageAnswer = { base: 1000, thread: 250 };
 /**
  * What one connection may read: pages of its events for today and
  * tomorrow (earliest first), event texts read to tell an all-day event
- * from a meeting (`saysAllDay`), and pages of its mail (latest first).
+ * from a meeting (`saysAllDay`).
  */
 const perConnection = {
   eventPages: 2,
   eventTexts: 2 * meetingsMax,
-  mailPages: 20,
 };
 
 /**
@@ -231,25 +228,25 @@ const perConnection = {
  * - `ownConnections` own connections, each at most one read of whether it
  *   holds anything: 8;
  * - `eventPages` pages of events, `eventTexts` event texts, `mailPages`
- *   pages of mail and `candidatesMax` mail texts: 8 + 48 + 40 + 48 = 144;
+ *   pages of mail and `candidatesMax` mail texts: 200 + 48 + 40 + 48 = 336;
  * - colleagues among the listed senders: 1 D1 query;
  * - what their connections let Home do and their Home skills: under 25;
  * - which cards the person set aside: 2;
  * - the model call through core's gateway, and what Home spent: under 18.
  *
- * The eight-mailbox short-page test exhausts all four page and text
+ * The eight-mailbox short-page test exhausts the mail page and both text
  * budgets with seven delta fetches unavailable. It measures 150 Brain calls
  * (48 pages, 96 synced texts, 6 other reads) and 7 Connect calls, with a
  * single triage. These counts exclude D1 and Workspace. Page attempts
  * consume budget before the call, including a failed read that aborts it.
- * Under 220 for the brief, and under 270 with what home-rpc.ts reads and
+ * Under 420 for the brief, and under 470 with what home-rpc.ts reads and
  * writes around it (the person, their connections, their object):
  * well under 1,000. Past a bound, the brief says so (`more`,
  * `meetingsLeft`).
  */
 const briefReads = {
   ownConnections: 8,
-  eventPages: 8,
+  eventPages: homePreferencesLimits.maxConnections * perConnection.eventPages,
   eventTexts: 48,
   mailPages: 40,
 } as const;
@@ -350,8 +347,8 @@ interface ListedMessage {
 /**
  * A thread that may wait for the person's answer: its latest message, how
  * many of its messages were read, and the cite keys of its latest few
- * (`maxCitations`), latest first. Nothing more of its other messages is
- * kept, so what a thread holds stays the same however long it is.
+ * (`maxCitations`), latest first. Keep automatic notices since the last
+ * human turn separately, so a receipt cannot hide the request behind it.
  */
 interface Thread {
   key: string;
@@ -360,6 +357,9 @@ interface Thread {
   priorAnswered?: boolean;
   /** A machine response may leave an earlier human request outstanding. */
   priorHuman?: Thread;
+  /** A vacation response may be recognizable only once we read the body. */
+  preceding?: ListedMessage | "sent";
+  notices?: Thread[];
   participatedInThread: boolean;
   messages: number;
   cites: string[];
@@ -429,39 +429,35 @@ const inTurns = async <T, R>(
   return done;
 };
 
-/**
- * Every page of what `connection` kept for the person of `kind` in the
- * window, latest first (or `order` `earliest`), each handed to `page`,
- * until it says it has what it needs, or `pagesMax` were read, or the
- * brief's `budget` of pages of the kind is spent: whether pages were left
- * unread.
- */
-const readAbout = async (
+/** Calendar pages stay in preference order, independent of the mail rotation. */
+const listEvents = async (
   reader: OwnSyncedReader,
   connection: BriefConnection,
-  window: Omit<AboutWanted, "after">,
-  pagesMax: number,
-  budget: Budget,
-  page: (sources: readonly AboutSource[]) => Promise<boolean> | boolean
-): Promise<{ more: boolean }> => {
-  const pages = window.kind === "event" ? "eventPages" : "mailPages";
+  { from, until }: { from: Date; until: Date },
+  budget: Budget
+) => {
+  const listed: AboutSource[] = [];
   let after: AboutAfter | undefined;
-  for (let read = 0; read < pagesMax; read += 1) {
-    if (!take(budget, pages)) {
-      return { more: true };
-    }
+  for (
+    let read = 0;
+    read < perConnection.eventPages && take(budget, "eventPages");
+    read += 1
+  ) {
     // oxlint-disable-next-line no-await-in-loop -- each page names where the next starts
     const { sources, next } = await reader.about(connection.id, {
-      ...window,
+      kind: "event",
+      from,
+      until,
+      order: "earliest",
       ...(after === undefined ? {} : { after }),
     });
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    if ((await page(sources)) || next === null) {
-      return { more: next !== null };
+    listed.push(...sources);
+    if (next === null) {
+      return { listed, more: false };
     }
     after = next;
   }
-  return { more: true };
+  return { listed, more: true };
 };
 
 /** Unforgeable first header line written by v2 calendar syncs before any sender-controlled field. */
@@ -1617,18 +1613,7 @@ const meetingsOf = async (
   calendar: Set<string>,
   budget: Budget
 ): Promise<{ entries: MeetingBriefEntry[]; events: number; left: number }> => {
-  const listed: AboutSource[] = [];
-  const { more } = await readAbout(
-    reader,
-    connection,
-    { kind: "event", from: day.from, until: day.until, order: "earliest" },
-    perConnection.eventPages,
-    budget,
-    (page) => {
-      listed.push(...page);
-      return false;
-    }
-  );
+  const { listed, more } = await listEvents(reader, connection, day, budget);
   const events = listed.filter(({ about }) => isEvent(about));
   const sources = [
     ...events.filter(({ about }) => isEvent(about) && !about.pending),
@@ -1770,82 +1755,170 @@ const focused = (about: ListedMessage["about"], rules: readonly string[]) => {
   });
 };
 
-/**
- * List cheap metadata before choosing any texts. Keep the latest automatic
- * message as well as the human turn behind it. A campaign header can be a
- * payment failure, while a vacation responder never answers a request.
- */
-const threadsOf = async (
+type MailCursor = NonNullable<HomeBrief["sources"][number]["mailAfter"]>;
+
+// Give every active mailbox a page each round. A short or empty mailbox
+// immediately yields its remaining share. Always check the newest page
+// before continuing an unfinished sweep, so new mail needn't wait for it.
+const listMail = async (
   reader: OwnSyncedReader,
+  connections: BriefConnection[],
+  window: { from: Date; until: Date },
+  previous: ReadonlyMap<string, MailCursor | undefined>,
+  budget: Budget
+) => {
+  const boxes = connections.map<{
+    id: ConnectionId;
+    sources: Map<string, AboutSource>;
+    after: AboutAfter | undefined;
+    resume: MailCursor | undefined;
+    partial: boolean;
+    done: boolean;
+  }>(({ id }) => ({
+    id,
+    sources: new Map<string, AboutSource>(),
+    after: undefined,
+    resume: previous.get(id),
+    partial: false,
+    done: false,
+  }));
+  let pending = boxes;
+  while (pending.length > 0 && budget.mailPages > 0) {
+    // oxlint-disable-next-line no-await-in-loop -- the last delivered item starts the next page
+    await inTurns(pending.slice(0, budget.mailPages), async (box) => {
+      budget.mailPages -= 1;
+      const { sources, next } = await reader.about(box.id, {
+        kind: "mail",
+        ...window,
+        ...(box.after === undefined ? {} : { after: box.after }),
+      });
+      for (const source of sources) {
+        box.sources.set(source.source.id, source);
+      }
+      box.done = next === null;
+      if (
+        next !== null &&
+        box.after === undefined &&
+        box.resume !== undefined &&
+        Date.parse(box.resume.at) >= window.from.getTime()
+      ) {
+        box.partial = true;
+        box.after = {
+          at: new Date(box.resume.at),
+          source: { producer: "sync", id: box.resume.id },
+        };
+      } else {
+        box.after = next ?? undefined;
+      }
+    });
+    pending = pending.filter((box) => !box.done);
+  }
+  return new Map(
+    boxes.map((box) => [
+      box.id,
+      {
+        sources: [...box.sources.values()],
+        more: box.partial || !box.done,
+        cursor:
+          box.after === undefined
+            ? undefined
+            : { at: box.after.at.toISOString(), id: box.after.source.id },
+      },
+    ])
+  );
+};
+
+const automatedMail = (about: ListedMessage["about"]) =>
+  about.automated || machineSender(about.from) || automaticReply(about.title);
+
+const addNotice = (
+  automatic: Map<string, Thread>,
+  key: string,
+  latest: ListedMessage
+) => {
+  const notice = {
+    key,
+    connection: latest.connection,
+    latest,
+    participatedInThread: false,
+    messages: 1,
+    cites: [citeKeyOf(latest.source)],
+  };
+  const first = automatic.get(key);
+  if (first === undefined) {
+    automatic.set(key, { ...notice, notices: [] });
+  } else {
+    first.notices?.push(notice);
+  }
+};
+
+const sentByOwner = (
+  about: ListedMessage["about"],
+  connection: BriefConnection
+) => {
+  const from = addressOf(about.from);
+  return about.sent ?? (from !== null && connection.own.has(from));
+};
+
+const threadsOf = async (
   connection: BriefConnection,
-  window: { since: Date; now: Date },
-  budget: Budget,
+  page: readonly AboutSource[],
+  more: boolean,
   contacts: Contacts,
-  fingerprintOf: (thread: Thread) => Promise<string>,
-  pages: number
+  fingerprintOf: (thread: Thread) => Promise<string>
 ): Promise<MailRead> => {
   const human = new Map<string, Thread>();
   const automatic = new Map<string, Thread>();
   const seen = new Set<string>();
   const answered = new Set<string>();
-  let messages = 0;
-  const { more } = await readAbout(
-    reader,
-    connection,
-    { kind: "mail", from: window.since, until: window.now },
-    pages,
-    budget,
-    async (page) => {
-      messages += page.length;
-      for (const source of page) {
-        const { about } = source;
-        if (!isMail(about)) {
-          continue;
-        }
-        const from = addressOf(about.from);
-        const theirs =
-          about.sent ?? (from !== null && connection.own.has(from));
-        if (about.automated && theirs) {
-          continue;
-        }
-        const key =
-          about.thread === ""
-            ? `mail:${itemOf(source.source)}`
-            : // oxlint-disable-next-line no-await-in-loop -- preserve source order
-              `mail:${connection.id}/${await sha256Hex(about.thread)}`;
-        const earlier = seen.has(key);
-        seen.add(key);
-        if (about.automated && earlier) {
-          continue;
-        }
-        if (about.sent === true) {
-          rememberSent(contacts, about);
-        }
-        const known = human.get(key);
-        if (known !== undefined) {
-          known.messages += 1;
-          known.participatedInThread ||= about.sent === true;
-          if (known.cites.length < homeBriefLimits.maxCitations) {
-            known.cites.push(citeKeyOf(source));
-          }
-        } else if (!answered.has(key)) {
-          if (theirs) {
-            answered.add(key);
-          } else {
-            (about.automated ? automatic : human).set(key, {
-              key,
-              connection,
-              latest: { connection, source, about },
-              participatedInThread: false,
-              messages: 1,
-              cites: [citeKeyOf(source)],
-            });
-          }
-        }
-      }
-      return false;
+  const messages = page.length;
+  for (const source of page) {
+    const { about } = source;
+    if (!isMail(about)) {
+      continue;
     }
-  );
+    const theirs = sentByOwner(about, connection);
+    if (about.automated && theirs) {
+      continue;
+    }
+    const key =
+      about.thread === ""
+        ? `mail:${itemOf(source.source)}`
+        : // oxlint-disable-next-line no-await-in-loop -- preserve source order
+          `mail:${connection.id}/${await sha256Hex(about.thread)}`;
+    seen.add(key);
+    if (!theirs && automatedMail(about)) {
+      if (!human.has(key) && !answered.has(key)) {
+        addNotice(automatic, key, { connection, source, about });
+      }
+      continue;
+    }
+    if (about.sent === true) {
+      rememberSent(contacts, about);
+    }
+    const known = human.get(key);
+    if (known !== undefined) {
+      known.preceding ??= theirs ? "sent" : { connection, source, about };
+      known.messages += 1;
+      known.participatedInThread ||= about.sent === true;
+      if (known.cites.length < homeBriefLimits.maxCitations) {
+        known.cites.push(citeKeyOf(source));
+      }
+    } else if (!answered.has(key)) {
+      if (theirs) {
+        answered.add(key);
+      } else {
+        human.set(key, {
+          key,
+          connection,
+          latest: { connection, source, about },
+          participatedInThread: false,
+          messages: 1,
+          cites: [citeKeyOf(source)],
+        });
+      }
+    }
+  }
   for (const [key, thread] of automatic) {
     const prior = human.get(key);
     if (prior !== undefined) {
@@ -1993,8 +2066,17 @@ const threadFingerprintOf = async (
       latestCiteKey: thread.cites[0] ?? "",
       latestVersion: thread.latest.source.version,
       priorAnswered: thread.priorAnswered,
+      preceding:
+        thread.preceding === "sent"
+          ? "sent"
+          : thread.preceding?.source.source.id,
       previous: thread.priorHuman?.latest.source.version,
       previousKey: thread.priorHuman?.cites[0],
+      notices: thread.notices?.map(({ latest }) => [
+        latest.source.source.id,
+        latest.source.version,
+      ]),
+      filing: [thread.latest.about.inInbox, thread.latest.about.category],
       preferences: [context.focusRules, context.muteRules].map((rules) =>
         rules.filter(
           (rule) => senderRule(rule) && focused(thread.latest.about, [rule])
@@ -2247,7 +2329,7 @@ const shownThread = (
     alsoTo: about.to.length - Math.min(others.length, recipientsMax),
     messages: thread.messages,
     relation,
-    subject: plainLine(about.title, subjectMax),
+    subject: plainLine(redactMail(about.title, words), subjectMax),
   };
   return {
     ...head,
@@ -2344,7 +2426,10 @@ const relatedOf = ({
     sentAt: new Date(about.at).toISOString(),
     address: addressOf(about.from),
     from: mailSenderOf(parsed.from, about.from),
-    subject: shownLine(about.title, homeBriefLimits.maxSubjectLength),
+    subject: shownLine(
+      redactMail(about.title, parsed.body),
+      homeBriefLimits.maxSubjectLength
+    ),
     mailUrl: mailUrlOf(thread.connection, about.thread, parsed.link),
   };
 };
@@ -2390,7 +2475,10 @@ const messageOf = (
       .filter((address) => !own.has(address))
       .slice(0, homeBriefLimits.maxPeople),
     from: mailSenderOf(parsed.from, about.from),
-    subject: shownLine(about.title, homeBriefLimits.maxSubjectLength),
+    subject: shownLine(
+      redactMail(about.title, parsed.body),
+      homeBriefLimits.maxSubjectLength
+    ),
     mailUrl: mailUrlOf(thread.connection, about.thread, parsed.link),
     snippet: cutText(words, homeBriefLimits.maxSnippetLength) || null,
     messages: thread.messages,
@@ -2783,7 +2871,7 @@ const selectMail = <T extends FingerprintedThread>(
   const selected = new Set<T>();
   for (const queue of queues.values()) {
     const oldest = queue.at(-1);
-    if (oldest !== undefined) {
+    if (oldest !== undefined && cost(oldest) <= remaining) {
       selected.add(oldest);
       remaining -= cost(oldest);
     }
@@ -2793,10 +2881,22 @@ const selectMail = <T extends FingerprintedThread>(
     return queue
       .filter((item) => !selected.has(item))
       .map((item) => {
-        const sender = item.thread.latest.about.from ?? item.thread.key;
+        const sender =
+          (item.thread.priorHuman ?? item.thread).latest.about.from ??
+          item.thread.key;
         const count = counts.get(sender) ?? 0;
         counts.set(sender, count + 1);
-        return { item, count, rank: priority(item) };
+        // Reserve the first pass for distinct human senders, even
+        // when an automated subject contains alarming words.
+        const human =
+          !automatedMail(item.thread.latest.about) ||
+          item.thread.priorHuman !== undefined;
+        return {
+          item,
+          count,
+          rank:
+            human && count === 0 ? Math.min(priority(item), 1) : priority(item),
+        };
       })
       .toSorted((a, b) => a.rank - b.rank || a.count - b.count)
       .map((value, round) => ({ ...value, round }));
@@ -2823,12 +2923,14 @@ const protectionOf = (kept: readonly KeptCard[], rules: readonly string[]) => {
   const people = new Set(active.flatMap(({ entry }) => participants(entry)));
   const open = (thread: Thread) =>
     keys.has(thread.key) ||
-    people.has(addressOf(thread.latest.about.from) ?? "");
+    people.has(
+      addressOf((thread.priorHuman ?? thread).latest.about.from) ?? ""
+    );
   const priority = (thread: Thread) => {
     if (open(thread)) {
       return 0;
     }
-    const { about } = thread.latest;
+    const { about } = (thread.priorHuman ?? thread).latest;
     return focused(about, rules) || needsAttention(about.title) ? 1 : 2;
   };
   return { keys, open, priority };
@@ -2850,10 +2952,99 @@ const readMail = async (
   const parsed = parseMailText(text.text, about.title);
   return {
     thread,
-    parsed,
+    parsed: {
+      ...parsed,
+      from: parsed.from === undefined ? undefined : redactMail(parsed.from),
+    },
     words: ownWordsOf(parsed.body),
     relation: relationOf(thread, contacts),
   };
+};
+
+const priorityOfNotice = (thread: Thread) =>
+  needsAttention(thread.latest.about.title) ? 0 : 1;
+const mailTurns = (thread: Thread) =>
+  [
+    ...(thread.priorHuman === undefined ? [] : [thread.priorHuman]),
+    thread,
+    ...(thread.notices ?? []).toSorted(
+      (a, b) => priorityOfNotice(a) - priorityOfNotice(b)
+    ),
+  ].slice(0, candidatesMax);
+
+// Only fall back to the preceding turn when the message itself identifies
+// a responder. Reserve that read in the scan even when no header was set.
+const readConversation = async (
+  reader: OwnSyncedReader,
+  thread: Thread,
+  contacts: Contacts
+) => {
+  const messages = await inTurns(
+    mailTurns(thread),
+    async (turn) => await readMail(reader, turn, contacts)
+  );
+  const visible = messages.filter((message) => message !== null);
+  const [first] = visible;
+  if (
+    first !== undefined &&
+    thread.preceding !== undefined &&
+    thread.preceding !== "sent" &&
+    automaticReply(first.words) &&
+    !needsAttention(first.words)
+  ) {
+    const prior = await readMail(
+      reader,
+      {
+        key: thread.key,
+        connection: thread.connection,
+        latest: thread.preceding,
+        participatedInThread: thread.participatedInThread,
+        messages: thread.messages - 1,
+        cites: thread.cites.slice(1),
+      },
+      contacts
+    );
+    if (prior !== null) {
+      visible.unshift(prior);
+    }
+  }
+  return visible;
+};
+
+const filingVerdict = (
+  listed: Thread,
+  { thread, words }: NonNullable<Awaited<ReturnType<typeof readMail>>>,
+  protection: ReturnType<typeof protectionOf>,
+  card: KeptCard | undefined,
+  human: boolean,
+  action: boolean
+) => {
+  const { about } = thread.latest;
+  const filed = about.inInbox === false || about.category === "promotions";
+  const protectedWork = protection.open(thread);
+  const alert = consequential(about.title) || consequential(words);
+  // Filing the very message behind a card is an explicit dismissal.
+  // A different delivery about open work still deserves a look.
+  if (
+    filed &&
+    ((about.inInbox === false &&
+      card?.entry.cites[0]?.key === thread.cites[0]) ||
+      (!protectedWork && !alert))
+  ) {
+    return "quiet";
+  }
+  if (!action && (listed.notices !== undefined || automaticReply(words))) {
+    if (listed.priorAnswered === true || listed.preceding === "sent") {
+      return "quiet";
+    }
+    if (
+      (!human && protection.keys.has(thread.key)) ||
+      (card !== undefined && sameMessage(card.entry, thread))
+    ) {
+      return "unchanged";
+    }
+  }
+  return null;
 };
 
 /** Each text, including a human turn behind a machine response, spends
@@ -2868,46 +3059,56 @@ const readThreads = async (
   const priority = (item: FingerprintedThread) =>
     protection.priority(item.thread);
   const scan = selectMail(unsettled, candidatesMax, priority, ({ thread }) =>
-    thread.priorHuman === undefined ? 1 : 2
+    Math.min(
+      candidatesMax,
+      1 +
+        Number(
+          thread.priorHuman !== undefined ||
+            (thread.preceding !== undefined && thread.preceding !== "sent")
+        ) +
+        (thread.notices?.length ?? 0)
+    )
   );
   const results = await inTurns(scan, async (item) => {
-    let read = await readMail(reader, item.thread, contacts);
-    const prior = item.thread.priorHuman;
-    if (
-      read !== null &&
-      read.thread.latest.about.automated &&
-      ((automaticReply(read.words) &&
-        !needsAttention(read.thread.latest.about.title)) ||
-        isSignIn(read.thread.latest.about.title, read.words))
-    ) {
-      if (prior === undefined) {
-        return item.thread.priorAnswered !== true &&
-          protection.keys.has(item.thread.key)
-          ? ({ kind: "unchanged", item } as const)
-          : ({ kind: "quiet", item } as const);
-      }
-      if (
-        kept.some(
-          ({ entry }) => entry.key === prior.key && sameMessage(entry, prior)
-        )
-      ) {
-        return { kind: "unchanged", item } as const;
-      }
-      read = await readMail(reader, prior, contacts);
-    }
-    if (read === null) {
+    const { thread: listed } = item;
+    const visible = await readConversation(reader, listed, contacts);
+    const human = visible.find(
+      (message) =>
+        !automatedMail(message.thread.latest.about) &&
+        !automaticReply(message.words)
+    );
+    const action = visible.find(({ thread, words }) => {
+      const { title } = thread.latest.about;
+      return (
+        (automatedMail(thread.latest.about) || automaticReply(words)) &&
+        (needsAttention(words) ||
+          (!automaticReply(words) && needsAttention(title)))
+      );
+    });
+    const read = human ?? action ?? visible[0];
+    if (read === undefined) {
       return { kind: "gone", item } as const;
     }
     const { thread, words, parsed, relation } = read;
     const { about } = thread.latest;
-    if (isSignIn(about.title, words)) {
-      return protection.keys.has(thread.key)
-        ? ({ kind: "unchanged", item } as const)
-        : ({ kind: "quiet", item } as const);
+    const card = kept.find(({ entry }) => entry.key === thread.key);
+    const verdict = filingVerdict(
+      listed,
+      read,
+      protection,
+      card,
+      human !== undefined,
+      action !== undefined
+    );
+    if (verdict !== null) {
+      return verdict === "quiet"
+        ? ({ kind: "quiet", item } as const)
+        : ({ kind: "unchanged", item } as const);
     }
     const rank = Math.min(
       protection.priority(thread),
-      needsAttention(words) ||
+      action !== undefined ||
+        needsAttention(words) ||
         /\b(?:mailbox|sender|service) (?:is |has been )?paused\b/iu.test(
           `${about.title}\n${words}`
         )
@@ -2916,8 +3117,9 @@ const readThreads = async (
     );
     if (
       rank === 2 &&
+      !(human !== undefined && visible.length > 1) &&
       needsNobody({
-        automated: about.automated,
+        automated: automatedMail(about) || automaticReply(words),
         from: addressOf(about.from),
         name: mailSenderOf(parsed.from, about.from),
         subject: about.title,
@@ -2928,7 +3130,22 @@ const readThreads = async (
     ) {
       return { kind: "quiet", item } as const;
     }
-    return { kind: "eligible", item: { ...item, ...read, rank } } as const;
+    const context = visible
+      .filter((other) => other !== read)
+      .toSorted((a, b) => Number(b === action) - Number(a === action))
+      .map((other) => {
+        const { title } = other.thread.latest.about;
+        return redactMail(`${title} — ${other.words}`).slice(0, 300);
+      });
+    const safe = redactMail(words, about.title);
+    const text =
+      context.length === 0
+        ? safe
+        : `${safe.slice(0, 800)}\nAutomated updates: ${context.join("\n")}`;
+    return {
+      kind: "eligible",
+      item: { ...item, ...read, words: text, rank },
+    } as const;
   });
   const eligible = results.flatMap((result) =>
     result.kind === "eligible" ? [result.item] : []
@@ -3111,7 +3328,14 @@ const repliesOf = async (
           ? { ...decision, fingerprint: `protected:${decision.fingerprint}` }
           : decision;
       }),
-      ...quiet.map(ignored),
+      ...quiet.map((item) =>
+        ignoredAs(
+          item.thread.key,
+          protection.open(item.thread)
+            ? `protected:${item.fingerprint}`
+            : item.fingerprint
+        )
+      ),
       ...gone.map(ignored),
       ...closed.map((key) => ignoredAs(key, "closed")),
       ...cards.flatMap(({ entry, fingerprint }): HomeBriefThreadDecision[] => {
@@ -3365,40 +3589,55 @@ export const makeHomeBrief = async (
         )
       : 0;
   const ordered = [...chosen.slice(offset), ...chosen.slice(0, offset)];
-  const reads = await inTurns(ordered, async (connection) => {
-    // Past the brief's bound: not read, and said so.
-    if (!take(budget, "ownConnections")) {
-      return { connection, ...nothing, synced: true };
-    }
-    const [meetings, mail] = await Promise.all([
-      meetingsOf(
-        reader,
-        connection,
-        { from: days.today, until: days.after, now },
-        internal,
-        contacts.calendar,
-        budget
-      ),
-      threadsOf(
-        reader,
-        connection,
-        { since, now },
-        budget,
-        contacts,
-        fingerprintOf,
-        Math.min(
-          perConnection.mailPages,
-          Math.floor(
-            briefReads.mailPages /
-              Math.min(chosen.length, briefReads.ownConnections)
-          )
+  const cursors = new Map(
+    previous?.sources.map((source) => [source.connectionId, source.mailAfter])
+  );
+  const [pages, calendars] = await Promise.all([
+    listMail(
+      reader,
+      ordered.slice(0, briefReads.ownConnections),
+      { from: since, until: now },
+      cursors,
+      budget
+    ),
+    inTurns(
+      chosen,
+      async (connection) =>
+        await meetingsOf(
+          reader,
+          connection,
+          { from: days.today, until: days.after, now },
+          internal,
+          contacts.calendar,
+          budget
         )
-      ),
-    ]);
+    ),
+  ]);
+  const byConnection = new Map(
+    chosen.map(({ id }, index) => [id, calendars[index]])
+  );
+  const reads = await inTurns(ordered, async (connection) => {
+    const page = pages.get(connection.id);
+    const meetings = byConnection.get(connection.id) ?? nothing.meetings;
+    if (page === undefined) {
+      return {
+        connection,
+        meetings,
+        mail: nothing.mail,
+        synced: true,
+        cursor: cursors.get(connection.id),
+      };
+    }
+    const mail = await threadsOf(
+      connection,
+      page.sources,
+      page.more,
+      contacts,
+      fingerprintOf
+    );
     const found = meetings.events + mail.messages > 0;
-    // Only when it found nothing: whether it holds anything at all.
     const synced = found || (await reader.holds(connection.id));
-    return { connection, meetings, mail, synced };
+    return { connection, meetings, mail, synced, cursor: page.cursor };
   });
   contacts.colleagues = await colleaguesAmong(
     env,
@@ -3468,23 +3707,26 @@ export const makeHomeBrief = async (
       madeAt: old?.madeAt ?? now.toISOString(),
       since: since.toISOString(),
       entries: [...meetings, ...replies],
-      sources: reads.map(({ connection, meetings: met, mail, synced }) => {
-        const shownMeetings = met.entries.filter(({ key }) =>
-          listedMeetings.has(key)
-        ).length;
-        const weighed = mail.threads.filter(
-          ({ thread }) => !left.has(thread.key)
-        ).length;
-        return {
-          connectionId: connection.id,
-          name: connection.name,
-          items: shownMeetings + weighed,
-          synced,
-          unreadAt: unread.has(connection.id) ? now.toISOString() : null,
-          more: mail.more || weighed < mail.threads.length,
-          meetingsLeft: met.left + met.entries.length - shownMeetings,
-        };
-      }),
+      sources: reads.map(
+        ({ connection, meetings: met, mail, synced, cursor }) => {
+          const shownMeetings = met.entries.filter(({ key }) =>
+            listedMeetings.has(key)
+          ).length;
+          const weighed = mail.threads.filter(
+            ({ thread }) => !left.has(thread.key)
+          ).length;
+          return {
+            connectionId: connection.id,
+            name: connection.name,
+            items: shownMeetings + weighed,
+            synced,
+            unreadAt: unread.has(connection.id) ? now.toISOString() : null,
+            ...(cursor === undefined ? {} : { mailAfter: cursor }),
+            more: mail.more || weighed < mail.threads.length,
+            meetingsLeft: met.left + met.entries.length - shownMeetings,
+          };
+        }
+      ),
       unreachable: preferences.enabledConnectionIds.length - chosen.length,
     },
     threadDecisions: decisions,

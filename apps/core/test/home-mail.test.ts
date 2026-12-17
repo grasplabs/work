@@ -1581,7 +1581,7 @@ describe("a mail card on Home", slow, () => {
     const { person, gmail, cards } = await someoneWith([contract]);
     await gmail.receive({
       ...contract,
-      from: "tickets@customer.test",
+      from: "Desk <no-reply@customer.test>",
       body: "Ticket created.",
       autoSubmitted: "auto-replied",
       ago: 3,
@@ -1633,7 +1633,7 @@ describe("a mail card on Home", slow, () => {
     });
     await gmail.receive({
       ...contract,
-      body: "I'm away until Monday.",
+      body: "I am out of the office until Monday 5 January. Thank you for your message.",
       autoSubmitted: "auto-replied",
       ago: 1,
     });
@@ -1643,25 +1643,38 @@ describe("a mail card on Home", slow, () => {
     expect(model.triages()).toHaveLength(1);
   });
 
-  it("shows a new customer request even when an automatic acknowledgement arrives before the first brief", async () => {
-    const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
-    const { cards } = await someoneWith([
-      contract,
-      {
-        ...contract,
-        from: "tickets@customer.test",
-        subject: "Ticket received",
-        body: "This ticket has been logged.",
-        autoSubmitted: "auto-replied",
-        ago: 4,
-      },
-    ]);
-
-    expect(cards.map(({ entry }) => entry)).toMatchObject([
-      { subject: contract.subject, people: ["bob@customer.test"], messages: 1 },
-    ]);
-    expect(model.triages()[0]).toContain(contract.body);
-  });
+  it.each([
+    { body: "This ticket has been logged.", autoSubmitted: "auto-replied" },
+    {
+      body: "I am out of the office until Monday 5 January. Thank you for writing.",
+    },
+    { body: "All checks have passed.", autoSubmitted: "auto-generated" },
+  ])(
+    "shows the customer request beside a later notice — $body",
+    async ({ body, autoSubmitted }) => {
+      const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
+      const { cards } = await someoneWith([
+        contract,
+        {
+          ...contract,
+          from: "Desk <tickets@customer.test>",
+          body,
+          ...(autoSubmitted === undefined ? {} : { autoSubmitted }),
+          ago: 4,
+        },
+      ]);
+      expect(cards.map(({ entry }) => entry)).toMatchObject([
+        {
+          subject: contract.subject,
+          from: "Bob Vos",
+          people: ["bob@customer.test"],
+          messages: 1,
+        },
+      ]);
+      expect(model.triages()[0]).toContain(contract.body);
+      expect(model.triages()[0]).toContain(body);
+    }
+  );
 
   it("clears the old deadline when the customer removes it in a follow-up", async () => {
     let details: Record<string, unknown> = {
@@ -1758,8 +1771,75 @@ describe("a mail card on Home", slow, () => {
     await expect(cardsOf(person)).resolves.toHaveLength(0);
   });
 
+  it("triages requests mentioning sign-in and redacts credentials in both model calls", async () => {
+    const model = await homeModel({
+      ...allWait("t1"),
+      draft: () => ({ c1: drafted("I will call before noon.") }),
+    });
+    const deliveries = [
+      [
+        "Support",
+        "Nobody here can log in, see https://login.test/private. Can you call me before noon?",
+      ],
+      ["Building", "Could you send me the access code for the building?"],
+      [
+        "Signature",
+        "Your signature is required. Enter this security code: 582913",
+      ],
+      [
+        "Administrator",
+        "An administrator was added. Was this you? Sign in to review: https://login.test/private",
+      ],
+      [
+        "Payment",
+        "Payment failed. Log in to update it: https://billing.test/private",
+      ],
+      [
+        "Verify your email",
+        "Please verify your email https://mail.test/verify?token=private",
+      ],
+      ["Set a new password", "Please use https://mail.test/reset/private"],
+      ["Security alert", "Was this you?"],
+      ["Code 843112", "Enter this code: 482913"],
+    ] as const;
+    const { person, gmail, cards } = await someoneWith(
+      deliveries.map(([subject, body], index) => ({
+        ...contract,
+        thread: subject,
+        subject,
+        body,
+        ago: index + 3,
+        ...(index >= 2 ? { autoSubmitted: "auto-generated" } : {}),
+      }))
+    );
+    for (const [subject] of deliveries) {
+      expect(model.triages()[0]).toContain(
+        `"subject":"${subject.replace("843112", "[redacted verification code]")}"`
+      );
+    }
+    await gmail.receive({
+      ...contract,
+      thread: "Support",
+      subject: "Support",
+      body: "Please stop the delivery and call me today. I can't log in to https://mail.test/private. Code: 481235",
+      ago: 1,
+    });
+    await person.api.home.makeBrief();
+    expect(model.triages().at(-1)).toContain("Please stop the delivery");
+    await opened(person, cards[0]?.id);
+    expect(model.drafts().join(" ")).toContain("Please stop the delivery");
+    expect([...model.triages(), ...model.drafts()].join(" ")).not.toMatch(
+      /test\/private|token=private|482913|481235|582913|843112/iu
+    );
+  });
+
   it("keeps sign-in codes and links out of open work even for a focused sender", async () => {
-    const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
+    const model = await homeModel({
+      triage: (asked) => ({
+        cards: asked.includes(contract.body) ? [triaged("t1")] : [],
+      }),
+      draft: () => ({}),
+    });
     const { person, gmail } = await someoneWith([contract]);
     const prefs = await person.api.home.preferences();
     await person.api.home.setPreferences(
@@ -1787,6 +1867,9 @@ describe("a mail card on Home", slow, () => {
       });
     }
     await person.api.home.makeBrief();
+    const calls = model.triages().length;
+    await person.api.home.makeBrief();
+    expect(model.triages()).toHaveLength(calls);
     expect(model.triages().join(" ")).not.toMatch(/586321|access\.test/u);
     await expect(cardsOf(person)).resolves.toHaveLength(1);
   });

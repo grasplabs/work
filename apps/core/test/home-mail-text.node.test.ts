@@ -4,6 +4,7 @@ import {
   asksForInstructions,
   needsNobody,
   ownWordsOf,
+  redactMail,
 } from "../src/home-mail-text.ts";
 
 // What a mail says before any model reads it (home-mail-text.ts). The ways
@@ -105,12 +106,12 @@ describe("a mail's own words", () => {
     expect(nobody(`${question}\n[Unsubscribe](https://a.test)`)).toBeFalsy();
   });
 
-  it("drops sign-in and service mail with calls to action before triage", () => {
+  it("keeps security questions and recognises service mail", () => {
     expect(
       nobody("Is this you?", {
         subject: "Confirm Google sign-in linked to your YC account",
       })
-    ).toBeTruthy();
+    ).toBeFalsy();
     expect(
       nobody(
         "Please reconnect your sender.\nNeed help?\n[Unsubscribe](https://a.test)",
@@ -143,19 +144,33 @@ describe("a mail's own words", () => {
     ).toBeFalsy();
   });
 
-  it("recognises verification codes, resets and security alerts", () => {
+  it("drops only a standalone automated code and keeps account questions", () => {
     expect(
-      nobody("Your code is 405621", { subject: "Your verification code" })
-    ).toBeTruthy();
-    expect(
-      nobody("Reset now", { subject: "Reset your password" })
-    ).toBeTruthy();
-    expect(
-      nobody("Was this you?", {
-        from: "account-security@example.test",
-        subject: "Security alert",
+      nobody("Your code is 405621", {
+        from: "no-reply@service.test",
+        subject: "Your verification code",
       })
     ).toBeTruthy();
+    expect(nobody("Reset now", { subject: "Reset your password" })).toBeFalsy();
+    expect(
+      nobody("Was this you?", {
+        from: "no-reply@example.test",
+        subject: "Security alert",
+      })
+    ).toBeFalsy();
+  });
+
+  it.each([
+    ["Verify your email", "https://example.test/a?token=private"],
+    ["Set a new password", "https://example.test/reset/private"],
+    ["Enter this code: 482913", "OTP 9821"],
+    ["Verificatiecode", "12345678"],
+    ["Access", "765432 is your PIN"],
+  ])("redacts authentication material in %s", (title, words) => {
+    expect(redactMail(words, title)).toContain("[redacted");
+    expect(redactMail(title, words) + redactMail(words, title)).not.toMatch(
+      /private|\d{4,}/u
+    );
   });
 
   it.each([

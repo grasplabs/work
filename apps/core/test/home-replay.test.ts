@@ -5,8 +5,8 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import type { HomeBriefThreadDecision } from "../src/home-brief-cache.ts";
 import { makeHomeBrief } from "../src/home-brief.ts";
+import { steeredObjects } from "./agent-chat.ts";
 import { homeModel, syncedMail, triaged } from "./home-mail-harness.ts";
-import type { Delivery } from "./home-replay-fixtures.ts";
 import { mailboxes } from "./home-replay-fixtures.ts";
 import { mockIdp } from "./idp.ts";
 import { connectorConnection } from "./mail-connection.ts";
@@ -17,46 +17,22 @@ import { storeHomeSkills } from "./stored-skills.ts";
 const idp = mockIdp();
 guardNetwork();
 const start = Date.parse("2027-03-28T07:00:00Z");
-// Frozen first and second refresh counts from running this same workerd
-// harness on 218858a22. Replay only the old branches exercised by this
-// corpus (single latest delivery, no calendar or filing overrides).
-const priorCounts: Record<string, number[]> = {
-  flood: [0, 1],
-  billing: [0, 0],
-  finance: [0, 0],
-  sales: [4, 4],
-  verkoop: [4, 4],
-};
-const priorReplay = (deliveries: readonly Delivery[]) => {
-  const cache = new Set<Delivery>();
-  const shown: string[] = [];
-  return [0, 1].map(() => {
-    let remaining = 12;
-    for (const mail of deliveries
-      .filter((item) => !cache.has(item))
-      .slice(0, 24)) {
-      if (remaining === 0) {
-        break;
-      }
-      cache.add(mail);
-      if (
-        (mail.established !== true &&
-          /^(?:no-reply|notifications)@/iu.test(mail.from)) ||
-        /^(?:thanks!|bedankt|ok|top)$/iu.test(mail.body)
-      ) {
-        continue;
-      }
-      shown.push(mail.subject);
-      remaining -= 1;
-    }
-    return {
-      shown: [...shown],
-      pending: cache.size < deliveries.length,
-      settled: cache.size,
-    };
-  });
-};
-
+// Measured with this corpus against origin/main dcab9b8ea. Counts are
+// missed actions at each snapshot, visible noise, triage calls and synced
+// message reads over both refreshes. The two capacity-limited snapshots
+// count waiting actions too.
+const baseline = {
+  flood: [0, 0, 0, 1, 1],
+  busy: [1, 1, 0, 0, 0],
+  routine: [0, 0, 0, 0, 0],
+  threads: [2, 2, 0, 1, 1],
+  followUp: [0, 1, 0, 2, 3],
+  aging: [50, 38, 0, 2, 24],
+  billing: [9, 9, 0, 0, 0],
+  finance: [9, 9, 0, 0, 0],
+  sales: [0, 0, 0, 1, 10],
+  verkoop: [0, 0, 0, 1, 10],
+} as const;
 describe("offline Home replay", () => {
   beforeAll(async () => {
     await storeHomeSkills();
@@ -70,51 +46,87 @@ describe("offline Home replay", () => {
     async ({ name, provider, deliveries }) => {
       const person = await signedInApi(idp, "user");
       const actor = await person.api.whoami();
-      const connection = await connectorConnection([], person.userId);
-      const id = connectionIdSchema.parse(connection.id);
       const account = "owner@acme.test";
-      const usable = new Map([
-        [id, { id, name, account, source: "native", provider }],
-      ]);
+      const active = name === "aging" ? 2 : 1;
+      const ids = await Promise.all(
+        Array.from({ length: name === "busy" ? 8 : active }, async () => {
+          const connection = await connectorConnection([], person.userId);
+          return connectionIdSchema.parse(connection.id);
+        })
+      );
+      const usable = new Map(
+        ids.map((id) => [id, { id, name, account, source: "native", provider }])
+      );
       const preferences = {
-        enabledConnectionIds: [id],
+        enabledConnectionIds: ids,
         focusRules: [],
         muteRules: [],
+      };
+      let reads = 0;
+      const counted = {
+        ...env,
+        // SAFETY: count only synced mail reads, forwarding the real call.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        BRAIN_STORE: steeredObjects(env.BRAIN_STORE, {
+          readVersion:
+            (own) =>
+            (...args) => {
+              if (JSON.stringify(args).includes("sync")) {
+                reads += 1;
+              }
+              return own(...args);
+            },
+        }) as Env["BRAIN_STORE"],
       };
       const cache = new Map<string, HomeBriefThreadDecision>();
       let previous: HomeBrief | null = null;
       const model = await homeModel({
         draft: () => ({}),
         triage: (asked) => {
-          const ids = [...asked.matchAll(/"id":"(?<local>t\d+)"/gu)].map(
+          const locals = [...asked.matchAll(/"id":"(?<local>t\d+)"/gu)].map(
             (match) => match.groups?.local ?? ""
           );
-          return { cards: ids.map((local) => triaged(local)) };
+          return {
+            cards: locals.map((local) => triaged(local)),
+            resolvesCardIds: name === "followUp" ? ["c1"] : [],
+          };
         },
       });
-      await Promise.all(
-        deliveries.map(async (delivery, index) => {
-          const mail = { ...delivery, thread: `m${index}`, ago: index + 1 };
-          const at = start - mail.ago * 60_000;
-          if (delivery.established === true) {
-            await syncedMail(person, id, account, {
-              id: `prior${index}`,
-              at: at - 120_000,
-              mail: {
-                ...mail,
-                from: account,
-                to: delivery.from,
-                body: "Earlier proposal",
-              },
-            });
-          }
-          await syncedMail(person, id, account, { id: mail.thread, at, mail });
-        })
-      );
       const refresh = async (turn: number) => {
+        await Promise.all(
+          deliveries.map(async (delivery, index) => {
+            if ((delivery.turn ?? 0) !== turn) {
+              return;
+            }
+            const id = ids[delivery.box ?? 0] ?? "";
+            const mail = {
+              ...delivery,
+              thread: delivery.thread ?? `m${index}`,
+              ago: turn === 0 ? index + 1 : 0,
+            };
+            const at = start - mail.ago * 60_000;
+            if (delivery.established === true) {
+              await syncedMail(person, id, account, {
+                id: `prior${index}`,
+                at: at - 120_000,
+                mail: {
+                  ...mail,
+                  from: account,
+                  to: delivery.from,
+                  body: "Earlier proposal",
+                },
+              });
+            }
+            await syncedMail(person, id, account, {
+              id: `m${index}`,
+              at,
+              mail,
+            });
+          })
+        );
         const before = model.triages().length;
         const { brief, threadDecisions } = await makeHomeBrief(
-          env,
+          counted,
           actor,
           preferences,
           usable,
@@ -139,38 +151,63 @@ describe("offline Home replay", () => {
       const next = await refresh(1);
       usable.clear();
       const revoked = await refresh(2);
-      const actions = deliveries
-        .filter((d) => d.expected === "action")
-        .map((d) => d.subject);
-      const expected = {
-        shown: actions,
-        pending: false,
-        settled: deliveries.length,
+      const actions = deliveries.filter((d) => d.expected === "action");
+      const metrics = [first, next].map(({ shown }, turn) => ({
+        misses: actions.filter(
+          (d) => (d.turn ?? 0) <= turn && !shown.includes(d.subject)
+        ).length,
+        noise: shown.filter(
+          (subject) => !actions.some((d) => d.subject === subject)
+        ).length,
+      }));
+      const [oldFirst, oldNext, noise, oldCalls, oldReads] = baseline[name];
+      const extraCalls = ["busy", "billing", "finance"].includes(name) ? 1 : 0;
+      const extraReads = {
+        flood: 70,
+        busy: 96,
+        routine: 40,
+        threads: 4,
+        followUp: 0,
+        aging: 72,
+        billing: 9,
+        finance: 9,
+        sales: 0,
+        verkoop: 0,
       };
-      const baseline = priorReplay(deliveries);
+      const required = name === "aging" ? ["Oldest", "Quiet mailbox"] : [];
+      const context =
+        name === "threads"
+          ? ["Can you confirm the delivery?", "out of the office"]
+          : [];
+      const prompts = model.triages().join(" ");
       expect({
-        first,
-        next,
+        missing: required.filter((subject) => !first.shown.includes(subject)),
+        omitted: context.filter((words) => !prompts.includes(words)),
         revoked: revoked.shown,
-        calls: model.triages().length,
+        pending: next.pending,
+        settled: next.settled,
       }).toStrictEqual({
-        first: expected,
-        next: expected,
+        missing: [],
+        omitted: [],
         revoked: [],
-        calls: 1,
+        pending: name === "aging" || name === "busy",
+        settled: Math.min(
+          name === "aging" ? 24 : 96,
+          new Set(deliveries.map((d, i) => d.thread ?? i)).size
+        ),
       });
-      expect(baseline.map((turn) => turn.shown.length)).toStrictEqual(
-        priorCounts[name]
+      expect(prompts).not.toMatch(/580194|login\.test|token=private/u);
+      expect(metrics.map((m) => m.misses)).toStrictEqual(
+        name === "aging" ? [oldFirst, oldNext] : [0, 0]
       );
-      const improvement =
-        name === "flood"
-          ? 1
-          : deliveries.filter((mail) => mail.from === "no-reply@service.test")
-              .length;
-      expect(first.shown.length - (baseline[0]?.shown.length ?? 0)).toBe(
-        improvement
-      );
-      expect(model.triages().join(" ")).not.toMatch(/580194|login\.test/u);
+      expect(metrics.map((m) => m.noise)).toStrictEqual([noise, noise]);
+      expect({
+        extraCalls: model.triages().length - oldCalls,
+        extraReads: reads - oldReads,
+      }).toStrictEqual({
+        extraCalls,
+        extraReads: extraReads[name],
+      });
     }
   );
 });

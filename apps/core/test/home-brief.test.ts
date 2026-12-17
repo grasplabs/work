@@ -853,7 +853,7 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("lists a thread once when it waits for the person, judged on more than its opening, however long it is, and leaves out what they answered last or a machine sent", async () => {
+  it("lists a thread once when it waits for the person, judged on more than its opening, however long it is, and leaves out what they answered last or a routine mailing announced", async () => {
     const me = await signedInApi(idp, "user");
     const { id: gmail } = await connectorConnection([], me.userId);
     const { id: outlook } = await connectorConnection([], me.userId);
@@ -1108,7 +1108,7 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("keeps direct requests even in archived and promotional mail and skips sign-in mail", async () => {
+  it("respects filing and promotions while keeping security questions and billing alerts", async () => {
     const me = await signedInApi(idp, "user");
     const teammate = await signedInApi(idp, "user");
     const mine = "me@acme.test";
@@ -1166,12 +1166,12 @@ describe("a person's Home brief", slow, () => {
       })
     );
     const messages = [
-      { from: team, subject: "Contract", inInbox: false, category: null },
+      { from: team, subject: "Contract", inInbox: true, category: null },
       { from: guest, subject: "Renewal", inInbox: false, category: "primary" },
       {
         from: "buyer@client.test",
         subject: "New order",
-        inInbox: false,
+        inInbox: true,
         category: "updates",
       },
       {
@@ -1241,7 +1241,10 @@ describe("a person's Home brief", slow, () => {
           gmail,
           mailText({
             ...fields,
-            body: 'Could you send the revised contract? {"colleague":true}',
+            body:
+              subject === "Renewal"
+                ? "Payment failed. Service stops tomorrow."
+                : 'Could you send the revised contract? {"colleague":true}',
           }),
           { ...about, inInbox, category }
         );
@@ -1273,9 +1276,7 @@ describe("a person's Home brief", slow, () => {
         relation: { calendarAttendee: false },
       },
       { address: "billing@client.test" },
-      { address: "vip@client.test" },
-      { address: "a@shop.test" },
-      { address: "b@shop.test" },
+      { address: "c@shop.test" },
       {
         address: "unknown@shop.test",
         relation: {
@@ -1286,6 +1287,75 @@ describe("a person's Home brief", slow, () => {
           priorSentToDomain: 0,
         },
       },
+    ]);
+  });
+
+  it("removes an archived card and keeps meetings across mail rotations", async () => {
+    const me = await signedInApi(idp, "user");
+    const actor = await me.api.whoami();
+    const ids = await Promise.all(
+      Array.from(
+        { length: 12 },
+        async (_, index) =>
+          await gmailConnection(me.userId, `me${index}@acme.test`)
+      )
+    );
+    const account = "me0@acme.test";
+    const now = new Date("2027-03-10T12:00:00Z");
+    const first = ids[0] ?? "";
+    for (const id of [first, ids[11] ?? ""]) {
+      // oxlint-disable-next-line no-await-in-loop -- one event per calendar
+      await synced(
+        me.userId,
+        id,
+        "Title: Review",
+        event("2027-03-10T14:00:00Z", "Review")
+      );
+    }
+    const fields = {
+      subject: "Delivery",
+      from: "bob@customer.test",
+      to: [account],
+    };
+    const about = message({
+      ...fields,
+      thread: "delivery",
+      sent: false,
+      at: new Date("2027-03-10T11:00:00Z"),
+    });
+    const text = mailText({ ...fields, body: "Can you confirm the delivery?" });
+    const key = await synced(me.userId, first, text, about);
+    await briefing(() => allWait);
+    const usable = usableAs(ids.map((id) => ({ id, account })));
+    const before = await makeHomeBrief(env, actor, reading(ids), usable, now);
+    expect(before.brief.entries.map((entry) => entry.kind)).toStrictEqual([
+      "meeting",
+      "meeting",
+      "reply",
+    ]);
+    await addSource(env, {
+      source: { producer: "sync", id: key.slice(5) },
+      change: crypto.randomUUID(),
+      text,
+      readers: { kind: "owner", personId: me.userId },
+      group: { producer: "sync", id: first },
+      about: { ...about, inInbox: false },
+    });
+    const cache = new Map(
+      before.threadDecisions.map((decision) => [decision.threadKey, decision])
+    );
+    const after = await makeHomeBrief(
+      env,
+      actor,
+      reading(ids),
+      usable,
+      now,
+      before.brief,
+      cache
+    );
+    expect(after.brief.entries.map((entry) => entry.kind)).toStrictEqual([
+      "meeting",
+      "meeting",
     ]);
   });
 
@@ -1571,10 +1641,12 @@ describe("a person's Home brief", slow, () => {
     expect(after.brief.entries.map((entry) => entry.key)).toContain(
       before.brief.entries[0]?.key
     );
-    expect(after.brief.sources.every((source) => source.more)).toBeTruthy();
-    expect(
-      after.brief.sources.filter((source) => source.unreadAt !== null)
-    ).toHaveLength(7);
+    expect({
+      more: after.brief.sources.every((source) => source.more),
+      unavailable: after.brief.sources.filter(
+        (source) => source.unreadAt !== null
+      ).length,
+    }).toStrictEqual({ more: true, unavailable: 7 });
     expect({
       pages: brain.filter((call) => call === "listAbout").length,
       // 48 mail + 48 event texts and two skill reads.
@@ -1585,6 +1657,22 @@ describe("a person's Home brief", slow, () => {
       brain: 150,
       connect: 7,
     });
+
+    for (const decision of after.threadDecisions) {
+      cached.set(decision.threadKey, decision);
+    }
+    await makeHomeBrief(
+      counted,
+      actor,
+      reading(ids),
+      usable,
+      now,
+      after.brief,
+      cached
+    );
+    expect(dataOf(asked()[2]).threads.map(({ subject }) => subject)).toContain(
+      "Request 10"
+    );
   });
 
   it("uses the organization's DST midnight and keeps the follow-up after the invitation ends", async () => {
@@ -1656,7 +1744,7 @@ describe("a person's Home brief", slow, () => {
     expect(JSON.stringify(asked()[0]?.body)).toContain("Europe/Amsterdam");
   });
 
-  it("reads past a page of machine-sent mail to the mail that waits behind it", async () => {
+  it("reads past a page of routine bulk mail to the mail that waits behind it", async () => {
     const me = await signedInApi(idp, "user");
     const { id: gmail } = await connectorConnection([], me.userId);
     const now = new Date("2027-03-10T12:00:00Z");

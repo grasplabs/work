@@ -54,6 +54,7 @@ import {
   asksForInstructions,
   draftTextMax,
   ownWordsOf,
+  redactMail,
   relatedTextMax,
 } from "./home-mail-text.ts";
 import {
@@ -383,7 +384,7 @@ const textOf = async (
   // Only its body is used, so what the text says of its title is enough.
   const [title = ""] = read.text.split("\n\n", 1);
   const { body } = parseMailText(read.text, title);
-  return ownWordsOf(body).slice(0, most).toWellFormed();
+  return redactMail(ownWordsOf(body), title).slice(0, most).toWellFormed();
 };
 
 /**
