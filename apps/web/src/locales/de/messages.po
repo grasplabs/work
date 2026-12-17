@@ -10201,6 +10201,14 @@ msgstr "Über der Seite schweben lassen"
 msgid "Follow"
 msgstr "Verfolgen"
 
+#: src/connections/descriptions.ts
+msgid "Follow orders, inventory, and warehouse shipments"
+msgstr "Bestellungen, Bestände und Sendungen aus dem Lager verfolgen"
+
+#: src/connections/descriptions.ts
+msgid "Follow orders, stock, and fulfillment across channels"
+msgstr "Bestellungen, Bestände und Versand über alle Kanäle verfolgen"
+
 #: src/agents/agent-templates.ts
 msgid "Follow up on leads"
 msgstr "Bei Leads nachfassen"
@@ -13775,6 +13783,10 @@ msgstr "Buchhaltung einsehen und Ausgaben erfassen"
 msgid "Look up training, processes, and who completed them"
 msgstr "Schulungen, Prozesse und deren Abschluss nachschlagen"
 
+#: src/connections/descriptions.ts
+msgid "Look up vehicles, drivers, and safety events"
+msgstr "Fahrzeuge, Fahrer und Sicherheitsereignisse einsehen"
+
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"
 msgstr "Den von Hand zu entfernenden Zugriff angesehen"
@@ -14021,6 +14033,10 @@ msgstr "Stellen, Bewerbungen und Kandidaten verwalten"
 #: src/connections/descriptions.ts
 msgid "Manage jobs, candidates, and employee records"
 msgstr "Stellen, Kandidaten und Mitarbeiterdaten verwalten"
+
+#: src/connections/descriptions.ts
+msgid "Manage products, stock, and promotions"
+msgstr "Produkte, Bestände und Aktionen verwalten"
 
 #: src/connections/descriptions.ts
 msgid "Manage projects, tasks, and timesheets"
@@ -19459,6 +19475,10 @@ msgid "Review and add"
 msgstr "Prüfen und hinzufügen"
 
 #: src/connections/descriptions.ts
+msgid "Review and correct website translations"
+msgstr "Website-Übersetzungen prüfen und korrigieren"
+
+#: src/connections/descriptions.ts
 msgid "Review and search meeting notes"
 msgstr "Besprechungsnotizen prüfen und durchsuchen"
 
@@ -20423,6 +20443,10 @@ msgstr "Das Gehirn durchsuchen"
 #: src/connections/descriptions.ts
 msgid "Search the web and collect page data, billed by use"
 msgstr "Im Web suchen und Seitendaten erfassen, nach Nutzung abgerechnet"
+
+#: src/connections/descriptions.ts
+msgid "Search the web and read pages"
+msgstr "Im Web suchen und Seiten lesen"
 
 #: src/brain/brain-list.tsx
 msgid "Search this list"
@@ -26153,6 +26177,10 @@ msgstr "Transkript"
 msgctxt "a source of the Brain"
 msgid "Transcript"
 msgstr "Transkript"
+
+#: src/connections/descriptions.ts
+msgid "Translate text and documents"
+msgstr "Texte und Dokumente übersetzen"
 
 #: src/connections/descriptions.ts
 msgid "Translate text with the company's own glossaries"

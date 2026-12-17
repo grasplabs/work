@@ -229,6 +229,14 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.betterproposals.io/mcp", registration: "dcr" },
   },
   {
+    // The store's owner turns on its Management MCP first, and an
+    // administrator chooses what each person may reach with it.
+    name: "bigcommerce",
+    title: "BigCommerce",
+    catalog: { group: "Commerce", categories: ["Online store"] },
+    mcp: { url: "https://api.bigcommerce.com/mcp", registration: "dcr" },
+  },
+  {
     // Bird bills what it sends, and each phone number or email address it
     // looks up (lookup_phone_number, lookup_email), which only reads. Its
     // docs don't say which tools are free, so none is named as such.
@@ -598,6 +606,19 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Decodo",
     catalog: { group: "Data and analytics", categories: ["Web data"] },
     mcp: { url: "https://mcp.decodo.com/mcp", registration: "dcr", paid: true },
+  },
+  {
+    // Text and documents it translates count against the characters and files
+    // of the company's DeepL plan. DeepL's pages don't say which tools cost
+    // nothing, so none is named as such.
+    name: "deepl",
+    title: "DeepL",
+    catalog: { group: "Other", categories: ["Translation"] },
+    mcp: {
+      url: "https://mcp.deepl.com/v1/mcp",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     // Imports use media minutes and AI edits use AI credits (its MCP page). It
@@ -1641,6 +1662,12 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    name: "pipe17",
+    title: "Pipe17",
+    catalog: { group: "Commerce", categories: ["Order management"] },
+    mcp: { url: "https://mcp.pipe17.com/mcp", registration: "dcr" },
+  },
+  {
     name: "pipedrive",
     title: "Pipedrive",
     catalog: { group: "CRM", categories: ["CRM"] },
@@ -1868,6 +1895,20 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // The US region's server. The EU and Canada have their own, and an entry
+    // holds one address. Every call draws on the organization's AI credits
+    // from 1 February 2027, and questions to Samsara Assistant do already, by
+    // the help center's Samsara MCP page.
+    name: "samsara",
+    title: "Samsara",
+    catalog: { group: "Other", categories: ["Fleet management"] },
+    mcp: {
+      url: "https://mcp.samsara.com/v2/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     // Generating and transforming an image use AI credits, and no other tool
     // does, by its MCP page. Those named are its tools that only read. Those
     // Grasp never runs, by their names, aren't listed.
@@ -1957,6 +1998,18 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Sentry",
     catalog: { group: "Developer tools", categories: ["Error monitoring"] },
     mcp: { url: "https://mcp.sentry.dev/mcp", registration: "dcr" },
+  },
+  {
+    // A ShipBob admin gives each person its MCP permissions first. The server
+    // is free by ShipBob's own FAQ; what costs is fulfilling the orders
+    // created with it.
+    name: "shipbob",
+    title: "ShipBob",
+    catalog: { group: "Commerce", categories: ["Order fulfillment"] },
+    mcp: {
+      url: "https://api.shipbob.com/developer-api/mcp",
+      registration: "dcr",
+    },
   },
   {
     name: "shortcut",
@@ -2434,6 +2487,18 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://home.tana.inc/mcp", registration: "dcr" },
   },
   {
+    // Searching, reading, crawling, mapping and researching each spend API
+    // credits, by Tavily's credits page.
+    name: "tavily",
+    title: "Tavily",
+    catalog: { group: "AI", categories: ["Web search"] },
+    mcp: {
+      url: "https://mcp.tavily.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     // A Teamleader Orbit admin first gives the person's role the MCP read
     // right, and MCP write for changes.
     name: "teamleader-orbit",
@@ -2586,6 +2651,18 @@ export const vendorServers: readonly VendorServer[] = [
       categories: ["Calendar", "Scheduling"],
     },
     mcp: { url: "https://mcp.vimcal.com/mcp", registration: "dcr" },
+  },
+  {
+    // Weglot's plans are metered by translated words, and its pages list the
+    // tools without saying which are free, so none is named as such.
+    name: "weglot",
+    title: "Weglot",
+    catalog: { group: "Other", categories: ["Website translation"] },
+    mcp: {
+      url: "https://mcp.weglot.com/",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     // Reading works on every plan; building reports depends on it.

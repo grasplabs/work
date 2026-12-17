@@ -810,6 +810,34 @@ export const ownDescriptions: Readonly<
       msg`Plan, add, and complete tasks`,
       "Plan, add, and complete tasks"
     ),
+    bigcommerce: tagline(
+      msg`Manage products, stock, and promotions`,
+      "Manage products, stock, and promotions"
+    ),
+    deepl: tagline(
+      msg`Translate text and documents`,
+      "Translate text and documents"
+    ),
+    pipe17: tagline(
+      msg`Follow orders, stock, and fulfillment across channels`,
+      "Follow orders, stock, and fulfillment across channels"
+    ),
+    samsara: tagline(
+      msg`Look up vehicles, drivers, and safety events`,
+      "Look up vehicles, drivers, and safety events"
+    ),
+    shipbob: tagline(
+      msg`Follow orders, inventory, and warehouse shipments`,
+      "Follow orders, inventory, and warehouse shipments"
+    ),
+    tavily: tagline(
+      msg`Search the web and read pages`,
+      "Search the web and read pages"
+    ),
+    weglot: tagline(
+      msg`Review and correct website translations`,
+      "Review and correct website translations"
+    ),
     "twenty-first-dev": tagline(
       msg`Find and generate interface components`,
       "Find and generate interface components"
