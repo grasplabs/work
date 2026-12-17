@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { ChatQuestion } from "@grasp-os/shared/chat";
+import { connectionErrors } from "@grasp-os/shared/connect";
 import type {
   CatalogTool,
   ListedConnection,
@@ -140,6 +141,10 @@ let disconnected: string[] = [];
 let removed: string[] = [];
 /** The connectors core was asked to switch to Grasp's app. */
 let switched: string[] = [];
+/** Has the page drawn read its app again. */
+let readPage = (): void => {
+  // No page is drawn yet.
+};
 /** How many accounts a connector has, one answer each time the page asks. */
 let accountCounts: number[] = [];
 /** How many times the page asked. */
@@ -175,6 +180,7 @@ const shown = async (
     answered = Promise.resolve(true),
     more = [],
     app = entry,
+    appNow = () => app,
     uses = { state: "ready", data: [] },
     skills = [],
     view = "settings",
@@ -187,6 +193,8 @@ const shown = async (
     more?: ListedConnection[];
     /** The app, where it isn't HubSpot. */
     app?: OfferedCatalog["entries"][number];
+    /** The app each time the page reads it, where it changes meanwhile. */
+    appNow?: () => OfferedCatalog["entries"][number];
     /** Which workflows use each connection, as read. */
     uses?: Loaded<ConnectionWorkflows[]>;
     skills?: ConnectorSkill[];
@@ -240,14 +248,23 @@ const shown = async (
       // Nothing to stop listening to.
     },
   };
-  const [integration] = integrationsOf(
-    [app],
-    listed === undefined ? more : [listed, ...more]
-  );
-  if (integration === undefined) {
-    throw new Error("No integration");
-  }
-  const Page = () => {
+  const integrationNow = () => {
+    const [integration] = integrationsOf(
+      [appNow()],
+      listed === undefined ? more : [listed, ...more]
+    );
+    if (integration === undefined) {
+      throw new Error("No integration");
+    }
+    return integration;
+  };
+  const Page = (): ReactNode => {
+    const [integration, setIntegration] = useState(integrationNow);
+    useEffect(() => {
+      readPage = () => {
+        setIntegration(integrationNow());
+      };
+    }, []);
     const pageChoices = usePageChoices("page");
     return (
       <IntegrationAppPage
@@ -292,6 +309,10 @@ const shown = async (
     staticData: {
       chat: panel === "hidden" ? chatPresence.hidden : chatPresence.everywhere,
     },
+    // Read again after each change, as the page's own loader is.
+    loader: () => {
+      readPage();
+    },
     component: Page,
   });
   const chat = createRoute({
@@ -310,7 +331,7 @@ const shown = async (
     },
   });
   history = createMemoryHistory({
-    initialEntries: [`/connectors/${integration.key}`],
+    initialEntries: [`/connectors/${integrationNow().key}`],
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([shell.addChildren([page, chat])]),
@@ -1148,6 +1169,8 @@ describe("a connected app's page", () => {
     };
     const label = "Switch to Grasp's app";
     const offered = {
+      unconnected: await offersItem(label, undefined, notes),
+      hidden: await offersItem(label, undefined, { ...notes, offered: false }),
       notReady: await offersItem(label, ours, notReady),
       member: await offersItem(
         label,
@@ -1191,7 +1214,12 @@ describe("a connected app's page", () => {
       closed: document.querySelector('[role="alertdialog"]') === null,
       stayed: history?.location.pathname === at,
     }).toStrictEqual({
-      offered: { notReady: false, member: false },
+      offered: {
+        unconnected: true,
+        hidden: true,
+        notReady: false,
+        member: false,
+      },
       asked: {
         title: "Switch Sample notes to Grasp's app?",
         said: true,
@@ -1201,6 +1229,61 @@ describe("a connected app's page", () => {
       switched: ["sample-notes"],
       closed: true,
       stayed: true,
+    });
+  });
+
+  it("says why a switch to Grasp's app another admin's change overtook wasn't made, until it is closed, though the page offers it no more", async () => {
+    const notes: OfferedCatalog["entries"][number] = {
+      ...entry,
+      source: "connector",
+      id: "sample-notes",
+      name: "Sample notes",
+      companyClient: "entered",
+      graspAppReady: true,
+    };
+    const { graspAppReady: _ready, companyClient: _client, ...after } = notes;
+    const { promise, reject } = Promise.withResolvers<boolean>();
+    let now: OfferedCatalog["entries"][number] = notes;
+    await shown(undefined, {
+      appNow: () => now,
+      view: "overview",
+      answered: promise,
+    });
+    const asked = await askedTo("Switch to Grasp's app");
+    await press(buttonIn(asked, "Switch to Grasp's app"));
+    now = after;
+    reject(connectionErrors.create("connection.grasp_app_unavailable"));
+    await settled();
+    const failed = {
+      open: asked?.isConnected,
+      said: asked
+        ?.querySelector('[role="alert"]')
+        ?.textContent.includes("can't switch to Grasp's app as it is now"),
+      offered:
+        document.querySelector('[data-slot="dropdown-menu-trigger"]') !== null,
+    };
+    await press(buttonIn(asked, "Close"));
+    const closed = document.querySelector('[role="alertdialog"]') === null;
+    // Offered again later, say once an admin entered a client anew.
+    now = notes;
+    act(() => {
+      readPage();
+    });
+    await settled();
+
+    expect({
+      failed,
+      closed,
+      later: {
+        offered:
+          document.querySelector('[data-slot="dropdown-menu-trigger"]') !==
+          null,
+        reopened: document.querySelector('[role="alertdialog"]') !== null,
+      },
+    }).toStrictEqual({
+      failed: { open: true, said: true, offered: false },
+      closed: true,
+      later: { offered: true, reopened: false },
     });
   });
 

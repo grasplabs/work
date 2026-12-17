@@ -1862,10 +1862,16 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
     const offered = await offersGrasps();
     const pinned = await outcome(drop(ada));
     const annas = await connect(server, someone());
+    const events = await notesEvents("connector.client_dropped");
     expect({
       offPinned,
       offered,
       pinned,
+      recorded: events.map(({ actor, outcome: ended, reason }) => [
+        actor,
+        ended,
+        reason,
+      ]),
       annas: await stateOf(annas),
     }).toStrictEqual({
       offPinned: {
@@ -1875,6 +1881,10 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
       },
       offered: true,
       pinned: "ok",
+      recorded: [
+        ["person", "refused", "connection.sign_in_unsupported"],
+        ["person", "ok", undefined],
+      ],
       annas: { status: "active", tokens: 1 },
     });
   });

@@ -868,7 +868,8 @@ export const canDropClient = (
  * be the one its manifest pins: a server that can't be asked, or names
  * another, leaves the row as it is. Throws
  * `connection.grasp_app_unavailable` where it can't (`canDropClient`), and
- * where another admin changed the row meanwhile: theirs stands.
+ * where another admin changed the row meanwhile: theirs stands. Each
+ * refusal is recorded, whichever it is.
  */
 export const dropCompanyClient = async (
   env: Env,
@@ -883,22 +884,20 @@ export const dropCompanyClient = async (
     dropCompanyClientSchema,
     request
   );
-  const refused = async (reason: string): Promise<void> => {
-    await auditRefusal(env, person, "connector.client_dropped", {
-      connector: id,
-      outcome: "refused",
-      reason,
-    });
-  };
-  if (!isAdmin(person.role)) {
-    await refused("role.forbidden");
-    throw roleErrors.create("role.forbidden");
-  }
-  const found = builtIn(id);
-  const row = await connectorRow(env.DB, id);
-  const grasp = graspClientOf(env, id);
-  let moved = false;
-  if (found !== undefined && row !== undefined && canDropClient(row, grasp)) {
+  try {
+    if (!isAdmin(person.role)) {
+      throw roleErrors.create("role.forbidden");
+    }
+    const found = builtIn(id);
+    const row = await connectorRow(env.DB, id);
+    const grasp = graspClientOf(env, id);
+    if (
+      found === undefined ||
+      row === undefined ||
+      !canDropClient(row, grasp)
+    ) {
+      throw connectionErrors.create("connection.grasp_app_unavailable");
+    }
     const { mcp } = found;
     // As its first row would be made: nothing of the client it holds.
     const state = await builtInState(
@@ -909,26 +908,32 @@ export const dropCompanyClient = async (
       undefined,
       grasp
     );
-    try {
-      moved = await moveRow(env, id, mcp.url, row, state, {
-        actor: actorOf(person),
-        action: "connector.client_dropped",
-        target: { type: "connector", id },
-        detail: {
-          connector: id,
-          host: new URL(mcp.url).host,
-          // The company's, which it held: its ID, never its secret.
-          clientId: row.clientId,
-          outcome: "ok",
-        },
-      });
-    } catch (error) {
-      throw asExisting(error);
+    const moved = await moveRow(env, id, mcp.url, row, state, {
+      actor: actorOf(person),
+      action: "connector.client_dropped",
+      target: { type: "connector", id },
+      detail: {
+        connector: id,
+        host: new URL(mcp.url).host,
+        // The company's, which it held: its ID, never its secret.
+        clientId: row.clientId,
+        outcome: "ok",
+      },
+    });
+    if (!moved) {
+      throw connectionErrors.create("connection.grasp_app_unavailable");
     }
-  }
-  if (!moved) {
-    await refused("connection.grasp_app_unavailable");
-    throw connectionErrors.create("connection.grasp_app_unavailable");
+  } catch (error) {
+    const refusal = asExisting(error);
+    await auditRefusal(env, person, "connector.client_dropped", {
+      connector: id,
+      outcome: "refused",
+      reason:
+        roleErrors.codeOf(refusal) ??
+        connectionErrors.codeOf(refusal) ??
+        "internal",
+    });
+    throw refusal;
   }
 };
 

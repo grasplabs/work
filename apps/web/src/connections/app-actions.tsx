@@ -107,7 +107,9 @@ export const useAppActions = ({
         newClient={native?.newClient === true}
         open={native !== undefined}
       />
-      {switchable ? (
+      {/* Kept while it is open: a switch another admin's change overtook is
+          offered no more once the page is read again, and the question says why. */}
+      {switchable || switching ? (
         <GraspAppDialog
           integration={integration}
           onOpenChange={setSwitching}
