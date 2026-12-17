@@ -1,5 +1,4 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { chatRefSchema, identifierSchema } from "@grasp-os/shared/ids";
 import { workflowEventTypeSchema } from "@grasp-os/shared/workflow-resources";
 import { z } from "zod";
 
@@ -41,21 +40,6 @@ export const storedEventSchema = z.strictObject({
   data: z.json(),
 });
 export type StoredEvent = z.infer<typeof storedEventSchema>;
-
-/** Private evidence travels in the same inbox write as the event. It is
- * never an envelope field, a match attribute or part of the sender's key. */
-const chatPinsSchema = z.strictObject({
-  scope: chatRefSchema.extend({
-    agentId: identifierSchema,
-    personId: identifierSchema,
-  }),
-  sources: z.array(z.string().min(1)).min(1),
-});
-export type ChatPins = z.infer<typeof chatPinsSchema>;
-
-export const inboxEventSchema = storedEventSchema.extend({
-  chatPins: chatPinsSchema.optional(),
-});
 
 /**
  * The attributes a listen's filter may match an event by, as the engine

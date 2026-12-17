@@ -29,6 +29,7 @@ import type { Authority } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
+import { decode } from "@grasp-os/workerflow/codec";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -55,6 +56,7 @@ import {
   requestPermission,
   revokePermission,
 } from "../src/permissions.ts";
+import { erasePerson } from "../src/person-erasure.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";
@@ -69,6 +71,7 @@ import {
   resourceRunFor,
   terminateResourceRun,
 } from "../src/workflows/resource-runs.ts";
+import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { admittedCallOf } from "./admitted-call.ts";
 import { chatObjectOf, openTestRun } from "./agent-chat.ts";
 import { storeOfNewApp } from "./app-stores.ts";
@@ -78,7 +81,7 @@ import { teamOf } from "./brain-writing-app.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { grantSharedMail } from "./mail-connection.ts";
 import { losingDb } from "./racing-db.ts";
-import { liveStatus } from "./runs.ts";
+import { liveStatus, runObject } from "./runs.ts";
 import { unique } from "./sign-in.ts";
 import { applied } from "./store-schemas.ts";
 import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
@@ -627,6 +630,13 @@ const stagedFromChat = async (fx: Fixture, runId: string) => {
   return narrow;
 };
 
+const senderPins = async (sender: Identity) =>
+  await env.DB.prepare(
+    "SELECT count(*) AS n FROM run_chat_sources WHERE person_id = ?"
+  )
+    .bind(sender.userId)
+    .first<number>("n");
+
 /** What `send` answers for each of `names`, one after the other. */
 const eachOf = async (
   names: readonly string[],
@@ -870,6 +880,27 @@ describe(
       });
     });
 
+    it("refuses a waiting event after its sender's evidence is erased", async () => {
+      const fx = await fixture();
+      const runId = await startedRun(fx, fx.ada);
+      await runEngine(env).pause(runId, 1);
+      await stagedFromChat(fx, runId);
+      await drainWith(fx.store, dispatch);
+      await env.DB.prepare(
+        "UPDATE users SET banned = 1, ban_reason = 'removed', banned_at = ? WHERE id = ?"
+      )
+        .bind(Date.now(), fx.bob.userId)
+        .run();
+      await erasePerson(env, fx.admin, fx.bob.userId, fx.bob.name);
+      await expect(senderPins(fx.bob)).resolves.toBe(0);
+      await runEngine(env).resume(runId, 2);
+      const run = await ended(fx, runId);
+      expect({ status: run.status, code: run.error?.code }).toStrictEqual({
+        status: "failed",
+        code: "brain.revoked",
+      });
+    });
+
     it("withholds a completed result once the confirmed event's source narrows", async () => {
       const fx = await fixture();
       const runId = await startedRun(fx, fx.ada);
@@ -887,7 +918,7 @@ describe(
       }).toStrictEqual({ code: "brain.revoked", result: undefined });
     });
 
-    it("retains the first event when a retry sees new reads in the sending chat", async () => {
+    it("wakes a wait again with the original event when the sending chat has continued", async () => {
       const fx = await fixture();
       await grantChatWrites(fx);
       const sender = await jobChat(fx.bob);
@@ -904,16 +935,57 @@ describe(
       expect(committed.ok).toBeTruthy();
       await drainWith(fx.store, killedDispatch);
       const narrowLaterRead = await readJobSource(fx.bob, sender.read);
+      await narrowLaterRead();
+      // The inbox committed, but its wake was interrupted. Only a
+      // duplicate delivery can arm the waiting run again.
+      const sent = await runInDurableObject(
+        runObject(runId),
+        async (_, state) => {
+          await state.storage.deleteAlarm();
+          state.storage.sql.exec(
+            "UPDATE run SET status = 'waiting', paused_at = NULL"
+          );
+          return state.storage.sql
+            .exec<{ key: string; payload: string }>(
+              "SELECT key, payload FROM events WHERE consumed_by IS NULL"
+            )
+            .one();
+        }
+      );
+      expect(decode(sent.payload)).toStrictEqual({
+        id: sent.key,
+        type: completed,
+        source: `urn:grasp:app:${fx.app}:version:1:person:${fx.bob.userId}:mutation`,
+        datacontenttype: "application/json",
+        data: { jobId: "job-1" },
+      });
       await drainWith(fx.store, dispatch, Date.now() + hour);
       await expect(outboxOf(fx.store)).resolves.toStrictEqual([
         { kind: "workflow.send_event", settled: true, undeliverable: null },
       ]);
-      await narrowLaterRead();
-      await runEngine(env).resume(runId, 2);
       const run = await ended(fx, runId);
       expect(run.result).toStrictEqual({
         status: `urn:grasp:app:${fx.app}:version:1:person:${fx.bob.userId}:mutation job-1`,
       });
+    });
+
+    it("binds a result only to the event taken and sweeps the other chat with the inbox", async () => {
+      const fx = await fixture();
+      const runId = await startedRun(fx, fx.ada);
+      await runEngine(env).pause(runId, 1);
+      await call(fx, fx.ada, "jobs.markDone", { runId, jobId: "job-2" });
+      const narrow = await stagedFromChat(fx, runId);
+      await drainWith(fx.store, dispatch);
+      await expect(senderPins(fx.bob)).resolves.toBe(1);
+      await narrow();
+      await runEngine(env).resume(runId, 2);
+      const run = await ended(fx, runId);
+      expect(run.result).toStrictEqual({
+        status: `urn:grasp:app:${fx.app}:version:1:person:${fx.ada.userId}:mutation job-2`,
+      });
+      const later = new Date(Date.now() + hour);
+      await sweepWorkflowStartDetails(env, later, later);
+      await expect(senderPins(fx.bob)).resolves.toBe(0);
     });
 
     it("checks both chats when the start and an event carry the same App read", async () => {

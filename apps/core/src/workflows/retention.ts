@@ -29,6 +29,7 @@ import {
 } from "../db/core/schema.ts";
 import { value } from "../db/insert-where.ts";
 import { runRetentionDays } from "./engine.ts";
+import { eventEvidencePrefix } from "./run-evidence.ts";
 import { runFilesRemoved } from "./run-files.ts";
 import { retentionCutoff } from "./run-retention.ts";
 import { orphanedSnapshotsRemoved } from "./state-snapshots.ts";
@@ -395,6 +396,13 @@ const startDetailsRemoved = async (
             WHERE ${workflowState.runId} = ${runStateWriters.runId})`
       )
     ),
+    // Inbox snapshots are never state dependencies themselves. A wait
+    // copies the sources it took to the run's own evidence above.
+    db.delete(runChatSources).where(sql`${runChatSources.runId} IN (
+      SELECT snapshot.run_id FROM json_each(${JSON.stringify(dueRows.map(({ id }) => eventEvidencePrefix(id)))}) AS prefix
+      JOIN run_chat_sources AS snapshot ON snapshot.run_id >= prefix.value
+        AND snapshot.run_id < prefix.value || char(0x10ffff)
+    )`),
     // And its inboxes (run-inboxes.ts): a reply from now on is to an
     // address nobody has.
     db.delete(runInboxes).where(inArray(runInboxes.runId, due)),

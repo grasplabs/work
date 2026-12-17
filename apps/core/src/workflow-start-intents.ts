@@ -142,7 +142,7 @@ const notedOf = (agent: CallingAgent | null): Record<string, string> =>
  * rule): an agent's permission revoked after that check, before the
  * receipt is written, admits nothing.
  */
-const agentAllowedSql = (
+export const agentAllowedSql = (
   app: AppId,
   principal: string,
   agent: CallingAgent

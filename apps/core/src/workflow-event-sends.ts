@@ -25,6 +25,7 @@ import { readableSources, requireBrainAccess } from "./history-access.ts";
 import { defaultMaxAttempts } from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
 import {
+  agentAllowedSql,
   audited,
   auditIntentOnce,
   intentAgentOf,
@@ -34,8 +35,13 @@ import {
 import type { CallingAgent } from "./workflow-start-intents.ts";
 import { appSendHoldsSql, chatPinsOf } from "./workflow-starts.ts";
 import { acceptedBy } from "./workflows/accepted-values.ts";
-import { admitRunEvent, unlessAccepted } from "./workflows/run-events.ts";
+import {
+  acceptedEvent,
+  admitRunEvent,
+  unlessAccepted,
+} from "./workflows/run-events.ts";
 import type { RunEventDelivery } from "./workflows/run-events.ts";
+import type { EventEvidence } from "./workflows/run-evidence.ts";
 
 // The events a mutation sends workflow runs (spec 10.7.4): `ctx.sendEvent(event,
 // { runId, data })`, staged as an intent of its commit in its store's
@@ -77,8 +83,8 @@ import type { RunEventDelivery } from "./workflows/run-events.ts";
 //   is its local commit, never the run taking the event.
 // - A staged event may quote a chat read whose audience has narrowed.
 //   Check the same confirmed request and destination as a start. Its
-//   evidence travels with the event in the inbox, so a failed delivery
-//   adds nothing and a replay takes only the original reads (host.ts).
+//   evidence stays in D1 under the event ID. Only a wait taking that
+//   event binds the run to those reads (host.ts).
 // - A run of another person's. The App is the sender, for the person the
 //   call acts for: a run it started for anyone through the binding is one
 //   it may send events to, as its code decides (the App's own grant, which an admin
@@ -267,43 +273,51 @@ export const appWorkflowEventSends = (
 const checkedEventPins = async (
   env: Env,
   authority: Authority,
-  intent: SendEventIntent
-) => {
-  await requireWorkflowIntentAccess(
-    env,
-    intent.app,
-    intent.principal,
-    intent.agent
-  );
+  intent: SendEventIntent,
+  delivery: RunEventDelivery
+): Promise<EventEvidence | undefined> => {
+  const { agent, app, appVersion, principal, workflow, workflowId, runId } =
+    intent;
+  await requireWorkflowIntentAccess(env, app, principal, agent);
   if (
     !(await holds(
       env,
-      sql`(${appSendHoldsSql(env, intent.app, intent.appVersion, intent.principal, intent.workflowId)} AND ${bindingNamesSql(intent.app, intent.workflow, intent.workflowId)})`
+      sql`(${appSendHoldsSql(env, app, appVersion, principal, workflowId)} AND ${bindingNamesSql(app, workflow, workflowId)})`
     ))
   ) {
     throw workflowResourceErrors.create("workflow.event_denied");
   }
+  // An accepted event already has its evidence. Send the same envelope
+  // again to repair an interrupted wake, even if later reads would fail.
+  // A crash before acknowledging can leave the attempt count at zero.
+  if (agent === null || (await acceptedEvent(env, delivery))) {
+    return undefined;
+  }
   const pins = await chatPinsOf(env, {
     type: "app",
     authority,
-    agent: intent.agent,
+    agent,
   });
   if (pins !== undefined) {
     const [{ readable }, teams] = await Promise.all([
       readableSources(env, pins.scope, pins.sources),
-      workflowBrainTeamsOf(env, [intent.workflowId]),
+      workflowBrainTeamsOf(env, [workflowId]),
     ]);
     if (!pins.sources.every((source) => readable.has(source))) {
       throw workflowResourceErrors.create("workflow.event_denied");
     }
     await requireBrainAccess(
       env,
-      intent.principal,
+      principal,
       pins.sources,
-      teams.get(intent.workflowId) ?? []
+      teams.get(workflowId) ?? []
     );
   }
-  return pins;
+  return {
+    pins,
+    allowed: sql`${maySendSql(env, app, appVersion, principal, workflow, workflowId, runId)}
+      AND ${agentAllowedSql(app, principal, agent)}`,
+  };
 };
 
 const eventRefusal = (error: unknown): unknown =>
@@ -391,12 +405,12 @@ export const dispatchSendEventIntent = async (
   try {
     requireLive(entry.signal);
     let admitted;
-    let pins;
+    let evidence;
     try {
       if (pending !== undefined) {
         throw workflowResourceErrors.create(settledRefusal.parse(pending));
       }
-      pins = await checkedEventPins(env, authority, intent);
+      evidence = await checkedEventPins(env, authority, intent, delivery);
     } catch (error) {
       // Losing the App, a source or the agent's permission refuses the event.
       const refusal = eventRefusal(error);
@@ -406,7 +420,7 @@ export const dispatchSendEventIntent = async (
       admitted = await unlessAccepted(env, delivery, refusal);
     }
     requireLive(entry.signal);
-    admitted ??= await admitRunEvent(env, delivery, intent.app, pins);
+    admitted ??= await admitRunEvent(env, delivery, intent.app, evidence);
     requireLive(entry.signal);
     await audited(env, actor, "workflow.event.sent", target, {
       ...detail,

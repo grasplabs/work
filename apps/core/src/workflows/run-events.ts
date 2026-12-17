@@ -18,13 +18,14 @@ import {
   contentType,
   eventTypeKey,
   matchAttribute,
-  inboxEventSchema,
+  storedEventSchema,
 } from "./event-envelopes.ts";
-import type { ChatPins, StoredEvent } from "./event-envelopes.ts";
+import type { StoredEvent } from "./event-envelopes.ts";
 import { quotaLimits } from "./quotas.ts";
 import { callingRunOf, requireCallAuthority } from "./resource-authority.ts";
 import { runOf } from "./resource-runs.ts";
-import { markOutsideData } from "./run-evidence.ts";
+import { markOutsideData, stageEventPins } from "./run-evidence.ts";
+import type { EventEvidence } from "./run-evidence.ts";
 
 // Events into a run's inbox (platform specification 13.5, 10.4.6, 14.3):
 // what a JSON workflow's `listen` task takes. Every event is admitted for
@@ -213,7 +214,7 @@ export const acceptedEvent = async (
   if (sent === null) {
     return undefined;
   }
-  const stored = inboxEventSchema.safeParse(decode(sent.payload));
+  const stored = storedEventSchema.safeParse(decode(sent.payload));
   const data = z.json().safeParse(delivery.data);
   const same =
     stored.success &&
@@ -307,7 +308,7 @@ export const admitRunEvent = async (
    * send (`pinnedEventDataOf`), whatever the App's release declares.
    */
   sentBy?: AppId,
-  chatPins?: ChatPins
+  evidence?: EventEvidence
 ): Promise<AdmittedEvent> => {
   const parsed = deliverySchema.safeParse(delivery);
   if (!parsed.success) {
@@ -351,8 +352,15 @@ export const admitRunEvent = async (
   if (Date.now() - row.createdAt.getTime() >= quotaLimits(env).workflowAgeMs) {
     throw workflowResourceErrors.create("workflow.event_refused");
   }
-  await markEventSource(env, row, sentBy);
   const id = await eventIdOf(event);
+  if (evidence && !(await stageEventPins(env, row.id, id, evidence))) {
+    return await unlessAccepted(
+      env,
+      event,
+      workflowResourceErrors.create("workflow.event_denied")
+    );
+  }
+  await markEventSource(env, row, sentBy);
   const stored: StoredEvent = {
     id,
     source: event.source,
@@ -363,7 +371,7 @@ export const admitRunEvent = async (
   };
   const outcome = await runEngine(env).admitEvent(event.runId, {
     type: await eventTypeKey(event.binding, event.type),
-    payload: chatPins === undefined ? stored : { ...stored, chatPins },
+    payload: stored,
     // Its ID names the delivery: a sender's key is its own, never
     // another's; or the wait it answers does, one event a wait.
     key: event.answers ?? id,
@@ -376,15 +384,6 @@ export const admitRunEvent = async (
       return { id, accepted: outcome === "accepted" };
     }
     case "conflict": {
-      // The chat may have continued after an earlier admission. Compare
-      // the sender's event alone and keep the first delivery's evidence.
-      if (chatPins !== undefined) {
-        return await unlessAccepted(
-          env,
-          event,
-          workflowResourceErrors.create("workflow.event_conflict")
-        );
-      }
       throw workflowResourceErrors.create("workflow.event_conflict");
     }
     case "ended": {
