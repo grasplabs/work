@@ -663,7 +663,9 @@ export const auditedCall = async <T>(
   },
   run: () => Promise<T>
 ): Promise<T> => {
-  const { detailOf, endedOf, ...recorded } = call;
+  // A build target starts as chat input. If the lookup throws, even a
+  // well-formed ID may be private text. Record it only with an answer.
+  const { detailOf, endedOf, target, ...recorded } = call;
   let result: T;
   try {
     result = await run();
@@ -676,6 +678,7 @@ export const auditedCall = async <T>(
     scope,
     {
       ...recorded,
+      target,
       detail: { ...recorded.detail, ...detailOf?.(result) },
     },
     endedOf?.(result)

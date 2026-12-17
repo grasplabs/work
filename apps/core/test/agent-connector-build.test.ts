@@ -116,6 +116,29 @@ const titled = async (
 };
 
 describe("the agent building the company's own connectors", () => {
+  it("records refused build calls without accepting the chat's guesses as audit targets", async () => {
+    const { chat, build, connectorBuild } = await inChat();
+    const guessedApp = "Private project title";
+    const guessedConnector = "cc_0123456789abcdef0123456789abcdef";
+    await expect(outcome(build.call(guessedApp, "count"))).resolves.toBe(
+      "app.not_found"
+    );
+    await expect(outcome(connectorBuild.files(guessedConnector))).resolves.toBe(
+      "connector.not_found"
+    );
+    const events = await allEvents();
+    const calls = events.filter(
+      ({ action, detail }) =>
+        action === "agent.call" && detail.chat === chat.chat.id
+    );
+    expect(calls.map(({ detail }) => detail.method)).toStrictEqual([
+      "build.call",
+      "connectorBuild.files",
+    ]);
+    expect(JSON.stringify(calls)).not.toContain(guessedApp);
+    expect(JSON.stringify(calls)).not.toContain(guessedConnector);
+  });
+
   it("creates and writes a connector as its person, each change recorded as the agent acting for them", async () => {
     const { person, chat, connectorBuild } = await inChat();
 
