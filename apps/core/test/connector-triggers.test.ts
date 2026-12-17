@@ -55,6 +55,7 @@ import {
   outboxed,
   ownOutbox,
 } from "./connector-outbox.ts";
+import { interleaving } from "./d1-interleaving.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
@@ -1278,7 +1279,16 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     )
       .bind(Date.now() - maxHeldMs - 1000, trigger.id)
       .run();
-    const dayOn = await deliveredAgain();
+    // Another delivery drops the event after the daily sweep found
+    // the same hold but before its batch can settle it.
+    let dayOn: string[] = [];
+    const racing = interleaving(
+      { pattern: /^update "connector_trigger_holds"/iu, bound: trigger.id },
+      async () => {
+        dayOn = await deliveredAgain();
+      }
+    );
+    await sweepConnectorTriggerHolds(racing, new Date());
     logged.mockRestore();
     const runsAfter = await runsOf(trigger.id);
     const events = await allEvents();
