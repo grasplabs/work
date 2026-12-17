@@ -142,9 +142,9 @@ export interface OAuthProviderConfig {
   /** RFC 7009 revocation; none where the provider has no such endpoint. */
   revocationEndpoint?: string;
   /**
-   * The provider's own error codes for a grant that is gone for good, as
-   * its sign-in declares them: each is read as the standard's
-   * `invalid_grant`. None where it answers with that one.
+   * The provider's own error codes for a refresh token that is gone for
+   * good, as its sign-in declares them: a renewal reads each as the
+   * standard's `invalid_grant`. None where it answers with that one.
    */
   invalidGrantErrors?: readonly string[];
   /**

@@ -740,41 +740,56 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
     const answering = servers.get(server.origin);
     const anna = someone();
     const annas = await connect(server, anna, { provider: "sample-wiki" });
-    /** Renews Anna's connection, the vendor refusing with `error` in a 200. */
-    const refusedWith = async (error: string) => {
-      servers.set(server.origin, () => Response.json({ error }));
+    /** Renews Anna's connection, the vendor refusing with `error`. */
+    const refusedWith = async (error: string, status = 200) => {
+      servers.set(server.origin, () => Response.json({ error }, { status }));
       await stale(annas);
       const renewal = await outcome(accessTokenFor(env, annas));
       return { renewal, annas: await stateOf(annas) };
     };
-    const undeclared: unknown[] = [];
+    const kept: unknown[] = [];
+    const ended: unknown[] = [];
     const lines = await logged(async () => {
-      undeclared.push(await refusedWith("undeclared_code"));
+      kept.push(
+        await refusedWith("undeclared_code"),
+        // Listed too, but a standard code says what the standard says.
+        await refusedWith("invalid_client"),
+        // The vendor is down or busy, whatever its code.
+        await refusedWith("stale_refresh_token", 500),
+        await refusedWith("stale_refresh_token", 429)
+      );
+      ended.push(await refusedWith("stale_refresh_token"));
     });
-    const declared = await refusedWith("stale_refresh_token");
+    const stored = await stores("stale_refresh_token");
     if (answering !== undefined) {
       servers.set(server.origin, answering);
     }
     const again = await connect(server, anna, { provider: "sample-wiki" });
     expect({
-      undeclared,
-      logged: lines.includes("undeclared_code"),
-      declared,
+      kept,
+      ended,
+      logged: ["undeclared_code", "stale_refresh_token"].filter((code) =>
+        lines.includes(code)
+      ),
+      refusalsLogged: lines.includes("oauth.refresh_failed"),
+      stored,
       inPlace: again === annas,
       annas: await stateOf(annas),
       renewal: await outcome(accessTokenFor(env, annas)),
     }).toStrictEqual({
-      undeclared: [
+      kept: Array.from({ length: 4 }, () => ({
+        renewal: "connection.refresh_failed",
+        annas: { status: "active", tokens: 1 },
+      })),
+      ended: [
         {
-          renewal: "connection.refresh_failed",
-          annas: { status: "active", tokens: 1 },
+          renewal: "connect.connection_inactive",
+          annas: { status: "needs_reauth", tokens: 0 },
         },
       ],
-      logged: false,
-      declared: {
-        renewal: "connect.connection_inactive",
-        annas: { status: "needs_reauth", tokens: 0 },
-      },
+      logged: [],
+      refusalsLogged: true,
+      stored: false,
       inPlace: true,
       annas: { status: "active", tokens: 1 },
       renewal: "ok",
