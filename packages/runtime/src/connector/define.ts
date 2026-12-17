@@ -742,12 +742,17 @@ interface McpServerDeclaration {
  * issuer or endpoint is refused before anything is sent with it.
  * `revocationEndpoint` only where the vendor has one: left out, one its
  * metadata names is ignored, and nothing is revoked there.
+ * `invalidGrantErrors` only where the vendor answers a refresh token that
+ * is no good any more with error codes of its own, not the standard's
+ * `invalid_grant`: those codes, each of which asks the person to sign in
+ * again.
  */
 interface PinnedSignInDeclaration {
   issuer: string;
   authorizationEndpoint: string;
   tokenEndpoint: string;
   revocationEndpoint?: string;
+  invalidGrantErrors?: string[];
 }
 
 /** A server signed in to with Grasp's own app at its vendor. */

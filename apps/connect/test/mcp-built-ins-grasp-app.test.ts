@@ -727,6 +727,60 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
     });
   });
 
+  it("asks for sign-in again once the vendor refuses a renewal with its own code for a grant that is gone, renews that connection in place, and keeps it at any other code", async () => {
+    const server = vendorServer(
+      sampleWikiOrigin,
+      appClients["connector:sample-wiki"]
+    );
+    answeringMetadata(
+      server,
+      "/.well-known/oauth-authorization-server",
+      ({ revocation_endpoint: _named, ...metadata }) => metadata
+    );
+    const answering = servers.get(server.origin);
+    const anna = someone();
+    const annas = await connect(server, anna, { provider: "sample-wiki" });
+    /** Renews Anna's connection, the vendor refusing with `error` in a 200. */
+    const refusedWith = async (error: string) => {
+      servers.set(server.origin, () => Response.json({ error }));
+      await stale(annas);
+      const renewal = await outcome(accessTokenFor(env, annas));
+      return { renewal, annas: await stateOf(annas) };
+    };
+    const undeclared: unknown[] = [];
+    const lines = await logged(async () => {
+      undeclared.push(await refusedWith("undeclared_code"));
+    });
+    const declared = await refusedWith("stale_refresh_token");
+    if (answering !== undefined) {
+      servers.set(server.origin, answering);
+    }
+    const again = await connect(server, anna, { provider: "sample-wiki" });
+    expect({
+      undeclared,
+      logged: lines.includes("undeclared_code"),
+      declared,
+      inPlace: again === annas,
+      annas: await stateOf(annas),
+      renewal: await outcome(accessTokenFor(env, annas)),
+    }).toStrictEqual({
+      undeclared: [
+        {
+          renewal: "connection.refresh_failed",
+          annas: { status: "active", tokens: 1 },
+        },
+      ],
+      logged: false,
+      declared: {
+        renewal: "connect.connection_inactive",
+        annas: { status: "needs_reauth", tokens: 0 },
+      },
+      inPlace: true,
+      annas: { status: "active", tokens: 1 },
+      renewal: "ok",
+    });
+  });
+
   it("GA4: sends no token of Grasp's old app with its new one, and moves everyone to the new app as they sign in again", async () => {
     const server = notesServer();
     const anna = someone();
