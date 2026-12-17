@@ -1168,19 +1168,12 @@ export const unreadableBy = (sources: AppSources, reader: Reader): string[] => [
   ...sources.unresolved,
 ];
 
-/**
- * A shared workflow can retain what any step read, including through an
- * App or a trigger. A role, an approval or a later revocation cannot give
- * another person the right to that data. Use the same graph as Apps,
- * including past grants. An unresolved source keeps the data private.
- */
-export const readableWorkflows = async (
+/** Check all the sources against the same current team memberships. */
+const readableSources = async (
   env: ProvenanceEnv,
-  ids: readonly string[],
   person: string,
-  unchecked?: Set<string>
+  sources: Map<string, AppSources>
 ): Promise<Map<string, AppSources>> => {
-  const sources = await workflowSourcesById(env, ids, unchecked);
   const teams = [...sources.values()].some(
     (of) =>
       of.brainTeams.length > 0 ||
@@ -1195,6 +1188,49 @@ export const readableWorkflows = async (
   return new Map(
     [...sources].filter(([, held]) => unreadableBy(held, reader).length === 0)
   );
+};
+
+/** A run's workflow and the App that started it, checked in one walk. */
+export const runsWithReadableSources = async <
+  Run extends { workflowId: string; app: string | null },
+>(
+  env: ProvenanceEnv,
+  person: string,
+  runs: readonly Run[]
+): Promise<Run[]> => {
+  const nodes = new Set<string>();
+  for (const { workflowId, app } of runs) {
+    nodes.add(workflowNode(workflowId));
+    if (app !== null) {
+      nodes.add(appNode(app));
+    }
+  }
+  const readable = await readableSources(
+    env,
+    person,
+    await sourcesOfNodes(env, [...nodes])
+  );
+  return runs.filter(
+    ({ workflowId, app }) =>
+      readable.has(workflowNode(workflowId)) &&
+      (app === null || readable.has(appNode(app)))
+  );
+};
+
+/**
+ * A shared workflow can retain what any step read, including through an
+ * App or a trigger. A role, an approval or a later revocation cannot give
+ * another person the right to that data. Use the same graph as Apps,
+ * including past grants. An unresolved source keeps the data private.
+ */
+export const readableWorkflows = async (
+  env: ProvenanceEnv,
+  ids: readonly string[],
+  person: string,
+  unchecked?: Set<string>
+): Promise<Map<string, AppSources>> => {
+  const sources = await workflowSourcesById(env, ids, unchecked);
+  return await readableSources(env, person, sources);
 };
 
 export const mayReadWorkflowData = async (

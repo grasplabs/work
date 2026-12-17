@@ -4816,6 +4816,18 @@ export const coreProbes = {
       ]),
     ];
   },
+  personalSourceAccess: async ({ personId }) => [
+    await answer("a missing run among ordinary sources", async () => {
+      const access = coreBrain.personalSourceAccess(env);
+      return [
+        ...(await access.withheld(personId, [
+          `${access.prefix}missing`,
+          "upload:sample",
+        ])),
+      ];
+    }),
+  ],
+
   // The host of a store's own alarm: refused for any name but a person's
   // own store's; for the reader's own, its report kept and summed into
   // staff's totals, which hold numbers alone.

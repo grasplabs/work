@@ -306,9 +306,12 @@ type ArtifactReader = (
   bytes: number
 ) => Promise<ArrayBuffer | Uint8Array | undefined>;
 
+/** Bindings needed to verify a sealed release for a read. */
+export type ReleaseReaderEnv = Pick<Env, "DB" | "FILES" | "RELEASE_READ_MS">;
+
 /** The live generation of each of `manifest`'s artifacts that has one, by its SHA-256: one read of D1 for all of them. */
 const artifactGenerations = async (
-  env: Env,
+  env: ReleaseReaderEnv,
   manifest: ReleaseManifest
 ): Promise<Map<string, string>> =>
   await generationsOf(
@@ -318,7 +321,7 @@ const artifactGenerations = async (
 
 /** The stored object of artifact `sha256` under its generation in `generations`; null for none. */
 const artifactObject = async (
-  env: Env,
+  env: ReleaseReaderEnv,
   generations: ReadonlyMap<string, string>,
   sha256: string
 ): Promise<R2ObjectBody | null> => {
@@ -330,7 +333,10 @@ const artifactObject = async (
 
 /** The artifacts stored under `generations` (`storedArtifacts`). */
 const artifactsAt =
-  (env: Env, generations: ReadonlyMap<string, string>): ArtifactReader =>
+  (
+    env: ReleaseReaderEnv,
+    generations: ReadonlyMap<string, string>
+  ): ArtifactReader =>
   async (sha256, bytes) => {
     const object = await artifactObject(env, generations, sha256);
     if (object !== null && object.size !== bytes) {
@@ -345,7 +351,7 @@ const artifactsAt =
  * object grown in R2 costs no memory before it is refused.
  */
 const storedArtifacts = async (
-  env: Env,
+  env: ReleaseReaderEnv,
   manifest: ReleaseManifest
 ): Promise<ArtifactReader> =>
   artifactsAt(env, await artifactGenerations(env, manifest));
@@ -377,7 +383,10 @@ const storedDigests = async (
  * generations read only once a file is first read, before a call, and
  * read again by the next where they couldn't be.
  */
-const storedPackages = (env: Env, manifest: ReleaseManifest): PackageReader => {
+const storedPackages = (
+  env: ReleaseReaderEnv,
+  manifest: ReleaseManifest
+): PackageReader => {
   const reader = lazyPromise(async () => await storedArtifacts(env, manifest));
   return async (sha256, bytes) => await (await reader())(sha256, bytes);
 };
@@ -460,7 +469,10 @@ const releaseArtifactReadMs = 100;
  * How long a load of `manifest` may take before it is taken for
  * abandoned, or less where tests set `RELEASE_READ_MS`.
  */
-const releaseReadMs = (env: Env, manifest: ReleaseManifest): number => {
+const releaseReadMs = (
+  env: ReleaseReaderEnv,
+  manifest: ReleaseManifest
+): number => {
   const bound =
     releaseReadBaseMs + manifest.artifacts.length * releaseArtifactReadMs;
   const set = Number(env.RELEASE_READ_MS);
@@ -863,7 +875,7 @@ const manifestFrom = async (
 
 /** What `manifestReads` reads of `app`'s `version` now, in one round trip. */
 const manifestRowsOf = async (
-  env: Env,
+  env: ReleaseReaderEnv,
   app: AppId,
   version: number
 ): Promise<ManifestRows> => {
@@ -899,7 +911,7 @@ export const verifiedNow = (release: Release): boolean =>
  * refused too.
  */
 export const releaseFrom = async (
-  env: Env,
+  env: ReleaseReaderEnv,
   key: { app: AppId; version: number },
   rows: ManifestRows,
   pinned?: string
@@ -957,7 +969,7 @@ export const releaseFrom = async (
 
 /** `releaseFrom`, of what `manifestReads` reads now. */
 export const loadRelease = async (
-  env: Env,
+  env: ReleaseReaderEnv,
   app: AppId,
   version: number,
   pinned?: string

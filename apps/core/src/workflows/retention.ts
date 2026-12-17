@@ -30,6 +30,7 @@ import {
 import { value } from "../db/insert-where.ts";
 import { runRetentionDays } from "./engine.ts";
 import { runFilesRemoved } from "./run-files.ts";
+import { retentionCutoff } from "./run-retention.ts";
 import { orphanedSnapshotsRemoved } from "./state-snapshots.ts";
 
 // Retention of workflow runs. A run reads what its person may read (a
@@ -94,27 +95,10 @@ import { orphanedSnapshotsRemoved } from "./state-snapshots.ts";
 //   a run, and from then on nothing the engine may still have of it is
 //   shown.
 
-const retentionMs = runRetentionDays * 24 * 60 * 60 * 1000;
-
-/** Runs ending at or before this instant have lost their details. */
-export const retentionCutoff = (now = Date.now()): Date =>
-  new Date(now - retentionMs);
+export { detailsRemoved, retentionCutoff } from "./run-retention.ts";
 
 /** Most start receipts swept at once, as one page (`dueStarts`). */
 export const sweptPerBatch = 50;
-
-/**
- * Whether a run's details are removed, as every reader of a run asks: its
- * row is marked, or it has ended and its retention is over. By the row
- * alone, so a run reads the same wherever it is read, whether the sweep
- * has reached it yet or not, and whatever the engine still has of it.
- */
-export const detailsRemoved = (
-  row: { endedAt: Date | null; detailsRemovedAt: Date | null },
-  now = Date.now()
-): boolean =>
-  row.detailsRemovedAt !== null ||
-  (row.endedAt !== null && row.endedAt.getTime() + retentionMs <= now);
 
 /**
  * What readers say where a swept run's own words were (its failure's

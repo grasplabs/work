@@ -267,6 +267,11 @@ export interface WorkContext {
    * shared store. What an export of it may hold (exports.ts `ExportScope`).
    */
   owner?: string;
+  /** Personal sources whose upstream access the host no longer grants. */
+  withheldSources?: (
+    person: string,
+    sources: Iterable<string>
+  ) => Promise<Set<string>>;
   /**
    * The host's pick of the sources a skill's draft is drawn from, as it
    * runs (contract.ts `ProposalSources`): a person's own store's alarm
@@ -322,6 +327,7 @@ export interface WorkHost {
   handOvers?: HandOvers;
   /** A person's own store's tick only (`WorkContext.owner`). */
   owner?: string;
+  withheldSources?: WorkContext["withheldSources"];
   /** A person's own store's alarm only (`WorkContext.proposalSources`). */
   proposalSources?: ProposalSources;
 }
@@ -1456,6 +1462,7 @@ const runItem = async (
         contextTokens: host.contextTokens,
         handOvers,
         owner: host.owner,
+        withheldSources: host.withheldSources,
         proposalSources: host.proposalSources,
         watch: (keys) => {
           for (const key of keys) {

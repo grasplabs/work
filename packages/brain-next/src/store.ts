@@ -294,6 +294,7 @@ import {
   workOverview,
   workTick,
 } from "./work.ts";
+import type { WorkContext } from "./work.ts";
 import { listWritten, retireWritten } from "./written.ts";
 
 /** What a person's own store's alarm works with (`BrainStore.alarmHost`). */
@@ -1028,6 +1029,43 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     }
   }
 
+  // A field like alarmHost, supplied by core alone. Never take a caller's
+  // word for which of the owner's captures they may still use.
+  protected readonly personalAccess?: {
+    prefix: string;
+    withheld: NonNullable<WorkContext["withheldSources"]>;
+  };
+
+  /** Exclude inaccessible sources before ranking, limits and term counts.
+   * Check only the indexed range for the host's revocable producer. Any
+   * new keys that arrived during the check must wait for the next read. */
+  async #search<T>(read: (withheld?: ReadonlySet<string>) => T): Promise<T> {
+    const access = this.personalAccess;
+    if (this.#kind.kind !== "person" || access === undefined) {
+      return read();
+    }
+    const current = () =>
+      this.ctx.storage.sql.exec<{ source: string }>(
+        "SELECT source FROM current_versions WHERE source GLOB ?",
+        `${access.prefix}*`
+      );
+    const keys = new Set(
+      current()
+        .toArray()
+        .map(({ source }) => source)
+    );
+    if (keys.size === 0) {
+      return read();
+    }
+    const withheld = await access.withheld(this.#kind.person, keys);
+    for (const { source } of current()) {
+      if (!keys.has(source)) {
+        withheld.add(source);
+      }
+    }
+    return read(withheld.size === 0 ? undefined : withheld);
+  }
+
   /** A pack of what the reader may read for the question, within its budget. */
   async recall(request: RecallRequest): Promise<Pack> {
     const asked = checked(recallRequestSchema, request);
@@ -1038,10 +1076,13 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       return packAcross(asked.question, asked.budget.tokens, [nothingFound]);
     }
     await this.#wakeForModel(asked);
-    return recall(
-      this.ctx.storage.sql,
-      asked,
-      countingInto(this.#recallCounts)
+    return await this.#search((withheld) =>
+      recall(
+        this.ctx.storage.sql,
+        asked,
+        countingInto(this.#recallCounts),
+        withheld
+      )
     );
   }
 
@@ -1058,7 +1099,14 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       return nothingFound;
     }
     await this.#wakeForModel(asked);
-    return find(this.ctx.storage.sql, asked, countingInto(this.#recallCounts));
+    return await this.#search((withheld) =>
+      find(
+        this.ctx.storage.sql,
+        asked,
+        countingInto(this.#recallCounts),
+        withheld
+      )
+    );
   }
 
   /**
@@ -1294,11 +1342,21 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async listSources(request: SourceListRequest): Promise<SourceList> {
     const asked = checked(sourceListRequestSchema, request);
     this.#mayRead(asked.reader);
-    return (await this.#readable())
-      ? listSources(this.ctx.storage.sql, asked, {
-          personal: this.#kind.kind === "person",
-        })
-      : { sources: [], more: false };
+    if (!(await this.#readable())) {
+      return { sources: [], more: false };
+    }
+    const list = (withheld?: ReadonlySet<string>) =>
+      listSources(this.ctx.storage.sql, asked, {
+        personal: this.#kind.kind === "person",
+        withheld,
+      });
+    const prefix = this.personalAccess?.prefix;
+    return prefix !== undefined &&
+      asked.prefixes.some(
+        (key) => key.startsWith(prefix) || prefix.startsWith(key)
+      )
+      ? await this.#search(list)
+      : list();
   }
 
   /**
@@ -1723,7 +1781,12 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         embedders,
         bucket: this.#bucket,
         contextTokens,
-        ...(this.#kind.kind === "person" ? { owner: this.#kind.person } : {}),
+        ...(this.#kind.kind === "person"
+          ? {
+              owner: this.#kind.person,
+              withheldSources: this.personalAccess?.withheld,
+            }
+          : {}),
         ...(proposalSources === undefined || this.#kind.kind !== "person"
           ? {}
           : { proposalSources }),
@@ -2242,7 +2305,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const asked = checked(vectorSearchSchema, request);
     this.#mayRead(asked.reader);
     return (await this.#readable())
-      ? searchVectors(this.ctx.storage.sql, asked)
+      ? await this.#search((withheld) =>
+          searchVectors(this.ctx.storage.sql, asked, withheld)
+        )
       : { chunks: [] };
   }
 
@@ -2332,7 +2397,12 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       return null;
     }
     try {
-      return await exportFile(this.ctx.storage.sql, this.#bucket, asked);
+      return await exportFile(
+        this.ctx.storage.sql,
+        this.#bucket,
+        asked,
+        this.personalAccess?.withheld.bind(undefined, person)
+      );
     } catch (error) {
       // Erased whole while the file was read: its storage is gone under
       // it, and it holds nothing, as a store erased before (`#readable`).

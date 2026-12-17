@@ -38,13 +38,16 @@ import {
 import { answerSize, pageCut } from "./page-splits.ts";
 import {
   checkedValue,
-  followableOrigins,
   mayStartNow,
   needsOutcome,
   readRun,
 } from "./page-workflows.ts";
 import type { WorkflowCaller } from "./page-workflows.ts";
 import { loadWorkflowBuild } from "./workflow-builds.ts";
+import {
+  originReleases,
+  runsWithFollowableOrigins,
+} from "./workflow-run-origins.ts";
 import { historyEntries } from "./workflows/history.ts";
 import { runsEvidence } from "./workflows/resource-reads.ts";
 import { detailsRemoved } from "./workflows/retention.ts";
@@ -350,27 +353,18 @@ const followable = async (
   const canReadOutcome =
     !candidates.some(({ status }) => needsOutcome(status)) ||
     (await mayReadWorkflowData(env, bound, caller.userId));
-  const origins = await followableOrigins(
-    env,
-    app,
-    query.release,
-    query.alias,
-    new Set(
-      candidates.flatMap((row) =>
-        row.originAppVersion === null ? [] : [row.originAppVersion]
-      )
-    )
+  const visible = candidates.filter(
+    (row) =>
+      (canReadOutcome || !needsOutcome(row.status)) &&
+      !(row.status === "completed" && detailsRemoved(row))
   );
   return new Set(
-    candidates
-      .filter(
-        (row) =>
-          row.originAppVersion !== null &&
-          origins.has(row.originAppVersion) &&
-          (canReadOutcome || !needsOutcome(row.status)) &&
-          !(row.status === "completed" && detailsRemoved(row))
-      )
-      .map((row) => row.id)
+    await runsWithFollowableOrigins(
+      query.release,
+      query.alias,
+      visible,
+      originReleases(env, app)
+    )
   );
 };
 

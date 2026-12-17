@@ -306,7 +306,15 @@ const connectionIdSchema = brainConnectionIdSchema;
  * they proved are theirs, the sign-in config, connect and the secret their
  * tokens are keyed by.
  */
-type ReaderEnv = Pick<Env, "DB" | "SIGN_IN" | "CONNECT" | "BETTER_AUTH_SECRET">;
+type ReaderEnv = Pick<
+  Env,
+  | "DB"
+  | "SIGN_IN"
+  | "CONNECT"
+  | "BETTER_AUTH_SECRET"
+  | "FILES"
+  | "RELEASE_READ_MS"
+>;
 
 /** A person's or a team's ID, as core passes it: never empty. */
 const idSchema = wellFormedString()
@@ -1644,53 +1652,12 @@ const withheldOwnRuns = async (
   return new Set([...withheld].map((id) => `${runKeyPrefix}${id}`));
 };
 
-/**
- * `finding`, of `personId`'s own store, without what rests on a run they
- * may not read now (`withheldOwnRuns`): its passages, and the memories
- * drawn from them. Packed from what is left, so nothing of such a run
- * takes room or reaches anyone. Which telling words its passages held
- * (`terms`) can't be told apart by passage, so once one is withheld,
- * none counts as found here: what the pack says was not found may name a
- * word a passage it holds says, never hint at what it withholds.
- */
-const withoutWithheldRuns = async (
-  env: ReaderEnv,
-  personId: string,
-  finding: Finding
-): Promise<Finding> => {
-  const { words, stopWords, exact, meaning, memories } = finding;
-  const found = [...memories.words, ...memories.entities, ...memories.rivals];
-  const withheld = await withheldOwnRuns(env, personId, [
-    ...[...words, ...stopWords, ...exact, ...meaning].map(
-      ({ source }) => source
-    ),
-    ...found.flatMap(({ source }) => (source === null ? [] : [source.source])),
-  ]);
-  if (withheld.size === 0) {
-    return finding;
-  }
-  const kept = <T extends { source: string }>(list: readonly T[]): T[] =>
-    list.filter(({ source }) => !withheld.has(source));
-  const keptMemories = <T extends { source: { source: string } | null }>(
-    list: readonly T[]
-  ): T[] =>
-    list.filter(
-      ({ source }) => source === null || !withheld.has(source.source)
-    );
-  return {
-    ...finding,
-    words: kept(words),
-    stopWords: kept(stopWords),
-    exact: kept(exact),
-    meaning: kept(meaning),
-    terms: [],
-    memories: {
-      words: keptMemories(memories.words),
-      entities: keptMemories(memories.entities),
-      rivals: keptMemories(memories.rivals),
-    },
-  };
-};
+/** The own store applies the same live check before ranking and exporting. */
+export const personalSourceAccess = (env: ReaderEnv) => ({
+  prefix: runKeyPrefix,
+  withheld: async (person: string, keys: Iterable<string>) =>
+    await withheldOwnRuns(env, person, keys),
+});
 
 /**
  * What `read` answers of `reader`'s own store for `source`, as
@@ -1714,8 +1681,7 @@ const ownUnlessWithheld = async <T>(
 /**
  * What every store `request`'s reader may read from finds for it: the shared
  * store, and their own when the reader names them (`ownBrainOf`), the
- * shared store first, as ties go to the store given first; their own
- * without the runs they may not read now (`withoutWithheldRuns`). With
+ * shared store first, as ties go to the store given first. With
  * `used`, each store is given the reader's use of its own memories
  * (`usedOf`).
  */
@@ -1724,7 +1690,6 @@ const findingsOf = async (
   request: RecallRequest,
   used?: Used
 ): Promise<Findings> => {
-  const { person } = request.reader;
   const own = ownBrainOf(env, request.reader);
   const asked = (store: MemoryStore): RecallRequest =>
     used === undefined ? request : { ...request, used: used[store] };
@@ -1732,9 +1697,7 @@ const findingsOf = async (
     brain(env).find(asked("shared")),
     own?.find(asked("own")),
   ]);
-  return ownFinding === undefined || person === null
-    ? [shared]
-    : [shared, await withoutWithheldRuns(env, person, ownFinding)];
+  return ownFinding === undefined ? [shared] : [shared, ownFinding];
 };
 
 /** `items` of a pack, each citing its source as its producer named it. */
@@ -2240,11 +2203,7 @@ const openedSourcesAs = async (
     await Promise.all([
       brain(env).listSources(request),
       ownOr(
-        async () =>
-          (await ownBrainOf(env, reader)?.listSources(request)) ?? {
-            sources: [],
-            more: false,
-          },
+        async () => await ownBrain(env, reader.person).listSources(request),
         {
           sources: [],
           more: false,
@@ -2252,15 +2211,7 @@ const openedSourcesAs = async (
       ),
     ])
   );
-  // What it lists of a run they may not read now takes no place
-  // (`withheldOwnRuns`); the next page still starts after the last the
-  // stores listed.
-  const withheld = await withheldOwnRuns(
-    env,
-    reader.person,
-    sources.map(({ source }) => source)
-  );
-  const listed = sources.flatMap(
+  const listed = sources.map(
     ({
       source,
       version,
@@ -2269,21 +2220,16 @@ const openedSourcesAs = async (
       personal,
       versions,
       readAt,
-    }): OpenedSource[] =>
-      withheld.has(source)
-        ? []
-        : [
-            {
-              source: sourceRefOf(source),
-              version,
-              addedAt,
-              firstLine: firstLineOf(opening),
-              opening,
-              personal,
-              versions,
-              ...(readAt === undefined ? {} : { readAt }),
-            },
-          ]
+    }): OpenedSource => ({
+      source: sourceRefOf(source),
+      version,
+      addedAt,
+      firstLine: firstLineOf(opening),
+      opening,
+      personal,
+      versions,
+      ...(readAt === undefined ? {} : { readAt }),
+    })
   );
   const last = sources.at(-1);
   return {
@@ -6381,8 +6327,15 @@ export const versionChangeAs = async (
   const shared = await brain(env).readVersionChange(request);
   const name: MemoryStoreName = shared === null ? "own" : "shared";
   const store = storeNamed(env, reader, name);
-  const page = shared ?? (await store.readVersionChange(request));
-  if (page === null) {
+  const page =
+    shared ??
+    (await ownUnlessWithheld(
+      env,
+      reader,
+      request.source,
+      async (own) => await own.readVersionChange(request)
+    ));
+  if (page === null || page === undefined) {
     return null;
   }
   const shown = async (memories: readonly Memory[]) =>

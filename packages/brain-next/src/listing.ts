@@ -32,7 +32,8 @@ import { readableSql } from "./reader-sets.ts";
  * `?1` the prefixes (JSON), `?2` the reader's person, `?3` their groups
  * (JSON), `?4` and `?5` the time (ms) and key a page starts after, or
  * null, `?6` the most rows, `?7` the most characters of an opening,
- * `?8` and `?9` the required sync facts' kinds or null: the
+ * `?8` and `?9` the required sync facts' kinds or null, `?10` the sources
+ * withheld by the host (JSON or null): the
  * current versions the reader may read whose source starts with a prefix,
  * newest first, then by key. A source's versions are counted among those
  * the reader may read.
@@ -48,6 +49,7 @@ listed AS (
   WHERE source_versions.reader_set IN (SELECT reader_set FROM readable)
     AND source_versions.row NOT IN (SELECT version_row FROM erasing_versions)
     AND (?8 IS NULL OR current_versions.about_kind IN (?8, ?9))
+    AND (?10 IS NULL OR current_versions.source NOT IN (SELECT value FROM json_each(?10)))
     AND EXISTS (
       SELECT 1 FROM json_each(?1) AS prefix
       WHERE substr(current_versions.source, 1, length(prefix.value)) = prefix.value
@@ -87,7 +89,7 @@ export const listSources = (
     limit = listPageMax,
     withAbout,
   }: SourceListRequest,
-  { personal }: { personal: boolean }
+  { personal, withheld }: { personal: boolean; withheld?: ReadonlySet<string> }
 ): SourceList => {
   const rows = sql
     .exec<{
@@ -108,7 +110,8 @@ export const listSources = (
       limit + 1,
       openingMaxLength,
       withAbout ? syncFactKinds.mail : null,
-      withAbout ? syncFactKinds.event : null
+      withAbout ? syncFactKinds.event : null,
+      withheld === undefined ? null : JSON.stringify([...withheld])
     )
     .toArray();
   return {

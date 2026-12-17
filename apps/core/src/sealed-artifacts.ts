@@ -211,7 +211,7 @@ export const sealReferencedSql = (
 
 /** The live generation of each of `hashes` that has a row. */
 export const generationsOf = async (
-  env: Env,
+  env: Pick<Env, "DB">,
   hashes: readonly string[]
 ): Promise<Map<string, string>> => {
   const rows = await drizzle(env.DB)
