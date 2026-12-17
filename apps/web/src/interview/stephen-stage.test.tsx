@@ -30,7 +30,7 @@ import { StephenStage } from "./stephen-stage.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-const side = 100;
+let side = 100;
 const places = new Map<string, number>();
 let top = 220;
 const placeOf = (element: HTMLElement): number | undefined =>
@@ -157,6 +157,7 @@ describe("Stephen on his stage", () => {
     });
     host.remove();
     places.clear();
+    side = 100;
     top = 220;
     vi.restoreAllMocks();
     vi.useRealTimers();
@@ -176,6 +177,13 @@ describe("Stephen on his stage", () => {
     await show(<p>Nothing for him</p>);
     expect(stephen()).toBe(him);
     expect(picture().body.x).toBe(300);
+  });
+
+  it("stands in a place larger than any before it, at any part of a pixel", async () => {
+    side = 662.4;
+    places.set("Welcome", 40);
+    await show(<Screen name="Welcome" />);
+    expect(picture().body.x).toBeCloseTo(40);
   });
 
   it("springs off the surface, turns in mid-air from the displayed frame and settles on the newest spot", async () => {

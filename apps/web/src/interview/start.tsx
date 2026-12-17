@@ -9,7 +9,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@grasp-os/ui/components/dialog";
-import { Heading } from "@grasp-os/ui/components/heading";
 import {
   Item,
   ItemContent,
@@ -18,111 +17,35 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Link } from "@grasp-os/ui/components/link";
-import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
 import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
 import { Actions, Page, Quiet, Words } from "./calm.tsx";
 import { DitherOver } from "./frame.tsx";
 import { budgetMinutes } from "./progress.ts";
-import { StephenSpot } from "./stephen-spot.tsx";
+import { useWelcomeDirection } from "./welcome-direction.ts";
+import { welcomeLayouts } from "./welcome-layouts.tsx";
 
 // The start of the interview, once their language is picked
-// (language-step.tsx): one screen, one decision, agree and start. Open on
-// the page's own ground, on one centred axis: Stephen, the title on two
-// lines, one short paragraph, the one button and "Not right now"; at the
-// foot the line on their answers, whose last words, underlined, open what
-// becomes of them in a dialog. Then the way out of it, in as few words as
-// honestly do: "Not now" offers a time to be reminded. And the pause in the
-// conversation, which keeps the place and the minutes.
-
-/**
- * A laptop's low window: he and the gaps draw in, so the whole of it is seen at once. Always inside
- * the width it is for, so it holds over that width's own value whichever rule comes first.
- */
-const low = "@media (max-height: 720px)";
+// (language-step.tsx): one screen, one decision, agree and start. Stephen,
+// the title, one short paragraph, the one button and "Not right now", and
+// the line on their answers, whose last words, underlined, open what
+// becomes of them in a dialog; how they stand is welcome-layouts.tsx's.
+// Then the way out of it, in as few words as honestly do: "Not now" offers
+// a time to be reminded. And the pause in the conversation, which keeps the
+// place and the minutes.
 
 const styles = stylex.create({
-  // The page's room: the column in its middle, the line on their answers at its foot.
-  page: {
+  screen: {
     display: "flex",
     flexDirection: "column",
-    alignItems: "center",
     flexGrow: 1,
     minHeight: 0,
-    overflowY: "auto",
-    boxSizing: "border-box",
-    paddingInline: { default: space["4"], [media.sm]: space["10"] },
-    // The line at the foot stays clear of a phone's home bar.
-    paddingBlockEnd: {
-      default: `max(${space["4"]}, env(safe-area-inset-bottom))`,
-      [media.sm]: { default: space["8"], [low]: space["5"] },
-    },
-    textAlign: "center",
-  },
-  column: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: {
-      default: space["8"],
-      [media.sm]: { default: space["10"], [low]: space["6"] },
-    },
-    flexGrow: 1,
-    flexShrink: 0,
-    width: "100%",
-  },
-  // Over the title, on the page's own ground. His box runs on a little under the ground he stands
-  // on, which is part of the room between him and the title.
-  stephen: {
-    width: {
-      default: "168px",
-      [media.sm]: { default: "232px", [low]: "144px" },
-    },
-    height: {
-      default: "168px",
-      [media.sm]: { default: "232px", [low]: "144px" },
-    },
-  },
-  // The words under the title: the paragraph's measure.
-  block: {
-    maxWidth: { default: "26rem", [media.lg]: "45rem" },
-    // Its lines as long as each other, so the last never stands short under the first.
-    textWrap: "balance",
-  },
-  // Him, the title and the line under it: nearer each other than the gap to the button.
-  intro: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: {
-      default: space["4"],
-      [media.sm]: { default: space["5"], [low]: space["3"] },
-    },
-    width: "100%",
-  },
-  // The quiet line on the answers at the foot: the paragraph's measure, balanced.
-  footNote: {
-    flexShrink: 0,
-    maxWidth: "45rem",
-    paddingBlockStart: space["6"],
-    textWrap: "balance",
-  },
-  // The title no wider than the page's room, so a line too long for it runs over, and is measured.
-  title: { maxWidth: "100%" },
-  // The title in two lines from a small laptop up, each line whole; on a phone one balanced run.
-  titleLine: {
-    display: { default: "inline", [media.sm]: "block" },
-  },
-  titleWhole: {
-    whiteSpace: { default: null, [media.sm]: "nowrap" },
   },
   // The promises: a list in the dialog's words, its dots lined up at the start.
   list: {
@@ -137,94 +60,25 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     textWrap: "pretty",
   },
-  // The one button: the whole width on a phone, its own width on a wider window.
-  agree: { width: { default: "100%", [media.sm]: "auto" } },
-  agreeRoom: {
+  // The yes and "Not right now": one over the other at full width on a phone, else side by side.
+  reply: {
     display: "flex",
-    flexDirection: "column",
+    flexDirection: { default: "column", [media.sm]: "row" },
     alignItems: "center",
-    gap: space["3"],
+    columnGap: space["2"],
+    rowGap: space["2"],
     width: "100%",
+  },
+  replyCentred: { justifyContent: "center" },
+  button: { width: { default: "100%", [media.sm]: "auto" } },
+  // On the centred axis it is the words that count, not the unseen room round them.
+  quietCentred: {
+    marginInlineEnd: { default: null, [media.sm]: `calc(-1 * ${space["5"]})` },
   },
   // The suggested time's words, above its dither: a layer of their own as a flex item, never the
   // box the Item's stretched press measures from, so the whole row still takes the press.
   suggested: { zIndex: 0 },
 });
-
-/** The title's sizes, from the largest: a step down before a line of it would break. */
-const titleSizes = ["xl", "lg", "default"] as const;
-const sizeNames: readonly string[] = titleSizes;
-
-const nothing = (): void => {
-  // No title to measure.
-};
-
-/**
- * The title's size: the largest at which each of its two lines stands whole
- * in the room. A new width of the room starts again from the largest; a
- * line that runs over takes the next size down. On a phone the lines are
- * one run of words, which never runs over.
- */
-const useTitleSize = () => {
-  const [step, setStep] = useState(0);
-  const firstLine = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const title = firstLine.current?.parentElement;
-    const room = title?.parentElement;
-    if (
-      title === null ||
-      title === undefined ||
-      room === null ||
-      room === undefined
-    ) {
-      return nothing;
-    }
-    // The room's width, not the title's: the title is only as wide as its words.
-    let width = -1;
-    const runsOver = (): boolean =>
-      [...title.children].some((line) => line.scrollWidth > line.clientWidth);
-    const fit = (): void => {
-      const at = sizeNames.indexOf(title.dataset.size ?? "");
-      if (room.clientWidth !== width && at > 0) {
-        width = room.clientWidth;
-        setStep(0);
-        return;
-      }
-      width = room.clientWidth;
-      if (runsOver()) {
-        setStep(Math.min(at + 1, titleSizes.length - 1));
-      }
-    };
-    const watch = new ResizeObserver(fit);
-    watch.observe(room);
-    watch.observe(title);
-    let current = true;
-    // The serif arrives after the first measure, a little wider or narrower: measured again.
-    const settle = async (): Promise<void> => {
-      try {
-        await document.fonts.ready;
-      } catch {
-        // A page without the fonts' API measures once, as it is.
-        return;
-      }
-      if (current) {
-        width = -1;
-        fit();
-      }
-    };
-    void settle();
-    return () => {
-      current = false;
-      watch.disconnect();
-    };
-  }, []);
-  return {
-    size: titleSizes[step] ?? "xl",
-    // At the smallest size a line that still runs over wraps, rather than leave the window.
-    whole: step < titleSizes.length - 1,
-    firstLine,
-  };
-};
 
 /** One promise about their answers: a lead to scan by, and what it means. */
 interface Pledge {
@@ -272,10 +126,7 @@ const Answers = ({
   );
 };
 
-/**
- * What the interview is, and their yes: Stephen over the title, where he
- * lands from the language cards, and nothing behind any of it.
- */
+/** What the interview is, and their yes, in the direction shown (welcome-direction.ts). */
 export const Consent = ({
   name,
   company: named,
@@ -296,7 +147,7 @@ export const Consent = ({
   onNotNow: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
-  const { size, whole, firstLine } = useTitleSize();
+  const direction = useWelcomeDirection();
   const minutes = budgetMinutes;
   // Not the setup's "Your company": German speaks to the person interviewed with "du", to an admin with "Sie".
   const company =
@@ -335,61 +186,49 @@ to talk about your work?`.split("\n");
       text: t`An automated check rates how the interviewer did its job, for example whether it covered your work or went in circles, in fixed categories. Grasp sees those ratings only for your company as a whole, never what anyone said.`,
     },
   ];
+  const Layout = welcomeLayouts[direction];
   return (
-    <div {...stylex.props(styles.page, fadeIn)}>
-      <div {...stylex.props(styles.column)}>
-        <div {...stylex.props(styles.intro)}>
-          <StephenSpot
-            id="welcome"
-            layer="over"
-            step="welcome"
-            style={styles.stephen}
-          />
-          <Heading level={1} size={size} style={styles.title}>
-            {lines.map((line, at) => (
-              <span
-                key={line}
-                ref={at === 0 ? firstLine : undefined}
-                {...stylex.props(styles.titleLine, whole && styles.titleWhole)}
-              >
-                {/* On a phone the two lines are one run of words: a space between them. */}
-                {at === 0 ? "" : " "}
-                {line}
-              </span>
-            ))}
-          </Heading>
-          <div {...stylex.props(styles.block)}>
-            <Text as="div" size="lg">
-              <Trans>
-                {company} asks everyone for a conversation with {who}, our AI
-                interviewer ({minutes} min at most).
-              </Trans>
-            </Text>
-          </div>
-        </div>
-        {/* "Not right now" right under the one button (Grasp, 2026-11-30). */}
-        <div {...stylex.props(styles.agreeRoom)}>
-          <Button onClick={onAgree} size="lg" style={styles.agree}>
-            {t`Let’s start`}
-          </Button>
-          {refusal === null ? null : <TopError>{refusal}</TopError>}
-          {onNotNow === undefined ? null : (
-            <Button onClick={onNotNow} variant="link">
-              {t`Not right now`}
-            </Button>
-          )}
-        </div>
-      </div>
-      <div {...stylex.props(styles.footNote)}>
-        {/* A box, not a paragraph: the dialog it opens stands in it. As the notice says
-            (`participationNotice`): the first thing unsure people asked. */}
-        <Text as="div" color="muted">
+    // A frame of its own for each direction, so a change of it fades in as a screen does.
+    <div key={direction} {...stylex.props(styles.screen, fadeIn)}>
+      <Layout
+        // As the notice says (`participationNotice`): the first thing unsure people asked.
+        answers={
           <Trans>
             Your answers are only shared anonymously at team level. You decide{" "}
             <Answers promises={promises}>what happens to them</Answers>.
           </Trans>
-        </Text>
-      </div>
+        }
+        lead={
+          <Trans>
+            {company} asks everyone for a conversation with {who}, our AI
+            interviewer ({minutes} min at most).
+          </Trans>
+        }
+        lines={lines}
+        reply={
+          <div
+            {...stylex.props(
+              styles.reply,
+              direction === 1 && styles.replyCentred
+            )}
+          >
+            <Button onClick={onAgree} size="lg" style={styles.button}>
+              {t`Let’s start`}
+            </Button>
+            {onNotNow === undefined ? null : (
+              <Button
+                onClick={onNotNow}
+                size="lg"
+                style={[styles.button, direction === 1 && styles.quietCentred]}
+                variant="ghost"
+              >
+                {t`Not right now`}
+              </Button>
+            )}
+            {refusal === null ? null : <TopError>{refusal}</TopError>}
+          </div>
+        }
+      />
     </div>
   );
 };

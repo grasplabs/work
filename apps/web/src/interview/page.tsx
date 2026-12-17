@@ -1024,6 +1024,10 @@ const poseOf = (stage: ReactNode): Pose | undefined =>
 const onLanguageScreen = (stage: ReactNode, picking: boolean): boolean =>
   picking && isBefore(stage);
 
+/** Past the language, before the conversation: the welcome, whose directions a local stack's header switches. */
+const onWelcomeScreen = (stage: ReactNode, choosing: boolean): boolean =>
+  !choosing && isBefore(stage);
+
 /**
  * The header's end: on a local stack the jump menu, then the page's own
  * actions, and while they talk the minutes left, at its far end.
@@ -1033,6 +1037,7 @@ const HeaderEnd = ({
   inTalk,
   left,
   running,
+  welcome,
   onJumped,
 }: {
   actions: ReactNode;
@@ -1042,12 +1047,16 @@ const HeaderEnd = ({
   left: number;
   /** The conversation runs: the minutes count. */
   running: boolean;
+  /** Before the conversation, past the language: the welcome. */
+  welcome: boolean;
   onJumped: (jump: Jump) => void;
 }) => {
   const research = useResearch();
   return (
     <>
-      {research === null ? <DevJump onJumped={onJumped} /> : null}
+      {research === null ? (
+        <DevJump onJumped={onJumped} welcome={welcome} />
+      ) : null}
       {research?.recording === undefined ? null : (
         <RecordingSign recording={research.recording} />
       )}
@@ -1525,6 +1534,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
           inTalk={inTalk}
           left={left}
           running={running}
+          welcome={onWelcomeScreen(stage, choosing)}
           onJumped={(jump) => {
             setStopped(false);
             if (jump === "language" || jump === "start") {

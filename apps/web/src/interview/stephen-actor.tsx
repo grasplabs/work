@@ -323,6 +323,8 @@ const perform = (time: number, frame: Frame, journey: Journey | null): Rig => {
         (1 - ease(2.25, 2.52, scan)) *
         (1 - Math.abs(lookX))
       : 0;
+  // Across the room from the words, he turns to whoever reads them; the pointer draws him off it.
+  const toWords = id === "welcome:room" ? awake * (1 - Math.abs(lookX)) : 0;
   const tilt = curious * (0.12 * Math.sin(time * 1.65) - 0.13 * lookX);
   const speaking = speak * beat;
   const onCard = id.startsWith("card:");
@@ -335,7 +337,8 @@ const perform = (time: number, frame: Frame, journey: Journey | null): Rig => {
       awake *
         (0.15 +
           0.12 * lookX -
-          0.39 * glance +
+          0.39 * glance -
+          0.4 * toWords +
           lean * 0.018 -
           0.13 * towardCard) -
       0.16 * listen,
@@ -379,7 +382,8 @@ export const StephenActor = ({ step, state, target }: StephenActorProps) => {
   const reduced = useReducedMotion();
   const [drawn, setDrawn] = useState(184);
   if (target !== null && target.size > drawn) {
-    setDrawn(Math.round(target.size));
+    // Up, never to nearest: a place 662.4px large would stay larger than what is drawn for it.
+    setDrawn(Math.ceil(target.size));
   }
   useLayoutEffect(() => {
     const actor = body.current;

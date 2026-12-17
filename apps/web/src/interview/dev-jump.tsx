@@ -28,6 +28,7 @@ import { forgetGuided } from "./guide.tsx";
 import { isHeld, keepNow, progressNow, update } from "./kept.ts";
 import { startLoop, stopLoop } from "./loop.ts";
 import { begun, freshProgress } from "./progress.ts";
+import { WelcomeSwitch } from "./welcome-switch.tsx";
 
 // On a local stack only (`vp run dev`): a way through the interview for
 // whoever works on it, so every part can be seen without talking through
@@ -441,6 +442,17 @@ const Menu = ({ onJumped }: { onJumped: (jump: Jump) => void }) => (
   </DropdownMenu>
 );
 
-/** The jump menu in the interview's header: on a local stack only. */
-export const DevJump = ({ onJumped }: { onJumped: (jump: Jump) => void }) =>
-  import.meta.env.DEV ? <Menu onJumped={onJumped} /> : null;
+/** The jump menu in the interview's header, on the welcome with its directions: on a local stack only. */
+export const DevJump = ({
+  welcome,
+  onJumped,
+}: {
+  welcome: boolean;
+  onJumped: (jump: Jump) => void;
+}) =>
+  import.meta.env.DEV ? (
+    <>
+      {welcome ? <WelcomeSwitch /> : null}
+      <Menu onJumped={onJumped} />
+    </>
+  ) : null;
