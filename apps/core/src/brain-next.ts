@@ -1,4 +1,9 @@
-import { packAcross, sourcesAcross } from "@grasp-os/brain-next/across";
+import {
+  canUseMeaning,
+  foundNothing,
+  packAcross,
+  sourcesAcross,
+} from "@grasp-os/brain-next/across";
 import {
   brainOf,
   contestedCursorSchema,
@@ -106,9 +111,7 @@ import type {
   VersionChangeCursor,
   VersionChangePart,
 } from "@grasp-os/brain-next/contract";
-import { exactsOf } from "@grasp-os/brain-next/exact";
 import { skillCardOf, skillNameSchema } from "@grasp-os/brain-next/skills";
-import { hasTellingWord } from "@grasp-os/brain-next/words";
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { brainExportErrors } from "@grasp-os/shared/brain-exports";
 import {
@@ -1521,7 +1524,7 @@ const meaningOf = async (
   env: Pick<Env, "EMBEDDER" | "MODEL_FILES" | "DURABLE_OBJECT_JURISDICTION">,
   question: string
 ): Promise<Pick<RecallRequest, "meaning" | "withoutMeaning">> => {
-  if (!hasTellingWord(question) && exactsOf(question).length === 0) {
+  if (!canUseMeaning(question)) {
     return {};
   }
   const embedded = await questionVectorOf(env, question);
@@ -1678,15 +1681,6 @@ const handedOver = ({
     notFound,
     truncated,
   ]);
-
-/**
- * Even a term or a capped exact part can change what a pack says was
- * not found. Only when every list is empty can we skip repacking the
- * shared store for the private-read check.
- */
-const foundNothing = ({ memories, ...passages }: Finding): boolean =>
-  Object.values(passages).every((list) => list.length === 0) &&
-  Object.values(memories).every((list) => list.length === 0);
 
 /**
  * Whether `pack`, packed from `findings`, hands over anything else than

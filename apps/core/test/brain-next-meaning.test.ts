@@ -145,7 +145,7 @@ describe("recall by meaning, through core", () => {
       memories: pack.memories.map((memory) => ({
         ...memory,
         store: "shared" as const,
-        // This file adds no memory: a type's adapter, never compared.
+        // The shared store holds no memories: a type's adapter, never compared.
         said: "system" as const,
         source:
           memory.source === null
@@ -178,10 +178,16 @@ describe("recall by meaning, through core", () => {
   const recalled = async (
     asked: string,
     {
+      asker = personId,
       waitsOut = false,
       runsOut,
       asOf,
-    }: { waitsOut?: boolean; runsOut?: Promise<unknown>; asOf?: Date } = {}
+    }: {
+      asker?: string;
+      waitsOut?: boolean;
+      runsOut?: Promise<unknown>;
+      asOf?: Date;
+    } = {}
   ) => {
     if (!waitsOut) {
       vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
@@ -189,7 +195,7 @@ describe("recall by meaning, through core", () => {
     try {
       const recall = warnedOf(
         async () =>
-          await recallAs(env, personId, {
+          await recallAs(env, asker, {
             personal: true,
             question: asked,
             budget: { tokens: recallBudgetMax },
@@ -508,7 +514,8 @@ describe("recall by meaning, through core", () => {
 
   it("looks up names without embedding common words alone, but embeds a quoted phrase of them", async () => {
     const statement = "Will runs the depot";
-    await rememberAs(env, personId, {
+    const { userId: asker } = await signedInWithRole(idp, "user");
+    await rememberAs(env, asker, {
       change: crypto.randomUUID(),
       about: { kind: "person", names: ["Will"] },
       type: "fact",
@@ -517,7 +524,7 @@ describe("recall by meaning, through core", () => {
     });
     const before = calls.length;
     const counts = await recallCounts();
-    const name = await recalled("Who is Will?");
+    const name = await recalled("Who is Will?", { asker });
     const followUp = await recalled("And him?");
     const symbol = await recalled("👍");
     const phrase = await recalled('"on the"');

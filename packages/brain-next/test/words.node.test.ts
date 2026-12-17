@@ -208,6 +208,9 @@ describe("a question's terms", () => {
 
   it("asks nothing of a question of common words alone, or of no word, in any of its languages, and asks every other as written: a name, a short word, thanks", () => {
     const nothing = [
+      "",
+      "   ",
+      "❤️",
       "and him?",
       "What about that?",
       "En hij?",
