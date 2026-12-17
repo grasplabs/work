@@ -110,8 +110,25 @@ export const asksForInstructions = (body: string): boolean => {
 const unreadSender =
   /^(?:(?:no|do-?not|auto)[._-]?reply|mailer-daemon|postmaster|bounces?|notifications?|newsletters?)(?:[._+-]|$)/iu;
 
-const securitySubject =
-  /^(?:confirm (?:your )?(?:[\w.-]+ )?(?:sign[ -]?in|login)|(?:your )?(?:[\w.-]+ )?(?:verification code|one[- ]time (?:code|password|passcode)|otp|password reset|security alert)|reset your password)\b/iu;
+// Credentials never take the ordinary path, even from a focused sender
+// or in a conversation that already has an open card.
+const credential =
+  /\b(?:verification (?:code|link)|one[- ]time (?:code|password|passcode|link)|otp|(?:login|log[ -]?in|sign[ -]?in|security|access|authentication) (?:code|link)|magic link|verificatie(?:code|link)|bevestigingscode|inlog(?:code|link)|eenmalige code|anmelde(?:code|link)|bestätigungscode|einmalpasswort|sicherheitscode|código de (?:verificación|acceso|seguridad|un solo uso)|enlace de (?:acceso|inicio de sesión)|code (?:de vérification|de sécurité|de connexion|à usage unique)|lien de connexion)\b/iu;
+
+export const isSignIn = (subject: string, words: string): boolean =>
+  /^(?:confirm (?:your )?(?:[\w.-]+ )?(?:sign[ -]?in|login)|(?:your )?(?:[\w.-]+ )?password reset|reset your password|sign[ -]?in to|bevestig je aanmelding)\b/iu.test(
+    subject
+  ) ||
+  credential.test(subject) ||
+  credential.test(words) ||
+  /\b(?:code|pin)\s*(?:is|:)?\s*\d{4,10}\b/iu.test(subject) ||
+  /\b(?:your code is|je code is|dein code ist|tu código es|votre code est)\s*[:：]?\s*\d{4,10}\b/iu.test(
+    words
+  ) ||
+  (/https?:\/\//iu.test(words) &&
+    /\b(?:sign[ -]?in|log[ -]?in|inloggen|anmelden|iniciar sesión|se connecter)\b/iu.test(
+      `${subject}\n${words}`
+    ));
 
 const deliveryAlert =
   /^(?:please reconnect your sender\b|(?:your )?(?:sender|mailbox|email (?:sending|warm-?up)|deliverability monitoring) (?:is |has been )?paused\b)/iu;
@@ -164,32 +181,20 @@ const footerLines = 6;
 const askingWords =
   /\b(?:please|(?:could|can|would|will) you|let (?:me|us) know|need(?:s)? (?:you|your)|waiting for you|your (?:approval|answer|reply|signature|feedback)|graag|(?:kun|kan|wil|zou) (?:je|jij|u)|kunt u|alsjeblieft|alstublieft|laat (?:me|het me|ons) weten|bitte|(?:könnten|können|würden) sie|(?:kannst|könntest|würdest) du|por favor|(?:podrías?|puedes?|podría usted)|avísame|s['’]il (?:te|vous) pla[iî]t|merci de|(?:pouvez|pourriez)-vous|(?:peux|pourrais)-tu)\b/iu;
 
-/**
- * Whether `body` is a mailing: a footer that says how to get no more of it
- * ends it (`offersWayOut`), and nothing above that asks anything.
- * Someone's own mail may carry such a footer too, so one that asks is left
- * to the model.
- */
+/** A mailing needs positive evidence as well as an opt-out footer. */
 const hasUnsubscribe = (body: string): boolean => {
   const lines = body.split("\n").filter((line) => line.trim() !== "");
-  const footer = lines.findIndex(
-    (line, at) =>
-      at >= lines.length - footerLines &&
-      (offersWayOut(line) ||
-        (unsubscribeLabel.test(line.trim()) &&
-          lines.some((row) => servicePrompt(bare(row)))))
-  );
   return (
-    footer !== -1 &&
-    !lines
-      .slice(0, footer)
-      // A link's own "?" asks nothing.
-      .map((line) => line.replaceAll(/https?:\/\/\S+/gu, ""))
-      .some(
-        (line) =>
-          !servicePrompt(bare(line)) &&
-          (line.includes("?") || askingWords.test(line))
-      )
+    lines.some(
+      (line) =>
+        deliveryAlert.test(bare(line)) ||
+        /\b(?:new this week|newsletter|weekly digest|special offer|nieuwsbrief|aanbieding|boletín|offre spéciale|angebot)\b/iu.test(
+          line
+        )
+    ) &&
+    lines
+      .slice(-footerLines)
+      .some((line) => offersWayOut(line) || unsubscribeLabel.test(line.trim()))
   );
 };
 
@@ -242,34 +247,88 @@ const acknowledges = (words: string, sender: string): boolean => {
   );
 };
 
-/**
- * Whether a mail needs nobody, told without a model: an address nobody
- * reads sent it, it is a calendar's own word on an invitation, it ends as a
- * mailing does and asks nothing, or it only says thanks. Anything less sure
- * is the model's.
- */
+// These are reasons to include mail, never evidence that a card is
+// settled. Err on the side of sending an ambiguous notice to triage.
+const consequences = [
+  /\b(?:send|approve|review required|payment|billing|overdue|failed|service (?:paused|unavailable)|suspend\w*|interruption|outage|disconnected|service (?:stops|ends)|account|admin(?:istrator)?|permissions?|access|password changed|security change|deadline|due|expires?|tomorrow|midnight|legal|court|tax|payroll|assigned (?:to )?you|review requested|action required|by (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|your review|attachment|attached)\b/iu,
+  /\b(?:betaling|facturering|mislukt|onderbroken|opgeschort|storing|dienst stopt|beheerder|rechten|toegang|uiterste datum|vervalt|morgen|middernacht|juridische|belasting\w*|loon\w*|aan jou toegewezen|bijlage\w*)\b/iu,
+  /\b(?:zahlung|abrechnung|fehlgeschlagen|gesperrt|unterbrochen|konto|berechtigungen|zugriff|frist|fällig|mitternacht|steuer\w*|gehalt\w*|zugewiesen|anhang|anbei)\b/iu,
+  /\b(?:pago|facturación|fallido|suspendido|interrupción|cuenta|administrador|permisos|acceso|plazo|vence|mañana|impuestos|nómina|asignado|adjunto)\b/iu,
+  /(?<!\p{L})(?:paiement|facturation|refusé|suspendu|interruption|compte|administrateur|autorisations|accès|échéance|demain|impôts|paie|assigné|pièce jointe)(?!\p{L})/iu,
+  /\.(?:pdf|docx?|xlsx?|pptx?|csv|zip)\b/iu,
+];
+
+export const needsAttention = (text: string): boolean =>
+  consequences.some((pattern) => pattern.test(text)) ||
+  text.split("\n").some((line) => {
+    const prose = line.replaceAll(/https?:\/\/\S+/gu, "");
+    return (
+      !servicePrompt(bare(prose)) &&
+      (askingWords.test(prose) ||
+        (prose.includes("?") &&
+          !(/^had enough\?/iu.test(prose) && offersWayOut(line))))
+    );
+  });
+
+const routineNotice = (from: string | null, words: string) =>
+  from !== null &&
+  unreadSender.test(from.split("@")[0] ?? "") &&
+  /^(?:your code|your parcel is on its way|all checks have passed)[.!]?$/iu.test(
+    words
+  );
+
+const routineSecurityCheck = (subject: string, words: string) =>
+  /^security alert$/iu.test(subject) && /^was this you\?$/iu.test(words);
+
+/** A sender or footer alone cannot establish that a message is routine. */
 export const needsNobody = ({
   from,
   name,
   subject,
   words,
-  known = false,
-  viaService = false,
+  known,
+  viaService,
+  automated,
 }: {
   from: string | null;
-  /** What who sent it is called, as their mail says. */
   name: string | null;
   subject: string;
   words: string;
   known?: boolean;
   viaService?: boolean;
-}): boolean =>
-  (!known &&
-    ((from !== null && unreadSender.test(from.split("@")[0] ?? "")) ||
-      securitySubject.test(subject) ||
-      (viaService && deliveryAlert.test(subject)))) ||
-  (invitationSubject.test(subject) &&
-    (words === "" || invitationText.test(words)) &&
-    !askingWords.test(`${subject}\n${words}`)) ||
-  hasUnsubscribe(words) ||
-  acknowledges(words, `${name ?? ""} ${from ?? ""}`);
+  automated?: boolean;
+}): boolean => {
+  if (isSignIn(subject, words)) {
+    return true;
+  }
+  if (routineSecurityCheck(subject, words)) {
+    return true;
+  }
+  if (needsAttention(subject) || needsAttention(words)) {
+    return false;
+  }
+  if (
+    automated === true &&
+    /^(?:(?:our|weekly|monthly) )?(?:sale|newsletter|digest)$/iu.test(
+      subject
+    ) &&
+    words !== ""
+  ) {
+    return true;
+  }
+  return (
+    (known !== true &&
+      ((viaService === true && deliveryAlert.test(subject)) ||
+        routineNotice(from, words))) ||
+    (invitationSubject.test(subject) &&
+      (words === "" || invitationText.test(words))) ||
+    hasUnsubscribe(words) ||
+    acknowledges(words, `${name ?? ""} ${from ?? ""}`)
+  );
+};
+
+/** Only provider-marked automatic replies can yield to the human turn. */
+export const automaticReply = (words: string) =>
+  /^(?:out of office|i['’]m away until [\p{L} ]+|(?:this )?ticket (?:has been )?(?:created|logged|received)|afwezig|abwesenheitsnotiz|fuera de la oficina|absence du bureau)[.!]?$/iu.test(
+    words
+  );

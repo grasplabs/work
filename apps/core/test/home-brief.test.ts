@@ -31,7 +31,8 @@ import {
   homeBriefAutoMinIntervalMs,
   homeBriefMailWindowMs,
 } from "../src/home-brief-cache.ts";
-import { makeHomeBrief } from "../src/home-brief.ts";
+import type { HomeBriefThreadDecision } from "../src/home-brief-cache.ts";
+import { daysAround, makeHomeBrief } from "../src/home-brief.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { homeBriefClaimMs } from "../src/workspace.ts";
 import { steeredObjects } from "./agent-chat.ts";
@@ -1099,15 +1100,15 @@ describe("a person's Home brief", slow, () => {
         colleague: false,
         calendarAttendee: false,
       },
-      // Threads weighed: Gmail's spoofed one and Bob's, Outlook's Carol's.
+      // Gmail's spoof, Bob's request and the locally settled mailing.
       sources: [
-        { items: 2, more: false },
+        { items: 3, more: false },
         { items: 1, more: false },
       ],
     });
   });
 
-  it("weighs a colleague, a calendar contact and an explicit VIP while skipping archived, bulk and sign-in mail", async () => {
+  it("keeps direct requests even in archived and promotional mail and skips sign-in mail", async () => {
     const me = await signedInApi(idp, "user");
     const teammate = await signedInApi(idp, "user");
     const mine = "me@acme.test";
@@ -1273,6 +1274,8 @@ describe("a person's Home brief", slow, () => {
       },
       { address: "billing@client.test" },
       { address: "vip@client.test" },
+      { address: "a@shop.test" },
+      { address: "b@shop.test" },
       {
         address: "unknown@shop.test",
         relation: {
@@ -1376,6 +1379,281 @@ describe("a person's Home brief", slow, () => {
       madeAt: feed.brief?.madeAt,
       entries: feed.items.filter((item) => item.kind === "brief"),
     }).toStrictEqual({ madeAt: first.brief.madeAt, entries: [] });
+  });
+
+  it("shares the scan and shortlist across three mailboxes and drains protected work beyond the first page", async () => {
+    const me = await signedInApi(idp, "user");
+    const actor = await me.api.whoami();
+    const ids = await Promise.all(
+      ["a", "b", "c"].map(
+        async (name) => await gmailConnection(me.userId, `${name}@acme.test`)
+      )
+    );
+    const account = "me@acme.test";
+    const now = new Date("2027-03-10T12:00:00Z");
+    const time = now.getTime();
+    const add = async (index: number, box: number) => {
+      const fields = {
+        from: "notifications@github.com",
+        to: [account],
+        sent: false,
+        subject: `Assigned to you ${index}`,
+        thread: `issue-${index}`,
+        at: new Date(time - (index + 1) * 60_000),
+      };
+      await synced(
+        me.userId,
+        ids[box] ?? "",
+        mailText({ ...fields, body: "Thanks!" }),
+        message(fields)
+      );
+    };
+    await Promise.all(
+      Array.from({ length: 67 }, async (_, index) => {
+        await add(index, Math.max(0, index - 64));
+      })
+    );
+    const asked = await briefing(() => allWait);
+    const cache = new Map<string, HomeBriefThreadDecision>();
+    const brain: string[] = [];
+    const counted = {
+      ...env,
+      // SAFETY: count and forward each real Brain call.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      BRAIN_STORE: countedObjects(env.BRAIN_STORE, brain) as Env["BRAIN_STORE"],
+    };
+    const refresh = async () => {
+      const result = await makeHomeBrief(
+        counted,
+        actor,
+        reading(ids),
+        usableAs(ids.map((id) => ({ id, account }))),
+        now,
+        null,
+        cache
+      );
+      for (const decision of result.threadDecisions) {
+        cache.set(decision.threadKey, decision);
+      }
+      return result.brief.sources.map((source) => source.more);
+    };
+    const pending = await refresh();
+    const first = dataOf(asked()[0]).threads.map(({ subject }) => subject);
+    expect({
+      pending,
+      // 48 mail texts and two skill reads.
+      read: brain.filter((call) => call === "readVersion").length,
+      settled: cache.size,
+    }).toStrictEqual({ pending: [true, false, false], read: 50, settled: 12 });
+    expect(first).toStrictEqual(
+      expect.arrayContaining([
+        "Assigned to you 64",
+        "Assigned to you 65",
+        "Assigned to you 66",
+      ])
+    );
+    for (let turn = 1; turn < 5; turn += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- pass the last refresh's decisions to the next
+      await refresh();
+    }
+    const last = await refresh();
+    const told = asked().flatMap((request) =>
+      dataOf(request).threads.map(({ subject }) => subject)
+    );
+    expect({
+      last,
+      calls: asked().length,
+      unique: new Set(told).size,
+      count: told.length,
+      settled: cache.size,
+    }).toStrictEqual({
+      last: [false, false, false],
+      calls: 6,
+      unique: 67,
+      count: 67,
+      settled: 67,
+    });
+  });
+
+  it("bounds short pages across eight mailboxes and retains a card beyond a partial listing", async () => {
+    const me = await signedInApi(idp, "user");
+    const actor = await me.api.whoami();
+    const now = new Date("2027-03-10T12:00:00Z");
+    const account = "me@acme.test";
+    const ids = await Promise.all(
+      Array.from(
+        { length: 8 },
+        async (_, index) =>
+          await gmailConnection(me.userId, `me${index}@acme.test`)
+      )
+    );
+    const usable = usableAs(ids.map((id) => ({ id, account })));
+    const add = async (id: string, index: number) => {
+      const fields = {
+        from: "client@customer.test",
+        to: [account],
+        sent: false,
+        subject: `Request ${index}`,
+        thread: `request-${index}`,
+        at: new Date(now.getTime() - (index + 1) * 60_000),
+      };
+      await synced(
+        me.userId,
+        id,
+        mailText({ ...fields, body: "Can you help?" }),
+        message(fields)
+      );
+    };
+    await add(ids[0] ?? "", 100);
+    const asked = await briefing(() => allWait);
+    const before = await makeHomeBrief(env, actor, reading(ids), usable, now);
+    const cached = new Map(
+      before.threadDecisions.map((decision) => [decision.threadKey, decision])
+    );
+    for (const id of ids) {
+      // oxlint-disable-next-line no-await-in-loop -- seed one mailbox at a time
+      await Promise.all([
+        ...Array.from({ length: 11 }, async (_, index) => {
+          await add(id, index);
+        }),
+        ...Array.from(
+          { length: 6 },
+          async (_, index) =>
+            await synced(
+              me.userId,
+              id,
+              "Title: Review",
+              event(tomorrowAt(index), "Review")
+            )
+        ),
+      ]);
+    }
+    const brain: string[] = [];
+    const connect: string[] = [];
+    // Return a short prefix of each real mail page. Home must resume from
+    // the last item actually delivered, until the shared page budget runs out.
+    const short = steeredObjects(env.BRAIN_STORE, {
+      listAbout:
+        (own) =>
+        async (...args) => {
+          const page = await own(...args);
+          if (!JSON.stringify(args).includes('"mail"')) {
+            return page;
+          }
+          const { sources, more } = z
+            .object({ sources: z.array(z.unknown()), more: z.boolean() })
+            .parse(page);
+          return {
+            sources: sources.slice(0, 2),
+            more: more || sources.length > 2,
+          };
+        },
+    });
+    const counted = {
+      ...env,
+      // SAFETY: count and forward the real namespace and service calls.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      BRAIN_STORE: countedObjects(short, brain) as Env["BRAIN_STORE"],
+      // SAFETY: count and forward each service call unchanged.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      CONNECT: countedService(env.CONNECT, connect) as Env["CONNECT"],
+    };
+    const after = await makeHomeBrief(
+      counted,
+      actor,
+      reading(ids),
+      usable,
+      now,
+      before.brief,
+      cached,
+      { unread: new Set(ids.slice(1)) }
+    );
+    expect(after.brief.entries.map((entry) => entry.key)).toContain(
+      before.brief.entries[0]?.key
+    );
+    expect(after.brief.sources.every((source) => source.more)).toBeTruthy();
+    expect(
+      after.brief.sources.filter((source) => source.unreadAt !== null)
+    ).toHaveLength(7);
+    expect({
+      pages: brain.filter((call) => call === "listAbout").length,
+      // 48 mail + 48 event texts and two skill reads.
+      versions: brain.filter((call) => call === "readVersion").length,
+      triage: asked().length,
+    }).toStrictEqual({ pages: 48, versions: 98, triage: 2 });
+    expect({ brain: brain.length, connect: connect.length }).toStrictEqual({
+      brain: 150,
+      connect: 7,
+    });
+  });
+
+  it("uses the organization's DST midnight and keeps the follow-up after the invitation ends", async () => {
+    const me = await signedInApi(idp, "user");
+    const account = "me@acme.test";
+    const gmail = await gmailConnection(me.userId, account);
+    const now = new Date("2027-03-28T21:59:00Z");
+    await worksIn("UTC");
+    const utc = await daysAround(env, now);
+    await worksIn("Europe/Amsterdam");
+    const local = await daysAround(env, now);
+    const fields = {
+      from: "no-reply@calendar.test",
+      to: [account],
+      subject: "Invitation: Review",
+      thread: "review",
+      at: new Date("2027-03-28T20:00:00Z"),
+      sent: false,
+      headers: [
+        { name: "List-Unsubscribe", value: "<mailto:u@calendar.test>" },
+      ],
+    };
+    await synced(
+      me.userId,
+      gmail,
+      mailText({
+        ...fields,
+        body: "Google Calendar. The meeting ended. Please send minutes before midnight.",
+      }),
+      message(fields)
+    );
+    await synced(
+      me.userId,
+      gmail,
+      "Format: calendar-v2\nTitle: Review\nEnd: 2027-03-28T20:00:00Z",
+      event("2027-03-28T19:00:00Z", "Review")
+    );
+    const asked = await briefing(() =>
+      answering({
+        threads: [
+          {
+            thread: 1,
+            title: "Send minutes",
+            summary: "Send minutes before midnight.",
+            expiresAt: local.tomorrow.toISOString(),
+          },
+        ],
+      })
+    );
+    const { brief } = await makeHomeBrief(
+      env,
+      await me.api.whoami(),
+      reading([gmail]),
+      usableAs([{ id: gmail, account }]),
+      now
+    );
+    expect([
+      utc.tomorrow.toISOString(),
+      local.today.toISOString(),
+      local.tomorrow.toISOString(),
+    ]).toStrictEqual([
+      "2027-03-29T00:00:00.000Z",
+      "2027-03-27T23:00:00.000Z",
+      "2027-03-28T22:00:00.000Z",
+    ]);
+    expect(brief.entries.map((entry) => entry.text)).toStrictEqual([
+      "Send minutes",
+    ]);
+    expect(JSON.stringify(asked()[0]?.body)).toContain("Europe/Amsterdam");
   });
 
   it("reads past a page of machine-sent mail to the mail that waits behind it", async () => {
@@ -1600,6 +1878,36 @@ describe("a person's Home brief", slow, () => {
       sources: [{ items: 0, synced: false }],
       asked: 0,
       chosen: "home.connection_not_accessible",
+    });
+  });
+
+  it("discards a combined result if a mailbox disconnects while triage is running", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: mine } = await connectorConnection([], me.userId);
+    const { id: lost } = await connectorConnection([], me.userId);
+    await choosing(me, [mine, lost]);
+    await aMail(me, mine);
+    await aMail(me, lost, "Please call back. Private request.");
+    let connected = true;
+    await briefing(async () => {
+      if (connected) {
+        connected = false;
+        await connectDb()
+          .prepare(
+            "UPDATE connections SET status = 'disconnected' WHERE id = ?"
+          )
+          .bind(lost)
+          .run();
+      }
+      return allWait;
+    });
+    const first = await outcome(me.api.home.makeBrief());
+    const cached = await objectOf(me).homeBriefThreads(me.userId);
+    const next = await me.api.home.makeBrief();
+    expect({ first, cached, shown: shownFrom(next) }).toStrictEqual({
+      first: "home.brief_failed",
+      cached: [],
+      shown: [mine],
     });
   });
 
@@ -3998,6 +4306,15 @@ describe("a person's Home brief", slow, () => {
       .threads.map(({ subject }) => subject)
       .toSorted();
 
+    const saved = await me.api.home.preferences();
+    await me.api.home.setPreferences(
+      { ...saved.preferences, focusRules: ["bob@vendor.test"] },
+      saved.version
+    );
+    await me.api.home.makeBrief();
+    expect(
+      dataOf(asked().at(-1)).threads.map(({ subject }) => subject)
+    ).toStrictEqual(["Thanks for joining"]);
     // forgetHome(["brief"]) wipes home_brief_threads as well as home_briefs.
     const cachedBeforeForget = await objectOf(me).homeBriefThreads(me.userId);
     await objectOf(me).forgetHome(me.userId, ["brief"]);
@@ -4024,7 +4341,7 @@ describe("a person's Home brief", slow, () => {
         "Sign MSA",
         "Thanks for joining",
       ],
-      totalCalls: 3,
+      totalCalls: 4,
       cachedBeforeForgetCount: 3,
       cachedAfterForgetCount: 0,
     });

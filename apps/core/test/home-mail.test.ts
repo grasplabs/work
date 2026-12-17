@@ -1691,6 +1691,138 @@ describe("a mail card on Home", slow, () => {
     });
   });
 
+  it("revisits an ignored participant, protects a related thread and requires evidence for a new-thread resolution", async () => {
+    let answer: ReturnType<Parameters<typeof homeModel>[0]["triage"]> = {
+      cards: [],
+    };
+    const model = await homeModel({ triage: () => answer, draft: () => ({}) });
+    const { person, gmail } = await someoneWith([
+      {
+        ...contract,
+        thread: "other",
+        subject: "Delivery",
+        body: "Thanks!",
+        ago: 10,
+      },
+    ]);
+    answer = {
+      cards: [
+        triaged("t1", {
+          title: "Request finance approval",
+          relatedThreads: ["t2"],
+        }),
+      ],
+    };
+    await gmail.receive(contract);
+    await gmail.receive({
+      ...quote,
+      thread: "annex",
+      subject: "Annex",
+      ago: 6,
+    });
+    await person.api.home.makeBrief();
+    answer = { cards: [], resolvesCardIds: ["c1"] };
+    await person.api.home.makeBrief();
+    const revisited = model.triages().at(-1);
+    await gmail.receive({
+      ...contract,
+      thread: "lunch",
+      subject: "Lunch",
+      body: "All sorted",
+      ago: 4,
+    });
+    await person.api.home.makeBrief();
+    const unrelated = await cardsOf(person);
+    answer = { cards: [triaged("t1", { mergeIntoCardId: "c1" })] };
+    await gmail.receive({
+      ...quote,
+      thread: "annex",
+      subject: "Annex",
+      body: "Thanks!",
+      ago: 3,
+    });
+    await person.api.home.makeBrief();
+    const related = model.triages().at(-1);
+    answer = { cards: [], resolvesCardIds: ["c1"] };
+    await gmail.receive({
+      ...contract,
+      thread: "new",
+      subject: "Update",
+      body: "Never mind, finance approved it",
+      ago: 2,
+    });
+    await person.api.home.makeBrief();
+    expect(revisited).toContain('"subject":"Delivery"');
+    expect(unrelated).toHaveLength(1);
+    expect(related).toContain('"subject":"Annex"');
+    await expect(cardsOf(person)).resolves.toHaveLength(0);
+  });
+
+  it("keeps sign-in codes and links out of open work even for a focused sender", async () => {
+    const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
+    const { person, gmail } = await someoneWith([contract]);
+    const prefs = await person.api.home.preferences();
+    await person.api.home.setPreferences(
+      {
+        ...prefs.preferences,
+        enabledConnectionIds: [connectionIdSchema.parse(gmail.connectionId)],
+        focusRules: ["bob@customer.test"],
+      },
+      prefs.version
+    );
+    for (const [index, subject] of [
+      "Your login code",
+      "Je inloglink",
+      "Anmeldecode",
+      "Código de verificación",
+      "Code de connexion",
+    ].entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- the fake mailbox receives one message at a time
+      await gmail.receive({
+        ...contract,
+        thread: `access-${index}`,
+        subject,
+        body: "586321 https://access.test/private",
+        ago: 1,
+      });
+    }
+    await person.api.home.makeBrief();
+    expect(model.triages().join(" ")).not.toMatch(/586321|access\.test/u);
+    await expect(cardsOf(person)).resolves.toHaveLength(1);
+  });
+
+  it("keeps Done and Snooze across a sender rule change and a protected delivery during snooze", async () => {
+    const model = await homeModel({
+      ...allWait("t1", "t2"),
+      draft: () => ({}),
+    });
+    const { person, gmail, cards } = await someoneWith([contract, quote]);
+    const done = cards[0]?.id ?? "";
+    const later = cards[1]?.id ?? "";
+    await person.api.waiting.dismiss({ itemId: done, kind: "brief" });
+    await person.api.waiting.snooze({
+      itemId: later,
+      snoozeUntil: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    const prefs = await person.api.home.preferences();
+    await person.api.home.setPreferences(
+      {
+        ...prefs.preferences,
+        enabledConnectionIds: [connectionIdSchema.parse(gmail.connectionId)],
+        focusRules: ["bob@customer.test", "lena@partner.test"],
+      },
+      prefs.version
+    );
+    await gmail.receive({ ...quote, subject: "Payment failed", ago: 1 });
+    await person.api.home.makeBrief();
+    const { itemStates } = await person.api.waiting.list();
+    expect([
+      itemStates[done]?.status,
+      itemStates[later]?.status,
+      model.triages().length,
+    ]).toStrictEqual(["dismissed", "snoozed", 1]);
+  });
+
   it("keeps one card for what one answer settles, across refreshes, and lets only someone on a card settle it", async () => {
     let answer: ReturnType<Parameters<typeof homeModel>[0]["triage"]> = {
       cards: [triaged("t1", { title: "Send Bob the signed contract" })],
