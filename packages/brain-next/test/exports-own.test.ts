@@ -375,7 +375,24 @@ describe("a person's own export", () => {
         },
       })),
     });
+    const old = await start(person);
+    await settled(person);
+    const unrelated = await add(person, "Added later", `${removed}/other`);
+    await own(person).removeSources({ sources: [unrelated] });
+    const before = await downloaded(person, old);
+    expect(before.manifest.versions).toBe(2);
+
+    // Every version becomes unreadable, even if a newer one is current.
+    await add(person, "Newer words, mine alone", removed);
     await own(person).removeSources({ sources: [removed] });
+    await expect(own(person).ownExport({ person })).resolves.toMatchObject({
+      id: old,
+      state: "expired",
+      files: [],
+    });
+    await expect(
+      own(person).ownExportFile({ person, id: old, file: "part-0000.jsonl" })
+    ).resolves.toBeNull();
 
     const id = await start(person);
     await settled(person);
@@ -392,6 +409,38 @@ describe("a person's own export", () => {
       sources: [kept],
       memories: [`Drawn from ${kept}`],
     });
+  });
+
+  it("expires an existing download when the store opens with a removal already recorded", async () => {
+    const person = unique();
+    const store = own(person);
+    const source = await add(person, "Private words");
+    const id = await start(person);
+    await settled(person);
+    const backup = await copyOf(store);
+    await store.removeSources({ sources: [source] });
+    // The state before removals expired exports. The removal is present,
+    // but the export and its files are still complete and no drop is queued.
+    const removed = await copyOf(store);
+    const marks = new Set(["current_versions", "removed_sources"]);
+    await restore(store, {
+      ...backup,
+      tables: [
+        ...backup.tables.filter(({ name }) => !marks.has(name)),
+        ...removed.tables.filter(({ name }) => marks.has(name)),
+      ],
+    });
+    const reopened = own(person);
+    await expect(
+      reopened.ownExportFile({ person, id, file: "part-0000.jsonl" })
+    ).resolves.toBeNull();
+    await expect(reopened.ownExport({ person })).resolves.toMatchObject({
+      id,
+      state: "expired",
+      files: [],
+    });
+    await tick(reopened);
+    await expect(exportKeysOf(person)).resolves.toStrictEqual([]);
   });
 
   it("is started and read by its person alone, and an id it doesn't hold answers as nothing", async () => {
@@ -516,8 +565,14 @@ describe("a person's own export", () => {
         group,
       });
     }
+    // A source under the group's own key can be removed separately.
+    // The turns still go into the export, held by that key for erasure.
+    await add(person, "Only the group itself", group);
+    await own(person).removeSources({ sources: [group] });
     const id = await start(person);
     await settled(person);
+    const { manifest } = await downloaded(person, id);
+    expect(manifest.versions).toBe(2);
     const backup = await copyOf(own(person));
     await own(person).eraseSource({ source: group, reason: "deleted" });
     const erased = await own(person).ownExport({ person });

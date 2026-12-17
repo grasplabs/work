@@ -204,6 +204,7 @@ import {
 import type { ErasureStore } from "./erasure.ts";
 import { addEvents, expireEvents } from "./events.ts";
 import {
+  expireRemovedExports,
   exportFile,
   exportStatus,
   exportsDue,
@@ -643,6 +644,11 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       releaseInterrupted(this.ctx.storage);
       markWordsCurrentIfEmpty(this.ctx.storage.sql);
       await keepMissingSubjects(this.ctx.storage);
+      if (this.#kind.kind === "person") {
+        this.ctx.storage.transactionSync(() => {
+          expireRemovedExports(this.ctx.storage);
+        });
+      }
       this.#opened = true;
       this.#schema = true;
     }
@@ -1359,7 +1365,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     }
     await this.#changing(async () => {
       await this.#readyToWrite();
-      const removed = await removeSources(this.ctx.storage, sources);
+      const removed = await removeSources(this.ctx.storage, sources, {
+        personal: this.#kind.kind === "person",
+      });
       if (removed.length > 0) {
         stopWorkOn(this.#work, removed);
       }

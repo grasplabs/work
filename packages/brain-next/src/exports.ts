@@ -98,6 +98,12 @@ import type { WorkContext } from "./work.ts";
 // an add after the export started may then take a row it still reads. It
 // is the company's to read as any version the export selects.)
 //
+// Removal keeps history and writes no erasure. In a person's store only,
+// an export expires as soon as it holds a removed source. Whichever lands
+// second, the removal or the part's holdings, expires it in that same
+// transaction (expireRemovedExports). So the existing state checks stop
+// the writer and refuse a download even if its bucket read was in flight.
+//
 // Erasure, one rule: an export is stale exactly when the erasure ledger
 // names a version it holds. A version of a source added in a group (a
 // person's chat) is held under its group's key too, so erasing the group,
@@ -213,7 +219,7 @@ const partHoldsFileOf = (index: number): string =>
   exportPartNameOf(index, "holds.json");
 
 const holdsSchema = z.array(
-  // Version 0 is a key held with no version (a removal line, `removals`):
+  // Version 0 is a key held with no version (a removal line or a group):
   // only an erasure of the key itself names it.
   z.tuple([z.string().regex(/^[0-9a-f]{64}$/u), z.int().nonnegative()])
 );
@@ -1041,8 +1047,8 @@ export const latestExportStatus = (sql: SqlStorage): ExportStatus | null => {
 /**
  * A file of a done export, as written: null for an export not done or
  * stale, one that doesn't exist, and a file it doesn't have, alike.
- * Asked again once the file is read: an erasure may have landed while it
- * was.
+ * Asked again once the file is read: a removal or erasure may have
+ * landed while it was.
  */
 export const exportFile = async (
   sql: SqlStorage,
@@ -1156,6 +1162,35 @@ const retire = (
     sql.exec("DELETE FROM export_parts WHERE export = ?", id);
     enqueueExport(storage, id);
   }
+};
+
+/**
+ * In a person's store, expire live exports holding any version of a
+ * removed source, including holdings recorded ahead of the bucket write.
+ * Match a real version since the holdings also name group keys and writers.
+ * Check just the subjects being recorded or removed, and all on opening
+ * the store so an existing export cannot bypass the rule. In the caller's
+ * transaction. Company backups keep removed history for restore.
+ */
+export const expireRemovedExports = (
+  storage: DurableObjectStorage,
+  subjects?: readonly string[]
+): void => {
+  retire(
+    storage,
+    "expired",
+    `exports.state IN ('writing', 'done')
+    AND EXISTS (SELECT 1 FROM removed_sources)
+    AND EXISTS (
+      SELECT 1 FROM export_sources AS held
+      JOIN removed_sources AS gone ON gone.subject = held.subject
+      JOIN source_versions AS version
+        ON version.source = gone.source AND version.version = held.version
+      WHERE held.export = exports.id AND version.row <= exports.up_to
+        ${subjects === undefined ? "" : "AND held.subject IN (SELECT value FROM json_each(?2))"}
+    )`,
+    ...(subjects === undefined ? [] : [JSON.stringify(subjects)])
+  );
 };
 
 /** Of a row of `exports`: written or done, and stale. */
@@ -1926,12 +1961,12 @@ const versionsPart = async (
   // Each version by its source's key, and, for one added in a group (a
   // person's chat, say), by its group's key too: erasing the group names
   // that key alone in the ledger, so the one rule (`namedSql`) finds it the
-  // same way. Held here, as the part is written: the store forgets which
-  // group a source was in once its versions are gone.
+  // same way. The group is held as a key alone (version 0). Removing a
+  // source with that key takes no member of the group out of use.
   const heldEach = await Promise.all(
     versions.map(async ({ source, version, group }): Promise<Held[]> => [
       [await subjectOf(source), version],
-      ...(group === null ? [] : [[group, version] as const]),
+      ...(group === null ? [] : [[group, 0] as const]),
     ])
   );
   const held: Held[] = heldEach.flat();
@@ -2079,6 +2114,13 @@ const writePart = async (
     if (sql.exec(namesAnySql, JSON.stringify(held)).toArray().length > 0) {
       retire(storage, "erased", "exports.id = ?2", id);
       return false;
+    }
+    if (scope.kind === "person") {
+      expireRemovedExports(
+        storage,
+        held.map(([subject]) => subject)
+      );
+      return rowOf(sql, id)?.state === "writing";
     }
     return true;
   });

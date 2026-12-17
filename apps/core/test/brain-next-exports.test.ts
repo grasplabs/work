@@ -20,6 +20,7 @@ import {
   erasePerson,
   eraseSource,
   readSourceVersionAs,
+  removeSource,
   workBrain,
 } from "../src/brain-next.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
@@ -633,6 +634,30 @@ describe(
         answeredWith: { scope: "own", outcome: "started", exportId: id },
         named: false,
       });
+    });
+
+    it("refuses saved links to a personal export after a source it holds is removed", async () => {
+      const member = await signedInWithRole(idp, "user");
+      const upload = {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        readers: { kind: "owner", personId: member.userId },
+      } as const;
+      await addSource(env, { ...upload, change: "1", text: "My upload" });
+      const id = await ownExported(member.session, member.userId);
+      const before = await ownStatusOf(member.session);
+      expect(before?.files).toContain("part-0000.jsonl");
+      await removeSource(env, upload);
+      await expect(ownStatusOf(member.session)).resolves.toStrictEqual({
+        id,
+        state: "expired",
+        files: [],
+      });
+      const responses = await Promise.all(
+        (before?.files ?? []).map(
+          async (file) => await request(member.session, ownFileOf(id, file))
+        )
+      );
+      expect(responses.map(({ status }) => status)).toStrictEqual([404, 404]);
     });
 
     // #2221: deleting a chat erases its turns by the chat's key alone. An

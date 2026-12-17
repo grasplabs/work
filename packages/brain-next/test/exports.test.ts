@@ -670,6 +670,57 @@ describe("exports and restores", () => {
     emptyShared = await copyOf(shared());
   });
 
+  // Removal can land before a part records its holdings, while its bytes
+  // are on their way to the bucket, or while an old link is downloading.
+  it.each(["source read", "part write", "download"] as const)(
+    "expires a personal export when a held source is removed during a %s",
+    async (stage) => {
+      const person = unique();
+      const store = own(person);
+      const source = `test:${unique()}`;
+      const text = `Mine alone ${unique()}`;
+      await add(store, source, text, alone(person));
+      const { id } = await store.startOwnExport({ person, deployment: "test" });
+      const file = "part-0000.jsonl";
+      if (stage === "download") {
+        await tick(store);
+        await tick(store);
+      }
+      const suffix =
+        stage === "source read"
+          ? `/sources/${await sha256(text)}`
+          : `/exports/${id}/${file}`;
+      const held = await holdingBucket(
+        store,
+        (key) => key.endsWith(suffix),
+        stage === "part write" ? "put" : "get"
+      );
+      try {
+        const pending =
+          stage === "download"
+            ? store.ownExportFile({ person, id, file })
+            : tick(store);
+        await held.reached();
+        await store.removeSources({ sources: [source] });
+        held.release();
+        const result = await pending;
+        expect(result).toBe(stage === "download" ? null : undefined);
+      } finally {
+        await held.heal();
+      }
+      await expect(store.ownExport({ person })).resolves.toMatchObject({
+        id,
+        state: "expired",
+        files: [],
+      });
+      await tick(store);
+      await tick(store);
+      await expect(
+        keysUnder(`people/${await sha256(person)}/exports/${id}/`)
+      ).resolves.toStrictEqual([]);
+    }
+  );
+
   describe("a company's export", () => {
     // What one person alone may read is never in the shared store, whose
     // export this is: it refuses it (personal.test.ts).
