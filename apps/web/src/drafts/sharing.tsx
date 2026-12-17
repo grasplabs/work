@@ -261,12 +261,100 @@ const MemberList = ({
   );
 };
 
-/**
- * Sharing, for its builders, on Share access: who it is shared with at
- * which role, a role to change at each row's end, and a picker of the
- * organization's people and teams to add.
- * Taking someone off asks first.
- */
+interface SharedMembers {
+  subject: ChatSubject;
+  /** Its owner, who needs no share and isn't offered. */
+  owner: string;
+  members: readonly SubjectMember[];
+  named: (member: SubjectMember) => string;
+}
+
+/** Only the editor needs a session to read whom to offer. */
+const SharePicker = ({
+  subject,
+  owner,
+  members,
+  named,
+  change,
+  onRemove,
+}: SharedMembers & {
+  change: (
+    action: (members: SubjectMembersApi) => Promise<unknown>
+  ) => Promise<boolean>;
+  onRemove: (member: SubjectMember | undefined) => void;
+}) => {
+  const { t } = useLingui();
+  const words = useMemberWords();
+  const offered = useCoreRead(
+    `${subject.kind}:${subject.id}`,
+    async (session) =>
+      await membersOf(session, subject.kind).candidates(subject.id)
+  );
+  // Everyone in the organization, so someone is told apart from a
+  // namesake it is shared with already, or its owner.
+  const apart = usePeopleApart(
+    offered?.state === "ready" ? offered.data.people : []
+  );
+  return (
+    <>
+      <ShareAccess
+        candidates={
+          offered?.state === "ready"
+            ? candidatesOf(offered.data, owner, apart, words)
+            : []
+        }
+        failedLabel={t`Couldn't share`}
+        levels={roles.map((role) => ({
+          value: role,
+          label: roleLabel(role),
+        }))}
+        listLabel={t`Shared with`}
+        members={members.map((member) => ({
+          id: keyOf(member),
+          name: named(member),
+          ...(member.guest === true ? { note: words.guest } : {}),
+          kind: member.type === "team" ? ("group" as const) : member.type,
+          level: member.role,
+        }))}
+        onAdd={async (ids, level) => {
+          const role = roles.find((each) => each === level) ?? "user";
+          const refs = ids.flatMap((id) => {
+            const ref = refOf(id);
+            return ref === undefined ? [] : [ref];
+          });
+          const done = await change(async (api) => {
+            for (const ref of refs) {
+              // oxlint-disable-next-line no-await-in-loop -- one share at a time, in the order picked
+              await api.add(subject.id, { ...ref, role });
+            }
+          });
+          if (!done) {
+            throw new Error("Not shared.");
+          }
+        }}
+        onLevelChange={(id, level) => {
+          const ref = refOf(id);
+          const role = roles.find((each) => each === level);
+          if (ref !== undefined && role !== undefined) {
+            void change(
+              async (api) => await api.add(subject.id, { ...ref, role })
+            );
+          }
+        }}
+        onRemove={(id) => {
+          onRemove(members.find((member) => keyOf(member) === id));
+        }}
+      />
+      {offered !== undefined && offered.state !== "ready" ? (
+        <Alert variant="destructive">
+          <AlertTitle>{t`Who to share with couldn't be read. Try again in a moment.`}</AlertTitle>
+        </Alert>
+      ) : null}
+    </>
+  );
+};
+
+/** The editor and the remove-only list share the same confirmation. */
 const ShareWith = ({
   removeOnly = false,
   subject,
@@ -274,35 +362,15 @@ const ShareWith = ({
   members,
   named,
   onChanged,
-}: {
-  subject: ChatSubject;
+}: SharedMembers & {
   removeOnly?: boolean;
-  /** Its owner, who needs no share and isn't offered. */
-  owner: string;
-  members: readonly SubjectMember[];
-  named: (member: SubjectMember) => string;
   /** Told once whom it is shared with changed. */
   onChanged: () => void;
 }) => {
   const { t } = useLingui();
   const router = useRouter();
-  const words = useMemberWords();
   const { failure, run } = useCoreAction();
-  const scope = `${subject.kind}:${subject.id}/${removeOnly}`;
-  const offered = useCoreRead(
-    scope,
-    async (session) =>
-      removeOnly
-        ? { people: [], teams: [] }
-        : await membersOf(session, subject.kind).candidates(subject.id),
-    scope
-  );
   const [removing, setRemoving] = useState<SubjectMember>();
-  // Everyone in the organization, so someone is told apart from a
-  // namesake it is shared with already, or its owner.
-  const apart = usePeopleApart(
-    offered?.state === "ready" ? offered.data.people : []
-  );
   const change = async (
     action: (members: SubjectMembersApi) => Promise<unknown>
   ): Promise<boolean> => {
@@ -329,60 +397,15 @@ const ShareWith = ({
       {removeOnly ? (
         <MemberList members={members} named={named} onRemove={setRemoving} />
       ) : (
-        <ShareAccess
-          candidates={
-            offered?.state === "ready"
-              ? candidatesOf(offered.data, owner, apart, words)
-              : []
-          }
-          failedLabel={t`Couldn't share`}
-          levels={roles.map((role) => ({
-            value: role,
-            label: roleLabel(role),
-          }))}
-          listLabel={t`Shared with`}
-          members={members.map((member) => ({
-            id: keyOf(member),
-            name: named(member),
-            ...(member.guest === true ? { note: words.guest } : {}),
-            kind: member.type === "team" ? ("group" as const) : member.type,
-            level: member.role,
-          }))}
-          onAdd={async (ids, level) => {
-            const role = roles.find((each) => each === level) ?? "user";
-            const refs = ids.flatMap((id) => {
-              const ref = refOf(id);
-              return ref === undefined ? [] : [ref];
-            });
-            const done = await change(async (api) => {
-              for (const ref of refs) {
-                // oxlint-disable-next-line no-await-in-loop -- one share at a time, in the order picked
-                await api.add(subject.id, { ...ref, role });
-              }
-            });
-            if (!done) {
-              throw new Error("Not shared.");
-            }
-          }}
-          onLevelChange={(id, level) => {
-            const ref = refOf(id);
-            const role = roles.find((each) => each === level);
-            if (ref !== undefined && role !== undefined) {
-              void change(
-                async (api) => await api.add(subject.id, { ...ref, role })
-              );
-            }
-          }}
-          onRemove={(id) => {
-            setRemoving(members.find((member) => keyOf(member) === id));
-          }}
+        <SharePicker
+          change={change}
+          members={members}
+          named={named}
+          onRemove={setRemoving}
+          owner={owner}
+          subject={subject}
         />
       )}
-      {offered !== undefined && offered.state !== "ready" ? (
-        <Alert variant="destructive">
-          <AlertTitle>{t`Who to share with couldn't be read. Try again in a moment.`}</AlertTitle>
-        </Alert>
-      ) : null}
       {failure === undefined ? null : (
         <Alert variant="destructive">
           <AlertTitle>{failure}</AlertTitle>

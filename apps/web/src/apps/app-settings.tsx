@@ -40,7 +40,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactElement } from "react";
 
@@ -857,6 +857,8 @@ export const AppManagement = ({
   identity: Identity;
 }) => {
   const { t } = useLingui();
+  const router = useRouter();
+  const loading = useRouterState({ select: (state) => state.isLoading });
   return (
     <div {...stylex.props(styles.pane)}>
       <div {...stylex.props(styles.column, styles.columnPageTop)}>
@@ -865,6 +867,18 @@ export const AppManagement = ({
           <AlertDescription>
             {t`You can manage this App, but Grasp can’t confirm access to all its data sources. Try again, then check your teams and connected accounts.`}
           </AlertDescription>
+          <AlertAction>
+            <Button
+              onClick={() => {
+                void router.invalidate({ sync: true });
+              }}
+              size="xs"
+              status={loading ? "loading" : "idle"}
+              variant="outline"
+            >
+              {t`Try again`}
+            </Button>
+          </AlertAction>
         </Alert>
         <Sharing
           identity={identity}

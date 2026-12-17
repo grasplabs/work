@@ -500,6 +500,21 @@ describe(AppSettings, () => {
     });
   });
 
+  it("reopens the requested section on Try again once the owner can read the App", async () => {
+    const fake = fakeCore("builder", "user-2");
+    fake.state.unreadable = true;
+    await opened(fake, "page", "sharing", "builder");
+    await press("Try again");
+    expect(button("Remove Ann")).toBeDefined();
+    expect(fake.state.candidateReads).toBe(0);
+
+    fake.state.unreadable = false;
+    await press("Try again");
+    expect(sections().find((section) => section.open)?.name).toBe("Sharing");
+    expect(button("Access for Ann")).toBeDefined();
+    expect(fake.state.candidateReads).toBe(1);
+  });
+
   it("offers an admin a confirmed reset instead of opening a link to unreadable history", async () => {
     const fake = fakeCore("builder");
     fake.state.unreadable = true;
