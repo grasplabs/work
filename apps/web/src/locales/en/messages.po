@@ -490,6 +490,10 @@ msgstr "{count, plural, one {# later} other {# later}}"
 msgid "{count, plural, one {# memory} other {# memories}}"
 msgstr "{count, plural, one {# memory} other {# memories}}"
 
+#: src/home/home-mail-details.tsx
+msgid "{count, plural, one {# message} other {# messages}}"
+msgstr "{count, plural, one {# message} other {# messages}}"
+
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# more line} other {# more lines}}"
 msgstr "{count, plural, one {# more line} other {# more lines}}"
@@ -687,10 +691,6 @@ msgstr "{count, plural, one {Open a web page on {where}} other {Open web pages o
 #: src/brain/thinking/use-thinking.ts
 msgid "{count, plural, one {Reading # piece of work} other {Reading # pieces of work}}"
 msgstr "{count, plural, one {Reading # piece of work} other {Reading # pieces of work}}"
-
-#: src/home/home-mail-stack.ts
-msgid "{count, plural, one {Review # draft} other {Review # drafts}}"
-msgstr "{count, plural, one {Review # draft} other {Review # drafts}}"
 
 #: src/workflows/step-inspector.tsx
 msgid "{count, plural, one {Saving leaves {readers} broken until it's changed.} other {Saving leaves {readers} broken until they're changed.}}"
@@ -1118,10 +1118,6 @@ msgstr "{memories, plural, one {This version added # memory.} other {This versio
 #: src/brain/learned-section.tsx
 msgid "{memories, plural, one {This version replaced # memory from an earlier version.} other {This version replaced # memories from earlier versions.}}"
 msgstr "{memories, plural, one {This version replaced # memory from an earlier version.} other {This version replaced # memories from earlier versions.}}"
-
-#: src/home/home-mail-details.tsx
-msgid "{messageCount, plural, one {# message} other {# messages}}"
-msgstr "{messageCount, plural, one {# message} other {# messages}}"
 
 #: src/frame/ui-words.tsx
 msgid "{minutes, plural, one {# minute} other {# minutes}}"
@@ -1854,10 +1850,6 @@ msgstr "{title} on {connection}"
 #: src/frame/ui-words.tsx
 msgid "{title}: Show the sections"
 msgstr "{title}: Show the sections"
-
-#: src/home/home-draft-bundle.tsx
-msgid "{to} +{others}"
-msgstr "{to} +{others}"
 
 #: src/brain/interviews.tsx
 msgid "{toSend, plural, one {# link to send} other {# links to send}}"
@@ -4758,7 +4750,7 @@ msgid "Bars"
 msgstr "Bars"
 
 #: src/chat/call-body.tsx
-#: src/home/home-draft-bundle.tsx
+#: src/home/home-draft-fields.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Bcc"
@@ -5342,7 +5334,7 @@ msgid "Caution"
 msgstr "Caution"
 
 #: src/chat/call-body.tsx
-#: src/home/home-draft-bundle.tsx
+#: src/home/home-draft-fields.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Cc"
@@ -5817,6 +5809,10 @@ msgstr "Check builds, logs, and test failures"
 #: src/connections/descriptions.ts
 msgid "Check data alerts, tables, and lineage"
 msgstr "Check data alerts, tables, and lineage"
+
+#: src/home/home-mail-body.tsx
+msgid "Check mail connection"
+msgstr "Check mail connection"
 
 #: src/settings/audit-chain.tsx
 msgid "Check now"
@@ -10346,7 +10342,7 @@ msgid "Frequency"
 msgstr "Frequency"
 
 #: src/chat/call-body.tsx
-#: src/home/home-draft-bundle.tsx
+#: src/home/home-draft-fields.tsx
 msgctxt "an email's field"
 msgid "From"
 msgstr "From"
@@ -13529,6 +13525,10 @@ msgstr "Loading connectors"
 msgid "Loading earlier messages…"
 msgstr "Loading earlier messages…"
 
+#: src/home/home-mail-details.tsx
+msgid "Loading messages…"
+msgstr "Loading messages…"
+
 #: src/chat/starter-tip.tsx
 msgid "Loading models…"
 msgstr "Loading models…"
@@ -13815,10 +13815,6 @@ msgctxt "a group of an app's tools"
 msgid "Mail"
 msgstr "Mail"
 
-#: src/home/home-mail-bar.tsx
-msgid "Mail · {place} of {total}"
-msgstr "Mail · {place} of {total}"
-
 #: src/settings/stephen-settings.tsx
 msgid "Mail and messages to other people, after they press a card with every recipient."
 msgstr "Mail and messages to other people, after they press a card with every recipient."
@@ -13899,6 +13895,10 @@ msgstr "Manage"
 msgctxt "a tool's connection, on the Brain's list of tools"
 msgid "Manage"
 msgstr "Manage"
+
+#: src/home/home-mail-body.tsx
+msgid "Manage “Reach others”"
+msgstr "Manage “Reach others”"
 
 #: src/connections/integration-item.tsx
 msgid "Manage {app}"
@@ -14768,10 +14768,6 @@ msgstr "Next"
 msgctxt "the next step"
 msgid "Next"
 msgstr "Next"
-
-#: src/home/home-mail-bar.tsx
-msgid "Next mail"
-msgstr "Next mail"
 
 #: src/frame/ui-words.tsx
 msgid "Next month"
@@ -16882,6 +16878,10 @@ msgctxt "who organized a calendar meeting"
 msgid "Organizer"
 msgstr "Organizer"
 
+#: src/home/home-mail-details.tsx
+msgid "Original email"
+msgstr "Original email"
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Oslo"
@@ -17772,10 +17772,6 @@ msgstr "Previous"
 #: src/activity/audit-event.tsx
 msgid "Previous hash"
 msgstr "Previous hash"
-
-#: src/home/home-mail-bar.tsx
-msgid "Previous mail"
-msgstr "Previous mail"
 
 #: src/frame/ui-words.tsx
 msgid "Previous month"
@@ -20659,6 +20655,10 @@ msgstr "Sending"
 msgid "Sending a message…"
 msgstr "Sending a message…"
 
+#: src/home/home-mail-body.tsx
+msgid "Sending is off for your company. Copy your reply and send it from your mailbox."
+msgstr "Sending is off for your company. Copy your reply and send it from your mailbox."
+
 #: ../research/client/enroll.tsx
 msgid "Sending your link…"
 msgstr "Sending your link…"
@@ -21505,6 +21505,10 @@ msgstr "Some events there didn't fit what the connection's connector expects, so
 msgid "Some items may be missing."
 msgstr "Some items may be missing."
 
+#: src/home/home-mail-details.tsx
+msgid "Some messages are only available in your mailbox."
+msgstr "Some messages are only available in your mailbox."
+
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
@@ -22297,7 +22301,6 @@ msgid "Stored encrypted. Only the last four characters remain visible."
 msgstr "Stored encrypted. Only the last four characters remain visible."
 
 #: src/chat/call-body.tsx
-#: src/home/home-draft-bundle.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Subject"
@@ -24262,6 +24265,10 @@ msgstr "Thinks longer, slower"
 msgid "This account can't read your company directory, so nothing changed. Connect it again with an admin account."
 msgstr "This account can't read your company directory, so nothing changed. Connect it again with an admin account."
 
+#: src/home/home-mail-body.tsx
+msgid "This account can't send mail from Home."
+msgstr "This account can't send mail from Home."
+
 #: src/sign-in-errors.ts
 msgid "This account has no email address, so Grasp can't sign you in with it. Ask your IT admin to add an email address to the account, or sign in with an account that has a mailbox."
 msgstr "This account has no email address, so Grasp can't sign you in with it. Ask your IT admin to add an email address to the account, or sign in with an account that has a mailbox."
@@ -25742,7 +25749,7 @@ msgid "To"
 msgstr "To"
 
 #: src/chat/call-body.tsx
-#: src/home/home-draft-bundle.tsx
+#: src/home/home-draft-fields.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "To"
@@ -26552,7 +26559,6 @@ msgid "Uploads shared with a team or everyone, which only an admin can erase."
 msgstr "Uploads shared with a team or everyone, which only an admin can erase."
 
 #: src/home/home-card-head.tsx
-#: src/home/home-draft-bundle.tsx
 msgid "Urgent"
 msgstr "Urgent"
 

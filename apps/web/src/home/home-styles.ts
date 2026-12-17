@@ -53,7 +53,10 @@ export const homeStyles = stylex.create({
     marginBlockStart: size.appShellBar,
     paddingBlockStart: 0,
     paddingBlockEnd: size.appShellPageRoomBelow,
-    paddingInline: space["6"],
+    paddingInline: {
+      default: space["6"],
+      "@media (width < 30rem)": space["4"],
+    },
   },
   // The page's own frame: the pane's whole width, which the page queries
   // for its gutters and columns. Combined with `pane`'s `appShellBar`
@@ -88,6 +91,13 @@ export const homeStyles = stylex.create({
     rowGap: space["12"],
     alignItems: "start",
   },
+  stacked: {
+    gridTemplateColumns: "minmax(0, 1fr)",
+    maxWidth: size.containerDefault,
+    rowGap: space["6"],
+    paddingInline: 0,
+  },
+  above: { position: "static", gap: space["4"] },
   // The greeting and the list, and the card of more apps under them: they
   // stay in view beside the cards. Focus comes here, unmarked, once a button
   // in that card is gone: it is a place to go on from, not a control.

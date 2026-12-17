@@ -1,8 +1,9 @@
+import { firstAgentId } from "@grasp-os/shared/agents";
 import type { HomePrepared } from "@grasp-os/shared/home-preferences";
 import { hasDraft, needsAnswer } from "@grasp-os/shared/home-preferences";
 import { hasUnresolvedPlaceholders } from "@grasp-os/shared/home-skills";
 import { Button } from "@grasp-os/ui/components/button";
-import { CopyButton } from "@grasp-os/ui/components/copy-button";
+import { Link } from "@grasp-os/ui/components/link";
 import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { Text } from "@grasp-os/ui/components/text";
 import { Toggle } from "@grasp-os/ui/components/toggle";
@@ -15,17 +16,21 @@ import {
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { Link as RouterLink } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { useId } from "react";
 
 import { ExactText } from "../chat/held-writes.tsx";
+import { integrationKey } from "../connections/integrations.ts";
 import { codeText } from "../error-words.ts";
 import { formatList } from "../format.ts";
+import { PillTabs } from "../frame/pill-tabs.tsx";
 import { Why } from "../why-tooltip.tsx";
 import { HomeAnswers } from "./home-answers.tsx";
 import type { Answer } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
-import { DraftFields } from "./home-draft-bundle.tsx";
+import { DraftFields } from "./home-draft-fields.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { MailDetails } from "./home-mail-details.tsx";
 import { AttachFiles, MailFiles, useFileHold } from "./home-mail-files.tsx";
@@ -44,17 +49,12 @@ import { HomeReplyEditor } from "./home-reply-editor.tsx";
 // of it again (core's home-send.ts).
 
 const styles = stylex.create({
-  pills: {
+  draft: {
     display: "flex",
-    flexWrap: "wrap",
-    gap: space["2"],
+    flexDirection: "column",
+    gap: space["3"],
     minWidth: 0,
-    margin: 0,
-    padding: 0,
-    borderWidth: 0,
   },
-  standalone: { paddingInline: space["5"], paddingBlock: space["4"] },
-  fields: { paddingBlockEnd: space["3"] },
   signature: { display: "flex", paddingBlockStart: space["2"] },
   signatureToggle: { maxWidth: "100%" },
   signatureText: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
@@ -174,19 +174,58 @@ const useHeld = ({
   prepared,
   text,
   refused,
+  admin,
 }: {
+  admin: boolean;
   item: MailItem;
   prepared: HomePrepared | null;
   text: string;
   refused: string | undefined;
-}): string | undefined => {
+}): ReactNode => {
   const { t } = useLingui();
   const { sending } = item.subject;
   if (prepared === null || !hasDraft(prepared)) {
     return undefined;
   }
   if (sending === "off") {
-    return codeText("home.sending_off", "");
+    return admin ? (
+      <>
+        {codeText("home.sending_off", "")}{" "}
+        <Link asChild>
+          <RouterLink
+            to="/agents/$agent"
+            params={{ agent: firstAgentId }}
+            search={{ tab: "access" }}
+          >
+            {t`Manage “Reach others”`}
+          </RouterLink>
+        </Link>
+      </>
+    ) : (
+      t`Sending is off for your company. Copy your reply and send it from your mailbox.`
+    );
+  }
+  if (sending === "none" && admin && item.subject.entry.thread !== "") {
+    const source = item.source?.id;
+    const provider = source === "gmail" ? "google" : source;
+    const label = t`Check mail connection`;
+    return (
+      <>
+        {t`This account can't send mail from Home.`}{" "}
+        <Link asChild>
+          {provider === "google" || provider === "microsoft" ? (
+            <RouterLink
+              to="/connectors/$integration"
+              params={{ integration: integrationKey("native", provider) }}
+            >
+              {label}
+            </RouterLink>
+          ) : (
+            <RouterLink to="/connectors">{label}</RouterLink>
+          )}
+        </Link>
+      </>
+    );
   }
   if (sending === "none" || prepared.recipients === null) {
     return t`This mail can't be answered from Home. Answer it in your mailbox.`;
@@ -212,12 +251,10 @@ const AnswerPart = ({
   prepared,
   reply,
   item,
-  bundled,
 }: {
   act: CardAct;
   prepared: HomePrepared;
   item: MailItem;
-  bundled: boolean;
   reply: MailReply;
 }) => {
   const { t } = useLingui();
@@ -227,34 +264,24 @@ const AnswerPart = ({
   const choices = answersOf(prepared);
   const { choice, text } = pickedOf(prepared, work);
   const preview = (
-    <div
-      {...stylex.props(
-        !bundled && cardStyles.frame,
-        !bundled && styles.standalone
-      )}
-    >
-      {prepared.recipients === null ? null : (
-        <div {...stylex.props(styles.fields)}>
-          <DraftFields item={item} reply={reply} />
-        </div>
-      )}
-      <div {...stylex.props(prepared.recipients !== null && cardStyles.under)}>
-        <HomeReplyEditor
-          text={text}
-          editing={work.editing}
-          disabled={act.busy}
-          onEdit={() => {
-            onWork({ choice, editing: true });
-          }}
-          onChange={(words) => {
-            onWork({
-              choice,
-              texts: { ...work.texts, [choice]: words },
-              revision: prepared.revision,
-            });
-          }}
-        />
-      </div>
+    <div {...stylex.props(styles.draft)}>
+      <DraftFields item={item} reply={reply} />
+      <HomeReplyEditor
+        key={choice}
+        text={text}
+        editing={work.editing}
+        disabled={act.busy}
+        onEdit={() => {
+          onWork({ choice, editing: true });
+        }}
+        onChange={(words) => {
+          onWork({
+            choice,
+            texts: { ...work.texts, [choice]: words },
+            revision: prepared.revision,
+          });
+        }}
+      />
       <MailFiles reply={reply} disabled={act.busy} />
       {includeSignature === undefined ||
       item.subject.sending !== "on" ||
@@ -292,25 +319,24 @@ const AnswerPart = ({
         <Text size="sm">{prepared.recommendation}</Text>
       )}
       {prepared.ask === null ? null : <Text size="sm">{prepared.ask}</Text>}
-      {choices.length < 2 ? null : (
-        <fieldset aria-label={t`Your answer`} {...stylex.props(styles.pills)}>
-          {choices.map(({ label, declines: no }, index) => (
-            <Toggle
-              disabled={act.busy}
-              key={label ?? String(no)}
-              onPressedChange={() => {
-                onWork({ choice: index });
-              }}
-              pressed={index === choice}
-              size="sm"
-              variant="outline"
-            >
-              {label ?? (no ? t`Decline` : t`Reply`)}
-            </Toggle>
-          ))}
-        </fieldset>
-      )}
-      {choices.length > 0 && showPreview(reply, text) ? preview : null}
+      {choices.length > 1 ? (
+        <PillTabs
+          label={t`Your answer`}
+          tabs={choices.map(({ label, declines }, index) => ({
+            value: String(index),
+            label: label ?? (declines ? t`Decline` : t`Reply`),
+          }))}
+          value={String(choice)}
+          onChange={(value) => {
+            if (!act.busy) {
+              onWork({ choice: Number(value) });
+            }
+          }}
+        >
+          {preview}
+        </PillTabs>
+      ) : null}
+      {choices.length === 1 && showPreview(reply, text) && preview}
       {choices.length > 0 &&
       Object.keys(work.texts).length > 0 &&
       work.revision !== prepared.revision ? (
@@ -328,13 +354,11 @@ const MailTools = ({
   prepared,
   muteFull,
   onMute,
-  copy,
 }: {
   act: CardAct;
   prepared: HomePrepared | null;
   muteFull: boolean;
   onMute: () => void;
-  copy: string;
 }) => {
   const { t } = useLingui();
   const muteLabel = t`Don't show similar`;
@@ -357,22 +381,15 @@ const MailTools = ({
       </Button>
     </Why>
   );
-  const tools =
-    prepared !== null && needsAnswer(prepared) ? (
-      <>
-        {act.tools}
-        {mute}
-      </>
-    ) : (
-      <>
-        {mute}
-        {act.tools}
-      </>
-    );
-  return (
+  return prepared !== null && needsAnswer(prepared) ? (
     <>
-      {tools}
-      {copy === "" ? null : <CopyButton value={copy} />}
+      {act.tools}
+      {mute}
+    </>
+  ) : (
+    <>
+      {mute}
+      {act.tools}
     </>
   );
 };
@@ -404,7 +421,6 @@ const canSendAnyway = (refused: CardAct["refused"]) =>
 
 /** The body of a mail that needs the person. */
 export const HomeMailBody = ({
-  bundled = false,
   act,
   item,
   reply,
@@ -413,7 +429,6 @@ export const HomeMailBody = ({
 }: {
   act: CardAct;
   item: MailItem;
-  bundled?: boolean;
   /** What was prepared for it, and what the person did to it. */
   reply: MailReply;
   /** True when the person already keeps 20 "Don't show me" topics. */
@@ -430,7 +445,13 @@ export const HomeMailBody = ({
   const uncertain = prepared !== null && work.uncertain === prepared.revision;
   const fileHold = useFileHold(reply.files);
   const held =
-    useHeld({ item, prepared, text, refused: act.refused }) ?? fileHold;
+    useHeld({
+      item,
+      prepared,
+      text,
+      refused: act.refused,
+      admin: reply.admin,
+    }) ?? fileHold;
   const attachmentIds = reply.files.flatMap(({ status }) =>
     status.state === "done" ? [status.attachmentId] : []
   );
@@ -506,7 +527,7 @@ export const HomeMailBody = ({
   );
   return (
     <div {...stylex.props(cardStyles.parts)}>
-      <MailDetails entry={entry} fallbackTitle={title} />
+      <MailDetails entry={entry} />
       {related === "" ? null : (
         <Text color="muted" size="sm">{t`Also covers ${related}`}</Text>
       )}
@@ -517,13 +538,7 @@ export const HomeMailBody = ({
       ) : null}
       {prepared === null ? null : (
         <>
-          <AnswerPart
-            item={item}
-            bundled={bundled}
-            act={act}
-            prepared={prepared}
-            reply={reply}
-          />
+          <AnswerPart item={item} act={act} prepared={prepared} reply={reply} />
           <FollowUps act={act} item={item} prepared={prepared} />
         </>
       )}
@@ -535,7 +550,7 @@ export const HomeMailBody = ({
             preparation.problem ??
             (uncertain ? codeText("home.send_unknown", "") : undefined),
           tools: (
-            <>
+            <div {...stylex.props(cardStyles.foot)}>
               <AttachFiles
                 reply={reply}
                 sending={subject.sending === "on"}
@@ -546,9 +561,8 @@ export const HomeMailBody = ({
                 prepared={prepared}
                 muteFull={muteFull}
                 onMute={onMute}
-                copy={subject.sending === "on" ? "" : text}
               />
-            </>
+            </div>
           ),
         }}
         answers={answers}

@@ -490,6 +490,10 @@ msgstr "{count, plural, one {# voor later} other {# voor later}}"
 msgid "{count, plural, one {# memory} other {# memories}}"
 msgstr "{count, plural, one {# herinnering} other {# herinneringen}}"
 
+#: src/home/home-mail-details.tsx
+msgid "{count, plural, one {# message} other {# messages}}"
+msgstr "{count, plural, one {# bericht} other {# berichten}}"
+
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# more line} other {# more lines}}"
 msgstr "{count, plural, one {nog # regel} other {nog # regels}}"
@@ -687,10 +691,6 @@ msgstr "{count, plural, one {Een webpagina op {where} openen} other {Webpagina's
 #: src/brain/thinking/use-thinking.ts
 msgid "{count, plural, one {Reading # piece of work} other {Reading # pieces of work}}"
 msgstr "{count, plural, one {# stuk werk lezen} other {# stukken werk lezen}}"
-
-#: src/home/home-mail-stack.ts
-msgid "{count, plural, one {Review # draft} other {Review # drafts}}"
-msgstr "{count, plural, one {# concept bekijken} other {# concepten bekijken}}"
 
 #: src/workflows/step-inspector.tsx
 msgid "{count, plural, one {Saving leaves {readers} broken until it's changed.} other {Saving leaves {readers} broken until they're changed.}}"
@@ -1118,10 +1118,6 @@ msgstr "{memories, plural, one {Deze versie voegde # herinnering toe.} other {De
 #: src/brain/learned-section.tsx
 msgid "{memories, plural, one {This version replaced # memory from an earlier version.} other {This version replaced # memories from earlier versions.}}"
 msgstr "{memories, plural, one {Deze versie verving # herinnering uit een eerdere versie.} other {Deze versie verving # herinneringen uit eerdere versies.}}"
-
-#: src/home/home-mail-details.tsx
-msgid "{messageCount, plural, one {# message} other {# messages}}"
-msgstr "{messageCount, plural, one {# bericht} other {# berichten}}"
 
 #: src/frame/ui-words.tsx
 msgid "{minutes, plural, one {# minute} other {# minutes}}"
@@ -1854,10 +1850,6 @@ msgstr "{title} op {connection}"
 #: src/frame/ui-words.tsx
 msgid "{title}: Show the sections"
 msgstr "{title}: secties tonen"
-
-#: src/home/home-draft-bundle.tsx
-msgid "{to} +{others}"
-msgstr "{to} +{others}"
 
 #: src/brain/interviews.tsx
 msgid "{toSend, plural, one {# link to send} other {# links to send}}"
@@ -4758,7 +4750,7 @@ msgid "Bars"
 msgstr "Staven"
 
 #: src/chat/call-body.tsx
-#: src/home/home-draft-bundle.tsx
+#: src/home/home-draft-fields.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Bcc"
@@ -5342,7 +5334,7 @@ msgid "Caution"
 msgstr "Let op"
 
 #: src/chat/call-body.tsx
-#: src/home/home-draft-bundle.tsx
+#: src/home/home-draft-fields.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Cc"
@@ -5817,6 +5809,10 @@ msgstr "Builds, logs en mislukte tests bekijken"
 #: src/connections/descriptions.ts
 msgid "Check data alerts, tables, and lineage"
 msgstr "Datameldingen, tabellen en dataherkomst bekijken"
+
+#: src/home/home-mail-body.tsx
+msgid "Check mail connection"
+msgstr "E-mailverbinding controleren"
 
 #: src/settings/audit-chain.tsx
 msgid "Check now"
@@ -10346,7 +10342,7 @@ msgid "Frequency"
 msgstr "Frequentie"
 
 #: src/chat/call-body.tsx
-#: src/home/home-draft-bundle.tsx
+#: src/home/home-draft-fields.tsx
 msgctxt "an email's field"
 msgid "From"
 msgstr "Van"
@@ -13529,6 +13525,10 @@ msgstr "Connectoren laden"
 msgid "Loading earlier messages…"
 msgstr "Eerdere berichten laden…"
 
+#: src/home/home-mail-details.tsx
+msgid "Loading messages…"
+msgstr "Berichten laden…"
+
 #: src/chat/starter-tip.tsx
 msgid "Loading models…"
 msgstr "Modellen laden…"
@@ -13815,10 +13815,6 @@ msgctxt "a group of an app's tools"
 msgid "Mail"
 msgstr "E-mail"
 
-#: src/home/home-mail-bar.tsx
-msgid "Mail · {place} of {total}"
-msgstr "Mail · {place} van {total}"
-
 #: src/settings/stephen-settings.tsx
 msgid "Mail and messages to other people, after they press a card with every recipient."
 msgstr "Mail en berichten aan anderen, nadat ze op een kaart met elke ontvanger drukken."
@@ -13899,6 +13895,10 @@ msgstr "Beheren"
 msgctxt "a tool's connection, on the Brain's list of tools"
 msgid "Manage"
 msgstr "Beheren"
+
+#: src/home/home-mail-body.tsx
+msgid "Manage “Reach others”"
+msgstr "‘Anderen bereiken’ beheren"
 
 #: src/connections/integration-item.tsx
 msgid "Manage {app}"
@@ -14768,10 +14768,6 @@ msgstr "Volgende"
 msgctxt "the next step"
 msgid "Next"
 msgstr "Volgende"
-
-#: src/home/home-mail-bar.tsx
-msgid "Next mail"
-msgstr "Volgende mail"
 
 #: src/frame/ui-words.tsx
 msgid "Next month"
@@ -16882,6 +16878,10 @@ msgctxt "who organized a calendar meeting"
 msgid "Organizer"
 msgstr "Organisator"
 
+#: src/home/home-mail-details.tsx
+msgid "Original email"
+msgstr "Oorspronkelijke e-mail"
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Oslo"
@@ -17772,10 +17772,6 @@ msgstr "Vorige"
 #: src/activity/audit-event.tsx
 msgid "Previous hash"
 msgstr "Vorige hash"
-
-#: src/home/home-mail-bar.tsx
-msgid "Previous mail"
-msgstr "Vorige mail"
 
 #: src/frame/ui-words.tsx
 msgid "Previous month"
@@ -20659,6 +20655,10 @@ msgstr "Bezig met sturen"
 msgid "Sending a message…"
 msgstr "Bericht wordt verzonden…"
 
+#: src/home/home-mail-body.tsx
+msgid "Sending is off for your company. Copy your reply and send it from your mailbox."
+msgstr "Verzenden staat uit voor je bedrijf. Kopieer je antwoord en verstuur het vanuit je mailbox."
+
 #: ../research/client/enroll.tsx
 msgid "Sending your link…"
 msgstr "Je link wordt verstuurd…"
@@ -21505,6 +21505,10 @@ msgstr "Sommige gebeurtenissen daar pasten niet bij wat de connector van de verb
 msgid "Some items may be missing."
 msgstr "Er ontbreken misschien een paar items."
 
+#: src/home/home-mail-details.tsx
+msgid "Some messages are only available in your mailbox."
+msgstr "Sommige berichten staan alleen in je mailbox."
+
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Sommige van hun koppelingen worden nog ontkoppeld. Grasp wist hun gegevens daarna vanzelf."
@@ -22297,7 +22301,6 @@ msgid "Stored encrypted. Only the last four characters remain visible."
 msgstr "Versleuteld opgeslagen. Alleen de laatste vier tekens blijven zichtbaar."
 
 #: src/chat/call-body.tsx
-#: src/home/home-draft-bundle.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Subject"
@@ -24262,6 +24265,10 @@ msgstr "Denkt langer na, trager"
 msgid "This account can't read your company directory, so nothing changed. Connect it again with an admin account."
 msgstr "Dit account kan de directory van je bedrijf niet lezen, dus er is niets gewijzigd. Koppel het opnieuw met een beheerdersaccount."
 
+#: src/home/home-mail-body.tsx
+msgid "This account can't send mail from Home."
+msgstr "Met dit account kun je geen e-mail versturen vanuit Home."
+
 #: src/sign-in-errors.ts
 msgid "This account has no email address, so Grasp can't sign you in with it. Ask your IT admin to add an email address to the account, or sign in with an account that has a mailbox."
 msgstr "Dit account heeft geen e-mailadres, dus Grasp kan je er niet mee aanmelden. Vraag je IT-beheerder om een e-mailadres aan het account toe te voegen, of meld je aan met een account dat een mailbox heeft."
@@ -25742,7 +25749,7 @@ msgid "To"
 msgstr "Tot"
 
 #: src/chat/call-body.tsx
-#: src/home/home-draft-bundle.tsx
+#: src/home/home-draft-fields.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "To"
@@ -26552,7 +26559,6 @@ msgid "Uploads shared with a team or everyone, which only an admin can erase."
 msgstr "Uploads die met een team of iedereen gedeeld zijn en die alleen een beheerder kan wissen."
 
 #: src/home/home-card-head.tsx
-#: src/home/home-draft-bundle.tsx
 msgid "Urgent"
 msgstr "Dringend"
 
