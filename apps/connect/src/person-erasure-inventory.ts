@@ -93,6 +93,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   sync_picks: {
     none: "places of shared connections picked to sync, by connection ID",
   },
+  // Their own AI account's tokens: also deleted as they are removed.
+  ai_sign_ins: { erased: "connect" },
   ai_provider_keys: { none: "the organization's own AI provider keys" },
   erased_people: {
     kept: "whose erasure began, by ID: what keeps connect from making anything of theirs again",
@@ -126,6 +128,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
 export const reviewedPersonColumns: Readonly<
   Record<string, readonly string[]>
 > = {
+  ai_sign_ins: ["user_id"],
   call_changes: ["on_behalf_of"],
   chat_secrets: ["user_id"],
   connection_tool_choices: ["chosen_by"],

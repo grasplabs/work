@@ -18,6 +18,7 @@ export const familyNamespaces = [
   "agent",
   "ai_key",
   "ai_provider",
+  "ai_sign_in",
   "app",
   "app_data",
   "audit",

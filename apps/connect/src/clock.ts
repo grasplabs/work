@@ -3,6 +3,7 @@ import { ClockObject } from "@grasp-os/workerflow/clock";
 import type { ClockReport, ClockTask } from "@grasp-os/workerflow/clock";
 
 import { resealAiProviderKeys } from "./ai-providers.ts";
+import { resealAiSignIns } from "./ai-sign-ins.ts";
 import { purgeExpiredChatSecrets, resealChatSecrets } from "./chat-secrets.ts";
 import { resealConnectorSecrets } from "./connector-providers.ts";
 import { purgeExpiredFlows, resealFlows } from "./oauth.ts";
@@ -33,6 +34,7 @@ export const clockTasks: readonly ClockTask<Env>[] = [
   { name: "vault.tokens", period: "minute", run: resealTokens },
   { name: "vault.flows", period: "minute", run: resealFlows },
   { name: "vault.ai_keys", period: "minute", run: resealAiProviderKeys },
+  { name: "vault.ai_sign_ins", period: "minute", run: resealAiSignIns },
   { name: "vault.owed", period: "minute", run: resealOwedRevokes },
   {
     name: "vault.connectors",

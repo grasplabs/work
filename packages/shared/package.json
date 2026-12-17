@@ -50,6 +50,7 @@
     "./agent-limits": "./src/agent-limits.ts",
     "./agents": "./src/agents.ts",
     "./ai-providers": "./src/ai-providers.ts",
+    "./ai-sign-ins": "./src/ai-sign-ins.ts",
     "./ai-status-report": "./src/ai-status-report.ts",
     "./app-addresses": "./src/app-addresses.ts",
     "./app-data": "./src/app-data.ts",

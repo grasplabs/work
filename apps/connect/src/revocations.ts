@@ -293,7 +293,7 @@ const markGrantRevoked = async (
  * the account's at the provider, not the connection's. For a personal
  * connection (its owner's own account), its owner's flows and any shared
  * one (an admin connects any account as shared); for a shared one, any. A
- * finishing flow (oauth.ts `takeFlow`) may hold tokens of the grant the
+ * finishing flow (oauth-flows.ts `takeFlow`) may hold tokens of the grant the
  * revoke would end, from its consent, not yet kept.
  */
 const signInOpen = async (

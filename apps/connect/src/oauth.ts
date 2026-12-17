@@ -35,7 +35,7 @@ import {
   directoryErrors,
   directoryProviderSchema,
 } from "@grasp-os/shared/directory";
-import { randomToken, sha256Hex, toBase64Url } from "@grasp-os/shared/encoding";
+import { randomToken, sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
   relayRedirectUri,
@@ -48,6 +48,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { accountAddressesOf } from "./account-addresses.ts";
 import type { AccountAddresses } from "./account-addresses.ts";
+import { endAiSignIns } from "./ai-sign-ins.ts";
 import { recordEventIf, recordEventWith } from "./audit.ts";
 import { suiteRecord } from "./bundled-connectors.ts";
 import { redeemChatSecret } from "./chat-secrets.ts";
@@ -87,6 +88,14 @@ import {
   OAuthResponseError,
 } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
+import {
+  doneWith,
+  flowContext,
+  pkceChallenge,
+  refusingErased,
+  takeFlow,
+} from "./oauth-flows.ts";
+import type { FlowRow } from "./oauth-flows.ts";
 import { oweRevoke } from "./owed-revokes.ts";
 import { dropPendingActions, reachedName, shownConnection } from "./pending.ts";
 import { holdsClassRights, rightsFor } from "./provider-rights.ts";
@@ -166,7 +175,6 @@ const isOwnAccount = (
 };
 
 type ConnectionRow = typeof connections.$inferSelect;
-type FlowRow = typeof oauthFlows.$inferSelect;
 
 /** The live connection that already holds `accountId`, if any. */
 /**
@@ -321,42 +329,6 @@ const ready = async (env: Env, providerId: string): Promise<Ready> => {
   return { provider, client, vault };
 };
 
-const pkceChallenge = async (verifier: string): Promise<string> =>
-  toBase64Url(
-    new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))
-    )
-  );
-
-const flowContext = (stateHash: string): string => `flow:${stateHash}`;
-
-/**
- * `write`, refused as an attempt that is no longer valid when it failed
- * because the person it is for is being erased, or what it was read
- * with changed under it (`column` NULL then).
- */
-const refusingErased = async <T>(
-  write: Promise<T>,
-  column: string
-): Promise<T> => {
-  try {
-    return await write;
-  } catch (error) {
-    // The driver's error, or the one it wraps (drizzle names the query).
-    const cause: unknown = error instanceof Error ? error.cause : undefined;
-    const failed = [error, cause].some(
-      (each) =>
-        each instanceof Error &&
-        each.message.includes("NOT NULL") &&
-        each.message.includes(column)
-    );
-    if (failed) {
-      throw connectionErrors.create("connection.flow_invalid");
-    }
-    throw error;
-  }
-};
-
 /** The connector's server still as `server` read it, or true for a provider no connector row backs. */
 const serverStill = (server: ConnectorServer | undefined): SQL =>
   server === undefined ? sql`1` : serverStands(server);
@@ -447,7 +419,8 @@ export const startConnection = async (
         verifier: await vault.seal(verifier, flowContext(stateHash)),
         expiresAt: new Date(Date.now() + oauthFlowLifetimeMs),
       }),
-    "oauth_flows.user_id"
+    "oauth_flows.user_id",
+    () => connectionErrors.create("connection.flow_invalid")
   );
 
   const url = new URL(provider.authorizationEndpoint(at));
@@ -473,42 +446,6 @@ export const startConnection = async (
     }
   }
   return { url: url.href, relayed: relay !== undefined };
-};
-
-/**
- * How long a taken flow holds its row at most: its code exchanged, its
- * account checked and read, what it got kept. Should its finish never end
- * (the Worker stopped), an owed revoke waits no longer for it.
- */
-const finishingForMs = 5 * 60 * 1000;
-
-/**
- * Takes the flow `state` names: marked finishing before anything is
- * checked, so it is spent whatever happens next, even when it isn't this
- * person's. Its row is kept until `doneWith`, so an owed revoke of the
- * grant it may come back with waits for it (revocations.ts): the tokens a
- * consent just handed back are never revoked before they are kept.
- */
-const takeFlow = async (env: Env, state: string) => {
-  const stateHash = await sha256Hex(state);
-  const [flow] = await drizzle(env.DB)
-    .update(oauthFlows)
-    .set({ finishingUntil: new Date(Date.now() + finishingForMs) })
-    .where(
-      and(
-        eq(oauthFlows.stateHash, stateHash),
-        isNull(oauthFlows.finishingUntil)
-      )
-    )
-    .returning();
-  return flow;
-};
-
-/** Deletes `flow`, taken, once its finish is done, however it went. */
-const doneWith = async (env: Env, flow: FlowRow): Promise<void> => {
-  await drizzle(env.DB)
-    .delete(oauthFlows)
-    .where(eq(oauthFlows.stateHash, flow.stateHash));
 };
 
 /**
@@ -2333,8 +2270,8 @@ export const disconnect = async (
 /**
  * Disconnects every personal connection of the people `ownerUserIds`, each
  * as `disconnect` does, spends the OAuth flows they still have open, so
- * none of them finishes into a new connection, and drops every action held
- * for them. For the admin who removed
+ * none of them finishes into a new connection, ends their own AI account's
+ * sign-in, and drops every action held for them. For the admin who removed
  * them, or for core itself (`person` null), which retries until a call
  * completes; core calls it only for people it removed. A flow already
  * past its spending when this runs can still finish; core's retry catches
@@ -2365,6 +2302,9 @@ export const disconnectPersonal = async (
   // and a full list of owners is that many on its own.
   const owners = sql`(SELECT value FROM json_each(${JSON.stringify(ownerUserIds)}))`;
   await db.delete(oauthFlows).where(sql`${oauthFlows.userId} IN ${owners}`);
+  // Their own AI accounts' sign-ins (ai-sign-ins.ts), once no flow of
+  // theirs is left that could bring one back.
+  await endAiSignIns(env, person, ownerUserIds);
   const owned = await db
     .select()
     .from(connections)

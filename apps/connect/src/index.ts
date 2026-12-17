@@ -106,6 +106,12 @@ import {
   removeAiProviderKey,
   saveAiProviderKey,
 } from "./ai-providers.ts";
+import {
+  aiSignIn,
+  finishAiSignIn,
+  signOutOfAi,
+  startAiSignIn,
+} from "./ai-sign-ins.ts";
 import { ackAuditEvents, auditCall, takeAuditEvents } from "./audit.ts";
 import type { CallOutcome, CallRecord } from "./audit.ts";
 import {
@@ -751,6 +757,25 @@ export default class Connect
 
   async webhookPost(post: unknown): Promise<WebhookOutcome> {
     return await webhookPost(this.env, post);
+  }
+
+  // A person's own AI account (src/ai-sign-ins.ts): they sign in, and out.
+  // None of these answers a token: those never leave connect.
+
+  async startAiSignIn(request: unknown): Promise<{ url: string }> {
+    return await startAiSignIn(this.env, request);
+  }
+
+  async finishAiSignIn(request: unknown): Promise<void> {
+    await finishAiSignIn(this.env, request);
+  }
+
+  async signOutOfAi(request: unknown): Promise<{ signedOut: boolean }> {
+    return await signOutOfAi(this.env, request);
+  }
+
+  async aiSignIn(request: unknown): Promise<{ signedIn: boolean }> {
+    return await aiSignIn(this.env, request);
   }
 
   // AI providers (src/ai-providers.ts): the organization's own keys,

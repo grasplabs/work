@@ -721,8 +721,9 @@ export const pendingActions = sqliteTable(
 );
 
 /**
- * OAuth flows under way: one row from the moment a person starts
- * connecting until the provider sends them back, at most ten minutes.
+ * OAuth flows under way, a connection's and a person's own AI account's
+ * (ai-sign-ins.ts) alike: one row from the moment a person starts
+ * until they come back from the provider, at most ten minutes.
  * Keyed by the SHA-256 of the flow's `state`, so the state itself, which
  * travels through the browser, is stored nowhere. A flow is taken the
  * first time its state comes back, whatever happens next, so it is used at
@@ -1136,6 +1137,24 @@ export const aiProviderKeys = sqliteTable("ai_provider_keys", {
   baseUrl: text("base_url"),
   createdAt: timestamp("created_at").notNull(),
   updatedAt: timestamp("updated_at").notNull(),
+});
+
+/**
+ * A person's own AI account (ai-sign-ins.ts), one row per person: its
+ * OAuth tokens and account ID, sealed with the vault and bound to that
+ * person, so a row moved to someone else's doesn't open. Never an
+ * organization's. Refreshed as `connection_tokens` is: `generation` goes
+ * up with every write, and a write names the one it read, so a refresh
+ * that ends after a sign-out stores nothing; `refresh_until` is the lease
+ * of the one refresh under way. The row is the sign-in: without it, the
+ * person is signed out.
+ */
+export const aiSignIns = sqliteTable("ai_sign_ins", {
+  userId: text("user_id").primaryKey(),
+  sealed: text().notNull(),
+  accessExpiresAt: timestamp("access_expires_at").notNull(),
+  generation: integer().notNull(),
+  refreshUntil: timestamp("refresh_until"),
 });
 
 /** One short-lived credential, redeemable only by the chat that requested it. */

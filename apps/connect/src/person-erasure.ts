@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { recordEvents } from "./audit.ts";
 import {
+  aiSignIns,
   brainListedPlaces,
   brainListings,
   callChanges,
@@ -58,7 +59,8 @@ import { revokeOwedOf } from "./revocations.ts";
 // Then, in one batch, everything of theirs left in connect: who their
 // accounts were at each provider, on their disconnected connections only,
 // what the calls made through those connections returned and changed,
-// and any flow or held action of theirs, recorded every time it runs to
+// any flow or held action of theirs, and their own AI account's
+// sign-in (ai-sign-ins.ts), recorded every time it runs to
 // the end, with how many indexes it erased. Should one of their
 // connections be live again after it (a flow finishing as this ran), this
 // refuses, and the next try stops it. Their connections' rows
@@ -209,6 +211,7 @@ export const erasePersonal = async (
           )
         ),
       db.delete(chatSecrets).where(eq(chatSecrets.userId, ownerUserId)),
+      db.delete(aiSignIns).where(eq(aiSignIns.userId, ownerUserId)),
       db
         .delete(idempotentCalls)
         .where(sql`${idempotentCalls.connectionId} IN ${theirs}`),

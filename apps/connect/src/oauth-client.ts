@@ -98,6 +98,16 @@ export const isInvalidGrant = (error: unknown): boolean =>
   error.httpStatus < 500 &&
   error.httpStatus !== 429;
 
+/** What connect needs of a provider to ask its token endpoint for tokens. */
+export type TokenEndpoint = Pick<
+  OAuthProviderConfig,
+  | "tokenEndpoint"
+  | "clientAuthentication"
+  | "tokenParams"
+  | "scopeSeparator"
+  | "hostsFrom"
+>;
+
 /** What a token endpoint gave. */
 export interface TokenSet {
   accessToken: string;
@@ -236,7 +246,7 @@ const lifetimeSeconds = (value: unknown): number => {
  * breaking the RFC sends one, and it still enforces the token's own grant.
  */
 const grantedScope = (
-  { scopeSeparator }: OAuthProviderConfig,
+  { scopeSeparator }: TokenEndpoint,
   scope: unknown
 ): string | undefined => {
   if (typeof scope !== "string") {
@@ -311,7 +321,7 @@ const hostsNamed = (
 };
 
 const tokenSet = (
-  provider: OAuthProviderConfig,
+  provider: TokenEndpoint,
   body: Record<string, unknown>,
   requestedAt: number
 ): TokenSet => {
@@ -343,7 +353,7 @@ const tokenSet = (
 
 /** Redeems an authorization code, with the flow's PKCE verifier. */
 export const exchangeCode = async (
-  provider: OAuthProviderConfig,
+  provider: TokenEndpoint,
   client: OAuthClientCredentials,
   tenant: string,
   {
@@ -403,7 +413,7 @@ export const refusesClient = async (
 
 /** Redeems a refresh token. A provider that doesn't rotate sends none back. */
 export const refreshTokens = async (
-  provider: OAuthProviderConfig,
+  provider: TokenEndpoint,
   client: OAuthClientCredentials,
   tenant: string,
   refreshToken: string

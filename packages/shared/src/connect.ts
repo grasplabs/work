@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { AgentsApi } from "./agents.ts";
 import type { AiProviderConnectApi } from "./ai-providers.ts";
+import type { AiSignInConnectApi } from "./ai-sign-ins.ts";
 import type { WebhookOutcome, WebhookPost } from "./app-webhooks.ts";
 import type { OutboxedAuditEvent, OutboxRejected } from "./audit.ts";
 import type { HeldBinding } from "./capability.ts";
@@ -3324,7 +3325,12 @@ export interface WebhookApi {
  * (`ChannelApi`) and company webhooks (`WebhookApi`).
  */
 export interface ConnectApi
-  extends PackageRegistryApi, ChannelApi, AiProviderConnectApi, WebhookApi {
+  extends
+    PackageRegistryApi,
+    ChannelApi,
+    AiProviderConnectApi,
+    AiSignInConnectApi,
+    WebhookApi {
   call: (call: ConnectCall) => Promise<ConnectResult>;
   /**
    * The provider URL to send the person's browser to, and whether connect
@@ -3553,9 +3559,10 @@ export interface ConnectApi
   disconnect: (request: Disconnect) => Promise<{ revoked: boolean }>;
   /**
    * Disconnects every personal connection of someone an admin removed from
-   * the organization, as `disconnect` does each one, and spends the flows
-   * they still have open. Admins only, or core itself (`person` null); core
-   * calls it only for people it removed. Returns how many it stopped.
+   * the organization, as `disconnect` does each one, spends the flows
+   * they still have open, and ends their own AI account's sign-in. Admins
+   * only, or core itself (`person` null); core calls it only for people it
+   * removed. Returns how many it stopped.
    */
   disconnectPersonal: (
     request: DisconnectPersonal
