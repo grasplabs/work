@@ -102,6 +102,8 @@ interface Contact {
 interface Pose {
   x: number;
   ground: number;
+  vx: number;
+  vy: number;
   size: number;
   lift: number;
   stretch: number;
@@ -117,6 +119,8 @@ const standing = ({ rect, size }: StephenTarget): Pose => {
   return {
     x,
     ground,
+    vx: 0,
+    vy: 0,
     size,
     lift: 0,
     stretch: 1,
@@ -133,7 +137,7 @@ interface Jump {
   span: number;
 }
 
-/** Smooth, responsive flight time (~390-460ms): fluid without feeling sluggish or twitchy. */
+/** Smooth, responsive flight time (~380-460ms): fluid without feeling sluggish or twitchy. */
 const jumpSpan = (from: Pose, to: Pose): number => {
   const distance = Math.hypot(to.x - from.x, to.ground - from.ground);
   return clamp(370 + distance * 0.14, 380, 460);
@@ -149,8 +153,35 @@ const contactAt = (from: Contact, to: Contact, t: number): Contact =>
     ? { ...from, strength: from.strength * (1 - ease(0, 0.14, t)) }
     : { ...to, strength: ease(0.72, 1, t) };
 
-const jumping = (from: Pose, to: Pose, progress: number): Pose => {
-  const wait = from.lift > 0 ? 0 : takeoff;
+/** Cubic Hermite position & derivative with arrival velocity 0 so mid-air redirects curve smoothly. */
+const hermite = (
+  p0: number,
+  p1: number,
+  m0: number,
+  t: number
+): { value: number; rate: number } => {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return {
+    value:
+      (2 * t3 - 3 * t2 + 1) * p0 +
+      (t3 - 2 * t2 + t) * m0 +
+      (-2 * t3 + 3 * t2) * p1,
+    rate:
+      (6 * t2 - 6 * t) * p0 +
+      (3 * t2 - 4 * t + 1) * m0 +
+      (-6 * t2 + 6 * t) * p1,
+  };
+};
+
+const jumping = (
+  from: Pose,
+  to: Pose,
+  progress: number,
+  span: number
+): Pose => {
+  const wait =
+    from.lift > 0 || Math.hypot(from.vx, from.vy) > 0.02 ? 0 : takeoff;
   if (progress < wait) {
     return {
       ...from,
@@ -168,11 +199,20 @@ const jumping = (from: Pose, to: Pose, progress: number): Pose => {
       smile: 1 - ease(0.55, 1, land),
     };
   }
+  const flightMs = Math.max(1, (touchdown - wait) * span);
   const t = (progress - wait) / (touchdown - wait);
   const glide = ease(0, 1, t);
   const arc = Math.sin(Math.PI * t) ** 0.85;
   const dx = to.x - from.x;
-  const distance = Math.hypot(dx, to.ground - from.ground);
+  const dy = to.ground - from.ground;
+  const distance = Math.hypot(dx, dy);
+  // Carry momentum smoothly across rapid redirects; damp slightly if reversing direction so he turns cleanly.
+  const sameX = from.vx * dx >= 0 ? 0.65 : 0.25;
+  const sameY = from.vy * dy >= 0 ? 0.65 : 0.25;
+  const mx = clamp(from.vx * flightMs * sameX, -180, 180);
+  const my = clamp(from.vy * flightMs * sameY, -140, 140);
+  const hx = hermite(from.x, to.x, mx, t);
+  const hy = hermite(from.ground, to.ground, my, t);
   // Limit the whole parabola, not individual frames (which would flatten the top).
   // For available headroom a and b at the ends, (1-t)a + tb >= 4t(1-t)h
   // throughout the flight when h <= (sqrt(a) + sqrt(b))² / 4.
@@ -182,14 +222,16 @@ const jumping = (from: Pose, to: Pose, progress: number): Pose => {
       Math.max(0, p.ground - p.lift - p.size * (stephenGround * 1.14 + 0.09))
     );
   const height = Math.min(
-    clamp(distance * 0.24, 34, 72),
+    clamp(distance * 0.17, 28, 52),
     (room(from) + room(to)) ** 2 / 4
   );
   // Never stack fresh arc height on top of mid-air lift when redirecting rapidly across cards.
-  const extra = Math.max(0, height - from.lift * 0.72);
+  const extra = Math.max(0, height - from.lift * 0.8);
   return {
-    x: mix(from.x, to.x, glide),
-    ground: mix(from.ground, to.ground, glide),
+    x: hx.value,
+    ground: hy.value,
+    vx: hx.rate / flightMs,
+    vy: hy.rate / flightMs,
     size: mix(from.size, to.size, glide),
     lift: from.lift * (1 - glide) + extra * arc,
     stretch:
@@ -329,20 +371,14 @@ const perform = (time: number, frame: Frame, journey: Journey | null): Rig => {
   };
 };
 
-/** A small change of size (a press or a swell) only scales the canvas. */
-const sizeSlack = 0.15;
-
+// Keep the canvas backing crisp at >=184px and scale via GPU transform so hops never resize WebGL mid-flight.
 export const StephenActor = ({ step, state, target }: StephenActorProps) => {
   const body = useRef<HTMLDivElement>(null);
   const shadow = useRef<HTMLDivElement>(null);
   const journey = useRef<Journey | null>(null);
   const reduced = useReducedMotion();
   const [drawn, setDrawn] = useState(184);
-  if (
-    target !== null &&
-    target.size > 0 &&
-    Math.abs(target.size / drawn - 1) > sizeSlack
-  ) {
+  if (target !== null && target.size > drawn) {
     setDrawn(Math.round(target.size));
   }
   useLayoutEffect(() => {
@@ -372,7 +408,8 @@ export const StephenActor = ({ step, state, target }: StephenActorProps) => {
       const progress =
         jump === null ? 1 : clamp((now - jump.start) / jump.span);
       const flight = progress < 1 ? jump : null;
-      const pose = flight === null ? to : jumping(flight.from, to, progress);
+      const pose =
+        flight === null ? to : jumping(flight.from, to, progress, flight.span);
       place(actor, shade, drawn, pose);
       journey.current = { id: target.id, pose, jump: flight, step };
       if (flight !== null) {

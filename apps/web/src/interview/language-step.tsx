@@ -28,13 +28,13 @@ import { StephenSpot } from "./stephen-spot.tsx";
 // card, and then on.
 
 const styles = stylex.create({
-  // Generous breathing room under the title so Stephen never collides with the heading even mid-hop.
+  // Title stays cleanly above Stephen's resting perch and hop arcs so he never crosses text.
   page: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "safe center",
-    gap: { default: "4.75rem", [media.sm]: "6.5rem" },
+    gap: { default: "2.25rem", [media.sm]: "3.25rem" },
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
@@ -48,7 +48,7 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: space["3"],
+    gap: { default: space["4"], [media.sm]: space["6"] },
   },
   cards: {
     display: "grid",
@@ -126,8 +126,8 @@ const styles = stylex.create({
     height: { default: "64px", [media.sm]: "76px" },
   },
   atHome: {
-    width: { default: "96px", [media.sm]: "112px" },
-    height: { default: "96px", [media.sm]: "112px" },
+    width: { default: "84px", [media.sm]: "92px" },
+    height: { default: "84px", [media.sm]: "92px" },
   },
 });
 
@@ -179,6 +179,9 @@ export const LanguageStep = ({
   const leave = (code: Locale) => {
     setLit((was) => (was === code ? null : was));
   };
+  const returnNow = () => {
+    setCalled(null);
+  };
   const pick = async (code: Locale): Promise<void> => {
     if (picked !== null) {
       return;
@@ -199,12 +202,8 @@ export const LanguageStep = ({
   };
   return (
     <div {...stylex.props(styles.page, fadeIn)}>
-      <div
-        onPointerEnter={() => {
-          setCalled(null);
-        }}
-        {...stylex.props(styles.intro)}
-      >
+      <div onPointerEnter={returnNow} {...stylex.props(styles.intro)}>
+        <Heading level={1} size="xl">{t`Pick your language`}</Heading>
         <StephenSpot
           here={at === null}
           id="home"
@@ -212,13 +211,10 @@ export const LanguageStep = ({
           step="language"
           style={styles.atHome}
         />
-        <Heading level={1} size="xl">{t`Pick your language`}</Heading>
       </div>
       <ul
         aria-label={t`Your language`}
-        onPointerLeave={() => {
-          setCalled(null);
-        }}
+        onPointerLeave={returnNow}
         {...stylex.props(styles.cards)}
       >
         {cards.map((code) => (
@@ -227,7 +223,7 @@ export const LanguageStep = ({
               {...(selected === code && { "aria-current": true })}
               onBlur={() => {
                 leave(code);
-                setCalled(null);
+                returnNow();
               }}
               onClick={() => {
                 void pick(code);
