@@ -46,7 +46,7 @@ import {
   uploadToBrain,
   uploadVersionToBrain,
 } from "./brain-uploads.ts";
-import { connectionOwnersOf } from "./connections.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";

@@ -14,7 +14,7 @@ import { captureGroupOf } from "./brain-next-origins.ts";
 import { addSource } from "./brain-next.ts";
 import type { SourceReaders, SourceRef } from "./brain-next.ts";
 import { captureIdOf, sharedReadHashOf } from "./connection-capture-key.ts";
-import { connectionOwnersOf } from "./connections.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
 import { nativeItemReads } from "./native-tool-classes.gen.ts";
 import { claimSharedRead } from "./shared-reads.ts";
 import { classOf } from "./tool-classes.ts";

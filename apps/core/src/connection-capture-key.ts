@@ -49,7 +49,7 @@ const sha256Hex = async (text: string): Promise<string> =>
  * source. An outside ID is hashed, never put in a key as it is, so none
  * reaches another kind's keys or lengthens it. (A connection ID too long
  * for a source's id is refused by core's Brain module, as any producer's
- * id is.) Read back as the connection's by brain-next-origins.ts
+ * id is.) Read back as the connection's by source-connections.ts
  * `connectionOfSource`.
  */
 export const captureIdOf = async (

@@ -25,7 +25,6 @@ import {
   appProviderSchema,
   connectErrors,
   connectionErrors,
-  connectionOwnersMax,
   connectionCallbackPath,
   connectionScopeSchema,
   connectorClientMetadataPath,
@@ -49,7 +48,6 @@ import type {
   ConnectionScope,
   CatalogTool,
   ConsentAsked,
-  ConnectionOwner,
   ConnectionPerson,
   ConnectionSummary,
   ConnectionsApi,
@@ -127,6 +125,7 @@ import {
   setConnectionAudience,
 } from "./connection-audiences.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
 import {
   accounts,
   hiddenConnectors,
@@ -304,24 +303,6 @@ export const memberOf = async (
     expiresAt: new Date().toISOString(),
   };
   return { identity, person: await personOf(env, identity) };
-};
-
-/**
- * Whose each of the connections `ids` is, from connect, a page of IDs at
- * a time (`ConnectApi.connectionOwners`); unknown ones are left out.
- */
-export const connectionOwnersOf = async (
-  env: Env,
-  ids: readonly string[]
-): Promise<ConnectionOwner[]> => {
-  const pages: string[][] = [];
-  for (let start = 0; start < ids.length; start += connectionOwnersMax) {
-    pages.push(ids.slice(start, start + connectionOwnersMax));
-  }
-  const owners = await Promise.all(
-    pages.map(async (page) => await env.CONNECT.connectionOwners(page))
-  );
-  return owners.flat();
 };
 
 /** Rechecks open pages in the background, retried by Connect's outbox. */

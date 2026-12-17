@@ -117,7 +117,7 @@ const erasedPerPage = 100;
  * its read time the latest of its reads (the Sources page's last read),
  * moved on by the same statement, so only while the connection has an
  * audience and isn't being erased or closed. Keyed `<connection>/…`,
- * read back as the connection's by brain-next-origins.ts
+ * read back as the connection's by source-connections.ts
  * `connectionOfSource`.
  */
 export const claimSharedRead = async (

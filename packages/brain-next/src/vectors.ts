@@ -641,6 +641,30 @@ const scan = (
 };
 
 /**
+ * A withheld source's current codes, by source key (?4, JSON). Skip packed
+ * slots as we do removed ones, and leave the rest out of the tail, before
+ * nearer codes can take any of the scan's candidate places.
+ */
+const withheldCodes = `
+  SELECT vector_codes.chunk, vector_codes.block, vector_codes.slot
+  FROM json_each(?4) AS withheld
+  CROSS JOIN current_versions ON current_versions.source = withheld.value
+  CROSS JOIN chunks ON chunks.version_row = current_versions.version_row
+  CROSS JOIN vector_codes ON vector_codes.chunk = chunks.row
+    AND vector_codes.model = ?1
+    AND vector_codes.reader_set IN (SELECT reader_set FROM readable)`;
+
+const skippedSlots = `,
+hidden AS MATERIALIZED (${withheldCodes}),
+skipped AS (
+  SELECT block, slot FROM vector_removed
+  UNION ALL SELECT block, slot FROM hidden WHERE block IS NOT NULL
+)`;
+
+const skipTail = `
+  AND vector_codes.chunk NOT IN (SELECT chunk FROM (${withheldCodes}) WHERE block IS NULL)`;
+
+/**
  * `?1` the model, `?2` the reader's person, `?3` their groups (JSON): the
  * blocks of the reader's groups, with the slots marked removed in each.
  * The reader's sets come first (`CROSS JOIN` keeps SQLite to that order),
@@ -649,25 +673,25 @@ const scan = (
  * is never read, whatever SQLite's statistics say: with them, and few
  * blocks, it chose to scan every block for each set.
  */
-const blocksSql = `
-WITH ${readableSql}
+const blocksSql = (withheld: boolean) => `
+WITH ${readableSql}${withheld ? skippedSlots : ""}
 SELECT vector_blocks.chunks AS chunks, vector_blocks.bits AS bits,
-  (SELECT json_group_array(slot) FROM vector_removed
-    WHERE vector_removed.block = vector_blocks.id) AS removed
+  (SELECT json_group_array(slot) FROM ${withheld ? "skipped" : "vector_removed"}
+    WHERE block = vector_blocks.id) AS removed
 FROM readable
 CROSS JOIN vector_blocks INDEXED BY vector_blocks_group_idx
   ON vector_blocks.model = ?1
   AND vector_blocks.reader_set = readable.reader_set`;
 
 /** As `blocksSql`, through the codes' group index: the tail codes of the reader's groups. */
-const tailSql = `
+const tailSql = (withheld: boolean) => `
 WITH ${readableSql}
 SELECT vector_codes.chunk AS chunk, vector_codes.bits AS bits
 FROM readable
 CROSS JOIN vector_codes INDEXED BY vector_codes_group_idx
   ON vector_codes.model = ?1
   AND vector_codes.reader_set = readable.reader_set
-  AND vector_codes.block IS NULL`;
+  AND vector_codes.block IS NULL${withheld ? skipTail : ""}`;
 
 /**
  * As `blocksSql`, and `?4` the candidates' chunks (JSON): each one's
@@ -727,17 +751,22 @@ const closestOf = (
   stored: StoredModel,
   vector: readonly number[],
   reader: Reader,
-  limit: number
+  limit: number,
+  withheld: string | undefined
 ): Closest[] => {
   const { person, groups } = reader;
   const readerJson = JSON.stringify(groups);
+  const bindings = [stored.id, person, readerJson];
+  if (withheld !== undefined) {
+    bindings.push(withheld);
+  }
   const query = bitsOf(vector, stored.centre);
   const nearest = nearestOf(rescoreCandidates);
   const blocks = sql.exec<{
     chunks: ArrayBuffer;
     bits: ArrayBuffer;
     removed: string;
-  }>(blocksSql, stored.id, person, readerJson);
+  }>(blocksSql(withheld !== undefined), ...bindings);
   for (const block of blocks) {
     const chunks = new Float64Array(block.chunks);
     scan(
@@ -749,10 +778,8 @@ const closestOf = (
     );
   }
   const tail = sql.exec<{ chunk: number; bits: ArrayBuffer }>(
-    tailSql,
-    stored.id,
-    person,
-    readerJson
+    tailSql(withheld !== undefined),
+    ...bindings
   );
   for (const code of tail) {
     scan(
@@ -819,7 +846,8 @@ const closestOf = (
  */
 export const searchVectors = (
   sql: SqlStorage,
-  { model, vector, reader, limit }: VectorSearch
+  { model, vector, reader, limit }: VectorSearch,
+  withheld?: ReadonlySet<string>
 ): VectorsFound => {
   const stored = storedModel(sql, model);
   if (stored === undefined) {
@@ -831,9 +859,16 @@ export const searchVectors = (
     );
   }
   return {
-    chunks: closestOf(sql, stored, vector, reader satisfies Reader, limit).map(
-      ({ found }) => found
-    ),
+    chunks: closestOf(
+      sql,
+      stored,
+      vector,
+      reader,
+      limit,
+      withheld === undefined || withheld.size === 0
+        ? undefined
+        : JSON.stringify([...withheld])
+    ).map(({ found }) => found),
   };
 };
 
@@ -868,7 +903,8 @@ export const nearChunks = (
   vector: readonly number[],
   reader: Reader,
   limit: number,
-  floor: number
+  floor: number,
+  withheld?: string
 ): NearChunk[] => {
   const stored = storedModel(sql, model);
   if (stored === undefined || vector.length !== stored.centre.length) {
@@ -876,9 +912,14 @@ export const nearChunks = (
   }
   // Nearest first: the first `limit` above the floor are those above it
   // of the first `limit`.
-  const closest = closestOf(sql, stored, vector, reader, limit).filter(
-    ({ found }) => found.score >= floor
-  );
+  const closest = closestOf(
+    sql,
+    stored,
+    vector,
+    reader,
+    limit,
+    withheld
+  ).filter(({ found }) => found.score >= floor);
   if (closest.length === 0) {
     return [];
   }

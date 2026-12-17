@@ -21,6 +21,7 @@ import {
 import { skillsFor } from "../src/brain-skills.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { proposalRunsFor } from "../src/skill-proposals.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
 import {
   shareWorkflowResource,
@@ -32,11 +33,14 @@ import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
 import { actingFor } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { SentRequest } from "./model-provider.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
+import { storedGrant } from "./stored-grants.ts";
 import { holdsNothing } from "./stored-skills.ts";
+import { joinTeam, leaveTeam, newTeam } from "./teams.ts";
 import { granted } from "./workflow-calls.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 import {
@@ -454,6 +458,49 @@ describe("skill proposals", setUpTime, () => {
       beaHeld: false,
       afterErasure: [],
       kept: 0,
+    });
+  });
+
+  it("requires the workflow's current source audience to draft, list and add a skill", async () => {
+    await draftingProvider(`weekly-report-${unique()}`);
+    const [builder, ada] = await Promise.all([
+      person("builder"),
+      person("user"),
+    ]);
+    const workflow = await workflowOf(builder.by, [ada.userId]);
+    const ids = await runs(ada.by, workflow.id, 5);
+    const teamId = await newTeam(builder.userId, ada.userId);
+    const mail = await appConnection([], mailWithSearch, {
+      audience: { teamId },
+    });
+    await storedGrant(
+      { type: "workflow", id: workflow.id },
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    const [proposal] = await proposedFrom(ada.api, workflow.id);
+    // The alarm must recheck the streak even if the request was queued
+    // while Ada could still read it.
+    const draftRuns = async () =>
+      await proposalRunsFor(env, ada.userId, `${workflow.id}@1`);
+    const before = await draftRuns();
+    await leaveTeam(teamId, ada.userId);
+    const lost = {
+      draft: await draftRuns(),
+      listed: await proposedFrom(ada.api, workflow.id),
+      added: await outcome(ada.api.skills.acceptProposal(proposal?.key ?? "")),
+    };
+    await joinTeam(teamId, ada.userId);
+    const back = await proposedFrom(ada.api, workflow.id);
+    expect({
+      before: before.map(({ id }) => id),
+      lost,
+      back: back.map(({ key }) => key),
+    }).toStrictEqual({
+      before: ids,
+      lost: { draft: [], listed: [], added: "skills.not_found" },
+      back: [proposal?.key],
     });
   });
 

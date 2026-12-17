@@ -188,6 +188,7 @@ import {
   ownStoresTotals,
 } from "./brain-own-stores.ts";
 import type { OwnStoreHealth } from "./brain-own-stores.ts";
+import { withheldRunsOf } from "./brain-run-access.ts";
 import {
   largeEnoughAudiences,
   teamsOfAtLeast,
@@ -1617,6 +1618,38 @@ const recallRequestAs = async (
 type Findings =
   | readonly [shared: Finding]
   | readonly [shared: Finding, own: Finding];
+
+/** What the key of every run's source starts with (`runSource`). */
+const runKeyPrefix = sourceKeyOf({ producer: "run", id: "" });
+
+/**
+ * Of `keys`, sources the own store of `personId` would serve them, the
+ * keys of the runs whose result they may not read now
+ * (brain-run-access.ts): each served as if it was never handed over,
+ * from the read that finds the loss, before the clock takes it out of use
+ * (brain-run-sources.ts). Asked only when there is a run among them.
+ */
+const withheldOwnRuns = async (
+  env: ReaderEnv,
+  personId: string,
+  keys: Iterable<string>
+): Promise<Set<string>> => {
+  const runIds = [...new Set(keys)].flatMap((key) =>
+    key.startsWith(runKeyPrefix) ? [key.slice(runKeyPrefix.length)] : []
+  );
+  if (runIds.length === 0) {
+    return new Set();
+  }
+  const withheld = await withheldRunsOf(env, personId, runIds);
+  return new Set([...withheld].map((id) => `${runKeyPrefix}${id}`));
+};
+
+/** The own store applies the same live check before ranking and exporting. */
+export const personalSourceAccess = (env: ReaderEnv) => ({
+  prefix: runKeyPrefix,
+  withheld: async (person: string, keys: Iterable<string>) =>
+    await withheldOwnRuns(env, person, keys),
+});
 
 /**
  * What every store `request`'s reader may read from finds for it: the shared

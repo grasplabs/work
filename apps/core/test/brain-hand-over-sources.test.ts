@@ -720,7 +720,13 @@ describe("how a hand-over fails closed", () => {
       });
       return version?.text;
     };
-    await expect(kept(runId ?? "")).resolves.toBe("Workflow run completed.");
+    // Handed over as its status alone, and served to no one while the
+    // workflow's sources can't be read (brain-run-access.ts): connect
+    // knows no such connection.
+    await expect(endingsFor(runId ?? "")).resolves.toStrictEqual([
+      "brain.source.handed_over",
+    ]);
+    await expect(kept(runId ?? "")).resolves.toBeUndefined();
     await expect(kept(clean)).resolves.toContain(plain);
   });
 

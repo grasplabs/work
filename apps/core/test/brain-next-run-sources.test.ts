@@ -4,7 +4,6 @@ import {
 } from "@grasp-os/brain-next/contract";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { AuditFilter } from "@grasp-os/shared/audit-log";
-import { appIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type { Authority } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
@@ -17,9 +16,16 @@ import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { runRemovalsMax, runSource } from "../src/brain-next-origins.ts";
 import {
+  addSource,
+  listSourcesAs,
   listVersionsAs,
+  ownBrainExport,
+  ownBrainExportFile,
+  startOwnBrainExport,
+  readableVersionsAs,
   readSourceVersionAs,
   recallAs,
+  versionChangeAs,
   workBrain,
 } from "../src/brain-next.ts";
 import type { Producers, SourceRef } from "../src/brain-next.ts";
@@ -31,6 +37,8 @@ import {
   teams,
 } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { revokePermission } from "../src/permissions.ts";
+import { revokeRelease } from "../src/release-retention.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
@@ -38,16 +46,25 @@ import {
 import { deleteWorkflowResource } from "../src/workflow-resources.ts";
 import { appWorkflowStarts } from "../src/workflow-start-intents.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
-import { standInBinding, standInLive } from "./apps.ts";
+import { boundIn, definedWith, withFiles } from "./app-definitions.ts";
+import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { ownAlarmRun } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
+import { seal } from "./sealed-apps.ts";
+import { files, requestsApp } from "./sealed-workflow-starts-harness.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
-import { granted, person } from "./workflow-calls.ts";
+import { storedGrant } from "./stored-grants.ts";
+import { joinTeam, leaveTeam, newTeam } from "./teams.ts";
+import { person } from "./workflow-calls.ts";
 import { idleStep } from "./workflow-publishing.ts";
 import {
   builder,
   definitionOf,
   ended,
+  oldStarts,
   published,
   start,
 } from "./workflow-resource-runs-harness.ts";
@@ -173,6 +190,10 @@ const readsOf = async (personId: string, runId: string) => {
       async (source) =>
         await readSourceVersionAs(env, personId, { source, version: 1 })
     ),
+    changes: await asNever(
+      async (source) =>
+        await versionChangeAs(env, personId, { source, version: 1 })
+    ),
     history: await asNever(
       async (source) => await listVersionsAs(env, personId, { source })
     ),
@@ -182,6 +203,7 @@ const readsOf = async (personId: string, runId: string) => {
 const neverHandedOver = {
   version: "as never handed over",
   history: "as never handed over",
+  changes: "as never handed over",
 };
 
 /** The removals recorded for workflow `id`: each one's detail and time. */
@@ -418,40 +440,18 @@ const appStartingFor = async (
   workflowId: string,
   user: Identity
 ) => {
-  const app = appIdSchema.parse(crypto.randomUUID());
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Starter', '', ?, ?)"
-    ).bind(app, owner.userId, Date.now()),
-    env.DB.prepare(
-      "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 1, 'tree', '{}', 'hash', 0, ?, ?)"
-    ).bind(app, owner.userId, Date.now()),
-    env.DB.prepare(
-      "INSERT INTO app_members (app_id, member_type, member_id, role, added_by, added_at) VALUES (?, 'person', ?, 'user', ?, ?)"
-    ).bind(app, user.userId, owner.userId, Date.now()),
-  ]);
-  await standInBinding(app, "flow", workflowId, owner);
-  await granted(owner, admin, {
-    subject: { type: "app", appId: app },
-    object: {
-      type: "workflow",
-      workflowId: workflowResourceIdSchema.parse(workflowId),
-    },
-    actions: ["start"],
-    binding: `START_${unique().toUpperCase().replaceAll("-", "_")}`,
-  });
-  // Out, so someone who only uses it may.
-  await standInLive(app);
+  const fixture = await requestsApp(admin, [user], workflowId, owner);
   const authority: Authority = {
-    subject: { type: "app", appId: app },
+    subject: { type: "app", appId: fixture.app },
     onBehalfOf: user.userId,
     mode: "interactive",
     appVersion: 1,
   };
   return {
+    ...fixture,
     start: async (): Promise<string> => {
       const { runId } = await appWorkflowStarts(env, authority, null).start(
-        "flow",
+        "followUp",
         { who: "Ada" },
         unique()
       );
@@ -1218,6 +1218,414 @@ describe("a person's run results once they lose the workflow", () => {
       actions: ["brain.run_sources.removed"],
       byAction: ["brain.run_sources.removed"],
       reads: [],
+    });
+  });
+});
+
+/** Whether `personId`'s Sources page lists run `runId`'s source. */
+const listed = async (personId: string, runId: string): Promise<boolean> => {
+  const { sources } = await listSourcesAs(env, personId);
+  return sources.some(
+    ({ source }) => source.producer === "run" && source.id === runId
+  );
+};
+
+/** Whether `personId` may still send a pin of run `runId`'s first version. */
+const pinned = async (personId: string, runId: string): Promise<boolean> => {
+  const versions = await readableVersionsAs(env, personId, [
+    { source: runSource(runId), version: 1 },
+  ]);
+  return versions.length === 1;
+};
+
+/** Everything `personId`'s own store serves of run `runId` for `question`. */
+const servedOf = async (personId: string, question: string, runId: string) => {
+  const reads = await readsOf(personId, runId);
+  return {
+    recalls: await recalls(personId, question, runId),
+    reads: reads.version === neverHandedOver.version ? "never" : "read",
+    changes: reads.changes === neverHandedOver.changes ? "never" : "read",
+    history: reads.history === neverHandedOver.history ? "never" : "listed",
+    listed: await listed(personId, runId),
+    pinned: await pinned(personId, runId),
+  };
+};
+
+/** What a run source served, and withheld, answers in `servedOf`. */
+const served = {
+  recalls: true,
+  reads: "read",
+  history: "listed",
+  changes: "read",
+  listed: true,
+  pinned: true,
+};
+const withheld = {
+  recalls: false,
+  reads: "never",
+  history: "never",
+  changes: "never",
+  listed: false,
+  pinned: false,
+};
+
+// The same loss, as each read of the person's own store decides it, before
+// the clock's task takes anything out of use (brain-run-access.ts). From
+// the threat model:
+//
+// - From the moment they lose the workflow, the App that started the run,
+//   or the workflow's sources, nothing of the run's result is served from
+//   their own store: not recalled, read, listed in history or on the
+//   Sources page, and no chat pin or run that rests on its version reads
+//   it.
+// - Someone who still may read it, the workflow's owner and a person who
+//   keeps the role or the App, loses nothing, and a loss undone before the
+//   task serves it again.
+// - The task still takes the loss out of use for good, recorded once.
+describe("a person's run results as their own store serves them", () => {
+  it("are withheld from every read the moment the person loses the workflow, before the clock's task, which still removes them once", async () => {
+    const [owner, leaving, staying] = await Promise.all([
+      builder(),
+      builder("user"),
+      builder("user"),
+    ]);
+    const secret = word();
+    const id = await sharedWorkflow(owner, secret, leaving, staying);
+    const [leavingRun, stayingRun, ownerRun] = await Promise.all([
+      endedRun(leaving, id),
+      endedRun(staying, id),
+      endedRun(owner, id),
+    ]);
+    await handOverNow();
+    const before = await servedOf(leaving.userId, secret, leavingRun);
+
+    await unshared(owner, id, leaving);
+    const lost = {
+      leaving: await servedOf(leaving.userId, secret, leavingRun),
+      staying: await servedOf(staying.userId, secret, stayingRun),
+      owner: await servedOf(owner.userId, secret, ownerRun),
+      // Nothing was taken out of use yet: the reads alone withhold it.
+      row: await rowOf(leaving.userId, id),
+    };
+    await removeLostRunSources(env);
+
+    expect({
+      before,
+      lost,
+      removed: {
+        served: await servedOf(leaving.userId, secret, leavingRun),
+        removals: await removedOf(id),
+      },
+    }).toStrictEqual({
+      before: served,
+      lost: {
+        leaving: withheld,
+        staying: served,
+        owner: served,
+        row: { inUse: 1, owed: 0, runs: null },
+      },
+      removed: {
+        served: withheld,
+        removals: [{ personId: leaving.userId, runs: 1 }],
+      },
+    });
+  });
+
+  it("keeps revoked results out of fresh exports and refuses old parts that contain them", async () => {
+    const [owner, user] = await Promise.all([builder(), builder("user")]);
+    const secret = word();
+    const id = await sharedWorkflow(owner, secret, user);
+    await endedRun(user, id);
+    await handOverNow();
+    const personId = user.userId;
+    const marker = word();
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: "upload",
+      text: marker,
+      readers: { kind: "owner", personId },
+    });
+    const store = inJurisdiction(env, env.BRAIN_STORE).getByName(
+      `person:${personId}`
+    );
+    const exported = async () => {
+      const started = await startOwnBrainExport(env, personId);
+      for (let alarm = 0; alarm < 10; alarm += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- let the preceding alarm finish first
+        await ownAlarmRun(store);
+        // oxlint-disable-next-line no-await-in-loop -- check the progress it made
+        const status = await ownBrainExport(env, personId);
+        if (status?.state === "done" && status.id === started.id) {
+          return status;
+        }
+      }
+      throw new Error("The personal export did not finish.");
+    };
+    const download = async () => {
+      const { id: exportId, files: parts } = await exported();
+      return await Promise.all(
+        parts.map(async (file) => {
+          const ref = { id: exportId, file };
+          return {
+            ref,
+            text: await ownBrainExportFile(env, personId, ref),
+          };
+        })
+      );
+    };
+    const old = await download();
+    const part = old.find(({ text }) => text !== null && text.includes(secret));
+    if (part === undefined) {
+      throw new Error("The export did not include the readable result.");
+    }
+    await unshared(owner, id, user);
+    await expect(
+      ownBrainExportFile(env, personId, part.ref)
+    ).resolves.toBeNull();
+    const fresh = await download();
+    expect(fresh.every(({ text }) => text !== null)).toBeTruthy();
+    const contents = fresh.map(({ text }) => text).join("");
+    expect(contents).toContain(marker);
+    expect(contents).not.toContain(secret);
+  });
+
+  it("are served again when the role comes back before the clock's task", async () => {
+    const [owner, user] = await Promise.all([builder(), builder("user")]);
+    const secret = word();
+    const id = await sharedWorkflow(owner, secret, user);
+    const runId = await endedRun(user, id);
+    await handOverNow();
+
+    await unshared(owner, id, user);
+    const lost = await servedOf(user.userId, secret, runId);
+    await shareWorkflowResource(env, owner, id, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
+    await removeLostRunSources(env);
+
+    expect({
+      lost,
+      back: await servedOf(user.userId, secret, runId),
+      removals: await removalCountOf(id),
+    }).toStrictEqual({ lost: withheld, back: served, removals: 0 });
+  });
+
+  it("withhold a run an App started the moment its person may no longer use the App, while the workflow's role decides nothing of it", async () => {
+    const [ada, admin, bob] = await Promise.all([
+      person("builder"),
+      person("admin"),
+      person("user"),
+    ]);
+    const secret = word();
+    const workflow = await published(
+      ada,
+      definitionOf([idleStep], { value: { status: secret } })
+    );
+    const app = await appStartingFor(ada, admin, workflow.id, bob);
+    const appRun = await app.start();
+    await endedInRecords(appRun);
+    await handOverNow();
+    // Bob holds no role in the workflow: the App alone lets him see it.
+    const teamId = await newTeam(ada.userId, bob.userId);
+    const mail = await appConnection([], mailWithSearch, {
+      audience: { teamId },
+    });
+    await storedGrant(
+      { type: "app", id: app.app },
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    const using = await servedOf(bob.userId, secret, appRun);
+    await leaveTeam(teamId, bob.userId);
+    const lostSource = await servedOf(bob.userId, secret, appRun);
+    await joinTeam(teamId, bob.userId);
+    const restored = await recalls(bob.userId, secret, appRun);
+
+    await env.DB.prepare(
+      "DELETE FROM app_members WHERE member_type = 'person' AND member_id = ?"
+    )
+      .bind(bob.userId)
+      .run();
+    const left = await servedOf(bob.userId, secret, appRun);
+    await removeLostRunSources(env);
+
+    expect({
+      using,
+      lostSource,
+      restored,
+      left,
+      // The clock has no rule for it yet (GRA-1926): the reads keep it
+      // withheld.
+      afterTask: await servedOf(bob.userId, secret, appRun),
+    }).toStrictEqual({
+      using: served,
+      lostSource: withheld,
+      restored: true,
+      left: withheld,
+      afterTask: withheld,
+    });
+  });
+
+  it("withhold a deleted workflow even while the starting App still binds it", async () => {
+    const [owner, admin, user] = await Promise.all([
+      person("builder"),
+      person("admin"),
+      person("user"),
+    ]);
+    const secret = word();
+    const workflow = await published(
+      owner,
+      definitionOf([idleStep], { value: { status: secret } })
+    );
+    const fixture = await appStartingFor(owner, admin, workflow.id, user);
+    const run = await fixture.start();
+    await endedInRecords(run);
+    await handOverNow();
+    const before = await recalls(user.userId, secret, run);
+    const pending = await fixture.start();
+    await endedInRecords(pending);
+    await revokePermission(env, admin, fixture.permissionId);
+    await deleteWorkflowResource(env, owner, workflow.id);
+    await handOverNow();
+    expect({
+      before,
+      after: await servedOf(user.userId, secret, run),
+      pending: await endingsFor(pending),
+    }).toStrictEqual({
+      before: true,
+      after: withheld,
+      pending: ["brain.source.handover_skipped:no_role"],
+    });
+  });
+
+  it("follow the original App release across a compatible publish until the original is revoked", async () => {
+    const [owner, admin, user] = await Promise.all([
+      person("builder"),
+      person("admin"),
+      person("user"),
+    ]);
+    const secret = word();
+    const workflow = await published(
+      owner,
+      definitionOf([idleStep], { value: { status: secret } })
+    );
+    const fixture = await appStartingFor(owner, admin, workflow.id, user);
+    const run = await fixture.start();
+    await endedInRecords(run);
+    await handOverNow();
+    const { app } = fixture;
+    // Each release still binds this very workflow. Only the alias and
+    // declaration the App uses to read it change.
+    const publishBinding = async (alias: string, who: string) => {
+      const source = definedWith(
+        files(),
+        { op: "removeBinding", alias: "followUp" },
+        {
+          op: "addBinding",
+          binding: `binding.workflow("${alias}", { args: v.object({ who: ${who} }), returns: v.object({ status: v.string() }) })`,
+        }
+      );
+      const { version } = await commitDefined(
+        env,
+        owner,
+        app,
+        boundIn(
+          withFiles(source, {
+            "server/requests.ts": `import { bindings } from "../grasp.config.ts";\nexport const request = bindings.${alias};\n`,
+          }),
+          { [alias]: workflow.id }
+        )
+      );
+      await seal(fixture, version);
+      await makeLive(env, owner, app, version);
+    };
+    const original = "v.string().trim().min(1)";
+    await publishBinding("review", original);
+    const renamed = await recalls(user.userId, secret, run);
+    await publishBinding("followUp", "v.string()");
+    const changed = await recalls(user.userId, secret, run);
+    await publishBinding("followUp", original);
+    const compatible = await servedOf(user.userId, secret, run);
+    await revokeRelease(
+      env,
+      admin,
+      { app, version: 1 },
+      "Withdraw the original"
+    );
+    expect({
+      renamed,
+      changed,
+      compatible,
+      revoked: await servedOf(user.userId, secret, run),
+    }).toStrictEqual({
+      renamed: false,
+      changed: false,
+      compatible: served,
+      revoked: withheld,
+    });
+  });
+
+  it("withhold a run as soon as its retention ends or the receipt records removal", async () => {
+    const owner = await builder();
+    const secret = word();
+    const id = await sharedWorkflow(owner, secret);
+    const [expired = ""] = await oldStarts(owner, id, 1, true);
+    // Still present in the store, before the clock sweeps it.
+    await addSource(env, {
+      source: runSource(expired),
+      change: "end",
+      text: secret,
+      readers: { kind: "owner", personId: owner.userId },
+    });
+    const removed = await endedRun(owner, id);
+    await handOverNow();
+    const before = await recalls(owner.userId, secret, removed);
+    await env.DB.prepare(
+      "UPDATE workflow_start_receipts SET input = NULL, params = NULL, state_hash = NULL, details_removed_at = ? WHERE id = ?"
+    )
+      .bind(Date.now(), removed)
+      .run();
+    expect({
+      before,
+      expired: await servedOf(owner.userId, secret, expired),
+      removed: await servedOf(owner.userId, secret, removed),
+    }).toStrictEqual({ before: true, expired: withheld, removed: withheld });
+  });
+
+  it("withhold an earlier copy of a result once its person may no longer read the workflow's sources, though they keep its role", async () => {
+    const [owner, user] = await Promise.all([builder(), builder("user")]);
+    const secret = word();
+    const id = await sharedWorkflow(owner, secret, user);
+    // Handed over whole while the workflow had no sources: a copy a later
+    // source of it makes as sensitive as what that source gives.
+    const runId = await endedRun(user, id);
+    await handOverNow();
+    const teamId = await newTeam(owner.userId, user.userId);
+    const mail = await appConnection([], mailWithSearch, {
+      audience: { teamId },
+    });
+    await storedGrant(
+      { type: "workflow", id },
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    const inAudience = await servedOf(user.userId, secret, runId);
+
+    await leaveTeam(teamId, user.userId);
+
+    expect({
+      inAudience,
+      left: await servedOf(user.userId, secret, runId),
+      owner: await recalls(owner.userId, secret, runId),
+    }).toStrictEqual({
+      inAudience: served,
+      left: withheld,
+      // Never anyone else's to recall: a run's source is its person's own.
+      owner: false,
     });
   });
 });

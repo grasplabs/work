@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { mayReadWorkflowData, readableWorkflows } from "./app-provenance.ts";
 import { runSource } from "./brain-next-origins.ts";
 import {
   addOwnSkill,
@@ -17,7 +18,7 @@ import {
   settleOwnSkillProposal,
 } from "./brain-next.ts";
 import type { OwnSkillProposal, SourceRef } from "./brain-next.ts";
-import { holdsWorkflowSql } from "./brain-run-sources.ts";
+import { holdsWorkflowSql } from "./brain-run-access.ts";
 import {
   workflowResourceRuns,
   workflowResources,
@@ -47,7 +48,9 @@ import { detailsRemoved } from "./workflows/retention.ts";
 //   proposal is listed only while every run source it rests on is still
 //   current and theirs (their store's statement), and only while they
 //   hold the workflow and each run is theirs (`basisOf`'s statement): a
-//   role lost or a run erased hides it; an erasure deletes it.
+//   role lost or a run erased hides it; an erasure deletes it. A role
+//   alone does not give access to a workflow's sources. Check those
+//   before queuing, again when drafting and before showing or accepting.
 // - An erased run's id kept in queued work: a draft is queued naming no
 //   run (its workflow at a version, in core's words: `subjectOf`); it asks
 //   core which runs as it runs (`proposalRunsFor`), among those that still
@@ -228,7 +231,8 @@ export const proposeAfterRuns = async (
         if (
           streak === null ||
           newest === undefined ||
-          !streak.some(({ id }) => ids.has(id))
+          !streak.some(({ id }) => ids.has(id)) ||
+          !(await mayReadWorkflowData(env, newest.workflow, person))
         ) {
           return;
         }
@@ -259,7 +263,9 @@ export const proposalRunsFor = async (
   const workflow = subject.slice(0, at);
   const version = Number(subject.slice(at + 1));
   const streak = at > 0 ? await streakOf(env, person, workflow) : null;
-  return streak !== null && streak[0]?.version === version
+  return streak !== null &&
+    streak[0]?.version === version &&
+    (await mayReadWorkflowData(env, workflow, person))
     ? streak.map(({ id }) => runSource(id))
     : [];
 };
@@ -303,6 +309,7 @@ const basisOf = async (
     .where(
       and(
         inArray(workflowResourceRuns.id, ids),
+        inArray(workflowStartReceipts.invokerType, ["person", "agent"]),
         eq(workflowResourceRuns.principalId, person),
         isNotNull(workflowResourceRuns.endedAt),
         holdsWorkflowSql(env, person, workflowResourceRuns.workflowResourceId)
@@ -350,7 +357,7 @@ const addableText = (text: string): boolean => {
 const proposalsOf = async (
   env: Env,
   by: Identity
-): Promise<(SkillProposal & { own: OwnSkillProposal })[]> => {
+): Promise<SkillProposal[]> => {
   const listed = await ownSkillProposalsAs(env, by.userId);
   const shown = await Promise.all(
     listed
@@ -366,12 +373,23 @@ const proposalsOf = async (
                 description: own.description,
                 text: own.text,
                 basis,
-                own,
               },
             ];
       })
   );
-  return shown.flat();
+  const proposals = shown.flat();
+  if (proposals.length === 0) {
+    return [];
+  }
+  // One source walk for all bases. A connection lookup that fails hides
+  // only proposals depending on a connection we could not check.
+  const readable = await readableWorkflows(
+    env,
+    proposals.map(({ basis }) => basis.workflow.id),
+    by.userId,
+    new Set()
+  );
+  return proposals.filter(({ basis }) => readable.has(basis.workflow.id));
 };
 
 /**
@@ -386,7 +404,7 @@ export const skillProposalsFor = async (
 ): Promise<SkillProposal[]> => {
   const proposals = await proposalsOf(env, by);
   const shown = await Promise.all(
-    proposals.map(async ({ own: _own, ...proposal }) => {
+    proposals.map(async (proposal) => {
       const current = await readCurrentSkillAs(env, by.userId, {
         scope: "person",
         name: proposal.name,

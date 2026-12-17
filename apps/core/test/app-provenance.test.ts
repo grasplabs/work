@@ -5,7 +5,12 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { sourcesOfApps } from "../src/app-provenance.ts";
+import {
+  mayReadWorkflowData,
+  runsWithReadableSources,
+  sourceWalkDepth,
+  sourcesOfApps,
+} from "../src/app-provenance.ts";
 import { newTeam } from "./admin-teams.ts";
 import { outlook, published, requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
@@ -965,6 +970,44 @@ describe("sharing an App a trigger's workflow feeds", () => {
       ])
     ).resolves.toStrictEqual(["app.unreadable", "app.unreadable", "ok"]);
   });
+});
+
+describe("workflow results checked together", () => {
+  it.each(["depth", "width"] as const)(
+    "keeps the %s limit for each run even when another starts in its graph",
+    async (limit) => {
+      const root = "workflow_root";
+      const next = "workflow_middle";
+      const account = await personApi("builder");
+      const count = limit === "depth" ? sourceWalkDepth : 501;
+      const ids = [
+        root,
+        next,
+        ...Array.from({ length: count - 1 }, () => `workflow_${own()}`),
+      ];
+      await env.DB.batch(
+        ids
+          .slice(1)
+          .map((id, i) =>
+            grantStatement(
+              "workflow",
+              limit === "depth" ? (ids[i] ?? root) : root,
+              "workflow",
+              id,
+              ["read"]
+            )
+          )
+      );
+      const first = { workflowId: root, app: null };
+      const second = { workflowId: next, app: null };
+      await expect(
+        mayReadWorkflowData(env, root, account.userId)
+      ).resolves.toBeFalsy();
+      await expect(
+        runsWithReadableSources(env, account.userId, [first, second])
+      ).resolves.toStrictEqual([second]);
+    }
+  );
 });
 
 /** Workflows enough that two Apps' together pass the walk's cap, one's alone don't. */
