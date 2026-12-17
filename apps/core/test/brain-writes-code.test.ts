@@ -1,7 +1,11 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { redact } from "@grasp-os/shared/redact";
 import { guestRole } from "@grasp-os/shared/roles";
-import { runInDurableObject } from "cloudflare:test";
+import {
+  evictDurableObject,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -17,7 +21,7 @@ import {
   holdingsOf,
 } from "../src/app-provenance.ts";
 import { readBackRelease } from "../src/app-releases.ts";
-import { removeApp } from "../src/app-removal.ts";
+import { eraseRemovedAppData, removeApp } from "../src/app-removal.ts";
 import { applyVersionSchema, resetAppData } from "../src/app-schema.ts";
 import { setArchived } from "../src/app-status.ts";
 import { uuidFromHash } from "../src/audit-outbox.ts";
@@ -31,7 +35,8 @@ import {
 } from "../src/brain-next.ts";
 import { admitCall } from "../src/call-admission.ts";
 import { deleteStore, liveStoreOf, openStore } from "../src/data-stores.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { appHost, inJurisdiction } from "../src/durable-objects.ts";
+import { sweepReleases } from "../src/release-retention.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
@@ -1176,6 +1181,12 @@ const failing = <T extends Rpc.DurableObjectBranded | undefined>(
   return namespaceOf(namespace);
 };
 
+const demote = async (member: Member) => {
+  await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
+    .bind(member.userId)
+    .run();
+};
+
 describe("an App's memories go with its data", setUpTime, () => {
   it("refuses a storeless action that started before the reset, even before its first write", async () => {
     const admin = await person("admin");
@@ -1374,19 +1385,39 @@ describe("an App's memories go with its data", setUpTime, () => {
         throw new Error("The batch was cut off (a test's)");
       }),
     };
-    const { cutOff, marked } = await withStoreEnv(
+    const beforeAlarm = await withStoreEnv(
       app,
       { BRAIN_STORE: failing(env.BRAIN_STORE, "brain", "eraseWriter") },
-      async () => ({
-        cutOff: await failureOf(async () => {
+      async () => {
+        const cutOff = await failureOf(async () => {
           await deleteStore(cut, ada, storeOf(app));
-        }),
-        marked: await env.DB.prepare(
+        });
+        const marked = await env.DB.prepare(
           "SELECT deleted_at FROM business_stores WHERE id = ?"
         )
           .bind(storeOf(app))
-          .first<{ deleted_at: number | null }>(),
-      })
+          .first<{ deleted_at: number | null }>();
+        const card = await codeCardAs(
+          env,
+          ada.userId,
+          "company",
+          { entity: written.entity },
+          app.app
+        );
+        // The alarm will see a removed App, but its erasure started
+        // while the App could still remember more.
+        rememberedSchema.parse(
+          await onPage(app, ada, "remember", fact(`Laterco ${unique()}`))
+        );
+        await setArchived(env, ada, app.app, true);
+        await removeApp(env, ada, app.app);
+        return {
+          cutOff,
+          markedThen: marked?.deleted_at ?? null,
+          card,
+          beforeRetry: await erasuresOf(app.app),
+        };
+      }
     );
     // The store's alarm, run here rather than waited for.
     await inHost(storeOf(app), async (host) => {
@@ -1399,24 +1430,22 @@ describe("an App's memories go with its data", setUpTime, () => {
       .first<{ deleted_at: number | null }>();
     const events = await erasuresOf(app.app);
     expect({
-      cutOff,
-      markedThen: marked?.deleted_at ?? null,
+      ...beforeAlarm,
       markedNow: done?.deleted_at !== null && done?.deleted_at !== undefined,
-      card: await codeCardAs(
-        env,
-        ada.userId,
-        "company",
-        { entity: written.entity },
-        app.app
-      ),
       events: events.map(({ detail }) => detail),
     }).toStrictEqual({
       cutOff: "Error: The batch was cut off (a test's)",
       markedThen: null,
+      beforeRetry: [],
       markedNow: true,
       card: null,
       events: [{ cause: "store_deleted", memories: 1 }],
     });
+    await tick(shared());
+    await expect(heldBy(`app:${app.app}`)).resolves.toBe(1);
+    await eraseRemovedAppData(env, admin, app.app, "Accounts");
+    await tick(shared());
+    await expect(heldBy(`app:${app.app}`)).resolves.toBe(0);
   });
 
   it("erases once for a reset whose erasure's reply was lost, under the same change, and erases nothing more", async () => {
@@ -1582,9 +1611,89 @@ describe("an App's memories go with its data", setUpTime, () => {
       readBy: undefined,
       events: [{ cause: "data_reset", memories: 1 }],
     });
+
+    // Demoted after core read the tombstone, before the host accepts
+    // erasure: neither erase a memory nor keep this person as its actor.
+    const former = await person("admin");
+    const db = steppedDb([
+      [
+        /join "app_default_stores"/iu,
+        async (run) => {
+          const result = await run();
+          await demote(former);
+          return result;
+        },
+      ],
+    ]);
+    await expect(
+      eraseRemovedAppData({ ...env, DB: db }, former, app.app, "Accounts")
+    ).rejects.toMatchObject({ code: "role.forbidden" });
+    await expect(heldBy(`app:${app.app}`)).resolves.toBe(1);
+
+    // A cut before the Brain answers, then another admin resumes it.
+    const host = appHost(env, app.app);
+    const restore = await setObjectEnv(host, {
+      BRAIN_STORE: failing(env.BRAIN_STORE, "brain", "eraseWriter"),
+    });
+    try {
+      await expect(
+        eraseRemovedAppData(env, admin, app.app, "Accounts")
+      ).rejects.toThrow("The call failed");
+    } finally {
+      await restore();
+    }
+    await evictDurableObject(host);
+    const other = await person("admin");
+    await demote(admin);
+    await eraseRemovedAppData(env, other, app.app, "Accounts");
+    await eraseRemovedAppData(env, other, app.app, "Accounts");
+    await tick(shared());
+    await expect(heldBy(`app:${app.app}`)).resolves.toBe(0);
+    await expect(erasuresOf(app.app)).resolves.toMatchObject([
+      { detail: { cause: "data_reset", memories: 1 } },
+      {
+        actor: { type: "person", userId: admin.userId },
+        detail: { cause: "removed_app_data_erased", memories: 1 },
+      },
+    ]);
   });
 
-  it("erases what an App remembered while it had no store when a store it gets later is reset, and when that store is deleted", async () => {
+  it("finishes auditing a removed App after losing the outbox between erasure and restart", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const app = await appOf(ada, admin, { store: false });
+    await onPage(app, ada, "remember", fact(`Laterco ${unique()}`));
+    await setArchived(env, ada, app.app, true);
+    await removeApp(env, ada, app.app);
+    const host = appHost(env, app.app);
+    const restoreDb = await setObjectEnv(host, {
+      DB: racingDb(() => {
+        throw new Error("Outbox unavailable");
+      }),
+    });
+    try {
+      await expect(
+        eraseRemovedAppData(env, admin, app.app, "Accounts")
+      ).rejects.toThrow("Outbox unavailable");
+    } finally {
+      await restoreDb();
+    }
+    expect({
+      held: await heldBy(`app:${app.app}`),
+      events: await erasuresOf(app.app),
+    }).toStrictEqual({ held: 0, events: [] });
+    await evictDurableObject(host);
+    await expect(runDurableObjectAlarm(host)).resolves.toBeTruthy();
+    await expect(erasuresOf(app.app)).resolves.toMatchObject([
+      {
+        actor: { type: "person", userId: admin.userId },
+        detail: { cause: "removed_app_data_erased", memories: 1 },
+      },
+    ]);
+    await expect(runDurableObjectAlarm(host)).resolves.toBeFalsy();
+  });
+
+  it("erases memories across a reset, store deletion and final erasure of a tableless App", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
     const app = await appOf(ada, admin, { store: false });
@@ -1608,6 +1717,7 @@ describe("an App's memories go with its data", setUpTime, () => {
     if (store === null) {
       throw new Error("The App got no store");
     }
+    await published(app, 3, {});
     await freed({ ...app, store });
     await deleteStore(env, ada, store);
     const events = await erasuresOf(app.app);
@@ -1629,19 +1739,49 @@ describe("an App's memories go with its data", setUpTime, () => {
         { cause: "store_deleted", memories: 1 },
       ],
     });
+
+    // The tableless version can still write after the store is gone.
+    rememberedSchema.parse(
+      await onPage(app, ada, "remember", fact(`Laterco ${unique()}`))
+    );
+    await setArchived(env, ada, app.app, true);
+    await removeApp(env, ada, app.app);
+    await tick(shared());
+    await expect(heldBy(`app:${app.app}`)).resolves.toBe(1);
+
+    await eraseRemovedAppData(env, admin, app.app, "Accounts");
+    await eraseRemovedAppData(env, admin, app.app, "Accounts");
+    await tick(shared());
+    await expect(heldBy(`app:${app.app}`)).resolves.toBe(0);
+    await expect(erasuresOf(app.app)).resolves.toMatchObject([
+      ...events,
+      {
+        actor: { type: "person", userId: admin.userId },
+        detail: { cause: "removed_app_data_erased", memories: 1 },
+      },
+    ]);
   });
 
   it("keeps a removed App's memories with its store, and erases them when an admin deletes that store", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
-    const app = await appOf(ada, admin);
+    const app = await appOf(ada, admin, {
+      tables: { notes: table("appMembers") },
+    });
     await onPage(app, ada, "remember", fact(`Removedco ${unique()}`));
     await setArchived(env, ada, app.app, true);
     await removeApp(env, ada, app.app);
+    const erase = async () => {
+      await eraseRemovedAppData(env, admin, app.app, "Accounts");
+    };
+    await expect(erase()).rejects.toMatchObject({ code: "data.store_bound" });
     const kept = await heldBy(`app:${app.app}`);
-    // A removed App's store is its admins' alone.
-    await freed(app);
-    await deleteStore(env, admin, storeOf(app));
+    await sweepReleases(env, new Date());
+    await inHost(storeOf(app), async (host) => {
+      await host.sweepReceipts(new Date(Date.now() + 31 * 24 * 3_600_000));
+    });
+    await erase();
+    await erase();
     await tick(shared());
     const events = await erasuresOf(app.app);
     expect({

@@ -374,8 +374,10 @@ export const changeEntry = (
  * the very update that grants or revokes, so an admin demoted or removed
  * after their session was checked changes nothing.
  */
-export const stillAdminSql = (env: Pick<Env, "SIGN_IN">, by: Identity): SQL =>
-  activeMember(env, by.userId, ["admin"]);
+export const stillAdminSql = (
+  env: Pick<Env, "SIGN_IN">,
+  by: Pick<Identity, "userId">
+): SQL => activeMember(env, by.userId, ["admin"]);
 
 /**
  * After a grant or revoke changed nothing: refuses with `role.forbidden`
@@ -383,7 +385,7 @@ export const stillAdminSql = (env: Pick<Env, "SIGN_IN">, by: Identity): SQL =>
  */
 export const requireStillAdmin = async (
   env: Env,
-  by: Identity
+  by: Pick<Identity, "userId">
 ): Promise<void> => {
   const row = await drizzle(env.DB).get<{ admin: number }>(
     sql`SELECT ${stillAdminSql(env, by)} AS admin`

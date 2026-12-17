@@ -1,19 +1,22 @@
 import { appErrors } from "@grasp-os/shared/apps";
-import { actorOf } from "@grasp-os/shared/audit";
+import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
+import { appIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { isAdmin } from "@grasp-os/shared/roles";
+import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { deletePictures } from "./app-pictures.ts";
 import { appFor } from "./apps.ts";
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedEventWithDetailWhere } from "./audit-outbox.ts";
+import { deleteStore } from "./data-stores.ts";
 import {
   appAddresses,
+  appDefaultStores,
   appFrameCodes,
   appIntegrations,
   appMembers,
@@ -24,7 +27,10 @@ import {
   permissions,
 } from "./db/core/schema.ts";
 import { eraseDraft } from "./draft-erasures.ts";
+import { appHost } from "./durable-objects.ts";
 import { withdrawApprovals } from "./packages/approvals.ts";
+import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
+import { inventoriedDeleted } from "./store-deletion.ts";
 import {
   stopsUnsettled,
   stopsUnsettledSql,
@@ -84,7 +90,7 @@ import {
 //   writes only over an App not removed (app-status.ts), so it is refused
 //   in turn, never undoing the removal.
 // - Its default store's records stuck: a removed App has no builders, so
-//   the organization's admins read, export and delete its default store
+//   the organization's admins can delete its default store without reading it
 //   (data-stores.ts, `managedBy`); the store's owner claim stays.
 // - Its versions' pictures outliving it (app-pictures.ts): deleted once
 //   it is removed, best effort; nobody may open it to read them anyway.
@@ -237,6 +243,11 @@ export const removeApp = async (
     throw appErrors.create("app.stops_pending");
   }
   const now = new Date();
+  const actor = actorOf(by);
+  const event = createAuditEvent(
+    { actor, action: "app.removed", target: { type: "app", id: found.id } },
+    "core"
+  );
   const [[removed]] = await auditedBatch(env, db, [
     db
       .update(apps)
@@ -260,16 +271,20 @@ export const removeApp = async (
         )
       )
       .returning({ id: apps.id }),
-    outboxedIfChanged(db, {
-      actor: actorOf(by),
-      action: "app.removed",
-      target: { type: "app", id: found.id },
-      detail: { name: found.name },
-    }),
+    // A rename may have landed since appFor. Record the exact name an
+    // admin must confirm to erase the removed App's data.
+    outboxedEventWithDetailWhere(
+      db,
+      event,
+      {
+        name: sql`(SELECT ${apps.name} FROM ${apps} WHERE ${apps.id} = ${found.id})`,
+      },
+      sql`changes() > 0`
+    ),
     ...endedWith(db, found.id, by.userId, now),
     ...withdrawApprovals(
       db,
-      actorOf(by),
+      actor,
       { type: "app", id: found.id },
       removedSql(found.id),
       now
@@ -279,4 +294,55 @@ export const removeApp = async (
     throw appErrors.create("app.conflict");
   }
   await afterRemoval(env, found.id);
+};
+
+/**
+ * A separate, permanent decision after removal. Never accept a store ID
+ * from the caller or open the App. A tombstone cannot be restored or get
+ * a new store. A live store must pass the release and receipt checks
+ * before erasure. A deleted store covers only the memories the App had
+ * then: a tableless version can remember more until removal.
+ */
+export const eraseRemovedAppData = async (
+  env: Env,
+  by: Identity,
+  input: unknown,
+  name: unknown
+): Promise<void> => {
+  requireAdmin(by);
+  const app = appIdSchema.safeParse(input);
+  if (!app.success) {
+    throw appErrors.create("app.not_found");
+  }
+  const removed = await drizzle(env.DB)
+    .select({ name: apps.name, store: appDefaultStores.storeId })
+    .from(apps)
+    .leftJoin(appDefaultStores, eq(appDefaultStores.appId, apps.id))
+    .where(
+      and(
+        eq(apps.id, app.data),
+        isNotNull(apps.removedAt),
+        stillAdminSql(env, by)
+      )
+    )
+    .get();
+  if (removed === undefined) {
+    await requireStillAdmin(env, by);
+    throw appErrors.create("app.not_found");
+  }
+  if (name !== removed.name) {
+    throw appErrors.create("app.erase_name_mismatch");
+  }
+  const store =
+    removed.store === null ? null : storeIdSchema.parse(removed.store);
+  if (store !== null && !(await inventoriedDeleted(env, store))) {
+    await deleteStore(env, by, store);
+  }
+  const accepted = await appHost(env, app.data).eraseRemovedMemories(
+    { userId: by.userId, staff: by.staff },
+    store
+  );
+  if (!accepted) {
+    throw roleErrors.create("role.forbidden");
+  }
 };

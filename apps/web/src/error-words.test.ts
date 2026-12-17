@@ -584,6 +584,19 @@ describe("a refusal's text", () => {
     );
   });
 
+  it("names the version that prevents erasure and explains permanent retention", () => {
+    const blocked = [true, false].map((revoked) =>
+      failureText({
+        code: "data.store_bound",
+        details: { version: 3, revoked },
+      })
+    );
+    expect(blocked).toStrictEqual([
+      "Grasp keeps revoked App version 3 for audit. Its data can’t be erased.",
+      "App version 3 still needs this data. Check for a hold before trying again.",
+    ]);
+  });
+
   it("tells the person how to fix an edit refused in their chat", () => {
     expect([
       codeText("connect.invalid", "", "own"),

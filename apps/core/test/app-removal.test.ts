@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { functionRoles } from "../src/app-access.ts";
 import { addIntegration } from "../src/app-integrations.ts";
-import { removeApp } from "../src/app-removal.ts";
+import { eraseRemovedAppData, removeApp } from "../src/app-removal.ts";
 import { updateApp } from "../src/app-settings.ts";
 import { appFor } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
@@ -19,6 +19,7 @@ import { watchEnds } from "../src/socket-watchers.ts";
 import { published, settlingStop } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
+import { steppedDb } from "./racing-db.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 
@@ -536,6 +537,83 @@ describe("removing an App", slow, () => {
     });
   });
 
+  it("requires a removed App and its exact name, even for an admin, and never accepts a builder's confirmation", async () => {
+    const owner = await personApi("builder");
+    const admin = await personApi("admin");
+    const { id, name } = await owner.api.apps.create({ name: "Accounts" });
+    const erase = async (person: Person, app: string, typed = name) =>
+      await outcome(person.api.apps.eraseRemovedData(app, typed));
+    const live = await erase(admin, id);
+    await owner.api.apps.archive(id);
+    const archived = await erase(admin, id);
+    await owner.api.apps.remove(id);
+    const refused = {
+      live,
+      archived,
+      missing: await erase(admin, crypto.randomUUID()),
+      malformed: await erase(admin, "wrong"),
+      owner: await erase(owner, id),
+      guessed: await erase(owner, crypto.randomUUID()),
+      mismatch: await erase(admin, id, "accounts"),
+    };
+    const events = await auditedDuring(async () => {
+      await admin.api.apps.eraseRemovedData(id, name);
+      await admin.api.apps.eraseRemovedData(id, name);
+    });
+    expect(refused).toStrictEqual({
+      live: "app.not_found",
+      archived: "app.not_found",
+      missing: "app.not_found",
+      malformed: "app.not_found",
+      owner: "role.forbidden",
+      guessed: "role.forbidden",
+      mismatch: "app.erase_name_mismatch",
+    });
+    expect(
+      events.filter(({ action }) => action === "brain.memory.erased")
+    ).toMatchObject([
+      {
+        target: { type: "app", id },
+        actor: { userId: admin.userId },
+        detail: { cause: "removed_app_data_erased", memories: 0 },
+      },
+    ]);
+  });
+
+  it("keeps the store if its deleting admin is demoted before the closing mark", async () => {
+    const admin = await personApi("admin");
+    const app = await archivedApp(admin);
+    const { name } = await admin.api.apps.get(app);
+    const store = await ownedStore(app);
+    await admin.api.apps.remove(app);
+    const db = steppedDb([
+      [
+        /^update "business_stores" set "closing_at"/iu,
+        async (run) => {
+          await env.DB.prepare(
+            "UPDATE members SET role = 'user' WHERE user_id = ?"
+          )
+            .bind(admin.userId)
+            .run();
+          return await run();
+        },
+      ],
+    ]);
+    const by = acting(admin, "admin");
+    await expect(
+      eraseRemovedAppData({ ...env, DB: db }, by, app, name)
+    ).rejects.toMatchObject({ code: "role.forbidden" });
+    await expect(eraseRemovedAppData(env, by, app, name)).rejects.toMatchObject(
+      { code: "role.forbidden" }
+    );
+    await expect(
+      rowCount(
+        "SELECT count(*) AS n FROM business_stores WHERE deleted_at IS NULL AND closing_at IS NULL AND id = ?",
+        store
+      )
+    ).resolves.toBe(1);
+  });
+
   it("leaves its store to the organization's admins, never its owner, so its records are never stuck", async () => {
     const [owner, admin] = await Promise.all([
       personApi("builder"),
@@ -543,6 +621,7 @@ describe("removing an App", slow, () => {
     ]);
     const app = await archivedApp(owner);
     const store = await ownedStore(app);
+    const { name } = await owner.api.apps.get(app);
     // Deleting a retained store must still work when its connection is gone.
     await storedGrant(
       { type: "app", id: app },
@@ -557,10 +636,12 @@ describe("removing an App", slow, () => {
     // Its owner still builds in the organization, yet manages it no more.
     expect({
       byOwner: await outcome(deleteStore(env, acting(owner, "builder"), store)),
-      byAdmin: await outcome(deleteStore(env, acting(admin, "admin"), store)),
+      byAdmin: await outcome(admin.api.apps.eraseRemovedData(app, name)),
+      repeated: await outcome(admin.api.apps.eraseRemovedData(app, name)),
     }).toStrictEqual({
       byOwner: "data.store_unavailable",
       byAdmin: "ok",
+      repeated: "ok",
     });
   });
 
@@ -664,6 +745,26 @@ describe("removing an App", slow, () => {
       // Asked again, it is refused up front, its stop still settling.
       again: await outcome(owner.api.apps.remove(sameArchive)),
     }).toStrictEqual({ removed: 0, recorded: 0, again: "app.stops_pending" });
+  });
+
+  it("records the name an admin can confirm when a rename lands just before removal", async () => {
+    const admin = await personApi("admin");
+    const app = await archivedApp(admin);
+    const by = acting(admin, "admin");
+    const name = "Renamed before removal";
+    const db = interleaved(
+      env.DB,
+      (query) => query.includes("stop_requested_at"),
+      async () => {
+        await updateApp(env, by, app, { name });
+      }
+    );
+    const events = await auditedDuring(async () => {
+      await removeApp({ ...env, DB: db }, by, app);
+    });
+    const removed = events.find(({ action }) => action === "app.removed");
+    expect(removed?.detail.name).toBe(name);
+    await admin.api.apps.eraseRemovedData(app, name);
   });
 
   it("takes no change that read the App before it was removed: no new name, no integration", async () => {
