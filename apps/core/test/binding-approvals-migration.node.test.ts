@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { auditEventSchema } from "@grasp-os/shared/audit";
 import { bindingTargetSchema } from "@grasp-os/shared/binding-approvals";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -33,13 +34,13 @@ const { entries } = journalSchema.parse(
 );
 const merging = entries.find(({ tag }) => tag === "0347_binding_approvals");
 
-/** Core's database as 0346 left it, its parents' foreign keys unchecked. */
-const before = (): DatabaseSync => {
+/** Core's database before the given migration, its parents' foreign keys unchecked. */
+const before = (index = merging?.idx ?? 0): DatabaseSync => {
   const db = new DatabaseSync(":memory:", {
     enableForeignKeyConstraints: false,
   });
   for (const { idx, tag } of entries) {
-    if (idx < (merging?.idx ?? 0)) {
+    if (idx < index) {
       apply(db, tag);
     }
   }
@@ -395,5 +396,73 @@ describe("migration 0347", () => {
         "binding_approvals: takes nothing new for a removed App",
       insertStore: "app_release_stores: takes nothing new for a removed App",
     });
+  });
+});
+
+describe("migration 0357", () => {
+  it("preserves approved connector writes and separates only workflow connector versions", () => {
+    const migration = entries.find(
+      ({ tag }) => tag === "0357_connector_approval_versions"
+    );
+    if (migration === undefined) {
+      throw new Error("Missing connector approval migration");
+    }
+    using db = before(migration.idx);
+    const approve = (
+      subject: string,
+      kind: string,
+      version: number,
+      id = "subject"
+    ) =>
+      db
+        .prepare(
+          "INSERT INTO binding_approvals (id, subject_type, subject_id, alias, kind, contract_id, declaration_hash, target, reviewed_version, status, approved_by, approved_at) VALUES (?, ?, ?, 'mail', ?, 'contract', 'hash', ?, ?, 'active', 'admin', 10)"
+        )
+        .run(
+          id === "subject" ? `${subject}-${kind}-${version}` : id,
+          subject,
+          id,
+          kind,
+          JSON.stringify({
+            kind,
+            permissionId: "mail-send",
+            contract: "mail@1",
+          }),
+          version
+        );
+    db.exec(
+      "INSERT INTO sdk_release_manifests (app_id, version, manifest_hash, manifest, sealed_at) VALUES ('subject', 1, 'hash', '{}', 1)"
+    );
+    approve("app", "connector", 1);
+    approve("app", "connector", 1, "swept");
+    approve("workflow", "connector", 1);
+    approve("workflow", "model", 1);
+    apply(db, migration.tag);
+    const event = db.prepare("SELECT event FROM audit_outbox").get();
+    expect(
+      auditEventSchema.parse(JSON.parse(z.string().parse(event?.event)))
+    ).toMatchObject({
+      actor: { type: "system" },
+      action: "app.resource_binding.revoked",
+      detail: { count: 1, reason: "reviewed_seal_missing" },
+    });
+    expect(
+      db.prepare("SELECT status FROM binding_approvals WHERE id='swept'").get()
+        ?.status
+    ).toBe("revoked");
+    approve("workflow", "connector", 2);
+    expect(() => approve("app", "connector", 2)).toThrow(/UNIQUE/u);
+    expect(() => approve("workflow", "model", 2)).toThrow(/UNIQUE/u);
+    expect(
+      rowsOf(
+        db,
+        "SELECT id FROM binding_approvals WHERE status='active' ORDER BY id"
+      )
+    ).toStrictEqual([
+      { id: "app-connector-1" },
+      { id: "workflow-connector-1" },
+      { id: "workflow-connector-2" },
+      { id: "workflow-model-1" },
+    ]);
   });
 });

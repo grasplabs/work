@@ -802,6 +802,45 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
     });
   });
 
+  it.each(["before selection", "while skipping", "while refusing"])(
+    "preserves a due schedule when connector review becomes necessary %s",
+    async (when) => {
+      const admin = await person("admin");
+      const workflow = await reporting(admin);
+      const trigger = await scheduleTrigger(admin, workflow.id, {
+        granted: false,
+      });
+      if (when === "while refusing") {
+        await revokePermission(env, admin, await askedStart(admin, trigger.id));
+      }
+      const occurrence = lastMinute();
+      await dueAt(trigger.id, occurrence, maxFailedStarts - 1);
+      const needsReview = async () => {
+        await env.DB.prepare(
+          "INSERT INTO sdk_resource_bindings (resource_id, resource_version, alias, kind, target_id, schema_hash, manifest_hash, contract_id) VALUES (?, 1, 'mail', 'connector', 'acme/mail@1', 'h1', 'manifest', 'acme/mail@1')"
+        )
+          .bind(workflow.id)
+          .run();
+      };
+      if (when === "before selection") {
+        await needsReview();
+        await startDueScheduleTriggers(env);
+      } else {
+        await startDueScheduleTriggers(
+          when === "while skipping"
+            ? changedBefore(/^update "trigger_schedules"/iu, needsReview)
+            : changedBeforeBatch(needsReview)
+        );
+      }
+      await expect(scheduleOf(trigger.id)).resolves.toStrictEqual({
+        nextAt: occurrence.getTime(),
+        failedStarts: maxFailedStarts - 1,
+        attempts: 0,
+      });
+      await expect(runsOf(trigger.id)).resolves.toStrictEqual([]);
+    }
+  );
+
   it("try an occurrence again while the workflow fails it in its own terms, and stop once too many have, audited with the code that stopped it", async () => {
     const admin = await person("admin");
     const workflow = await reporting(admin);

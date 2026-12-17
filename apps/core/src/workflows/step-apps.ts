@@ -16,6 +16,7 @@ import { catalogListing, connectionOwnersOf } from "../connections.ts";
 import {
   permissions,
   bindingApprovals,
+  workflowResources,
   workflowCatalogContracts,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
@@ -84,7 +85,8 @@ const connectionApps = async (
   env: Env,
   by: Reader,
   id: string,
-  declared: ReadonlyMap<string, string>
+  declared: ReadonlyMap<string, string>,
+  version?: number
 ): Promise<Map<string, DiagramApp>> => {
   // A guest is told no connection of the company's.
   if (declared.size === 0 || by.guest === true) {
@@ -97,6 +99,16 @@ const connectionApps = async (
       target: bindingApprovals.target,
     })
     .from(bindingApprovals)
+    .innerJoin(
+      workflowResources,
+      and(
+        eq(workflowResources.id, bindingApprovals.subjectId),
+        eq(
+          bindingApprovals.reviewedVersion,
+          version ?? workflowResources.currentVersion
+        )
+      )
+    )
     // The declaration's fingerprint is its key's: a key's contract never
     // changes (workflow-catalog.ts).
     .innerJoin(
@@ -220,7 +232,8 @@ export const drawnFor = async (
   env: Env,
   by: Reader,
   id: string,
-  document: WorkflowDocument | undefined
+  document: WorkflowDocument | undefined,
+  version?: number
 ): Promise<WorkflowDiagram> => {
   if (document === undefined) {
     return workflowDiagram(document, none);
@@ -231,7 +244,7 @@ export const drawnFor = async (
     )
   );
   const [connections, apps] = await Promise.all([
-    connectionApps(env, by, id, declared),
+    connectionApps(env, by, id, declared, version),
     appTitles(env, by, document),
   ]);
   return workflowDiagram(document, { connections, apps });

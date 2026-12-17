@@ -32,6 +32,7 @@ import {
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { allowingPermissionSql } from "../permissions.ts";
+import { connectorApprovalsReady } from "../trigger-resources.ts";
 import { isStaleRefusal, startWorkflow } from "../workflow-starts.ts";
 import type { TriggerCause } from "../workflow-starts.ts";
 import type { StampedRun } from "./mail-stamps.ts";
@@ -461,7 +462,7 @@ export const connectorTakers = async (
       FROM json_each(${asked}) AS asked
       JOIN ${triggerResources}
         ON ${triggerResources.kind} = 'connector'
-          AND ${triggerResources.enabled} = 1
+          AND ${triggerResources.enabled} = 1 AND ${connectorApprovalsReady()}
           AND ${triggerResources.deletedAt} IS NULL
           AND ${triggerResources.connectionId} = ${part("$[0]")}
           AND ${triggerResources.eventType} = ${part("$[1]")}
@@ -805,6 +806,7 @@ const triggerListenerRows = (env: Env) =>
       and(
         eq(triggerResources.kind, "connector"),
         eq(triggerResources.enabled, true),
+        connectorApprovalsReady(),
         isNull(triggerResources.deletedAt),
         eq(permissions.status, "active"),
         eq(permissions.objectType, "connection"),

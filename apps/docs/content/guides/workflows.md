@@ -7,6 +7,8 @@ sidebar:
 
 Anything that runs on its own is a workflow: steps that call models and connected apps, wait for an hour or for someone's decision, and pick up where they left off after any failure. A workflow is built in Grasp, by asking for it in a chat or on its canvas, and runs in Grasp's workflow engine; an admin decides which models and connections it may use.
 
+Each published workflow version needs its own approval for each connector binding. While those approvals are pending, new starts are refused and schedules skip occurrences before approval. Runs already in progress keep their original approvals until someone revokes them or their permissions.
+
 An App doesn't contain workflows. It starts them, and follows their runs. This guide shows how.
 
 ## Declaring the workflows an App starts

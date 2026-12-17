@@ -2198,7 +2198,13 @@ export const publishedDiagram = async (
   const definition = await publishedDefinition(env, workflow.id, version);
   return {
     version,
-    diagram: await drawnFor(env, by, workflow.id, checkedDocument(definition)),
+    diagram: await drawnFor(
+      env,
+      by,
+      workflow.id,
+      checkedDocument(definition),
+      version
+    ),
   };
 };
 

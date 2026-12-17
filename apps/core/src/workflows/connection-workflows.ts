@@ -7,6 +7,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Member } from "../auth/identity.ts";
+import { servesRecordedBinding } from "../binding-approvals.ts";
 import {
   sdkResourceBindings,
   bindingApprovals,
@@ -38,84 +39,42 @@ export interface DeclaredBinding {
 export const connectorBindingsOf = async (
   env: Env
 ): Promise<DeclaredBinding[]> => {
-  const db = drizzle(env.DB);
-  const [declared, approvals] = await Promise.all([
-    db
-      .select({
-        workflowId: workflowResources.id,
-        workflowName: workflowResources.name,
-        alias: sdkResourceBindings.alias,
-        contractId: sdkResourceBindings.targetId,
-        fingerprint: sdkResourceBindings.schemaHash,
-      })
-      .from(sdkResourceBindings)
-      .innerJoin(
-        workflowResources,
-        and(
-          eq(sdkResourceBindings.resourceId, workflowResources.id),
-          eq(
-            sdkResourceBindings.resourceVersion,
-            workflowResources.currentVersion
-          )
+  const rows = await drizzle(env.DB)
+    .select({
+      workflowId: workflowResources.id,
+      workflowName: workflowResources.name,
+      alias: sdkResourceBindings.alias,
+      target: bindingApprovals.target,
+    })
+    .from(sdkResourceBindings)
+    .innerJoin(
+      workflowResources,
+      and(
+        eq(sdkResourceBindings.resourceId, workflowResources.id),
+        eq(
+          sdkResourceBindings.resourceVersion,
+          workflowResources.currentVersion
         )
       )
-      .where(
-        and(
-          eq(sdkResourceBindings.kind, "connector"),
-          isNull(workflowResources.deletedAt)
-        )
-      ),
-    db
-      .select({
-        workflowId: bindingApprovals.subjectId,
-        alias: bindingApprovals.alias,
-        contractId: bindingApprovals.contractId,
-        fingerprint: bindingApprovals.declarationHash,
-        target: bindingApprovals.target,
-      })
-      .from(bindingApprovals)
-      .innerJoin(
-        workflowResources,
-        eq(bindingApprovals.subjectId, workflowResources.id)
+    )
+    .leftJoin(bindingApprovals, servesRecordedBinding("workflow"))
+    .where(
+      and(
+        eq(sdkResourceBindings.kind, "connector"),
+        isNull(workflowResources.deletedAt)
       )
-      .where(
-        and(
-          eq(bindingApprovals.subjectType, "workflow"),
-          eq(bindingApprovals.kind, "connector"),
-          eq(bindingApprovals.status, "active")
-        )
-      ),
-  ]);
-  const served = new Map<string, string>();
-  for (const approval of approvals) {
-    const target = bindingTargetSchema.safeParse(JSON.parse(approval.target));
-    if (target.data?.kind !== "connector") {
-      continue;
-    }
-    served.set(
-      JSON.stringify([
-        approval.workflowId,
-        approval.alias,
-        approval.contractId,
-        approval.fingerprint,
-      ]),
-      target.data.permissionId
     );
-  }
-  return declared.map((binding) => ({
-    workflowId: binding.workflowId,
-    workflowName: binding.workflowName,
-    alias: binding.alias,
-    permissionId:
-      served.get(
-        JSON.stringify([
-          binding.workflowId,
-          binding.alias,
-          binding.contractId,
-          binding.fingerprint,
-        ])
-      ) ?? null,
-  }));
+  return rows.map(({ target, ...binding }) => {
+    const approved =
+      target === null
+        ? undefined
+        : bindingTargetSchema.safeParse(JSON.parse(target)).data;
+    return {
+      ...binding,
+      permissionId:
+        approved?.kind === "connector" ? approved.permissionId : null,
+    };
+  });
 };
 
 /** The independent workflows that use each connection, by their IDs. */

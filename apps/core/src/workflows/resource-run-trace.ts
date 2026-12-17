@@ -560,7 +560,8 @@ export const resourceRunTrace = async (
     env,
     by,
     workflow.id,
-    checkedDocument(definition)
+    checkedDocument(definition),
+    run.version
   );
   // Past its retention, or once swept, no more of it is shown than of its
   // result (resource-runs.ts): the engine may still hold its journal a

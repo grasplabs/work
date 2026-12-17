@@ -16,9 +16,8 @@ import type { CatalogBindingKind } from "./workflow-resources.ts";
 // An approval is the host's record, never part of a sealed version: it is
 // approved after the version is sealed and can be revoked at any time. It
 // is of one declaration of its subject (its alias, kind, contract and the
-// declaration's hash), and serves every version that declares it exactly
-// so; a version that declares it otherwise waits for an approval of its
-// own.
+// declaration's hash). A connector also requires the reviewed workflow
+// version or an App with the same sealed executable content.
 
 /** A binding alias, as the SDK checks it. */
 const aliasSchema = z.string().regex(resourceAliasPattern);
@@ -105,8 +104,8 @@ export type BindingTarget = z.infer<typeof bindingTargetSchema>;
 /**
  * An admin's approval of a binding: the alias, its target, and the
  * version of the subject they reviewed, whose declaration of the alias is
- * what they approve. The approval is of that declaration, never of the
- * version: it serves every version that declares the alias exactly so.
+ * what they approve. For connectors the review also covers the code
+ * that can use the connection.
  */
 export const bindingApprovalSchema = z.strictObject({
   alias: aliasSchema,
@@ -136,9 +135,8 @@ export interface BindingApproval {
   fingerprint: string | null;
   target: BindingTarget;
   /**
-   * The version the admin reviewed as they approved it: a record of what
-   * they saw. The approval serves every version that declares the
-   * binding so.
+   * The version the admin reviewed. For connectors this also determines
+   * which releases may use the approval.
    */
   reviewedVersion: number;
   status: "active" | "revoked";
@@ -260,9 +258,8 @@ export interface AppBindingsReview {
   /** What the current version declares for its actions, by alias. */
   resources: DeclaredResource[];
   /**
-   * Active approvals of declarations the current version doesn't make:
-   * they serve nothing until a version declares them so again, and can be
-   * revoked.
+   * Active approvals for other declarations or other executable App
+   * versions. They can still be revoked.
    */
   undeclared: AppBindingApproval[];
 }
@@ -278,8 +275,9 @@ export interface BindingApprovalsApi {
    * the approval of the same declaration: the reviewed version must
    * declare the alias, as a binding of the target's kind, and the target
    * must be one the subject may use (its own active permission, a model
-   * the deployment allows). For an App, the reviewed version must still
-   * be current.
+   * the deployment allows). For Apps and workflow connectors, the version
+   * must still be current. Workflow connectors replace only approvals
+   * for the same version, keeping earlier runs on their own approval.
    *
    * For an App's model, the declaration's `maxOutputTokens` is a hard
    * ceiling on each request of the App as a whole: an answer that must fit

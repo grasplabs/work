@@ -1,5 +1,6 @@
 import type { AnyBinding } from "@grasp-os/runtime/app";
 import { actionBinding } from "@grasp-os/runtime/host";
+import { checkEvidencePath } from "@grasp-os/shared/app-releases";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditDetailValue, AuditEntry } from "@grasp-os/shared/audit";
 import {
@@ -42,7 +43,12 @@ import {
   requireTargetServes,
 } from "./binding-targets.ts";
 import { reachWidened } from "./data-policy.ts";
-import { bindingApprovals, permissions } from "./db/core/schema.ts";
+import {
+  bindingApprovals,
+  permissions,
+  sdkReleaseManifests,
+  sdkResourceBindings,
+} from "./db/core/schema.ts";
 import { holds as holdsIn, isUniqueViolation } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import {
@@ -84,13 +90,10 @@ import {
 //   (`requireStillAdmin`).
 // - An approval serves more than was reviewed: a row is the approval of
 //   one declaration of its subject (its alias, kind, contract and the
-//   declaration's hash, `servesBinding`) and serves every version that
-//   declares it exactly so: one row per declaration, never copied, so a
-//   revocation holds for every version. A version that declares a binding
-//   anew, or otherwise (an App's wider actions, a workflow's other
-//   contract), waits for an approval of its own, and until then an App's
-//   request is refused (`permission.unavailable`) and a workflow's start
-//   (`workflow.binding_unapproved`).
+//   declaration's hash, `servesBinding`). Keeping an alias and contract
+//   while changing the code could send data elsewhere. Connector approvals
+//   require the reviewed workflow version or an identical executable App.
+//   Approving another workflow version leaves earlier runs alone.
 // - A binding to a resource its subject can't use, now or later: one
 //   check per kind (binding-targets.ts), at approval and again each time
 //   it is used: an App's request asks its adapter what the target serves
@@ -99,9 +102,9 @@ import {
 // - An approval races another, or a version change: the batch revokes the
 //   approval it replaces by its ID, audited as replaced, and writes only
 //   while the replaced one is still active; the unique active approval
-//   per declaration refuses the second of two at once
-//   (`binding.conflict`). An App's is written only while the version
-//   reviewed is still current, a workflow's while it is live.
+//   per declaration (and workflow connector version) refuses the second
+//   of two at once (`binding.conflict`). For Apps and workflow connectors,
+//   the reviewed version must still be current as the approval lands.
 // - What a revoked approval allowed outlives it: an App's held actions
 //   through it are dropped at connect (`dropHeldFor`); a workflow's policy
 //   generation moves, so a start decided before is refused, and its
@@ -183,16 +186,57 @@ export const ofSubject = (subject: {
   );
 
 /**
- * Whether an approval serves `subject`'s `declared` binding: it is active
- * and was given for that exact declaration, whichever version declares
- * it. Each part a value, or a column of the query it is in.
+ * A README edit changes the source tree and its verification report.
+ * Compare everything else in the canonical seal, including every module,
+ * page, dependency, definition and store. A missing seal or report yields
+ * NULL, which never matches with SQL equality.
  */
-export const servesBinding = (
+const executableOf = (manifest: SQL): SQL =>
+  sql`json_remove(${manifest}, '$.resourceVersion', '$.sourceTreeHash',
+    '$.verificationReportHash', (SELECT '$.artifacts[' || key || ']'
+      FROM json_each(${manifest}, '$.artifacts')
+      WHERE json_extract(value, '$.path') = ${checkEvidencePath}))`;
+
+/**
+ * An unchanged action can send data to a new recipient. Only carry a
+ * connector approval forward when the sealed App still runs identically.
+ */
+export const servesVersion = (
+  type: BindingSubject["type"],
+  version: number | SQLWrapper
+): SQL => {
+  const exact = eq(bindingApprovals.reviewedVersion, version);
+  const matches =
+    type === "workflow"
+      ? exact
+      : sql`(${exact}
+    OR EXISTS (
+      SELECT 1 FROM ${sdkReleaseManifests} AS reviewed
+      JOIN ${sdkReleaseManifests} AS requested ON requested.app_id = reviewed.app_id
+      WHERE reviewed.app_id = ${bindingApprovals.subjectId}
+        AND reviewed.version = ${bindingApprovals.reviewedVersion}
+        AND reviewed.revoked_at IS NULL
+        AND requested.revoked_at IS NULL
+        AND requested.version = ${version}
+        AND ${executableOf(sql`reviewed.manifest`)} = ${executableOf(sql`requested.manifest`)}
+    ))`;
+  return sql`(${bindingApprovals.kind} <> 'connector' OR ${matches})`;
+};
+
+/**
+ * An active approval of this declaration. Replacement uses the same
+ * key as the unique index, even when the new App needs fresh approval.
+ */
+const servesBinding = (
   subject: { type: BindingSubject["type"]; id: string | SQLWrapper },
-  declared: { [Part in keyof Declaration]: Declaration[Part] | SQLWrapper }
+  declared: { [Part in keyof Declaration]: Declaration[Part] | SQLWrapper },
+  version: number | SQLWrapper | "replacingApp"
 ): SQL | undefined =>
   and(
     ofSubject(subject),
+    version === "replacingApp"
+      ? undefined
+      : servesVersion(subject.type, version),
     eq(bindingApprovals.alias, declared.alias),
     eq(bindingApprovals.kind, declared.kind),
     eq(bindingApprovals.contractId, declared.contractId),
@@ -202,16 +246,32 @@ export const servesBinding = (
     eq(bindingApprovals.status, sql`'active'`)
   );
 
+/** Join a version's recorded declarations to the approvals that serve them. */
+export const servesRecordedBinding = (type: BindingSubject["type"]) => {
+  const declared = sdkResourceBindings;
+  return servesBinding(
+    { type, id: declared.resourceId },
+    {
+      alias: declared.alias,
+      kind: declared.kind,
+      contractId: sql`coalesce(${declared.contractId}, ${declared.targetId})`,
+      declarationHash: declared.schemaHash,
+    },
+    declared.resourceVersion
+  );
+};
+
 /** The active approval serving `subject`'s `declared` binding, if there is one. */
 export const approvalServing = async (
   env: Env,
   subject: BindingSubject,
-  declared: Declaration
+  declared: Declaration,
+  version: number | "replacingApp"
 ): Promise<BindingApproval | undefined> => {
   const row = await drizzle(env.DB)
     .select()
     .from(bindingApprovals)
-    .where(servesBinding(subject, declared))
+    .where(servesBinding(subject, declared, version))
     .get();
   return row === undefined ? undefined : approvalOf(row);
 };
@@ -399,11 +459,14 @@ const reviewingWorkflow = async (
         target
       ),
     }),
-    // Only while the workflow is live. Versions never change, so every
-    // version declaring the binding so declares what was reviewed.
+    // A publish during the target check invalidates a connector review.
     holds: sql`EXISTS (SELECT 1 FROM workflow_resources
-      WHERE id = ${workflow.id} AND deleted_at IS NULL)`,
-    gone: () => workflowResourceErrors.create("workflow.resource_unavailable"),
+      WHERE id = ${workflow.id} AND deleted_at IS NULL
+      ${pinned.kind === "connector" ? sql`AND current_version = ${version}` : sql``})`,
+    gone: () =>
+      pinned.kind === "connector"
+        ? bindingErrors.create("binding.conflict")
+        : workflowResourceErrors.create("workflow.resource_unavailable"),
   };
 };
 
@@ -536,9 +599,9 @@ const replacementStatements = (
 /**
  * Approves `input` for `subject`, for `by`, one of the organization's own
  * admins: the alias, its target and the version they reviewed, which must
- * declare the alias as a binding of the target's kind (an App's, its
- * current one). It serves every version declaring the alias exactly so,
- * and replaces the declaration's earlier approval in the same batch.
+ * declare the alias as a binding of the target's kind. An approval of
+ * the same declaration (and version for workflow connectors) replaces
+ * its predecessor in the same batch.
  */
 export const approveBinding = async (
   env: Env,
@@ -590,7 +653,12 @@ export const approveBinding = async (
   // The declaration's approval until now, if it had one: revoked by its ID
   // in the same batch, audited as replaced. Without one, the update names
   // no row and its event isn't kept.
-  const previous = await approvalServing(env, subject, declared);
+  const previous = await approvalServing(
+    env,
+    subject,
+    declared,
+    subject.type === "app" ? "replacingApp" : reviewed.version
+  );
   const db = drizzle(env.DB);
   const landed = sql`EXISTS (SELECT 1 FROM binding_approvals WHERE id = ${row.id})`;
   const replaced = replacementStatements(
@@ -678,8 +746,7 @@ const requireSubject = async (
 
 /**
  * Revokes approval `approval` of `subject`, for `by`, one of the
- * organization's own admins: the next use of any version that declares
- * its binding is refused, whichever version is live now or later.
+ * organization's own admins. Its next use is refused, even by a running workflow.
  * Revoking one already revoked changes nothing; one of another subject's
  * is no such approval.
  */
