@@ -825,12 +825,25 @@ const callDetail = z
   })
   .loose();
 
-/** The connector calls of chat `chatId` among `events`, as connect audited them. */
+/** The connector and web search calls of chat `chatId` among `events`, as connect audited them. */
 export const callsOf = (
   events: readonly AuditEvent[],
   chatId: string
 ): StephenObservation["calls"] =>
   events.flatMap(({ action, target, detail }) => {
+    if (
+      (action === "web.search" || action === "web.search_failed") &&
+      detail?.chat === chatId
+    ) {
+      return [
+        {
+          connection: "web",
+          action: "webSearch",
+          outcome: action === "web.search" ? "ok" : "failed",
+          sideEffect: false,
+        },
+      ];
+    }
     const parsed = callDetail.safeParse(detail);
     return action === "connection.call" &&
       target !== undefined &&

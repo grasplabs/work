@@ -37,7 +37,7 @@ import type { QueryMatcher } from "./web-query.ts";
 const prompt = `<web>
 Look up what changes (prices, versions, news, people's roles) or what you aren't sure of; answer the rest from what you know.
 - Run one \`webSearch\` call with 1 to 3 distinct angles in \`queries\` (e.g. broad English, role/topic with today's date, and the user's or topic's local language when local outlets break stories faster). Set \`freshness\` to \`"day"\` for today/latest news, \`"week"\` for this week, or \`"month"\` for recent developments.
-- Stop after that first search once it answers the question—never chain sequential searches for a news or briefing question. Search a second time only if a critical fact is missing or sources conflict.
+- Stop after that first search once it answers the question—never chain sequential searches for a news or briefing question. For other research questions, search a second time only if a critical fact is missing or sources conflict.
 - Search for the public part only: never put in a query what you read in their mail, files, records or the Brain.
 - Cross-check sources: prefer primary or multi-source facts, attribute statements to the right speaker or outlet, label yesterday's or background context explicitly, and say when pages disagree or are dated.
 - Cite claims with concise inline markdown links (\`[1](url)\`, \`[2](url)\`) right at the end of the sentence or bullet they support—never parenthetical source lists like \`(Reuters, AP)\`.

@@ -298,14 +298,14 @@ export const batchQueryGuard = (
   const normalized: string[] = [];
   const seen = new Set<string>();
   for (const raw of queries) {
-    const query = raw.trim();
-    const checked = queryGuard(query, said);
+    const checked = queryGuard(raw, said);
     if (checked === "refuse") {
       return "refuse";
     }
     if (checked !== "allow") {
       matchers.push(checked);
     }
+    const query = raw.trim();
     const key = query.toLowerCase();
     if (!seen.has(key)) {
       seen.add(key);

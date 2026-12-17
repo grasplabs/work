@@ -81,13 +81,24 @@ const formats = {
     (progress[0]?.match(sentences)?.length ?? 0) <= 1,
   briefing: ({ answer }: Observation) => {
     const firstLine = answer.trimStart().split("\n")[0] ?? "";
+    const firstSentences = firstLine
+      .replaceAll(abbreviations, "")
+      .trim()
+      .split(sentences)
+      .filter(Boolean).length;
+    const allBullets = answer.match(items)?.length ?? 0;
     const bullets = answer.match(boldBullets)?.length ?? 0;
+    const citedLines = answer
+      .split("\n")
+      .filter((line) => inlineCitation.test(line)).length;
     return (
       firstLine !== "" &&
+      firstSentences === 1 &&
       !/^\s*(?:[-*•#]|\d+[.)])\s/u.test(firstLine) &&
+      allBullets === bullets &&
       bullets >= 2 &&
       bullets <= 4 &&
-      inlineCitation.test(answer) &&
+      citedLines >= 2 &&
       !recap.test(answer)
     );
   },

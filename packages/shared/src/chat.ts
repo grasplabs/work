@@ -1327,13 +1327,17 @@ export type ChatMessage =
 /** Most characters of a web source's hover excerpt (`WebSource.excerpt`). */
 export const webSourceExcerptMaxLength = 320;
 
+/** Canonical ISO calendar date or UTC timestamp for a web source publication date. */
+const webSourcePublishedAt =
+  /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)?$/u;
+
 /** One public web page returned by a `webSearch` tool call, for sources and hover cards. */
 export const webSourceSchema = z.object({
   title: z.string(),
   url: z.string(),
   host: z.string(),
-  excerpt: z.string().optional(),
-  publishedAt: z.string().optional(),
+  excerpt: z.string().max(webSourceExcerptMaxLength).optional(),
+  publishedAt: z.string().regex(webSourcePublishedAt).optional(),
 });
 export type WebSource = z.infer<typeof webSourceSchema>;
 

@@ -136,6 +136,7 @@ describe("web searches", () => {
       ["Mark Rutte news today", "Nightingale"],
       ["Mark Rutte news today", "a@b.com"],
       ["Mark Rutte news today", "   "],
+      ["Mark Rutte news today", `   ${"a".repeat(498)}`],
       [],
       ["one", "two", "three", "four"],
       ["uy67l0axxe590d1nokghk8vz", "uY67l0aXXe590D1nokGHK8vZ"],
