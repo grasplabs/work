@@ -87,6 +87,7 @@ describe("recall after a personal source loses access", () => {
     await withdraw();
     const source = "run:hidden";
     const current = await store().readCurrent({ reader, sources });
+    const refs = await store().currentVersionRefs({ reader, sources });
     const pins = await store().readableVersions({ reader, versions });
     const point = await store().readVersion({ reader, source, version: 1 });
     const change = await store().changeVersion({
@@ -102,6 +103,7 @@ describe("recall after a personal source loses access", () => {
     });
     expect({
       current: current.map((row) => row.source),
+      refs,
       pins,
       point,
       change,
@@ -109,6 +111,7 @@ describe("recall after a personal source loses access", () => {
       learned,
     }).toStrictEqual({
       current: ["run:visible"],
+      refs: [{ source: "run:visible", version: 1 }],
       pins: [{ source: "run:visible", version: 1 }],
       point: null,
       change: null,

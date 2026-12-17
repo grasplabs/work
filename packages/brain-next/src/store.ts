@@ -1189,29 +1189,38 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       : null;
   }
 
-  /** The current versions of sources, whole: those the reader may read. */
-  async readCurrent(request: CurrentRequest): Promise<SourceVersion[]> {
-    const asked = checked(currentRequestSchema, request);
+  async #readableCurrent(
+    asked: CurrentRequest
+  ): Promise<CurrentRequest | undefined> {
     this.#mayRead(asked.reader);
     if (!(await this.#readable())) {
-      return [];
+      return undefined;
     }
     const withheld = await this.#withheld(asked.sources);
-    return await readCurrent(this.#sources, {
-      ...asked,
-      sources: asked.sources.filter((key) => !withheld.has(key)),
-    });
+    return withheld.size === 0
+      ? asked
+      : {
+          ...asked,
+          sources: asked.sources.filter((key) => !withheld.has(key)),
+        };
+  }
+
+  /** The current versions of sources, whole: those the reader may read. */
+  async readCurrent(request: CurrentRequest): Promise<SourceVersion[]> {
+    const asked = await this.#readableCurrent(
+      checked(currentRequestSchema, request)
+    );
+    return asked ? await readCurrent(this.#sources, asked) : [];
   }
 
   /** The same readable current versions, without fetching their files. */
   async currentVersionRefs(
     request: CurrentRequest
   ): Promise<SourceVersionRef[]> {
-    const asked = checked(currentRefsRequestSchema, request);
-    this.#mayRead(asked.reader);
-    return (await this.#readable())
-      ? currentVersionRefs(this.#sources, asked)
-      : [];
+    const asked = await this.#readableCurrent(
+      checked(currentRefsRequestSchema, request)
+    );
+    return asked ? currentVersionRefs(this.#sources, asked) : [];
   }
 
   /**
