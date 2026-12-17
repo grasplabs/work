@@ -14488,7 +14488,7 @@ msgstr "Déplacer le panneau"
 
 #: src/home/home-filtered.tsx
 msgid "Move to Home"
-msgstr "D?placer vers l?accueil"
+msgstr "Déplacer vers l’accueil"
 
 #: src/activity/audit-words.ts
 msgid "Moved a built-in connector to another server"
@@ -14703,7 +14703,7 @@ msgstr "Jamais"
 
 #: src/home/home-filtered.tsx
 msgid "Never filter this sender"
-msgstr "Ne jamais filtrer cet exp?diteur"
+msgstr "Ne jamais filtrer cet expéditeur"
 
 #: src/workflows/item-test.tsx
 msgid "Never started: {refusal}"

@@ -14,7 +14,13 @@ import {
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, ArrowUpRightIcon, CheckIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { colors, media, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  font,
+  media,
+  radius,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -60,6 +66,12 @@ const styles = stylex.create({
   },
   date: { flexShrink: 0 },
   original: { marginInlineStart: "auto" },
+  alert: {
+    margin: 0,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.destructive,
+  },
   footer: {
     display: "flex",
     gap: { default: space["1"], [media.maxSm]: 0 },
@@ -202,7 +214,9 @@ export const FilteredDialog = ({
           >
             {read === undefined && <Text>{t`Loading…`}</Text>}
             {read === "failed" && (
-              <p role="alert">{t`Couldn’t load filtered mail. Close this window and try again.`}</p>
+              <p role="alert" {...stylex.props(styles.alert)}>
+                {t`Couldn’t load filtered mail. Close this window and try again.`}
+              </p>
             )}
             {read !== undefined &&
               read !== "failed" &&
@@ -276,7 +290,9 @@ export const FilteredDialog = ({
                       </Button>
                     </div>
                     {actionId === id && failure !== undefined && (
-                      <p role="alert">{failure}</p>
+                      <p role="alert" {...stylex.props(styles.alert)}>
+                        {failure}
+                      </p>
                     )}
                   </article>
                 );

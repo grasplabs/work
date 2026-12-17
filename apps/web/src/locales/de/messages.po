@@ -1760,7 +1760,7 @@ msgstr "{status, select, drawn {Als Workflow skizziert} designed {Als Workflow n
 
 #: src/home/home-filtered.tsx
 msgid "{subject} is back on Home."
-msgstr "{subject} ist wieder auf der Startseite."
+msgstr "{subject} ist wieder in Home."
 
 #: src/activity/pending.tsx
 msgid "{subject}: {actions} on {object}"
@@ -11735,7 +11735,7 @@ msgstr "Home verwendet diese App nicht mehr. Schalten Sie sie in den Einstellung
 
 #: src/home/home-tune.tsx
 msgid "Home menu"
-msgstr "Startseitenmenü"
+msgstr "Home-Menü"
 
 #: src/home/home-preferences-dialog.tsx
 msgid "Home preferences"
@@ -14488,7 +14488,7 @@ msgstr "Bereich verschieben"
 
 #: src/home/home-filtered.tsx
 msgid "Move to Home"
-msgstr "Auf die Startseite verschieben"
+msgstr "Nach Home verschieben"
 
 #: src/activity/audit-words.ts
 msgid "Moved a built-in connector to another server"
