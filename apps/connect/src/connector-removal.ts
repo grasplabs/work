@@ -260,6 +260,10 @@ export const removeConnector = async (
       return { shared: await sharedOf(env, id) };
     }
   }
+  // Gone on the last turn: someone else's removal finished first.
+  if ((await connectorRow(env.DB, id)) === undefined) {
+    return { shared: await sharedOf(env, id) };
+  }
   await refused("connection.connector_in_use");
   throw connectionErrors.create("connection.connector_in_use");
 };

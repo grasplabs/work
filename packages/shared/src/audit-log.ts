@@ -75,7 +75,8 @@ const typeRules: readonly {
   { action: "connection.person_erased", type: "action" },
   // An admin adding a connector by its MCP server's URL (GRA-1375).
   { action: "connector.added", type: "config" },
-  // An admin removing one again, with how many connections went with it.
+  // An admin removing one again, with how many revokes were given up and
+  // held actions dropped; each connection it ended has its own event.
   { action: "connector.removed", type: "config" },
   // An admin asking what adding a server needs, which connect asks of the
   // host the event names. Nothing changes.

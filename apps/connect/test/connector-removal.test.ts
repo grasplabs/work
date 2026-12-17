@@ -130,7 +130,7 @@ const finish = async (who: ConnectionPerson, url: string) => {
 const isRevoke = (form: URLSearchParams) => !form.has("grant_type");
 
 describe("a connector made from a URL, removed", () => {
-  it("goes with everyone's connections to it, each revoked at its server, recorded once with who and how many", async () => {
+  it("goes with everyone's connections to it, each revoked at its server, recorded once with who removed it", async () => {
     const connector = await addLinear();
     const person = admin();
     const anna = someone();
@@ -355,6 +355,41 @@ describe("a connector made from a URL, removed", () => {
     }).toStrictEqual({
       own: { shared: [companys] },
       others: { shared: [companys] },
+      left: nothing,
+      by: [second.userId],
+    });
+  });
+
+  it("is answered as removed when another admin's removal finishes on the last try", async () => {
+    const connector = await addLinear();
+    const person = admin();
+    const second = admin();
+    let tries = 0;
+    const racing = connectWith({
+      DB: racingDb(async () => {
+        const now = await left(connector);
+        if (now?.connected !== 0 || now.connectors === 0) {
+          return;
+        }
+        // About to delete it: someone connects each time, until the last.
+        tries += 1;
+        await (tries < 5
+          ? connectLinear(connector, someone())
+          : remove(second, connector));
+      }),
+    });
+
+    const tried = await outcome(racing.removeConnector({ person, connector }));
+    const recorded = await removals();
+
+    expect({
+      tries,
+      tried,
+      left: await left(connector),
+      by: recorded.map(({ by }) => by),
+    }).toStrictEqual({
+      tries: 5,
+      tried: "ok",
       left: nothing,
       by: [second.userId],
     });
