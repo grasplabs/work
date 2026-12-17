@@ -15,7 +15,7 @@ import type {
 import { monthDayOf } from "./dates.ts";
 import { exactsOf } from "./exact.ts";
 import type { Exact } from "./exact.ts";
-import { readMoment, usedAtOf } from "./memories.ts";
+import { readMoment } from "./memories.ts";
 import { readAtOf } from "./read-at.ts";
 import { readableSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
@@ -507,7 +507,7 @@ export const find = (
   // believed and true then, one moment for both (recall-memories.ts).
   // Read only when memories are: passages alone need no moment of theirs.
   const memoriesAt = withMemories ? (asOf?.getTime() ?? readMoment(sql)) : 0;
-  const usedAt = usedAtOf(used);
+  const usedAt = used ?? new Map<string, number>();
   const empty = { words: [], stopWords: [], terms: [] };
   const {
     memoryWords,

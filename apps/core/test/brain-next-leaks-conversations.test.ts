@@ -648,11 +648,10 @@ describe(
       /** Whether each memory counts as used by Ann now. */
       const used = async () => {
         const uses = await annsWorkspace.memoriesUsed(Date.now());
-        const ids = new Set(uses.map(({ memory }) => memory));
         return {
-          groupCompany: ids.has(groupCompany),
-          directCompany: ids.has(directCompany),
-          own: ids.has(own),
+          groupCompany: uses.shared.has(groupCompany),
+          directCompany: uses.shared.has(directCompany),
+          own: uses.own.has(own),
         };
       };
 

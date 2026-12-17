@@ -19,7 +19,6 @@ import type {
   MemoryId,
   PersonReader,
   Reader,
-  RecallRequest,
   RetiredMemory,
   SourceVersionRef,
 } from "./contract.ts";
@@ -1319,15 +1318,6 @@ export const retireMemory = (
  * memory's id to the latest moment they used it, in milliseconds.
  */
 export type UsedAt = ReadonlyMap<string, number>;
-
-/** `used` as recall cuts by it (`UsedAt`): the latest use of each memory. */
-export const usedAtOf = (used: RecallRequest["used"] = []): UsedAt => {
-  const latest = new Map<string, number>();
-  for (const { memory, at } of used) {
-    latest.set(memory, Math.max(latest.get(memory) ?? 0, at.getTime()));
-  }
-  return latest;
-};
 
 /**
  * What a statement returns of each candidate it judged instead of the

@@ -226,16 +226,15 @@ describe("what reading memories costs", () => {
         fact("c", `${name} pays by ${name} invoice`),
       ]
     );
-    const at = new Date();
-    // The reader's whole use: one of the memories asked about, and many
-    // others, never found here (GRA-1753: the list is uncut).
-    const used = (others: number) => [
-      { memory: memories[0] ?? "", at },
-      ...Array.from({ length: others }, () => ({
-        memory: crypto.randomUUID(),
-        at,
-      })),
-    ];
+    const at = Date.now();
+    // The reader's whole use, including many memories never found here.
+    const used = (others: number) => {
+      const uses = new Map([[memories[0] ?? "", at]]);
+      for (let i = 0; i < others; i += 1) {
+        uses.set(crypto.randomUUID(), at);
+      }
+      return uses;
+    };
     const rowsWith = async (others: number) =>
       await rowsReadBy(
         async () =>
