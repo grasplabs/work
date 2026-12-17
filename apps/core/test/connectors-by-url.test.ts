@@ -51,8 +51,8 @@ import { connectDb, testBinding } from "./test-env.ts";
 // which the tests start from: a member adds a server; a hidden connector
 // is still connected; its sign-in leaves for the relay or another origin;
 // a connection whose access ran out shows nowhere, or can't be signed in
-// to again; a member reads its tools or blocks one (GRA-2347); a member
-// removes it, or core keeps something of one an admin removed.
+// to again; a member reads its tools or blocks one (GRA-2347).
+// And: a member removes it, or core keeps something of one an admin removed.
 
 const idp = mockIdp();
 
