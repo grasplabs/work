@@ -2042,10 +2042,6 @@ msgstr "1 Visie"
 msgid "2 Inventory"
 msgstr "2 Inventarisatie"
 
-#: src/home/first-account.tsx
-msgid "30-second briefs before every meeting"
-msgstr "Briefings van 30 seconden voor elke vergadering"
-
 #: src/brain/brain-overview.tsx
 #: src/routes/_shell.brain.index.tsx
 msgid "3D Map"
@@ -2054,10 +2050,6 @@ msgstr "3D-kaart"
 #: src/interview/countdown.tsx
 msgid "5 minutes left"
 msgstr "Nog 5 minuten"
-
-#: src/home/first-account.tsx
-msgid "80% of your day, already done"
-msgstr "80% van je dag, al gedaan"
 
 #: src/error-words.ts
 msgid "A change is waiting for your OK. Decide on it first, then send your message again."
@@ -2628,10 +2620,6 @@ msgstr "Acties voor {who}"
 #: src/drafts/draft-history.tsx
 msgid "Actions for the version not shared yet"
 msgstr "Acties voor de versie die nog niet gedeeld is"
-
-#: src/home/first-account.tsx
-msgid "Actions held for your approval"
-msgstr "Acties die wachten op jouw goedkeuring"
 
 #: src/settings/ai-providers.tsx
 msgctxt "Grasp's AI is in use"
@@ -6109,10 +6097,6 @@ msgstr "Kies wie de agent mag gebruiken."
 msgid "Choose who to interview"
 msgstr "Kies wie je wilt laten interviewen"
 
-#: src/home/home-setup.tsx
-msgid "Choose your work account"
-msgstr "Kies je werkaccount"
-
 #: src/workflows/start-run.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Choose…"
@@ -6646,15 +6630,10 @@ msgstr "Koppel je apps wanneer je wilt bij Connectoren."
 msgid "Connect your mail"
 msgstr "Koppel je mail"
 
-#: src/home/home-setup.tsx
-msgid "Connect your work account"
-msgstr "Koppel je werkaccount"
-
 #: src/onboarding/company-step.tsx
 msgid "Connect your work account, or upload a staff list."
 msgstr "Koppel je werkaccount, of upload een personeelslijst."
 
-#: src/home/home-setup.tsx
 #: src/onboarding/sources-step.tsx
 msgctxt "setup"
 msgid "connected"
@@ -6662,7 +6641,6 @@ msgstr "gekoppeld"
 
 #: src/agents/new-agent-steps.tsx
 #: src/brain/brain.ts
-#: src/home/home-setup.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
 msgid "Connected"
@@ -9530,10 +9508,6 @@ msgstr "Alles wat het Brain ervan heeft bewaard, wordt voorgoed gewist, en vanaf
 msgid "Everything the Brain kept from it is erased for good."
 msgstr "Alles wat het Brain ervan heeft bewaard, wordt voorgoed gewist."
 
-#: src/home/first-account.tsx
-msgid "Everything waiting on you, ready in one click."
-msgstr "Alles wat op je wacht, met één klik klaar."
-
 #: src/interview/guide.tsx
 msgid "Everything we say, right here to read back."
 msgstr "Alles wat we zeggen, direct terug te lezen."
@@ -10573,10 +10547,6 @@ msgstr "Geeft op na"
 #: src/workflows/step-inspector.tsx
 msgid "Gives up after {time}"
 msgstr "Geeft op na {time}"
-
-#: src/home/home-setup.tsx
-msgid "Gmail & calendar"
-msgstr "Gmail en agenda"
 
 #: src/connections/descriptions.ts
 msgid "Gmail, Google Calendar, and Drive files"
@@ -16952,10 +16922,6 @@ msgstr "Uitkomst"
 msgid "Outcome unknown"
 msgstr "Uitkomst onbekend"
 
-#: src/home/home-setup.tsx
-msgid "Outlook & calendar"
-msgstr "Outlook en agenda"
-
 #: src/connections/descriptions.ts
 msgid "Outlook email and calendar, OneDrive and SharePoint files"
 msgstr "Outlook-mail en -agenda, OneDrive- en SharePoint-bestanden"
@@ -19058,10 +19024,6 @@ msgstr "Een pakketaanvraag vervangen"
 msgid "Replaced an AI provider's key"
 msgstr "De sleutel van een AI-aanbieder vervangen"
 
-#: src/home/first-account.tsx
-msgid "Replies drafted in your voice"
-msgstr "Antwoorden opgesteld in jouw stijl"
-
 #: src/home/home-mail-body.tsx
 msgid "Reply"
 msgstr "Antwoorden"
@@ -20806,10 +20768,6 @@ msgstr "Een schema voor een agent ingesteld"
 msgid "Set up A/B tests and read their results"
 msgstr "A/B-tests opzetten en de resultaten bekijken"
 
-#: src/home/first-account.tsx
-msgid "Set up Home"
-msgstr "Home instellen"
-
 #: src/agents/agent-empty.tsx
 msgid "Set up your first agent"
 msgstr "Stel je eerste agent in"
@@ -21214,7 +21172,6 @@ msgstr "Aanmelden"
 #: src/connections/connection-list.tsx
 #: src/connections/integration-item.tsx
 #: src/home/home-decision-body.tsx
-#: src/home/home-setup.tsx
 msgid "Sign in again"
 msgstr "Opnieuw inloggen"
 
@@ -21489,10 +21446,6 @@ msgstr "Model voor kleine taken"
 #: src/settings/ai-providers.tsx
 msgid "Small-task model unavailable"
 msgstr "Model voor kleine taken niet beschikbaar"
-
-#: src/home/first-account.tsx
-msgid "Snooze anything until the moment it matters"
-msgstr "Stel alles uit tot het moment dat het ertoe doet"
 
 #: src/error-words.ts
 msgid "Snooze time must be between one minute and thirty days from now."
