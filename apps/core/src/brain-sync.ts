@@ -504,6 +504,12 @@ const isExtractable = (type: string): type is UploadMediaType =>
 const bytesOf = (base64: string): Uint8Array =>
   Uint8Array.from(atob(base64), (character) => character.codePointAt(0) ?? 0);
 
+interface SourceText {
+  text: string;
+  /** UTF-16 units before adding any headers or the item's title. */
+  contentLength: number;
+}
+
 /**
  * The text the Brain keeps of `item`: its title, then its text, or what
  * the extractor reads of its file; undefined when there is none the Brain
@@ -514,7 +520,7 @@ const textOf = async (
   { env, budget, source }: Applying,
   plan: Plan,
   item: Extract<SyncItem, { gone: false }>
-): Promise<string | undefined> => {
+): Promise<SourceText | undefined> => {
   const { content } = item;
   if (content === null) {
     return undefined;
@@ -560,8 +566,20 @@ const textOf = async (
       return undefined;
     }
   }
-  const text = `${item.title}\n\n${body}`.toWellFormed();
-  return sourceTextProblem(text) === undefined ? text : undefined;
+  // Preserve mail headers for search, outside the HTML body converted to
+  // Markdown. The body boundary comes from extraction, never the headers.
+  const headers =
+    content.type === "file" &&
+    item.kind === "mail" &&
+    item.partOf === null &&
+    content.headers !== undefined &&
+    content.headers !== ""
+      ? `${content.headers}\n\n`
+      : "";
+  const text = `${item.title}\n\n${headers}${body}`.toWellFormed();
+  return sourceTextProblem(text) === undefined
+    ? { text, contentLength: body.length }
+    : undefined;
 };
 
 /**
@@ -597,6 +615,7 @@ interface Applying {
   /** Every write of the page, fenced by the source's lease (`writesOf`). */
   write: Writes;
   source: Source;
+  sequence: number;
   budget: Budget;
   /** When core read the page: every add and change of readers is as of then. */
   readAt: Date;
@@ -606,6 +625,8 @@ interface Applying {
   priority: "archive" | "recent";
   kind: Kind;
   routes: Routes;
+  /** Private facts can change without adding another text version. */
+  onPersonalHomeChanged: ((personId: string) => void) | undefined;
   /**
    * The page's counters as stored, this read's included: as the claimed
    * row had them, each one up as this read counts it, so the commit needs
@@ -1176,25 +1197,37 @@ const isPrivateFactContent = (item: PresentItem): boolean =>
   item.content?.type === "text" ||
   (item.kind === "mail" &&
     item.content?.type === "file" &&
-    item.content.contentType.split(";", 1)[0]?.trim().toLowerCase() ===
-      "text/html");
+    item.content.contentType === "text/html" &&
+    item.content.headers !== undefined);
 
 // Only a primary message or event of a personal mail or calendar sync. The kind
 // comes from the declared feed, independently of what the item says.
 const privateFacts = (
   applying: Applying,
   item: PresentItem,
-  plan: Plan
-): SyncAbout | undefined =>
-  plan.store === "own" &&
-  applying.routes === "owner" &&
-  item.partOf === null &&
-  isPrivateFactContent(item) &&
-  item.kind === applying.kind &&
-  item.about !== undefined &&
-  item.kind === ("pending" in item.about ? "event" : "mail")
+  plan: Plan,
+  { text, contentLength }: SourceText
+): SyncAbout | undefined => {
+  if (
+    plan.store !== "own" ||
+    applying.routes !== "owner" ||
+    item.partOf !== null ||
+    !isPrivateFactContent(item) ||
+    item.kind !== applying.kind ||
+    item.about === undefined ||
+    item.kind !== ("pending" in item.about ? "event" : "mail")
+  ) {
+    return undefined;
+  }
+  if (item.content?.type === "file") {
+    return { ...item.about, bodyLength: contentLength };
+  }
+  const { bodyLength } = item.about;
+  return bodyLength <= contentLength &&
+    text.slice(text.length - bodyLength).isWellFormed()
     ? item.about
     : undefined;
+};
 
 /**
  * Adds `item`'s `text` to the Brain as `plan` says, after naming its key
@@ -1206,16 +1239,21 @@ const add = async (
   given: Item | undefined,
   item: PresentItem,
   plan: Plan,
-  text: string
+  content: SourceText
 ): Promise<void> => {
   const { env, db, write, budget, source, readAt } = applying;
-  const about = privateFacts(applying, item, plan);
+  const { text } = content;
+  const about = privateFacts(applying, item, plan, content);
   const change = await changeOf([
     "version",
     item.version,
     plan.readersKey,
     await sha256Hex(text),
-    ...(about === undefined ? [] : [await sha256Hex(JSON.stringify(about))]),
+    // Facts can return to an earlier state (archive, then move back to
+    // inbox). Only a retry of the same page should reuse that change key.
+    ...(about === undefined
+      ? []
+      : [applying.sequence, await sha256Hex(JSON.stringify(about))]),
   ]);
   if (given?.store === plan.store && given.change === change) {
     return;
@@ -1268,7 +1306,7 @@ const add = async (
     // held before; each step is charged, so the budget bounds a run. A
     // disconnect that closed the connection refuses the next key's claim,
     // and so does a person's erasure, which disconnects.
-    await add(applying, await nextKey(applying, claimed), item, plan, text);
+    await add(applying, await nextKey(applying, claimed), item, plan, content);
     return;
   }
   // The Brain holds a version of the key read later than this run read
@@ -1292,6 +1330,9 @@ const add = async (
   // already) nothing.
   if (version === claimed.version) {
     heldAfter(await recorded);
+    if (about !== undefined) {
+      applying.onPersonalHomeChanged?.(ownerOf(source));
+    }
     return;
   }
   const counter =
@@ -3606,6 +3647,7 @@ const applyBrainPage = async (
     outbox: db,
     write,
     source,
+    sequence: page.sequence,
     budget,
     readAt: new Date(),
     skipped: 0,
@@ -3613,6 +3655,7 @@ const applyBrainPage = async (
     priority: page.stream === "listing" ? "archive" : "recent",
     kind,
     routes,
+    onPersonalHomeChanged,
     counts: {
       added: source.added,
       changed: source.changed,
@@ -3642,7 +3685,8 @@ const applyBrainPage = async (
     onPersonalHomeChanged !== undefined &&
     source.personId !== null &&
     (kind === "mail" || kind === "event") &&
-    applying.counts.added + applying.counts.changed > 0
+    applying.counts.added + applying.counts.changed + applying.counts.removed >
+      0
   ) {
     onPersonalHomeChanged(source.personId);
   }

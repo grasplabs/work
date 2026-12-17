@@ -3,7 +3,7 @@ import type {
   BrainSyncPlaces,
   OutboxedConnectorEvent,
 } from "@grasp-os/shared/connect";
-import type { SyncAbout } from "@grasp-os/shared/sync";
+import type { SyncAbout, SyncContent } from "@grasp-os/shared/sync";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
@@ -74,6 +74,7 @@ const ackSchema = z.object({
  */
 export const outbox = (texts: Record<string, string>) => {
   const facts = new Map<string, SyncAbout>();
+  const files = new Map<string, Extract<SyncContent, { type: "file" }>>();
   const offered = new Map<string, OutboxedConnectorEvent>();
   const acks: z.infer<typeof ackSchema> = {
     done: [],
@@ -138,7 +139,7 @@ export const outbox = (texts: Record<string, string>) => {
             : [
                 {
                   id,
-                  content: { type: "text", text },
+                  content: files.get(id) ?? { type: "text", text },
                   about: facts.get(id),
                   ...(version === undefined ? {} : { version }),
                 },
@@ -170,6 +171,7 @@ export const outbox = (texts: Record<string, string>) => {
   return {
     given,
     facts,
+    files,
     texts,
     acks,
     named,

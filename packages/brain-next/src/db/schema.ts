@@ -1,3 +1,4 @@
+import { syncFactVersion } from "@grasp-os/shared/sync-limits";
 import { sql } from "drizzle-orm";
 import {
   blob,
@@ -108,6 +109,13 @@ export const sourceVersions = sqliteTable(
   ]
 );
 
+// The index key also identifies the facts' format. The next provider
+// listing refreshes older entries in place, without parsing their text.
+export const syncFactKinds = {
+  mail: `mail-${syncFactVersion}`,
+  event: `event-${syncFactVersion}`,
+} as const;
+
 /**
  * Each source's current version: what recall searches. A version becomes
  * visible when this points at it, set in the transaction that writes the
@@ -133,7 +141,9 @@ export const currentVersions = sqliteTable(
      */
     judgedRow: integer("judged_row"),
     /** The latest read's private facts follow the pointer, not a version. */
-    aboutKind: text("about_kind", { enum: ["mail", "event"] }),
+    aboutKind: text("about_kind", {
+      enum: [syncFactKinds.mail, syncFactKinds.event],
+    }),
     aboutAt: integer("about_at", { mode: "timestamp_ms" }),
     about: text(),
   },

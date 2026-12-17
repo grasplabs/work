@@ -70,6 +70,7 @@ const triaged: Pick<
   | "snippet"
   | "latestAt"
   | "version"
+  | "bodyLength"
   | "people"
   | "related"
 > = {
@@ -84,6 +85,7 @@ const triaged: Pick<
   snippet: null,
   latestAt: "2027-03-27T07:30:00.000Z",
   version: 1,
+  bodyLength: 0,
   people: [],
   related: [],
 };

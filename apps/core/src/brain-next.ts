@@ -2226,14 +2226,15 @@ export interface OwnSyncedReader {
     wanted: AboutWanted
   ) => Promise<{ sources: AboutSource[]; next: AboutAfter | null }>;
   /**
-   * Version `version` of a synced `source` of theirs, whole: `null` when
-   * there is none (deleted, erased) or they may not read it, alike.
+   * A synced message or event and its own body, with the current facts.
+   * A stale citation, a missing source or facts, and a refused read all
+   * answer `null`. A refresh may update facts without changing the text.
    */
   version: (wanted: {
     source: SourceRef;
     version: number;
-  }) => Promise<SourceVersion | null>;
-  /** Whether the syncs of `connectionId` kept anything they may read. */
+  }) => Promise<(SourceVersion & { about: SyncAbout; body: string }) | null>;
+  /** Whether `connectionId` has any readable mail or event facts yet. */
   holds: (connectionId: string) => Promise<boolean>;
 }
 
@@ -2302,15 +2303,27 @@ export const ownSyncedReaderAs = async (
         source: sourceKeyOf(source),
         version,
         reader,
+        withAbout: true,
       });
-      return read === null
-        ? null
-        : { source, version, text: read.text, addedAt: read.addedAt };
+      if (read?.about === undefined) {
+        return null;
+      }
+      const { about, addedAt, text } = read;
+      const start = text.length - about.bodyLength;
+      const body = text.slice(start);
+      if (start < 0 || !body.isWellFormed()) {
+        // A corrupt boundary must neither reveal headers as body nor
+        // prevent the owner from reading unrelated messages.
+        log.warn("brain.sync.invalid_body_boundary", {});
+        return null;
+      }
+      return { source, version, text, addedAt, about, body };
     },
     holds: async (connectionId) => {
       const { sources } = await own.listSources({
         reader,
         prefixes: [syncPrefixOf(connectionId)],
+        withAbout: true,
         limit: 1,
       });
       return sources.length > 0;

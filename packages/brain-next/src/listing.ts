@@ -9,6 +9,7 @@ import type {
   VersionList,
   VersionListRequest,
 } from "./contract.ts";
+import { syncFactKinds } from "./db/schema.ts";
 import { readAtOf } from "./read-at.ts";
 import { readableSql } from "./reader-sets.ts";
 
@@ -30,7 +31,8 @@ import { readableSql } from "./reader-sets.ts";
 /**
  * `?1` the prefixes (JSON), `?2` the reader's person, `?3` their groups
  * (JSON), `?4` and `?5` the time (ms) and key a page starts after, or
- * null, `?6` the most rows, `?7` the most characters of an opening: the
+ * null, `?6` the most rows, `?7` the most characters of an opening,
+ * `?8` and `?9` the required sync facts' kinds or null: the
  * current versions the reader may read whose source starts with a prefix,
  * newest first, then by key. A source's versions are counted among those
  * the reader may read.
@@ -45,6 +47,7 @@ listed AS (
   JOIN source_versions ON source_versions.row = current_versions.version_row
   WHERE source_versions.reader_set IN (SELECT reader_set FROM readable)
     AND source_versions.row NOT IN (SELECT version_row FROM erasing_versions)
+    AND (?8 IS NULL OR current_versions.about_kind IN (?8, ?9))
     AND EXISTS (
       SELECT 1 FROM json_each(?1) AS prefix
       WHERE substr(current_versions.source, 1, length(prefix.value)) = prefix.value
@@ -77,7 +80,13 @@ ORDER BY listed.added_at DESC, listed.source DESC`;
  */
 export const listSources = (
   sql: SqlStorage,
-  { reader, prefixes, after, limit = listPageMax }: SourceListRequest,
+  {
+    reader,
+    prefixes,
+    after,
+    limit = listPageMax,
+    withAbout,
+  }: SourceListRequest,
   { personal }: { personal: boolean }
 ): SourceList => {
   const rows = sql
@@ -97,7 +106,9 @@ export const listSources = (
       after?.source ?? null,
       // One more than the page, to tell whether more follow.
       limit + 1,
-      openingMaxLength
+      openingMaxLength,
+      withAbout ? syncFactKinds.mail : null,
+      withAbout ? syncFactKinds.event : null
     )
     .toArray();
   return {
@@ -170,7 +181,7 @@ export const listAbout = (
   const rows = sql
     .exec<{ source: string; version: number; about: string }>(
       aboutSql[order],
-      kind,
+      syncFactKinds[kind],
       reader.person,
       JSON.stringify(reader.groups),
       JSON.stringify(prefixes),

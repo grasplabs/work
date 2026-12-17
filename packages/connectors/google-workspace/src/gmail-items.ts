@@ -1,5 +1,7 @@
 import {
+  brainContentVersion,
   brainItem,
+  contentBytes,
   mailAbout,
   fromBase64,
   sync,
@@ -388,7 +390,9 @@ const itemsOf = (
     {
       ...common,
       id: message.id,
-      version: [message.id, ...mailLabels(message.labelIds)].join(":"),
+      version: brainContentVersion(
+        [message.id, ...mailLabels(message.labelIds)].join(":")
+      ),
       title: headerOf(headers, "Subject") ?? "",
       partOf: null,
     },
@@ -675,19 +679,6 @@ const changed = async (
 /** Base64's length for `size` bytes. */
 const base64Length = (size: number): number => Math.ceil(size / 3) * 4;
 
-/** The bytes of JSON `content` takes in a read's answer, with its ID's. */
-const sizeOf = (content: BrainContent["content"]): number => {
-  if (content === null) {
-    return contentOverheadBytes;
-  }
-  return (
-    (content.type === "file"
-      ? content.base64.length
-      : new TextEncoder().encode(JSON.stringify(content.text)).byteLength) +
-    contentOverheadBytes
-  );
-};
-
 /**
  * A part's bytes: inline, or behind its attachment ID, read through the
  * message `messageId`; null where there are none to read: no ID a path
@@ -807,19 +798,24 @@ const bodyOf = async (
     return { content: null, requests: requested };
   }
   const headers = payload?.headers ?? [];
+  const { content, bodyLength } = messageContent(payload, bodies);
+  const [from] = addressesOf(headerOf(headers, "From"));
   const about = mailAbout(
     {
       at: Number(message.internalDate),
       thread: message.threadId ?? "",
       ...mailFacts(message.labelIds),
-      from: addressesOf(headerOf(headers, "From"))[0]?.address ?? null,
+      from: from?.address ?? null,
+      fromName: from?.name ?? null,
+      link: null,
+      bodyLength,
       to: addressesOf(headerOf(headers, "To")).map(({ address }) => address),
       title: headerOf(headers, "Subject") ?? "",
     },
     headers
   );
   return {
-    content: messageContent(payload, bodies),
+    content,
     requests: requested,
     about,
   };
@@ -869,7 +865,7 @@ const attachmentOf = async (
  * or an attachment's file (`<message>/<part>`); null where none is
  * readable (an ID no path can carry or of no item's shape, a message Gmail
  * no longer has or that went to the bin or spam, one refused for a reason
- * not known to pass, content past `maxItemBytes` or past a whole read);
+ * not known to pass, content past `maxItemBytes`);
  * "later" where it would take the read past `room`, its requests or
  * `deadline`; and the requests it took.
  */
@@ -894,33 +890,10 @@ const contentOf = async (api: Api, id: string, left: Left): Promise<Read> => {
   if (message === null || message.id !== messageId || isAway(message)) {
     return { content: null, requests: 1 };
   }
-  const read =
-    part === undefined
-      ? await bodyOf(api, message, {
-          ...left,
-          requests: left.requests - 1,
-        })
-      : await attachmentOf(
-          api,
-          { message, part },
-          {
-            ...left,
-            requests: left.requests - 1,
-          }
-        );
-  if (read.content === "later") {
-    return read;
-  }
-  // Larger than Gmail said: past what is left of the read, it is left for
-  // a read with room for it, and its bytes are dropped here rather than
-  // held to the end of the read. One past a whole read gets none.
-  const size = sizeOf(read.content);
-  if (size > left.room && size <= maxReadBytes) {
-    return { content: "later", requests: read.requests };
-  }
-  return size > maxReadBytes
-    ? { content: null, requests: read.requests }
-    : read;
+  const remaining = { ...left, requests: left.requests - 1 };
+  return part === undefined
+    ? await bodyOf(api, message, remaining)
+    : await attachmentOf(api, { message, part }, remaining);
 };
 
 /**
@@ -941,7 +914,7 @@ export const gmailContentOn =
     for (const id of ids) {
       // Out of time, of a request for the next item, or of room for even an
       // item without content: nothing more is asked.
-      if (now() >= deadline || requests < 1 || room <= contentOverheadBytes) {
+      if (now() >= deadline || requests < 1 || room < contentBytes(null)) {
         break;
       }
       // oxlint-disable-next-line no-await-in-loop -- one item after another, within the read's room
@@ -955,12 +928,21 @@ export const gmailContentOn =
         break;
       }
       requests -= each.requests;
+      const size = contentBytes(each.content, each.about);
+      if (size > maxReadBytes) {
+        read.push({ id, content: null });
+        room -= contentBytes(null);
+        continue;
+      }
+      if (size > room) {
+        break;
+      }
       read.push({
         id,
         content: each.content,
         ...(each.about === undefined ? {} : { about: each.about }),
       });
-      room -= sizeOf(each.content);
+      room -= size;
     }
     return read;
   };

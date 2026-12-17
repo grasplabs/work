@@ -253,6 +253,13 @@
       "when": 1797170901073,
       "tag": "0035_empty_senator_kelly",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1797504836474,
+      "tag": "0036_clear_obsolete_sync_facts",
+      "breakpoints": true
     }
   ]
 }

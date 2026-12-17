@@ -535,6 +535,22 @@ const standup = {
   attendees: undefined,
 };
 
+const reviewFacts = {
+  allDay: false,
+  html: true,
+  end: "2026-10-19T08:00:00.000Z",
+  organizer: { name: null, address: "owner@acme.test" },
+  attendees: [
+    { name: "Sales", address: "sales@acme.test", response: null },
+    { name: null, address: "buyer@supplier.test", response: null },
+  ],
+  myResponse: null,
+  location: "Room 2",
+  eventUrl: null,
+  joinUrl: null,
+  bodyLength: "Coffee goes to 3.40".length,
+};
+
 describe("the person's own calendar as the Brain's items", () => {
   it("uses one Worker across two accounts' calendar pages and content, each with its own token", async () => {
     const loads = await checkCalendarRuns({
@@ -573,7 +589,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "review",
           kind: "event",
-          version: 'v2:"3181161784712000"',
+          version: 'v3:"3181161784712000"',
           changedAt: "2026-11-10T09:00:00.000Z",
           title: "Price review",
           readers: [
@@ -588,7 +604,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "review_20261119T070000Z",
           kind: "event",
-          version: 'v2:"3181161784712100"',
+          version: 'v3:"3181161784712100"',
           changedAt: "2026-11-10T09:00:00.000Z",
           title: "Price review, moved",
           readers: [
@@ -603,7 +619,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "all-hands",
           kind: "event",
-          version: 'v2:"3181161784712200"',
+          version: 'v3:"3181161784712200"',
           changedAt: "2026-11-12T08:00:00.000Z",
           title: "All hands",
           readers: [
@@ -618,7 +634,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "standup",
           kind: "event",
-          version: 'v2:"3181161784712300"',
+          version: 'v3:"3181161784712300"',
           changedAt: "2026-11-10T09:00:00.000Z",
           title: "Standup",
           readers: [
@@ -636,6 +652,8 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "review",
           about: {
+            ...reviewFacts,
+
             title: "Price review",
             at: "2026-10-19T07:00:00.000Z",
             pending: false,
@@ -648,6 +666,8 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "review_20261119T070000Z",
           about: {
+            ...reviewFacts,
+            end: "2026-11-20T09:00:00.000Z",
             title: "Price review, moved",
             at: "2026-11-20T08:00:00.000Z",
             pending: false,
@@ -660,6 +680,15 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "all-hands",
           about: {
+            ...reviewFacts,
+            allDay: true,
+            end: "2026-12-02T00:00:00.000Z",
+            organizer: { name: "CEO", address: "ceo@acme.test" },
+            attendees: [
+              { name: null, address: "owner@acme.test", response: null },
+            ],
+            location: null,
+            bodyLength: 0,
             title: "All hands",
             at: "2026-12-01T00:00:00.000Z",
             pending: false,
@@ -672,6 +701,10 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "standup",
           about: {
+            ...reviewFacts,
+            attendees: [],
+            location: null,
+            bodyLength: 0,
             title: "Standup",
             at: "2026-10-19T07:00:00.000Z",
             pending: false,
@@ -717,7 +750,7 @@ describe("the person's own calendar as the Brain's items", () => {
           {
             id: "review",
             kind: "event",
-            version: 'v2:"3181161784712001"',
+            version: 'v3:"3181161784712001"',
             changedAt: "2026-11-17T09:00:00.000Z",
             title: "Price review, an hour later",
             readers: [
@@ -735,6 +768,8 @@ describe("the person's own calendar as the Brain's items", () => {
           {
             id: "review",
             about: {
+              ...reviewFacts,
+
               title: "Price review, an hour later",
               at: "2026-10-19T07:00:00.000Z",
               pending: false,
@@ -1327,6 +1362,23 @@ describe("what the declared calendar sync refuses", () => {
     const ids = [withConference.id, withHangout.id];
     await held(connectionId, ids);
     const read = await contentOf(connectionId, ids);
+    expect(read.contents).toMatchObject([
+      {
+        about: {
+          eventUrl: withConference.htmlLink,
+          joinUrl: "https://acme.zoom.us/j/123456",
+          myResponse: "tentative",
+          attendees: [
+            { name: "Chen, Sarah", response: "accepted" },
+            { response: "tentative" },
+            { response: "declined" },
+            { address: "guest@other.test", response: null },
+            { name: "Eve (accepted)", address: null, response: null },
+          ],
+        },
+      },
+      { about: { joinUrl: withHangout.hangoutLink, myResponse: "organizer" } },
+    ]);
     const byId = Object.fromEntries(
       read.contents.map(({ id, content }) => [
         id,
@@ -1377,7 +1429,7 @@ describe("what the declared calendar sync refuses", () => {
     };
     publish({ "/": { items: [meeting], nextSyncToken: "sync-1" } });
 
-    // Seed the source and sync index as if this event had already been listed under the pre-v2 version.
+    // Seed the source and sync index as if this event had already been listed under the v2 version.
     const sourceId = crypto.randomUUID();
     const past = new Date(0);
     await drizzle(env.DB).insert(eventSources).values({
@@ -1398,7 +1450,7 @@ describe("what the declared calendar sync refuses", () => {
     const oldRecord = {
       id: meeting.id,
       kind: "event",
-      version: meeting.etag,
+      version: `v2:${meeting.etag}`,
       changedAt: meeting.updated,
       title: meeting.summary,
       readers: [{ kind: "account", id: address }],
@@ -1522,7 +1574,7 @@ describe("what the declared calendar sync refuses", () => {
       secondRecords,
       secondEventFetches,
     }).toStrictEqual({
-      firstRecords: [{ id: meeting.id, version: `v2:${meeting.etag}` }],
+      firstRecords: [{ id: meeting.id, version: `v3:${meeting.etag}` }],
       firstEventFetches: 1,
       hasFormatHeader: true,
       hasVideoCall: true,

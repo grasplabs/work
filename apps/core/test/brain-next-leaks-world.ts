@@ -918,6 +918,9 @@ const plantWorld = async () => {
       inInbox: null,
       category: null,
       from: null,
+      fromName: `Supplier ${syncMarker}`,
+      link: `https://outlook.office.com/mail/${syncMarker}`,
+      bodyLength: syncMarker.length,
     },
   });
   ownerIds.push(syncId);

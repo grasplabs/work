@@ -15,7 +15,13 @@ export {
   page,
   tool,
 } from "./define.ts";
-export { brainItem, mailAbout } from "./brain-item.ts";
+export {
+  brainContentVersion,
+  brainItem,
+  contentBytes,
+  eventAbout,
+  mailAbout,
+} from "./brain-item.ts";
 export { syncContentResultSchemaOf } from "./brain-content.ts";
 export type { BrainContent } from "./brain-item.ts";
 export type { SyncContentResult } from "./brain-content.ts";

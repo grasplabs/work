@@ -1,10 +1,12 @@
+import { brainContentVersion } from "@grasp-os/runtime/connector";
 import type { BrainSyncPlaces } from "@grasp-os/shared/connect";
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import { sha256Hex, toBase64 } from "@grasp-os/shared/encoding";
 import { syncAboutSchema } from "@grasp-os/shared/sync";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
   afterEach,
+  assert,
   beforeEach,
   describe,
   expect,
@@ -147,8 +149,8 @@ const firstKeyOf = async (
 ): Promise<string> =>
   `${connectionId}/1/${await sha256Hex(JSON.stringify([of, itemId]))}`;
 
-// Only the stored row can show which facts were kept. Ordinary Brain
-// reads continue to return just the text.
+// Check storage too. An unreadable copy in another person's store would
+// still violate the ownership rule, even if the reader returned nothing.
 const factsFor = async (
   at: { owner: Person; colleague: Person },
   key: string
@@ -183,6 +185,22 @@ const factsFor = async (
   };
 };
 
+const eventFacts = {
+  at: "2026-11-10T09:00:00Z",
+  title: "Review",
+  pending: true,
+  allDay: false,
+  end: null,
+  organizer: null,
+  attendees: [],
+  myResponse: null,
+  location: null,
+  joinUrl: null,
+  eventUrl: null,
+  html: false,
+  bodyLength: 0,
+};
+
 const mailFacts = (sent: boolean | null) => ({
   at: "2026-11-10T09:00:00Z",
   thread: "thread",
@@ -191,6 +209,9 @@ const mailFacts = (sent: boolean | null) => ({
   from: "sales@example.test",
   to: ["me@example.test"],
   automated: false,
+  bodyLength: 0,
+  link: null,
+  fromName: "Mary",
   inInbox: null,
   category: null,
 });
@@ -284,9 +305,8 @@ describe("a person's own calendar in the Brain", () => {
         { kind: "tenant", id: acmeTenant },
       ]);
       const invitation = {
-        at: "2026-11-10T09:00:00Z",
-        title: "Review",
-        pending: true,
+        ...eventFacts,
+        bodyLength: at.box.texts[at.eventId]?.length ?? 0,
       };
       at.box.facts.set(at.eventId, invitation);
       at.box.offer(
@@ -335,7 +355,14 @@ describe("a person's own calendar in the Brain", () => {
         colleague: [],
         shared: [],
       });
-      const accepted = { ...invitation, pending: false };
+      await env.DB.prepare("DELETE FROM home_brief_due WHERE user_id = ?")
+        .bind(at.owner.userId)
+        .run();
+      const accepted = {
+        ...invitation,
+        pending: false,
+        myResponse: "accepted" as const,
+      };
       at.box.facts.set(at.eventId, accepted);
       at.box.offer(
         pageEvent(
@@ -350,6 +377,51 @@ describe("a person's own calendar in the Brain", () => {
         colleague: [],
         shared: [],
       });
+      const reader = await ownSyncedReaderAs(env, at.owner.userId);
+      await expect(
+        reader.version({ source: { producer: "sync", id: key }, version: 1 })
+      ).resolves.toMatchObject({
+        about: accepted,
+        body: at.box.texts[at.eventId],
+      });
+      await expect(
+        env.DB.prepare("SELECT count(*) FROM home_brief_due WHERE user_id = ?")
+          .bind(at.owner.userId)
+          .first("count(*)")
+      ).resolves.toBe(1);
+    }
+  );
+
+  it(
+    "withholds an event body when its stored boundary is outside the text",
+    setUpTime,
+    async () => {
+      const at = await ownEvent();
+      at.box.facts.set(at.eventId, eventFacts);
+      at.box.offer(
+        pageEvent(
+          { connectionId: at.connectionId, sequence: 1, source: at.source },
+          { owner: at.owner.userId },
+          [at.record]
+        )
+      );
+      await run(at.box);
+      const key = await firstKeyOf(at.connectionId, at.eventId);
+      const reader = await ownSyncedReaderAs(env, at.owner.userId);
+      const citation = {
+        source: { producer: "sync" as const, id: key },
+        version: 1,
+      };
+      const stored = await reader.version(citation);
+      assert.isNotNull(stored);
+      await runInDurableObject(ownStoreOf(at.owner.userId), (_store, state) => {
+        state.storage.sql.exec(
+          "UPDATE current_versions SET about = json_set(about, '$.bodyLength', ?) WHERE source = ?",
+          stored.text.length + 1,
+          `sync:${key}`
+        );
+      });
+      await expect(reader.version(citation)).resolves.toBeNull();
     }
   );
 
@@ -1120,6 +1192,96 @@ describe("a person's own Gmail mailbox in the Brain", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it(
+    "keeps one text version as a message leaves and returns to the inbox",
+    setUpTime,
+    async () => {
+      const at = await ownMail();
+      const { id } = at.message;
+      const reader = await ownSyncedReaderAs(env, at.owner.userId);
+      const citation = {
+        source: {
+          producer: "sync" as const,
+          id: await firstKeyOf(at.connectionId, id, mailFeed),
+        },
+        version: 1,
+      };
+      const syncLabels = async (sequence: number, inInbox: boolean) => {
+        at.box.facts.set(id, { ...mailFacts(false), inInbox });
+        at.box.offer(
+          mailPage(at, { sequence }, [
+            {
+              ...mailRecord(id, at.address),
+              version: brainContentVersion(inInbox ? `${id}:INBOX` : id),
+            },
+          ])
+        );
+        await run(at.box);
+        const read = await reader.version(citation);
+        return read?.about;
+      };
+
+      await expect(syncLabels(1, true)).resolves.toMatchObject({
+        inInbox: true,
+      });
+      await expect(syncLabels(2, false)).resolves.toMatchObject({
+        inInbox: false,
+      });
+      await expect(syncLabels(3, true)).resolves.toMatchObject({
+        inInbox: true,
+      });
+      // Redelivering the archive page must leave the later observation alone.
+      await expect(syncLabels(2, false)).resolves.toMatchObject({
+        inInbox: true,
+      });
+      expect(at.box.contentReads()).toBe(3);
+    }
+  );
+
+  it(
+    "keeps searchable Gmail headers separate from a converted HTML body with its own header-like lines",
+    setUpTime,
+    async () => {
+      const at = await ownMail();
+      const headers = "From: Mary <sales@example.test>\nSubject: Quote";
+      const html = "<p>📫 From: Elena</p><p>Subject: Another quote</p>";
+      at.box.files.set(at.message.id, {
+        type: "file",
+        contentType: "text/html",
+        headers,
+        base64: toBase64(new TextEncoder().encode(html)),
+      });
+      const facts = mailFacts(false);
+      at.box.facts.set(at.message.id, facts);
+      at.box.offer(
+        mailPage(
+          at,
+          { sequence: 1, stream: "listing", complete: true },
+          at.records
+        )
+      );
+      await run(at.box);
+      const reader = await ownSyncedReaderAs(env, at.owner.userId);
+      const read = await reader.version({
+        source: {
+          producer: "sync",
+          id: await firstKeyOf(at.connectionId, at.message.id, mailFeed),
+        },
+        version: 1,
+      });
+      expect(read?.body.trim()).toBe(
+        "📫 From: Elena\n\nSubject: Another quote"
+      );
+      expect(read?.text).toBe(
+        `${at.message.id}\n\n${headers}\n\n${read?.body}`
+      );
+      expect(read?.about).toStrictEqual({
+        ...facts,
+        bodyLength: read?.body.length,
+      });
+    }
+  );
 
   it(
     "puts a listing's messages and their attachments in the owner's own store alone, so no colleague, shared chat, App or workflow finds them",
@@ -2296,9 +2458,26 @@ describe("who what a person's own syncs bring reaches", () => {
       const { connectionId } = await personal(owner);
       const source = crypto.randomUUID();
       const oldText =
-        "Title: Weekly sync\nStart: 2026-11-20T10:00:00Z\nEnd: 2026-11-20T10:30:00Z\nAttendees: Sarah <sarah@acme.test>\n\nAgenda";
-      const newText =
-        "Format: calendar-v2\nTitle: Weekly sync\nStart: 2026-11-20T10:00:00Z\nEnd: 2026-11-20T10:30:00Z\nVideo call: https://meet.google.com/abc-defg-hij\nLink: https://www.google.com/calendar/event?eid=1\nYour response: accepted\nAttendee: Sarah <sarah@acme.test> (accepted)\n\nAgenda";
+        "Title: Weekly sync\nStart: 2026-11-20T00:00:00Z\nEnd: 2026-11-21T00:00:00Z\nAttendees: Sarah <sarah@acme.test>\n\nAgenda";
+      const body = "Agenda 📝\n\nAttendee: Someone else";
+      const newText = `Weekly sync\n\n${body}`;
+      const facts = {
+        ...eventFacts,
+        title: "Weekly sync",
+        at: "2026-11-20T00:00:00Z",
+        end: "2026-11-21T00:00:00Z",
+        allDay: true,
+        pending: false,
+        joinUrl: "https://meet.google.com/abc-defg-hij",
+        attendees: [
+          {
+            name: "Sarah",
+            address: "sarah@acme.test",
+            response: "accepted" as const,
+          },
+        ],
+        bodyLength: body.length,
+      };
       const box = outbox({ "ev-1": oldText });
       box.offer(
         pageEvent(
@@ -2328,9 +2507,9 @@ describe("who what a person's own syncs bring reaches", () => {
       const beforeKey = beforeRows[0]?.key ?? "";
       const beforeReads = box.contentReads();
 
-      // Next relist (connect delivers a daily relist on the wire as `stream: "listing"`,
-      // which core's brain-sync.ts maps to `relist`) bumps the format version (`v2:etag-1`).
+      // The next daily listing bumps the format even with the same provider ETag.
       box.texts["ev-1"] = newText;
+      box.facts.set("ev-1", facts);
       box.offer(
         pageEvent(
           {
@@ -2341,7 +2520,7 @@ describe("who what a person's own syncs bring reaches", () => {
             complete: true,
           },
           { owner: owner.userId },
-          [eventRecord("ev-1", [], "v2:etag-1")]
+          [eventRecord("ev-1", [], brainContentVersion("etag-1"))]
         )
       );
       await run(box);
@@ -2354,7 +2533,7 @@ describe("who what a person's own syncs bring reaches", () => {
         version: afterRows[0]?.version ?? 0,
       });
 
-      // Repeating the same v2 version on a subsequent relist reads and writes nothing.
+      // Repeating the same version on a subsequent relist reads and writes nothing.
       box.offer(
         pageEvent(
           {
@@ -2365,7 +2544,7 @@ describe("who what a person's own syncs bring reaches", () => {
             complete: true,
           },
           { owner: owner.userId },
-          [eventRecord("ev-1", [], "v2:etag-1")]
+          [eventRecord("ev-1", [], brainContentVersion("etag-1"))]
         )
       );
       await run(box);
@@ -2380,15 +2559,8 @@ describe("who what a person's own syncs bring reaches", () => {
         afterCount: afterRows.length,
         afterVersion: afterRows[0]?.version,
         repeatVersion: repeatRows[0]?.version,
-        rewrittenHasNewHeaders:
-          storedText?.text.startsWith("ev-1\n\nFormat: calendar-v2\n") ===
-            true &&
-          storedText.text.includes(
-            "Video call: https://meet.google.com/abc-defg-hij"
-          ) &&
-          storedText.text.includes(
-            "Attendee: Sarah <sarah@acme.test> (accepted)"
-          ),
+        body: storedText?.body,
+        about: storedText?.about,
         firstRelistContentReads: afterFirstReads - beforeReads,
         secondRelistContentReads: afterSecondReads - afterFirstReads,
       }).toStrictEqual({
@@ -2398,7 +2570,8 @@ describe("who what a person's own syncs bring reaches", () => {
         afterCount: 1,
         afterVersion: 2,
         repeatVersion: 2,
-        rewrittenHasNewHeaders: true,
+        body,
+        about: facts,
         firstRelistContentReads: 1,
         secondRelistContentReads: 0,
       });
