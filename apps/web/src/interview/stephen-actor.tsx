@@ -1,9 +1,11 @@
 import { durations } from "@grasp-os/ui/lib/tokens.values";
+import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { AgentOrb } from "../agents/orb/agent-orb.tsx";
-import type { OrbState } from "../agents/orb/engine.ts";
+import { clamp, ease, mix, pose as orbPose } from "../agents/orb/engine.ts";
+import type { Frame, OrbState, Rig } from "../agents/orb/engine.ts";
 import { stephensPalette } from "../agents/orb/palette.ts";
 import { hisLevelNow } from "./stephen-voice.ts";
 
@@ -13,8 +15,6 @@ import { hisLevelNow } from "./stephen-voice.ts";
 // measures the one that counts now, and he is told here where that is and
 // what he does there. Everything about how he looks and gets about is this
 // file's alone: the stage only ever hands him the props below.
-//
-// For now he glides from place to place in one answer (300 ms) and stands.
 
 /** Which step of the interview he is on. */
 export type StephenStep =
@@ -87,67 +87,214 @@ const orbStates: Record<StephenState, OrbState> = {
   idle: "idle",
 };
 
-/** His box as it is drawn: its top left corner and its side. */
-interface Stand {
+/** The point under his feet, even in flight. All distances in stage pixels. */
+interface Pose {
   x: number;
-  y: number;
+  ground: number;
   size: number;
+  lift: number;
+  stretch: number;
+  lean: number;
+  excitement: number;
+  smile: number;
 }
 
-const standOf = ({ rect, size }: StephenTarget): Stand => ({
-  x: rect.x + (rect.width - size) / 2,
-  y: rect.y + rect.height - size,
+const standing = ({ rect, size }: StephenTarget): Pose => ({
+  x: rect.x + rect.width / 2,
+  ground: rect.y + rect.height - size * (1 - stephenGround),
   size,
+  lift: 0,
+  stretch: 1,
+  lean: 0,
+  excitement: 0,
+  smile: 0,
 });
 
-const transformOf = ({ x, y, size }: Stand, drawn: number): string =>
-  `translate(${x}px, ${y}px) scale(${size / drawn})`;
+interface Jump {
+  from: Pose;
+  start: number;
+}
+
+// A short crouch, then take off. Redirecting in mid-air skips the crouch entirely.
+const takeoff = 0.1;
+const touchdown = 0.72;
+const jumping = (from: Pose, to: Pose, progress: number): Pose => {
+  const wait = from.lift > 0 ? 0 : takeoff;
+  if (progress < wait) {
+    return {
+      ...from,
+      stretch: mix(from.stretch, 0.88, ease(0, wait, progress)),
+    };
+  }
+  if (progress >= touchdown) {
+    const land = (progress - touchdown) / (1 - touchdown);
+    const bounce = Math.sin(2 * Math.PI * land);
+    return {
+      ...to,
+      stretch: 1 - (bounce > 0 ? 0.17 : 0.055) * bounce,
+      lift: Math.max(0, -bounce) * to.size * 0.025,
+      smile: 1 - ease(0.55, 1, land),
+    };
+  }
+  const t = (progress - wait) / (touchdown - wait);
+  const arc = 4 * t * (1 - t);
+  const dx = to.x - from.x;
+  const distance = Math.hypot(dx, to.ground - from.ground);
+  // Limit the whole parabola, not individual frames (which would flatten the top).
+  // For available headroom a and b at the ends, (1-t)a + tb >= 4t(1-t)h
+  // throughout the flight when h <= (sqrt(a) + sqrt(b))² / 4.
+  // Reserve the stretched canvas and the upper corner that swings up as he leans.
+  const room = (p: Pose) =>
+    Math.sqrt(
+      Math.max(0, p.ground - p.lift - p.size * (stephenGround * 1.14 + 0.09))
+    );
+  const height = Math.min(
+    clamp(distance * 0.62, 56, 168),
+    (room(from) + room(to)) ** 2 / 4
+  );
+  return {
+    x: mix(from.x, to.x, t),
+    ground: mix(from.ground, to.ground, t),
+    size: mix(from.size, to.size, t),
+    lift: from.lift * (1 - t) + height * arc,
+    stretch:
+      mix(wait === 0 ? from.stretch : 0.88, 1, ease(0, 0.28, t)) +
+      0.14 * arc * ease(0, 0.28, t),
+    lean:
+      mix(from.lean, 10 * clamp(dx / 120, -1, 1), ease(0, 0.42, t)) *
+      (1 - ease(0.55, 1, t)),
+    excitement:
+      mix(from.excitement, 1, ease(0, 0.38, t)) * (1 - ease(0.62, 0.93, t)),
+    smile: from.smile * (1 - ease(0, 0.35, t)) + ease(0.76, 1, t),
+  };
+};
 
 const styles = stylex.create({
-  body: {
+  part: {
     position: "absolute",
     insetBlockStart: 0,
     insetInlineStart: 0,
     transformOrigin: "0 0",
   },
+  shadow: {
+    width: "100px",
+    height: "100px",
+    backgroundImage:
+      "radial-gradient(ellipse 35% 5% at center, light-dark(rgb(22 30 25 / 0.4), rgb(0 0 0 / 0.72)), transparent)",
+  },
   orb: { width: "100%", height: "100%" },
   unplaced: { visibility: "hidden" },
-  stand: (drawn: number, transform: string) => ({
-    width: drawn,
-    height: drawn,
-    transform,
-  }),
+  box: (drawn: number) => ({ width: drawn, height: drawn }),
 });
 
-/** A way he is on: where from, where to, and the animation that takes him. */
-interface Way {
-  from: Stand;
-  going: Animation;
+/** Only the body leaves the ground. Rotate and stretch it about the point of contact. */
+const place = (
+  body: HTMLElement,
+  shadow: HTMLElement,
+  drawn: number,
+  pose: Pose
+) => {
+  const { x, ground, lift, size, stretch, lean } = pose;
+  const feet = size * stephenGround;
+  const scale = size / drawn;
+  const pivot = stephenGround * 100;
+  body.style.transform = `translate(${x - size / 2}px, ${ground - lift - feet}px) scale(${scale}) translate(50%, ${pivot}%) rotate(${lean}deg) scale(${1 / Math.sqrt(stretch)}, ${stretch}) translate(-50%, -${pivot}%)`;
+  const away = clamp(lift / (size * 0.75));
+  shadow.style.transform = `translate(${x}px, ${ground}px) scale(${(size / 100) * (1 - 0.34 * away)}) translate(-50%, -50%)`;
+  shadow.style.opacity = String(1 - 0.44 * away);
+};
+
+interface Journey {
+  id: string;
+  pose: Pose;
+  jump: Jump | null;
+  step: StephenStep;
 }
 
-/** Where he is seen now, part way or there. */
-const seenAt = (to: Stand, way: Way | null): Stand => {
-  const done = way?.going.effect?.getComputedTiming().progress;
-  if (way === null || done === null || done === undefined) {
-    return to;
+// Unevenly spaced blinks, the second sometimes followed by a much quicker one.
+const blink = (time: number) => {
+  const cycle = time % 13.7;
+  const close = (at: number) =>
+    Math.sin(Math.PI * clamp((cycle - at) / 0.17)) ** 2;
+  return close(2.6) + close(6.9) + close(7.16) + close(11.45);
+};
+
+/** Turn the actual sphere and shape its eyes, in the same frame the renderer paints them. */
+const perform = (time: number, frame: Frame, journey: Journey | null): Rig => {
+  if (frame.reduced || journey === null) {
+    return orbPose(time, frame);
   }
-  const between = (a: number, b: number) => a + (b - a) * done;
+  const { step, id, pose } = journey;
+  const { excitement, smile, lean } = pose;
+  const { lookX, lookY, sleep, speak, beat, think, listen } = frame;
+  const awake = 1 - sleep;
+  const waiting = step !== "talk" && step !== "thanks";
+  const curious = waiting ? awake * (1 - excitement) : 0;
+  // When the pointer is quiet, glance from the sixth spot toward the cards.
+  const scan = time % 5.7;
+  const glance =
+    id === "home"
+      ? ease(1.3, 1.55, scan) *
+        (1 - ease(2.25, 2.52, scan)) *
+        (1 - Math.abs(lookX))
+      : 0;
+  const tilt = curious * (0.12 * Math.sin(time * 1.65) - 0.13 * lookX);
+  const speaking = speak * beat;
+  const onCard = id.startsWith("card:");
+  const towardCard = onCard ? 1 - Math.abs(lookY) : 0;
+  const rig = orbPose(time, {
+    ...frame,
+    roll: tilt - lean * 0.006,
+    yaw:
+      frame.yaw +
+      awake *
+        (0.15 +
+          0.12 * lookX -
+          0.39 * glance +
+          lean * 0.018 -
+          0.13 * towardCard) -
+      0.16 * listen,
+    pitch:
+      frame.pitch +
+      awake *
+        (0.17 -
+          0.18 * lookY -
+          0.22 * glance -
+          0.25 * think +
+          0.22 * towardCard) +
+      0.15 * smile,
+  });
+  // Keep the underside on the surface as the shell changes shape, including asleep.
+  const lift = 1 - 1 / rig.stretch[1];
+  const joy = step === "thanks" ? awake * (1 - excitement) : 0;
+  const happy = Math.max(smile, joy);
+  const lids = blink(time) * (1 - excitement) * (1 - happy) * awake;
   return {
-    x: between(way.from.x, to.x),
-    y: between(way.from.y, to.y),
-    size: between(way.from.size, to.size),
+    ...rig,
+    lift:
+      lift + 0.095 * speaking + 0.024 * curious * (1 + Math.sin(2.15 * time)),
+    gesture: {
+      ...rig.gesture,
+      eye:
+        (rig.gesture.eye +
+          0.32 * excitement +
+          0.08 * listen +
+          (step === "welcome" ? 0.1 : 0)) *
+        (1 - 0.89 * lids),
+      smile: happy,
+    },
   };
 };
 
-/** How far off the size he is drawn at may be before he is drawn anew: a swell of his place only scales him. */
+/** A small change of size (a press or a swell) only scales the canvas. */
 const sizeSlack = 0.15;
 
-export const StephenActor = ({ state, target }: StephenActorProps) => {
+export const StephenActor = ({ step, state, target }: StephenActorProps) => {
   const body = useRef<HTMLDivElement>(null);
-  const was = useRef<{ id: string; stand: Stand } | null>(null);
-  const way = useRef<Way | null>(null);
-  // The size his canvas has: sharp at every place, and never made anew while a place only breathes.
-  const [drawn, setDrawn] = useState(1);
+  const shadow = useRef<HTMLDivElement>(null);
+  const journey = useRef<Journey | null>(null);
+  const reduced = useReducedMotion();
+  const [drawn, setDrawn] = useState(184);
   if (
     target !== null &&
     target.size > 0 &&
@@ -156,50 +303,68 @@ export const StephenActor = ({ state, target }: StephenActorProps) => {
     setDrawn(Math.round(target.size));
   }
   useLayoutEffect(() => {
-    if (target === null || body.current === null) {
-      return;
+    const actor = body.current;
+    const shade = shadow.current;
+    if (target === null || actor === null || shade === null) {
+      return nothing;
     }
-    const stand = standOf(target);
-    const before = was.current;
-    was.current = { id: target.id, stand };
-    if (
-      before === null ||
-      before.id === target.id ||
-      matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return;
+    const to = standing(target);
+    const before = journey.current;
+    // Keep the frame actually shown, including height, lean and squash. A moving
+    // destination changes only the endpoint, never the jump's clock.
+    const start = performance.now();
+    let jump: Jump | null = null;
+    if (before !== null && !reduced) {
+      jump =
+        before.id === target.id ? before.jump : { from: before.pose, start };
     }
-    // From where he is seen, so a change of mind part way turns him round there. With no end of
-    // its own, the way ends wherever his place is by then.
-    const from = seenAt(before.stand, way.current);
-    way.current?.going.cancel();
-    way.current = {
-      from,
-      going: body.current.animate([{ transform: transformOf(from, drawn) }], {
-        duration: durations.open,
-        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-      }),
+    let frame = 0;
+    const draw = (now: number) => {
+      const progress =
+        jump === null ? 1 : clamp((now - jump.start) / durations.open);
+      const flight = progress < 1 ? jump : null;
+      const pose = flight === null ? to : jumping(flight.from, to, progress);
+      place(actor, shade, drawn, pose);
+      journey.current = { id: target.id, pose, jump: flight, step };
+      if (flight !== null) {
+        frame = requestAnimationFrame(draw);
+      }
     };
-  }, [target, drawn]);
+    draw(start);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [target, drawn, reduced, step]);
   return (
-    <div
-      ref={body}
-      {...stylex.props(
-        styles.body,
-        target === null
-          ? styles.unplaced
-          : styles.stand(drawn, transformOf(standOf(target), drawn))
-      )}
-    >
-      <AgentOrb
-        follow
-        levelOf={state === "speaking" ? hisLevelNow : undefined}
-        live
-        palette={stephensPalette}
-        size="hero"
-        state={orbStates[state]}
-        style={styles.orb}
+    <>
+      <div
+        ref={shadow}
+        {...stylex.props(
+          styles.part,
+          styles.shadow,
+          target === null && styles.unplaced
+        )}
       />
-    </div>
+      <div
+        ref={body}
+        {...stylex.props(
+          styles.part,
+          styles.box(drawn),
+          target === null && styles.unplaced
+        )}
+      >
+        <AgentOrb
+          follow
+          levelOf={state === "speaking" ? hisLevelNow : undefined}
+          live
+          palette={stephensPalette}
+          perform={(time, frame) => perform(time, frame, journey.current)}
+          shadow={false}
+          size="hero"
+          state={orbStates[state]}
+          style={styles.orb}
+        />
+      </div>
+    </>
   );
 };

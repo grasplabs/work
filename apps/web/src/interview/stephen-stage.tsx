@@ -40,6 +40,12 @@ const follow = (
   let frame = 0;
   const look = (): void => {
     const own = element.getBoundingClientRect();
+    // A hidden spot can collapse a frame before its ResizeObserver hands over.
+    // Keep his last place until the next real measurement.
+    if (own.width === 0 || own.height === 0) {
+      frame = requestAnimationFrame(look);
+      return;
+    }
     const round = stage.getBoundingClientRect();
     const rect = {
       x: own.x - round.x,

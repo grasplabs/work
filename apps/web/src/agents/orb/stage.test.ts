@@ -451,6 +451,24 @@ describe("the Orbs' stage", () => {
     });
   });
 
+  it("repaints a live canvas at each visible size before intersection reports catch up", () => {
+    const { canvas, box } = canvasOf(0);
+    const orb = mountIn(canvas);
+    orb.live(true);
+    const resize = watchers.at(-1);
+    for (const size of [52, 108, 184, 128]) {
+      box.size = size;
+      const before = countOf(canvas);
+      resize?.answer([{ target: canvas, isIntersecting: false }]);
+      expect(canvas.width).toBe(size);
+      expect(countOf(canvas)).toBe(before + 1);
+    }
+    const before = countOf(canvas);
+    inView();
+    framesFor(2);
+    expect(countOf(canvas)).toBe(before + 2);
+  });
+
   it("draws a live Orb as it is mounted already in its state, not easing into it after", () => {
     const { canvas: idle } = canvasOf();
     const { canvas: listens } = canvasOf();

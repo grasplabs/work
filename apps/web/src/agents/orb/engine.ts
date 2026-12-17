@@ -413,6 +413,7 @@ export interface Part {
 /** What a frame paints: its spheres, its squash and its eyes. */
 export interface Parts {
   parts: Part[];
+  shadow: boolean;
   sx: number;
   sy: number;
   fx: Expression;
@@ -497,7 +498,8 @@ export const orbParts = (
   rig: Rig,
   o: Frame,
   t: number,
-  pigment: Rgb
+  pigment: Rgb,
+  shadow = true
 ): Parts => {
   const { split: a, agents: n, reduced: calm } = o;
   const m = orbRotation(rig.rotation);
@@ -534,7 +536,7 @@ export const orbParts = (
     rad: b.r * b.r,
     inv: 1 / b.r,
   }));
-  return { parts, sx: rig.stretch[0], sy: rig.stretch[1], fx };
+  return { parts, shadow, sx: rig.stretch[0], sy: rig.stretch[1], fx };
 };
 
 /** One Orb's motion: the kit's state machine, stepped by the stage's frame loop. */
@@ -785,11 +787,15 @@ const enter = (m: Machine, next: OrbState) => {
   m.level = null;
 };
 
+/** Optional choreography in place of the default pose, including its own blink timing. */
+export type OrbPerformance = (time: number, frame: Frame) => Rig;
+
 /** A new Orb's motion, idle, its sub-agents in; every answer to a person over in `answer` seconds. */
 export const orbMotion = (
   answer: number,
-  options?: { externalBlink?: boolean }
+  options?: { externalBlink?: boolean; perform?: OrbPerformance | undefined }
 ): OrbMotion => {
+  const perform = options?.perform ?? pose;
   const m: Machine = {
     mode: "idle",
     clock: 0,
@@ -821,7 +827,7 @@ export const orbMotion = (
     resolving: 0,
     calm: false,
     follow: false,
-    externalBlink: options?.externalBlink ?? false,
+    externalBlink: options?.externalBlink ?? options?.perform !== undefined,
     state: {
       complete: 0,
       lookX: 0,
@@ -907,7 +913,7 @@ export const orbMotion = (
       stepPose(m, dt, t);
       stepRest(m, delta);
       const frame = frameOf(m, t);
-      return { rig: pose(t, frame), frame, t };
+      return { rig: perform(t, frame), frame, t };
     },
   };
 };

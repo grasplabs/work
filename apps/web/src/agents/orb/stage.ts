@@ -1,7 +1,7 @@
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 
 import { orbMotion, orbParts, rgbOf } from "./engine.ts";
-import type { OrbState, Parts, Rgb } from "./engine.ts";
+import type { OrbPerformance, OrbState, Parts, Rgb } from "./engine.ts";
 import { orbPainter } from "./paint-2d.ts";
 import { orbGpu } from "./paint-gl.ts";
 import type { GpuPaint } from "./paint-gl.ts";
@@ -68,6 +68,9 @@ interface Instance {
   fading: number;
   framing: OrbFraming;
   live: boolean;
+  shadow: boolean;
+  /** A moving performer can pass the pointer after the event that called it. */
+  pointer?: { x: number; y: number; left: number };
   /** Seconds it moves on for, answering a change, before it stands as a still again. */
   settling: number;
   visible: boolean;
@@ -165,13 +168,41 @@ const tint = (each: Instance, dt: number, calm: boolean) => {
   each.fading = left;
 };
 
+/**
+ * A point in viewport client px, as the kit's gaze reads it: -1 to 1 from
+ * the Orb's eyes each way; null for an Orb with no size on the page (hidden
+ * or gone), which has nowhere to look from.
+ */
+const facing = (
+  each: Instance,
+  clientX: number,
+  clientY: number
+): { x: number; y: number } | null => {
+  const box = each.canvas.getBoundingClientRect();
+  if (!(box.width > 0 && box.height > 0)) {
+    return null;
+  }
+  return {
+    x: (clientX - box.left - box.width * 0.5) / (box.width * 0.465),
+    y: (box.top + box.height * 0.536 - clientY) / (box.height * 0.62),
+  };
+};
+
 const paint = (each: Instance, dt: number, calm: boolean) => {
   tint(each, dt, calm);
   if (each.levelOf !== undefined) {
     each.motion.level(each.levelOf());
   }
-  const { rig, frame, t } = each.motion.step(dt, calm);
-  const parts = orbParts(rig, frame, t, each.pigment);
+  const { pointer, motion } = each;
+  if (pointer !== undefined && pointer.left > 0 && motion.follow && !calm) {
+    pointer.left -= dt;
+    const toward = facing(each, pointer.x, pointer.y);
+    if (toward !== null) {
+      motion.look(toward.x, toward.y);
+    }
+  }
+  const { rig, frame, t } = motion.step(dt, calm);
+  const parts = orbParts(rig, frame, t, each.pigment, each.shadow);
   const shared = gpuNow();
   if (shared === undefined || layer === undefined) {
     each.paintSoft ??= orbPainter(each.ctx);
@@ -254,32 +285,16 @@ const redrawAll = () => {
   wake();
 };
 
-/**
- * A point in viewport client px, as the kit's gaze reads it: -1 to 1 from
- * the Orb's eyes each way; null for an Orb with no size on the page (hidden
- * or gone), which has nowhere to look from.
- */
-const facing = (
-  each: Instance,
-  clientX: number,
-  clientY: number
-): { x: number; y: number } | null => {
-  const box = each.canvas.getBoundingClientRect();
-  if (!(box.width > 0 && box.height > 0)) {
-    return null;
-  }
-  return {
-    x: (clientX - box.left - box.width * 0.5) / (box.width * 0.465),
-    y: (box.top + box.height * 0.536 - clientY) / (box.height * 0.62),
-  };
-};
-
 /** Where the pointer is, for every Orb that follows it: its gaze turns toward it, wherever it is on the page. */
 const onPointer = (event: PointerEvent) => {
   if (event.pointerType === "touch") {
     return;
   }
   for (const each of instances) {
+    if (each.pointer !== undefined && each.motion.follow) {
+      each.pointer = { x: event.clientX, y: event.clientY, left: answer };
+      continue;
+    }
     const toward = each.motion.follow
       ? facing(each, event.clientX, event.clientY)
       : null;
@@ -362,6 +377,20 @@ const watchDensity = () => {
   };
 };
 
+/** Whether `canvas` has a size and some of it is within the window (its layout read now). */
+const onScreen = (canvas: HTMLCanvasElement): boolean => {
+  if (canvas.clientWidth === 0 || canvas.clientHeight === 0) {
+    return false;
+  }
+  const box = canvas.getBoundingClientRect();
+  return (
+    box.bottom > 0 &&
+    box.right > 0 &&
+    box.top < window.innerHeight &&
+    box.left < window.innerWidth
+  );
+};
+
 /** The stage's layer, observers and listeners, made with its first Orb. */
 const watch = (): Held => {
   if (held !== undefined) {
@@ -387,8 +416,10 @@ const watch = (): Held => {
         each.dirty = true;
         // Its canvas is blank now, and the page is shown before the loop's next frame: one in
         // view is drawn here, as it stands, or it would blink out as it changes size.
-        if (each.visible) {
-          const still = calmNow || !moving(each);
+        // Resize can run before the first intersection report, or just as a hidden Orb
+        // returns. Check the new box before leaving a cleared canvas for another frame.
+        if (each.visible || onScreen(each.canvas)) {
+          const still = calmNow || !(each.live || each.settling > 0);
           paint(each, still ? 0.016 : 0, still);
           each.dirty = !still;
         }
@@ -512,20 +543,6 @@ export const createOrbStamp = (): OrbStamp => {
   };
 };
 
-/** Whether `canvas` has a size and some of it is within the window (its layout read now). */
-const onScreen = (canvas: HTMLCanvasElement): boolean => {
-  if (canvas.clientWidth === 0 || canvas.clientHeight === 0) {
-    return false;
-  }
-  const box = canvas.getBoundingClientRect();
-  return (
-    box.bottom > 0 &&
-    box.right > 0 &&
-    box.top < window.innerHeight &&
-    box.left < window.innerWidth
-  );
-};
-
 /**
  * Puts an Orb on the stage in `canvas`, in `colour` (`#RRGGBB`), still,
  * already in `state` (alive from the start with `live`), and draws it there
@@ -539,12 +556,16 @@ export const mountOrb = (
     framing,
     state,
     live = false,
+    shadow = true,
+    perform,
   }: {
     colour: string;
     framing: OrbFraming;
     state: OrbState;
     /** Alive from the start: its frames run as soon as it is in view. */
     live?: boolean;
+    shadow?: boolean;
+    perform?: OrbPerformance | undefined;
   }
 ): OrbHandle | undefined => {
   const ctx = canvas.getContext("2d");
@@ -559,11 +580,13 @@ export const mountOrb = (
   const each: Instance = {
     canvas,
     ctx,
-    motion: orbMotion(answer),
+    motion: orbMotion(answer, { perform }),
+    ...(perform === undefined ? {} : { pointer: { x: 0, y: 0, left: 0 } }),
     pigment: rgbOf(colour),
     toward: rgbOf(colour),
     fading: 0,
     framing,
+    shadow,
     live,
     settling: 0,
     visible: false,

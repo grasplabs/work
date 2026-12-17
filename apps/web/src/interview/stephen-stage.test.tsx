@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act } from "react";
@@ -32,6 +33,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const side = 100;
 const places = new Map<string, number>();
+let top = 220;
 const placeOf = (element: HTMLElement): number | undefined =>
   places.get(element.parentElement?.textContent ?? "");
 
@@ -67,12 +69,6 @@ const stephen = (): HTMLElement => {
   return him;
 };
 
-/** Where he stands, from the stage's left. */
-const standsAt = (): number => {
-  const styled = stephen().parentElement?.getAttribute("style") ?? "";
-  return Number(/translate\((?<x>[\d.]+)px/u.exec(styled)?.groups?.x);
-};
-
 const Screen = ({ name, children }: { name: string; children?: ReactNode }) => (
   <section>
     <div>
@@ -93,6 +89,33 @@ const card = (name: string): HTMLElement => {
   return found;
 };
 
+const advance = async (ms: number) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+const position = (element: HTMLElement) => {
+  const match = /translate\((?<x>[-.\d]+)px, (?<y>[-.\d]+)px/u.exec(
+    element.style.transform
+  );
+  return { x: Number(match?.groups?.x), y: Number(match?.groups?.y) };
+};
+
+const picture = () => {
+  const body = stephen().parentElement;
+  const shade = body?.previousElementSibling;
+  if (!(body && shade instanceof HTMLElement)) {
+    throw new Error("Stephen and his shadow need a stage");
+  }
+  return {
+    body: position(body),
+    shadow: position(shade),
+    opacity: Number(shade.style.opacity),
+    transform: body.style.transform,
+  };
+};
+
 /** A pointer comes over the card of `name`, or leaves it; where he stands then. */
 const pointed = async (
   name: string,
@@ -104,14 +127,13 @@ const pointed = async (
       new PointerEvent(type, { bubbles: true, pointerType })
     );
   });
-  return standsAt();
+  await advance(durations.open);
+  return picture().body.x;
 };
 
 describe("Stephen on his stage", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    // happy-dom rejects a cancelled animation's `finished` unhandled; a browser marks it as handled.
-    vi.spyOn(Animation.prototype, "cancel").mockReturnValue();
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(
       function width(this: HTMLElement) {
         return placeOf(this) === undefined ? 0 : side;
@@ -122,7 +144,7 @@ describe("Stephen on his stage", () => {
         const x = this.tagName === "SPAN" ? placeOf(this) : undefined;
         return x === undefined
           ? new DOMRect(0, 0, 0, 0)
-          : new DOMRect(x, 0, side, side);
+          : new DOMRect(x, top, side, side);
       }
     );
     host = document.createElement("div");
@@ -136,6 +158,7 @@ describe("Stephen on his stage", () => {
     });
     host.remove();
     places.clear();
+    top = 220;
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
@@ -144,25 +167,102 @@ describe("Stephen on his stage", () => {
     places.set("Welcome", 40).set("Guide", 300);
     await show(<Screen key="welcome" name="Welcome" />);
     const him = stephen();
-    expect(standsAt()).toBe(40);
+    expect(picture().body.x).toBe(40);
 
     await show(<Screen key="guide" name="Guide" />);
     expect(stephen()).toBe(him);
-    expect(standsAt()).toBe(300);
+    await advance(durations.open);
+    expect(picture().body.x).toBe(300);
 
     await show(<p>Nothing for him</p>);
     expect(stephen()).toBe(him);
-    expect(standsAt()).toBe(300);
+    expect(picture().body.x).toBe(300);
+  });
+
+  it("springs off the surface, turns in mid-air from the displayed frame and settles on the newest spot", async () => {
+    places.set("Welcome", 40).set("Guide", 440).set("Thanks", 10);
+    await show(<Screen name="Welcome" />);
+    const start = picture();
+    await show(<Screen name="Guide" />);
+    await advance(128);
+    const high = picture();
+    expect(high.body.y).toBeLessThan(100);
+    expect(high.shadow.y).toBe(start.shadow.y);
+    expect(high.opacity).toBeLessThan(start.opacity);
+    await show(<Screen name="Thanks" />);
+    expect(picture()).toStrictEqual(high);
+    await advance(48);
+    expect(picture().body.x).toBeLessThan(high.body.x);
+  });
+
+  it("lands on a moving surface within the original answer and rebounds in place", async () => {
+    places.set("Guide", 440).set("Thanks", 10);
+    await show(<Screen name="Guide" />);
+    const canvas = stephen().querySelector("canvas");
+    const start = picture();
+    await show(<Screen name="Thanks" />);
+    await advance(48);
+    places.set("Thanks", 32);
+    await advance(192);
+    const contact = picture();
+    expect(contact.body).toStrictEqual({ x: 32, y: 220 });
+    expect(contact).toMatchObject({
+      shadow: { y: start.shadow.y },
+      opacity: 1,
+    });
+    await advance(64);
+    expect(picture().transform).not.toBe(contact.transform);
+    expect(picture().body).toStrictEqual(contact.body);
+    expect(stephen().querySelector("canvas")).toBe(canvas);
+  });
+
+  it("keeps the top of a redirected leap inside a short viewport", async () => {
+    top = 56;
+    places.set("Welcome", 10).set("Guide", 440).set("Thanks", 20);
+    await show(<Screen name="Welcome" />);
+    await show(<Screen name="Guide" />);
+    await advance(128);
+    const apex = picture();
+    expect(apex.body.y).toBeLessThan(top);
+    await show(<Screen name="Thanks" />);
+    const heights: number[] = [];
+    await after(() => {
+      for (let frame = 0; frame < 19; frame += 1) {
+        vi.advanceTimersToNextFrame();
+        heights.push(picture().body.y);
+      }
+    });
+    expect(Math.min(...heights)).toBeGreaterThan(0);
+    expect(picture().body).toStrictEqual({ x: 20, y: top });
+  });
+
+  it("places him and the shadow immediately under reduced motion", async () => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    Object.defineProperty(reduce, "matches", { value: true });
+    vi.spyOn(window, "matchMedia").mockReturnValue(reduce);
+    places.set("Welcome", 40).set("Guide", 300);
+    await show(<Screen name="Welcome" />);
+    await show(<Screen name="Guide" />);
+    const arrived = picture();
+    expect(arrived.body).toStrictEqual({ x: 300, y: 220 });
+    expect(arrived.opacity).toBe(1);
+    await advance(128);
+    expect(picture()).toStrictEqual(arrived);
   });
 
   it("stays on his place as it moves", async () => {
     places.set("Guide", 300);
     await show(<Screen name="Guide" />);
+    const before = picture();
+    places.delete("Guide");
+    await advance(32);
+    expect(picture()).toStrictEqual(before);
     places.set("Guide", 260);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(50);
     });
-    expect(standsAt()).toBe(260);
+    expect(picture().body).toStrictEqual({ x: 260, y: 220 });
+    expect(picture().opacity).toBe(1);
   });
 
   it("waits in the header only while no other place is shown", async () => {
@@ -175,9 +275,10 @@ describe("Stephen on his stage", () => {
     );
     // It is on the page, but the window has no room to show it.
     await show(<Screen name="Talk">{header}</Screen>);
-    expect(standsAt()).toBe(8);
+    expect(picture().body.x).toBe(8);
     await show(<Screen name="Guide">{header}</Screen>);
-    expect(standsAt()).toBe(300);
+    await advance(durations.open);
+    expect(picture().body.x).toBe(300);
   });
 
   it("comes to the language card a mouse points at, not one a finger scrolls past, and goes home after", async () => {
@@ -189,7 +290,7 @@ describe("Stephen on his stage", () => {
         onPicked={vi.fn<() => void>()}
       />
     );
-    expect(standsAt()).toBe(500);
+    expect(picture().body.x).toBe(500);
     await expect(pointed("Deutsch", "pointerover", "touch")).resolves.toBe(500);
     await expect(pointed("Deutsch", "pointerover", "mouse")).resolves.toBe(200);
     await expect(pointed("Deutsch", "pointerout", "mouse")).resolves.toBe(500);
@@ -211,12 +312,13 @@ describe("Stephen on his stage", () => {
     await after(() => {
       card("Nederlands").click();
     });
-    expect(standsAt()).toBe(100);
+    await advance(240);
+    expect(picture().body.x).toBe(100);
     expect(card("Nederlands").getAttribute("aria-current")).toBe("true");
     expect(told).toStrictEqual([]);
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(60);
       await vi.waitFor(() => {
         if (told.length < 2) {
           throw new Error("The language isn't there yet");

@@ -185,7 +185,7 @@ export const orbGpu = (layer: HTMLCanvasElement): GpuPaint | undefined => {
   const angles = new Float32Array(36);
   const colors = new Float32Array(12);
   const paint: GpuPaint["paint"] = (
-    { parts: shown, sx, sy, fx },
+    { parts: shown, sx, sy, fx, shadow },
     s,
     X,
     Y,
@@ -206,7 +206,7 @@ export const orbGpu = (layer: HTMLCanvasElement): GpuPaint | undefined => {
       u.light,
       preset.glow * 0.01,
       preset.rim * 0.01,
-      preset.shadow * 0.0037,
+      shadow ? preset.shadow * 0.0037 : 0,
       preset.finish
     );
     gl.uniform4f(u.face, fx.bend, fx.shift, fx.asym, 0);

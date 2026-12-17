@@ -3,7 +3,7 @@ import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { OrbState } from "./engine.ts";
+import type { OrbPerformance, OrbState } from "./engine.ts";
 import { orbColours } from "./palette.ts";
 import type { AgentPalette } from "./palette.ts";
 import { mountOrb } from "./stage.ts";
@@ -94,6 +94,10 @@ export interface AgentOrbProps {
    * @default false
    */
   room?: boolean;
+  /** Draw the ground shadow in the canvas. Set once on mount, off when the surface draws its own. */
+  shadow?: boolean;
+  /** A custom performance for this canvas, fixed on mount. */
+  perform?: OrbPerformance;
   /**
    * Alive: it breathes, blinks and looks about. Otherwise a still of its state; a change (a new
    * state, colour, turn or nod, or its stopping being alive) moves it for 300 ms, then it stands.
@@ -131,6 +135,8 @@ export const AgentOrb = ({
   agents = 0,
   size = "card",
   room: roomy = false,
+  shadow = true,
+  perform,
   live = false,
   follow = false,
   lookAt,
@@ -143,7 +149,7 @@ export const AgentOrb = ({
   const canvas = useRef<HTMLCanvasElement>(null);
   const [orb, setOrb] = useState<OrbHandle | null>(null);
   // What it mounts with; the colour follows later, the frame never does.
-  const firstSeen = useRef({ palette, roomy, state, live });
+  const firstSeen = useRef({ palette, roomy, shadow, perform, state, live });
   // Mounted as the page is drawn, before it is shown or captured (a view
   // transition's new page), so the Orb is on it from its first picture.
   useLayoutEffect(() => {
@@ -156,6 +162,8 @@ export const AgentOrb = ({
       colour: orbColours[first.palette],
       framing: first.roomy ? "room" : "solo",
       state: first.state,
+      shadow: first.shadow,
+      perform: first.perform,
       live: first.live,
     });
     if (made === undefined) {

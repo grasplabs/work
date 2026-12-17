@@ -346,6 +346,9 @@ const fogAndShadow = (
     ctx.fillStyle = fog;
     ctx.fillRect(-1.35, -1.35, 2.7, 2.7);
     ctx.restore();
+    if (!frame.shadow) {
+      continue;
+    }
     ctx.save();
     ctx.translate(
       b.x * sx,

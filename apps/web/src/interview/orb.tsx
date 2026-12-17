@@ -1,4 +1,5 @@
-import { colors, media } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, duration, media } from "@grasp-os/ui/lib/tokens.stylex";
+import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
@@ -22,7 +23,7 @@ const styles = stylex.create({
     placeItems: "center",
     borderRadius: "50%",
     transitionProperty: "transform",
-    transitionDuration: "240ms",
+    transitionDuration: duration.ui,
     transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
   },
   pressable: {
@@ -77,22 +78,28 @@ export const OrbPress = ({
   children: ReactNode;
   /** Its name for the guide's light (`data-guide`), when the guide tells about it. */
   guide?: string;
-}) => (
-  <div
-    data-guide={guide}
-    {...stylex.props(styles.press, onPress !== undefined && styles.pressable)}
-  >
-    {children}
-    {onPress === undefined ? null : (
-      <button
-        aria-label={label}
-        onClick={onPress}
-        type="button"
-        {...stylex.props(styles.button)}
-      />
-    )}
-  </div>
-);
+}) => {
+  const reduced = useReducedMotion();
+  return (
+    <div
+      data-guide={guide}
+      {...stylex.props(
+        styles.press,
+        !reduced && onPress !== undefined && styles.pressable
+      )}
+    >
+      {children}
+      {onPress === undefined ? null : (
+        <button
+          aria-label={label}
+          onClick={onPress}
+          type="button"
+          {...stylex.props(styles.button)}
+        />
+      )}
+    </div>
+  );
+};
 
 /**
  * His place in the middle of a step, alive to the conversation; `asleep`

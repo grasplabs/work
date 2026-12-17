@@ -226,9 +226,9 @@ const styles = stylex.create({
     visibility: "hidden",
     pointerEvents: "none",
   },
-  // The pill on his sleeping orb, as the guide's "I'm ready" (guide.tsx `orbWords`).
+  // On short screens the pill takes its own row below his face, still inside the press target.
   orbPill: {
-    position: "absolute",
+    position: { default: "absolute", "@media (max-height: 760px)": "relative" },
     paddingBlock: space["2"],
     paddingInline: space["5"],
     borderRadius: "999px",
@@ -405,8 +405,7 @@ const Asking = ({
   // question stands under it, to be read.
   const talking = mode === "talk";
   if (paused) {
-    // Paused where it stood: the same orb falls asleep, with the guide's pill on it, "Continue",
-    // to press (Grasp, 2026-11-30): not a word under it that says what is plain.
+    // The sleeping orb and its pill are one button.
     return (
       <div aria-live="polite" {...stylex.props(styles.question, styles.held)}>
         <OrbPress label={t`Continue`} onPress={onResume}>
