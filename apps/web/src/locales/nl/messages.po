@@ -10898,10 +10898,6 @@ msgid "Grasp can't read this kind of file. Add a PDF, a Word, Excel or PowerPoin
 msgstr "Grasp kan dit soort bestand niet lezen. Voeg een pdf, een Word-, Excel- of PowerPoint-bestand, een webpagina of een tekstbestand toe."
 
 #: src/error-words.ts
-msgid "Grasp can't read this kind of file. Add a PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV or JSON file."
-msgstr "Grasp kan dit soort bestand niet lezen. Voeg een PDF-, Word- (.docx), Excel- (.xlsx), Markdown-, tekst-, CSV- of JSON-bestand toe."
-
-#: src/error-words.ts
 msgid "Grasp can't read this kind of file. Upload a PDF, a Word (.docx), Excel (.xlsx) or PowerPoint (.pptx) file, a web page, or a text file such as .txt, .csv or .md."
 msgstr "Grasp kan dit soort bestand niet lezen. Upload een PDF-, Word- (.docx), Excel- (.xlsx) of PowerPoint-bestand (.pptx), een webpagina of een tekstbestand zoals .txt, .csv of .md."
 
@@ -24982,10 +24978,6 @@ msgid "This field will be visible in chat."
 msgstr "Dit veld is zichtbaar in de chat."
 
 #: src/error-words.ts
-msgid "This file can't be attached. You can attach PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV and JSON files, and PNG, JPEG, WebP and GIF images."
-msgstr "Dit bestand kan niet worden toegevoegd. Je kunt PDF-, Word- (.docx), Excel- (.xlsx), Markdown-, tekst-, CSV- en JSON-bestanden toevoegen, en PNG-, JPEG-, WebP- en GIF-afbeeldingen."
-
-#: src/error-words.ts
 msgid "This file has no text Grasp can read. If it's a scan, save it with text recognition (OCR) first."
 msgstr "Dit bestand bevat geen tekst die Grasp kan lezen. Is het een scan? Sla het dan eerst op met tekstherkenning (OCR)."
 
@@ -25032,6 +25024,14 @@ msgstr "Dit bestand bestaat niet meer, of het is niet met je gedeeld."
 #: src/error-words.ts
 msgid "This file seems damaged, or isn't the type its name says. Check it and upload it again."
 msgstr "Dit bestand lijkt beschadigd, of is niet het type dat de naam aangeeft. Controleer het en upload het opnieuw."
+
+#: src/error-words.ts
+msgid "This file type isn't supported. Try a document, spreadsheet or image."
+msgstr "Dit bestandstype wordt niet ondersteund. Gebruik een document, spreadsheet of afbeelding."
+
+#: src/error-words.ts
+msgid "This file type isn't supported. Try a document, spreadsheet or text file."
+msgstr "Dit bestandstype wordt niet ondersteund. Gebruik een document, spreadsheet of tekstbestand."
 
 #: src/error-words.ts
 msgid "This file was deleted, so you can't add a new version."
