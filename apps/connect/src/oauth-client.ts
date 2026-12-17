@@ -188,10 +188,17 @@ const clientAuth = (
   };
 };
 
-/** Posts a form with the client's credentials; the JSON answer. */
+/**
+ * Posts a form with the client's credentials; the JSON answer. An error
+ * code the provider declares for a grant that is gone is `invalid_grant`
+ * from here on: its own code is neither kept nor logged.
+ */
 const post = async (
   url: string,
-  provider: Pick<OAuthProviderConfig, "clientAuthentication">,
+  provider: Pick<
+    OAuthProviderConfig,
+    "clientAuthentication" | "invalidGrantErrors"
+  >,
   client: OAuthClientCredentials,
   fields: Record<string, string>
 ): Promise<Record<string, unknown>> => {
@@ -214,7 +221,13 @@ const post = async (
   const body = jsonObject(await readCapped(response));
   const error = typeof body.error === "string" ? body.error : undefined;
   if (!response.ok || error !== undefined) {
-    throw new OAuthResponseError(response.status, error);
+    throw new OAuthResponseError(
+      response.status,
+      error !== undefined &&
+        provider.invalidGrantErrors?.includes(error) === true
+        ? "invalid_grant"
+        : error
+    );
   }
   return body;
 };

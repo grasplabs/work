@@ -869,7 +869,7 @@ export default defineConnector({
 
 - `"dcr"`: dynamic client registration on first connection.
 - `"client"`: admin enters the company's vendor OAuth client ID and secret (stored sealed, never in source). Re-entering the client or changing `mcp.url` drops tokens without revoking them and prompts users to sign in again.
-- `"grasp"`: uses Grasp's registered OAuth app from deployment env `APP_OAUTH_CLIENTS` under `connector:<id>` (falling back to `"client"` if unset). Must pin exact vendor metadata URLs in `oauth` (`issuer`, `authorizationEndpoint`, `tokenEndpoint`, optional `revocationEndpoint`) so Grasp's secret is never sent to unexpected endpoints.
+- `"grasp"`: uses Grasp's registered OAuth app from deployment env `APP_OAUTH_CLIENTS` under `connector:<id>` (falling back to `"client"` if unset). Must pin exact vendor metadata URLs in `oauth` (`issuer`, `authorizationEndpoint`, `tokenEndpoint`, optional `revocationEndpoint`) so Grasp's secret is never sent to unexpected endpoints. If the vendor answers a dead refresh token with its own error codes instead of `invalid_grant`, list them in `oauth.invalidGrantErrors` so people are asked to sign in again.
 - `{ header: "X-Api-Key" }`: per-user API key sent in that header.
 
 ```ts notes.ts
