@@ -297,6 +297,7 @@ export const readingSurfaces = new Set([
   "store find",
   "store readVersion",
   "store readCurrent",
+  "store currentVersionRefs",
   "store searchVectors",
   "store readMemories",
   "store readableMemories",

@@ -480,6 +480,7 @@ describe(
                 [
                   "instructions instructionFilesFor",
                   "store readCurrent",
+                  "store currentVersionRefs",
                   "store recall",
                 ].includes(name)
               ),

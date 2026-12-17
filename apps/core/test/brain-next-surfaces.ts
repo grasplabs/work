@@ -10936,6 +10936,26 @@ export const storeProbes = {
     );
     return asked;
   },
+  currentVersionRefs: async ({ reader, hiddenInstructionFiles }) => [
+    await answer(
+      "a missing source",
+      async () =>
+        await store().currentVersionRefs({
+          sources: [keyOf(missingSource())],
+          reader,
+        }),
+      "nothing"
+    ),
+    await answer(
+      "the hidden instructions",
+      async () =>
+        await store().currentVersionRefs({
+          sources: hiddenInstructionFiles.map(instructionKeyOf),
+          reader,
+        }),
+      "hidden"
+    ),
+  ],
   readCurrent: async ({ reader, markers, hiddenInstructionFiles }) => {
     const read = async (
       name: string,

@@ -16,6 +16,7 @@ import {
   confirmRequestSchema,
   contestedRequestSchema,
   currentRequestSchema,
+  currentRefsRequestSchema,
   contextTokensSchema,
   deploymentSchema,
   embedModelSchema,
@@ -259,6 +260,7 @@ import {
   changeReaders,
   changeVersion,
   readCurrent,
+  currentVersionRefs,
   readVersion,
   readableVersions,
   versionAddedAt,
@@ -1124,6 +1126,17 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     this.#mayRead(asked.reader);
     return (await this.#readable())
       ? await readCurrent(this.#sources, asked)
+      : [];
+  }
+
+  /** The same readable current versions, without fetching their files. */
+  async currentVersionRefs(
+    request: CurrentRequest
+  ): Promise<SourceVersionRef[]> {
+    const asked = checked(currentRefsRequestSchema, request);
+    this.#mayRead(asked.reader);
+    return (await this.#readable())
+      ? currentVersionRefs(this.#sources, asked)
       : [];
   }
 

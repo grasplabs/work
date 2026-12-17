@@ -796,6 +796,11 @@ export const currentRequestSchema = z.strictObject({
 });
 export type CurrentRequest = z.infer<typeof currentRequestSchema>;
 
+/** The same check without file reads, at the bound for version checks. */
+export const currentRefsRequestSchema = currentRequestSchema.extend({
+  sources: z.array(sourceIdSchema).max(readableCheckMax),
+});
+
 /** Most sources, or versions of one, a listing answers at a time. */
 export const listPageMax = 50;
 
@@ -3209,6 +3214,8 @@ export interface Brain {
    * current version the reader may not read.
    */
   readCurrent: (request: CurrentRequest) => Promise<SourceVersion[]>;
+  /** Current, readable versions in request order, without reading files. */
+  currentVersionRefs: (request: CurrentRequest) => Promise<SourceVersionRef[]>;
   /**
    * What this store has of the key `source`, whoever may read it: `erased`
    * when an erasure closed it, `held` when a version of it is kept

@@ -4,7 +4,12 @@ import type { Authority } from "@grasp-os/shared/permissions";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { addShippedSkill, addSource, recallAs } from "../src/brain-next.ts";
+import {
+  addShippedSkill,
+  addSource,
+  listSkillsAs,
+  recallAs,
+} from "../src/brain-next.ts";
 import {
   installShippedSkills,
   readSkillFor,
@@ -12,6 +17,7 @@ import {
   skillsFor,
 } from "../src/brain-skills.ts";
 import type { SkillAt, SkillCardAt } from "../src/brain-skills.ts";
+import releaseSkills from "../src/release-skills.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";
 import { skillCards, skillCardsKept } from "../src/skill-cards.ts";
 import { allEvents } from "./audit-events.ts";
@@ -185,6 +191,65 @@ describe("skills in the Brain", setUpTime, () => {
       selected: ["book-a-trip", "close-the-month", "file-an-expense"],
       unrelated: [],
     });
+  });
+
+  it("lists Grasp skills in release order and reads only new or changed bodies", async () => {
+    const { userId } = await memberAgent();
+    for (const { name, text } of releaseSkills) {
+      // oxlint-disable-next-line no-await-in-loop -- install in release order
+      await storeSkill("grasp", name, text);
+    }
+    const names = releaseSkills.map(({ name }) => name);
+    const changed = "chat-meeting";
+    const retired = "chat-meeting-retired";
+    await storeSkill("grasp", retired, skillText(retired, "Retired."));
+    const shippedNames = new Set([...names, "not-installed"]);
+    const reads = vi.spyOn(env.BRAIN_OBJECTS, "get");
+    const list = async () => {
+      reads.mockClear();
+      const listed = await listSkillsAs(env, userId, shippedNames, {
+        reach: "company",
+      });
+      return {
+        cards: listed
+          .filter(({ scope }) => scope === "grasp")
+          .map(({ name, version, description }) => [
+            name,
+            version,
+            description,
+          ]),
+        files: reads.mock.calls.filter(([key]) => key.startsWith("sources/"))
+          .length,
+      };
+    };
+    try {
+      const first = await list();
+      const again = await list();
+      const description = "Prepares the next meeting agenda.";
+      const version = await storeSkill(
+        "grasp",
+        changed,
+        skillText(changed, description)
+      );
+      const updated = await list();
+      const cards = releaseSkills.map(({ name, text }) => [
+        name,
+        1,
+        skillCardOf(text)?.description,
+      ]);
+      expect({ first, again, updated }).toStrictEqual({
+        first: { cards, files: names.length },
+        again: { cards, files: 0 },
+        updated: {
+          cards: cards.map((card) =>
+            card[0] === changed ? [changed, version, description] : card
+          ),
+          files: 1,
+        },
+      });
+    } finally {
+      reads.mockRestore();
+    }
   });
 
   it("replaces a skill with the next release's text, keeps the version a task pinned, writes nothing for an unchanged one, and audits each install by count", async () => {

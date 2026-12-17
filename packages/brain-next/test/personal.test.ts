@@ -554,11 +554,17 @@ describe("a person's own store", () => {
     const kept = await add(own(), "Marker of their own", theirs());
     const refused = /answers only the person whose it is/u;
 
+    const other = readerOf(`other-${crypto.randomUUID()}`);
+    await expect(
+      called(
+        own().currentVersionRefs({ sources: [kept.source], reader: other })
+      )
+    ).rejects.toThrow(refused);
     await expect(
       called(
         own().readableVersions({
           versions: [kept],
-          reader: readerOf(`other-${crypto.randomUUID()}`),
+          reader: other,
         })
       )
     ).rejects.toThrow(refused);
@@ -1672,6 +1678,7 @@ const leavingNone = [
   "ownExportFile",
   "readCard",
   "readCurrent",
+  "currentVersionRefs",
   "readEntity",
   "readEntityNames",
   "readMemories",

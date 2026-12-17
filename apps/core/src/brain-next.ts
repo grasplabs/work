@@ -3822,18 +3822,12 @@ const readEachCurrent = async (
   return read;
 };
 
-/**
- * The shared skills under `prefix` (the company's, or the teams') that
- * `reader` may read, as the store filters them by the reader's groups in
- * its own statement, newest first, at most `sharedSkillsMax`, with their
- * cards: those read before, the rest read now. A version replaced between
- * the listing and the read is left out, as if listed a moment later.
- */
-const sharedSkillsAs = async (
+/** The company's or teams' readable skills, newest first. */
+const sharedSkillVersions = async (
   store: Brain,
   reader: Reader,
   prefix: string
-): Promise<SkillListed[]> => {
+) => {
   const listed: { source: SourceId; version: number }[] = [];
   let after: { addedAt: Date; source: SourceId } | undefined;
   do {
@@ -3851,32 +3845,49 @@ const sharedSkillsAs = async (
         ? { addedAt: last.addedAt, source: last.source }
         : undefined;
   } while (after !== undefined && listed.length < sharedSkillsMax);
-  const kept = listed.slice(0, sharedSkillsMax);
-  // This response's cards, held here: those cached now, then those read.
-  // The shared cache may be emptied as they are kept (`keepCard`), so the
-  // response never reads from it after this.
-  const known = new Map<string, SkillCardText | null>();
-  for (const { source, version } of kept) {
-    const key = cardKeyOf(source, version);
-    const card = cards.get(key);
-    if (card !== undefined) {
-      known.set(key, card);
+  return listed.slice(0, sharedSkillsMax);
+};
+
+/**
+ * Grasp's skills by exact key in release order, or the company's or teams'
+ * by prefix. Check access and version before using any cached card. The
+ * keys name no person, so only the shared store may use this cache.
+ */
+const sharedSkillsAs = async (
+  store: Brain,
+  reader: Reader,
+  requested: string | readonly SourceId[]
+): Promise<SkillListed[]> => {
+  const byName = typeof requested !== "string";
+  const listed = byName
+    ? await checkedInParts(
+        requested,
+        async (sources) => await store.currentVersionRefs({ sources, reader })
+      )
+    : await sharedSkillVersions(store, reader, requested);
+  // Hold this response's hits even if keeping a miss empties the cache.
+  // Grasp's order is fixed, so a newer version read on a miss still
+  // belongs in that slot. A newer company or team skill has moved.
+  const slot = (source: SourceId, version: number) =>
+    byName ? source : cardKeyOf(source, version);
+  const known = new Map<string, SkillListed[]>();
+  const missing: SourceId[] = [];
+  for (const { source, version } of listed) {
+    const card = cards.get(cardKeyOf(source, version));
+    if (card === undefined) {
+      missing.push(source);
+    } else {
+      known.set(slot(source, version), listedOf(source, version, card));
     }
   }
-  const read = await readEachCurrent(
-    store,
-    reader,
-    kept
-      .filter(({ source, version }) => !known.has(cardKeyOf(source, version)))
-      .map(({ source }) => source)
-  );
+  const read = await readEachCurrent(store, reader, missing);
   for (const { source, version, text } of read) {
     const card = declaredCard(source, text);
-    known.set(cardKeyOf(source, version), card);
     keepCard(source, version, card);
+    known.set(slot(source, version), listedOf(source, version, card));
   }
-  return kept.flatMap(({ source, version }) =>
-    listedOf(source, version, known.get(cardKeyOf(source, version)))
+  return listed.flatMap(
+    ({ source, version }) => known.get(slot(source, version)) ?? []
   );
 };
 
@@ -3960,10 +3971,10 @@ export const listSkillsAs = async (
   // Four reads of their own, none reading another's, so all at once, and
   // refused as one after the other would be. Their own part may go
   // missing when their store fails, never the shared part (`ownOr`).
-  const [company, listedTeams, graspRead, own] = await allInOrder([
+  const [company, listedTeams, grasp, own] = await allInOrder([
     sharedSkillsAs(store, reader, `${skillsKind}:company:`),
     reach === "company" ? [] : sharedSkillsAs(store, reader, teamSkillPrefix),
-    readEachCurrent(store, reader, graspSources),
+    sharedSkillsAs(store, reader, graspSources),
     reach === "person"
       ? ownOr(async () => await ownSkillsAs(env, reader), [])
       : [],
@@ -3974,13 +3985,6 @@ export const listSkillsAs = async (
       ? { ...skill, teamName: teamNames.get(skill.team) ?? skill.team }
       : skill
   );
-  const grasp = graspRead.flatMap(({ source, version, text }) => {
-    // Read now, so its card is held here before the cache is touched.
-    const card =
-      cards.get(cardKeyOf(source, version)) ?? declaredCard(source, text);
-    keepCard(source, version, card);
-    return listedOf(source, version, card);
-  });
   return [...grasp, ...company, ...teams, ...own];
 };
 
