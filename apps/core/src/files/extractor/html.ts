@@ -1,7 +1,9 @@
 import { parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
 
+import { markdownMaxBytes } from "./plain-text.ts";
 import { decoded, fenced } from "./text.ts";
+import { TooLargeError } from "./too-large.ts";
 
 type Node = DefaultTreeAdapterTypes.ChildNode;
 
@@ -63,6 +65,7 @@ const blankLines = /\n{3,}/gu;
 /** What a page's text is gathered into, a piece at a time. */
 interface Page {
   pieces: string[];
+  remaining: number;
   /**
    * Its preformatted blocks, as written: each stands in `pieces` as a
    * mark (`preMark`), put back as a code block once the rest is tidied,
@@ -96,6 +99,15 @@ const textOf = (nodes: readonly Node[]): string =>
 const isHidden = (element: DefaultTreeAdapterTypes.Element): boolean =>
   element.attrs.some(({ name }) => name === "hidden");
 
+// Only count text that survives the final whitespace cleanup. The worker
+// checks the complete Markdown in UTF-8 after restoring the code blocks.
+const countText = (page: Page, length: number): void => {
+  page.remaining -= length;
+  if (page.remaining < 0) {
+    throw new TooLargeError();
+  }
+};
+
 const breakParagraph = ({ pieces }: Page): void => {
   pieces.push("\n\n");
 };
@@ -120,6 +132,7 @@ const readElement = (
     if (written.trim() !== "") {
       breakParagraph(page);
       page.pieces.push(preMark(page.pre.length));
+      countText(page, written.length);
       page.pre.push(written);
       breakParagraph(page);
     }
@@ -152,7 +165,9 @@ const readElement = (
 const read = (nodes: readonly Node[], page: Page): void => {
   for (const node of nodes) {
     if (node.nodeName === "#text" && "value" in node) {
-      page.pieces.push(node.value.replaceAll(whitespace, " "));
+      const text = node.value.replaceAll(whitespace, " ");
+      countText(page, text.trim().length);
+      page.pieces.push(text);
     } else if (
       "tagName" in node &&
       !unread.has(node.tagName) &&
@@ -190,7 +205,7 @@ const find = (
  */
 export const htmlMarkdown = (bytes: Uint8Array): string => {
   const { childNodes } = parse(decoded(bytes));
-  const page: Page = { pieces: [], pre: [] };
+  const page: Page = { pieces: [], pre: [], remaining: markdownMaxBytes };
   const title = find(childNodes, "title");
   if (title !== undefined) {
     page.pieces.push("# ");

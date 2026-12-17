@@ -6,14 +6,22 @@ const encoder = new TextEncoder();
 /** Stop reading pages or rows as soon as the document cannot fit. */
 export class Markdown {
   #text = "";
-  #bytes = 0;
+  #remaining: number;
+
+  constructor(limit = markdownMaxBytes) {
+    this.#remaining = limit;
+  }
+
+  get remaining(): number {
+    return this.#remaining;
+  }
 
   append(text: string): void {
-    if (text.length > markdownMaxBytes - this.#bytes) {
+    if (text.length > this.#remaining) {
       throw new TooLargeError();
     }
-    this.#bytes += encoder.encode(text).byteLength;
-    if (this.#bytes > markdownMaxBytes) {
+    this.#remaining -= encoder.encode(text).byteLength;
+    if (this.#remaining < 0) {
       throw new TooLargeError();
     }
     this.#text += text;

@@ -47,6 +47,16 @@ describe("document extraction", () => {
     expect(csv(strToU8(malformed))).toBe(`\`\`\`\n${malformed}\n\`\`\``);
   });
 
+  it("bounds padded rows while retaining malformed input as text when it fits", () => {
+    const wide = `header\n${",".repeat(4095)}${"\nrow".repeat(90)}`;
+    expect(() => csv(strToU8(wide))).toThrow(TooLargeError);
+    const malformed = `${wide}\n"unclosed`;
+    expect(csv(strToU8(malformed))).toBe(`\`\`\`\n${malformed}\n\`\`\``);
+    expect(() =>
+      formats[uploadTypes.json](strToU8("`".repeat(markdownMaxBytes / 2)))
+    ).toThrow(TooLargeError);
+  });
+
   it("keeps worksheet order and empty sheets, padding sparse rows across shared and inline cells", () => {
     const sheet =
       '<x:row><x:c t="s"><x:v>0</x:v></x:c></x:row>' +
@@ -77,6 +87,23 @@ describe("document extraction", () => {
     });
     expect(xlsx(bytes)).toBe(
       "## A\n\n| 42 |\n| --- |\n\n## B\n\n| 42 |\n| --- |"
+    );
+  });
+
+  it("numbers repeated slide references separately and preserves each paragraph", () => {
+    const deck = zipSync({
+      "ppt/presentation.xml": strToU8(
+        '<p:presentation><p:sldId r:id="first"/><p:sldId r:id="first"/></p:presentation>'
+      ),
+      "ppt/_rels/presentation.xml.rels": strToU8(
+        '<Relationships><Relationship Id="first" Target="slides/1.xml"/></Relationships>'
+      ),
+      "ppt/slides/1.xml": strToU8(
+        "<a:p><a:t>First</a:t></a:p><a:p><a:t>Second</a:t></a:p>"
+      ),
+    });
+    expect(formats[uploadTypes.pptx](deck)).toBe(
+      "## Slide 1\n\nFirst\n\nSecond\n\n## Slide 2\n\nFirst\n\nSecond"
     );
   });
 

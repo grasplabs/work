@@ -3,7 +3,7 @@ import { unzipSync } from "fflate";
 
 import { Markdown } from "./markdown.ts";
 import { markdownMaxBytes } from "./plain-text.ts";
-import { dataMarkdown, decoded, textMarkdown } from "./text.ts";
+import { dataMarkdown, decoded, fencedData, textMarkdown } from "./text.ts";
 import { TooLargeError } from "./too-large.ts";
 import { vttExtraction } from "./vtt.ts";
 import type { VttExtraction } from "./vtt.ts";
@@ -304,12 +304,22 @@ type ReadRows = (append: (row: string[]) => void) => void;
  * Format each row as we read it. Only if the header was too narrow do we
  * need another pass, this time knowing how far to pad every row.
  */
-const markdownTable = (readRows: ReadRows): string => {
+const markdownTable = (
+  readRows: ReadRows,
+  limit = markdownMaxBytes
+): string => {
+  let rows = 0;
   let widest = 0;
   let width = 0;
-  let markdown = new Markdown();
+  let markdown = new Markdown(limit);
   const append = (row: string[]): void => {
     widest = Math.max(widest, row.length, 1);
+    // Even empty cells need padding and a separator under the header.
+    // Stop before a widened row forces a second pass that cannot fit.
+    rows += 1;
+    if (rows * (3 * widest + 2) + 6 * widest + 1 > limit) {
+      throw new TooLargeError();
+    }
     const header = width === 0;
     if (header) {
       width = widest;
@@ -321,7 +331,7 @@ const markdownTable = (readRows: ReadRows): string => {
     let line = "|";
     for (let index = 0; index < width; index += 1) {
       line += ` ${tableCell(row[index] ?? "")} |`;
-      if (line.length > markdownMaxBytes) {
+      if (line.length > markdown.remaining) {
         throw new TooLargeError();
       }
     }
@@ -332,7 +342,8 @@ const markdownTable = (readRows: ReadRows): string => {
   };
   readRows(append);
   if (widest > width) {
-    markdown = new Markdown();
+    markdown = new Markdown(limit);
+    rows = 0;
     width = 0;
     readRows(append);
   }
@@ -340,7 +351,7 @@ const markdownTable = (readRows: ReadRows): string => {
 };
 
 /** A sheet's cells at their columns, with the strings they share. */
-const sheetTable = (sheet: string, shared: string[]): string => {
+const sheetTable = (sheet: string, shared: string[], limit: number): string => {
   const prefix = prefixOf(sheet, "worksheet");
   const patterns = patternsFor(prefix);
   return markdownTable((append) => {
@@ -357,7 +368,7 @@ const sheetTable = (sheet: string, shared: string[]): string => {
     if (empty) {
       append([]);
     }
-  });
+  }, limit);
 };
 
 /**
@@ -443,7 +454,7 @@ const xlsxMarkdown = (bytes: Uint8Array): string => {
       const sheet = Object.hasOwn(worksheets, path)
         ? worksheets[path]
         : undefined;
-      table = sheetTable(decoder.decode(sheet), shared);
+      table = sheetTable(decoder.decode(sheet), shared, markdown.remaining);
       tables.set(path, table);
     }
     markdown.append(table);
@@ -489,13 +500,14 @@ const csvRows =
 const delimitedMarkdown =
   (delimiter: string) =>
   (bytes: Uint8Array): string => {
+    const text = decoded(bytes);
     try {
-      return markdownTable(csvRows(decoded(bytes), delimiter));
+      return markdownTable(csvRows(text, delimiter));
     } catch (error) {
       if (error instanceof TooLargeError) {
         throw error;
       }
-      return dataMarkdown(bytes);
+      return fencedData(text);
     }
   };
 
@@ -517,10 +529,27 @@ const slidesInOrder = (parts: Map<string, string>): string[] => {
     `${prefixOf(presentation, "presentation")}sldId`
   ).flatMap((tag) => {
     const target = targets.get(attribute(tag, "r:id") ?? "");
-    const slide =
-      target === undefined ? undefined : parts.get(partPath(target, "ppt"));
-    return slide === undefined ? [] : [slide];
+    if (target === undefined) {
+      return [];
+    }
+    const path = partPath(target, "ppt");
+    return parts.has(path) ? [path] : [];
   });
+};
+
+const slideBody = (slide: string, limit: number): string => {
+  const body = new Markdown(limit);
+  for (const paragraph of elements(slide, "<a:p", "</a:p>")) {
+    const text = Array.from(paragraph.matchAll(slideText), ({ groups }) =>
+      groups?.text === undefined ? "\n" : xmlText(groups.text)
+    )
+      .join("")
+      .trim();
+    if (text !== "") {
+      body.append(`\n\n${text}`);
+    }
+  }
+  return body.toString();
 };
 
 /**
@@ -529,31 +558,27 @@ const slidesInOrder = (parts: Map<string, string>): string[] => {
  * and pictures aren't read.
  */
 const pptxMarkdown = (bytes: Uint8Array): string => {
-  const slides = slidesInOrder(
-    unzipParts(
-      bytes,
-      (name) =>
-        name === "ppt/presentation.xml" ||
-        name === "ppt/_rels/presentation.xml.rels" ||
-        name.startsWith("ppt/slides/")
-    )
+  const parts = unzipParts(
+    bytes,
+    (name) =>
+      name === "ppt/presentation.xml" ||
+      name === "ppt/_rels/presentation.xml.rels" ||
+      name.startsWith("ppt/slides/")
   );
+  const slides = slidesInOrder(parts);
   if (slides.length === 0) {
     throw new Error("The file has no slides in it");
   }
   const markdown = new Markdown();
-  for (const [index, slide] of slides.entries()) {
+  const bodies = new Map<string, string>();
+  for (const [index, path] of slides.entries()) {
     markdown.append(`${index === 0 ? "" : "\n\n"}## Slide ${index + 1}`);
-    for (const paragraph of elements(slide, "<a:p", "</a:p>")) {
-      const text = Array.from(paragraph.matchAll(slideText), ({ groups }) =>
-        groups?.text === undefined ? "\n" : xmlText(groups.text)
-      )
-        .join("")
-        .trim();
-      if (text !== "") {
-        markdown.append(`\n\n${text}`);
-      }
+    let body = bodies.get(path);
+    if (body === undefined) {
+      body = slideBody(parts.get(path) ?? "", markdown.remaining);
+      bodies.set(path, body);
     }
+    markdown.append(body);
   }
   return markdown.toString();
 };

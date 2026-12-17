@@ -5,7 +5,11 @@ import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase, withNode } from "@grasp-os/shared/runtime";
 import { transcriptSchema } from "@grasp-os/shared/transcripts";
 import type { TranscriptInput } from "@grasp-os/shared/transcripts";
-import { uploadErrors, uploadTypes } from "@grasp-os/shared/uploads";
+import {
+  uploadErrors,
+  uploadMaxBytes,
+  uploadTypes,
+} from "@grasp-os/shared/uploads";
 import type { UploadMediaType } from "@grasp-os/shared/uploads";
 import { tracing } from "cloudflare:workers";
 import { z } from "zod";
@@ -159,7 +163,7 @@ const extractorSource = async (
     // A deployment built without it (build-extractor.ts): nothing about
     // the file, so retried, and failed as unexpected once retries run out.
     log.error("extractor.missing", { kind, status: response.status });
-    throw new ExtractorUnavailableError();
+    throw new Error("Missing extractor asset");
   }
   return await response.text();
 };
@@ -199,8 +203,12 @@ const cachedSource = async (
 ): Promise<ExtractorModule> => {
   const cache = sources.get(assets) ?? {};
   sources.set(assets, cache);
-  cache[kind] ??= { source: await extractorSource(assets, kind) };
-  return cache[kind];
+  try {
+    cache[kind] ??= { source: await extractorSource(assets, kind) };
+    return cache[kind];
+  } catch (error) {
+    throw new ExtractorUnavailableError({ cause: error });
+  }
 };
 
 const extractorKind = (mediaType: UploadMediaType): ExtractorKind => {
@@ -309,7 +317,9 @@ const extractedInCore = async (
     if (
       typeof origin === "string" ||
       env.RUNTIME_PROFILE !== "cloudflare" ||
-      kind === "pdf"
+      kind === "pdf" ||
+      // Large DOMs can consume much more heap than their source bytes.
+      (kind === "html" && bytes.byteLength > markdownMaxBytes)
     ) {
       return await fresh();
     }
@@ -417,6 +427,9 @@ export type LocalExtractorEnv = Pick<
 export const localExtractor =
   (env: LocalExtractorEnv, origin: Origin = "upload"): Extractor =>
   async ({ mediaType, bytes }) => {
+    if (bytes.byteLength > uploadMaxBytes) {
+      throw uploadErrors.create("upload.too_large");
+    }
     let host: Fetcher | undefined;
     try {
       host = sessionHost(env);

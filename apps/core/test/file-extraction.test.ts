@@ -1,5 +1,9 @@
 import { compatibilityDate } from "@grasp-os/shared/runtime";
-import { uploadErrors, uploadTypes } from "@grasp-os/shared/uploads";
+import {
+  uploadErrors,
+  uploadMaxBytes,
+  uploadTypes,
+} from "@grasp-os/shared/uploads";
 import { env } from "cloudflare:workers";
 import { zipSync } from "fflate";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -11,6 +15,7 @@ import {
   localExtractor,
 } from "../src/files/extract.ts";
 import { extractorAssets } from "../src/files/extractor/asset.ts";
+import { markdownMaxBytes } from "../src/files/extractor/plain-text.ts";
 import { lookAgainMs } from "../src/load-slots.ts";
 import { sandboxStopping } from "./sandbox-stopping.ts";
 import { outcome } from "./sign-in.ts";
@@ -405,6 +410,37 @@ describe("core's extractor", { timeout: 60_000 }, () => {
     expect({ fresh, cold: cold.length }).toStrictEqual({ fresh: 5, cold: 4 });
   });
 
+  it("isolates large HTML pages and checks input size before loading the parser", async () => {
+    const sync = localExtractor(
+      { ...env, RUNTIME_PROFILE: "cloudflare" },
+      privateSync
+    );
+    const html = { name: "message.html", mediaType: uploadTypes.html };
+    const loading = vi.spyOn(env.LOADER, "load");
+    try {
+      const padding = " ".repeat(markdownMaxBytes);
+      await expect(
+        sync({ ...html, bytes: bytesOf(`<p>${padding}Visible</p>`) })
+      ).resolves.toStrictEqual({ markdown: "Visible" });
+      await expect(
+        outcome(
+          sync({
+            ...html,
+            bytes: bytesOf(
+              `<p>${"a".repeat(markdownMaxBytes)}</p><pre>b</pre>`
+            ),
+          })
+        )
+      ).resolves.toBe("upload.text_too_large");
+      await expect(
+        outcome(sync({ ...html, bytes: new Uint8Array(uploadMaxBytes + 1) }))
+      ).resolves.toBe("upload.too_large");
+      expect(loading).toHaveBeenCalledTimes(2);
+    } finally {
+      loading.mockRestore();
+    }
+  });
+
   it("confirms a warm memory stop in isolation before refusing a private file", async () => {
     let fresh = 0;
     const loader: WorkerLoader = {
@@ -467,8 +503,7 @@ describe("core's extractor", { timeout: 60_000 }, () => {
         mediaType: uploadTypes.txt,
         bytes: bytesOf(text),
       });
-    const limit = 1024 * 1024;
-    const atLimit = "é".repeat(limit / 2);
+    const atLimit = "é".repeat(markdownMaxBytes / 2);
     const loading = vi.spyOn(env.LOADER, "load");
     try {
       await expect(read(atLimit)).resolves.toStrictEqual({ markdown: atLimit });

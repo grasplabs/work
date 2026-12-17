@@ -22,6 +22,7 @@ import {
 } from "./brain-sync-world.ts";
 import { mockIdpWith } from "./idp.ts";
 import { signedInApi, unique } from "./sign-in.ts";
+import { connectDb } from "./test-env.ts";
 
 mockIdpWith(idp);
 
@@ -132,6 +133,54 @@ describe("personal OneDrive through Microsoft Graph", () => {
       ).resolves.toStrictEqual([true, true, true]);
       await expect(finds(colleague.userId, shared)).resolves.toBeTruthy();
       await expect(finds(colleague.userId, page)).resolves.toBeFalsy();
+    }
+  );
+
+  it(
+    "retries a private HTML file after an unavailable extractor without another drive change",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const { connectionId, subject } = await connectMicrosoft(
+        owner,
+        "Files.Read.All"
+      );
+      const driveId = `b!personal-${unique()}`;
+      const marker = markerOf();
+      const page = `<b>${marker}</b>`;
+      const file = {
+        ...fileIn(driveId, "page", page),
+        name: "page.html",
+        file: { mimeType: "text/html" },
+      };
+      await sharePointHolds(subject, {
+        ...worldOf({ [driveId]: [file] }, { page }),
+        personal: { driveId, readers: {} },
+      });
+      const cloud = { ...env, RUNTIME_PROFILE: "cloudflare" };
+      let attempts = 0;
+      const loader: WorkerLoader = {
+        get(key, getCode) {
+          if (key?.startsWith("extractor:") === true) {
+            attempts += 1;
+            throw new Error("Temporarily unavailable");
+          }
+          return env.LOADER.get(key, getCode);
+        },
+        load: (code) => env.LOADER.load(code),
+      };
+      await settle(connectionId, { ...cloud, LOADER: loader });
+      expect(attempts).toBeGreaterThan(0);
+      await expect(finds(owner.userId, marker)).resolves.toBeFalsy();
+      // Connect has its own clock. Make the failed delivery due again.
+      await connectDb()
+        .prepare(
+          "UPDATE connector_events SET retry_at = 0 WHERE connection_id = ?"
+        )
+        .bind(connectionId)
+        .run();
+      await settle(connectionId, cloud);
+      await expect(finds(owner.userId, marker)).resolves.toBeTruthy();
     }
   );
 

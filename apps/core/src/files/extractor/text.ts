@@ -1,4 +1,5 @@
-import { strictUtf8 } from "./plain-text.ts";
+import { markdownMaxBytes, strictUtf8 } from "./plain-text.ts";
+import { TooLargeError } from "./too-large.ts";
 
 // Decoding shared by the HTML and document sandboxes.
 
@@ -25,16 +26,27 @@ export const decoded = (bytes: Uint8Array): string => {
 };
 
 /** Plain text or Markdown, as it is. */
-export const textMarkdown = (bytes: Uint8Array): string =>
-  decoded(bytes).trim();
+export const textMarkdown = (bytes: Uint8Array): string => {
+  const text = decoded(bytes).trim();
+  if (text.length > markdownMaxBytes) {
+    throw new TooLargeError();
+  }
+  return text;
+};
 
 const fenceRuns = /`+/gu;
 
 /** `text` whole in one code block, fenced by more backticks than it holds in a row. */
 export const fenced = (text: string): string => {
+  if (text.length > markdownMaxBytes) {
+    throw new TooLargeError();
+  }
   let longest = 2;
   for (const [run] of text.matchAll(fenceRuns)) {
     longest = Math.max(longest, run.length);
+  }
+  if (text.length + 2 * (longest + 1) + 2 > markdownMaxBytes) {
+    throw new TooLargeError();
   }
   const fence = "`".repeat(longest + 1);
   return `${fence}\n${text}\n${fence}`;
@@ -45,7 +57,10 @@ export const fenced = (text: string): string => {
  * none of it reads as Markdown: fenced by more backticks than it holds in
  * a row.
  */
-export const dataMarkdown = (bytes: Uint8Array): string => {
-  const text = decoded(bytes).trim();
+export const fencedData = (value: string): string => {
+  const text = value.trim();
   return text === "" ? "" : fenced(text);
 };
+
+export const dataMarkdown = (bytes: Uint8Array): string =>
+  fencedData(decoded(bytes));

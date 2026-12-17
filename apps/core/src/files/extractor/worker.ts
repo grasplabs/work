@@ -32,12 +32,13 @@ export const extractor = (formats: Readonly<Record<string, Parser>>) =>
       bytes: Uint8Array;
     }): Promise<Extracted> {
       const format = formats[file.mediaType];
-      if (format === undefined) {
+      if (format === undefined || !Object.hasOwn(formats, file.mediaType)) {
         return { ok: false, reason: "unreadable" };
       }
       let extraction: Extraction;
       try {
-        extraction = await format(file.bytes);
+        const result = format(file.bytes);
+        extraction = result instanceof Promise ? await result : result;
       } catch (error) {
         // Only why: a parser's message may quote the file.
         return {
@@ -51,6 +52,7 @@ export const extractor = (formats: Readonly<Record<string, Parser>>) =>
           : extraction;
       const encoder = new TextEncoder();
       if (
+        markdown.length > markdownMaxBytes ||
         encoder.encode(markdown).byteLength > markdownMaxBytes ||
         (transcript !== undefined &&
           encoder.encode(JSON.stringify(transcript)).byteLength >

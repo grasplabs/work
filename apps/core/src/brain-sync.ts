@@ -86,7 +86,7 @@ import {
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import type { InsertedRow } from "./db/insert-where.ts";
-import { localExtractor } from "./files/extract.ts";
+import { ExtractorUnavailableError, localExtractor } from "./files/extract.ts";
 import { nativeBrainSyncs } from "./native-tool-classes.gen.ts";
 import { brainCallsPerTick } from "./shared-reads.ts";
 import { erasureBegan, plainPrincipalOf } from "./source-readers.ts";
@@ -549,6 +549,12 @@ const textOf = async (
         bytes: bytesOf(content.base64),
       }));
     } catch (error) {
+      // A transient loader or sandbox failure says nothing about the
+      // file. Let Connect redeliver the page without committing its hash.
+      if (error instanceof ExtractorUnavailableError) {
+        // Preserve the tick's stop signal if the retry could not be charged.
+        throw error.cause instanceof SyncStoppedError ? error.cause : error;
+      }
       // The error's name only: a parser's message may quote the file.
       log.warn("brain.sync.unreadable", { errorName: errorName(error) });
       return undefined;
