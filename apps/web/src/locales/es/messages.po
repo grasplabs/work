@@ -3549,10 +3549,6 @@ msgstr "Una app para dar a {name}"
 msgid "An archived App is kept as it is and goes offline: nobody opens its pages, its triggers stop and its unfinished runs are cancelled. A builder can restore it later."
 msgstr "Una App archivada se conserva tal como está y queda fuera de línea: nadie abre sus páginas, sus disparadores se detienen y sus ejecuciones sin terminar se cancelan. Un creador puede restaurarla más tarde."
 
-#: src/apps/app-settings.tsx
-msgid "An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft."
-msgstr "Una aplicación archivada se conserva tal como estaba y queda fuera de línea: nadie la abre, sus disparadores se detienen y sus ejecuciones sin terminar se cancelan. Un creador puede restaurarla como borrador."
-
 #: src/error-words.ts
 msgid "An attachment is no longer available. Remove it and attach it again."
 msgstr "Un archivo adjunto ya no está disponible. Quítalo y vuelve a adjuntarlo."
@@ -4213,6 +4209,10 @@ msgstr "Eventos archivados"
 msgid "Archived: nobody opens its pages and nothing runs, until a builder restores it."
 msgstr "Archivada: nadie abre sus páginas y nada se ejecuta, hasta que un creador la restaure."
 
+#: src/apps/app-settings.tsx
+msgid "Archiving takes this App offline, stops its triggers and cancels unfinished runs."
+msgstr "Al archivar esta aplicación, se desconecta, se detienen sus disparadores y se cancelan las ejecuciones pendientes."
+
 #: src/chat/chat-chart-frame.tsx
 msgid "Area"
 msgstr "Área"
@@ -4715,6 +4715,10 @@ msgstr "De vuelta en Inicio: {title}"
 #: src/routes/_shell.apps.$app_.settings.tsx
 msgid "Back to {name}"
 msgstr "Volver a {name}"
+
+#: src/routes/_shell.apps.$app_.settings.tsx
+msgid "Back to Apps"
+msgstr "Volver a Aplicaciones"
 
 #: src/frame/ui-words.tsx
 msgid "Back to reference {number}"
@@ -7322,6 +7326,10 @@ msgid "Created an App"
 msgstr "Creó una aplicación"
 
 #: src/drafts/sharing.tsx
+msgid "Created by you. Even owners and admins can lose access to this App when a data source is restricted."
+msgstr "La has creado tú. Incluso los propietarios y administradores pueden perder el acceso a esta aplicación si se restringe una fuente de datos."
+
+#: src/drafts/sharing.tsx
 msgid "Created by you. It opens for you, the admins, and whoever it is shared with."
 msgstr "Creado por ti. Se abre para ti, los administradores y quienes tengan acceso compartido."
 
@@ -9190,6 +9198,11 @@ msgstr "Error"
 #: src/settings/org-card.tsx
 msgid "European Union"
 msgstr "Unión Europea"
+
+#: src/apps/app-settings.tsx
+#: src/drafts/sharing.tsx
+msgid "Even owners and admins can lose access to this App when a data source is restricted."
+msgstr "Incluso los propietarios y administradores pueden perder el acceso a esta aplicación si se restringe una fuente de datos."
 
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
@@ -19286,6 +19299,10 @@ msgstr "Restauró una aplicación"
 msgid "Restored: {replaced}"
 msgstr "Restaurado: {replaced}"
 
+#: src/apps/app-settings.tsx
+msgid "Restoring brings the published version back online and enables its triggers. People it’s shared with can use it again if they still have access to all its data sources."
+msgstr "Al restaurar la aplicación, la versión publicada vuelve a estar en línea y se reactivan sus disparadores. Las personas con las que se ha compartido podrán volver a usarla si aún tienen acceso a todas sus fuentes de datos."
+
 #: src/brain/work-knowledge.tsx
 msgctxt "what a piece of work's knowledge rests on: said, written, seen or done"
 msgid "Rests on"
@@ -24520,9 +24537,9 @@ msgstr "Esta aplicación usa paquetes de código que nadie ha aprobado todavía.
 msgid "This App uses data this person isn't allowed to see, such as someone else's mailbox, so it can't be shared with them."
 msgstr "Esta aplicación usa datos que esta persona no puede ver, como el buzón de otra persona, así que no se puede compartir con ella."
 
-#: src/error-words.ts
-msgid "This App uses data you aren't allowed to see, so you can't open it. Ask the person who shared it."
-msgstr "Esta aplicación usa datos que no puedes ver, así que no puedes abrirla. Pregunta a la persona que la compartió."
+#: src/apps/app-settings.tsx
+msgid "This App will return as a draft. Only its builders with access to all its data sources can open it."
+msgstr "Esta aplicación volverá como borrador. Solo podrán abrirla quienes la desarrollan y tienen acceso a todas sus fuentes de datos."
 
 #: src/error-words.ts
 msgid "This App would be too large. Ask Grasp in the chat to make it smaller."
@@ -28302,10 +28319,6 @@ msgstr "quien añadió la fila"
 msgid "Whoever connects it types the key. Grasp sends it in this header exactly as typed."
 msgstr "Quien lo conecta escribe la clave. Grasp la envía en esta cabecera tal como se escribió."
 
-#: src/apps/app-settings.tsx
-msgid "Whoever made it and the admins can always open it."
-msgstr "Quien la creó y los administradores siempre pueden abrirla."
-
 #: src/connections/sync-places.tsx
 msgid "Whoever you let use {label} will be able to read everything in the places you pick, whatever their permissions in {label}."
 msgstr "Quien dejes usar {label} podrá leer todo lo que haya en los lugares que elijas, sean cuales sean sus permisos en {label}."
@@ -28849,6 +28862,10 @@ msgstr "Puedes eliminar tu entrevista en cualquier momento desde tu enlace priva
 msgid "You can have up to {teamGroupsMax} spaces. Remove one to add another."
 msgstr "Puedes tener hasta {teamGroupsMax} espacios. Quita uno para añadir otro."
 
+#: src/apps/app-settings.tsx
+msgid "You can manage this App, but you can’t open it. Check your team membership and access to the connected accounts it uses."
+msgstr "Puedes gestionar esta aplicación, pero no abrirla. Comprueba a qué equipos perteneces y si tienes acceso a las cuentas conectadas que usa la aplicación."
+
 #: src/brain/memory-document.tsx
 msgid "You can no longer add to this. Look at it again first."
 msgstr "Ya no puedes añadir nada aquí. Míralo de nuevo primero."
@@ -28900,6 +28917,10 @@ msgstr "Ahora no puedes confirmar una respuesta. Vuelve a cargar la página para
 #: src/pages/frame-failure.tsx
 msgid "You can't open this App"
 msgstr "No puedes abrir esta App"
+
+#: src/error-words.ts
+msgid "You can’t open this App because you don’t have access to all its data sources. Ask the owner for help. Owners and admins can still open Settings from the Apps list."
+msgstr "No puedes abrir esta aplicación porque no tienes acceso a todas sus fuentes de datos. Pide ayuda al propietario. Los propietarios y administradores pueden seguir abriendo Ajustes desde la lista de aplicaciones."
 
 #: src/pages/frame-failure.tsx
 msgid "You can't open this App: your role doesn't allow it, or it uses data you aren't allowed to see."

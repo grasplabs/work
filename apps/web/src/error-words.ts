@@ -126,7 +126,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "app.share_unreadable": msg`This App uses data this person isn't allowed to see, such as someone else's mailbox, so it can't be shared with them.`,
   "app.guest_sources": msg`This App reads company data, from a connection or the Brain, so it can't be shared with a guest.`,
   "app.guest_outside": msg`This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company.`,
-  "app.unreadable": msg`This App uses data you aren't allowed to see, so you can't open it. Ask the person who shared it.`,
+  "app.unreadable": msg`You can’t open this App because you don’t have access to all its data sources. Ask the owner for help. Owners and admins can still open Settings from the Apps list.`,
   "app.blueprint_not_found": msg`This blueprint no longer exists.`,
   "app.version_not_found": msg`This version of the App no longer exists.`,
   "app.too_large": msg`This App would be too large. Ask Grasp in the chat to make it smaller.`,

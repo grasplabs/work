@@ -189,7 +189,7 @@ const candidatesOf = (
   apart: PeopleApart,
   words: MemberWords
 ): ShareCandidate[] => [
-  // Never the owner, who always opens it.
+  // Never the owner, who needs no share.
   ...offered.people
     .filter(({ id }) => id !== owner)
     .map((person) => {
@@ -245,7 +245,7 @@ const ShareWith = ({
   onChanged,
 }: {
   subject: ChatSubject;
-  /** Its owner, who always opens it and isn't offered. */
+  /** Its owner, who needs no share and isn't offered. */
   owner: string;
   members: readonly SubjectMember[];
   named: (member: SubjectMember) => string;
@@ -612,6 +612,17 @@ export const Sharing = ({
       />
     );
   }
+  const own = owner === identity.userId;
+  let description: string;
+  if (subject.kind === "app") {
+    description = own
+      ? t`Created by you. Even owners and admins can lose access to this App when a data source is restricted.`
+      : t`Even owners and admins can lose access to this App when a data source is restricted.`;
+  } else {
+    description = own
+      ? t`Created by you. It opens for you, the admins, and whoever it is shared with.`
+      : t`It opens for the member who created it, the admins, and whoever it is shared with.`;
+  }
   return (
     // One card, as every settings section is: who it opens for under its
     // title, then the add row and whom it is shared with.
@@ -619,11 +630,7 @@ export const Sharing = ({
       <section aria-label={t`Access`}>
         <CardHeader>
           <CardTitle>{t`Access`}</CardTitle>
-          <CardDescription>
-            {owner === identity.userId
-              ? t`Created by you. It opens for you, the admins, and whoever it is shared with.`
-              : t`It opens for the member who created it, the admins, and whoever it is shared with.`}
-          </CardDescription>
+          <CardDescription>{description}</CardDescription>
         </CardHeader>
         <CardContent>
           <div {...stylex.props(styles.section)}>

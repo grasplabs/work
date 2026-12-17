@@ -1,12 +1,15 @@
+import { canBuild, isAdmin } from "@grasp-os/shared/roles";
 import { AppWindowIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute } from "@tanstack/react-router";
 
-import { AppSettings } from "../apps/app-settings.tsx";
+import { buildsApp } from "../apps/app-role.ts";
+import { AppManagement, AppSettings } from "../apps/app-settings.tsx";
 import { settingsSectionOf } from "../apps/settings-sections.ts";
 import type { AppSettingsSection } from "../apps/settings-sections.ts";
+import { codeOf } from "../error-words.ts";
 import { BackPill } from "../frame/back-pill.tsx";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { BackRow } from "../frame/calm-page.tsx";
@@ -36,16 +39,19 @@ const AppSettingsPage = () => {
       />
     );
   }
-  const app = page.data;
+  const { app, managementOnly } = page.data;
   const { name } = app;
+  const back = managementOnly ? t`Back to Apps` : t`Back to ${name}`;
   return (
     <>
       <BackRow>
         <BackPill
-          label={t`Back to ${name}`}
+          label={back}
           render={(words) =>
             crumbLink(
-              { label: name, to: "/apps/$app", params: { app: app.id } },
+              managementOnly
+                ? { label: t`Apps`, to: "/apps" }
+                : { label: name, to: "/apps/$app", params: { app: app.id } },
               { children: words }
             )
           }
@@ -56,13 +62,17 @@ const AppSettingsPage = () => {
       <h1 {...stylex.props(visuallyHidden)}>
         <Trans>Settings of {name}</Trans>
       </h1>
-      <AppSettings
-        app={app}
-        identity={identity}
-        key={app.id}
-        section={section}
-        within="page"
-      />
+      {managementOnly ? (
+        <AppManagement app={app} identity={identity} key={app.id} />
+      ) : (
+        <AppSettings
+          app={app}
+          identity={identity}
+          key={app.id}
+          section={section}
+          within="page"
+        />
+      )}
     </>
   );
 };
@@ -78,11 +88,40 @@ export const Route = createFileRoute("/_shell/apps/$app_/settings")({
   ): { section?: AppSettingsSection | undefined } => ({
     section: settingsSectionOf(search.section),
   }),
-  loader: async ({ context: { core }, params }) => {
-    const page = await loadFromCore(
-      core,
-      async (session) => await session.apps.get(params.app)
-    );
-    return { page };
+  // Check access before showing a previously visited section.
+  preload: false,
+  loader: {
+    staleReloadMode: "blocking",
+    handler: async ({ context: { core, identity }, params }) => {
+      const page = await loadFromCore(core, async (session) => {
+        try {
+          return {
+            app: await session.apps.get(params.app),
+            managementOnly: false,
+          };
+        } catch (error) {
+          if (
+            codeOf(error) !== "app.unreadable" ||
+            !canBuild(identity.role) ||
+            identity.guest === true
+          ) {
+            throw error;
+          }
+          // The listing carries only metadata. A share as a builder
+          // doesn't entitle someone to manage an unreadable App.
+          const listed = await session.apps.list();
+          const app = listed.find(({ id }) => id === params.app);
+          if (
+            app === undefined ||
+            !buildsApp(app) ||
+            (app.owner !== identity.userId && !isAdmin(identity.role))
+          ) {
+            throw error;
+          }
+          return { app, managementOnly: true };
+        }
+      });
+      return { page };
+    },
   },
 });

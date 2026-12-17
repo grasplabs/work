@@ -8,7 +8,12 @@ import type {
 import { canBuild, isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
-import { AlertAction, AlertTitle } from "@grasp-os/ui/components/alert";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Card,
@@ -256,10 +261,18 @@ const PuttingAway = ({ app }: { app: App }) => {
   const { busy, failure, move } = useStatusMove(app.id);
   const [archiving, setArchiving] = useState(false);
   const { archived } = app;
+  const restoreHelp =
+    app.currentVersion === null
+      ? t`This App will return as a draft. Only its builders with access to all its data sources can open it.`
+      : t`Restoring brings the published version back online and enables its triggers. People it’s shared with can use it again if they still have access to all its data sources.`;
   return (
     <SettingRow
       error={failure}
-      help={t`An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft.`}
+      help={
+        archived
+          ? restoreHelp
+          : t`Archiving takes this App offline, stops its triggers and cancels unfinished runs.`
+      }
       label={archived ? t`Restore` : t`Archive`}
     >
       {archived ? (
@@ -543,7 +556,8 @@ const AccessRow = ({
       <FieldContent>
         <FieldTitle>{t`Access`}</FieldTitle>
         <FieldDescription>
-          {note ?? t`Whoever made it and the admins can always open it.`}
+          {note ??
+            t`Even owners and admins can lose access to this App when a data source is restricted.`}
         </FieldDescription>
       </FieldContent>
       <div {...stylex.props(styles.line, styles.value)}>
@@ -848,6 +862,31 @@ const AppSharing = ({
     subject={{ kind: "app", id: app.id }}
   />
 );
+
+/** Only controls that work without reading the App or any of its versions. */
+export const AppManagement = ({
+  app,
+  identity,
+}: {
+  app: ViewedApp;
+  identity: Identity;
+}) => {
+  const { t } = useLingui();
+  return (
+    <div {...stylex.props(styles.pane)}>
+      <div {...stylex.props(styles.column, styles.columnPageTop)}>
+        <Alert variant="warning">
+          <AlertTitle>{app.name}</AlertTitle>
+          <AlertDescription>
+            {t`You can manage this App, but you can’t open it. Check your team membership and access to the connected accounts it uses.`}
+          </AlertDescription>
+        </Alert>
+        <AppSharing app={app} identity={identity} />
+        <DangerZone app={app} identity={identity} />
+      </div>
+    </div>
+  );
+};
 
 // --- Connections ---------------------------------------------------------
 
