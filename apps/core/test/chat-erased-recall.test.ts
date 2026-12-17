@@ -1646,7 +1646,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       // Their own source, which the recall before the question finds: what
       // the chat writes for others from then on waits for them.
       await ownSource(builder.userId, `Depot ${depot} opens at seven.`);
-      const readers = await theirsAlone(builder.userId);
+      const readers: SourceReaders = { kind: "everyone" };
       const source = await added(`${quoted} ${marker}`, readers);
       await brainWorkedNow();
       await ask(`When does depot ${depot} open? Note it.`);
@@ -1728,14 +1728,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const sentNext = JSON.stringify(
         chats.provider.requests.slice(sentBefore).map(({ body }) => body)
       );
-      const [after] = await heldCallsOf(builder.api.chats, chat.id);
-      const afterConfirmed = await outcome(
-        builder.api.chats.confirmHeldCall(
-          chat.id,
-          after?.id ?? "",
-          after?.requestHash ?? ""
-        )
-      );
+      const after = await heldCallsOf(builder.api.chats, chat.id);
 
       expect({
         before: held?.request.includes(marker),
@@ -1758,8 +1751,7 @@ describe("what a chat shows of what it read from the Brain", () => {
         ),
         sentAgain: sentNext.includes(marker),
         kept: await chatsHold(chats.stub, marker),
-        after: after?.request.includes(later),
-        afterConfirmed,
+        after,
         writtenAfter: await noteTitles(builder.userId, app, release),
       }).toStrictEqual({
         before: true,
@@ -1773,10 +1765,9 @@ describe("what a chat shows of what it read from the Brain", () => {
         toldNext: true,
         sentAgain: false,
         kept: false,
-        after: true,
-        // The erased source can no longer prove an audience. A later
-        // reply may have repeated it before the original was withheld.
-        afterConfirmed: "permission.denied",
+        // An erased source cannot prove an audience even for a
+        // subsequent write. No unconfirmable card should remain.
+        after: [],
         writtenAfter: [],
       });
       const fresh = await chats.newChat();

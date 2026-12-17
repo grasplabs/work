@@ -1077,6 +1077,9 @@ export class ConnectionsApi extends RunApi {
   async describe(connection: unknown, actions: unknown): Promise<string> {
     const { scope } = this;
     await requireOpenRun(this.env, scope, "connections.describe");
+    // The audit log is shared. Only name a connection the catalog
+    // actually returned, never a guess supplied by chat code.
+    let verified: string | null = null;
     try {
       return await auditedCall(
         this.env,
@@ -1084,9 +1087,9 @@ export class ConnectionsApi extends RunApi {
         {
           method: "connections.describe",
           detail: {
-            connection: connectionNameSchema.safeParse(connection).data ?? null,
             actions: Array.isArray(actions) ? actions.length : null,
           },
+          detailOf: () => ({ connection: verified }),
         },
         async () => {
           const [name, named] = connectErrors.parse(
@@ -1102,6 +1105,7 @@ export class ConnectionsApi extends RunApi {
           const found = tools.filter(
             (tool) => tool.connection === name && named.includes(tool.action)
           );
+          verified = found[0]?.connection ?? null;
           const described = await searchable(
             this.env,
             owners,

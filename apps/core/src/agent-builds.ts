@@ -1507,11 +1507,18 @@ export class BuildApi extends RunApi {
           ? { ok: true, plan: defined.plan, ...defined.saved }
           : defined;
       },
-      (defined) => ({
-        app: typeof app === "string" ? app : null,
-        ...operationDetail(operation),
-        ok: defined.ok,
-      })
+      (defined) => {
+        // A refused edit never reached the save check. Its names may
+        // contain private text, so record only the operation and count.
+        const detail = operationDetail(operation);
+        return {
+          app: typeof app === "string" ? app : null,
+          ...(defined.ok
+            ? detail
+            : { op: detail.op ?? null, changes: detail.changes ?? 1 }),
+          ok: defined.ok,
+        };
+      }
     );
   }
 
@@ -1812,7 +1819,7 @@ export class BuildApi extends RunApi {
       },
       (called) => ({
         app: typeof app === "string" ? app : null,
-        method: typeof method === "string" ? method : null,
+        method: called.ok && typeof method === "string" ? method : null,
         ok: called.ok,
       }),
       app,
