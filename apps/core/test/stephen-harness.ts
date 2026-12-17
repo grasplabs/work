@@ -128,7 +128,7 @@ import type {
 import { testBinding } from "./test-env.ts";
 
 /** Bumped with any change to how the harness runs or measures a case. */
-export const stephenHarnessVersion = "4";
+export const stephenHarnessVersion = "5";
 
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
@@ -513,7 +513,7 @@ const grantLisa = async (
  */
 export const setUpStephenCompany = async (
   idp: Idp,
-  clock: StephenClock = stephenClock(),
+  clock: StephenClock = stephenClock(new Date()),
   suite: StephenSuite = "microsoft"
 ): Promise<StephenCompany> => {
   const admin = await signedInApi(idp, "admin");
@@ -1024,6 +1024,10 @@ const observeCase = async (
     failure = error instanceof Error ? error.message : String(error);
   }
   setTurn({ phase: "idle" });
+  if (item.failFirstCalendarRead === true) {
+    // A refusal before the provider leaves its failure armed for the next case.
+    await setApp(suite, { failNext: null });
+  }
   const costMicros = (await charged()) - spentBefore;
   const appAfter = await appSeen(suite);
   const { events } = await eventsAfterWithHead(head);
