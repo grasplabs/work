@@ -96,10 +96,15 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
 
     expect({
       looked: plans.length > 0,
-      plans: new Set(plans.flat()),
+      // Admission checks event sources by subject. The call resolves its
+      // own approval by declaration. Neither may scan the approvals table.
+      plans: new Set(
+        plans.flat().filter((step) => step.includes("binding_approvals"))
+      ),
     }).toStrictEqual({
       looked: true,
       plans: new Set([
+        "SEARCH binding_approvals USING INDEX binding_approvals_subject_idx (subject_type=? AND subject_id=?)",
         "SEARCH binding_approvals USING INDEX binding_approvals_declaration_idx (subject_type=? AND subject_id=? AND alias=? AND kind=? AND contract_id=? AND declaration_hash=?)",
         "CORRELATED SCALAR SUBQUERY 3",
         "SEARCH requested USING INDEX sqlite_autoindex_sdk_release_manifests_1 (app_id=? AND version=?)",
@@ -167,8 +172,8 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       deleted: outcomeOf(deleted),
     }).toStrictEqual({
       reshaped: { failed: "permission.unavailable" },
-      disconnected: { failed: "permission.unavailable" },
-      deleted: { failed: "permission.unavailable" },
+      disconnected: { failed: "app.unreadable" },
+      deleted: { failed: "app.unreadable" },
     });
   });
 

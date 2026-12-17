@@ -198,8 +198,8 @@ const readersOf = ({ access, rules }: TableAccess): TableReaders => {
 const unreadableReachOf = (
   sources: AppSources
 ): "connection" | "team_brain" | "unplaced" | undefined => {
-  // As someone in no team, who isn't an admin, reads: what everyone may.
-  const unreadable = unreadableBy(sources, readerOf("", [], "user"));
+  // Someone with no account or teams can read only company-wide sources.
+  const unreadable = unreadableBy(sources, readerOf("", []));
   const [first] = unreadable;
   if (first === undefined) {
     return undefined;

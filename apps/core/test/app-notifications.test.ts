@@ -39,16 +39,22 @@ import {
   dispatchAppNotifyIntent,
 } from "../src/app-notifications.ts";
 import type { Release } from "../src/app-releases.ts";
+import { setConnectionAudience } from "../src/connection-audiences.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Invocation } from "../src/function-host.ts";
-import { listNotifications } from "../src/notifications.ts";
+import {
+  listNotifications,
+  waitingNotifications,
+} from "../src/notifications.ts";
 import { admittedCallOf } from "./admitted-call.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { racingDb, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { appConnection } from "./mail-connection.ts";
 import { applied } from "./store-schemas.ts";
+import { storedGrant } from "./stored-grants.ts";
 
 // Apps telling people (app-notifications.ts): an action's
 // `ctx.notifyPeople` and a mutation's, staged with its commit, through the real function host,
@@ -299,6 +305,19 @@ const toldTo = async (by: Identity) => {
   );
 };
 
+const messageFeeds = async (recipient: Identity) => {
+  const both = await Promise.all([
+    listNotifications(env, recipient),
+    waitingNotifications(env, recipient),
+  ]);
+  return both.map(({ notifications, unread }) => ({
+    titles: notifications.map((item) =>
+      item.type === "app_message" ? item.title : item.type
+    ),
+    unread,
+  }));
+};
+
 /** Hands the store's outbox over, as its alarm does. */
 const drain = async (fx: Fixture): Promise<void> => {
   await runDurableObjectAlarm(env.DATA_STORES.getByName(fx.store.id));
@@ -430,6 +449,54 @@ describe("an action's ctx.notifyPeople", () => {
           },
         },
       ],
+    });
+  });
+
+  it("withholds stored messages and unread counts in both feeds after the App's connection audience narrows", async () => {
+    const fx = await fixture();
+    const admin = await person("admin");
+    const shared = await appConnection([], ["mail.send"], {
+      audience: "everyone",
+    });
+    await storedGrant(
+      { type: "app", id: fx.app },
+      { type: "connection", id: shared.id },
+      ["mail.send"],
+      "MAIL"
+    );
+    const recipients = await teamOf([fx.ada, admin, fx.bob]);
+    const tellTeam = async () =>
+      answerOf(
+        await call(fx, fx.bob, "orders.tell", {
+          to: recipients,
+          title: "Approve order 42",
+        })
+      );
+    const sent = await tellTeam();
+    const before = await messageFeeds(admin);
+    const team = { kind: "team", teamId: await teamOf([fx.bob]) };
+    await setConnectionAudience(
+      env,
+      admin,
+      shared.id,
+      team,
+      { kind: "everyone" },
+      team
+    );
+    const shown = { titles: ["Approve order 42"], unread: 1 };
+    const hidden = { titles: [], unread: 0 };
+    expect({
+      sent,
+      before,
+      admin: await messageFeeds(admin),
+      owner: await messageFeeds(fx.ada),
+      sentAfter: await tellTeam(),
+    }).toStrictEqual({
+      sent: { delivered: 3 },
+      before: [shown, shown],
+      admin: [hidden, hidden],
+      owner: [hidden, hidden],
+      sentAfter: { delivered: 1 },
     });
   });
 

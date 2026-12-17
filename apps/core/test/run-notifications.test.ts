@@ -62,12 +62,14 @@ describe("failed runs", slow, () => {
       scans: plans.flat().filter((step) => fullScan.test(step)),
       sorts: plans.flat().filter((step) => step.includes("TEMP B-TREE")),
     }).toStrictEqual({
-      // A page, its unread count, an older page and its count, marking
-      // read, dropping old ones and pruning their Home dismissals.
-      lists: 7,
-      byIndex: [true, true, true, true, true, true, true],
+      // Each page checks distinct senders once before the page and count.
+      // Only that set uses a temporary index, never ordering either page.
+      // Marking read, pruning old notices and dropping their dismissals
+      // each read the person's own index too.
+      lists: 9,
+      byIndex: [true, true, true, true, true, true, true, true, true],
       scans: [],
-      sorts: [],
+      sorts: ["USE TEMP B-TREE FOR DISTINCT", "USE TEMP B-TREE FOR DISTINCT"],
     });
   });
 });

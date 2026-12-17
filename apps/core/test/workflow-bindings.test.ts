@@ -66,6 +66,7 @@ import { racingDb, standInBinding } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { countingRequests } from "./database-requests.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
+import { appConnection } from "./mail-connection.ts";
 import { connectModels } from "./model-provider.ts";
 import { tellingOf } from "./page-revocation.ts";
 import { modelFiles, sealedApp } from "./resource-bindings-harness.ts";
@@ -2799,12 +2800,15 @@ const startOn = (app: string, workflow: string): PermissionRequest => ({
 });
 
 /** Workflow `workflow` sending mail through a connection, as a request. */
-const mailFor = (workflow: string): PermissionRequest => ({
+const mailFor = (
+  workflow: string,
+  connectionId = `connection-${unique()}`
+): PermissionRequest => ({
   subject: {
     type: "workflow",
     workflowId: workflowResourceIdSchema.parse(workflow),
   },
-  object: { type: "connection", connectionId: `connection-${unique()}` },
+  object: { type: "connection", connectionId },
   actions: ["mail.send"],
   binding: `MAIL_${unique().toUpperCase()}`,
 });
@@ -2952,8 +2956,9 @@ describe("an App's data policy through workflows", () => {
     });
     // Each grant reaches a live App, and the removed ones past it or on
     // its way: the App each reaches, and what it is granted.
+    const mail = await appConnection([], undefined, { audience: "everyone" });
     const grants: Record<string, [string, PermissionRequest]> = {
-      workflow: [live, mailFor(workflow.id)],
+      workflow: [live, mailFor(workflow.id, mail.id)],
       liveApp: [
         live,
         {
@@ -3105,11 +3110,12 @@ describe("an App's data policy through workflows", () => {
     const workflow = await workflowOf(ada);
     const app = await appOf(ada);
     await granted(ada, admin, startOn(app, workflow.id));
+    const mail = await appConnection([], undefined, { audience: "everyone" });
     // Classified just before the grant's batch: the grant takes it back.
     const before = await requestPermission(
       env,
       ada,
-      mailFor(workflow.id),
+      mailFor(workflow.id, mail.id),
       rolesOf(ada)
     );
     const raced = racingDb(async () => {
@@ -3121,7 +3127,7 @@ describe("an App's data policy through workflows", () => {
     const afterRace = await outputOf(app);
     // Classified under the policy read before a grant lands: refused.
     const { generation } = await policyOf(env, appIdSchema.parse(app));
-    await granted(ada, admin, mailFor(workflow.id));
+    await granted(ada, admin, mailFor(workflow.id, mail.id));
     const stale = await outcome(
       classifyOutput(env, admin, app, "ordinary", generation)
     );

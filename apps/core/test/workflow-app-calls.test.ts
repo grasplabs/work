@@ -29,6 +29,7 @@ import { holdingFirst } from "./brain-writing-app.ts";
 import { functionRuns } from "./function-runs.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive, restoredAndPublished } from "./live-version.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { keptOnceHandedOver } from "./run-hand-overs.ts";
 import {
   moduleOf,
@@ -376,9 +377,12 @@ describe("a workflow calling an App's functions", () => {
     const before = await runOf(`Before ${unique()}`);
     // The App is granted a connection: what it answers may now hold a
     // third party's words, read or not.
+    const mail = await appConnection([], mailWithSearch, {
+      audience: "everyone",
+    });
     await storedGrant(
       { type: "app", id: app },
-      { type: "connection", id: `connection-${unique()}` },
+      { type: "connection", id: mail.id },
       ["mail.search"],
       `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`
     );
@@ -549,9 +553,8 @@ describe("a workflow calling an App's functions", () => {
       set.builder,
       callRequest(set.workflow.id, set.app, set.titles)
     );
-    // D1 refusing the walk's read of guests' shares (app-provenance.ts
-    // `guestsIn`), which only the read once the App answered asks: the
-    // App's call itself goes through.
+    // Fail the check of outside reads after the App answers. Its earlier
+    // source and audience checks still need to succeed.
     const failingWalk = new Proxy(serving.DB, {
       get: (target, property): unknown => {
         const value: unknown = Reflect.get(target, property);
@@ -560,7 +563,7 @@ describe("a workflow calling an App's functions", () => {
         }
         if (property === "prepare") {
           return (query: string): unknown => {
-            if (query.includes('"guest_shared_at" is not null')) {
+            if (query.includes('from "brain_outside_reads"')) {
               throw new Error("D1 is unavailable (a test's)");
             }
             return Reflect.apply(value, target, [query]);

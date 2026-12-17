@@ -6,6 +6,7 @@ import { personOf } from "../src/connections.ts";
 import { classesOn } from "../src/tool-classes.ts";
 import { testApp } from "./app-definitions.ts";
 import { commitApp, publishDefined } from "./apps.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import { mockIdpWith } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import {
@@ -86,6 +87,7 @@ const dealsApp = async () => {
     scope: "shared",
     key: token,
   });
+  await chooseAudience(admin.api, connectionId, { kind: "everyone" });
   const requested = await builder.api.permissions.request({
     subject: { type: "app", appId: created.id },
     object: { type: "connection", connectionId },

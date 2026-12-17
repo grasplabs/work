@@ -583,6 +583,8 @@ describe("an App's card picture", slow, () => {
     const unreadable = {
       read: await served(path, colleague.session),
       overview: await overviewPicture(colleague, app),
+      admin: await served(path, admin.session),
+      adminOverview: await overviewPicture(admin, app),
       owners: await overviewPicture(owner, app),
     };
     await owner.api.apps.archive(app);
@@ -594,7 +596,13 @@ describe("an App's card picture", slow, () => {
 
     expect({ before, unreadable, unshared, archived, removed }).toStrictEqual({
       before: shown,
-      unreadable: { read: guardedAnswer(404), overview: null, owners: path },
+      unreadable: {
+        read: guardedAnswer(404),
+        overview: null,
+        admin: guardedAnswer(404),
+        adminOverview: null,
+        owners: path,
+      },
       unshared: guardedAnswer(404),
       archived: { user: guardedAnswer(404), owner: shown },
       removed: { owner: guardedAnswer(404), admin: guardedAnswer(404) },

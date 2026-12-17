@@ -460,22 +460,24 @@ const managedBy = async (
   if (app === undefined) {
     throw dataErrors.create("data.store_unavailable");
   }
-  if (app.removed) {
-    // Its admins', and only those in every team whose Brain content it
-    // may hold (GRA-1842), as for a live App.
-    if (
-      !isAdmin(by.role) ||
-      !(await mayReadBrainTeamsOf(
-        env,
-        app.id,
-        by.teams.map((team) => team.id)
-      ))
-    ) {
-      throw dataErrors.create("data.store_unavailable");
-    }
-  } else {
+  // Deletion reveals no records. Keep the existing team restriction,
+  // but a lost connection must never strand a removed App's store.
+  if (app.removed && !isAdmin(by.role)) {
+    throw dataErrors.create("data.store_unavailable");
+  }
+  if (
+    (isAdmin(by.role) || app.owner === by.userId) &&
+    !(await mayReadBrainTeamsOf(
+      env,
+      app.id,
+      by.teams.map((team) => team.id)
+    ))
+  ) {
+    throw dataErrors.create("data.store_unavailable");
+  }
+  if (!app.removed) {
     try {
-      await requireAppRole(env, by, app, "builder");
+      await requireAppRole(env, by, app, "builder", { managing: true });
     } catch (error) {
       if (isExpectedError(error)) {
         throw dataErrors.create("data.store_unavailable");

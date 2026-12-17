@@ -30,13 +30,7 @@ import { z } from "zod";
 
 import { decidedAppRole, functionRoles, isOpenToUsers } from "./app-access.ts";
 import type { AppOpening } from "./app-access.ts";
-import {
-  brainTeamsOfApps,
-  readerOf,
-  sourcesOf,
-  unreadableBy,
-  unreadableTeamsBy,
-} from "./app-provenance.ts";
+import { readerOf, sourcesOf, unreadableBy } from "./app-provenance.ts";
 import type { AppSources } from "./app-provenance.ts";
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
 import { activeMember, mayAct, organizationId } from "./auth/auth.ts";
@@ -70,7 +64,7 @@ import type { CallingAgent } from "./workflow-start-intents.ts";
 //   a team, by ID) is resolved here, as the send is made, to the members
 //   of the organization who can open the App now, as `requireAppRole`
 //   decides it (a draft's builders only, nobody of an archived or removed
-//   App, nobody it is shared with who can't read what it read). Anyone
+//   App, nobody who lacks access to a source, even an admin). Anyone
 //   else is skipped, and App code hears only how many were told, never
 //   who or how many it skipped. That count still says whether one person
 //   it names was told: only members call the App, and only they can ask.
@@ -176,7 +170,7 @@ const namedBy = async (env: Env, to: string): Promise<string[]> => {
  * Of `ids`, those who can open `app` now, as `requireAppRole` decides it
  * for each (an admin; the App's owner or someone it is shared with, as a
  * person or through a team, the person's role in the organization capping
- * theirs; a draft only for its builders; someone it is shared with only
+ * theirs; a draft only for its builders; every recipient only
  * while they can read what it read): their memberships, teams and the
  * App's shares in one batch, and what the App read once, whatever the
  * number of people.
@@ -221,7 +215,6 @@ const openersOf = async (
       .where(eq(appMembers.appId, app.id)),
   ]);
   let sources: AppSources | undefined;
-  let brainTeams: Map<AppId, string[]> | undefined;
   const opened = new Set<string>();
   for (const row of memberRows) {
     const role = roleSchema.safeParse(row.role);
@@ -247,26 +240,11 @@ const openersOf = async (
     if (found === undefined) {
       continue;
     }
-    if (found.shared) {
-      // What the App read is the App's: read once, for whoever needs it.
-      // oxlint-disable-next-line no-await-in-loop -- read at most once
-      sources ??= await sourcesOf(env, app.id);
-      if (
-        unreadableBy(sources, readerOf(row.userId, teamIds, role.data)).length >
-        0
-      ) {
-        continue;
-      }
-    } else {
-      // Its owner and admins only while they are in every team whose
-      // Brain content it may hold (GRA-1842), as `requireAppRole` decides.
-      // oxlint-disable-next-line no-await-in-loop -- read at most once
-      brainTeams ??= await brainTeamsOfApps(env, [app.id]);
-      if (
-        unreadableTeamsBy(brainTeams.get(app.id) ?? [], { teamIds }).length > 0
-      ) {
-        continue;
-      }
+    // A notification can contain the same data as the App itself.
+    // oxlint-disable-next-line no-await-in-loop -- read at most once
+    sources ??= await sourcesOf(env, app.id);
+    if (unreadableBy(sources, readerOf(row.userId, teamIds)).length > 0) {
+      continue;
     }
     opened.add(row.userId);
   }

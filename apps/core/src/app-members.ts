@@ -34,7 +34,7 @@ import {
   unreadableBy,
   unreadableTeamsBy,
 } from "./app-provenance.ts";
-import type { AppSources, Reader } from "./app-provenance.ts";
+import type { Reader } from "./app-provenance.ts";
 import { appFor, editableApp } from "./apps.ts";
 import {
   auditedBatch,
@@ -210,22 +210,16 @@ const peopleReachedBy = async (
 };
 
 /**
- * Whom sharing `app` with `member` reaches now, as far as provenance goes:
- * the person, or each of the team's people, with their teams.
- * The App's owner isn't checked, nor anyone no longer in the organization,
- * who reaches nothing. Admins are, for the Brain's teams alone
- * (`unreadableFor`). A few queries, whatever the team's
- * size.
+ * Check everyone the share reaches now, including owners and admins.
+ * Former members no longer have access.
  */
 const checkedPeople = async (
   env: Env,
-  app: App,
   member: SubjectMemberRef
 ): Promise<Reader[]> => {
   const db = drizzle(env.DB);
   const people = await peopleReachedBy(env, member);
-  const others = people.filter((userId) => userId !== app.owner);
-  if (others.length === 0) {
+  if (people.length === 0) {
     return [];
   }
   const [roles, memberships] = await db.batch([
@@ -235,7 +229,7 @@ const checkedPeople = async (
       .where(
         and(
           eq(members.organizationId, organizationId),
-          inList(members.userId, others),
+          inList(members.userId, people),
           mayAct(members.userId)
         )
       ),
@@ -245,7 +239,7 @@ const checkedPeople = async (
       .innerJoin(teams, eq(teams.id, teamMembers.teamId))
       .where(
         and(
-          inList(teamMembers.userId, others),
+          inList(teamMembers.userId, people),
           eq(teams.organizationId, organizationId)
         )
       ),
@@ -262,19 +256,9 @@ const checkedPeople = async (
     if (!known.success) {
       return [];
     }
-    return [readerOf(userId, teamsByPerson.get(userId) ?? [], known.data)];
+    return [readerOf(userId, teamsByPerson.get(userId) ?? [])];
   });
 };
-
-/**
- * What of `sources` `person` can't read, as sharing decides it: an admin
- * manages every App whatever it read, but for a team's content in the
- * Brain, which is that team's members' alone, admins' too (GRA-1842).
- */
-const unreadableFor = (sources: AppSources, person: Reader): string[] =>
-  person.admin
-    ? unreadableTeamsBy(sources.brainTeams, person)
-    : unreadableBy(sources, person);
 
 /**
  * Refuses sharing `app` with `member` when anyone it would reach now can't
@@ -293,11 +277,17 @@ const requireReadable = async (
   if (!hasSources(sources)) {
     return;
   }
-  const people = await checkedPeople(env, app, member);
+  // Managing connection access must not let someone outside a Brain
+  // team grant new access or discover that team's ID in a refusal.
+  const teamIds = by.teams.map(({ id }) => id);
+  if (unreadableTeamsBy(sources.brainTeams, { teamIds }).length > 0) {
+    throw appErrors.create("app.unreadable");
+  }
+  const people = await checkedPeople(env, member);
   const refused = people
     .map((person) => ({
       userId: person.userId,
-      sources: unreadableFor(sources, person),
+      sources: unreadableBy(sources, person),
     }))
     .filter(({ sources: ids }) => ids.length > 0);
   if (refused.length === 0) {
@@ -385,7 +375,7 @@ export const addMember = async (
   app: unknown,
   input: unknown
 ): Promise<SubjectMember> => {
-  const found = await editableApp(env, by, app);
+  const found = await editableApp(env, by, app, { managing: true });
   const member = appErrors.parse("app.invalid", newSubjectMemberSchema, input);
   await requireSharable(env, member, sharingRules(found, member));
   const guest = member.type === "person" && (await isGuestNow(env, member.id));
@@ -460,7 +450,7 @@ export const addMember = async (
   await tellKept(env, results[2]);
   // Archived before the batch ran: it wrote nothing (`ifNotArchived`).
   if (results[0].meta.changes === 0) {
-    await editableApp(env, by, found.id);
+    await editableApp(env, by, found.id, { managing: true });
   }
   const [added] = await namedMembers(env, rowOf(found, member), true);
   // Unshared since the batch above: nothing of it stands.
@@ -571,7 +561,7 @@ export class AppMembersRpc extends CoreRpcTarget implements SubjectMembersApi {
   /** For whoever may share it (`addMember`): a builder, while it isn't archived. */
   async candidates(app: string): Promise<ShareCandidates> {
     return await withPerson(this.#check, async (by) => {
-      await editableApp(this.#env, by, app);
+      await editableApp(this.#env, by, app, { managing: true });
       const [candidates, guests] = await Promise.all([
         organizationPeopleAndTeams(this.#env),
         organizationGuests(this.#env),

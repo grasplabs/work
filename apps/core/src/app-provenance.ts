@@ -6,8 +6,6 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { PermissionObjectType } from "@grasp-os/shared/permissions";
-import { isAdmin } from "@grasp-os/shared/roles";
-import type { Role } from "@grasp-os/shared/roles";
 import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -74,10 +72,8 @@ import { inList } from "./db/d1.ts";
 // GRA-2322), as it is now: nobody until an admin chooses, one team, or
 // everyone, the group that alone may use it in chat too. One being erased
 // or closed by a disconnect has none, so nobody.
-// A granted source that doesn't resolve (connect doesn't know the
-// connection) fails closed: nobody reads it but the App's owner and
-// admins, who aren't checked, since what the App read of it can't be
-// placed.
+// Missing and inactive connections close the App to every reader,
+// including owners and admins. Management remains available.
 //
 // An App's code is treated as free of provenance: every file is taken
 // to hold no data, which nothing checks: builders must not put data into
@@ -89,14 +85,10 @@ import { inList } from "./db/d1.ts";
 // (`unreadableBy`), so checking a whole team costs a few queries, not a
 // few per person.
 //
-// Sharing an App with a person, or with a team (each of its people now),
-// is refused when anyone it would reach can't read one of its sources
-// (app-members.ts). The same check runs on every call of someone whose
-// role in the App comes from whom it is shared with (app-access.ts), so a
-// person who joins a team later, or a source the App is granted after it
-// was shared, reaches nobody who can't read it. The App's owner and the
-// organization's admins aren't checked: they manage the App whatever it
-// read.
+// A share must pass for every current recipient, including an owner or
+// admin in a team. Check each read again because team membership, grants
+// and connection audiences can change after sharing. Management alone
+// never entitles someone to read retained data.
 
 /** A source as the audit log and refusals name it. */
 const sourceId = (type: "connection" | "app" | "brain", id: string): string =>
@@ -150,19 +142,11 @@ export const noSources = (): AppSources => ({
 export interface Reader {
   userId: string;
   teamIds: string[];
-  /** An admin manages every App whatever it read (app-members.ts). */
-  admin: boolean;
 }
 
-/** A `Reader` from a role and teams, as the callers have them. */
-export const readerOf = (
-  userId: string,
-  teamIds: string[],
-  role: Role
-): Reader => ({
+export const readerOf = (userId: string, teamIds: string[]): Reader => ({
   userId,
   teamIds,
-  admin: isAdmin(role),
 });
 
 /** The teams a stored `teams` value names; `unreadableTeam` for one that doesn't read as IDs. */
@@ -171,7 +155,7 @@ const teamsIn = (stored: string | null): string[] =>
 
 /**
  * The graph of calls between Apps is walked this deep, and this wide, and
- * no further: it runs on every call of everyone an App is shared with. An
+ * no further: every reader must pass this check. An
  * App past either cap is an unresolved source (`app:*`), so it fails closed.
  */
 const maxDepth = 32;
@@ -1016,12 +1000,12 @@ export const heldOnceAnswered = async (env: Env, app: AppId): Promise<Held> => {
  * Whether any grant to read the Brain naming teams was ever granted, as a
  * statement to batch with others (`anyTeamGrant`): one row, or none.
  */
-export const teamGrantRead = (db: DrizzleD1Database) =>
+const teamGrantRead = (db: DrizzleD1Database) =>
   db
     .select({ id: permissions.id })
     .from(permissions)
     // `permissions_team_grant_idx` holds exactly the rows the last two
-    // conditions keep: keep them as they are, or each App read reads
+    // conditions keep: keep them as they are, or checking a deletion reads
     // every grant of the platform.
     .where(
       and(
@@ -1048,19 +1032,16 @@ export const anyTeamGrant = async (env: Env): Promise<boolean> => {
  * every team a grant to read the Brain ever named, of it or of the Apps
  * and workflows whose data it may hold through grants
  * (`reachedThroughCalls`), revoked or not; an App past the walk's caps
- * counts `unreadableTeam` while any grant names teams. For deciding its owner and admins, whom the
- * other sources don't bind (`sourcesOfApps` holds the same for everyone
- * else): no call to connect.
+ * counts `unreadableTeam` while any grant names teams. Store deletion
+ * needs this check even when a connection has disappeared.
  */
-export const brainTeamsOfApps = async (
+const brainTeamsOfApps = async (
   env: Env,
-  apps: readonly AppId[],
-  /** Whether any grant names teams, read already in the same check (`anyTeamGrant`). */
-  teamGrant?: boolean
+  apps: readonly AppId[]
 ): Promise<Map<AppId, string[]>> => {
   // Most deployments have no team grant: then no App holds a team's
   // content, and nothing is walked.
-  if (apps.length === 0 || !(teamGrant ?? (await anyTeamGrant(env)))) {
+  if (apps.length === 0 || !(await anyTeamGrant(env))) {
     return new Map();
   }
   const reach = await reachedThroughCalls(env, apps);
@@ -1130,17 +1111,15 @@ export const unreadableTeamsBy = (
 
 /**
  * Whether someone in the teams `teamIds` may read every team's Brain
- * content App `app` may hold (`brainTeamsOfApps`): what its owner and
- * admins are held to.
+ * content App `app` may hold. Only for deleting a store without
+ * reading it. App reads must check all sources with `unreadableBy`.
  */
 export const mayReadBrainTeamsOf = async (
   env: Env,
   app: AppId,
-  teamIds: readonly string[],
-  /** Whether any grant names teams, read already in the same check (`anyTeamGrant`). */
-  teamGrant?: boolean
+  teamIds: readonly string[]
 ): Promise<boolean> => {
-  const teams = await brainTeamsOfApps(env, [app], teamGrant);
+  const teams = await brainTeamsOfApps(env, [app]);
   return unreadableTeamsBy(teams.get(app) ?? [], { teamIds }).length === 0;
 };
 
@@ -1155,9 +1134,14 @@ export const hasSources = (sources: AppSources): boolean =>
  * personal one, or a shared one whose audience holds them.
  */
 const readsConnection = (
-  { ownerUserId, audience }: SourceConnection,
+  { ownerUserId, audience, status }: SourceConnection,
   reader: Reader
 ): boolean => {
+  // A provider revocation is reported as needs_reauth. Keep retained
+  // data private until the same account reconnects, as in activeAudiences.
+  if (status !== "active") {
+    return false;
+  }
   if (ownerUserId !== null) {
     return ownerUserId === reader.userId;
   }

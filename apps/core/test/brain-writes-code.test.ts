@@ -725,7 +725,8 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
       reached: { failed: "permission.brain_write_reach" },
       teamShared: { failed: "permission.brain_write_reach" },
       everyoneShared: true,
-      cantPlace: { failed: "permission.brain_write_unplaced" },
+      // An unresolved source refuses the page before it can call the Brain.
+      cantPlace: { failed: "app.unreadable" },
       mailed: { failed: "permission.brain_write_reach" },
     });
   });

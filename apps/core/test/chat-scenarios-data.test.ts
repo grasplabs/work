@@ -694,7 +694,7 @@ describe(
       ]);
     });
 
-    it("names a connection an App reached through another App's workflow, by a grant since revoked, or that connect no longer knows, and marks one it can't place without naming a connection", async () => {
+    it("names indirect and revoked sources but withholds answers when a connection or upstream App disappears", async () => {
       const builder = await signedInApi(idp, "builder");
       const [linked, revoked, gone, unplaced] = await Promise.all([
         liveNotes(builder),
@@ -702,6 +702,19 @@ describe(
         liveNotes(builder),
         liveNotes(builder),
       ]);
+      const chats = await personalChatsOf(
+        builder.userId,
+        titlesOf(linked),
+        titlesOf(revoked),
+        titlesOf(gone),
+        titlesOf(unplaced),
+        says("None has notes yet.")
+      );
+      await readsApps(
+        builder,
+        chats.agent,
+        [linked, revoked, gone, unplaced].map(({ app }) => app)
+      );
       // The App that read the mailbox, which `linked` shares a workflow
       // with: what one starts the other's runs with, each may hold.
       const { id: holder } = await builder.api.apps.create({ name: "Mail" });
@@ -747,19 +760,6 @@ describe(
         ["mail.search"],
         "MAIL"
       );
-      const chats = await personalChatsOf(
-        builder.userId,
-        titlesOf(linked),
-        titlesOf(revoked),
-        titlesOf(gone),
-        titlesOf(unplaced),
-        says("None has notes yet.")
-      );
-      await readsApps(
-        builder,
-        chats.agent,
-        [linked, revoked, gone, unplaced].map(({ app }) => app)
-      );
       const { chat, ask: question } = await chats.newChat();
 
       await question("Which notes are there?");
@@ -767,11 +767,17 @@ describe(
       const titles: unknown = expect.objectContaining({
         result: { ok: true, value: [] },
       });
+      const error: unknown = expect.objectContaining({
+        code: "app.unreadable",
+      });
+      const withheld: unknown = expect.objectContaining({
+        result: { ok: false, error },
+      });
       await expect(codeReads(chats.stub, chat.id)).resolves.toStrictEqual([
         { readFrom: [fromApp(`connection ${mailbox.id}`)], returned: titles },
         { readFrom: [fromApp(`connection ${earlier.id}`)], returned: titles },
-        { readFrom: [fromApp(`connection ${forgotten}`)], returned: titles },
-        { readFrom: [fromApp("a source Grasp can't place")], returned: titles },
+        { readFrom: [], returned: withheld },
+        { readFrom: [], returned: withheld },
       ]);
     });
 
@@ -1121,16 +1127,14 @@ export const closed = query({
     it("names a few connections of an App granted many, and counts the rest", async () => {
       const builder = await signedInApi(idp, "builder");
       const notes = await liveNotes(builder);
-      // The mailboxes of seven people, each granted to the App.
-      const people = await Promise.all(
-        Array.from({ length: 7 }, async () => await signedInApi(idp, "user"))
-      );
+      // Seven accounts this person may read.
       const mailboxes = await Promise.all(
-        people.map(
-          async ({ userId }) =>
+        Array.from(
+          { length: 7 },
+          async () =>
             await appConnection([], mailWithSearch, {
               name: "mail_own",
-              owner: userId,
+              owner: builder.userId,
             })
         )
       );

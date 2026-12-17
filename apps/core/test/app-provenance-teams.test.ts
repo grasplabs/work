@@ -14,10 +14,7 @@ import { connectDb } from "./test-env.ts";
 // outside the team. The ways this could go wrong, tried below: sharing it
 // with someone outside the team, directly or through another team;
 // someone joining a team the App is shared with; the grant naming another
-// team later; and a team too large to check person by person. In a file of
-// its own: once any grant names a team, every App's walk runs
-// (`anyTeamGrant` in app-provenance.ts), which the depth tests of
-// app-provenance.test.ts must not see.
+// team later; and a team too large to check person by person.
 
 const idp = mockIdp();
 
@@ -121,6 +118,15 @@ describe("sharing an App that recalled a team's Brain", () => {
     const everyone = await newTeam(admin, [anna, ben]);
     const app = await newApp(owner);
     await brainTeamFor(owner, app, hr);
+    await expect(
+      outcome(
+        admin.api.apps.members.add(app, {
+          type: "person",
+          id: anna.userId,
+          role: "user",
+        })
+      )
+    ).resolves.toBe("app.unreadable");
 
     await expect(
       Promise.all([
@@ -167,7 +173,7 @@ describe("sharing an App that recalled a team's Brain", () => {
       ["ok", "app.unreadable"]
     );
 
-    // Then the App is granted the owner's mailbox, which Anna can't read.
+    // Then the App is granted the owner's mailbox, which neither Anna nor the admin can read.
     await grantConnection(owner, app, await mailboxOf(owner));
     await expect(
       Promise.all([
@@ -181,7 +187,12 @@ describe("sharing an App that recalled a team's Brain", () => {
         opens(owner),
         opens(admin),
       ])
-    ).resolves.toStrictEqual(["app.unreadable", "app.unreadable", "ok", "ok"]);
+    ).resolves.toStrictEqual([
+      "app.unreadable",
+      "app.unreadable",
+      "ok",
+      "app.unreadable",
+    ]);
   });
 
   it("stops reaching someone once the Brain grant the App read under names a team they aren't in", async () => {

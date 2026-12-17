@@ -24,6 +24,10 @@ import { person as directPerson } from "./workflow-calls.ts";
 // keeping its data after its grant is revoked; and a source the App is
 // granted after it was shared. Who reads a team's Brain content an App
 // read: app-provenance-teams.test.ts.
+// An App owner or an admin outside a source's audience could otherwise
+// read retained data directly, through an indirect grant, or as part of
+// a team. Check each recipient, then check again on every read. Managing
+// the App must remain possible when a source becomes unavailable.
 
 const idp = mockIdp();
 
@@ -143,11 +147,14 @@ describe("sharing an App", () => {
     ]);
     await expect(owner.api.apps.members.list(app)).resolves.toStrictEqual([]);
 
-    // The owner and admins aren't checked: a team of only them is fine.
+    // An admin in the team still cannot read the owner's mailbox.
     const team = await newTeam(admin, [owner, admin]);
     await expect(
       shareRefusal(owner, app, { type: "team", id: team })
-    ).resolves.toBe("ok");
+    ).resolves.toStrictEqual({
+      sources: [`connection:${mailbox}`],
+      people: [admin.userId],
+    });
   });
 
   it("stays refused once the App's grant is revoked: it may still hold what it read", async () => {
@@ -251,6 +258,18 @@ describe("sharing an App", () => {
       }),
     };
     const opened = await outcome(member.api.apps.get(app));
+    // A provider revocation hides stored data, even from the chosen
+    // audience. Only reconnecting that same account restores it.
+    await connectDb()
+      .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
+      .bind(mail.id)
+      .run();
+    const reconnecting = await outcome(member.api.apps.get(app));
+    await connectDb()
+      .prepare("UPDATE connections SET status = 'active' WHERE id = ?")
+      .bind(mail.id)
+      .run();
+    const restored = await outcome(member.api.apps.get(app));
     await chooseAudience(admin.api, mail.id, { kind: "nobody" });
     const narrowed = await outcome(member.api.apps.get(app));
     await chooseAudience(admin.api, mail.id, { kind: "everyone" });
@@ -259,6 +278,8 @@ describe("sharing an App", () => {
       nobodys,
       teams,
       opened,
+      reconnecting,
+      restored,
       narrowed,
       everyone: await shareRefusal(owner, app, {
         type: "person",
@@ -272,8 +293,51 @@ describe("sharing an App", () => {
         member: "ok",
       },
       opened: "ok",
+      reconnecting: "app.unreadable",
+      restored: "ok",
       narrowed: "app.unreadable",
       everyone: "ok",
+    });
+  });
+
+  it("lets owners and admins manage access without reading data after a grant is revoked", async () => {
+    const [owner, admin, member] = await Promise.all([
+      personApi("builder"),
+      personApi("admin"),
+      personApi("user"),
+    ]);
+    const app = await newApp(owner);
+    const team = await newTeam(admin, [member]);
+    const mail = await appConnection([], ["mail.send"], {
+      audience: { teamId: team },
+    });
+    const grant = await grantConnection(owner, app, mail.id);
+    await admin.api.permissions.revoke(grant);
+    const mixed = await newTeam(admin, [member, owner]);
+    await expect(
+      shareRefusal(admin, app, { type: "team", id: mixed })
+    ).resolves.toStrictEqual({
+      sources: [`connection:${mail.id}`],
+      people: [owner.userId],
+    });
+    const recipient = { type: "person", id: member.userId } as const;
+    await owner.api.apps.members.add(app, { ...recipient, role: "user" });
+    const opens = await Promise.all(
+      [owner, admin, member].map(
+        async (person) => await outcome(person.api.apps.contents(app))
+      )
+    );
+    await admin.api.apps.members.remove(app, recipient);
+    await owner.api.apps.archive(app);
+    await admin.api.apps.restore(app);
+    expect({
+      opens,
+      shares: await owner.api.apps.members.list(app),
+      restored: await outcome(admin.api.apps.get(app)),
+    }).toStrictEqual({
+      opens: ["app.unreadable", "app.unreadable", "ok"],
+      shares: [],
+      restored: "app.unreadable",
     });
   });
 
@@ -504,6 +568,19 @@ const links = [
       await linked(a, b);
     },
   ],
+  [
+    "a workflow that called both Apps before its grants were revoked",
+    async (a: string, b: string) => {
+      const workflow = { type: "workflow", id: `workflow_${own()}` } as const;
+      await storedGrant(workflow, { type: "app", id: a }, ["call"], "FIRST");
+      await storedGrant(workflow, { type: "app", id: b }, ["call"], "SECOND");
+      await env.DB.prepare(
+        "UPDATE permissions SET status = 'revoked' WHERE subject_type = 'workflow' AND subject_id = ?"
+      )
+        .bind(workflow.id)
+        .run();
+    },
+  ],
 ] as const;
 
 /** Ways an App comes to hold something that doesn't resolve, and how it is named. */
@@ -520,7 +597,7 @@ const dangling = [
 
 describe("who still passes once an App reaches another sealed", () => {
   it.each(links)(
-    "lets the mailbox's owner and the admin through, and no one else, over %s",
+    "limits access to the mailbox owner over %s",
     async (_name, link) => {
       const [owner, anna, ben, admin] = await Promise.all([
         personApi("builder"),
@@ -555,18 +632,27 @@ describe("who still passes once an App reaches another sealed", () => {
         "ok",
         { sources: [`connection:${mailbox}`], people: [ben.userId] },
       ]);
+      // The batched admission check must follow grants in either direction.
+      await expect(outcome(owner.api.apps.contents(shared))).resolves.toBe(
+        "app.unreadable"
+      );
       await expect(
         Promise.all(
           [anna, ben, admin, owner].map(
             async (person) => await outcome(person.api.apps.get(shared))
           )
         )
-      ).resolves.toStrictEqual(["ok", "app.unreadable", "ok", "ok"]);
+      ).resolves.toStrictEqual([
+        "ok",
+        "app.unreadable",
+        "app.unreadable",
+        "app.unreadable",
+      ]);
     }
   );
 
   it.each(dangling)(
-    "fails closed over %s to what doesn't resolve: the owner and the admin pass, Anna doesn't",
+    "withholds unresolved sources from every reader over %s",
     async (_name, reach) => {
       const [owner, anna, admin] = await Promise.all([
         personApi("builder"),
@@ -592,7 +678,11 @@ describe("who still passes once an App reaches another sealed", () => {
             async (person) => await outcome(person.api.apps.get(shared))
           )
         )
-      ).resolves.toStrictEqual(["app.unreadable", "ok", "ok"]);
+      ).resolves.toStrictEqual([
+        "app.unreadable",
+        "app.unreadable",
+        "app.unreadable",
+      ]);
       await expect(
         shareRefusal(owner, unshared, { type: "person", id: anna.userId })
       ).resolves.toStrictEqual({ sources: [named], people: [anna.userId] });
@@ -686,7 +776,7 @@ describe("how far sharing follows Apps reaching each other", () => {
     ).resolves.toStrictEqual({ sources: ["app:*"], people: [anna.userId] });
   });
 
-  it("closes an App past the depth it follows to its owner once a Brain grant names teams, and not before", async () => {
+  it("withholds data past the graph limit from owners even before a team grant", async () => {
     const [owner, admin] = await Promise.all([
       personApi("builder"),
       personApi("admin"),
@@ -708,7 +798,7 @@ describe("how far sharing follows Apps reaching each other", () => {
         .catch(
           (error: unknown) => z.object({ code: z.string() }).parse(error).code
         );
-    // No grant names teams: the owner opens their App, however deep.
+    // Unresolved connections alone can make the App private.
     const before = await opened();
     // A grant at the far end names a team, the owner's own: what the walk
     // can't place is closed, to them too (GRA-1842).
@@ -719,14 +809,14 @@ describe("how far sharing follows Apps reaching each other", () => {
       .bind(crypto.randomUUID(), chain.at(-1) ?? "", JSON.stringify([team]))
       .run();
     expect({ before, after: await opened() }).toStrictEqual({
-      before: "opened",
+      before: "app.unreadable",
       after: "app.unreadable",
     });
   });
 });
 
 describe("sharing an App granted an independent workflow", () => {
-  it("is refused when the workflow it starts or follows read a mailbox, and lets the mailbox's owner, the admin and the owner through", async () => {
+  it("is refused when the workflow it starts or follows read a mailbox, and only the mailbox owner can open it", async () => {
     const [owner, anna, ben, admin] = await Promise.all([
       personApi("builder"),
       personApi("builder"),
@@ -768,7 +858,12 @@ describe("sharing an App granted an independent workflow", () => {
           async (person) => await outcome(person.api.apps.get(starter))
         )
       )
-    ).resolves.toStrictEqual(["ok", "app.unreadable", "ok", "ok"]);
+    ).resolves.toStrictEqual([
+      "ok",
+      "app.unreadable",
+      "app.unreadable",
+      "app.unreadable",
+    ]);
   });
 });
 
