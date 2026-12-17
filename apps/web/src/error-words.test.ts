@@ -125,6 +125,7 @@ const areaCodes: [string, string][] = [
     "connection.server_not_mcp": true,
     "connection.sign_in_unsupported": true,
     "connection.client_required": true,
+    "connection.client_reentry_required": true,
     "connection.client_changed": true,
     "connection.client_refused": true,
     "connection.sign_in_changed": true,

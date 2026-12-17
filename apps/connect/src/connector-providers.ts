@@ -87,7 +87,10 @@ import type { Vault } from "./vault.ts";
 // such entry (on-prem, or before the vendor approved Grasp's app), an
 // admin enters the company's client, as for `registration: "client"`,
 // and once a row holds the company's client it keeps it: only an admin
-// entering a client changes the client a row holds.
+// entering a client changes the client a row holds. The company's client is
+// held to the sign-in a manifest pins as Grasp's is, for `"grasp"` and for
+// a `"client"` that pins one: a row off it binds no client, and an admin
+// enters the client again.
 
 export type ConnectorRow = typeof connectors.$inferSelect;
 
@@ -479,9 +482,10 @@ const atServer = (row: HeldRow, mcp: McpManifest): boolean => {
  * one that takes the company's client, with a client an admin entered;
  * one that signs in with Grasp's app, with that or with the company's,
  * which it keeps: Grasp's only while it is `grasp`, the deployment's now,
- * at the sign-in the release pins. A row Grasp's app signed in for holds
- * it only so: once the release signs the connector in another way, it
- * moves, as its connections could use no client of Grasp's.
+ * and either at the sign-in the release pins, where it pins one. A row
+ * Grasp's app signed in for holds it only so: once the release signs the
+ * connector in another way, it moves, as its connections could use no
+ * client of Grasp's.
  */
 export const holdsServer = (
   row: HeldRow,
@@ -489,7 +493,9 @@ export const holdsServer = (
   grasp: GraspClient | undefined
 ): boolean => {
   const { registration } = mcp;
-  const companys = row.registration === "preregistered";
+  const companys =
+    row.registration === "preregistered" &&
+    (mcp.oauth === undefined || isPinned(row, mcp.oauth));
   const graspsNow =
     row.registration === "grasp" &&
     grasp !== undefined &&
@@ -504,11 +510,24 @@ export const holdsServer = (
 };
 
 /**
+ * Whether built-in `mcp`'s row can be made or moved only with a client an
+ * admin enters: it takes the company's, and the deployment has no app of
+ * Grasp's for it, or `row` holds the company's, which only an admin
+ * replaces.
+ */
+const needsEnteredClient = (
+  mcp: McpManifest,
+  row: ConnectorRow | undefined,
+  grasp: GraspClient | undefined
+): boolean =>
+  takesCompanyClient(mcp.registration) &&
+  (grasp === undefined || row?.registration === "preregistered");
+
+/**
  * The client a built-in's row is made or moved with, where it is given
  * one: the client an admin `entered`; for one that signs in with Grasp's
- * app, that app, unless `row` holds the company's client, which only an
- * admin replaces. One that takes the company's client and has neither
- * throws `connection.client_required`.
+ * app, that app. One that needs an admin's (`needsEnteredClient`) and is
+ * given none throws `connection.client_required`.
  */
 const givenClient = (
   { mcp }: BuiltIn,
@@ -517,15 +536,14 @@ const givenClient = (
   grasp: GraspClient | undefined
 ): GivenClient | undefined => {
   if (entered !== undefined) {
-    return enteredClient(entered.client);
+    return enteredClient(entered.client, mcp.oauth);
   }
-  if (!takesCompanyClient(mcp.registration)) {
-    return undefined;
-  }
-  if (grasp === undefined || row?.registration === "preregistered") {
+  if (needsEnteredClient(mcp, row, grasp)) {
     throw connectionErrors.create("connection.client_required");
   }
-  return { registration: "grasp", id: grasp.id, pinned: grasp.pinned };
+  return grasp === undefined
+    ? undefined
+    : { registration: "grasp", id: grasp.id, pinned: grasp.pinned };
 };
 
 /**
@@ -555,7 +573,7 @@ const builtInState = async (
   return await signInRow(
     vault,
     name,
-    await discoverSignIn(new URL(mcp.url)),
+    await discoverSignIn(new URL(mcp.url), given),
     new URL(origin).origin,
     given
   );
@@ -976,7 +994,11 @@ const providerOf = async (
   ) {
     return undefined;
   }
-  const client = await rowClient(env, row, issuer, clientId);
+  // Off the sign-in its manifest pins, no client goes with any request.
+  const offPin = mcp.oauth !== undefined && !isPinned(row, mcp.oauth);
+  const client = offPin
+    ? undefined
+    : await rowClient(env, row, issuer, clientId);
   return {
     kind: "oauth",
     id: row.id,
@@ -996,7 +1018,12 @@ const providerOf = async (
     tokenParams: { resource: row.resource ?? row.url },
     issuer: { id: issuer, inAnswers: row.issParameter === true },
     clientAuthentication,
-    client,
+    client: (now) => client?.(now),
+    ...(offPin && {
+      offPin: needsEnteredClient(mcp, row, graspClientOf(env, row.id))
+        ? "connection.client_reentry_required"
+        : "connection.provider_unavailable",
+    }),
     // Grasp's app names the relay; any other client this deployment's
     // own callback.
     ...(row.registration !== "grasp" && { ownCallback: true }),

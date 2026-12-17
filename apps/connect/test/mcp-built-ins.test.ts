@@ -17,6 +17,7 @@ import { connections } from "../src/db/schema.ts";
 import { connectorAction, currentTools } from "../src/mcp-connectors.ts";
 import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
 import { retryRevocations } from "../src/revocations.ts";
+import { accessTokenFor } from "../src/tokens.ts";
 import { allowReadTools, setToolChoices } from "../src/tool-choices.ts";
 import {
   auditEvents,
@@ -31,12 +32,17 @@ import {
 } from "./connect.ts";
 import type { Call } from "./connect.ts";
 import { sampleChatOrigin } from "./fixtures/sample-mcp-client-connector.ts";
+import {
+  sampleFormsOrigin,
+  sampleFormsRevocation,
+} from "./fixtures/sample-mcp-client-pinned-connector.ts";
 import { sampleTrackerOrigin } from "./fixtures/sample-mcp-key-connector.ts";
 import { linearMcpFake } from "./linear-mcp-fake.ts";
 import type { LinearMcpFake } from "./linear-mcp-fake.ts";
 import {
   addLinear,
   admin,
+  answeringMetadata,
   generatedConnector,
   chatAgent,
   confirmHeld,
@@ -1292,20 +1298,23 @@ const registered = (server: LinearMcpFake) => {
   return client;
 };
 
-/** What the catalog says of the company's client for Sample chat. */
-const companyClient = async (): Promise<string | undefined> => {
+/** What the catalog says of the company's client for `connector`. */
+const companyClient = async (
+  connector = "sample-chat"
+): Promise<string | undefined> => {
   const { entries } = await exports.default.catalog();
-  return entries.find(({ id }) => id === "sample-chat")?.companyClient;
+  return entries.find(({ id }) => id === connector)?.companyClient;
 };
 
 /** Starts `person`'s sign-in, with the client they entered, if any. */
 const startChat = async (
   person: ReturnType<typeof someone>,
-  client?: { id: string; secret: string }
+  client?: { id: string; secret: string },
+  provider = "sample-chat"
 ): Promise<string> => {
   const { url } = await exports.default.startConnection({
     person,
-    provider: "sample-chat",
+    provider,
     scope: "personal",
     origin: clientOrigin,
     returnTo: "/connectors",
@@ -1701,6 +1710,241 @@ describe("a built-in serving its vendor's MCP server with a client each company 
       started: ["ok", "connection.client_changed"],
       kept: [client.id],
       entered: [[{ type: "person", userId: first.userId }, client.id]],
+    });
+  });
+});
+
+const issuerMetadata = "/.well-known/oauth-authorization-server";
+
+/**
+ * The server of a vendor whose sign-in its built-in, Sample forms, pins,
+ * and its revocation endpoint, on a host of its own.
+ */
+const formsServer = (): LinearMcpFake => {
+  const server = linearMcpFake(sampleFormsOrigin);
+  servers.set(server.origin, async (request) => await server.handle(request));
+  dns.set(new URL(server.origin).hostname, ["34.120.10.7"]);
+  answeringMetadata(server, issuerMetadata, (metadata) => ({
+    ...metadata,
+    revocation_endpoint: sampleFormsRevocation,
+  }));
+  const revoking = new URL(sampleFormsRevocation);
+  servers.set(revoking.origin, () => Response.json({}));
+  dns.set(revoking.hostname, ["34.120.10.8"]);
+  return server;
+};
+
+/** A host that isn't the vendor's, which its metadata may name. */
+const elsewhere = "https://auth.elsewhere.test";
+
+/** Stands up a server at `elsewhere` that answers whatever it is sent. */
+const standElsewhere = (): void => {
+  servers.set(elsewhere, () => Response.json({}));
+  dns.set(new URL(elsewhere).hostname, ["34.120.10.9"]);
+};
+
+/** Where the requests that carry `client`'s secret went. */
+const secretSentTo = (client: { id: string; secret: string }): string[] =>
+  sent
+    .filter(({ headers, body }) =>
+      [client.secret, btoa(`${client.id}:${client.secret}`)].some((form) =>
+        `${JSON.stringify(headers)}\n${body}`.includes(form)
+      )
+    )
+    .map(({ url }) => url);
+
+// What a vendor's server says of its sign-in, at the moment an admin enters
+// the company's client, decides where the client's secret, people's codes
+// and their refresh tokens go. The ways that could go wrong:
+//
+// CP1  Metadata, wrong or tampered with, that names another issuer or token
+//      endpoint: it would receive the secret, with every code and refresh
+//      token. A manifest that pins the vendor's sign-in refuses it before
+//      anything is sent or kept.
+// CP2  One that names another authorization endpoint: people would sign in
+//      on someone else's page. Refused as well.
+// CP3  One that names a revocation endpoint elsewhere: it would receive the
+//      client and a live refresh token at a disconnect. Where the manifest
+//      pins one, any other is refused; where it pins nothing, one on
+//      another host than the token endpoint's is never used. A client that
+//      server registered itself is its own: it revokes where it says.
+// CP4  A row kept from metadata off the pin, as before the release pinned
+//      it: its client goes with no request, and an admin enters it again.
+// CP5  A pin that locks the vendor itself out: a server that says what its
+//      manifest pins connects, as does one whose manifest pins nothing.
+describe("a company's client at the sign-in its vendor's server names", () => {
+  it.each([
+    [
+      "authorization server",
+      "/.well-known/oauth-protected-resource/mcp",
+      { authorization_servers: [elsewhere] },
+    ],
+    [
+      "authorization endpoint",
+      issuerMetadata,
+      { authorization_endpoint: `${elsewhere}/authorize` },
+    ],
+    [
+      "token endpoint",
+      issuerMetadata,
+      { token_endpoint: `${elsewhere}/token` },
+    ],
+    [
+      "revocation endpoint",
+      issuerMetadata,
+      { revocation_endpoint: `${elsewhere}/revoke` },
+    ],
+  ])(
+    "CP1, CP2, CP3: is sent nowhere and not kept where the metadata names another %s than the manifest pins",
+    async (_, path, named) => {
+      const server = formsServer();
+      const client = registered(server);
+      answeringMetadata(server, path, (metadata) => ({
+        ...metadata,
+        ...named,
+      }));
+      // Elsewhere is an authorization server of its own, which would take
+      // the client.
+      const other = linearMcpFake(elsewhere);
+      registered(other);
+      servers.set(elsewhere, async (request) => await other.handle(request));
+      dns.set(new URL(elsewhere).hostname, ["34.120.10.9"]);
+      expect({
+        entered: await outcome(
+          startChat(someone("admin"), client, "sample-forms")
+        ),
+        rows: await rowsOf("sample-forms"),
+        shown: await companyClient("sample-forms"),
+        secretSentTo: secretSentTo(client),
+      }).toStrictEqual({
+        entered: "connection.sign_in_unsupported",
+        rows: [],
+        shown: "needed",
+        secretSentTo: [],
+      });
+    }
+  );
+
+  it("CP5: signs everyone in where the metadata names what the manifest pins, its secret sent to the pinned token and revocation endpoints alone", async () => {
+    const server = formsServer();
+    const client = registered(server);
+    const ada = someone("admin");
+    const anna = someone();
+    await finishChat(server, ada, await startChat(ada, client, "sample-forms"));
+    const annas = await finishChat(
+      server,
+      anna,
+      await startChat(anna, undefined, "sample-forms")
+    );
+    const connected = await stateOf(annas);
+    expect({
+      connected,
+      shown: await companyClient("sample-forms"),
+      disconnected: await exports.default.disconnect({
+        person: anna,
+        connectionId: annas,
+      }),
+      secretSentTo: secretSentTo(client),
+    }).toStrictEqual({
+      connected: { status: "active", tokens: 1 },
+      shown: "entered",
+      disconnected: { revoked: true },
+      // Two codes, and Anna's revoke.
+      secretSentTo: [
+        `${server.origin}/token`,
+        `${server.origin}/token`,
+        sampleFormsRevocation,
+      ],
+    });
+  });
+
+  it("CP3, CP5: connects where the manifest pins nothing, and sends a company's client to no revocation endpoint on another host than the token endpoint's, as it does one the server registered", async () => {
+    await forgetChat();
+    standElsewhere();
+    const server = chatServer();
+    const client = registered(server);
+    const ada = someone("admin");
+    const anna = someone();
+    for (const each of [server, linearItself]) {
+      answeringMetadata(each, issuerMetadata, (metadata) => ({
+        ...metadata,
+        revocation_endpoint: `${elsewhere}/revoke`,
+      }));
+    }
+    const adas = await finishChat(server, ada, await startChat(ada, client));
+    const annas = await connectLinear("linear", anna, "personal", linearItself);
+    const connected = [await stateOf(adas), await stateOf(annas)];
+    const disconnected = [
+      await exports.default.disconnect({ person: ada, connectionId: adas }),
+      await exports.default.disconnect({ person: anna, connectionId: annas }),
+    ];
+    await retryRevocations(env);
+    expect({
+      connected,
+      disconnected,
+      after: [await stateOf(adas), await stateOf(annas)],
+      companysSecretTo: [...new Set(secretSentTo(client))],
+      toElsewhere: sent
+        .filter(({ url }) => url.startsWith(elsewhere))
+        .map(({ body }) => new URLSearchParams(body).get("client_id")),
+    }).toStrictEqual({
+      connected: [
+        { status: "active", tokens: 1 },
+        { status: "active", tokens: 1 },
+      ],
+      disconnected: [{ revoked: false }, { revoked: true }],
+      after: [
+        { status: "disconnected", tokens: 0 },
+        { status: "disconnected", tokens: 0 },
+      ],
+      companysSecretTo: [`${server.origin}/token`],
+      toElsewhere: [linearItself.registrations[0]?.clientId],
+    });
+  });
+
+  it("CP4: goes with no request of a row off the pin, and is asked for again, to be kept at the pinned sign-in", async () => {
+    const server = formsServer();
+    const client = registered(server);
+    standElsewhere();
+    const ada = someone("admin");
+    const anna = someone();
+    await finishChat(server, ada, await startChat(ada, client, "sample-forms"));
+    const annas = await finishChat(
+      server,
+      anna,
+      await startChat(anna, undefined, "sample-forms")
+    );
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE connectors SET token_endpoint = ? WHERE id = 'sample-forms'"
+      ).bind(`${elsewhere}/token`),
+      // Stale, so its next use renews it.
+      env.DB.prepare(
+        "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
+      ).bind(annas),
+    ]);
+    const renewed = await outcome(accessTokenFor(env, annas));
+    const off = {
+      shown: await companyClient("sample-forms"),
+      member: await outcome(startChat(anna, undefined, "sample-forms")),
+    };
+    await finishChat(server, ada, await startChat(ada, client, "sample-forms"));
+    expect({
+      renewed,
+      off,
+      toElsewhere: sent.filter(({ url }) => url.startsWith(elsewhere)),
+      shown: await companyClient("sample-forms"),
+      annas: await stateOf(annas),
+      tokenEndpoint: await env.DB.prepare(
+        "SELECT token_endpoint FROM connectors WHERE id = 'sample-forms'"
+      ).first("token_endpoint"),
+    }).toStrictEqual({
+      renewed: "connection.client_reentry_required",
+      off: { shown: "needed", member: "connection.client_required" },
+      toElsewhere: [],
+      shown: "entered",
+      annas: { status: "needs_reauth", tokens: 0 },
+      tokenEndpoint: `${server.origin}/token`,
     });
   });
 });
