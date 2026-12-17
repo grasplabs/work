@@ -120,8 +120,11 @@ import { useSendFlight } from "./send-flight.ts";
 import { readingFileOf, signOf } from "./sign.ts";
 import type { WorkState } from "./sign.ts";
 import type { SourceName } from "./sources.tsx";
+import { thinkingCueOf } from "./thinking-cue.ts";
+import { latestThoughtTitle } from "./thoughts.ts";
 import { turnsOf, workedFor } from "./turns.ts";
 import { Working } from "./working-words.tsx";
+import type { WorkingNow } from "./working-words.tsx";
 
 /**
  * An answer's thinking as a card (thinking-card.tsx), loaded once an
@@ -725,6 +728,8 @@ interface AnswerTurn {
   partial: ChatPartial | null;
   /** Grasp works on this answer now. */
   live: boolean;
+  /** What it answers, in the person's own words, while Grasp works on it. */
+  question?: string | undefined;
   /**
    * It answers a question asked again (`asksAgain`), which has no row of
    * its own: it is where the thread goes, as a question's row is.
@@ -931,6 +936,15 @@ const addReply = (rows: Row[], reply: Answer, again: boolean): void => {
   rows.push(...withdrawn);
 };
 
+/** The person's own words in a question: without what they quote, and its files. */
+const wordsAsked = ({
+  text,
+  files,
+}: {
+  text: string;
+  files?: readonly CardFile[] | undefined;
+}): string => bubbleText(quoteOf(text).words, files);
+
 /**
  * The thread's rows: each question, then its replies as one answer, the
  * reply being written joined to it. A question asked again
@@ -980,14 +994,24 @@ const rowsOf = (
   // Grasp works on the last question: its answer goes on, or begins.
   const withdrawn = withdrawnOff(rows);
   const last = rows.at(-1);
+  const message = messages.findLast((each) => each.role === "user");
+  const question = message === undefined ? undefined : wordsAsked(message);
   if (!again && last?.kind === "answer") {
     last.partial = partial;
     last.live = true;
+    last.question = question;
   } else {
     const asked = lastAsked(rows);
-    rows.push(
-      answerRow(answerRowId(asked.id, asked.answers), [], partial, again, true)
-    );
+    rows.push({
+      ...answerRow(
+        answerRowId(asked.id, asked.answers),
+        [],
+        partial,
+        again,
+        true
+      ),
+      question,
+    });
   }
   rows.push(...withdrawn);
   return rows;
@@ -1248,6 +1272,8 @@ interface AnswerContext extends StepContext {
   chatId: string;
   /** Only pure thought rotates through placeholder words. */
   thinkingOnly: boolean;
+  /** Nothing of the answer has come yet: what was asked is all there is to say. */
+  opening: boolean;
   /** What the line over it says while Grasp works on it. */
   workingLabel: string;
   /** Grasp checks the drafts it wrote, past its answer. */
@@ -1517,9 +1543,44 @@ const useWorkSummary = () => {
 interface WorkingOn {
   work: readonly AnswerWork[];
   line: string;
-  working: { words: string; says: boolean } | undefined;
+  working: WorkingNow | undefined;
   showSummary: boolean;
 }
+
+/** Whether Grasp only thinks, or hasn't begun; neither while it shows its thinking in the brain. */
+const pureThought = (
+  doing: WorkState | undefined,
+  inBrain: boolean
+): Pick<AnswerContext, "thinkingOnly" | "opening"> => ({
+  thinkingOnly: doing === "thinking" && !inBrain,
+  opening: (doing === undefined || doing === "reading") && !inBrain,
+});
+
+/**
+ * What the line says while Grasp works: the step, check or wait it is at;
+ * else the model's title for its thought; else what was asked, from the
+ * first moment; else that it thinks.
+ */
+const workingNow = (
+  work: readonly AnswerWork[],
+  question: string | undefined,
+  context: AnswerContext
+): WorkingNow => {
+  const step = stepAtWork(work);
+  if (step !== undefined || context.checking || context.modelWaits) {
+    return { words: step ?? context.workingLabel, says: true };
+  }
+  const cue =
+    context.thinkingOnly || context.opening
+      ? thinkingCueOf(question)
+      : undefined;
+  return {
+    words: context.workingLabel,
+    says: !context.thinkingOnly && cue === undefined,
+    title: context.thinkingOnly ? latestThoughtTitle(work) : undefined,
+    cue,
+  };
+};
 
 /**
  * What an answer's one line says: "Thought for 6s", how long Grasp worked
@@ -1538,7 +1599,13 @@ const useWorkOf = (): ((
 ) => WorkingOn) => {
   const askedWords = useAskedWords();
   const summary = useWorkSummary();
-  return ({ replies, partial, live }, context, steps, thinking, notes) => {
+  return (
+    { replies, partial, live, question },
+    context,
+    steps,
+    thinking,
+    notes
+  ) => {
     // Each reply's work as it happened: what it thought, its steps, what it asked.
     const rounds = [
       ...replies.map((reply) => ({
@@ -1581,18 +1648,16 @@ const useWorkOf = (): ((
     const durationMs =
       (firstId === undefined ? undefined : context.worked.get(firstId)) ??
       thoughtMsOf(replies, partial);
-    const step = stepAtWork(work);
     // Grasp works with nothing else to show for it: it thinks, checks,
     // waits on its model, or is between two replies.
     const busy =
-      step !== undefined ||
+      stepAtWork(work) !== undefined ||
       (live &&
         (thinking ||
           stillThinks(partial) ||
           context.checking ||
           context.modelWaits ||
           partial === null));
-    const words = step ?? context.workingLabel;
     const activity = groupActivity(work);
     return {
       work: activity,
@@ -1600,14 +1665,7 @@ const useWorkOf = (): ((
       line: summary(activity, durationMs),
       working:
         busy && !workWaits(work)
-          ? {
-              words,
-              says:
-                step !== undefined ||
-                context.checking ||
-                context.modelWaits ||
-                !context.thinkingOnly,
-            }
+          ? workingNow(work, question, context)
           : undefined,
     };
   };
@@ -1818,7 +1876,7 @@ const questionsOf = (rows: readonly Row[]): RailQuestion[] => {
       questions.push({
         id: row.id,
         rows: [row.id],
-        words: bubbleText(quoteOf(text).words, files).trim() || text.trim(),
+        words: wordsAsked({ text, files }).trim() || text.trim(),
         answer: "",
       });
     } else if (row.kind === "answer") {
@@ -1995,7 +2053,12 @@ const withLast = (
   // The first question opens the chat before its watch can say it is running.
   const answering: Row[] =
     live.running || again || rows.length === 0
-      ? [answerRow(answerId, [], live.partial, again, true)]
+      ? [
+          {
+            ...answerRow(answerId, [], live.partial, again, true),
+            question: wordsAsked(pendingMessage(pending)),
+          },
+        ]
       : [];
   return [...rows, ...asked, ...answering, ...queuedRows, ...ending];
 };
@@ -2350,7 +2413,7 @@ export const ChatThread = ({
       held,
       tools,
       running: turn.live,
-      thinkingOnly: doing === "thinking" && liveThinking === undefined,
+      ...pureThought(doing, liveThinking !== undefined),
       workingLabel,
       checking: turn.live && checking,
       modelWaits: turn.live && modelWait !== null,

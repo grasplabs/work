@@ -224,6 +224,12 @@ const workingLine = () =>
     )
   );
 
+/** The words for thinking that show now: the one that comes, without the light's copy. */
+const thinkingWords = () =>
+  document.querySelector(
+    '[data-slot="working"] [data-slot="shimmer"][data-active] > :first-child'
+  )?.textContent;
+
 /** The answer's steps, in order: each step's words. */
 const stepLines = () =>
   [...document.querySelectorAll('section[aria-label="What Grasp did"] li')].map(
@@ -765,6 +771,98 @@ describe(ChatThread, () => {
       lines: document.querySelectorAll('section[aria-label="What Grasp did"]')
         .length,
     }).toStrictEqual({ line: "Thinking", lines: 1 });
+  });
+
+  const aboutNotion: ChatMessage = {
+    ...asked,
+    text: "Tell me more about Notion",
+  };
+
+  it("thinks in words of what was asked from the first moment, read out once, and in the model's own titles as they come", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      // Nothing of the answer is here yet.
+      await thread([aboutNotion], null, [], undefined, false);
+      const seen = [thinkingWords()];
+      for (const _turn of [1, 2]) {
+        act(() => {
+          vi.advanceTimersByTime(2400);
+        });
+        seen.push(thinkingWords());
+      }
+
+      expect({ seen, read: workingLine() }).toStrictEqual({
+        seen: [
+          "Looking into Notion",
+          "Thinking through Notion",
+          "Putting together an overview of Notion",
+        ],
+        read: "Looking into Notion",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await thread([aboutNotion], {
+      text: "",
+      code: [],
+      tools: [],
+      reasoning:
+        "**Reading the question**\n\nNotion.\n\n**Comparing workspace options**\n\n",
+    });
+
+    expect(thinkingWords()).toBe("Comparing workspace options");
+  });
+
+  it("says the step Grasp is at over what was asked and what the model thinks", async () => {
+    await thread([aboutNotion], {
+      text: "",
+      code: [],
+      tools: [
+        {
+          callId: "search",
+          tool: "searchBrain",
+          codeBefore: 0,
+          input: { question: "Notion" },
+        },
+      ],
+      reasoning: "**Comparing workspace options**\n\n",
+    });
+
+    expect({ line: workingLine(), thinking: thinkingWords() }).toStrictEqual({
+      line: "Searching the brain for Notion",
+      thinking: undefined,
+    });
+  });
+
+  it("keeps to the first words for what was asked, still, under reduced motion", async () => {
+    const { matchMedia } = globalThis;
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query.includes("prefers-reduced-motion")
+        ? Object.assign(new EventTarget(), { matches: true, media: query })
+        : matchMedia(query)
+    );
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      await thread([aboutNotion], null, [], undefined, false);
+      act(() => {
+        vi.advanceTimersByTime(4800);
+      });
+      const words = document.querySelectorAll(
+        '[data-slot="working"] [data-slot="shimmer"]'
+      );
+
+      expect({
+        words: [...words].map(({ textContent }) => textContent),
+        moving: thinkingWords(),
+      }).toStrictEqual({ words: ["Looking into Notion"], moving: undefined });
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("says it checks the App while its turn checks the drafts it wrote, past its answer", async () => {

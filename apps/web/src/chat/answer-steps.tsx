@@ -50,7 +50,9 @@ import { useSourceList } from "./sources.tsx";
 import type { SourceName } from "./sources.tsx";
 import { stepResultOf } from "./step-result.ts";
 import type { StepResult } from "./step-result.ts";
+import { thoughtsOf } from "./thoughts.ts";
 import { WorkingWords } from "./working-words.tsx";
+import type { WorkingNow } from "./working-words.tsx";
 
 // The answer opens to a single timeline of thoughts, steps and questions.
 // A step can reveal a plain reason for failure, its sources and the calls
@@ -201,6 +203,7 @@ const styles = stylex.create({
   summary: {
     display: "inline-flex",
     alignItems: "center",
+    maxWidth: "100%",
     minHeight: size.controlDefault,
     color: colors.mutedForeground,
     fontFamily: font.sans,
@@ -229,6 +232,8 @@ const styles = stylex.create({
     transitionDuration: duration.ui,
     transitionTimingFunction: duration.ease,
   },
+  // What Grasp does now: cut at the line's end, never wider than it.
+  working: { minWidth: 0, maxWidth: "100%" },
   // What it says once it is done, in the working words' place.
   said: {
     display: "inline-flex",
@@ -270,42 +275,6 @@ const styles = stylex.create({
     fontWeight: font.weightMedium,
   },
 });
-
-/** One part of what the model thought: its own title for it, where it gave one, and its words. */
-interface Thought {
-  title: string | undefined;
-  body: string;
-}
-
-// A line that is only bold: the model's own title for the part that follows.
-const titleLine = /^\s*\*\*(?<title>[^*\n]+)\*\*\s*$/u;
-// A line that opens or closes fenced code, as Markdown reads it.
-const fenceLine = /^\s{0,3}(?:`{3,}|~{3,})/u;
-
-/** The thoughts, cut into parts at each line that is only bold, outside fenced code. */
-const thoughtsOf = (text: string): Thought[] => {
-  const parts: Thought[] = [];
-  let part: Thought = { title: undefined, body: "" };
-  let fenced = false;
-  for (const line of text.split("\n")) {
-    if (fenceLine.test(line)) {
-      fenced = !fenced;
-    }
-    const title = fenced ? undefined : titleLine.exec(line)?.groups?.title;
-    if (title === undefined) {
-      part.body += `${line}\n`;
-    } else {
-      if (part.title !== undefined || part.body.trim() !== "") {
-        parts.push(part);
-      }
-      part = { title: title.trim(), body: "" };
-    }
-  }
-  if (part.title !== undefined || part.body.trim() !== "") {
-    parts.push(part);
-  }
-  return parts;
-};
 
 /** Plain words for how a step that didn't complete ended, by how core recorded it (its `CodeRunStatus`). */
 const couldNotRun = msg({
@@ -749,7 +718,7 @@ const StepsTrigger = ({
   controls: string;
   open: boolean;
   live: boolean;
-  working: { words: string; says: boolean } | undefined;
+  working: WorkingNow | undefined;
   said: string;
   onToggle: () => void;
 }) => (
@@ -761,8 +730,8 @@ const StepsTrigger = ({
     {...stylex.props(styles.summary, styles.line, focusRing)}
   >
     {live && working !== undefined ? (
-      <span data-slot="working">
-        <WorkingWords says={working.says} words={working.words} />
+      <span data-slot="working" {...stylex.props(styles.working)}>
+        <WorkingWords {...working} />
       </span>
     ) : (
       <span {...stylex.props(styles.said)}>
@@ -782,12 +751,12 @@ const EmptySteps = ({
 }: {
   live: boolean;
   line: string;
-  working: { words: string; says: boolean } | undefined;
+  working: WorkingNow | undefined;
 }) => {
   if (working !== undefined) {
     return (
       <span data-slot="working" {...stylex.props(styles.summary)}>
-        <WorkingWords says={working.says} words={working.words} />
+        <WorkingWords {...working} />
       </span>
     );
   }
@@ -810,8 +779,8 @@ export const AnswerSteps = ({
 }: {
   work: readonly AnswerWork[];
   line: string;
-  /** What Grasp does now, while it works; `says`: more than that it works. */
-  working: { words: string; says: boolean } | undefined;
+  /** What Grasp does now, while it works. */
+  working: WorkingNow | undefined;
   showSummary: boolean;
   live: boolean;
   sourceNames: ReadonlyMap<string, SourceName>;

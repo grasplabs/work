@@ -13,7 +13,23 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
-// Only pure thinking rotates. A step, a check or a wait says what is happening.
+import type { ThinkingCue } from "./thinking-cue.ts";
+
+// Only pure thinking turns: the model's own title for its thought where it
+// gives one, else words for what was asked, else plain words for thinking.
+// A step, a check or a wait says what is happening.
+
+/** What Grasp does now. */
+export interface WorkingNow {
+  /** What it does, in words. */
+  words: string;
+  /** They say more than that it thinks: shown as they are. */
+  says: boolean;
+  /** The model's title for what it thinks now. */
+  title?: string | undefined;
+  /** What was asked, where its words say so plainly. */
+  cue?: ThinkingCue | undefined;
+}
 
 /** How long one stands before the next comes. */
 const eachMs = 2400;
@@ -41,12 +57,21 @@ const styles = stylex.create({
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
   },
-  // The one that comes, over the one that goes.
-  turning: { position: "relative", display: "inline-flex" },
+  // The one that comes, over the one that goes, in one cell: no wider than
+  // the room there is, where Shimmer cuts them with an ellipsis.
+  turning: {
+    display: "inline-grid",
+    gridTemplateColumns: "minmax(0, max-content)",
+    justifyItems: "start",
+    minWidth: 0,
+    maxWidth: "100%",
+    verticalAlign: "bottom",
+  },
   going: {
-    position: "absolute",
-    insetBlockStart: 0,
-    insetInlineStart: 0,
+    gridArea: "1 / 1",
+    display: "inline-flex",
+    minWidth: 0,
+    maxWidth: "100%",
     whiteSpace: "nowrap",
     opacity: 0,
     animationName: { default: goes, [media.reducedMotion]: "none" },
@@ -54,7 +79,10 @@ const styles = stylex.create({
     animationTimingFunction: "ease-in",
   },
   coming: {
+    gridArea: "1 / 1",
     display: "inline-flex",
+    minWidth: 0,
+    maxWidth: "100%",
     whiteSpace: "nowrap",
     animationName: { default: comes, [media.reducedMotion]: "none" },
     animationDuration: duration.mark,
@@ -107,65 +135,236 @@ const useThinkingWords = (): readonly [string, ...string[]] => {
   ];
 };
 
-/** The words for thinking, one after another; the first alone under reduced motion. */
-const Thinking = () => {
-  const words = useThinkingWords();
+/** The words for what was asked, in the order they come: about its topic where it has one. */
+const useCueWords = (): ((
+  cue: ThinkingCue
+) => readonly [string, ...string[]]) => {
+  const { t } = useLingui();
+  return ({ intent, topic }) => {
+    const details = t({
+      message: "Reviewing the details",
+      comment:
+        "Shown while Grasp thinks about a question. A short, calm phrase.",
+    });
+    const through =
+      topic === undefined
+        ? details
+        : t({
+            message: `Thinking through ${topic}`,
+            comment:
+              "Shown while Grasp thinks about a question. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.",
+          });
+    switch (intent) {
+      case "compare": {
+        const differences = t({
+          message: "Weighing the differences",
+          comment: "Shown while Grasp compares things the person named.",
+        });
+        return topic === undefined
+          ? [differences, details]
+          : [
+              t({
+                message: `Comparing ${topic}`,
+                comment:
+                  "Shown while Grasp compares things. {topic} is those things in the person's own words, such as 'Notion and Confluence'.",
+              }),
+              differences,
+              through,
+            ];
+      }
+      case "draft": {
+        return [
+          topic === undefined
+            ? t({
+                message: "Working on your draft",
+                comment: "Shown while Grasp writes a message for the person.",
+              })
+            : t({
+                message: `Drafting for ${topic}`,
+                comment:
+                  "Shown while Grasp writes a message. {topic} is who it is for, such as Sophie or 'the team'.",
+              }),
+          t({
+            message: "Choosing the right wording",
+            comment: "Shown while Grasp writes a message for the person.",
+          }),
+          details,
+        ];
+      }
+      case "summarize": {
+        const points = t({
+          message: "Pulling out the key points",
+          comment: "Shown while Grasp summarizes something.",
+        });
+        const together = t({
+          message: "Putting the summary together",
+          comment: "Shown while Grasp summarizes something.",
+        });
+        return topic === undefined
+          ? [points, together]
+          : [
+              t({
+                message: `Reviewing ${topic}`,
+                comment:
+                  "Shown while Grasp summarizes something. {topic} is a few words of the question itself, such as 'Q3 financials'.",
+              }),
+              points,
+              together,
+            ];
+      }
+      case "find": {
+        const tracking = t({
+          message: "Tracking down the details",
+          comment:
+            "Shown while Grasp looks for something the person asked for.",
+        });
+        return topic === undefined
+          ? [tracking, details]
+          : [
+              t({
+                message: `Looking up ${topic}`,
+                comment:
+                  "Shown while Grasp looks for something. {topic} is a few words of the question itself, such as 'Kenneth's email'.",
+              }),
+              t({
+                message: `Checking ${topic}`,
+                comment:
+                  "Shown while Grasp looks for something. {topic} is a few words of the question itself, such as 'Kenneth's email'.",
+              }),
+              tracking,
+            ];
+      }
+      case "about": {
+        return topic === undefined
+          ? [details]
+          : [
+              t({
+                message: `Looking into ${topic}`,
+                comment:
+                  "Shown while Grasp thinks about a question. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.",
+              }),
+              through,
+              t({
+                message: `Putting together an overview of ${topic}`,
+                comment:
+                  "Shown while Grasp explains something. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.",
+              }),
+            ];
+      }
+      case "genericTopic": {
+        return topic === undefined
+          ? [details]
+          : [
+              t({
+                message: `Thinking about ${topic}`,
+                comment:
+                  "Shown while Grasp thinks about a question. {topic} is the one name the question holds, such as HubSpot.",
+              }),
+              t({
+                message: `Working through ${topic}`,
+                comment:
+                  "Shown while Grasp thinks about a question. {topic} is the one name the question holds, such as HubSpot.",
+              }),
+              t({
+                message: "Putting the answer together",
+                comment:
+                  "Shown while Grasp thinks about a question. A short, calm phrase.",
+              }),
+            ];
+      }
+      default: {
+        return intent satisfies never;
+      }
+    }
+  };
+};
+
+/** The words for thinking, one after another, or the model's `title` while it gives one; the first alone under reduced motion. */
+const Thinking = ({
+  words,
+  from,
+  title,
+}: {
+  words: readonly [string, ...string[]];
+  /** Which of `words` comes first. */
+  from: number;
+  title: string | undefined;
+}) => {
   const reduced = useReducedMotion();
-  // Another one each time Grasp goes to work, not always the first.
-  // oxlint-disable-next-line react/hook-use-state -- where it starts, never set again
-  const [from] = useState(() => Math.floor(Date.now() / eachMs));
-  const [turn, setTurn] = useState(0);
+  const [at, setAt] = useState(0);
+  const turns = !reduced && title === undefined;
   useEffect(() => {
-    if (reduced) {
+    if (!turns) {
       return () => {
         // Nothing turns.
       };
     }
     const each = setInterval(() => {
-      setTurn((at) => at + 1);
+      setAt((now) => now + 1);
     }, eachMs);
     return () => {
       clearInterval(each);
     };
-  }, [reduced]);
-  const wordsAt = (at: number) =>
-    words[reduced ? 0 : (from + at) % words.length] ?? words[0];
+  }, [turns]);
+  const word =
+    title ?? words[reduced ? 0 : (from + at) % words.length] ?? words[0];
+  // What shows, and what it took the place of, however it came to change.
+  const [shown, setShown] = useState<{
+    turn: number;
+    word: string;
+    before: string | undefined;
+  }>({ turn: 0, word, before: undefined });
+  if (shown.word !== word) {
+    setShown({ turn: shown.turn + 1, word, before: shown.word });
+  }
   // The one that goes is the very element that came: it keeps its place.
   return (
     <span aria-hidden="true" {...stylex.props(styles.turning)}>
-      {(turn === 0 ? [0] : [turn - 1, turn]).map((at) => (
-        <span
-          key={at}
-          {...stylex.props(at === turn ? styles.coming : styles.going)}
-        >
-          <Shimmer active={!reduced && at === turn} variant="soft">
-            {wordsAt(at)}
+      {shown.before === undefined ? null : (
+        <span key={shown.turn - 1} {...stylex.props(styles.going)}>
+          <Shimmer active={false} variant="soft">
+            {shown.before}
           </Shimmer>
         </span>
-      ))}
+      )}
+      <span key={shown.turn} {...stylex.props(styles.coming)}>
+        <Shimmer active={!reduced} variant="soft">
+          {shown.word}
+        </Shimmer>
+      </span>
     </span>
   );
 };
 
-/** Show a concrete label as-is. Announce pure thinking once. */
-export const WorkingWords = ({
-  words,
-  says,
-}: {
-  words: string;
-  says: boolean;
-}) =>
-  says ? (
-    <span {...stylex.props(styles.says)}>{words}</span>
-  ) : (
+/**
+ * Show a concrete label as-is. Announce pure thinking once, as what was
+ * asked where that is known: what turns, and the model's titles, are for
+ * the eye alone.
+ */
+export const WorkingWords = ({ words, says, title, cue }: WorkingNow) => {
+  const plain = useThinkingWords();
+  const wordsFor = useCueWords();
+  // Plain words start at another one each time Grasp goes to work.
+  // oxlint-disable-next-line react/hook-use-state -- where it starts, never set again
+  const [from] = useState(() => Math.floor(Date.now() / eachMs));
+  if (says) {
+    return <span {...stylex.props(styles.says)}>{words}</span>;
+  }
+  const asked = cue === undefined ? undefined : wordsFor(cue);
+  return (
     <>
-      <Thinking />
-      <span {...stylex.props(visuallyHidden)}>{words}</span>
+      <Thinking
+        from={asked === undefined ? from : 0}
+        title={title}
+        words={asked ?? plain}
+      />
+      <span {...stylex.props(visuallyHidden)}>{asked?.[0] ?? words}</span>
     </>
   );
+};
 
 /** The same on a line of its own: under an answer's words while Grasp goes on. */
-export const Working = (props: { words: string; says: boolean }) => (
+export const Working = (props: WorkingNow) => (
   <span data-slot="working" {...stylex.props(styles.alone)}>
     <WorkingWords {...props} />
   </span>
