@@ -1892,8 +1892,9 @@ export type OwnExportFileRequest = z.infer<typeof ownExportFileRequestSchema>;
  * checked every part (`restoring`: served to no one); done, with its files (the manifest
  * first); failed (a file it was to read was gone: its files deleted);
  * erased, as the erasure ledger names a version it holds, and its files
- * are deleted; or expired, replaced by a newer one of its scope, its files
- * deleted. Start a new one.
+ * are deleted; or expired, replaced by a newer one of its scope or
+ * holding a source removed from a person's own store, its files deleted.
+ * Start a new one.
  */
 export interface ExportStatus {
   id: string;
@@ -3378,8 +3379,9 @@ export interface Brain {
    * them. Their versions, memories and files stay, and nothing is written
    * to the ledger. Each key is closed: an add to it, a retry of an earlier
    * change included, is refused (`removedSource`), and nothing puts it
-   * back in use. An export holds them removed, and a restore brings them
-   * back so. `eraseSource` still erases one for good. Covers each key's
+   * back in use. A personal export holding one expires. A company export
+   * holds them removed and a restore brings them back so.
+   * `eraseSource` still erases one for good. Covers each key's
    * own source alone, never a group's members. Safe to repeat, and
    * answers alike whatever there was.
    */

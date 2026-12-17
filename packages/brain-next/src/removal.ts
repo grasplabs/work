@@ -1,5 +1,6 @@
 import { removedSource, restoringNow } from "./contract.ts";
 import { isErased, subjectOf } from "./erasure.ts";
+import { expireRemovedExports } from "./exports.ts";
 import { releaseVectors } from "./files.ts";
 import { isRestoring } from "./restoring.ts";
 import { removeVectorsOf } from "./vectors.ts";
@@ -26,7 +27,8 @@ import { removeVectorsOf } from "./vectors.ts";
 // (sources.ts), so an add racing the removal never brings it back; and
 // so is drawing a memory from any of its versions (remember.ts).
 //
-// An export holds a removed source's versions with the one that was
+// A personal export holding the source expires. A company export
+// holds a removed source's versions with the one that was
 // current marked, and a restore puts the mark back: it comes back removed
 // (exports.ts, restore.ts). An erasure that hides the marked version
 // clears the mark's pointer to it, and one of its key deletes the mark,
@@ -104,7 +106,8 @@ const removedNow = (
  */
 export const removeSources = async (
   storage: DurableObjectStorage,
-  sources: readonly string[]
+  sources: readonly string[],
+  { personal }: { personal: boolean }
 ): Promise<string[]> => {
   const subjects = await Promise.all(
     sources.map(async (source) => await subjectOf(source))
@@ -114,8 +117,12 @@ export const removeSources = async (
     if (isRestoring(sql)) {
       throw new Error(restoringNow);
     }
-    return sources.filter((source, index) =>
+    const removed = sources.filter((source, index) =>
       removedNow(sql, source, subjects[index] ?? "")
     );
+    if (personal && removed.length > 0) {
+      expireRemovedExports(storage, subjects);
+    }
+    return removed;
   });
 };
