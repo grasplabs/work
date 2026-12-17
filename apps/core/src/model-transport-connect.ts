@@ -513,6 +513,9 @@ export const connectRoute = (
   };
 };
 
+const members = (json: string) =>
+  json.replaceAll(/"(?:[^"\\]|\\.)*"/gu, "").split(":").length;
+
 /** Rebuild the SDK request with fixed headers before signing. No SDK key,
  * forwarding header or cookie crosses the binding. */
 export const decisionFetch =
@@ -547,5 +550,13 @@ export const decisionFetch =
       void cancelLate(response);
       throw new ConnectUnansweredError();
     }
-    return response;
+    // JSON.parse (including the SDK's parser) silently overwrites duplicate
+    // IDs. After validating JSON, count member separators outside strings
+    // before and after parsing. Escaped spellings of the same key count too.
+    const text = await response.text();
+    const parsed: unknown = JSON.parse(text);
+    if (members(text) !== members(JSON.stringify(parsed))) {
+      throw new ConnectUnansweredError();
+    }
+    return new Response(text, { headers: response.headers });
   };

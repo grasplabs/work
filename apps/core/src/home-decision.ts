@@ -61,6 +61,8 @@ export const minimizeInboxEvidence = (item: InboxEvidence) => {
   const subject = clean(title);
   const body = clean(excerpt);
   if (
+    subject.length > 120 ||
+    body.length > 720 ||
     !/\p{L}/u.test(subject) ||
     !/\p{L}+\s+\p{L}+/u.test(body) ||
     /\b(?:click here|follow this link|see link)\b/iu.test(body)
@@ -71,8 +73,8 @@ export const minimizeInboxEvidence = (item: InboxEvidence) => {
     sourceKind: item.sourceKind,
     addressedTo: item.addressedTo,
     relationship: item.relationship,
-    title: subject.slice(0, 120),
-    excerpt: body.slice(0, 720),
+    title: subject,
+    excerpt: body,
   };
 };
 
@@ -95,12 +97,15 @@ const policySchema = z.strictObject({
   maxUpdate: probability,
 });
 export type DecisionPolicy = Readonly<z.infer<typeof policySchema>>;
+export const decisionDeadlineMs = 500;
+
 export interface InboxDecision {
   items: readonly InboxEvidence[];
   policy: DecisionPolicy;
   /** Only for independent items in one permission scope and trust category. */
   batchSize?: 1 | 4 | 8 | 16;
   signal?: AbortSignal;
+  endsAt?: number;
 }
 
 export interface DecisionBatch {

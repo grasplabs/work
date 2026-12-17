@@ -8,6 +8,7 @@ interface __BaseEnv_Env {
   /** Per organization, absent until explicitly approved for US Decisions. */
   VERTEX_DECISION_APPROVED?: string;
   VERTEX_DECISION_PROJECT?: string;
+  HOME_DECISION_SHADOW?: string;
   /** Sign-in (src/auth/config.ts): JSON, parsed with `deploymentConfig`. */
   SIGN_IN?: unknown;
   /**

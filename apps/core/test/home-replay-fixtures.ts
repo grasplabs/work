@@ -142,7 +142,29 @@ const routine: Delivery[] = Array.from({ length: 40 }, (_, index) => ({
   expected: "quiet",
 }));
 
+// Human senders without an unsubscribe footer. These survive local
+// exclusions, alongside indirect requests that must survive the model too.
+const offers = (nl: boolean): Delivery[] => [
+  {
+    ...demo,
+    subject: nl ? "Kennismaking" : "Introduction",
+    body: nl
+      ? "Een rondleiding lijkt ons interessant."
+      : "A walkthrough would be great.",
+  },
+  ...["Alex", "Kim", "Sam", "Sasha"].map((name): Delivery => ({
+    from: `${name}@vendor.test`,
+    subject: (nl ? "Voorstel " : "Proposal ") + name,
+    body: nl
+      ? "Ons bureau biedt een gratis proefpakket aan."
+      : "Our agency offers a free trial package.",
+    expected: "quiet",
+  })),
+];
+
 export const mailboxes = [
+  { name: "offers", provider: "google", deliveries: offers(false) },
+  { name: "aanbod", provider: "microsoft", deliveries: offers(true) },
   {
     name: "flood",
     provider: "google",

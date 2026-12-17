@@ -29,6 +29,7 @@ const optionalDevVars = [
   "ADMIN_CALL_SECRET",
   "VERTEX_DECISION_PROJECT",
   "VERTEX_DECISION_APPROVED",
+  "HOME_DECISION_SHADOW",
 ] as const;
 
 /** The `--var`s that give core what `devVars` sets and wrangler doesn't load. */

@@ -205,3 +205,54 @@ export const homeModelCall = async <Output>(
   );
   return output;
 };
+
+/** Opting into observations allows up to $0.002 per person per company day. */
+export const shadowSpendLimit = 2000;
+
+export const shadowEnabled = (env: Env) =>
+  env.HOME_DECISION_SHADOW === "true" &&
+  !("AI_PROVIDER_ORIGIN" in env) &&
+  !("AI_NETWORK" in env) &&
+  decisionRouteOf(env) !== null;
+
+export const shadowModelCall = async (
+  env: Env,
+  person: Identity,
+  day: string,
+  call: InboxDecision & { provenance: string[]; endsAt: number }
+) => {
+  if (!shadowEnabled(env)) {
+    return "unavailable";
+  }
+  const own = workspace(env, personalWorkspaceId(person.userId));
+  const lane = `${day}:shadow`;
+  const reserve = decisionBatches(call).reduce(
+    (sum, batch) => sum + projectedDecisionSpend(batch),
+    0
+  );
+  if (!Number.isSafeInteger(reserve) || reserve <= 0) {
+    return "unavailable";
+  }
+  const held = await own.reserveHomeSpend(person.userId, lane, reserve, {
+    under: shadowSpendLimit,
+    within: shadowSpendLimit,
+  });
+  if (held === false) {
+    return "budget";
+  }
+  // An unknown cost keeps its hold. A deadline reached before dispatch costs nothing.
+  const result =
+    Date.now() >= call.endsAt
+      ? "timeout"
+      : await models(env).decide({
+          ...call,
+          trigger: actorOf(person),
+        });
+  await own.settleHomeSpend(
+    person.userId,
+    lane,
+    reserve,
+    result === "timeout" ? 0 : result.microDollars
+  );
+  return result;
+};

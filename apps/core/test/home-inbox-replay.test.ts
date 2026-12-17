@@ -3,8 +3,17 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { workspace } from "../src/durable-objects.ts";
 import type { HomeBriefThreadDecision } from "../src/home-brief-cache.ts";
 import { makeHomeBrief } from "../src/home-brief.ts";
+import {
+  decisionBatches,
+  decisionSpend,
+  readDecision,
+} from "../src/home-decision.ts";
+import { shadowPolicy } from "../src/home-shadow.ts";
+import type { ShadowCandidate } from "../src/home-shadow.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { steeredObjects } from "./agent-chat.ts";
 import { homeModel, syncedMail, triaged } from "./home-mail-harness.ts";
 import { mailboxes } from "./home-replay-fixtures.ts";
@@ -13,6 +22,7 @@ import { connectorConnection } from "./mail-connection.ts";
 import { guardNetwork } from "./network-guard.ts";
 import { signedInApi } from "./sign-in.ts";
 import { storeHomeSkills } from "./stored-skills.ts";
+import { connectDb } from "./test-env.ts";
 
 const idp = mockIdp();
 guardNetwork();
@@ -22,6 +32,8 @@ const start = Date.parse("2027-03-28T07:00:00Z");
 // message reads over both refreshes. The two capacity-limited snapshots
 // count waiting actions too.
 const baseline = {
+  offers: [0, 0, 4, 1, 5],
+  aanbod: [0, 0, 4, 1, 5],
   flood: [0, 0, 0, 1, 1],
   busy: [1, 1, 0, 0, 0],
   routine: [0, 0, 0, 0, 0],
@@ -33,6 +45,44 @@ const baseline = {
   sales: [0, 0, 0, 1, 10],
   verkoop: [0, 0, 0, 1, 10],
 } as const;
+// Isolated scripted Decision 2 responses, driven only by minimized text.
+// The scripted triager produces one independent card per thread, so
+// omitting exactly those sources projects its answer without a second
+// mailbox scan or counting a deferred item as suppressed.
+const scripted = (candidates: ShadowCandidate[]) => {
+  const eligible = candidates.flatMap((candidate) => candidate ?? []);
+  const batches = decisionBatches({
+    items: eligible.map(({ evidence }) => evidence),
+    policy: shadowPolicy,
+  });
+  let cost = 0;
+  const filtered = batches.flatMap((batch) => {
+    const offer = /free trial package|gratis proefpakket/iu.test(batch.state);
+    const yes = { type: "boolean", probability: 0.99 };
+    const no = { type: "boolean", probability: 0.01 };
+    const result = readDecision(batch, shadowPolicy, {
+      response: {
+        modelId: "gemini-decision-2",
+        body: { usage: { total_tokens: 250 } },
+      },
+      usage: { inputTokens: 250, outputTokens: 0, totalTokens: 250 },
+      answers: {
+        action: offer ? no : yes,
+        consequence: no,
+        update: no,
+        routine: offer ? yes : no,
+      },
+    });
+    cost +=
+      decisionSpend(result.usage.inputTokens, result.usage.outputTokens) ??
+      Number.NaN;
+    return result.filtered.flatMap(
+      (index) => eligible[index]?.provenance ?? []
+    );
+  });
+  return { filtered, cost, calls: batches.length };
+};
+
 describe("offline Home replay", () => {
   beforeAll(async () => {
     await storeHomeSkills();
@@ -51,6 +101,10 @@ describe("offline Home replay", () => {
       const ids = await Promise.all(
         Array.from({ length: name === "busy" ? 8 : active }, async () => {
           const connection = await connectorConnection([], person.userId);
+          await connectDb()
+            .prepare("UPDATE connections SET account_email = ? WHERE id = ?")
+            .bind(account, connection.id)
+            .run();
           return connectionIdSchema.parse(connection.id);
         })
       );
@@ -62,6 +116,12 @@ describe("offline Home replay", () => {
         focusRules: [],
         muteRules: [],
       };
+      const own = workspace(env, personalWorkspaceId(person.userId));
+      const claim = crypto.randomUUID();
+      await own.claimHomeBrief(person.userId, claim);
+      const filtered = new Set<string>();
+      let decisionCalls = 0;
+      let decisionCost = 0;
       let reads = 0;
       const counted = {
         ...env,
@@ -69,12 +129,12 @@ describe("offline Home replay", () => {
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
         BRAIN_STORE: steeredObjects(env.BRAIN_STORE, {
           readVersion:
-            (own) =>
+            (read) =>
             (...args) => {
               if (JSON.stringify(args).includes("sync")) {
                 reads += 1;
               }
-              return own(...args);
+              return read(...args);
             },
         }) as Env["BRAIN_STORE"],
       };
@@ -125,6 +185,7 @@ describe("offline Home replay", () => {
           })
         );
         const before = model.triages().length;
+        const shadow: ShadowCandidate[] = [];
         const { brief, threadDecisions } = await makeHomeBrief(
           counted,
           actor,
@@ -132,14 +193,27 @@ describe("offline Home replay", () => {
           usable,
           new Date(start + turn * 60_000),
           previous,
-          cache
+          cache,
+          { caller: "background", shadow: { candidates: shadow } }
         );
+        const scoring = scripted(shadow);
+        decisionCalls += scoring.calls;
+        decisionCost += scoring.cost;
+        for (const key of scoring.filtered) {
+          filtered.add(key);
+        }
         previous = brief;
         for (const decision of threadDecisions) {
           cache.set(decision.threadKey, decision);
         }
         expect(model.triages().length - before).toBeLessThanOrEqual(1);
         return {
+          variant3: brief.entries.flatMap((entry) =>
+            entry.kind === "reply" &&
+            !entry.cites.some(({ key }) => filtered.has(key))
+              ? [entry.subject]
+              : []
+          ),
           shown: brief.entries.flatMap((entry) =>
             entry.kind === "reply" ? [entry.subject] : []
           ),
@@ -151,18 +225,28 @@ describe("offline Home replay", () => {
       const next = await refresh(1);
       usable.clear();
       const revoked = await refresh(2);
+      const spent = await own.homeSpendOn(person.userId, "2027-03-28");
+      await own.releaseHomeBrief(person.userId, claim);
       const actions = deliveries.filter((d) => d.expected === "action");
-      const metrics = [first, next].map(({ shown }, turn) => ({
-        misses: actions.filter(
-          (d) => (d.turn ?? 0) <= turn && !shown.includes(d.subject)
-        ).length,
-        noise: shown.filter(
-          (subject) => !actions.some((d) => d.subject === subject)
-        ).length,
-      }));
+      const measure = (variant: "shown" | "variant3") =>
+        [first, next].map((snapshot, turn) => {
+          const shown = snapshot[variant];
+          return {
+            misses: actions.filter(
+              (d) => (d.turn ?? 0) <= turn && !shown.includes(d.subject)
+            ).length,
+            noise: shown.filter(
+              (subject) => !actions.some((d) => d.subject === subject)
+            ).length,
+          };
+        });
+      const metrics = measure("shown");
+      const third = measure("variant3");
       const [oldFirst, oldNext, noise, oldCalls, oldReads] = baseline[name];
       const extraCalls = ["busy", "billing", "finance"].includes(name) ? 1 : 0;
       const extraReads = {
+        offers: 0,
+        aanbod: 0,
         flood: 70,
         busy: 96,
         routine: 40,
@@ -197,14 +281,37 @@ describe("offline Home replay", () => {
         ),
       });
       expect(prompts).not.toMatch(/580194|login\.test|token=private/u);
-      expect(metrics.map((m) => m.misses)).toStrictEqual(
-        name === "aging" ? [oldFirst, oldNext] : [0, 0]
+      // Compare on both snapshots, including the stress backlog. A filter
+      // earns credit only for a labeled quiet delivery actually suppressed.
+      const misses = name === "aging" ? [oldFirst, oldNext] : [0, 0];
+      expect(metrics).toStrictEqual(misses.map((n) => ({ misses: n, noise })));
+      expect(third).toStrictEqual(misses.map((n) => ({ misses: n, noise: 0 })));
+      const safe = deliveries.filter(
+        (delivery, index) =>
+          delivery.expected === "quiet" &&
+          filtered.has(`sync:${ids[delivery.box ?? 0]}/1/m${index}`)
       );
-      expect(metrics.map((m) => m.noise)).toStrictEqual([noise, noise]);
+      const scores: Record<string, number> = {
+        offers: 5,
+        aanbod: 5,
+        aging: 2,
+        flood: 1,
+      };
+      const count = scores[name] ?? 0;
       expect({
+        safe: safe.length,
+        filtered: filtered.size,
+        decisionCalls,
+        decisionCost,
+        spent,
         extraCalls: model.triages().length - oldCalls,
         extraReads: reads - oldReads,
       }).toStrictEqual({
+        safe: noise,
+        filtered: noise,
+        decisionCalls: count,
+        decisionCost: 25 * count,
+        spent: 650 * (oldCalls + extraCalls),
         extraCalls,
         extraReads: extraReads[name],
       });

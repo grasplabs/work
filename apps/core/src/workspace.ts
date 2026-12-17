@@ -2969,7 +2969,11 @@ export class Workspace extends CoreObject {
         const admitted =
           limit && spent + triage + optional <= limit.within ? optional : 0;
         const reserved = triage + admitted;
-        this.#db.delete(homeSpend).where(lt(homeSpend.day, day)).run();
+        // An observation uses YYYY-MM-DD:shadow. Only ordinary reservations
+        // advance the day, clearing both lanes for earlier dates together.
+        if (!day.endsWith(":shadow")) {
+          this.#db.delete(homeSpend).where(lt(homeSpend.day, day)).run();
+        }
         this.#db
           .insert(homeSpend)
           .values({ day, microDollars: reserved })
