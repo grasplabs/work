@@ -15,6 +15,7 @@ import {
   sweepConnectorTriggerHolds,
 } from "../src/workflows/connector-triggers.ts";
 import { allEvents } from "./audit-events.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import {
   atHourlyLimit,
   delivered,
@@ -119,6 +120,7 @@ const crm = async () => {
     scope: "shared",
     key,
   });
+  await chooseAudience(admin.api, connectionId, { kind: "everyone" });
   return { admin, key, connectionId };
 };
 

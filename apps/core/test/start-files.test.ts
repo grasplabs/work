@@ -813,11 +813,21 @@ describe("a page's start handing its run a file", { timeout: 120_000 }, () => {
     const receipt = env.DB.prepare(
       "SELECT id FROM workflow_start_receipts WHERE invoker_id = ?"
     ).bind(fixture.app);
-    // The dispatch and the first file read succeed. Connect goes down
-    // before the second read, when the copy still has no admitted run.
-    const queued = await dispatched(fixture, connectionOwnerOutage(2));
-    expect(queued).toStrictEqual([{ undeliverable: null }]);
-    await expect(receipt.first("id")).resolves.toBeNull();
+    // Dispatch, workflow admission checks and the first file read succeed.
+    // Connect goes down on the recheck after copying, before admission.
+    const queued = await dispatched(fixture, connectionOwnerOutage(3));
+    const copy = await env.DB.prepare(
+      "SELECT state FROM workflow_run_files WHERE workflow_resource_id = ?"
+    )
+      .bind(fixture.workflow)
+      .first("state");
+    expect({ queued, copy, admitted: await receipt.first("id") }).toStrictEqual(
+      {
+        queued: [{ undeliverable: null }],
+        copy: "deleted",
+        admitted: null,
+      }
+    );
     await dispatched(fixture, env, new Date(Date.now() + 60_000));
     const runId = z.string().parse(await receipt.first("id"));
     const result = await endOf(runId);

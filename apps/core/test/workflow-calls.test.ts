@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
 import { pendingBindingsOf } from "../src/binding-requests.ts";
+import { setConnectionAudience } from "../src/connection-audiences.ts";
 import { personOf } from "../src/connections.ts";
 import {
   listPermissions,
@@ -22,7 +23,7 @@ import { startWorkflow } from "../src/workflow-starts.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
-import { sleeping, woken } from "./runs.ts";
+import { aroundEngine, sleeping, woken } from "./runs.ts";
 import { outcome as resultOf, unique } from "./sign-in.ts";
 import { goneFromConnect } from "./test-env.ts";
 import {
@@ -354,9 +355,8 @@ describe("connector calls", () => {
     }).toStrictEqual({
       approval: { status: "failed", code: "workflow.call_denied" },
       permission: { status: "failed", code: "workflow.call_denied" },
-      // Said as "This connection no longer exists, or it can't be used
-      // here." (error-words.ts).
-      connection: { status: "failed", code: "connect.connection_not_found" },
+      // The workflow lost a source. The error may contain its data.
+      connection: { status: "failed", code: undefined },
       calls: [0, 0, 0],
       receipts: [
         {
@@ -367,6 +367,35 @@ describe("connector calls", () => {
         },
       ],
     });
+  });
+
+  it("refuses the next connector call after the run's person loses access to the shared connection", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const { workflow, mail, serving } = await mailingWorkflow(ada, admin);
+    // Change the audience after admission and before the engine runs
+    // the first step, whatever the speed of the connector or the clock.
+    const runId = await aroundEngine(
+      async (method, call) => {
+        if (method === "start") {
+          await setConnectionAudience(
+            env,
+            admin,
+            mail.id,
+            { kind: "nobody" },
+            { kind: "everyone" }
+          );
+        }
+        return await call();
+      },
+      async () => await started(ada, workflow.id, serving)
+    );
+    const run = await ended(ada, workflow.id, runId);
+    const sent = await mail.did();
+    expect({
+      status: run.status,
+      calls: sent.calls,
+    }).toStrictEqual({ status: "failed", calls: 0 });
   });
 
   it("refuses the next call of a running run once its person loses their role in the workflow", async () => {

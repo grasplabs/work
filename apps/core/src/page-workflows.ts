@@ -43,6 +43,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { mayReadWorkflowData } from "./app-provenance.ts";
 import { loadRelease } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { appStartFiles } from "./app-start-files.ts";
@@ -137,6 +138,9 @@ import { unended } from "./workflows/runs.ts";
 //   read, its status and what may be done with it together, read again
 //   whole as the run changes (run-changes.ts) and as the App's grants do
 //   (permissions.ts); a live query shows only its newest read.
+// - A wait can tell which branch a run took. Even a reviewer the run asks
+//   for a decision needs current access to the workflow's sources to see
+//   its waits (run-waits.ts).
 // - What a run returned reaching anyone else: only the run's person sees
 //   its snapshot, through the App that started it, under the run's
 //   retention (`resultOf`). What it returned is projected by the `returns`
@@ -661,31 +665,6 @@ export const resultAsDeclared = (declared: unknown, result: unknown): Json => {
   return projected.data;
 };
 
-/**
- * What run `row` waits on now, while it runs or is paused (run-waits.ts),
- * as the release's binding of its workflow (`resolved`) names it, events
- * the person may send it now (`canSend`) sendable.
- */
-const waitsOf = async (
-  env: Env,
-  row: RunRow,
-  resolved: ResolvedWorkflow,
-  canSend: boolean
-): Promise<Json[]> =>
-  row.status === "running" || row.status === "paused"
-    ? await runWaits(
-        env,
-        {
-          id: row.id,
-          workflowId: row.workflowResourceId,
-          version: row.version,
-          manifestHash: row.manifestHash,
-        },
-        resolved.declared,
-        canSend
-      )
-    : [];
-
 /** A decision wait the viewer may answer, as `withRespond` marks one. */
 const answerableDecision = z.looseObject({
   kind: z.literal("decision"),
@@ -725,20 +704,29 @@ const snapshotWaits = async (
   resolved: ResolvedWorkflow,
   row: RunRow
 ): Promise<Json[]> => {
-  const own = row.principalId === requester.by.userId;
+  if (row.status !== "running" && row.status !== "paused") {
+    return [];
+  }
+  const { userId } = requester.by;
+  const own = row.principalId === userId;
   const canSend =
     own &&
-    !isEnded(row.status) &&
     (await holds(
       env,
       maySendSql(env, requester, resolved.alias, boundWorkflowOf(resolved))
     ));
-  const waits = await withRespond(
+  const pending = await runWaits(
     env,
-    row.id,
-    await waitsOf(env, row, resolved, canSend),
-    { userId: requester.by.userId }
+    {
+      id: row.id,
+      workflowId: row.workflowResourceId,
+      version: row.version,
+      manifestHash: row.manifestHash,
+    },
+    resolved.declared,
+    { userId, canSend }
   );
+  const waits = await withRespond(env, row.id, pending, { userId });
   // A reviewer watching a run they decide on (`visibleRun`'s `watching`)
   // sees only the decisions asking them: nothing else it waits on.
   return own ? waits : waits.filter(isAnswerableDecision);
@@ -813,6 +801,10 @@ const watchedSnapshot = (
   };
 };
 
+/** A snapshot with this status must carry the result or error. */
+export const needsOutcome = (status: RunRow["status"]): boolean =>
+  status === "completed" || status === "failed";
+
 /**
  * Run `runId`'s snapshot for the asking person: one read of the run, its
  * status and what they may do with it together.
@@ -846,7 +838,13 @@ const runSnapshot = async (
     env,
     mayStartSql(env, requester, resolved.alias, workflowId)
   );
-  const returned = row.status === "completed" || row.status === "failed";
+  const returned = needsOutcome(row.status);
+  if (
+    returned &&
+    !(await mayReadWorkflowData(env, workflowId, requester.by.userId))
+  ) {
+    throw workflowResourceErrors.create("workflow.run_unavailable");
+  }
   const result = returned ? await resultOf(env, row) : {};
   const completed =
     row.status === "completed"

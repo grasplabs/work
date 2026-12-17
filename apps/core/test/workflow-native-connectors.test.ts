@@ -28,6 +28,7 @@ import {
 import { waitStepPrefix } from "../src/workflows/host.ts";
 import { resourceRunTrace } from "../src/workflows/resource-run-trace.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import {
   consentCode,
   graphAttachmentUrl,
@@ -131,6 +132,7 @@ const connectShared = async (admin: Person, subject: string) => {
   ) {
     throw new Error("Expected the shared connection");
   }
+  await chooseAudience(admin.api, connection.id, { kind: "everyone" });
   return { id: connection.id, mailbox: connection.accountName };
 };
 

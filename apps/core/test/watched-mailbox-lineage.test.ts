@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import {
   askedAnd,
   consentCode,
@@ -109,6 +110,7 @@ const connectShared = async (admin: Person, subject: string) => {
   ) {
     throw new Error("Expected the shared connection");
   }
+  await chooseAudience(admin.api, connection.id, { kind: "everyone" });
   return { id: connection.id, signInName: connection.accountName };
 };
 
@@ -588,6 +590,7 @@ const connectSharedGmail = async (admin: Person, subject: string) => {
     method: "POST",
     body: JSON.stringify({ mailbox: address, events: [], messages: [] }),
   });
+  await chooseAudience(admin.api, connection.id, { kind: "everyone" });
   return { id: connection.id, address };
 };
 

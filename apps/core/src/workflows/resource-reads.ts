@@ -11,6 +11,8 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { runOfStepKey } from "@grasp-os/shared/workflows";
 import { drizzle } from "drizzle-orm/d1";
 
+import { readableWorkflows, mayReadWorkflowData } from "../app-provenance.ts";
+import type { AppSources } from "../app-provenance.ts";
 import { readableMemoriesAs, readableVersionsAs } from "../brain-next.ts";
 import type { PinnedVersionRef } from "../brain-next.ts";
 import {
@@ -455,7 +457,7 @@ const evidenceChecked = async (
  * refusal as `brain.revoked`, before any other failure, which throws as
  * it is.
  */
-const requireOwnEvidenceReadable = async (
+export const requireOwnEvidenceReadable = async (
   env: Env,
   run: EvidenceRun
 ): Promise<void> => {
@@ -482,7 +484,7 @@ const requireOwnEvidenceReadable = async (
  * held to what its writers read before what it returned is shown
  * (candidate-runs.ts `candidateRunFor`). Asked before a model, connection,
  * App or files-write call, a decision, its output, and before a step's
- * state is written (sealed-run.ts `stepRecording`); its files are listed
+ * state is written (workflow-state.ts checks sources in its write); its files are listed
  * and downloaded only while it holds (run-file-downloads.ts), and what its
  * decisions ask is shown only while it holds (decisions.ts, GRA-1988).
  *
@@ -499,7 +501,22 @@ export const requireResourceRunEvidenceReadable = async (
   env: Env,
   run: CallingRun
 ): Promise<void> => {
+  // A run can wait while its person loses access. Check again before
+  // releasing data to a different connector, a model or another App.
+  if (
+    !run.fixture &&
+    run.candidate === undefined &&
+    !(await mayReadWorkflowData(env, run.workflowId, run.principal))
+  ) {
+    throw workflowResourceErrors.create("workflow.call_denied");
+  }
   await requireOwnEvidenceReadable(env, run);
+};
+
+/** Lost source access is final. A failed check can be tried again. */
+export const isEvidenceRefusal = (error: unknown): boolean => {
+  const code = workflowResourceErrors.codeOf(error);
+  return code === "brain.revoked" || code === "workflow.call_denied";
 };
 
 /**
@@ -706,7 +723,7 @@ const unchecked = (runId: string, error: unknown): EvidenceState => {
  * grants it came through (`copiesEvidence`). Given `read`, every check,
  * a run's check alone included, holds to what it read (`EvidenceRead`).
  */
-export const runsEvidence = async (
+const checkedRunsEvidence = async (
   env: Env,
   runs: readonly EvidenceRun[],
   { grants = true, read }: { grants?: boolean; read?: EvidenceRead } = {}
@@ -742,6 +759,83 @@ export const runsEvidence = async (
   return new Map(await states(unique, unique.length > 1));
 };
 
+/** Check the reader once before listing a workflow's files. Only the
+ * runs' own evidence needs checking as we page past withheld files. */
+export const workflowFileEvidence = async (
+  env: Env,
+  workflowId: string,
+  reader: string
+) => {
+  try {
+    if (!(await mayReadWorkflowData(env, workflowId, reader))) {
+      return null;
+    }
+  } catch (error) {
+    throw new Error("Could not verify workflow file access.", { cause: error });
+  }
+  return async (files: readonly { runId: string; principalId: string }[]) =>
+    await checkedRunsEvidence(
+      env,
+      files.map(({ runId, principalId }) => ({
+        runId,
+        workflowId,
+        principal: principalId,
+      }))
+    );
+};
+
+/** Check the viewer separately from the evidence kept for the runner.
+ * Keep the checked sources so an approval can recheck their audiences
+ * in its write without walking the graph again. */
+export const runsEvidenceWithSources = async (
+  env: Env,
+  reader: string,
+  runs: readonly EvidenceRun[]
+): Promise<{
+  states: Map<string, EvidenceState>;
+  readable: Map<string, AppSources>;
+}> => {
+  const uncheckedSources = new Set<string>();
+  let readable;
+  try {
+    readable = await readableWorkflows(
+      env,
+      runs.map(({ workflowId }) => workflowId),
+      reader,
+      uncheckedSources
+    );
+  } catch (error) {
+    return {
+      states: new Map(
+        runs.map(({ runId }) => [runId, unchecked(runId, error)])
+      ),
+      readable: new Map(),
+    };
+  }
+  const states = await checkedRunsEvidence(
+    env,
+    runs.filter(({ workflowId }) => readable.has(workflowId))
+  );
+  for (const { runId, workflowId } of runs) {
+    if (!readable.has(workflowId)) {
+      states.set(
+        runId,
+        uncheckedSources.has(workflowId) ? "unchecked" : "refused"
+      );
+    }
+  }
+  return { states, readable };
+};
+
+export const runsEvidence = async (
+  env: Env,
+  reader: string,
+  runs: readonly EvidenceRun[]
+): Promise<Map<string, EvidenceState>> => {
+  const { states } = await runsEvidenceWithSources(env, reader, runs);
+  return states;
+};
+
 /**
  * How what each of runs `writers` read stands for a copy of it they wrote
  * (`EvidenceState`), by run ID: what a workflow keeps between its runs
@@ -762,7 +856,7 @@ export const copiesEvidence = async (
   reader: string,
   read: EvidenceRead
 ): Promise<Map<string, EvidenceState>> =>
-  await runsEvidence(
+  await checkedRunsEvidence(
     env,
     writers.map(({ runId, workflowId }) => ({
       runId,
@@ -840,6 +934,7 @@ const evidenceRunsOf = async (
  */
 export const callRunsEvidence = async (
   env: Env,
+  reader: string,
   calls: readonly CallRun[]
 ): Promise<Map<string, EvidenceState>> => {
   let runs: EvidenceRun[];
@@ -848,7 +943,7 @@ export const callRunsEvidence = async (
   } catch (error) {
     return new Map(calls.map(({ runId }) => [runId, unchecked(runId, error)]));
   }
-  const states = await runsEvidence(env, runs);
+  const states = await runsEvidence(env, reader, runs);
   return new Map(
     calls.map(({ runId }) => [runId, states.get(runId) ?? "refused"])
   );
@@ -861,10 +956,14 @@ export const callRunsEvidence = async (
  */
 export const requireCallRunEvidenceReadable = async (
   env: Env,
+  reader: string,
   call: CallRun
 ): Promise<void> => {
   const [run] = await evidenceRunsOf(env, [call]);
-  if (run === undefined) {
+  if (
+    run === undefined ||
+    !(await mayReadWorkflowData(env, run.workflowId, reader))
+  ) {
     throw workflowResourceErrors.create("brain.revoked");
   }
   await requireOwnEvidenceReadable(env, run);

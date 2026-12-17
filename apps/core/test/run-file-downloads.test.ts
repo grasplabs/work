@@ -14,6 +14,7 @@ import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { sweepGraceMs } from "../src/workflows/run-files.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { startFilesOf } from "./run-file-starts.ts";
 import {
   openRpc,
@@ -24,6 +25,7 @@ import {
   staffPerson,
   unique,
 } from "./sign-in.ts";
+import { storedGrant } from "./stored-grants.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Downloading a run's finished files from its run sheet (GRA-1306), from
@@ -315,6 +317,31 @@ describe(
           admin: "ok",
         },
       });
+    });
+
+    it("checks source access for file names, both listings and a known download link", async () => {
+      const [ada, admin] = await Promise.all([
+        member("builder"),
+        member("admin"),
+      ]);
+      const id = await filesWorkflow(ada);
+      const { run, file } = await ranOnce(ada, id);
+      const path = runFileContentPath(id, run, file);
+      const mail = await appConnection([], mailWithSearch, {
+        owner: ada.userId,
+      });
+      await storedGrant(
+        { type: "workflow", id },
+        { type: "connection", id: mail.id },
+        ["mail.search"],
+        "MAIL"
+      );
+      expect({
+        own: await statusOf(ada.session, path),
+        admin: await statusOf(admin.session, path),
+        files: await admin.api.workflowResources.files(id),
+        run: await admin.api.workflowResources.runFiles(id, run),
+      }).toStrictEqual({ own: 200, admin: 404, files: [], run: null });
     });
 
     it("serve only a finished file of that run while its details last, and end a download whose stored bytes changed", async () => {

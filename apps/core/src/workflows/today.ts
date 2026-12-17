@@ -197,6 +197,7 @@ const runsOf = async (
   // withholds it (decisions.ts): those runs checked together.
   const states = await runsEvidence(
     env,
+    by.userId,
     shown.flatMap(({ run, mine }) =>
       mine === undefined
         ? []

@@ -12,6 +12,7 @@ import {
   apps as appsTable,
   auditOutbox,
   pagePolicies,
+  workflowResources,
 } from "./db/core/schema.ts";
 import { uuidSql } from "./db/d1.ts";
 import { value } from "./db/insert-where.ts";
@@ -145,6 +146,14 @@ export const reachWidened = (
         target: pagePolicies.appId,
         set: { generation: sql`${pagePolicies.generation} + 1` },
       }),
+    // A start may have checked this workflow's sources just before a
+    // grant widened them, including through a downstream App.
+    db
+      .update(workflowResources)
+      .set({ policyGeneration: sql`${workflowResources.policyGeneration} + 1` })
+      .where(sql`${workflowResources.deletedAt} IS NULL
+        AND ${workflowResources.id} IN (${holding} SELECT id FROM holding WHERE kind = 'workflow')
+        AND ${condition}`),
   ] as const;
 };
 

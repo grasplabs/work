@@ -2,11 +2,16 @@ import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { newTeam } from "./admin-teams.ts";
+import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { planOf, recordedQueries } from "./query-plans.ts";
+import { racingDb } from "./racing-db.ts";
 import { seededWorkflows } from "./seeded-workflows.ts";
-import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
+import { storedGrant, storedTrigger } from "./stored-grants.ts";
 
 // Sharing an independent workflow from its page (GRA-1304), over the
 // session RPC its Share dialog uses: whom it may be shared with, sharing
@@ -38,6 +43,97 @@ const statistics = async (): Promise<string[]> => {
 };
 
 describe("sharing an independent workflow", { timeout: 60_000 }, () => {
+  it("shares only with people and whole teams in the audience of a trigger's connection", async () => {
+    const [admin, owner, member, other] = await Promise.all([
+      personApi("admin"),
+      personApi("builder"),
+      personApi("user"),
+      personApi("user"),
+    ]);
+    const workflow = await workflowOf(owner);
+    const audience = await newTeam(admin, [owner, member]);
+    const mixed = await newTeam(admin, [member, other]);
+    const mail = await appConnection([], mailWithSearch, {
+      audience: { teamId: audience },
+    });
+    const trigger = {
+      type: "trigger",
+      id: await storedTrigger("connector"),
+    } as const;
+    await storedGrant(
+      trigger,
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    await storedGrant(
+      trigger,
+      { type: "workflow", id: workflow },
+      ["start"],
+      "START"
+    );
+    const { members } = owner.api.workflowResources;
+    const add = async (type: "person" | "team", id: string) =>
+      await outcome(members.add(workflow, { type, id, role: "user" }));
+    expect({
+      admin: await add("person", admin.userId),
+      mixed: await add("team", mixed),
+      member: await add("person", member.userId),
+      team: await add("team", audience),
+      shared: await members.list(workflow),
+    }).toMatchObject({
+      admin: "workflow.share_unreadable",
+      mixed: "workflow.share_unreadable",
+      member: "ok",
+      team: "ok",
+      shared: [{ id: member.userId }, { id: audience }],
+    });
+    // A team gaining a person after the check must not get the share.
+    const growing = await newTeam(admin, [member]);
+    let changed = false;
+    const racing = racingDb(async () => {
+      if (changed) {
+        return;
+      }
+      changed = true;
+      const joined = await callAuth(
+        "/organization/add-team-member",
+        admin.session,
+        {
+          teamId: growing,
+          userId: other.userId,
+        }
+      );
+      expect(joined.ok).toBeTruthy();
+    });
+    await expect(
+      shareWorkflowResource(
+        { ...env, DB: racing },
+        await owner.api.whoami(),
+        workflow,
+        {
+          type: "team",
+          id: growing,
+          role: "user",
+        }
+      )
+    ).rejects.toMatchObject({ code: "workflow.share_unreadable" });
+    await expect(members.list(workflow)).resolves.toHaveLength(2);
+    const events = await allEvents();
+    expect(
+      events
+        .filter(
+          ({ action, target }) =>
+            action === "workflow.member.refused" && target?.id === workflow
+        )
+        .map(({ provenance }) => provenance)
+    ).toStrictEqual([
+      [`connection:${mail.id}`],
+      [`connection:${mail.id}`],
+      [`connection:${mail.id}`],
+    ]);
+  });
+
   it("offers whoever may share it the organization's people and teams, by name alone, and nobody else", async () => {
     const admin = await personApi("admin");
     // A builder, not an admin: the owner this is for.
@@ -99,16 +195,20 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
     };
 
     const before = { ada: await sees(ada), teammate: await sees(teammate) };
-    await owner.api.workflowResources.members.add(workflow, {
-      type: "person",
-      id: ada.userId,
-      role: "user",
+    // Another share moves the generation between this check and the write.
+    const racing = racingDb(async () => {
+      await owner.api.workflowResources.members.add(workflow, {
+        type: "person",
+        id: ada.userId,
+        role: "user",
+      });
     });
-    await owner.api.workflowResources.members.add(workflow, {
-      type: "team",
-      id: team,
-      role: "user",
-    });
+    await shareWorkflowResource(
+      { ...env, DB: racing },
+      await owner.api.whoami(),
+      workflow,
+      { type: "team", id: team, role: "user" }
+    );
     const listed = await ada.api.workflowResources.members.list(workflow);
     const shared = {
       owner: await sees(owner),

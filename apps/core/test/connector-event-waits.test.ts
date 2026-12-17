@@ -25,6 +25,7 @@ import { invoiceMail } from "../../connect/test/fixtures/graph-events.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { drainQueries, isOutboxWrite } from "../src/audit-outbox.ts";
 import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
+import { setConnectionAudience } from "../src/connection-audiences.ts";
 import { personOf } from "../src/connections.ts";
 import { countingQueries as countingOf } from "../src/db/d1.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
@@ -74,6 +75,7 @@ import { callingRunOf } from "../src/workflows/resource-authority.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import { refusingCallsOf } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
+import { shareTestConnection } from "./brain-audiences.ts";
 import { consentCode, graphControlUrl } from "./connect-providers.ts";
 import {
   atHourlyLimit,
@@ -221,6 +223,9 @@ const connection = async ({
       now
     )
     .run();
+  if (owner === undefined) {
+    await shareTestConnection(id);
+  }
   return id;
 };
 
@@ -751,8 +756,8 @@ describe("waits on a connection's events", () => {
   });
 
   it("wakes only the owner's runs on a personal connection they approved themself, refusing anyone else's wait, another admin's too", async () => {
-    // The owner, an admin, grants and approves; another admin and a
-    // colleague run it too.
+    // The owner, an admin, grants and approves; neither another admin nor a
+    // colleague can share this account.
     const owner = await person("admin");
     const admin = await person("admin");
     const colleague = await person("user");
@@ -763,17 +768,24 @@ describe("waits on a connection's events", () => {
     );
     for (const each of [admin, colleague]) {
       // oxlint-disable-next-line no-await-in-loop -- two shares
-      await shareWorkflowResource(env, owner, mailing.workflow.id, {
-        type: "person",
-        id: each.userId,
-        role: "user",
-      });
+      await expect(
+        shareWorkflowResource(env, owner, mailing.workflow.id, {
+          type: "person",
+          id: each.userId,
+          role: "user",
+        })
+      ).rejects.toMatchObject({ code: "workflow.share_unreadable" });
     }
+    await expect(
+      auditedOf("workflow.member.refused", mailing.workflow.id, "reason")
+    ).resolves.toStrictEqual([
+      "workflow.share_unreadable",
+      "workflow.share_unreadable",
+    ]);
     const own = await runAtWait(mailing, "conv-1", owner);
-    const admins = await started(mailing, "conv-1", admin);
-    const theirs = await started(mailing, "conv-1", colleague);
-    const adminRefused = await failedWith(admins);
-    const refused = await failedWith(theirs);
+    await expect(started(mailing, "conv-1", admin)).rejects.toMatchObject({
+      code: "workflow.start_denied",
+    });
     await delivered(
       mail(mailing.connectionId, "conv-1", { owner: owner.userId })
     );
@@ -781,13 +793,9 @@ describe("waits on a connection's events", () => {
     const listening = await listenedAt(mailing.connectionId);
 
     expect({
-      refused,
-      adminRefused,
       own: await inboxOf(own),
       listened: listening.map(({ owner: listener }) => listener),
     }).toStrictEqual({
-      refused: "workflow.event_denied",
-      adminRefused: "workflow.event_denied",
       own: ["conv-1"],
       listened: [owner.userId],
     });
@@ -824,6 +832,47 @@ describe("waits on a connection's events", () => {
         "This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it.",
       listened: [],
       kept: 0,
+    });
+  });
+
+  it("checks the current audience as a run takes a live or kept event", async () => {
+    const admin = await person("admin");
+    const connectionId = await connection();
+    const live = await mailWorkflow(admin, connectionId, { lingers: false });
+    const kept = await mailWorkflow(admin, connectionId);
+    const listening = await runAtWait(live, "conv-1");
+    const waiting = await waitingRun(kept, "conv-1");
+    // Narrow the audience after finding the live wait. The same event
+    // stays kept, and a run that reaches its wait later cannot take it.
+    const racing = interleaving(
+      { pattern: / AS held$/u, bound: live.workflow.id },
+      async () => {
+        await setConnectionAudience(
+          env,
+          admin,
+          connectionId,
+          { kind: "nobody" },
+          { kind: "everyone" }
+        );
+      }
+    );
+    await delivered(mail(connectionId, "conv-1"), { on: racing });
+    await reachesWait(kept, waiting, "conv-1");
+
+    expect({
+      live: await inboxOf(listening),
+      refused: await auditedOf(
+        "workflow.event.wait_refused",
+        listening,
+        "reason"
+      ),
+      kept: await keptCount(connectionId),
+      later: await inboxOf(waiting),
+    }).toStrictEqual({
+      live: [],
+      refused: ["event_denied"],
+      kept: 1,
+      later: [],
     });
   });
 
@@ -1987,11 +2036,7 @@ describe("a personal connection's consent", () => {
       owner,
       await connection({ owner: owner.userId })
     );
-    await shareWorkflowResource(env, owner, mailing.workflow.id, {
-      type: "person",
-      id: admin.userId,
-      role: "user",
-    });
+    // The second admin can manage approvals without access to the mailbox.
     const event = mail(mailing.connectionId, "conv-1", { owner: owner.userId });
     await delivered(event);
     const before = {

@@ -105,7 +105,10 @@ import {
   retryable,
 } from "./resource-errors.ts";
 import type { CaughtError, Failure } from "./resource-errors.ts";
-import { requireResourceRunEvidenceReadable } from "./resource-reads.ts";
+import {
+  isEvidenceRefusal,
+  requireOwnEvidenceReadable,
+} from "./resource-reads.ts";
 import { inboxOf } from "./run-inboxes.ts";
 import { sealedMainModules } from "./sealed-isolate.ts";
 import type { Settled, StepError } from "./sealed-isolate.ts";
@@ -2030,9 +2033,9 @@ class SealedRun implements SealedRunKind {
     // read since. A refusal fails the step, after its call's effect as
     // `workflow.failed_after_effect`, and writes nothing.
     try {
-      await requireResourceRunEvidenceReadable(this.#env, calling);
+      await requireOwnEvidenceReadable(this.#env, calling);
     } catch (error) {
-      if (workflowResourceErrors.codeOf(error) !== "brain.revoked") {
+      if (!isEvidenceRefusal(error)) {
         throw error;
       }
       return this.#effected.has(attempt)
@@ -2044,17 +2047,15 @@ class SealedRun implements SealedRunKind {
     // window to the write's one D1 round trip but can't close it: the
     // lease lives in the run's object, the state in D1, so no one
     // statement checks both.
-    if (!stillHolds()) {
-      return staleAttempt();
-    }
     try {
-      await writeWorkflowState(
+      const written = await writeWorkflowState(
         this.#env,
         runId,
         stepIdempotencyKey(runId, step),
-        values
+        values,
+        stillHolds
       );
-      return undefined;
+      return written === "stale" ? staleAttempt() : undefined;
     } catch (error) {
       if (workflowResourceErrors.codeOf(error) === undefined) {
         throw error;

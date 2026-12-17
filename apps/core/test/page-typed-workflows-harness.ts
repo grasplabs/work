@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { callPageFunction } from "../src/app-functions.ts";
 import { admitCall } from "../src/call-admission.ts";
+import type { AdmittedCall } from "../src/call-admission.ts";
 import { failureOf } from "../src/page-workflows.ts";
 import { createIdp } from "./fake-idp.ts";
 import {
@@ -184,7 +185,7 @@ export const pageRuns = (frame: AppFrame, reference: WorkflowReference) => {
 export const callOn = async (
   on: Env,
   by: Person,
-  app: string,
+  app: string | AdmittedCall,
   text: string
 ): Promise<unknown> =>
   settledOf(
@@ -192,7 +193,7 @@ export const callOn = async (
       await callPageFunction(
         on,
         by.acting,
-        await admitCall(on, by.acting, app),
+        typeof app === "string" ? await admitCall(on, by.acting, app) : app,
         text,
         Date.now() + 60_000
       )

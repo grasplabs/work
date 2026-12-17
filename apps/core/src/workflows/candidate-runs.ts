@@ -34,6 +34,7 @@ import {
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { mayReadWorkflowData, readableWorkflows } from "../app-provenance.ts";
 import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
@@ -64,6 +65,7 @@ import {
   requireWorkflowRole,
 } from "../workflow-resources.ts";
 import type { CandidateBuild } from "../workflow-resources.ts";
+import { sourceAudienceHolds } from "../workflow-source-access.ts";
 import {
   acceptedInput,
   writersAdmitted,
@@ -387,6 +389,11 @@ export const startCandidateRun = async (
   // nothing back (sealed-run.ts, `stepRecording`). The runs that set its
   // keys are recorded as a start records them (`writersAdmitted`), so what
   // the test returns is held to what they read (`candidateRunFor`).
+  const allowedSources = await readableWorkflows(env, [workflow.id], by.userId);
+  const sources = allowedSources.get(workflow.id);
+  if (sources === undefined) {
+    throw workflowResourceErrors.create("workflow.start_denied");
+  }
   const readable = await readableStateOf(env, workflow.id, by.userId);
   const snapshot = await snapshotFrom(readable.values);
   const runId = crypto.randomUUID();
@@ -423,6 +430,8 @@ export const startCandidateRun = async (
   const { going, kept } = countsOf(workflow.id, by.userId);
   const allowed = sql<string>`(SELECT ${workflowResources.id} FROM ${workflowResources}
     WHERE ${workflowResources.id} = ${workflow.id} AND ${workflowResources.deletedAt} IS NULL
+      AND ${workflowResources.policyGeneration} = ${workflow.policyGeneration}
+      AND ${sourceAudienceHolds(sources, by.userId)}
       AND ${going} < ${maxLiveCandidateRuns} AND ${kept} < ${maxKeptCandidateRuns}
       AND ${writersHeldSql(readable)})`;
   try {
@@ -780,6 +789,9 @@ export const candidateRunFor = async (
   if (row.status !== "completed" && row.status !== "failed") {
     return run;
   }
+  if (!(await mayReadWorkflowData(env, row.workflowResourceId, by.userId))) {
+    return run;
+  }
   // What it returned or why it failed may hold what the kept state it
   // started from copied: withheld as a run's is (resource-runs.ts), once
   // what the runs that set that state read is no longer the company's, or
@@ -829,6 +841,8 @@ export const candidateRunTrace = async (
   const row = await readableCandidateRun(env, by, id, runId);
   const { steps, truncated } = await tracedSteps(
     env,
+    by.userId,
+    row.workflowResourceId,
     row.id,
     async () =>
       await loadCandidateBuild(

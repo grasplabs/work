@@ -21,6 +21,7 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { and, asc, eq, not } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import { mayReadWorkflowData } from "../app-provenance.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -153,6 +154,7 @@ const mayDownload = async (
     may:
       allowed &&
       !detailsRemoved(row) &&
+      (await mayReadWorkflowData(env, workflow, by.userId)) &&
       // Its files can hold what it read, so they go where its result
       // goes: withheld once it may no longer read that (GRA-1985),
       // whatever was written before. Decided again before each chunk.

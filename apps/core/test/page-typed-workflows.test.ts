@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { approveBinding } from "../src/binding-approvals.ts";
+import { admitCall } from "../src/call-admission.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { repairResourceTerminations } from "../src/workflows/resource-runs.ts";
@@ -23,6 +24,7 @@ import {
   startCommand,
 } from "./json-workflow-apps.ts";
 import type { Person } from "./json-workflow-apps.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import {
   askingOf,
   boundApp,
@@ -35,6 +37,7 @@ import {
   waitsListed,
 } from "./page-typed-workflows-harness.ts";
 import { auditedDuring, unique } from "./sign-in.ts";
+import { storedGrant } from "./stored-grants.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A page's typed `useWorkflow` through the real host (spec 10.4,
@@ -46,6 +49,17 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // the descriptors the SDK generates.
 
 mockIdpWith(idp);
+
+const addPrivateSource = async (workflowId: string): Promise<void> => {
+  const owner = await signedIn("user");
+  const mail = await appConnection([], mailWithSearch, { owner: owner.userId });
+  await storedGrant(
+    { type: "workflow", id: workflowId },
+    { type: "connection", id: mail.id },
+    ["mail.search"],
+    "MAIL"
+  );
+};
 
 describe(
   "a page's typed workflow through the real host",
@@ -112,6 +126,22 @@ describe(
           waits: [],
         },
       });
+
+      // Even queries admitted before a new private source must withhold
+      // the result. A fresh request cannot enter the App at all.
+      const admitted = await admitCall(env, builder.acting, app);
+      await addPrivateSource(fixture.workflow);
+      const runs = queryCall(reference, "runs", { pagination: {} });
+      await expect(callOn(env, builder, admitted, runs)).resolves.toMatchObject(
+        {
+          items: [{ status: "completed", canWatch: false }],
+        }
+      );
+      const run = queryCall(reference, "run", { runId: handle.runId });
+      await expect(callOn(env, builder, admitted, run)).resolves.toBeNull();
+      await expect(refusalOf(callOn(env, builder, app, run))).resolves.toBe(
+        "app.unreadable"
+      );
     });
 
     it("publishes what a run waits on with its status: its task's sleep while it runs, nothing once it has ended", async () => {
@@ -300,7 +330,6 @@ describe(
       await vi.waitFor(() => {
         expect(channel.peekRun(handle.runId).value?.waits).toHaveLength(1);
       }, settles);
-      stopRun();
       /** The waits `who` is shown of the run. */
       const waitsShownTo = async (who: Person) => {
         const shown = await callOn(
@@ -325,6 +354,35 @@ describe(
         // The admin it asks watches it for that decision alone, which the
         // reviewer's filter keeps: answerable, so not dropped.
         reviewer: [{ kind: "decision", key: "approval", canRespond: true }],
+      });
+
+      const inbox = queryCall(reference, "decisions", { pagination: {} });
+      await expect(callOn(env, admin, app, inbox)).resolves.toMatchObject({
+        items: [{ wait: { key: "approval", taskId: "ask" } }],
+      });
+      // A new private source closes the live page. Queries admitted
+      // before the change must show neither the wait nor its prompt.
+      const starter = await admitCall(env, builder.acting, app);
+      const reviewer = await admitCall(env, admin.acting, app);
+      await addPrivateSource(workflow.id);
+      await tellQueryFollowers(env, handle.runId);
+      await vi.waitFor(() => {
+        expect(channel.peekRun(handle.runId)).toMatchObject({
+          value: undefined,
+          error: { code: "app.not_found" },
+        });
+      }, settles);
+      stopRun();
+      const run = queryCall(reference, "run", { runId: handle.runId });
+      const restricted = { status: "running", waits: [] };
+      expect({
+        starter: await callOn(env, builder, starter, run),
+        reviewer: await callOn(env, admin, reviewer, run),
+      }).toMatchObject({ starter: restricted, reviewer: restricted });
+      await expect(callOn(env, admin, reviewer, inbox)).resolves.toStrictEqual({
+        items: [],
+        hasMore: false,
+        nextCursor: null,
       });
     });
 

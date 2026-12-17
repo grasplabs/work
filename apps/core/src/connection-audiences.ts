@@ -13,7 +13,7 @@ import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
@@ -24,6 +24,7 @@ import {
   outboxedEventWhere,
   storedEvent,
 } from "./audit-outbox.ts";
+import { organizationId } from "./auth/auth.ts";
 import {
   brainSyncSources,
   connectionAudiences,
@@ -40,8 +41,7 @@ import { insertWhere } from "./db/insert-where.ts";
 // choice an uploaded document has, and nobody until an admin chooses.
 // That group alone uses it in chat, with no grant (ungranted-reads.ts),
 // reaches an App that read it, itself or through the workflows it reaches
-// (app-provenance.ts; a workflow shared on its own isn't checked yet:
-// GRA-2333), and reads
+// and standalone workflows (app-provenance.ts), and reads
 // in the Brain what agents read through it. Access is then decided inside
 // Grasp, where every call and read already checks it; nothing mirrors the
 // other system's own permissions, and the admin answers for the scope
@@ -70,6 +70,27 @@ export interface AudienceRow {
 }
 
 /**
+ * That `connectionId` may be opened to an audience, as SQL: no erasure of
+ * what the Brain kept of it is under way, and no disconnect closed it
+ * (shared-reads.ts).
+ */
+const openable = (connectionId: string | SQLWrapper): SQL =>
+  sql`NOT EXISTS (SELECT 1 FROM ${connectionBrainErasures} WHERE ${connectionBrainErasures.connectionId} = ${connectionId} AND (${connectionBrainErasures.erasing} = 1 OR ${connectionBrainErasures.closed} = 1))`;
+
+/** A shared connection's current audience, checked in the admission write. */
+export const sharedAudienceSql = (
+  connection: string | SQLWrapper,
+  person: string | SQLWrapper
+): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${connectionAudiences} AS audience
+    WHERE audience.connection_id = ${connection} AND ${openable(sql`audience.connection_id`)}
+      AND (audience.team_id IS NULL OR EXISTS (
+        SELECT 1 FROM team_members AS member
+        JOIN teams AS team ON team.id = member.team_id
+        WHERE member.user_id = ${person} AND team.id = audience.team_id
+          AND team.organization_id = ${organizationId})))`;
+
+/**
  * The read of every shared connection's audience as core keeps it,
  * for one batch with the reader's own records (brain-next.ts
  * `memberGroupsOf`): what each read of the Brain puts its reader in the
@@ -86,9 +107,7 @@ export const audiencesRead = (db: DrizzleD1Database) =>
     // Never one of a connection being erased or closed by a disconnect:
     // none has an audience (shared-reads.ts), and a read never trusts one
     // that would.
-    .where(
-      sql`NOT EXISTS (SELECT 1 FROM ${connectionBrainErasures} WHERE ${connectionBrainErasures.connectionId} = ${connectionAudiences.connectionId} AND (${connectionBrainErasures.erasing} = 1 OR ${connectionBrainErasures.closed} = 1))`
-    )
+    .where(openable(connectionAudiences.connectionId))
     // In one order, with the places of each (`sharedPlacesRead`): a reader
     // past the bound of groups leaves out the same places each read
     // (brain-next.ts `readerGroupsOf`).
@@ -230,14 +249,6 @@ const audienceDetail = (
     ? { [who]: "everyone" }
     : { [who]: "team", [team]: held };
 };
-
-/**
- * That `connectionId` may be opened to an audience, as SQL: no erasure of
- * what the Brain kept of it is under way, and no disconnect closed it
- * (shared-reads.ts).
- */
-const openable = (connectionId: string): SQL =>
-  sql`NOT EXISTS (SELECT 1 FROM ${connectionBrainErasures} WHERE ${connectionBrainErasures.connectionId} = ${connectionId} AND (${connectionBrainErasures.erasing} = 1 OR ${connectionBrainErasures.closed} = 1))`;
 
 /**
  * Why `connectionId` may not be opened to an audience now, if it may

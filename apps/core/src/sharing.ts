@@ -1,6 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
-import { canBuild } from "@grasp-os/shared/roles";
+import { canBuild, roleSchema } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
   ShareCandidates,
@@ -11,10 +11,12 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
+import { readerOf } from "./app-provenance.ts";
+import type { Reader } from "./app-provenance.ts";
 import { activeMember, guestNow, mayAct, organizationId } from "./auth/auth.ts";
 import { isGuestNow } from "./auth/guest-codes.ts";
 import { nameableRole } from "./auth/identity.ts";
-import { members, teams, users } from "./db/core/schema.ts";
+import { members, teams, teamMembers, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 
 // Sharing a resource with people and teams of the organization, the same
@@ -245,4 +247,67 @@ export const organizationPeopleAndTeams = async (
       .orderBy(asc(teams.name), asc(teams.id)),
   ]);
   return { people, teams: organizationTeams };
+};
+
+/** The people a row reaches now, by user ID: the person, or a team's. */
+const peopleReachedBy = async (
+  env: Env,
+  member: SubjectMemberRef
+): Promise<string[]> => {
+  if (member.type === "person") {
+    return [member.id];
+  }
+  const inTeam = await drizzle(env.DB)
+    .select({ userId: teamMembers.userId })
+    .from(teamMembers)
+    .where(eq(teamMembers.teamId, member.id));
+  return inTeam.map(({ userId }) => userId);
+};
+
+/** All current recipients and their teams, read together for a share. */
+export const shareReaders = async (
+  env: Env,
+  member: SubjectMemberRef
+): Promise<Reader[]> => {
+  const db = drizzle(env.DB);
+  const people = await peopleReachedBy(env, member);
+  if (people.length === 0) {
+    return [];
+  }
+  const [roles, memberships] = await db.batch([
+    db
+      .select({ userId: members.userId, role: members.role })
+      .from(members)
+      .where(
+        and(
+          eq(members.organizationId, organizationId),
+          inList(members.userId, people),
+          mayAct(members.userId)
+        )
+      ),
+    db
+      .select({ userId: teamMembers.userId, teamId: teamMembers.teamId })
+      .from(teamMembers)
+      .innerJoin(teams, eq(teams.id, teamMembers.teamId))
+      .where(
+        and(
+          inList(teamMembers.userId, people),
+          eq(teams.organizationId, organizationId)
+        )
+      ),
+  ]);
+  const teamsByPerson = new Map<string, string[]>();
+  for (const { userId, teamId } of memberships) {
+    const teamIds = teamsByPerson.get(userId) ?? [];
+    teamIds.push(teamId);
+    teamsByPerson.set(userId, teamIds);
+  }
+  return roles.flatMap(({ userId, role }) => {
+    // A role that isn't one of ours is no access, as auth/identity.ts has it.
+    const known = roleSchema.safeParse(role);
+    if (!known.success) {
+      return [];
+    }
+    return [readerOf(userId, teamsByPerson.get(userId) ?? [])];
+  });
 };

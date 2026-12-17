@@ -13,6 +13,7 @@ import { permissionsOpenTo } from "../src/permissions-open.ts";
 import { grantPermission } from "../src/permissions.ts";
 import { listenersOf } from "../src/workflows/connector-events.ts";
 import { allEvents } from "./audit-events.ts";
+import { shareTestConnection } from "./brain-audiences.ts";
 import { delivered, ownOutbox } from "./connector-outbox.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
@@ -595,6 +596,7 @@ describe("an independent workflow's triggers over /rpc", () => {
     const sharedAccount = `sales-${unique()}@acme.test`;
     const own = await mailConnection(true, ownAccount);
     const shared = await mailConnection(false, sharedAccount);
+    await shareTestConnection(shared);
     const triggerOn = async (connectionId: string) =>
       await owner.api.workflowResources.triggers.create({
         kind: "connector",

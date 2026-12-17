@@ -73,6 +73,8 @@ export const workflowLabel = (workflow: {
 }): string => workflow.title ?? workflow.name;
 
 export const workflowResourceErrors = defineErrorFamily({
+  "workflow.share_unreadable":
+    "This workflow uses data some recipients can't access. Choose people with access to all its sources.",
   "workflow.resource_invalid": "That isn't a valid request for a workflow.",
   "workflow.resource_unavailable":
     "This workflow doesn't exist or was deleted.",
@@ -150,7 +152,7 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.start_offer_only":
     "In a chat app, offer the start on a card instead: the person presses Start there.",
   "workflow.start_denied":
-    "You aren't allowed to start this workflow, or your access just changed. Reload the page, then try again.",
+    "You can't start this workflow. Check your access to the workflow, its teams and its connected accounts.",
   "workflow.start_conflict":
     "This idempotency key already started this workflow with another version or input.",
   "workflow.trigger_unavailable":
@@ -674,6 +676,8 @@ export interface WorkflowResourceRun {
   stateWithheld?: number;
   createdAt: string;
   endedAt: string | null;
+  /** The reader needs access to all the workflow's sources to see its result or error. */
+  resultWithheld?: "refused" | "unchecked";
   /** What it returned, once completed, for those who see its details. */
   result?: unknown;
   /** Why it failed, for those who see its details. */

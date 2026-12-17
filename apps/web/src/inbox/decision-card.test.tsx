@@ -65,7 +65,7 @@ const { input: _input, ...unasked } = asked;
 const withheld: DecisionView = {
   ...unasked,
   description:
-    "What this decision asks is withheld: the run that asked it may no longer read what it read.",
+    "Grasp can't show what this decision asks because access to its sources is restricted.",
   withheld: "revoked",
   revision: "revision-withheld",
 };

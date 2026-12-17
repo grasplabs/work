@@ -19,6 +19,7 @@ import {
   decisionFor,
   reviewDecision,
   waitingDecisions,
+  withheldAskText,
 } from "../src/decisions/decisions.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
@@ -47,11 +48,16 @@ import {
 import { removedText } from "../src/workflows/retention.ts";
 import { withRespond } from "../src/workflows/run-waits.ts";
 import { repairWakes } from "../src/workflows/wakes.ts";
+import { racingDb } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { countingRequests, losingAskReply } from "./database-requests.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { resumed, statusOnce, stopped, whileEngineRefuses } from "./runs.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { reached } from "./teams-door.ts";
+import { joinTeam, leaveTeam, newTeam } from "./teams.ts";
+import { connectionOwnerOutage } from "./test-env.ts";
+import { granted } from "./workflow-calls.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // The decision step in JSON workflows (workflow/1's `decision`, the
@@ -627,6 +633,80 @@ describe("an invoice approval's decision", () => {
     }
   });
 
+  it("withholds the prompt and input from a reviewer outside the runner's sources, even with a confirmation", async () => {
+    const { admin, owner, reviewer, workflow } = await approvalWorkflow();
+    const runId = await started(owner, workflow.id, 5000);
+    const decision = await openedBy(runId);
+    const answer = { approved: true };
+    const shown = await decisionFor(env, reviewer, decision);
+    expect(shown.input).toStrictEqual({ amount: 5000 });
+    const { confirmation } = await confirmDecision(
+      env,
+      reviewer,
+      decision,
+      shown.revision,
+      answer
+    );
+    const grant = async (connectionId: string, binding: string) =>
+      await granted(owner, admin, {
+        subject: { type: "workflow", workflowId: workflow.id },
+        object: { type: "connection", connectionId },
+        actions: ["mail.search"],
+        binding,
+      });
+    const racing = async (change: () => Promise<unknown>) => {
+      await expect(decisionFor(env, reviewer, decision)).resolves.toMatchObject(
+        {
+          status: "open",
+          revision: shown.revision,
+        }
+      );
+      const DB = racingDb(change, /update "workflow_decisions"/iu);
+      return await outcome(
+        answerDecision({ ...env, DB }, reviewer, decision, answer, confirmation)
+      );
+    };
+
+    // The reviewer leaves a source's team as the approval lands.
+    const teamId = await newTeam(owner.userId, reviewer.userId);
+    const shared = await appConnection([], mailWithSearch, {
+      audience: { teamId },
+    });
+    await grant(shared.id, "SHARED");
+    await expect(
+      racing(async () => {
+        await leaveTeam(teamId, reviewer.userId);
+      })
+    ).resolves.toBe("decision.withheld");
+
+    // The same confirmation is still live. The audience holds again,
+    // but the workflow gains a new source after the check.
+    await joinTeam(teamId, reviewer.userId);
+    const mail = await appConnection([], mailWithSearch, {
+      owner: owner.userId,
+    });
+    await expect(
+      racing(async () => await grant(mail.id, "MAIL"))
+    ).resolves.toBe("decision.withheld");
+    const inbox = await waitingDecisions(env, reviewer);
+    for (const view of [
+      await decisionFor(env, reviewer, decision),
+      inbox.find(({ id }) => id === decision),
+    ]) {
+      expect(view?.withheld).toBe("revoked");
+      expect(view?.description).toBe(withheldAskText);
+      expect(view?.input).toBeUndefined();
+    }
+    await expect(
+      outcome(answerDecision(env, reviewer, decision, answer, confirmation))
+    ).resolves.toBe("decision.withheld");
+    await confirmedAnswer(reviewer, decision, { approved: false });
+    expect(endOf(await ended(owner, workflow.id, runId))).toStrictEqual({
+      status: "completed",
+      output: { status: "rejected" },
+    });
+  });
+
   it("takes the approved branch once the reviewer approves, the decision showing what it is about", async () => {
     const { owner, reviewer, workflow } = await approvalWorkflow();
     const runId = await started(owner, workflow.id, 5000);
@@ -864,6 +944,58 @@ const teamWithMember = async (teamId: string): Promise<Identity> => {
 };
 
 describe("a JSON workflow's decision asked of several", () => {
+  it("keeps unrelated decisions available when a connection cannot be checked", async () => {
+    const team = crypto.randomUUID();
+    const reviewer = await teamWithMember(team);
+    const setup = {
+      steps: askingReviewerAndTeam(team),
+      deciders: async (by: Identity) =>
+        await Promise.resolve([`person:${by.userId}`, `team:${team}`]),
+    };
+    const first = await approvalWorkflow(setup);
+    const second = await approvalWorkflow(setup);
+    const shared = await appConnection([], mailWithSearch, {
+      audience: "everyone",
+    });
+    await granted(first.owner, first.admin, {
+      subject: { type: "workflow", workflowId: first.workflow.id },
+      object: { type: "connection", connectionId: shared.id },
+      actions: ["mail.search"],
+      binding: "SHARED",
+    });
+    const run = await started(first.owner, first.workflow.id, 1500);
+    const other = await started(second.owner, second.workflow.id, 2000);
+    const restricted = await openedBy(run);
+    const ordinary = await openedBy(other);
+    const down = connectionOwnerOutage();
+    const inbox = await waitingDecisions(down, reviewer);
+    const hidden = inbox.find(({ id }) => id === restricted);
+    expect(hidden?.withheld).toBe("unchecked");
+    expect(hidden?.input).toBeUndefined();
+    expect(inbox.find(({ id }) => id === ordinary)?.input).toStrictEqual({
+      amount: 2000,
+    });
+    await confirmedAnswer(reviewer, restricted, { approved: true });
+    await confirmedAnswer(reviewer, ordinary, { approved: true });
+    await ended(first.owner, first.workflow.id, run);
+    await ended(second.owner, second.workflow.id, other);
+    const status = await resourceRunFor(
+      down,
+      first.owner,
+      first.workflow.id,
+      run
+    );
+    expect({
+      status: status.status,
+      hidden: status.resultWithheld,
+      result: status.result,
+    }).toStrictEqual({
+      status: "completed",
+      hidden: "unchecked",
+      result: undefined,
+    });
+  });
+
   it("opens one decision any of them answers, once, waiting for each of them", async () => {
     const teamId = crypto.randomUUID();
     const colleague = await teamWithMember(teamId);
@@ -1129,6 +1261,59 @@ describe("asking the people a JSON workflow's decision is for", () => {
 });
 
 describe("authority behind a JSON workflow's decision", () => {
+  it("keeps an open decision when new shares race its redelivery", async () => {
+    const { owner, reviewer, workflow } = await approvalWorkflow();
+    const colleagues = [await person("user"), await person("user")];
+    const runId = await started(owner, workflow.id, 5000);
+    const decision = await openedBy(runId);
+    const replay = await reviewReplay(workflow.id, runId, decision);
+    const DB = racingDb(
+      async () => {
+        await shareWorkflowResource(env, owner, workflow.id, {
+          type: "person",
+          id: colleagues.pop()?.userId ?? "",
+          role: "user",
+        });
+      },
+      /update "workflow_decisions"/iu,
+      2
+    );
+    await replay({ ...env, DB });
+    await expect(decisionFor(env, reviewer, decision)).resolves.toMatchObject({
+      status: "open",
+    });
+    await terminateResourceRun(env, owner, workflow.id, runId);
+  });
+
+  it("withdraws an ask when its runner loses a source during redelivery", async () => {
+    const { admin, owner, reviewer, workflow } = await approvalWorkflow();
+    const teamId = await newTeam(owner.userId, reviewer.userId);
+    const mail = await appConnection([], mailWithSearch, {
+      audience: { teamId },
+    });
+    await granted(owner, admin, {
+      subject: { type: "workflow", workflowId: workflow.id },
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["mail.search"],
+      binding: "MAIL",
+    });
+    const runId = await started(owner, workflow.id, 5000);
+    const decision = await openedBy(runId);
+    const replay = await reviewReplay(workflow.id, runId, decision);
+    // The reviewer still has access. The runner loses theirs between
+    // the authority check and the write that would refresh the ask.
+    const DB = racingDb(async () => {
+      await leaveTeam(teamId, owner.userId);
+    }, /update "workflow_decisions"/iu);
+    await expect(replay({ ...env, DB })).rejects.toMatchObject({
+      code: "workflow.call_denied",
+    });
+    await expect(decisionFor(env, reviewer, decision)).resolves.toMatchObject({
+      status: "closed",
+    });
+    await terminateResourceRun(env, owner, workflow.id, runId);
+  });
+
   it("refuses the outcome once the binding is revoked, as its decision opens or while the run waits, never taking it as approved", async () => {
     // While it waits: its people asked, then the binding revoked.
     const waits = await approvalWorkflow();

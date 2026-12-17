@@ -12,6 +12,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { union } from "drizzle-orm/sqlite-core";
 
+import { teamsOf } from "./auth/identity.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
 import { connectionOfSource } from "./brain-next-origins.ts";
 import { audienceOf, audiencesRead } from "./connection-audiences.ts";
@@ -27,6 +28,14 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 
+// Workflow threat model. The runner, a builder, an admin, and a decision's
+// recipient can all be different people. A workflow can retain an App's
+// answer or trigger input long after the grant is revoked. Neither a role
+// nor permission to answer a decision entitles a viewer to those sources.
+// Check current access on every projection, including old results, errors,
+// state, files, trace branches and prompts. Never infer it from who started
+// the run or from a successful share. A missing source fails closed.
+//
 // Provenance on sharing. An App keeps what it reads (in its storage, its
 // workflows' state, what its pages show), so sharing it must not reach
 // anyone who couldn't read that where it comes from.
@@ -158,7 +167,7 @@ const teamsIn = (stored: string | null): string[] =>
  * no further: every reader must pass this check. An
  * App past either cap is an unresolved source (`app:*`), so it fails closed.
  */
-const maxDepth = 32;
+export const sourceWalkDepth = 32;
 // Beyond the Apps asked about. A batch shares one walk; when its union
 // trips this cap, each App the cap left unresolved is walked again on its
 // own, with a cap of its own (`reachedThroughCalls`), so asking about many
@@ -169,7 +178,7 @@ const maxReached = 500;
 // are queried once a request, `Walked`), and this many nodes expanded.
 // Past it, the Apps not yet walked, and the rest of the walk it ran out
 // in, stay unresolved (`app:*`).
-const maxRetryLevels = 2 * maxDepth;
+const maxRetryLevels = 2 * sourceWalkDepth;
 const maxRetryNodes = 20 * maxReached;
 
 /** A workflow's and a trigger's place in the graph, apart from any App's ID. */
@@ -425,7 +434,7 @@ const walk = async <Start extends string>(
   // A frontier left unexpanded at a cap stays in `frontier`.
   while (
     frontier.length > 0 &&
-    depth < maxDepth &&
+    depth < sourceWalkDepth &&
     explored.size + frontier.length <= apps.length + maxReached
   ) {
     if (frontier.length > budget.nodes) {
@@ -512,10 +521,10 @@ const walk = async <Start extends string>(
  * what of them doesn't resolve: an App that has no row, or an App past the
  * caps (`app:*`). One query a level of the graph, both directions at once.
  */
-const reachedThroughCalls = async (
+const reachedThroughCalls = async <Node extends string>(
   env: Env,
-  apps: readonly AppId[]
-): Promise<Map<AppId, Reach>> => {
+  apps: readonly Node[]
+): Promise<Map<Node, Reach>> => {
   const walked: Walked = { edges: new Map(), known: new Map() };
   const { reach, capped } = await walk(env, walked, apps, {
     levels: Infinity,
@@ -647,24 +656,16 @@ const guestsIn = (db: DrizzleD1Database, nodes: readonly string[]) =>
 /** Reads deny access on an outage. A queued delivery must retry it. */
 export type OnSourceFailure = "deny" | "retry";
 
-/**
- * The sources each of the Apps `apps` may have read, as they are now, and
- * those of the Apps whose data they may hold through calls between Apps
- * (`reachedThroughCalls`), in a few queries whatever their number: those
- * that follow the calls, one for all their permissions, and one series of
- * pages to connect for all their connections.
- */
-export const sourcesOfApps = async (
+/** Grants and unresolved sources in Core, before asking Connect who owns them. */
+const sourceGrantsOf = async <Node extends string>(
   env: Env,
-  apps: readonly AppId[],
-  /** The walk of `apps`, when the caller made it already (`holdingsOf`). */
-  walked?: ReadonlyMap<AppId, Reach>,
-  onFailure: OnSourceFailure = "deny"
-): Promise<Map<AppId, AppSources>> => {
+  apps: readonly Node[],
+  walked?: ReadonlyMap<Node, Reach>
+) => {
   const reach =
     walked ??
     (apps.length === 0
-      ? new Map<AppId, Reach>()
+      ? new Map<Node, Reach>()
       : await reachedThroughCalls(env, apps));
   const all = [...new Set([...reach.values()].flatMap((of) => [...of.nodes]))];
   const sourceGrant = and(
@@ -737,6 +738,48 @@ export const sourcesOfApps = async (
       ];
     })
   );
+  return { granted, reach, outsideOf };
+};
+
+/** The Brain needs only the presence of a grant. No connection lookup
+ * can turn an existing grant into a source-free workflow. */
+export const workflowsWithoutSources = async (
+  env: Env,
+  ids: readonly string[]
+): Promise<Set<string>> => {
+  const unique = [...new Set(ids)];
+  const { granted, reach } = await sourceGrantsOf(
+    env,
+    unique.map(workflowNode)
+  );
+  return new Set(
+    unique.filter((id) => {
+      const node = workflowNode(id);
+      const held = granted.get(node);
+      return (
+        held?.connected.size === 0 &&
+        held.teams.length === 0 &&
+        reach.get(node)?.unresolved.size === 0
+      );
+    })
+  );
+};
+
+/**
+ * The current sources of each starting App or workflow, including those
+ * of the Apps, workflows and triggers whose data they may hold
+ * (`reachedThroughCalls`), in a few queries whatever their number: those
+ * that follow the calls, one for all their permissions, and one series of
+ * pages to connect for all their connections.
+ */
+const sourcesOfNodes = async <Node extends string>(
+  env: Env,
+  apps: readonly Node[],
+  /** The walk of `apps`, when the caller made it already (`holdingsOf`). */
+  walked?: ReadonlyMap<Node, Reach>,
+  onFailure: OnSourceFailure | ((node: Node) => void) = "deny"
+): Promise<Map<Node, AppSources>> => {
+  const { granted, reach, outsideOf } = await sourceGrantsOf(env, apps, walked);
   const connectionIds = [
     ...new Set(
       [...granted.values()].flatMap(({ connected }) => [...connected])
@@ -746,8 +789,8 @@ export const sourcesOfApps = async (
     connectionIds.length === 0
       ? [[], []]
       : await Promise.all([
-          // A failed lookup grants no access. Keep unrelated Apps, the
-          // management view and unrelated notifications available.
+          // Keep unrelated results visible. Workflow displays also mark
+          // affected runs as unchecked. Execution must retry the lookup.
           connectionOwnersOf(env, connectionIds).catch((error: unknown) => {
             if (onFailure === "retry") {
               throw error;
@@ -755,6 +798,13 @@ export const sourcesOfApps = async (
             log.warn("apps.connection_owners_failed", {
               errorName: errorName(error),
             });
+            if (typeof onFailure === "function") {
+              for (const [node, { connected }] of granted) {
+                if (connected.size > 0) {
+                  onFailure(node);
+                }
+              }
+            }
             return [];
           }),
           audiencesRead(drizzle(env.DB)),
@@ -792,6 +842,8 @@ export const sourcesOfApps = async (
   );
 };
 
+export const sourcesOfApps = sourcesOfNodes<AppId>;
+
 /**
  * What `app` holds, from one walk of the graph (`reachedThroughCalls`,
  * every grant ever given, both ways each carries data): the sources it
@@ -823,6 +875,43 @@ export const sourcesOf = async (
 ): Promise<AppSources> => {
   const sources = await sourcesOfApps(env, [app], undefined, onFailure);
   return sources.get(app) ?? noSources();
+};
+
+/** One graph walk per batch. Only display callers can opt to keep
+ * unrelated results if connection ownership cannot be checked. */
+const workflowSourcesById = async (
+  env: Env,
+  ids: readonly string[],
+  unchecked?: Set<string>
+): Promise<Map<string, AppSources>> => {
+  const sources = await sourcesOfNodes(
+    env,
+    [...new Set(ids)].map(workflowNode),
+    undefined,
+    unchecked === undefined
+      ? "retry"
+      : (node) => {
+          unchecked.add(node.slice(workflowPrefix.length));
+        }
+  );
+  return new Map(
+    [...sources].map(([node, held]) => [
+      node.slice(workflowPrefix.length),
+      held,
+    ])
+  );
+};
+
+export const workflowSourcesOf = async (
+  env: Env,
+  id: string
+): Promise<AppSources> => {
+  const sources = await workflowSourcesById(env, [id]);
+  const found = sources.get(id);
+  if (!found) {
+    throw new Error("Missing workflow source check");
+  }
+  return found;
 };
 
 /** What an App holds, as `heldBy` finds it. */
@@ -1072,3 +1161,41 @@ export const unreadableBy = (sources: AppSources, reader: Reader): string[] => [
   ...unreadableTeamsBy(sources.brainTeams, reader),
   ...sources.unresolved,
 ];
+
+/**
+ * A shared workflow can retain what any step read, including through an
+ * App or a trigger. A role, an approval or a later revocation cannot give
+ * another person the right to that data. Use the same graph as Apps,
+ * including past grants. An unresolved source keeps the data private.
+ */
+export const readableWorkflows = async (
+  env: Env,
+  ids: readonly string[],
+  person: string,
+  unchecked?: Set<string>
+): Promise<Map<string, AppSources>> => {
+  const sources = await workflowSourcesById(env, ids, unchecked);
+  const teams = [...sources.values()].some(
+    (of) =>
+      of.brainTeams.length > 0 ||
+      of.connections.some((c) => c.audience.kind === "team")
+  )
+    ? await teamsOf(env, person)
+    : [];
+  const reader = readerOf(
+    person,
+    teams.map(({ id }) => id)
+  );
+  return new Map(
+    [...sources].filter(([, held]) => unreadableBy(held, reader).length === 0)
+  );
+};
+
+export const mayReadWorkflowData = async (
+  env: Env,
+  id: string,
+  person: string
+): Promise<boolean> => {
+  const allowed = await readableWorkflows(env, [id], person);
+  return allowed.has(id);
+};

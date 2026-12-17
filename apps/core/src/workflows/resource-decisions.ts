@@ -15,6 +15,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { readableWorkflows } from "../app-provenance.ts";
 import { auditedBatch, outboxed } from "../audit-outbox.ts";
 import { membersAmong, nameableRoleOf } from "../auth/identity.ts";
 import { holds } from "../db/d1.ts";
@@ -24,6 +25,7 @@ import {
   prepareDecision,
 } from "../decisions/decisions.ts";
 import type { DecisionOutcome, DecisionRun } from "../decisions/decisions.ts";
+import { sourceAudienceHolds } from "../workflow-source-access.ts";
 import { takesPageAnswers } from "./exact-values.ts";
 import {
   callAuthoritySql,
@@ -367,13 +369,25 @@ export const askDeciders = async (
   decision: string,
   requireLease: () => void
 ): Promise<void> => {
+  const decisionRun = decisionRunOf(run);
   await askDecision(
     env,
-    decisionRunOf(run),
+    decisionRun,
     decision,
     async () => {
       const binding = decisionBinding(run, alias);
-      const allowed = callAuthoritySql(env, run, binding);
+      // A prepared ask can be replayed after its person loses a source.
+      // Hold both the binding and the checked audience through publication.
+      const workflows = await readableWorkflows(
+        env,
+        [run.workflowId],
+        run.principal
+      );
+      const sources = workflows.get(run.workflowId);
+      const allowed =
+        sources === undefined
+          ? sql`0`
+          : sql`(${callAuthoritySql(env, run, binding)} AND ${sourceAudienceHolds(sources, run.principal)})`;
       const readable = await runEvidenceHolds(env, run);
       // If evidence was revoked, prefer a binding refusal already visible
       // at this read. A later binding change cannot alter the chosen reason.

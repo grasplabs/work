@@ -1,3 +1,4 @@
+import { auditProvenanceMaxItems } from "@grasp-os/shared/audit";
 import {
   newSubjectMemberSchema,
   subjectMemberRefSchema,
@@ -9,10 +10,17 @@ import type {
   SubjectMembersApi,
 } from "@grasp-os/shared/subject-members";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
+import type { SQL } from "drizzle-orm";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import {
+  workflowSourcesOf,
+  hasSources,
+  unreadableBy,
+} from "./app-provenance.ts";
+import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
+import { activeMember } from "./auth/auth.ts";
 import type { Acting } from "./auth/identity.ts";
 import { teams, users, workflowResourceMembers } from "./db/core/schema.ts";
 import { notNullFailed } from "./db/d1.ts";
@@ -20,6 +28,7 @@ import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import {
+  shareReaders,
   memberEntry,
   organizationPeopleAndTeams,
   requireSharable,
@@ -30,6 +39,7 @@ import {
   previousChanged,
   requireWorkflowRole,
 } from "./workflow-resources.ts";
+import { sourceAudienceHolds } from "./workflow-source-access.ts";
 
 // Sharing a workflow, as an App is shared (app-members.ts): whom it is
 // open to besides its owner and the admins, and in which role. Its
@@ -103,7 +113,8 @@ export const shareWorkflowResource = async (
   env: Env,
   by: Acting,
   id: unknown,
-  input: unknown
+  input: unknown,
+  reconsider = true
 ): Promise<SubjectMember> => {
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   const { role, ...member } = workflowResourceErrors.parse(
@@ -122,16 +133,55 @@ export const shareWorkflowResource = async (
     buildsIssue:
       "role: Only the organization's admins and builders build workflows.",
   });
-  const addedAt = new Date();
   const db = drizzle(env.DB);
+  const target = { type: "workflow_resource", id: workflow.id };
+  const sources = await workflowSourcesOf(env, workflow.id);
+  let stillReadable: SQL = sql`1`;
+  if (hasSources(sources)) {
+    const readers = await shareReaders(env, member);
+    const refused = new Set(
+      readers.flatMap((reader) => unreadableBy(sources, reader))
+    );
+    if (
+      refused.size > 0 ||
+      (member.type === "person" && readers.length === 0)
+    ) {
+      const entry = memberEntry(by, "workflow.member.refused", target, {
+        ...member,
+        role,
+      });
+      await auditedBatch(env, db, [
+        outboxed(db, {
+          ...entry,
+          provenance: [...refused].slice(0, auditProvenanceMaxItems),
+          detail: { ...entry.detail, reason: "workflow.share_unreadable" },
+        }),
+      ]);
+      throw workflowResourceErrors.create("workflow.share_unreadable");
+    }
+    // A team may gain someone between the check and the write. Only
+    // previously checked people, still in each audience, may be added.
+    const checked = readers.map(({ userId }) => userId);
+    const recipient = sql`recipient.user_id`;
+    stillReadable =
+      member.type === "person"
+        ? sql`(${activeMember(env, member.id)} AND ${sourceAudienceHolds(sources, member.id)})`
+        : sql`NOT EXISTS (SELECT 1 FROM team_members AS recipient
+          WHERE recipient.team_id = ${member.id}
+            AND ${activeMember(env, recipient)}
+            AND (${recipient} NOT IN (SELECT value FROM json_each(${JSON.stringify(checked)}))
+              OR NOT ${sourceAudienceHolds(sources, recipient)}))`;
+  }
+  const addedAt = new Date();
   const batch = auditedBatch(env, db, [
     db
       .insert(workflowResourceMembers)
       .values({
-        // Only while the workflow is live: otherwise NULL, which fails the
-        // batch, so a share racing a deletion writes nothing.
+        // A deletion or changed access makes this NULL, failing the
+        // batch so neither the share nor its audit event lands.
         workflowResourceId: sql`(SELECT id FROM workflow_resources
-          WHERE id = ${workflow.id} AND deleted_at IS NULL)`,
+          WHERE id = ${workflow.id} AND deleted_at IS NULL
+            AND policy_generation = ${workflow.policyGeneration} AND ${stillReadable})`,
         memberType: member.type,
         memberId: member.id,
         role,
@@ -154,12 +204,7 @@ export const shareWorkflowResource = async (
     nextGeneration(db, workflow.id, previousChanged),
     outboxedIfChanged(
       db,
-      memberEntry(
-        by,
-        "workflow.member.added",
-        { type: "workflow_resource", id: workflow.id },
-        { ...member, role }
-      )
+      memberEntry(by, "workflow.member.added", target, { ...member, role })
     ),
   ]);
   try {
@@ -168,7 +213,12 @@ export const shareWorkflowResource = async (
     if (
       notNullFailed(error, "workflow_resource_members.workflow_resource_id")
     ) {
-      throw workflowResourceErrors.create("workflow.resource_unavailable");
+      // Even an unrelated share changes the generation. Recheck the
+      // builder, recipients and sources once against the new policy.
+      if (reconsider) {
+        return await shareWorkflowResource(env, by, id, input, false);
+      }
+      throw workflowResourceErrors.create("workflow.params_conflict");
     }
     throw error;
   }

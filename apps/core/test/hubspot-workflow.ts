@@ -13,6 +13,7 @@ import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import type { Idp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { addedConnector, serverControls } from "./mail-connection.ts";
@@ -79,6 +80,7 @@ export const connectHubspot = async (
   if (hubspot === undefined) {
     throw new Error("HubSpot wasn't connected");
   }
+  await chooseAudience(by, hubspot.id, { kind: "everyone" });
   return { id: hubspot.id, connector };
 };
 

@@ -7,6 +7,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { mayReadWorkflowData } from "../app-provenance.ts";
 import { workflowDecisions } from "../db/core/schema.ts";
 import {
   answerableByNow,
@@ -475,7 +476,7 @@ export const runWaits = async (
     manifestHash: string;
   },
   declared: Pick<BoundWorkflow, "events" | "listens" | "decisions">,
-  canSend: boolean
+  { userId, canSend }: WaitViewer & { canSend: boolean }
 ): Promise<Json[]> => {
   let pending: readonly Pending[] | undefined;
   try {
@@ -488,6 +489,9 @@ export const runWaits = async (
     return [];
   }
   if (pending === undefined || pending.length === 0) {
+    return [];
+  }
+  if (!(await mayReadWorkflowData(env, run.workflowId, userId))) {
     return [];
   }
   const tasks = await sealedTasks(env, run);

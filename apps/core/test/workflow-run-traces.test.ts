@@ -506,7 +506,7 @@ const unavailableMail = async (
   admin: Identity,
   id: string
 ): Promise<void> => {
-  const mail = await appConnection();
+  const mail = await appConnection([], undefined, { audience: "everyone" });
   await mail.unavailable();
   const asked = await requestPermission(
     env,

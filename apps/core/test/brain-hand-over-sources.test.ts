@@ -47,10 +47,15 @@ import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { countedWork } from "../src/workflows/clock-batch.ts";
 import { brainDefaultId } from "../src/workflows/resource-authority.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
-import { recordRunVersions } from "../src/workflows/run-evidence.ts";
+import {
+  markOutsideData,
+  recordRunVersions,
+} from "../src/workflows/run-evidence.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { textOf } from "./brain-next-surfaces.ts";
 import { refusingNotes } from "./refused-notes.ts";
+import { storedGrant } from "./stored-grants.ts";
+import { connectionOwnerOutage } from "./test-env.ts";
 import { idleStep } from "./workflow-publishing.ts";
 import {
   builder,
@@ -650,6 +655,9 @@ describe("what core hands over to the new Brain", () => {
     const { runId } = await start(runner, workflow.id);
     const run = await ended(runner, workflow.id, runId);
     const clean = await endedRun(runner, plain);
+    // A mark arriving after a run ended leaves it as it ended. Its clean
+    // result still reaches the Brain.
+    await markOutsideData(env, clean);
     await handOverNow();
     const keptOf = async (id: string | null) =>
       await readSourceVersionAs(env, runner.userId, {
@@ -687,6 +695,35 @@ describe("what core hands over to the new Brain", () => {
 });
 
 describe("how a hand-over fails closed", () => {
+  it("keeps unrelated run results when connection ownership cannot be checked", async () => {
+    const runner = await builder();
+    const workflow = await published(
+      runner,
+      definitionOf([idleStep], { value: { status: word() } })
+    );
+    const { runId } = await start(runner, workflow.id);
+    await ended(runner, workflow.id, runId);
+    await storedGrant(
+      { type: "workflow", id: workflow.id },
+      { type: "connection", id: crypto.randomUUID() },
+      ["mail.search"],
+      "MAIL"
+    );
+    const plain = word();
+    const clean = await endedRun(runner, plain);
+    await relayNow();
+    await tick(connectionOwnerOutage(), later());
+    const kept = async (id: string) => {
+      const version = await readSourceVersionAs(env, runner.userId, {
+        source: { producer: "run", id },
+        version: 1,
+      });
+      return version?.text;
+    };
+    await expect(kept(runId ?? "")).resolves.toBe("Workflow run completed.");
+    await expect(kept(clean)).resolves.toContain(plain);
+  });
+
   it("adds nothing of a run whose key was erased while its hand-over read it, and refuses every later hand-over of it for good, audited and never tried again", async () => {
     const runner = await builder();
     const said = word();

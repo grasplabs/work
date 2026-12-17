@@ -13,6 +13,16 @@ When upgrading to version-specific approvals, check the version listed for each 
 
 An App doesn't contain workflows. It starts them, and follows their runs. This guide shows how.
 
+## Who can read a workflow's data
+
+Grasp checks the sources a workflow may have read, including through its triggers, other workflows and answers from App functions. A grant still counts after revocation because earlier runs and saved state can retain that data. A personal connection belongs to its owner. A shared connection needs a current audience and an active connection.
+
+Sharing checks each recipient, including every current member of a team. Starting a run checks the person it runs for. Grasp checks the viewer again before showing results, error details, saved state, files, traces or decision prompts. This includes builders and admins. Someone who loses access can still see the status of runs their role allows. An App hides waits, history and pending decisions from anyone who no longer has access to the sources. Completed and failed runs stay in the list with `canWatch` set to `false`. A reviewer can decline a withheld decision but cannot approve it.
+
+Grasp checks the runner's source access again when resuming work, including before calls to Apps, connectors and models. For workflows that can read a connection or a team's Brain data, the Brain records only how the run ended. This keeps results and error details out of personal memory if access changes later.
+
+If a source is unavailable, check your team membership and the connection's audience. Reconnect a shared account that needs a new sign-in. If the original source is permanently gone, create a new workflow without the old data. Clearing state alone cannot remove restrictions on past runs.
+
 ## Declaring the workflows an App starts
 
 An App declares each workflow it starts as a binding in its definition, with `addBinding`: an alias, the `args` a run starts with and what it `returns`, in `v`'s words, as a function declares them. Like every binding, it grants nothing yet. The App's builders bind the alias to a workflow, and an admin grants the App permission to start it. Until both, every start fails. A start always runs the workflow's live version, the one its builders last published, and a run keeps the version it started on. To go back to an earlier version, restore it from the workflow's History as its draft and publish it again: it goes live as a new version.

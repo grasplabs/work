@@ -30,7 +30,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { heldBy, outsideHeld } from "./app-provenance.ts";
+import { heldBy, outsideHeld, readableWorkflows } from "./app-provenance.ts";
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
 import { activeMember, organizationId } from "./auth/auth.ts";
 import { isStaffUser } from "./auth/identity.ts";
@@ -66,6 +66,7 @@ import {
 } from "./workflow-resources.ts";
 import type { VersionContract } from "./workflow-resources.ts";
 import { workflowRoleSql } from "./workflow-roles.ts";
+import { sourceAudienceHolds } from "./workflow-source-access.ts";
 import { readableStateOf } from "./workflow-state.ts";
 import { acceptedBy } from "./workflows/accepted-values.ts";
 import type { EventListen } from "./workflows/event-waits.ts";
@@ -1440,6 +1441,13 @@ export const decideWorkflowStart = async (
   const bindings = await refusedAudited(
     async () => await frozenBindings(env, id, version)
   );
+  // A trigger, an App or a manual start may all bring restricted data.
+  const readable = await readableWorkflows(env, [id], rule.principal);
+  const sources = readable.get(id);
+  if (sources === undefined) {
+    await refuse({ ...base, inputHash }, "workflow.start_denied");
+    throw denied();
+  }
   const state = await frozenState(env, id, rule.principal);
   // Read again as the admitting statement runs: the workflow live at the
   // same policy generation, parameter revision and live version, the same
@@ -1453,6 +1461,7 @@ export const decideWorkflowStart = async (
     AND EXISTS (SELECT 1 FROM workflow_resource_versions AS pinned
       WHERE pinned.workflow_resource_id = ${id} AND pinned.version = ${version}
         AND pinned.manifest_hash = ${manifestHash})
+    AND ${sourceAudienceHolds(sources, rule.principal)}
     AND ${requiredSql(id, version, JSON.stringify(bindings.required))}
     AND ${rule.holds}
     AND ${writersHeldSql(state)})`;

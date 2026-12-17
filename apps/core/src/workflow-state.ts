@@ -19,18 +19,21 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
+import { mayReadWorkflowData, readableWorkflows } from "./app-provenance.ts";
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
   runChatSources,
   runStateWriters,
   workflowResourceRuns,
+  workflowResources,
   workflowState,
   workflowStateWrites,
 } from "./db/core/schema.ts";
 import { notNullFailed } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
+import { workflowSourcesHold } from "./workflow-source-access.ts";
 import { copiesEvidence } from "./workflows/resource-reads.ts";
 import type { EvidenceState } from "./workflows/resource-reads.ts";
 import {
@@ -217,8 +220,9 @@ export const writeWorkflowState = async (
   env: Env,
   runId: string,
   stepKey: string,
-  values: Readonly<Record<string, Json>>
-): Promise<void> => {
+  values: Readonly<Record<string, Json>>,
+  stillHolds?: () => boolean
+): Promise<"stale" | undefined> => {
   if (runOfStepKey(stepKey) !== runId) {
     throw new Error("A step's key names another run than the one writing");
   }
@@ -233,7 +237,7 @@ export const writeWorkflowState = async (
   );
   const texts = JSON.stringify(Object.fromEntries(entries));
   if (entries.length === 0) {
-    return;
+    return undefined;
   }
   const written = entries.reduce(
     (total, [key, text]) => total + bytesOf(key) + bytesOf(text),
@@ -245,15 +249,36 @@ export const writeWorkflowState = async (
     });
   }
   const db = drizzle(env.DB);
-  const run = await db
-    .select({ workflowId: workflowResourceRuns.workflowResourceId })
-    .from(workflowResourceRuns)
-    .where(eq(workflowResourceRuns.id, runId))
-    .get();
+  const runNow = async () =>
+    await db
+      .select({
+        endedAt: workflowResourceRuns.endedAt,
+        workflowId: workflowResourceRuns.workflowResourceId,
+        principal: workflowResourceRuns.principalId,
+        policyGeneration: workflowResources.policyGeneration,
+      })
+      .from(workflowResourceRuns)
+      .innerJoin(
+        workflowResources,
+        eq(workflowResources.id, workflowResourceRuns.workflowResourceId)
+      )
+      .where(eq(workflowResourceRuns.id, runId))
+      .get();
+  const run = await runNow();
   if (run === undefined) {
     throw workflowResourceErrors.create("workflow.run_unavailable");
   }
-  const { workflowId } = run;
+  const { workflowId, principal, policyGeneration } = run;
+  const readable = await readableWorkflows(env, [workflowId], principal);
+  const allowed = workflowSourcesHold(
+    workflowId,
+    policyGeneration,
+    readable.get(workflowId),
+    principal
+  );
+  if (stillHolds && !stillHolds()) {
+    return "stale";
+  }
   const writeId = crypto.randomUUID();
   const now = Date.now();
   // This batch's own receipt: every write below lands only while it holds.
@@ -276,8 +301,7 @@ export const writeWorkflowState = async (
         sql`NOT EXISTS (SELECT 1 FROM workflow_state_writes WHERE step_key = ${stepKey})
               AND EXISTS (SELECT 1 FROM workflow_resource_runs WHERE id = ${runId}
                 AND workflow_resource_id = ${workflowId} AND ended_at IS NULL)
-              AND EXISTS (SELECT 1 FROM workflow_resources WHERE id = ${workflowId}
-                AND deleted_at IS NULL)`
+              AND ${allowed}`
       ).onConflictDoNothing(),
       db
         .insert(workflowState)
@@ -344,16 +368,21 @@ export const writeWorkflowState = async (
     .get();
   // Written now, or once before by this very step: either way it stands.
   if (receipt !== undefined) {
-    return;
+    return undefined;
   }
-  const ended = await db
-    .select({ endedAt: workflowResourceRuns.endedAt })
-    .from(workflowResourceRuns)
-    .where(eq(workflowResourceRuns.id, runId))
-    .get();
-  throw ended?.endedAt === null || ended?.endedAt === undefined
-    ? workflowResourceErrors.create("workflow.run_unavailable")
-    : workflowResourceErrors.create("workflow.run_ended");
+  const current = await runNow();
+  if (current === undefined) {
+    throw workflowResourceErrors.create("workflow.run_unavailable");
+  }
+  if (current.endedAt !== null) {
+    throw workflowResourceErrors.create("workflow.run_ended");
+  }
+  // An unrelated share changes the generation too. Only a new
+  // generation warrants another check, under the same step key and lease.
+  if (current.policyGeneration !== policyGeneration) {
+    return await writeWorkflowState(env, runId, stepKey, values, stillHolds);
+  }
+  throw workflowResourceErrors.create("workflow.call_denied");
 };
 
 /**
@@ -413,6 +442,9 @@ export const readWorkflowState = async (
   id: unknown
 ): Promise<WorkflowState> => {
   const workflow = await requireStateReader(env, by, id);
+  if (!(await mayReadWorkflowData(env, workflow.id, by.userId))) {
+    throw roleErrors.create("role.forbidden");
+  }
   return stateOf(await checkedRowsOf(env, workflow.id, by.userId));
 };
 

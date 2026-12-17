@@ -136,6 +136,15 @@ export const RunResultView = ({
   if (!ended(run)) {
     return null;
   }
+  if (run.resultWithheld) {
+    return (
+      <Text color="muted" size="sm">
+        {run.resultWithheld === "unchecked"
+          ? t`Grasp couldn't check your access to this result. Reload the page in a moment.`
+          : t`You need access to all of this workflow's sources to see the result or error.`}
+      </Text>
+    );
+  }
   if (run.error !== undefined) {
     return (
       <div {...stylex.props(styles.card)}>

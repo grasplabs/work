@@ -381,30 +381,30 @@ describe("a step's app in a workflow's drawing", () => {
     const by = await connectingAdmin(idp);
     const [reader, owner] = await Promise.all([
       signedInApi(idp, "user"),
-      signedInApi(idp, "user"),
+      connectingAdmin(idp),
     ]);
     // Two shared connections, each to a connector of its own, and one of
     // someone else's own.
     const [offered, hidden, personal] = await Promise.all([
-      appConnection([], ["HUBSPOT_LIST_CONTACTS"]),
-      appConnection([], ["HUBSPOT_LIST_CONTACTS"]),
-      appConnection([], ["HUBSPOT_LIST_CONTACTS"], { owner: owner.userId }),
+      appConnection([], ["HUBSPOT_LIST_CONTACTS"], { audience: "everyone" }),
+      appConnection([], ["HUBSPOT_LIST_CONTACTS"], { audience: "everyone" }),
+      appConnection([], ["HUBSPOT_LIST_CONTACTS"], {
+        owner: owner.identity.userId,
+      }),
     ]);
     const [shared, unoffered, theirs] = await Promise.all([
       crmWorkflow(by, offered.id, { aliases: ["crm"] }),
       crmWorkflow(by, hidden.id, { aliases: ["crm"] }),
-      crmWorkflow(by, personal.id, { aliases: ["crm"] }),
+      crmWorkflow(owner, personal.id, { aliases: ["crm"] }),
     ]);
     await Promise.all(
-      [shared, unoffered, theirs].flatMap(({ id }) =>
-        [reader, owner].map(
-          async ({ userId }) =>
-            await shareWorkflowResource(env, by.identity, id, {
-              type: "person",
-              id: userId,
-              role: "user",
-            })
-        )
+      [shared, unoffered].map(
+        async ({ id }) =>
+          await shareWorkflowResource(env, by.identity, id, {
+            type: "person",
+            id: reader.userId,
+            role: "user",
+          })
       )
     );
     // An admin hides its entry, as the catalog's own tests do.
@@ -425,21 +425,21 @@ describe("a step's app in a workflow's drawing", () => {
       sharedToReader,
       hiddenToReader,
       hiddenToAdmin,
-      theirsToReader,
+      theirsToAdmin,
       theirsToOwner,
     ] = await Promise.all([
       reader.api.workflowResources.published(shared.id),
       reader.api.workflowResources.published(unoffered.id),
       by.workflowResources.published(unoffered.id),
-      reader.api.workflowResources.published(theirs.id),
-      owner.api.workflowResources.published(theirs.id),
+      by.workflowResources.published(theirs.id),
+      owner.workflowResources.published(theirs.id),
     ]);
 
     expect({
       sharedToReader: appsOf(sharedToReader?.diagram.tasks),
       hiddenToReader: appsOf(hiddenToReader?.diagram.tasks),
       hiddenToAdmin: appsOf(hiddenToAdmin?.diagram.tasks),
-      theirsToReader: appsOf(theirsToReader?.diagram.tasks),
+      theirsToAdmin: appsOf(theirsToAdmin?.diagram.tasks),
       theirsToOwner: appsOf(theirsToOwner?.diagram.tasks),
     }).toStrictEqual({
       sharedToReader: { crm: appOf(offered) },
@@ -447,7 +447,7 @@ describe("a step's app in a workflow's drawing", () => {
       hiddenToAdmin: {
         crm: appOf(hidden),
       },
-      theirsToReader: { crm: null },
+      theirsToAdmin: { crm: null },
       theirsToOwner: { crm: appOf(personal) },
     });
   });
