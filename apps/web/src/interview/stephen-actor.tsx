@@ -87,6 +87,18 @@ const orbStates: Record<StephenState, OrbState> = {
   idle: "idle",
 };
 
+/**
+ * His shadow where he touches a surface: on the one he leaves or the one he lands on, never on the
+ * way between them, where there is nothing under him to fall on.
+ */
+interface Contact {
+  x: number;
+  ground: number;
+  size: number;
+  /** None in the air (0), all of it as he stands (1). */
+  strength: number;
+}
+
 /** The point under his feet, even in flight. All distances in stage pixels. */
 interface Pose {
   x: number;
@@ -97,18 +109,24 @@ interface Pose {
   lean: number;
   excitement: number;
   smile: number;
+  contact: Contact;
 }
 
-const standing = ({ rect, size }: StephenTarget): Pose => ({
-  x: rect.x + rect.width / 2,
-  ground: rect.y + rect.height - size * (1 - stephenGround),
-  size,
-  lift: 0,
-  stretch: 1,
-  lean: 0,
-  excitement: 0,
-  smile: 0,
-});
+const standing = ({ rect, size }: StephenTarget): Pose => {
+  const x = rect.x + rect.width / 2;
+  const ground = rect.y + rect.height - size * (1 - stephenGround);
+  return {
+    x,
+    ground,
+    size,
+    lift: 0,
+    stretch: 1,
+    lean: 0,
+    excitement: 0,
+    smile: 0,
+    contact: { x, ground, size, strength: 1 },
+  };
+};
 
 interface Jump {
   from: Pose;
@@ -118,6 +136,13 @@ interface Jump {
 // A short crouch, then take off. Redirecting in mid-air skips the crouch entirely.
 const takeoff = 0.1;
 const touchdown = 0.72;
+
+/** The shadow through the flight (0 to 1): gone as he leaves, back under him on the last of the way down. */
+const contactAt = (from: Contact, to: Contact, t: number): Contact =>
+  t < 0.5
+    ? { ...from, strength: from.strength * (1 - ease(0, 0.14, t)) }
+    : { ...to, strength: ease(0.72, 1, t) };
+
 const jumping = (from: Pose, to: Pose, progress: number): Pose => {
   const wait = from.lift > 0 ? 0 : takeoff;
   if (progress < wait) {
@@ -166,8 +191,14 @@ const jumping = (from: Pose, to: Pose, progress: number): Pose => {
     excitement:
       mix(from.excitement, 1, ease(0, 0.38, t)) * (1 - ease(0.62, 0.93, t)),
     smile: from.smile * (1 - ease(0, 0.35, t)) + ease(0.76, 1, t),
+    contact: contactAt(from.contact, to.contact, t),
   };
 };
+
+const contactShade =
+  "radial-gradient(ellipse 15% 2.2% at center, light-dark(rgb(22 30 25 / 0.34), rgb(0 0 0 / 0.6)), light-dark(rgb(22 30 25 / 0.15), rgb(0 0 0 / 0.28)) 45%, transparent)";
+const groundShade =
+  "radial-gradient(ellipse 33% 5% at center, light-dark(rgb(22 30 25 / 0.2), rgb(0 0 0 / 0.5)), light-dark(rgb(22 30 25 / 0.11), rgb(0 0 0 / 0.28)) 35%, light-dark(rgb(22 30 25 / 0.03), rgb(0 0 0 / 0.08)) 70%, transparent)";
 
 const styles = stylex.create({
   part: {
@@ -179,8 +210,9 @@ const styles = stylex.create({
   shadow: {
     width: "100px",
     height: "100px",
-    backgroundImage:
-      "radial-gradient(ellipse 35% 5% at center, light-dark(rgb(22 30 25 / 0.4), rgb(0 0 0 / 0.72)), transparent)",
+    // Dark only where he touches, and the light he keeps off the ground round it, each thinning
+    // out to nothing with no edge to see.
+    backgroundImage: `${contactShade}, ${groundShade}`,
   },
   orb: { width: "100%", height: "100%" },
   unplaced: { visibility: "hidden" },
@@ -194,14 +226,15 @@ const place = (
   drawn: number,
   pose: Pose
 ) => {
-  const { x, ground, lift, size, stretch, lean } = pose;
+  const { x, ground, lift, size, stretch, lean, contact } = pose;
   const feet = size * stephenGround;
   const scale = size / drawn;
   const pivot = stephenGround * 100;
   body.style.transform = `translate(${x - size / 2}px, ${ground - lift - feet}px) scale(${scale}) translate(50%, ${pivot}%) rotate(${lean}deg) scale(${1 / Math.sqrt(stretch)}, ${stretch}) translate(-50%, -${pivot}%)`;
-  const away = clamp(lift / (size * 0.75));
-  shadow.style.transform = `translate(${x}px, ${ground}px) scale(${(size / 100) * (1 - 0.34 * away)}) translate(-50%, -50%)`;
-  shadow.style.opacity = String(1 - 0.44 * away);
+  // Wide and faint from above, it draws in as he comes down on it.
+  const spread = (contact.size / 100) * (1.3 - 0.3 * contact.strength);
+  shadow.style.transform = `translate(${contact.x}px, ${contact.ground}px) scale(${spread}) translate(-50%, -50%)`;
+  shadow.style.opacity = String(contact.strength);
 };
 
 interface Journey {

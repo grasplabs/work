@@ -187,12 +187,40 @@ describe("Stephen on his stage", () => {
     await advance(128);
     const high = picture();
     expect(high.body.y).toBeLessThan(100);
-    expect(high.shadow.y).toBe(start.shadow.y);
-    expect(high.opacity).toBeLessThan(start.opacity);
+    expect(start.opacity).toBe(1);
+    expect(high.opacity).toBe(0);
     await show(<Screen name="Thanks" />);
     expect(picture()).toStrictEqual(high);
     await advance(48);
     expect(picture().body.x).toBeLessThan(high.body.x);
+  });
+
+  it("casts a shadow only where he leaves and where he lands, never on the way", async () => {
+    places.set("Guide", 440).set("Thanks", 10);
+    await show(<Screen name="Guide" />);
+    const left = picture().shadow;
+    // A card a row higher up: the way there crosses what is written between them.
+    top = 60;
+    await show(<Screen name="Thanks" />);
+    const frames: ReturnType<typeof picture>[] = [];
+    await after(() => {
+      for (let frame = 0; frame < 19; frame += 1) {
+        vi.advanceTimersToNextFrame();
+        frames.push(picture());
+      }
+    });
+    const landed = picture();
+    expect(landed.opacity).toBe(1);
+    expect(landed.shadow).not.toStrictEqual(left);
+    const cast = frames.filter(({ opacity }) => opacity > 0);
+    expect(cast.length).toBeLessThan(frames.length);
+    expect(
+      cast.filter(
+        ({ shadow: { x, y } }) =>
+          !(x === left.x && y === left.y) &&
+          !(x === landed.shadow.x && y === landed.shadow.y)
+      )
+    ).toStrictEqual([]);
   });
 
   it("lands on a moving surface within the original answer and rebounds in place", async () => {
