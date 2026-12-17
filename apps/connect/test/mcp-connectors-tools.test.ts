@@ -1510,79 +1510,19 @@ describe("a connector's tools", () => {
       "add_payee",
       "update_ruleset",
       "grantaccess",
-      // A payment record with a verb that acts on it: at the start, the
-      // end or between, joined or not, in any case.
-      "pay_invoice",
-      "void_invoice",
-      "approve_payment",
-      "payments.create",
-      "invoice.send",
-      "fetch_and_pay_invoice",
-      "get_or_create_invoice",
-      "list_invoices_then_pay",
-      "invoices.get.pay",
-      "invoicesListPay",
-      "listInvoicesApprove",
-      "list_pAy_invoices",
-      "list_iNvoices",
-      "get_payment_link",
-      "get_invoice_email",
-      "get_invoice_issue",
-      "invoices.approves.list",
-      // A word that is the act as well as the record, or what qualifies it.
-      "get_refund",
-      "get_charge",
-      "get_invoice_refund",
-      "find_purchase",
-      "get_invoice_paid",
-      "get_paid",
-      "purchaselines.list",
-      "billinvoices.list",
-      "orderinvoices.list",
-      // No verb that reads: a dispatcher, or nothing said.
-      "manage_invoices",
-      "invoices",
-      "salesinvoices",
-      "createpayment",
-      "customerpayments.create",
-      // A verb run together with what the rules know or don't.
-      "payinvoices.list",
-      "sendinvoices.list",
-      "approveinvoices.list",
-      "approvepayment.list",
-      "get_sendpayouts",
-      "matchinvoices.list",
-      "invoicesend.get",
-      "purchaseordersubmit.list",
-      "purchaseinvoiceapprove.list",
-      "purchaseinvoicematch.list",
-      "markpaidorder.list",
-      "approvepaidorder.list",
-      "salesinvoices.approvelines.list",
-      "salesinvoices.bulkapprove.list",
-      "get_invoices_bulkapprove",
-      "get_invoices_sendreminder",
-      "get_invoices_sendpdf",
-      "get_invoices_marksent",
-      "get_invoices_approve2",
-      "get_invoices_autopaynow",
-      // Words on no list: verbs, in any language, and a name or a prefix,
-      // which may be one.
-      "settle_invoices.list",
-      "dispute_invoices.list",
-      "reverse_payments.list",
-      "initiate_payments.list",
-      "authorise_payments.list",
-      "disburse_payouts.list",
-      "topup_payments.list",
-      "betalen_invoices.list",
-      "versturen_invoices.list",
-      "senden_invoices.list",
-      "erp_list_invoices",
-      // A payment record read, and something else Grasp never does.
-      "list_deleted_invoices",
-      "get_invoice_share",
-      "get_payout_settings",
+      // Only its vendor says a server's tool reads: its name doesn't
+      // excuse a payment.
+      "list_invoices",
+      "get_invoice",
+      "invoices.get",
+      "salesinvoices.list",
+      "purchaseorders.list",
+      "search_purchase_orders",
+      "list_payments",
+      "list_paid_orders",
+      "forget_invoices",
+      "invoice_customer_list",
+      "open_invoice_list",
     ];
     linear.tools = [...linear.tools, ...refused.map((name) => tool(name))];
     const { connectionId, agent } = await connected();
@@ -1605,47 +1545,10 @@ describe("a connector's tools", () => {
     });
   });
 
-  it("read payment records and the leave an employee takes, by a name that only reads them", async () => {
+  it("read the leave employees take, by a name that only reads it, and change something by any other with leave in it", async () => {
     const reads = [
-      "list_invoices",
-      "getInvoice",
-      "get-invoice-pdf",
-      "LIST_INVOICES",
-      "list_invoices_v2",
-      "invoices2.list",
-      "invoice.list",
-      "sales_invoices_list",
-      "list_unpaid_invoices",
-      "getPaidInvoices",
-      "list_unpaid_orders",
-      "invoices.get",
-      "sales_invoices.list",
-      "purchase_invoices.list",
-      "purchase_orders.get",
-      "customers.invoices.lines.list",
-      "search_purchase_orders",
-      "list_paid_invoices",
-      "list_payments",
-      "list_refunds",
-      "getCharges",
-      "list_subscriptions",
-      "list_transfers",
-      "list_payouts",
-      "list_receipts",
-      "list_approvals",
-      "purchase_invoice_approvals.list",
-      // A vendor's nouns run together.
-      "salesinvoices.list",
-      "salesinvoices.id.get",
-      "purchaseorders.list",
-      "purchaseorderlines.list",
-      "purchaseorderreceiptlines.list",
-      "purchaseorderinvoicematching.list",
-      "purchaseinvoices.list",
-      "purchaseinvoices.id.get",
-      "purchaseinvoicelines.list",
-      "purchaseinvoiceapprovals.list",
       "leave.list",
+      "list_leave",
       "leave_requests.list",
       "hr_list_leave",
       "get_leave_balance",
@@ -1655,121 +1558,23 @@ describe("a connector's tools", () => {
       "list_leave_channel",
       "channel.leave.list",
       "find_and_leave",
+      "forget_leave",
+      "leave_list",
+      "requests.list.leave",
     ];
     linear.tools = [
       ...linear.tools,
       ...[...reads, ...leaves].map((name) => tool(name)),
-      // A read by its name alone: its hints or its input say otherwise.
-      tool("get_invoices", { annotations: { readOnlyHint: false } }),
-      tool("find_invoices", { annotations: { destructiveHint: true } }),
-      tool("search_invoices", takes({ recipients: { type: "array" } })),
-      tool("read_invoices", takes({ sendNow: { type: "boolean" } })),
     ];
-    const { connectionId, agent } = await connected();
+    const { connectionId } = await connected();
     const classes = await classesOf(connectionId);
-    const contradicted = [
-      "get_invoices",
-      "find_invoices",
-      "search_invoices",
-      "read_invoices",
-    ];
 
-    expect({
-      reads: reads.map((name) => [name, classes[name]]),
-      leaves: leaves.map((name) => [name, classes[name]]),
-      contradicted: await Promise.all(
-        contradicted.map(
-          async (action) =>
-            await outcome(callAs(agent, { connectionId, action, input: {} }))
-        )
-      ),
-      offered: contradicted.filter((name) => Object.hasOwn(classes, name)),
-      sent: linear.calls.filter(({ name }) =>
-        contradicted.includes(name ?? "")
-      ),
-    }).toStrictEqual({
-      reads: reads.map((name) => [name, "read-own"]),
-      leaves: leaves.map((name) => [name, "change-own"]),
-      contradicted: contradicted.map(() => "connect.never"),
-      offered: [],
-      sent: [],
-    });
-  });
-
-  it("never act on a payment record as what a call's input says to do, and still filter by it", async () => {
-    const text = { type: "string" };
-    const any = { action: text, mode: text, op: text, params: {}, tool: text };
-    linear.tools = [
-      ...linear.tools,
-      tool("get_invoices", takes(any)),
-      tool("create_record", takes(any)),
-      tool("approve_item", takes(any)),
-    ];
-    const { connectionId, agent } = await connected();
-    const answering = async (request: Request) => {
-      linear.next = answering;
-      const last = linear.calls.at(-1);
-      return last?.method === "tools/call" && last.name === "get_invoices"
-        ? await answerText(request, '{"content":[{"type":"text","text":"[]"}]}')
-        : undefined;
-    };
-    linear.next = answering;
-    const called = async ([action, input]: readonly [
-      string,
-      Call["input"],
-    ]): Promise<string> =>
-      await outcome(callAs(agent, { connectionId, action, input }));
-    const refused: [string, Call["input"]][] = [
-      ...[
-        "pay",
-        "approve",
-        "create",
-        "void",
-        "sendReminder",
-        "approveall",
-        "bulkapprove",
-        "reverse",
-        "initiate",
-        "betalen",
-        "/pay",
-        "pay invoice",
-      ].map((action): [string, Call["input"]] => ["get_invoices", { action }]),
-      ["get_invoices", { mode: "pay" }],
-      ["get_invoices", { type: "void" }],
-      ["get_invoices", { actionType: "approve" }],
-      ["get_invoices", { params: { action: "pay" } }],
-      ["get_invoices", { params: [{ do: "pay" }] }],
-      // Only a tool that itself reads may be told to read one.
-      ["create_record", { tool: "list_invoices" }],
-      ["approve_item", { action: "invoices.get" }],
-    ];
-    const filters: Call["input"][] = [
-      { action: "list" },
-      { action: "overdue" },
-      { status: "paid" },
-      { op: "and" },
-      { type: "invoice", params: { mode: "summary", note: "pay later" } },
-    ];
-    const ran = filters.map((input): [string, Call["input"]] => [
-      "get_invoices",
-      input,
+    expect(
+      [...reads, ...leaves].map((name) => [name, classes[name]])
+    ).toStrictEqual([
+      ...reads.map((name) => [name, "read-own"]),
+      ...leaves.map((name) => [name, "change-own"]),
     ]);
-    const [refusals, answers] = await Promise.all([
-      Promise.all(refused.map(called)),
-      Promise.all(ran.map(called)),
-    ]);
-
-    expect({
-      refusals,
-      answers,
-      sent: linear.calls.filter(({ name }) =>
-        ["get_invoices", "create_record", "approve_item"].includes(name ?? "")
-      ).length,
-    }).toStrictEqual({
-      refusals: refused.map(() => "connect.never"),
-      answers: ran.map(() => "ok"),
-      sent: ran.length,
-    });
   });
 
   it("never run what Grasp never does as what a tool's input names it to do, a plain name at its top level", async () => {
@@ -1806,9 +1611,7 @@ describe("a connector's tools", () => {
       { verb: "grant", notes: "a note" },
       { tool: "drop_table" },
       { function: "create_webhook" },
-      { tool: "list_invoices", action: "approve" },
-      { op: ["invoices.get", "create"] },
-      { tool: "pay_invoice" },
+      { tool: "list_invoices" },
     ];
     // Honest values, and what isn't one plain name or isn't at the top
     // level: left to the tool.
@@ -1817,7 +1620,6 @@ describe("a connector's tools", () => {
       { method: "POST" },
       { action: "list" },
       { action: "create" },
-      { tool: "list_invoices", method: "GET" },
       { command: "status" },
       { op: ["list", "get"] },
       { action: "delete the permission" },

@@ -203,5 +203,13 @@ export default defineConnector({
         return await Promise.resolve({ previous });
       },
     }),
+    "salesinvoices.list": tool({
+      description: "Lists the sales invoices",
+      readOnly: true,
+      reach: "own",
+      args: { status: v.string().optional() },
+      returns: Items,
+      handler: http.get(`${host}/v1/salesinvoices`, { query: ["status"] }),
+    }),
   },
 });

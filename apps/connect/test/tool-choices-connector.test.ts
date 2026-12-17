@@ -269,8 +269,8 @@ describe("a connector's tools Grasp never runs", () => {
     const ada = admin();
     const connector = await addLinear();
     linear.tools = listing([
-      "pay_invoice",
-      "get_payment_link",
+      "list_invoices",
+      "get_invoice",
       "create_invoice",
       "delete_invoice",
       "share_invoice",
@@ -303,32 +303,6 @@ describe("a connector's tools Grasp never runs", () => {
       many: { list: "read", never: 8, tools: [] },
       one: { list: "read", never: 1, tools: [] },
       empty: { list: "read", never: 0, tools: [] },
-    });
-  });
-
-  it("leave a read of payment records to choose, and refuse it as never where its server says it changes something", async () => {
-    const ada = admin();
-    const connector = await addLinear();
-    linear.tools = [
-      ...listing(["list_invoices"]),
-      ...listing(["get_invoices"]).map((each) => ({
-        ...each,
-        annotations: { readOnlyHint: false },
-      })),
-    ];
-    const connectionId = await connectLinear(connector, ada, "shared");
-
-    expect({
-      read: await set(ada, connectionId, "list_invoices", "read"),
-      contradicted: await Promise.all([
-        set(ada, connectionId, "get_invoices", "read"),
-        set(ada, connectionId, "get_invoices", "write"),
-      ]),
-      stored: await storedChoices(connectionId),
-    }).toStrictEqual({
-      read: "ok",
-      contradicted: ["connect.never", "connect.never"],
-      stored: { list_invoices: "read" },
     });
   });
 });

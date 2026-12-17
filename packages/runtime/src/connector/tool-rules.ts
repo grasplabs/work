@@ -1,4 +1,4 @@
-import { onlyReads, toolClassOf } from "@grasp-os/shared/connect";
+import { toolClassOf } from "@grasp-os/shared/connect";
 import type {
   ConnectionScope,
   ToolClass,
@@ -7,6 +7,7 @@ import type {
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
+import { isVersion } from "./names.ts";
 import { parameterSegment } from "./protocol.ts";
 
 // The rules that class a tool by what it is: its name and its input's
@@ -50,11 +51,10 @@ import { parameterSegment } from "./protocol.ts";
 //   the model, and may be written to steer it.
 // - What Grasp never does is refused by name, for every tool (GRA-717);
 //   a declared tool can't send a DELETE at all (manifest.ts). The one
-//   exception is a read of payment records (`list_invoices`), and it is
-//   closed: every word of the name is on a short list of verbs that read,
-//   nouns for a record and harmless words (`isListedAt`), and the tool's
-//   class is a read. A word nobody listed, in any language and however it
-//   is joined, refuses it.
+//   exception is a declared tool that only reads payment records
+//   (`readsPaymentRecords`): connect holds it to the GET routes it
+//   declares. A server's tool has only its vendor's word for what it
+//   does, so a payment in its name refuses it, a read too.
 //
 // The rules bind a tool's name and schema, not what its server does: a
 // hostile server can implement `get_weather` as a write. Its token reaches
@@ -414,8 +414,7 @@ const conversationWords: ReadonlySet<string> = new Set([
  * sharing; forwarding, mail rules and hooks that send data out; settings;
  * payments. It errs towards refusing: a read named for one of them
  * (`list_mail_rules`) is refused too, and that costs less than a change
- * let through, but for a read of payment records (`isNeverTool`).
- * `access` and `owner` aren't one: they name reading as
+ * let through. `access` and `owner` aren't one: they name reading as
  * often as granting (an access token, the resources one can access, a
  * CRM's owners), and granting is caught by `grant`, `share`,
  * `permission`, `role`, `invit` and `transfer`, and by `grantingWords`.
@@ -454,10 +453,6 @@ const neverParts: readonly string[] = [
   "setting",
   // Payments
   "invoice",
-  "paidorder",
-  "payable",
-  "payment",
-  "payout",
   "purchas",
   "refund",
   "subscription",
@@ -558,132 +553,6 @@ const neverEnds: readonly string[] = [
   "share",
 ];
 
-/**
- * Words for a payment as a record, not for making one. A word that is also
- * the verb for moving money is one only in its plural (`list_refunds`, not
- * `get_refund`).
- */
-const recordWords: ReadonlySet<string> = new Set([
-  "charges",
-  "invoice",
-  "invoices",
-  "payable",
-  "payables",
-  "payment",
-  "payments",
-  "payout",
-  "payouts",
-  "purchases",
-  "refunds",
-  "subscription",
-  "subscriptions",
-  "transfers",
-  "withdrawal",
-  "withdrawals",
-]);
-
-/**
- * Words that are no verb only where they say which of `orderWords`,
- * invoices or receipts is meant, right before it (`purchase_orders`,
- * `paid_invoices`, not `get_invoice_paid`).
- */
-const qualifyingWords: ReadonlySet<string> = new Set(["paid", "purchase"]);
-
-/**
- * Nouns that are also verbs (`bill_invoices`, `order_invoices`), so nouns
- * only right after one of `orderQualifiers`.
- */
-const orderWords: ReadonlySet<string> = new Set([
-  "bill",
-  "bills",
-  "order",
-  "orders",
-  "requisition",
-  "requisitions",
-]);
-
-/** The words that make a noun of one of `orderWords` right after them. */
-const orderQualifiers: ReadonlySet<string> = new Set([
-  ...qualifyingWords,
-  "sales",
-  "unpaid",
-]);
-
-/**
- * The other words a read of payment records may be named with: none acts
- * on one. Short on purpose: a word left out only keeps a read refused.
- */
-const harmlessWords: ReadonlySet<string> = new Set([
-  "account",
-  "accounts",
-  "all",
-  "api",
-  "approval",
-  "approvals",
-  "by",
-  "count",
-  "customer",
-  "customers",
-  "detail",
-  "details",
-  "draft",
-  "for",
-  "history",
-  "id",
-  "ids",
-  "item",
-  "items",
-  "latest",
-  "line",
-  "lines",
-  "matching",
-  "number",
-  "of",
-  "open",
-  "overdue",
-  "pdf",
-  "receipt",
-  "receipts",
-  "recent",
-  "rest",
-  "sales",
-  "status",
-  "summary",
-  "supplier",
-  "suppliers",
-  "total",
-  "unpaid",
-  "vendor",
-  "vendors",
-]);
-
-/**
- * The words a read of the leave employees take is named with
- * (`leave.list`, `get_leave_balance`), beside the verbs that read: with any
- * other, `leave` is the verb (`list_leave_channel`).
- */
-const leaveWords: ReadonlySet<string> = new Set([
-  "api",
-  "balance",
-  "balances",
-  "by",
-  "days",
-  "employee",
-  "employees",
-  "entitlement",
-  "entitlements",
-  "for",
-  "hr",
-  "id",
-  "leave",
-  "record",
-  "records",
-  "requests",
-  "rest",
-  "type",
-  "types",
-]);
-
 /** The methods a read sends. */
 const readMethods: ReadonlySet<string> = new Set(["GET", "HEAD"]);
 
@@ -748,11 +617,10 @@ const joinedOf = (text: string): string =>
   text.toLowerCase().replaceAll(/[^a-z0-9]/gu, "");
 
 /**
- * Whether `name` holds a word for what Grasp never does, a read of it
- * included. A name outside plain ASCII can't be read (`dеlete` with a
- * Cyrillic е), so it does.
+ * Whether the tool `name` is one Grasp never runs. A name outside plain
+ * ASCII can't be read (`dеlete` with a Cyrillic е), so it is one.
  */
-const namesNever = (name: string): boolean => {
+export const isNeverTool = (name: string): boolean => {
   const joined = joinedOf(name);
   return (
     !plainName.test(name) ||
@@ -779,106 +647,6 @@ const namesNever = (name: string): boolean => {
   );
 };
 
-/** The most letters a word is split in (`splitInto`): no name runs longer. */
-const longestRun = 64;
-
-/**
- * The words `word` is wholly made of, run together, each one `isKnown`
- * (`purchaseorderlines` is `purchase`, `order`, `lines`), or undefined.
- */
-const splitInto = (
-  word: string,
-  isKnown: (part: string) => boolean
-): readonly string[] | undefined => {
-  if (word.length > longestRun) {
-    return undefined;
-  }
-  const splits: (readonly string[] | undefined)[] = [[]];
-  for (let end = 1; end <= word.length; end += 1) {
-    for (let start = 0; start < end && splits[end] === undefined; start += 1) {
-      const before = splits[start];
-      const part = word.slice(start, end);
-      if (before !== undefined && isKnown(part)) {
-        splits[end] = [...before, part];
-      }
-    }
-  }
-  return splits[word.length];
-};
-
-/**
- * The words of `text`, run together or not, where every one `isKnown`, a
- * number or a version (`v2`); undefined where any isn't, or where it can't
- * be read, being outside plain ASCII.
- */
-const wordsAmong = (
-  text: string,
-  isKnown: (word: string) => boolean
-): readonly string[] | undefined => {
-  const words = wordsOf(text).map((word) =>
-    splitInto(word, (part) => isKnown(part) || /^v?\d+$/u.test(part))
-  );
-  return plainName.test(text) && words.every((each) => each !== undefined)
-    ? words.flat()
-    : undefined;
-};
-
-/**
- * Whether the word at `index` of `words` is on the closed list a read of
- * payment records is named from.
- */
-const isListedAt = (words: readonly string[], index: number): boolean => {
-  const word = words[index] ?? "";
-  const next = words[index + 1] ?? "";
-  const before = words[index - 1] ?? "";
-  if (qualifyingWords.has(word)) {
-    return orderWords.has(next) || /^(?:invoice|receipt)s?$/u.test(next);
-  }
-  return !orderWords.has(word) || orderQualifiers.has(before);
-};
-
-/**
- * The words of `text` where every one is on the closed list a read of
- * payment records is named from; undefined where any isn't.
- */
-const listedWords = (text: string): readonly string[] | undefined => {
-  const words = wordsAmong(text, (word) =>
-    [readVerbs, recordWords, qualifyingWords, orderWords, harmlessWords].some(
-      (listed) => listed.has(word)
-    )
-  );
-  return words?.every((_, index) => isListedAt(words, index)) === true
-    ? words
-    : undefined;
-};
-
-/**
- * Whether the tool `name` is named for a read of payment records
- * (`sales_invoices.list`): it names one, with a verb that reads and no
- * word but those listed (`listedWords`).
- */
-const readsPayments = (name: string): boolean =>
-  namesNever(name) &&
-  listedWords(name)?.some((word) => readVerbs.has(word)) === true;
-
-/**
- * Whether the tool `name` is one Grasp never runs: it names what Grasp
- * never does, unless it only reads payment records. `readOnly` is whether
- * its class is a read (`onlyReads`), false where the caller doesn't know.
- */
-export const isNeverTool = (name: string, readOnly: boolean): boolean =>
-  namesNever(name) && !(readOnly && readsPayments(name));
-
-/** Whether `word` is one a read of employees' leave is named with. */
-const isLeaveWord = (word: string): boolean =>
-  leaveWords.has(word) || readVerbs.has(word);
-
-/** Whether the tool `name` is named for a read of the leave employees take. */
-const readsLeave = (name: string): boolean => {
-  const words = wordsAmong(name, isLeaveWord) ?? [];
-  return words.includes("leave") && words.some((word) => readVerbs.has(word));
-};
-
 /**
  * A route path's literal text, piece by piece: each segment, and the text
  * a segment holds before and after its parameter (`{id}:batchUpdate`,
@@ -895,18 +663,10 @@ const literalPieces = (path: string): string[] =>
 
 /**
  * Whether a route's `path` names what Grasp never does
- * (`/messages/{id}/trash`), by the rules that refuse a tool's name. That of
- * a tool whose class is a read (`readOnly`) may name payment records
- * (`/v1/customers/{c}/invoices`) where each of its literal words is listed
- * (`listedWords`), as the tool's name must be.
+ * (`/messages/{id}/trash`), by the rules that refuse a tool's name.
  */
-export const isNeverPath = (path: string, readOnly: boolean): boolean => {
-  const pieces = literalPieces(path);
-  return (
-    pieces.some(namesNever) &&
-    !(readOnly && pieces.every((piece) => listedWords(piece) !== undefined))
-  );
-};
+const isNeverPath = (path: string): boolean =>
+  literalPieces(path).some(isNeverTool);
 
 /**
  * The input properties a server may dispatch on, as `isDispatchKey` reads
@@ -925,43 +685,11 @@ const dispatchKeys: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The input properties that may say what a tool named for payment records
- * does with them, beside `dispatchKeys`.
- */
-const selectingKeys: ReadonlySet<string> = new Set([
-  "actiontype",
-  "do",
-  "intent",
-  "kind",
-  "mode",
-  "step",
-  "type",
-]);
-
-/** What a filter's `op` joins or compares by (`{ op: "and" }`). */
-const operatorWords: ReadonlySet<string> = new Set([
-  "and",
-  "eq",
-  "gt",
-  "gte",
-  "in",
-  "lt",
-  "lte",
-  "ne",
-  "not",
-  "or",
-]);
-
-/** An input property's `name`, lowercase and without `_` or `-`. */
-const keyOf = (name: string): string =>
-  name.toLowerCase().replaceAll(/[_-]/gu, "");
-
-/**
  * Whether a server may dispatch on the input property `name`: one of
- * `dispatchKeys`, as `keyOf` reads it.
+ * `dispatchKeys`, lowercase and without `_` or `-`.
  */
 export const isDispatchKey = (name: string): boolean =>
-  dispatchKeys.has(keyOf(name));
+  dispatchKeys.has(name.toLowerCase().replaceAll(/[_-]/gu, ""));
 
 /**
  * One plain name: printable ASCII but for whitespace, `/` and `\`, 1 to
@@ -970,61 +698,27 @@ export const isDispatchKey = (name: string): boolean =>
  */
 const oneName = /^[!-.0-[\]-~]{1,256}$/u;
 
-/** The entries of `input`'s properties, each item of a list as its own. */
-const entriesOf = (input: Json | undefined): [name: string, value: Json][] =>
-  isRecord(input)
-    ? Object.entries(input).flatMap(([name, value]) =>
-        (Array.isArray(value) ? value : [value]).flatMap(
-          (item): [string, Json][] => (item === undefined ? [] : [[name, item]])
-        )
-      )
-    : [];
-
 /**
- * Whether a call of `tool` with `input` dispatches to what Grasp never
- * does: a top-level dispatch property (`dispatchKeys`) whose value, or any
- * item of it as a list, is one plain name (`oneName`, once trimmed) that
- * `isNeverTool` refuses as a tool's name, a read only where `tool`'s class
- * is one (`readOnly`).
- *
- * Where the tool or a name it dispatches to is a payment record's, any
- * text in a property that may say what is done with it (`selectingKeys`
- * too) is one of the listed words (`listedWords`) or a filter's operator,
- * or the call is refused (`get_invoices({ mode: "pay" })`). This is read
- * at the top level and one level in (`{ params: { action: "pay" } }`).
- *
- * Nothing else is read: no other property, nothing deeper and no schema,
- * so its cost is the size of the input's first two levels, within the size
- * a call's input may have. A dispatch the server reads from anywhere else
- * is not caught here. An input that isn't an object dispatches nothing.
+ * Whether a call's `input` dispatches to what Grasp never does: a
+ * top-level dispatch property (`dispatchKeys`) whose value, or any item
+ * of it as a list, is one plain name (`oneName`, once trimmed) that
+ * `isNeverTool` refuses as a tool's name. Nothing else is read: no
+ * other property, nothing nested and no schema, so its cost is the
+ * input's top-level properties and their lists' items, within the
+ * size a call's input may have. A dispatch the server reads from
+ * anywhere else is not caught here. An input that isn't an object
+ * dispatches nothing.
  */
-export const isNeverDispatch = (
-  tool: string,
-  input: Json,
-  readOnly: boolean
-): boolean => {
-  const entries = entriesOf(input);
-  const names = entries.flatMap(([name, value]) =>
-    isDispatchKey(name) &&
-    typeof value === "string" &&
-    oneName.test(value.trim())
-      ? [value.trim()]
-      : []
+export const isNeverDispatch = (input: Json): boolean =>
+  isRecord(input) &&
+  Object.entries(input).some(
+    ([name, value]) =>
+      isDispatchKey(name) &&
+      (Array.isArray(value) ? value : [value]).some((item) => {
+        const text = typeof item === "string" ? item.trim() : undefined;
+        return text !== undefined && oneName.test(text) && isNeverTool(text);
+      })
   );
-  if (names.some((name) => isNeverTool(name, readOnly))) {
-    return true;
-  }
-  return (
-    [tool, ...names].some(namesNever) &&
-    [...entries, ...entries.flatMap(([, value]) => entriesOf(value))].some(
-      ([name, value]) =>
-        typeof value === "string" &&
-        (isDispatchKey(name) || selectingKeys.has(keyOf(name))) &&
-        !operatorWords.has(value.trim().toLowerCase()) &&
-        listedWords(value) === undefined
-    )
-  );
-};
 
 /** Whether `word` sends something to people, or answers them. */
 const sendsOrAnswers = (word: string): boolean =>
@@ -1101,9 +795,29 @@ const readsByName = (words: readonly string[]): boolean =>
   readVerbs.has(words[0] ?? "") ||
   (readVerbs.has(words[1] ?? "") && !sendsTo(words));
 
-/** Whether the tool `name` reads by its name, whatever else it does. */
-const nameReads = (name: string): boolean =>
-  readsByName(wordsOf(name)) || readsPayments(name) || readsLeave(name);
+/**
+ * The words a read of the leave employees take is named with, beside the
+ * verbs that read (`leave_requests.list`): with any other, `leave` is the
+ * verb (`list_leave_channel`, `forget_leave`), as it may be right before a
+ * `list` one is on (`leave_list`) or as a name's action (`records.leave`).
+ */
+const leaveWord =
+  /^(?:api|balances?|days|employees?|entitlements?|hr|leave|records|requests|types?)$/u;
+
+/** Whether `text` names employees' leave and no more (`leaveWord`). */
+const namesLeave = (text: string): boolean =>
+  wordsOf(text).every((word) => leaveWord.test(word) || readVerbs.has(word));
+
+/** Whether the tool `name` is named for a read of employees' leave. */
+const readsLeave = (name: string): boolean => {
+  const words = wordsOf(name);
+  return (
+    namesLeave(name) &&
+    !/leave[_-]?list|\.leave$/iu.test(name) &&
+    words.filter((word) => word === "leave").length === 1 &&
+    words.some((word) => readVerbs.has(word))
+  );
+};
 
 /**
  * Whether one of `words` changes something (`changeWords`), but for
@@ -2061,8 +1775,7 @@ const findingsOf = (
   // such a read's path, where that too has no other word.
   const leaveName = readsLeave(name);
   const leavePath =
-    leaveName &&
-    pieces.every((piece) => wordsAmong(piece, isLeaveWord) !== undefined);
+    leaveName && pieces.every((piece) => isVersion(piece) || namesLeave(piece));
   const pathDelivers =
     routes.some(writesToSaid) ||
     pieces.some(
@@ -2092,7 +1805,7 @@ const findingsOf = (
     );
   };
   return {
-    reads: nameReads(name),
+    reads: readsByName(words) || leaveName,
     changes:
       changesBy(nameWords, leaveName) ||
       pieces.some(
@@ -2153,19 +1866,18 @@ export const classByRules = (
   { name, inputSchema, annotations }: RuledTool,
   scope: ConnectionScope
 ): ToolClass => {
+  if (isNeverTool(name)) {
+    return "never";
+  }
   const found = findingsOf(name, inputSchema, []);
   const hintedChange =
     annotations.readOnlyHint === false || annotations.destructiveHint === true;
-  const readOnly =
-    found.reads && !found.changes && !found.recipients && !hintedChange;
-  if (isNeverTool(name, readOnly)) {
-    return "never";
-  }
   // A change its name doesn't say, known from nothing or only from a hint,
   // is one the rules don't recognise: it may reach anyone.
   if (!found.changes && (!found.reads || hintedChange)) {
     return "reach-others";
   }
+  const readOnly = found.reads && !found.changes && !found.recipients;
   return toolClassOf({
     readOnly,
     reach: reachOf(found, readOnly, scope === "personal" ? "own" : "company"),
@@ -2190,17 +1902,145 @@ export const readsMailByRules = (name: string, serverName: string): boolean =>
     mailParts.some((part) => word.includes(part))
   );
 
-/** A tool as its connector declares it, as far as the rules check it. */
-export interface DeclaredTool {
+/** What a tool's declaration says of what it does. */
+interface RuledDeclaration {
   readOnly: boolean;
   reach: ToolReach;
   routes: readonly RuledRoute[];
   contract: { input: Json };
+}
+
+/** A tool as its connector declares it, as far as the rules check it. */
+export interface DeclaredTool extends RuledDeclaration {
   /** The input property that selects its resource. */
   resource: string | null;
   /** Whether it reads, changes or sends email (its manifest's `mail`). */
   mail?: unknown;
 }
+
+/**
+ * A collection of payment records, as a route's segment or a part of a
+ * tool's name has it, lowercase and without `_` or `-`. Each is written
+ * out: a vendor runs words together (`purchaseorderlines`), and a rule
+ * that split them would find a read in `forgetinvoices`. Plural, as
+ * `invoice` is also a verb.
+ */
+const recordCollection =
+  /^(?:(?:sales|purchase)?invoice(?:s|lines|approvals)|(?:sales|purchase)order(?:s|lines|receiptlines|invoicematching)|payments)$/u;
+
+/** What may stand beside a collection of payment records in a route. */
+const besideRecords = /^(?:approvals|customers|lines|suppliers|vendors)$/u;
+
+/** Whether `part` is a payment records' collection, or one beside it. */
+const isRecordPart = (part: string): boolean => {
+  const joined = joinedOf(part);
+  return (
+    /^[a-z]+(?:[_-][a-z]+)*$/iu.test(part) &&
+    (recordCollection.test(joined) || besideRecords.test(joined))
+  );
+};
+
+/**
+ * Whether `name` is a read of payment records as its route names it
+ * (`standardRouteName`): its collections, then a verb that reads
+ * (`customers.invoices.list`, `salesinvoices.id.get`), or the vendor's
+ * name for such a read (`invoices.listInvoices`, `list_invoices`).
+ */
+export const namesRecordRead = (name: string): boolean => {
+  const parts = name.split(".");
+  const [verb = "", ...read] = wordsOf(parts.pop() ?? "");
+  return (
+    readVerbs.has(verb) &&
+    (read.length === 0 || recordCollection.test(read.join(""))) &&
+    parts.every((part) => part === "id" || isRecordPart(part))
+  );
+};
+
+/**
+ * Input properties that may say what a call does, beside `dispatchKeys`,
+ * lowercase and without `_` or `-`.
+ */
+const selectingKey = /^(?:actiontype|do|intent|kind|mode|step|type)$/u;
+
+/** Acts Grasp never does that aren't in `changeWords`. */
+const neverAct =
+  /^(?:charge|delete|forward|pay|refund|remove|settle|share|transfer|withdraw)$/u;
+
+/**
+ * Whether the parameter or input property `name` may tell a call to act.
+ * Not `sort` and `start`, which a list's own arguments hold (`sort_by`,
+ * `start_date`).
+ */
+const mayAct = (name: string): boolean =>
+  isDispatchKey(name) ||
+  selectingKey.test(joinedOf(name)) ||
+  allWordsOf(name).some(
+    (word) =>
+      neverAct.test(word) ||
+      (isOneOf(changeWords, word) && word !== "sort" && word !== "start")
+  );
+
+/** The name of the parameter a path's `segment` is, if it is one whole. */
+const parameterIn = (segment: string | undefined): string | undefined =>
+  /^\{(?<name>\w+)\}$/u.exec(segment ?? "")?.groups?.name;
+
+/**
+ * Whether `path` holds payment records and nothing else: each segment a
+ * collection (`isRecordPart`), `api`, a version, or a whole parameter
+ * right after one of those. A second parameter would let a call say what
+ * is done with the record the first one names (`/invoices/{id}/{next}`),
+ * and text beside one is an action of the vendor's (`/invoices/{id}:pay`).
+ */
+const isRecordPath = (path: string): boolean => {
+  const segments = path.split("/").slice(1);
+  return segments.every((segment, index) => {
+    const parameter = parameterIn(segment);
+    return parameter === undefined
+      ? segment === "api" || isVersion(segment) || isRecordPart(segment)
+      : index > 0 &&
+          parameterIn(segments[index - 1]) === undefined &&
+          !mayAct(parameter);
+  });
+};
+
+/**
+ * Whether the declared tool `name` only reads payment records, which Grasp
+ * allows though their names are those of what it never does. Every part of
+ * the declaration says so, each from a closed list: its class is a read,
+ * every route a GET or HEAD of payment records and nothing else
+ * (`isRecordPath`), its name one for that (`namesRecordRead`), and no
+ * argument, at any depth, may tell it to act (`mayAct`).
+ * Connect lets it send those routes only, whatever its code or a call says.
+ */
+const readsPaymentRecords = (
+  name: string,
+  { readOnly, reach, routes, contract: { input } }: RuledDeclaration
+): boolean =>
+  readOnly &&
+  reach !== "others" &&
+  routes.every(
+    ({ method, path }) => readMethods.has(method) && isRecordPath(path)
+  ) &&
+  namesRecordRead(name) &&
+  !allProperties(input).some(([property]) => mayAct(property));
+
+/**
+ * What of the declared tool `name` is what Grasp never does: its name, or
+ * a route's path. Nothing for one that only reads payment records.
+ */
+export const neverIn = (
+  name: string,
+  declared: RuledDeclaration
+): "name" | "path" | undefined => {
+  const byName = isNeverTool(name);
+  if (
+    (!byName && !declared.routes.some(({ path }) => isNeverPath(path))) ||
+    readsPaymentRecords(name, declared)
+  ) {
+    return undefined;
+  }
+  return byName ? "name" : "path";
+};
 
 /**
  * What tool `name` taking `input` and sending `routes` declares at least,
@@ -2242,18 +2082,19 @@ export const ruledDeclaration = (
  */
 export const declarationProblem = (
   name: string,
-  { readOnly, reach, routes, contract, resource, mail }: DeclaredTool
+  tool: DeclaredTool
 ): string | undefined => {
+  const { readOnly, reach, routes, contract, resource, mail } = tool;
   // A mail tool's resource is the mailbox connect holds its calls to.
   const declaredMail =
     mail === undefined || resource === null
       ? undefined
       : { mailbox: resource, sortsOnly: mail === true };
-  const classReads = onlyReads(toolClassOf({ readOnly, reach }));
-  if (isNeverTool(name, classReads)) {
+  const never = neverIn(name, tool);
+  if (never === "name") {
     return "Grasp never runs it";
   }
-  if (routes.some(({ path }) => isNeverPath(path, classReads))) {
+  if (never === "path") {
     return "a route's path names what Grasp never does";
   }
   if (readOnly && routes.some(({ method }) => !readMethods.has(method))) {

@@ -307,7 +307,12 @@ const pageAfter = [
 const sourceOf = (
   spec: Spec,
   url: string,
-  { scheme, server, list, reach = "others" }: GenerateOptions = {}
+  {
+    scheme,
+    server,
+    list,
+    reach,
+  }: GenerateOptions & { readonly reach: ToolReach }
 ): string => {
   const pages = spec.operations.flatMap((operation) =>
     operation.page === undefined ? [] : [{ operation, page: operation.page }]
@@ -401,8 +406,9 @@ const sourceOf = (
 export const generateConnector = async (
   input: string,
   url: string,
-  options: GenerateOptions = {}
+  { reach = "others", ...options }: GenerateOptions = {}
 ): Promise<{ source: string; spec: Spec }> => {
-  const spec = await readSpec(input, url, options, options.methods);
-  return { source: sourceOf(spec, url, options), spec };
+  const { methods } = options;
+  const spec = await readSpec(input, url, options, { methods, reach });
+  return { source: sourceOf(spec, url, { ...options, reach }), spec };
 };

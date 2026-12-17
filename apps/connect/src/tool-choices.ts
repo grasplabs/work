@@ -1,4 +1,9 @@
-import { classByRules, isNeverTool, isPaid } from "@grasp-os/runtime/connector";
+import {
+  classByRules,
+  isNeverTool,
+  isPaid,
+  neverIn,
+} from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import {
@@ -11,7 +16,6 @@ import {
   clientConnectorIdSchema,
   connectionToolChoicesRequestSchema,
   mailboxOf,
-  onlyReads,
   setToolChoicesSchema,
   suiteToolsRequestSchema,
   switchedClassOf,
@@ -28,6 +32,7 @@ import type {
   ConnectorToolView,
   StandingToolChoice,
   ToolChoice,
+  ToolClass,
   ToolListState,
 } from "@grasp-os/shared/connect";
 import type { CodedError } from "@grasp-os/shared/errors";
@@ -456,6 +461,16 @@ export const requireChosen = async (
 };
 
 /**
+ * Whether a tool of `toolClass` only reads: the one rule for Read, for a
+ * connector's tool (its class by the rules) and a suite's (by what it
+ * declares) alike, as core's tool-classes.ts reads the class.
+ */
+export const onlyReads = (toolClass: ToolClass): boolean =>
+  toolClass === "read-own" ||
+  toolClass === "read-company" ||
+  toolClass === "read-others";
+
+/**
  * `tool` as its choice lets it run (`requireChosen`): a Read only while
  * the tool only reads now (`readOnly`, a suite's by its class:
  * `onlyReads`; `connect.tool_not_read_only` otherwise) and isn't paid
@@ -509,9 +524,7 @@ const nativeTools = async (
   const blocked = await suiteBlockedOf(env.DB, connection.provider);
   const declared = Object.entries(manifest.actions);
   const tools = declared
-    .filter(
-      ([name, action]) => !isNeverTool(name, onlyReads(toolClassOf(action)))
-    )
+    .filter(([name, action]) => neverIn(name, action) === undefined)
     .map(([name, action]) => {
       const toolClass = toolClassOf(action);
       return {
@@ -826,8 +839,8 @@ const readsOfClasses = (
     .filter(([name, declared]) => {
       const toolClass = toolClassOf(declared);
       return (
+        neverIn(name, declared) === undefined &&
         onlyReads(toolClass) &&
-        !isNeverTool(name, true) &&
         declared.paid !== true &&
         of.has(
           switchedClassOf(
@@ -1046,9 +1059,8 @@ const suiteToolsOf = (
         .filter((each) => each.provider === provider && each.mcp === undefined)
         .flatMap(({ actions }) =>
           Object.entries(actions).flatMap(([name, declared]) =>
-            isNeverTool(name, onlyReads(toolClassOf(declared)))
-              ? []
-              : [
+            neverIn(name, declared) === undefined
+              ? [
                   {
                     name,
                     description: declared.description,
@@ -1056,6 +1068,7 @@ const suiteToolsOf = (
                     ...(declared.paid === true ? { paid: true as const } : {}),
                   },
                 ]
+              : []
           )
         );
 
@@ -1304,7 +1317,9 @@ const choiceRefusal = (
     });
   }
   const found = tools.find(({ name }) => name === tool);
-  if (choice !== "never" && isNeverTool(tool, found?.readOnly === true)) {
+  // A tool its connection lists was judged there, a native one with its
+  // declaration (`choosableTools`).
+  if (choice !== "never" && found === undefined && isNeverTool(tool)) {
     return connectErrors.create("connect.never");
   }
   if (choice !== "never" && found?.blocked === true) {

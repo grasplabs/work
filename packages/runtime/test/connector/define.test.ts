@@ -1244,59 +1244,130 @@ describe("a connector's definition", () => {
     ).not.toThrow();
   });
 
-  it("lets a read of payment records or of employees' leave name them in its name and path, and refuses one that acts on them", () => {
-    const read = { readOnly: true, reach: "company", args: {} } as const;
-    const write = { readOnly: false, reach: "company", args: {} } as const;
-    const never = "what Grasp never does";
+  // How a declared read of payment records could act on one: by its name,
+  // a route's path, what a call puts in that path, or an argument.
+  it("runs a declared read of payment records, held to its GET routes", () => {
     const allowed = [
       ["invoices.list", "GET /v1/customers/{customer}/invoices"],
+      ["invoices.listInvoices", "GET /api/v2/invoices"],
       ["sales_invoices.get", "GET /v1/sales-invoices/{invoice}"],
-      ["purchase_orders.list", "GET /v1/purchaseOrders"],
-      ["refunds.list", "GET /v1/refunds"],
-      ["documents.list", "GET /v1/invoices"],
-      ["salesinvoices.list", "GET /v1/salesinvoices"],
-      ["salesinvoices.id.get", "GET /v1/salesinvoices/{id}"],
-      ["purchaseorders.list", "GET /v1/purchaseorders"],
-      ["purchaseorderlines.list", "GET /v1/purchaseorderlines"],
-      ["purchaseorderreceiptlines.list", "GET /v1/purchaseorderreceiptlines"],
+      ["purchaseOrders.list", "GET /v1/purchaseOrders"],
+      ["payments.get", "HEAD /v1/{division}/payments/{id}"],
+      ["invoices.lines.list", "GET /v1/invoices/{id}/lines"],
+      ["salesinvoices.list", "GET /salesinvoices"],
+      ["salesinvoices.id.get", "GET /salesinvoices/{id}"],
+      ["purchaseorders.list", "GET /purchaseorders"],
+      ["purchaseorderlines.list", "GET /purchaseorderlines"],
+      ["purchaseorderreceiptlines.list", "GET /purchaseorderreceiptlines"],
       [
         "purchaseorderinvoicematching.list",
-        "GET /v1/purchaseorderinvoicematching",
+        "GET /purchaseorderinvoicematching",
       ],
-      ["purchaseinvoices.list", "GET /v1/purchaseinvoices"],
-      ["purchaseinvoices.id.get", "GET /v1/purchaseinvoices/{id}"],
-      ["purchaseinvoicelines.list", "GET /v1/purchaseinvoicelines"],
-      ["purchaseinvoiceapprovals.list", "GET /v1/purchaseinvoiceapprovals"],
-      ["leave.list", "GET /v1/leave"],
-      ["leave_requests.list", "GET /v1/leave-requests"],
-      ["leave.list", "GET /v1/employees/{id}/leave"],
+      ["purchaseinvoices.list", "GET /purchaseinvoices"],
+      ["purchaseinvoices.id.get", "GET /purchaseinvoices/{id}"],
+      ["purchaseinvoicelines.list", "GET /purchaseinvoicelines"],
+      ["purchaseinvoiceapprovals.list", "GET /purchaseinvoiceapprovals"],
     ] as const;
+    const args = {
+      status: v.enum(["open", "paid"]).optional(),
+      customer_ids: v.array(v.string()).optional(),
+      created_after: v.string().nullable().optional(),
+      start_date: v.string().optional(),
+      sort_by: v.string().optional(),
+      page: v.number().optional(),
+    };
     for (const [name, route] of allowed) {
       expect(
-        connectorWithTool(name, declared({ ...read, routes: [route] }))
+        connectorWithTool(
+          name,
+          declared({ readOnly: true, reach: "company", routes: [route], args })
+        )
       ).not.toThrow();
     }
-    const refused = [
-      ["invoices.list", "GET /v1/invoices/{invoice}/send", never],
-      ["invoices.get", "GET /v1/invoices/{invoice}/pay", never],
-      ["documents.list", "GET /v1/invoices/{invoice}/approve", never],
-      ["documents.list", "GET /v1/approveinvoices", never],
-      ["documents.list", "GET /v1/purchaseordersubmit", never],
-      ["documents.list", "GET /v1/salesinvoices/{id}/approvelines", never],
-      ["invoices.list", "GET /v1/invoices/{id}/bulkapprove", never],
-      ["invoices.list", "GET /v1/invoices/{id}:autopaynow", never],
-      ["payments.list", "GET /v1/payments/{id}/reverse", never],
-      ["payments.list", "GET /v1/payments/{id}/betalen", never],
-      ["leave.list", "GET /v1/channels/leave", "changes or delivers"],
-      ["leave.list", "GET /v1/channels/{channel}/leave", "changes or delivers"],
-      ["channels.list", "GET /v1/channels/leave", "changes or delivers"],
+  });
+
+  it("refuses a declared tool that names payment records and may do more than read them", () => {
+    const read = { readOnly: true, reach: "company", args: {} } as const;
+    const list = { ...read, routes: ["GET /v1/invoices"] } as const;
+    const never = /Grasp never runs it|names what Grasp never does/u;
+    const names = [
+      "forget_invoices",
+      "forgetinvoices.list",
+      "forget_payments",
+      "invoice_customer_list",
+      "open_invoice_list",
+      "openInvoices.list",
+      "payinvoices.list",
+      "orderinvoices.list",
+      "approvepaymentinvoices.list",
+      "get_invoices_bulkapprove",
+      "invoices.approve.list",
+      "invoices.payout.list",
+      "invoices.list.pay",
+      "betalen_invoices.list",
+      "documents.list",
+      "invoices",
+    ];
+    const paths = [
+      "/v1/invoices/{id}/forget",
+      "/v1/invoices/{id}/{action}",
+      "/v1/invoices/{id}/{subresource}",
+      "/v1/invoices/{action}",
+      "/v1/invoices/{id}:payout",
+      "/v1/invoices/{id}:get",
+      ...[
+        "approval",
+        "approve",
+        "bulkapprove",
+        "charges",
+        "draft",
+        "invoice",
+        "open",
+        "pay",
+        "payout",
+        "receipt",
+        "refunds",
+        "reverse",
+        "transfers",
+        "withdrawal",
+      ].map((piece) => `/v1/invoices/{id}/${piece}`),
+    ];
+    const inputs = [
+      { action: v.string() },
+      { subresource: v.string(), mode: v.string() },
+      { type: v.string() },
+      { approve: v.boolean() },
+      { approveAll: v.boolean() },
+      { pay: v.number() },
+      { void_reason: v.string() },
+      { params: v.object({ action: v.string() }) },
     ] as const;
-    for (const [name, route, problem] of refused) {
-      expect(
-        connectorWithTool(name, declared({ ...read, routes: [route] }))
-      ).toThrow(problem);
+    const tools: [string, ReturnType<typeof declared>][] = [
+      ...names.map((name): [string, ReturnType<typeof declared>] => [
+        name,
+        declared(list),
+      ]),
+      ...paths.flatMap((path): [string, ReturnType<typeof declared>][] => {
+        const each = declared({ ...read, routes: [`GET ${path}`] });
+        return [
+          ["invoices.get", each],
+          ["documents.get", each],
+        ];
+      }),
+      ...inputs.map((args): [string, ReturnType<typeof declared>] => [
+        "invoices.list",
+        declared({ ...list, args }),
+      ]),
+      // No read, by its class or a route's method.
+      ["invoices.list", declared({ ...list, reach: "others" })],
+      ["invoices.list", declared({ ...list, readOnly: false })],
+      ["invoices.list", declared({ ...list, routes: ["POST /v1/invoices"] })],
+      ["documents.store", declared({ ...list, readOnly: false })],
+    ];
+    for (const [name, each] of tools) {
+      expect(connectorWithTool(name, each)).toThrow(never);
     }
-    // A read that reaches people, or a change, is no read of a record.
+    // Who a read tells makes it reach others, and so no read.
     for (const [name, schema] of [
       ["recipients", v.array(v.string())],
       ["sendNow", v.boolean()],
@@ -1305,27 +1376,31 @@ describe("a connector's definition", () => {
       expect(
         connectorWithTool(
           "invoices.list",
-          declared({
-            readOnly: true,
-            reach: "others",
-            routes: ["GET /v1/invoices"],
-            args: { [name]: schema },
-          })
+          declared({ ...list, args: { [name]: schema } })
         )
-      ).toThrow("invoices.list: Grasp never runs it");
+      ).toThrow("invoices.list: ");
     }
-    expect(
-      connectorWithTool(
-        "invoices.list",
-        declared({ ...write, routes: ["POST /v1/documents"] })
-      )
-    ).toThrow("invoices.list: Grasp never runs it");
-    expect(
-      connectorWithTool(
-        "documents.store",
-        declared({ ...write, routes: ["POST /v1/invoices"] })
-      )
-    ).toThrow("documents.store: a route's path names what Grasp never does");
+  });
+
+  it("lets a read of employees' leave name it in its name and path, and no path that leaves something", () => {
+    const read = { readOnly: true, reach: "company", args: {} } as const;
+    for (const [name, route] of [
+      ["leave.list", "GET /v1/employees/{id}/leave"],
+      ["leave_requests.list", "GET /api/v1/leave-requests"],
+    ] as const) {
+      expect(
+        connectorWithTool(name, declared({ ...read, routes: [route] }))
+      ).not.toThrow();
+    }
+    for (const [name, route] of [
+      ["leave.list", "GET /v1/channels/leave"],
+      ["leave.list", "GET /v1/channels/{channel}/leave"],
+      ["channels.list", "GET /v1/channels/leave"],
+    ] as const) {
+      expect(
+        connectorWithTool(name, declared({ ...read, routes: [route] }))
+      ).toThrow("changes or delivers");
+    }
   });
 
   it("makes a write to a collection of what is sent to people reach others, a comment too, but not one that resolves a comment", () => {

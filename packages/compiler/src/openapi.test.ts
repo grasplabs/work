@@ -276,24 +276,6 @@ describe("a spec as tools", () => {
           parameters: [idParameter],
           post: { operationId: "shareDeal", responses: answer },
         },
-        "/invoices": {
-          get: { operationId: "findInvoices", responses: answer },
-          post: { operationId: "addInvoice", responses: answer },
-        },
-        // A GET by its method, but it reaches whoever it takes.
-        "/payments": {
-          get: {
-            operationId: "findPayments",
-            parameters: [
-              {
-                name: "recipients",
-                in: "query",
-                schema: { type: "string" },
-              },
-            ],
-            responses: answer,
-          },
-        },
         "/deals/{id}/followers": {
           parameters: [idParameter],
           post: {
@@ -322,7 +304,7 @@ describe("a spec as tools", () => {
         (match) => match.groups?.reach
       ),
     }).toStrictEqual({
-      tools: ["invoices.findInvoices", "deals.followers.create"],
+      tools: ["deals.followers.create"],
       skipped: [
         {
           method: "POST",
@@ -330,20 +312,44 @@ describe("a spec as tools", () => {
           reason:
             "Its tool, deals.share.create, is named for what Grasp never does.",
         },
-        {
-          method: "POST",
-          path: "/invoices",
-          reason:
-            "Its tool, invoices.create, is named for what Grasp never does.",
-        },
-        {
-          method: "GET",
-          path: "/payments",
-          reason:
-            "Its tool, payments.findPayments, is named for what Grasp never does.",
-        },
       ],
-      reach: ["company", "others"],
+      reach: ["others"],
+    });
+  });
+
+  it("makes a tool of a GET of payment records only where its tools reach no one else, and none of any other request for them", async () => {
+    const answer = ok({ type: "object", properties: {} });
+    const spec = specText({
+      "/invoices": {
+        get: { operationId: "findInvoices", responses: answer },
+        post: { operationId: "addInvoice", responses: answer },
+      },
+      "/invoices/{id}/pay": {
+        parameters: [idParameter],
+        get: { operationId: "payInvoice", responses: answer },
+      },
+      "/payments": {
+        get: {
+          operationId: "findPayments",
+          parameters: [
+            { name: "recipients", in: "query", schema: { type: "string" } },
+          ],
+          responses: answer,
+        },
+      },
+      "/deals": { get: { operationId: "getDeals", responses: answer } },
+    });
+    const namesWith = async (options?: { reach: "company" }) => {
+      const { spec: read } = await generateConnector(spec, url, options);
+      return read.operations.map(({ name }) => name);
+    };
+
+    expect({
+      unsaid: await namesWith(),
+      company: await namesWith({ reach: "company" }),
+    }).toStrictEqual({
+      unsaid: ["deals.getDeals"],
+      company: ["invoices.findInvoices", "deals.getDeals"],
     });
   });
 

@@ -11270,8 +11270,8 @@ msgid "Grasp never deletes, shares, forwards, changes rules or settings, or make
 msgstr "Grasp ne supprime, ne partage et ne transfère jamais rien, ne modifie jamais de règles ni de paramètres et n’effectue jamais de paiements, cela n’a donc pas été fait."
 
 #: src/connections/connection-tools.tsx
-msgid "Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, pays anything, or sends, approves, creates or changes payments or invoices."
-msgstr "Grasp n’exécute jamais un outil qui supprime, partage ou transfère quoi que ce soit, modifie des règles, des autorisations ou des paramètres, paie quoi que ce soit, ou envoie, approuve, crée ou modifie des paiements ou des factures."
+msgid "Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, or deals with payments."
+msgstr "Grasp n’exécute jamais un outil qui supprime, partage ou transfère quoi que ce soit, modifie des règles, des autorisations ou des paramètres, ou touche aux paiements."
 
 #: src/workflows/workflow-flow.tsx
 msgid "Grasp or someone else wrote it at the same time, so your undo would undo theirs. Refresh to see the draft as it is now."

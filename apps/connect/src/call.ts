@@ -6,6 +6,8 @@ import {
   isNeverDispatch,
   isNeverTool,
   maxRetryAfterSeconds,
+  namesRecordRead,
+  neverIn,
   stampMetaKey,
   webAddressesIn,
 } from "@grasp-os/runtime/connector";
@@ -13,7 +15,6 @@ import type { RecoveryMode } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import {
   connectErrors,
-  onlyReads,
   toolClassOf,
   homeSignatureRead,
   homeReadPermission,
@@ -82,6 +83,7 @@ import { markIfGrantLacks, pauseFor, requireUnpaused } from "./tokens.ts";
 import type { RefusedCall } from "./tokens.ts";
 import {
   asChosen,
+  onlyReads,
   requireChosen,
   requireSuiteUnblocked,
 } from "./tool-choices.ts";
@@ -259,20 +261,16 @@ const actionFor = async (
   open: () => Promise<CallServer>;
   openLookup: () => Promise<CallServer>;
 }> => {
-  // Never, whatever is allowed. Nor a tool's input that names it as what
-  // to do (`isNeverDispatch`), so a harmless name can't carry it; the tool
-  // stays callable otherwise. What is refused even of a tool that only
-  // reads is refused before anything else is looked up; what only such a
-  // tool may do, once the tool's class is known.
-  const requireRuns = (readOnly: boolean) => {
-    if (
-      isNeverTool(action, readOnly) ||
-      isNeverDispatch(action, input, readOnly)
-    ) {
-      throw connectErrors.create("connect.never");
-    }
-  };
-  requireRuns(true);
+  // Never, whatever is allowed: before anything else is looked up. Nor
+  // a tool's input that names it as what to do (`isNeverDispatch`), so
+  // a harmless name can't carry it; the tool stays callable otherwise.
+  // A native tool named for a read of payment records may be one it
+  // declares, and is judged with that declaration (`neverIn`), below.
+  const judgedDeclared =
+    connection.serverKind === "native" && namesRecordRead(action);
+  if ((!judgedDeclared && isNeverTool(action)) || isNeverDispatch(input)) {
+    throw connectErrors.create("connect.never");
+  }
   // The chat's agent's call of a connector's or a suite's tool goes by the
   // choice stored for it now (tool-choices.ts): refused before anything
   // is sent when nobody chose one, or it is Never; a suite's once its
@@ -281,17 +279,22 @@ const actionFor = async (
     await requireChosen(env.DB, claims, connection, action);
   if (connection.serverKind === "native") {
     const native = await nativeAction(env, connection, action, ran);
-    const toolClass = toolClassOf(native.declared);
-    requireRuns(onlyReads(toolClass));
+    if (neverIn(action, native.declared) !== undefined) {
+      throw connectErrors.create("connect.never");
+    }
     // An admin's block on the suite is the last word, whoever calls.
     await requireSuiteUnblocked(env.DB, connection, action);
     const chosen = await chosenNow();
     return {
-      tool: asChosen(native.tool, chosen, onlyReads(toolClass)),
+      tool: asChosen(
+        native.tool,
+        chosen,
+        onlyReads(toolClassOf(native.declared))
+      ),
       recovery: native.declared.recovery,
       takesFiles: native.declared.takesFiles === true,
       rights: {
-        toolClass,
+        toolClass: toolClassOf(native.declared),
         readOnly: native.declared.readOnly,
       },
       release: native.connector.release,
@@ -314,7 +317,6 @@ const actionFor = async (
     claims.toolClass,
     chosenNow
   );
-  requireRuns(tool.readOnly);
   // A remote server's call of unknown outcome is never recovered.
   return {
     tool: asChosen(tool, choice),

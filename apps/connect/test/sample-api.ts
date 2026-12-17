@@ -121,6 +121,11 @@ const answer = (method: string, url: URL, listing: number): Response => {
         });
   }
   switch (url.pathname) {
+    case "/v1/salesinvoices": {
+      return Response.json({
+        items: [{ id: "invoice-1", subject: "Invoice" }],
+      });
+    }
     case "/v1/probe/ok": {
       return new Response("ok");
     }

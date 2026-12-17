@@ -4,11 +4,10 @@ import {
   descriptionMaxLength,
   hostSchema,
   hostTemplateOf,
-  isNeverPath,
-  isNeverTool,
   jsonSchemaOf,
   keyHeaderSchema,
   plainEndpointSchema,
+  neverIn,
   routeSchema,
   ruledDeclaration,
   signInScopesSchema,
@@ -23,8 +22,7 @@ import {
   truncate,
 } from "@grasp-os/runtime/connector/names";
 import type { HttpMethod, Segment } from "@grasp-os/runtime/connector/names";
-import { onlyReads, toolClassOf } from "@grasp-os/shared/connect";
-import type { SpecList } from "@grasp-os/shared/connect";
+import type { SpecList, ToolReach } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 
 import { documentOf, SpecError } from "./openapi-document.ts";
@@ -951,11 +949,13 @@ const standard = (candidate: Candidate): string | undefined =>
 /**
  * Names each candidate: its standard action where one applies and no other
  * operation would take the same name, the vendor's operation name otherwise.
- * Skips one whose name, or path under `base`, Grasp never runs.
+ * Skips one whose name, or path under `base`, Grasp never runs, declared
+ * as the generator declares it (openapi-source.ts), reaching `reach`.
  */
 const named = (
   candidates: readonly Candidate[],
   base: string,
+  reach: ToolReach,
   skipped: SkippedOperation[]
 ): SpecOperation[] => {
   const counts = new Map<string, number>();
@@ -984,28 +984,21 @@ const named = (
       continue;
     }
     const { method, path, readOnly, args } = candidate.operation;
-    // The least its tool may declare (openapi-source.ts): a read, by its
-    // class, only where its name, input and route say nothing else.
-    const classReads = onlyReads(
-      toolClassOf(
-        ruledDeclaration(name, jsonSchemaOf(args), { readOnly, reach: "own" }, [
-          { method, path: `${base}${path}` },
-        ])
-      )
-    );
-    if (isNeverTool(name, classReads)) {
+    const input = jsonSchemaOf(args);
+    const routes = [{ method, path: `${base}${path}` }];
+    const never = neverIn(name, {
+      ...ruledDeclaration(name, input, { readOnly, reach }, routes),
+      routes,
+      contract: { input },
+    });
+    if (never !== undefined) {
       skipped.push({
-        method: candidate.operation.method,
-        path: candidate.operation.path,
-        reason: `Its tool, ${name}, is named for what Grasp never does.`,
-      });
-      continue;
-    }
-    if (isNeverPath(`${base}${path}`, classReads)) {
-      skipped.push({
-        method: candidate.operation.method,
-        path: candidate.operation.path,
-        reason: "Its path names what Grasp never does.",
+        method,
+        path,
+        reason:
+          never === "name"
+            ? `Its tool, ${name}, is named for what Grasp never does.`
+            : "Its path names what Grasp never does.",
       });
       continue;
     }
@@ -1066,7 +1059,9 @@ const ofMethods = (
  * from. `url` is where the spec is published, and `reading` what it is
  * read with. `methods`, the generator's alone, are those it makes tools
  * of: each tool is named as among all of the spec's, so the mirror check,
- * which reads every one, names it the same. Throws `SpecError` for a spec
+ * which reads every one, names it the same. `reach` is the generator's
+ * too, whom its tools are said to reach: the mirror check gives none, as a
+ * connector's own declarations are checked with its manifest. Throws `SpecError` for a spec
  * that can't be read as OpenAPI (openapi-document.ts) or names no plain
  * HTTPS server.
  */
@@ -1074,7 +1069,10 @@ export const readSpec = async (
   input: string,
   url: string,
   { scheme, server, list: listed }: SpecReading = {},
-  methods?: readonly HttpMethod[]
+  {
+    methods,
+    reach = "own",
+  }: { methods?: readonly HttpMethod[]; reach?: ToolReach } = {}
 ): Promise<Spec> => {
   const document = documentOf(
     input,
@@ -1154,7 +1152,11 @@ export const readSpec = async (
       skipped.push({ method, path: key, reason: error.message });
     }
   }
-  const tools = ofMethods(named(candidates, base, skipped), methods, skipped);
+  const tools = ofMethods(
+    named(candidates, base, reach, skipped),
+    methods,
+    skipped
+  );
   return {
     sha256: await sha256(input),
     host,
