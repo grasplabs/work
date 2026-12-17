@@ -65,7 +65,8 @@ import { MemoryDocument } from "./memory-document.tsx";
 import { ShareDialog, SharedDisclosure, useShared } from "./memory-share.tsx";
 import type { Team } from "./memory-share.tsx";
 import { useAttributeLabel } from "./memory-words.tsx";
-import { ShelfHead, shelfStyles } from "./shelf-parts.tsx";
+import { MemoriesHead } from "./shelf-head.tsx";
+import { shelfStyles } from "./shelf-parts.tsx";
 
 // The Brain's memories (GRA-1746), in the family of its Sources page
 // (shelf-parts.tsx): the title and a line under it; one row with the
@@ -688,13 +689,7 @@ export const MemoriesPage = ({
         )}
       </PagePanel>
       <div {...stylex.props(brainStyles.wideColumn, shelfStyles.page)}>
-        <ShelfHead
-          heading={heading}
-          line={
-            <Trans>What the Brain remembers, and where sources disagree.</Trans>
-          }
-          title={<Trans context="the Brain's memories page">Memories</Trans>}
-        />
+        <MemoriesHead heading={heading} />
         <PillTabs
           label={t`Kinds of memories`}
           onChange={(next) => {

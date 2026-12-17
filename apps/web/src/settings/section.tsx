@@ -11,7 +11,6 @@ import {
 } from "@grasp-os/ui/components/field";
 import type { FieldStatusValue } from "@grasp-os/ui/components/field";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
-import { Skeleton } from "@grasp-os/ui/components/skeleton";
 import { I18nProvider, useI18n } from "@grasp-os/ui/lib/i18n";
 import type { I18nCatalog } from "@grasp-os/ui/lib/i18n";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -39,9 +38,8 @@ import { useRouteErrorReason } from "../route-error-reason.ts";
 // - TitleLine: an Item's title with a quieter detail beside it.
 // - OwnWords: a part's own words in one place, over the catalogue's
 //   (frame/ui-words.tsx), as the reference's parts took them.
-// - LoadingLines and SettingsError: a section that is loading, or failed
-//   as it rendered. One that didn't load is NotLoadedState
-//   (frame/page-states.tsx), as everywhere.
+// - SettingsError: a section that failed as it rendered. One that didn't load
+//   is NotLoadedState (frame/page-states.tsx), as everywhere.
 
 const styles = stylex.create({
   // The title a small step over its card, its words where the rows' start.
@@ -76,7 +74,6 @@ const styles = stylex.create({
     minWidth: 0,
     maxWidth: size.formWidth,
   },
-  lines: { display: "flex", flexDirection: "column", gap: space["3"] },
   // A fact's value in the control's place, from the start of its column.
   value: {
     display: "flex",
@@ -408,22 +405,6 @@ export const TitleLine = ({
     )}
   </span>
 );
-
-/** Lines of placeholder where a section's content will be, announced once as loading. */
-export const LoadingLines = ({ lines = 3 }: { lines?: number }) => {
-  const { t } = useLingui();
-  return (
-    <output
-      aria-busy="true"
-      aria-label={t`Loading…`}
-      {...stylex.props(styles.lines)}
-    >
-      {Array.from({ length: lines }, (_, line) => (
-        <Skeleton key={line} />
-      ))}
-    </output>
-  );
-};
 
 /**
  * A section that failed as it rendered: the error in the Settings layout,

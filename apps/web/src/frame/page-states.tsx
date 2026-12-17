@@ -35,6 +35,7 @@ import { useCoreReach } from "../use-core-reach.ts";
 import { useCore } from "../use-core.ts";
 import { CalmPage, CalmSkeleton } from "./calm-page.tsx";
 import type { Crumb } from "./crumb.tsx";
+import { useSkeletonReveal } from "./delayed-skeleton.ts";
 import { InFrame } from "./in-frame.ts";
 import { PageCrumbs } from "./page-crumbs.tsx";
 
@@ -148,7 +149,6 @@ const styles = stylex.create({
     gap: space["2"],
     width: "100%",
   },
-  line: { width: "100%" },
   lastLine: { width: "66%" },
 });
 
@@ -693,20 +693,23 @@ export const NotLoadedState = ({
   );
 };
 
-/** Skeleton lines where a list or text will be, announced once as loading. */
+/**
+ * Skeleton lines where a list or text will be, announced once as loading,
+ * unseen until the wait is long enough to notice (delayed-skeleton.ts).
+ */
 export const LoadingLines = ({ lines = 3 }: { lines?: number }) => {
   const { t } = useLingui();
   return (
     <output
       aria-busy="true"
       aria-label={t`Loading…`}
-      {...stylex.props(styles.lines)}
+      {...stylex.props(styles.lines, useSkeletonReveal())}
     >
       {Array.from({ length: lines }, (_, line) => (
         <Skeleton
           key={line}
           size="default"
-          style={line === lines - 1 ? styles.lastLine : styles.line}
+          style={line === lines - 1 ? styles.lastLine : undefined}
         />
       ))}
     </output>

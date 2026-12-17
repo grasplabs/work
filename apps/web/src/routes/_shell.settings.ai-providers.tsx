@@ -43,9 +43,14 @@ const AiProvidersPage = () => {
 };
 
 /** A provider, the main model and its fold on one card, then the month's spend. */
-const AiProvidersPending = () => (
-  <PageSkeletonSettings sections={[3, { variant: "chart" }]} />
-);
+const AiProvidersPending = () => {
+  const { t } = useLingui();
+  return (
+    <PageSkeletonSettings
+      sections={[3, { title: t`Spend`, variant: "chart" }]}
+    />
+  );
+};
 
 export const Route = createFileRoute("/_shell/settings/ai-providers")({
   pendingComponent: AiProvidersPending,

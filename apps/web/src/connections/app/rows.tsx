@@ -4,65 +4,26 @@ import {
   AlertDescription,
 } from "@grasp-os/ui/components/alert";
 import type { AlertVariant } from "@grasp-os/ui/components/alert";
-import {
-  colors,
-  font,
-  size as sizes,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, size as sizes, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 // The rows of an app's settings cards that Damsko's responsive Field
-// doesn't draw, as #2503's library setting row framed them: a hairline
-// over every row but the first, the row's least height, its sides on the
-// table's inset (Damsko's field row). A row of its own inside (a group of
-// tools that opens in place, an account with its actions), a notice across
-// the card (`RowAlert`), and the rows of one card, one under the other.
-
-export const rowFrame = stylex.create({
-  // The row's own width is what its narrow form measures. A hairline over
-  // every row but the first: the rows of one card, apart.
-  box: {
-    containerType: "inline-size",
-    containerName: "setting-row",
-    borderTopStyle: "solid",
-    borderTopColor: colors.border,
-    borderTopWidth: { default: sizes.hairline, ":first-child": 0 },
-  },
-  // Inside the hairline: a field row tall at least, the table's inset at the sides.
-  pad: {
-    boxSizing: "border-box",
-    minHeight: space.fieldRow,
-    paddingBlock: space["2"],
-    paddingInline: space.tableCellInline,
-    fontFamily: font.sans,
-  },
-});
+// doesn't draw: a notice across the card (`RowAlert`), its sides on the
+// table's inset (Damsko's field row), and the rows of one card, one under
+// the other.
 
 const styles = stylex.create({
   rows: { display: "flex", flexDirection: "column", minWidth: 0 },
+  // A hairline over every notice but a card's first: the rows of one card, apart.
   alertRow: {
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
+    borderBlockStartWidth: { default: sizes.hairline, ":first-child": 0 },
     paddingBlock: space["2"],
     paddingInline: space.tableCellInline,
   },
 });
-
-/** One row of a settings card: the hairline over it, and inside it the row's height and sides. */
-export const RowFrame = ({
-  inner,
-  children,
-  ...data
-}: {
-  /** How the inside of the frame lays out its parts. */
-  inner: stylex.StyleXStyles;
-  children: ReactNode;
-  "data-state"?: string;
-}) => (
-  <div data-slot="setting-row" {...data} {...stylex.props(rowFrame.box)}>
-    <div {...stylex.props(rowFrame.pad, inner)}>{children}</div>
-  </div>
-);
 
 /** The rows of one card, a hairline between them and no frame. */
 export const SettingsRows = ({ children }: { children: ReactNode }) => (
@@ -82,7 +43,7 @@ export const RowAlert = ({
   action?: ReactNode;
   children: ReactNode;
 }) => (
-  <div data-slot="row-alert" {...stylex.props(rowFrame.box, styles.alertRow)}>
+  <div data-slot="row-alert" {...stylex.props(styles.alertRow)}>
     <Alert variant={variant}>
       <AlertDescription>{children}</AlertDescription>
       {action === undefined ? null : <AlertAction>{action}</AlertAction>}

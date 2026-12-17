@@ -85,9 +85,28 @@ const Instructions = () => {
   );
 };
 
-const InstructionsPending = () => (
-  <PageSkeletonSettings help={false} sections={[1, 2]} />
-);
+/** The person's own text, then, for an admin, the company's two. */
+const InstructionsPending = () => {
+  const { t } = useLingui();
+  const { identity } = Route.useRouteContext();
+  const own = {
+    rows: 1,
+    title: t`Personal instructions`,
+    described: 1,
+    variant: "texts",
+  } as const;
+  const company = {
+    rows: 2,
+    title: t`Company context`,
+    described: 1,
+    variant: "texts",
+  } as const;
+  return (
+    <PageSkeletonSettings
+      sections={isAdmin(identity.role) ? [own, company] : [own]}
+    />
+  );
+};
 
 export const Route = createFileRoute("/_shell/settings/instructions")({
   pendingComponent: InstructionsPending,

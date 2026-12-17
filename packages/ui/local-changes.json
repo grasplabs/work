@@ -280,6 +280,11 @@
     "since": "2026-12-12"
   },
   {
+    "path": "src/components/skeleton.tsx",
+    "reason": "The placeholder is a quiet neutral fill with one soft, colourless light crossing the page, in place of the green pixel grid, which drew more attention than the content it stood for. Its sizes, variants, props and the page-wide clock are unchanged; reduced motion and forced colours still hold it still.",
+    "since": "2026-12-17"
+  },
+  {
     "path": "src/components/slider.tsx",
     "reason": "Slider's filled indicator uses colors.progressBg so it keeps >= 3:1 contrast against dark tracks when a theme's primary action fill is a solid colour (the default theme's emerald) rather than near-white, while leaving pine and paper unchanged.",
     "since": "2026-12-14"
