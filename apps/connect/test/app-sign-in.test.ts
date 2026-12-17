@@ -315,45 +315,64 @@ describe("an app that takes an API key", () => {
     ]);
   });
 
-  it("is refused as unavailable, not as a wrong key, when the app couldn't judge the key", async () => {
-    const { person, account } = personWithAccount("sample-key");
-    const key = apps.keyFor(account);
-    const ends: string[] = [];
-    for (const answer of [
-      () => json({ message: "Down" }, 503),
-      () => json({ message: "Slow down" }, 429),
+  it.each<[string, () => Response, string]>([
+    ["a 400", () => json({}, 400), "provider_refused"],
+    ["a 403", () => json({}, 403), "provider_refused"],
+    ["a 200 naming no account", () => json({ ok: false }), "provider_refused"],
+    ["a 404", () => json({}, 404), "provider_unavailable"],
+    ["a 405", () => json({}, 405), "provider_unavailable"],
+    ["a 408", () => json({}, 408), "provider_unavailable"],
+    ["a 429", () => json({}, 429), "provider_unavailable"],
+    ["a 503", () => json({}, 503), "provider_unavailable"],
+    [
+      "a redirect",
+      () => Response.redirect("https://evil.test/me", 302),
+      "provider_unavailable",
+    ],
+    [
+      "a 200 that isn't JSON",
+      () => new Response("<p>Down for maintenance</p>"),
+      "provider_unavailable",
+    ],
+    [
+      "a 200 that breaks off",
+      () =>
+        new Response(
+          new ReadableStream({
+            pull: (controller) => {
+              controller.error(new Error("Connection lost"));
+            },
+          })
+        ),
+      "provider_unavailable",
+    ],
+    [
+      "no answer",
       () => {
         throw new TypeError("Network connection lost.");
       },
-      () => json({ message: "Forbidden" }, 403),
-    ]) {
+      "provider_unavailable",
+    ],
+  ])(
+    "says a key is wrong only when the app said so, keeping nothing: %s",
+    async (_, answer, code) => {
+      const { person, account } = personWithAccount("sample-key");
       apps.options.lookup = answer;
-      ends.push(
-        // oxlint-disable-next-line no-await-in-loop -- one answer after another
-        await outcome(
-          exports.default.connectWithKey({
-            classes: classesNow.classes,
-            person,
-            provider: "sample-key",
-            scope: "personal",
-            key,
-          })
-        )
+      const ended = await outcome(
+        exports.default.connectWithKey({
+          classes: classesNow.classes,
+          person,
+          provider: "sample-key",
+          scope: "personal",
+          key: apps.keyFor(account),
+        })
       );
+      expect({
+        ended,
+        kept: await exports.default.listConnections(person),
+      }).toStrictEqual({ ended: `connection.${code}`, kept: [] });
     }
-    expect({
-      ends,
-      kept: await exports.default.listConnections(person),
-    }).toStrictEqual({
-      ends: [
-        "connection.provider_unavailable",
-        "connection.provider_unavailable",
-        "connection.provider_unavailable",
-        "connection.provider_refused",
-      ],
-      kept: [],
-    });
-  });
+  );
 });
 
 describe("threat model", () => {

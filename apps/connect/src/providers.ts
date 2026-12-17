@@ -93,6 +93,20 @@ export interface ProviderAccount {
 }
 
 /**
+ * Why a check of what someone typed (a key, a sign-in's fields, a login's)
+ * signed nobody in. `refused` only when the service turned what was typed
+ * away (`notTaken`). Otherwise nothing is known of it, and `missing` says
+ * when nothing was at the address: no answer came, or a 404. Whether that
+ * may be a wrong address is the caller's to say, who knows who typed it.
+ */
+export type NotTaken =
+  | { refused: true }
+  | { refused: false; missing?: "unanswered" | "notFound" };
+
+/** What a check of what someone typed found: the account, or why none. */
+export type TypedCheck = { account: ProviderAccount } | NotTaken;
+
+/**
  * The row of a connector a provider was read from, as far as a release's
  * move or an admin's client entered again changes it
  * (connector-providers.ts `prepareBuiltIn`): a token or key read with the
@@ -318,7 +332,7 @@ export interface ApiKeyProviderConfig {
   credential: (key: string) => Credential;
   /**
    * The account the key is for, as the app says, asked the connection's
-   * way out (`send`, company-network.ts); `null` if it refused it.
+   * way out (`send`, company-network.ts), or why it names none.
    * `owner` as for an OAuth provider's `account`; `hosts`, the host given
    * for each of `hostTemplates`.
    */
@@ -327,7 +341,7 @@ export interface ApiKeyProviderConfig {
     owner: string,
     send: Outbound,
     hosts?: Readonly<Record<string, string>>
-  ) => Promise<ProviderAccount | null>;
+  ) => Promise<TypedCheck>;
   /**
    * Its connector's host templates (runtime's `filledHost`), each given a
    * host when a connection signs in: none unless an app's connector has.
@@ -365,13 +379,13 @@ export interface FieldsProviderConfig {
   credential: (fields: Readonly<Record<string, string>>) => Credential;
   /**
    * The account the fields name, once the app takes them, asked the
-   * connection's way out (`send`) at its `hosts`; `null` if it refused.
+   * connection's way out (`send`) at its `hosts`, or why it names none.
    */
   account: (
     fields: Readonly<Record<string, string>>,
     send: Outbound,
     hosts: Readonly<Record<string, string>>
-  ) => Promise<ProviderAccount | null>;
+  ) => Promise<TypedCheck>;
   /** As an API key's (`ApiKeyProviderConfig`). */
   hostTemplates?: readonly string[];
   /** Always: an account a field names has no address to prove whose it is. */
@@ -526,21 +540,22 @@ export const atHosts = (
 
 /**
  * The account an app's lookup names, with `credential`, sent by `send`,
- * its host filled with the connection's (`hosts`) where it is a template;
- * none if it has no host that fits. An account at hosts set per
- * connection is theirs: one with the same ID at another host is another
- * account, and another connection, so a connection's hosts never change.
+ * its host filled with the connection's (`hosts`) where it is a template,
+ * or why it names none: nothing answers where no host fits. An account at
+ * hosts set per connection is theirs: one with the same ID at another host
+ * is another account, and another connection, so a connection's hosts never
+ * change.
  */
 const accountAt = async (
   lookup: AccountLookup,
   credential: Credential,
   send: Outbound,
   hosts: Readonly<Record<string, string>> = {}
-): Promise<ProviderAccount | null> => {
+): Promise<TypedCheck> => {
   const url = new URL(lookup.url);
   const host = filledHost(url.hostname, hosts);
   if (host === undefined) {
-    return null;
+    return { refused: false, missing: "unanswered" };
   }
   url.hostname = host;
   const found = await lookupAccount(
@@ -548,7 +563,9 @@ const accountAt = async (
     credential,
     send
   );
-  return found === null ? null : atHosts(found, hosts);
+  return "account" in found
+    ? { account: atHosts(found.account, hosts) }
+    : found;
 };
 
 /** A claim's value, when it's there: `undefined` when it isn't. */
@@ -739,10 +756,10 @@ export const appProvider = ({
           send,
           given
         );
-        const name = values[signIn.account];
-        return taken === null || name === undefined
-          ? null
-          : atHosts({ id: name, name, email: null }, given);
+        const name = values[signIn.account] ?? "";
+        return "account" in taken
+          ? { account: atHosts({ id: name, name, email: null }, given) }
+          : taken;
       },
       hostTemplates: templates,
       sharedOnly: true,
@@ -810,15 +827,18 @@ export const appProvider = ({
       ? {
           // No ID token is trusted from an app with a lookup: its lookup
           // names the account, and it has no subject apart from that.
-          account: async ({ accessToken, hosts: named }: TokenSet) =>
-            account === undefined
-              ? null
-              : await accountAt(
-                  account,
-                  bearer(accessToken),
-                  publicOutbound,
-                  named
-                ),
+          account: async ({ accessToken, hosts: named }: TokenSet) => {
+            if (account === undefined) {
+              return null;
+            }
+            const found = await accountAt(
+              account,
+              bearer(accessToken),
+              publicOutbound,
+              named
+            );
+            return "account" in found ? found.account : null;
+          },
         }
       : {
           subject: ({ idToken: token }) => {

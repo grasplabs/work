@@ -12,10 +12,12 @@ import type { Credential } from "./credential.ts";
 import {
   expirySkewMs,
   idTokenClaims,
+  notTaken,
   OAuthResponseError,
   readCapped,
   valueAt,
 } from "./oauth-client.ts";
+import type { NotTaken } from "./providers.ts";
 
 // A connector's sign-in with a call (`auth.login`, runtime's sign-in.ts):
 // connect sends the fields the person gave in the one POST the connector
@@ -59,13 +61,6 @@ const loginTimeoutMs = 10_000;
 /** Longest session connect takes. */
 const maxSessionLength = 4096;
 
-/**
- * The answers that say the fields are wrong (threat model LG5). Any other
- * a login gets, a redirect or a page without a session among them, keeps
- * the fields (`LoginAnswer`).
- */
-const refusedStatuses: ReadonlySet<number> = new Set([400, 401, 403]);
-
 /** Seconds as a vendor may write them in JSON: a number, or its digits. */
 const digits = /^\d+$/u;
 
@@ -75,11 +70,14 @@ const headerSafe = /^[\u0021-\u007E]+$/u;
 /** A cookie's value (RFC 6265 §4.1.1 `cookie-value`), in quotes or not. */
 const cookieSafe = /^(?:"[!#-+\--:<-[\]-~]+"|[!#-+\--:<-[\]-~]+)$/u;
 
-/** What a login answered: a session, or why there is none. */
+/**
+ * What a login answered: a session, or why there is none (`NotTaken`).
+ * Only `refusedStatuses` say the fields are wrong: any other answer, a
+ * redirect or a page without a session among them, keeps the fields.
+ */
 export type LoginAnswer =
   | { session: string; expiresAt: number }
-  /** Refused (400, 401, 403): the fields are wrong. */
-  | { refused: true }
+  | Extract<NotTaken, { refused: true }>
   /**
    * No session for now, after `retryAfterSeconds` if it says. `judged`
    * when the vendor answered the login without one, with any status but
@@ -88,7 +86,10 @@ export type LoginAnswer =
    * 5xx, a 408, no answer, a 2xx whose body broke off where the session
    * would have been in it, not in a cookie) or the login wasn't sent.
    */
-  | { refused: false; judged: boolean; retryAfterSeconds?: number };
+  | (Extract<NotTaken, { refused: false }> & {
+      judged: boolean;
+      retryAfterSeconds?: number;
+    });
 
 /** The session as a call's requests carry it. */
 export const sessionCredential = (
@@ -281,7 +282,7 @@ export const logIn = async (
     );
   } catch {
     log.warn("login.failed", { provider });
-    return { refused: false, judged: false };
+    return { refused: false, judged: false, missing: "unanswered" };
   }
   log.info("login.answered", { provider, status: response.status });
   let answer: LoginAnswer;
@@ -292,10 +293,11 @@ export const logIn = async (
     // Only a server that failed (a 5xx) or gave up waiting (a 408) judged
     // nothing: any other answer may be how this vendor turns a wrong
     // password away.
-    answer = refusedStatuses.has(response.status)
-      ? { refused: true }
+    const why = notTaken(response.status);
+    answer = why.refused
+      ? why
       : {
-          refused: false,
+          ...why,
           judged: response.status < 500 && response.status !== 408,
         };
   }

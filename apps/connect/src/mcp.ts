@@ -1179,7 +1179,10 @@ export const modernMcpServer = (
         if (!response.bodyUsed) {
           await response.body?.cancel();
         }
-        throw new McpError(`The server answered ${response.status}`);
+        const { status } = response;
+        throw new McpError(`The server answered ${status}`, undefined, {
+          status,
+        });
       }
       message = onlyOlder
         ? undefined

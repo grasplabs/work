@@ -11,7 +11,8 @@ import type { Credential } from "./credential.ts";
 import type {
   OAuthClientCredentials,
   OAuthProviderConfig,
-  ProviderAccount,
+  NotTaken,
+  TypedCheck,
 } from "./providers.ts";
 
 // Talks to a provider's token and revocation endpoints, and to an app's
@@ -476,18 +477,40 @@ export const idTokenClaims = (idToken: string | undefined): unknown => {
 };
 
 /**
+ * The statuses that say what was typed is wrong, at a login (threat model
+ * LG5, session-login.ts) and at a check of a key or fields alike.
+ */
+const refusedStatuses: ReadonlySet<number> = new Set([400, 401, 403]);
+
+/**
+ * What an error answer says of what was typed: that it is wrong, only with
+ * one of `refusedStatuses`. Any other (a 5xx, a 429, a redirect, a path
+ * that moved) says nothing of it.
+ */
+export const notTaken = (status: number): NotTaken => {
+  if (refusedStatuses.has(status)) {
+    return { refused: true };
+  }
+  return status === 404
+    ? { refused: false, missing: "notFound" }
+    : { refused: false };
+};
+
+/**
  * The account a token or key is for, as an app's lookup names it: one GET
  * to its lookup URL with the credential, sent the connection's way out
  * (`send`: through the company network for a connection reached through
- * it), its JSON answer read by the record's pointers. `null` when the app
- * refused the credential, or its answer names no account. Nothing it sent
- * back is logged or kept but those fields.
+ * it), its JSON answer read by the record's pointers; or why it names none
+ * (`notTaken`). An answer read whole that names no account refuses the
+ * credential too: some apps say no with a 200, which is why a fields
+ * check names what is there only for someone signed in (runtime's
+ * sign-in.ts). Nothing it sent back is logged or kept but those fields.
  */
 export const lookupAccount = async (
   lookup: AccountLookup,
   credential: Credential,
   send: Outbound
-): Promise<ProviderAccount | null> => {
+): Promise<TypedCheck> => {
   let response: Response;
   try {
     response = await send(
@@ -500,24 +523,26 @@ export const lookupAccount = async (
       })
     );
   } catch {
-    return null;
+    return { refused: false, missing: "unanswered" };
   }
   if (!response.ok) {
     await response.body?.cancel();
-    return null;
+    return notTaken(response.status);
   }
   let body: unknown;
   try {
     body = JSON.parse(await readCapped(response));
   } catch {
-    return null;
+    return { refused: false };
   }
   const id = textAt(body, lookup.id);
   return id === null
-    ? null
+    ? { refused: true }
     : {
-        id,
-        name: textAt(body, lookup.name),
-        email: textAt(body, lookup.email),
+        account: {
+          id,
+          name: textAt(body, lookup.name),
+          email: textAt(body, lookup.email),
+        },
       };
 };

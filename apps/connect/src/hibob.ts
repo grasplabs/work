@@ -2,8 +2,15 @@ import { z } from "zod";
 
 import { headerCredential } from "./credential.ts";
 import type { Credential } from "./credential.ts";
-import { postToProvider, providerJson, requestBudget } from "./event-kinds.ts";
+import {
+  postToProvider,
+  providerJson,
+  requestBudget,
+  SourceError,
+} from "./event-kinds.ts";
 import type { ProviderAccess } from "./event-kinds.ts";
+import { notTaken } from "./oauth-client.ts";
+import type { TypedCheck } from "./providers.ts";
 
 // HiBob's People API, as the HR platform's connection reads it (hr.ts):
 // one search of everyone, with only the fields a roster needs. HiBob signs
@@ -117,15 +124,14 @@ export const hibobPeople = async (
 
 /**
  * The service user `key` signs in, if HiBob takes it: its ID, once a
- * search of only everyone's IDs goes through. Null when HiBob refuses it,
- * or the key isn't `<id>:<token>`.
+ * search of only everyone's IDs goes through, or why it doesn't: HiBob
+ * refuses it, as it would a key that isn't `<id>:<token>`, or said nothing
+ * of it.
  */
-export const hibobAccount = async (
-  key: string
-): Promise<{ id: string; name: string; email: null } | null> => {
+export const hibobAccount = async (key: string): Promise<TypedCheck> => {
   const [id = "", ...token] = key.split(":");
   if (id === "" || token.join(":") === "") {
-    return null;
+    return { refused: true };
   }
   try {
     await search(
@@ -137,8 +143,10 @@ export const hibobAccount = async (
       },
       ["root.id"]
     );
-  } catch {
-    return null;
+  } catch (error) {
+    return error instanceof SourceError && error.status !== undefined
+      ? notTaken(error.status)
+      : { refused: false };
   }
-  return { id, name: id, email: null };
+  return { account: { id, name: id, email: null } };
 };

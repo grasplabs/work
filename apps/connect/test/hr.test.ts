@@ -130,6 +130,10 @@ describe("the HR platform's connection", () => {
       refused: await outcome(connectHibob(admin, "SERVICE-1:not-a-token")),
       noToken: await outcome(connectHibob(admin, "SERVICE-1")),
     };
+    // HiBob down: it said nothing of the key.
+    hibob.answer = () => new Response(null, { status: 503 });
+    const down = await outcome(connectHibob(admin));
+    delete hibob.answer;
     const before = await exports.default.hrConnections();
     const key = serviceUser();
     const connectionId = await connectHibob(admin, key);
@@ -137,6 +141,7 @@ describe("the HR platform's connection", () => {
     const checked = internet.sent.at(-1);
     expect({
       ...attempts,
+      down,
       grew: listed.length - before.length,
       kept: listed
         .filter(({ id }) => id === connectionId)
@@ -153,6 +158,7 @@ describe("the HR platform's connection", () => {
       notAdmin: "role.forbidden",
       refused: "connection.provider_refused",
       noToken: "connection.provider_refused",
+      down: "connection.provider_unavailable",
       grew: 1,
       kept: [{ provider: "hibob-hr", status: "active" }],
       checked: {
