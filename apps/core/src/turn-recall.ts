@@ -51,10 +51,10 @@ import { isPhatic } from "./phatic.ts";
 // message has nothing before it to resolve, and a sufficient or
 // budget-full first pass cannot use a rewrite, so none of them makes a
 // model call or waits. When a thin follow-up with room left runs the
-// analysis, it waits at most until `analysisWaitMs` after the recall
-// started; then a second pass searches its words within the budget the
+// analysis, it waits up to `analysisWaitMs` from that call's start.
+// A second pass then searches its words within the budget the
 // first left and is merged into it (`mergeRecalled`), within what is
-// left of `turnRecallDeadlineMs`. So the most a recall holds up the
+// left of `followUpDeadlineMs`. So the most a recall holds up the
 // model's first request is about that deadline, 3 s, and only on a
 // follow-up whose first pass found nothing. An analysis that fails, is
 // slow or says nothing leaves exactly the first pass. Its answer is
@@ -89,12 +89,11 @@ export const turnRecallBudget = { tokens: 3000 } as const;
  */
 export const turnRecallDeadlineMs = 3000;
 
-/**
- * How long after the recall started a thin first pass waits for the
- * analysis, at most. The first pass takes tens of milliseconds; a quick
- * model's short answer most of a second: past this, the turn goes on with
- * the first pass rather than keep the person waiting.
- */
+// Leave the final half second for pinning and auditing the first pass.
+// Optional work shares this earlier deadline, including the second search.
+const followUpDeadlineMs = turnRecallDeadlineMs - 500;
+
+/** How long to wait for the analysis once it starts, within that deadline. */
 export const analysisWaitMs = 1500;
 
 /**
@@ -372,7 +371,7 @@ const rewriteFor = async (
   if (input.chat.length === 0) {
     return null;
   }
-  const waitMs = leftOf(started, analysisWaitMs);
+  const waitMs = Math.min(analysisWaitMs, leftOf(started, followUpDeadlineMs));
   if (waitMs < 1) {
     log.warn("chat.recall_analysis_late", {});
     return null;
@@ -425,13 +424,14 @@ const recalled = async (
     return first;
   }
   const query = await rewriteFor(recalling, question, started);
-  if (query === null || sameWords(query, question)) {
+  const remaining = leftOf(started, followUpDeadlineMs);
+  if (query === null || sameWords(query, question) || remaining < 1) {
     return first;
   }
   try {
     const second = await withinTime(
       async () => await recall(query, left),
-      leftOf(started, turnRecallDeadlineMs)
+      remaining
     );
     return {
       pack: mergeRecalled(first.pack, second.pack),

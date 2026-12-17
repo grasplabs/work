@@ -47,6 +47,7 @@ import {
   recallTimeoutReason,
   secondPassBudget,
   turnRecallBudget,
+  turnRecallDeadlineMs,
 } from "../src/turn-recall.ts";
 import {
   askDeclining,
@@ -504,7 +505,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     );
   });
 
-  it("leaves no second-pass budget for a sufficient or budget-full first pass, and skips the analysis when a memory already answers or the first pass fails or exhausts the analysis wait", async () => {
+  it("leaves no second-pass budget for a sufficient or budget-full first pass, and skips the analysis when a memory answers or the first pass fails", async () => {
     const emptyPack: RecalledPack = {
       items: [],
       memories: [],
@@ -545,8 +546,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     const chat = await recallingChat(
       says("Hello."),
       says("Seven."),
-      says("I can't say."),
-      says("No idea.")
+      says("I can't say.")
     );
     await rememberAs(env, chat.personId, {
       change: crypto.randomUUID(),
@@ -573,39 +573,68 @@ describe("the recall before a chat's question", setUpTime, () => {
       async () => await chat.ask(`Who keeps the ${word()} keys?`)
     );
 
-    // Thin follow-up whose first pass already spent the analysis wait window:
-    // logs late without starting a doomed rewrite call.
-    const warnings = vi.spyOn(console, "warn");
-    const warningsBefore = warnings.mock.calls.length;
-    try {
-      await withEnv(
-        chat,
-        {
-          BRAIN_STORE: answering(env.BRAIN_STORE, "find", async (own, req) => {
-            await scheduler.wait(analysisWaitMs + 50);
-            return await own(req);
-          }),
-        },
-        async () => await chat.ask(`Who keeps the ${word()} keys?`)
-      );
-      expect({
-        recalledMemory: recallIn(chat.provider.requests[1]?.body)?.includes(
-          statement
-        ),
-        analyses: chat.provider.analyses.length,
-        late: warned(
-          warnings.mock.calls.slice(warningsBefore),
-          "chat.recall_analysis_late"
-        ),
-      }).toStrictEqual({
-        recalledMemory: true,
-        analyses: 0,
-        late: true,
-      });
-    } finally {
-      warnings.mockRestore();
-    }
+    expect({
+      recalledMemory: recallIn(chat.provider.requests[1]?.body)?.includes(
+        statement
+      ),
+      analyses: chat.provider.analyses.length,
+    }).toStrictEqual({ recalledMemory: true, analyses: 0 });
   });
+
+  it.each([
+    { elapsed: analysisWaitMs + 50, hang: false, analyses: 1, found: true },
+    { elapsed: analysisWaitMs + 50, hang: true, analyses: 1, found: false },
+    {
+      elapsed: turnRecallDeadlineMs - 200,
+      hang: true,
+      analyses: 0,
+      found: false,
+    },
+  ])(
+    "hands over the first search after $elapsed ms, spending only spare time on a rewrite (hang: $hang)",
+    async ({ elapsed, hang, analyses, found }) => {
+      const depot = word();
+      const fact = `Depot ${depot} opens at seven`;
+      const chat = await recallingChat(says("Hello."), says("Seven."));
+      await added(fact, owner(chat.personId));
+      await chat.ask("Hi!");
+      chat.provider.analysisReplies.push(
+        hang ? { hang: true } : analysed(`When does depot ${depot} open?`)
+      );
+      const started = Date.now();
+      vi.useFakeTimers({ toFake: ["Date"], now: started });
+      try {
+        await withEnv(
+          chat,
+          {
+            BRAIN_STORE: answering(
+              env.BRAIN_STORE,
+              "find",
+              async (own, req) => {
+                vi.setSystemTime(started + elapsed);
+                return await own(req);
+              }
+            ),
+          },
+          async () => await chat.ask("And that one?")
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+      const body = chat.provider.requests[1]?.body;
+      const run = recallRunIn(body);
+      const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
+      expect({
+        analyses: chat.provider.analyses.length,
+        recalled: recallIn(body)?.includes(fact),
+        logged: outcomesOf(events, run),
+      }).toStrictEqual({
+        analyses,
+        recalled: found,
+        logged: [{ outcome: "ok", reason: null }],
+      });
+    }
+  );
 
   it("searches as much of a long question as the Brain takes: an ID past its first 500 characters is found", async () => {
     const invoice = word();
