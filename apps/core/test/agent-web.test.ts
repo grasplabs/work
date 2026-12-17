@@ -28,21 +28,26 @@ describe("web search in a personal chat", () => {
     await saveInstructions(
       api,
       { scope: "person", personId: userId },
-      "Use the Zephyr style."
+      "Compare options in a table. Use the Zephyr style."
     );
     await addSource(env, {
       source: { producer: "upload", id: crypto.randomUUID() },
       change: crypto.randomUUID(),
-      text: "The Lakeside depot contact is Callisto. Check the price of the office.",
+      text: "The Lakeside depot contact is Callisto (jan@acmecorp.com). Latest numbers and Release planning follow. Check the price of the office.",
       readers: { kind: "owner", personId: userId },
     });
     const cases = [
       ["Nightingale", false],
       ["callisto", false],
       ["Zephyr", false],
+      ["acmecorp revenue", false],
       ["price of Notion", true],
       ["Node.js 24.11.1 changelog", true],
       ["GPT-5.5 pricing", true],
+      ["compare laptops", true],
+      ["latest python version", true],
+      ["python release notes", true],
+      ["Amsterdam weather", true],
       ["Lakeside", true],
     ] as const;
     const chat = await chatOf(
