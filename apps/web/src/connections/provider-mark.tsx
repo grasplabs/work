@@ -1,9 +1,10 @@
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
-import { colors, radius, size as sizes } from "@grasp-os/ui/lib/tokens.stylex";
+import { radius, size as sizes } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { brands, isBrand } from "./brands.ts";
+import { logoGround } from "./logo-ground.ts";
 import { logoOf } from "./saved-logos.ts";
 
 // A provider's mark wherever a connector is named (Integrations, App
@@ -19,8 +20,7 @@ import { logoOf } from "./saved-logos.ts";
 export type MarkSize = "xs" | "sm" | "default" | "lg";
 
 const styles = stylex.create({
-  // A logo on BrandIcon's tile: its ground, its edge and its corner. Drawn
-  // for a light ground, as app-logo.tsx's: the tile stays light in dark too.
+  // A logo on BrandIcon's tile: its ground, its edge and its corner.
   tile: {
     display: "inline-grid",
     placeItems: "center",
@@ -30,8 +30,6 @@ const styles = stylex.create({
     borderRadius: radius.base,
     cornerShape: radius.shape,
     boxShadow: sizes.borderStrong,
-    colorScheme: "light",
-    backgroundColor: colors.card,
   },
   xs: {
     width: sizes.avatarXs,
@@ -78,7 +76,7 @@ export const ProviderMark = ({
   return (
     <span
       aria-hidden={decorative || undefined}
-      {...stylex.props(styles.tile, styles[size])}
+      {...stylex.props(styles.tile, logoGround.tile, styles[size])}
     >
       <img
         alt={name}

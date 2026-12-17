@@ -1,8 +1,10 @@
 import { tileEdge } from "@grasp-os/ui/lib/styles";
-import { colors, font, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { font, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+
+import { logoGround } from "./logo-ground.ts";
 
 // An app's tile, as the prototype draws it (`components/app-logo.tsx`): its
 // own logo on a light tile, or its first letter when it has none. Damsko's
@@ -17,11 +19,6 @@ const styles = stylex.create({
     alignItems: "center",
     justifyContent: "center",
     boxSizing: "border-box",
-    // A brand's picture is drawn for a light ground: the tile stays light
-    // in dark too, its tokens read on the light side.
-    colorScheme: "light",
-    backgroundColor: colors.card,
-    color: colors.foreground,
   },
   // `xs` sits inside a chip, a line of text.
   xs: {
@@ -89,7 +86,14 @@ export const AppLogo = ({
   const inText = size === "xs";
   const Tile = inText ? "span" : "div";
   return (
-    <Tile {...stylex.props(styles.tile, !inText && tileEdge, styles[size])}>
+    <Tile
+      {...stylex.props(
+        styles.tile,
+        logoGround.tile,
+        !inText && tileEdge,
+        styles[size]
+      )}
+    >
       {image === undefined ? (
         <span
           aria-hidden="true"

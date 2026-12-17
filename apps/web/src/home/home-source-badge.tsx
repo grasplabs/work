@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { brands, isBrand } from "../connections/brands.ts";
+import { logoGround } from "../connections/logo-ground.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { logoOf } from "../connections/saved-logos.ts";
 import { GraspMark } from "../frame/grasp-mark.ts";
@@ -88,7 +89,7 @@ export const HomeSourceMark = ({
           setMissing(logo);
         }}
         src={logo}
-        {...stylex.props(styles.logo)}
+        {...stylex.props(styles.logo, logoGround.bare)}
       />
     );
   }

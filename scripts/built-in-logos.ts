@@ -13,15 +13,25 @@
  * pixels is deleted, and its built-in named in {@link withoutFile}, so the
  * next run leaves it be.
  *
- * Its rules are those connect keeps for a connector made from a URL
- * (apps/connect/src/logo-dev.ts): only `https://` on one domain, the registrable
- * domain of the server's host or of the brand's website; at most two
- * redirects, and a declared icon, only on that same domain; and a raster
- * image by its own bytes, never an SVG. The domain and the image's type are
- * worked out by connect's own code. What asks the website is written here
- * again, as connect's (logos.ts) reads a page with workerd's HTMLRewriter,
- * which Node hasn't, and keeps it for requests that come at once. Nothing
- * is sent but a generic client name.
+ * It asks the website as connect does for a connector made from a URL
+ * (apps/connect/src/logo-dev.ts): the registrable domain of the server's
+ * host, or the brand's own, over `https` on its default port, without
+ * credentials, at most two redirects for each request, and a raster image
+ * by its own bytes, never an SVG. The homepage, and what is asked for at a
+ * fixed path, stay on that domain.
+ *
+ * One rule is this script's alone: an icon the homepage declares may be on
+ * another public host, as a website made with a site builder keeps its
+ * files on the builder's. Connect refuses that, and must: it runs unseen in
+ * a client's deployment, for whatever address an admin enters, so a page
+ * there could send it anywhere and nobody looks at what comes back. Here a
+ * person runs it on their own machine, for the vendors this repo names, and
+ * looks at each file before it ships.
+ *
+ * The domain and the image's type are worked out by connect's own code.
+ * What asks the website is written here again, as connect's (logos.ts)
+ * reads a page with workerd's HTMLRewriter, which Node hasn't, and keeps it
+ * for requests that come at once. Nothing is sent but a generic client name.
  */
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -46,12 +56,17 @@ const folder = path.join(
  * that has no icon: one that redirects to the brand's, or is no website.
  */
 const brandDomains: Readonly<Record<string, string>> = {
+  attentive: "attentive.com",
   brandfetch: "brandfetch.com",
   dub: "dub.co",
   factorial: "factorial.com",
+  fellow: "fellow.ai",
+  frontify: "frontify.com",
   globalping: "globalping.io",
   "help-scout": "helpscout.com",
   lightfield: "lightfield.com",
+  outreach: "outreach.ai",
+  pipedrive: "pipedrive.com",
   planetscale: "planetscale.com",
   runway: "runway.com",
   surfer: "surfer.ai",
@@ -73,12 +88,9 @@ const withoutFile: ReadonlySet<string> = new Set([
   "linear",
   "notion",
   "sentry",
-  // Only 16 pixels wide, blurred at 32.
-  "pipedrive",
   // Its framework's own icon.
   "sleekplan",
   // A name too small to read.
-  "elastic-email",
   "unstructured",
 ]);
 
@@ -102,23 +114,28 @@ const extensions: Partial<Record<CatalogLogoType, string>> = {
   "image/x-icon": "ico",
 };
 
-/** `named`, as a page at `base` wrote it, if it is on `domain`'s own website. */
-const onSite = (named: string, base: URL, domain: string): URL | undefined => {
+/** `named`, as a page at `base` wrote it, if it is on a public host; on `domain`'s, where given. */
+const onWeb = (named: string, base: URL, domain?: string): URL | undefined => {
   const url = URL.parse(named, base.href);
-  return url !== null &&
-    url.port === "" &&
-    url.username === "" &&
-    url.password === "" &&
-    publicDomainOf(url) === domain
+  if (
+    url === null ||
+    url.port !== "" ||
+    url.username !== "" ||
+    url.password !== ""
+  ) {
+    return undefined;
+  }
+  const own = publicDomainOf(url);
+  return own !== undefined && (domain === undefined || own === domain)
     ? url
     : undefined;
 };
 
-/** What `domain`'s website answers at `from`, after its redirects; none where it doesn't. */
+/** What answers at `from`, after its redirects, all on `domain` where given; none where nothing does. */
 const ask = async (
   from: URL,
-  domain: string,
-  accept: string
+  accept: string,
+  domain?: string
 ): Promise<{ at: URL; bytes: Uint8Array } | undefined> => {
   const signal = AbortSignal.timeout(timeoutMs);
   let at = from;
@@ -137,7 +154,7 @@ const ask = async (
       // oxlint-disable-next-line no-await-in-loop -- each redirect in turn
       await response.body?.cancel();
       const location = response.headers.get("location");
-      const to = location === null ? undefined : onSite(location, at, domain);
+      const to = location === null ? undefined : onWeb(location, at, domain);
       if (to === undefined) {
         return undefined;
       }
@@ -163,30 +180,37 @@ const attribute = (
   name: string
 ): string => element.attrs.find((each) => each.name === name)?.value ?? "";
 
-/** The icons `page` declares on its own domain, a touch icon first, then the widest. */
-const declaredIcons = (page: string, at: URL, domain: string): URL[] => {
+/** An icon a website has, as far as is known before it is asked for. */
+interface Candidate {
+  url: URL;
+  /** The domain it must stay on: none for one the homepage declares. */
+  domain?: string;
+  width: number;
+}
+
+/** How wide a touch icon is where nothing says: what Apple asks for. */
+const touchWidth = 180;
+
+/** The icons `page` declares, wherever they are. */
+const declaredIcons = (page: string, at: URL): Candidate[] => {
   const elements = elementsOf(parse(page));
   const href = elements.find(({ tagName }) => tagName === "base");
   const base = (href && URL.parse(attribute(href, "href"), at.href)) ?? at;
-  return elements
-    .flatMap((element) => {
-      const rel = attribute(element, "rel").toLowerCase().split(/\s+/u);
-      const touch = rel.includes("apple-touch-icon");
-      const url = onSite(attribute(element, "href"), base, domain);
-      return element.tagName === "link" &&
-        (touch || rel.includes("icon")) &&
-        url !== undefined
-        ? [
-            {
-              url,
-              touch,
-              width: Number(attribute(element, "sizes").split("x")[0]) || 0,
-            },
-          ]
-        : [];
-    })
-    .toSorted((a, b) => Number(b.touch) - Number(a.touch) || b.width - a.width)
-    .map(({ url }) => url);
+  return elements.flatMap((element) => {
+    const rel = attribute(element, "rel").toLowerCase().split(/\s+/u);
+    const touch =
+      rel.includes("apple-touch-icon") ||
+      rel.includes("apple-touch-icon-precomposed");
+    const url = onWeb(attribute(element, "href"), base);
+    const widths = attribute(element, "sizes")
+      .split(/\s+/u)
+      .map((size) => Number(size.toLowerCase().split("x")[0]) || 0);
+    return element.tagName === "link" &&
+      (touch || rel.includes("icon")) &&
+      url !== undefined
+      ? [{ url, width: Math.max(...widths) || (touch ? touchWidth : 0) }]
+      : [];
+  });
 };
 
 /** An icon to save, and how its file's name ends. */
@@ -195,9 +219,12 @@ interface Icon {
   extension: string;
 }
 
-/** The icon at `from` on `domain`'s website, if it is one to save. */
-const iconAt = async (from: URL, domain: string): Promise<Icon | undefined> => {
-  const answer = await ask(from, domain, "image/*");
+/** The icon at a candidate's address, if it is one to save. */
+const iconAt = async ({
+  url,
+  domain,
+}: Candidate): Promise<Icon | undefined> => {
+  const answer = await ask(url, "image/*", domain);
   const type = answer === undefined ? undefined : logoTypeOf(answer.bytes);
   const extension = type === undefined ? undefined : extensions[type];
   return answer === undefined ||
@@ -207,24 +234,29 @@ const iconAt = async (from: URL, domain: string): Promise<Icon | undefined> => {
     : { bytes: answer.bytes, extension };
 };
 
-/** The best icon `host` serves, on `domain`: its touch icon, one its homepage declares, its favicon. */
+/** The widest icon `host` has, on `domain`, of those that can be saved; its favicon for want of any. */
 const iconFrom = async (
   host: string,
   domain: string
 ): Promise<Icon | undefined> => {
   const site = new URL(`https://${host}/`);
-  const touch = await iconAt(new URL("/apple-touch-icon.png", site), domain);
-  if (touch !== undefined) {
-    return touch;
-  }
-  const page = await ask(site, domain, "text/html");
-  const declared =
-    page === undefined
+  const page = await ask(site, "text/html", domain);
+  const candidates = [
+    {
+      url: new URL("/apple-touch-icon.png", site),
+      domain,
+      width: touchWidth,
+    },
+    ...(page === undefined
       ? []
-      : declaredIcons(new TextDecoder().decode(page.bytes), page.at, domain);
-  for (const url of [...declared, new URL("/favicon.ico", site)]) {
+      : declaredIcons(new TextDecoder().decode(page.bytes), page.at)),
+  ].toSorted((a, b) => b.width - a.width);
+  for (const candidate of [
+    ...candidates,
+    { url: new URL("/favicon.ico", site), domain, width: 0 },
+  ]) {
     // oxlint-disable-next-line no-await-in-loop -- the next only without this one
-    const icon = await iconAt(url, domain);
+    const icon = await iconAt(candidate);
     if (icon !== undefined) {
       return icon;
     }

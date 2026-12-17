@@ -19,6 +19,7 @@ import {
 import { useEffect, useState } from "react";
 
 import { brands, isBrand } from "../../connections/brands.ts";
+import { logoGround } from "../../connections/logo-ground.ts";
 import { logoOf } from "../../connections/saved-logos.ts";
 import type { Loaded } from "../../load-from-core.tsx";
 
@@ -176,7 +177,7 @@ export const StepMark = ({
       {/* The class only: the UI SDK hides the image with its own style until it has loaded. */}
       <LogoImage
         alt=""
-        className={className(styles.image)}
+        className={className(styles.image, logoGround.bare)}
         decoding="async"
         src={logo.src}
       />
@@ -192,7 +193,14 @@ export const HeadLogo = ({ app, icon }: { app: StepApp; icon: IconData }) =>
   app.logo !== undefined && "mark" in app.logo ? (
     <BrandIcon decorative logo={app.logo.mark} name={app.name} />
   ) : (
-    <span aria-hidden="true" {...stylex.props(styles.headTile, tileEdge)}>
+    <span
+      aria-hidden="true"
+      {...stylex.props(
+        styles.headTile,
+        tileEdge,
+        app.logo !== undefined && logoGround.tile
+      )}
+    >
       <StepMark app={app} icon={icon} tile="default" />
     </span>
   );

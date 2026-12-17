@@ -1059,10 +1059,10 @@ const useWayWords = (): ((
 /** What a step's tile is tinted as (step-tones.styles.ts). */
 export type StepTone = keyof typeof stepTones;
 
-/** The tone of a step of `kind`: `app` where its tile shows an app's own mark. */
+/** The tone of a step of `kind`: `app` where its tile shows a mark the product draws, `logo` where a picture. */
 export const toneOf = (kind: string, app: StepApp | undefined): StepTone => {
   if (app?.logo !== undefined) {
-    return "app";
+    return "mark" in app.logo ? "app" : "logo";
   }
   if (kind === "generate") {
     return "ai";

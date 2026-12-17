@@ -28,6 +28,7 @@ import { miniOrbIcon, orbIcon } from "../agents/orb/orb-icon.ts";
 import { paletteFrom, stephensPalette } from "../agents/orb/palette.ts";
 import { brands, isBrand } from "../connections/brands.ts";
 import { parseIntegrationKey } from "../connections/integrations.ts";
+import { logoGround } from "../connections/logo-ground.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { logoOf } from "../connections/saved-logos.ts";
 import { linkedText } from "./link-mark.tsx";
@@ -234,7 +235,7 @@ const ConnectorMark = ({ mention }: { mention: ShownMention }) => {
         setMissing(logo);
       }}
       src={logo}
-      {...stylex.props(styles.logo)}
+      {...stylex.props(styles.logo, logoGround.bare)}
     />
   );
 };
