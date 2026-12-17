@@ -33,9 +33,11 @@ import { cookieOf } from "./sign-in-broker.ts";
 // - A forged, changed or borrowed `state`: it is signed with a random
 //   secret only this browser's cookie holds (`__Host-`, HttpOnly), so one
 //   made up, changed, or taken from another browser's pass goes nowhere.
-//   A replay in the same browser shows that step again, and no more. The
-//   browser's own user could sign a state, and would change only what
-//   their own screen says; its tenant is checked again all the same.
+//   It runs out a day after its pass started, however many steps came
+//   since. A replay in the same browser before then shows that step
+//   again, and no more. The browser's own user could sign a state, and
+//   would change only what their own screen says; its tenant is checked
+//   again all the same.
 // - A tenant that breaks out of the address or the page: only a domain or
 //   a tenant id passes (`tenantSchema`), neither of which holds a
 //   character that means anything in a path or in HTML, and every address
@@ -93,6 +95,8 @@ const passSchema = z.object({
   asked: z.enum(approvalApps),
   approved: z.array(z.enum(approvalApps)),
   refused: z.array(z.enum(approvalApps)),
+  /** When the pass runs out, in seconds: set as it starts, and the same at every step. */
+  exp: z.int(),
 });
 type Pass = z.infer<typeof passSchema>;
 
@@ -159,6 +163,7 @@ const returnedPass = async (
   try {
     const { payload } = await jwtVerify(state, fromBase64Url(secret), {
       algorithms: ["HS256"],
+      requiredClaims: ["exp"],
     });
     return passSchema.safeParse(payload).data;
   } catch {
@@ -173,7 +178,7 @@ const redirectTo = (url: URL, location: string): Response => {
 };
 
 /** The page staff's link opens: what is about to happen, and the button that starts. */
-const startPage = (url: URL, language: Language): Response => {
+const startPage = (url: URL, language: Language, tenant: string): Response => {
   const words = approvalWords[language];
   return approvalPage(url, language, {
     status: 200,
@@ -181,7 +186,12 @@ const startPage = (url: URL, language: Language): Response => {
     lines: words.start.lines,
     apps: "purposes",
     after: words.start.after,
-    links: [{ label: words.start.button, href: `${startPath}${url.search}` }],
+    links: [
+      {
+        label: words.start.button,
+        href: `${startPath}?${new URLSearchParams({ tenant }).toString()}`,
+      },
+    ],
   });
 };
 
@@ -201,6 +211,7 @@ const start = async (
       asked,
       approved: [],
       refused: [],
+      exp: Math.floor(Date.now() / 1000) + passLifetimeS,
     })
   );
   answer.headers.append(
@@ -238,7 +249,7 @@ const returnFromMicrosoft = async (
     log.info("router.approval_refused", { reason: "no_pass" });
     return approvalPage(url, language, { status: 400, ...words.invalid });
   }
-  const { tenant, asked } = pass;
+  const { asked } = pass;
   const isApproved = isApproval(url);
   log.info("router.approval_returned", {
     app: asked,
@@ -254,7 +265,7 @@ const returnFromMicrosoft = async (
     : [...others(pass.refused), asked];
   const addressOf = async (app: ApprovalApp): Promise<string> =>
     await consentAddress(stage, ids, secret, {
-      tenant,
+      ...pass,
       asked: app,
       approved,
       refused,
@@ -322,5 +333,5 @@ export const answerApproval = async (
   }
   return url.pathname === startPath
     ? await start(url, stage, ids, tenant)
-    : startPage(url, language);
+    : startPage(url, language, tenant);
 };

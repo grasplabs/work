@@ -116,7 +116,7 @@ export const approvalPage = (
   headers.set("x-robots-tag", "noindex");
   headers.set(
     "content-security-policy",
-    `default-src 'none'; style-src 'nonce-${nonce}'; frame-ancestors 'none'`
+    `default-src 'none'; style-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'`
   );
   const heading = escapeHtml(title);
   const list = apps === undefined ? "" : appList(language, apps);

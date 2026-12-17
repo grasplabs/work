@@ -353,9 +353,23 @@ const FoldedChange = ({
  * The link its IT admin approves Grasp's four apps at Microsoft with, in
  * its own tenant, on the auth host of the stage it is served in
  * (apps/router/src/microsoft-approval.ts): what it lacks, while the link
- * can't be made.
+ * can't be made. Nothing for an on-prem install, which signs in with its
+ * own apps, never Grasp's; so no link while where it is hosted can't be
+ * read.
  */
-const MicrosoftApproval = ({ setup }: { setup: ClientSetup }) => {
+const MicrosoftApproval = ({
+  setup,
+  hosting,
+}: {
+  setup: ClientSetup;
+  hosting: Part<ClientHostingView | null>;
+}) => {
+  if (hosting.status === "rejected") {
+    return <UnreadSection id="microsoft-approval" title="Microsoft approval" />;
+  }
+  if (hosting.value?.hosting.hosting === "on_prem") {
+    return null;
+  }
   const { hostname } = setup.provisioning;
   const tenantId = setup.signIn?.entraTenantId;
   const link =
@@ -648,11 +662,7 @@ const Settings = ({
           <SignInChange clientId={clientId} refresh={refresh} signIn={signIn} />
         </FoldedChange>
       )}
-      {/* An on-prem install signs in with its own apps, never Grasp's. */}
-      {hosting.status === "fulfilled" &&
-      hosting.value?.hosting.hosting === "on_prem" ? null : (
-        <MicrosoftApproval setup={setup} />
-      )}
+      <MicrosoftApproval hosting={hosting} setup={setup} />
       {applyFirst ? null : apply}
       <Group
         description="Rotated secrets take effect on the next deploy. Previous secrets keep working briefly during the rollout."

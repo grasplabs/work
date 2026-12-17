@@ -120,7 +120,7 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
       directory:
         "Liest die Liste der Mitarbeitenden und Gruppen Ihres Unternehmens.",
       documents:
-        "Liest die Orte in SharePoint und OneDrive, die Ihr Unternehmen freigeben möchte.",
+        "Liest die Speicherorte in SharePoint und OneDrive, die Ihr Unternehmen freigeben möchte.",
     },
     status: {
       approved: "Genehmigt",
@@ -135,7 +135,7 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
       ],
       after: [
         "Mit Ihrer Genehmigung lassen Sie diese Apps in Ihrem Unternehmen lediglich zu. Der Zugriff beginnt erst, wenn sich jemand anmeldet oder ein Konto verbindet.",
-        "Ihr Konto braucht eine Rolle, die Apps für das ganze Unternehmen genehmigen darf, zum Beispiel Globaler Administrator oder Cloudanwendungsadministrator.",
+        "Ihr Konto braucht eine Rolle, die Apps für das ganze Unternehmen genehmigen darf, zum Beispiel Globaler Administrator (Global Administrator) oder Cloudanwendungsadministrator (Cloud Application Administrator).",
       ],
       button: "Starten",
     },
@@ -163,7 +163,7 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
     incomplete: {
       title: "Dieser Link ist unvollständig",
       lines: [
-        "Er sagt nicht, für welches Unternehmen er gilt. Bitten Sie Ihre Kontaktperson bei Grasp um einen neuen Link.",
+        "Darin fehlt die Angabe, für welches Unternehmen er bestimmt ist. Bitten Sie Ihre Kontaktperson bei Grasp um einen neuen Link.",
       ],
     },
     unconfigured: {
@@ -254,7 +254,7 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
         "Trabaja con el correo, el calendario, los archivos y las reuniones a los que cada persona tiene acceso, cuando conecta su cuenta.",
       directory: "Lee la lista de empleados y grupos de tu empresa.",
       documents:
-        "Lee los lugares de SharePoint y OneDrive que tu empresa decida compartir.",
+        "Lee las ubicaciones de SharePoint y OneDrive que tu empresa decida compartir.",
     },
     status: { approved: "Aprobada", refused: "No aprobada", open: "Pendiente" },
     start: {
@@ -265,7 +265,7 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
       ],
       after: [
         "Con tu aprobación solo permites estas aplicaciones en tu empresa. El acceso empieza cuando alguien inicia sesión o conecta una cuenta.",
-        "Tu cuenta necesita un rol que pueda aprobar aplicaciones para toda la empresa, como Administrador global o Administrador de aplicaciones en la nube.",
+        "Tu cuenta necesita un rol que pueda aprobar aplicaciones para toda la empresa, como Administrador global (Global Administrator) o Administrador de aplicaciones en la nube (Cloud Application Administrator).",
       ],
       button: "Empezar",
     },
@@ -314,7 +314,7 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
       signIn:
         "Permet de se connecter à Grasp avec son compte professionnel. Nom et adresse e-mail uniquement.",
       suite:
-        "Travaille avec les e-mails, l’agenda, les fichiers et les réunions auxquels chaque personne a accès, dès qu’elle connecte son compte.",
+        "Accède aux e-mails, à l’agenda, aux fichiers et aux réunions que chaque personne peut ouvrir, dès qu’elle connecte son compte.",
       directory:
         "Lit la liste du personnel et des groupes de votre entreprise.",
       documents:
@@ -333,12 +333,13 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
       ],
       after: [
         "Votre approbation autorise seulement ces applications dans votre entreprise. L’accès commence lorsque quelqu’un se connecte ou relie un compte.",
-        "Votre compte doit avoir un rôle qui permet d’approuver des applications pour toute l’entreprise, comme Administrateur général ou Administrateur d’application cloud.",
+        "Votre compte doit avoir un rôle qui permet d’approuver des applications pour toute l’entreprise, comme Administrateur général (Global Administrator) ou Administrateur d’applications cloud (Cloud Application Administrator).",
       ],
       button: "Commencer",
     },
     refused: {
-      title: (app) => `L’application « ${app} » n’est pas encore approuvée`,
+      title: (app) =>
+        `L’application «\u00A0${app}\u00A0» n’est pas encore approuvée`,
       why: "Microsoft n’a signalé aucune approbation pour cette application. Cela arrive lorsque vous annulez, ou lorsque votre compte ne peut pas approuver d’applications pour toute l’entreprise.",
       choice:
         "Vous pouvez réessayer, ou continuer et revenir à cette application plus tard.",

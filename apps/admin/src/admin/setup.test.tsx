@@ -1765,6 +1765,71 @@ describe("what an organization's Setup puts first", () => {
     });
   });
 
+  it("gives no Microsoft approval link to an on-prem install, while where it is hosted can't be read, or before it has a domain", async () => {
+    const live = setupOf({
+      signIn: {
+        domains: ["acme.example"],
+        admins: ["ada@acme.example"],
+        entraTenantId: "00000000-0000-4000-8000-000000000003",
+      },
+    });
+    const onPrem: ClientHostingView = {
+      clientId: acme.id,
+      hosting: { hosting: "on_prem", jurisdiction: "eu" },
+      placement: null,
+      destinationId: null,
+      state: { live: false, setup: null, last: null },
+      offboardedAt: null,
+      operation: null,
+      suggestedReleaseId: null,
+      notStarted: "on_prem",
+      run: null,
+      going: false,
+    };
+    const shown = () => ({
+      part: partOf("microsoft-approval") !== null,
+      unread: partOf("microsoft-approval")?.includes("This didn’t load"),
+      lacksDomain: partOf("microsoft-approval")?.includes(
+        "Configure a domain for this organization first to get the link."
+      ),
+      copies: buttonOf("microsoft-approval", "Copy link") !== undefined,
+    });
+
+    await openSetup(live, "settings", { fetchClientHosting: onPrem });
+    const installed = { ...shown(), signIn: partOf("sign-in") !== null };
+    await openSetup(live, "settings", {
+      fetchClientHosting: () => {
+        throw new FailedError();
+      },
+    });
+    const unread = shown();
+    await openSetup(
+      {
+        ...live,
+        provisioning: { ...live.provisioning, hostname: null },
+      },
+      "settings"
+    );
+    const addressless = shown();
+
+    expect({ installed, unread, addressless }).toStrictEqual({
+      installed: {
+        part: false,
+        unread: undefined,
+        lacksDomain: undefined,
+        copies: false,
+        signIn: true,
+      },
+      unread: { part: true, unread: true, lacksDomain: false, copies: false },
+      addressless: {
+        part: true,
+        unread: false,
+        lacksDomain: true,
+        copies: false,
+      },
+    });
+  });
+
   it("removes its Teams bot only once staff confirm, saying Stephen stops answering there", async () => {
     const page = await openSetup(setupOf({ teamsBot: bot }), "settings", {
       setTeamsBotFn: { done: true },

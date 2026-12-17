@@ -1,9 +1,15 @@
 import { microsoftApprovalLink } from "@grasp-os/shared/microsoft-approval";
 import { authRelayHost } from "@grasp-os/shared/names";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import worker from "../src/index.ts";
+import {
+  fakeNamespace,
+  mapHost,
+  routerKeyAdmin,
+  testRouterKey,
+} from "./fixtures.ts";
 
 // The Microsoft approval link (src/microsoft-approval.ts) on the relay
 // host, with a browser that keeps its cookies and Microsoft's answers as
@@ -13,11 +19,15 @@ import worker from "../src/index.ts";
 //   or back to anywhere but the router: the full pass checks every
 //   address.
 // - A callback without a pass, with another browser's, or with a changed
-//   state: goes nowhere.
+//   state: goes nowhere, nor does one of a pass that ran out or that
+//   another took the place of.
 // - A refusal taken for an approval, or the admin stuck on it: the page
 //   says which app, and goes on from there.
 // - Microsoft's own words, which anyone can write into the address, shown.
 // - A tenant that isn't one, in the address or the page.
+// - Anything else the link carries, repeated in the page.
+// - The secret of a pass readable by a page, or by another host.
+// - The link's addresses taken on an organization's own host.
 // - A stage whose apps aren't all configured.
 
 const relay = `https://${authRelayHost("production")}`;
@@ -97,7 +107,7 @@ const refused = (consent: URL): string => {
 
 /** A page that runs nothing, loads nothing but its own style, and is never framed. */
 const pagePolicy =
-  /^default-src 'none'; style-src 'nonce-[0-9a-f-]{36}'; frame-ancestors 'none'$/u;
+  /^default-src 'none'; style-src 'nonce-[0-9a-f-]{36}'; base-uri 'none'; frame-ancestors 'none'$/u;
 
 /** What a page says and where its links lead. */
 const pageOf = async (response: Response) => {
@@ -120,7 +130,23 @@ const pageOf = async (response: Response) => {
 const appAt = (consent: URL | undefined): string | null | undefined =>
   consent?.searchParams.get("client_id");
 
+/** What a page's headers keep others from doing with it. */
+const guards = ({ headers }: Response) => ({
+  policy: pagePolicy.test(headers.get("content-security-policy") ?? ""),
+  cached: headers.get("cache-control"),
+  indexed: headers.get("x-robots-tag"),
+  referrer: headers.get("referrer-policy"),
+  sniffed: headers.get("x-content-type-options"),
+  https: headers.has("strict-transport-security"),
+});
+
 describe("the Microsoft approval link", () => {
+  const cores = fakeNamespace(["grasp-core-acme"]);
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("leads an admin through the four apps in their tenant, and ends on the last page", async () => {
     const go = browser();
     const opened = await go(microsoftApprovalLink("production", "Contoso.com"));
@@ -136,11 +162,6 @@ describe("the Microsoft approval link", () => {
     expect({
       opened: first.status,
       links: first.links.length,
-      framing: pagePolicy.test(
-        opened.headers.get("content-security-policy") ?? ""
-      ),
-      cached: opened.headers.get("cache-control"),
-      indexed: opened.headers.get("x-robots-tag"),
       asked: [signIn, suite, directory, documents].map((consent) => [
         `${consent.origin}${consent.pathname}`,
         appAt(consent),
@@ -151,9 +172,6 @@ describe("the Microsoft approval link", () => {
     }).toStrictEqual({
       opened: 200,
       links: 1,
-      framing: true,
-      cached: "no-store",
-      indexed: "noindex",
       asked: inOrder.map((id) => [
         "https://login.microsoftonline.com/contoso.com/adminconsent",
         id,
@@ -265,12 +283,127 @@ describe("the Microsoft approval link", () => {
     });
   });
 
+  it("keeps a pass's secret in a cookie only this host is sent, and every page from being framed, cached, indexed or run in", async () => {
+    const go = browser();
+    const opened = await go(`${link}?tenant=${tenantId}`);
+    const started = await go(startAt);
+    const refusal = await go(refused(locationOf(started)));
+
+    const guarded = {
+      policy: true,
+      cached: "no-store",
+      indexed: "noindex",
+      referrer: "no-referrer",
+      sniffed: "nosniff",
+      https: true,
+    };
+    expect({
+      pages: [opened, refusal].map(guards),
+      sentOn: [
+        started.headers.get("cache-control"),
+        started.headers.get("referrer-policy"),
+      ],
+      cookies: started.headers.getSetCookie(),
+      others: [opened, refusal].flatMap(({ headers }) =>
+        headers.getSetCookie()
+      ),
+    }).toStrictEqual({
+      pages: [guarded, guarded],
+      sentOn: ["no-store", "no-referrer"],
+      cookies: [
+        expect.stringMatching(
+          /^__Host-microsoft-approval=[\w-]{43}; Max-Age=86400; Path=\/; Secure; HttpOnly; SameSite=Lax$/u
+        ),
+      ],
+      others: [],
+    });
+  });
+
+  it("starts with the link's tenant alone, whatever else the link carries", async () => {
+    const { links } = await pageOf(
+      await browser()(`${link}?x=%22%3E1&tenant=Contoso.COM&state=forged`)
+    );
+
+    expect(links.map(({ href }) => href)).toStrictEqual([
+      `${link}/start?tenant=contoso.com`,
+    ]);
+  });
+
+  it("ends a pass a day after it started, however late its last step was", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const startedAt = Date.now();
+    const day = 24 * 60 * 60 * 1000;
+    const go = browser();
+    const signIn = locationOf(await go(startAt));
+
+    vi.setSystemTime(startedAt + day - 60_000);
+    const suite = locationOf(await go(approved(signIn)));
+    vi.setSystemTime(startedAt + day + 1000);
+    const late = await pageOf(await go(approved(suite)));
+
+    expect([appAt(suite), late.status, late.title, late.links]).toStrictEqual([
+      suiteId,
+      400,
+      "This approval can&#39;t go on",
+      [],
+    ]);
+  });
+
+  it("goes on only with the last pass a browser started", async () => {
+    const go = browser();
+    const before = locationOf(await go(`${link}/start?tenant=contoso.com`));
+    const after = locationOf(await go(`${link}/start?tenant=fabrikam.com`));
+
+    const stale = await pageOf(await go(approved(before)));
+    const next = locationOf(await go(approved(after)));
+
+    expect({
+      stale: [stale.status, stale.title, stale.links],
+      next: [next.pathname, appAt(next)],
+    }).toStrictEqual({
+      stale: [400, "This approval can&#39;t go on", []],
+      next: ["/fabrikam.com/adminconsent", suiteId],
+    });
+  });
+
+  it("is not served on an organization's host, whose core gets the request", async () => {
+    const admin = await routerKeyAdmin();
+    const keyId = await admin.create(testRouterKey);
+    await mapHost("acme.joingrasp.app", {
+      clientId: "acme",
+      script: "grasp-core-acme",
+      generation: 1,
+    });
+    const urls = ["", "/start", "/callback"].map(
+      (path) =>
+        `https://acme.joingrasp.app/microsoft/approve${path}?tenant=${tenantId}`
+    );
+    try {
+      const responses = await Promise.all(
+        urls.map(async (url) => await browser()(url))
+      );
+
+      expect({
+        received: cores.received.map(({ url }) => url).toSorted(),
+        cookies: responses.flatMap(({ headers }) => headers.getSetCookie()),
+        sentOn: responses.map(({ headers }) => headers.get("location")),
+      }).toStrictEqual({
+        received: urls.toSorted(),
+        cookies: [],
+        sentOn: [null, null, null],
+      });
+    } finally {
+      await admin.delete(keyId);
+    }
+  });
+
   it("says a link without one domain or tenant ID is incomplete, and starts nothing", async () => {
     const go = browser();
     const refusedTenants = [
       "",
       "common",
       "organizations",
+      "consumers",
       "contoso",
       "contoso.com/oauth2",
       "contoso.com?client_id=x",
