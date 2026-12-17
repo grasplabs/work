@@ -26,7 +26,7 @@ const { output } = await tools.connectionsCall({
 // output.items are the files; output.next is the next page's pageToken
 ```
 
-- `drive.drives.list` gives the shared drives your person is a member of, each with the `driveId` the other tools take.
+- `drive.drives.list` gives the shared drives your person is a member of, each with its `id`, which is the `driveId` the other tools take.
 - `drive.files.list` finds files and folders in one shared drive. To look in several drives, make a call for each.
 - `drive.files.get` reads one file of a shared drive, by `driveId` and `fileId`, up to 4 MiB.
 - `drive.files.own.list` finds the files your person owns in their own My Drive. It gives their names, dates and links, never their content.

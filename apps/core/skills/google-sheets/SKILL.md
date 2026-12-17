@@ -26,7 +26,7 @@ const { output } = await tools.connectionsCall({
 // output.sheets[].data[]: startRow, startColumn (counted from 0, absent when 0), rowData[].values[]
 ```
 
-- `drive.drives.list` gives your person's shared drives, each with its `driveId`, and `drive.files.list` finds the spreadsheet in one: `name contains 'forecast' and mimeType = 'application/vnd.google-apps.spreadsheet'`. The ID is the part of a link after `/d/`.
+- `drive.drives.list` gives your person's shared drives, each with its `id`, which is the `driveId` the other tools take, and `drive.files.list` finds the spreadsheet in one: `name contains 'forecast' and mimeType = 'application/vnd.google-apps.spreadsheet'`. The ID is the part of a link after `/d/`.
 - `spreadsheets.get` without `ranges` gives only the names of the sheets. With `ranges` it gives their cells: up to 20 ranges a call, with at most 1,000 rows and 100,000 cells in all of them together.
 - It reads spreadsheets in shared drives only. For one in someone's own My Drive, try the Brain (`tools.brainRecall`), or ask your person to attach it to this chat as an Excel or CSV file.
 - It gives values, never the formula behind a cell, a dropdown's choices or the formatting.
@@ -49,7 +49,7 @@ const { output } = await tools.connectionsCall({
 - Read a long sheet in steps that follow on from each other: `A1:H1000`, `A1001:H2000`, until a step comes back empty. Keep the header from the first.
 - The rows of every range in a call count towards the 1,000, even when they are the same rows: `A1:A800` and `F1:F800` are 1,600 rows, and refused. Put several ranges in one call only while their rows add up to 1,000 or less. Otherwise read one range across the columns (`A1:F800`), or make a call for each.
 - Take only the columns and rows the question needs.
-- When a range is refused, don't send it again. List the sheets, compare the name, and set a smaller range. For `too_large`, ask for fewer rows in all: shorter ranges, or fewer of them.
+- When a range is refused, don't send it again. List the sheets, compare the name, and set a smaller range. For `too_large`, ask for fewer columns or rows in all: smaller ranges, or fewer of them.
 - When a search through the rows finds nothing, look at a few real values of that column first: a space, another spelling or a number kept as text hides a match.
 - To name a cell you found, count its place in the answer from 0, add `startRow` and `startColumn`, and add 1 to the row. Either is absent when it is 0: take it as 0. With `startRow` 100, the third row is row 103.
 
