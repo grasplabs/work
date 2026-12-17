@@ -10,6 +10,8 @@ import chatMeeting from "../skills/chat-meeting/SKILL.md";
 import chatMessages from "../skills/chat-messages/SKILL.md";
 import chatResearch from "../skills/chat-research/SKILL.md";
 import circleciFailedBuilds from "../skills/circleci-failed-builds/SKILL.md";
+import googleDrive from "../skills/google-drive/SKILL.md";
+import googleSheets from "../skills/google-sheets/SKILL.md";
 import homeAttio from "../skills/home-attio/SKILL.md";
 import homeDraft from "../skills/home-draft/SKILL.md";
 import homeTriage from "../skills/home-triage/SKILL.md";
@@ -31,7 +33,8 @@ import type { ShippedSkill } from "./shipped-skills.ts";
  *
  * Home's suite (home-skills.ts): `home-triage` and `home-draft`, the hub,
  * and `home-attio`, a spoke for whoever has Attio connected.
- * The `chat-*` skills are for attended chats and excluded from Home.
+ * The `chat-*` and `google-*` skills are for attended chats and excluded
+ * from Home.
  *
  * The Notion ones are adapted from Notion's own skills (MIT, Copyright
  * 2025 Notion Labs, Inc.; the notice is in each one's LICENSE.txt), and
@@ -45,6 +48,10 @@ import type { ShippedSkill } from "./shipped-skills.ts";
  * adapted from a skill under the Apache License 2.0 (its licence and what
  * Grasp changed are in its LICENSE.txt), rewritten for Sentry's own MCP
  * server. Each needs its connection and the tools it can't work without.
+ * The Google ones are adapted from skills for Google Drive (MIT too, each
+ * with its LICENSE.txt) to what the native Google Workspace connector
+ * reads, and need its connection and those reads. It has no tool that
+ * edits a document, spreadsheet or presentation, so no skill says how to.
  */
 const skills: readonly ShippedSkill[] = [
   { name: "canva-brand-check", text: canvaBrandCheck },
@@ -59,6 +66,8 @@ const skills: readonly ShippedSkill[] = [
   { name: "chat-messages", text: chatMessages },
   { name: "chat-research", text: chatResearch },
   { name: "circleci-failed-builds", text: circleciFailedBuilds },
+  { name: "google-drive", text: googleDrive },
+  { name: "google-sheets", text: googleSheets },
   { name: "home-attio", text: homeAttio },
   { name: "home-draft", text: homeDraft },
   { name: "home-triage", text: homeTriage },
