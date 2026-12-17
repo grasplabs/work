@@ -1,4 +1,9 @@
-import { packAcross, sourcesAcross } from "@grasp-os/brain-next/across";
+import {
+  canUseMeaning,
+  foundNothing,
+  packAcross,
+  sourcesAcross,
+} from "@grasp-os/brain-next/across";
 import {
   brainOf,
   contestedCursorSchema,
@@ -1509,18 +1514,17 @@ const isUsableVector = (vector: readonly number[]): boolean =>
 
 /**
  * `question`'s vector by core's question embedder, for the Brain to
- * search by meaning too; none for a question of whitespace (which words
- * a question holds is the Brain's to say, so a question of punctuation
- * alone is still embedded, and the Brain finds nothing for it), or when
- * the embedder gave no vector the Brain can use in time: then why, logged
- * with nothing of the question or the person, and handed to the Brain,
- * which counts it for staff; recall goes ahead by words and exact parts.
+ * search by meaning too. Without a telling word or an exact part the
+ * Brain ignores a vector (`findOf`), though it still looks up entities
+ * such as Will in "Who is Will?". If the embedder fails to give a usable
+ * vector in time, the Brain counts the reason for staff and recall goes
+ * ahead by words and exact parts. No log names the question or the person.
  */
 const meaningOf = async (
   env: Pick<Env, "EMBEDDER" | "MODEL_FILES" | "DURABLE_OBJECT_JURISDICTION">,
   question: string
 ): Promise<Pick<RecallRequest, "meaning" | "withoutMeaning">> => {
-  if (question.trim() === "") {
+  if (!canUseMeaning(question)) {
     return {};
   }
   const embedded = await questionVectorOf(env, question);
@@ -1694,6 +1698,7 @@ const differsByOwn = (
   pack: Pack
 ): boolean =>
   own !== undefined &&
+  !foundNothing(own) &&
   handedOver(pack) !==
     handedOver(packAcross(question, budget.tokens, [shared]));
 

@@ -266,6 +266,16 @@ const stopWords: ReadonlySet<string> = new Set(
   )
 );
 
+const isTelling = (word: string): boolean => !stopWords.has(word);
+
+/**
+ * Whether `termsOf` will have a telling word, for the host to decide
+ * whether to embed the question. Stop words depend on the folded word
+ * alone, so stop at the first match without ever stemming it.
+ */
+export const hasTellingWord = (question: string): boolean =>
+  writtenOf(question).some((written) => foldedOf(written).some(isTelling));
+
 /**
  * A chunk's words as the index holds them, each space-separated: its
  * distinct words as written (folded), and the distinct stems of them that
@@ -329,7 +339,7 @@ export interface Terms {
 /** `question`'s terms (above). */
 export const termsOf = (question: string): Terms => {
   const words = wordsOf(question);
-  const telling = words.filter(({ word }) => !stopWords.has(word));
+  const telling = words.filter(({ word }) => isTelling(word));
   if (telling.length === 0) {
     return { telling: [], stops: [] };
   }
