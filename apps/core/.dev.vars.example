@@ -28,3 +28,4 @@ ERASURE_KEY=
 # US Decisions requires explicit organization approval in both hosted Workers.
 VERTEX_DECISION_APPROVED=false
 VERTEX_DECISION_PROJECT=
+HOME_DECISION_SHADOW=false

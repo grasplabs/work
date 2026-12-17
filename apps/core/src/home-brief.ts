@@ -46,6 +46,7 @@ import { homeBriefMailWindowMs } from "./home-brief-cache.ts";
 import type { HomeBriefThreadDecision } from "./home-brief-cache.ts";
 import { homeReachOf, ownAddressesOf } from "./home-calls.ts";
 import type { BriefUsableConnection } from "./home-choices.ts";
+import { minimizeInboxEvidence } from "./home-decision.ts";
 import {
   automaticReply,
   automaticSubject,
@@ -57,6 +58,7 @@ import {
   redactMail,
   triageTextMax,
 } from "./home-mail-text.ts";
+import type { ShadowCandidate, ShadowSample } from "./home-shadow.ts";
 import { resolveHomeSkillsForPerson } from "./home-skills-resolve.ts";
 import { buildHomeTriagePrompt, promptJsonOf } from "./home-skills.ts";
 import type { HomePrompt, HomeSkill, HomeSkills } from "./home-skills.ts";
@@ -2029,6 +2031,7 @@ interface TriageContext {
   now: Date;
   timeZone: string;
   companyDay: string;
+  shadow?: ShadowSample | undefined;
   modelId: string;
   caller: HomeCaller;
   own: ReadonlySet<string>;
@@ -2775,6 +2778,77 @@ const settledBy = (
   };
 };
 
+const completeMessage = ({ thread, words, parsed }: ReadableThread) =>
+  thread.messages === 1 &&
+  !thread.priorHuman &&
+  (thread.notices?.length ?? 0) === 0 &&
+  parsed.from !== undefined &&
+  words === parsed.body.trim() &&
+  !/(?:…|\.\.\.|\[truncated\])$/iu.test(words) &&
+  words.length <= 720 &&
+  thread.latest.about.title.length <= 120;
+
+// Match by thread, including secondary sources of a merged card. A
+// rejected card is undecided, never an implicit ignore. A previous card
+// (including a re-opened one) is outside the observation cohort.
+const shadowCandidate = (
+  item: ReadableThread & { rank: number },
+  settled: Settled,
+  prior: boolean
+): ShadowCandidate => {
+  const { thread, words, relation, rank } = item;
+  const {
+    connection,
+    latest: { about },
+    key,
+  } = thread;
+  const { provider } = connection;
+  const direct = about.to.some((to) => {
+    const address = addressOf(to);
+    return address !== null && connection.own.has(address);
+  });
+  if (
+    rank !== 2 ||
+    prior ||
+    !direct ||
+    senderOf(about) === null ||
+    connection.source !== "native" ||
+    (provider !== "google" && provider !== "microsoft") ||
+    !completeMessage(item)
+  ) {
+    return null;
+  }
+  const action = settled.replies.some(
+    ({ entry }) =>
+      entry.key === key || entry.related.some((other) => other.key === key)
+  );
+  if (!action && !settled.ignored.some(({ threadKey }) => threadKey === key)) {
+    return null;
+  }
+  const flags = {
+    protected: false,
+    incomplete: false,
+    restored: false,
+    expired: false,
+  };
+  const clean = minimizeInboxEvidence({
+    ...flags,
+    sourceKind: provider === "google" ? "gmail" : "outlook",
+    addressedTo: "direct",
+    relationship: isKnown(relation) ? "established" : "new",
+    title: about.title,
+    excerpt: words,
+  });
+  return clean === "abstain"
+    ? null
+    : {
+        connectionId: connection.id,
+        provenance: thread.cites,
+        evidence: { ...clean, ...flags },
+        home: action ? "action" : "ignore",
+      };
+};
+
 /** The model's triage of `weighed`, beside the cards still `open`. */
 const triageOf = async (
   env: Env,
@@ -3331,6 +3405,22 @@ const repliesOf = async (
     context,
     priorReplies
   );
+  if (context.caller === "background" && context.shadow) {
+    context.shadow.day = context.companyDay;
+    for (const item of weighed) {
+      const { key } = item.thread;
+      context.shadow.candidates.push(
+        shadowCandidate(
+          item,
+          settled,
+          priorReplies.has(key) ||
+            standing.aside.has(key) ||
+            cachedThreads.get(key)?.verdict === "reply" ||
+            protection.open(item.thread)
+        )
+      );
+    }
+  }
   const cards = await Promise.all(
     [...settled.replies, ...untold].map(async ({ entry, fingerprint }) => ({
       fingerprint,
@@ -3520,10 +3610,13 @@ export const makeHomeBrief = async (
   {
     modelId: known,
     caller = "asked",
+    shadow,
     unread = new Set(),
   }: {
     modelId?: string;
     caller?: HomeCaller;
+    /** Ephemeral, minimized comparisons for the background caller only. */
+    shadow?: ShadowSample;
     /** The connections whose newest items couldn't be fetched first. */
     unread?: ReadonlySet<string>;
   } = {}
@@ -3582,6 +3675,7 @@ export const makeHomeBrief = async (
     now,
     timeZone: days.timeZone,
     companyDay: companyDayOf(now, days.timeZone),
+    shadow,
     modelId,
     caller,
     own: new Set(chosen.flatMap(({ own }) => [...own])),

@@ -488,7 +488,12 @@ export const coreProject = (
                 }),
                 CAPABILITY_SIGNING_KEY: capabilitySigningKey,
                 OPENAI_API_KEY: platformOpenAiKey,
+                TOKEN_ENCRYPTION_KEY: btoa("test-token-key-of-exactly-32-b!!"),
+                APP_OAUTH_CLIENTS: JSON.stringify({
+                  google: googleConnectClient,
+                }),
               }),
+              workerLoaders: { LOADER: {} },
               d1Databases: { DB: "grasp-os-connect" },
               outboundService: "connect-providers",
             },

@@ -6,7 +6,7 @@ import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
 import { companyDayOf, daysAround } from "../src/home-brief.ts";
 import { decisionSpend } from "../src/home-decision.ts";
 import { prepareCards } from "../src/home-drafts.ts";
-import { homeSpendLimits } from "../src/home-spend.ts";
+import { homeSpendLimits, shadowSpendLimit } from "../src/home-spend.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   cardsOf,
@@ -70,6 +70,17 @@ describe("what Home spends in a day", slow, () => {
     const { timeZone } = await daysAround(env, began);
     const day = companyDayOf(began, timeZone);
 
+    // Even an exhausted observation allowance leaves the whole day of
+    // triage and advance draft preparation available.
+    await own.reserveHomeSpend(
+      person.userId,
+      `${day}:shadow`,
+      shadowSpendLimit,
+      {
+        under: shadowSpendLimit,
+        within: shadowSpendLimit,
+      }
+    );
     const refreshed: string[] = [];
     const spent: number[] = [];
     let now = began;
@@ -94,12 +105,14 @@ describe("what Home spends in a day", slow, () => {
     );
 
     expect({
+      shadow: await own.homeSpendOn(person.userId, `${day}:shadow`),
       within: Math.max(...spent) <= homeSpendLimits.background,
       cycles: refreshed.filter((status) => status === "refreshed").length >= 7,
       prepared: prepared >= 5,
       ended: refreshed.at(-1),
       asked: asked.cards[bare?.id ?? ""]?.status,
     }).toStrictEqual({
+      shadow: shadowSpendLimit,
       within: true,
       cycles: true,
       prepared: true,

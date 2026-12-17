@@ -9,6 +9,7 @@ import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import { aiRoutesOf, graspAiOf, readAiSettings } from "./ai-model-choice.ts";
 import {
   decisionBatches,
+  decisionDeadlineMs,
   decisionSpend,
   projectedDecisionSpend,
   readDecision,
@@ -38,6 +39,9 @@ const approved = async (env: Env, url: string, signal: AbortSignal) => {
   );
 };
 
+const signalOf = (own: AbortSignal, caller?: AbortSignal) =>
+  caller ? AbortSignal.any([own, caller]) : own;
+
 /** One optional stage per refresh. Only the indexes safe to filter leave
  * this function. A failed stage discards every decision, including earlier
  * successes, but never discards the usage they incurred. */
@@ -47,8 +51,20 @@ export const decideInbox = async (
 ) => {
   const route = decisionRouteOf(env);
   const filtered: number[] = [];
-  const fallback = { filtered: [], microDollars: 0 };
-  if (!route || call.signal?.aborted === true) {
+  const fallback = {
+    filtered: [],
+    microDollars: 0,
+    requests: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    outcome: "unavailable" as const,
+  };
+  if (
+    !route ||
+    "AI_PROVIDER_ORIGIN" in env ||
+    "AI_NETWORK" in env ||
+    call.signal?.aborted === true
+  ) {
     return fallback;
   }
   const policy = Object.freeze({ ...call.policy });
@@ -60,14 +76,24 @@ export const decideInbox = async (
     return fallback;
   }
   const started = Date.now();
-  const controller = new AbortController();
-  const limit = deadline(
-    500,
-    call.signal
-      ? AbortSignal.any([controller.signal, call.signal])
-      : controller.signal
+  const remaining = Math.min(
+    decisionDeadlineMs,
+    (call.endsAt ?? Number.POSITIVE_INFINITY) - started
   );
+  if (remaining <= 0) {
+    return { ...fallback, outcome: "timeout" };
+  }
+  const controller = new AbortController();
+  const limit = deadline(remaining, signalOf(controller.signal, call.signal));
   const { signal, endsAt } = limit;
+  let timedOut = false;
+  const expired = () => {
+    if (Date.now() >= endsAt) {
+      timedOut = true;
+      controller.abort();
+    }
+    return signal.aborted;
+  };
   let microDollars = 0;
   let inputTokens = 0;
   let outputTokens = 0;
@@ -87,7 +113,7 @@ export const decideInbox = async (
     const queue = batches.values();
     const work = async (): Promise<void> => {
       const batch = queue.next().value;
-      if (!batch || signal.aborted || Date.now() >= endsAt) {
+      if (!batch || expired()) {
         return;
       }
       const reserve = projectedDecisionSpend(batch);
@@ -103,19 +129,24 @@ export const decideInbox = async (
       requests += 1;
       microDollars += reserve;
       try {
-        const response = await decide({
-          model: google.decisionModel(decisionModelId),
-          state: batch.state,
-          questions: batch.questions,
-          maxRetries: 0,
-          abortSignal: signal,
-          telemetry: {
-            isEnabled: false,
-            recordInputs: false,
-            recordOutputs: false,
-          },
-        });
-        signal.throwIfAborted();
+        const response = await Promise.race([
+          decide({
+            model: google.decisionModel(decisionModelId),
+            state: batch.state,
+            questions: batch.questions,
+            maxRetries: 0,
+            abortSignal: signal,
+            telemetry: {
+              isEnabled: false,
+              recordInputs: false,
+              recordOutputs: false,
+            },
+          }),
+          stopped,
+        ]);
+        if (expired()) {
+          return;
+        }
         const result = readDecision(batch, policy, response);
         const { usage } = result;
         const cost = decisionSpend(usage.inputTokens, usage.outputTokens);
@@ -139,10 +170,12 @@ export const decideInbox = async (
   } finally {
     limit.clear();
   }
-  const success = !signal.aborted && answered === batches.length;
+  const success = !expired() && answered === batches.length;
+  const failure =
+    timedOut || limit.stopped() === "timeout" ? "timeout" : "failed";
+  const outcome = success ? "answered" : failure;
   if (requests > 0) {
     const at = Date.now();
-    const failure = limit.stopped() === "timeout" ? "timeout" : "failed";
     const id = crypto.randomUUID();
     const cost = (decisionSpend(inputTokens, outputTokens) ?? 0) / 1_000_000;
     await recordResponse(env, {
@@ -169,7 +202,7 @@ export const decideInbox = async (
             requests,
             answered,
             filtered: success ? filtered.length : 0,
-            outcome: success ? "answered" : failure,
+            outcome,
             ms: at - started,
             credential: "platform",
             transport: "connect",
@@ -199,5 +232,9 @@ export const decideInbox = async (
   return {
     filtered: success ? filtered.toSorted((a, b) => a - b) : [],
     microDollars: Math.ceil(microDollars),
+    outcome,
+    requests,
+    inputTokens,
+    outputTokens,
   };
 };
