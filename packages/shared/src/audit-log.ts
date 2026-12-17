@@ -56,6 +56,7 @@ const typeRules: readonly {
   // A connector call that changed something at the provider, or only read.
   { action: "connection.call", sideEffect: true, type: "action" },
   { action: "connection.call", type: "read" },
+  { action: "connection.secret.sealed", type: "config" },
   { action: "connection.connect", type: "config" },
   // A disconnected account's access revoked at its provider by connect,
   // kept for one connected again, or given up on; an admin looking at what

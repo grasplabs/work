@@ -15,6 +15,7 @@ import type {
   ChatWaitingKind,
   ChatWaits,
 } from "@grasp-os/shared/chat";
+import type { SealedChatSecret } from "@grasp-os/shared/connect";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
@@ -28,6 +29,7 @@ import { builtNoteText } from "./agent.ts";
 import type { QuestionBuilt } from "./agent.ts";
 import { doublingMs } from "./backoff.ts";
 import { chatRequests } from "./chat-connections.ts";
+import { secretAnswerPrefix } from "./chat-entries.ts";
 import { ChatFileRecords } from "./chat-file-records.ts";
 import type { FileCard } from "./chat-file-records.ts";
 import {
@@ -86,6 +88,28 @@ import { watcherHandlers } from "./socket-watchers.ts";
 
 /** How a page's key for an attached file is kept: the file it attached, and when. */
 const attachKeyPrefix = "attach:";
+const missingSecret = () => agentErrors.create("agent.secret_not_found");
+const secretMasks = z.record(z.string(), z.string());
+const continuationId = z.strictObject({
+  key: z.string(),
+  id: z.int(),
+});
+const continuation = z.union([
+  continuationId.extend({
+    answer: z.strictObject({ status: z.literal("declined") }),
+  }),
+  continuationId.extend({
+    expiresAt: z.int(),
+    answer: z.strictObject({
+      status: z.literal("saved"),
+      secretRef: z.uuid(),
+      masks: secretMasks,
+    }),
+  }),
+]);
+type Continuation = z.infer<typeof continuation>;
+const pendingSecret = (callId: string) => `secret-pending:${callId}`;
+const answeredSecret = (callId: string) => `secret-answer:${callId}`;
 const attachedSchema = z.strictObject({ fileId: z.string(), at: z.int() });
 
 /** How long a page's key for a file holds: a repeat comes within seconds. */
@@ -317,6 +341,9 @@ export class ChatSession extends ConversationObject {
   } = { held: null };
 
   readonly #replaced = new Map<number, number>();
+  #cardsThrough: number | undefined;
+  #cards = new Map<number, string>();
+  #warned = false;
 
   /** How many times a message read otherwise in this object's life (`#replaced`). */
   #replacedSeq = 0;
@@ -568,6 +595,171 @@ export class ChatSession extends ConversationObject {
   // back when nothing was made of it. What the chat was started to make is
   // its person's list's (`ChatSummary.make`).
 
+  // The card stays pending until Workspace accepts its continuation.
+  // Retries use the same send key, even if the first acknowledgement was lost.
+  async takeSecretRequest(
+    personId: string,
+    callId: string,
+    target: string,
+    action: "saved" | "declined"
+  ) {
+    await this.conversation.ownChat(personId);
+    const call = await this.conversation.transcript.call(
+      "requestSecret",
+      callId
+    );
+    const parsed = takenSchemas.requestSecret.safeParse(call?.args);
+    const active = await this.conversation.activeTurn();
+    if (
+      !call ||
+      !parsed.success ||
+      this.conversation.transcript.secretMessageId(callId) !== call.id ||
+      parsed.data.target !== target ||
+      this.ctx.storage.kv.get(answeredSecret(callId)) !== undefined
+    ) {
+      throw missingSecret();
+    }
+    const { id } = call;
+    const pending = this.#pending(callId);
+    if (pending && !(await this.#expiredBeforeAcceptance(pending))) {
+      if (pending.id !== id || pending.answer.status !== action) {
+        throw missingSecret();
+      }
+      return { pending };
+    }
+    if (this.conversation.live !== undefined || active !== undefined) {
+      throw agentErrors.create("agent.busy");
+    }
+    if (pending) {
+      this.#discardExpired(callId, pending);
+    } else if (this.#taken.taken("requestSecret", callId)) {
+      if (action !== "saved") {
+        throw missingSecret();
+      }
+      let saved;
+      try {
+        saved = await this.ownEnv.CONNECT.sealedChatSecret({
+          userId: personId,
+          chatId: this.conversation.ref().chatId,
+          callId,
+          target,
+        });
+      } catch {
+        throw agentErrors.create("agent.secret_failed");
+      }
+      if (!saved) {
+        // A crash before sealing or an expired receipt leaves just the
+        // reservation. Retry under it. Connect serializes competing seals.
+        this.#requireReservation(callId, id);
+        if (this.#pending(callId)) {
+          throw missingSecret();
+        }
+        return { id, fields: parsed.data.fields };
+      }
+      return { pending: this.#stage(callId, id, saved) };
+    } else {
+      this.#taken.take("requestSecret", callId, call, "agent.secret_not_found");
+    }
+    if (action === "declined") {
+      return { pending: this.#stage(callId, id, "declined") };
+    }
+    return { id, fields: parsed.data.fields };
+  }
+
+  async #expiredBeforeAcceptance(pending: Continuation): Promise<boolean> {
+    if (!("expiresAt" in pending) || Date.now() < pending.expiresAt) {
+      return false;
+    }
+    // A lost acknowledgement must still settle the original turn.
+    const { accepted } = await this.conversation.secretTurn(pending.key);
+    return !accepted;
+  }
+
+  #discardExpired(callId: string, pending: Continuation): void {
+    // Recheck after consulting pi. Keep the reservation for the new decision.
+    this.#requireReservation(callId, pending.id);
+    if (this.#pending(callId)?.key !== pending.key) {
+      throw missingSecret();
+    }
+    this.ctx.storage.kv.delete(pendingSecret(callId));
+  }
+
+  #pending(callId: string): Continuation | undefined {
+    const value = this.ctx.storage.kv.get(pendingSecret(callId));
+    return value === undefined ? undefined : continuation.parse(value);
+  }
+
+  #requireReservation(callId: string, id: number): void {
+    if (
+      this.conversation.transcript.secretMessageId(callId) !== id ||
+      !this.#taken.taken("requestSecret", callId) ||
+      this.ctx.storage.kv.get(answeredSecret(callId)) !== undefined
+    ) {
+      throw missingSecret();
+    }
+  }
+
+  #stage(
+    callId: string,
+    id: number,
+    receipt: SealedChatSecret | "declined"
+  ): Continuation {
+    this.#requireReservation(callId, id);
+    const prior = this.#pending(callId);
+    if (prior) {
+      return prior;
+    }
+    const key = secretAnswerPrefix + crypto.randomUUID();
+    const pending: Continuation =
+      receipt === "declined"
+        ? { key, id, answer: { status: "declined" } }
+        : {
+            key,
+            id,
+            expiresAt: receipt.expiresAt,
+            answer: {
+              status: "saved",
+              secretRef: receipt.secretRef,
+              masks: receipt.masks,
+            },
+          };
+    this.ctx.storage.kv.put(pendingSecret(callId), pending);
+    return pending;
+  }
+
+  async stageSecret(
+    personId: string,
+    callId: string,
+    id: number,
+    receipt: SealedChatSecret
+  ) {
+    await this.conversation.ownChat(personId);
+    return this.#stage(callId, id, receipt);
+  }
+
+  async settleSecret(
+    personId: string,
+    callId: string,
+    key: string
+  ): Promise<void> {
+    await this.conversation.ownChat(personId);
+    const pending = this.#pending(callId);
+    if (pending?.key !== key) {
+      throw agentErrors.create("agent.secret_not_found");
+    }
+    const { answer, id } = pending;
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.kv.put(
+        answeredSecret(callId),
+        JSON.stringify(answer.status === "saved" ? answer.masks : null)
+      );
+      this.ctx.storage.kv.delete(pendingSecret(callId));
+    });
+    this.#replacedSeq += 1;
+    this.#replaced.set(id, this.#replacedSeq);
+    this.#watchChanged();
+  }
+
   /**
    * The plan the call `callId` proposed (`proposePlan`), taken for Build
    * it: `agent.plan_not_found` for a call the chat doesn't hold, one the
@@ -591,6 +783,13 @@ export class ChatSession extends ConversationObject {
     callId: string
   ): Promise<void> {
     await this.conversation.ownChat(personId);
+    if (
+      tool === "requestSecret" &&
+      (this.#pending(callId) ||
+        this.ctx.storage.kv.get(answeredSecret(callId)) !== undefined)
+    ) {
+      return;
+    }
     this.#taken.release(tool, callId);
   }
 
@@ -602,7 +801,7 @@ export class ChatSession extends ConversationObject {
     personId: string,
     tool: TakenTool,
     callId: unknown,
-    notFound: "agent.plan_not_found"
+    notFound: "agent.plan_not_found" | "agent.secret_not_found"
   ): Promise<Taken> {
     await this.conversation.ownChat(personId);
     // The call read from pi's log first: the turn's check and the mark
@@ -611,10 +810,8 @@ export class ChatSession extends ConversationObject {
       typeof callId === "string"
         ? await this.conversation.transcript.call(tool, callId)
         : undefined;
-    if (
-      this.conversation.live !== undefined ||
-      (await this.conversation.activeTurn()) !== undefined
-    ) {
+    const active = await this.conversation.activeTurn();
+    if (this.conversation.live !== undefined || active !== undefined) {
       throw agentErrors.create("agent.busy");
     }
     return this.#taken.take(tool, callId, call, notFound);
@@ -919,9 +1116,43 @@ export class ChatSession extends ConversationObject {
     return this.#withCarried(
       this.conversation.transcript.render(
         shown,
-        this.conversation.shownWithheld()
+        this.conversation.shownWithheld(),
+        {
+          accepted: (callId) =>
+            this.conversation.transcript.secretMessageId(callId),
+          readOutside: this.conversation.runs.readOutside(),
+          answer: (id) => {
+            const stored = this.ctx.storage.kv.get(answeredSecret(id));
+            return typeof stored === "string"
+              ? secretMasks.nullable().parse(JSON.parse(stored))
+              : undefined;
+          },
+        }
       )
     );
+  }
+
+  // A returning socket may hold any previous rendering of a card.
+  // Re-read the durable index on wake, a new entry or the first outside read.
+  #syncCards(): void {
+    const through = this.conversation.shownUpTo();
+    const outside = this.conversation.runs.readOutside();
+    if (this.#cardsThrough === through && this.#warned === outside) {
+      return;
+    }
+    this.#cardsThrough = through;
+    const cards = this.conversation.transcript.secretCards();
+    for (const [id, state] of cards) {
+      if (
+        this.#cards.get(id) !== state ||
+        (state !== "" && this.#warned !== outside)
+      ) {
+        this.#replacedSeq += 1;
+        this.#replaced.set(id, this.#replacedSeq);
+      }
+    }
+    this.#cards = cards;
+    this.#warned = outside;
   }
 
   /** `messages`, oldest first, each question with the files it carried. */
@@ -1249,6 +1480,7 @@ export class ChatSession extends ConversationObject {
     let value: T;
     do {
       upTo = this.conversation.shownUpTo();
+      this.#syncCards();
       // oxlint-disable-next-line no-await-in-loop -- again only when the chat showed more
       value = await read();
     } while (this.conversation.shownUpTo() !== upTo);

@@ -97,6 +97,7 @@ const personCodes = <Code extends string>(
 const areaCodes: [string, string][] = [
   ...personCodes(connectionErrors, {
     "connection.invalid": false,
+    "connection.secret_invalid": true,
     "connection.audience_changed": true,
     "connection.brain_erasing": true,
     "connection.provider_unavailable": true,

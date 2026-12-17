@@ -14,6 +14,8 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
+  activeTurnIn,
+  chatObjectOf,
   chatOf,
   model,
   pausedReply,
@@ -83,6 +85,12 @@ const follow = async (person: Person, chatId: string) => {
         ),
     /** The questions it shows queued now, by their words. */
     queued: () => (last()?.queued ?? []).map(({ text }) => text),
+    /** Every question seen in the queue, even for a single update. */
+    everQueued: () => [
+      ...new Set(
+        updates.flatMap(({ queued }) => (queued ?? []).map(({ text }) => text))
+      ),
+    ],
     /** The keys of the questions it shows, in order. */
     ids: () => ({
       asked: updates
@@ -146,6 +154,116 @@ const keptOf = async (
 };
 
 describe("a question sent while the agent answers", slow, () => {
+  it("takes a credential continuation only as its own private turn", async () => {
+    const ann = await signedInApi(idp, "user");
+    const first = pausedReply(says("Paris."), 2);
+    const provider = await fakeProvider(
+      first.reply,
+      says("Berlin."),
+      says("Done.")
+    );
+    const chat = await startedChat(ann, "Capitals");
+    const tab = await follow(ann, chat.id);
+    const stub = workspace(env, personalWorkspaceId(ann.userId));
+    const secretRef = crypto.randomUUID();
+    const key = `secret-answer:${crypto.randomUUID()}`;
+    const sendReceipt = async () => {
+      await stub.send(
+        chat.id,
+        ann.userId,
+        { text: JSON.stringify({ secretRef, masks: { key: "…9999" } }) },
+        key
+      );
+    };
+    try {
+      await ann.api.chats.send(chat.id, { text: "France?", model });
+      await first.reached;
+      await expect(sendReceipt()).rejects.toMatchObject({ code: "agent.busy" });
+      await vi.waitFor(() => {
+        expect({ asked: asked(tab), queued: tab.queued() }).toStrictEqual({
+          asked: ["France?"],
+          queued: [],
+        });
+      });
+
+      await ann.api.chats.send(chat.id, { text: "Germany?", model });
+      await vi.waitFor(() => {
+        expect(tab.queued()).toStrictEqual(["Germany?"]);
+      });
+      first.release();
+      await settled(tab);
+      expect(asked(tab)).toStrictEqual(["France?", "Germany?"]);
+      expect(JSON.stringify(provider.requests)).not.toContain(secretRef);
+
+      await sendReceipt();
+      await vi.waitFor(
+        () => {
+          expect(tab.shown().at(-1)?.text).toBe("Done.");
+        },
+        { timeout: 20_000 }
+      );
+      await settled(tab);
+      expect(JSON.stringify(provider.requests)).toContain(secretRef);
+      expect({
+        asked: asked(tab),
+        queued: tab.queued(),
+        everQueued: tab.everQueued(),
+      }).toStrictEqual({
+        asked: ["France?", "Germany?"],
+        queued: [],
+        everQueued: ["Germany?"],
+      });
+    } finally {
+      first.release();
+    }
+  });
+
+  it("keeps credential continuations out of queued and placed messages", async () => {
+    const ann = await signedInApi(idp, "user");
+    const first = pausedReply(says("Paris."), 2);
+    const provider = await fakeProvider(
+      first.reply,
+      says("Done."),
+      says("Berlin.")
+    );
+    const chat = await startedChat(ann, "Capitals");
+    const tab = await follow(ann, chat.id);
+    const object = chatObjectOf(
+      workspace(env, personalWorkspaceId(ann.userId)),
+      chat.id
+    );
+    const secretRef = crypto.randomUUID();
+    try {
+      await ann.api.chats.send(chat.id, { text: "France?", model });
+      await first.reached;
+      // Workspace starts a separate turn for a receipt. Exercise the
+      // projection at the queue boundary, where pi can replay a queued entry.
+      const turnId = await activeTurnIn(object);
+      if (turnId === undefined) {
+        throw new Error("Expected an active turn");
+      }
+      const key = `secret-answer:${crypto.randomUUID()}`;
+      await expect(
+        queueIn(object, turnId, {
+          id: key,
+          key,
+          text: JSON.stringify({ secretRef, masks: { key: "…9999" } }),
+          files: [],
+        })
+      ).resolves.toBeTruthy();
+      await ann.api.chats.send(chat.id, { text: "Germany?", model });
+      await vi.waitFor(() => {
+        expect(tab.queued()).toStrictEqual(["Germany?"]);
+      });
+      first.release();
+      await settled(tab);
+      expect(asked(tab)).toStrictEqual(["France?", "Germany?"]);
+      expect(JSON.stringify(provider.requests)).toContain(secretRef);
+    } finally {
+      first.release();
+    }
+  });
+
   it("is shown queued to every watcher, then answered after the answer under way, in the same turn", async () => {
     const ann = await signedInApi(idp, "user");
     const first = pausedReply(says("Paris."), 2);

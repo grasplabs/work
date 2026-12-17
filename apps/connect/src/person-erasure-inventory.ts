@@ -41,6 +41,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     erased: "connect",
     keeps: "a shared connection they made keeps them as `connected_by`",
   },
+  chat_secrets: { erased: "connect" },
   connection_tokens: { erased: "connect" },
   // Goes with its grant's `connection_tokens` row (ON DELETE CASCADE).
   connector_events: { erased: "connect" },
@@ -126,6 +127,7 @@ export const reviewedPersonColumns: Readonly<
   Record<string, readonly string[]>
 > = {
   call_changes: ["on_behalf_of"],
+  chat_secrets: ["user_id"],
   connection_tool_choices: ["chosen_by"],
   connectors: ["created_by"],
   connector_versions: ["approved_by", "created_by"],

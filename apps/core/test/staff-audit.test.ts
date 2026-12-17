@@ -262,6 +262,42 @@ describe("Grasp staff's views, audited", () => {
     });
   });
 
+  it("audits staff credential submissions without indexing or hashing their fields", async () => {
+    const { api } = await staffOn();
+    const chatId = crypto.randomUUID();
+    const secrets = [crypto.randomUUID(), `sk_${crypto.randomUUID()}`] as const;
+    const events = await auditedDuring(
+      async () => {
+        for (const [id, callId, keyId] of [
+          [chatId, "call", secrets[0]],
+          [chatId, "call", secrets[1]],
+          [crypto.randomUUID(), "call", secrets[0]],
+          [chatId, "another-call", secrets[0]],
+        ] as const) {
+          // Even a refused call reaches the staff check. Changing only the
+          // credential must not change its repeat-view hash.
+          // oxlint-disable-next-line no-await-in-loop -- consecutive views
+          await outcome(
+            api.chats.submitSecret(id, callId, "sample-key", {
+              keyId,
+              clientId: keyId,
+            })
+          );
+        }
+      },
+      { staffAccesses: true }
+    );
+    const outbox = await env.DB.prepare("SELECT * FROM audit_outbox").all();
+    expect(surfacesOf(events)).toStrictEqual([
+      "chats.submitSecret",
+      "chats.submitSecret",
+      "chats.submitSecret",
+    ]);
+    for (const credential of secrets) {
+      expect(JSON.stringify([events, outbox])).not.toContain(credential);
+    }
+  });
+
   it("write a streaming call of an App's functions whose body is past its bound, refused as too large", async () => {
     const { api } = await staffOn();
     const { frame } = await ownFrame(api);

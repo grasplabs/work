@@ -10,6 +10,7 @@ import {
   brainListedPlaces,
   brainListings,
   callChanges,
+  chatSecrets,
   connections,
   connectionToolChoices,
   connectionTools,
@@ -207,6 +208,7 @@ export const erasePersonal = async (
             eq(connections.status, "disconnected")
           )
         ),
+      db.delete(chatSecrets).where(eq(chatSecrets.userId, ownerUserId)),
       db
         .delete(idempotentCalls)
         .where(sql`${idempotentCalls.connectionId} IN ${theirs}`),

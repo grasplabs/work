@@ -3,6 +3,7 @@ import { ClockObject } from "@grasp-os/workerflow/clock";
 import type { ClockReport, ClockTask } from "@grasp-os/workerflow/clock";
 
 import { resealAiProviderKeys } from "./ai-providers.ts";
+import { purgeExpiredChatSecrets, resealChatSecrets } from "./chat-secrets.ts";
 import { resealConnectorSecrets } from "./connector-providers.ts";
 import { purgeExpiredFlows, resealFlows } from "./oauth.ts";
 import { expireHeldActions } from "./pending.ts";
@@ -18,6 +19,8 @@ import { resealTokens } from "./tokens.ts";
 
 /** Every task connect's clock runs. */
 export const clockTasks: readonly ClockTask<Env>[] = [
+  { name: "chat.secrets", period: "minute", run: purgeExpiredChatSecrets },
+  { name: "vault.chat", period: "minute", run: resealChatSecrets },
   // OAuth flows nobody finished.
   { name: "oauth.flows", period: "minute", run: purgeExpiredFlows },
   // Revokes at a provider a disconnect couldn't make (src/revocations.ts).
