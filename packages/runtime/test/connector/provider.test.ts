@@ -90,9 +90,41 @@ describe("a provider's failed answer", () => {
       true,
       true,
     ]);
-    answers(errorBody("tooMany", 429, { "retry-after": "86400" }));
-    await expect(failureOf()).resolves.toMatchObject({
-      retryAfterSeconds: 3600,
+    // Decimal seconds are rounded up; what is no wait at all is ignored, for
+    // the minute of a rate limit that names none.
+    const read: Record<string, number | undefined> = {};
+    for (const value of [
+      "86400",
+      "3600.5",
+      "2.0",
+      "1.2",
+      "0.0",
+      "-2",
+      "-1.5",
+      "1.",
+      ".5",
+      "1.2.3",
+      "1e3",
+      "soon",
+    ]) {
+      answers(errorBody("tooMany", 429, { "retry-after": value }));
+      // oxlint-disable-next-line no-await-in-loop -- one answer after another
+      const { retryAfterSeconds } = await failureOf();
+      read[value] = retryAfterSeconds;
+    }
+    expect(read).toStrictEqual({
+      "86400": 3600,
+      "3600.5": 3600,
+      "2.0": 2,
+      "1.2": 2,
+      "0.0": 0,
+      "-2": 60,
+      "-1.5": 60,
+      "1.": 60,
+      ".5": 60,
+      "1.2.3": 60,
+      "1e3": 60,
+      soon: 60,
     });
     answers(errorBody("tooMany", 429));
     await expect(failureOf()).resolves.toMatchObject({

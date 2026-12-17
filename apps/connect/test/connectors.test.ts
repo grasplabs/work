@@ -410,10 +410,20 @@ describe("a native connector", () => {
           "retry-after": new Date((now + 75) * 1000).toUTCString(),
         },
       })),
-      // Not an HTTP-date, so ignored, as RFC 9110 says: a minute.
+      // Decimal seconds, as some providers write them, rounded up.
+      decimal: await pausedBy(signal, () => ({
+        status: 429,
+        headers: { "retry-after": "20.5" },
+      })),
+      // Neither seconds nor an HTTP-date, so ignored, as RFC 9110 says: a
+      // minute.
+      negative: await pausedBy(signal, () => ({
+        status: 429,
+        headers: { "retry-after": "-1.5" },
+      })),
       notADate: await pausedBy(signal, () => ({
         status: 429,
-        headers: { "retry-after": "1.5" },
+        headers: { "retry-after": "soon" },
       })),
       unavailable: await pausedBy(signal, () => ({
         status: 503,
@@ -435,6 +445,8 @@ describe("a native connector", () => {
       inMilliseconds: { code: "connect.rate_limited", retryAfterSeconds: 60 },
       past: { code: "connect.rate_limited", retryAfterSeconds: 60 },
       date: { code: "connect.rate_limited", retryAfterSeconds: 75 },
+      decimal: { code: "connect.rate_limited", retryAfterSeconds: 21 },
+      negative: { code: "connect.rate_limited", retryAfterSeconds: 60 },
       notADate: { code: "connect.rate_limited", retryAfterSeconds: 60 },
       unavailable: { code: "connect.rate_limited", retryAfterSeconds: 20 },
       forbidden: { code: "connect.rate_limited", retryAfterSeconds: 25 },
