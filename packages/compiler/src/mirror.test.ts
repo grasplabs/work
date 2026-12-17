@@ -7,6 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { checkMirror } from "./mirror.ts";
 import type { MirrorProblem, MirrorTool } from "./mirror.ts";
 import { readSpec } from "./openapi.ts";
+import { classedNoLower } from "./tool-names.ts";
 import type { RuledShape } from "./tool-names.ts";
 
 /**
@@ -1085,9 +1086,18 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
     expect({
       plain: named([tool("x.revo.create", route)], revo),
       vendors: named([tool("x.revo", route)], revo),
+      // A write named for a read of payment records is still one it never
+      // runs, so the name is classed no lower; a read named so is.
+      write: classedNoLower("invoices.list", "invoices.create", {
+        readOnly: false,
+        routes: [],
+      }),
+      read: classedNoLower("invoices.list", "invoices.create", unruled),
     }).toStrictEqual({
       plain: [],
       vendors: ["x.revo: POST /x/{id}/revo is named x.revo.create."],
+      write: true,
+      read: false,
     });
   });
 

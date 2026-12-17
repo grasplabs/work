@@ -9,6 +9,7 @@ import {
 } from "@grasp-os/runtime/connector/names";
 import type { NamingRoute, RouteName } from "@grasp-os/runtime/connector/names";
 import { isImplicitAction } from "@grasp-os/runtime/host";
+import { onlyReads, toolClassOf } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
 
 // How a connector's tool is named: from its route, never by choice (the
@@ -119,7 +120,8 @@ export const classedNoLower = (
   const byNamed = ruledDeclaration(named, input, least, routes, mail);
   const byPlain = ruledDeclaration(plain, input, least, routes, mail);
   return (
-    (!isNeverTool(plain) || isNeverTool(named)) &&
+    (!isNeverTool(plain, onlyReads(toolClassOf(byPlain))) ||
+      isNeverTool(named, onlyReads(toolClassOf(byNamed)))) &&
     (byPlain.readOnly || !byNamed.readOnly) &&
     (byPlain.reach !== "others" || byNamed.reach === "others")
   );

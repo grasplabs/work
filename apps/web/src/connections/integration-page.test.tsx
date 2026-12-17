@@ -880,7 +880,7 @@ const pick = async (label: string, choice: string): Promise<void> => {
 
 /** Why Grasp leaves a tool out, as the card says it after the count. */
 const why =
-  "Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, or creates or changes payments or invoices.";
+  "Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, pays anything, or sends, approves, creates or changes payments or invoices.";
 
 /** What the card says of Ada's own connection, with its list as connect answers it. */
 const notesWith = async (

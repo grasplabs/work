@@ -120,7 +120,7 @@ describe("the skills this release ships", () => {
         misspelled,
         // What it requires counts too, of whatever server.
         never: [...new Set([...all, ...(needs?.tools ?? [])])].filter((tool) =>
-          isNeverTool(tool)
+          isNeverTool(tool, false)
         ),
       };
     });

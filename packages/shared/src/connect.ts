@@ -2090,6 +2090,16 @@ export const toolClassOf = ({
   return reach === "own" ? "change-own" : "change-company";
 };
 
+/**
+ * Whether a tool of `toolClass` only reads: the one rule for Read, for a
+ * connector's tool (its class by the rules) and a suite's (by what it
+ * declares) alike, as core's tool-classes.ts reads the class.
+ */
+export const onlyReads = (toolClass: ToolClass): boolean =>
+  toolClass === "read-own" ||
+  toolClass === "read-company" ||
+  toolClass === "read-others";
+
 /** A mail tool's class in its person's own mailbox (`switchedClassOf`). */
 const inOwnMailbox: Readonly<Record<CompanyToolClass, CompanyToolClass>> = {
   "read-own": "read-own",

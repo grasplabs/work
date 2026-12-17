@@ -6,9 +6,11 @@ import {
   hostTemplateOf,
   isNeverPath,
   isNeverTool,
+  jsonSchemaOf,
   keyHeaderSchema,
   plainEndpointSchema,
   routeSchema,
+  ruledDeclaration,
   signInScopesSchema,
 } from "@grasp-os/runtime/connector";
 import type { DeclaredSpec } from "@grasp-os/runtime/connector";
@@ -21,6 +23,7 @@ import {
   truncate,
 } from "@grasp-os/runtime/connector/names";
 import type { HttpMethod, Segment } from "@grasp-os/runtime/connector/names";
+import { onlyReads, toolClassOf } from "@grasp-os/shared/connect";
 import type { SpecList } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 
@@ -980,7 +983,17 @@ const named = (
       });
       continue;
     }
-    if (isNeverTool(name, candidate.operation.readOnly)) {
+    const { method, path, readOnly, args } = candidate.operation;
+    // The least its tool may declare (openapi-source.ts): a read, by its
+    // class, only where its name, input and route say nothing else.
+    const classReads = onlyReads(
+      toolClassOf(
+        ruledDeclaration(name, jsonSchemaOf(args), { readOnly, reach: "own" }, [
+          { method, path: `${base}${path}` },
+        ])
+      )
+    );
+    if (isNeverTool(name, classReads)) {
       skipped.push({
         method: candidate.operation.method,
         path: candidate.operation.path,
@@ -988,12 +1001,7 @@ const named = (
       });
       continue;
     }
-    if (
-      isNeverPath(
-        `${base}${candidate.operation.path}`,
-        candidate.operation.readOnly
-      )
-    ) {
+    if (isNeverPath(`${base}${path}`, classReads)) {
       skipped.push({
         method: candidate.operation.method,
         path: candidate.operation.path,

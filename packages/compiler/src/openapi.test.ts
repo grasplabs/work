@@ -280,6 +280,20 @@ describe("a spec as tools", () => {
           get: { operationId: "findInvoices", responses: answer },
           post: { operationId: "addInvoice", responses: answer },
         },
+        // A GET by its method, but it reaches whoever it takes.
+        "/payments": {
+          get: {
+            operationId: "findPayments",
+            parameters: [
+              {
+                name: "recipients",
+                in: "query",
+                schema: { type: "string" },
+              },
+            ],
+            responses: answer,
+          },
+        },
         "/deals/{id}/followers": {
           parameters: [idParameter],
           post: {
@@ -321,6 +335,12 @@ describe("a spec as tools", () => {
           path: "/invoices",
           reason:
             "Its tool, invoices.create, is named for what Grasp never does.",
+        },
+        {
+          method: "GET",
+          path: "/payments",
+          reason:
+            "Its tool, payments.findPayments, is named for what Grasp never does.",
         },
       ],
       reach: ["company", "others"],

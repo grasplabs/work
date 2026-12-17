@@ -11,6 +11,7 @@ import {
   clientConnectorIdSchema,
   connectionToolChoicesRequestSchema,
   mailboxOf,
+  onlyReads,
   setToolChoicesSchema,
   suiteToolsRequestSchema,
   switchedClassOf,
@@ -27,7 +28,6 @@ import type {
   ConnectorToolView,
   StandingToolChoice,
   ToolChoice,
-  ToolClass,
   ToolListState,
 } from "@grasp-os/shared/connect";
 import type { CodedError } from "@grasp-os/shared/errors";
@@ -456,16 +456,6 @@ export const requireChosen = async (
 };
 
 /**
- * Whether a tool of `toolClass` only reads: the one rule for Read, for a
- * connector's tool (its class by the rules) and a suite's (by what it
- * declares) alike, as core's tool-classes.ts reads the class.
- */
-export const onlyReads = (toolClass: ToolClass): boolean =>
-  toolClass === "read-own" ||
-  toolClass === "read-company" ||
-  toolClass === "read-others";
-
-/**
  * `tool` as its choice lets it run (`requireChosen`): a Read only while
  * the tool only reads now (`readOnly`, a suite's by its class:
  * `onlyReads`; `connect.tool_not_read_only` otherwise) and isn't paid
@@ -519,7 +509,9 @@ const nativeTools = async (
   const blocked = await suiteBlockedOf(env.DB, connection.provider);
   const declared = Object.entries(manifest.actions);
   const tools = declared
-    .filter(([name]) => !isNeverTool(name))
+    .filter(
+      ([name, action]) => !isNeverTool(name, onlyReads(toolClassOf(action)))
+    )
     .map(([name, action]) => {
       const toolClass = toolClassOf(action);
       return {
@@ -834,8 +826,8 @@ const readsOfClasses = (
     .filter(([name, declared]) => {
       const toolClass = toolClassOf(declared);
       return (
-        !isNeverTool(name) &&
         onlyReads(toolClass) &&
+        !isNeverTool(name, true) &&
         declared.paid !== true &&
         of.has(
           switchedClassOf(
@@ -1054,7 +1046,7 @@ const suiteToolsOf = (
         .filter((each) => each.provider === provider && each.mcp === undefined)
         .flatMap(({ actions }) =>
           Object.entries(actions).flatMap(([name, declared]) =>
-            isNeverTool(name)
+            isNeverTool(name, onlyReads(toolClassOf(declared)))
               ? []
               : [
                   {
@@ -1312,7 +1304,7 @@ const choiceRefusal = (
     });
   }
   const found = tools.find(({ name }) => name === tool);
-  if (choice !== "never" && isNeverTool(tool)) {
+  if (choice !== "never" && isNeverTool(tool, found?.readOnly === true)) {
     return connectErrors.create("connect.never");
   }
   if (choice !== "never" && found?.blocked === true) {

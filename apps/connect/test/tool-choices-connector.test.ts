@@ -305,6 +305,32 @@ describe("a connector's tools Grasp never runs", () => {
       empty: { list: "read", never: 0, tools: [] },
     });
   });
+
+  it("leave a read of payment records to choose, and refuse it as never where its server says it changes something", async () => {
+    const ada = admin();
+    const connector = await addLinear();
+    linear.tools = [
+      ...listing(["list_invoices"]),
+      ...listing(["get_invoices"]).map((each) => ({
+        ...each,
+        annotations: { readOnlyHint: false },
+      })),
+    ];
+    const connectionId = await connectLinear(connector, ada, "shared");
+
+    expect({
+      read: await set(ada, connectionId, "list_invoices", "read"),
+      contradicted: await Promise.all([
+        set(ada, connectionId, "get_invoices", "read"),
+        set(ada, connectionId, "get_invoices", "write"),
+      ]),
+      stored: await storedChoices(connectionId),
+    }).toStrictEqual({
+      read: "ok",
+      contradicted: ["connect.never", "connect.never"],
+      stored: { list_invoices: "read" },
+    });
+  });
 });
 
 /** The requests for its list Linear's server was sent so far. */

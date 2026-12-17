@@ -15,6 +15,7 @@ import {
   connectionErrors,
   connectionOwnersSchema,
   connectorToolsRequestSchema,
+  onlyReads,
 } from "@grasp-os/shared/connect";
 import type {
   ActionShape,
@@ -1259,12 +1260,6 @@ export const connectorToolClasses = async (
   return classesOf(await offeredTools(env, connection), connection.scope);
 };
 
-/** Whether `toolClass` only reads. */
-const reads = (toolClass: ToolClass): boolean =>
-  toolClass === "read-own" ||
-  toolClass === "read-company" ||
-  toolClass === "read-others";
-
 /** The input properties a tool's schema names at its top. */
 const topProperties = (inputSchema: Json): string[] => [
   ...new Set(topNames(inputSchema)),
@@ -1333,7 +1328,7 @@ export const connectorAction = async <Choice>(
   return {
     tool: {
       name: action,
-      readOnly: reads(toolClass),
+      readOnly: onlyReads(toolClass),
       resourceField: undefined,
       inputProperties: topProperties(listed.inputSchema),
       ...(isPaidConnectorTool(connection.server, action)
@@ -1448,7 +1443,7 @@ export const connectorContract = async (
               tool.name,
               {
                 tool: tool.name,
-                readOnly: reads(toolClass),
+                readOnly: onlyReads(toolClass),
                 class: toolClass,
                 input,
                 output,
@@ -1480,7 +1475,7 @@ export const connectorActionShape = async (
   if (listed === undefined || toolClass === "never") {
     throw connectErrors.create("connect.action_not_found");
   }
-  const readOnly = reads(toolClass);
+  const readOnly = onlyReads(toolClass);
   const manifest = readOnly
     ? await manifestOf(env.DB, connection.server)
     : undefined;

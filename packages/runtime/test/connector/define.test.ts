@@ -1269,6 +1269,7 @@ describe("a connector's definition", () => {
       ["purchaseinvoiceapprovals.list", "GET /v1/purchaseinvoiceapprovals"],
       ["leave.list", "GET /v1/leave"],
       ["leave_requests.list", "GET /v1/leave-requests"],
+      ["leave.list", "GET /v1/employees/{id}/leave"],
     ] as const;
     for (const [name, route] of allowed) {
       expect(
@@ -1282,6 +1283,11 @@ describe("a connector's definition", () => {
       ["documents.list", "GET /v1/approveinvoices", never],
       ["documents.list", "GET /v1/purchaseordersubmit", never],
       ["documents.list", "GET /v1/salesinvoices/{id}/approvelines", never],
+      ["invoices.list", "GET /v1/invoices/{id}/bulkapprove", never],
+      ["invoices.list", "GET /v1/invoices/{id}:autopaynow", never],
+      ["payments.list", "GET /v1/payments/{id}/reverse", never],
+      ["payments.list", "GET /v1/payments/{id}/betalen", never],
+      ["leave.list", "GET /v1/channels/leave", "changes or delivers"],
       ["leave.list", "GET /v1/channels/{channel}/leave", "changes or delivers"],
       ["channels.list", "GET /v1/channels/leave", "changes or delivers"],
     ] as const;
@@ -1290,7 +1296,24 @@ describe("a connector's definition", () => {
         connectorWithTool(name, declared({ ...read, routes: [route] }))
       ).toThrow(problem);
     }
-    // Declared a change, neither its name nor its path is a read's.
+    // A read that reaches people, or a change, is no read of a record.
+    for (const [name, schema] of [
+      ["recipients", v.array(v.string())],
+      ["sendNow", v.boolean()],
+      ["webhook_url", v.string()],
+    ] as const) {
+      expect(
+        connectorWithTool(
+          "invoices.list",
+          declared({
+            readOnly: true,
+            reach: "others",
+            routes: ["GET /v1/invoices"],
+            args: { [name]: schema },
+          })
+        )
+      ).toThrow("invoices.list: Grasp never runs it");
+    }
     expect(
       connectorWithTool(
         "invoices.list",
