@@ -20,7 +20,7 @@ import {
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
-import { colors, media, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -34,86 +34,62 @@ import { budgetMinutes } from "./progress.ts";
 import { StephenSpot } from "./stephen-spot.tsx";
 
 // The start of the interview, once their language is picked
-// (language-step.tsx): one screen, one decision, agree and start. One deep
-// tile with Stephen on its top edge; on it the title on one line, one short
-// paragraph, the one button and "Not right now"; under it the line on
-// their answers, whose last words, underlined, open what becomes of them
-// in a dialog. Then the way out of it, in as few words as honestly do: "Not now" offers a time to be
-// reminded. And the pause in the conversation, which keeps the place and
-// the minutes.
+// (language-step.tsx): one screen, one decision, agree and start. Open on
+// the page's own ground, on one centred axis: Stephen, the title on two
+// lines, one short paragraph, the one button and "Not right now"; at the
+// foot the line on their answers, whose last words, underlined, open what
+// becomes of them in a dialog. Then the way out of it, in as few words as
+// honestly do: "Not now" offers a time to be reminded. And the pause in the
+// conversation, which keeps the place and the minutes.
 
-/** A laptop's low window: he and the tile draw in, so the whole of it is seen at once. */
-const low = "@media (min-width: 40rem) and (max-height: 720px)";
+/**
+ * A laptop's low window: he and the gaps draw in, so the whole of it is seen at once. Always inside
+ * the width it is for, so it holds over that width's own value whichever rule comes first.
+ */
+const low = "@media (max-height: 720px)";
 
 const styles = stylex.create({
-  // The tile and the line under it on the middle of the room, Stephen on top of them counted in.
+  // The page's room: the column in its middle, the line on their answers at its foot.
   page: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    justifyContent: "safe center",
-    gap: space["6"],
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
     boxSizing: "border-box",
     paddingInline: { default: space["4"], [media.sm]: space["10"] },
-    paddingBlockStart: space["2"],
     // The line at the foot stays clear of a phone's home bar.
     paddingBlockEnd: {
-      default: `max(${space["6"]}, env(safe-area-inset-bottom))`,
-      [media.sm]: "5rem",
-      [low]: space["6"],
+      default: `max(${space["4"]}, env(safe-area-inset-bottom))`,
+      [media.sm]: { default: space["8"], [low]: space["5"] },
     },
     textAlign: "center",
   },
-  // The one tile: the brand's deep green in light and dark alike, so everything on it is set in
-  // the dark's own colours.
-  tile: {
-    position: "relative",
+  column: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: { default: space["7"], [media.sm]: space["8"] },
+    justifyContent: "center",
+    gap: {
+      default: space["8"],
+      [media.sm]: { default: space["10"], [low]: space["6"] },
+    },
+    flexGrow: 1,
     flexShrink: 0,
-    boxSizing: "border-box",
     width: "100%",
-    maxWidth: "60rem",
-    // His room over it.
-    marginBlockStart: {
-      default: "116px",
-      [media.sm]: "188px",
-      [low]: "125px",
-    },
-    paddingInline: { default: space["5"], [media.sm]: space["10"] },
-    paddingBlockStart: {
-      default: space["10"],
-      [media.sm]: space["16"],
-      [low]: space["10"],
-    },
-    paddingBlockEnd: {
-      default: space["6"],
-      [media.sm]: space["10"],
-      [low]: space["6"],
-    },
-    borderRadius: "28px",
-    cornerShape: radius.shape,
-    backgroundColor: colors.brandPine,
-    colorScheme: "dark",
-    color: colors.bodyForeground,
   },
-  // On the tile's top edge, in its middle.
+  // Over the title, on the page's own ground. His box runs on a little under the ground he stands
+  // on, which is part of the room between him and the title.
   stephen: {
-    position: "absolute",
-    insetBlockEnd: {
-      default: "calc(100% - 20px)",
-      [media.sm]: "calc(100% - 31px)",
-      [low]: "calc(100% - 21px)",
+    width: {
+      default: "168px",
+      [media.sm]: { default: "232px", [low]: "144px" },
     },
-    insetInlineStart: "50%",
-    width: { default: "136px", [media.sm]: "216px", [low]: "144px" },
-    height: { default: "136px", [media.sm]: "216px", [low]: "144px" },
-    transform: "translateX(-50%)",
+    height: {
+      default: "168px",
+      [media.sm]: { default: "232px", [low]: "144px" },
+    },
   },
   // The words under the title: the paragraph's measure.
   block: {
@@ -121,19 +97,27 @@ const styles = stylex.create({
     // Its lines as long as each other, so the last never stands short under the first.
     textWrap: "balance",
   },
-  // The title and the line under it: nearer each other than the gap to the button.
+  // Him, the title and the line under it: nearer each other than the gap to the button.
   intro: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: space["4"],
+    gap: {
+      default: space["4"],
+      [media.sm]: { default: space["5"], [low]: space["3"] },
+    },
     width: "100%",
   },
   // The quiet line on the answers at the foot: the paragraph's measure, balanced.
-  footNote: { maxWidth: "45rem", textWrap: "balance" },
-  // The title no wider than the tile's room, so a line too long for it runs over, and is measured.
+  footNote: {
+    flexShrink: 0,
+    maxWidth: "45rem",
+    paddingBlockStart: space["6"],
+    textWrap: "balance",
+  },
+  // The title no wider than the page's room, so a line too long for it runs over, and is measured.
   title: { maxWidth: "100%" },
-  // The title on one line from a small laptop up; on a phone one balanced run.
+  // The title in two lines from a small laptop up, each line whole; on a phone one balanced run.
   titleLine: {
     display: { default: "inline", [media.sm]: "block" },
   },
@@ -176,16 +160,16 @@ const nothing = (): void => {
 };
 
 /**
- * The title's size: the largest at which its one line stands whole in the
- * room. A new width of the room starts again from the largest; a
- * line that runs over takes the next size down. On a phone it is a run
- * of words, which never runs over.
+ * The title's size: the largest at which each of its two lines stands whole
+ * in the room. A new width of the room starts again from the largest; a
+ * line that runs over takes the next size down. On a phone the lines are
+ * one run of words, which never runs over.
  */
 const useTitleSize = () => {
   const [step, setStep] = useState(0);
-  const line = useRef<HTMLSpanElement>(null);
+  const firstLine = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    const title = line.current?.parentElement;
+    const title = firstLine.current?.parentElement;
     const room = title?.parentElement;
     if (
       title === null ||
@@ -198,7 +182,7 @@ const useTitleSize = () => {
     // The room's width, not the title's: the title is only as wide as its words.
     let width = -1;
     const runsOver = (): boolean =>
-      [...title.children].some((each) => each.scrollWidth > each.clientWidth);
+      [...title.children].some((line) => line.scrollWidth > line.clientWidth);
     const fit = (): void => {
       const at = sizeNames.indexOf(title.dataset.size ?? "");
       if (room.clientWidth !== width && at > 0) {
@@ -238,7 +222,7 @@ const useTitleSize = () => {
     size: titleSizes[step] ?? "xl",
     // At the smallest size a line that still runs over wraps, rather than leave the window.
     whole: step < titleSizes.length - 1,
-    line,
+    firstLine,
   };
 };
 
@@ -289,8 +273,8 @@ const Answers = ({
 };
 
 /**
- * What the interview is, and their yes: one deep tile on the clean ground,
- * with Stephen on its top edge, where he lands from the language cards.
+ * What the interview is, and their yes: Stephen over the title, where he
+ * lands from the language cards, and nothing behind any of it.
  */
 export const Consent = ({
   name,
@@ -312,16 +296,16 @@ export const Consent = ({
   onNotNow: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
-  const { size, whole, line: titleLine } = useTitleSize();
+  const { size, whole, firstLine } = useTitleSize();
   const minutes = budgetMinutes;
   // Not the setup's "Your company": German speaks to the person interviewed with "du", to an admin with "Sie".
   const company =
     named === undefined || named === ""
       ? t({ message: "Your company", context: "the person interviewed" })
       : named;
-  // One line, where the window has room for it.
-  const line = t`Hi ${name}, got a few minutes
-to talk about your work?`.replace("\n", " ");
+  // One sentence for translators; it stands on two lines where the window has room for both.
+  const lines = t`Hi ${name}, got a few minutes
+to talk about your work?`.split("\n");
   // Short points with a lead each, to take in at a glance (Ruben, 2026-11-30): the
   // participation notice's promises (`participationNotice`). The last is version 3's
   // (GRA-2604): the check of how the interview did.
@@ -353,22 +337,26 @@ to talk about your work?`.replace("\n", " ");
   ];
   return (
     <div {...stylex.props(styles.page, fadeIn)}>
-      <div {...stylex.props(styles.tile)}>
-        <StephenSpot
-          id="welcome"
-          layer="over"
-          step="welcome"
-          style={styles.stephen}
-        />
-        {/* The title and the line under it as one: closer to each other than to the button. */}
+      <div {...stylex.props(styles.column)}>
         <div {...stylex.props(styles.intro)}>
+          <StephenSpot
+            id="welcome"
+            layer="over"
+            step="welcome"
+            style={styles.stephen}
+          />
           <Heading level={1} size={size} style={styles.title}>
-            <span
-              ref={titleLine}
-              {...stylex.props(styles.titleLine, whole && styles.titleWhole)}
-            >
-              {line}
-            </span>
+            {lines.map((line, at) => (
+              <span
+                key={line}
+                ref={at === 0 ? firstLine : undefined}
+                {...stylex.props(styles.titleLine, whole && styles.titleWhole)}
+              >
+                {/* On a phone the two lines are one run of words: a space between them. */}
+                {at === 0 ? "" : " "}
+                {line}
+              </span>
+            ))}
           </Heading>
           <div {...stylex.props(styles.block)}>
             <Text as="div" size="lg">

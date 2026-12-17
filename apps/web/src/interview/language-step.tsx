@@ -95,7 +95,7 @@ const styles = stylex.create({
     transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
   },
-  // The brand's lime by day, its pine by night, as the welcome's tile is.
+  // The brand's lime by day, its pine by night.
   chosen: {
     borderColor: `light-dark(${colors.brandPine}, ${colors.brandMint})`,
     borderWidth: "2px",
@@ -230,10 +230,7 @@ export const LanguageStep = ({
                 focusRing
               )}
             >
-              <FlagCloth
-                locale={code}
-                waves={lit === code || picked === code}
-              />
+              <FlagCloth locale={code} waves={lit === code} />
               <span lang={code}>{localeNames[code]}</span>
             </button>
             <StephenSpot

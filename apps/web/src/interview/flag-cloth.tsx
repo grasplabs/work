@@ -3,17 +3,18 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef } from "react";
 
 import type { Locale } from "../i18n.ts";
-import { clothRoom, drawCloth } from "./cloth.ts";
+import { blow, calm, clothRoom, drawCloth } from "./cloth.ts";
 import type { Cloth } from "./cloth.ts";
 import { paintFlag } from "./flag-art.ts";
 
-// A language's flag: flat and still at rest, real cloth in the wind while
-// it `waves` (cloth.ts). The wind comes up and dies down by degrees, so it
-// never starts or stops with a jerk; at rest nothing runs. Under reduced
-// motion it stays still. Decoration: the language's name stands under it.
+// A language's flag as a piece of cloth (cloth.ts): at rest it holds its
+// folds, quite still, and nothing runs; while it `waves` the wind carries
+// them along, from that pose and back into it, so it never starts or stops
+// with a jerk. Under reduced motion it only holds its pose. Decoration: the
+// language's name stands under it.
 
 const styles = stylex.create({
-  // As large as the flag at rest; the folds move in a little room round it.
+  // As large as the flag laid flat; its folds stand in a little room round it.
   flag: {
     position: "relative",
     display: "block",
@@ -34,9 +35,6 @@ const styles = stylex.create({
 
 /** Its corners, as a part of its height. */
 const corner = 0.13;
-/** How fast the wind comes up and dies down: what is left of the way after a second, as a power of e. */
-const swell = 9;
-const calm = 0.003;
 
 /** The cloth as large as `canvas` shows it, with the flag on it; none where nothing can be drawn. */
 const clothOf = (
@@ -76,33 +74,21 @@ const fly = (
 ) => {
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   let cloth: Cloth | null = null;
-  let wanted = 0;
-  // The wind follows `gust`, which follows what is wanted: its start and its end are both soft.
-  let gust = 0;
-  let strength = 0;
-  let seconds = 0;
+  let blows = false;
+  let wind = calm;
   let frame = 0;
   let last = 0;
   const draw = () => {
     if (cloth !== null) {
-      drawCloth(cloth, { seconds, strength });
+      drawCloth(cloth, wind);
       context.putImageData(cloth.drawn, 0, 0);
     }
   };
   const step = (now: number) => {
-    const passed = Math.min(now - last, 64) / 1000;
+    wind = blow(wind, blows, Math.min(now - last, 64) / 1000);
     last = now;
-    const left = Math.exp(-swell * passed);
-    gust = wanted + (gust - wanted) * left;
-    strength = gust + (strength - gust) * left;
-    seconds += passed;
-    const over = wanted === 0 && strength < calm;
-    if (over) {
-      gust = 0;
-      strength = 0;
-    }
     draw();
-    frame = over ? 0 : requestAnimationFrame(step);
+    frame = wind === calm ? 0 : requestAnimationFrame(step);
   };
   const resized = new ResizeObserver(() => {
     cloth = clothOf(canvas, context, locale);
@@ -111,8 +97,8 @@ const fly = (
   resized.observe(canvas);
   return {
     wind: (on: boolean) => {
-      wanted = on && !still.matches ? 1 : 0;
-      if (frame === 0 && wanted === 1) {
+      blows = on && !still.matches;
+      if (frame === 0 && blows) {
         last = performance.now();
         frame = requestAnimationFrame(step);
       }
