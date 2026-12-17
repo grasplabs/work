@@ -393,6 +393,13 @@ export const HomePage = ({
           action: {
             label: t`Open it`,
             onAction: () => {
+              if (router.state.location.pathname !== "/inbox") {
+                void router.navigate({
+                  to: "/inbox",
+                  search: { item: item.id },
+                });
+                return;
+              }
               mail.back(item.id);
               pick(item.id);
             },

@@ -39,15 +39,24 @@ export interface Refusal {
   code: string | undefined;
 }
 
+let nextOwner = 0;
+
 /** What is held, how to hold more, and how to take one back. */
 export const useSendGrace = (hears: Hears) => {
   const { t } = useLingui();
   const core = useCore();
   const router = useRouter();
+  const owner = useRef(0);
   const [held, setHeld] = useState<readonly string[]>([]);
   const timers = useRef(new Map<string, { timer: number; reply: SentReply }>());
   // An answer comes long after the press: it is heard by the page as it is then.
-  useLayoutEffect(() => hearReplies(core, hears));
+  useLayoutEffect(() => {
+    if (owner.current === 0) {
+      nextOwner += 1;
+      owner.current = nextOwner;
+    }
+    return hearReplies(core, owner.current, hears);
+  });
   const giveReply = useGiveReply(({ item }, { reason }) => {
     // Home is gone, but what was written is kept for when it is opened.
     toast.error(reason, {
@@ -71,28 +80,33 @@ export const useSendGrace = (hears: Hears) => {
     setHeld((was) => was.filter((each) => each !== id));
     return found.reply;
   };
-  const send = async (id: string) => {
+  const send = async (id: string, leaving = false) => {
     const reply = release(id);
     if (reply !== undefined) {
-      await giveReply(reply);
+      await giveReply(
+        reply,
+        leaving ? { leavingOwner: owner.current } : undefined
+      );
     }
   };
-  const sendAll = () => {
+  const sendAll = (leaving = false) => {
     for (const id of timers.current.keys()) {
-      void send(id);
+      void send(id, leaving);
     }
   };
   useBlocker({
     shouldBlockFn: ({ current, next }) => {
       // Another card of Home's is no leaving.
       if (current.pathname !== next.pathname) {
-        sendAll();
+        sendAll(true);
       }
       return false;
     },
     enableBeforeUnload: () => held.length > 0,
   });
-  const onGone = useEffectEvent(sendAll);
+  const onGone = useEffectEvent(() => {
+    sendAll(true);
+  });
   useEffect(
     () => () => {
       onGone();

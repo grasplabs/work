@@ -485,6 +485,37 @@ describe("Home's mail", () => {
     });
   });
 
+  it("shows the recovery toast and navigates back when a leaving send fails before navigation settles", async () => {
+    const [first] = pair();
+    const { leave } = await openHome({
+      items: [first],
+      brief: canMake,
+      sendRefusals: ["home.slot_taken"],
+    });
+    await write("Leaving fast.");
+    await press(buttonIn(shown(), "Send"));
+    await leave();
+    await vi.waitFor(() => {
+      expect(
+        document
+          .querySelector('[data-slot="toast"]:not([inert])')
+          ?.textContent.includes("no longer free")
+      ).toBeTruthy();
+    });
+    const notice = document.querySelector('[data-slot="toast"]:not([inert])');
+    await press(buttonIn(notice ?? document, "Open it"));
+    await vi.waitFor(() => {
+      expect(shown().dataset.homeItem).toBe(first.id);
+    });
+    expect({
+      body: shown().querySelector("textarea")?.value,
+      why: shown().querySelector('[role="alert"]')?.textContent,
+    }).toStrictEqual({
+      body: "Leaving fast.",
+      why: "A time in your reply is no longer free in your calendar. Change it, or send it anyway.",
+    });
+  });
+
   it("sends what is held once when a failed read takes Home's place, still on its way as Home comes back, and keeps what was written on another mail", async () => {
     const [first, second] = pair();
     const gate = Promise.withResolvers<null>();
@@ -1646,6 +1677,59 @@ describe("Home's mail", () => {
       off: true,
       again: undefined,
       anyway: [false, true],
+    });
+  });
+
+  it("clears an earlier revision's refusal and Send anyway once a newer draft arrives, while keeping edits", async () => {
+    const first = briefReply("1", "Pick a time", {
+      prepared: preparedReply({ revision: "rev-1" }),
+    });
+    const { change } = await openHome({
+      items: [first],
+      brief: canMake,
+      sendRefusals: ["home.slot_taken", "home.send_unknown"],
+    });
+    await write("Kept across revisions.");
+    await send(shown());
+    const hadAnyway = buttonIn(shown(), "Send anyway") !== undefined;
+
+    await change([
+      { ...first, prepared: preparedReply({ revision: "rev-2" }) },
+    ]);
+    const afterSlot = {
+      anyway: buttonIn(shown(), "Send anyway"),
+      alert: shown().querySelector('[role="alert"]')?.textContent,
+      body: shown().querySelector("textarea")?.value,
+    };
+
+    await send(shown());
+    const blockedOnRev2 = isOff(buttonIn(shown(), "Send"));
+    await change([
+      { ...first, prepared: preparedReply({ revision: "rev-3" }) },
+    ]);
+
+    expect({
+      hadAnyway,
+      afterSlot,
+      blockedOnRev2,
+      afterUnknown: {
+        off: isOff(buttonIn(shown(), "Send")),
+        alert: shown().querySelector('[role="alert"]')?.textContent,
+        body: shown().querySelector("textarea")?.value,
+      },
+    }).toStrictEqual({
+      hadAnyway: true,
+      afterSlot: {
+        anyway: undefined,
+        alert: undefined,
+        body: "Kept across revisions.",
+      },
+      blockedOnRev2: true,
+      afterUnknown: {
+        off: false,
+        alert: undefined,
+        body: "Kept across revisions.",
+      },
     });
   });
 

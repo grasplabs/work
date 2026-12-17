@@ -79,6 +79,8 @@ export interface CardRequest {
   busy: boolean;
   problem?: string;
   refused?: string | undefined;
+  /** For a mail send refusal: the prepared draft revision it belongs to. */
+  revision?: string;
   closed?: boolean;
   /** What was asked was to put it back: its receipt says why not, never the card. */
   undoing?: boolean;
@@ -94,8 +96,15 @@ const useCardState = (reply: MailReply | undefined, open: boolean) => {
     setWasOpen(open);
     setLocal({ busy: local.busy });
   }
+  const mailRequest = reply?.work.request;
+  const activeMailRequest =
+    mailRequest !== undefined &&
+    mailRequest.revision !== undefined &&
+    mailRequest.revision !== reply?.prepared?.revision
+      ? { busy: mailRequest.busy }
+      : mailRequest;
   return {
-    request: reply?.work.request ?? local,
+    request: activeMailRequest ?? local,
     update: (request: CardRequest) => {
       if (reply === undefined) {
         setLocal(request);

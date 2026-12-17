@@ -29,6 +29,7 @@ interface Kept {
   works: Works;
   /** The replies core was given and hasn't answered yet, by item. */
   underWay: Map<string, SentReply>;
+  owner: number | undefined;
   hears: Hears | undefined;
   listeners: Set<() => void>;
 }
@@ -41,6 +42,7 @@ const keptOn = (core: CoreConnection): Kept => {
     one = {
       works: {},
       underWay: new Map(),
+      owner: undefined,
       hears: undefined,
       listeners: new Set(),
     };
@@ -85,12 +87,15 @@ export const useWorks = (): [
 /** Has `hears` told what becomes of each reply, until it is called off. */
 export const hearReplies = (
   core: CoreConnection,
+  owner: number,
   hears: Hears
 ): (() => void) => {
   const one = keptOn(core);
+  one.owner = owner;
   one.hears = hears;
   return () => {
     if (one.hears === hears) {
+      one.owner = undefined;
       one.hears = undefined;
     }
   };
@@ -111,8 +116,14 @@ export const useGiveReply = (
 ) => {
   const router = useRouter();
   const core = useCore();
-  return async (reply: SentReply): Promise<void> => {
+  return async (
+    reply: SentReply,
+    { leavingOwner }: { leavingOwner?: number } = {}
+  ): Promise<void> => {
     const one = keptOn(core);
+    // A send flushed as Home leaves must never notify that departing mount
+    // (even if it re-renders before unmount), while still reaching a fresh
+    // Home mount if the person returns before core answers.
     const { id } = reply.item;
     one.underWay.set(id, reply);
     const given = await give(
@@ -120,13 +131,20 @@ export const useGiveReply = (
       async (session) => await session.home.sendReply(reply.input)
     );
     one.underWay.delete(id);
+    const active =
+      leavingOwner !== undefined && one.owner === leavingOwner
+        ? undefined
+        : one.hears;
     if (given.went) {
       changeWorks(core, (was) =>
         Object.fromEntries(Object.entries(was).filter(([item]) => item !== id))
       );
-      if (one.hears !== undefined) {
-        one.hears.onSent(reply);
-      } else if (router.state.location.pathname === "/inbox") {
+      if (active !== undefined) {
+        active.onSent(reply);
+      } else if (
+        leavingOwner === undefined &&
+        router.state.location.pathname === "/inbox"
+      ) {
         // Home is on its way back: what it read may still list the mail.
         await router.invalidate();
       } else {
@@ -143,13 +161,22 @@ export const useGiveReply = (
             ...was,
             [id]: {
               ...work,
-              request: { busy: false, problem: reason, refused: code },
+              request: {
+                busy: false,
+                problem: reason,
+                refused: code,
+                revision: reply.input.revision,
+              },
               ...(code === "home.send_unknown"
                 ? { uncertain: reply.input.revision }
                 : {}),
             },
           };
     });
-    (one.hears?.onRefused ?? missed)(reply, { reason, code });
+    if (active === undefined) {
+      missed(reply, { reason, code });
+    } else {
+      active.onRefused(reply, { reason, code });
+    }
   };
 };
