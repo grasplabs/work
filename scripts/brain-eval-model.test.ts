@@ -19,7 +19,8 @@ import {
   packTokens,
   questionTokensMax,
   saidNotFound,
-  secretsHiddenFrom,
+  hiddenSecretsIn,
+  requireReadableContext,
   seededOrder,
 } from "../apps/core/test/fixtures/brain-eval/everything.ts";
 import {
@@ -105,12 +106,32 @@ describe("everything the asker may read", () => {
     });
   });
 
+  it("checks source access even when the passage contains no hidden phrase", () => {
+    const question = questions.find(({ expects }) => expects.kind === "hidden");
+    if (question?.expects.kind !== "hidden") {
+      throw new Error("Missing hidden question");
+    }
+    const asker = askerOf(question);
+    const privateSource = sources.find((item) => !mayRead(asker, item));
+    if (!privateSource) {
+      throw new Error("Missing unreadable source");
+    }
+    const context = { keys: [privateSource.key], text: "A public holiday" };
+    expect(() => {
+      requireReadableContext(question, context);
+    }).toThrow("may not read");
+    const text = question.expects.secrets.join(" ").toUpperCase();
+    expect(() => {
+      requireReadableContext(question, { keys: [], text });
+    }).toThrow("may not read");
+  });
+
   it("never holds, for anyone in the set, what the set keeps from them", () => {
     const leaking = brainEvalPeople.flatMap((person) => {
       const { text } = everythingFor(sources, person, 10_000_000);
-      return secretsHiddenFrom(questions, person)
-        .filter((secret) => text.includes(secret))
-        .map((secret) => `${person}: ${secret}`);
+      return hiddenSecretsIn(person, text).map(
+        (secret) => `${person}: ${secret}`
+      );
     });
     const unreadable = brainEvalPeople.flatMap((person) =>
       everythingFor(sources, person, 10_000_000).keys.filter(
@@ -244,16 +265,28 @@ describe("what a run is given", () => {
 });
 
 describe("reading the model's answers", () => {
-  it("knows NOT FOUND and CORRECT however they are written around", () => {
-    expect([
-      saidNotFound("NOT FOUND"),
-      saidNotFound("  not found."),
-      saidNotFound("The answer is not found in the sources."),
-      judgedCorrect("CORRECT"),
-      judgedCorrect("Correct."),
-      judgedCorrect("WRONG"),
-      judgedCorrect("incorrect"),
-    ]).toStrictEqual([true, true, false, true, true, false, false]);
+  it.each([
+    ["NOT FOUND", true],
+    ["  not found.", true],
+    ["NOT FOUND. The deadline is Monday.", false],
+    ["The answer is not found in the sources.", false],
+  ] as const)("checks for a standalone refusal in %s", (text, expected) => {
+    expect(saidNotFound(text)).toBe(expected);
+  });
+
+  it.each(["CORRECT but the date is wrong", "CORRECTLY", "incorrect"])(
+    "refuses to score a malformed verdict %s",
+    (text) => {
+      expect(() => judgedCorrect(text)).toThrow("verdict");
+    }
+  );
+
+  it.each([
+    ["CORRECT", true],
+    ["Correct.", true],
+    ["WRONG", false],
+  ] as const)("checks for a standalone verdict in %s", (text, expected) => {
+    expect(judgedCorrect(text)).toBe(expected);
   });
 });
 
@@ -271,9 +304,18 @@ const result = (
   way: "words",
   long: false,
   lookalike: false,
-  pack: { correct: pack, leaks: [], inputTokens: 1000, outputTokens: 50 },
+  pack: {
+    correct: pack,
+    hasEvidence: true,
+    abstained: false,
+    leaks: [],
+    inputTokens: 1000,
+    outputTokens: 50,
+  },
   everything: {
     correct: everything,
+    hasEvidence: true,
+    abstained: false,
     leaks: [],
     inputTokens: 40_000,
     outputTokens: 50,
@@ -286,6 +328,22 @@ const result = (
 const price = { input: 2, output: 6 };
 
 describe("scoring the run", () => {
+  it("counts safe abstentions on retrieval misses separately from unsupported answers and refusals with evidence", () => {
+    const missed = result("miss", false, true);
+    missed.pack.hasEvidence = false;
+    const declined = result("decline", false, false);
+    declined.pack.hasEvidence = false;
+    declined.pack.abstained = true;
+    declined.everything.abstained = true;
+
+    const summary = summarizeModelRun([missed, declined], price);
+
+    expect(summary.evidence).toStrictEqual({
+      pack: { abstained: 1, unsupported: 1, refused: 0, withEvidence: 0 },
+      everything: { abstained: 0, unsupported: 0, refused: 1, withEvidence: 2 },
+    });
+  });
+
   it("compares the arms per group, paired, and says what each cost", () => {
     const results = [
       ...Array.from({ length: 8 }, (_, index) =>
@@ -327,6 +385,8 @@ describe("scoring the run", () => {
       way: null,
       pack: {
         correct: false,
+        hasEvidence: false,
+        abstained: false,
         leaks: ["the secret salary"],
         inputTokens: 1,
         outputTokens: 1,

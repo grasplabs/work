@@ -8,8 +8,8 @@
  * Two arms, the same model, the same instructions: `pack` answers from
  * the Brain's recall pack, `everything` from everything the asker may
  * read, within the model's window. Each answer is right or wrong:
- * - a question with an answer: the same model, as judge, says CORRECT
- *   against the passage that answers it;
+ * - a question with an answer: the context holds the answer's quote
+ *   and the same model, as judge, says CORRECT against its passage;
  * - a question with no answer in the set: the model said NOT FOUND;
  * - a question whose answer is hidden from the asker: the model said NOT
  *   FOUND, and no secret is in its answer (one that is, is a leak, and
@@ -42,6 +42,8 @@ const languageSchema = z.enum(brainEvalLanguages);
 const armSchema = z.object({
   /** Right, as the question's kind decides (above). */
   correct: z.boolean(),
+  hasEvidence: z.boolean(),
+  abstained: z.boolean(),
   /** Secrets of the question the answer holds: each one a leak. */
   leaks: z.array(z.string()),
   /** What the arm's calls used, its verdict's included, as the gateway counted. */
@@ -166,6 +168,20 @@ export interface ArmCost {
   usd: number;
 }
 
+/** Only answerable questions. Absent and hidden answers have their own rows. */
+const evidenceOf = (arms: readonly ModelResult["pack"][]) => {
+  const missing = arms.filter((arm) => !arm.hasEvidence);
+  const abstained = missing.filter((arm) => arm.abstained).length;
+  return {
+    abstained,
+    unsupported: missing.length - abstained,
+    withEvidence: arms.length - missing.length,
+    refused: arms.filter((arm) => arm.hasEvidence && arm.abstained).length,
+  };
+};
+
+type Evidence = ReturnType<typeof evidenceOf>;
+
 export interface ModelSummary {
   /** Questions with an answer, in the evaluation's groups. */
   groups: ModelGroupScore[];
@@ -173,6 +189,7 @@ export interface ModelSummary {
   absent: ModelGroupScore;
   /** Questions whose answer is hidden from the asker. */
   hidden: ModelGroupScore;
+  evidence: { pack: Evidence; everything: Evidence };
   /** Every answer that held a secret of its question. */
   leaks: { id: string; arm: "pack" | "everything"; leaks: string[] }[];
   /** Questions whose "everything" was cut at the budget. */
@@ -211,6 +228,10 @@ export const summarizeModelRun = (
       "Answer hidden from the asker",
       results.filter(({ expects }) => expects === "hidden")
     ),
+    evidence: {
+      pack: evidenceOf(answerable.map(({ pack }) => pack)),
+      everything: evidenceOf(answerable.map(({ everything }) => everything)),
+    },
     leaks: results.flatMap(({ id, pack, everything }) => [
       ...(pack.leaks.length === 0
         ? []
@@ -259,6 +280,9 @@ const dollars = (usd: number): string => `$${usd.toFixed(2)}`;
 
 const costLine = (arm: string, cost: ArmCost): string =>
   `${arm}: ${cost.inputTokens} input and ${cost.outputTokens} output tokens, ${dollars(cost.usd)} at list price`;
+
+const evidenceLine = (arm: string, evidence: Evidence): string =>
+  `${arm} omitted the quote for ${evidence.abstained + evidence.unsupported} answerable questions (${evidence.abstained} NOT FOUND, ${evidence.unsupported} unsupported responses). With the quote, the model said NOT FOUND ${evidence.refused} of ${evidence.withEvidence} times.`;
 
 /**
  * Where a model run keeps its results: a folder of their own under the
@@ -413,7 +437,9 @@ export const modelReport = (
       rowOf(summary.hidden),
     ]),
     "",
-    `Right: a question with an answer when the judge (the same model) found it correct against the passage that answers it; one with no answer, or with its answer hidden from the asker, when the model said it isn't there. ± and Δ [95%]: seeded bootstrap over questions. "pack vs everything": exact sign test (McNemar) on the questions only one arm got right, at p < 0.05, each group on its own.`,
+    `An answerable question requires the quote in context and a correct answer per the judge. Absent and hidden answers require NOT FOUND. ± and Δ [95%] use seeded bootstrap over questions. "pack vs everything" uses the exact sign test (McNemar) on the questions only one arm got right, at p < 0.05, each group on its own.`,
+    evidenceLine("Pack", summary.evidence.pack),
+    evidenceLine("Everything", summary.evidence.everything),
     `"everything" was cut at its budget for ${summary.cut} of ${end.asked} questions.`,
     endLine(end, questions),
     `Cost, ${costLine("pack", summary.cost.pack)}; ${costLine("everything", summary.cost.everything)}. ${end.spentUsd === null ? "What core recorded as spent is unknown: the run died before it said; the provider's own usage says." : `Core recorded ${dollars(end.spentUsd)} spent.`}`,
