@@ -46,6 +46,14 @@ const WhereToRemove = ({
         {new URL(at).host + new URL(at).pathname}
       </TextLink>
     );
+  // A connector made from a URL names no account.
+  if (toDo.scope === "shared" && account === "" && link === null) {
+    return (
+      <Trans>
+        Remove Grasp&apos;s access in {app}&apos;s settings for connected apps.
+      </Trans>
+    );
+  }
   if (toDo.scope === "shared") {
     return link === null ? (
       <Trans>
@@ -103,27 +111,27 @@ const ToDoRow = ({
   toDo: RevocationToDo;
   nameOf: (provider: string) => string;
 }) => {
-  const app = nameOf(toDo.provider);
+  const app = toDo.name ?? nameOf(toDo.provider);
   const since = formatDate(toDo.since);
   const whose =
     toDo.scope === "shared" ? (toDo.accountName ?? "") : (toDo.ownerName ?? "");
+  const title =
+    toDo.scope === "shared" ? (
+      <Trans>
+        {app}, shared: {whose}
+      </Trans>
+    ) : (
+      <Trans>
+        {app}, {whose}&apos;s own
+      </Trans>
+    );
   return (
     <Item size="sm">
       <ItemMedia align="center">
         <ProviderMark id={toDo.provider} logo={null} name={app} />
       </ItemMedia>
       <ItemContent>
-        <ItemTitle>
-          {toDo.scope === "shared" ? (
-            <Trans>
-              {app}, shared: {whose}
-            </Trans>
-          ) : (
-            <Trans>
-              {app}, {whose}&apos;s own
-            </Trans>
-          )}
-        </ItemTitle>
+        <ItemTitle>{whose === "" ? app : title}</ItemTitle>
         <ItemDescription>
           {toDo.owedFor === "disconnected" ? (
             <Trans>Disconnected on {since}.</Trans>

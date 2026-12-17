@@ -391,6 +391,8 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connection.client_refused": msg`The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page.`,
   "connection.sign_in_changed": msg`This server now names a different sign-in service, so the client ID and secret weren't sent. Check the server again, and enter them only if you trust the service it names.`,
   "connection.connector_exists": msg`This MCP server is already added.`,
+  "connection.connector_not_removable": msg`Only a connector your company added by its address can be removed. This one wasn't, so it's still here.`,
+  "connection.connector_in_use": msg`Someone connected an account while this connector was being removed, so it's still here. Try removing it again.`,
   "connection.company_network_unavailable": msg`Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.`,
   "connection.website_refused": msg`Grasp can't look for an app there. Enter only the domain of the app's website, such as acme.com. If you know the address of its MCP server, add it by address instead.`,
   "connect.connection_not_found": msg`This connection no longer exists, or it can't be used here.`,
