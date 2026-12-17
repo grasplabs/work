@@ -36,6 +36,7 @@ import { appDefaultStores, apps, businessStores } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { callObject, inJurisdiction } from "./durable-objects.ts";
 import type { FileReader } from "./file-host.ts";
+import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
 import { recordStoreDeleted, storeClosingMs } from "./store-deletion.ts";
 import type { StoreDeletionMark } from "./store-deletion.ts";
 import type {
@@ -443,7 +444,7 @@ const managedBy = async (
   env: Env,
   by: Acting,
   id: string
-): Promise<StoreId> => {
+): Promise<{ store: StoreId; removed: boolean }> => {
   const parsed = storeIdSchema.safeParse(id);
   if (!parsed.success) {
     throw dataErrors.create("data.store_unavailable");
@@ -480,7 +481,7 @@ const managedBy = async (
   if (row === undefined) {
     throw dataErrors.create("data.store_unavailable");
   }
-  return parsed.data;
+  return { store: parsed.data, removed: app.removed };
 };
 
 /**
@@ -507,7 +508,8 @@ const markClosing = async (
   env: Env,
   id: StoreId,
   owner: string,
-  now: Date
+  now: Date,
+  whileAllowed?: SQL
 ): Promise<boolean> => {
   const marked = await drizzle(env.DB)
     .update(businessStores)
@@ -523,6 +525,7 @@ const markClosing = async (
             new Date(now.getTime() - storeClosingMs)
           )
         ),
+        whileAllowed,
         sql`NOT ${boundSql(id)}`
       )
     )
@@ -556,14 +559,20 @@ export const deleteStore = async (
   by: Acting,
   id: string
 ): Promise<void> => {
-  const store = await managedBy(env, by, id);
+  const { store, removed } = await managedBy(env, by, id);
   const actor = by.actor ?? actorOf(by);
   // Marked closing first, by this deletion alone, before its object is
   // touched: refused while any sealed release binds it, or while
   // another deletion holds the mark (it alone closes the store, or clears
   // the mark if its close is refused).
   const owner = crypto.randomUUID();
-  if (!(await markClosing(env, store, owner, new Date()))) {
+  // A removed App has no builders. Check the admin again in the write
+  // that authorizes its permanent deletion, even on a cached session.
+  const allowed = removed ? stillAdminSql(env, by) : undefined;
+  if (!(await markClosing(env, store, owner, new Date(), allowed))) {
+    if (removed) {
+      await requireStillAdmin(env, by);
+    }
     const reason = (await boundToRelease(env, store))
       ? "data.store_bound"
       : "data.store_closing";

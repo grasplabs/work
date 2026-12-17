@@ -25,6 +25,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
+import { AppDataConfirmation } from "../apps/app-data-confirmation.tsx";
 import { appName, personName } from "../directory.ts";
 import type { Directory } from "../directory.ts";
 import { JsonBlock } from "../inbox/json-block.tsx";
@@ -493,6 +494,18 @@ export const EventInspector = ({
       description={fullTime(record.receivedAt)}
       footer={
         <div {...stylex.props(styles.raw)}>
+          {record.verified &&
+          event?.source === "core" &&
+          event.action === "app.removed" &&
+          event.target?.type === "app" &&
+          typeof event.detail.name === "string" &&
+          event.detail.name !== "" ? (
+            <AppDataConfirmation
+              key={event.id}
+              action="eraseRemoved"
+              app={{ id: event.target.id, name: event.detail.name }}
+            />
+          ) : null}
           <Collapsible>
             <CollapsibleTrigger>{t`The record as JSON`}</CollapsibleTrigger>
             <CollapsibleContent>

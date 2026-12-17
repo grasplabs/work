@@ -63,12 +63,12 @@ import { InstructionFileEditor } from "../settings/instruction-file.tsx";
 import { RowAlert, SettingRow, SettingsGroup } from "../settings/section.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { AppAccessRequests } from "./app-access-requests.tsx";
+import { AppDataConfirmation } from "./app-data-confirmation.tsx";
 import { ExportDefinition } from "./app-export.tsx";
 import { AppIntegrations } from "./app-integrations.tsx";
 import { AppLinkDialog, linkAddress } from "./app-own-link.tsx";
 import { AppOwner } from "./app-owner.tsx";
 import { RemoveApp, removesApp } from "./app-remove.tsx";
-import { ResetAppData } from "./app-reset.tsx";
 import { appSharingMode, buildsApp } from "./app-role.ts";
 import { ArchiveDialog, useStatusMove, useStatusNote } from "./app-status.tsx";
 import { AppWebhooks, WebhookList } from "./app-webhooks.tsx";
@@ -470,7 +470,7 @@ const DangerZone = ({
             help={t`Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records.`}
             label={t`Its data`}
           >
-            <ResetAppData app={app} />
+            <AppDataConfirmation action="reset" app={app} />
           </SettingRow>
         )}
         <PuttingAway app={app} />

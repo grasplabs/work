@@ -1,5 +1,5 @@
 import { fileLimits } from "@grasp-os/shared/app-file-limits";
-import type { AuditEntry } from "@grasp-os/shared/audit";
+import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
 import {
   actionMaxRunning,
   streamMaxRunning,
@@ -15,6 +15,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { ErrorLog } from "./app-error-log.ts";
 import type { ReportedProblem } from "./app-error-log.ts";
 import { acceptAppFollower, tellAppFollowers } from "./app-followers.ts";
+import { eraseStorelessAppMemories } from "./app-memory-erasure.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import { CoreObject } from "./durable-objects.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
@@ -96,6 +97,26 @@ export class App extends CoreObject {
 
   get #app(): AppId {
     return appIdSchema.parse(this.ctx.id.name);
+  }
+
+  /**
+   * Only after core confirms removal and no store (eraseRemovedAppData).
+   * Keep the first admin until the Brain and audit write finish. Two
+   * admins retrying must never submit different actors for one event ID.
+   * After that even a retry past audit retention has nothing left to do.
+   */
+  async eraseRemovedMemories(actor: AuditActor): Promise<void> {
+    const key = "removed-app-erasure";
+    const { kv } = this.ctx.storage;
+    const pending = kv.get<AuditActor | "done">(key);
+    if (pending === "done") {
+      return;
+    }
+    if (pending === undefined) {
+      kv.put(key, actor);
+    }
+    await eraseStorelessAppMemories(this.env, this.#app, pending ?? actor);
+    kv.put(key, "done");
   }
 
   /**

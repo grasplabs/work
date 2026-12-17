@@ -1,4 +1,3 @@
-import type { App } from "@grasp-os/shared/apps";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -20,7 +19,7 @@ import {
 import { Form } from "@grasp-os/ui/components/form";
 import { Input } from "@grasp-os/ui/components/input";
 import { useAction } from "@grasp-os/ui/hooks/use-action";
-import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
+import { Icon, RefreshCwIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -28,13 +27,14 @@ import { useId, useState } from "react";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { useCore } from "../use-core.ts";
 
-// Resetting an App's data, in its settings: an admin of the organization
-// resets any App's data (`apps.resetData`), typing its name to confirm,
-// which core checks again. Every record goes for good and its current
-// version's schema is applied to the empty store, in one transaction.
-
-/** An admin's reset of every record of `app`, its name typed to confirm. */
-export const ResetAppData = ({ app }: { app: App }) => {
+/** Both actions require an exact name. Only a removal event can offer erasure. */
+export const AppDataConfirmation = ({
+  app,
+  action,
+}: {
+  app: { id: string; name: string };
+  action: "reset" | "eraseRemoved";
+}) => {
   const { t } = useLingui();
   const core = useCore();
   const router = useRouter();
@@ -42,22 +42,31 @@ export const ResetAppData = ({ app }: { app: App }) => {
   const [typed, setTyped] = useState("");
   const formId = useId();
   const { name } = app;
-  const reset = useAction(
+  const erasing = action === "eraseRemoved";
+  const change = useAction(
     async () => {
       await core.withSession(async (session) => {
-        await session.apps.resetData(app.id, typed);
+        await (erasing
+          ? session.apps.eraseRemovedData(app.id, typed)
+          : session.apps.resetData(app.id, typed));
       });
       setOpen(false);
       await router.invalidate({ sync: true });
     },
-    {
-      loadingText: t`Resetting`,
-      successText: t`Reset`,
-      errorText: t`Could not reset`,
-    }
+    erasing
+      ? {
+          loadingText: t`Erasing…`,
+          successText: t`Erased`,
+          errorText: t`Could not erase`,
+        }
+      : {
+          loadingText: t`Resetting`,
+          successText: t`Reset`,
+          errorText: t`Could not reset`,
+        }
   );
   const failure =
-    reset.error === undefined ? undefined : changeFailureText(reset.error);
+    change.error === undefined ? undefined : changeFailureText(change.error);
   return (
     <Dialog
       onOpenChange={(next) => {
@@ -68,16 +77,26 @@ export const ResetAppData = ({ app }: { app: App }) => {
     >
       <DialogTrigger asChild>
         <Button size="sm" variant="outline">
-          <Icon icon={RefreshCwIcon} />
-          {t`Reset data`}
+          <Icon icon={erasing ? TrashIcon : RefreshCwIcon} />
+          {erasing ? t`Erase retained data` : t`Reset data`}
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t`Reset ${name}’s data?`}</DialogTitle>
+          <DialogTitle>
+            {erasing
+              ? t`Erase ${name}’s retained data?`
+              : t`Reset ${name}’s data?`}
+          </DialogTitle>
           <DialogDescription>
-            {t`Every record it holds and every file in them is gone for good, and its current version runs again with no records. Its pages, versions, members and history stay.`}{" "}
-            {t`What its code remembered in the Brain until now goes too; a call already running may still remember what it read before.`}
+            {erasing ? (
+              t`This permanently erases the removed App’s records, their files and what its code remembered in the Brain. The audit trail stays.`
+            ) : (
+              <>
+                {t`Every record it holds and every file in them is gone for good, and its current version runs again with no records. Its pages, versions, members and history stay.`}{" "}
+                {t`What its code remembered in the Brain until now goes too; a call already running may still remember what it read before.`}
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
@@ -86,7 +105,7 @@ export const ResetAppData = ({ app }: { app: App }) => {
             onSubmit={(event) => {
               event.preventDefault();
               if (typed === name) {
-                void reset.run();
+                void change.run();
               }
             }}
           >
@@ -111,12 +130,12 @@ export const ResetAppData = ({ app }: { app: App }) => {
             form={formId}
             type="submit"
             variant="destructive"
-            errorText={reset.labels.error}
-            loadingText={reset.labels.loading}
-            status={reset.status}
-            successText={reset.labels.success}
+            errorText={change.labels.error}
+            loadingText={change.labels.loading}
+            status={change.status}
+            successText={change.labels.success}
           >
-            {t`Reset for good`}
+            {erasing ? t`Erase for good` : t`Reset for good`}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -2334,6 +2334,10 @@ msgstr "A run of version {version} started for you"
 msgid "A run starts with a JSON value."
 msgstr "A run starts with a JSON value."
 
+#: src/error-words.ts
+msgid "A saved App version still uses this data. Try again after that version is removed."
+msgstr "A saved App version still uses this data. Try again after that version is removed."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "A schedule"
 msgstr "A schedule"
@@ -5209,9 +5213,9 @@ msgstr "Can't be shown right now."
 #: src/agents/agent-page.tsx
 #: src/agents/agent-wakes.tsx
 #: src/apps/app-access-requests.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/apps/app-data-model.tsx
 #: src/apps/app-own-link.tsx
-#: src/apps/app-reset.tsx
 #: src/apps/app-status.tsx
 #: src/apps/app-webhooks.tsx
 #: src/apps/app-workflows.tsx
@@ -7147,6 +7151,10 @@ msgstr "Could not change"
 msgid "Could not delete"
 msgstr "Could not delete"
 
+#: src/apps/app-data-confirmation.tsx
+msgid "Could not erase"
+msgstr "Could not erase"
+
 #: src/apps/app-export.tsx
 msgid "Could not export"
 msgstr "Could not export"
@@ -7163,7 +7171,7 @@ msgstr "Could not load suggestions"
 msgid "Could not play this file"
 msgstr "Could not play this file"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/apps/reset-test-data.tsx
 msgid "Could not reset"
 msgstr "Could not reset"
@@ -9113,10 +9121,19 @@ msgstr "Erase {name} for good"
 msgid "Erase {name}?"
 msgstr "Erase {name}?"
 
+#: src/apps/app-data-confirmation.tsx
+msgid "Erase {name}’s retained data?"
+msgstr "Erase {name}’s retained data?"
+
+#: src/apps/app-data-confirmation.tsx
 #: src/brain/sources-page.tsx
 #: src/connections/connection-audience.tsx
 msgid "Erase for good"
 msgstr "Erase for good"
+
+#: src/apps/app-data-confirmation.tsx
+msgid "Erase retained data"
+msgstr "Erase retained data"
 
 #: src/onboarding/forget-teams.tsx
 msgid "Erase them"
@@ -9150,6 +9167,7 @@ msgstr "Erase your teams from your Brain?"
 msgid "Erase…"
 msgstr "Erase…"
 
+#: src/apps/app-data-confirmation.tsx
 #: src/onboarding/leads-step.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/erasures.tsx
@@ -9196,6 +9214,7 @@ msgstr "Erased. Your Brain keeps nothing of your teams until you confirm them ag
 msgid "Erasing, {done} of {total}"
 msgstr "Erasing, {done} of {total}"
 
+#: src/apps/app-data-confirmation.tsx
 #: src/settings/erasures.tsx
 msgid "Erasing…"
 msgstr "Erasing…"
@@ -9367,7 +9386,7 @@ msgstr "Every Monday"
 msgid "Every Monday at {time}"
 msgstr "Every Monday at {time}"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 msgid "Every record it holds and every file in them is gone for good, and its current version runs again with no records. Its pages, versions, members and history stay."
 msgstr "Every record it holds and every file in them is gone for good, and its current version runs again with no records. Its pages, versions, members and history stay."
 
@@ -9588,7 +9607,7 @@ msgctxt "how search found a passage"
 msgid "Exact match"
 msgstr "Exact match"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/settings/erasures.tsx
 msgid "Exactly as it’s written here."
 msgstr "Exactly as it’s written here."
@@ -19304,13 +19323,13 @@ msgstr "Research, write, and optimize search content"
 msgid "Reserved"
 msgstr "Reserved"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/apps/reset-test-data.tsx
 #: src/workflows/kept-state.tsx
 msgid "Reset"
 msgstr "Reset"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 msgid "Reset {name}’s data?"
 msgstr "Reset {name}’s data?"
 
@@ -19322,11 +19341,11 @@ msgstr "Reset an App's data"
 msgid "Reset an App's preview"
 msgstr "Reset an App's preview"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 msgid "Reset data"
 msgstr "Reset data"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 msgid "Reset for good"
 msgstr "Reset for good"
 
@@ -19354,7 +19373,7 @@ msgstr "Reset what it keeps?"
 msgid "Reset zoom"
 msgstr "Reset zoom"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/apps/reset-test-data.tsx
 msgid "Resetting"
 msgstr "Resetting"
@@ -24922,10 +24941,6 @@ msgid "This couldn't be exported. Try again."
 msgstr "This couldn't be exported. Try again."
 
 #: src/error-words.ts
-msgid "This data can't be deleted while an App still uses it."
-msgstr "This data can't be deleted while an App still uses it."
-
-#: src/error-words.ts
 msgid "This data can't be deleted yet. Try again later."
 msgstr "This data can't be deleted yet. Try again later."
 
@@ -25384,6 +25399,10 @@ msgstr "This page was stopped"
 #: src/interview/closed.tsx
 msgid "This permanently deletes your interview, including the audio, transcript, feedback and measurements. Your consent is withdrawn and your link stops working. Backups may keep a copy for up to 30 days."
 msgstr "This permanently deletes your interview, including the audio, transcript, feedback and measurements. Your consent is withdrawn and your link stops working. Backups may keep a copy for up to 30 days."
+
+#: src/apps/app-data-confirmation.tsx
+msgid "This permanently erases the removed App’s records, their files and what its code remembered in the Brain. The audit trail stays."
+msgstr "This permanently erases the removed App’s records, their files and what its code remembered in the Brain. The audit trail stays."
 
 #: src/error-words.ts
 msgid "This person is no longer on the list."
@@ -26493,7 +26512,7 @@ msgstr "Two or more dotted lower-case words, like invoice.rejected."
 msgid "Type"
 msgstr "Type"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/settings/erasures.tsx
 msgid "Type {name} to confirm"
 msgstr "Type {name} to confirm"
@@ -26514,6 +26533,10 @@ msgstr "Type a whole number."
 #: src/frame/ui-words.tsx
 msgid "Type instead"
 msgstr "Type instead"
+
+#: src/error-words.ts
+msgid "Type the removed App's name exactly to erase its data."
+msgstr "Type the removed App's name exactly to erase its data."
 
 #: src/interview/conversation.tsx
 msgid "Type your answer…"
@@ -27864,7 +27887,7 @@ msgstr "What it’s for"
 msgid "What its calls answer"
 msgstr "What its calls answer"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 msgid "What its code remembered in the Brain until now goes too; a call already running may still remember what it read before."
 msgstr "What its code remembered in the Brain until now goes too; a call already running may still remember what it read before."
 

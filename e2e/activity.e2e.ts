@@ -163,3 +163,44 @@ test("an admin approves a permission request, finds it in the audit log, and exp
     0
   );
 });
+
+test("an admin erases a removed App’s retained data from its audit event after confirming its name", async ({
+  pageOf,
+}) => {
+  const { admin, builder } = peopleIn("activity");
+  const owner = apiOf(builder);
+  const reader = apiOf(admin);
+  try {
+    const { id, name } = await owner.api.apps.create({
+      name: `Accounts ${crypto.randomUUID()}`,
+    });
+    await owner.api.apps.archive(id);
+    await owner.api.apps.remove(id);
+    const actions = async () => {
+      const { records } = await reader.api.audit.search({ targetId: id });
+      return records.map(({ event }) => event?.action);
+    };
+    await expect.poll(actions).toContain("app.removed");
+    const page = await pageOf(admin);
+    await page.goto(`/settings/audit?target=${id}`);
+    await page
+      .getByRole("row")
+      .filter({ hasText: "Removed an App" })
+      .locator("[data-row-target]")
+      .click();
+    await page.getByRole("button", { name: "Erase retained data" }).click();
+    const dialog = page.getByRole("dialog", {
+      name: `Erase ${name}’s retained data?`,
+    });
+    const confirm = dialog.getByRole("button", { name: "Erase for good" });
+    await dialog.getByRole("textbox").fill(name.toLowerCase());
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole("textbox").fill(name);
+    await confirm.click();
+    await expect(dialog).toBeHidden();
+    await expect.poll(actions).toContain("brain.memory.erased");
+  } finally {
+    owner.core[Symbol.dispose]();
+    reader.core[Symbol.dispose]();
+  }
+});

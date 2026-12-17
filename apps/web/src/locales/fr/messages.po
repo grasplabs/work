@@ -2334,6 +2334,10 @@ msgstr "Une exécution de la version {version} a démarré pour vous"
 msgid "A run starts with a JSON value."
 msgstr "Une exécution démarre avec une valeur JSON."
 
+#: src/error-words.ts
+msgid "A saved App version still uses this data. Try again after that version is removed."
+msgstr "Une version enregistrée de l’App utilise encore ces données. Réessayez une fois cette version supprimée."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "A schedule"
 msgstr "Une planification"
@@ -5209,9 +5213,9 @@ msgstr "Ne peut pas être affiché pour le moment."
 #: src/agents/agent-page.tsx
 #: src/agents/agent-wakes.tsx
 #: src/apps/app-access-requests.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/apps/app-data-model.tsx
 #: src/apps/app-own-link.tsx
-#: src/apps/app-reset.tsx
 #: src/apps/app-status.tsx
 #: src/apps/app-webhooks.tsx
 #: src/apps/app-workflows.tsx
@@ -7147,6 +7151,10 @@ msgstr "Impossible de modifier"
 msgid "Could not delete"
 msgstr "Impossible de supprimer"
 
+#: src/apps/app-data-confirmation.tsx
+msgid "Could not erase"
+msgstr "Échec de l’effacement"
+
 #: src/apps/app-export.tsx
 msgid "Could not export"
 msgstr "Impossible d’exporter"
@@ -7163,7 +7171,7 @@ msgstr "Impossible de charger les suggestions"
 msgid "Could not play this file"
 msgstr "Impossible de lire ce fichier"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/apps/reset-test-data.tsx
 msgid "Could not reset"
 msgstr "Réinitialisation impossible"
@@ -9113,10 +9121,19 @@ msgstr "Effacer {name} définitivement"
 msgid "Erase {name}?"
 msgstr "Effacer {name} ?"
 
+#: src/apps/app-data-confirmation.tsx
+msgid "Erase {name}’s retained data?"
+msgstr "Effacer les données conservées de {name} ?"
+
+#: src/apps/app-data-confirmation.tsx
 #: src/brain/sources-page.tsx
 #: src/connections/connection-audience.tsx
 msgid "Erase for good"
 msgstr "Effacer définitivement"
+
+#: src/apps/app-data-confirmation.tsx
+msgid "Erase retained data"
+msgstr "Effacer les données conservées"
 
 #: src/onboarding/forget-teams.tsx
 msgid "Erase them"
@@ -9150,6 +9167,7 @@ msgstr "Effacer vos équipes de votre Brain ?"
 msgid "Erase…"
 msgstr "Effacer…"
 
+#: src/apps/app-data-confirmation.tsx
 #: src/onboarding/leads-step.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/erasures.tsx
@@ -9196,6 +9214,7 @@ msgstr "Effacées. Votre Brain ne garde rien de vos équipes jusqu’à ce que v
 msgid "Erasing, {done} of {total}"
 msgstr "Effacement, {done} sur {total}"
 
+#: src/apps/app-data-confirmation.tsx
 #: src/settings/erasures.tsx
 msgid "Erasing…"
 msgstr "Effacement…"
@@ -9367,7 +9386,7 @@ msgstr "Tous les lundis"
 msgid "Every Monday at {time}"
 msgstr "Tous les lundis à {time}"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 msgid "Every record it holds and every file in them is gone for good, and its current version runs again with no records. Its pages, versions, members and history stay."
 msgstr "Tous ses enregistrements et tous les fichiers qu'ils contiennent disparaissent définitivement, et sa version actuelle repart sans enregistrements. Ses pages, versions, membres et historique restent."
 
@@ -9588,7 +9607,7 @@ msgctxt "how search found a passage"
 msgid "Exact match"
 msgstr "Correspondance exacte"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/settings/erasures.tsx
 msgid "Exactly as it’s written here."
 msgstr "Exactement comme c’est écrit ici."
@@ -19304,13 +19323,13 @@ msgstr "Rechercher, rédiger et optimiser du contenu SEO"
 msgid "Reserved"
 msgstr "Réservé"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/apps/reset-test-data.tsx
 #: src/workflows/kept-state.tsx
 msgid "Reset"
 msgstr "Réinitialiser"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 msgid "Reset {name}’s data?"
 msgstr "Réinitialiser les données de {name} ?"
 
@@ -19322,11 +19341,11 @@ msgstr "A réinitialisé les données d’une application"
 msgid "Reset an App's preview"
 msgstr "A réinitialisé l’aperçu d’une application"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 msgid "Reset data"
 msgstr "Réinitialiser les données"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 msgid "Reset for good"
 msgstr "Réinitialiser définitivement"
 
@@ -19354,7 +19373,7 @@ msgstr "Réinitialiser ce qu'il conserve ?"
 msgid "Reset zoom"
 msgstr "Réinitialiser le zoom"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/apps/reset-test-data.tsx
 msgid "Resetting"
 msgstr "Réinitialisation…"
@@ -24922,10 +24941,6 @@ msgid "This couldn't be exported. Try again."
 msgstr "Cela n’a pas pu être exporté. Réessayez."
 
 #: src/error-words.ts
-msgid "This data can't be deleted while an App still uses it."
-msgstr "Ces données ne peuvent pas être supprimées tant qu’une application les utilise."
-
-#: src/error-words.ts
 msgid "This data can't be deleted yet. Try again later."
 msgstr "Ces données ne peuvent pas encore être supprimées. Réessayez plus tard."
 
@@ -25384,6 +25399,10 @@ msgstr "Cette page a été arrêtée"
 #: src/interview/closed.tsx
 msgid "This permanently deletes your interview, including the audio, transcript, feedback and measurements. Your consent is withdrawn and your link stops working. Backups may keep a copy for up to 30 days."
 msgstr "Votre entretien sera définitivement supprimé, y compris l’audio, la transcription, vos commentaires et les mesures. Votre consentement sera retiré et votre lien ne fonctionnera plus. Une copie peut subsister dans les sauvegardes pendant 30 jours maximum."
+
+#: src/apps/app-data-confirmation.tsx
+msgid "This permanently erases the removed App’s records, their files and what its code remembered in the Brain. The audit trail stays."
+msgstr "Les enregistrements de l’App supprimée, leurs fichiers et ce que son code a mémorisé dans le Brain seront définitivement effacés. Le journal d’audit sera conservé."
 
 #: src/error-words.ts
 msgid "This person is no longer on the list."
@@ -26493,7 +26512,7 @@ msgstr "Deux mots ou plus en minuscules séparés par des points, comme invoice.
 msgid "Type"
 msgstr "Type"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/settings/erasures.tsx
 msgid "Type {name} to confirm"
 msgstr "Saisissez {name} pour confirmer"
@@ -26514,6 +26533,10 @@ msgstr "Saisissez un nombre entier."
 #: src/frame/ui-words.tsx
 msgid "Type instead"
 msgstr "Plutôt écrire"
+
+#: src/error-words.ts
+msgid "Type the removed App's name exactly to erase its data."
+msgstr "Saisissez le nom exact de l’App supprimée pour effacer ses données."
 
 #: src/interview/conversation.tsx
 msgid "Type your answer…"
@@ -27864,7 +27887,7 @@ msgstr "À quoi il sert"
 msgid "What its calls answer"
 msgstr "Ce que répondent ses appels"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 msgid "What its code remembered in the Brain until now goes too; a call already running may still remember what it read before."
 msgstr "Ce que son code a retenu dans le Cerveau jusqu’ici part aussi ; un appel déjà en cours peut encore retenir ce qu’il a lu avant."
 

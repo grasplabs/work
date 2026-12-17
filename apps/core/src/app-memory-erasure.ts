@@ -6,7 +6,12 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { keepEvent, uuidFromHash } from "./audit-outbox.ts";
+import {
+  auditedBatch,
+  keepEvent,
+  outboxedEvent,
+  uuidFromHash,
+} from "./audit-outbox.ts";
 import { landed } from "./brain-audited.ts";
 import { eraseWriter } from "./brain-next.ts";
 import { appDefaultStores } from "./db/core/schema.ts";
@@ -38,7 +43,7 @@ import { appDefaultStores } from "./db/core/schema.ts";
 // Archiving (reversible) and removal (a tombstone) both retain data.
 // Removing an App does not delete its store or its memories. Deleting
 // retained data, including for storeless Apps, needs a separate admin
-// operation (GRA-1935). Only tests call deleteStore today.
+// operation (eraseRemovedAppData).
 //
 // One audit event an erasure, by ids and the count it covered, its ID
 // from the change and its time the one the Brain recorded, so a repeat
@@ -46,7 +51,7 @@ import { appDefaultStores } from "./db/core/schema.ts";
 // kept: the Brain never closes a writer.
 
 /** Why an App's memories are erased, as its audit event says. */
-type Cause = "store_deleted" | "data_reset";
+type Cause = "store_deleted" | "data_reset" | "removed_app_data_erased";
 
 /**
  * Erases every memory App `app`'s code wrote, under `change` (the same on
@@ -72,19 +77,23 @@ const eraseAppMemories = async (
       })
   );
   const action = "brain.memory.erased";
-  await keepEvent(
-    env,
-    drizzle(env.DB),
-    auditEventSchema.parse({
-      actor,
-      action,
-      target: { type: "app", id: app },
-      detail: { cause, memories },
-      id: uuidFromHash(await sha256Hex(JSON.stringify([action, change]))),
-      at: erasedAt.toISOString(),
-      source: "core",
-    })
-  );
+  const db = drizzle(env.DB);
+  const event = auditEventSchema.parse({
+    actor,
+    action,
+    target: { type: "app", id: app },
+    detail: { cause, memories },
+    id: uuidFromHash(await sha256Hex(JSON.stringify([action, change]))),
+    at: erasedAt.toISOString(),
+    source: "core",
+  });
+  if (cause === "removed_app_data_erased") {
+    // The App object marks this done only once the outbox holds the
+    // event. A lost answer repeats the same Brain change and event.
+    await auditedBatch(env, db, [outboxedEvent(db, event)]);
+    return;
+  }
+  await keepEvent(env, db, event);
 };
 
 /** One reset, including any retry of its Brain write. */
@@ -126,5 +135,19 @@ export const eraseDeletedStoresMemories = async (
     change: `app-store-deleted:${store}`,
     actor,
     cause: "store_deleted",
+  });
+};
+
+/** A removed App without a store has one permanent change, keyed by its ID. */
+export const eraseStorelessAppMemories = async (
+  env: Env,
+  app: AppId,
+  actor: AuditActor
+): Promise<void> => {
+  await eraseAppMemories(env, {
+    app,
+    change: `removed-app-data-erased:${app}`,
+    actor,
+    cause: "removed_app_data_erased",
   });
 };

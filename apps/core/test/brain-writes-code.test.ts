@@ -1,7 +1,7 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { redact } from "@grasp-os/shared/redact";
 import { guestRole } from "@grasp-os/shared/roles";
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -17,7 +17,7 @@ import {
   holdingsOf,
 } from "../src/app-provenance.ts";
 import { readBackRelease } from "../src/app-releases.ts";
-import { removeApp } from "../src/app-removal.ts";
+import { eraseRemovedAppData, removeApp } from "../src/app-removal.ts";
 import { applyVersionSchema, resetAppData } from "../src/app-schema.ts";
 import { setArchived } from "../src/app-status.ts";
 import { uuidFromHash } from "../src/audit-outbox.ts";
@@ -31,7 +31,8 @@ import {
 } from "../src/brain-next.ts";
 import { admitCall } from "../src/call-admission.ts";
 import { deleteStore, liveStoreOf, openStore } from "../src/data-stores.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { appHost, inJurisdiction } from "../src/durable-objects.ts";
+import { sweepReleases } from "../src/release-retention.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
@@ -1582,6 +1583,32 @@ describe("an App's memories go with its data", setUpTime, () => {
       readBy: undefined,
       events: [{ cause: "data_reset", memories: 1 }],
     });
+
+    // A cut before the Brain answers, then another admin resumes it.
+    const host = appHost(env, app.app);
+    const restore = await setObjectEnv(host, {
+      BRAIN_STORE: failing(env.BRAIN_STORE, "brain", "eraseWriter"),
+    });
+    try {
+      await expect(
+        eraseRemovedAppData(env, admin, app.app, "Accounts")
+      ).rejects.toThrow("The call failed");
+    } finally {
+      await restore();
+    }
+    await evictDurableObject(host);
+    const other = await person("admin");
+    await eraseRemovedAppData(env, other, app.app, "Accounts");
+    await eraseRemovedAppData(env, admin, app.app, "Accounts");
+    await tick(shared());
+    await expect(heldBy(`app:${app.app}`)).resolves.toBe(0);
+    await expect(erasuresOf(app.app)).resolves.toMatchObject([
+      { detail: { cause: "data_reset", memories: 1 } },
+      {
+        actor: { type: "person", userId: admin.userId },
+        detail: { cause: "removed_app_data_erased", memories: 1 },
+      },
+    ]);
   });
 
   it("erases what an App remembered while it had no store when a store it gets later is reset, and when that store is deleted", async () => {
@@ -1634,14 +1661,23 @@ describe("an App's memories go with its data", setUpTime, () => {
   it("keeps a removed App's memories with its store, and erases them when an admin deletes that store", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
-    const app = await appOf(ada, admin);
+    const app = await appOf(ada, admin, {
+      tables: { notes: table("appMembers") },
+    });
     await onPage(app, ada, "remember", fact(`Removedco ${unique()}`));
     await setArchived(env, ada, app.app, true);
     await removeApp(env, ada, app.app);
+    const erase = async () => {
+      await eraseRemovedAppData(env, admin, app.app, "Accounts");
+    };
+    await expect(erase()).rejects.toMatchObject({ code: "data.store_bound" });
     const kept = await heldBy(`app:${app.app}`);
-    // A removed App's store is its admins' alone.
-    await freed(app);
-    await deleteStore(env, admin, storeOf(app));
+    await sweepReleases(env, new Date());
+    await inHost(storeOf(app), async (host) => {
+      await host.sweepReceipts(new Date(Date.now() + 31 * 24 * 3_600_000));
+    });
+    await erase();
+    await erase();
     await tick(shared());
     const events = await erasuresOf(app.app);
     expect({
