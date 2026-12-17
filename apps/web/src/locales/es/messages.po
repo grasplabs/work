@@ -358,17 +358,18 @@ msgstr "{company} pide a todo el mundo una conversación con {who}, nuestro entr
 
 #: src/chat/held-writes.tsx
 #: src/home/home-mail-body.tsx
-#: src/inbox/outcome-details.tsx
 msgid "{connection} ({tool})"
 msgstr "{connection} ({tool})"
 
-#: src/chat/held-writes.tsx
 #: src/inbox/outcome-details.tsx
+msgid "{connection} never confirmed this. Check there, then say whether it happened."
+msgstr "{connection} no lo ha confirmado. Compruébalo allí y di si ocurrió."
+
+#: src/chat/held-writes.tsx
 msgid "{connection}, {resource}"
 msgstr "{connection}, {resource}"
 
 #: src/chat/held-writes.tsx
-#: src/inbox/outcome-details.tsx
 msgid "{connection}, {resource} ({tool})"
 msgstr "{connection}, {resource} ({tool})"
 
@@ -6749,7 +6750,6 @@ msgstr "Conectando…"
 #: src/apps/app-access-requests.tsx
 #: src/connections/app/words.ts
 #: src/home/home-item-text.ts
-#: src/home/home-outcome-body.tsx
 #: src/settings/ai-providers.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Connection"
@@ -10171,10 +10171,6 @@ msgstr "Hacer seguimiento de leads"
 msgid "Footnote {number}"
 msgstr "Nota al pie {number}"
 
-#: src/home/home-outcome-body.tsx
-msgid "For"
-msgstr "Para"
-
 #. placeholder {0}: gap.owner
 #: src/chat/brain-questions.tsx
 msgid "For {0}"
@@ -11306,10 +11302,6 @@ msgstr "Grasp envía los eventos de esta aplicación a cada dirección, firmados
 #: src/settings/chat-accounts.tsx
 msgid "Grasp sent this link to that account in {app}. Link it only if it is yours: Grasp then answers it as you, with what you can see."
 msgstr "Grasp envió este enlace a esa cuenta en {app}. Vincúlala solo si es tuya: Grasp le responderá en tu nombre, con lo que tú puedes ver."
-
-#: src/inbox/outcome-details.tsx
-msgid "Grasp sent this, but its answer was lost: nobody can tell whether it took effect. Check on {connection} before you say."
-msgstr "Grasp envió esto, pero su respuesta se perdió: nadie sabe si surtió efecto. Compruébalo en {connection} antes de responder."
 
 #: src/routes/_shell.settings.billing.tsx
 msgid "Grasp sets it up with you"
@@ -12704,10 +12696,6 @@ msgstr "La cuenta se ha quedado sin crédito."
 #: src/workflows/workflow-triggers.tsx
 msgid "Its address is made when you add it: {address}, with a code nobody can guess."
 msgstr "Su dirección se crea cuando lo añades: {address}, con un código que nadie puede adivinar."
-
-#: src/home/home-outcome-body.tsx
-msgid "Its answer was lost: nobody can tell whether it took effect."
-msgstr "Su respuesta se perdió: nadie sabe si tuvo efecto."
 
 #: src/agents/agent-apps-card.tsx
 msgid "Its apps couldn't be loaded. Reload the page."
@@ -16247,7 +16235,6 @@ msgstr "Con eventos {type} de un webhook eliminado"
 
 #: src/chat/held-writes.tsx
 #: src/home/home-mail-body.tsx
-#: src/inbox/outcome-details.tsx
 msgid "On {where}"
 msgstr "En {where}"
 
@@ -16379,10 +16366,6 @@ msgstr "Solo"
 #: src/settings/sign-in-settings.tsx
 msgid "Only {accounts}"
 msgstr "Solo {accounts}"
-
-#: src/home/home-outcome-body.tsx
-msgid "Only {person} can say whether it happened."
-msgstr "Solo {person} puede decir si ocurrió."
 
 #: src/error-words.ts
 msgid "Only a connector your company added by its address can be removed. This one wasn't, so it's still here."
@@ -18489,10 +18472,6 @@ msgstr "Razonamiento"
 #: src/activity/audit-words.ts
 msgid "Recalled from the Brain"
 msgstr "Recuperó información del Cerebro"
-
-#: src/home/home-outcome-body.tsx
-msgid "Receipt"
-msgstr "Comprobante"
 
 #: src/settings/event-sources.tsx
 #: src/workflows/runs-panel.tsx
@@ -20690,7 +20669,6 @@ msgstr "Registros sensibles"
 
 #: src/brain/interview-links.tsx
 #: src/home/home-item-details.ts
-#: src/home/home-outcome-body.tsx
 msgid "Sent"
 msgstr "Enviado"
 
@@ -20706,6 +20684,10 @@ msgstr "Enviado · {time}"
 #: src/inbox/outcome-details.tsx
 msgid "Sent <0>{sent}</0>"
 msgstr "Enviado <0>{sent}</0>"
+
+#: src/inbox/outcome-details.tsx
+msgid "Sent <0>{sent}</0>, on {resource}"
+msgstr "Enviado <0>{sent}</0>, en {resource}"
 
 #: src/activity/audit-words.ts
 msgid "Sent a change from Grasp's admin"

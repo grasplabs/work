@@ -1,5 +1,4 @@
 import type { Permission } from "@grasp-os/shared/permissions";
-import type { Identity } from "@grasp-os/shared/rpc";
 import type {
   WaitingFeed,
   WaitingItem,
@@ -17,8 +16,6 @@ import { frameChanged } from "../frame/frame-read.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { readWorkflowTitles, titledDecision } from "../workflows/reads.ts";
-import { readOutcomes } from "./everyones-outcomes.ts";
-import type { Outcomes } from "./everyones-outcomes.ts";
 import { markShownRead } from "./notifications-page.ts";
 import { decidesRequests } from "./waiting.ts";
 import type { Viewer } from "./waiting.ts";
@@ -26,9 +23,8 @@ import type { Viewer } from "./waiting.ts";
 // What Home reads (home/home-page.tsx) and what the sidebar counts of it
 // (sidebar-inbox.tsx): core's feed of what waits on the person, in one
 // read, as someone of their role is shown it. Home reads more beside it:
-// the names permission requests are shown with, the workflows its items
-// name by the titles the reader may read, and, for an admin, everyone's
-// calls of unknown outcome. What happened is Settings' audit trail.
+// the names permission requests are shown with, and the workflows its
+// items name by the titles the reader may read. What happened is Settings' audit trail.
 
 /** The kinds only the organization's admins decide. */
 const adminKinds: ReadonlySet<WaitingKind> = new Set([
@@ -86,8 +82,6 @@ export interface WaitingRead {
   directory: Directory;
   /** What couldn't be read, each with why: Home says so rather than look emptier. */
   notRead: Loaded<unknown>[];
-  /** Everyone's open calls of unknown outcome but the person's own: an admin's, read on Home only. */
-  everyonesOutcomes?: Outcomes;
 }
 
 /** No names: what a permission request falls back on. */
@@ -180,22 +174,13 @@ export const markListedRead = async (
 /**
  * What waits on the person, for Home: core's feed, in one read, which
  * marks the notifications it lists read, with the names its permission
- * requests and workflows are shown with, and, with `everyonesOutcomes`
- * (an admin's), everyone's calls of unknown outcome, listed no further
- * once the page is `left`: core records each such read in the audit
- * trail, so only Home, which shows them, reads them.
+ * requests and workflows are shown with.
  */
 export const readWaiting = async (
   core: Pick<CoreConnection, "withSession">,
-  identity: Identity,
-  { left }: { left?: AbortSignal } = {}
+  viewer: Viewer
 ): Promise<Loaded<WaitingRead>> => {
-  const [read, everyones] = await Promise.all([
-    readWaitingFeed(core, identity),
-    decidesRequests(identity)
-      ? readOutcomes(core, identity.userId, left)
-      : undefined,
-  ]);
+  const read = await readWaitingFeed(core, viewer);
   if (read.state !== "ready") {
     return read;
   }
@@ -229,9 +214,6 @@ export const readWaiting = async (
   if (names !== undefined && names.state !== "ready") {
     notRead.push(names);
   }
-  if (everyones !== undefined && everyones.state !== "ready") {
-    notRead.push(everyones);
-  }
   return {
     state: "ready",
     data: {
@@ -242,9 +224,6 @@ export const readWaiting = async (
       directory:
         names?.state === "ready" ? names.data.directory : noDirectory(),
       notRead,
-      ...(everyones?.state === "ready"
-        ? { everyonesOutcomes: everyones.data }
-        : {}),
     },
   };
 };

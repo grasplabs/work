@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import { ConnectDialog } from "../connections/connect-dialog.tsx";
 import { integrationsOf, stateOf } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
+import { logoGround } from "../connections/logo-ground.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { formatList } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
@@ -67,7 +68,7 @@ export const Logo = ({ src }: { src: string }) => (
 );
 
 /**
- * An app's logo as core serves it (`Integration.logo`), on the middle of
+ * An app's logo as it is served (`Integration.logo`), on the middle of
  * its tile: one it has none for, or that doesn't load, makes way for the
  * file icon.
  */
@@ -88,7 +89,7 @@ const ServedLogo = ({ src }: { src: string | null }) => {
           setMissing(src);
         }}
         src={src}
-        {...stylex.props(styles.logo)}
+        {...stylex.props(styles.logo, logoGround.bare)}
       />
     </ItemMedia>
   );

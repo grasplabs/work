@@ -89,32 +89,30 @@ export const CardTools = ({
           <Icon icon={MessageCircleIcon} />
         </Button>
       )}
-      {item.snoozable ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              aria-label={t`Remind me later`}
-              disabled={busy}
-              size="icon"
-              variant="outline"
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            aria-label={t`Remind me later`}
+            disabled={busy}
+            size="icon"
+            variant="outline"
+          >
+            <Icon icon={BellIcon} />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent>
+          {snoozeChoices(now).map(({ choice, until }) => (
+            <DropdownMenuItem
+              key={choice}
+              onSelect={() => {
+                onSnooze(until);
+              }}
             >
-              <Icon icon={BellIcon} />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent>
-            {snoozeChoices(now).map(({ choice, until }) => (
-              <DropdownMenuItem
-                key={choice}
-                onSelect={() => {
-                  onSnooze(until);
-                }}
-              >
-                {words[choice]}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
+              {words[choice]}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
       {onDone === undefined ? null : (
         <Button
           aria-label={dismissLabel}

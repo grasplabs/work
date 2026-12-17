@@ -142,7 +142,6 @@ const ownFoot = new Set<HomeItem["subject"]["kind"]>([
   "decision",
   "openQuestion",
   "bindingApproval",
-  "everyonesOutcome",
 ]);
 
 /**

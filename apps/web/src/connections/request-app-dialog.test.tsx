@@ -351,6 +351,14 @@ describe("requesting an app", () => {
     );
   });
 
+  it("shows the logo the web app ships for an app asked for by a built-in's name", async () => {
+    await opened({ ...earlier, name: "Miro" });
+    const [row] = await requestedRows("1 requested app");
+    expect(row?.querySelector("img")?.getAttribute("src")).toMatch(
+      /\/built-in-logos\/miro\.png/u
+    );
+  });
+
   it("shows the request it sent under Requested apps, with who asked and when", async () => {
     await opened();
     await type(field("request-name"), "Exact Online");

@@ -2,23 +2,22 @@ import type { HomeItemSource } from "@grasp-os/shared/waiting";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { colors, font, size } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
 
+import { BareLogo } from "../connections/bare-logo.tsx";
 import { brands, isBrand } from "../connections/brands.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
+import { logoOf } from "../connections/saved-logos.ts";
 import { GraspMark } from "../frame/grasp-mark.ts";
 
 // Where an item on Home comes from: the connection it is about, by its
-// catalog entry's mark (the logo core serves, else the product's own mark
-// for a connector Grasp knows by its exact id, else the first letter),
-// whatever the vendor, or Grasp's own mark for what Grasp itself asks.
-// On a tile in the list (`HomeSourceBadge`), beside the row's title; bare
-// beside a card's title (`HomeSourceMark`), in the control that names it
+// catalog entry's mark (the product's own for a connector Grasp knows by its
+// exact id, else its logo, else the first letter), whatever the
+// vendor, or Grasp's own mark for what Grasp itself asks. On a tile in the
+// list (`HomeSourceBadge`), beside the row's title; bare beside a card's
+// title (`HomeSourceMark`), in the control that names it
 // (home-card-head.tsx). The mark itself is decorative.
 
 const styles = stylex.create({
-  // A served logo, bare: at the mark's own size beside words.
-  logo: { width: size.iconSm, height: size.iconSm, objectFit: "contain" },
   // No mark at all: its first letter, bare, in the same 16px square.
   letter: {
     display: "inline-grid",
@@ -54,15 +53,14 @@ export const HomeSourceBadge = ({
 
 /**
  * The item's source mark alone, without a tile, beside a card's title or
- * an app's name (16px), whatever it is drawn from: a served logo, a
- * product's own mark, or, with no mark at all, its first letter.
+ * an app's name (16px), whatever it is drawn from: the product's
+ * own mark, its logo, or, with neither, its first letter.
  */
 export const HomeSourceMark = ({
   source,
 }: {
   source: HomeItemSource | undefined;
 }) => {
-  const [missing, setMissing] = useState<string>();
   if (source === undefined) {
     return (
       <BrandIcon
@@ -74,23 +72,8 @@ export const HomeSourceMark = ({
       />
     );
   }
-  const { id, name, logo } = source;
-  if (logo !== null && logo !== missing) {
-    return (
-      <img
-        alt=""
-        aria-hidden="true"
-        decoding="async"
-        loading="lazy"
-        onError={() => {
-          setMissing(logo);
-        }}
-        src={logo}
-        {...stylex.props(styles.logo)}
-      />
-    );
-  }
-  if (logo === null && isBrand(id)) {
+  const { id, name } = source;
+  if (isBrand(id)) {
     return (
       <BrandIcon
         decorative
@@ -101,9 +84,11 @@ export const HomeSourceMark = ({
       />
     );
   }
-  return (
+  const logo = logoOf(id, source.logo);
+  const letter = (
     <span aria-hidden="true" {...stylex.props(styles.letter)}>
       {firstLetter(name)}
     </span>
   );
+  return logo === null ? letter : <BareLogo fallback={letter} src={logo} />;
 };

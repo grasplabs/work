@@ -1,4 +1,3 @@
-import type { UnknownOutcomeListing } from "@grasp-os/shared/connect";
 import { dismissibleWaitingKinds } from "@grasp-os/shared/waiting";
 import type {
   HomeItemSource,
@@ -21,29 +20,11 @@ import { itemText } from "./home-item-text.ts";
 // to know (`notice`). The sidebar's Home row counts the open ones of the
 // same feed with `countOpenHomeItems`, so the two never disagree. Pure.
 
-/**
- * Someone else's call of unknown outcome, for an admin to follow up: read
- * only, as only that person can say what became of it. Not in the feed
- * (core audits each read of it), so it never counts as waiting.
- */
-export interface EveryonesOutcomeItem {
-  kind: "everyonesOutcome";
-  id: string;
-  at: string;
-  urgent: false;
-  listing: UnknownOutcomeListing;
-  /** For whom it acted, by name. */
-  person: string;
-}
-
-/** What an item on Home was made from. */
-export type HomeSubject = WaitingItem | EveryonesOutcomeItem;
-
 /** The body an item is drawn on: to approve, to decide, to know, or a brief item. */
 export type HomeBodyKind = "action" | "decision" | "notice" | "brief";
 
 /** Each kind's body: the one place a kind is dispatched. */
-const bodyKinds: Readonly<Record<HomeSubject["kind"], HomeBodyKind>> = {
+const bodyKinds: Readonly<Record<WaitingItem["kind"], HomeBodyKind>> = {
   heldWrite: "action",
   heldStart: "action",
   permissionRequest: "action",
@@ -53,7 +34,6 @@ const bodyKinds: Readonly<Record<HomeSubject["kind"], HomeBodyKind>> = {
   signInAgain: "decision",
   bindingApproval: "decision",
   skillShare: "decision",
-  everyonesOutcome: "decision",
   stoppedSchedule: "notice",
   workflowChanged: "notice",
   packageNotice: "notice",
@@ -66,7 +46,7 @@ const bodyKinds: Readonly<Record<HomeSubject["kind"], HomeBodyKind>> = {
 export interface HomeItem {
   /** Core's ID of it, stable from one read to the next: `?item=` names it. */
   id: string;
-  subject: HomeSubject;
+  subject: WaitingItem;
   body: HomeBodyKind;
   /** What to do, a verb first: the list's row and the card's head say it. */
   title: string;
@@ -83,8 +63,6 @@ export interface HomeItem {
   source: HomeItemSource | undefined;
   /** Where it can be opened. */
   target: Target | undefined;
-  /** Set aside for later: only what waits in the feed can be. */
-  snoozable: boolean;
   /** A notice, which settles nothing: dismissed rather than decided. */
   dismissible: boolean;
   /** What the person set it aside as, while it lasts. */
@@ -178,49 +156,31 @@ export const greetingCounts = (items: readonly WaitingItem[], now: Date) => {
 
 /** One item on Home, from what it was made of. */
 const homeItemOf = (
-  subject: HomeSubject,
+  subject: WaitingItem,
   directory: Directory,
   feed: WaitingFeed
-): HomeItem => {
-  const inFeed = subject.kind !== "everyonesOutcome";
-  return {
-    id: subject.id,
-    subject,
-    body: bodyKinds[subject.kind],
-    ...itemText(subject, directory),
-    at: subject.at ?? feed.readAt,
-    urgent:
-      subject.urgent ||
-      (subject.kind === "brief" &&
-        subject.entry.kind === "reply" &&
-        subject.entry.priority === 1),
-    source: inFeed ? subject.source : undefined,
-    snoozable: inFeed,
-    dismissible: inFeed && dismissibleWaitingKinds.has(subject.kind),
-    state: feed.itemStates[subject.id],
-  };
-};
-
-/** Everyone's calls of unknown outcome, as Home lists them for an admin. */
-const everyonesOf = ({
-  everyonesOutcomes,
-}: Pick<WaitingRead, "everyonesOutcomes">): EveryonesOutcomeItem[] =>
-  (everyonesOutcomes?.listed ?? []).map((listing) => ({
-    kind: "everyonesOutcome",
-    id: `everyonesOutcome:${listing.id}`,
-    at: listing.sentAt,
-    urgent: false,
-    listing,
-    person:
-      everyonesOutcomes?.people.get(listing.onBehalfOf) ?? listing.onBehalfOf,
-  }));
+): HomeItem => ({
+  id: subject.id,
+  subject,
+  body: bodyKinds[subject.kind],
+  ...itemText(subject, directory),
+  at: subject.at ?? feed.readAt,
+  urgent:
+    subject.urgent ||
+    (subject.kind === "brief" &&
+      subject.entry.kind === "reply" &&
+      subject.entry.priority === 1),
+  source: subject.source,
+  dismissible: dismissibleWaitingKinds.has(subject.kind),
+  state: feed.itemStates[subject.id],
+});
 
 /** Home's items from what it read, each in its place. */
-export const homeItemsOf = (
-  read: Pick<WaitingRead, "feed" | "directory" | "everyonesOutcomes">
-): HomeItems => {
-  const { feed, directory } = read;
-  const items = [...feed.items, ...everyonesOf(read)].map((subject) =>
+export const homeItemsOf = ({
+  feed,
+  directory,
+}: Pick<WaitingRead, "feed" | "directory">): HomeItems => {
+  const items = feed.items.map((subject) =>
     homeItemOf(subject, directory, feed)
   );
   return {

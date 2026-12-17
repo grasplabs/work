@@ -17,6 +17,7 @@ import type {
 } from "@grasp-os/shared/workflows";
 
 import { matchedDescriptionOf } from "./descriptions.ts";
+import { logoOf } from "./saved-logos.ts";
 
 // Integrations, as the prototype lists them (`routes/integrations`): every
 // app Grasp can work in, one per catalog entry, each with the connections
@@ -41,7 +42,7 @@ export interface Integration {
   auth: CatalogAuth | undefined;
   /** The host of its sign-in page, as the catalog sends it (`CatalogEntry.signInHost`). */
   signInHost?: string;
-  /** Where core serves its logo, or `null`: its first letter stands in. */
+  /** Its logo's address (`logoOf`), or `null`: the product's own mark or its first letter stands in. */
   logo: string | null;
   /** How many tools it has; unknown where the catalog doesn't list it, or doesn't count them (a connector's). */
   toolCount: number | undefined;
@@ -155,7 +156,7 @@ export const integrationsOf = (
     group: entry.group,
     auth: entry.auth,
     ...(entry.signInHost === undefined ? {} : { signInHost: entry.signInHost }),
-    logo: entry.logo,
+    logo: logoOf(entry.id, entry.logo),
     toolCount: entry.toolCount ?? undefined,
     offered: entry.offered,
     ...(entry.suite === true && { suite: true }),
@@ -192,7 +193,7 @@ export const integrationsOf = (
         categories: [],
         group: "Other",
         auth: undefined,
-        logo: null,
+        logo: logoOf(connection.provider, null),
         toolCount: undefined,
         offered: false,
         listed: false,
