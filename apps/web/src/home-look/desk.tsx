@@ -1,4 +1,3 @@
-import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
@@ -10,12 +9,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@grasp-os/ui/components/toggle-group";
-import {
-  ChevronDownIcon,
-  Icon,
-  PencilIcon,
-  XIcon,
-} from "@grasp-os/ui/lib/icons";
+import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
 import { focusRingInset } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -26,23 +20,23 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
 import { ProviderMark } from "../connections/provider-mark.tsx";
-import { CollapsibleSection } from "../home/collapsible-section.tsx";
 import { Why } from "../why-tooltip.tsx";
+import { EnvelopeSentence } from "./envelope.tsx";
 import { items } from "./fixtures.ts";
 import type { Action, LookItem, Mail, Teammate } from "./fixtures.ts";
-import { replyOf, standOf } from "./look-state.ts";
+import { approveBlock, replyOf, standOf } from "./look-state.ts";
 import type { Look, Outcome } from "./look-state.ts";
+import { layout, surface } from "./look-styles.ts";
 import {
   ApproveAll,
   ChangeBody,
-  heldWhy,
+  Draft,
+  Incoming,
   LeftMark,
-  Original,
   QuietActions,
   SeatPrompt,
   SendButton,
@@ -50,14 +44,14 @@ import {
   TeammateOrb,
   VerdictMark,
   verdictWords,
-  Words,
 } from "./parts.tsx";
 
-// Direction 3, the desk: the list and the item are one window with a line
-// between them. Rows are one line each, the reply is a field from the
-// start, a teammate's work is a checklist, and dealing with an item opens
-// the next. J and K move through the list, E marks a mail done, ⌘ or Ctrl
-// and Enter in the reply sends it.
+// Direction 3, the executive desk: the list and the item are one window
+// with a line between them. Rows are one line each; on the pane stand two
+// cards, what came in and what goes out. The envelope is one sentence until
+// it is pressed (EnvelopeSentence), a teammate's work is a checklist, and
+// dealing with an item opens the next. J and K move through the list, E
+// marks a mail done, ⌘ or Ctrl and Enter sends the reply.
 
 /** The rail stands beside the item once both have room, else over it. */
 const beside = "@container (width >= 52rem)";
@@ -84,7 +78,7 @@ const styles = stylex.create({
     flexDirection: "column",
     minWidth: 0,
     padding: space["2"],
-    backgroundColor: colors.muted,
+    backgroundColor: colors.card,
     borderInlineEndWidth: { default: 0, [beside]: size.hairline },
     borderInlineEndStyle: "solid",
     borderInlineEndColor: colors.border,
@@ -165,77 +159,17 @@ const styles = stylex.create({
     padding: space["2"],
   },
   key: { display: "inline-flex", alignItems: "center", gap: space["1"] },
+  // The pane: a soft ground for the cards that stand on it.
   stage: {
     display: "flex",
     flexDirection: "column",
-    minWidth: 0,
-  },
-  bar: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["2"],
-    minHeight: space["12"],
-    paddingInline: space["4"],
-    borderBlockEndWidth: size.hairline,
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: colors.border,
-  },
-  body: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    gap: space["4"],
-    minWidth: 0,
-    padding: space["4"],
-  },
-  original: {
-    paddingBlockStart: space["3"],
-  },
-  chevron: {
-    display: "inline-flex",
-    transitionProperty: "transform",
-    transitionDuration: motionVars.hover,
-  },
-  turned: { transform: "rotate(180deg)" },
-  // Always a field: the box takes the focus's edge, as Damsko's fields do.
-  composer: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
     gap: space["3"],
     minWidth: 0,
     padding: space["3"],
-    backgroundColor: colors.inputBg,
-    borderRadius: `calc(${radius.xl} - ${space["1"]})`,
-    cornerShape: radius.shape,
-    boxShadow: {
-      default: `inset 0 0 0 1px ${colors.input}`,
-      ":focus-within": `inset 0 0 0 1px ${colors.inputBorderFocus}`,
-    },
+    backgroundColor: colors.muted,
   },
-  composerFoot: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["2"],
-    marginBlockStart: "auto",
-  },
-  foot: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["2"],
-    paddingBlock: space["3"],
-    paddingInline: space["4"],
-    borderBlockStartWidth: size.hairline,
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: colors.border,
-  },
-  end: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["1"],
-    marginInlineStart: "auto",
-  },
-  atEnd: { marginInlineStart: "auto" },
+  /** The card that takes the height that is left, so its foot stands at the bottom. */
+  fills: { flexGrow: 1 },
   checks: {
     flexGrow: 1,
     margin: 0,
@@ -271,16 +205,9 @@ const styles = stylex.create({
     alignItems: "center",
     marginBlock: `calc((${font.textSmLine} - ${size.controlXs}) / 2)`,
   },
-  checkBody: { paddingBlockStart: space["3"] },
-  seat: {
-    paddingBlock: space["4"],
-    paddingInline: space["4"],
-    backgroundColor: colors.muted,
-    borderBlockEndWidth: size.hairline,
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: colors.border,
-  },
-  settled: { padding: space["4"] },
+  // Under the words of its title, to the block's end.
+  checkBody: { gridColumn: "3 / -1", marginBlockStart: space["3"] },
+  checkText: { paddingBlock: space["3"], paddingInline: space["4"] },
 });
 
 const Beat = ({ look, item }: { look: Look; item: LookItem }) => {
@@ -398,96 +325,52 @@ const DeskMail = ({
   mail: Mail;
   onLeave: (outcome: Outcome) => void;
 }) => {
-  const [reading, setReading] = useState(false);
   const reply = replyOf(look, mail);
   const send = () => {
-    if (reply.text.trim() !== "") {
+    if (reply.blocked === undefined) {
       onLeave({ kind: "sent" });
     }
   };
   return (
     <>
-      <div {...stylex.props(styles.bar)}>
-        <Avatar decorative name={mail.from} size="xs">
-          <AvatarFallback />
-        </Avatar>
-        <Text as="span" size="sm" style={[styles.grow, styles.inline]} truncate>
-          {`${mail.from} · ${mail.company}`}
-        </Text>
-        <Button
-          aria-expanded={reading}
-          onClick={() => {
-            setReading(!reading);
-          }}
-          size="xs"
-          variant="ghost"
-        >
-          Original
-          <span {...stylex.props(styles.chevron, reading && styles.turned)}>
-            <Icon icon={ChevronDownIcon} />
-          </span>
-        </Button>
+      <div {...stylex.props(surface.block, surface.padded, surface.raised)}>
+        <Incoming compact mail={mail} />
       </div>
-      <div {...stylex.props(styles.body)}>
-        <div>
-          <Heading level={2} size="xs">
-            {mail.subject}
-          </Heading>
-          <Text color="muted" size="sm">
-            {mail.why}
-          </Text>
-          <CollapsibleSection open={reading}>
-            <div {...stylex.props(styles.original)}>
-              <Original mail={mail} />
-            </div>
-          </CollapsibleSection>
-        </div>
-        <ToggleGroup
-          aria-label="Your answer"
-          fullWidth
-          onValueChange={([picked]) => {
-            if (picked !== undefined) {
-              reply.pick(Number(picked));
-            }
-          }}
-          size="sm"
-          value={[String(reply.choice)]}
-        >
-          {mail.angles.map(({ label }, index) => (
-            <ToggleGroupItem key={label} value={String(index)}>
-              {label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        <div {...stylex.props(styles.composer)}>
-          <Words
-            editing
-            label="Your reply"
-            onChange={(text) => {
-              reply.write(text);
+      <div
+        {...stylex.props(
+          surface.block,
+          surface.writable,
+          surface.raised,
+          styles.fills
+        )}
+      >
+        <EnvelopeSentence id={mail.id} look={look} ready={mail.envelope} />
+        <div {...stylex.props(layout.angles)}>
+          <ToggleGroup
+            aria-label="Your answer"
+            fullWidth
+            onValueChange={([picked]) => {
+              if (picked !== undefined) {
+                reply.pick(Number(picked));
+              }
             }}
-            onSend={send}
-            takesFocus={false}
-            text={reply.text}
-          />
-          <div {...stylex.props(styles.composerFoot)}>
-            <Text
-              as="span"
-              color="muted"
-              size="xs"
-              style={[styles.grow, styles.inline]}
-              truncate
-            >
-              {`To ${mail.address}`}
-            </Text>
-            <CopyButton value={reply.text} />
-          </div>
+            size="sm"
+            value={[String(reply.choice)]}
+          >
+            {mail.angles.map(({ label }, index) => (
+              <ToggleGroupItem key={label} value={String(index)}>
+                {label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
         </div>
-      </div>
-      <div {...stylex.props(styles.foot)}>
-        <SendButton onSend={send} text={reply.text} />
-        <div {...stylex.props(styles.end)}>
-          <QuietActions onLeave={onLeave} />
+        <Draft look={look} mail={mail} onSend={send} style={layout.words} />
+        <div {...stylex.props(layout.foot, layout.inner, layout.ruled)}>
+          <SendButton blocked={reply.blocked} onSend={send} />
+          <CopyButton value={reply.text} />
+          <div {...stylex.props(layout.end)}>
+            <QuietActions onLeave={onLeave} />
+          </div>
         </div>
       </div>
     </>
@@ -520,9 +403,9 @@ const DeskCheck = ({
   teammate: Teammate;
   action: Action;
 }) => {
-  const [editing, setEditing] = useState(false);
+  const { change } = action;
   const verdict = look.state.verdicts[action.id];
-  const why = heldWhy(look, teammate);
+  const why = approveBlock(look, teammate, action);
   const settled = verdict !== undefined;
   return (
     <li {...stylex.props(styles.check)}>
@@ -565,49 +448,52 @@ const DeskCheck = ({
           </span>
         </Text>
         {settled ? null : (
-          <>
-            <Text color="muted" size="xs">
-              {`“${action.quote}” ${action.said}`}
-            </Text>
-            <div {...stylex.props(styles.checkBody)}>
-              <ChangeBody action={action} editing={editing} look={look} />
-            </div>
-          </>
+          <Text color="muted" size="xs">
+            {`“${action.quote}” ${action.said}`}
+          </Text>
         )}
       </div>
       <span {...stylex.props(styles.checkEnd)}>
         {settled ? (
           <DeskVerdict action={action} look={look} />
         ) : (
-          <>
-            <Button
-              aria-label={editing ? "Stop editing" : "Edit"}
-              aria-pressed={editing}
-              onClick={() => {
-                setEditing(!editing);
-              }}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <Icon icon={PencilIcon} />
-            </Button>
-            <Button
-              aria-label="Skip"
-              onClick={() => {
-                look.change({
-                  do: "judge",
-                  ids: [action.id],
-                  verdict: "skipped",
-                });
-              }}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <Icon icon={XIcon} />
-            </Button>
-          </>
+          <Button
+            aria-label={`Skip: ${action.title}`}
+            onClick={() => {
+              look.change({
+                do: "judge",
+                ids: [action.id],
+                verdict: "skipped",
+              });
+            }}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <Icon icon={XIcon} />
+          </Button>
         )}
       </span>
+      {settled ? null : (
+        <div
+          {...stylex.props(
+            change.kind !== "stage" && [surface.block, surface.writable],
+            styles.checkBody
+          )}
+        >
+          {change.kind === "stage" ? null : (
+            <EnvelopeSentence
+              id={action.id}
+              look={look}
+              ready={change.envelope}
+            />
+          )}
+          <ChangeBody
+            action={action}
+            look={look}
+            style={change.kind === "stage" ? undefined : styles.checkText}
+          />
+        </div>
+      )}
     </li>
   );
 };
@@ -623,58 +509,62 @@ const DeskTeammate = ({
   const yours = look.state.seat === "you";
   return (
     <>
-      <div {...stylex.props(styles.bar)}>
-        <span {...stylex.props(styles.orb)}>
-          <TeammateOrb live look={look} size="tiny" teammate={teammate} />
-        </span>
-        <Heading level={2} size="2xs" style={styles.grow}>
-          {`${teammate.name} · ${teammate.about}`}
-        </Heading>
-        {yours ? null : (
-          <Button
-            aria-expanded={seat}
-            onClick={() => {
-              setSeat(!seat);
-            }}
-            size="xs"
-            variant="ghost"
-          >
-            Step in
-          </Button>
-        )}
-      </div>
-      <CollapsibleSection open={seat || yours}>
-        <div {...stylex.props(styles.seat)}>
-          <SeatPrompt
-            look={look}
-            onClose={() => {
-              setSeat(false);
-            }}
-            open
-            teammate={teammate}
-          />
+      <div {...stylex.props(surface.block, surface.padded, surface.raised)}>
+        <div {...stylex.props(layout.row)}>
+          <span {...stylex.props(layout.orb)}>
+            <TeammateOrb live look={look} teammate={teammate} />
+          </span>
+          <div {...stylex.props(layout.grow)}>
+            <Heading level={2} size="xs">
+              {`${teammate.name} · ${teammate.role}`}
+            </Heading>
+            <Text color="muted" size="sm">
+              {`${teammate.about}, ready for your sign-off`}
+            </Text>
+          </div>
+          {yours || seat ? null : (
+            <Button
+              onClick={() => {
+                setSeat(true);
+              }}
+              size="sm"
+              variant="outline"
+            >
+              {`Step in for ${teammate.name}`}
+            </Button>
+          )}
         </div>
-      </CollapsibleSection>
-      <ul
-        aria-label={`What ${teammate.name} made ready`}
-        // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
-        role="list"
-        {...stylex.props(styles.checks)}
-      >
-        {teammate.actions.map((action) => (
-          <DeskCheck
-            action={action}
-            key={action.id}
-            look={look}
-            teammate={teammate}
-          />
-        ))}
-      </ul>
-      <div {...stylex.props(styles.foot)}>
-        <ApproveAll look={look} teammate={teammate} />
-        <Text as="span" color="muted" size="xs" style={styles.atEnd}>
-          Nothing goes out before you approve
-        </Text>
+        <SeatPrompt
+          look={look}
+          onClose={() => {
+            setSeat(false);
+          }}
+          open={seat}
+          teammate={teammate}
+        />
+      </div>
+      <div {...stylex.props(surface.block, surface.raised, styles.fills)}>
+        <ul
+          aria-label={`What ${teammate.name} made ready`}
+          // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+          role="list"
+          {...stylex.props(styles.checks)}
+        >
+          {teammate.actions.map((action) => (
+            <DeskCheck
+              action={action}
+              key={action.id}
+              look={look}
+              teammate={teammate}
+            />
+          ))}
+        </ul>
+        <div {...stylex.props(layout.foot, layout.inner, layout.ruled)}>
+          <ApproveAll look={look} teammate={teammate} />
+          <Text as="span" color="muted" size="xs" style={layout.atEnd}>
+            Nothing goes out before you approve
+          </Text>
+        </div>
       </div>
     </>
   );
@@ -693,7 +583,7 @@ const DeskStage = ({
 }) => {
   if (look.left(item)) {
     return (
-      <div {...stylex.props(styles.settled)}>
+      <div {...stylex.props(surface.block, surface.padded, surface.raised)}>
         <Settled item={item} look={look} onItem={onItem} />
       </div>
     );
@@ -705,16 +595,15 @@ const DeskStage = ({
   );
 };
 
-/** Whether a key is meant for a field, a menu or the browser, not the desk. */
+/** Whether the person is typing, or in a menu or a dialog: the desk's letters are theirs there. */
+const isTyping = (target: EventTarget | null): boolean =>
+  target instanceof Element &&
+  target.closest("input, textarea, [contenteditable]") !== null;
+
 const isElsewhere = (event: KeyboardEvent): boolean =>
   event.defaultPrevented ||
-  event.metaKey ||
-  event.ctrlKey ||
-  event.altKey ||
   (event.target instanceof Element &&
-    event.target.closest(
-      "input, textarea, [contenteditable], [role=menu], [role=dialog]"
-    ) !== null);
+    event.target.closest("[role=menu], [role=dialog]") !== null);
 
 export const Desk = ({
   look,
@@ -737,15 +626,28 @@ export const Desk = ({
       if (isElsewhere(event)) {
         return;
       }
+      const isMail = item.kind === "mail" && !look.left(item);
+      // Sends from anywhere on the desk, its fields too.
+      if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+        if (isMail && replyOf(look, item).blocked === undefined) {
+          event.preventDefault();
+          leave({ kind: "sent" });
+        }
+        return;
+      }
+      if (
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        isTyping(event.target)
+      ) {
+        return;
+      }
       const at = items.indexOf(item);
       const to = { j: items[at + 1], k: items[at - 1] }[event.key];
       if (to !== undefined) {
         onItem(to.id);
-      } else if (
-        event.key === "e" &&
-        item.kind === "mail" &&
-        !look.left(item)
-      ) {
+      } else if (event.key === "e" && isMail) {
         leave({ kind: "done" });
       }
     };
@@ -797,7 +699,7 @@ export const Desk = ({
       </div>
       <article
         aria-label={item.kind === "mail" ? item.subject : item.name}
-        key={item.id}
+        key={`${item.id}:${look.state.round}`}
         {...stylex.props(styles.stage)}
       >
         <DeskStage item={item} look={look} onItem={onItem} onLeave={leave} />

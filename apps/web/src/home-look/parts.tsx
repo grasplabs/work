@@ -1,10 +1,13 @@
+import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
 import { Button } from "@grasp-os/ui/components/button";
+import { ghostVars } from "@grasp-os/ui/components/button.stylex";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
+import { Heading } from "@grasp-os/ui/components/heading";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
@@ -13,6 +16,7 @@ import {
   ArrowRightIcon,
   BellIcon,
   CheckIcon,
+  ChevronDownIcon,
   CircleMinusIcon,
   FilePdfIcon,
   Icon,
@@ -26,28 +30,30 @@ import {
   size as sizes,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
+import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useLayoutEffect, useRef } from "react";
+import type { StyleXStyles } from "@stylexjs/stylex";
+import { useState } from "react";
 
 import { AgentOrb } from "../agents/orb/agent-orb.tsx";
-import { CollapsibleSection } from "../home/collapsible-section.tsx";
+import { arrival, CollapsibleSection } from "../home/collapsible-section.tsx";
 import { CompletionCheckmark } from "../home/completion-checkmark.tsx";
 import { snoozeChoices } from "../home/snooze-choices.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
+import { ChoiceMenu } from "./envelope.tsx";
 import type { Action, LookItem, Mail, Teammate } from "./fixtures.ts";
-import { outcomeWords, standOf } from "./look-state.ts";
+import { approveBlock, outcomeWords, replyOf, standOf } from "./look-state.ts";
 import type { Look, Outcome, Verdict } from "./look-state.ts";
 
-// What the three directions of `/home-look` share: the words a person can
+// What the four directions of `/home-look` share: the words a person can
 // change in place, the actions and their words, and a teammate's change
 // and seat. Each direction lays them out, and draws its own surfaces.
 
 const styles = stylex.create({
-  // The words and the field over them share one cell, so the field grows
-  // with the words and nothing moves as editing starts.
-  words: { display: "grid", minWidth: 0 },
+  // The field and a hidden copy of its words share one cell, so the field
+  // is always as tall as what is written in it, and fills the room it has.
+  words: { display: "grid", flexGrow: 1, minWidth: 0 },
   text: {
     gridArea: "1 / 1",
     boxSizing: "border-box",
@@ -61,23 +67,21 @@ const styles = stylex.create({
     fontFamily: font.sans,
     fontWeight: font.weightNormal,
     letterSpacing: "normal",
-    color: colors.foreground,
-  },
-  sm: {
     fontSize: {
       default: font.textSm,
       [media.maxSmOrCoarse]: sizes.inputTextTouch,
     },
     lineHeight: font.textBaseLine,
+    color: colors.foreground,
   },
-  lg: { fontSize: font.textLg, lineHeight: font.textLgLine },
   mirror: { visibility: "hidden", pointerEvents: "none" },
   field: {
     resize: "none",
     overflow: "hidden",
     backgroundColor: "transparent",
     caretColor: colors.pine,
-    outlineOffset: space["2"],
+    "::placeholder": { color: colors.mutedForeground, opacity: 1 },
+    outlineOffset: `calc(-1 * ${sizes.ringWidth})`,
     outlineWidth: sizes.ringWidth,
     outlineColor: colors.ring,
     outlineStyle: {
@@ -85,6 +89,13 @@ const styles = stylex.create({
       ":focus-visible:not([data-focus-pointer])": "solid",
     },
     borderRadius: radius.sm,
+    cornerShape: radius.shape,
+  },
+  draft: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minWidth: 0,
   },
   original: {
     display: "flex",
@@ -92,13 +103,33 @@ const styles = stylex.create({
     alignItems: "flex-start",
     gap: space["3"],
   },
-  preserved: { whiteSpace: "pre-wrap" },
-  change: {
+  sender: {
     display: "flex",
-    flexDirection: "column",
+    alignItems: "center",
     gap: space["3"],
     minWidth: 0,
   },
+  grow: { flexGrow: 1, flexBasis: 0, minWidth: 0 },
+  strong: { color: colors.foreground },
+  quiet: {
+    [ghostVars.ink]: colors.mutedForeground,
+    display: "flex",
+    flexShrink: 0,
+    marginInlineEnd: `calc(-1 * ${space["2"]})`,
+  },
+  // The disclosure's words stand on the block's own line.
+  disclosure: {
+    alignSelf: "flex-start",
+    marginInlineStart: `calc(-1 * ${space["3"]})`,
+    marginBlockEnd: `calc(-1 * ${space["2"]})`,
+  },
+  chevron: {
+    display: "inline-flex",
+    transitionProperty: "transform",
+    transitionDuration: motionVars.hover,
+  },
+  turned: { transform: "rotate(180deg)" },
+  preserved: { whiteSpace: "pre-wrap" },
   row: {
     display: "flex",
     flexWrap: "wrap",
@@ -111,10 +142,11 @@ const styles = stylex.create({
   arrow: { display: "inline-flex", color: colors.mutedForeground },
   file: {
     [iconVars.size]: sizes.iconSm,
-    display: "inline-flex",
+    display: "flex",
     alignItems: "center",
     gap: space["2"],
     minWidth: 0,
+    paddingBlockStart: 0,
     color: colors.mutedForeground,
   },
   settled: {
@@ -149,60 +181,73 @@ const styles = stylex.create({
   },
 });
 
-/** Words to read, and to change in their own place while `editing`. */
+/**
+ * Words that are always a field: a press anywhere in them starts writing,
+ * with no mode to enter or leave. `style` is the room round the words,
+ * which belongs to the field, so a press in it counts too.
+ */
 export const Words = ({
   text,
-  editing,
   label,
-  size = "sm",
-  takesFocus = true,
   onChange,
   onSend,
+  style,
 }: {
   text: string;
-  editing: boolean;
   label: string;
-  size?: "sm" | "lg";
-  /** Whether the caret goes to the end as editing starts. */
-  takesFocus?: boolean;
   onChange: (text: string) => void;
   /** ⌘ or Ctrl and Enter. */
   onSend?: () => void;
+  style?: StyleXStyles;
+}) => (
+  <div {...stylex.props(styles.words)}>
+    <p aria-hidden="true" {...stylex.props(styles.text, styles.mirror, style)}>
+      {text}
+      {"\u200B"}
+    </p>
+    <textarea
+      aria-label={label}
+      onChange={({ currentTarget }) => {
+        onChange(currentTarget.value);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          onSend?.();
+        }
+      }}
+      placeholder="Write your message"
+      rows={1}
+      value={text}
+      {...stylex.props(styles.text, styles.field, style)}
+    />
+  </div>
+);
+
+/** The reply to a mail, with the words of the answer picked: those fade in as another is picked. */
+export const Draft = ({
+  look,
+  mail,
+  onSend,
+  style,
+}: {
+  look: Look;
+  mail: Mail;
+  onSend: () => void;
+  style?: StyleXStyles;
 }) => {
-  const field = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    const box = field.current;
-    if (editing && takesFocus && box !== null) {
-      box.focus({ preventScroll: true });
-      box.setSelectionRange(box.value.length, box.value.length);
-    }
-  }, [editing, takesFocus]);
+  const reply = replyOf(look, mail);
   return (
-    <div {...stylex.props(styles.words)}>
-      <p
-        aria-hidden={editing}
-        {...stylex.props(styles.text, styles[size], editing && styles.mirror)}
-      >
-        {text}
-        {editing ? "\u200B" : null}
-      </p>
-      {editing ? (
-        <textarea
-          aria-label={label}
-          onChange={({ currentTarget }) => {
-            onChange(currentTarget.value);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-              event.preventDefault();
-              onSend?.();
-            }
-          }}
-          ref={field}
-          value={text}
-          {...stylex.props(styles.text, styles[size], styles.field)}
-        />
-      ) : null}
+    <div key={reply.choice} {...stylex.props(styles.draft, arrival.fade)}>
+      <Words
+        label="Your reply"
+        onChange={(text) => {
+          reply.write(text);
+        }}
+        onSend={onSend}
+        style={style}
+        text={reply.text}
+      />
     </div>
   );
 };
@@ -221,35 +266,97 @@ export const Original = ({ mail }: { mail: Mail }) => (
   </div>
 );
 
-/** The answers to pick from, as pills, each with its own reply. */
-export const Angles = ({
+/**
+ * What came in: who wrote, about what, and why it is here, in one line
+ * each, with the mail itself a press away. `compact` has that press in
+ * the first line, so it takes no line of its own.
+ */
+export const Incoming = ({
   mail,
-  choice,
-  onPick,
-  quiet = false,
+  compact = false,
 }: {
   mail: Mail;
-  choice: number;
-  onPick: (choice: number) => void;
-  /** No edge at rest: only the one picked has a ground. */
-  quiet?: boolean;
-}) => (
-  <fieldset aria-label="Your answer" {...stylex.props(styles.row, styles.set)}>
-    {mail.angles.map(({ label }, index) => (
-      <Toggle
-        key={label}
-        onPressedChange={() => {
-          onPick(index);
-        }}
-        pressed={index === choice}
-        size="sm"
-        variant={quiet ? "default" : "outline"}
-      >
-        {label}
-      </Toggle>
-    ))}
-  </fieldset>
-);
+  compact?: boolean;
+}) => {
+  const [reading, setReading] = useState(false);
+  const toggle = (
+    <Button
+      aria-expanded={reading}
+      onClick={() => {
+        setReading(!reading);
+      }}
+      size={compact ? "xs" : "sm"}
+      variant="ghost"
+    >
+      {compact ? "Original" : "Original email"}
+      <span {...stylex.props(styles.chevron, reading && styles.turned)}>
+        <Icon icon={ChevronDownIcon} />
+      </span>
+    </Button>
+  );
+  return (
+    <>
+      <div {...stylex.props(styles.sender)}>
+        <Avatar decorative name={mail.from} size="sm">
+          <AvatarFallback />
+        </Avatar>
+        <Text
+          as="span"
+          color="muted"
+          size="sm"
+          style={[styles.grow, styles.block]}
+          truncate
+        >
+          <span {...stylex.props(styles.strong)}>{mail.from}</span>
+          {` · ${mail.company}`}
+        </Text>
+        <Text as="span" color="muted" size="xs">
+          {mail.time}
+        </Text>
+        {compact ? <span {...stylex.props(styles.quiet)}>{toggle}</span> : null}
+      </div>
+      <div>
+        <Heading level={2} size="xs">
+          {mail.subject}
+        </Heading>
+        <Text color="muted" size="sm">
+          {mail.why}
+        </Text>
+      </div>
+      {compact ? null : (
+        <span {...stylex.props(styles.quiet, styles.disclosure)}>{toggle}</span>
+      )}
+      <CollapsibleSection open={reading}>
+        <Original mail={mail} />
+      </CollapsibleSection>
+    </>
+  );
+};
+
+/** The answers to pick from, as pills, each with its own reply. */
+export const Angles = ({ look, mail }: { look: Look; mail: Mail }) => {
+  const reply = replyOf(look, mail);
+  return (
+    <fieldset
+      aria-label="Your answer"
+      {...stylex.props(styles.row, styles.set)}
+    >
+      {mail.angles.map(({ label }, index) => (
+        <Toggle
+          key={label}
+          onPressedChange={() => {
+            reply.pick(index);
+          }}
+          pressed={index === reply.choice}
+          size="sm"
+          variant="outline"
+        >
+          {label}
+        </Toggle>
+      ))}
+    </fieldset>
+  );
+};
 
 const snoozeWords = {
   inAnHour: "In an hour",
@@ -310,23 +417,24 @@ export const QuietActions = ({
   );
 };
 
-/** Sends the reply; while it is empty, it waits and says why. */
+/** Sends the reply; while it can't go out, it waits and says why. */
 export const SendButton = ({
-  text,
+  blocked,
   onSend,
 }: {
-  text: string;
+  blocked: string | undefined;
   onSend: () => void;
-}) => {
-  const empty = text.trim() === "";
-  return (
-    <Why why={empty ? "Write your reply first, then send it." : undefined}>
-      <Button disabled={empty} focusableWhenDisabled onClick={onSend}>
-        Send
-      </Button>
-    </Why>
-  );
-};
+}) => (
+  <Why why={blocked}>
+    <Button
+      disabled={blocked !== undefined}
+      focusableWhenDisabled
+      onClick={onSend}
+    >
+      Send
+    </Button>
+  </Why>
+);
 
 /** The mark of something that left: a tick, a bell or a neutral one. */
 export const LeftMark = ({ look, item }: { look: Look; item: LookItem }) => {
@@ -394,61 +502,52 @@ export const Settled = ({
   );
 };
 
-/** What one press of Approve sends out or changes, to read or to edit. */
+/** What one press of Approve sends out or changes: each part of it changes in its own place. */
 export const ChangeBody = ({
   action,
   look,
-  editing,
+  style,
 }: {
   action: Action;
   look: Look;
-  editing: boolean;
+  /** The room round its words. */
+  style?: StyleXStyles;
 }) => {
   const { change } = action;
   if (change.kind === "stage") {
     const stage = look.state.stages[action.id] ?? change.stage;
-    return editing ? (
-      <fieldset aria-label="Stage" {...stylex.props(styles.row, styles.set)}>
-        {change.stages.map((each) => (
-          <Toggle
-            key={each}
-            onPressedChange={() => {
-              look.change({ do: "stage", id: action.id, stage: each });
-            }}
-            pressed={each === stage}
-            size="sm"
-            variant="outline"
-          >
-            {each}
-          </Toggle>
-        ))}
-      </fieldset>
-    ) : (
-      <div {...stylex.props(styles.row)}>
+    return (
+      <div {...stylex.props(styles.row, style)}>
         <Text as="span" color="muted" size="sm">
           {change.from}
         </Text>
         <span {...stylex.props(styles.arrow)}>
           <Icon icon={ArrowRightIcon} label="to" />
         </span>
-        <Text as="span" color="default" size="sm" weight="medium">
-          {stage}
-        </Text>
+        <ChoiceMenu
+          label="Stage"
+          onPick={(next) => {
+            look.change({ do: "stage", id: action.id, stage: next });
+          }}
+          options={change.stages.map((each) => ({ value: each }))}
+          value={stage}
+          variant="outline"
+        />
       </div>
     );
   }
   return (
-    <div {...stylex.props(styles.change)}>
+    <>
       <Words
-        editing={editing}
         label={action.title}
         onChange={(text) => {
           look.change({ do: "write", key: action.id, text });
         }}
+        style={style}
         text={look.state.texts[action.id] ?? change.text}
       />
       {change.kind === "file" ? (
-        <span {...stylex.props(styles.file)}>
+        <div {...stylex.props(style, styles.file)}>
           <Icon icon={FilePdfIcon} />
           <Text as="span" color="default" size="sm" weight="medium">
             {change.file}
@@ -456,17 +555,11 @@ export const ChangeBody = ({
           <Text as="span" color="muted" size="xs">
             {change.size}
           </Text>
-        </span>
+        </div>
       ) : null}
-    </div>
+    </>
   );
 };
-
-/** Why nothing can be approved now: the person took the seat. */
-export const heldWhy = (look: Look, teammate: Teammate): string | undefined =>
-  look.state.seat === "you"
-    ? `You have ${teammate.about} now. Hand back to let ${teammate.name} go on.`
-    : undefined;
 
 /** Approves all that is left at once; while the person has the seat, it says why not. */
 export const ApproveAll = ({
@@ -476,8 +569,10 @@ export const ApproveAll = ({
   look: Look;
   teammate: Teammate;
 }) => {
-  const why = heldWhy(look, teammate);
   const { waiting } = standOf(look, teammate);
+  const [why] = waiting.flatMap(
+    (action) => approveBlock(look, teammate, action) ?? []
+  );
   return (
     <Why why={why}>
       <Button
