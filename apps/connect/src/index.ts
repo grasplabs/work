@@ -131,6 +131,7 @@ import { clock } from "./clock.ts";
 import { connectionOwners, personalAccounts } from "./connections.ts";
 import { manifestsFor } from "./connector-lookup.ts";
 import { connectorAt } from "./connector-providers.ts";
+import { connectorAccounts, removeConnector } from "./connector-removal.ts";
 import {
   actionShape,
   connectionTools,
@@ -716,6 +717,17 @@ export default class Connect
 
   async addConnector(request: unknown): Promise<{ id: string }> {
     return await addConnector(this.env, request);
+  }
+
+  // And removes it again, with every connection to it
+  // (src/connector-removal.ts).
+
+  async connectorAccounts(request: unknown): Promise<number> {
+    return await connectorAccounts(this.env, request);
+  }
+
+  async removeConnector(request: unknown): Promise<{ shared: string[] }> {
+    return await removeConnector(this.env, request);
   }
 
   // A client's connectors (src/client-connectors.ts, GRA-2455): versions

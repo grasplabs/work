@@ -12,7 +12,7 @@ import {
   oauthFlows,
   tokenRevocations,
 } from "./db/schema.ts";
-import { revokeToken } from "./oauth-client.ts";
+import { OAuthResponseError, revokeToken } from "./oauth-client.ts";
 import { endOwedRevoke, firstRevokeRetryMs } from "./owed-revokes.ts";
 import type { GivenUpReason, OwedEnd } from "./owed-revokes.ts";
 import { providerFor } from "./providers.ts";
@@ -113,13 +113,23 @@ const retryDelayMs = (attempts: number): number =>
 
 type ConnectionRow = typeof connections.$inferSelect;
 
+/**
+ * A server many revokes are asked of in one go (connector-removal.ts): one
+ * that didn't answer in time, or answered with an error of its own, isn't
+ * asked again, and the rest fail at once.
+ */
+export interface RevocationServer {
+  down: boolean;
+}
+
 /** Revokes at `connection`'s provider with the token `tokenOf` gives. */
 const revokeWith = async (
   env: Env,
   connection: ConnectionRow,
   tokenOf: () => Promise<
     { refreshToken: string } | "none" | "unavailable" | "unreadable"
-  >
+  >,
+  server?: RevocationServer
 ): Promise<RevokeOutcome> => {
   const provider = await providerConfigFor(env, connection.provider);
   // An API key has no grant to revoke: the app's own settings do that.
@@ -150,11 +160,21 @@ const revokeWith = async (
     });
     return "failed";
   }
+  if (server?.down === true) {
+    return "failed";
+  }
   try {
     return (await revokeToken(provider, client, token.refreshToken))
       ? "revoked"
       : "nothing";
   } catch (error) {
+    // A refusal (a 4xx) is about this token or client: the next is asked.
+    if (
+      server !== undefined &&
+      (!(error instanceof OAuthResponseError) || error.httpStatus >= 500)
+    ) {
+      server.down = true;
+    }
     log.warn("oauth.revoke_failed", {
       provider: provider.id,
       ...errorFields(error),
@@ -173,12 +193,14 @@ const revokeWith = async (
  */
 export const revokeAtProvider = async (
   env: Env,
-  connection: ConnectionRow
+  connection: ConnectionRow,
+  server?: RevocationServer
 ): Promise<RevokeOutcome> =>
   await revokeWith(
     env,
     connection,
-    async () => await revocableToken(env, connection.id)
+    async () => await revocableToken(env, connection.id),
+    server
   );
 
 /**
