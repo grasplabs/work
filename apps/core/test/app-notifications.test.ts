@@ -54,9 +54,8 @@ import { admittedCallOf } from "./admitted-call.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { racingDb, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { appConnection } from "./mail-connection.ts";
+import { grantSharedMail } from "./mail-connection.ts";
 import { applied } from "./store-schemas.ts";
-import { storedGrant } from "./stored-grants.ts";
 import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 
 // Apps telling people (app-notifications.ts): an action's
@@ -308,19 +307,6 @@ const toldTo = async (by: Identity) => {
   );
 };
 
-const grantSharedMail = async (app: AppId) => {
-  const shared = await appConnection([], ["mail.send"], {
-    audience: "everyone",
-  });
-  await storedGrant(
-    { type: "app", id: app },
-    { type: "connection", id: shared.id },
-    ["mail.send"],
-    "MAIL"
-  );
-  return shared;
-};
-
 const messageFeeds = async (recipient: Identity, runEnv: Env = env) => {
   const both = await Promise.all([
     listNotifications(runEnv, recipient),
@@ -530,6 +516,34 @@ describe("an action's ctx.notifyPeople", () => {
       { titles: ["Approve order 42", "events_dropped"], unread: 2 },
       { titles: ["events_dropped", "Approve order 42"], unread: 2 },
     ]);
+  });
+
+  it("fails the send when Connect cannot verify the recipient's sources, allowing a later retry", async () => {
+    const fx = await fixture();
+    await grantSharedMail(fx.app);
+    const key = crypto.randomUUID();
+    const args = { to: fx.ada.userId, title: "Approve order 42" };
+    // Admit the caller at the start of the action and again at the send.
+    const failed = await call(fx, fx.bob, "orders.tell", args, {
+      key,
+      runEnv: connectionOwnerOutage(2),
+    });
+    expect({
+      answer: answerOf(failed),
+      told: await titlesTo(fx.ada),
+      sent: await countOf("app.notification.sent", fx.app),
+    }).toStrictEqual({ answer: "internal.unexpected", told: [], sent: 0 });
+
+    const retried = await call(fx, fx.bob, "orders.tell", args, { key });
+    expect({
+      answer: answerOf(retried),
+      told: await titlesTo(fx.ada),
+      sent: await countOf("app.notification.sent", fx.app),
+    }).toStrictEqual({
+      answer: { delivered: 1 },
+      told: ["Approve order 42"],
+      sent: 1,
+    });
   });
 
   it("skips whoever can't open the App, never refusing the send", async () => {

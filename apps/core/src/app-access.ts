@@ -644,8 +644,8 @@ export const decidedFunctionRoles = async (
 };
 
 /**
- * What `by` may do through the functions of App `app`, read now, as
- * `requireStillOpen` reads it: a member of the App with any role in it, a
+ * What `by` may do through the functions of App `app`, read now:
+ * a member of the App with any role in it, a
  * builder with that role (what `appMembers` and `appBuilders` tables
  * require), and the IDs of the teams they are in now (what a table's
  * `team` row rules match, store-rules.ts: read here on every call, never
@@ -679,7 +679,8 @@ export const functionRoles = async (
 export const memberFunctionRoles = async (
   env: Env,
   userId: string,
-  app: AppId
+  app: AppId,
+  onSourceFailure: OnSourceFailure = "deny"
 ): Promise<FunctionRoles | undefined> => {
   const db = drizzle(env.DB);
   const [membership, ...read] = await db.batch([
@@ -690,26 +691,28 @@ export const memberFunctionRoles = async (
   const member = memberFrom(userId, membership, teams);
   return member === undefined
     ? undefined
-    : await decidedFunctionRoles(env, member, app, read);
+    : await decidedFunctionRoles(env, member, app, read, onSourceFailure);
 };
 
 /**
- * Refuses `by` unless they still have a role in the App `app` names, as
- * `requireAppRole` decides it: for checking again, on each step of
- * something already under way, that someone let in on their role still
- * has it. Whom the App is shared with, its owner and the teams `by` is in
- * are read now; their role in the organization is the session's that let
- * them in (Grasp staff are admins only by their session), which the
- * session's own checks follow within seconds. Not `appFor` (apps.ts):
- * apps.ts imports this file, and the workflow runs that call this
- * (workflows/runs.ts) are reached from apps.ts through its workflow
- * imports, so it would close a cycle. The check is `functionRoles`': the
- * same `requireAppRole`, on what one round trip reads.
+ * A queued workflow start or event may act for this person only while
+ * they can still use the App. Lost access is final. A failed source
+ * lookup must reach the queue so it can try again without delivering.
  */
-export const requireStillOpen = async (
+export const mayDispatchForMember = async (
   env: Env,
-  by: Person,
+  userId: string,
   app: AppId
-): Promise<void> => {
-  await functionRoles(env, by, app);
+): Promise<boolean> => {
+  try {
+    return (await memberFunctionRoles(env, userId, app, "retry")) !== undefined;
+  } catch (error) {
+    if (
+      appErrors.codeOf(error) !== undefined ||
+      roleErrors.codeOf(error) !== undefined
+    ) {
+      return false;
+    }
+    throw error;
+  }
 };

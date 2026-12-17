@@ -77,7 +77,12 @@ export const appStartFiles = (
       // refused as any file that isn't theirs, never as the App.
       let roles: Awaited<ReturnType<typeof functionRoles>>;
       try {
-        roles = await functionRoles(env, { userId: principal, role }, app);
+        roles = await functionRoles(
+          env,
+          { userId: principal, role },
+          app,
+          via.kind === "commit" ? "retry" : "deny"
+        );
       } catch (error) {
         if (
           appErrors.codeOf(error) !== undefined ||

@@ -20,6 +20,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { chatAuthority, chatContext } from "./agent-scope.ts";
+import { mayDispatchForMember } from "./app-access.ts";
 import { loadRelease } from "./app-releases.ts";
 import { appStartFiles } from "./app-start-files.ts";
 import { startAppBinding } from "./app-workflow-bindings.ts";
@@ -69,6 +70,8 @@ import {
 //   chat, read by that same statement (`agentAllowedSql`). A
 //   mutation's start, dispatched later, is decided then: authority lost
 //   since the commit starts nothing, and the refusal is audited.
+//   Recheck access to the App's sources even for starts without files.
+//   If Connect cannot answer, leave the intent queued for another try.
 // - What the agent's chat read carried into a run: the start reads the
 //   agent's chat too (workflow-starts.ts, `chatPinsOf`).
 // - A benign change racing a dispatch (a parameter edit, a member added):
@@ -303,6 +306,19 @@ export const requireAgentAllowed = async (
   }
 };
 
+/** Recheck the person and any agent before delivering a queued start or event. */
+export const requireWorkflowIntentAccess = async (
+  env: Env,
+  app: AppId,
+  principal: string,
+  agent: WorkflowStartIntent["agent"]
+): Promise<void> => {
+  if (!(await mayDispatchForMember(env, principal, app))) {
+    throw workflowResourceErrors.create("workflow.start_denied");
+  }
+  await requireAgentAllowed(env, app, principal, agent);
+};
+
 /**
  * Records what became of an intent a commit staged (a start, a sent
  * event, workflow-event-sends.ts), in the audit log.
@@ -348,18 +364,17 @@ const intentEvent = (
   at: new Date(entry.createdAt).toISOString(),
 });
 
-const auditUnreadable = async (env: Env, entry: OutboxEntry): Promise<void> => {
-  log.error("workflow.start_intent_unreadable", { entry: entry.id });
-  requireLive(entry.signal);
-  const action = "workflow.start_intent.unreadable";
-  const id = uuidFromHash(await sha256Hex(JSON.stringify([action, entry.id])));
+/** One stable audit event across retries of the same intent and outcome. */
+export const auditIntentOnce = async (
+  env: Env,
+  entry: OutboxEntry,
+  disposition: AuditEntry
+): Promise<void> => {
+  const id = uuidFromHash(
+    await sha256Hex(JSON.stringify([disposition.action, entry.id]))
+  );
   const db = drizzle(env.DB);
-  const event = intentEvent(entry, id, {
-    actor: { type: "system" },
-    action,
-    target: { type: "outbox_entry", id: entry.id },
-    detail: { entry: entry.id },
-  });
+  const event = intentEvent(entry, id, disposition);
   requireLive(entry.signal);
   await auditedBatch(env, db, [
     outboxedEventWhere(db, event, not(storedEvent(id))),
@@ -429,7 +444,13 @@ export const dispatchStartIntent = async (
       : undefined;
   const app = appIdSchema.safeParse(read?.data?.app);
   if (read?.success !== true || !app.success) {
-    await auditUnreadable(env, entry);
+    log.error("workflow.start_intent_unreadable", { entry: entry.id });
+    await auditIntentOnce(env, entry, {
+      actor: { type: "system" },
+      action: "workflow.start_intent.unreadable",
+      target: { type: "outbox_entry", id: entry.id },
+      detail: { entry: entry.id },
+    });
     return undeliverable("outbox.unreadable");
   }
   entry.reconcileOnTimeout?.();
@@ -460,7 +481,7 @@ export const dispatchStartIntent = async (
       // fresh decision made is the answer.
       await decidedAgain(async (lastDecision) => {
         requireLive(entry.signal);
-        await requireAgentAllowed(env, app.data, principal, agent);
+        await requireWorkflowIntentAccess(env, app.data, principal, agent);
         // Its hand-over may have run out as that was read.
         requireLive(entry.signal);
         await startAsApp(

@@ -59,6 +59,7 @@ import {
 } from "./brain-writing-app.ts";
 import type { App, Member } from "./brain-writing-app.ts";
 import { triggerFed } from "./outside-fed.ts";
+import { racingDb } from "./racing-db.ts";
 import { failure as failureOf, person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
@@ -1097,25 +1098,6 @@ const erasureIdOf = async (change: string): Promise<string> =>
     await sha256Hex(JSON.stringify(["brain.memory.erased", change]))
   );
 
-/** `on` with its database's first batch failing, as a call cut off before it lands. */
-const firstBatchFailing = (on: Env): Env => {
-  let failed = false;
-  const database = new Proxy(on.DB, {
-    get: (target, property): unknown => {
-      const value: unknown = Reflect.get(target, property);
-      if (property === "batch" && !failed) {
-        return async () => {
-          failed = true;
-          await Promise.resolve();
-          throw new Error("The batch was cut off (a test's)");
-        };
-      }
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-  return { ...on, DB: database };
-};
-
 /**
  * Runs `work` with `vars` in the env of `app`'s store object, then puts it
  * back: so the store's own alarm, which a deletion sets to run at once,
@@ -1283,7 +1265,12 @@ describe("an App's memories go with its data", setUpTime, () => {
     // Erased, then cut off before core's inventory marks it deleted; the
     // store's alarm, set to run at once, can't record it meanwhile. Core's
     // env taken first: what `withStoreEnv` sets, the test's calls see too.
-    const cut = firstBatchFailing(env);
+    const cut = {
+      ...env,
+      DB: racingDb(() => {
+        throw new Error("The batch was cut off (a test's)");
+      }),
+    };
     const { cutOff, marked } = await withStoreEnv(
       app,
       { BRAIN_STORE: failing(env.BRAIN_STORE, "brain", "eraseWriter") },

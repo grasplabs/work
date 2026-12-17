@@ -32,7 +32,6 @@ import {
   readerOf,
   sourcesOf,
   unreadableBy,
-  unreadableTeamsBy,
 } from "./app-provenance.ts";
 import type { Reader } from "./app-provenance.ts";
 import { appFor, editableApp } from "./apps.ts";
@@ -277,10 +276,13 @@ const requireReadable = async (
   if (!hasSources(sources)) {
     return;
   }
-  // Managing connection access must not let someone outside a Brain
-  // team grant new access or discover that team's ID in a refusal.
-  const teamIds = by.teams.map(({ id }) => id);
-  if (unreadableTeamsBy(sources.brainTeams, { teamIds }).length > 0) {
+  // Use the same sources for the builder and recipients. A source
+  // added since admission must not be disclosed in a refusal.
+  const builder = readerOf(
+    by.userId,
+    by.teams.map(({ id }) => id)
+  );
+  if (unreadableBy(sources, builder).length > 0) {
     throw appErrors.create("app.unreadable");
   }
   const people = await checkedPeople(env, member);
@@ -375,7 +377,7 @@ export const addMember = async (
   app: unknown,
   input: unknown
 ): Promise<SubjectMember> => {
-  const found = await editableApp(env, by, app, { managing: true });
+  const found = await editableApp(env, by, app);
   const member = appErrors.parse("app.invalid", newSubjectMemberSchema, input);
   await requireSharable(env, member, sharingRules(found, member));
   const guest = member.type === "person" && (await isGuestNow(env, member.id));
@@ -450,7 +452,7 @@ export const addMember = async (
   await tellKept(env, results[2]);
   // Archived before the batch ran: it wrote nothing (`ifNotArchived`).
   if (results[0].meta.changes === 0) {
-    await editableApp(env, by, found.id, { managing: true });
+    await editableApp(env, by, found.id);
   }
   const [added] = await namedMembers(env, rowOf(found, member), true);
   // Unshared since the batch above: nothing of it stands.
@@ -561,7 +563,7 @@ export class AppMembersRpc extends CoreRpcTarget implements SubjectMembersApi {
   /** For whoever may share it (`addMember`): a builder, while it isn't archived. */
   async candidates(app: string): Promise<ShareCandidates> {
     return await withPerson(this.#check, async (by) => {
-      await editableApp(this.#env, by, app, { managing: true });
+      await editableApp(this.#env, by, app);
       const [candidates, guests] = await Promise.all([
         organizationPeopleAndTeams(this.#env),
         organizationGuests(this.#env),

@@ -32,8 +32,10 @@ import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
+import { grantSharedMail } from "./mail-connection.ts";
 import { appWith, seal } from "./sealed-apps.ts";
 import { outcome, refusalCode, signedInApi, unique } from "./sign-in.ts";
+import { connectionOwnerOutage } from "./test-env.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // A page's start handing its run a file of the App (GRA-885; the
@@ -344,15 +346,18 @@ const calledAs = async (
 
 /** Dispatches the App store's staged starts, as its outbox does. */
 const dispatched = async (
-  fixture: Awaited<ReturnType<typeof reviewsApp>>
+  fixture: Awaited<ReturnType<typeof reviewsApp>>,
+  runEnv: Env = env,
+  now = new Date()
 ): Promise<{ undeliverable: string | null }[]> => {
   const storeId = fixture.release.store?.storeId ?? "";
   return await runInDurableObject(
     env.DATA_STORES.getByName(storeId),
     async (_instance, state) => {
-      await new StoreHost(state, env).drainOutbox(storeOutboxConsumers(env), {
-        now: new Date(),
-      });
+      await new StoreHost(state, env).drainOutbox(
+        storeOutboxConsumers(runEnv),
+        { now }
+      );
       return state.storage.sql
         .exec<{ undeliverable: string | null }>(
           "SELECT undeliverable FROM sdk_change_outbox ORDER BY rowid"
@@ -789,6 +794,38 @@ describe("a page's start handing its run a file", { timeout: 120_000 }, () => {
         { sha256: await sha256HexOfBytes(bytes), state: "done", own: true },
       ],
     });
+  });
+
+  it("retries a committed start when Connect cannot recheck access after copying the file", async () => {
+    const fixture = await reviewsApp();
+    await grantSharedMail(fixture.app);
+    const page = await pageOf(fixture.builder, fixture.app);
+    const file = await uploaded(page, png(150));
+    const immediate = appStartFiles(
+      connectionOwnerOutage(),
+      fixture.builder.userId,
+      fixture.app,
+      fixture.release,
+      { kind: "action", agent: null }
+    );
+    await expect(immediate.read(file)).rejects.toMatchObject({
+      code: "file.not_found",
+    });
+    await calledAs(fixture.builder, fixture, "review.stageReview", { file });
+    const receipt = env.DB.prepare(
+      "SELECT id FROM workflow_start_receipts WHERE invoker_id = ?"
+    ).bind(fixture.app);
+    // The dispatch and the first file read succeed. Connect goes down
+    // before the second read, when the copy still has no admitted run.
+    const queued = await dispatched(fixture, connectionOwnerOutage(2));
+    expect(queued).toStrictEqual([{ undeliverable: null }]);
+    await expect(receipt.first("id")).resolves.toBeNull();
+    await dispatched(fixture, env, new Date(Date.now() + 60_000));
+    const runId = z.string().parse(await receipt.first("id"));
+    const result = await endOf(runId);
+    const copies = await runFiles(runId);
+    expect(copies).toHaveLength(1);
+    expect(result.output).toStrictEqual({ status: copies[0]?.id });
   });
 
   it("refuses an action's start with another person's file, and a commit's start whose file was deleted before its dispatch, settling it undeliverable", async () => {

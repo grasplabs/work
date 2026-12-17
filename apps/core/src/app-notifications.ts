@@ -178,8 +178,7 @@ const namedBy = async (env: Env, to: string): Promise<string[]> => {
 const openersOf = async (
   env: Env,
   app: Pick<App, "id" | "owner"> & AppOpening,
-  ids: readonly string[],
-  via: Send["via"]
+  ids: readonly string[]
 ): Promise<Set<string>> => {
   if (app.archived || ids.length === 0) {
     return new Set();
@@ -241,13 +240,10 @@ const openersOf = async (
     if (found === undefined) {
       continue;
     }
-    // A notification can contain the same data as the App itself.
+    // A notification can contain the same data as the App itself. If we
+    // can't verify access, fail the action or let the outbox try again.
     // oxlint-disable-next-line no-await-in-loop -- read at most once
-    sources ??= await sourcesOf(
-      env,
-      app.id,
-      via === "mutation" ? "retry" : "deny"
-    );
+    sources ??= await sourcesOf(env, app.id, "retry");
     if (unreadableBy(sources, readerOf(row.userId, teamIds)).length > 0) {
       continue;
     }
@@ -332,8 +328,7 @@ const deliver = async (
       currentVersion: app.currentVersion,
       archived: app.archivedAt !== null,
     },
-    asked,
-    send.via
+    asked
   );
   const rows = await Promise.all(
     asked

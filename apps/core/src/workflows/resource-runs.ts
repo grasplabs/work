@@ -1,12 +1,11 @@
 import { schemaFromDescriptor } from "@grasp-os/runtime/host";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
-import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
-import { isAdmin, roleSchema } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { valueDepth } from "@grasp-os/shared/value-depth";
 import {
   workflowResourceErrors,
@@ -37,7 +36,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { requireStillOpen } from "../app-access.ts";
+import { mayDispatchForMember } from "../app-access.ts";
 import {
   auditedBatch,
   outboxed,
@@ -46,11 +45,10 @@ import {
   outboxedWhere,
   storedEvent,
 } from "../audit-outbox.ts";
-import { currentMembership } from "../auth/auth.ts";
 import type { Acting } from "../auth/identity.ts";
+import { memberMayAct } from "../auth/membership-sql.ts";
 import { tellOfferedRunEnd } from "../channels/offered-runs.ts";
 import {
-  members,
   workflowResourceRunControls,
   workflowResourceRunTerminations,
   workflowResourceRuns,
@@ -622,21 +620,10 @@ const startAbandoned = async (
 };
 
 /**
- * One repair of run `row`, still starting: the engine asked first. A run
- * it has is the engine's from then on: its row moves off `starting`, and
- * nothing more. Even one the engine says has ended waits for that end's
- * notification, which carries when it ended (the status doesn't): ended
- * now, its row would say the repair's time, and never change again.
- * Otherwise its start is sent again, counted, the next try backing off;
- * past {@link maxStartAttempts} tries or {@link maxStartingMs}, it is
- * marked failed.
- */
-/**
  * Whether run `runId`'s start may no longer be sent for the App its
  * receipt names, as a start would be decided now: the App archived, or
- * its person no longer able to use it, their role and teams read now
- * (`requireStillOpen`: a draft is its builders' alone). A start no App
- * made passes.
+ * its person no longer able to use it, their membership, role, teams
+ * and access to the App's sources checked now. A start no App made passes.
  */
 const appRefusesStart = async (env: Env, runId: string): Promise<boolean> => {
   const db = drizzle(env.DB);
@@ -644,6 +631,7 @@ const appRefusesStart = async (env: Env, runId: string): Promise<boolean> => {
     .select({
       app: workflowStartReceipts.invokerId,
       principal: workflowStartReceipts.principalId,
+      member: sql<number>`${memberMayAct(workflowStartReceipts.principalId)}`,
     })
     .from(workflowStartReceipts)
     .where(
@@ -656,31 +644,27 @@ const appRefusesStart = async (env: Env, runId: string): Promise<boolean> => {
   if (receipt === undefined) {
     return false;
   }
-  const membership = await db
-    .select({ role: members.role })
-    .from(members)
-    .where(currentMembership(receipt.principal))
-    .get();
-  const role = roleSchema.safeParse(membership?.role);
-  if (!role.success) {
-    return true;
-  }
-  try {
-    // Their teams are read again by the check itself.
-    await requireStillOpen(
+  // Repair requires an organization member, even for a staff account.
+  return (
+    receipt.member !== 1 ||
+    !(await mayDispatchForMember(
       env,
-      { userId: receipt.principal, role: role.data, teams: [] },
+      receipt.principal,
       appIdSchema.parse(receipt.app)
-    );
-    return false;
-  } catch (error) {
-    if (isExpectedError(error)) {
-      return true;
-    }
-    throw error;
-  }
+    ))
+  );
 };
 
+/**
+ * One repair of run `row`, still starting: the engine asked first. A run
+ * it has is the engine's from then on: its row moves off `starting`, and
+ * nothing more. Even one the engine says has ended waits for that end's
+ * notification, which carries when it ended (the status doesn't): ended
+ * now, its row would say the repair's time, and never change again.
+ * Otherwise its start is sent again, counted, the next try backing off;
+ * past {@link maxStartAttempts} tries or {@link maxStartingMs}, it is
+ * marked failed.
+ */
 const repairStart = async (env: Env, row: RunRow, now: Date): Promise<void> => {
   const backoff = Math.min(
     repairAfterMs * 2 ** row.startAttempts,
@@ -688,8 +672,12 @@ const repairStart = async (env: Env, row: RunRow, now: Date): Promise<void> => {
   );
   const pastStarting = now.getTime() - row.createdAt.getTime() > maxStartingMs;
   let live: Awaited<ReturnType<ReturnType<typeof runEngine>["status"]>>;
+  let abandon = row.startAttempts >= maxStartAttempts || pastStarting;
   try {
     live = await runEngine(env).status(row.id);
+    if (live === undefined && !abandon) {
+      abandon = await appRefusesStart(env, row.id);
+    }
   } catch (error) {
     // Past its time to start, the run is abandoned all the same: the
     // termination that owes the engine (`startAbandoned`) ends any instance
@@ -699,10 +687,8 @@ const repairStart = async (env: Env, row: RunRow, now: Date): Promise<void> => {
       await startAbandoned(env, row, now);
       throw error;
     }
-    // The engine couldn't say: the run may well be there, so it is neither
-    // sent again nor counted, but it yields its place in the queue until
-    // its backoff is over, so runs whose lookup keeps failing never keep
-    // the others from their repair.
+    // The engine or App access check couldn't answer. Yield the run's
+    // place until its backoff is over without counting a start attempt.
     await drizzle(env.DB)
       .update(workflowResourceRuns)
       .set({ nextStartAt: new Date(now.getTime() + backoff) })
@@ -736,11 +722,7 @@ const repairStart = async (env: Env, row: RunRow, now: Date): Promise<void> => {
   // Started by an App archived since, or for someone who may no longer
   // use it: nothing of it starts for them any more (app-status.ts), so the
   // start is abandoned rather than sent again.
-  if (
-    row.startAttempts >= maxStartAttempts ||
-    pastStarting ||
-    (await appRefusesStart(env, row.id))
-  ) {
+  if (abandon) {
     await startAbandoned(env, row, now);
     return;
   }
