@@ -1177,6 +1177,24 @@ const mailPage = (
     deleted
   );
 
+/** A message of a person's mailbox, with a marker and the facts its provider gives. */
+const mailOf = (
+  title: string,
+  {
+    category,
+    automated,
+    sent = false,
+  }: {
+    category: "primary" | "promotions" | "updates" | null;
+    automated: boolean;
+    sent?: boolean;
+  }
+) => ({
+  id: `m-${unique()}`,
+  marker: markerOf(),
+  facts: { ...mailFacts(sent), title, category, automated },
+});
+
 /** Whether `personId` finds each of `markers`, in order. */
 const findsEach = async (personId: string, markers: readonly string[]) => {
   const found: boolean[] = [];
@@ -1192,6 +1210,132 @@ describe("a person's own Gmail mailbox in the Brain", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it(
+    "draws memories from every message but marketing mail, finds them all, and draws from one moved out of Promotions",
+    setUpTime,
+    async () => {
+      const [owner, colleague] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const { connectionId } = await personal(owner);
+      const address = String(owner.person.email);
+      // Each kind of mail a mailbox holds, and whether memories are drawn
+      // from it: only where the provider filed it under Promotions and its
+      // own headers say bulk does the model not read it.
+      const fixtures = {
+        quote: mailOf("Quote for 40 pallets", {
+          category: "primary",
+          automated: false,
+        }),
+        newsletter: mailOf("Winter sale: 30% off all plans", {
+          category: "promotions",
+          automated: true,
+        }),
+        invoice: mailOf("Your invoice from Supplier", {
+          category: "updates",
+          automated: true,
+        }),
+        filedPerson: mailOf("Lunch next week", {
+          category: "promotions",
+          automated: false,
+        }),
+        alert: mailOf("Payment failed for your subscription", {
+          category: "promotions",
+          automated: true,
+        }),
+        uncategorised: mailOf("Your order has shipped", {
+          category: null,
+          automated: true,
+        }),
+        ownCampaign: mailOf("Our spring offer", {
+          category: "promotions",
+          automated: true,
+          sent: true,
+        }),
+      };
+      const sent = Object.values(fixtures);
+      const box = outbox(
+        Object.fromEntries(sent.map(({ id, marker }) => [id, `Mail ${marker}`]))
+      );
+      for (const { id, facts } of sent) {
+        box.facts.set(id, facts);
+      }
+      const source = crypto.randomUUID();
+      const page = (sequence: number, records: unknown[]) =>
+        pageEvent(
+          { connectionId, source, sync: gmail, sequence },
+          { owner: owner.userId },
+          records
+        );
+      const drawing = async (id: string) => {
+        const key = `sync:${await firstKeyOf(connectionId, id, mailFeed)}`;
+        return await runInDurableObject(
+          ownStoreOf(owner.userId),
+          (_store, state) =>
+            state.storage.sql
+              .exec(
+                "SELECT 1 FROM work_items WHERE kind = 'extract' AND key = ?",
+                key
+              )
+              .toArray().length > 0
+        );
+      };
+      const drawn = async () => {
+        const each: Record<string, boolean> = {};
+        for (const [name, { id }] of Object.entries(fixtures)) {
+          // oxlint-disable-next-line no-await-in-loop -- one store read at a time
+          each[name] = await drawing(id);
+        }
+        return each;
+      };
+      box.offer(
+        page(
+          1,
+          sent.map(({ id }) => mailRecord(id, address))
+        )
+      );
+      await run(box);
+
+      expect({
+        drawn: await drawn(),
+        found: await findsEach(
+          owner.userId,
+          sent.map(({ marker }) => marker)
+        ),
+        colleague: await findsEach(colleague.userId, [
+          fixtures.newsletter.marker,
+        ]),
+      }).toStrictEqual({
+        drawn: {
+          quote: true,
+          newsletter: false,
+          invoice: true,
+          filedPerson: true,
+          alert: true,
+          uncategorised: true,
+          ownCampaign: true,
+        },
+        found: sent.map(() => true),
+        colleague: [false],
+      });
+
+      // Moved to Primary: Gmail's version of it changes with its labels.
+      const { id } = fixtures.newsletter;
+      box.facts.set(id, { ...fixtures.newsletter.facts, category: "primary" });
+      box.offer(
+        page(2, [
+          {
+            ...mailRecord(id, address),
+            version: brainContentVersion(`${id}:CATEGORY_PERSONAL`),
+          },
+        ])
+      );
+      await run(box);
+      await expect(drawn()).resolves.toMatchObject({ newsletter: true });
+    }
+  );
 
   it(
     "keeps one text version as a message leaves and returns to the inbox",

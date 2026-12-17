@@ -87,6 +87,7 @@ import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import type { InsertedRow } from "./db/insert-where.ts";
 import { ExtractorUnavailableError, localExtractor } from "./files/extract.ts";
+import { consequential } from "./home-mail-text.ts";
 import { nativeBrainSyncs } from "./native-tool-classes.gen.ts";
 import { brainCallsPerTick } from "./shared-reads.ts";
 import { erasureBegan, plainPrincipalOf } from "./source-readers.ts";
@@ -139,6 +140,8 @@ import { erasureBegan, plainPrincipalOf } from "./source-readers.ts";
 //   is throttled waits while the others go on.
 // - The audit log gets counts per page and connection, never an item's
 //   ID, title or readers.
+// - Memories are drawn from every item but marketing mail
+//   (`isMarketingMail`), which is kept and found all the same.
 
 /**
  * Most subrequests one run of the clock spends on Brain sync: the same
@@ -1230,6 +1233,27 @@ const privateFacts = (
 };
 
 /**
+ * Whether `about` is marketing mail, from which the Brain draws no
+ * memories: it is still kept, found and cited, only not read by a model.
+ * Two signals must agree, neither of them read from its words: the
+ * provider filed it under Promotions (Gmail's own classifier) and its own
+ * headers mark it bulk (`automated`: a list, an unsubscribe link, a
+ * campaign). Anything less certain is drawn from: other categories
+ * (updates hold receipts and invoices, forums and social a person's
+ * words), a promotion without bulk headers, what its owner sent, and an
+ * explicit alert (`consequential`), which only ever keeps a message
+ * drawn. Its facts are part of its change key (`add`), so a message moved
+ * out of Promotions is a new change, and the Brain draws from it then.
+ */
+const isMarketingMail = (about: SyncAbout | undefined): boolean =>
+  about !== undefined &&
+  "thread" in about &&
+  about.category === "promotions" &&
+  about.automated &&
+  about.sent !== true &&
+  !consequential(about.title);
+
+/**
  * Adds `item`'s `text` to the Brain as `plan` says, after naming its key
  * (`claim`), unless its row has that change already: erased first from
  * the store it leaves, if it crosses.
@@ -1279,14 +1303,18 @@ const add = async (
         plan.store === "own"
           ? { kind: "owner", personId: ownerOf(source) }
           : plan.readers,
-      said: {
-        by: { kind: "outside" },
-        at: new Date(item.changedAt),
-        // A listing brings what was there before, "old documents and
-        // archives"; later pages what changed since, "recent documents"
-        // (the Brain's own classes).
-        priority: applying.priority,
-      },
+      ...(isMarketingMail(about)
+        ? {}
+        : {
+            said: {
+              by: { kind: "outside" as const },
+              at: new Date(item.changedAt),
+              // A listing brings what was there before, "old documents and
+              // archives"; later pages what changed since, "recent documents"
+              // (the Brain's own classes).
+              priority: applying.priority,
+            },
+          }),
       ...(plan.store === "own"
         ? {
             group: syncGroupOf(source.connectionId),
