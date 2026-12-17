@@ -137,6 +137,7 @@ export const homeBriefSyncStaleMs = 60 * 60 * 1000;
 
 /** What one part came to: its items, and for notifications/brief, what the page says besides. */
 interface PartRead {
+  teammate?: NonNullable<WaitingFeed["teammate"]>;
   items: WaitingItem[];
   notifications?: Pick<WaitingFeed, "unreadNotifications">;
   brief?: WaitingBriefMeta;
@@ -543,6 +544,13 @@ const sendingOf = (
 };
 
 const parts: Parts = {
+  teammates: async (_sources, { env, person }) => {
+    if (person.staff || person.guest) {
+      return { items: [] };
+    }
+    const { waitingReplies } = await import("./teammates/api.ts");
+    return { items: [], ...(await waitingReplies(env, person)) };
+  },
   held: async (sources, { env, person, forMe }) => {
     const held = await sources.held(person);
     const ownWorkspace = personalWorkspaceId(person.userId);
@@ -1416,6 +1424,7 @@ const feedOf = async (
   const unread: WaitingFeed["unread"] = [];
   let counts: PartRead["notifications"];
   let brief: WaitingBriefMeta | undefined;
+  let teammate: WaitingFeed["teammate"];
   for (const result of read) {
     if ("code" in result) {
       unread.push(result);
@@ -1423,6 +1432,7 @@ const feedOf = async (
       items.push(...result.items);
       counts ??= result.notifications;
       brief ??= result.brief;
+      teammate ??= result.teammate;
     }
   }
   const deduped = await dedupBriefItems(env, person.userId, items);
@@ -1432,6 +1442,7 @@ const feedOf = async (
     readAt
   );
   return {
+    ...(teammate ? { teammate } : {}),
     readAt,
     items: await withMeetingPrep(env, person.userId, listed, states, now),
     itemStates: states,
@@ -1499,6 +1510,15 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
     this.#sources = sources;
   }
 
+  async decideTeammate(input: unknown) {
+    return await withPerson(this.#check, async (person) => {
+      if (person.staff || person.guest) {
+        return false;
+      }
+      const { decideReply } = await import("./teammates/api.ts");
+      return await decideReply(this.#env, person, input);
+    });
+  }
   async list(): Promise<WaitingFeed> {
     return await withPerson(
       this.#check,

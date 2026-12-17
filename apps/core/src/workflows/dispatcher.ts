@@ -115,6 +115,10 @@ export const runPinned = async (
   engineStep: WorkflowStep,
   memory: RunMemory
 ): Promise<unknown> => {
+  if (pin.type === "teammate") {
+    const { runTeammate } = await import("../teammates/run.ts");
+    return await runTeammate(env, pin, engineStep);
+  }
   const step = runStepOf(env, engineStep);
   if (pin.type === "resource") {
     // An independent workflow's sealed build: its input is its receipt's.

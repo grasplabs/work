@@ -86,7 +86,16 @@ export interface PinnedCandidateRun {
  * What a run executes: an independent workflow's sealed version, a test
  * run of its draft at one revision, or a run an App's test started.
  */
+export interface TeammateRunPin {
+  type: "teammate";
+  proposal: string;
+  attempt: number;
+  delivery: boolean;
+  principal: string;
+  generation: number;
+}
 export type RunPin =
+  | TeammateRunPin
   | ({ type: "resource" } & PinnedResourceRun)
   | ({ type: "candidate" } & PinnedCandidateRun)
   /**
@@ -100,6 +109,32 @@ export type RunPin =
 export const runDefinition = "grasp";
 
 const pinSchema = z.union([
+  z
+    .tuple([
+      z.literal("teammate"),
+      z.string().min(1),
+      z.int().positive(),
+      z.string().min(1),
+      z.int().nonnegative(),
+      z.boolean(),
+    ])
+    .transform(
+      ([
+        ,
+        principal,
+        generation,
+        proposal,
+        attempt,
+        delivery,
+      ]): TeammateRunPin => ({
+        proposal,
+        attempt,
+        delivery,
+        type: "teammate",
+        principal,
+        generation,
+      })
+    ),
   z
     .tuple([
       z.literal("resource"),
@@ -142,6 +177,16 @@ const pinSchema = z.union([
 /** A pin as the engine keeps it: the run's opaque definition version. */
 const versionOf = (pin: RunPin): string => {
   switch (pin.type) {
+    case "teammate": {
+      return JSON.stringify([
+        pin.type,
+        pin.principal,
+        pin.generation,
+        pin.proposal,
+        pin.attempt,
+        pin.delivery,
+      ]);
+    }
     case "resource": {
       return JSON.stringify([
         "resource",
@@ -265,7 +310,7 @@ export interface RunEngine {
    * the same key again is the same event, taken once. A run that has
    * ended, or that the engine has no record of, takes none, and that is
    * no error: there is nothing left to wake (workflows/wakes.ts). Answers
-   * `delivered` for those, and `refused` for an event the run will never
+   * `ended` for those, and `refused` for an event the run will never
    * take, sent again or not: its inbox is full, the event too large, or
    * the key already names another event. Throws when the run can't be
    * reached.
@@ -274,7 +319,7 @@ export interface RunEngine {
     id: string,
     type: string,
     key: string
-  ) => Promise<"delivered" | "refused">;
+  ) => Promise<"delivered" | "refused" | "ended">;
   /**
    * Accepts `event` into the run's inbox, for a wait that matches it by
    * its type and attributes (`waitForMatch`): the engine's own answer, so
@@ -395,7 +440,7 @@ const admit = async (
   env: Env,
   id: string,
   pin: RunPin,
-  input: Json | undefined
+  input?: Json
 ): Promise<void> => {
   const binding = new Workflow<{ input?: Json }>(runs(env), runDefinition, {
     version: versionOf(pin),
@@ -409,6 +454,13 @@ const admit = async (
 };
 
 /** Workerflow, through the deployment's one run object class. */
+export const admitTeammate = async (
+  env: Env,
+  id: string,
+  pin: TeammateRunPin
+) => {
+  await admit(env, id, pin);
+};
 export const runEngine = (env: Env): RunEngine => ({
   createResource: async ({ id, pinned, input }) => {
     await admit(env, id, { type: "resource", ...pinned }, input);
@@ -465,6 +517,9 @@ export const runEngine = (env: Env): RunEngine => ({
       payload: encode(null),
       key,
     });
+    if (outcome === "ended" || outcome === "missing") {
+      return "ended";
+    }
     return outcome === "full" ||
       outcome === "too_large" ||
       outcome === "conflict"

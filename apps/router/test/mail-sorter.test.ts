@@ -108,6 +108,22 @@ describe("the mail sorter", () => {
     await admin.create(testRouterKey);
   });
 
+  it("routes managed mail by organization while preserving its full recipient", async () => {
+    await mapHost("acme.joingrasp.app", {
+      clientId: "acme",
+      script: "grasp-core-acme",
+      generation: 2,
+    });
+    cores.answerWith(() => new Response(null, { status: 202 }));
+    const to = "nova@acme-4821.graspmail.com";
+    await deliver(to);
+    const [sent] = cores.received;
+    expect({ url: sent?.url, to: signedOf(sent).to }).toStrictEqual({
+      url: `https://acme.joingrasp.app${mailIngressPath}`,
+      to,
+    });
+  });
+
   it("hands mail for a client's inbox to that client's core alone, in any case, signed for exactly its recipient", async () => {
     await mapHost("acme.joingrasp.app", {
       clientId: "acme",

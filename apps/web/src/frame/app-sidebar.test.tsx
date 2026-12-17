@@ -479,7 +479,7 @@ describe("the sidebar's rows", () => {
       second: { active: ["Workflows"], current: ["Workflows"] },
       afterTwo: { active: ["Workflows"], current: ["Workflows"] },
       ledOn: { active: ["Workflows"], current: ["Workflows"] },
-      failed: { active: ["Agents"], current: ["Agents"] },
+      failed: { active: ["Teammates"], current: ["Teammates"] },
       back: { active: ["Workflows"], current: ["Workflows"] },
     });
   });
@@ -543,7 +543,7 @@ describe("the sidebar's rows", () => {
       brain: ["Brain"],
       region: 1,
       appCode: ["Apps"],
-      agent: ["Agents"],
+      agent: ["Teammates"],
     });
   });
 
@@ -612,7 +612,7 @@ describe("the sidebar's rows", () => {
       inApp: { active: ["Apps"], current: ["Apps"] },
       clickedFromApp: { active: ["Workflows"], current: ["Workflows"] },
       leavingApp: { active: ["Workflows"], current: ["Workflows"] },
-      inAgent: { active: ["Agents"], current: ["Agents"] },
+      inAgent: { active: ["Teammates"], current: ["Teammates"] },
       clickedFromAgent: { active: ["Apps"], current: ["Apps"] },
       leavingAgent: { active: ["Apps"], current: ["Apps"] },
     });

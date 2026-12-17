@@ -59,6 +59,8 @@ const devNeedles = [
   "isLocalPost",
   "isLocalDevRequest",
   "noor@acme.test",
+  "femke@hofstra.test",
+  "simulateTeammateReply",
   "DEV_SKIP_ROUTER_SECRET",
 ] as const;
 
@@ -180,7 +182,10 @@ describe("a local stack's code, bundled as core ships", () => {
             const { source } = originalPositionFor(map, { line, column });
             return source === null
               ? "(no source)"
-              : path.relative(root, path.resolve(out, source));
+              : path
+                  .relative(root, path.resolve(out, source))
+                  .split(path.sep)
+                  .join("/");
           },
         };
       });

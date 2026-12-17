@@ -5668,3 +5668,34 @@ export const opportunityDismissals = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.routine, table.evidence] })]
 );
+
+export const teammatePrincipals = sqliteTable("teammate_principals", {
+  id: text().primaryKey(),
+  sponsor: text().notNull(),
+  role: text().notNull().unique(),
+  suffix: text().notNull(),
+  status: text({ enum: ["active", "paused", "revoked"] })
+    .notNull()
+    .default("active"),
+  generation: integer().notNull(),
+});
+// A retired address keeps its primary key forever.
+export const teammateMailboxes = sqliteTable("teammate_mailboxes", {
+  address: text().primaryKey(),
+  principal: text().notNull().unique(),
+  display: text().notNull(),
+  retired: integer({ mode: "boolean" }).notNull().default(false),
+});
+export const teammateRuns = sqliteTable("teammate_runs", {
+  id: text().primaryKey(),
+  principal: text().notNull(),
+  generation: integer().notNull(),
+  status: text().notNull(),
+  sequence: integer().notNull().default(-1),
+});
+export const teammateDecisions = sqliteTable("teammate_decisions", {
+  id: text().primaryKey(),
+  sponsor: text().notNull(),
+  digest: text().notNull(),
+  status: text().notNull(),
+});

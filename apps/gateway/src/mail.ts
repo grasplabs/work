@@ -1,8 +1,13 @@
 import { cloudflareTransport } from "@grasp-os/mail/cloudflare";
-import { mailError, mailOf } from "@grasp-os/mail/sender";
+import { mailError, mailOf, teammateMailOf } from "@grasp-os/mail/sender";
 import { clientIdPattern } from "@grasp-os/shared/client-secrets";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
-import { platformMailSender, stageNamed } from "@grasp-os/shared/names";
+import {
+  platformMailSender,
+  stageNamed,
+  teammateMailDomain,
+} from "@grasp-os/shared/names";
 import { releasedAnswer } from "@grasp-os/shared/rpc-answers";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
@@ -66,8 +71,54 @@ const codeOf = (error: unknown): string => {
 };
 
 export class Mail extends WorkerEntrypoint<MailEnv> {
+  // Only the organization's core has this binding. It authorizes exactly
+  // the approved sender, participants, parent and message for one request.
+  async grantReply(message: unknown, conversation: unknown) {
+    const organization = organizationOf(Reflect.get(this.ctx, "props"));
+    const stage = stageNamed(this.env.STAGE);
+    if (organization === undefined || stage === undefined) {
+      throw mailError("E_SENDER_NOT_VERIFIED", "Invalid sender");
+    }
+    const mail = teammateMailOf(
+      message,
+      organization,
+      conversation,
+      teammateMailDomain(stage)
+    );
+    const digest = await sha256Hex(JSON.stringify([message, mail]));
+    return {
+      conversation,
+      token: await quotaOf(this.env, organization).signReply(digest),
+    };
+  }
+  async #reply(
+    message: unknown,
+    organization: string,
+    domain: string,
+    grant: unknown
+  ) {
+    if (grant === null || typeof grant !== "object") {
+      throw mailError("E_SENDER_NOT_VERIFIED", "Missing grant");
+    }
+    const mail = teammateMailOf(
+      message,
+      organization,
+      Reflect.get(grant, "conversation"),
+      domain
+    );
+    const digest = await sha256Hex(JSON.stringify([message, mail]));
+    if (
+      !(await quotaOf(this.env, organization).verifyReply(
+        digest,
+        Reflect.get(grant, "token")
+      ))
+    ) {
+      throw mailError("E_SENDER_NOT_VERIFIED", "Invalid grant");
+    }
+    return mail;
+  }
   /** Sends one of the organization's mails, as `send_email`'s `send` does. */
-  async send(message: unknown): Promise<EmailSendResult> {
+  async send(message: unknown, grant?: unknown): Promise<EmailSendResult> {
     const props: unknown = Reflect.get(this.ctx, "props");
     const organization = organizationOf(props);
     if (organization === undefined) {
@@ -81,7 +132,18 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
       throw mailError(internalError, "The gateway has no stage");
     }
     try {
-      const mail = mailOf(message, platformMailSender(stage));
+      const managed =
+        typeof message === "object" &&
+        message !== null &&
+        Reflect.get(message, "teammate") === true;
+      const mail = managed
+        ? await this.#reply(
+            message,
+            organization,
+            teammateMailDomain(stage),
+            grant
+          )
+        : mailOf(message, platformMailSender(stage));
       const { success } = await this.env.MAIL_LIMIT.limit({
         key: organization,
       });

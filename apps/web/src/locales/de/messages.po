@@ -781,6 +781,14 @@ msgstr "{deleted, plural, =0 {Keine Unterhaltungen zum Löschen.} one {# Unterha
 msgid "{disagreements, plural, one {# disagreement} other {# disagreements}}"
 msgstr "{disagreements, plural, one {# Widerspruch} other {# Widersprüche}}"
 
+#: src/home/home-page.tsx
+msgid "{display} · SDR — Review replies"
+msgstr "{display} · SDR — Antworten prüfen"
+
+#: src/teammates/approval.tsx
+msgid "{display}’s reply"
+msgstr "Antwort von {display}"
+
 #: src/settings/stephen-settings.tsx
 msgid "{done} done · {failed} failed · 30 days"
 msgstr "{done} erledigt · {failed} fehlgeschlagen · 30 Tage"
@@ -2621,6 +2629,10 @@ msgstr "Aktionen für {who}"
 msgid "Actions for the version not shared yet"
 msgstr "Aktionen für die noch nicht geteilte Version"
 
+#: src/teammates/page.tsx
+msgid "Active"
+msgstr "Aktiv"
+
 #: src/settings/ai-providers.tsx
 msgctxt "Grasp's AI is in use"
 msgid "Active"
@@ -2629,6 +2641,7 @@ msgstr "Aktiv"
 #: src/agents/agent-activity-panel.tsx
 #: src/agents/agent-page.tsx
 #: src/brain/interviews.tsx
+#: src/teammates/page.tsx
 msgid "Activity"
 msgstr "Aktivität"
 
@@ -3958,6 +3971,7 @@ msgstr "Freigaben"
 #: src/chat/app-plan-card.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/package-requests.tsx
+#: src/teammates/approval.tsx
 msgid "Approve"
 msgstr "Genehmigen"
 
@@ -4840,6 +4854,10 @@ msgstr "Ein Werkzeug eines Connectors gesperrt"
 msgid "Blocked across every connection in your company."
 msgstr "Für jede Verbindung in Ihrem Unternehmen gesperrt."
 
+#: src/teammates/page.tsx
+msgid "Blocked before any action."
+msgstr "Vor jeder Aktion blockiert."
+
 #: src/connections/app/words.ts
 msgid "Blocked for your company"
 msgstr "Für Ihr Unternehmen gesperrt"
@@ -5251,6 +5269,7 @@ msgstr "Kann gerade nicht angezeigt werden."
 #: src/settings/org-card.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
+#: src/teammates/page.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Cancel"
 msgstr "Abbrechen"
@@ -5279,6 +5298,10 @@ msgstr "Abbrechen: {what}"
 #: src/chat/approval-parts.tsx
 msgid "Cancelled"
 msgstr "Abgebrochen"
+
+#: src/teammates/page.tsx
+msgid "Captured locally. No email leaves this computer."
+msgstr "Lokal erfasst. Keine E-Mail verlässt diesen Computer."
 
 #: src/home/home-page.tsx
 msgid "Cards"
@@ -5408,6 +5431,10 @@ msgstr "Etwas ändern"
 #: src/chat/chat-body.tsx
 msgid "Change something about the plan"
 msgstr "Etwas am Plan ändern"
+
+#: src/teammates/page.tsx
+msgid "Change sponsor"
+msgstr "Verantwortliche Person ändern"
 
 #: src/settings/stephen-settings.tsx
 msgid "Change the company's"
@@ -5844,6 +5871,10 @@ msgstr "Suchergebnisse, Rankings und Suchstatistiken prüfen"
 msgid "Check that {domain} is exactly the website you know. Grasp can't tell who owns it."
 msgstr "Prüfen Sie, ob {domain} genau die Website ist, die Sie kennen. Grasp kann nicht erkennen, wem sie gehört."
 
+#: src/teammates/page.tsx
+msgid "Check the address and try again."
+msgstr "Prüfe die Adresse und versuche es erneut."
+
 #: ../research/client/pages.tsx
 msgid "Check the address, or sign up for an interview."
 msgstr "Prüfe die Adresse oder melde dich für ein Interview an."
@@ -5863,6 +5894,10 @@ msgstr "Überprüfe den Dateinamen und das Format und versuche es erneut."
 #: src/agents/agent-page.tsx
 msgid "Check the instructions."
 msgstr "Anweisungen prüfen."
+
+#: src/teammates/approval.tsx
+msgid "Check the latest draft and try again."
+msgstr "Prüfe den neuesten Entwurf und versuche es erneut."
 
 #: src/connections/descriptions.ts
 msgid "Check uptime, incidents, and response times"
@@ -7223,6 +7258,10 @@ msgstr "Nicht gespeichert. Ihre Änderung bleibt erhalten."
 msgid "Couldn't save. Your name is kept."
 msgstr "Nicht gespeichert. Ihr Name bleibt erhalten."
 
+#: src/teammates/page.tsx
+msgid "Couldn’t send. Review before retrying."
+msgstr "Senden fehlgeschlagen. Prüfe den Entwurf vor dem nächsten Versuch."
+
 #: src/drafts/sharing.tsx
 msgid "Couldn't share"
 msgstr "Konnte nicht teilen"
@@ -7234,6 +7273,14 @@ msgstr "Konnte Teilen nicht beenden"
 #: src/brain/upload-files-dialog.tsx
 msgid "Couldn't upload"
 msgstr "Hochladen fehlgeschlagen"
+
+#: src/teammates/approval.tsx
+msgid "Couldn't verify"
+msgstr "Nicht verifiziert"
+
+#: src/teammates/page.tsx
+msgid "Create address"
+msgstr "Adresse erstellen"
 
 #: src/connections/descriptions.ts
 msgid "Create and edit forms and analyze responses"
@@ -7836,6 +7883,10 @@ msgstr "Wird gelöscht"
 msgid "Deleting this would also delete more than {linkedMax} linked records. Delete some of those first."
 msgstr "Wenn Sie das löschen, würden auch mehr als {linkedMax} verknüpfte Einträge gelöscht. Löschen Sie zuerst einige davon."
 
+#: src/teammates/page.tsx
+msgid "Delivery uncertain. Check before sending again."
+msgstr "Zustellung ungewiss. Prüfe sie vor dem erneuten Senden."
+
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
 msgid "Denied"
@@ -8196,6 +8247,7 @@ msgstr "Verbindung wird getrennt… Dein Mikrofon ist möglicherweise noch an. W
 #: src/home/home-card-tools.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx
+#: src/teammates/page.tsx
 msgid "Dismiss"
 msgstr "Schließen"
 
@@ -8209,6 +8261,10 @@ msgstr "Verwerfen"
 msgctxt "close a notice"
 msgid "Dismiss"
 msgstr "Schließen"
+
+#: src/teammates/page.tsx
+msgid "Dismissed"
+msgstr "Ausgeblendet"
 
 #: src/activity/audit-words.ts
 msgid "Dismissed a knowledge signal"
@@ -8568,9 +8624,17 @@ msgctxt "drafts a skill from an opportunity, named for it"
 msgid "Draft: “{title}”"
 msgstr "Entwerfen: „{title}“"
 
+#: src/teammates/page.tsx
+msgid "Drafting…"
+msgstr "Entwurf wird erstellt…"
+
 #: src/agents/new-agent-steps.tsx
 msgid "Drafts and events, once confirmed"
 msgstr "Entwürfe und Termine, nach Bestätigung"
+
+#: src/teammates/page.tsx
+msgid "Drafts replies to interested prospects."
+msgstr "Entwirft Antworten für interessierte Kontakte."
 
 #: src/settings/stephen-settings.tsx
 msgid "Drafts, events and files of their own, after they press a card."
@@ -8749,6 +8813,7 @@ msgstr "Frühere Nachrichten wurden nicht geladen. Erneut versuchen"
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 #: src/home/home-mail-body.tsx
+#: src/teammates/approval.tsx
 msgid "Edit"
 msgstr "Bearbeiten"
 
@@ -9768,6 +9833,10 @@ msgstr "Favoriten"
 msgctxt "what the Brain remembers about something"
 msgid "Feature"
 msgstr "Funktion"
+
+#: src/teammates/page.tsx
+msgid "Femke replies"
+msgstr "Femke antwortet"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -11503,6 +11572,10 @@ msgstr "Einen E-Mail-Anhang an eine Ausführung übergeben"
 msgid "Handed something over to the Brain"
 msgstr "Dem Brain etwas übergeben"
 
+#: src/teammates/page.tsx
+msgid "Handle"
+msgstr "Adressname"
+
 #: ../research/client/results.tsx
 msgid "Handoffs"
 msgstr "Übergaben"
@@ -11678,6 +11751,14 @@ msgstr "Hoch"
 msgid "Highest"
 msgstr "Höchstwert"
 
+#: src/teammates/page.tsx
+msgid "Hire Nova"
+msgstr "Nova einstellen"
+
+#: src/teammates/page.tsx
+msgid "Hire your first teammate"
+msgstr "Stelle dein erstes Teammitglied ein"
+
 #: src/workflows/business-process.tsx
 msgctxt "business process"
 msgid "Hire-to-Retire"
@@ -11732,6 +11813,10 @@ msgstr "Einstellungen für Home"
 msgctxt "a chat background"
 msgid "Horizon"
 msgstr "Horizont"
+
+#: src/teammates/page.tsx
+msgid "Hostile outside email"
+msgstr "Bösartige externe E-Mail"
 
 #: src/workflows/step-inspector.tsx
 msgid "Hours"
@@ -13598,6 +13683,10 @@ msgstr "Ihre Skills werden geladen…"
 msgid "Loading…"
 msgstr "Wird geladen…"
 
+#: src/teammates/page.tsx
+msgid "Local outbox"
+msgstr "Lokaler Postausgang"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Location"
@@ -13951,6 +14040,10 @@ msgstr "{app} verwalten"
 #: src/settings/ai-providers.tsx
 msgid "Manage {label}"
 msgstr "{label} verwalten"
+
+#: src/teammates/page.tsx
+msgid "Manage agents"
+msgstr "Agenten verwalten"
 
 #: src/connections/descriptions.ts
 msgid "Manage AI support agents and help desk tickets"
@@ -14774,6 +14867,10 @@ msgstr "Neuer Skill"
 msgid "New space"
 msgstr "Neuer Bereich"
 
+#: src/teammates/page.tsx
+msgid "New sponsor’s email"
+msgstr "E-Mail-Adresse der neuen verantwortlichen Person"
+
 #: src/apps/app-data-model.tsx
 msgid "New table"
 msgstr "Neue Tabelle"
@@ -15133,6 +15230,10 @@ msgstr "Keine Treffer unter den ersten {runsPageSize} Ausführungen."
 #: src/apps/app-code.tsx
 msgid "No matching files"
 msgstr "Keine passenden Dateien"
+
+#: src/teammates/page.tsx
+msgid "No messages sent yet."
+msgstr "Noch keine Nachrichten gesendet."
 
 #: src/chat/dictation.ts
 msgid "No microphone was found."
@@ -17027,6 +17128,10 @@ msgstr "Ausgabefelder"
 msgid "Outside Grasp"
 msgstr "Außerhalb von Grasp"
 
+#: src/teammates/approval.tsx
+msgid "Outside read-only"
+msgstr "Extern · Nur lesen"
+
 #: src/brain/interviews.tsx
 msgid "Over"
 msgstr "Vorbei"
@@ -17219,6 +17324,7 @@ msgstr "Eingefügt"
 #: src/interview/guide.tsx
 #: src/interview/research.tsx
 #: src/settings/stephen-card.tsx
+#: src/teammates/page.tsx
 #: src/workflows/workflow-status.tsx
 msgid "Pause"
 msgstr "Pausieren"
@@ -17251,6 +17357,7 @@ msgstr "Wenn du pausierst, stoppen Gespräch und Aufnahme gleichzeitig. Die gesp
 #: src/agents/agents-overview.tsx
 #: src/interview/start.tsx
 #: src/settings/stephen-card.tsx
+#: src/teammates/page.tsx
 msgid "Paused"
 msgstr "Pausiert"
 
@@ -18672,6 +18779,10 @@ msgstr "Überlegt"
 msgid "Refresh"
 msgstr "Aktualisieren"
 
+#: src/teammates/page.tsx
+msgid "Refresh the page and try again."
+msgstr "Lade die Seite neu und versuche es erneut."
+
 #: src/chat/answer-steps.tsx
 msgid "Refused"
 msgstr "Abgelehnt"
@@ -19364,6 +19475,7 @@ msgid "Results"
 msgstr "Ergebnisse"
 
 #: src/agents/agent-page.tsx
+#: src/teammates/page.tsx
 #: src/workflows/workflow-status.tsx
 msgid "Resume"
 msgstr "Fortsetzen"
@@ -19456,6 +19568,10 @@ msgstr "Im Posteingang prüfen"
 msgid "Review marketing performance and build reports"
 msgstr "Marketingergebnisse auswerten und Berichte erstellen"
 
+#: src/teammates/page.tsx
+msgid "Review on Home"
+msgstr "Auf der Startseite prüfen"
+
 #: src/connections/descriptions.ts
 msgid "Review recorded meetings and their summaries"
 msgstr "Aufgezeichnete Besprechungen und ihre Zusammenfassungen ansehen"
@@ -19501,6 +19617,10 @@ msgstr "{alias} widerrufen?"
 msgid "Revoke {holder}'s permission"
 msgstr "Berechtigung von {holder} widerrufen"
 
+#: src/teammates/page.tsx
+msgid "Revoke access"
+msgstr "Zugriff entziehen"
+
 #: src/apps/resource-bindings.tsx
 msgid "Revoke the binding of {alias}"
 msgstr "Bindung von {alias} widerrufen"
@@ -19530,6 +19650,7 @@ msgid "Revoke version {label}?"
 msgstr "Version {label} widerrufen?"
 
 #: src/apps/release-controls.tsx
+#: src/teammates/page.tsx
 msgid "Revoked"
 msgstr "Widerrufen"
 
@@ -20173,6 +20294,10 @@ msgstr "Punktzahl von 0 bis 100"
 msgid "Scores out of 100"
 msgstr "Punktzahlen bis 100"
 
+#: src/teammates/page.tsx
+msgid "SDR — {display}"
+msgstr "SDR — {display}"
+
 #: src/activity/audit-words.ts
 msgid "Sealed a release of an App"
 msgstr "Ein Release einer App versiegelt"
@@ -20686,6 +20811,10 @@ msgstr "Antwort senden"
 msgid "Send anyway"
 msgstr "Trotzdem senden"
 
+#: src/teammates/page.tsx
+msgid "Send as"
+msgstr "Senden als"
+
 #: src/connections/descriptions.ts
 msgid "Send email and manage campaigns and contacts"
 msgstr "E-Mails senden sowie Kampagnen und Kontakte verwalten"
@@ -20755,6 +20884,10 @@ msgstr "Nachricht wird gesendet…"
 msgid "Sending your link…"
 msgstr "Dein Link wird gesendet…"
 
+#: src/teammates/page.tsx
+msgid "Sending…"
+msgstr "Wird gesendet…"
+
 #: src/workflows/resource-params.tsx
 msgid "Sensitive"
 msgstr "Sensibel"
@@ -20765,6 +20898,7 @@ msgstr "Sensible Datensätze"
 
 #: src/brain/interview-links.tsx
 #: src/home/home-item-details.ts
+#: src/teammates/page.tsx
 msgid "Sent"
 msgstr "Gesendet"
 
@@ -20892,6 +21026,10 @@ msgstr "Einen Zeitplan für einen Agenten eingerichtet"
 #: src/connections/descriptions.ts
 msgid "Set up A/B tests and read their results"
 msgstr "A/B-Tests einrichten und auswerten"
+
+#: src/teammates/page.tsx
+msgid "Set up email"
+msgstr "E-Mail einrichten"
 
 #: src/agents/agent-empty.tsx
 msgid "Set up your first agent"
@@ -21530,6 +21668,7 @@ msgid "Skills"
 msgstr "Skills"
 
 #: src/onboarding/plan-story.tsx
+#: src/teammates/approval.tsx
 msgid "Skip"
 msgstr "Überspringen"
 
@@ -21546,6 +21685,10 @@ msgstr "Erstmal überspringen"
 #: src/onboarding/calm-frame.tsx
 msgid "Skip to the end"
 msgstr "Zum Ende springen"
+
+#: src/teammates/page.tsx
+msgid "Skipped"
+msgstr "Übersprungen"
 
 #: src/frame/ui-words.tsx
 msgid "Skipped {name}"
@@ -22784,6 +22927,11 @@ msgstr "Teamgröße unbekannt"
 #: src/brain/brain.ts
 msgid "Team size unknown."
 msgstr "Teamgröße unbekannt."
+
+#: src/frame/app-sidebar.tsx
+#: src/teammates/page.tsx
+msgid "Teammates"
+msgstr "Teammitglieder"
 
 #: src/brain/brain.ts
 #: src/brain/interview-teams.tsx
@@ -26232,6 +26380,7 @@ msgstr "Try / Bei Fehler"
 #: src/onboarding/sources-step.tsx
 #: src/pages/preview-failed.tsx
 #: src/settings/sign-in-settings.tsx
+#: src/teammates/page.tsx
 #: src/workflows/run-detail.tsx
 #: src/workflows/workflow-flow.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -26882,6 +27031,7 @@ msgid "Vault root"
 msgstr "Vault-Stammverzeichnis"
 
 #: src/activity/audit-event.tsx
+#: src/teammates/approval.tsx
 msgid "Verified"
 msgstr "Verifiziert"
 
@@ -27181,6 +27331,10 @@ msgstr "Warten auf die Freigabe für {team} durch einen Administrator"
 msgid "Waiting for an admin's approval"
 msgstr "Wartet auf die Freigabe eines Admins"
 
+#: src/teammates/page.tsx
+msgid "Waiting for approval"
+msgstr "Wartet auf Freigabe"
+
 #: src/brain/work-knowledge.tsx
 msgid "Waiting for more voices"
 msgstr "Wartet auf mehr Stimmen"
@@ -27267,6 +27421,10 @@ msgstr "Wartet bis"
 #: src/workflows/canvas/action-picker.tsx
 msgid "Waits until something happens, at most so long."
 msgstr "Wartet, bis etwas passiert, höchstens so lange."
+
+#: src/teammates/page.tsx
+msgid "Wakes when a prospect replies. You approve each draft before it goes out."
+msgstr "Wird aktiv, wenn ein Interessent antwortet. Du gibst jeden Entwurf vor dem Versand frei."
 
 #: src/brain/opportunity-drafts.ts
 msgid "Walk through “{title}”."
@@ -28997,6 +29155,10 @@ msgstr "Du kannst über deine eigene Arbeit sprechen oder eine fiktive Rolle spi
 msgid "You can withdraw permission for future training without ending your interview. Recording continues for research and quality review."
 msgstr "Du kannst die Einwilligung zum künftigen Training widerrufen, ohne dein Interview zu beenden. Die Aufnahme läuft für Forschung und Qualitätskontrolle weiter."
 
+#: src/teammates/page.tsx
+msgid "You can't change this address later. Only your team can give it instructions."
+msgstr "Du kannst diese Adresse später nicht mehr ändern. Nur dein Team kann Anweisungen geben."
+
 #: src/error-words.ts
 msgid "You can't confirm an answer right now. Reload the page to answer again."
 msgstr "Sie können gerade keine Antwort bestätigen. Laden Sie die Seite neu, um erneut zu antworten."
@@ -29551,6 +29713,10 @@ msgstr "Dein Mikrofon funktioniert."
 #: ../research/client/enroll.tsx
 msgid "Your name"
 msgstr "Dein Name"
+
+#: src/teammates/page.tsx
+msgid "Your organization hasn’t hired a teammate yet."
+msgstr "Deine Organisation hat noch kein Teammitglied eingestellt."
 
 #: src/settings/sign-in-settings.tsx
 msgid "your organization’s work accounts"

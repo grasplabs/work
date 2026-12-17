@@ -122,6 +122,65 @@ describe("the gateway's mail", () => {
     vi.restoreAllMocks();
   });
 
+  it("derives a teammate sender and only accepts participants of the granted thread", async () => {
+    const sending = emailSending();
+    const parent = "<one@hofstra.test>";
+    const to = ["femke@hofstra.test"];
+    const cc = ["team@hofstra.test"];
+    const grant = {
+      handle: "nova",
+      number: "4821",
+      name: "Nova",
+      parent,
+      participants: [...to, ...cc],
+    };
+    const service = mailFor({ organization: "acme" }, sending.binding);
+    const email = "nova@acme-4821.staging.graspmail.com";
+    const headers = { "In-Reply-To": parent, References: parent };
+    const mail = {
+      teammate: true,
+      id: "reply",
+      generation: 1,
+      from: { email, name: "Changed" },
+      subject: "Re: Hello",
+      text: "Tuesday?",
+      to,
+      cc,
+      headers,
+    };
+    const signed = await service.grantReply(mail, grant);
+    await service.send(mail, signed);
+    await expect(
+      outcome(
+        async () => await service.send({ ...mail, text: "Changed" }, signed)
+      )
+    ).resolves.toBe("E_SENDER_NOT_VERIFIED");
+    await expect(outcome(async () => await service.send(mail))).resolves.toBe(
+      "E_SENDER_NOT_VERIFIED"
+    );
+    const cold = await outcome(
+      async () =>
+        await service.send({ ...mail, to: ["new@outside.test"] }, signed)
+    );
+    const hidden = await outcome(
+      async () => await service.send({ ...mail, bcc: to }, signed)
+    );
+    expect({ cold, hidden, given: sending.given }).toStrictEqual({
+      cold: "E_SENDER_NOT_VERIFIED",
+      hidden: "E_VALIDATION_ERROR",
+      given: [
+        {
+          from: { email, name: "Nova" },
+          to,
+          cc,
+          headers,
+          subject: mail.subject,
+          text: mail.text,
+        },
+      ],
+    });
+  });
+
   it("sends an organization's mail from the stage's one sender, to its one recipient, with its reply-to and headers", async () => {
     const sending = emailSending();
     const answer = await mailFor(

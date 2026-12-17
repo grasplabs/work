@@ -46,7 +46,7 @@ export interface Mail {
 /** What sends a mail: a mail service, behind one call. */
 export interface MailTransport {
   /** Sends `mail`, answering its message id; throws an error with an `E_…` `code`. */
-  send: (mail: Mail) => Promise<{ messageId: string }>;
+  send: (mail: Mail | TeammateMail) => Promise<{ messageId: string }>;
 }
 
 /** The most bytes a mail's addresses, subject, text, HTML and headers hold together: far past any of core's. */
@@ -143,5 +143,87 @@ export const mailOf = (handed: unknown, from: MailFrom): Mail => {
     ...(replyTo === undefined ? {} : { replyTo }),
     headers,
     signInCode,
+  };
+};
+
+// The gateway verifies the signed conversation before calling the sender.
+// Requiring the actual parent and its participants prevents a caller from
+// turning a fabricated References header into a cold send.
+const threadId = z
+  .string()
+  .max(250)
+  .regex(/^<[^<>\s]+@[^<>\s]+>$/u);
+const grantSchema = z.strictObject({
+  handle: z.string().regex(/^[a-z](?:[a-z0-9-]{0,62}[a-z0-9])?$/u),
+  number: z.string().regex(/^\d{4}$/u),
+  name: handedSchema.shape.subject.min(1).max(100),
+  parent: threadId,
+  participants: z.array(addressSchema).min(1),
+});
+const teammateSchema = z.strictObject({
+  teammate: z.literal(true),
+  id: z.string().min(1),
+  generation: z.int().positive(),
+  from: handedSchema.shape.from.strict(),
+  to: z.array(addressSchema).min(1),
+  cc: z.array(addressSchema),
+  subject: handedSchema.shape.subject,
+  text: z.string().min(1),
+  headers: z.strictObject({
+    "In-Reply-To": threadId,
+    References: z
+      .string()
+      .refine((value) => bytesOf([value]) <= 998)
+      .regex(/^<[^<>\s]+@[^<>\s]+>(?: <[^<>\s]+@[^<>\s]+>)*$/u),
+  }),
+});
+export interface TeammateMail extends Omit<Mail, "to" | "html" | "replyTo"> {
+  to: string[];
+  cc: string[];
+}
+export const teammateMailOf = (
+  message: unknown,
+  organization: string,
+  grant: unknown,
+  domain: string
+): TeammateMail => {
+  const allowed = grantSchema.safeParse(grant).data;
+  if (!allowed) {
+    throw mailError("E_SENDER_NOT_VERIFIED", "No conversation grant");
+  }
+  const parsed = teammateSchema.safeParse(message).data;
+  if (!parsed) {
+    throw mailError("E_VALIDATION_ERROR", "Invalid reply");
+  }
+  const { to, cc, subject, text, headers } = parsed;
+  const address = `${allowed.handle}@${organization}-${allowed.number}.${domain}`;
+  if (
+    parsed.from.email.toLowerCase() !== address ||
+    headers["In-Reply-To"] !== allowed.parent ||
+    headers.References.split(" ").at(-1) !== allowed.parent ||
+    [...to, ...cc].some(
+      (person) =>
+        !allowed.participants.some(
+          (allowedPerson) =>
+            allowedPerson.toLowerCase() === person.toLowerCase()
+        )
+    )
+  ) {
+    throw mailError("E_SENDER_NOT_VERIFIED", "Outside the conversation");
+  }
+  if (
+    bytesOf([address, ...to, ...cc, subject, text, ...Object.values(headers)]) >
+    mailMaxBytes
+  ) {
+    throw mailError("E_CONTENT_TOO_LARGE", "Reply too large");
+  }
+  return {
+    from: { address, name: allowed.name },
+    to,
+    cc,
+    subject,
+    text,
+    headers,
+    signInCode: false,
   };
 };

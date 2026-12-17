@@ -83,6 +83,8 @@ const commands: Command[] = [
       "@grasp-os/core",
       "dev",
       ...signInVars,
+      "--var",
+      "MAIL_INBOX:noordkade@localhost.test",
       // The admin call secret, which wrangler doesn't load from .dev.vars.
       ...coreDevVarArgs(
         existsSync(coreDevVarsPath)

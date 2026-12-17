@@ -37,6 +37,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
+import { admitGeneration, checkAutonomous } from "./autonomous.ts";
 import { changeOf } from "./changes.ts";
 import type { CallChange } from "./changes.ts";
 import { usableConnection } from "./connections.ts";
@@ -382,13 +383,30 @@ const onHome = ({ origin }: CapabilityClaims): boolean =>
  * does what they pressed on their own Home (`onHome`): core signs a side
  * effect there only for that press, on exactly what they were shown.
  */
-const mustHold = (
+const mayDispatch = (
   claims: CapabilityClaims,
   held: HeldAction | undefined
-): boolean =>
-  held === undefined &&
-  claims.authority.mode === "interactive" &&
-  !onHome(claims);
+): boolean => {
+  const { mode, autonomous } = claims.authority;
+  if (mode === "workflow") {
+    return true;
+  }
+  if (mode === "interactive") {
+    return held !== undefined || onHome(claims);
+  }
+  if (mode !== "autonomous" || !autonomous) {
+    return false;
+  }
+  return (
+    autonomous.trust === "bounded" ||
+    autonomous.trust === "notify" ||
+    (autonomous.trust === "ask_first" &&
+      autonomous.approvedHash === autonomous.proposalHash)
+  );
+};
+
+const mustHold = (claims: CapabilityClaims, held?: HeldAction): boolean =>
+  !mayDispatch(claims, held);
 
 /**
  * The connection a call may use, as `usableConnection` says; for a held
@@ -412,6 +430,15 @@ export const connectionFor = async (
   );
   if (held !== undefined && connection.accountId !== held.accountId) {
     throw connectErrors.create("connect.connection_changed");
+  }
+  if (
+    claims.authority.mode === "autonomous" &&
+    (connection.ownerUserId !== null ||
+      connection.scope !== "shared" ||
+      held !== undefined ||
+      claims.origin.context.type !== "teammate")
+  ) {
+    throw connectErrors.create("connect.connection_not_found");
   }
   if (onHome(claims)) {
     if (connection.ownerUserId === null) {
@@ -557,6 +584,7 @@ const earlierCall = async (
   store: Store | undefined,
   connection: Connection,
   progress: CallProgress,
+  autonomous: boolean,
   /** The call holds its claim already: no earlier call to answer it. */
   claimed = false
 ): Promise<{ stored?: StoredAnswer; recovering?: Row }> => {
@@ -566,8 +594,9 @@ const earlierCall = async (
   try {
     return { stored: await store?.replay(progress) };
   } catch (error) {
+    // A company action of uncertain delivery needs sponsor reconciliation.
     const read =
-      connection.serverKind === "native"
+      !autonomous && connection.serverKind === "native"
         ? await unknownRow(store, error, progress)
         : undefined;
     if (read === undefined) {
@@ -1079,9 +1108,12 @@ export const requireHeldFiles = async (
 const storeOf = (
   env: Env,
   scope: ReturnType<typeof scopeOf>,
-  inputHash: string
+  inputHash: string,
+  autonomous: CapabilityClaims["authority"]["autonomous"]
 ): Store | undefined =>
-  scope === undefined ? undefined : idempotencyStore(env.DB, scope, inputHash);
+  scope === undefined
+    ? undefined
+    : idempotencyStore(env.DB, scope, inputHash, autonomous);
 
 /**
  * Tells `progress` what `ran` says of the build a call found: all of it
@@ -1124,6 +1156,48 @@ const permissionForCall = (
   return { permission: homeReadPermission(claims.action), signature: true };
 };
 
+const needsKey = (claims: CapabilityClaims) =>
+  claims.idempotencyKey === null && claims.authority.mode !== "interactive";
+const previewAutonomous = async (
+  env: Env,
+  claims: CapabilityClaims,
+  input: Input,
+  tool: McpTool,
+  sideEffect: boolean
+): Promise<CallDone | undefined> => {
+  const { autonomous } = claims.authority;
+  if (autonomous) {
+    if (
+      tool.inputProperties !== undefined &&
+      Object.keys(input).some(
+        (key) => tool.inputProperties?.includes(key) !== true
+      )
+    ) {
+      throw connectErrors.create("connect.invalid");
+    }
+    if (sideEffect && mustHold(claims)) {
+      // The office parks the proposal. A new signed capability must
+      // carry the approval, never a chat confirmation of this call.
+      const state = autonomous.trust === "shadow" ? "shadow" : "held";
+      return {
+        sideEffect: false,
+        replayed: false,
+        failed: false,
+        result: {
+          output: JSON.stringify({
+            state,
+            proposalHash: autonomous.proposalHash,
+          }),
+          provenance: [],
+        },
+      };
+    }
+    if (sideEffect) {
+      await admitGeneration(env, autonomous);
+    }
+  }
+  return undefined;
+};
 /**
  * `carryOut`, under the claim `taken` holds when given: then the call
  * answers no earlier call, claims nothing again, and always goes out
@@ -1137,15 +1211,22 @@ const carryOutCall = async (
   held?: HeldAction,
   taken?: Store
 ): Promise<CallDone> => {
-  const { authority, resource, idempotencyKey } = claims;
+  const { resource, idempotencyKey } = claims;
   const connection = await connectionFor(env, claims, call.connectionId, held);
   progress.provider = connection.provider;
   const input = inputOf(call.input);
   // A repeat of a side effect gets its stored result before anything goes
   // out, not even a look at the server's tools.
   const inputHash = await hashCall(resource, input);
+  await checkAutonomous(
+    env,
+    claims,
+    inputHash,
+    connection.serverKind === "native"
+  );
   const scope = scopeOf(claims, call);
-  const store = taken ?? storeOf(env, scope, inputHash);
+  const store =
+    taken ?? storeOf(env, scope, inputHash, claims.authority.autonomous);
   // Only a side effect has a stored row: one found makes this a repeat
   // (`progress.replayed`), answered or refused as the earlier call ended.
   // One of unknown outcome may yet be recovered (`recovering`), once its
@@ -1155,6 +1236,7 @@ const carryOutCall = async (
     store,
     connection,
     progress,
+    claims.authority.mode === "autonomous",
     taken !== undefined
   );
   if (stored !== undefined) {
@@ -1189,6 +1271,10 @@ const carryOutCall = async (
   checkResourceScope(resource, tool, input);
   requirePointedMailbox(claims, mailbox);
   const files = await requireFiles(takesFiles, input, call.attachments);
+  const preview = await previewAutonomous(env, claims, input, tool, sideEffect);
+  if (preview) {
+    return preview;
+  }
   if (recovering !== undefined) {
     // Refused here, it is answered as the repeat it is: the earlier call's
     // outcome, still unknown. A recovery clears it again (`recover`).
@@ -1207,7 +1293,7 @@ const carryOutCall = async (
     // A call no person is there for (`unattended`) brings its own key,
     // never one connect makes: without one its side effect is refused,
     // not held.
-    if (idempotencyKey === null && authority.mode !== "interactive") {
+    if (needsKey(claims)) {
       throw connectErrors.create("connect.idempotency_key_required");
     }
     const pending = await hold(env, claims, connection, {

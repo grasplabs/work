@@ -6,6 +6,7 @@ import { auditEventSchema } from "@grasp-os/shared/audit";
 import { sha256Hex, sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
 import { readAtMost } from "@grasp-os/shared/http";
 import {
+  teammateRecipientOf,
   inboundRecipientOf,
   taggedAddress,
 } from "@grasp-os/shared/inbound-mail";
@@ -611,7 +612,7 @@ interface ReadMessage {
 /**
  * `message` read and parsed; none, rejected, when too large or unreadable.
  */
-const readMessage = async (
+export const readMessage = async (
   message: InboundMessage
 ): Promise<ReadMessage | undefined> => {
   const raw = await readAtMost(message.raw, maxMessageBytes);
@@ -1063,6 +1064,15 @@ export const receiveEmail = async (
   message: InboundMessage,
   env: Env
 ): Promise<void> => {
+  if (
+    mailInbox(env) !== undefined &&
+    teammateRecipientOf(message.to) !== undefined
+  ) {
+    const { receiveTeammateMail } =
+      await import("../teammates/inbound-mail.ts");
+    await receiveTeammateMail(message, env);
+    return;
+  }
   // Who receives it first: mail nobody receives is never read.
   const recipient = inboundRecipientOf(message.to);
   const inbox = mailInbox(env);

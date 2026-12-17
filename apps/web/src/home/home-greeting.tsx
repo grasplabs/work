@@ -49,14 +49,16 @@ const useSummary = (
   now: Date,
   complete: boolean,
   looking: boolean,
-  issues: readonly BriefSyncIssue[] | undefined
+  issues: readonly BriefSyncIssue[] | undefined,
+  approvals: number
 ): [string, string] => {
   const { t } = useLingui();
   const syncNote = useSyncNote(issues);
   if (!complete) {
     return [t`Some items may be missing.`, syncNote ?? ""];
   }
-  const { open, replies, meetings } = greetingCounts(items, now);
+  const { open: personal, replies, meetings } = greetingCounts(items, now);
+  const open = personal + approvals;
   if (open === 0) {
     if (syncNote !== undefined || looking) {
       return [syncNote ?? t`Looking for new items.`, ""];
@@ -106,6 +108,7 @@ export const HomeGreeting = ({
   open,
   complete,
   brief,
+  approvals = 0,
   looking = false,
   onLookAgain,
 }: {
@@ -113,6 +116,7 @@ export const HomeGreeting = ({
   open: readonly WaitingItem[];
   complete: boolean;
   brief?: WaitingBriefMeta | undefined;
+  approvals?: number;
   looking?: boolean;
   onLookAgain?: () => void;
 }) => {
@@ -123,7 +127,8 @@ export const HomeGreeting = ({
     time,
     complete,
     looking,
-    brief?.syncIssues
+    brief?.syncIssues,
+    approvals
   );
   const canLookAgain = brief !== undefined && onLookAgain !== undefined;
   const noAiReason =

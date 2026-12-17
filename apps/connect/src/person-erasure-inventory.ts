@@ -34,6 +34,9 @@ const syncIndexErased = { erased: "connect" } as const;
 
 /** Every table of connect's database, and of its objects' schemas. */
 export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
+  autonomous_fences: {
+    company: "Company principal generations, independent of the sponsor",
+  },
   // Their personal connections are emptied (accounts, addresses, and the
   // groups their accounts are in: reader-groups.ts), and everything read
   // through them or still to be done with them goes.
@@ -126,6 +129,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
 export const reviewedPersonColumns: Readonly<
   Record<string, readonly string[]>
 > = {
+  autonomous_fences: ["principal"],
   call_changes: ["on_behalf_of"],
   chat_secrets: ["user_id"],
   connection_tool_choices: ["chosen_by"],

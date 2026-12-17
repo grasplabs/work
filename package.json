@@ -8,6 +8,7 @@
     "prepare": "vp config --no-agent",
     "dev": "node scripts/dev.ts",
     "seed": "node scripts/seed.ts",
+    "seed:teammates": "node scripts/seed-teammates.ts",
     "seed:admin": "node scripts/seed-admin.ts",
     "seed:brain": "node scripts/seed-brain.ts",
     "seed:onboarding": "node scripts/seed-onboarding.ts",

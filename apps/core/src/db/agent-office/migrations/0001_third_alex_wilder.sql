@@ -1,0 +1,1 @@
+ALTER TABLE `proposals` ADD `attempt` integer DEFAULT 0 NOT NULL;

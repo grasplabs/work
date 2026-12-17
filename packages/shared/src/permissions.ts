@@ -16,6 +16,7 @@ import {
 } from "./ids.ts";
 import type { ChatRef, PermissionId } from "./ids.ts";
 import { stableIdPattern } from "./store-limits.ts";
+import { autonomousContextSchema } from "./teammates.ts";
 import type { TriggerSummary } from "./workflow-triggers.ts";
 
 // Apps and agents start with nothing. Each thing they may use is one
@@ -291,6 +292,7 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "DATA_STORES",
   "DB",
   "DEV_SKIP_ROUTER_SECRET",
+  "AGENT_OFFICES",
   // A workflow's draft and the pages that follow it (core's src/draft-watch.ts).
   "DRAFT_WATCHES",
   "DURABLE_OBJECT_JURISDICTION",
@@ -690,7 +692,8 @@ export const authoritySchema = z
   .strictObject({
     subject: codeSubjectSchema,
     onBehalfOf: identifierSchema,
-    mode: z.enum(["interactive", "workflow"]),
+    mode: z.enum(["interactive", "workflow", "autonomous"]),
+    autonomous: autonomousContextSchema.optional(),
     /**
      * For a call from an App's code: the App version whose code made it,
      * set by the host. Required for an App, and it decides access: a
@@ -700,6 +703,15 @@ export const authoritySchema = z
      */
     appVersion: z.int().positive().optional(),
   })
+  .refine(({ mode, subject, autonomous, onBehalfOf }) =>
+    mode === "autonomous"
+      ? autonomous !== undefined &&
+        subject.type === "agent" &&
+        subject.agentId === autonomous.principal.id &&
+        onBehalfOf === autonomous.principal.sponsor
+      : autonomous === undefined &&
+        !(subject.type === "agent" && subject.agentId.startsWith("tm_"))
+  )
   .refine(
     ({ subject, appVersion }) =>
       (subject.type === "app") === (appVersion !== undefined),
@@ -731,6 +743,7 @@ const appContextSchema = z.strictObject({
 });
 
 export const workContextSchema = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("teammate"), runId: runIdSchema }),
   chatContextSchema,
   appContextSchema,
   z.strictObject({

@@ -277,6 +277,7 @@ const noOps = (
   MODEL_FILES: modelFiles(env.MODEL_FILES),
   LOADER: sandbox(env),
   PACKAGE_BUILDER: builder(env),
+  AGENT_OFFICES: objects(env, env.AGENT_OFFICES),
   WORKSPACES: objects(env, env.WORKSPACES),
   APPS: objects(env, env.APPS),
   APP_PREVIEWS: objects(env, env.APP_PREVIEWS),

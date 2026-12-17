@@ -421,6 +421,7 @@ const sessionShape = {
        * call.
        */
       z.strictObject({ platform: z.literal("home_briefing") }),
+      z.strictObject({ platform: z.literal("teammate_reply") }),
       /**
        * Core's own sample records for the picture on an App's card
        * (app-picture-samples.ts): from its published version's sealed

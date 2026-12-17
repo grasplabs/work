@@ -21,6 +21,7 @@ import { Route as ShellBrainRouteImport } from './routes/_shell.brain'
 import { Route as ShellConnectMicrosoftRouteImport } from './routes/_shell.connect-microsoft'
 import { Route as ShellInboxRouteImport } from './routes/_shell.inbox'
 import { Route as ShellSettingsRouteImport } from './routes/_shell.settings'
+import { Route as ShellTeammatesRouteImport } from './routes/_shell.teammates'
 import { Route as DecisionsDecisionRouteImport } from './routes/decisions.$decision'
 import { Route as OnboardingInterviewsRouteImport } from './routes/onboarding.interviews'
 import { Route as ShellAgentsIndexRouteImport } from './routes/_shell.agents.index'
@@ -121,6 +122,11 @@ const ShellInboxRoute = ShellInboxRouteImport.update({
 const ShellSettingsRoute = ShellSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellTeammatesRoute = ShellTeammatesRouteImport.update({
+  id: '/teammates',
+  path: '/teammates',
   getParentRoute: () => ShellRoute,
 } as any)
 const DecisionsDecisionRoute = DecisionsDecisionRouteImport.update({
@@ -351,6 +357,7 @@ export interface FileRoutesByFullPath {
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/inbox': typeof ShellInboxRoute
   '/settings': typeof ShellSettingsRouteWithChildren
+  '/teammates': typeof ShellTeammatesRoute
   '/decisions/$decision': typeof DecisionsDecisionRoute
   '/onboarding/interviews': typeof OnboardingInterviewsRoute
   '/agents/$agent': typeof ShellAgentsAgentRoute
@@ -403,6 +410,7 @@ export interface FileRoutesByTo {
   '/$': typeof ShellSplatRoute
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/inbox': typeof ShellInboxRoute
+  '/teammates': typeof ShellTeammatesRoute
   '/decisions/$decision': typeof DecisionsDecisionRoute
   '/onboarding/interviews': typeof OnboardingInterviewsRoute
   '/': typeof ShellIndexRoute
@@ -460,6 +468,7 @@ export interface FileRoutesById {
   '/_shell/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/_shell/inbox': typeof ShellInboxRoute
   '/_shell/settings': typeof ShellSettingsRouteWithChildren
+  '/_shell/teammates': typeof ShellTeammatesRoute
   '/decisions/$decision': typeof DecisionsDecisionRoute
   '/onboarding/interviews': typeof OnboardingInterviewsRoute
   '/_shell/': typeof ShellIndexRoute
@@ -518,6 +527,7 @@ export interface FileRouteTypes {
     | '/connect-microsoft'
     | '/inbox'
     | '/settings'
+    | '/teammates'
     | '/decisions/$decision'
     | '/onboarding/interviews'
     | '/agents/$agent'
@@ -570,6 +580,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/connect-microsoft'
     | '/inbox'
+    | '/teammates'
     | '/decisions/$decision'
     | '/onboarding/interviews'
     | '/'
@@ -626,6 +637,7 @@ export interface FileRouteTypes {
     | '/_shell/connect-microsoft'
     | '/_shell/inbox'
     | '/_shell/settings'
+    | '/_shell/teammates'
     | '/decisions/$decision'
     | '/onboarding/interviews'
     | '/_shell/'
@@ -768,6 +780,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof ShellSettingsRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/teammates': {
+      id: '/_shell/teammates'
+      path: '/teammates'
+      fullPath: '/teammates'
+      preLoaderRoute: typeof ShellTeammatesRouteImport
       parentRoute: typeof ShellRoute
     }
     '/decisions/$decision': {
@@ -1145,6 +1164,7 @@ interface ShellRouteChildren {
   ShellConnectMicrosoftRoute: typeof ShellConnectMicrosoftRoute
   ShellInboxRoute: typeof ShellInboxRoute
   ShellSettingsRoute: typeof ShellSettingsRouteWithChildren
+  ShellTeammatesRoute: typeof ShellTeammatesRoute
   ShellIndexRoute: typeof ShellIndexRoute
   ShellAgentsAgentRoute: typeof ShellAgentsAgentRoute
   ShellAgentsNewRoute: typeof ShellAgentsNewRoute
@@ -1169,6 +1189,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellConnectMicrosoftRoute: ShellConnectMicrosoftRoute,
   ShellInboxRoute: ShellInboxRoute,
   ShellSettingsRoute: ShellSettingsRouteWithChildren,
+  ShellTeammatesRoute: ShellTeammatesRoute,
   ShellIndexRoute: ShellIndexRoute,
   ShellAgentsAgentRoute: ShellAgentsAgentRoute,
   ShellAgentsNewRoute: ShellAgentsNewRoute,

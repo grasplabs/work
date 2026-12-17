@@ -230,6 +230,13 @@ const pathHandlers: ReadonlyMap<string, PathHandler> = new Map([
   [adminDeckPath, adminDeckResponse],
   [adminCommandPath, adminCommandResponse],
   [mailIngressPath, mailIngressResponse],
+  [
+    "/api/teammates",
+    async (request, env) => {
+      const { teammateResponse } = await import("./teammates/api.ts");
+      return await teammateResponse(request, env);
+    },
+  ],
 ]);
 
 /**

@@ -195,6 +195,15 @@ export const capabilityClaimsSchema = z
      */
     classesOn: z.array(companyToolClassSchema).max(companyToolClasses.length),
   })
+  .refine(({ authority, origin, context, decision, idempotencyKey }) =>
+    authority.mode === "autonomous"
+      ? origin.context.type === "teammate" &&
+        origin.permissionId !== null &&
+        decision === undefined &&
+        context === undefined &&
+        idempotencyKey !== null
+      : origin.context.type !== "teammate" && context?.type !== "teammate"
+  )
   .refine(
     ({ authority, mailboxes }) =>
       (authority.subject.type === "agent") === (mailboxes !== undefined),

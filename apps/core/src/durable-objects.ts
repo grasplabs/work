@@ -391,3 +391,6 @@ export const callObject = async <T>(call: () => Promise<T>): Promise<T> => {
     }
   }
 };
+
+export const agentOffice = (env: Env, id: string) =>
+  inJurisdiction(env, env.AGENT_OFFICES).getByName(id);

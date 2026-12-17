@@ -159,6 +159,7 @@
       { "name": "APP_PREVIEWS", "class_name": "AppPreview" },
       // One object per workflow's draft, named by its subject: the draft
       // and the pages that follow it (src/draft-watch.ts).
+      { "name": "AGENT_OFFICES", "class_name": "AgentOffice" },
       { "name": "DRAFT_WATCHES", "class_name": "DraftWatch" },
       // One object per client connector's draft, named by its subject: the
       // draft and the pages that follow it (src/connector-draft.ts).
@@ -223,6 +224,7 @@
     { "tag": "v16", "new_sqlite_classes": ["ChannelConversation"] },
     { "tag": "v17", "new_sqlite_classes": ["ConnectorDraft"] },
     { "tag": "v18", "new_sqlite_classes": ["WorkflowClock"] },
+    { "tag": "v19", "new_sqlite_classes": ["AgentOffice"] },
   ],
   // Runs App sandboxes and the App compiler.
   "worker_loaders": [{ "binding": "LOADER" }],

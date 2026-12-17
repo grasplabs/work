@@ -175,6 +175,7 @@ export const reservedAppLinks: ReadonlySet<string> = new Set([
   "setup",
   "sign-in",
   "staff",
+  "teammates",
   "waiting",
   "workflows",
 ]);

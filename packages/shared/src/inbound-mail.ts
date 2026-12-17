@@ -1,4 +1,5 @@
 import { toBase32 } from "./encoding.ts";
+import { teammateMailDomain, inboundMailDomain } from "./names.ts";
 
 // Whom a message is for, one rule wherever mail comes in. An organization
 // receives mail at one address of its own, its inbox: hosted, its client
@@ -102,4 +103,50 @@ export const inboundRecipientOf = (
 export const taggedAddress = (inbox: string, tag: string): string => {
   const at = inbox.lastIndexOf("@");
   return `${inbox.slice(0, at)}+${tag}@${inbox.slice(at + 1)}`;
+};
+
+export const teammateSuffix = (inbox: string, number: string) => {
+  const [org, domain] = inbox.split("@");
+  const stage =
+    domain === inboundMailDomain("production") ? "production" : "staging";
+  return `@${org}-${number}.${teammateMailDomain(stage)}`;
+};
+
+export const validTeammateHandle = (handle: string) =>
+  /^[a-z](?:[a-z0-9-]{0,62}[a-z0-9])?$/u.test(handle) &&
+  ![
+    "postmaster",
+    "abuse",
+    "admin",
+    "administrator",
+    "security",
+    "noreply",
+    "no-reply",
+    "mailer-daemon",
+    "support",
+    "hostmaster",
+    "webmaster",
+    "root",
+    "privacy",
+  ].includes(handle);
+
+/** Managed addresses have no subaddress. The suffix belongs to the deployment. */
+export const teammateRecipientOf = (to: string) => {
+  const recipient = inboundRecipientOf(to);
+  const match =
+    /^(?<handle>[a-z](?:[a-z0-9-]{0,62}[a-z0-9])?)@(?<org>[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?)-(?<number>\d{4})\.(?<domain>[a-z.]+)$/u.exec(
+      recipient?.inbox ?? ""
+    );
+  return recipient?.tag === null &&
+    match &&
+    validTeammateHandle(match[1] ?? "") &&
+    (match[4] === teammateMailDomain("production") ||
+      match[4] === teammateMailDomain("staging"))
+    ? {
+        address: recipient.inbox,
+        handle: match[1],
+        organization: match[2],
+        number: match[3],
+      }
+    : undefined;
 };

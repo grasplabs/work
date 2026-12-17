@@ -1,0 +1,795 @@
+import { createAuditEvent } from "@grasp-os/shared/audit";
+import { teammateRecipientOf } from "@grasp-os/shared/inbound-mail";
+import { log } from "@grasp-os/shared/log";
+import { proposalHash } from "@grasp-os/shared/teammate-actions";
+import type {
+  TeammateAction,
+  TeammateApprovalProposal,
+} from "@grasp-os/shared/teammate-actions";
+import { DurableObject } from "cloudflare:workers";
+import { and, eq, inArray } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
+
+import { memberMayAct } from "../auth/membership-sql.ts";
+import migrations from "../db/agent-office/migrations/migrations.js";
+import {
+  teammateDecisions,
+  teammateMailboxes,
+  teammatePrincipals,
+  teammateRuns,
+} from "../db/core/schema.ts";
+import { migrateOnWake } from "../db/migrate.ts";
+import { ObjectOutbox } from "../object-outbox.ts";
+import { admitTeammate, runEngine } from "../workflows/engine.ts";
+
+const replySchema = z.strictObject({
+  id: z.string(),
+  principal: z.string(),
+  contact: z.email(),
+  subject: z.string(),
+  original: z.string(),
+  messageId: z.string(),
+  thread: z.string(),
+  badge: z.enum(["verified", "outside", "unverified"]),
+  address: z.email(),
+  generation: z.int(),
+});
+type Reply = z.infer<typeof replySchema>;
+type Decision = Extract<
+  TeammateAction,
+  { type: "approve" | "skip" | "dismiss" | "retry" }
+>;
+type Principal = typeof teammatePrincipals.$inferSelect;
+interface Wake extends Record<string, SqlStorageValue> {
+  id: string;
+  phase: string;
+  attempts: number;
+}
+const backoff = [5000, 15_000, 60_000, 300_000, 1_800_000];
+
+interface Stored extends Record<string, SqlStorageValue> {
+  attempt: number;
+  content: string;
+  draft: string;
+  digest: string;
+  status: TeammateApprovalProposal["status"];
+}
+
+const envelope = (reply: Reply, body: string) => ({
+  id: reply.id,
+  generation: reply.generation,
+  from: reply.address,
+  to: [reply.contact],
+  cc: [],
+  subject: /^re:/iu.test(reply.subject)
+    ? reply.subject
+    : `Re: ${reply.subject}`,
+  text: body,
+  headers: {
+    "In-Reply-To": reply.messageId,
+    References: `${reply.thread} ${reply.messageId}`,
+  },
+});
+
+interface ReplyGateway {
+  grantReply: (message: unknown, conversation: unknown) => Promise<unknown>;
+  send: (message: unknown, grant: unknown) => Promise<{ messageId: string }>;
+}
+const gatewayOf = (binding: unknown): binding is ReplyGateway =>
+  binding !== null &&
+  typeof binding === "object" &&
+  typeof Reflect.get(binding, "grantReply") === "function" &&
+  typeof Reflect.get(binding, "send") === "function";
+
+const refused = (error: unknown) =>
+  error instanceof Error &&
+  "code" in error &&
+  typeof error.code === "string" &&
+  [
+    "E_DAILY_LIMIT_EXCEEDED",
+    "E_RATE_LIMIT_EXCEEDED",
+    "E_SENDER_NOT_VERIFIED",
+    "E_VALIDATION_ERROR",
+    "E_CONTENT_TOO_LARGE",
+    "E_ACCOUNT_SUSPENDED",
+  ].includes(error.code);
+
+// The office is the sole writer of the proposal. D1 has only the sponsor
+// index and status. Replaying a wake reuses the same run and event keys.
+export class AgentOffice extends DurableObject<Env> {
+  readonly #audit: ObjectOutbox;
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    migrateOnWake(ctx, migrations);
+    this.#audit = new ObjectOutbox(ctx, this.env, () => {
+      this.#arm();
+    });
+  }
+  #arm() {
+    const { next } = this.ctx.storage.sql
+      .exec<{ next: number | null }>("SELECT MIN(next_at) AS next FROM wakeups")
+      .one();
+    const due = Math.min(this.#audit.nextWake() ?? Infinity, next ?? Infinity);
+    if (Number.isFinite(due)) {
+      this.ctx.waitUntil(this.ctx.storage.setAlarm(Math.max(Date.now(), due)));
+    }
+  }
+  #queue(id: string, phase: string) {
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO wakeups(id,phase,next_at) VALUES(?,?,?)",
+      id,
+      phase,
+      Date.now() + 5000
+    );
+  }
+  async #attempt(wake: Wake) {
+    const { id, phase, attempts } = wake;
+    const { sql } = this.ctx.storage;
+    try {
+      await (phase === "authority"
+        ? this.#pushAuthority(id)
+        : this.#sync(id, phase));
+      sql.exec("DELETE FROM wakeups WHERE id=? AND phase=?", id, phase);
+      return true;
+    } catch {
+      const delay = backoff[attempts];
+      this.ctx.storage.transactionSync(() => {
+        const changed = sql
+          .exec(
+            "UPDATE wakeups SET attempts=attempts+1,next_at=? WHERE id=? AND phase=? AND attempts=? RETURNING id",
+            delay === undefined ? null : Date.now() + delay,
+            id,
+            phase,
+            attempts
+          )
+          .toArray();
+        if (delay === undefined && changed.length) {
+          sql.exec(
+            "UPDATE proposals SET status='failed' WHERE id=? AND status IN ('approved','drafting')",
+            id
+          );
+          this.#record(id, "teammate.sync_failed");
+        }
+      });
+      if (delay === undefined) {
+        this.#audit.deliverSoon();
+      }
+      log.warn("teammate.sync_failed", { id, phase, attempts });
+      return false;
+    } finally {
+      this.#arm();
+    }
+  }
+  override async alarm() {
+    try {
+      await this.#audit.drain();
+      const due = this.ctx.storage.sql
+        .exec<Wake>(
+          "SELECT id,phase,attempts FROM wakeups WHERE next_at<=? ORDER BY next_at,rowid",
+          Date.now()
+        )
+        .toArray();
+      await Promise.all(due.map(async (wake) => await this.#attempt(wake)));
+    } finally {
+      this.#arm();
+    }
+  }
+  #authority() {
+    return this.ctx.storage.sql
+      .exec<{
+        principal: string;
+        sponsor: string;
+        generation: number;
+        status: Principal["status"];
+        synced: number;
+      }>("SELECT * FROM authority")
+      .toArray()[0];
+  }
+  #active(generation: number) {
+    const current = this.#authority();
+    return (
+      current?.generation === generation &&
+      current.status === "active" &&
+      current.synced === 1
+    );
+  }
+  async #pushAuthority(id: string) {
+    const current = this.#authority();
+    if (!current || current.principal !== id) {
+      throw new Error("Missing teammate");
+    }
+    const { generation, principal, status, sponsor } = current;
+    await this.env.CONNECT.fenceTeammate({ principal, generation });
+    await drizzle(this.env.DB)
+      .update(teammatePrincipals)
+      .set({ generation, status, sponsor })
+      .where(
+        and(
+          eq(teammatePrincipals.id, principal),
+          eq(teammatePrincipals.generation, generation - 1)
+        )
+      );
+    this.ctx.storage.sql.exec(
+      "UPDATE authority SET synced=1 WHERE generation=?",
+      generation
+    );
+  }
+  async changeAuthority(
+    current: Principal,
+    action: "pause" | "resume" | "revoke" | "reassignSponsor",
+    actor: string,
+    next?: string
+  ) {
+    const { id, generation, sponsor, status } = current;
+    if (
+      status === "revoked" ||
+      (action === "pause" && status !== "active") ||
+      (action === "resume" && status !== "paused") ||
+      (action === "reassignSponsor" && next === undefined)
+    ) {
+      return false;
+    }
+    const { sql } = this.ctx.storage;
+    const changed = this.ctx.storage.transactionSync(() => {
+      sql.exec(
+        "INSERT OR IGNORE INTO authority VALUES(?,?,?,?,1)",
+        id,
+        generation,
+        status,
+        sponsor
+      );
+      if (
+        !sql
+          .exec(
+            "UPDATE authority SET generation=generation+1,status=?,sponsor=?,synced=0 WHERE generation=? AND principal=? AND status=? AND synced=1 RETURNING principal",
+            {
+              revoke: "revoked",
+              pause: "paused",
+              resume: "active",
+              reassignSponsor: status,
+            }[action],
+            next ?? sponsor,
+            generation,
+            id,
+            status
+          )
+          .toArray().length
+      ) {
+        return false;
+      }
+      sql.exec(
+        "UPDATE proposals SET status='skipped' WHERE status IN ('drafting','pending','approved')"
+      );
+      this.#queue(id, "authority");
+      this.#record(id, `teammate.${action}`, actor);
+      return true;
+    });
+    if (changed) {
+      this.#audit.deliverSoon();
+      return await this.#attempt({ id, phase: "authority", attempts: 0 });
+    }
+    return false;
+  }
+  #record(id: string, action: string, userId?: string) {
+    this.#audit.add(
+      createAuditEvent(
+        {
+          actor:
+            userId === undefined
+              ? { type: "system" }
+              : { type: "person", userId },
+          action,
+          target: { type: "teammate_run", id },
+          detail: {},
+        },
+        "core"
+      )
+    );
+  }
+  #read(id: string) {
+    return this.ctx.storage.sql
+      .exec<Stored>(
+        "SELECT content,draft,digest,status,attempt FROM proposals JOIN mail_messages USING(id) WHERE id=?",
+        id
+      )
+      .toArray()[0];
+  }
+  async #owner(reply: Reply) {
+    return await drizzle(this.env.DB)
+      .select({
+        principal: teammatePrincipals.id,
+        sponsor: teammatePrincipals.sponsor,
+        display: teammateMailboxes.display,
+      })
+      .from(teammatePrincipals)
+      .innerJoin(
+        teammateMailboxes,
+        eq(teammateMailboxes.principal, teammatePrincipals.id)
+      )
+      .where(
+        and(
+          eq(teammatePrincipals.id, reply.principal),
+          eq(teammatePrincipals.status, "active"),
+          eq(teammatePrincipals.generation, reply.generation),
+          eq(teammateMailboxes.address, reply.address),
+          eq(teammateMailboxes.retired, false),
+          memberMayAct(teammatePrincipals.sponsor)
+        )
+      )
+      .get();
+  }
+  async #sync(id: string, phase: string) {
+    const row = this.#read(id);
+    if (!row || row.status !== phase) {
+      return;
+    }
+    const reply = replySchema.parse(JSON.parse(row.content));
+    const { generation, principal } = reply;
+    if (!this.#active(generation)) {
+      return;
+    }
+    const owner = await this.#owner(reply);
+    if (!owner) {
+      throw new Error("Mailbox disabled");
+    }
+    const db = drizzle(this.env.DB);
+    const { attempt } = row;
+    const draftId = attempt === 0 ? id : `${id}-retry-${attempt}`;
+    const start = async (runId: string, delivery: boolean) => {
+      const pin = {
+        type: "teammate",
+        principal,
+        generation,
+        proposal: id,
+        attempt,
+        delivery,
+      } as const;
+      await db
+        .insert(teammateRuns)
+        .values({ id: runId, principal, generation, status: "queued" })
+        .onConflictDoNothing();
+      await admitTeammate(this.env, runId, pin);
+    };
+    if (phase === "drafting") {
+      await start(draftId, false);
+      return;
+    }
+    await db
+      .insert(teammateDecisions)
+      .values({
+        id,
+        sponsor: owner.sponsor,
+        status: row.status,
+        digest: row.digest,
+      })
+      .onConflictDoUpdate({
+        target: teammateDecisions.id,
+        set: { status: row.status, digest: row.digest },
+        setWhere:
+          phase === "pending" && attempt > 0
+            ? inArray(teammateDecisions.status, ["approved", "failed"])
+            : eq(
+                teammateDecisions.status,
+                phase === "dismissed" ? "unknown_outcome" : "pending"
+              ),
+      });
+    if (phase === "approved" || phase === "skipped") {
+      const sent = await runEngine(this.env).sendEvent(draftId, "decision", id);
+      if (sent === "refused") {
+        throw new Error("Decision delivery failed");
+      }
+      if (sent === "ended" && phase === "approved") {
+        // A fresh run skips the expired wait. Its stable key survives a lost admission response.
+        await start(
+          `${id}-delivery-${row.digest.slice(0, 16)}-${attempt}`,
+          true
+        );
+      }
+    }
+  }
+  async receive(reply: Reply) {
+    const { id, thread, contact, principal, generation } = reply;
+    const { sql } = this.ctx.storage;
+    const owner = await this.#owner(reply);
+    if (!owner) {
+      return false;
+    }
+    const stored = this.ctx.storage.transactionSync(() => {
+      if (
+        import.meta.env.DEV &&
+        thread === "<intro@noordkade.test>" &&
+        contact === "femke@hofstra.test"
+      ) {
+        sql.exec(
+          "INSERT OR IGNORE INTO mail_threads VALUES(?,?)",
+          thread,
+          contact
+        );
+      }
+      if (
+        !sql
+          .exec(
+            "SELECT 1 FROM mail_threads WHERE id=? AND contact=?",
+            thread,
+            contact
+          )
+          .toArray().length
+      ) {
+        return false;
+      }
+      sql.exec(
+        "INSERT OR IGNORE INTO authority VALUES(?,?,'active',?,1)",
+        principal,
+        generation,
+        owner.sponsor
+      );
+      if (!this.#active(generation)) {
+        return false;
+      }
+      if (this.#read(id)) {
+        return "duplicate";
+      }
+      sql.exec("INSERT INTO inbox VALUES(?,?)", id, reply.badge);
+      sql.exec(
+        "INSERT INTO mail_messages VALUES(?,?,?)",
+        id,
+        thread,
+        JSON.stringify(reply)
+      );
+      sql.exec(
+        "INSERT INTO proposals(id,draft,digest,status) VALUES(?,'','','drafting')",
+        id
+      );
+      this.#queue(id, "drafting");
+      this.#record(id, "teammate.received");
+      return true;
+    });
+    if (stored === true) {
+      this.#audit.deliverSoon();
+      await this.#attempt({ id, phase: "drafting", attempts: 0 });
+    }
+    return stored !== false;
+  }
+  async draft(id: string, generation: number, attempt: number) {
+    const row = this.#read(id);
+    if (
+      !row ||
+      row.attempt !== attempt ||
+      row.status !== "drafting" ||
+      !this.#active(generation)
+    ) {
+      return row?.status ?? "missing";
+    }
+    const reply = replySchema.parse(JSON.parse(row.content));
+    const owner = await this.#owner(reply);
+    if (!owner || reply.generation !== generation) {
+      return this.#retry(id, row, "drafting");
+    }
+    const { draftReply } = await import("./draft.ts");
+    const result = await draftReply(
+      this.env,
+      owner.display,
+      reply.subject,
+      reply.original
+    ).catch(() => null);
+    if (!result) {
+      return this.#retry(id, row, "drafting");
+    }
+    const status = "body" in result ? "pending" : "skipped";
+    const body = "body" in result ? result.body : result.reason;
+    const digest = await proposalHash(envelope(reply, body));
+    const won = this.ctx.storage.transactionSync(() => {
+      if (
+        !this.#active(generation) ||
+        this.#read(id)?.content !== row.content ||
+        this.#read(id)?.attempt !== attempt
+      ) {
+        return false;
+      }
+      if (
+        !this.ctx.storage.sql
+          .exec(
+            "UPDATE proposals SET status=?,draft=?,digest=? WHERE id=? AND status='drafting' RETURNING id",
+            status,
+            body,
+            digest,
+            id
+          )
+          .toArray().length
+      ) {
+        return false;
+      }
+      this.#queue(id, status);
+      this.#record(
+        id,
+        status === "pending" ? "teammate.proposed" : "teammate.skipped"
+      );
+      return true;
+    });
+    if (won) {
+      this.#audit.deliverSoon();
+      await this.#attempt({ id, phase: status, attempts: 0 });
+    }
+    return this.#read(id)?.status ?? "missing";
+  }
+  async #reviewAgain(
+    userId: string,
+    decision: Decision,
+    row: Stored | undefined
+  ) {
+    const { id } = decision;
+    const current = this.#authority();
+    if (
+      !current ||
+      current.sponsor !== userId ||
+      row?.status !== "failed" ||
+      row.digest !== decision.digest ||
+      !this.#active(current.generation)
+    ) {
+      return false;
+    }
+    const reply = replySchema.parse(JSON.parse(row.content));
+    if (reply.generation !== current.generation) {
+      return false;
+    }
+    const phase = row.draft === "" ? "drafting" : "pending";
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        "UPDATE proposals SET status=?,attempt=attempt+1 WHERE id=?",
+        phase,
+        id
+      );
+      this.#queue(id, phase);
+      this.#record(id, "teammate.retry", userId);
+    });
+    this.#audit.deliverSoon();
+    await this.#attempt({ id, phase, attempts: 0 });
+    return true;
+  }
+  async decide(userId: string, decision: Decision) {
+    const { id } = decision;
+    const row = this.#read(id);
+    if (decision.type === "retry") {
+      return await this.#reviewAgain(userId, decision, row);
+    }
+    if (decision.type === "dismiss") {
+      if (
+        row?.status !== "unknown_outcome" ||
+        row.digest !== decision.digest ||
+        this.#authority()?.sponsor !== userId
+      ) {
+        return false;
+      }
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.sql.exec(
+          "UPDATE proposals SET status='dismissed' WHERE id=?",
+          id
+        );
+        this.#record(id, "teammate.dismissed", userId);
+        this.#queue(id, "dismissed");
+      });
+      this.#audit.deliverSoon();
+      await this.#attempt({ id, phase: "dismissed", attempts: 0 });
+      return true;
+    }
+    if (!row || row.status !== "pending" || row.digest !== decision.digest) {
+      return false;
+    }
+    const reply: Reply = replySchema.parse(JSON.parse(row.content));
+    const body = decision.type === "approve" ? decision.body : row.draft;
+    const digest = await proposalHash(envelope(reply, body));
+    const owner = await this.#owner(reply);
+    if (owner?.sponsor !== userId) {
+      return false;
+    }
+    const status = decision.type === "approve" ? "approved" : "skipped";
+    const { sql } = this.ctx.storage;
+    const won = this.ctx.storage.transactionSync(() => {
+      if (!this.#active(reply.generation)) {
+        return false;
+      }
+      if (
+        !sql
+          .exec(
+            "UPDATE proposals SET status=?,draft=?,digest=? WHERE id=? AND digest=? AND status='pending' RETURNING id",
+            status,
+            body,
+            digest,
+            id,
+            decision.digest
+          )
+          .toArray().length
+      ) {
+        return false;
+      }
+      this.#queue(id, status);
+      this.#record(id, `teammate.${status}`, userId);
+      return true;
+    });
+    if (won) {
+      this.#audit.deliverSoon();
+      await this.#attempt({ id, phase: status, attempts: 0 });
+    }
+    return won;
+  }
+  async deliver(id: string, generation: number, attempt: number) {
+    const row = this.#read(id);
+    if (!row || row.attempt !== attempt || row.status !== "approved") {
+      return row?.status ?? "missing";
+    }
+    const reply: Reply = replySchema.parse(JSON.parse(row.content));
+    const mail = envelope(reply, row.draft);
+    if (
+      reply.generation !== generation ||
+      (await proposalHash(mail)) !== row.digest
+    ) {
+      throw new Error("Proposal changed");
+    }
+    const owner = await this.#owner(reply);
+    if (!owner) {
+      return this.#retry(id, row, "approved");
+    }
+    const { sql } = this.ctx.storage;
+    // A local capture and receipt are the same durable insert. Before an
+    // external call, reserve the key as unknown. Only a positive reply can
+    // settle that key, never another attempt after losing the response.
+    const local = import.meta.env.DEV;
+    const message = {
+      ...mail,
+      from: { email: mail.from, name: owner.display },
+      teammate: true,
+    };
+    const gateway: unknown = this.env.EMAIL;
+    const managed = teammateRecipientOf(mail.from);
+    let grant: unknown;
+    if (!local) {
+      if (!gatewayOf(gateway) || !managed) {
+        return this.#retry(id, row, "approved");
+      }
+      try {
+        grant = await gateway.grantReply(message, {
+          name: owner.display,
+          handle: managed.handle,
+          number: managed.number,
+          parent: reply.messageId,
+          participants: mail.to,
+        });
+      } catch {
+        return this.#retry(id, row, "approved");
+      }
+    }
+    const capturedId = `<${id}@${mail.from.split("@")[1]}>`;
+    const claimed = this.ctx.storage.transactionSync(() => {
+      const current = this.#read(id);
+      if (
+        !this.#active(generation) ||
+        current?.status !== "approved" ||
+        current.attempt !== attempt ||
+        current.digest !== row.digest
+      ) {
+        return false;
+      }
+      const status = local ? "sent" : "unknown_outcome";
+      if (
+        !sql
+          .exec(
+            "INSERT OR IGNORE INTO receipts VALUES(?,?,?) RETURNING id",
+            id,
+            status,
+            local ? JSON.stringify({ ...mail, messageId: capturedId }) : null
+          )
+          .toArray().length
+      ) {
+        return false;
+      }
+      if (local) {
+        sql.exec(
+          "INSERT INTO mail_threads VALUES(?,?)",
+          capturedId,
+          reply.contact
+        );
+      }
+      sql.exec("UPDATE proposals SET status=? WHERE id=?", status, id);
+      this.#record(id, local ? "teammate.sent" : "teammate.dispatch");
+      return true;
+    });
+    if (!claimed) {
+      return this.#read(id)?.status;
+    }
+    this.#audit.deliverSoon();
+    if (!local && gatewayOf(gateway)) {
+      let sent;
+      try {
+        sent = await gateway.send(message, grant);
+      } catch (error) {
+        if (refused(error)) {
+          return this.#retry(id, row, "unknown_outcome");
+        }
+        return "unknown_outcome";
+      }
+      this.ctx.storage.transactionSync(() => {
+        const parent = sent.messageId.startsWith("<")
+          ? sent.messageId
+          : `<${sent.messageId}>`;
+        sql.exec(
+          "INSERT OR IGNORE INTO mail_threads VALUES(?,?)",
+          parent,
+          reply.contact
+        );
+        sql.exec(
+          "UPDATE receipts SET status='sent',delivery=? WHERE id=?",
+          sent.messageId,
+          id
+        );
+        sql.exec("UPDATE proposals SET status='sent' WHERE id=?", id);
+        this.#record(id, "teammate.sent");
+      });
+      this.#audit.deliverSoon();
+    }
+    return "sent";
+  }
+  #retry(
+    id: string,
+    row: Stored,
+    expected: "approved" | "unknown_outcome" | "drafting"
+  ) {
+    const { sql } = this.ctx.storage;
+    const changed = this.ctx.storage.transactionSync(() => {
+      if (
+        !sql
+          .exec(
+            "UPDATE proposals SET status='failed' WHERE id=? AND status=? AND attempt=? AND digest=? RETURNING id",
+            id,
+            expected,
+            row.attempt,
+            row.digest
+          )
+          .toArray().length
+      ) {
+        return false;
+      }
+      // Only a definitive refusal from the caller that claimed delivery
+      // can release a receipt. A competing preflight must never release it.
+      if (expected === "unknown_outcome") {
+        sql.exec(
+          "DELETE FROM receipts WHERE id=? AND status='unknown_outcome'",
+          id
+        );
+      }
+      this.#record(
+        id,
+        expected === "drafting" ? "teammate.draft_failed" : "teammate.refused"
+      );
+      return true;
+    });
+    if (changed) {
+      this.#audit.deliverSoon();
+    }
+    return this.#read(id)?.status ?? "missing";
+  }
+  list(userId: string): TeammateApprovalProposal[] {
+    if (this.#authority()?.sponsor !== userId) {
+      return [];
+    }
+    return this.ctx.storage.sql
+      .exec<Stored>(
+        "SELECT content,draft,digest,status FROM proposals JOIN mail_messages USING(id) ORDER BY proposals.rowid DESC"
+      )
+      .toArray()
+      .map(({ content, draft, digest, status }) => {
+        const { id, contact, original, subject, badge }: Reply =
+          replySchema.parse(JSON.parse(content));
+        return {
+          id,
+          contact,
+          original,
+          subject,
+          badge,
+          body: draft,
+          digest,
+          status,
+        };
+      });
+  }
+}

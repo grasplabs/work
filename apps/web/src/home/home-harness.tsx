@@ -13,6 +13,7 @@ import type {
   PreparedCard,
 } from "@grasp-os/shared/home-preferences";
 import type { Identity } from "@grasp-os/shared/rpc";
+import type { TeammateApprovalProposal } from "@grasp-os/shared/teammate-actions";
 import type {
   HomeItemStateEntry,
   WaitingBriefMeta,
@@ -37,6 +38,7 @@ import type { AnyRoute } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
+import { vi } from "vite-plus/test";
 import type { z } from "zod";
 
 import { ChatFooter } from "../chat/chat-body.tsx";
@@ -83,6 +85,7 @@ export const closeHome = () => {
     root?.unmount();
   });
   root = undefined;
+  vi.unstubAllGlobals();
   document.body.replaceChildren();
 };
 
@@ -109,6 +112,7 @@ const Frame = ({ who }: { who: Identity }) => {
  */
 export const openHome = async ({
   items,
+  proposals,
   accounts = [],
   apps = [],
   requests = [],
@@ -135,6 +139,7 @@ export const openHome = async ({
   beforePrepare,
 }: {
   items: WaitingItem[];
+  proposals?: TeammateApprovalProposal[];
   beforeSend?: Promise<null>;
   beforeUpload?: Promise<null>;
   beforePrepare?: Promise<null>;
@@ -280,6 +285,7 @@ export const openHome = async ({
   };
   const feed = (): WaitingFeed => ({
     readAt: `2026-11-17T09:${String((reads += 1) % 60).padStart(2, "0")}:00.000Z`,
+    ...(proposals ? { teammate: { display: "Nova", proposals } } : {}),
     items: [...listed],
     itemStates: Object.fromEntries(
       [...states].filter(

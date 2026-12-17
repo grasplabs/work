@@ -354,8 +354,12 @@ export const bundleCore = async (
     return;
   }
   const exported = new Set(
-    metafile.outputs[path.relative(coreDir, path.join(outDir, mainModule))]
-      ?.exports
+    metafile.outputs[
+      path
+        .relative(coreDir, path.join(outDir, mainModule))
+        .split(path.sep)
+        .join("/")
+    ]?.exports
   );
   const missing = [
     ...config.durable_objects.bindings,

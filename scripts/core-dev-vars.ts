@@ -26,6 +26,8 @@ export const devAdminCallSecret = (devVars: string): string | undefined => {
 
 /** Optional core `.dev.vars` keys that wrangler does not auto-load because they are not required secrets. */
 const optionalDevVars = [
+  "MAIL_INBOX",
+  "MAIL_FROM",
   "ADMIN_CALL_SECRET",
   "VERTEX_DECISION_PROJECT",
   "VERTEX_DECISION_APPROVED",

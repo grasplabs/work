@@ -101,7 +101,7 @@ const focusIs = async (page: Page) =>
   });
 
 for (const width of [390, 1440]) {
-  test(`the sidebar opens from the first Tab stop on Agents at ${width}px`, async ({
+  test(`the sidebar opens from the first Tab stop on Teammates at ${width}px`, async ({
     pageOf,
   }) => {
     const { member } = peopleIn("frameSidebar");
@@ -109,7 +109,7 @@ for (const width of [390, 1440]) {
     await page.addInitScript(() => {
       localStorage.setItem("grasp.sidebar", "false");
     });
-    await page.goto("/agents");
+    await page.goto("/teammates");
     const main = page.getByRole("main");
     await expect(main.getByRole("heading", { level: 1 })).toBeVisible();
     await page.keyboard.press("Tab");

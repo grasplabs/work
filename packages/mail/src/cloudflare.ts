@@ -1,4 +1,4 @@
-import type { Mail, MailTransport } from "./sender.ts";
+import type { MailTransport } from "./sender.ts";
 
 // The sender's transport through Cloudflare's Email Sending: a
 // `send_email` binding on the Worker that runs the sender, locked there to
@@ -7,14 +7,17 @@ import type { Mail, MailTransport } from "./sender.ts";
 
 /** Sends through `binding`, a `send_email` binding. */
 export const cloudflareTransport = (binding: SendEmail): MailTransport => ({
-  send: async ({ from, to, subject, text, html, replyTo, headers }: Mail) =>
-    await binding.send({
+  send: async (mail) => {
+    const { from, to, subject, text, headers } = mail;
+    return await binding.send({
       from: { name: from.name, email: from.address },
       to,
       subject,
       text,
-      html,
-      ...(replyTo === undefined ? {} : { replyTo }),
+      ...("html" in mail ? { html: mail.html } : {}),
+      ...("replyTo" in mail ? { replyTo: mail.replyTo } : {}),
+      ...("cc" in mail && mail.cc.length > 0 ? { cc: mail.cc } : {}),
       headers,
-    }),
+    });
+  },
 });

@@ -116,6 +116,7 @@ describe("reserved binding names", () => {
     "DEV_SKIP_ROUTER_SECRET",
     "CAPABILITY_SIGNING_KEY_PREVIOUS",
     "TOKEN_ENCRYPTION_KEY_PREVIOUS",
+    "AGENT_OFFICES",
     "MAIL_FROM",
     "MAIL_INBOX",
     "ENTRA_CLIENT_SECRET",

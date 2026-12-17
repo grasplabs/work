@@ -128,7 +128,7 @@ export const openWaitingItems = (feed: WaitingFeed): WaitingItem[] =>
  * Brain's Memories (To check).
  */
 export const countOpenHomeItems = (feed: WaitingFeed): number =>
-  openWaitingItems(feed).length;
+  openWaitingItems(feed).length + (feed.teammate?.proposals.length ?? 0);
 
 /** Count the whole mail stack, but only actual replies and future meetings. */
 export const greetingCounts = (items: readonly WaitingItem[], now: Date) => {

@@ -3,6 +3,7 @@ import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
+import { Button } from "@grasp-os/ui/components/button";
 import { toast } from "@grasp-os/ui/components/toast";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { useReducedMotion } from "@grasp-os/ui/lib/utils";
@@ -17,6 +18,7 @@ import { markListedRead, readWaitingFeed } from "../inbox/read-waiting.ts";
 import type { WaitingRead } from "../inbox/read-waiting.ts";
 import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { notLoadedText } from "../load-from-core.tsx";
+import { Approval } from "../teammates/approval.tsx";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { useTabShown } from "../use-tab-shown.ts";
@@ -149,6 +151,28 @@ const draftTrigger = (stream: HTMLElement | null) => {
   );
 };
 
+const ReviewRow = ({
+  teammate,
+  replies,
+}: {
+  teammate: WaitingFeed["teammate"];
+  replies: React.RefObject<HTMLDivElement | null>;
+}) => {
+  const { t } = useLingui();
+  if (!teammate) {
+    return null;
+  }
+  const { display } = teammate;
+  return (
+    <Button
+      variant="ghost"
+      onClick={() => {
+        replies.current?.scrollIntoView({ block: "start" });
+        replies.current?.focus({ preventScroll: true });
+      }}
+    >{t`${display} · SDR — Review replies`}</Button>
+  );
+};
 export const HomePage = ({
   read: loaded,
   identity,
@@ -292,7 +316,10 @@ export const HomePage = ({
   const notLoaded = read.notRead
     .map((part) => notLoadedText(part, i18n))
     .filter((text) => text !== undefined);
-  const empty = cards.length === 0 && notLoaded.length === 0;
+  const { teammate } = read.feed;
+  const approvals = teammate?.proposals.length ?? 0;
+  const replies = useRef<HTMLDivElement>(null);
+  const empty = cards.length === 0 && approvals === 0 && notLoaded.length === 0;
   const [wasEmpty, setWasEmpty] = useState(empty);
   const [shutter, setShutter] = useState<ShutterMode | null>(() =>
     empty ? "closing" : null
@@ -340,6 +367,7 @@ export const HomePage = ({
           <div {...stylex.props(homeStyles.page)}>
             <div ref={leftCol} tabIndex={-1} {...stylex.props(homeStyles.left)}>
               <HomeGreeting
+                approvals={approvals}
                 brief={read.feed.brief}
                 complete={notLoaded.length === 0}
                 looking={look.looking}
@@ -351,6 +379,7 @@ export const HomePage = ({
                   ({ id }) => !outcomes.has(id)
                 )}
               />
+              <ReviewRow teammate={teammate} replies={replies} />
               {rows.length === 0 ? null : (
                 <HomeList
                   all={all}
@@ -380,6 +409,21 @@ export const HomePage = ({
                 <Alert variant="warning">
                   <AlertDescription>{notLoaded.join(" ")}</AlertDescription>
                 </Alert>
+              )}
+              {teammate && (
+                <div
+                  ref={replies}
+                  tabIndex={-1}
+                  {...stylex.props(homeStyles.stream)}
+                >
+                  {teammate.proposals.map((proposal) => (
+                    <Approval
+                      key={proposal.id}
+                      proposal={proposal}
+                      display={teammate.display}
+                    />
+                  ))}
+                </div>
               )}
               {cards.length > 0 && (
                 <ul aria-label={t`Cards`} {...stylex.props(homeStyles.stream)}>

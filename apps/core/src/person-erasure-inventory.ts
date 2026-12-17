@@ -56,6 +56,35 @@ export const noPerson = { none: "holds no person" } as const;
 
 /** Every table of core's and the Brain's databases, by `<database>.<table>`. */
 export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
+  "core.teammate_principals": {
+    company: "Company appointments and the sponsor's ID",
+  },
+  "core.teammate_mailboxes": {
+    company: "Company addresses reserved for each teammate",
+  },
+  "core.teammate_runs": {
+    company: "Workflow index keyed by company principal",
+  },
+  "core.teammate_decisions": {
+    company: "Approval records identify sponsors by ID",
+  },
+  "agentOffice.authority": {
+    company:
+      "Company principal and sponsor ID, disabled when the sponsor cannot act",
+  },
+  "agentOffice.inbox": noPerson,
+  "agentOffice.mail_messages": {
+    company: "Correspondence in the company mailbox",
+  },
+  "agentOffice.mail_threads": {
+    company: "Participants of company conversations",
+  },
+  "agentOffice.proposals": { company: "Replies drafted for the company" },
+  "agentOffice.receipts": {
+    company: "Delivery records of the company mailbox",
+  },
+  "agentOffice.audit_outbox": { kept: "Audit events pending delivery" },
+  "agentOffice.wakeups": noPerson,
   // Core's database.
   "core.users": { erased: "identity" },
   "core.sessions": { erased: "identity" },
@@ -832,6 +861,11 @@ export const reviewedPersonColumns: Readonly<
   "brainStore.removed_sources": ["subject"],
   "brainStore.source_subjects": ["group_subject", "subject"],
   "core.access_revocations": ["user_ids"],
+  "core.teammate_principals": ["sponsor"],
+  "core.teammate_mailboxes": ["principal"],
+  "core.teammate_runs": ["principal"],
+  "core.teammate_decisions": ["sponsor"],
+  "agentOffice.authority": ["principal", "sponsor"],
   "auditLog.active_weeks": ["user_id"],
   "core.accounts": ["user_id", "verified_email", "verified_email_at"],
   "core.source_reader_tokens": ["person"],

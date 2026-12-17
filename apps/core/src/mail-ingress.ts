@@ -1,7 +1,11 @@
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { readAtMost } from "@grasp-os/shared/http";
-import { inboundRecipientOf } from "@grasp-os/shared/inbound-mail";
+import {
+  inboundRecipientOf,
+  teammateRecipientOf,
+  teammateSuffix,
+} from "@grasp-os/shared/inbound-mail";
 import { log } from "@grasp-os/shared/log";
 import {
   mailFromHeader,
@@ -78,16 +82,26 @@ const forbidden = (requestId: string, reason: Refusal): Response => {
  * again it would only come back here; without an inbox of its own, core
  * takes none for now.
  */
-const misrouted = (
+const misrouted = async (
   env: Env,
   mail: SignedMail,
   requestId: string
-): Response | undefined => {
+): Promise<Response | undefined> => {
   const inbox = mailInbox(env);
   if (inbox === undefined) {
     return forbidden(requestId, "not_configured");
   }
-  if (inboundRecipientOf(mail.to)?.inbox === inbox) {
+  const managed = teammateRecipientOf(mail.to);
+  if (
+    (managed &&
+      managed.address.endsWith(teammateSuffix(inbox, managed.number ?? "")) &&
+      (await env.DB.prepare(
+        "SELECT 1 FROM teammate_principals WHERE suffix=? AND status='active'"
+      )
+        .bind(managed.number)
+        .first())) ||
+    inboundRecipientOf(mail.to)?.inbox === inbox
+  ) {
     return undefined;
   }
   log.warn("mail.ingress_refused", {
@@ -168,7 +182,7 @@ export const mailIngressResponse = async (
   if (!(await signedByRouter(env, mail, signature))) {
     return forbidden(requestId, "bad_signature");
   }
-  const refused = misrouted(env, mail, requestId);
+  const refused = await misrouted(env, mail, requestId);
   if (refused !== undefined) {
     return refused;
   }

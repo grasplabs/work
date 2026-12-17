@@ -2776,7 +2776,7 @@ export type RefuseResolution = z.input<typeof refuseResolutionSchema>;
  * core checks again before it signs a resolution of it.
  */
 export interface UnknownOutcomeOrigin {
-  mode: "interactive" | "workflow";
+  mode: "interactive" | "workflow" | "autonomous";
   appVersion: number | null;
   /** As `PendingAction.permissionId`. */
   permissionId: string | null;
@@ -3568,6 +3568,10 @@ export interface ConnectApi
    * their flows and held actions. Safe to ask again. Answers how many of
    * their connections it emptied.
    */
+  fenceTeammate: (input: {
+    principal: string;
+    generation: number;
+  }) => Promise<void>;
   erasePersonal: (request: ErasePersonal) => Promise<{ connections: number }>;
   /**
    * Marks a person's erasure begun in connect, and nothing else: from then

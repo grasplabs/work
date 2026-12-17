@@ -383,6 +383,7 @@ export default defineConfig({
         // Each App's address: its own origin below `localhost`, which the
         // router's stand-in answers as it does the origin, at its port.
         devVar("APPS_ORIGIN", localAppsOrigin(origin)),
+        devVar("MAIL_INBOX", "noordkade@localhost.test"),
         // A run waits on its person (a held change, or a call whose answer
         // was lost) checking every 2 s at first, not every minute, so a
         // test sees it go on once they decided.

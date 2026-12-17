@@ -505,6 +505,7 @@ export const rpcParamNames: ParamNames = {
     "restore": ["subject","version","revision"],
   },
   "WaitingRpc": {
+    "decideTeammate": ["input"],
     "dismiss": ["input"],
     "list": [],
     "reopen": ["input"],

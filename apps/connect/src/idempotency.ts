@@ -15,7 +15,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { idempotentCalls } from "./db/schema.ts";
+import { autonomousFences, idempotentCalls } from "./db/schema.ts";
 import { ownerErased } from "./erased-people.ts";
 
 // Side effects happen once per idempotency key. The first call claims the
@@ -187,6 +187,13 @@ const claimBatch = async <T>(batch: Promise<T>): Promise<T> => {
     if (
       error instanceof Error &&
       error.message.includes("NOT NULL") &&
+      error.message.includes("idempotent_calls.action")
+    ) {
+      throw connectErrors.create("connect.invalid");
+    }
+    if (
+      error instanceof Error &&
+      error.message.includes("NOT NULL") &&
       error.message.includes("idempotent_calls.connection_id")
     ) {
       throw connectErrors.create("connect.connection_inactive");
@@ -284,7 +291,7 @@ export interface Kept {
 
 /** Where a call came from, as connect keeps it (`Kept.origin`). */
 const storedOriginSchema = z.strictObject({
-  mode: z.enum(["interactive", "workflow"]),
+  mode: z.enum(["interactive", "workflow", "autonomous"]),
   appVersion: z.int().positive().nullable(),
   /** Null for a read that needs no grant, kept once its person confirmed it. */
   permissionId: z.string().min(1).nullable(),
@@ -524,10 +531,21 @@ const claimTime = (after: number): Date =>
 export const idempotencyStore = (
   database: D1Database,
   scope: IdempotencyScope,
-  inputHash: string
+  inputHash: string,
+  autonomous?: CapabilityClaims["authority"]["autonomous"]
 ) => {
   const db = drizzle(database);
   const key = keyOf(scope);
+  // A newer generation can arrive while a connector is opening. Fence
+  // the claim in the statement that grants the right to send.
+  const current = autonomous
+    ? sql`EXISTS (
+    SELECT 1 FROM ${autonomousFences}
+    WHERE ${autonomousFences.principal} = ${autonomous.principal.id}
+    AND ${autonomousFences.responsibility} = ${autonomous.responsibility}
+    AND ${autonomousFences.generation} = ${autonomous.generation}
+  )`
+    : sql`1`;
 
   const find = async (): Promise<Row | undefined> =>
     await db.select().from(idempotentCalls).where(key).get();
@@ -601,7 +619,7 @@ export const idempotencyStore = (
               // owner's erasure began: a call checked before it keeps
               // nothing of theirs after it (person-erasure.ts).
               connectionId: sql`(SELECT ${scope.connectionId} WHERE NOT ${ownerErased(scope.connectionId)})`,
-              action: scope.action,
+              action: sql`(SELECT ${scope.action} WHERE ${current})`,
               idempotencyKey: scope.idempotencyKey,
               resource: scope.resource,
               inputHash,
@@ -661,6 +679,7 @@ export const idempotencyStore = (
         .where(
           and(
             key,
+            current,
             eq(idempotentCalls.state, "freed"),
             eq(idempotentCalls.inputHash, inputHash)
           )

@@ -75,7 +75,7 @@ const resolutionCapability = async (
   }
   // Where it came from isn't known: its permission can't be checked, so
   // it can't be resolved.
-  if (origin === null) {
+  if (origin === null || origin.mode === "autonomous") {
     throw permissionErrors.create("permission.denied", { action: key.action });
   }
   const run = runOfOutcome(found);
@@ -87,6 +87,7 @@ const resolutionCapability = async (
     identity,
     {
       ...origin,
+      mode: origin.mode,
       subject: key.subject,
       connectionId: key.connectionId,
       resource,

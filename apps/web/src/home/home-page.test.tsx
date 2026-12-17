@@ -390,6 +390,29 @@ describe("Home", () => {
     vi.unstubAllGlobals();
   });
 
+  it("shows a sponsor's drafts and counts them when Home has no other cards", async () => {
+    await openHome({
+      items: [],
+      proposals: ["one", "two"].map((id) => ({
+        id,
+        digest: id,
+        subject: "Re: Appointment",
+        contact: "femke@hofstra.test",
+        badge: "outside",
+        status: "pending",
+        original: "When?",
+        body: "Tuesday",
+      })),
+    });
+    expect(counts()).toStrictEqual({ home: 2, sidebar: 2 });
+    expect(document.body.textContent).toContain("Outside read-only");
+    expect(
+      [...document.querySelectorAll("button")].filter(
+        (button) => button.textContent === "Approve"
+      )
+    ).toHaveLength(2);
+  });
+
   it("opens Home directly before a personal work account is connected, offering the work suites first in Connect more apps", async () => {
     const { asked } = await openHome({
       items: [],

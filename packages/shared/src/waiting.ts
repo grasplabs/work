@@ -25,6 +25,10 @@ import type {
 import { grantReviewSchema } from "./permissions.ts";
 import type { Permission } from "./permissions.ts";
 import type { SkillShare } from "./skills.ts";
+import type {
+  TeammateAction,
+  TeammateApprovalProposal,
+} from "./teammate-actions.ts";
 
 // What waits on a person (core's waiting-rpc.ts): one feed of everything
 // that stops until they decide or do something, each item of a kind,
@@ -276,6 +280,7 @@ export type WaitingKind = WaitingItem["kind"];
  * fails leaves the rest, and the feed says which it couldn't read.
  */
 export const waitingParts = [
+  "teammates",
   "held",
   "outcomes",
   "requests",
@@ -419,6 +424,10 @@ export interface WaitingBriefMeta {
 
 /** Everything that waits on the person now. */
 export interface WaitingFeed {
+  teammate?: {
+    display: string;
+    proposals: TeammateApprovalProposal[];
+  };
   /** When core read it (ISO 8601): what an item without a date of its own waits as of. */
   readAt: string;
   /** Urgent first, then the newest, an item without a date as of `readAt`. */
@@ -496,6 +505,9 @@ export interface WaitingApi {
    * the organization's admins. Reading it marks nothing read.
    */
   list: () => Promise<WaitingFeed>;
+  decideTeammate: (
+    input: Extract<TeammateAction, { type: "approve" | "skip" }>
+  ) => Promise<boolean>;
   /**
    * Gives a verdict on one item, through its kind's own call, which
    * checks again that the person may give it and records it as it

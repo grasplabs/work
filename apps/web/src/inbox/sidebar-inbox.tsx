@@ -45,7 +45,9 @@ const readFeed = async (
   }
   const { items, unread } = feed.data;
   // Nothing read and something unread: core couldn't say, so say nothing.
-  return items.length === 0 && unread.length > 0 ? undefined : feed.data;
+  return items.length === 0 && !feed.data.teammate && unread.length > 0
+    ? undefined
+    : feed.data;
 };
 
 /**

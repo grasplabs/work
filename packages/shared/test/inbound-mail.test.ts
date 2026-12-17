@@ -5,6 +5,7 @@ import { mailInboxSchema } from "../src/deployment-config.ts";
 import { toBase32 } from "../src/encoding.ts";
 import {
   inboundRecipientOf,
+  teammateRecipientOf,
   taggedAddress,
   tokenMarkers,
   tokenTag,
@@ -23,6 +24,25 @@ const localPart = (address: string): string =>
   address.slice(0, address.indexOf("@"));
 
 describe("an organization's inbox", () => {
+  it("keeps a managed address separate from workflow tags", () => {
+    expect(
+      [
+        "Nova@ACME-4821.graspmail.com",
+        "nova+x@acme-4821.graspmail.com",
+        "nova@acme-123.graspmail.com",
+      ].map(teammateRecipientOf)
+    ).toStrictEqual([
+      {
+        handle: "nova",
+        organization: "acme",
+        number: "4821",
+        address: "nova@acme-4821.graspmail.com",
+      },
+      undefined,
+      undefined,
+    ]);
+  });
+
   it("fits a run's reply tag and a trigger's address exactly within 64 characters at the longest id a new organization may take", () => {
     const longest = "a".repeat(35);
     const inbox = organizationInbox(longest, "production");

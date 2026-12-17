@@ -507,6 +507,16 @@ export class WorkflowRuns extends WorkflowRun<Env> {
       definition: latest.workflow,
       version: latest.version,
     });
+    if (pin?.type === "teammate") {
+      const { projectTeammate } = await import("../teammates/run.ts");
+      await projectTeammate(
+        this.env,
+        latest.instanceId,
+        latest.status,
+        latest.sequence
+      );
+      return;
+    }
     if (pin?.type === "resource" || pin?.type === "candidate") {
       await this.#independentNotified(pin, latest);
       // Core's record has the status now: a page reads it.

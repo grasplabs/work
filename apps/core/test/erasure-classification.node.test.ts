@@ -4,6 +4,7 @@ import { is } from "drizzle-orm";
 import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vite-plus/test";
 
+import * as agentOffice from "../src/db/agent-office/schema.ts";
 import * as auditLog from "../src/db/audit-log/schema.ts";
 import * as chat from "../src/db/chat/schema.ts";
 import * as core from "../src/db/core/schema.ts";
@@ -34,6 +35,7 @@ const schemas = {
   onboarding,
   dataStore,
   draftStore,
+  agentOffice,
   auditLog,
   brainStore,
 };

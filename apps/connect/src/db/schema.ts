@@ -1164,3 +1164,14 @@ export const chatSecrets = sqliteTable(
     ),
   ]
 );
+
+/** Highest signed generation admitted for each company responsibility. */
+export const autonomousFences = sqliteTable(
+  "autonomous_fences",
+  {
+    principal: text().notNull(),
+    responsibility: text().notNull(),
+    generation: integer().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.principal, table.responsibility] })]
+);

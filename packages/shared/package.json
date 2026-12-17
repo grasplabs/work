@@ -13,6 +13,8 @@
     }
   },
   "exports": {
+    "./teammates": "./src/teammates.ts",
+    "./teammate-actions": "./src/teammate-actions.ts",
     "./access-choices": "./src/access-choices.ts",
     "./admin-command": "./src/admin-command.ts",
     "./admin-kickoff": "./src/admin-kickoff.ts",

@@ -194,10 +194,17 @@ export const appsDomain = (stage: Stage): string =>
 export const inboundMailDomain = (stage: Stage): string =>
   stage === "staging" ? "joingrasp-staging.email" : "joingrasp.email";
 
+export const teammateMailDomain = (stage: Stage): string =>
+  stage === "staging" ? "staging.graspmail.com" : "graspmail.com";
+
 /** The platform's own zones, every stage's: no vendor's host is in them. */
 const platformZones: readonly string[] = [
   platformZone,
-  ...stages.flatMap((stage) => [appsDomain(stage), inboundMailDomain(stage)]),
+  ...stages.flatMap((stage) => [
+    appsDomain(stage),
+    inboundMailDomain(stage),
+    teammateMailDomain(stage),
+  ]),
 ];
 
 /**

@@ -108,6 +108,7 @@ import {
 } from "./ai-providers.ts";
 import { ackAuditEvents, auditCall, takeAuditEvents } from "./audit.ts";
 import type { CallOutcome, CallRecord } from "./audit.ts";
+import { advanceFence } from "./autonomous.ts";
 import {
   carryOut,
   connectionFor,
@@ -643,6 +644,12 @@ export default class Connect
     return await disconnectPersonal(this.env, request);
   }
 
+  async fenceTeammate(input: {
+    principal: string;
+    generation: number;
+  }): Promise<void> {
+    await advanceFence(this.env, input);
+  }
   async erasePersonal(
     request: ErasePersonal
   ): Promise<{ connections: number }> {

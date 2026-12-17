@@ -60,10 +60,12 @@ const workflowsWaitingLabel = (waiting: number): string =>
 
 /** The product's sections, Home and Chat first, then Workspace and recent chats. */
 const useGroups = ({
+  teammates,
   waiting,
   waitingItems,
   chats,
 }: {
+  teammates: boolean;
   waiting: number | undefined;
   waitingItems: readonly WaitingItem[] | undefined;
   chats: Pick<ReturnType<typeof useRecentChats>, "rows" | "more">;
@@ -79,6 +81,7 @@ const useGroups = ({
       | "/apps"
       | "/workflows"
       | "/agents"
+      | "/teammates"
       | "/connectors",
     fuzzy = true
   ) => opened({ to, fuzzy }) !== false;
@@ -112,10 +115,10 @@ const useGroups = ({
     rows: [
       {
         id: "agents",
-        label: t`Agents`,
+        label: teammates ? t`Teammates` : t`Agents`,
         icon: orbIcon,
-        render: <Link to="/agents" />,
-        current: at("/agents"),
+        render: <Link to={teammates ? "/teammates" : "/agents"} />,
+        current: at("/teammates") || at("/agents"),
       },
       {
         id: "apps",
@@ -237,6 +240,7 @@ export const AppSidebar = ({
   const waitingItems = feed === undefined ? undefined : openWaitingItems(feed);
   const chats = useRecentChats(identity.userId);
   const groups = useGroups({
+    teammates: !identity.staff && !identity.guest,
     waiting,
     waitingItems,
     chats,

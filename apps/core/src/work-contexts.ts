@@ -4,7 +4,13 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { chatAgentId } from "./agent-scope.ts";
-import { apps, workflowResourceRuns } from "./db/core/schema.ts";
+import { memberMayAct } from "./auth/membership-sql.ts";
+import {
+  apps,
+  teammateRuns,
+  teammatePrincipals,
+  workflowResourceRuns,
+} from "./db/core/schema.ts";
 import { conversation } from "./durable-objects.ts";
 
 // Where an App, agent or workflow works (`WorkContext`): a chat, an App,
@@ -27,6 +33,45 @@ export type WorkContextEnv = Pick<
 const contextInvalid = () =>
   permissionErrors.create("permission.context_invalid");
 
+const requireTeammateRun = async (
+  env: WorkContextEnv,
+  authority: Authority,
+  id: string
+) => {
+  const { subject } = authority;
+  const { autonomous } = authority;
+  if (
+    authority.mode !== "autonomous" ||
+    !autonomous ||
+    subject.type !== "agent" ||
+    subject.agentId !== autonomous.principal.id
+  ) {
+    throw contextInvalid();
+  }
+  const found = await drizzle(env.DB)
+    .select({ id: teammateRuns.id })
+    .from(teammateRuns)
+    .innerJoin(
+      teammatePrincipals,
+      eq(teammateRuns.principal, teammatePrincipals.id)
+    )
+    .where(
+      and(
+        eq(teammateRuns.id, id),
+        eq(teammateRuns.principal, subject.agentId),
+        eq(teammatePrincipals.sponsor, authority.onBehalfOf),
+        memberMayAct(teammatePrincipals.sponsor),
+        eq(teammatePrincipals.status, "active"),
+        eq(teammateRuns.generation, autonomous.generation),
+        eq(teammatePrincipals.generation, autonomous.generation),
+        eq(teammateRuns.status, "running")
+      )
+    )
+    .get();
+  if (!found) {
+    throw contextInvalid();
+  }
+};
 /**
  * Refuses `context` as `permission.context_invalid` when `authority` can't
  * work in it, or it doesn't exist: an App that isn't the App `authority`
@@ -41,6 +86,13 @@ export const requireWorkContext = async (
   context: WorkContext
 ): Promise<void> => {
   const { subject } = authority;
+  if (context.type === "teammate") {
+    await requireTeammateRun(env, authority, context.runId);
+    return;
+  }
+  if (authority.mode === "autonomous") {
+    throw contextInvalid();
+  }
   if (context.type === "workflowRun") {
     if (
       subject.type !== "workflow" ||

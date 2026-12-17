@@ -1,3 +1,8 @@
+import {
+  fromBase64Url,
+  toBase64Url,
+  randomToken,
+} from "@grasp-os/shared/encoding";
 import { mailCapSchema } from "@grasp-os/shared/mail-limits";
 import type { MailLimits } from "@grasp-os/shared/mail-limits";
 import { DurableObject } from "cloudflare:workers";
@@ -88,6 +93,52 @@ const today = (): string => new Date().toISOString().slice(0, 10);
 
 /** One organization's mail quota: its count today, its limit, and whether it is stopped. */
 export class MailQuota extends DurableObject<QuotaEnv> {
+  // Signing keys belong to this gateway object alone. A grant issued for
+  // one organization cannot cross another organization's binding.
+  async #key() {
+    const stored = z
+      .string()
+      .optional()
+      .parse(this.ctx.storage.kv.get("reply-key"));
+    const key = stored ?? randomToken();
+    if (stored === undefined) {
+      this.ctx.storage.kv.put("reply-key", key);
+    }
+    return await crypto.subtle.importKey(
+      "raw",
+      fromBase64Url(key),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign", "verify"]
+    );
+  }
+  async signReply(digest: string) {
+    const expires = Date.now() + 60_000;
+    const signature = await crypto.subtle.sign(
+      "HMAC",
+      await this.#key(),
+      new TextEncoder().encode(JSON.stringify([expires, digest]))
+    );
+    return { expires, signature: toBase64Url(new Uint8Array(signature)) };
+  }
+  async verifyReply(digest: string, grant: unknown) {
+    const token = z
+      .strictObject({
+        expires: z.int(),
+        signature: z.string().regex(/^[A-Za-z0-9_-]{43}$/u),
+      })
+      .safeParse(grant).data;
+    return (
+      !!token &&
+      token.expires > Date.now() &&
+      (await crypto.subtle.verify(
+        "HMAC",
+        await this.#key(),
+        fromBase64Url(token.signature),
+        new TextEncoder().encode(JSON.stringify([token.expires, digest]))
+      ))
+    );
+  }
   #settings(): Settings {
     return (
       storedOf(settingsSchema, this.ctx.storage.kv.get(settingsKey)) ?? {

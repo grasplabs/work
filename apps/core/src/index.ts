@@ -8,6 +8,10 @@
 // oxlint-disable max-classes-per-file -- one line per class: the Worker's exports, each a shell (lazy-object.ts)
 import { lazyObject } from "./lazy-object.ts";
 
+export class AgentOffice extends lazyObject(
+  async () => await import("./teammates/office.ts"),
+  "AgentOffice"
+) {}
 export class App extends lazyObject(
   async () => await import("./app.ts"),
   "App"
