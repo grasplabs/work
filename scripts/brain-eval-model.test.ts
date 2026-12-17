@@ -145,8 +145,17 @@ describe("the most a question can cost", () => {
     const short = questions.filter(
       (question) => question.expects.kind === "answer"
     );
+    const byAsker = new Map<string, ReturnType<typeof everythingFor>>();
+    const answerSystemTokens = tokensOf(answerSystem);
+    const judgeSystemTokens = tokensOf(judgeSystem);
     const below = short.flatMap((question) => {
-      const everything = everythingFor(sources, askerOf(question), 50_000);
+      const asker = askerOf(question);
+      const key = JSON.stringify(asker);
+      let everything = byAsker.get(key);
+      if (everything === undefined) {
+        everything = everythingFor(sources, asker, 50_000);
+        byAsker.set(key, everything);
+      }
       const passage = answeringPassageOf(sources, question);
       const most = questionTokensMax(question, everything.tokens, passage);
       // What the run sends at most: both answers with their contexts (the
@@ -155,13 +164,13 @@ describe("the most a question can cost", () => {
       // provider's own tokens, which the provider counts as it does the
       // spend the budget is checked against.
       const verdict =
-        tokensOf(judgeSystem) +
+        judgeSystemTokens +
         tokensOf(judgeInput(question.question, passage, "")) +
         outputTokensMax;
       const sent =
-        tokensOf(answerSystem) +
+        answerSystemTokens +
         tokensOf(answerInput(question.question, everything.text)) +
-        tokensOf(answerSystem) +
+        answerSystemTokens +
         tokensOf(answerInput(question.question, "")) +
         packTokens +
         2 * verdict;
@@ -171,7 +180,7 @@ describe("the most a question can cost", () => {
     });
 
     expect(below).toStrictEqual([]);
-  });
+  }, 15_000);
 
   it("finds the passage that answers, never another of the same source", () => {
     const wrong = questions.flatMap((question) => {
