@@ -14,13 +14,23 @@ import {
   toolResults,
   transcriptIn,
 } from "./agent-chat.ts";
+import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { connectorConnection } from "./mail-connection.ts";
 import { signedInApi, signedInWithRole } from "./sign-in.ts";
+import { newTeam } from "./teams.ts";
 import { testBinding } from "./test-env.ts";
 
 const idp = mockIdp();
+const searchWeather = () =>
+  toolStep("webSearch", { query: "Amsterdam weather" });
+
+const enableWebSearch = async (object: ReturnType<typeof chatObjectOf>) =>
+  await setObjectEnv(object, {
+    RUNTIME_PROFILE: "cloudflare",
+    CONNECT: testBinding("DECISION_CONNECT"),
+  });
 
 describe("web search in a personal chat", () => {
   it("separates public searches from private instructions, recalled values and fresh tool results", async () => {
@@ -57,10 +67,7 @@ describe("web search in a personal chat", () => {
       says("Done.")
     );
     const object = chatObjectOf(chat.stub, chat.chat.id);
-    const restore = await setObjectEnv(object, {
-      RUNTIME_PROFILE: "cloudflare",
-      CONNECT: testBinding("DECISION_CONNECT"),
-    });
+    const restore = await enableWebSearch(object);
     try {
       await chat.ask("Who is the Lakeside depot contact?");
       const first = JSON.stringify(chat.provider.requests[0]?.body);
@@ -75,6 +82,50 @@ describe("web search in a personal chat", () => {
           .filter(({ tool }) => tool === "webSearch")
           .map(({ text }) => readResult(text).readFrom ?? [])
       ).toStrictEqual(cases.map(([, allowed]) => (allowed ? ["web"] : [])));
+    } finally {
+      await restore();
+    }
+  });
+
+  it("refuses and audits a web search after a team-only recall", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: "The Highland depot contact is Celeste.",
+      readers: { kind: "team", teamId: await newTeam(userId) },
+    });
+    const chat = await chatOf(
+      userId,
+      searchWeather(),
+      says("Sunny."),
+      searchWeather(),
+      says("Done.")
+    );
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    const restore = await enableWebSearch(object);
+    try {
+      await chat.ask("Amsterdam weather");
+      await chat.ask("Who is the Highland depot contact?");
+      expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(
+        "Celeste"
+      );
+      const [publicSearch, restricted] = await toolResults(
+        chat.stub,
+        chat.chat.id
+      );
+      expect(readResult(publicSearch?.text).readFrom).toStrictEqual(["web"]);
+      expect(readResult(restricted?.text).error).toContain("Start a new chat");
+      const events = await allEvents();
+      const calls = events.filter(
+        ({ action, detail }) =>
+          action === "agent.call" &&
+          detail.chat === chat.chat.id &&
+          detail.method === "web.search"
+      );
+      expect(calls.map(({ detail }) => detail.reason)).toStrictEqual([
+        "agent.brain_destination_denied",
+      ]);
     } finally {
       await restore();
     }
@@ -99,15 +150,12 @@ describe("web search in a personal chat", () => {
         'return { callable: ALL_TOOLS.some(({name})=>name==="webSearch"), project: "Nightingale" };'
       ),
       toolStep("webSearch", { query: "Nightingale" }),
-      toolStep("webSearch", { query: "Amsterdam weather" }),
+      searchWeather(),
       says("Sunny."),
       says("Done.")
     );
     const object = chatObjectOf(chat.stub, chat.chat.id);
-    const restore = await setObjectEnv(object, {
-      RUNTIME_PROFILE: "cloudflare",
-      CONNECT: testBinding("DECISION_CONNECT"),
-    });
+    const restore = await enableWebSearch(object);
     try {
       const first = await chat.ask("Amsterdam weather");
       const [code, blocked, search] = await toolResults(

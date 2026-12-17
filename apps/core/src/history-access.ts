@@ -926,6 +926,10 @@ export const brainReadsFit = async (
   const memories = [];
   const apps = new Set<AppId>();
   for (const source of sources) {
+    // A public page requires confirmation for writes but has no Brain audience.
+    if (source === webRead) {
+      continue;
+    }
     const kind = withheldKindOf(source);
     if (kind === "passages") {
       const pin = versionPinOf(source);

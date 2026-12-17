@@ -170,7 +170,7 @@ export const webFor = async (
               policyRevision,
               query,
             };
-            await admitEffect(env, call.scope, "web.search");
+            await admitEffect(env, call.scope, { method: "web.search" });
             const grant = await signWebGrant(env.CAPABILITY_SIGNING_KEY, input);
             guard();
             const hits = await env.CONNECT.webSearch({ ...input, grant }).catch(
