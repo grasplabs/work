@@ -43,22 +43,24 @@ import { isPhatic } from "./phatic.ts";
 // (brain-next.ts), as the person whose chat it is. The question is
 // searched at once, except for an accepted offer ("yes please"): only
 // the subject resolved by the analysis is searched then, or nothing if
-// it cannot resolve one. Otherwise the analysis starts alongside,
-// never in front: it reads the last few messages and says what the
-// question asks in words that stand alone ("he" and "that deal" resolved),
-// or that there is nothing to look up. A chat's first message has nothing
-// before it to resolve, so it gets no analysis: no model call, no wait.
-// For ordinary questions the analysis is awaited only for a thin first pass
-// (`isThin`), and only until `analysisWaitMs` after the recall started;
-// then a second pass searches its words within the budget the first left
-// and is merged into it (`mergeRecalled`), within what is left of
-// `turnRecallDeadlineMs`. So the
-// most a recall holds up the model's first request is about that
-// deadline, 3 s, and only on a follow-up whose first pass found nothing.
-// An analysis that fails, is slow or says nothing leaves exactly the
-// first pass. Its answer is only ever a
-// query of the same person's recall, which checks what they may read: a
-// chat's history that steers it can waste a recall, never widen one.
+// it cannot resolve one. Otherwise the analysis runs only after a thin
+// first pass (`isThin`) that still leaves room in `turnRecallBudget`
+// (`secondPassBudget`): it reads the last few messages and says what
+// the question asks in words that stand alone ("he" and "that deal"
+// resolved), or that there is nothing to look up. A chat's first
+// message has nothing before it to resolve, and a sufficient or
+// budget-full first pass cannot use a rewrite, so none of them makes a
+// model call or waits. When a thin follow-up with room left runs the
+// analysis, it waits at most until `analysisWaitMs` after the recall
+// started; then a second pass searches its words within the budget the
+// first left and is merged into it (`mergeRecalled`), within what is
+// left of `turnRecallDeadlineMs`. So the most a recall holds up the
+// model's first request is about that deadline, 3 s, and only on a
+// follow-up whose first pass found nothing. An analysis that fails, is
+// slow or says nothing leaves exactly the first pass. Its answer is
+// only ever a query of the same person's recall, which checks what they
+// may read: a chat's history that steers it can waste a recall, never
+// widen one.
 //
 // What it hands over is the pack as recall packs it (`recallAs`): passages
 // and memories within the one budget, each memory with what it rests on
@@ -261,6 +263,16 @@ export const isThin = (pack: RecalledPack): boolean =>
   !pack.items.some(({ found }) => found === "exact" || found === "words") &&
   !pack.memories.some(({ found }) => found === "words" || found === "entities");
 
+/**
+ * The token budget left for a second pass after `pack`, or `0` when the
+ * first pass needs no rewrite (it is not thin, or it already spent the
+ * turn's budget).
+ */
+export const secondPassBudget = (pack: RecalledPack): number =>
+  isThin(pack)
+    ? Math.max(0, turnRecallBudget.tokens - recalledTokens(pack))
+    : 0;
+
 /** Whether two queries are the same words, whatever their case or edges. */
 const sameWords = (a: string, b: string): boolean =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -351,37 +363,48 @@ const fitted = (
   return kept;
 };
 
-const rewriteOf = async (
-  analysed: ReturnType<typeof analyse> | undefined,
+const rewriteFor = async (
+  recalling: Recalling,
+  question: string,
   started: number
 ): Promise<string | null> => {
-  if (!analysed) {
+  const input = analysisInput(recalling.history, question);
+  if (input.chat.length === 0) {
     return null;
   }
+  const waitMs = leftOf(started, analysisWaitMs);
+  if (waitMs < 1) {
+    log.warn("chat.recall_analysis_late", {});
+    return null;
+  }
+  const analysis = new AbortController();
   try {
     const query = await withinTime(
-      async () => await analysed,
-      leftOf(started, analysisWaitMs)
+      async () => await analyse(recalling, input, analysis.signal),
+      waitMs
     );
     return query ?? null;
   } catch {
     log.warn("chat.recall_analysis_late", {});
     return null;
+  } finally {
+    analysis.abort();
   }
 };
 
 /**
  * The first pass, and a second for the analysis's words, within the
- * budget the first left, when the first is thin and the analysis answered
- * in time with words of its own; and whether the person's own store made
- * what either hands over differ (`recallOwnedAs`), which marks the chat.
+ * budget the first left, when the first is thin with room left and the
+ * analysis answers in time with words of its own; and whether the
+ * person's own store made what either hands over differ
+ * (`recallOwnedAs`), which marks the chat.
  */
 const recalled = async (
   recalling: Recalling,
   reads: Reads,
   question: string,
   started: number,
-  analysed?: ReturnType<typeof analyse>
+  mayRewrite: boolean
 ): Promise<{ pack: RecalledPack; fromOwn: boolean }> => {
   const { env, turn } = recalling;
   const recall = async (query: string, tokens: number) =>
@@ -394,14 +417,15 @@ const recalled = async (
     async () => await recall(question, turnRecallBudget.tokens),
     leftOf(started, turnRecallDeadlineMs)
   );
-  if (!analysed || !isThin(first.pack)) {
+  // What the first left of the budget: the second takes no more, so
+  // nothing of either is left out when they are merged. Start no rewrite
+  // model call when the first pass is sufficient or leaves no room.
+  const left = secondPassBudget(first.pack);
+  if (!mayRewrite || left < 1) {
     return first;
   }
-  const query = await rewriteOf(analysed, started);
-  // What the first left of the budget: the second takes no more, so
-  // nothing of either is left out when they are merged.
-  const left = turnRecallBudget.tokens - recalledTokens(first.pack);
-  if (query === null || sameWords(query, question) || left < 1) {
+  const query = await rewriteFor(recalling, question, started);
+  if (query === null || sameWords(query, question)) {
     return first;
   }
   try {
@@ -471,8 +495,9 @@ const acceptsOffer = (history: readonly Message[], query: string): boolean => {
 
 /**
  * Recalls evidence for `question` before the turn's first model request,
- * with the analysis alongside, as a run of the chat whose reads are
- * pinned with it before anything is handed over. What it found, or what
+ * running the analysis only for an accepted offer or after a thin first
+ * pass with budget left, as a run of the chat whose reads are pinned
+ * with it before anything is handed over. What it found, or what
  * happened instead, goes with the question, as data. Nothing for a
  * question with no words, nor for a mere greeting or acknowledgement,
  * which embeds nothing, asks no store and waits for no analysis.
@@ -491,20 +516,13 @@ export const recallForTurn = async (
     return undefined;
   }
   const { env, turn } = recalling;
-  const analysis = new AbortController();
   const started = Date.now();
-  const input = analysisInput(recalling.history, asked);
-  const analysed =
-    input.chat.length === 0
-      ? undefined
-      : analyse(recalling, input, analysis.signal);
 
   // Resolve an offer before opening a run or reading even the profile.
   // Its acknowledgement alone can match unrelated private documents.
   let query = asked;
   if (accepted) {
-    const subject = await rewriteOf(analysed, started);
-    analysis.abort();
+    const subject = await rewriteFor(recalling, asked, started);
     if (subject === null || isPhatic(subject)) {
       return undefined;
     }
@@ -514,17 +532,11 @@ export const recallForTurn = async (
   const readAs = { reads: readsOf(reads) };
   const callId = `recall_${crypto.randomUUID().replaceAll("-", "")}`;
   const source = JSON.stringify({ tool: turnRecallTool, input: { query } });
-  let runId: string;
-  try {
-    runId = await turn.runs.open({
-      toolCallId: callId,
-      sourceHash: await sourceHash(source),
-      sourceChars: source.length,
-    });
-  } catch (error) {
-    analysis.abort();
-    throw error;
-  }
+  const runId = await turn.runs.open({
+    toolCallId: callId,
+    sourceHash: await sourceHash(source),
+    sourceChars: source.length,
+  });
   const scope = { ...turn.scope, runId };
   let status: CodeRunStatus = "crashed";
   let result: string | undefined;
@@ -536,7 +548,7 @@ export const recallForTurn = async (
       reads,
       query,
       started,
-      accepted ? undefined : analysed
+      !accepted
     );
     const profile = fitted(profiling.take(), searched.pack);
     const pack = {
@@ -547,8 +559,6 @@ export const recallForTurn = async (
     // their profile too, from their own store, whatever the search found.
     const fromOwn = searched.fromOwn || profile.length > 0;
     const ofProfile = new Set(profile.map((memory) => memoryKeyOf(memory)));
-    // Its answer can no longer be used: let go of now, not after the writes.
-    analysis.abort();
     // Within what is left of the recall's time: a log that doesn't answer
     // in time fails the recall, so nothing is handed over and the turn
     // goes on, told why. An event the log takes after that stands beside
@@ -581,8 +591,6 @@ export const recallForTurn = async (
     if (isTimeout(error)) {
       failure = "The recall took too long.";
     }
-  } finally {
-    analysis.abort();
   }
   const {
     status: ended,

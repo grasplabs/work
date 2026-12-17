@@ -17,7 +17,11 @@ import {
 import type { RecalledPack } from "../src/brain-next.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { embedderModel } from "../src/embedder.ts";
-import { turnRecallBudget } from "../src/turn-recall.ts";
+import {
+  isThin,
+  secondPassBudget,
+  turnRecallBudget,
+} from "../src/turn-recall.ts";
 import { idIn, setUpEvalCompany } from "./brain-eval-company.ts";
 import { ownStoresMade } from "./brain-held.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
@@ -161,14 +165,25 @@ describe("the Brain evaluation", () => {
     const fullSearches = full.recall.ways.meaning.recalls - before;
     for (const { question, brain } of measured) {
       const asker = askerOf(question);
+      const chatStarted = performance.now();
       // oxlint-disable-next-line no-await-in-loop -- one recall at a time
       const { pack } = await recallOwnedAs(env, idIn(people, asker), {
         personal: true,
         question: question.question,
         budget: turnRecallBudget,
       });
-      const chat = scorePack(question, pack);
-      expect(chat.packTokens).toBeLessThanOrEqual(turnRecallBudget.tokens);
+      const chatMs = performance.now() - chatStarted;
+      const scoredChat = scorePack(question, pack);
+      expect(scoredChat.packTokens).toBeLessThanOrEqual(
+        turnRecallBudget.tokens
+      );
+      const chat = {
+        ...scoredChat,
+        ms: chatMs,
+        thin: isThin(pack),
+        budgetLeft: turnRecallBudget.tokens - scoredChat.packTokens,
+      };
+      expect(secondPassBudget(pack)).toBe(chat.thin ? chat.budgetLeft : 0);
       if (brain.leaks.length + chat.leaks.length > 0) {
         leaking.push(question.id);
       }

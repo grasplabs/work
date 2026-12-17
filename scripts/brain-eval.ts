@@ -116,7 +116,7 @@ const { ok, output } = runInWorkerd();
 const currentRun = runInfoSchema.required();
 const currentResult = questionResultSchema.extend({
   brain: questionResultSchema.shape.brain.required(),
-  chat: questionResultSchema.shape.chat.unwrap(),
+  chat: questionResultSchema.shape.chat.unwrap().required(),
 });
 const [info] = linesAfter(output, "BRAIN_EVAL_RUN").map((line) =>
   currentRun.parse(line)
