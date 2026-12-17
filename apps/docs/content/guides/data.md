@@ -333,9 +333,11 @@ Place each migration in its own file directly under `server/migrations/<name>.ts
 A migration file may import only `@grasp-os/sdk/app`, `server/schema.ts` and `values.ts` (never server modules or `server/_generated/`). Its `handler` is pure and synchronous with no promises, clock, randomness, database or network access. `ctx` supplies only deterministic metadata (`migration`, `table`, `fromSchema`, `toSchema` and `id`). Grasp preserves managed fields automatically.
 
 - `name` uses lower-case letters, digits and dashes, starting with a letter (up to 64 characters).
-- `fromSchema` and `toSchema` are two distinct 64-character lower-case hexadecimal SHA-256 schema hashes (the published schema and the new version's schema). Saving a draft with another valid 64-character hex hash reports the exact hash to substitute.
+- `fromSchema` and `toSchema` are two distinct 64-character lower-case hexadecimal SHA-256 schema hashes (the published schema and the new version's schema). Copy `fromSchema` from `app.provenance.schemaHash` in the published version’s definition export. If you save a draft with a different valid hash for `toSchema`, Grasp reports the target hash to substitute. It cannot infer the source hash for you.
 - `input` (optional, required `v.object` when given) validates each stored row before the handler runs. `output` (required `v.object`) must declare the exact fields of the target table in `server/schema.ts`.
 - `fixtures` lists 1 to 16 representative records (at most 64 KiB JSON total), each with `row` and optional `expect`. Grasp runs every fixture when sealing the version before touching stored records. If any fixture fails, the migration never runs on live records and the version cannot be published.
+
+This example assumes the published table already has an `hours` field stored as a string. The migration converts it to a number. The introductory Tasks App has no `hours` field, so adding it with a default there needs no migration.
 
 ```ts server/migrations/hours-from-text.ts
 import { defineMigration, v } from "@grasp-os/sdk/app";

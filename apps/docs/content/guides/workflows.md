@@ -262,9 +262,10 @@ Workflows are definition-driven. You author and edit a workflow as a `workflow/1
 
 A `workflow/1` document declares `$schema` as `https://joingrasp.app/schemas/workflow.v1.json` so editors validate its shape, while Grasp's own validator stays the authority. No field anywhere in a workflow definition may be named `__proto__`.
 
-- **Top-level fields.** `args` and `returns` (plus `result`) use the same compact JSON value descriptors as App definitions (see [An App's project](/guides/project)). `params` holds tunable values, `state` declares keys persisted across runs (up to 64 KB total), and `bindings` declares resources by kind (`model`, `apps`, `connectors`, `decisions`, `events`, `files`, `brain`), each approved by an admin.
+- **Inputs and outputs.** Use [compact JSON value descriptors](/guides/project#the-definition) for `args`, `returns`, each parameter's `type` in `params` and each key in `state`. Parameters hold tunable values. State persists across runs.
+- **Bindings.** Declare resources by kind under `bindings` (`model`, `apps`, `connectors`, `decisions`, `events`, `files`, `brain`). Approval depends on the resource. An admin grants `call` for each App function. The connection owner approves events on a personal connection. The default `brain` alias needs no binding or approval.
 - **Steps.** Supported step types are `call` (connection action, App function, run file operation or Brain read), `generate` (model call), `decide` (human decision), `waitForEvent`, `wait`, `forEach`, `if`, `try` and `raise`.
-- **Result validation.** Grasp checks a literal `result` against `returns` before publication. When any part of `result` uses an expression, Grasp checks the computed value when the run finishes.
+- **Result validation.** Set `result` to a JSON value matching `returns`. Any part can be an expression such as `{ "$expr": "invoice.id" }`. Grasp checks a literal result before publication. When any part of `result` uses an expression, Grasp checks the computed value when the run finishes.
 - **Workflow state.** Only `call` and `generate` steps write `state`, using `output` for the step's result. Expressions read `state.<key>` from the snapshot taken at run start, returning `undefined` for unwritten keys or keys whose stored value no longer matches the current schema. Exceeding 64 KB fails the step with `workflow.state_too_large` and ends the run with `workflow.failed_after_effect`.
 
 From the validated JSON document, Grasp generates two outputs at build time. One is a sealed execution table that the host enforces on every step, and the other is readable TypeScript targeting `@grasp-os/sdk/workflow` (what runs and what exports produce). You inspect the generated TypeScript rather than editing it by hand.
@@ -372,7 +373,7 @@ Until a result is recorded, a step can execute more than once. Grasp retries aut
 
 For [SDK connectors](/guides/connectors), Grasp passes the same idempotency key on every attempt, which the connector handler reads from `ctx.call.key` to deduplicate writes or look up prior effects with `find`. Other servers receive no key, so Grasp never retries a write whose outcome is unknown.
 
-Step failures carry a `code` (such as `connect.rate_limited`), a `message` and optional `details`. A `try` step's `catch` branches on `code`. A `raise` step fails the run with a workflow-owned `AppError` code in the workflow's own namespace (such as `billing.too_large`), never a platform namespace.
+Step failures carry a `code` (such as `connect.rate_limited`), a `message` and optional `details`. A `try` step's `catch` branches on `code` for recoverable failures. A failed `waitForEvent` (for example, after permission is revoked or the runner becomes inactive), `workflow.loop_limit` and `workflow.failed_after_effect` end the run even inside a `try`. An event timeout returns `{ timedOut: true }`. A `raise` step fails the run with a workflow-owned `AppError` code in the workflow's own namespace (such as `billing.too_large`), never a platform namespace.
 
 ### Calling an App's functions
 

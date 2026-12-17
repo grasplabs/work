@@ -50,14 +50,16 @@ Built-in release connectors ship with Grasp and are reviewed with the platform. 
 | `events` and `sync` | Supported (including `places`, `choices`, `brainItem`) | Not permitted |
 | `mail` rules and `auth.oauth2.addresses` | Trusted by platform mail rules | Not permitted |
 | Confirmation cards (`describe`, `describe.shows`) | Rendered from release manifest | Raw tool name and args only |
-| OpenAPI (`openapi`) | Full generator flags | Held strictly to spec (no `server` or `list` overrides) |
+| OpenAPI (`openapi`) | Full generator flags | Chat generation uses the spec without `server` or `list` overrides |
 | Size limits | Standard release packaging | Built bundle at most 1 MiB and manifest at most 512 KiB |
 
 Admin-added URL MCP connectors are a third form. Connect builds them from the server URL without `catalog`, and they are the only connectors that accept `mcp.network: "company"`.
 
 #### Updating a client connector
 
-To create or update a client connector, edit the draft under its assigned connector ID (`cc_<32 hex>`), check the draft so Connect type-checks and builds every file, then propose the build. When starting from an OpenAPI spec, keep the generated `tools.gen.ts` untouched and write `connector.ts` importing `hosts`, `base`, `openapi`, `signIn` and `tools` from `./tools.gen.ts` with `auth.apiKey({ ...signIn, account: { url, id, name } })`. Live connections continue using the currently approved version while you edit.
+Edit the draft under its assigned connector ID (`cc_<32 hex>`) and check it before proposing the build. Core's compiler sandbox type-checks the source and builds from `connector.ts`. It leaves out the spec files `openapi.json` and `openapi.yaml`. Live connections keep using the approved version while you edit.
+
+For a [generated draft](#generating-tools-from-openapi), import `hosts`, `base`, `openapi` and `tools` from `./tools.gen.ts` in `connector.ts`. Choose a header API key or bearer scheme with `scheme` when the spec offers several options. The generator prefers OAuth 2.0 when available, but client connectors accept only `auth.apiKey`. If the generator exports compatible header settings, import `signIn` and pass `auth.apiKey({ ...signIn, account: { url, id, name } })`. Otherwise supply the vendor's API key header and optional prefix explicitly.
 
 Connect stores each proposed build as an immutable version with its bundle, SHA-256 hash and manifest. Retrying the same build as the original proposer returns the existing version, while a different proposer receives `connection.connector_version_exists` with that version's number.
 
@@ -77,7 +79,7 @@ Every built-in connector requires a `catalog` entry that controls how people fin
 - `tags` optionally lists search terms, such as `["Issue tracking", "Engineering"]`.
 - `products` optionally lists product names people search for, such as Outlook finding Microsoft 365.
 
-Each built-in connector ships a `logo.png` (up to 40 KiB) in its own directory alongside the web app. For a vendor MCP server, logo lookup defaults to the public registrable domain of `mcp.url`. Set optional top-level `domain` to a bare brand domain (such as `"linear.app"`) when the brand differs from the MCP host. Grasp uses `domain` only to fetch the logo through Logo.dev. It grants no network access and does not affect sign-in.
+Store `logo.png` (up to 40 KiB) in the built-in connector's directory. Grasp ships it with the web app. For a vendor MCP server, logo lookup defaults to the public registrable domain of `mcp.url`. Set optional top-level `domain` to a bare brand domain (such as `"linear.app"`) when the brand differs from the MCP host. Grasp uses `domain` only to fetch the logo through Logo.dev. It grants no network access and does not affect sign-in.
 
 For a URL-added MCP server, Connect fetches the logo server-side through Logo.dev when a key is configured, sending only the public registrable domain without tenant subdomains, paths or queries. Company-network servers and private domains are never sent to Logo.dev. If no logo is available, Integrations shows the first letter of the connector's name.
 
@@ -357,7 +359,7 @@ Connect's build enforces vendor mirroring on every release connector that declar
 
 - **Path and query.** `{name}` parameters come from `path` (validated against egress segment rules before sending), and `undefined` or `null` values in `query` are omitted. Undeclared routes fail before anything leaves.
 - **Body and content type.** `body` serializes as JSON by default. Set `contentType` (an RFC 9110 media type such as `"text/markdown"`) to send a raw `string` or `Uint8Array` body. Sending bytes always requires `contentType`.
-- **Response parsing.** With `returns`, JSON responses are validated and unknown vendor fields are stripped. Without `returns`, the result is `unknown` (parsed JSON or text). With `as: "bytes"` (and no `returns`), the result is a `Uint8Array` within Connect's response size limit.
+- **Response parsing.** With `returns`, JSON responses are validated and unknown vendor fields are stripped. Without `returns`, the result is `unknown` (parsed JSON or text). With `as: "bytes"` (and no `returns`), the result is a `Uint8Array` with a 10 MiB limit on the vendor response. The separate limit on a native connector’s response to Grasp is 16 MiB.
 - **Custom headers.** `headers` accepts lowercase header names and visible ASCII plus space values (such as `if-match` or `prefer`). Headers controlled by egress, routing or the body are refused, covering `authorization`, `proxy-authorization`, `cookie`, `host`, `connection`, `content-length`, `content-type`, `transfer-encoding`, `te`, `upgrade`, `forwarded`, `x-forwarded-*`, `x-http-method-override`, `x-http-method`, `x-method-override`, `x-original-url`, `x-rewrite-url` and `grasp-egress`.
 
 **Single-write rule.** A call may send at most one write request, and it must be the last request. Starting a write while another request is in flight, or sending any request after a write, is refused by both `ctx.api` and Connect's egress (including direct `fetch`). Once a write leaves, answering early, sending another request, or claiming nothing happened without a vendor `429` or `403` refusal marks the call's outcome unknown. Requests blocked before a write fail as not performed so callers can safely retry.
@@ -541,7 +543,7 @@ export const sendMail = tool({
 
 ## Files and standard formats
 
-- **Returning files (`answersFile: true`).** Declare `as: v.enum(["text", "base64"])` in `args` and return `{ name, contentType, encoding, content }` via `contentAs(bytes, args.as)` (throws `ToolError` with `too_large` past the read size limit). Call `checkReadable(size)` to reject oversized files before downloading, and use `fromBase64` and `toBase64` when vendors wrap file bytes in JSON. Workflows can store the result directly as a run file.
+- **Returning files (`answersFile: true`).** Declare `as: v.enum(["text", "base64"])` in `args` and return `{ name, contentType, encoding, content }` via `contentAs(bytes, args.as)` (throws `ToolError` with `too_large` above 4 MiB of raw bytes or 8 MiB of JSON-escaped text). Call `checkReadable(size)` to reject oversized files before downloading, and use `fromBase64` and `toBase64` when vendors wrap file bytes in JSON. Workflows can store the result directly as a run file.
 - **Accepting files (`takesFiles: true`).** Use the SDK's `attachments` schema as `args.attachments` (names, types, sizes, SHA-256 digests). Connect verifies every file's size and digest before calling the handler, and `attachedFiles(args.attachments, ctx.call)` returns the verified bytes.
 
 ```ts file-tools.ts
@@ -909,7 +911,9 @@ node scripts/connector-entry-check.ts https://mcp.tracker.example/mcp
 
 ## Generating tools from OpenAPI
 
-Generate mirror-compliant tools from an OpenAPI 3.x or Swagger 2.0 spec (JSON or YAML, at most 16 MiB, valid HTTPS server) from the repo root.
+In chat, use `connectorBuildFromSpec` with the published HTTPS URL and either the spec text or a UTF-8 upload up to 1 MiB. Upload JSON as `.json` and YAML as `.txt`. The whole draft, including the spec, generated tools and `connector.ts`, must fit in 2,000,000 characters.
+
+For a release connector, run the generator from the repo root with an OpenAPI 3.x or Swagger 2.0 spec (JSON or YAML, at most 16 MiB, valid HTTPS server).
 
 ```sh
 node scripts/connector-openapi.ts packages/connectors/acme-billing/src \
@@ -925,9 +929,9 @@ node scripts/connector-openapi.ts packages/connectors/acme-billing/src \
 | `--server <URL>` | Override the spec's server URL (supports `{name}.<host>` templates, refuses bare `{host}`) |
 | `--list <property>` and `--page <parameter>` | Map untyped or cursorless list endpoints to `page` or `countedPage` |
 
-The generator saves the spec (`openapi.yaml` or `openapi.json`) and writes `tools.gen.ts` exporting `openapi`, `hosts`, `base`, `signIn` and `tools` (a lazy getter map). Never hand-edit `tools.gen.ts`. Re-run the generator instead. Your entry module passes those exports into `defineConnector`, adding `id`, `name`, `auth` (with `account`), optional `events` and (for built-in connectors only) `catalog`, without adding extra tools outside the spec.
+The generator saves the spec (`openapi.yaml` or `openapi.json`) and writes `tools.gen.ts` exporting `openapi`, `hosts`, `base` and `tools` (a lazy getter map). It also exports `signIn` for supported authentication schemes. Never hand-edit `tools.gen.ts`. Re-run the generator instead. Your entry module passes those exports into `defineConnector`, adding `id`, `name`, `auth` (with `account`), optional `events` and (for built-in connectors only) `catalog`, without adding extra tools outside the spec.
 
-Connect's build verifies the spec SHA-256 against `openapi.sha256`, checks `base` and host alignment, and checks every tool against its spec operation field by field. Skipped operations (`DELETE`, payments, untypeable or unnameable routes) are printed with reasons. Untyped fields become `v.json()`, and untyped whole responses become `{ answer }`. Client connectors built in Grasp cannot declare `openapi.server` or `openapi.list`.
+For release connectors, Connect's build verifies the spec SHA-256 against `openapi.sha256`, checks `base` and host alignment, and checks every tool against its spec operation field by field. Skipped operations (`DELETE`, payments, untypeable or unnameable routes) are printed with reasons. Untyped fields become `v.json()`, and untyped whole responses become `{ answer }`. Chat generation takes no `server` or `list` options. When reviewing a client proposal, compare the code with the vendor spec yourself. The proposal checks do not repeat the release build’s mirror check.
 
 ## Recorded fixtures
 
@@ -1110,7 +1114,7 @@ Syncs keep a set of vendor records up to date a page at a time from a checkpoint
 
 - `description` summarizes the sync for the manifest (at most 2,000 characters).
 - `action` is a typed non-paid, read-only tool variable (such as `list`) or its string tool name on the same connector.
-- `routes` declares optional extra non-delivering `GET` or `HEAD` routes on connector hosts (such as change feeds). When `action` has a `resource`, each route must name `{resource}` as its sole path parameter unless none of the action's own routes puts `resource` in the path (such as Drive's `?driveId=...`), in which case routes omit path parameters and stay on the action's hosts while the handler verifies access to `args.place` and excludes outside records (omitting them in `listing` and reporting them in `deleted` during `changes`). When `action` has no `resource`, routes take no path parameters except routes extending one of the action's `GET` routes with fixed trailing segments on the same host (such as `GET /files/{file}/permissions` under `GET /files/{file}`).
+- `routes` declares optional extra non-delivering `GET` or `HEAD` routes on connector hosts (such as change feeds). When `action` has a `resource`, each route must name `{resource}` as its sole path parameter unless none of the action's own routes puts `resource` in the path (such as Drive's `?driveId=...`), in which case routes omit path parameters and stay on the action's hosts. On query-scoped routes, egress cannot enforce the requested place. The handler **must** verify access to `args.place` and exclude records outside it. Omit those records in `listing` and report their IDs in `deleted` during `changes`. When `action` has no `resource`, routes take no path parameters except routes extending one of the action's `GET` routes with fixed trailing segments on the same host (such as `GET /files/{file}/permissions` under `GET /files/{file}`).
 - `place` is a required string schema if and only if `action` has a `resource`, passed to the handler as `args.place` (syncs take no other arguments).
 - `record` is a strict object schema (no `v.json()`) with a required string `id` (at most 1,024 characters) and at most 16 KiB JSON per record.
 - `handler: async (ctx, args) => ...` receives `ctx.api`, `ctx.checkpoint` (`string | null`), `ctx.mode` (`"listing"` or `"changes"`) and `args` (`{ place }` when `place` is declared), returning `{ records, deleted?, checkpoint, hasMore }`.
@@ -1120,7 +1124,7 @@ Syncs keep a set of vendor records up to date a page at a time from a checkpoint
 - **Caller-driven modes.** The caller chooses `ctx.mode`. The connector never switches mode on its own.
 - **`listing` mode.** Reads every record starting from `ctx.checkpoint === null`. Leave `deleted` empty except for explicit refusals of [Brain items](#brain-items). Capture the starting change or delta token before reading the first page and carry it in the listing checkpoint so the final listing page (`hasMore: false`) returns the initial `changes` checkpoint without missing concurrent edits.
 - **`changes` mode.** Reads incremental updates and `deleted` IDs from a non-null `changes` checkpoint.
-- **Checkpoints and restarts.** Keep checkpoints at most 4 KiB and tag their mode. Throw `new ToolError(msg, { code: "restart" })` when a stored vendor token expires (translating `gone` / `410`, or `404` for a stored token) or a checkpoint is unrecognized so the caller discards it and restarts from a fresh `listing`. Let initial-page (`ctx.checkpoint === null`) errors fail normally instead of throwing `restart` (which fails normally on `null` anyway). Throw a plain `Error` for a wrong-mode checkpoint (caller bug). Repeated restarts before any `changes` page succeeds back off, dropping to hourly after a second consecutive restart.
+- **Checkpoints and restarts.** Keep checkpoints at most 4 KiB and tag their mode. Throw `new ToolError(msg, { code: "restart" })` when a stored vendor token expires (translating `gone` / `410`, or `404` for a stored token) or a checkpoint is unrecognized so the caller discards it and restarts from a fresh `listing`. Let initial-page (`ctx.checkpoint === null`) errors fail normally instead of throwing `restart` (which fails normally on `null` anyway). Throw a plain `Error` for a wrong-mode checkpoint (caller bug). A second restart before a `changes` page succeeds marks the source as failing. Grasp notifies the owners once and polls daily until a changes page succeeds or the connection signs in again.
 - **Stateless pages and budgets.** Each page runs with per-invocation permissions and egress inside a 10-second timeout and 50-request limit. Keep per-page fan-out (such as permission reads) bounded so every page finishes in time and hands remaining work to the next page via `checkpoint`.
 - **Page limits and folding.** Return at most 100 `records` and at most 100 `deleted` IDs per page, and ensure `hasMore: true` advances `checkpoint`. Duplicate IDs in `records` keep the last entry, and an ID present in both `records` and `deleted` is dropped from both (fold mixed vendor feeds by ID first so the latest entry wins).
 - **Dropping bad items.** Individual invalid or oversized records and deleted IDs are dropped and reported in `_meta["grasp-os/dropped"]` and `_meta["grasp-os/dropped-ids"]`. A `listing` preserves named dropped IDs and skips sweeping unseen items if unnamed records were dropped. Any drop in `changes` applies the page and schedules a fresh `listing`.
@@ -1144,11 +1148,11 @@ const Changes = v.object({
   more: v.boolean(),
 });
 
-const Position = v.union(
+const positionSchema = v.union(
   v.object({ listing: v.object({ cursor: v.string(), token: v.string() }) }),
   v.object({ changes: v.string() })
 );
-type Position = Infer<typeof Position>;
+type Position = Infer<typeof positionSchema>;
 
 const positionOf = (checkpoint: string): Position => {
   let parsed: unknown;
@@ -1157,7 +1161,7 @@ const positionOf = (checkpoint: string): Position => {
   } catch {
     parsed = undefined;
   }
-  const checked = Position["~standard"].validate(parsed);
+  const checked = positionSchema["~standard"].validate(parsed);
   if (checked.issues !== undefined) {
     throw new ToolError("Not a checkpoint of this sync", { code: "restart" });
   }
@@ -1172,14 +1176,12 @@ const listed = async (
   if (position !== null && !("listing" in position)) {
     throw new Error("Not a listing's checkpoint");
   }
-  const token =
-    position?.listing.token ??
-    (
-      await api.get("/customers/{customer}/changes/latest", {
-        path: { customer },
-        returns: v.object({ token: v.string() }),
-      })
-    ).token;
+  const { token } =
+    position?.listing ??
+    (await api.get("/customers/{customer}/changes/latest", {
+      path: { customer },
+      returns: v.object({ token: v.string() }),
+    }));
   const { data, next_cursor: next = null } = await api.get(
     "/customers/{customer}/contacts",
     {
@@ -1333,7 +1335,7 @@ If a record fails validation with a known ID, Grasp keeps that ID for reconcilia
 - `redirects` lists allowed `*.<host>` storage redirect patterns for `content.routes` `GET` requests.
 - `read: async ({ ids, args, deadline }, api) => ...` returns `{ id, content, about?, version?, moved?, unavailable? }[]`, where `content` is `{ type: "text", text }`, `{ type: "file", contentType, base64 }` or `null`. Include `version` whenever readers can change between listing and content read. If an item changed mid-read, return `content: null, moved: true` (with the new `version` if known) instead of bare `null` (which removes the item). If access to an item is temporarily refused, return `{ id, content: null, unavailable: true }` to remove its copy while allowing a later listing to restore it even at the same version. Authentication failures must fail the read. Stop starting new reads at `deadline` and omit unread IDs so the Brain requests them next.
 
-Use `contentBytes(content, about)` to count the UTF-8 bytes of both JSON values against the 8 MiB limit. Leave items that exceed the remaining budget for the next read. If a single item exceeds the entire limit, return `content: null` without facts for that item.
+The SDK limits a read to 8 MiB across the JSON-encoded content and facts. It keeps the first oversized item's version but returns `content: null` without facts if that item alone exceeds the budget. When reading several items, use `contentBytes(content, about)` to track the UTF-8 bytes left and stop before fetching more than the SDK can return. Grasp requests omitted IDs again.
 
 For personal mail and calendar events, return `about` with the content read so the Brain keeps structured facts for Home. Keep `about` out of page records, shared sources, attachments, files and missing content, and never copy the body into `about`. Wrap versions with `brainContentVersion(providerVersion)` so the next listing refreshes content when the fact format changes.
 
@@ -1344,11 +1346,11 @@ Always derive facts from provider fields rather than message text because titles
 - **Body length and HTML mail.** `bodyLength` counts UTF-16 code units in the body at the end of the exact returned string (zero for an empty body). For HTML mail, return `{ type: "file", contentType: "text/html", headers, base64 }` with plain-text header lines, only the HTML body in `base64`, and `bodyLength` set to zero so Grasp measures length after extracting Markdown.
 - **Fact limits.** Serialized facts hold up to 64 KiB. Use ISO dates with a time zone offset for stored times, keep titles and addresses within 1,024 characters and links within 2,048 characters, and include up to 80 attendees per meeting.
 
+In this example the provider returns a checkpoint tagged with the mode of the next request. The final listing page returns a changes token covering edits since the listing started. Each content call reads one file. The provider returns the version with the text and supports downloads pinned to that version.
+
 ```ts brain-items.ts
 import { brainItem, sync, toBase64, v } from "@grasp-os/sdk/connector";
 import type { Api, BrainContent } from "@grasp-os/sdk/connector";
-
-const requestsPerCall = 50;
 
 const File = v.object({
   id: v.string(),
@@ -1360,34 +1362,39 @@ const File = v.object({
 
 const FilesPage = v.object({
   files: v.array(File),
-  next: v.string().nullable(),
+  deleted: v.array(v.string()),
+  checkpoint: v.string(),
+  hasMore: v.boolean(),
 });
 
 const contentOf = async (
   api: Api,
-  id: string
-): Promise<{ read: BrainContent; requests: number }> => {
-  const { text } = await api.get("/v1/files/{item}/text", {
+  id: string,
+  deadline: number
+): Promise<BrainContent | undefined> => {
+  const { text, etag } = await api.get("/v1/files/{item}/text", {
     path: { item: id },
-    returns: v.object({ text: v.string().nullable() }),
+    returns: v.object({ text: v.string().nullable(), etag: v.string() }),
   });
   if (text !== null) {
-    return { read: { id, content: { type: "text", text } }, requests: 1 };
+    return { id, version: etag, content: { type: "text", text } };
+  }
+  if (Date.now() >= deadline) {
+    return undefined;
   }
   const bytes = await api.get("/v1/files/{item}/download", {
     path: { item: id },
+    query: { version: etag },
     as: "bytes",
   });
   return {
-    read: {
-      id,
-      content: {
-        type: "file",
-        contentType: "application/octet-stream",
-        base64: toBase64(bytes),
-      },
+    id,
+    version: etag,
+    content: {
+      type: "file",
+      contentType: "application/octet-stream",
+      base64: toBase64(bytes),
     },
-    requests: 2,
   };
 };
 
@@ -1397,7 +1404,7 @@ export const files = sync({
   record: brainItem,
   handler: async (ctx) => {
     const page = await ctx.api.get("/v1/files", {
-      query: { page: ctx.checkpoint ?? undefined },
+      query: { mode: ctx.mode, cursor: ctx.checkpoint ?? undefined },
       returns: FilesPage,
     });
     return {
@@ -1414,25 +1421,21 @@ export const files = sync({
         changedBy: null,
         partOf: null,
       })),
-      checkpoint: page.next ?? "done",
-      hasMore: page.next !== null,
+      deleted: ctx.mode === "changes" ? page.deleted : [],
+      checkpoint: page.checkpoint,
+      hasMore: page.hasMore,
     };
   },
   content: {
     routes: ["GET /v1/files/{item}/text", "GET /v1/files/{item}/download"],
     redirects: { "GET /v1/files/{item}/download": ["*.storage.files.example"] },
     read: async ({ ids, deadline }, api) => {
-      const read: BrainContent[] = [];
-      let left = requestsPerCall;
-      for (const id of ids) {
-        if (Date.now() >= deadline || left < 2) {
-          break;
-        }
-        const each = await contentOf(api, id);
-        read.push(each.read);
-        left -= each.requests;
+      const [id] = ids;
+      if (id === undefined || Date.now() >= deadline) {
+        return [];
       }
-      return read;
+      const file = await contentOf(api, id, deadline);
+      return file === undefined ? [] : [file];
     },
   },
 });
@@ -1442,7 +1445,7 @@ export const files = sync({
 
 Once an account is connected, callers reach its tools only through explicit permissions.
 
-- **Grasp Apps.** Declare `binding.connector("billing", { contract: "acme-billing.customers.contacts@1", actions: ["list"] })` in `grasp.config.ts` using `@grasp-os/sdk/app` (for release connector contracts), get admin approval and call `await ctx.connections.billing.list({ ... })` from an action. See [Server functions](/guides/server-functions) and the [App API reference](/reference/app).
+- **Grasp Apps.** Use `addBinding` on the [App definition](/guides/project#the-definition) to bind a release connector contract. Grasp generates the declaration in `grasp.config.ts`, for example `binding.connector("billing", { contract: "acme-billing.customers.contacts@1", actions: ["list"] })`. Get admin approval and call `await ctx.connections.billing.list({ ... })` from an action. See [Server functions](/guides/server-functions) and the [App API reference](/reference/app).
 - **Workflows.** Declare a `connectors` binding and call the tool by its full name (`"action": "customers.contacts.list"`) in a `call` step. Every retry of a step sends the same `ctx.call.key` for recoverable writes. See [Workflows](/guides/workflows).
 - **Workflow triggers.** Pick a connection and one of its declared `event`s under **When it runs**. Admin approval is required both to start the workflow and to read the event's backing tool on that connection.
 - **Chat.** The agent discovers tools via `connectionsSearch` and `connectionsDescribe` and invokes them via `connectionsCall`, subject to the organization's tool-class policy and confirmation holds. See [Server functions](/guides/server-functions).

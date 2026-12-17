@@ -49,7 +49,7 @@ export const visit = query({
     extra: v.json().optional(),
   },
   returns: v.object({ host: v.string(), seen: v.timestamp() }),
-  handler: async (_ctx, args) => ({
+  handler: (_ctx, args) => ({
     host: new URL(args.url).host,
     seen: Date.parse(args.seenAt),
   }),
@@ -115,7 +115,9 @@ When delivering a queued workflow start or event, Grasp rechecks that the caller
 
 Grasp can rerun a mutation handler if data it read changes before commit. Only one attempt commits for a given submission.
 
-When a page needs to retry a call after losing the reply, pass the same `idempotencyKey` and the same input on both calls. The key must contain 1 to 128 printable ASCII characters. A matching retry recovers the saved outcome. Changing the input gives `submission.key_conflict`. An expired receipt gives `submission.expired`. Check the current data before submitting again. Each call without a key starts a new submission and can commit another write.
+When a page needs to retry a call after losing the reply, pass the same `idempotencyKey` and the same input on both calls. The key must contain 1 to 128 printable ASCII characters. While the receipt is available, a matching retry recovers the saved outcome and changing the input gives `submission.key_conflict`. Each call without a key starts a new submission and can commit another write.
+
+Grasp keeps mutation receipts for at least 30 days and finished foreground action receipts for 15 minutes. After a receipt expires, Grasp remembers the key and refuses reuse with `submission.expired` for another 30 days for mutations or 24 hours for actions. Once that record is gone, reusing the key can repeat the operation. Check the current data before resubmitting. For longer protection, store a business identifier such as an invoice number and check it in the same mutation that records the change.
 
 Inside a mutation, `Date.now()` and `new Date()` return the timestamp when that call attempt started. `Math.random()`, `crypto.randomUUID()`, and `crypto.getRandomValues()` produce the same sequence across every rerun of that attempt. A caller retry begins a new attempt with a new timestamp and seed. Avoid libraries that cache random bytes in module state because they can diverge across reruns. Record `_createdAt` and `_updatedAt` timestamps use the commit staging time rather than the fixed attempt clock so records preserve commit order. Queries and actions use the real clock and platform randomness.
 
@@ -133,21 +135,20 @@ An action has no `ctx.db`. It orchestrates queries, mutations, and non-streaming
 import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
+import { open } from "./counts.ts";
 import { add } from "./tasks.ts";
 
-export const addAll = action({
-  args: { titles: v.array(v.string().trim().min(1).max(200)).max(20) },
+export const addAndCount = action({
+  args: { title: v.string().trim().min(1).max(200) },
   returns: v.number().integer(),
-  handler: async (ctx, args) => {
-    for (const title of args.titles) {
-      await ctx.runMutation(add, { title });
-    }
-    return args.titles.length;
+  handler: async (ctx, { title }) => {
+    await ctx.runMutation(add, { title });
+    return await ctx.runQuery(open, {});
   },
 });
 ```
 
-An action is not atomic across its nested calls. Each `ctx.runMutation` commits independently and remains committed if the action fails later. Whenever a write depends on a value you read, perform both the read and write inside a single mutation.
+The count can include changes made by other people after the insert. An action is not atomic across its nested calls. Each `ctx.runMutation` commits independently and remains committed if the action fails later. Whenever a write depends on a value you read, perform both the read and write inside a single mutation.
 
 Actions can also call `ctx.workflows.<alias>.start(args)` (returning a `RunHandle`) and `ctx.notifyPeople(to, { title, body })` (sending immediately, returning `{ delivered }`, failing if Connect is unavailable, and rejecting with `permission.limit_reached` past the 200-per-hour cap). Await notifications and workflow starts sequentially in an order determined by the action's input so retries under the same idempotency key stay matched in order.
 
@@ -165,69 +166,74 @@ Every function in an App may use the App's declared bindings according to its fu
 
 Declare `stream` on an action to publish live progress snapshots to the Page that started it. Call `await ctx.emit(progress)` with the full current state (such as total items added or full text generated so far), never incremental deltas. Grasp validates each snapshot against `stream` and may drop an older snapshot for a slow Page when a newer one arrives. Persist any state that must survive cancellation through a mutation.
 
-```ts server/batches.ts
+This read-only report shows a count while it loads the most recent open tasks. The two queries can see different snapshots if someone edits a task between reads. For a consistent snapshot, read both in a single query.
+
+```ts server/reports.ts
 import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
-import { add } from "./tasks.ts";
+import { open } from "./counts.ts";
+import { list } from "./tasks.ts";
 
-export const addMany = action({
-  args: { titles: v.array(v.string().trim().min(1).max(200)).max(64) },
-  returns: v.number().integer(),
-  stream: v.object({ added: v.number().integer() }),
-  handler: async (ctx, args) => {
-    let added = 0;
-    for (const title of args.titles) {
-      await ctx.runMutation(add, { title });
-      added += 1;
-      await ctx.emit({ added });
-    }
-    return added;
+export const summarize = action({
+  args: {},
+  returns: v.array(v.string()),
+  stream: v.object({ count: v.number().integer() }),
+  handler: async (ctx) => {
+    const count = await ctx.runQuery(open, {});
+    await ctx.emit({ count });
+    const tasks = await ctx.runQuery(list, { done: false });
+    return tasks.map((task) => task.title);
   },
 });
 ```
 
-This example makes one nested call per title, up to the limit of 64 nested calls across the action. Each mutation commits separately. If a later call fails, earlier tasks remain. To add all tasks atomically, write them together in one mutation.
-
 Start a streaming action from a page with `useStream`. Another server function cannot invoke it through `ctx.runAction`.
 
-```tsx src/routes/batch.tsx
+```tsx src/routes/report.tsx
 import { Button } from "@grasp-os/app-kit/components/button";
 import { useStream } from "@grasp-os/sdk/app/react";
 import { api } from "@server/_generated/api";
 import { createFileRoute } from "@tanstack/react-router";
 
-const titles = ["Plan", "Build", "Ship"];
-
-const Batch = () => {
-  const adding = useStream(api.batches.addMany);
-  const active = adding.status === "running" || adding.status === "recovering";
+const Report = () => {
+  const report = useStream(api.reports.summarize);
+  const active = report.status === "running" || report.status === "recovering";
+  const refresh = async () => {
+    try {
+      await report.run({});
+    } catch {
+      // The hook exposes cancellation and failure separately below.
+    }
+  };
   return (
     <main className="flex flex-col gap-4 p-6">
-      <Button
-        disabled={active}
-        onClick={() => void adding.run({ titles }).catch(() => undefined)}
-      >
-        Add {titles.length} tasks
+      <Button disabled={active} onClick={refresh}>
+        Refresh report
       </Button>
-      {adding.status !== "idle" && (
-        <p>
-          {adding.progress?.added ?? 0} of {titles.length} added
-        </p>
-      )}
+      {active && report.progress && <p>{report.progress.count} open tasks</p>}
       {active && (
-        <Button variant="outline" onClick={() => void adding.cancel()}>
+        <Button variant="outline" onClick={async () => await report.cancel()}>
           Cancel
         </Button>
       )}
+      {report.status === "completed" && (
+        <p>{report.output.join(", ") || "No open tasks"}</p>
+      )}
+      {report.status === "failed" && (
+        <p role="alert">Could not load the report. Try again.</p>
+      )}
+      {report.status === "cancelled" && <p>Report cancelled.</p>}
     </main>
   );
 };
 
-export const Route = createFileRoute("/batch")({ component: Batch });
+export const Route = createFileRoute("/report")({ component: Report });
 ```
 
-Calling `run(args)` starts the action and resolves with its final return value, or rejects on failure or cancellation. The hook exposes `status` as `"idle"` before the first run, `"running"` or `"recovering"` (while reconnecting) with the latest `progress`, and then `"completed"` with `output`, `"failed"` with `error`, or `"cancelled"`. Calling `cancel()` stops the run, and Grasp automatically cancels any streaming run once no Page follows it (such as when the user leaves the route).
+`run(args)` resolves with the final output or rejects on failure or cancellation. The hook starts at `idle`, reports progress while `running` or `recovering` after a disconnect, then shows `completed` with `output`, `failed` with `error` or `cancelled`.
+
+`cancel()` asks the host to stop. Grasp also requests cancellation after 10 seconds without a page following the run. A run can finish first. An effect still in flight can leave the outcome unknown (`function.outcome_unknown`). Earlier commits survive cancellation. Check what actually changed before retrying an action that writes data.
 
 ## Internal functions
 
@@ -246,9 +252,7 @@ export const clearDone = internalMutation({
       .query("tasks")
       .withIndex("by_done", (range) => range.eq("done", true))
       .take(100);
-    for (const task of done) {
-      await ctx.db.delete("tasks", task._id);
-    }
+    await Promise.all(done.map((task) => ctx.db.delete("tasks", task._id)));
     return done.length;
   },
 });

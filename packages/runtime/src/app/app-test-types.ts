@@ -23,9 +23,8 @@ export type PublicReference<Kind extends ReferenceKind> = Callable<
 > & { readonly name: string };
 
 /**
- * A live query an identity follows (`subscribe`), as a page follows
- * one: core reads it again after every write that changed what it read,
- * as the identity, and pushes each result in order.
+ * A live query followed as the test identity. One update can reflect
+ * several writes. Use `next(predicate)` to wait for the state you need.
  */
 export interface LiveQuery<Value> {
   /**
