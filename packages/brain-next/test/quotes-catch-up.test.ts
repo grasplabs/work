@@ -39,6 +39,13 @@ const inStore = async <T>(
     read(state.storage.sql, state.storage)
   );
 
+/** Rows changed on this store's SQLite connection since it started. */
+const totalChanges = async (): Promise<number> =>
+  await inStore(
+    (sql) =>
+      sql.exec<{ count: number }>("SELECT total_changes() AS count").one().count
+  );
+
 /** Ticks until the catch-up is done: at most 50 ticks. */
 const caughtUp = async (): Promise<void> => {
   for (let ticks = 0; ticks < 50; ticks += 1) {
@@ -669,17 +676,23 @@ describe("what the catch-up leaves behind it", () => {
     const other = await outSource(1);
     await unjudge(other.source);
     await caughtUp();
+    // Once the last turn is cleared, later catch-up steps are read-only.
+    const before = await totalChanges();
+    await step(catchUpLimits);
+    const changed = (await totalChanges()) - before;
 
     expect({
       served: served === source,
       afterErase,
       holding: await holding(source),
       left: await turn(),
+      changed,
     }).toStrictEqual({
       served: true,
       afterErase: null,
       holding: [],
       left: null,
+      changed: 0,
     });
   });
 

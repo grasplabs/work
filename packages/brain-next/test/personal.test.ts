@@ -36,6 +36,7 @@ import {
 } from "../src/contract.ts";
 import { eraseChunksPerBatch } from "../src/erasure.ts";
 import { BrainStore } from "../src/store.ts";
+import { countRowsRead } from "./rows-read.ts";
 
 /** The floor of the model core ships, which its recalls by meaning carry. */
 const floor = shippedModel.meaningFloor;
@@ -1949,6 +1950,57 @@ describe("a person's own store's alarm", () => {
       parked: null,
     });
   });
+
+  // The model's codes can be gone before its last files or skipped
+  // passages. Either alone must keep the store awake.
+  it.each([
+    ["m@1", "vector"],
+    ["m@3", "vector"],
+    ["m@1", "unembeddable"],
+    ["m@3", "unembeddable"],
+  ] as const)(
+    "is armed to finish dropping %s's remaining %s",
+    async (model, kind) => {
+      await settled();
+      await sawModel("m@2");
+      const addPassage = (sql: SqlStorage, build: string, hash: string) => {
+        if (kind === "vector") {
+          sql.exec(
+            `INSERT INTO vector_files (model, hash, written_at, unheld)
+            VALUES (?, ?, ?, 0)`,
+            build,
+            hash,
+            Date.now()
+          );
+        } else {
+          sql.exec(
+            "INSERT INTO unembeddable (model, hash) VALUES (?, ?)",
+            build,
+            hash
+          );
+        }
+      };
+      // The alarm check should skip all the current build's passages.
+      const rowsReadBy = await countRowsRead(own());
+      const check = async () => await own().repackVectors();
+      const before = await rowsReadBy(check);
+      await inStore((sql) => {
+        for (let index = 0; index < 32; index += 1) {
+          addPassage(sql, "m@2", String(index));
+        }
+      });
+      const after = await rowsReadBy(check);
+      expect(Math.min(before, after)).toBeGreaterThan(0);
+      expect(after - before).toBeLessThanOrEqual(3);
+      await expect(alarmOf(own())).resolves.toBeNull();
+
+      await inStore((sql) => {
+        addPassage(sql, model, "remaining");
+      });
+      await check();
+      await expect(alarmOf(own())).resolves.not.toBeNull();
+    }
+  );
 
   // An old model's drop is over and its vectors are let go: the sweep's.
   it("is armed for vectors a dropped model let go", async () => {

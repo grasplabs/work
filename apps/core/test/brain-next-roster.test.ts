@@ -1,6 +1,6 @@
 import type { RosterInput } from "@grasp-os/shared/onboarding";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { SourceRef } from "../src/brain-next.ts";
 import {
@@ -14,8 +14,13 @@ import {
   workBrain,
 } from "../src/brain-next.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
+import {
+  eraseOwedRosters,
+  settleOnboardingBrain,
+} from "../src/onboarding/new-brain.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { allEvents } from "./audit-events.ts";
+import { erasuresFailing, erasuresHeld } from "./brain-erasures-failing.ts";
 import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -170,6 +175,33 @@ const markers = () => ({
   email: markerOf("mail"),
   title: markerOf("title"),
 });
+
+/** Count the clock's calls across the onboarding object boundary, letting each run. */
+const settlementCalls = async (): Promise<number> => {
+  let calls = 0;
+  const get = env.ONBOARDING.getByName.bind(env.ONBOARDING);
+  const counted = vi.spyOn(env.ONBOARDING, "getByName").mockImplementation(
+    (name) =>
+      new Proxy(get(name), {
+        get: (target, key): unknown => {
+          const member: unknown = Reflect.get(target, key);
+          if (typeof member !== "function") {
+            return member;
+          }
+          return (...args: unknown[]): unknown => {
+            calls += 1;
+            return Reflect.apply(member, target, args);
+          };
+        },
+      })
+  );
+  try {
+    await settleOnboardingBrain(env);
+    return calls;
+  } finally {
+    counted.mockRestore();
+  }
+};
 
 describe("the company's teams in the new Brain", { timeout: 180_000 }, () => {
   // The tests draw the maps themselves, each with the model's answer it
@@ -548,6 +580,42 @@ describe("the company's teams in the new Brain", { timeout: 180_000 }, () => {
       kept: read.includes(words.team),
       inBrain: teamsInBrain,
     }).toStrictEqual({ refused: "role.forbidden", kept: true, inBrain: "in" });
+  });
+
+  it("withholds confirmation for a later erasure and returns to one clock call once the retry lands", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const store = onboardingStore(env);
+    const roster = await teamsMade(rosterWith(markers()));
+    await admin.api.onboarding.confirmRoster(roster);
+    await handOverNow();
+    await store.eraseTeamsFromBrain({ type: "system" });
+    const held = erasuresHeld();
+    const confirming = eraseOwedRosters(held.env);
+    try {
+      await held.reached;
+      // Another save and erase before the first erasure lands.
+      await admin.api.onboarding.confirmRoster(roster);
+      await handOverNow();
+      await store.eraseTeamsFromBrain({ type: "system" });
+    } finally {
+      held.release();
+    }
+    const confirmed = await confirming;
+    await settleOnboardingBrain(erasuresFailing());
+    const pending = await store.view();
+    await settleOnboardingBrain(env);
+    const after = await store.view();
+    expect({
+      confirmed,
+      pending: pending.teamsInBrain,
+      after: after.teamsInBrain,
+      idleCalls: await settlementCalls(),
+    }).toStrictEqual({
+      confirmed: false,
+      pending: "erasing",
+      after: null,
+      idleCalls: 1,
+    });
   });
 
   it("erases every version when the admin erases the teams, also after a restore, keeps the roster, and gives them afresh at the next confirmed save", async () => {

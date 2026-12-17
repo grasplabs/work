@@ -220,6 +220,9 @@ export const opinionOf = async (env: Env, id: string): Promise<Handed> => {
       };
 };
 
+/** Everyone in the company reads the kickoff and the company's teams. */
+const companyReaders: SourceReaders = { kind: "everyone" };
+
 /** The kickoff's source, by the store's id for it (`kickoffBrainId`). */
 export const kickoffSource = (id: string): SourceRef => ({
   producer: "kickoff",
@@ -236,7 +239,7 @@ export const kickoffOf = async (env: Env, id: string): Promise<Handed> => {
         change: held.change,
         text: held.text,
         whenTooLarge: "The company's vision too large to keep.",
-        readers: { kind: "everyone" },
+        readers: companyReaders,
       };
 };
 
@@ -245,9 +248,6 @@ export const rosterSource = (id: string): SourceRef => ({
   producer: "roster",
   id,
 });
-
-/** Who reads the company's teams in the Brain: everyone in the company (the owner, 17 November). */
-const rosterReaders: SourceReaders = { kind: "everyone" };
 
 /** The company's teams as the admin last confirmed them (`rosterToHand`), for everyone in the company. */
 export const rosterOf = async (env: Env, id: string): Promise<Handed> => {
@@ -259,64 +259,52 @@ export const rosterOf = async (env: Env, id: string): Promise<Handed> => {
         change: held.change,
         text: held.text,
         whenTooLarge: "The company's teams too many to keep.",
-        readers: rosterReaders,
+        readers: companyReaders,
       };
 };
 
 /**
- * Erases from the Brain every kickoff the admin deleted that it may still
- * hold (`kickoffErasuresOwed`), each then forgotten there: right after the
- * delete, and on core's clock until none is owed. Each failure is logged
- * by name alone and left owed. Whether none is owed any more.
+ * Erase each deleted kickoff or roster, leaving failures owed for the
+ * clock. Only the admin's request needs a fresh check for completion.
  */
-export const eraseOwedKickoffs = async (env: Env): Promise<boolean> => {
+const eraseCompanySources = async (
+  env: Env,
+  kind: "kickoff" | "roster"
+): Promise<void> => {
   const store = onboardingStore(env);
-  for (const id of await store.kickoffErasuresOwed()) {
+  const ids =
+    kind === "kickoff"
+      ? await store.kickoffErasuresOwed()
+      : await store.rosterErasuresOwed();
+  for (const id of ids) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
       await eraseSource(env, {
-        source: kickoffSource(id),
-        readers: { kind: "everyone" },
+        source: kind === "kickoff" ? kickoffSource(id) : rosterSource(id),
+        readers: companyReaders,
         reason: "deleted",
       });
       // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
-      await store.kickoffErased(id);
+      await (kind === "kickoff"
+        ? store.kickoffErased(id)
+        : store.rosterErased(id));
     } catch (error) {
       log.error("onboarding.brain_erasure_failed", {
         error: error instanceof Error ? error.name : "unknown",
       });
     }
   }
-  const owed = await store.kickoffErasuresOwed();
+};
+
+export const eraseOwedKickoffs = async (env: Env): Promise<boolean> => {
+  await eraseCompanySources(env, "kickoff");
+  const owed = await onboardingStore(env).kickoffErasuresOwed();
   return owed.length === 0;
 };
 
-/**
- * Erases from the Brain every id of the company's teams the admin erased
- * that it may still hold (`rosterErasuresOwed`), each then forgotten
- * there: right after the erase, and on core's clock until none is owed.
- * Each failure is logged by name alone and left owed. Whether none is
- * owed any more.
- */
 export const eraseOwedRosters = async (env: Env): Promise<boolean> => {
-  const store = onboardingStore(env);
-  for (const id of await store.rosterErasuresOwed()) {
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
-      await eraseSource(env, {
-        source: rosterSource(id),
-        readers: rosterReaders,
-        reason: "deleted",
-      });
-      // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
-      await store.rosterErased(id);
-    } catch (error) {
-      log.error("onboarding.brain_erasure_failed", {
-        error: error instanceof Error ? error.name : "unknown",
-      });
-    }
-  }
-  const owed = await store.rosterErasuresOwed();
+  await eraseCompanySources(env, "roster");
+  const owed = await onboardingStore(env).rosterErasuresOwed();
   return owed.length === 0;
 };
 
@@ -378,14 +366,15 @@ export const eraseOwedOnboardingSources = async (
 };
 
 /**
- * Settles what the onboarding owes the new Brain: every erasure owed
- * first (a deleted kickoff's, then the interviews' and claims'), then
- * every interview to add (`addOwedInterviews`). Core's clock runs it
- * every minute.
+ * Core's clock runs this every minute. Read each queue in turn when
+ * there's work, so we add only interviews still standing after erasures.
  */
 export const settleOnboardingBrain = async (env: Env): Promise<void> => {
-  await eraseOwedKickoffs(env);
-  await eraseOwedRosters(env);
+  if (!(await onboardingStore(env).brainWorkDue())) {
+    return;
+  }
+  await eraseCompanySources(env, "kickoff");
+  await eraseCompanySources(env, "roster");
   await eraseOwedOnboardingSources(env);
   await addOwedInterviews(env);
 };
