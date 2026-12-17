@@ -795,13 +795,19 @@ export const isWhole = (
  * A vendor's sign-in pinned for Grasp's app, each URL as its metadata names
  * it, which connect compares exactly, and checked as a native sign-in's
  * are: on a DNS name, as written, with no credentials, port, query or
- * fragment.
+ * fragment. `invalidGrantErrors`: the vendor's own error codes for a grant
+ * that is gone for good, where it answers one of them rather than the
+ * standard's `invalid_grant`.
  */
 const pinnedSignInSchema = z.strictObject({
   issuer: issuerUrlSchema,
   authorizationEndpoint: plainEndpointSchema,
   tokenEndpoint: plainEndpointSchema,
   revocationEndpoint: plainEndpointSchema.optional(),
+  invalidGrantErrors: z
+    .array(z.string().regex(/^[a-z0-9_]{1,64}$/u))
+    .min(1)
+    .optional(),
 });
 
 /**

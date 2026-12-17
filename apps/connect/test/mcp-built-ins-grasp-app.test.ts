@@ -701,6 +701,101 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
     });
   });
 
+  it("connects and renews where the vendor's answers say the token has no scopes, as for an app whose permissions are set at the vendor", async () => {
+    const server = notesServer();
+    const anna = someone();
+    servers.set(server.origin, async (request) => {
+      const answer = await server.handle(request);
+      if (new URL(request.url).pathname !== "/token") {
+        return answer;
+      }
+      const tokens: Record<string, unknown> = await answer.json();
+      return Response.json({ ...tokens, scope: "" }, answer);
+    });
+    const annas = await connect(server, anna);
+    const first = await accessTokenFor(env, annas);
+    await stale(annas);
+    const renewed = await accessTokenFor(env, annas);
+    expect({
+      issued: [first, renewed].map((token) => server.tokens.has(token)),
+      another: renewed !== first,
+      annas: await stateOf(annas),
+    }).toStrictEqual({
+      issued: [true, true],
+      another: true,
+      annas: { status: "active", tokens: 1 },
+    });
+  });
+
+  it("asks for sign-in again once the vendor refuses a renewal with its own code for a grant that is gone, renews that connection in place, and keeps it at any other code", async () => {
+    const server = vendorServer(
+      sampleWikiOrigin,
+      appClients["connector:sample-wiki"]
+    );
+    answeringMetadata(
+      server,
+      "/.well-known/oauth-authorization-server",
+      ({ revocation_endpoint: _named, ...metadata }) => metadata
+    );
+    const answering = servers.get(server.origin);
+    const anna = someone();
+    const annas = await connect(server, anna, { provider: "sample-wiki" });
+    /** Renews Anna's connection, the vendor refusing with `error`. */
+    const refusedWith = async (error: string, status = 200) => {
+      servers.set(server.origin, () => Response.json({ error }, { status }));
+      await stale(annas);
+      const renewal = await outcome(accessTokenFor(env, annas));
+      return { renewal, annas: await stateOf(annas) };
+    };
+    const kept: unknown[] = [];
+    const ended: unknown[] = [];
+    const lines = await logged(async () => {
+      kept.push(
+        await refusedWith("undeclared_code"),
+        // Listed too, but a standard code says what the standard says.
+        await refusedWith("invalid_client"),
+        // The vendor is down or busy, whatever its code.
+        await refusedWith("stale_refresh_token", 500),
+        await refusedWith("stale_refresh_token", 429)
+      );
+      ended.push(await refusedWith("stale_refresh_token"));
+    });
+    const stored = await stores("stale_refresh_token");
+    if (answering !== undefined) {
+      servers.set(server.origin, answering);
+    }
+    const again = await connect(server, anna, { provider: "sample-wiki" });
+    expect({
+      kept,
+      ended,
+      logged: ["undeclared_code", "stale_refresh_token"].filter((code) =>
+        lines.includes(code)
+      ),
+      refusalsLogged: lines.includes("oauth.refresh_failed"),
+      stored,
+      inPlace: again === annas,
+      annas: await stateOf(annas),
+      renewal: await outcome(accessTokenFor(env, annas)),
+    }).toStrictEqual({
+      kept: Array.from({ length: 4 }, () => ({
+        renewal: "connection.refresh_failed",
+        annas: { status: "active", tokens: 1 },
+      })),
+      ended: [
+        {
+          renewal: "connect.connection_inactive",
+          annas: { status: "needs_reauth", tokens: 0 },
+        },
+      ],
+      logged: [],
+      refusalsLogged: true,
+      stored: false,
+      inPlace: true,
+      annas: { status: "active", tokens: 1 },
+      renewal: "ok",
+    });
+  });
+
   it("GA4: sends no token of Grasp's old app with its new one, and moves everyone to the new app as they sign in again", async () => {
     const server = notesServer();
     const anna = someone();

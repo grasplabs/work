@@ -188,12 +188,18 @@ const clientAuth = (
   };
 };
 
-/** Posts a form with the client's credentials; the JSON answer. */
+/**
+ * Posts a form with the client's credentials; the JSON answer. One of
+ * `invalidGrantErrors`, the provider's own codes for a refresh token that
+ * is gone, is `invalid_grant` from here on: its own code is neither kept
+ * nor logged. A standard code always stays what it is.
+ */
 const post = async (
   url: string,
   provider: Pick<OAuthProviderConfig, "clientAuthentication">,
   client: OAuthClientCredentials,
-  fields: Record<string, string>
+  fields: Record<string, string>,
+  invalidGrantErrors: readonly string[] = []
 ): Promise<Record<string, unknown>> => {
   const auth = clientAuth(client, provider.clientAuthentication);
   const response = await fetch(url, {
@@ -214,7 +220,14 @@ const post = async (
   const body = jsonObject(await readCapped(response));
   const error = typeof body.error === "string" ? body.error : undefined;
   if (!response.ok || error !== undefined) {
-    throw new OAuthResponseError(response.status, error);
+    throw new OAuthResponseError(
+      response.status,
+      error !== undefined &&
+        !oauthErrorCodes.has(error) &&
+        invalidGrantErrors.includes(error)
+        ? "invalid_grant"
+        : error
+    );
   }
   return body;
 };
@@ -411,11 +424,17 @@ export const refreshTokens = async (
   const requestedAt = Date.now();
   return tokenSet(
     provider,
-    await post(provider.tokenEndpoint(tenant), provider, client, {
-      grant_type: "refresh_token",
-      refresh_token: refreshToken,
-      ...provider.tokenParams,
-    }),
+    await post(
+      provider.tokenEndpoint(tenant),
+      provider,
+      client,
+      {
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        ...provider.tokenParams,
+      },
+      provider.invalidGrantErrors
+    ),
     requestedAt
   );
 };

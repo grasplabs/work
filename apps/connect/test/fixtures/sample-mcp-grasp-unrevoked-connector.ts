@@ -1,7 +1,9 @@
 /**
  * A built-in that signs in with Grasp's own app, as `sample-notes` does
  * (sample-mcp-grasp-connector.ts), at a vendor with no revocation
- * endpoint, so its manifest pins none. Its server is a test's own
+ * endpoint, so its manifest pins none, and with an error code of its own
+ * for a refresh token that is no good any more. It lists a standard code
+ * beside it, as by mistake, which connect reads as itself. Its server is a test's own
  * (mcp-built-ins-grasp-app.test.ts).
  */
 import { defineConnector } from "@grasp-os/sdk/connector";
@@ -20,6 +22,7 @@ export default defineConnector({
       issuer: sampleWikiOrigin,
       authorizationEndpoint: `${sampleWikiOrigin}/authorize`,
       tokenEndpoint: `${sampleWikiOrigin}/token`,
+      invalidGrantErrors: ["stale_refresh_token", "invalid_client"],
     },
   },
 });
