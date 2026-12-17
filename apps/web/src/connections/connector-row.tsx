@@ -177,7 +177,9 @@ const styles = stylex.create({
   // A section the catalog follows: a hairline under it, with room above the line.
   divided: {
     paddingBlockEnd: space["8"],
-    borderBlockEnd: `${sizes.hairline} solid ${colors.border}`,
+    borderBlockEndWidth: sizes.hairline,
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colors.border,
   },
   heading: {
     display: "flex",

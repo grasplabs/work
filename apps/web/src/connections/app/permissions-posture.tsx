@@ -234,7 +234,9 @@ const styles = stylex.create({
     margin: 0,
     padding: 0,
     listStyle: "none",
-    borderBlockStart: `${sizes.hairline} solid ${colors.border}`,
+    borderBlockStartWidth: sizes.hairline,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
   },
   service: {
     display: "grid",
@@ -242,7 +244,9 @@ const styles = stylex.create({
     alignItems: "center",
     columnGap: space["3"],
     paddingBlock: space["3"],
-    borderBlockEnd: `${sizes.hairline} solid ${colors.border}`,
+    borderBlockEndWidth: sizes.hairline,
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colors.border,
   },
   // Each service's icon on a small framed tile, so the rows read in one rhythm.
   serviceIcon: {

@@ -275,6 +275,8 @@ export const kindOf = (integration: Integration): string | undefined =>
  * says little about what is in it. By the ids the catalog gives them.
  */
 const knownFirst = [
+  "microsoft",
+  "google",
   "github",
   "googledocs",
   "outlook",
@@ -361,8 +363,8 @@ const rankOf = ({ id }: Integration): number =>
 /**
  * The integrations a search finds, as the prototype's `findApps`: by name
  * first, one that starts with what was typed before one that only holds it,
- * then by what they are for. Nothing typed: the well-known apps first, then
- * the rest in the catalog's order.
+ * then by what they are for. Nothing typed: the well-known apps first, in
+ * their fixed order, then the rest by name, A to Z.
  */
 export const find = (
   integrations: readonly Integration[],
@@ -370,7 +372,10 @@ export const find = (
 ): Integration[] => {
   const needle = (search ?? "").trim().toLocaleLowerCase();
   if (needle === "") {
-    return integrations.toSorted((one, other) => rankOf(one) - rankOf(other));
+    return integrations.toSorted(
+      (one, other) =>
+        rankOf(one) - rankOf(other) || one.name.localeCompare(other.name)
+    );
   }
   // A product a suite reaches counts as its name: "Outlook" finds Microsoft 365.
   const byName = integrations.filter(({ name, id, products = [] }) =>
@@ -509,11 +514,10 @@ export const workflowsOf = (
  * The page's sections, by where each app stands, as the prototype's
  * (`routes/integrations/index.tsx`): what needs someone, what is connected
  * and used, what is connected though no workflow the
- * person can open uses it, and then the catalog's other apps. Each by
- * name, A to Z, or in `find`'s order for a search. The prototype's "Still
- * to connect" (an app a workflow names that nobody connected) has no
- * counterpart: Grasp's workflows name connections, never apps that aren't
- * there.
+ * person can open uses it, and then the catalog's other apps. Each in
+ * `find`'s order. The prototype's "Still to connect" (an app a workflow
+ * names that nobody connected) has no counterpart: Grasp's workflows name
+ * connections, never apps that aren't there.
  */
 export interface IntegrationSections {
   /** One of its connections lapsed, a spare beside one that works too: it needs someone. */
@@ -566,11 +570,10 @@ export const sectionsOf = (
   search?: string,
   uses?: readonly ConnectionWorkflows[]
 ): IntegrationSections => {
-  const kept = integrations.filter((integration) => keeps(filter, integration));
-  const found =
-    (search ?? "").trim() === ""
-      ? kept.toSorted((one, other) => one.name.localeCompare(other.name))
-      : find(kept, search);
+  const found = find(
+    integrations.filter((integration) => keeps(filter, integration)),
+    search
+  );
   const own = found.filter((integration) => integration.connections.length > 0);
   const lapsed = own.filter(
     (integration) => stateOf(integration) === "needs_reauth"

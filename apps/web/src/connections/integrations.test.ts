@@ -502,13 +502,15 @@ describe(sectionsOf, () => {
     });
   });
 
-  it("lists each section by name, A to Z whatever the case, and a search's finds by how well they match", () => {
+  it("lists the well-known apps first and the rest by name, A to Z whatever the case, and a search's finds by how well they match", () => {
     const apps = integrationsOf(
       [
-        entry("pipedrive", ["CRM"]),
+        entry("streak", ["CRM"], { name: "Streak" }),
         entry("folk", ["CRM"], { name: "folk" }),
+        entry("clay", ["CRM"], { name: "Clay" }),
         entry("attio", ["CRM"], { name: "Attio" }),
-        entry("close", ["CRM"], { name: "Close" }),
+        entry("pipedrive", ["CRM"], { name: "Pipedrive" }),
+        entry("microsoft", ["Email"], { name: "Microsoft 365" }),
       ],
       []
     );
@@ -516,8 +518,8 @@ describe(sectionsOf, () => {
       all: ids(sectionsOf(apps, { show: "all" })).others,
       searched: ids(sectionsOf(apps, { show: "all" }, "c")).others,
     }).toStrictEqual({
-      all: ["attio", "close", "folk", "pipedrive"],
-      searched: ["close", "pipedrive", "folk", "attio"],
+      all: ["microsoft", "pipedrive", "attio", "clay", "folk", "streak"],
+      searched: ["clay", "microsoft", "streak", "folk", "attio", "pipedrive"],
     });
   });
 
