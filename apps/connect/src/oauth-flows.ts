@@ -1,5 +1,6 @@
 import { sha256Hex, toBase64Url } from "@grasp-os/shared/encoding";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { oauthFlows } from "./db/schema.ts";
@@ -11,6 +12,20 @@ import { oauthFlows } from "./db/schema.ts";
 
 /** A flow's row. */
 export type FlowRow = typeof oauthFlows.$inferSelect;
+
+/**
+ * What the flows and events of a person's own ChatGPT account are of: no
+ * connection's provider, whose names take no colon (shared's
+ * `appProviderSchema`).
+ */
+export const aiFlowProvider = "ai:chatgpt";
+
+/**
+ * Which of the two kinds a flow is. Every read or take of one by its state
+ * names its own kind, and the other's is to it as if it weren't there.
+ */
+export const aiFlow: SQL = eq(oauthFlows.provider, aiFlowProvider);
+export const connectionFlow: SQL = ne(oauthFlows.provider, aiFlowProvider);
 
 /** The PKCE challenge of `verifier` (S256, RFC 7636 §4.2). */
 export const pkceChallenge = async (verifier: string): Promise<string> =>
@@ -59,9 +74,9 @@ export const refusingErased = async <T>(
 const finishingForMs = 5 * 60 * 1000;
 
 /**
- * Takes the flow `state` names, only one of `provider`'s where it is
- * given: marked finishing before anything is checked, so it is spent
- * whatever happens next, even when it isn't this person's. Its row is kept
+ * Takes the flow of `kind` that `state` names: marked finishing before
+ * anything is checked, so it is spent whatever happens next, even when it
+ * isn't this person's. Its row is kept
  * until `doneWith`, so an owed revoke of the grant it may come back with
  * waits for it (revocations.ts): the tokens a consent just handed back are
  * never revoked before they are kept.
@@ -69,7 +84,7 @@ const finishingForMs = 5 * 60 * 1000;
 export const takeFlow = async (
   env: Env,
   state: string,
-  provider?: string
+  kind: SQL
 ): Promise<FlowRow | undefined> => {
   const stateHash = await sha256Hex(state);
   const [flow] = await drizzle(env.DB)
@@ -78,7 +93,7 @@ export const takeFlow = async (
     .where(
       and(
         eq(oauthFlows.stateHash, stateHash),
-        provider === undefined ? undefined : eq(oauthFlows.provider, provider),
+        kind,
         isNull(oauthFlows.finishingUntil)
       )
     )

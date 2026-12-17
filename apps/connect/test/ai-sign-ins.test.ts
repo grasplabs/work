@@ -133,6 +133,17 @@ const expired = (): void => {
   later(accessLifetimeSeconds * 1000);
 };
 
+const wait = scheduler.wait.bind(scheduler);
+/** Settles once a call waits for another's refresh. */
+const nextWait = async (): Promise<void> => {
+  const waited = Promise.withResolvers<null>();
+  vi.spyOn(scheduler, "wait").mockImplementation(async (ms) => {
+    waited.resolve(null);
+    await wait(ms);
+  });
+  await waited.promise;
+};
+
 /** An answer that repeats what it was asked, as a careless vendor's could. */
 const echo = async (form: URLSearchParams): Promise<Response> =>
   await Promise.resolve(
@@ -142,6 +153,8 @@ const echo = async (form: URLSearchParams): Promise<Response> =>
 const minute = 60_000;
 /** A refresh's lease (`refreshLeaseMs`). */
 const leaseMs = 15_000;
+/** How often a call waiting for another's looks again (`refreshPollMs`). */
+const pollMs = 100;
 
 describe("signing in to one's own ChatGPT account", () => {
   afterEach(() => {
@@ -301,22 +314,45 @@ describe("signing in to one's own ChatGPT account", () => {
     expect(vendor.sent).toStrictEqual([]);
   });
 
-  it("never finishes one of these as a connection", async () => {
+  it("is no flow to a connection, which can't finish, read or abandon it, and still finishes as itself", async () => {
     const connecting = someone();
     const who = { userId: connecting.userId, staff: false };
-    const answered = new URL(vendor.authorize(await start(who))).searchParams;
+    const address = vendor.authorize(await start(who));
+    const state = paramOf(address, "state");
     await expect(
       outcome(
         exports.default.finishConnection({
           person: connecting,
           classes: [],
           sharedMailbox: false,
-          state: answered.get("state") ?? "",
-          code: answered.get("code") ?? "",
+          state,
+          code: paramOf(address, "code"),
         })
       )
-    ).resolves.toBe("connection.provider_unavailable");
+    ).resolves.toBe("connection.flow_invalid");
+    await expect(
+      exports.default.flowReturn({ person: connecting, state })
+    ).resolves.toBeUndefined();
+    await exports.default.abandonFlow(state);
     expect(vendor.sent).toStrictEqual([]);
+
+    await finish(who, address);
+    const events = await recorded();
+    expect(
+      events.map(({ action, detail }) => ({ action, detail }))
+    ).toStrictEqual([
+      {
+        action: "connection.connect",
+        // As for a state no flow has.
+        detail: {
+          provider: null,
+          scope: null,
+          outcome: "refused",
+          reason: "connection.flow_invalid",
+        },
+      },
+      { action: "ai_sign_in.signed_in", detail: { provider: "chatgpt" } },
+    ]);
   });
 
   it("finishes a flow once", async () => {
@@ -535,8 +571,10 @@ describe("signing in to one's own ChatGPT account", () => {
   it.each([
     ["no refresh token", { refresh_token: undefined }],
     ["an empty refresh token", { refresh_token: "" }],
+    ["a blank refresh token", { refresh_token: " " }],
+    ["a blank access token", { access_token: " " }],
     ["no ID token", { id_token: undefined }],
-    ["an empty ID token", { id_token: " " }],
+    ["a blank ID token", { id_token: " " }],
     ["no scope", { scope: undefined }],
     [
       "a scope without direct use",
@@ -575,14 +613,23 @@ describe("signing in to one's own ChatGPT account", () => {
     }
   );
 
-  it("refuses Grasp's staff, whom nobody would ever sign out", async () => {
+  it("refuses Grasp's staff, whom nobody would ever sign out, and records it", async () => {
     const staff = { ...person(), staff: true };
-    await expect(codeOf(start(staff))).resolves.toBe("role.forbidden");
     const address =
       "http://127.0.0.1:1455/auth/callback?code=c&state=s&client_id=c";
-    await expect(codeOf(finish(staff, address))).resolves.toBe(
-      "role.forbidden"
-    );
+    const codes = [
+      await codeOf(start(staff)),
+      await codeOf(finish(staff, address)),
+      await codeOf(signOut(staff)),
+    ];
+    const refused = {
+      ...event(staff, "refused", { reason: "role.forbidden" }),
+      actor: { type: "staff", userId: staff.userId },
+    };
+    expect({ codes, events: await recorded() }).toStrictEqual({
+      codes: ["role.forbidden", "role.forbidden", "role.forbidden"],
+      events: [refused, refused, refused],
+    });
   });
 
   it("takes no request that names more than the person it is from", async () => {
@@ -656,14 +703,18 @@ describe("keeping the access token fresh", () => {
     ]);
   });
 
-  it("refreshes once for two calls at the same time", async () => {
+  it("refreshes once for two calls, the second while the first's refresh is at the vendor", async () => {
     const who = person();
     await signIn(who);
     expired();
-    const [one, other] = await Promise.all([
-      tokenForPerson(env, who.userId),
-      tokenForPerson(env, who.userId),
-    ]);
+    const refresh = vendor.hold();
+    const waiting = nextWait();
+    const first = tokenForPerson(env, who.userId);
+    await refresh.arrived;
+    const second = tokenForPerson(env, who.userId);
+    await Promise.race([waiting, second]);
+    refresh.answer();
+    const [one, other] = await Promise.all([first, second]);
     expect({
       same: one === other,
       refreshes: vendor.tokenRequests("refresh_token").length,
@@ -671,28 +722,105 @@ describe("keeping the access token fresh", () => {
     }).toStrictEqual({ same: true, refreshes: 1, signedIn: true });
   });
 
-  it("keeps what another refresh stored when its own lease had lapsed, whatever the vendor answers it", async () => {
+  it.each([
+    ["is down", () => new Response("Down", { status: 503 })],
+    ["says the grant is gone", () => json({ error: "invalid_grant" }, 400)],
+    [
+      "renews it as no use",
+      () => json({ access_token: "a", expires_in: accessLifetimeSeconds }),
+    ],
+  ])(
+    "leaves the lease to the refresh that took it since its own lapsed, when the vendor %s",
+    async (_, answer) => {
+      const who = person();
+      await signIn(who);
+      expired();
+      const slow = vendor.hold();
+      const first = codeOf(tokenForPerson(env, who.userId));
+      await slow.arrived;
+      // Past the first call's own patience too, so it ends with its refresh.
+      later(leaseMs + pollMs);
+      const current = vendor.hold();
+      const second = tokenForPerson(env, who.userId);
+      await current.arrived;
+      slow.answer(answer());
+      await expect(first).resolves.toBe("ai_sign_in.refresh_failed");
+      // Had the first let the lease go, or ended the sign-in, the third
+      // would send the same refresh token at once, or find nobody signed in.
+      const waiting = nextWait();
+      const third = tokenForPerson(env, who.userId);
+      await Promise.race([waiting, third]);
+      const refreshes = vendor.tokenRequests("refresh_token").length;
+      current.answer();
+      const token = await second;
+      expect({
+        refreshes,
+        third: (await third) === token,
+        allRefreshes: vendor.tokenRequests("refresh_token").length,
+        events: await recorded(),
+      }).toStrictEqual({
+        refreshes: 2,
+        third: true,
+        allRefreshes: 2,
+        events: [event(who, "signed_in")],
+      });
+    }
+  );
+
+  it.each([
+    ["says the grant is gone", () => json({ error: "invalid_grant" }, 400)],
+    [
+      "renews it as no use",
+      () => json({ access_token: "a", expires_in: accessLifetimeSeconds }),
+    ],
+  ])(
+    "keeps what another refresh stored when its own lease had lapsed, when the vendor %s",
+    async (_, answer) => {
+      const who = person();
+      await signIn(who);
+      expired();
+      let theirs: string | undefined;
+      // The vendor takes longer than the lease: another call refreshes
+      // meanwhile, and spends the token this one sent.
+      vendor.next(async () => {
+        later(leaseMs);
+        theirs = await tokenForPerson(env, who.userId);
+        return answer();
+      });
+      const mine = await tokenForPerson(env, who.userId);
+      expect({
+        mine,
+        signedIn: await signedIn(who),
+        events: await recorded(),
+      }).toStrictEqual({
+        mine: theirs,
+        signedIn: true,
+        events: [event(who, "signed_in")],
+      });
+    }
+  );
+
+  it("stores nothing of a refresh that ends after its person's erasure began", async () => {
     const who = person();
     await signIn(who);
+    const stored = async () =>
+      await env.DB.prepare(
+        "SELECT sealed, access_expires_at, generation FROM ai_sign_ins WHERE user_id = ?"
+      )
+        .bind(who.userId)
+        .first();
+    const before = await stored();
     expired();
-    let theirs: string | undefined;
-    // The vendor takes longer than the lease: another call refreshes
-    // meanwhile, and spends the token this one sent.
-    vendor.next(async () => {
-      later(leaseMs);
-      theirs = await tokenForPerson(env, who.userId);
-      return json({ error: "invalid_grant" }, 400);
+    vendor.meanwhile(async () => {
+      await exports.default.beginErasure({ ownerUserId: who.userId });
     });
-    const mine = await tokenForPerson(env, who.userId);
-    expect({
-      mine,
-      signedIn: await signedIn(who),
-      events: await recorded(),
-    }).toStrictEqual({
-      mine: theirs,
-      signedIn: true,
-      events: [event(who, "signed_in")],
-    });
+    await expect(codeOf(tokenForPerson(env, who.userId))).resolves.toBe(
+      "ai_sign_in.signed_out"
+    );
+    expect(before).not.toBeNull();
+    await expect(stored()).resolves.toStrictEqual(before);
+    await exports.default.erasePersonal({ ownerUserId: who.userId });
+    await expect(kept(who)).resolves.toStrictEqual({ signIns: 0, flows: 0 });
   });
 
   it("stores nothing of a refresh that ends after its person signed out", async () => {
@@ -726,7 +854,8 @@ describe("keeping the access token fresh", () => {
       () => json({ error: "invalid_grant" }, 500),
     ],
     ["asks to slow down", () => json({ error: "invalid_grant" }, 429)],
-    ["answers with a page", () => new Response("<html>", { status: 403 })],
+    ["refuses with a page", () => new Response("<html>", { status: 403 })],
+    ["answers with a page", () => new Response("<html>")],
     ["redirects", () => Response.redirect("https://evil.example/token", 307)],
   ])(
     "keeps the sign-in while the vendor %s, and refreshes once it answers",
@@ -754,27 +883,42 @@ describe("keeping the access token fresh", () => {
 
   it.each([
     ["no refresh token", { refresh_token: undefined }],
+    ["a blank refresh token", { refresh_token: " " }],
+    ["a blank access token", { access_token: " " }],
     ["no scope", { scope: undefined }],
     ["a scope without direct use", { scope: "openid offline_access" }],
     ["no lifetime", { expires_in: undefined }],
     ["a lifetime of nothing", { expires_in: 0 }],
-  ])("keeps nothing of a refresh answered with %s", async (_, changed) => {
-    const who = person();
-    await signIn(who);
-    const stored = async () =>
-      await env.DB.prepare(
-        "SELECT sealed, access_expires_at, generation FROM ai_sign_ins WHERE user_id = ?"
-      )
-        .bind(who.userId)
-        .first();
-    const before = await stored();
-    expired();
-    vendor.granting(changed);
-    await expect(codeOf(tokenForPerson(env, who.userId))).resolves.toBe(
-      "ai_sign_in.refresh_failed"
-    );
-    await expect(stored()).resolves.toStrictEqual(before);
-  });
+  ])(
+    "ends the sign-in once its grant is renewed with %s, and asks no more",
+    async (_, changed) => {
+      const who = person();
+      await signIn(who);
+      expired();
+      vendor.granting(changed);
+      const codes = [
+        await codeOf(tokenForPerson(env, who.userId)),
+        await codeOf(tokenForPerson(env, who.userId)),
+      ];
+      expect({
+        codes,
+        refreshes: vendor.tokenRequests("refresh_token").length,
+        kept: await kept(who),
+        events: await recorded(),
+      }).toStrictEqual({
+        codes: ["ai_sign_in.signed_out", "ai_sign_in.signed_out"],
+        refreshes: 1,
+        kept: { signIns: 0, flows: 0 },
+        events: [
+          event(who, "signed_in"),
+          {
+            ...event(who, "ended", { reason: "answer_incomplete" }),
+            actor: { type: "system" },
+          },
+        ],
+      });
+    }
+  );
 
   it("ends the sign-in once the vendor says the grant is gone, recorded once", async () => {
     const who = person();
@@ -948,8 +1092,6 @@ describe("what is kept and written of a sign-in", () => {
     expired();
     vendor.next(echo);
     await tried(tokenForPerson(env, who.userId));
-    vendor.granting({ scope: "openid" });
-    await tried(tokenForPerson(env, who.userId));
     const refused = vendor.authorize(await start(who));
     vendor.next(echo);
     await tried(finish(who, refused));
@@ -959,6 +1101,8 @@ describe("what is kept and written of a sign-in", () => {
       env.DB.prepare("SELECT * FROM oauth_flows"),
       env.DB.prepare("SELECT * FROM audit_outbox"),
     ]);
+    vendor.granting({ scope: "openid" });
+    await tried(tokenForPerson(env, who.userId));
     await tried(signOut(who));
 
     const written = JSON.stringify([

@@ -47,7 +47,11 @@ export const fakeChatGPT = () => {
   const accounts = new Map<string, string>();
   /** Everything a person or the vendor gave: none may be read anywhere. */
   const secrets: string[] = [];
-  let answers: (Answer | (() => Promise<void>))[] = [];
+  let answers: (
+    | Answer
+    | (() => Promise<Response | undefined>)
+    | (() => Promise<void>)
+  )[] = [];
   /** What the next tokens' answer says otherwise. */
   let changes: Record<string, unknown> = {};
   beforeEach(() => {
@@ -156,6 +160,24 @@ export const fakeChatGPT = () => {
     /** Does `work` while the next token request is at the vendor, which then answers as it would. */
     meanwhile: (work: () => Promise<void>): void => {
       answers.push(work);
+    },
+    /**
+     * Holds the next token request at the vendor, once it `arrived`, until
+     * `answer` is called: with how it answers, or none for as it would.
+     */
+    hold: () => {
+      const arrived = Promise.withResolvers<null>();
+      const answered = Promise.withResolvers<Response | undefined>();
+      answers.push(async () => {
+        arrived.resolve(null);
+        return await answered.promise;
+      });
+      return {
+        arrived: arrived.promise,
+        answer: (response?: Response): void => {
+          answered.resolve(response);
+        },
+      };
     },
     /** The vendor ends every grant, as a person does in their settings. */
     revokeAll: (): void => {

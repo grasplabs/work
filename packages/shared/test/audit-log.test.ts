@@ -24,6 +24,18 @@ describe("audit event types", () => {
     expect(typeOf("audit.purged")).toBe("action");
   });
 
+  it("files what a person does with their own AI account's sign-in as changes to configuration, as connecting an account is", () => {
+    expect(
+      [
+        "connection.connect",
+        "ai_sign_in.signed_in",
+        "ai_sign_in.signed_out",
+        "ai_sign_in.ended",
+        "ai_sign_in.refused",
+      ].map((action) => typeOf(action))
+    ).toStrictEqual(["config", "config", "config", "config", "config"]);
+  });
+
   it("files a chat's question noted for the Brain, and how its hand-over ended, as actions", () => {
     expect(
       [

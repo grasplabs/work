@@ -89,6 +89,7 @@ import {
 } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import {
+  connectionFlow,
   doneWith,
   flowContext,
   pkceChallenge,
@@ -470,7 +471,7 @@ export const flowReturn = async (
       expiresAt: oauthFlows.expiresAt,
     })
     .from(oauthFlows)
-    .where(eq(oauthFlows.stateHash, stateHash));
+    .where(and(eq(oauthFlows.stateHash, stateHash), connectionFlow));
   return flow !== undefined &&
     flow.userId === person.userId &&
     flow.expiresAt.getTime() > Date.now()
@@ -488,7 +489,7 @@ export const abandonFlow = async (env: Env, state: unknown): Promise<void> => {
   if (!parsed.success) {
     return;
   }
-  const flow = await takeFlow(env, parsed.data);
+  const flow = await takeFlow(env, parsed.data, connectionFlow);
   if (flow !== undefined) {
     await doneWith(env, flow);
   }
@@ -1637,7 +1638,7 @@ export const finishConnection = async (
     throw connectionErrors.create("connection.invalid");
   }
   const { person, state, ...answer } = parsed.data;
-  const flow = await takeFlow(env, state);
+  const flow = await takeFlow(env, state, connectionFlow);
   try {
     return await finishFlow(env, person, flow, answer);
   } finally {

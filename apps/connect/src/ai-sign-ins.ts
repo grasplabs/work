@@ -28,6 +28,8 @@ import {
 } from "./oauth-client.ts";
 import type { TokenEndpoint, TokenSet } from "./oauth-client.ts";
 import {
+  aiFlow,
+  aiFlowProvider,
   doneWith,
   flowContext,
   pkceChallenge,
@@ -61,13 +63,6 @@ import type { Vault } from "./vault.ts";
 // sign-in by its flow's row, which signing out, a removal and an erasure
 // delete; a refresh by the generation it read (tokens.ts does the same for
 // connections). So none of them can be undone by what was under way.
-
-/**
- * What its flows and events are of: no connection's provider, whose names
- * take no colon (shared's `appProviderSchema`), so neither's flow can
- * finish as the other's.
- */
-const flowProvider = "ai:chatgpt";
 
 // The vendor's contract, as `@earendil-works/pi-ai` has it (its
 // `auth/oauth/openai-chatgpt`). It names no revocation endpoint.
@@ -134,16 +129,6 @@ const requireVault = async (env: Env): Promise<Vault> => {
   return vault;
 };
 
-/**
- * Grasp's staff have no personal presence in the company (oauth.ts
- * `mayManage`): nobody would ever remove them, and so end their sign-in.
- */
-const refuseStaff = ({ staff }: AiSignInRequest["person"]): void => {
-  if (staff) {
-    throw roleErrors.create("role.forbidden");
-  }
-};
-
 /** One act on `userId`'s sign-in, for the audit log: never what was signed in with. */
 const signInEvent = (
   actor: AuditActor,
@@ -160,6 +145,49 @@ const signInEvent = (
   },
 });
 
+/** Why a person was refused, as its event says, and the code they read. */
+const refusals = {
+  "role.forbidden": "role.forbidden",
+  address_invalid: "ai_sign_in.address_invalid",
+  flow_invalid: "ai_sign_in.flow_invalid",
+  vendor_refused: "ai_sign_in.refused",
+  exchange_failed: "ai_sign_in.refused",
+  answer_incomplete: "ai_sign_in.refused",
+} as const;
+
+/** Records that `person` was refused; the error to throw for it. */
+const refusal = async (
+  env: Env,
+  person: AiSignInRequest["person"],
+  reason: keyof typeof refusals
+): Promise<Error> => {
+  try {
+    await recordEvents(env, [
+      signInEvent(actorOf(person), "refused", person.userId, reason),
+    ]);
+  } catch (error) {
+    // The person still learns why, not that its event failed.
+    log.error("audit.record_failed", errorFields(error));
+  }
+  const code = refusals[reason];
+  return code === "role.forbidden"
+    ? roleErrors.create(code)
+    : aiSignInErrors.create(code);
+};
+
+/**
+ * Grasp's staff have no personal presence in the company (oauth.ts
+ * `mayManage`): nobody would ever remove them, and so end their sign-in.
+ */
+const refuseStaff = async (
+  env: Env,
+  person: AiSignInRequest["person"]
+): Promise<void> => {
+  if (person.staff) {
+    throw await refusal(env, person, "role.forbidden");
+  }
+};
+
 /** Starts signing in: the vendor's address for the person to open. */
 export const startAiSignIn = async (
   env: Env,
@@ -170,7 +198,7 @@ export const startAiSignIn = async (
     aiSignInRequestSchema,
     request
   );
-  refuseStaff(person);
+  await refuseStaff(env, person);
   const vault = await requireVault(env);
   const state = randomToken();
   const verifier = randomToken();
@@ -182,7 +210,7 @@ export const startAiSignIn = async (
         stateHash,
         // NULL, which fails the insert, for someone whose erasure began.
         userId: sql`(SELECT ${person.userId} WHERE NOT ${erasureBegan(person.userId)})`,
-        provider: flowProvider,
+        provider: aiFlowProvider,
         scope: "personal",
         tenant: "",
         redirectUri,
@@ -257,31 +285,9 @@ const answerIn = (
     : { state, consent: { code, clientId: clientId.data } };
 };
 
-/** Why a sign-in failed, as its event says, and the code its person reads. */
-const refusals = {
-  address_invalid: "ai_sign_in.address_invalid",
-  flow_invalid: "ai_sign_in.flow_invalid",
-  vendor_refused: "ai_sign_in.refused",
-  exchange_failed: "ai_sign_in.refused",
-  answer_incomplete: "ai_sign_in.refused",
-} as const;
-
-/** Records that `person`'s sign-in failed; the error to throw for it. */
-const refusal = async (
-  env: Env,
-  person: AiSignInRequest["person"],
-  reason: keyof typeof refusals
-): Promise<Error> => {
-  try {
-    await recordEvents(env, [
-      signInEvent(actorOf(person), "refused", person.userId, reason),
-    ]);
-  } catch (error) {
-    // The person still learns why, not that its event failed.
-    log.error("audit.record_failed", errorFields(error));
-  }
-  return aiSignInErrors.create(refusals[reason]);
-};
+/** Whether the vendor gave `token`: white space alone is none. */
+const given = (token: string | undefined): token is string =>
+  token !== undefined && token.trim() !== "";
 
 /** The public client `id`, which has no secret. */
 const clientOf = (id: string): OAuthClientCredentials => ({ id, secret: "" });
@@ -294,7 +300,8 @@ const signInOf = (
   { accessToken, refreshToken, scope, expiresIn }: TokenSet,
   clientId: string
 ): SignIn | undefined =>
-  refreshToken !== undefined &&
+  given(accessToken) &&
+  given(refreshToken) &&
   expiresIn !== undefined &&
   scope?.split(" ").includes(directScope) === true
     ? { clientId, accessToken, refreshToken }
@@ -390,7 +397,7 @@ const finishFlow = async (
   const signIn = signInOf(tokens, clientId);
   // The ID token is part of a whole answer, and only that: who they are at
   // the vendor is nothing Grasp reads.
-  if (signIn === undefined || (tokens.idToken ?? "").trim() === "") {
+  if (signIn === undefined || !given(tokens.idToken)) {
     throw await refusal(env, person, "answer_incomplete");
   }
   if (!(await keep(env, vault, person, flow, signIn, tokens.expiresAt))) {
@@ -412,12 +419,12 @@ export const finishAiSignIn = async (
     finishAiSignInSchema,
     request
   );
-  refuseStaff(person);
+  await refuseStaff(env, person);
   const answer = answerIn(address);
   if (answer === undefined) {
     throw await refusal(env, person, "address_invalid");
   }
-  const flow = await takeFlow(env, answer.state, flowProvider);
+  const flow = await takeFlow(env, answer.state, aiFlow);
   try {
     await finishFlow(env, person, flow, answer.consent);
   } finally {
@@ -457,15 +464,11 @@ export const signOutOfAi = async (
     aiSignInRequestSchema,
     request
   );
+  await refuseStaff(env, person);
   // First, so no finish under way keeps anything after the row is gone.
   await drizzle(env.DB)
     .delete(oauthFlows)
-    .where(
-      and(
-        eq(oauthFlows.userId, person.userId),
-        eq(oauthFlows.provider, flowProvider)
-      )
-    );
+    .where(and(eq(oauthFlows.userId, person.userId), aiFlow));
   const [signedOut = false] = await recordEventsIf(env, [
     signingOut(env, actorOf(person), person.userId),
   ]);
@@ -534,13 +537,13 @@ const refreshLeaseMs = 15_000;
 /** How often a call waiting for another's refresh looks again. */
 const refreshPollMs = 100;
 
-/** Takes the refresh lease on `row`, unless someone holds it. */
+/** Takes the refresh lease on `row`, unless someone holds it: `row`, leased. */
 const takeLease = async (
   db: D1Database,
   row: SignInRow,
   now: number
-): Promise<boolean> => {
-  const taken = await drizzle(db)
+): Promise<SignInRow | undefined> => {
+  const [leased] = await drizzle(db)
     .update(aiSignIns)
     .set({ refreshUntil: new Date(now + refreshLeaseMs) })
     .where(
@@ -552,32 +555,44 @@ const takeLease = async (
         )
       )
     )
-    .returning({ userId: aiSignIns.userId });
-  return taken.length > 0;
+    .returning();
+  return leased;
 };
 
 /**
+ * `row` unchanged, and the lease on it still the one it was read with. One
+ * that lapsed may be another refresh's by now, with the same refresh token:
+ * what becomes of the row is then that one's to say.
+ */
+const stillLeased = (row: SignInRow): SQL =>
+  sql`${unchanged(row)} AND ${
+    row.refreshUntil === null
+      ? isNull(aiSignIns.refreshUntil)
+      : eq(aiSignIns.refreshUntil, row.refreshUntil)
+  }`;
+
+/**
  * Deletes a sign-in that is no use any more, recorded, only if `row` is
- * still what is stored: a refresh whose lease lapsed may hear
- * `invalid_grant` for a token another already replaced. Whether it did.
+ * still what is stored (`stillLeased`): a refresh whose lease lapsed may
+ * hear `invalid_grant` for a token another already sent. Whether it did.
  */
 const endSignIn = async (
   env: Env,
   row: SignInRow,
-  reason: "invalid_grant" | "unreadable"
+  reason: "invalid_grant" | "answer_incomplete" | "unreadable"
 ): Promise<boolean> =>
   await recordEventIf(
     env,
     signInEvent({ type: "system" }, "ended", row.userId, reason),
-    { from: aiSignIns, where: unchanged(row) },
-    [drizzle(env.DB).delete(aiSignIns).where(unchanged(row))]
+    { from: aiSignIns, where: stillLeased(row) },
+    [drizzle(env.DB).delete(aiSignIns).where(stillLeased(row))]
   );
 
 /**
- * Refreshes under the lease just taken on `row`; the new access token.
- * `undefined` when it lost to a change meanwhile, and what it got is
- * dropped: the caller looks at what is stored now. The lease is let go
- * whatever goes wrong.
+ * Refreshes under the lease just taken, with which `row` was read; the new
+ * access token. `undefined` when it lost to a change meanwhile, and what it
+ * got is dropped: the caller looks at what is stored now. Its lease is let
+ * go whatever goes wrong, and never another's.
  */
 const refreshUnderLease = async (
   env: Env,
@@ -587,7 +602,7 @@ const refreshUnderLease = async (
   const db = drizzle(env.DB);
   try {
     const held = await open(vault, row);
-    let minted: TokenSet;
+    let minted: TokenSet | undefined;
     try {
       minted = await refreshTokens(
         tokenEndpoint,
@@ -600,17 +615,18 @@ const refreshUnderLease = async (
         log.warn("ai_sign_in.refresh_failed", errorFields(error));
         throw aiSignInErrors.create("ai_sign_in.refresh_failed");
       }
-      if (!(await endSignIn(env, row, "invalid_grant"))) {
+    }
+    const next =
+      minted === undefined ? undefined : signInOf(minted, held.clientId);
+    if (minted === undefined || next === undefined) {
+      // The grant is gone, or the vendor renewed it as one that is no use,
+      // and asking again with a token it has answered to can't mend that.
+      const reason =
+        minted === undefined ? "invalid_grant" : "answer_incomplete";
+      if (!(await endSignIn(env, row, reason))) {
         return undefined;
       }
       throw aiSignInErrors.create("ai_sign_in.signed_out");
-    }
-    const next = signInOf(minted, held.clientId);
-    if (next === undefined) {
-      // Not the vendor ending the grant, so the sign-in stays: should its
-      // refresh token be spent now, the next refresh hears so and ends it.
-      log.warn("ai_sign_in.refresh_failed", { reason: "answer_incomplete" });
-      throw aiSignInErrors.create("ai_sign_in.refresh_failed");
     }
     const stored = await db
       .update(aiSignIns)
@@ -627,7 +643,7 @@ const refreshUnderLease = async (
     await db
       .update(aiSignIns)
       .set({ refreshUntil: null })
-      .where(unchanged(row));
+      .where(stillLeased(row));
     throw error;
   }
 };
@@ -637,9 +653,9 @@ const refreshUnderLease = async (
  * the bearer of a request to `resource`, and all one needs. Refreshed first
  * when it is about to run out, one refresh at a time across isolates, as
  * tokens.ts does it. Only for connect itself, to send a model call of that
- * person's own: never to be answered over RPC. `ai_sign_in.signed_out` when they aren't signed in, or
- * the vendor ended their grant; `ai_sign_in.refresh_failed` when it
- * couldn't say.
+ * person's own: never to be answered over RPC. `ai_sign_in.signed_out` when
+ * they aren't signed in, or the vendor ended their grant or renewed it as no
+ * use; `ai_sign_in.refresh_failed` when it couldn't say.
  */
 export const tokenForPerson = async (
   env: Env,
@@ -660,9 +676,10 @@ export const tokenForPerson = async (
       return accessToken;
     }
     // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
-    if (await takeLease(env.DB, row, now)) {
+    const leased = await takeLease(env.DB, row, now);
+    if (leased !== undefined) {
       // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
-      const token = await refreshUnderLease(env, vault, row);
+      const token = await refreshUnderLease(env, vault, leased);
       if (token !== undefined) {
         return token;
       }
