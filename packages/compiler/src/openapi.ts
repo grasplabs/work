@@ -984,12 +984,15 @@ const named = (
       continue;
     }
     const { method, path, readOnly, args } = candidate.operation;
-    const input = jsonSchemaOf(args);
     const routes = [{ method, path: `${base}${path}` }];
     const never = neverIn(name, {
-      ...ruledDeclaration(name, input, { readOnly, reach }, routes),
+      ...ruledDeclaration(
+        name,
+        jsonSchemaOf(args),
+        { readOnly, reach },
+        routes
+      ),
       routes,
-      contract: { input },
     });
     if (never !== undefined) {
       skipped.push({

@@ -261,7 +261,7 @@ export {
   isJsonArray,
   isNeverDispatch,
   isNeverTool,
-  namesRecordRead,
+  namesPaymentRead,
   neverIn,
   readsMailByRules,
   ruledDeclaration,

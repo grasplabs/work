@@ -1545,38 +1545,6 @@ describe("a connector's tools", () => {
     });
   });
 
-  it("read the leave employees take, by a name that only reads it, and change something by any other with leave in it", async () => {
-    const reads = [
-      "leave.list",
-      "list_leave",
-      "leave_requests.list",
-      "hr_list_leave",
-      "get_leave_balance",
-    ];
-    const leaves = [
-      "leave_channel",
-      "list_leave_channel",
-      "channel.leave.list",
-      "find_and_leave",
-      "forget_leave",
-      "leave_list",
-      "requests.list.leave",
-    ];
-    linear.tools = [
-      ...linear.tools,
-      ...[...reads, ...leaves].map((name) => tool(name)),
-    ];
-    const { connectionId } = await connected();
-    const classes = await classesOf(connectionId);
-
-    expect(
-      [...reads, ...leaves].map((name) => [name, classes[name]])
-    ).toStrictEqual([
-      ...reads.map((name) => [name, "read-own"]),
-      ...leaves.map((name) => [name, "change-own"]),
-    ]);
-  });
-
   it("never run what Grasp never does as what a tool's input names it to do, a plain name at its top level", async () => {
     const text = { type: "string" };
     linear.tools = [

@@ -6,7 +6,7 @@ import {
   isNeverDispatch,
   isNeverTool,
   maxRetryAfterSeconds,
-  namesRecordRead,
+  namesPaymentRead,
   neverIn,
   stampMetaKey,
   webAddressesIn,
@@ -267,7 +267,7 @@ const actionFor = async (
   // A native tool named for a read of payment records may be one it
   // declares, and is judged with that declaration (`neverIn`), below.
   const judgedDeclared =
-    connection.serverKind === "native" && namesRecordRead(action);
+    connection.serverKind === "native" && namesPaymentRead(action);
   if ((!judgedDeclared && isNeverTool(action)) || isNeverDispatch(input)) {
     throw connectErrors.create("connect.never");
   }

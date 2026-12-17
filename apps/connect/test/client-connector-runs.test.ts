@@ -790,7 +790,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
   });
 
-  it("offers and runs a read of payment records it declares, and none it doesn't", async () => {
+  it("offers and runs a read of payment records it declares, sending only its GET route whatever a call says, and none it doesn't declare", async () => {
     const id = clientConnectorId();
     await live(id);
     const { connection } = await connectTo(id);
@@ -801,16 +801,27 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
     const called = async (action: string, input: Call["input"]) =>
       await outcome(call(connection, action, input));
+    const told = async (mode: string) => {
+      const output = await outputOf(
+        call(connection, "salesinvoices.list", { mode })
+      );
+      return z.object({ status: z.number() }).parse(output).status;
+    };
 
     expect({
       never,
       offered: tools
         .filter(({ name }) => name.startsWith("salesinvoices"))
         .map(({ name, class: toolClass }) => [name, toolClass]),
-      listed: await outputOf(
-        call(connection, "salesinvoices.list", { status: "paid" })
-      ),
-      told: await called("salesinvoices.list", { action: "approve_invoice" }),
+      statuses: [
+        await told("list"),
+        await told("pay"),
+        await told("pay_by_get"),
+      ],
+      dispatched: await called("salesinvoices.list", {
+        mode: "list",
+        action: "approve_invoice",
+      }),
       undeclared: await Promise.all([
         called("salesinvoices.get", {}),
         called("salesinvoices.create", {}),
@@ -819,10 +830,10 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       never: 0,
       offered: [["salesinvoices.list", "read-own"]],
-      listed: { items: [{ id: "invoice-1", subject: "Invoice" }] },
-      told: "connect.never",
+      statuses: [200, 403, 403],
+      dispatched: "connect.never",
       undeclared: ["connect.action_not_found", "connect.never"],
-      reached: [["GET", "/v1/salesinvoices?status=paid"]],
+      reached: [["GET", "/v1/salesinvoices"]],
     });
   });
 

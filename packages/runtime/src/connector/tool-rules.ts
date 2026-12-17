@@ -52,9 +52,9 @@ import { parameterSegment } from "./protocol.ts";
 // - What Grasp never does is refused by name, for every tool (GRA-717);
 //   a declared tool can't send a DELETE at all (manifest.ts). The one
 //   exception is a declared tool that only reads payment records
-//   (`readsPaymentRecords`): connect holds it to the GET routes it
-//   declares. A server's tool has only its vendor's word for what it
-//   does, so a payment in its name refuses it, a read too.
+//   (`onlyReads`): connect holds it to the GET routes it declares. A
+//   server's tool has only its vendor's word for what it does, so a
+//   payment in its name refuses it, a read too.
 //
 // The rules bind a tool's name and schema, not what its server does: a
 // hostile server can implement `get_weather` as a write. Its token reaches
@@ -794,39 +794,6 @@ const sendsTo = (words: readonly string[]): boolean => {
 const readsByName = (words: readonly string[]): boolean =>
   readVerbs.has(words[0] ?? "") ||
   (readVerbs.has(words[1] ?? "") && !sendsTo(words));
-
-/**
- * The words a read of the leave employees take is named with, beside the
- * verbs that read (`leave_requests.list`): with any other, `leave` is the
- * verb (`list_leave_channel`, `forget_leave`), as it may be right before a
- * `list` one is on (`leave_list`) or as a name's action (`records.leave`).
- */
-const leaveWord =
-  /^(?:api|balances?|days|employees?|entitlements?|hr|leave|records|requests|types?)$/u;
-
-/** Whether `text` names employees' leave and no more (`leaveWord`). */
-const namesLeave = (text: string): boolean =>
-  wordsOf(text).every((word) => leaveWord.test(word) || readVerbs.has(word));
-
-/** Whether the tool `name` is named for a read of employees' leave. */
-const readsLeave = (name: string): boolean => {
-  const words = wordsOf(name);
-  return (
-    namesLeave(name) &&
-    !/leave[_-]?list|\.leave$/iu.test(name) &&
-    words.filter((word) => word === "leave").length === 1 &&
-    words.some((word) => readVerbs.has(word))
-  );
-};
-
-/**
- * Whether one of `words` changes something (`changeWords`), but for
- * `leave` where it is the leave employees take (`leaveIsNoun`).
- */
-const changesBy = (words: readonly string[], leaveIsNoun: boolean): boolean =>
-  words.some(
-    (word) => isOneOf(changeWords, word) && !(leaveIsNoun && word === "leave")
-  );
 
 /** Words after which a name's phrase for what it acts on has ended. */
 const phraseEnds: ReadonlySet<string> = new Set([
@@ -1771,11 +1738,6 @@ const findingsOf = (
   // writes its reply, sending nothing (`createReply`): the vendor's draft
   // route. Its sending twin (`reply`) writes nothing.
   const pieces = routes.flatMap(({ path }) => literalPieces(path));
-  // `leave` is no verb in the name of a read of employees' leave, nor in
-  // such a read's path, where that too has no other word.
-  const leaveName = readsLeave(name);
-  const leavePath =
-    leaveName && pieces.every((piece) => isVersion(piece) || namesLeave(piece));
   const pathDelivers =
     routes.some(writesToSaid) ||
     pieces.some(
@@ -1805,12 +1767,13 @@ const findingsOf = (
     );
   };
   return {
-    reads: readsByName(words) || leaveName,
+    reads: readsByName(words),
     changes:
-      changesBy(nameWords, leaveName) ||
+      nameWords.some((word) => isOneOf(changeWords, word)) ||
       pieces.some(
         (piece) =>
-          pieceDelivers(piece) || changesBy(allWordsOf(piece), leavePath)
+          pieceDelivers(piece) ||
+          allWordsOf(piece).some((word) => isOneOf(changeWords, word))
       ),
     recipients:
       (!draft && names(recipientWords, "first")) ||
@@ -1902,16 +1865,16 @@ export const readsMailByRules = (name: string, serverName: string): boolean =>
     mailParts.some((part) => word.includes(part))
   );
 
-/** What a tool's declaration says of what it does. */
-interface RuledDeclaration {
+/** What a declared tool says it is, and the requests connect lets it send. */
+interface HeldTool {
   readOnly: boolean;
   reach: ToolReach;
   routes: readonly RuledRoute[];
-  contract: { input: Json };
 }
 
 /** A tool as its connector declares it, as far as the rules check it. */
-export interface DeclaredTool extends RuledDeclaration {
+export interface DeclaredTool extends HeldTool {
+  contract: { input: Json };
   /** The input property that selects its resource. */
   resource: string | null;
   /** Whether it reads, changes or sends email (its manifest's `mail`). */
@@ -1919,110 +1882,105 @@ export interface DeclaredTool extends RuledDeclaration {
 }
 
 /**
- * A collection of payment records, as a route's segment or a part of a
- * tool's name has it, lowercase and without `_` or `-`. Each is written
- * out: a vendor runs words together (`purchaseorderlines`), and a rule
- * that split them would find a read in `forgetinvoices`. Plural, as
- * `invoice` is also a verb.
+ * Records a declared tool may read though their words are those of a
+ * change: their `collection`, as a route's segment or a part of a tool's
+ * name has it, lowercase and without `_` or `-`, and what may stand
+ * `beside` one. Each is written out: a vendor runs words together
+ * (`purchaseorderlines`), and a rule that split them would find a read in
+ * `forgetinvoices`. Plural, as `invoice` is also a verb.
  */
-const recordCollection =
-  /^(?:(?:sales|purchase)?invoice(?:s|lines|approvals)|(?:sales|purchase)order(?:s|lines|receiptlines|invoicematching)|payments)$/u;
+interface ReadableRecords {
+  collection: RegExp;
+  beside: RegExp;
+}
 
-/** What may stand beside a collection of payment records in a route. */
-const besideRecords = /^(?:approvals|customers|lines|suppliers|vendors)$/u;
+const paymentRecords: ReadableRecords = {
+  collection:
+    /^(?:(?:sales|purchase)?invoice(?:s|lines|approvals)|(?:sales|purchase)order(?:s|lines|receiptlines|invoicematching)|payments)$/u,
+  beside: /^(?:approvals|customers|lines|suppliers|vendors)$/u,
+};
 
-/** Whether `part` is a payment records' collection, or one beside it. */
-const isRecordPart = (part: string): boolean => {
-  const joined = joinedOf(part);
-  return (
-    /^[a-z]+(?:[_-][a-z]+)*$/iu.test(part) &&
-    (recordCollection.test(joined) || besideRecords.test(joined))
-  );
+/** The leave employees take. */
+const leaveRecords: ReadableRecords = {
+  collection: /^leave(?:balances|entitlements|requests|types)?$/u,
+  beside: /^employees$/u,
 };
 
 /**
- * Whether `name` is a read of payment records as its route names it
+ * `part` of a name or a path as `ReadableRecords` has its words, or
+ * nothing where it holds more than letters (a parameter, `{id}:pay`).
+ */
+const recordWordOf = (part: string): string =>
+  /^[a-z]+(?:[_-][a-z]+)*$/iu.test(part) ? joinedOf(part) : "";
+
+/** Whether `part` is a word `records` has: a collection, or one beside it. */
+const isPartOf = ({ collection, beside }: ReadableRecords, part: string) =>
+  collection.test(recordWordOf(part)) || beside.test(recordWordOf(part));
+
+/**
+ * Whether `name` is a read of `records` as its route names it
  * (`standardRouteName`): its collections, then a verb that reads
  * (`customers.invoices.list`, `salesinvoices.id.get`), or the vendor's
  * name for such a read (`invoices.listInvoices`, `list_invoices`).
  */
-export const namesRecordRead = (name: string): boolean => {
+const namesReadOf = (records: ReadableRecords, name: string): boolean => {
   const parts = name.split(".");
   const [verb = "", ...read] = wordsOf(parts.pop() ?? "");
+  const named = [...parts, ...(read.length === 0 ? [] : [read.join("")])];
   return (
     readVerbs.has(verb) &&
-    (read.length === 0 || recordCollection.test(read.join(""))) &&
-    parts.every((part) => part === "id" || isRecordPart(part))
+    named.every((part) => part === "id" || isPartOf(records, part)) &&
+    named.some((part) => records.collection.test(recordWordOf(part)))
   );
 };
 
-/**
- * Input properties that may say what a call does, beside `dispatchKeys`,
- * lowercase and without `_` or `-`.
- */
-const selectingKey = /^(?:actiontype|do|intent|kind|mode|step|type)$/u;
-
-/** Acts Grasp never does that aren't in `changeWords`. */
-const neverAct =
-  /^(?:charge|delete|forward|pay|refund|remove|settle|share|transfer|withdraw)$/u;
+/** Whether the tool `name` is named for a read of payment records. */
+export const namesPaymentRead = (name: string): boolean =>
+  namesReadOf(paymentRecords, name);
 
 /**
- * Whether the parameter or input property `name` may tell a call to act.
- * Not `sort` and `start`, which a list's own arguments hold (`sort_by`,
- * `start_date`).
+ * Whether `path` holds `records` and nothing else: after `api` and a
+ * version, segments that are each a word `records` has, one a collection
+ * at least, or a whole parameter right after such a word. A second
+ * parameter would let a call say what is done with the record the first
+ * names (`/invoices/{id}/{action}`), and text beside one is an action of
+ * the vendor's (`/invoices/{id}:pay`).
  */
-const mayAct = (name: string): boolean =>
-  isDispatchKey(name) ||
-  selectingKey.test(joinedOf(name)) ||
-  allWordsOf(name).some(
-    (word) =>
-      neverAct.test(word) ||
-      (isOneOf(changeWords, word) && word !== "sort" && word !== "start")
-  );
-
-/** The name of the parameter a path's `segment` is, if it is one whole. */
-const parameterIn = (segment: string | undefined): string | undefined =>
-  /^\{(?<name>\w+)\}$/u.exec(segment ?? "")?.groups?.name;
-
-/**
- * Whether `path` holds payment records and nothing else: each segment a
- * collection (`isRecordPart`), `api`, a version, or a whole parameter
- * right after one of those. A second parameter would let a call say what
- * is done with the record the first one names (`/invoices/{id}/{next}`),
- * and text beside one is an action of the vendor's (`/invoices/{id}:pay`).
- */
-const isRecordPath = (path: string): boolean => {
+const isPathOf = (records: ReadableRecords, path: string): boolean => {
   const segments = path.split("/").slice(1);
-  return segments.every((segment, index) => {
-    const parameter = parameterIn(segment);
-    return parameter === undefined
-      ? segment === "api" || isVersion(segment) || isRecordPart(segment)
-      : index > 0 &&
-          parameterIn(segments[index - 1]) === undefined &&
-          !mayAct(parameter);
-  });
+  const first = segments.findIndex(
+    (each) => each !== "api" && !isVersion(each)
+  );
+  const held = first === -1 ? [] : segments.slice(first);
+  return (
+    held.some((segment) => records.collection.test(recordWordOf(segment))) &&
+    held.every(
+      (segment, index) =>
+        isPartOf(records, segment) ||
+        (/^\{\w+\}$/u.test(segment) && isPartOf(records, held[index - 1] ?? ""))
+    )
+  );
 };
 
 /**
- * Whether the declared tool `name` only reads payment records, which Grasp
- * allows though their names are those of what it never does. Every part of
- * the declaration says so, each from a closed list: its class is a read,
- * every route a GET or HEAD of payment records and nothing else
- * (`isRecordPath`), its name one for that (`namesRecordRead`), and no
- * argument, at any depth, may tell it to act (`mayAct`).
- * Connect lets it send those routes only, whatever its code or a call says.
+ * Whether the declared tool `name` only reads `records`. It rests on its
+ * declaration alone: its class is a read, its name one's, and each of its
+ * routes a GET or HEAD of those records, which are all that connect lets
+ * it send. What a vendor does on a GET is outside it, whatever a call puts
+ * in its query or path, as for every other read.
  */
-const readsPaymentRecords = (
+const onlyReads = (
+  records: ReadableRecords,
   name: string,
-  { readOnly, reach, routes, contract: { input } }: RuledDeclaration
+  { readOnly, reach, routes }: HeldTool
 ): boolean =>
   readOnly &&
   reach !== "others" &&
+  namesReadOf(records, name) &&
+  routes.length > 0 &&
   routes.every(
-    ({ method, path }) => readMethods.has(method) && isRecordPath(path)
-  ) &&
-  namesRecordRead(name) &&
-  !allProperties(input).some(([property]) => mayAct(property));
+    ({ method, path }) => readMethods.has(method) && isPathOf(records, path)
+  );
 
 /**
  * What of the declared tool `name` is what Grasp never does: its name, or
@@ -2030,12 +1988,12 @@ const readsPaymentRecords = (
  */
 export const neverIn = (
   name: string,
-  declared: RuledDeclaration
+  declared: HeldTool
 ): "name" | "path" | undefined => {
   const byName = isNeverTool(name);
   if (
     (!byName && !declared.routes.some(({ path }) => isNeverPath(path))) ||
-    readsPaymentRecords(name, declared)
+    onlyReads(paymentRecords, name, declared)
   ) {
     return undefined;
   }
@@ -2053,7 +2011,8 @@ export const neverIn = (
  * as a conversation where it only sorts mail (`findingsOf`). Whether
  * what it reads, or only sorts (`mail.label`), is the person's own or
  * others' conversations stays the declaration's to say: the rules only
- * guess it from a name word.
+ * guess it from a name word. `leave` is no change in a declared read of
+ * the leave employees take (`leaveRecords`).
  */
 export const ruledDeclaration = (
   name: string,
@@ -2063,7 +2022,9 @@ export const ruledDeclaration = (
   mail?: DeclaredMail
 ): { readOnly: boolean; reach: ToolReach } => {
   const found = findingsOf(name, input, routes, mail);
-  const readOnly = declared.readOnly && !found.changes;
+  const readOnly =
+    declared.readOnly &&
+    (!found.changes || onlyReads(leaveRecords, name, { ...declared, routes }));
   const reachesOthers =
     reachOf(found, readOnly, declared.reach) === "others" ||
     (!readOnly && found.writesConversations);
@@ -2101,11 +2062,12 @@ export const declarationProblem = (
     return "it is read-only, so it sends only GET and HEAD requests";
   }
   const declared = { readOnly, reach };
+  // A read of employees' leave is known by its name and routes together.
   const byName = ruledDeclaration(
     name,
     contract.input,
     declared,
-    [],
+    onlyReads(leaveRecords, name, tool) ? routes : [],
     declaredMail
   );
   if (byName.readOnly !== readOnly) {

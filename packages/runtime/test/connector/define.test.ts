@@ -1244,15 +1244,16 @@ describe("a connector's definition", () => {
     ).not.toThrow();
   });
 
-  // How a declared read of payment records could act on one: by its name,
-  // a route's path, what a call puts in that path, or an argument.
+  // How a declared read of payment records could act on one: by its name, a
+  // route, or what a call puts in that route's path. What a vendor does on
+  // a GET it declares is the vendor's, as for every other read.
   it("runs a declared read of payment records, held to its GET routes", () => {
     const allowed = [
       ["invoices.list", "GET /v1/customers/{customer}/invoices"],
       ["invoices.listInvoices", "GET /api/v2/invoices"],
       ["sales_invoices.get", "GET /v1/sales-invoices/{invoice}"],
       ["purchaseOrders.list", "GET /v1/purchaseOrders"],
-      ["payments.get", "HEAD /v1/{division}/payments/{id}"],
+      ["payments.get", "HEAD /v1/payments/{id}"],
       ["invoices.lines.list", "GET /v1/invoices/{id}/lines"],
       ["salesinvoices.list", "GET /salesinvoices"],
       ["salesinvoices.id.get", "GET /salesinvoices/{id}"],
@@ -1268,19 +1269,16 @@ describe("a connector's definition", () => {
       ["purchaseinvoicelines.list", "GET /purchaseinvoicelines"],
       ["purchaseinvoiceapprovals.list", "GET /purchaseinvoiceapprovals"],
     ] as const;
-    const args = {
-      status: v.enum(["open", "paid"]).optional(),
-      customer_ids: v.array(v.string()).optional(),
-      created_after: v.string().nullable().optional(),
-      start_date: v.string().optional(),
-      sort_by: v.string().optional(),
-      page: v.number().optional(),
-    };
     for (const [name, route] of allowed) {
       expect(
         connectorWithTool(
           name,
-          declared({ readOnly: true, reach: "company", routes: [route], args })
+          declared({
+            readOnly: true,
+            reach: "company",
+            routes: [route],
+            args: { mode: v.string().optional() },
+          })
         )
       ).not.toThrow();
     }
@@ -1307,12 +1305,18 @@ describe("a connector's definition", () => {
       "betalen_invoices.list",
       "documents.list",
       "invoices",
+      // No collection of payment records, or only what stands beside one.
+      "get",
+      "list",
+      "id.get",
+      "customers.list",
     ];
     const paths = [
       "/v1/invoices/{id}/forget",
       "/v1/invoices/{id}/{action}",
       "/v1/invoices/{id}/{subresource}",
-      "/v1/invoices/{action}",
+      "/v1/invoices/v2/{id}",
+      "/v1/{division}/invoices",
       "/v1/invoices/{id}:payout",
       "/v1/invoices/{id}:get",
       ...[
@@ -1332,16 +1336,15 @@ describe("a connector's definition", () => {
         "withdrawal",
       ].map((piece) => `/v1/invoices/{id}/${piece}`),
     ];
-    const inputs = [
-      { action: v.string() },
-      { subresource: v.string(), mode: v.string() },
-      { type: v.string() },
-      { approve: v.boolean() },
-      { approveAll: v.boolean() },
-      { pay: v.number() },
-      { void_reason: v.string() },
-      { params: v.object({ action: v.string() }) },
-    ] as const;
+    // Routes with no collection of payment records: the tool's name has one.
+    const elsewhere = [
+      "/v1/{id}",
+      "/api/{id}",
+      "/v1/{a}/api/{b}",
+      "/v1",
+      "/v1/customers",
+      "/v1/customers/{invoices}",
+    ];
     const tools: [string, ReturnType<typeof declared>][] = [
       ...names.map((name): [string, ReturnType<typeof declared>] => [
         name,
@@ -1354,10 +1357,18 @@ describe("a connector's definition", () => {
           ["documents.get", each],
         ];
       }),
-      ...inputs.map((args): [string, ReturnType<typeof declared>] => [
-        "invoices.list",
-        declared({ ...list, args }),
+      ...elsewhere.map((path): [string, ReturnType<typeof declared>] => [
+        "invoices.get",
+        declared({ ...read, routes: [`GET ${path}`] }),
       ]),
+      [
+        "invoices.list",
+        declared({
+          ...read,
+          routes: ["GET /v1/invoices", "GET /v1/customers/{customer}"],
+        }),
+      ],
+      ["invoices.list", declared({ ...read, routes: [] })],
       // No read, by its class or a route's method.
       ["invoices.list", declared({ ...list, reach: "others" })],
       ["invoices.list", declared({ ...list, readOnly: false })],
@@ -1387,6 +1398,7 @@ describe("a connector's definition", () => {
     for (const [name, route] of [
       ["leave.list", "GET /v1/employees/{id}/leave"],
       ["leave_requests.list", "GET /api/v1/leave-requests"],
+      ["list_leave", "GET /v1/leave"],
     ] as const) {
       expect(
         connectorWithTool(name, declared({ ...read, routes: [route] }))
@@ -1399,7 +1411,15 @@ describe("a connector's definition", () => {
     ] as const) {
       expect(
         connectorWithTool(name, declared({ ...read, routes: [route] }))
-      ).toThrow("changes or delivers");
+      ).toThrow("changes");
+    }
+    for (const name of ["forget_leave", "leave_list", "list_leave_channel"]) {
+      expect(
+        connectorWithTool(
+          name,
+          declared({ ...read, routes: ["GET /v1/leave"] })
+        )
+      ).toThrow("changes");
     }
   });
 
