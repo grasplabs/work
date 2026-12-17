@@ -3678,6 +3678,10 @@ msgstr "Uitgaven, leveranciers en kaarttransacties analyseren"
 msgid "Analyze visitor behavior, journeys, and page performance with plan calls"
 msgstr "Bezoekersgedrag, klantreizen en paginaprestaties analyseren, met aanroepen van je abonnement"
 
+#: src/connections/descriptions.ts
+msgid "Analyze your social media accounts and competitors"
+msgstr "Je socialmedia-accounts en concurrenten analyseren"
+
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
 msgstr "en nog {more}"
@@ -5824,6 +5828,10 @@ msgstr "Builds, logs en mislukte tests bekijken"
 msgid "Check data alerts, tables, and lineage"
 msgstr "Datameldingen, tabellen en dataherkomst bekijken"
 
+#: src/connections/descriptions.ts
+msgid "Check keywords, backlinks, and site authority"
+msgstr "Zoekwoorden, backlinks en de autoriteit van websites bekijken"
+
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Nu controleren"
@@ -6410,6 +6418,14 @@ msgstr "Bedrijfsgegevens, na bevestiging"
 #: src/connections/connector-information.tsx
 msgid "Company-wide, connected by an admin"
 msgstr "Voor het hele bedrijf, gekoppeld door een beheerder"
+
+#: src/connections/descriptions.ts
+msgid "Compare audiences across web, TV, and social media"
+msgstr "Publieksbereik op web, tv en social media vergelijken"
+
+#: src/connections/descriptions.ts
+msgid "Compare popup results and prepare email campaigns"
+msgstr "Resultaten van pop-ups vergelijken en e-mailcampagnes voorbereiden"
 
 #: src/connections/descriptions.ts
 msgid "Compare website traffic and market trends"
@@ -7250,6 +7266,10 @@ msgstr "Uploaden mislukt"
 #: src/connections/descriptions.ts
 msgid "Create and edit forms and analyze responses"
 msgstr "Formulieren maken en bewerken en reacties analyseren"
+
+#: src/connections/descriptions.ts
+msgid "Create and edit images, videos, and audio"
+msgstr "Afbeeldingen, video's en audio maken en bewerken"
 
 #: src/connections/descriptions.ts
 msgid "Create and manage business proposals"
@@ -10495,6 +10515,10 @@ msgstr "Algemeen"
 msgid "Generate images, video, and audio"
 msgstr "Afbeeldingen, video en audio genereren"
 
+#: src/connections/descriptions.ts
+msgid "Generate videos and images from prompts"
+msgstr "Video's en afbeeldingen maken op basis van een beschrijving"
+
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
 msgstr "Haal een sleutel bij {name}"
@@ -13694,8 +13718,24 @@ msgid "Look up companies and contacts, billed per record"
 msgstr "Bedrijven en contacten opzoeken, betaald per record"
 
 #: src/connections/descriptions.ts
+msgid "Look up company financials, earnings calls, and deals"
+msgstr "Bedrijfscijfers, earnings calls en overnames opzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Look up company financials, estimates, and ownership"
+msgstr "Bedrijfscijfers, prognoses en eigendomsgegevens opzoeken"
+
+#: src/connections/descriptions.ts
 msgid "Look up contracts, bills, and journal entries"
 msgstr "Contracten, inkoopfacturen en journaalposten opzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Look up credit ratings, outlooks, and research"
+msgstr "Kredietbeoordelingen, vooruitzichten en analyses opzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Look up crypto prices, derivatives, and news"
+msgstr "Cryptokoersen, derivaten en nieuws opzoeken"
 
 #: src/connections/descriptions.ts
 msgid "Look up current docs for code libraries"
@@ -13704,6 +13744,10 @@ msgstr "Actuele documentatie van codebibliotheken opzoeken"
 #: src/connections/descriptions.ts
 msgid "Look up goals, reviews, feedback, and absences"
 msgstr "Doelen, beoordelingen, feedback en afwezigheid opzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Look up market prices, indicators, and fundamentals"
+msgstr "Marktprijzen, indicatoren en fundamentele cijfers opzoeken"
 
 #: src/connections/descriptions.ts
 msgid "Look up meeting notes, action items, and agendas"
@@ -13720,6 +13764,10 @@ msgstr "Vergaderingen, notities en gespreksinzichten opzoeken"
 #: src/connections/descriptions.ts
 msgid "Look up research studies, results, and transcripts"
 msgstr "Onderzoeken, resultaten en transcripties opzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Look up stock prices, filings, and insider trades"
+msgstr "Aandelenkoersen, beursdocumenten en transacties van insiders opzoeken"
 
 #: src/connections/descriptions.ts
 msgid "Look up text and email campaign results"
@@ -19158,8 +19206,20 @@ msgid "Research companies, contacts, and buyer intent"
 msgstr "Bedrijven, contacten en koopintentie onderzoeken"
 
 #: src/connections/descriptions.ts
+msgid "Research funds, stocks, and analyst views"
+msgstr "Fondsen, aandelen en analistenrapporten onderzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Research industries, their outlook, and benchmarks"
+msgstr "Branches, hun vooruitzichten en benchmarks onderzoeken"
+
+#: src/connections/descriptions.ts
 msgid "Research keywords, backlinks, and competitors"
 msgstr "Zoekwoorden, backlinks en concurrenten onderzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Research private companies, funding, and markets"
+msgstr "Niet-beursgenoteerde bedrijven, financiering en markten onderzoeken"
 
 #: src/connections/descriptions.ts
 msgid "Research startups and the people behind them"
@@ -19676,6 +19736,10 @@ msgstr "Een actie uitvoeren in {name}"
 msgid "Run cold email campaigns and handle replies"
 msgstr "Koude e-mailcampagnes uitvoeren en reacties afhandelen"
 
+#: src/connections/descriptions.ts
+msgid "Run email campaigns, chatbots, and a sales pipeline"
+msgstr "E-mailcampagnes, chatbots en de salespipeline beheren"
+
 #: src/agents/agent-status.tsx
 msgid "Run history"
 msgstr "Geschiedenis"
@@ -20087,6 +20151,10 @@ msgstr "Zeg wat er moet veranderen"
 #: src/workflows/step-inspector.tsx
 msgid "Say why the run stops."
 msgstr "Zeg waarom de run stopt."
+
+#: src/connections/descriptions.ts
+msgid "Scan sites and manage privacy and cookie policies"
+msgstr "Websites scannen en privacy- en cookieverklaringen beheren"
 
 #: src/agents/agent-page.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
@@ -26092,6 +26160,10 @@ msgctxt "a source of the Brain"
 msgid "Transcript"
 msgstr "Transcript"
 
+#: src/connections/descriptions.ts
+msgid "Translate text with the company's own glossaries"
+msgstr "Teksten vertalen met de woordenlijsten van het bedrijf"
+
 #: src/workflows/run-panel.tsx
 msgid "Tries a step"
 msgstr "Probeert een stap"
@@ -26222,6 +26294,10 @@ msgstr "Opnieuw proberen…"
 msgctxt "opens Home's preferences"
 msgid "Tune Home"
 msgstr "Home afstemmen"
+
+#: src/connections/descriptions.ts
+msgid "Turn data into interactive charts and maps"
+msgstr "Data omzetten in interactieve grafieken en kaarten"
 
 #: src/connections/descriptions.ts
 msgid "Turn files into structured text, billed per page"

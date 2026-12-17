@@ -3678,6 +3678,10 @@ msgstr "Analyser dépenses, fournisseurs et transactions par carte"
 msgid "Analyze visitor behavior, journeys, and page performance with plan calls"
 msgstr "Analyser le comportement des visiteurs, leurs parcours et les performances des pages, avec les appels du forfait"
 
+#: src/connections/descriptions.ts
+msgid "Analyze your social media accounts and competitors"
+msgstr "Analyser vos comptes de réseaux sociaux et vos concurrents"
+
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
 msgstr "et {more} de plus"
@@ -5824,6 +5828,10 @@ msgstr "Consulter les builds, les logs et les tests en échec"
 msgid "Check data alerts, tables, and lineage"
 msgstr "Vérifier alertes de données, tables et lignage"
 
+#: src/connections/descriptions.ts
+msgid "Check keywords, backlinks, and site authority"
+msgstr "Analyser les mots-clés, les backlinks et l'autorité des sites"
+
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Vérifier maintenant"
@@ -6410,6 +6418,14 @@ msgstr "Données de l'entreprise, après confirmation"
 #: src/connections/connector-information.tsx
 msgid "Company-wide, connected by an admin"
 msgstr "Pour toute l'entreprise, connecté par un administrateur"
+
+#: src/connections/descriptions.ts
+msgid "Compare audiences across web, TV, and social media"
+msgstr "Comparer les audiences du web, de la télévision et des réseaux sociaux"
+
+#: src/connections/descriptions.ts
+msgid "Compare popup results and prepare email campaigns"
+msgstr "Comparer les résultats des pop-ups et préparer des campagnes d'e-mailing"
 
 #: src/connections/descriptions.ts
 msgid "Compare website traffic and market trends"
@@ -7250,6 +7266,10 @@ msgstr "Échec de l'envoi"
 #: src/connections/descriptions.ts
 msgid "Create and edit forms and analyze responses"
 msgstr "Créer et modifier des formulaires et analyser les réponses"
+
+#: src/connections/descriptions.ts
+msgid "Create and edit images, videos, and audio"
+msgstr "Créer et modifier des images, des vidéos et de l'audio"
 
 #: src/connections/descriptions.ts
 msgid "Create and manage business proposals"
@@ -10495,6 +10515,10 @@ msgstr "Général"
 msgid "Generate images, video, and audio"
 msgstr "Générer des images, des vidéos et de l’audio"
 
+#: src/connections/descriptions.ts
+msgid "Generate videos and images from prompts"
+msgstr "Générer des vidéos et des images à partir de descriptions"
+
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
 msgstr "Obtenir une clé auprès de {name}"
@@ -13694,8 +13718,24 @@ msgid "Look up companies and contacts, billed per record"
 msgstr "Rechercher des entreprises et des contacts, facturés par fiche"
 
 #: src/connections/descriptions.ts
+msgid "Look up company financials, earnings calls, and deals"
+msgstr "Consulter les données financières, les conférences de résultats et les opérations des entreprises"
+
+#: src/connections/descriptions.ts
+msgid "Look up company financials, estimates, and ownership"
+msgstr "Consulter les données financières, les estimations et l'actionnariat des entreprises"
+
+#: src/connections/descriptions.ts
 msgid "Look up contracts, bills, and journal entries"
 msgstr "Consulter contrats, factures fournisseurs et écritures comptables"
+
+#: src/connections/descriptions.ts
+msgid "Look up credit ratings, outlooks, and research"
+msgstr "Consulter les notations de crédit, leurs perspectives et les analyses"
+
+#: src/connections/descriptions.ts
+msgid "Look up crypto prices, derivatives, and news"
+msgstr "Consulter les cours des cryptomonnaies, les dérivés et l'actualité"
 
 #: src/connections/descriptions.ts
 msgid "Look up current docs for code libraries"
@@ -13704,6 +13744,10 @@ msgstr "Consulter la documentation à jour des bibliothèques de code"
 #: src/connections/descriptions.ts
 msgid "Look up goals, reviews, feedback, and absences"
 msgstr "Retrouver objectifs, évaluations, retours et absences"
+
+#: src/connections/descriptions.ts
+msgid "Look up market prices, indicators, and fundamentals"
+msgstr "Consulter les cours du marché, les indicateurs et les données fondamentales"
 
 #: src/connections/descriptions.ts
 msgid "Look up meeting notes, action items, and agendas"
@@ -13720,6 +13764,10 @@ msgstr "Retrouver réunions, notes et analyses d'appels"
 #: src/connections/descriptions.ts
 msgid "Look up research studies, results, and transcripts"
 msgstr "Consulter études, résultats et transcriptions"
+
+#: src/connections/descriptions.ts
+msgid "Look up stock prices, filings, and insider trades"
+msgstr "Consulter les cours des actions, les documents réglementaires et les transactions d'initiés"
 
 #: src/connections/descriptions.ts
 msgid "Look up text and email campaign results"
@@ -19158,8 +19206,20 @@ msgid "Research companies, contacts, and buyer intent"
 msgstr "Rechercher entreprises, contacts et intentions d'achat"
 
 #: src/connections/descriptions.ts
+msgid "Research funds, stocks, and analyst views"
+msgstr "Étudier les fonds, les actions et les avis d'analystes"
+
+#: src/connections/descriptions.ts
+msgid "Research industries, their outlook, and benchmarks"
+msgstr "Étudier les secteurs, leurs perspectives et leurs valeurs de référence"
+
+#: src/connections/descriptions.ts
 msgid "Research keywords, backlinks, and competitors"
 msgstr "Étudier les mots-clés, les backlinks et les concurrents"
+
+#: src/connections/descriptions.ts
+msgid "Research private companies, funding, and markets"
+msgstr "Étudier les entreprises non cotées, leurs financements et les marchés"
 
 #: src/connections/descriptions.ts
 msgid "Research startups and the people behind them"
@@ -19676,6 +19736,10 @@ msgstr "Exécuter une action dans {name}"
 msgid "Run cold email campaigns and handle replies"
 msgstr "Gérer des campagnes d'e-mails de prospection et leurs réponses"
 
+#: src/connections/descriptions.ts
+msgid "Run email campaigns, chatbots, and a sales pipeline"
+msgstr "Gérer les campagnes d'e-mailing, les chatbots et le pipeline des ventes"
+
 #: src/agents/agent-status.tsx
 msgid "Run history"
 msgstr "Historique"
@@ -20087,6 +20151,10 @@ msgstr "Dites ce qui doit changer"
 #: src/workflows/step-inspector.tsx
 msgid "Say why the run stops."
 msgstr "Indiquez pourquoi l’exécution s’arrête."
+
+#: src/connections/descriptions.ts
+msgid "Scan sites and manage privacy and cookie policies"
+msgstr "Analyser des sites et gérer les politiques de confidentialité et de cookies"
 
 #: src/agents/agent-page.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
@@ -26092,6 +26160,10 @@ msgctxt "a source of the Brain"
 msgid "Transcript"
 msgstr "Transcription"
 
+#: src/connections/descriptions.ts
+msgid "Translate text with the company's own glossaries"
+msgstr "Traduire des textes avec les glossaires de l'entreprise"
+
 #: src/workflows/run-panel.tsx
 msgid "Tries a step"
 msgstr "Tente une étape"
@@ -26222,6 +26294,10 @@ msgstr "Nouvel essai…"
 msgctxt "opens Home's preferences"
 msgid "Tune Home"
 msgstr "Ajuster l’accueil"
+
+#: src/connections/descriptions.ts
+msgid "Turn data into interactive charts and maps"
+msgstr "Transformer des données en graphiques et cartes interactifs"
 
 #: src/connections/descriptions.ts
 msgid "Turn files into structured text, billed per page"
