@@ -25,7 +25,8 @@ import {
   approvalOf,
   declarationOfApp,
   ofSubject,
-  servesBinding,
+  servesVersion,
+  approvalServing,
 } from "./binding-approvals.ts";
 import type { Declaration } from "./binding-approvals.ts";
 import { bindWith } from "./binding-targets.ts";
@@ -65,7 +66,8 @@ import { contractReader } from "./resource-connector.ts";
 // - A binding serves more than was reviewed: an approval is of the exact
 //   declaration the admin approved, by its SHA-256 as the reviewed version
 //   sealed it (`declarationHash`), and resolves only for a release that
-//   declares it so (`servesBinding`). A later version that widens it
+//   declares it so (`servesBinding`). A connector also requires identical
+//   executable content. A later version that widens the declaration
 //   (another contract, more actions or operations, another output) gets
 //   `permission.unavailable` until an admin approves its declaration.
 // - A provider's contract drifts: a row pins the contract its target served
@@ -95,20 +97,6 @@ import { contractReader } from "./resource-connector.ts";
 // A binding is the host's record, never part of a sealed manifest: it is
 // approved after the release is sealed and can be revoked at any time, so
 // `manifest.bindings` stays empty and the pins above do its work.
-
-/** The approval of App `app`'s `declared` binding, if one is active. */
-const servingApproval = async (
-  env: Env,
-  app: AppId,
-  declared: Declaration
-): Promise<BindingApproval | undefined> => {
-  const row = await drizzle(env.DB)
-    .select()
-    .from(bindingApprovals)
-    .where(servesBinding({ type: "app", id: app }, declared))
-    .get();
-  return row === undefined ? undefined : approvalOf(row);
-};
 
 /** Why an approval doesn't serve its declaration now. */
 type NotServed =
@@ -283,8 +271,12 @@ export const reviewAppBindings = async (
   const found = isAdmin(by.role)
     ? await findApp(env, app)
     : await appFor(env, by, app, "builder");
+  const version = found.currentVersion;
   const rows = await drizzle(env.DB)
-    .select()
+    .select({
+      approval: bindingApprovals,
+      eligible: servesVersion("app", version ?? 0).mapWith(Boolean),
+    })
     .from(bindingApprovals)
     .where(
       and(
@@ -293,8 +285,9 @@ export const reviewAppBindings = async (
       )
     )
     .orderBy(asc(bindingApprovals.alias), asc(bindingApprovals.approvedAt));
-  const approvals = rows.map((row) => requireAppKind(approvalOf(row)));
-  const version = found.currentVersion;
+  const approvals = rows.map(({ approval }) =>
+    requireAppKind(approvalOf(approval))
+  );
   const release =
     version === null ? undefined : await loadRelease(env, found.id, version);
   const declared = await Promise.all(
@@ -306,7 +299,9 @@ export const reviewAppBindings = async (
     )
   );
   const serving = declared.map(({ key }) =>
-    approvals.find((approval) => isOf(approval, key))
+    approvals.find(
+      (approval, index) => rows[index]?.eligible === true && isOf(approval, key)
+    )
   );
   // One reader for the whole review: the approvals it checks ask connect
   // each (connection, contract) once, and no more than the limit in all.
@@ -358,10 +353,15 @@ export const resourceBindingsFor =
     if (byDefault) {
       return brainByDefault(env, caller);
     }
-    const approval = await servingApproval(
+    const version = caller.authority.appVersion;
+    if (version === undefined) {
+      return undefined;
+    }
+    const approval = await approvalServing(
       env,
-      caller.app,
-      await declarationOfApp(declaration)
+      { type: "app", id: caller.app },
+      await declarationOfApp(declaration),
+      version
     );
     if (approval === undefined) {
       return undefined;
@@ -411,6 +411,7 @@ const notServed = () => functionErrors.create("permission.unavailable");
 export const requireHeldBinding = async (
   env: Env,
   app: AppId,
+  version: number,
   pin: HeldBinding,
   tool: string
 ): Promise<void> => {
@@ -420,6 +421,7 @@ export const requireHeldBinding = async (
     .where(
       and(
         eq(bindingApprovals.id, pin.id),
+        servesVersion("app", version),
         ofSubject({ type: "app", id: app }),
         eq(bindingApprovals.status, "active")
       )
@@ -440,10 +442,11 @@ export const requireHeldBinding = async (
   const approval =
     declaration === undefined
       ? undefined
-      : await servingApproval(
+      : await approvalServing(
           env,
-          found.id,
-          await declarationOfApp(declaration)
+          { type: "app", id: found.id },
+          await declarationOfApp(declaration),
+          found.currentVersion
         );
   if (
     declaration === undefined ||

@@ -437,7 +437,8 @@ const workflowBuildInstructions = lazy(
 which an App binds under the alias its app.ts declares
 (\`bindings: { workflows: [binding.workflow("alias", { args, returns })] }\`). Nothing here grants or approves
 anything: each binding a workflow declares outside itself waits for an admin to approve
-it (once, for every version that declares it the same), and an App starts it only once an admin grants
+it. Each published version needs fresh approval for connector bindings, even when the tools stay
+the same. An App starts the workflow only once an admin grants
 the App \`start\` on it (ask with \`tools.buildRequestPermission\`,
 \`{ type: "workflow", workflowId }\`). Say so.
 

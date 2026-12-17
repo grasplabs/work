@@ -8,6 +8,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { coreStartKeyPrefix } from "@grasp-os/shared/workflow-resources";
 import { maxFailedStarts } from "@grasp-os/shared/workflows";
 import { and, asc, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import type { SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -21,7 +22,11 @@ import {
 } from "../db/core/schema.ts";
 import { stopNoticed } from "../notifications.ts";
 import { allowingPermissionSql } from "../permissions.ts";
-import { nextOccurrence, startStatusSql } from "../trigger-resources.ts";
+import {
+  connectorApprovalsReady,
+  nextOccurrence,
+  startStatusSql,
+} from "../trigger-resources.ts";
 import {
   isStaleRefusal,
   refusedForNow,
@@ -125,6 +130,7 @@ interface DueSchedule {
    * neither granted nor refused: its occurrences are skipped, untried.
    */
   awaitingStart: boolean;
+  reviewedAt: number;
   workflowId: string;
   cron: string;
   timeZone: string;
@@ -146,6 +152,26 @@ const maxBackoffMinutes = 60;
  */
 const tryNow = (now: Date) =>
   sql`(${triggerSchedules.attempts} = 0 OR ${triggerSchedules.lastAttemptAt} IS NULL OR ${triggerSchedules.lastAttemptAt} + MIN(1 << MIN(${triggerSchedules.attempts} - 1, ${maxBackoffDoublings}), ${maxBackoffMinutes}) * ${minuteMs} <= ${now.getTime()})`;
+
+// A fixed workflow can run only the occurrences its current approvals
+// covered, even if a replacement approval landed during a retry.
+const lastReview = (workflow: string | SQLWrapper) =>
+  sql<number>`(SELECT coalesce(max(reviewed.approved_at), 0)
+    FROM binding_approvals AS reviewed JOIN workflow_resources AS live
+      ON live.id = reviewed.subject_id AND live.current_version = reviewed.reviewed_version
+    WHERE reviewed.subject_type='workflow' AND reviewed.subject_id=${workflow}
+      AND reviewed.kind='connector' AND reviewed.status='active')`;
+
+// A publish or withdrawal can pause this trigger after the clock reads
+// it. Neither advance an unstarted occurrence nor spend a retry in that case.
+const stillActive = (
+  schedule: Pick<DueSchedule, "triggerId" | "workflowId" | "reviewedAt">
+) =>
+  sql`EXISTS (SELECT 1 FROM ${triggerResources}
+    WHERE ${triggerResources.id} = ${schedule.triggerId}
+      AND ${triggerResources.enabled} = 1 AND ${triggerResources.deletedAt} IS NULL
+      AND ${lastReview(schedule.workflowId)} = ${schedule.reviewedAt}
+      AND ${connectorApprovalsReady()})`;
 
 /** That `schedule` is still as it was read, as SQL. */
 const asRead = (
@@ -182,7 +208,8 @@ const sameOccurrence = (schedule: DueSchedule) =>
 
 /** That `schedule`'s occurrence is still its trigger's next, as SQL. */
 const stillNext = (schedule: DueSchedule) =>
-  sql`EXISTS (SELECT 1 FROM ${triggerSchedules} WHERE ${triggerSchedules.triggerId} = ${schedule.triggerId} AND ${triggerSchedules.nextAt} = ${schedule.nextAt.getTime()})`;
+  sql`EXISTS (SELECT 1 FROM ${triggerSchedules} WHERE ${triggerSchedules.triggerId} = ${schedule.triggerId} AND ${triggerSchedules.nextAt} = ${schedule.nextAt.getTime()}
+    AND ${lastReview(schedule.workflowId)} <= ${triggerSchedules.nextAt})`;
 
 const systemEntry = (
   schedule: DueSchedule,
@@ -248,7 +275,9 @@ const recordFailure = async (
     db
       .update(triggerSchedules)
       .set({ nextAt, failedStarts, attempts, lastAttemptAt })
-      .where(and(asRead(schedule), unadmitted(schedule))),
+      .where(
+        and(asRead(schedule), unadmitted(schedule), stillActive(schedule))
+      ),
     ...(failure.kind === "refused"
       ? [
           outboxedIfChanged(
@@ -338,47 +367,49 @@ const movedOn = async (
     .where(sameOccurrence(schedule));
 };
 
-/**
- * Moves `schedule` on from its occurrence, untried, while its trigger's
- * `start` waits for an admin: to its next occurrence after `now`, its
- * counts as they were, nothing audited. Waiting is no failure, and the
- * trigger's page says it waits, so no refusal is tried, counted toward
- * stopping, or logged for each occurrence. Only over the schedule read,
- * and only while the trigger still holds no active `start`: whether it
- * moved on. One that didn't is tried as any other: granted since, it
- * starts; moved on by another clock run, its start is refused without a
- * record (`stillNext`, `asRead`).
- */
+// A pending start grant skips to the next tick without counting a
+// failure. A connector review skips only occurrences before approval,
+// preserving later eligible work after an outage.
 const skipped = async (
   env: Env,
   schedule: DueSchedule,
   now: Date
 ): Promise<boolean> => {
+  const beforeReview = schedule.reviewedAt > schedule.nextAt.getTime();
+  if (!beforeReview && !schedule.awaitingStart) {
+    return false;
+  }
+  // A start grant still pending at this tick takes precedence. If the
+  // grant lands concurrently, re-evaluate the review time next tick.
+  const after = schedule.awaitingStart ? now : new Date(schedule.reviewedAt);
   const moved = await drizzle(env.DB)
     .update(triggerSchedules)
     .set({
-      nextAt: nextOccurrence(schedule.cron, schedule.timeZone, now) ?? null,
+      nextAt: nextOccurrence(schedule.cron, schedule.timeZone, after) ?? null,
       attempts: 0,
       lastAttemptAt: null,
     })
     .where(
       and(
         asRead(schedule),
-        sql`NOT EXISTS (SELECT 1 FROM ${permissions} WHERE ${allowingPermissionSql(
-          {
-            type: "trigger",
-            triggerId: triggerIdSchema.parse(schedule.triggerId),
-          },
-          {
-            type: "workflow",
-            workflowId: workflowResourceIdSchema.parse(schedule.workflowId),
-          },
-          "start"
-        )})`
+        stillActive(schedule),
+        schedule.awaitingStart
+          ? sql`NOT EXISTS (SELECT 1 FROM ${permissions} WHERE ${allowingPermissionSql(
+              {
+                type: "trigger",
+                triggerId: triggerIdSchema.parse(schedule.triggerId),
+              },
+              {
+                type: "workflow",
+                workflowId: workflowResourceIdSchema.parse(schedule.workflowId),
+              },
+              "start"
+            )})`
+          : undefined
       )
     )
     .returning({ triggerId: triggerSchedules.triggerId });
-  return moved.length > 0;
+  return beforeReview || moved.length > 0;
 };
 
 /**
@@ -409,8 +440,7 @@ const startScheduled = async (
     await movedOn(env, schedule, now);
     return;
   }
-  // Granted since it was read: tried as any other.
-  if (schedule.awaitingStart && (await skipped(env, schedule, now))) {
+  if (await skipped(env, schedule, now)) {
     return;
   }
   try {
@@ -472,6 +502,7 @@ export const startDueScheduleTriggers = async (
       nextAt: sql`${triggerSchedules.nextAt}`.mapWith(triggerSchedules.nextAt),
       failedStarts: triggerSchedules.failedStarts,
       attempts: triggerSchedules.attempts,
+      reviewedAt: lastReview(workflowResources.id),
       awaitingStart: sql`${startStatusSql} = 'requested'`.mapWith(Boolean),
       workflowId: workflowResources.id,
       cron: triggerResources.scheduleCron,
@@ -485,6 +516,7 @@ export const startDueScheduleTriggers = async (
         eq(triggerResources.id, triggerSchedules.triggerId),
         eq(triggerResources.kind, "schedule"),
         eq(triggerResources.enabled, true),
+        connectorApprovalsReady(),
         isNull(triggerResources.deletedAt)
       )
     )
@@ -528,7 +560,7 @@ export const startDueScheduleTriggers = async (
         await drizzle(counted.DB)
           .update(triggerSchedules)
           .set({ attempts: schedule.attempts + 1, lastAttemptAt: now })
-          .where(asRead({ ...schedule, nextAt }));
+          .where(and(asRead({ ...schedule, nextAt }), stillActive(schedule)));
         return false;
       }
     },

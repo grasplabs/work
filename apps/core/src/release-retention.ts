@@ -37,7 +37,8 @@ import { collectArtifacts, sweepArtifacts } from "./sealed-artifacts.ts";
 //   is kept while it is the App's current version, while an admin's
 //   legal hold holds it, and once revoked, for good; and, until its App
 //   is removed, while it is one of the App's last `keptReleases` releases
-//   and for a day after its seal (a publish under way). A removed App
+//   and for a day after its seal (a publish under way), or an active
+//   connector approval needs its seal to verify reuse. A removed App
 //   runs nothing and publishes nothing, so retention reaps the rest of
 //   its releases (app-removal.ts). Nothing App code does shortens any of
 //   it.
@@ -103,7 +104,12 @@ const retainedSql = (now: Date): SQL =>
         AND holds.version = ${sdkReleaseManifests.version})
     OR (NOT EXISTS (SELECT 1 FROM apps WHERE apps.id = ${sdkReleaseManifests.appId}
         AND apps.removed_at IS NOT NULL)
-      AND (${sdkReleaseManifests.sealedAt} > ${now.getTime() - sealGraceMs}
+      AND (EXISTS (SELECT 1 FROM binding_approvals AS approval
+            WHERE approval.subject_type = 'app' AND approval.kind = 'connector'
+              AND approval.status = 'active'
+              AND approval.subject_id = ${sdkReleaseManifests.appId}
+              AND approval.reviewed_version = ${sdkReleaseManifests.version})
+        OR ${sdkReleaseManifests.sealedAt} > ${now.getTime() - sealGraceMs}
         OR (SELECT COUNT(*) FROM sdk_release_manifests AS newer
           WHERE newer.app_id = ${sdkReleaseManifests.appId}
             AND newer.version > ${sdkReleaseManifests.version}) < ${keptReleases}))

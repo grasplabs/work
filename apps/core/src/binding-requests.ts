@@ -27,7 +27,7 @@ import { loadRelease } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { findApp } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
-import { labelOf, servesBinding } from "./binding-approvals.ts";
+import { labelOf, servesRecordedBinding } from "./binding-approvals.ts";
 import type { Declaration } from "./binding-approvals.ts";
 import {
   actionsOf,
@@ -174,15 +174,7 @@ const pageOf = async (
         NULL AS found
       FROM live CROSS JOIN ${declared}
       WHERE ${declared.resourceId} = live.id AND ${declared.resourceVersion} = live.version
-        AND NOT EXISTS (SELECT 1 FROM ${bindingApprovals} WHERE ${servesBinding(
-          { type, id: sql`live.id` },
-          {
-            alias: declared.alias,
-            kind: declared.kind,
-            contractId: contractOf,
-            declarationHash: declared.schemaHash,
-          }
-        )})
+        AND NOT EXISTS (SELECT 1 FROM ${bindingApprovals} WHERE ${servesRecordedBinding(type)})
       UNION ALL
       SELECT * FROM (SELECT id, name, version, created_at, NULL, NULL, NULL, NULL,
           (SELECT COUNT(*) FROM found)

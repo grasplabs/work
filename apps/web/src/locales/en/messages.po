@@ -6792,6 +6792,10 @@ msgctxt "an app's settings section"
 msgid "Connections"
 msgstr "Connections"
 
+#: src/workflows/files-and-apps.tsx
+msgid "Connections for other versions"
+msgstr "Connections for other versions"
+
 #: src/activity/audit-event.tsx
 msgid "Connections service"
 msgstr "Connections service"
@@ -12405,10 +12409,6 @@ msgstr "It answers nobody, and its schedule and settings are removed. The chats 
 #: src/workflows/delete-workflow.tsx
 msgid "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
 msgstr "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
-
-#: src/workflows/files-and-apps.tsx
-msgid "It can't start until an admin approves {alias} again. Runs already going fail when they next use it."
-msgstr "It can't start until an admin approves {alias} again. Runs already going fail when they next use it."
 
 #: src/workflows/files-and-apps.tsx
 msgid "It can't start until you approve what each binding reaches, for the version it runs."
@@ -19450,6 +19450,14 @@ msgid "Revoke {alias}"
 msgstr "Revoke {alias}"
 
 #: src/workflows/files-and-apps.tsx
+msgid "Revoke {alias} for version {otherVersion}"
+msgstr "Revoke {alias} for version {otherVersion}"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Revoke {alias} for version {otherVersion}?"
+msgstr "Revoke {alias} for version {otherVersion}?"
+
+#: src/workflows/files-and-apps.tsx
 msgid "Revoke {alias}?"
 msgstr "Revoke {alias}?"
 
@@ -19488,6 +19496,10 @@ msgstr "Revoke version {label}?"
 #: src/apps/release-controls.tsx
 msgid "Revoked"
 msgstr "Revoked"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Revoked {alias} for version {otherVersion}."
+msgstr "Revoked {alias} for version {otherVersion}."
 
 #: src/activity/audit-words.ts
 msgid "Revoked a disconnected account's access at its provider"
@@ -19775,6 +19787,10 @@ msgstr "Runs and tests"
 #: src/chat/plan-card.tsx
 msgid "Runs on its own"
 msgstr "Runs on its own"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Runs on version {otherVersion} will fail the next time they use {alias}. Other versions keep their access."
+msgstr "Runs on version {otherVersion} will fail the next time they use {alias}. Other versions keep their access."
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Runs steps, with a way for when they fail."
@@ -24042,6 +24058,10 @@ msgstr "The work of a team I lead"
 msgid "The work of the team they lead"
 msgstr "The work of the team they lead"
 
+#: src/workflows/files-and-apps.tsx
+msgid "The workflow can't start until {alias} is approved again. Runs that rely on this approval will fail the next time they use it."
+msgstr "The workflow can't start until {alias} is approved again. Runs that rely on this approval will fail the next time they use it."
+
 #: src/error-words.ts
 msgid "The workflow can't start with this input. Check what you entered and try again."
 msgstr "The workflow can't start with this input. Check what you entered and try again."
@@ -26830,6 +26850,10 @@ msgstr "Version {named} declares no binding to approve."
 #: src/workflows/files-and-apps.tsx
 msgid "Version {named}, which runs now"
 msgstr "Version {named}, which runs now"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Version {otherVersion}"
+msgstr "Version {otherVersion}"
 
 #: src/drafts/draft-history.tsx
 msgid "version {version}"
