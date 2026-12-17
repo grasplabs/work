@@ -329,49 +329,6 @@ const writeAnswer = async (text: string) => {
   return box;
 };
 
-/** The first run's scene: its plate, or its layers while it plays or rests. */
-const scene = () =>
-  [
-    ...document.querySelectorAll<HTMLImageElement>(
-      "[data-slot='first-run-hero'] img"
-    ),
-  ].map((image) => image.getAttribute("src")?.replace(/^.*\//u, ""));
-
-const plate = ["sorted.webp"];
-
-// The browser tells the scene it has come into view, when the test says.
-const observeScene = () => {
-  const enter = vi.fn<() => void>();
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      notify: ((entries: { isIntersecting: boolean }[]) => void) | undefined;
-      constructor(notify: (entries: { isIntersecting: boolean }[]) => void) {
-        this.notify = notify;
-      }
-      observe(element: Element) {
-        if (element.matches("[data-slot='first-run-hero']")) {
-          enter.mockImplementation(() => {
-            this.notify?.([{ isIntersecting: true }]);
-          });
-        }
-      }
-      disconnect() {
-        this.notify = undefined;
-      }
-    }
-  );
-  return enter;
-};
-
-/** Home's first run: a person with no account of their own yet. */
-const firstRun = async () =>
-  await openHome({
-    items: [],
-    who: admin,
-    accounts: [{ scope: "shared", status: "active" }],
-  });
-
 /** Escape, from wherever focus is, and the dialog it closes gone. */
 const escape = async () => {
   await act(async () => {
@@ -383,31 +340,11 @@ const escape = async () => {
   await untilGone('[role="dialog"]');
 };
 
-const focused = () => document.activeElement?.textContent.trim();
-
-/** Opens Home's setup from the first run, its popover read. */
-const openSetup = async () => {
-  await press(buttonIn(document, "Set up Home"));
-  await untilShown('[role="dialog"]');
-};
-
 /** What the rows in `within` say: each one's name, and the line under it. */
 const rowsIn = (within: ParentNode | null) =>
   [...(within?.querySelectorAll("[data-slot='item-content']") ?? [])].map(
     (content) => [...content.children].map((part) => part.textContent.trim())
   );
-
-/** The setup: its title, its rows, and every button and link in it. */
-const setup = () => {
-  const popover = document.querySelector('[role="dialog"]');
-  return {
-    title: popover?.querySelector("h2")?.textContent,
-    rows: rowsIn(popover),
-    controls: [...(popover?.querySelectorAll("button, a") ?? [])].map((each) =>
-      each.textContent.trim()
-    ),
-  };
-};
 
 /** The card that offers more apps, if Home shows it. */
 const moreApps = () =>
@@ -448,27 +385,31 @@ describe("Home", () => {
     // A question sent from the chat opens the chat it made: none for the next.
     setActiveChat(undefined, "chat");
     localStorage.clear();
-    sessionStorage.removeItem("grasp.home.sorted");
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  it("sets Home up from a popover on its button: only the work accounts, one press from signing in as the person, beside a shared one", async () => {
-    const { asked } = await firstRun();
-    await openSetup();
-    const shown = setup();
-    await press(buttonIn(document, "Microsoft 365"));
+  it("opens Home directly before a personal work account is connected, offering the work suites first in Connect more apps", async () => {
+    const { asked } = await openHome({
+      items: [],
+      who: admin,
+      accounts: [{ scope: "shared", status: "active" }],
+      apps: connectors,
+    });
+    await untilMoreApps();
+    const offered = rowsIn(moreApps()).map(([name]) => name);
+    await press(buttonIn(document, "Connect Microsoft 365"));
     await press(buttonIn(document, "Sign in to Microsoft 365"));
-    expect({ shown, starts: asked.starts }).toStrictEqual({
-      shown: {
-        title: "Choose your work account",
-        rows: [
-          ["Google Workspace", "Gmail & calendar"],
-          ["Microsoft 365", "Outlook & calendar"],
-        ],
-        controls: ["Google Workspace", "Microsoft 365"],
-      },
+    expect({
+      home: counts().home,
+      setupGate: buttonIn(document, "Set up Home"),
+      offered,
+      starts: asked.starts,
+    }).toStrictEqual({
+      home: 0,
+      setupGate: undefined,
+      offered: ["Google Workspace", "Microsoft 365", "Linear", "Notion"],
       starts: [
         {
           provider: "microsoft",
@@ -479,155 +420,19 @@ describe("Home", () => {
     });
   });
 
-  it("closes the setup on Escape with focus back on its button, and opens it again", async () => {
-    const { asked } = await firstRun();
-    await openSetup();
-    await escape();
-    const closed = {
-      focus: focused(),
-      popover: document.querySelector('[role="dialog"]'),
-    };
-    await openSetup();
-    expect({
-      closed,
-      again: setup().title,
-      starts: asked.starts,
-    }).toStrictEqual({
-      closed: { focus: "Set up Home", popover: null },
-      again: "Choose your work account",
-      starts: [],
-    });
-  });
-
-  it("puts focus back on Set up Home when the chosen account's sign-in is cancelled", async () => {
-    const { asked } = await firstRun();
-    await openSetup();
-    await press(buttonIn(document, "Microsoft 365"));
-    const signIn = buttonIn(document, "Sign in to Microsoft 365") !== undefined;
-    await escape();
-    expect({
-      signIn,
-      focus: focused(),
-      dialog: document.querySelector('[role="dialog"]'),
-      starts: asked.starts,
-    }).toStrictEqual({
-      signIn: true,
-      focus: "Set up Home",
-      dialog: null,
-      starts: [],
-    });
-  });
-
-  it("shows the first run's scene finished at once under reduced motion, its layers never drawn", async () => {
-    const media = window.matchMedia.bind(window);
-    vi.spyOn(window, "matchMedia").mockImplementation((query) => {
-      const result = media(query);
-      if (query.includes("prefers-reduced-motion")) {
-        Object.defineProperty(result, "matches", { value: true });
-      }
-      return result;
-    });
-    observeScene();
-    await firstRun();
-    const hero = document.querySelector("[data-slot='first-run-hero']");
-    expect({
-      hidden: hero?.getAttribute("aria-hidden"),
-      shown: scene(),
-    }).toStrictEqual({ hidden: "true", shown: plate });
-  });
-
-  it("shows the finished scene when a layer cannot decode", async () => {
-    const enter = observeScene();
-    vi.spyOn(HTMLImageElement.prototype, "decode").mockRejectedValue(
-      new Error("broken image")
-    );
-    await firstRun();
-    const waiting = scene().length;
-    await act(async () => {
-      enter();
-      await Promise.resolve();
-    });
-    expect({ waiting, shown: scene() }).toStrictEqual({
-      waiting: 14,
-      shown: plate,
-    });
-  });
-
-  it("gives up on a stalled layer after five seconds, even if it decodes later", async () => {
-    const enter = observeScene();
-    const layer = Promise.withResolvers<boolean>();
-    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(
-      async () => {
-        await layer.promise;
-      }
-    );
-    await firstRun();
-    vi.useFakeTimers();
-    act(() => {
-      enter();
-      vi.advanceTimersByTime(4900);
-    });
-    const before = scene().length;
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-    const given = scene();
-    await act(async () => {
-      layer.resolve(true);
-      await layer.promise;
-    });
-    expect({ before, given, later: scene() }).toStrictEqual({
-      before: 14,
-      given: plate,
-      later: plate,
-    });
-  });
-
-  it("plays the scene once it comes into view, holds it at rest, and shows the finished plate on the next visit in the tab", async () => {
-    const enter = observeScene();
-    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(
-      async () => {
-        await Promise.resolve();
-      }
-    );
-    await firstRun();
-    await act(async () => {
-      enter();
-      await Promise.resolve();
-    });
-    const playing = scene().length;
-    const tick = document.querySelector(
-      "[data-slot='first-run-hero'] img[src$='/tick.webp']"
-    );
-    act(() => {
-      tick?.dispatchEvent(new Event("animationend", { bubbles: true }));
-    });
-    const rested = scene().length;
-    closeHome();
-    await firstRun();
-    expect({ playing, rested, next: scene() }).toStrictEqual({
-      playing: 14,
-      rested: 14,
-      next: plate,
-    });
-  });
-
-  it("offers the one suite there is, to connect again after disconnecting", async () => {
+  it("still offers the person's work suite to reconnect when access ran out", async () => {
     const { asked } = await openHome({
       items: [],
       providers: ["google"],
-      accounts: [{ scope: "personal", status: "disconnected" }],
+      accounts: [{ scope: "personal", status: "needs_reauth" }],
+      apps: connectors,
     });
-    await openSetup();
-    const shown = setup();
-    await press(buttonIn(document, "Google Workspace"));
+    await untilMoreApps();
+    const offered = rowsIn(moreApps()).map(([name]) => name);
+    await press(buttonIn(document, "Connect Google Workspace"));
     await press(buttonIn(document, "Sign in to Google Workspace"));
-    expect({ shown, starts: asked.starts }).toStrictEqual({
-      shown: {
-        title: "Connect your work account",
-        rows: [["Google Workspace", "Gmail & calendar"]],
-        controls: ["Google Workspace"],
-      },
+    expect({ offered, starts: asked.starts }).toStrictEqual({
+      offered: ["Google Workspace", "Linear", "Notion"],
       starts: [
         {
           provider: "google",
@@ -635,66 +440,6 @@ describe("Home", () => {
           returnTo: "/connectors/native:google",
         },
       ],
-    });
-  });
-
-  it("says where an account connected in another tab stands, and signs in again to the very one whose access ran out", async () => {
-    const home = await firstRun();
-    home.connectElsewhere([
-      ownAccount,
-      { scope: "personal", status: "needs_reauth", provider: "microsoft" },
-    ]);
-    await openSetup();
-    const shown = {
-      ...setup(),
-      // The rows marked as connected, by more than words.
-      marked: [
-        ...document.querySelectorAll("[data-slot='item-status-mark']"),
-      ].map((mark) => rowsIn(mark.closest("[data-slot='item']"))[0]?.[0]),
-    };
-    await press(buttonIn(document, "Microsoft 365"));
-    await press(buttonIn(document, "Sign in to Microsoft 365"));
-    expect({ shown, starts: home.asked.starts }).toStrictEqual({
-      shown: {
-        title: "Choose your work account",
-        rows: [
-          ["Google Workspace, connected", "Connected"],
-          ["Microsoft 365", "Sign in again"],
-        ],
-        controls: ["Microsoft 365"],
-        marked: ["Google Workspace, connected"],
-      },
-      starts: [
-        {
-          provider: "microsoft",
-          scope: "personal",
-          returnTo: "/connectors/native:microsoft?again=1",
-        },
-      ],
-    });
-  });
-
-  it("still offers the work accounts when the person's connections can't be read", async () => {
-    const home = await firstRun();
-    home.fail("list");
-    await openSetup();
-    await press(buttonIn(document, "Google Workspace"));
-    expect(buttonIn(document, "Sign in to Google Workspace")).toBeInstanceOf(
-      HTMLButtonElement
-    );
-  });
-
-  it("says plainly why a sign-in could not start, and lets the person try again", async () => {
-    const { asked } = await firstRun();
-    await openSetup();
-    await press(buttonIn(document, "Microsoft 365"));
-    await press(buttonIn(document, "Sign in to Microsoft 365"));
-    const alert = await untilShown('[role="dialog"] [role="alert"]');
-    const failure = alert.textContent;
-    await press(buttonIn(document, "Sign in to Microsoft 365"));
-    expect({ failure, starts: asked.starts.length }).toStrictEqual({
-      failure: "Sign-in unavailable",
-      starts: 2,
     });
   });
 
@@ -879,27 +624,11 @@ describe("Home", () => {
     });
   });
 
-  it.each([
-    {
-      when: "the work account is only shared",
-      accounts: [{ scope: "shared", status: "active" }] as const,
-      apps: connectors,
-    },
-    {
-      when: "the person's access to it ran out",
-      accounts: [{ scope: "personal", status: "needs_reauth" }] as const,
-      apps: connectors,
-    },
-    {
-      when: "nothing is left to connect",
-      accounts: [ownAccount],
-      apps: adminConnectors,
-    },
-  ])("offers no more apps while $when", async ({ accounts, apps }) => {
+  it("offers no more apps when nothing is left to connect", async () => {
     const home = await openHome({
       items: [question],
-      accounts: [...accounts],
-      apps,
+      accounts: [ownAccount],
+      apps: adminConnectors,
     });
     await home.readAgain();
     expect({ card: moreApps(), home: counts().home }).toStrictEqual({

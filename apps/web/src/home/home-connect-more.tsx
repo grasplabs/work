@@ -78,9 +78,9 @@ const card = keptWord("grasp.home.connect-more", "shown");
 
 /**
  * The apps to offer: those this person can connect and the company hasn't,
- * first the ones recommended to them, then the best known. None until the
- * person's own work account works; never an app a suite covers, and each
- * app once, by its name: the first in the catalog's order.
+ * first any unconnected work suite when the person has none yet, then the
+ * ones recommended to them, then the best known. Never an app an active
+ * suite already covers, and each app once by its name in catalog order.
  */
 const moreOf = (
   entries: OfferedCatalog["entries"],
@@ -92,15 +92,24 @@ const moreOf = (
     ({ suite, scope, status }) =>
       suite === true && scope === "personal" && status === "active"
   );
-  if (!setUp) {
-    return [];
-  }
   const integrations = integrationsOf(entries, connections);
   const covered = new Set(
     integrations.flatMap(({ suite, products = [] }) =>
       suite === true ? products.map(plain) : []
     )
   );
+  const connectableSuites = setUp
+    ? []
+    : integrations.filter(
+        (integration) =>
+          integration.suite === true &&
+          integration.offered &&
+          integration.supersededBy === undefined &&
+          !integration.connections.some(
+            ({ scope, status }) => scope === "personal" && status === "active"
+          ) &&
+          canConnect(integration, identity)
+      );
   const open = beyond(integrations).filter(
     (integration) =>
       integration.suite !== true &&
@@ -117,7 +126,9 @@ const moreOf = (
   const recommended = recommendedOf(apps, known).map(
     ({ integration }) => integration
   );
-  return [...new Set([...recommended, ...find(apps)])].slice(0, shownAtMost);
+  return [
+    ...new Set([...connectableSuites, ...recommended, ...find(apps)]),
+  ].slice(0, shownAtMost);
 };
 
 /** An app's row: its mark, its name, what it is for, and Connect. */

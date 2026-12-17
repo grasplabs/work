@@ -2042,10 +2042,6 @@ msgstr "1 Vision"
 msgid "2 Inventory"
 msgstr "2 Inventaire"
 
-#: src/home/first-account.tsx
-msgid "30-second briefs before every meeting"
-msgstr "Briefings de 30 secondes avant chaque réunion"
-
 #: src/brain/brain-overview.tsx
 #: src/routes/_shell.brain.index.tsx
 msgid "3D Map"
@@ -2054,10 +2050,6 @@ msgstr "Carte 3D"
 #: src/interview/countdown.tsx
 msgid "5 minutes left"
 msgstr "Plus que 5 minutes"
-
-#: src/home/first-account.tsx
-msgid "80% of your day, already done"
-msgstr "80 % de votre journée, déjà réglés"
 
 #: src/error-words.ts
 msgid "A change is waiting for your OK. Decide on it first, then send your message again."
@@ -2628,10 +2620,6 @@ msgstr "Actions pour {who}"
 #: src/drafts/draft-history.tsx
 msgid "Actions for the version not shared yet"
 msgstr "Actions pour la version pas encore partagée"
-
-#: src/home/first-account.tsx
-msgid "Actions held for your approval"
-msgstr "Actions en attente de votre approbation"
 
 #: src/settings/ai-providers.tsx
 msgctxt "Grasp's AI is in use"
@@ -6121,10 +6109,6 @@ msgstr "Choisissez qui peut utiliser l’agent."
 msgid "Choose who to interview"
 msgstr "Choisissez qui interviewer"
 
-#: src/home/home-setup.tsx
-msgid "Choose your work account"
-msgstr "Choisissez votre compte professionnel"
-
 #: src/workflows/start-run.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Choose…"
@@ -6666,15 +6650,10 @@ msgstr "Connectez vos apps à tout moment dans Connecteurs."
 msgid "Connect your mail"
 msgstr "Connecter votre messagerie"
 
-#: src/home/home-setup.tsx
-msgid "Connect your work account"
-msgstr "Connectez votre compte professionnel"
-
 #: src/onboarding/company-step.tsx
 msgid "Connect your work account, or upload a staff list."
 msgstr "Connectez votre compte professionnel, ou importez une liste du personnel."
 
-#: src/home/home-setup.tsx
 #: src/onboarding/sources-step.tsx
 msgctxt "setup"
 msgid "connected"
@@ -6682,7 +6661,6 @@ msgstr "connecté"
 
 #: src/agents/new-agent-steps.tsx
 #: src/brain/brain.ts
-#: src/home/home-setup.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
 msgid "Connected"
@@ -9565,10 +9543,6 @@ msgstr "Tout ce que le Brain en avait conservé est effacé définitivement, et 
 msgid "Everything the Brain kept from it is erased for good."
 msgstr "Tout ce que le Brain en avait conservé est effacé définitivement."
 
-#: src/home/first-account.tsx
-msgid "Everything waiting on you, ready in one click."
-msgstr "Tout ce qui vous attend, prêt en un clic."
-
 #: src/interview/guide.tsx
 msgid "Everything we say, right here to read back."
 msgstr "Tout ce que nous disons, disponible à l'écrit."
@@ -10620,10 +10594,6 @@ msgstr "Abandonne après"
 #: src/workflows/step-inspector.tsx
 msgid "Gives up after {time}"
 msgstr "Abandonne après {time}"
-
-#: src/home/home-setup.tsx
-msgid "Gmail & calendar"
-msgstr "Gmail et agenda"
 
 #: src/connections/descriptions.ts
 msgid "Gmail, Google Calendar, and Drive files"
@@ -17027,10 +16997,6 @@ msgstr "Résultat"
 msgid "Outcome unknown"
 msgstr "Résultat inconnu"
 
-#: src/home/home-setup.tsx
-msgid "Outlook & calendar"
-msgstr "Outlook et agenda"
-
 #: src/connections/descriptions.ts
 msgid "Outlook email and calendar, OneDrive and SharePoint files"
 msgstr "E-mails et calendrier Outlook, fichiers OneDrive et SharePoint"
@@ -19135,10 +19101,6 @@ msgstr "A remplacé une demande de paquets"
 msgid "Replaced an AI provider's key"
 msgstr "A remplacé la clé d’un fournisseur d’IA"
 
-#: src/home/first-account.tsx
-msgid "Replies drafted in your voice"
-msgstr "Réponses rédigées dans votre style"
-
 #: src/home/home-mail-body.tsx
 msgid "Reply"
 msgstr "Répondre"
@@ -20931,10 +20893,6 @@ msgstr "A configuré une planification pour un agent"
 msgid "Set up A/B tests and read their results"
 msgstr "Configurer des tests A/B et consulter leurs résultats"
 
-#: src/home/first-account.tsx
-msgid "Set up Home"
-msgstr "Configurer l’Accueil"
-
 #: src/agents/agent-empty.tsx
 msgid "Set up your first agent"
 msgstr "Votre premier agent"
@@ -21339,7 +21297,6 @@ msgstr "Se connecter"
 #: src/connections/connection-list.tsx
 #: src/connections/integration-item.tsx
 #: src/home/home-decision-body.tsx
-#: src/home/home-setup.tsx
 msgid "Sign in again"
 msgstr "Se reconnecter"
 
@@ -21614,10 +21571,6 @@ msgstr "Modèle pour les petites tâches"
 #: src/settings/ai-providers.tsx
 msgid "Small-task model unavailable"
 msgstr "Modèle pour les petites tâches indisponible"
-
-#: src/home/first-account.tsx
-msgid "Snooze anything until the moment it matters"
-msgstr "Reportez tout jusqu’au moment où cela compte"
 
 #: src/error-words.ts
 msgid "Snooze time must be between one minute and thirty days from now."

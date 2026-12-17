@@ -2042,10 +2042,6 @@ msgstr "1 Vision"
 msgid "2 Inventory"
 msgstr "2 Inventory"
 
-#: src/home/first-account.tsx
-msgid "30-second briefs before every meeting"
-msgstr "30-second briefs before every meeting"
-
 #: src/brain/brain-overview.tsx
 #: src/routes/_shell.brain.index.tsx
 msgid "3D Map"
@@ -2054,10 +2050,6 @@ msgstr "3D Map"
 #: src/interview/countdown.tsx
 msgid "5 minutes left"
 msgstr "5 minutes left"
-
-#: src/home/first-account.tsx
-msgid "80% of your day, already done"
-msgstr "80% of your day, already done"
 
 #: src/error-words.ts
 msgid "A change is waiting for your OK. Decide on it first, then send your message again."
@@ -2628,10 +2620,6 @@ msgstr "Actions for {who}"
 #: src/drafts/draft-history.tsx
 msgid "Actions for the version not shared yet"
 msgstr "Actions for the version not shared yet"
-
-#: src/home/first-account.tsx
-msgid "Actions held for your approval"
-msgstr "Actions held for your approval"
 
 #: src/settings/ai-providers.tsx
 msgctxt "Grasp's AI is in use"
@@ -6121,10 +6109,6 @@ msgstr "Choose who can use the agent."
 msgid "Choose who to interview"
 msgstr ""
 
-#: src/home/home-setup.tsx
-msgid "Choose your work account"
-msgstr "Choose your work account"
-
 #: src/workflows/start-run.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Choose…"
@@ -6666,15 +6650,10 @@ msgstr "Connect your apps anytime in Connectors."
 msgid "Connect your mail"
 msgstr "Connect your mail"
 
-#: src/home/home-setup.tsx
-msgid "Connect your work account"
-msgstr "Connect your work account"
-
 #: src/onboarding/company-step.tsx
 msgid "Connect your work account, or upload a staff list."
 msgstr ""
 
-#: src/home/home-setup.tsx
 #: src/onboarding/sources-step.tsx
 msgctxt "setup"
 msgid "connected"
@@ -6682,7 +6661,6 @@ msgstr "connected"
 
 #: src/agents/new-agent-steps.tsx
 #: src/brain/brain.ts
-#: src/home/home-setup.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
 msgid "Connected"
@@ -9565,10 +9543,6 @@ msgstr "Everything the Brain kept from it is erased for good, and nobody may use
 msgid "Everything the Brain kept from it is erased for good."
 msgstr "Everything the Brain kept from it is erased for good."
 
-#: src/home/first-account.tsx
-msgid "Everything waiting on you, ready in one click."
-msgstr "Everything waiting on you, ready in one click."
-
 #: src/interview/guide.tsx
 msgid "Everything we say, right here to read back."
 msgstr "Everything we say, right here to read back."
@@ -10620,10 +10594,6 @@ msgstr "Gives up after"
 #: src/workflows/step-inspector.tsx
 msgid "Gives up after {time}"
 msgstr "Gives up after {time}"
-
-#: src/home/home-setup.tsx
-msgid "Gmail & calendar"
-msgstr "Gmail & calendar"
 
 #: src/connections/descriptions.ts
 msgid "Gmail, Google Calendar, and Drive files"
@@ -17027,10 +16997,6 @@ msgstr "Outcome"
 msgid "Outcome unknown"
 msgstr "Outcome unknown"
 
-#: src/home/home-setup.tsx
-msgid "Outlook & calendar"
-msgstr "Outlook & calendar"
-
 #: src/connections/descriptions.ts
 msgid "Outlook email and calendar, OneDrive and SharePoint files"
 msgstr "Outlook email and calendar, OneDrive and SharePoint files"
@@ -19135,10 +19101,6 @@ msgstr "Replaced a request for packages"
 msgid "Replaced an AI provider's key"
 msgstr "Replaced an AI provider's key"
 
-#: src/home/first-account.tsx
-msgid "Replies drafted in your voice"
-msgstr "Replies drafted in your voice"
-
 #: src/home/home-mail-body.tsx
 msgid "Reply"
 msgstr "Reply"
@@ -20931,10 +20893,6 @@ msgstr "Set up a schedule for an agent"
 msgid "Set up A/B tests and read their results"
 msgstr "Set up A/B tests and read their results"
 
-#: src/home/first-account.tsx
-msgid "Set up Home"
-msgstr "Set up Home"
-
 #: src/agents/agent-empty.tsx
 msgid "Set up your first agent"
 msgstr "Set up your first agent"
@@ -21339,7 +21297,6 @@ msgstr "Sign in"
 #: src/connections/connection-list.tsx
 #: src/connections/integration-item.tsx
 #: src/home/home-decision-body.tsx
-#: src/home/home-setup.tsx
 msgid "Sign in again"
 msgstr "Sign in again"
 
@@ -21614,10 +21571,6 @@ msgstr "Small-task model"
 #: src/settings/ai-providers.tsx
 msgid "Small-task model unavailable"
 msgstr "Small-task model unavailable"
-
-#: src/home/first-account.tsx
-msgid "Snooze anything until the moment it matters"
-msgstr "Snooze anything until the moment it matters"
 
 #: src/error-words.ts
 msgid "Snooze time must be between one minute and thirty days from now."
