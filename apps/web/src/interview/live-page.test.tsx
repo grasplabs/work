@@ -305,6 +305,16 @@ const toldTimeUp = (): number =>
     .filter((update) => update.includes("The time for this interview is up."))
     .length;
 
+/** His question as it stands under him, where a phone shows it. */
+const askedUnderHim = (): string | undefined =>
+  document.querySelector("main h2")?.textContent;
+
+/** Whether a phone has the transcript open, as its button says. */
+const transcriptOpen = (): string | null | undefined =>
+  document
+    .querySelector("button[aria-label='Transcript']")
+    ?.getAttribute("aria-expanded");
+
 /** The time left as the countdown on the page shows it. */
 const countdown = (): string | undefined =>
   /Time left: (?<left>\d+:\d\d)/u.exec(document.body.textContent)?.groups?.left;
@@ -549,7 +559,60 @@ describe("the interview page in its live conversation", () => {
     }
   );
 
+  it("gives a screen reader each line of his once, whole, while its words are in the transcript", async () => {
+    await opened(underWay);
+    await types("Then I send them on.");
+    await says("And who checks them?");
+    await after(minute);
+    const told = [...document.querySelectorAll('[aria-live="polite"]')].filter(
+      ({ textContent }) => textContent === "And who checks them?"
+    );
+    expect(told).toHaveLength(1);
+    expect(
+      document.querySelector("aside[aria-label='Transcript']")?.textContent
+    ).toContain("And who checks them?");
+  });
+
+  it("shows whoever types his question under him on a phone, until they open the transcript there or answer", async () => {
+    await opened(underWay);
+    await types("Then I send them on.");
+    await says("And who checks them?");
+    const whenClosed = [askedUnderHim(), transcriptOpen()];
+    await press("Transcript");
+    const whenOpen = [askedUnderHim(), transcriptOpen()];
+    await press("Transcript");
+    await types("Sam does.");
+    expect({
+      closed: whenClosed,
+      open: whenOpen,
+      answered: askedUnderHim(),
+    }).toStrictEqual({
+      closed: ["And who checks them?", "false"],
+      open: [undefined, "true"],
+      answered: undefined,
+    });
+  });
+
   describe("its clock", () => {
+    it("stands still while they pause, in its place, and goes on from there", async () => {
+      await opened(underWay);
+      await after(minute);
+      const before = countdown();
+      await press("Pause");
+      const paused = countdown();
+      await after(5 * minute);
+      const waited = countdown();
+      await press("Continue");
+      await says("Welcome back. Ready to continue?");
+      await after(minute);
+      expect({ before, paused, waited, on: countdown() }).toStrictEqual({
+        before: "18:58",
+        paused: "18:58",
+        waited: "18:58",
+        on: "17:57",
+      });
+    });
+
     it("counts a conversation that never pauses all the way, and tells him once that the time is up, with the minutes his summary takes still left", async () => {
       await opened(underWay);
       await twoMinutesTimes(6);

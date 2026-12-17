@@ -137,22 +137,19 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   // The guide shows the way round; they choose to type, read it through,
   // and say they're ready.
   await page.getByRole("button", { name: "Type instead" }).click();
-  // He asks; they answer by typing, and what he wrote down is marked in their words.
+  // He asks, in the transcript beside him; they answer by typing, and what he
+  // wrote down is marked in their words.
+  const transcript = page.getByRole("complementary", { name: "Transcript" });
   await throughTheGuide(page, {
     ready: page.getByRole("button", { name: "I’m ready" }),
-    first: page.getByText("Hi Noor, I'm Stephen. What do you do most?"),
+    first: transcript.getByText("Hi Noor, I'm Stephen. What do you do most?"),
   });
   const answer = page.getByLabel("Your answer");
   await answer.fill("I check it in Exact, then I send it to Sam.");
   await answer.press("Enter");
   await expect(
-    page.getByText("Thanks. And what happens after Sam has it?")
+    transcript.getByText("Thanks. And what happens after Sam has it?")
   ).toBeVisible();
-  // The transcript stands beside the stage where there is room for it.
-  await expect(
-    page.getByRole("button", { name: "Transcript" })
-  ).toHaveAttribute("aria-expanded", "true");
-  const transcript = page.getByRole("complementary", { name: "Transcript" });
   await expect(transcript.locator("mark")).toHaveText([
     "check it in Exact",
     "send it to Sam",
@@ -162,7 +159,7 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   await answer.fill("Sorry, I have to go now.");
   await answer.press("Enter");
   await expect(
-    page.getByText("Do you want to stop for now? What you said is kept.")
+    transcript.getByText("Do you want to stop for now? What you said is kept.")
   ).toBeVisible();
   await answer.fill("Yes, please.");
   await answer.press("Enter");
@@ -248,6 +245,8 @@ test("someone removes a line of theirs, it is never told to the agent again, and
   const person = `ria-${run}`;
   const link = await invited(staff, person, "Ria");
   await voiceless(page);
+  // His summary takes the transcript's place: he holds it until the transcript was read.
+  const seen = Promise.withResolvers<boolean>();
   const told: Record<string, string> = {};
   const played = await playAgent(page, async (agent, before) => {
     if (before === 0) {
@@ -259,6 +258,7 @@ test("someone removes a line of theirs, it is never told to the agent again, and
     }
     if (before === 1) {
       told.back = await agent.context();
+      await seen.promise;
       await sumsUp(
         agent,
         "Let me sum it up. You told me about the invoices you handle, and that only you know some of what goes into checking them. That is the part of your work we talked about today. Is that right?"
@@ -288,6 +288,7 @@ test("someone removes a line of theirs, it is never told to the agent again, and
     await agent.hangsUp();
   });
 
+  const transcript = page.getByRole("complementary", { name: "Transcript" });
   await signedInFor(page, addressOf(person));
   await installReadingClock(page);
   await page.goto(link);
@@ -296,17 +297,16 @@ test("someone removes a line of theirs, it is never told to the agent again, and
   await page.getByRole("button", { name: "Type instead" }).click();
   await throughTheGuide(page, {
     ready: page.getByRole("button", { name: "I’m ready" }),
-    first: page.getByText("Hi Ria, I'm Stephen. What do you do most?"),
+    first: transcript.getByText("Hi Ria, I'm Stephen. What do you do most?"),
   });
   const answer = page.getByLabel("Your answer");
   await answer.fill(`Only Ria knows ${run}, in Exact.`);
   await answer.press("Enter");
   await expect(
-    page.getByRole("heading", { name: "What do you do first with an invoice?" })
+    transcript.getByText("What do you do first with an invoice?")
   ).toBeVisible();
 
   // Their own line, in the transcript only they read, removed once confirmed.
-  const transcript = page.getByRole("complementary", { name: "Transcript" });
   await transcript
     .getByRole("button", {
       name: `Remove your message: Only Ria knows ${run},`,
@@ -324,6 +324,7 @@ test("someone removes a line of theirs, it is never told to the agent again, and
     .toContain('"removed":true');
   await page.reload();
   await expect(transcript.getByText("Removed.")).toBeVisible();
+  seen.resolve(true);
 
   // The conversation goes on without it: he sums it up, and they agree.
   const summary = page.getByRole("region", {
@@ -339,7 +340,7 @@ test("someone removes a line of theirs, it is never told to the agent again, and
   // down and kept, and what they removed doesn't come back.
   await page.getByRole("button", { name: "Forgot something? Add it" }).click();
   await expect(
-    page.getByRole("heading", { name: "What would you like to add?" })
+    transcript.getByText("What would you like to add?")
   ).toBeVisible();
   await answer.fill("Then I book it in Exact.");
   await answer.press("Enter");
@@ -420,7 +421,9 @@ test("someone goes through the screens before the interview in Dutch, and talks 
     ready: page.getByRole("button", { name: "Ik ben er klaar voor" }),
     first: page.getByRole("heading", { name: "Wat doe je het meest?" }),
   });
-  await expect(page.getByText("Hoi Lotte, ik ben Stephen.")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Hoi Lotte, ik ben Stephen." })
+  ).toBeVisible();
   const answer = page.getByLabel("Je antwoord");
   await answer.fill("Ik controleer facturen in Exact.");
   // A phone in landscape with the keyboard open. Clicking would scroll a

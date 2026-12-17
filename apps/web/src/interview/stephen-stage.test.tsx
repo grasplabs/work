@@ -274,6 +274,38 @@ describe("Stephen on his stage", () => {
     expect(picture().body).toStrictEqual({ x: 20, y: top });
   });
 
+  it("takes his time off the welcome's edge, and stays put where the next screen has him in the same place", async () => {
+    places.set("welcome", 300).set("guide", 100).set("talk", 100);
+    await show(<Screen name="welcome" />);
+    await show(<Screen name="guide" />);
+    await advance(160);
+    // Sunk, and not gone anywhere yet.
+    expect(picture().body.x).toBe(300);
+    await advance(440);
+    const aloft = picture();
+    expect(aloft.body.x).toBeGreaterThan(100);
+    expect(aloft.opacity).toBe(0);
+    await advance(600);
+    const landed = picture();
+    expect(landed.body).toStrictEqual({ x: 100, y: 220 });
+    await show(<Screen name="talk" />);
+    await advance(160);
+    expect(picture()).toStrictEqual(landed);
+  });
+
+  it("turns where the summary had him, then jumps to his thanks", async () => {
+    places.set("summary", 100).set("thanks", 300);
+    await show(<Screen name="summary" />);
+    await show(<Screen name="thanks" />);
+    await advance(1000);
+    expect(picture().body.x).toBe(100);
+    await advance(500);
+    expect(picture().body.y).toBeLessThan(170);
+    await advance(700);
+    expect(picture().body).toStrictEqual({ x: 300, y: 220 });
+    expect(picture().opacity).toBe(1);
+  });
+
   it("places him and the shadow immediately under reduced motion", async () => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
     Object.defineProperty(reduce, "matches", { value: true });

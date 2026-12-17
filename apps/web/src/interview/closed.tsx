@@ -18,10 +18,10 @@ import {
   TooltipTrigger,
 } from "@grasp-os/ui/components/tooltip";
 import { Icon, TrashIcon } from "@grasp-os/ui/lib/icons";
-import { colors, duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { failureText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
@@ -30,115 +30,67 @@ import { Actions, BandNote } from "./band.tsx";
 import { SaveTrouble } from "./composer.tsx";
 import { tool } from "./frame.tsx";
 import { sayingMs } from "./loop.ts";
-import { StephenOrb } from "./orb.tsx";
 import { Rating } from "./rating.tsx";
 import { useRecordingStatus } from "./research-audio.ts";
 import { recordingHold, useNextCall, useResearch } from "./research.tsx";
 import { SpokenText, useSaid } from "./spoken.tsx";
+import { StephenSpot } from "./stephen-spot.tsx";
 import { Title } from "./title.tsx";
 
 // The end of an interview (prototype `interview-view.tsx`, `Closed`,
-// `Rating` and `DeleteInterview`), redrawn round Stephen himself (Ruben,
-// 2026-11-28: "something creative"): his orb, smaller, at rest after the
-// conversation, his thanks under it in one short line, and the one thing
-// asked here, how it was to talk to him, which he answers: pressed, his orb
-// swells and a ring of his mint leaves it. In the tray's foot, what becomes of it
+// `Rating` and `DeleteInterview`): Stephen, who jumped for joy as they agreed
+// (stephen-moves.ts) and stands there smiling, whatever they say of him; his
+// thanks under him in one short line, and the one thing asked here, how it
+// was to talk to him. In the tray's foot, what becomes of it
 // and the one way back in, to add something. Deleting is top right,
 // out of the way, and has to be held before it even asks. Once the link's 7
 // days are over, it only reads: his thanks and a note, nothing to press.
 
+/** Too low for him over his thanks and the rating: he stands beside them, where there is any width. */
+const low = "@container interview (max-height: 55rem)";
+const side = {
+  default: "10rem",
+  [low]: {
+    default: "7.5rem",
+    "@container interview (max-height: 40rem)": {
+      default: "5rem",
+      [media.sm]: "7.5rem",
+    },
+  },
+};
+
 const styles = stylex.create({
   page: {
     display: "flex",
-    flexDirection: "column",
+    flexDirection: {
+      default: "column",
+      [low]: { default: "column", [media.sm]: "row" },
+    },
     alignItems: "center",
-    gap: space["2"],
+    gap: {
+      default: space["2"],
+      [low]: { default: space["2"], [media.sm]: space["8"] },
+    },
     width: "100%",
-    textAlign: "center",
-  },
-  // His orb, at rest: it answers a rating with a swell and a ring of his mint, and takes on the
-  // face they lean to: glowing for a good one, a little lit for "okay", sunk and drained for a
-  // bad one (Ruben: "it should feel very sad").
-  orb: {
-    position: "relative",
-    isolation: "isolate",
-    display: "grid",
-    placeItems: "center",
-    transitionProperty: {
-      default: "transform",
-      [media.reducedMotion]: "none",
+    textAlign: {
+      default: "center",
+      [low]: { default: "center", [media.sm]: "start" },
     },
-    transitionDuration: duration.open,
-    transitionTimingFunction: duration.ease,
   },
-  glad: { transform: "translateY(-4px) scale(1.04)" },
-  // A breath of light that comes and goes, while the good one stands.
-  gladPulse: {
-    animationName: {
-      default: stylex.keyframes({
-        "0%": { opacity: 0.55 },
-        "50%": { opacity: 1 },
-        "100%": { opacity: 0.55 },
-      }),
-      [media.reducedMotion]: "none",
-    },
-    animationDuration: "2200ms",
-    animationIterationCount: "infinite",
-    animationTimingFunction: "ease-in-out",
-  },
-  // Round him, never on him.
-  aura: {
-    position: "absolute",
-    inset: "-18%",
-    borderRadius: "50%",
-    backgroundImage:
-      "radial-gradient(circle, transparent 34%, color-mix(in srgb, var(--damsko-mint) 24%, transparent) 36%, transparent 60%)",
-    pointerEvents: "none",
-  },
-  okay: { opacity: 0.4 },
-  sad: { transform: "translateY(10px) scale(0.94)" },
-  ring: {
-    position: "absolute",
-    inset: 0,
-    borderRadius: "50%",
-    borderWidth: "3px",
-    borderStyle: "dotted",
-    borderColor: colors.mint,
-    pointerEvents: "none",
-    opacity: 0,
-    animationName: {
-      default: stylex.keyframes({
-        "0%": { opacity: 1, transform: "scale(0.9)" },
-        "100%": { opacity: 0, transform: "scale(1.4)" },
-      }),
-      [media.reducedMotion]: "none",
-    },
-    animationDuration: duration.open,
-    animationTimingFunction: duration.ease,
-  },
-  // His thanks and the one question under it, as one group: a title, one quiet line, the faces.
+  stephen: { flexShrink: 0, width: side, height: side },
+  // His thanks and the one question under it, as one group: a title, one quiet line, the rating.
   words: {
     display: "flex",
     flexDirection: "column",
-    alignItems: "center",
+    alignItems: {
+      default: "center",
+      [low]: { default: "center", [media.sm]: "flex-start" },
+    },
     gap: space["2"],
     width: "100%",
     textWrap: "balance",
   },
 });
-
-/** What his orb takes on for a rating: glad for the top two, a little for the middle one, sad below. */
-const moodOf = (
-  rating: number | null | undefined
-): "glad" | "okay" | "sad" | null => {
-  if (rating === null || rating === undefined) {
-    return null;
-  }
-  if (rating >= 4) {
-    return "glad";
-  }
-  return rating === 3 ? "okay" : "sad";
-};
 
 // Keep the results and rating available. A separate press after the agreement
 // is saved gives the browser a fresh gesture for the microphone.
@@ -247,41 +199,14 @@ export const Closed = ({
     };
   }, [line]);
   const said = useSaid({ line, saying: 1, from: 0, speaking: saying });
-  // Each rating they give, counted: his orb answers each one afresh.
-  const [answered, setAnswered] = useState(0);
-  // The face under the pointer, before or after a press: his orb leans to it.
-  const [lean, setLean] = useState<number | null>(null);
-  const orb = useRef<HTMLDivElement>(null);
   return (
     <div {...stylex.props(styles.page)}>
-      <div
-        aria-hidden="true"
-        ref={orb}
-        {...stylex.props(
-          styles.orb,
-          moodOf(lean ?? rating) === "glad" && styles.glad,
-          moodOf(lean ?? rating) === "sad" && styles.sad
-        )}
-      >
-        {moodOf(lean ?? rating) === "glad" ? (
-          <span {...stylex.props(styles.aura, styles.gladPulse)} />
-        ) : null}
-        {moodOf(lean ?? rating) === "okay" ? (
-          <span {...stylex.props(styles.aura, styles.okay)} />
-        ) : null}
-        <StephenOrb
-          asleep={moodOf(lean ?? rating) === "sad"}
-          doing={
-            saying || moodOf(lean ?? rating) === "glad" ? "speaking" : "idle"
-          }
-          small
-          step="thanks"
-        />
-        {/* A ring afresh for each rating; the orb itself stays as it is, only swells. */}
-        {answered > 0 ? (
-          <span key={answered} {...stylex.props(styles.ring)} />
-        ) : null}
-      </div>
+      <StephenSpot
+        id="thanks"
+        state={saying ? "speaking" : "idle"}
+        step="thanks"
+        style={styles.stephen}
+      />
       <div {...stylex.props(styles.words)}>
         <Title>
           <SpokenText said={said} text={title} />
@@ -294,24 +219,11 @@ export const Closed = ({
           <Rating
             feedback={feedback}
             onFeedback={onFeedback}
-            onLean={setLean}
-            onRate={(given) => {
-              onRate(given);
-              setAnswered((was) => was + 1);
-              if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-                orb.current?.animate(
-                  [
-                    { transform: "scale(1)" },
-                    { transform: "scale(1.08)", offset: 0.35 },
-                    { transform: "scale(1)" },
-                  ],
-                  { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
-                );
-              }
-            }}
+            onRate={onRate}
             value={rating}
           />
         )}
+        {readOnly ? null : <AddToInterview onAdd={onAdd} />}
       </div>
       {/* Not a research interview's promise: its own notice says what becomes of it. */}
       {research === null ? (
@@ -319,13 +231,8 @@ export const Closed = ({
           {t`What you say about your work is only shared at team level, never traceable to you.`}
         </BandNote>
       ) : null}
-      {readOnly ? null : (
-        <>
-          {/* A rating or their words not kept, or refused, shows here too. */}
-          <SaveTrouble />
-          <AddToInterview onAdd={onAdd} />
-        </>
-      )}
+      {/* A rating or their words not kept, or refused, shows here too. */}
+      {readOnly ? null : <SaveTrouble />}
     </div>
   );
 };

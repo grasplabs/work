@@ -5,6 +5,7 @@ import {
   duration,
   font,
   media,
+  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -14,25 +15,41 @@ import type { FocusEvent, PointerEvent } from "react";
 
 import { chooseLocale, keptLocale, localeNames } from "../i18n.ts";
 import type { Locale } from "../i18n.ts";
+import { FlagFor } from "../onboarding/language-picker.tsx";
+import { useShell } from "./band.tsx";
 import { FlagCloth } from "./flag-cloth.tsx";
+import { ground } from "./interview.stylex.ts";
 import { useResearch } from "./research.tsx";
 import { StephenSpot } from "./stephen-spot.tsx";
 import { Title } from "./title.tsx";
 import { surface } from "./tray-styles.ts";
 
-// The first step: the language they talk in, on five tiles in one tray, each
-// a flag over the language's own name. Stephen rests centered above the heading,
+// The first step: the language they talk in, on five tiles in the tray, each
+// a flag over the language's own name; on a phone a plain list under the
+// heading, a small flag before each name (Ruben, 2026-12-17: small and clean). Stephen rests centered above the heading,
 // watching as the pointer moves across the cards while the hovered flag
 // waves. A press chooses the language and carries him straight onto the
 // welcome screen.
 
+/** Smaller on a laptop's low window, where the tiles need the room. */
+const homeSide = {
+  default: "128px",
+  "@container interview (max-height: 47.5rem)": {
+    default: "92px",
+    "@container interview (max-height: 40rem)": {
+      default: "64px",
+      [media.sm]: "92px",
+    },
+  },
+};
+
 const styles = stylex.create({
+  // His question in a block of its own, over the tiles; scrolled as one where a window is low.
   page: {
     display: "flex",
     flexDirection: "column",
-    alignItems: "center",
     justifyContent: "safe center",
-    gap: { default: space["6"], [media.sm]: space["8"] },
+    gap: { default: space["4"], [media.sm]: space["2"] },
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
@@ -42,35 +59,47 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
+    justifyContent: "center",
     gap: space["2"],
+    flexGrow: { default: 0, [media.sm]: 1 },
+    flexShrink: 0,
+    padding: space["4"],
   },
-  // The tray, its five tiles in one row; two and two on a phone, with the last across.
+  // The five tiles in one row; on a phone five rows.
   cards: {
     display: "grid",
+    gap: { default: 0, [media.sm]: space["2"] },
+    padding: 0,
     gridTemplateColumns: {
-      default: "repeat(2, minmax(0, 1fr))",
+      default: "minmax(0, 1fr)",
       [media.sm]: "repeat(5, minmax(0, 1fr))",
     },
     flexShrink: 0,
     width: "100%",
-    margin: 0,
+    maxWidth: { default: "16rem", [media.sm]: "none" },
+    marginBlock: 0,
+    marginInline: "auto",
     listStyle: "none",
   },
   place: {
     display: "grid",
-    gridColumn: {
-      default: null,
-      ":last-child": { default: "1 / -1", [media.sm]: "auto" },
+    borderColor: ground.edge,
+    borderStyle: "solid",
+    borderWidth: 0,
+    borderBlockStartWidth: {
+      default: size.hairline,
+      ":first-child": 0,
+      [media.sm]: 0,
     },
   },
   card: {
     display: "flex",
-    flexDirection: "column",
+    flexDirection: { default: "row", [media.sm]: "column" },
     alignItems: "center",
-    justifyContent: "center",
+    justifyContent: { default: "flex-start", [media.sm]: "center" },
     gap: space["3"],
     width: "100%",
-    height: { default: "7rem", [media.sm]: "8.5rem" },
+    height: { default: "3rem", [media.sm]: "8.5rem" },
     margin: 0,
     padding: space["3"],
     borderColor: {
@@ -95,9 +124,11 @@ const styles = stylex.create({
   },
   // Told by a firmer edge alone.
   chosen: { borderColor: colors.mutedForeground },
+  small: { display: { default: "inline-flex", [media.sm]: "none" } },
+  cloth: { display: { default: "none", [media.sm]: "block" } },
   atHome: {
-    width: { default: "92px", [media.sm]: "128px" },
-    height: { default: "92px", [media.sm]: "128px" },
+    width: homeSide,
+    height: homeSide,
   },
 });
 
@@ -121,6 +152,7 @@ export const LanguageStep = ({
   onChosen: () => void;
 }) => {
   const { t } = useLingui();
+  useShell();
   // The language they chose before, as they come back to the step; none on a first visit.
   const chosen = useResearch()?.locale ?? keptLocale();
   // The card under the pointer or the keyboard's focus: its flag waves.
@@ -147,15 +179,12 @@ export const LanguageStep = ({
   };
   return (
     <div data-stephen-room="" {...stylex.props(styles.page, fadeIn)}>
-      <div {...stylex.props(styles.intro)}>
+      <div {...stylex.props(surface.block, styles.intro)}>
         <StephenSpot here id="home" step="language" style={styles.atHome} />
         <Title>{t`Pick your language`}</Title>
         <Text color="muted">{t`A spoken interview about your work`}</Text>
       </div>
-      <ul
-        aria-label={t`Your language`}
-        {...stylex.props(surface.tray, styles.cards)}
-      >
+      <ul aria-label={t`Your language`} {...stylex.props(styles.cards)}>
         {cards.map((code) => (
           <li key={code} {...stylex.props(styles.place)}>
             <button
@@ -189,7 +218,12 @@ export const LanguageStep = ({
                 focusRing
               )}
             >
-              <FlagCloth locale={code} waves={lit === code} />
+              <span {...stylex.props(styles.small)}>
+                <FlagFor locale={code} />
+              </span>
+              <span {...stylex.props(styles.cloth)}>
+                <FlagCloth locale={code} waves={lit === code} />
+              </span>
               <span lang={code}>{localeNames[code]}</span>
             </button>
           </li>

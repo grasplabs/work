@@ -1,15 +1,9 @@
 import { Icon } from "@grasp-os/ui/lib/icons";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  duration,
-  font,
-  media,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useState, useSyncExternalStore } from "react";
+import { useReducer, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
 import { GraspLogo } from "../connections/brand-logos.ts";
@@ -17,7 +11,7 @@ import { LightDarkButton } from "../frame/light-dark-button.tsx";
 import { TopErrorBar } from "../frame/top-error.tsx";
 import { LanguagePicker } from "../onboarding/language-picker.tsx";
 import { StartOver } from "../onboarding/start-over.tsx";
-import { BandContext } from "./band.tsx";
+import { FrameContext } from "./band.tsx";
 import { StephenSpot } from "./stephen-spot.tsx";
 import { StephenStage } from "./stephen-stage.tsx";
 import { surface } from "./tray-styles.ts";
@@ -26,7 +20,10 @@ import { surface } from "./tray-styles.ts";
 // screen, outside the app: the plain page, with Grasp's mark and the few
 // controls in a quiet bar along its top, and in its middle one soft tray,
 // as Home's (tray-styles.ts). A screen puts its blocks in the tray, and its
-// promise and its presses in the tray's foot (band.tsx).
+// promise and its presses in the tray's foot (band.tsx). The interview's own
+// screens, from the languages to the thanks, share one tray that never
+// moves or changes size from one to the next (`useShell`): only what is in
+// it does, and Stephen, who stands on its edge and jumps down into it.
 
 // A phone keyboard can shrink just the visual viewport, leaving dvh and media
 // queries unchanged. Keep pinch zoom independent of the page layout.
@@ -44,8 +41,20 @@ const watchViewport = (resize: () => void) => {
 const touch = "@media (pointer: coarse) and (min-width: 23rem)";
 const short = "@container interview (max-height: 32rem)";
 const roomy = "@media (min-width: 40rem) and (min-height: 800px)";
+/** A laptop's low window: less room kept over and under the tray. */
+const low = "@container interview (max-height: 47.5rem)";
 /** The header's height, kept under the tray too where the window has it to spare. */
 const bar = "3.5rem";
+
+// The one tray of the interview's own screens, from a tablet up. It is at most `tallest`, and as tall as the window
+// leaves it: over it the room Stephen stands in, under it a gap, the room for what stands there,
+// and the window's foot. What is over of the window's height goes over and under it in equal
+// parts. Counted from the room kept under the tray, never from what stands in it, so a tall
+// answer box takes the spare room at the foot first, and the tray stays where it was.
+// A phone has no tray (tray-styles.ts): the screen is all of the window under the header, what is
+// pressed at its foot, under the thumb.
+const foot = `max(${space["4"]}, env(safe-area-inset-bottom))`;
+const spare = `100cqh - var(--bar) - var(--perch) - ${space["3"]} - var(--under) - ${foot} - var(--tallest)`;
 
 const styles = stylex.create({
   visible: (height: number) => ({ maxHeight: height }),
@@ -118,36 +127,62 @@ const styles = stylex.create({
     flexGrow: 1,
     minHeight: 0,
     boxSizing: "border-box",
-    paddingInline: { default: space["3"], [media.sm]: space["6"] },
-    paddingBlockStart: { default: space["1"], [short]: 0 },
+    paddingInline: { default: 0, [media.sm]: space["6"] },
+    paddingBlockStart: { default: 0, [media.sm]: space["1"], [short]: 0 },
     paddingBlockEnd: {
-      default: space["3"],
+      default: foot,
+      [media.sm]: space["3"],
       [roomy]: bar,
       [short]: space["2"],
     },
   },
+  roomShell: {
+    "--bar": { default: bar, [short]: "3rem" },
+    // The room Stephen stands in, let go of where a keyboard or a phone on its side leaves none.
+    "--perch": {
+      default: "9rem",
+      [low]: { default: "6.5rem", [short]: space["1"] },
+    },
+    "--under": {
+      default: "5rem",
+      [low]: { default: "4.5rem", [short]: "0px" },
+    },
+    "--tallest": "35rem",
+    justifyContent: "flex-start",
+    paddingBlockStart: {
+      default: 0,
+      [media.sm]: `calc(var(--perch) + max(0px, (${spare}) / 2))`,
+    },
+    paddingBlockEnd: foot,
+  },
   // Never taller than its room: its blocks scroll in themselves.
   tray: {
+    position: "relative",
+    flexGrow: { default: 1, [media.sm]: 0 },
     width: "100%",
     minHeight: 0,
     maxHeight: "100%",
     maxWidth: "44rem",
-    transitionProperty: {
-      default: "max-width",
-      [media.reducedMotion]: "none",
-    },
-    transitionDuration: duration.ui,
-    transitionTimingFunction: duration.ease,
   },
-  // While they talk it keeps one height, whatever is said in it.
-  talk: {
-    height: "100%",
-    maxHeight: { default: "100%", [media.sm]: "min(100%, 42rem)" },
+  trayShell: {
+    flexShrink: 1,
+    flexBasis: { default: 0, [media.sm]: "var(--tallest)" },
+    maxWidth: "62rem",
   },
-  // Opened for the transcript beside the stage.
-  wide: { maxWidth: "62rem" },
-  // Only its place: the screen draws the tray itself.
-  bare: { display: "flex", flexDirection: "column" },
+  // Under the tray, its edges the tray's own.
+  under: {
+    display: "none",
+    flexShrink: 0,
+    boxSizing: "border-box",
+    width: "100%",
+    maxWidth: "62rem",
+  },
+  underShell: {
+    display: "block",
+    minHeight: { default: 0, [media.sm]: "var(--under)" },
+    marginBlockStart: { default: space["2"], [media.sm]: space["3"] },
+    paddingInline: { default: space["4"], [media.sm]: 0 },
+  },
   main: {
     display: "flex",
     flexDirection: "column",
@@ -166,7 +201,13 @@ const styles = stylex.create({
     justifyContent: "center",
     columnGap: space["6"],
     rowGap: space["3"],
-    padding: space["2"],
+    paddingBlock: space["2"],
+    paddingInline: { default: space["4"], [media.sm]: space["2"] },
+  },
+  // As tall as its buttons from the first screen on, also while it holds less.
+  bandShell: {
+    boxSizing: "border-box",
+    minHeight: "3.75rem",
   },
 });
 
@@ -188,22 +229,14 @@ export const tool = {
  */
 const themeOwner = "interview";
 
-/** How the tray stands: as tall as its screen, drawn by the screen itself, or at one height while they talk. */
-export type TrayShape = "calm" | "bare" | "talk";
-
 /** The frame: the header, and under it the tray with the screen in it and its foot. */
 export const Frame = ({
   language = true,
   startOver = true,
   actions,
   scene,
-  shape = "calm",
-  wide = false,
   children,
 }: {
-  shape?: TrayShape;
-  /** The transcript stands beside the stage. */
-  wide?: boolean;
   /** Which screen this is, as far as a change of it should be seen: once it changes, each screen fades in. */
   scene?: string;
   /** The header's language picker; not on the screen where the language is first picked. */
@@ -217,6 +250,10 @@ export const Frame = ({
   // The screen it opened on is there at once; after a change (a pause, back from it), each fades in.
   const [seen, setSeen] = useState({ scene, moved: false });
   const [band, setBand] = useState<HTMLElement | null>(null);
+  const [under, setUnder] = useState<HTMLElement | null>(null);
+  // How many of the interview's own screens stand in it: between two of them, never none.
+  const [held, hold] = useReducer((was: number, by: 1 | -1) => was + by, 0);
+  const shell = held > 0;
   const height = useSyncExternalStore(watchViewport, visibleHeight, () => null);
   if (seen.scene !== scene) {
     setSeen({ scene, moved: true });
@@ -255,13 +292,12 @@ export const Frame = ({
             {actions}
           </div>
         </header>
-        <div {...stylex.props(styles.room)}>
+        <div {...stylex.props(styles.room, shell && styles.roomShell)}>
           <div
             {...stylex.props(
-              shape === "bare" ? styles.bare : surface.tray,
+              surface.tray,
               styles.tray,
-              shape === "talk" && styles.talk,
-              wide && styles.wide
+              shell && styles.trayShell
             )}
           >
             <main
@@ -270,12 +306,21 @@ export const Frame = ({
             >
               {/* The screen comes once its band is there, before anything is painted: what it puts
                     in the band is on the page with it, for a cursor to stand in and the guide to find. */}
-              {band === null ? null : (
-                <BandContext value={band}>{children}</BandContext>
+              {band === null || under === null ? null : (
+                <FrameContext value={{ band, under, shell, hold }}>
+                  {children}
+                </FrameContext>
               )}
             </main>
-            <footer ref={setBand} {...stylex.props(styles.band)} />
+            <footer
+              ref={setBand}
+              {...stylex.props(styles.band, shell && styles.bandShell)}
+            />
           </div>
+          <div
+            ref={setUnder}
+            {...stylex.props(styles.under, shell && styles.underShell)}
+          />
         </div>
       </div>
     </StephenStage>

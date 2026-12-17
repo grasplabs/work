@@ -1266,7 +1266,7 @@ describe("research that needs recording", () => {
         ],
       }));
     });
-    await press("Pause interview");
+    await press("Pause");
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain(
         "This interview can’t be resumed"
@@ -1300,7 +1300,7 @@ describe("research that needs recording", () => {
       recording: { host: recordingHost(), consent: true, required: true },
     });
     await press("Forgot something? Add it");
-    await press("Pause interview");
+    await press("Pause");
     expect(document.body.textContent).toContain("Interview paused");
     await act(async () => {
       pending.resolve(null);
@@ -1330,7 +1330,7 @@ describe("research that needs recording", () => {
     expect(document.body.textContent).toContain("Interview paused");
     await press("Continue");
     await press("Withdraw training permission");
-    await press("Pause interview");
+    await press("Pause");
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain(
         "Pausing keeps your transcript and any recorded audio"

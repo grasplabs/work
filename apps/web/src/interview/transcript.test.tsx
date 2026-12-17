@@ -2,128 +2,123 @@
 import type { InterviewLine } from "@grasp-os/shared/interview-links";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { setSound } from "./speech.ts";
 import { Transcript } from "./transcript.tsx";
 
-// The transcript in place of the stage (a phone): the stage, which reads
-// his line out, is inert then, so each new line of his is said through
-// the page's live region, once, in his words; never their own, and not
-// when it is heard out loud.
+// The transcript, on screen all the while they talk: what they said is
+// theirs to put right or take out there, and nobody else's.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-let root: Root | undefined;
+const lines: InterviewLine[] = [
+  { from: "stephen", text: "What starts one?" },
+  { from: "person", text: "A tiket." },
+  { from: "stephen", text: "And then?" },
+];
 
-const asked: InterviewLine = { from: "stephen", text: "What starts one?" };
-const answered: InterviewLine = { from: "person", text: "A ticket." };
-const next: InterviewLine = { from: "stephen", text: "And then?" };
+let root: Root;
 
-const shown = async (alone: boolean, lines: InterviewLine[]) => {
-  await act(async () => {
-    root?.render(
-      <I18nProvider i18n={i18n}>
-        <Transcript
-          alone={alone}
-          lines={lines}
-          onEdit={() => {
-            // Not changed here.
-          }}
-          onRemove={() => {
-            // Not removed here.
-          }}
-        />
-      </I18nProvider>
+/** The transcript of lines kept as the page keeps them. */
+const Kept = () => {
+  const [kept, setKept] = useState(lines);
+  const change = (at: number, to: Partial<InterviewLine>) => {
+    setKept(
+      kept.map((line, place) => (place === at ? { ...line, ...to } : line))
     );
+  };
+  return (
+    <Transcript
+      lines={kept}
+      onEdit={(at, text) => {
+        change(at, { text });
+      }}
+      onRemove={(at) => {
+        change(at, { text: "", removed: true });
+      }}
+      typing={false}
+    />
+  );
+};
+
+const shown = (): string =>
+  document.querySelector("aside")?.textContent ?? "no transcript";
+
+const press = async (name: string): Promise<void> => {
+  await act(async () => {
+    const button = [...document.querySelectorAll("button")].find(
+      (each) => (each.getAttribute("aria-label") ?? each.textContent) === name
+    );
+    if (button === undefined) {
+      throw new Error(`Nothing to press says ${name}`);
+    }
+    button.click();
     await Promise.resolve();
   });
 };
 
-/** The page's polite live region: UI SDK's, which Damsko's `announce` speaks through. */
-const region = (): Element | null =>
-  document.querySelector('[data-ui-sdk-announcer=""]');
-
-/** What was said of the lines themselves: the log's own count ("1 new message") is said beside them. */
-const linesIn = (heard: string[]): string[] =>
-  heard.filter((words) => !/ new messages?$/u.test(words));
-
-/** Everything the page's live region said, in order. */
-const said = async (): Promise<string[]> => {
-  const heard: string[] = [];
-  const seen = new MutationObserver(() => {
-    const words = region()?.textContent ?? "";
-    if (words !== "") {
-      heard.push(words);
-    }
-  });
-  seen.observe(document.body, {
-    subtree: true,
-    childList: true,
-    characterData: true,
+/** Types `words` in their open line, then presses `key`. */
+const write = async (words: string, key: string): Promise<void> => {
+  const field = document.querySelector<HTMLTextAreaElement>("aside textarea");
+  if (field === null) {
+    throw new Error("No line is open");
+  }
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )?.set?.call(field, words);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
   });
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(5000);
+    field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    await Promise.resolve();
   });
-  seen.disconnect();
-  return heard;
 };
 
-const opened = async (alone: boolean) => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "requestAnimationFrame"] });
-  const host = document.createElement("div");
-  document.body.append(host);
-  root = createRoot(host);
-  await shown(alone, [asked]);
-  await said();
-};
+describe("the transcript", () => {
+  beforeEach(async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    await act(async () => {
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <Kept />
+        </I18nProvider>
+      );
+      await Promise.resolve();
+    });
+  });
 
-describe("the transcript in place of the stage", () => {
   afterEach(() => {
     act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
-    setSound(true);
-    vi.useRealTimers();
-  });
-
-  it("says each new line of his once, in his words, and not their own", async () => {
-    setSound(false);
-    await opened(true);
-    await shown(true, [asked, answered]);
-    const afterTheirs = await said();
-    await shown(true, [asked, answered, next]);
-    const afterHis = await said();
-    await shown(true, [asked, answered, next]);
-    const again = await said();
-    expect({
-      afterTheirs: linesIn(afterTheirs),
-      afterHis: linesIn(afterHis),
-      again: linesIn(again),
-    }).toStrictEqual({ afterTheirs: [], afterHis: ["And then?"], again: [] });
-  });
-
-  it("says nothing of his line beside the stage, or when it is heard", async () => {
-    setSound(false);
-    await opened(false);
-    await shown(false, [asked, answered, next]);
-    const beside = await said();
-    act(() => {
-      root?.unmount();
+      root.unmount();
     });
     document.body.replaceChildren();
-    setSound(true);
-    await opened(true);
-    await shown(true, [asked, answered, next]);
-    const heard = await said();
-    expect({
-      beside: linesIn(beside),
-      heard: linesIn(heard),
-    }).toStrictEqual({ beside: [], heard: [] });
+  });
+
+  it("puts their own line right with Enter, and leaves it as it was with Escape", async () => {
+    await press("Edit your message: A tiket.");
+    await write("Something else.", "Escape");
+    expect(shown()).toContain("A tiket.");
+    await press("Edit your message: A tiket.");
+    await write("A ticket.", "Enter");
+    expect(shown()).toContain("A ticket.");
+    expect(shown()).not.toContain("A tiket.");
+  });
+
+  it("takes a line out once they confirm it, the others as they were", async () => {
+    await press("Remove your message: A tiket.");
+    expect(shown()).toContain("A tiket.");
+    await press("Remove");
+    expect(shown()).not.toContain("A tiket.");
+    expect(shown()).toContain("What starts one?");
+    expect(shown()).toContain("Removed.");
+    expect(shown()).toContain("And then?");
   });
 });

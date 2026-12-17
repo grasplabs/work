@@ -37,6 +37,8 @@ export interface Placed {
   saying?: boolean;
   /** One of his quick guide's lines: kept on this page only, not to be removed. */
   guide?: boolean;
+  /** What they answer now, for whoever types: nobody hears it, so it is read here. */
+  asks?: boolean;
 }
 
 /** A screen without a resting pointer: the bin can't wait for one, so it stays, quietly. */
@@ -70,6 +72,8 @@ const styles = stylex.create({
     lineHeight: 1.55,
     color: colors.foreground,
   },
+  // What there is to answer: the same size, so nothing moves as it becomes an earlier line.
+  asks: { fontWeight: font.weightMedium },
   theirs: {
     fontFamily: font.sans,
     fontSize: font.textBase,
@@ -338,8 +342,6 @@ const LineEditor = ({
           }}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
-              // Only the change is put away, not the transcript.
-              event.stopPropagation();
               event.preventDefault();
               onCancel();
             } else if (event.key === "Enter" && !event.shiftKey) {
@@ -452,7 +454,7 @@ export const ChatLine = ({
           </div>
         ) : null}
         <Words
-          extra={styles.chatHisText}
+          extra={[styles.chatHisText, placed.asks === true && styles.asks]}
           line={placed.line}
           streaming={placed.saying === true}
         />

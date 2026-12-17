@@ -26,50 +26,86 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
-import { Actions, BandNote } from "./band.tsx";
+import { Actions, UnderTray, useShell } from "./band.tsx";
 import { Page, Words } from "./calm.tsx";
 import { budgetMinutes } from "./progress.ts";
+import { stephenGround } from "./stephen-moves.ts";
 import { StephenSpot } from "./stephen-spot.tsx";
 import { Title } from "./title.tsx";
 import { surface } from "./tray-styles.ts";
 
 // The start of the interview, once their language is picked
-// (language-step.tsx): one screen, one decision, agree and start. Stephen,
-// the title and one short line in one block; in the tray's foot under it the
-// one button and "Not right now", and the line on their answers, whose last
-// words, underlined, open what becomes of them in a dialog.
+// (language-step.tsx): one screen, one decision, agree and start. Stephen
+// stands on the tray's edge (on a phone, which has no tray, over the title),
+// the title and one short line in the one block in it; in its foot the one button and "Not right now". Under the tray,
+// outside what they agree to, the line on their answers, whose last words,
+// underlined, open what becomes of them in a dialog.
 // Then the way out of it, in as few words as honestly do: "Not now" offers
 // a time to be reminded. And the pause in the conversation, which keeps the
 // place and the minutes.
 
 /** A laptop's low window: he and the gaps draw in, so the whole of it is seen at once. */
-const low = "@media (max-height: 760px)";
-const side = { default: "10rem", [low]: "min(7.5rem, 24vh)" };
+const low = "@container interview (max-height: 47.5rem)";
+/** A phone on its side: no room over the tray, and he waits in the header. */
+const short = "@container interview (max-height: 32rem)";
+const side = {
+  default: "10rem",
+  [low]: {
+    default: "7rem",
+    "@container interview (max-height: 40rem)": {
+      default: "5rem",
+      [media.sm]: "7rem",
+    },
+  },
+};
 
 const styles = stylex.create({
-  // One block: Stephen, the greeting and its one line, on one centred axis.
+  // One block: the greeting and its one line, in its middle.
   page: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "safe center",
+    // On a phone he and the greeting stand in the middle of the screen together.
+    flexGrow: { default: 0, [media.sm]: 1 },
+    marginBlockEnd: { default: "auto", [media.sm]: 0 },
     minHeight: 0,
     overflowY: "auto",
-    paddingInline: { default: space["4"], [media.sm]: space["6"] },
-    paddingBlockStart: { default: space["8"], [low]: space["6"] },
-    paddingBlockEnd: { default: space["10"], [low]: space["8"] },
+    padding: { default: space["4"], [media.sm]: space["8"], [low]: space["5"] },
     textAlign: "center",
   },
-  stephen: {
-    width: side,
-    height: side,
-    marginBlockEnd: { default: space["4"], [low]: space["2"] },
+  // On the tray's upper edge, the edge's own hairline included: his place is the tray's, not the
+  // block's, so nothing in it cuts him off.
+  perch: {
+    position: { default: "static", [media.sm]: "absolute" },
+    insetBlockStart: "-1px",
+    insetInlineStart: "50%",
+    flexShrink: 0,
+    alignSelf: "center",
+    marginBlockStart: { default: "auto", [media.sm]: 0 },
+    display: { default: "block", [short]: "none" },
   },
+  standing: (ground: number) => ({
+    transform: {
+      default: "none",
+      [media.sm]: `translate(-50%, ${-100 * ground}%)`,
+    },
+  }),
+  stephen: { width: side, height: side },
   words: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: space["2"],
+    gap: space["3"],
+    maxWidth: "38rem",
+  },
+  title: { maxWidth: "30rem" },
+  // Under the tray, in its middle.
+  answers: {
+    maxWidth: "36rem",
+    marginInline: "auto",
+    textAlign: "center",
+    textWrap: "balance",
   },
   // Its two lines, each on its own where the window has room for both.
   line: { display: { default: "inline", [media.sm]: "block" } },
@@ -156,6 +192,7 @@ export const Consent = ({
   onNotNow: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
+  useShell();
   const minutes = budgetMinutes;
   // Not the setup's "Your company": German speaks to the person interviewed with "du", to an admin with "Sie".
   const company =
@@ -196,18 +233,22 @@ to talk about your work?`.split("\n");
   ];
   return (
     <>
-      <div data-stephen-room="" {...stylex.props(surface.block, styles.page)}>
+      <div {...stylex.props(styles.perch, styles.standing(stephenGround))}>
         <StephenSpot id="welcome" step="welcome" style={styles.stephen} />
+      </div>
+      <div {...stylex.props(surface.block, styles.page)}>
         <div {...stylex.props(styles.words, fadeIn)}>
-          <Title>
-            {lines.map((line, at) => (
-              <span key={line} {...stylex.props(styles.line)}>
-                {/* In one run the two lines need a space between them. */}
-                {at === 0 ? "" : " "}
-                {line}
-              </span>
-            ))}
-          </Title>
+          <div {...stylex.props(styles.title)}>
+            <Title>
+              {lines.map((line, at) => (
+                <span key={line} {...stylex.props(styles.line)}>
+                  {/* In one run the two lines need a space between them. */}
+                  {at === 0 ? "" : " "}
+                  {line}
+                </span>
+              ))}
+            </Title>
+          </div>
           <div {...stylex.props(styles.lead)}>
             <Text as="div" color="muted">
               <Trans>
@@ -219,12 +260,16 @@ to talk about your work?`.split("\n");
         </div>
       </div>
       {/* As the notice says (`participationNotice`): the first thing unsure people asked. */}
-      <BandNote>
-        <Trans>
-          Your answers are only shared anonymously at team level. You decide{" "}
-          <Answers promises={promises}>what happens to them</Answers>.
-        </Trans>
-      </BandNote>
+      <UnderTray>
+        <div {...stylex.props(styles.answers, fadeIn)}>
+          <Text as="div" color="muted" size="sm">
+            <Trans>
+              Your answers are only shared anonymously at team level. You decide{" "}
+              <Answers promises={promises}>what happens to them</Answers>.
+            </Trans>
+          </Text>
+        </div>
+      </UnderTray>
       <Actions>
         <Button onClick={onAgree} size="lg">
           {t`Let’s start`}

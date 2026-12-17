@@ -1,10 +1,8 @@
 import type { Interviewer } from "@grasp-os/shared/onboarding";
-import { Text } from "@grasp-os/ui/components/text";
-import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
-  font,
   media,
   radius,
   space,
@@ -30,7 +28,6 @@ import {
   progressNow,
   update,
   useInterviewer,
-  useProgress,
 } from "./kept.ts";
 import { warmAgent } from "./live.ts";
 import {
@@ -40,7 +37,7 @@ import {
   warmConversation,
 } from "./loop.ts";
 import { hangUp, reachMic } from "./mic.ts";
-import { StephenOrb } from "./orb.tsx";
+import { OrbWords, StephenOrb } from "./orb.tsx";
 import { primeRecording } from "./research-audio.ts";
 import {
   prepare,
@@ -88,7 +85,7 @@ const targetOf: Record<Spot, string> = {
   type: '[data-guide="answer"] [data-slot="prompt-input-voice-close"]',
   mute: '[data-guide="answer"] [data-slot="prompt-input-voice-mute"]',
   language: '[data-guide="language"]',
-  transcript: "[data-transcript-button]",
+  transcript: '[data-guide="transcript"]',
   pause: '[data-guide="pause"]',
   ready: '[data-guide="ready"]',
 };
@@ -189,26 +186,6 @@ const styles = stylex.create({
     animationIterationCount: 1,
     animationTimingFunction: duration.ease,
   },
-  // What it says, at his feet: the press in words, in the system's own button colours.
-  orbWords: {
-    position: "absolute",
-    insetBlockStart: "90%",
-    paddingBlock: space["2"],
-    paddingInline: space["5"],
-    borderRadius: "999px",
-    backgroundColor: colors.primary,
-    color: colors.primaryForeground,
-    fontSize: font.textSm,
-    fontWeight: 500,
-    whiteSpace: "nowrap",
-    pointerEvents: "none",
-    transitionProperty: {
-      default: "opacity, transform",
-      [media.reducedMotion]: "opacity",
-    },
-    transitionDuration: duration.mark,
-  },
-  orbWordsGone: { opacity: 0, transform: "scale(0.7)" },
   // A second ring, a beat after the first and further out: the "boom" of it.
   orbRingLater: {
     animationDelay: "50ms",
@@ -243,18 +220,20 @@ const styles = stylex.create({
     color: colors.mint,
     backgroundColor: colors.dialogScrim,
   },
-  guide: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    // Closer together on a short window, so the step's words fit under his orb.
-    gap: { default: space["6"], "@media (max-height: 760px)": space["3"] },
-    textAlign: "center",
-    textWrap: "balance",
+  // How far along: a square for each step, in the system's pixel, the one it is on lit, at the
+  // stage's foot: he stands where he will while they talk. Not where the stage is too low for them.
+  steps: {
+    position: "absolute",
+    insetBlockEnd: space["5"],
+    insetInline: 0,
+    display: {
+      default: "none",
+      "@media (min-width: 64rem)": "flex",
+      "@container interview (max-height: 47.5rem)": "none",
+    },
+    justifyContent: "center",
+    gap: "6px",
   },
-  // How far along: a square for each step, in the system's pixel, the one it is on lit. Clear of
-  // the words at his feet.
-  steps: { display: "flex", gap: "6px", marginBlockStart: space["4"] },
   step: {
     width: "6px",
     height: "6px",
@@ -266,15 +245,6 @@ const styles = stylex.create({
     transitionDuration: duration.open,
   },
   stepOn: { backgroundColor: colors.mint },
-  // Typed: what he says at this step, under the steps, to be read (nobody hears it). Over the
-  // light's dim, in the default text colour: on the dimmed page it still reads well above 4.5:1.
-  read: {
-    position: "relative",
-    zIndex: 4,
-    maxWidth: "36rem",
-    textAlign: "center",
-    textWrap: "pretty",
-  },
 });
 
 // ---- Once ----------------------------------------------------------------------------------
@@ -392,7 +362,7 @@ const useGuideWords = (
     },
     transcript: {
       shown: t`Everything we say, right here to read back.`,
-      spoken: t`And over here on the right, you’ll find the transcript. You can read everything back, tweak a word, or remove anything you’d rather leave out.`,
+      spoken: t`Here’s the transcript. You can read everything back, correct a word, or remove anything you’d rather leave out.`,
     },
     pause: {
       shown: t`Need a break? Click on me.`,
@@ -412,12 +382,14 @@ const readMoreShare = 1.6;
 
 /** The control a step is about, when this window shows it: a phone, or typing, may not show every one. */
 const targetOn = (spot: Spot): Element | null => {
-  const element = document.querySelector(targetOf[spot]);
-  if (element === null) {
-    return null;
+  // The transcript is lit itself, or on a phone the button that opens it: whichever shows.
+  for (const element of document.querySelectorAll(targetOf[spot])) {
+    const rect = element.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      return element;
+    }
   }
-  const rect = element.getBoundingClientRect();
-  return rect.width > 0 && rect.height > 0 ? element : null;
+  return null;
 };
 
 /** How long a step may last at most, however its line is said: it never hangs. */
@@ -662,12 +634,7 @@ export const ReadyOrb = ({
       ) : null}
       {offered ? (
         <>
-          <span
-            aria-hidden="true"
-            {...stylex.props(styles.orbWords, pressed && styles.orbWordsGone)}
-          >
-            {t`I’m ready`}
-          </span>
+          <OrbWords gone={pressed}>{t`I’m ready`}</OrbWords>
           {pressed ? (
             <>
               <span aria-hidden="true" {...stylex.props(styles.orbRing)} />
@@ -705,7 +672,6 @@ export const Guide = ({
   const { t, i18n } = useLingui();
   const words = useGuideWords(loopFirstName(), loopCompany());
   const speaker = useInterviewer();
-  const { mode } = useProgress();
   const bridge = t`Great, let’s get started.`;
   const bridgeNow = useRef(bridge);
   useEffect(() => {
@@ -735,8 +701,7 @@ export const Guide = ({
   const step = at + 1;
   const total = spots.length;
   return (
-    // The guide shows the way here: the field doesn't also come to the controls it lights.
-    <div {...stylex.props(styles.guide)}>
+    <>
       {/* Again from the step it is on when the language changes, so he says it in the new one. */}
       <Walk
         atNow={atNow}
@@ -780,12 +745,6 @@ export const Guide = ({
       <h1 aria-live="polite" key={spot} {...stylex.props(visuallyHidden)}>
         {words[spot].shown}
       </h1>
-      {/* Typed, nobody hears him: what he says at this step stands here, "press me" included. */}
-      {mode === "talk" ? null : (
-        <div key={`read-${spot}`} {...stylex.props(styles.read, fadeIn)}>
-          <Text color="default">{words[spot].spoken}</Text>
-        </div>
-      )}
-    </div>
+    </>
   );
 };

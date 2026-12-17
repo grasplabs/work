@@ -32,7 +32,7 @@ const flagOf = (locale: Locale) =>
   languages.find(({ code }) => code === locale)?.flag;
 
 /** A language's flag, as the rest of the product draws it. */
-const FlagFor = ({ locale }: { locale: Locale }) => {
+export const FlagFor = ({ locale }: { locale: Locale }) => {
   const flag = flagOf(locale);
   return flag === undefined ? null : <Flag flag={flag} />;
 };

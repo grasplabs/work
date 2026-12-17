@@ -74,7 +74,7 @@ test("an employee has their interview by typing on a phone, agrees to it, and de
   await page.getByRole("button", { name: "Let’s start" }).click();
   await page.getByRole("button", { name: "Type instead" }).click();
   // The interview, typed.
-  // Typed, his question stands on the stage to be read.
+  // Typed on a phone, his question stands under him to be read.
   await throughTheGuide(page, {
     ready: page.getByRole("button", { name: "I’m ready" }),
     first: page.getByRole("heading", { name: "What do you do most?" }),

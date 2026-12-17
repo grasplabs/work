@@ -4,9 +4,9 @@ import { useLayoutEffect, useRef } from "react";
 
 import { transcriptId } from "./transcript.tsx";
 
-// What they say, written over the composer as they say it. The composer
-// stays one slim row; their words stand above it, the newest line at its
-// foot, at most three lines, the oldest fading out at the top. Each word
+// What they say, written at the foot of the stage, under Stephen, as they
+// say it (conversation.tsx): the newest line lowest, at most three lines,
+// two where the stage is low, the oldest fading out at the top. Each word
 // that comes fades in where it stands, a breath after the one before:
 // opacity and a breath of blur, nothing else moves. No squares fly any more
 // (Ruben, 2026-11-28: they swarmed over a long answer; quiet and clean
@@ -18,8 +18,7 @@ import { transcriptId } from "./transcript.tsx";
 // When what they said is kept, it is a line of the transcript from then on,
 // and it is seen becoming one where it stands: the words turn into the
 // transcript's own soft bubble, stay a moment, and fade, as their line
-// fades in in the open transcript (with it closed, its button answers with
-// one soft beat). Nothing flies: a sentence said rests, then goes. Words
+// fades in in the transcript. Nothing flies: a sentence said rests, then goes. Words
 // that are dropped just fade where they stand. With reduced motion they
 // fade, and the line is there.
 
@@ -52,25 +51,27 @@ const goneMs = 260;
 /** The house curve: quick to start, long to settle. */
 const settle = "cubic-bezier(0.22, 1, 0.36, 1)";
 
+const beside = "@media (min-width: 64rem)";
+const low = "@container interview (max-height: 47.5rem)";
+const twoLines = `calc(2.5 * ${font.textBaseLine})`;
+
 const styles = stylex.create({
-  // Over the composer, as wide as it is; the words start where the composer's own would. The
-  // composer stands in the tray's foot: they stand clear of it, on the block over it.
   room: {
-    position: "absolute",
-    insetInline: 0,
-    bottom: "100%",
-    marginBlockEnd: space["8"],
     display: "flex",
     flexDirection: "column",
     justifyContent: "flex-end",
     boxSizing: "border-box",
     width: "100%",
-    maxWidth: "42.5rem",
-    marginInline: "auto",
-    // Always three lines and a half tall, so only a fourth line reaches the fade at its top.
-    height: `calc(3.5 * ${font.textBaseLine})`,
+    maxWidth: "28rem",
+    // Always half a line taller than it shows, so only a line too many reaches the fade at its top.
+    height: {
+      default: twoLines,
+      [beside]: `calc(3.5 * ${font.textBaseLine})`,
+      [low]: twoLines,
+    },
     overflow: "hidden",
     paddingInline: space["4"],
+    textAlign: "start",
     pointerEvents: "none",
     maskImage: `linear-gradient(to bottom, transparent 0, black calc(0.5 * ${font.textBaseLine}))`,
   },
@@ -142,7 +143,7 @@ const glide = (room: HTMLElement, by: number) => {
   }
 };
 
-/** What stood over the composer last: a copy of its room, and where it stood in the window. */
+/** What stood there last: a copy of its room, and where it stood in the window. */
 interface Stood {
   copy: HTMLElement;
   box: DOMRect;
@@ -161,20 +162,13 @@ const stoodIn = (paragraph: HTMLElement): Stood | null => {
   return { copy, box: room.getBoundingClientRect() };
 };
 
-/** Where their line goes: their newest line in the open transcript, else the transcript's button. */
-const lineTaken = (): { to: HTMLElement; line: boolean } | null => {
-  const lines = document.querySelectorAll<HTMLElement>(
-    `#${transcriptId} [data-line-from="person"]`
-  );
-  const line = [...lines].at(-1);
-  if (line !== undefined) {
-    return { to: line, line: true };
-  }
-  const button = document.querySelector<HTMLElement>(
-    `[data-transcript-button]`
-  );
-  return button === null ? null : { to: button, line: false };
-};
+/** Where their line goes: their newest line in the transcript; none while his summary has its place. */
+const lineTaken = (): HTMLElement | null =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      `#${transcriptId} [data-line-from="person"]`
+    ),
+  ].at(-1) ?? null;
 
 /** The copy stands in the window where the room stood, over everything, and takes no press. */
 const standing = ({ copy, box }: Stood): HTMLElement => {
@@ -228,28 +222,15 @@ const leave = (stood: Stood, kept: boolean) => {
     going.addEventListener("cancel", over);
     return;
   }
-  const { to, line } = taken;
-  const goesAt = bubbleMs + restMs;
   // Their line comes in the transcript at once, while the bubble rests: before his answer
   // there, never after it (it came only as the bubble went, and his next line beat it).
-  if (line) {
-    to.animate(
-      [
-        { opacity: 0, transform: "translateY(6px)" },
-        { opacity: 1, transform: "none" },
-      ],
-      { duration: lineMs, easing: settle, fill: "backwards" }
-    );
-  } else {
-    to.animate(
-      [
-        { transform: "scale(1)" },
-        { transform: "scale(1.16)" },
-        { transform: "scale(1)" },
-      ],
-      { duration: 300, delay: goesAt, easing: "ease-in-out" }
-    );
-  }
+  taken.animate(
+    [
+      { opacity: 0, transform: "translateY(6px)" },
+      { opacity: 1, transform: "none" },
+    ],
+    { duration: lineMs, easing: settle, fill: "backwards" }
+  );
   // The words stay exactly as they stood, in their lines and their colour; only a grey ground,
   // the transcript bubble's, comes in behind them (Ruben: "the text can stay as is, the background
   // just appears"). The ground is grown round them by its padding, given back as margin, so not a
@@ -300,7 +281,7 @@ const leave = (stood: Stood, kept: boolean) => {
     ],
     {
       duration: fadeOutMs,
-      delay: goesAt,
+      delay: bubbleMs + restMs,
       easing: "ease-out",
       fill: "forwards",
     }
@@ -310,11 +291,9 @@ const leave = (stood: Stood, kept: boolean) => {
 };
 
 /**
- * What they say, over the composer: `text` word by word as it is heard.
- * Once it is empty again the words leave: to the transcript when one more
- * of their lines was kept meanwhile (`sent` counts them), else they fade.
- * Placed as the composer's sibling inside a box of its own position: the
- * words stand over that box, and the air covers both.
+ * What they say: `text` word by word as it is heard. Once it is empty again
+ * the words leave: to the transcript when one more of their lines was kept
+ * meanwhile (`sent` counts them), else they fade.
  */
 export const Heard = ({ text, sent }: { text: string; sent: number }) => {
   const words = wordsIn(text);

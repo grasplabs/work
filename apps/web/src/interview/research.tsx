@@ -16,12 +16,7 @@ import {
 } from "@grasp-os/ui/components/field";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
-import {
-  CircleAlertIcon,
-  CircleIcon,
-  Icon,
-  PauseIcon,
-} from "@grasp-os/ui/lib/icons";
+import { CircleAlertIcon, CircleIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -545,22 +540,6 @@ export const RecordingSign = ({
       </span>
       <span {...stylex.props(styles.label)}>{label}</span>
     </output>
-  );
-};
-
-export const PauseInterview = ({ onPause }: { onPause: () => void }) => {
-  const { t } = useLingui();
-  return (
-    <Button
-      size={tool.select}
-      variant="outline"
-      aria-label={t`Pause interview`}
-      tooltip={t`Pause interview`}
-      onClick={onPause}
-    >
-      <Icon icon={PauseIcon} />
-      <span {...stylex.props(styles.label)}>{t`Pause`}</span>
-    </Button>
   );
 };
 

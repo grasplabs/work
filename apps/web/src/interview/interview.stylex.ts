@@ -7,5 +7,4 @@ export const ground = stylex.defineConsts({
   /** White by day, a clear step over the tray by night. */
   block:
     "light-dark(var(--damsko-card), color-mix(in oklab, var(--damsko-card) 94%, var(--damsko-foreground)))",
-  recessed: "light-dark(var(--damsko-muted), var(--damsko-card))",
 });

@@ -17,27 +17,24 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@grasp-os/ui/components/message-scroller";
-import { fadeIn } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
-import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { useGuideSaid } from "./guide-said.ts";
 import { useInterviewer } from "./kept.ts";
 import { useLoop } from "./loop.ts";
 import type { LoopState } from "./loop.ts";
-import { soundIsOn } from "./speech.ts";
 import { ChatLine } from "./transcript-looks.tsx";
 import type { Placed } from "./transcript-looks.tsx";
 
-// The transcript, from the button top right (prototype
-// `interview-view.tsx`, `Transcript`): the conversation as a normal chat,
+// The transcript (prototype `interview-view.tsx`, `Transcript`), on screen
+// all the while they talk, on a phone once they open it: a normal chat,
 // Damsko's MessageScroller of Messages, the interviewer at the start and
-// them at the end, with what he marked in their words. It is no panel: it
-// stands beside the stage with nothing around it, fades in, and follows
-// the newest line. It scrolls in itself; the page around it never does.
+// them at the end, with what he marked in their words. It fills its block
+// beside the stage, or under it, and follows the newest line. It scrolls in
+// itself; the page around it never does.
 // Each line can be removed, by them alone, once confirmed (GRA-1897): only
 // they read what was said, so only they can say which words should go.
 // Whose a line is stays as core keeps it (`from: "stephen" | "person"`);
@@ -46,13 +43,11 @@ import type { Placed } from "./transcript-looks.tsx";
 export const transcriptId = "interview-transcript";
 
 const styles = stylex.create({
-  // The column it is given: beside the stage on a wide window, in its place on a narrow one.
   aside: {
     display: "flex",
     flexDirection: "column",
     minHeight: 0,
     height: "100%",
-    paddingBlockEnd: space["2"],
   },
   thread: { display: "flex", flexGrow: 1, minHeight: 0 },
   // A new turn stands apart from the one before; lines of one turn keep the scroller's own rhythm.
@@ -100,11 +95,15 @@ const RemoveLine = ({
   );
 };
 
-/** The lines where they stand, each told whether it starts a turn; `saying` is the place of his line as he says it. */
+/**
+ * The lines where they stand, each told whether it starts a turn; `saying` is the place of his line
+ * as he says it. For whoever types, his newest one is what there is to answer.
+ */
 const placedOf = (
   lines: InterviewLine[],
   saying: number | null,
-  guided: number
+  guided: number,
+  typing: boolean
 ): Placed[] =>
   lines.map((line, place) => ({
     line,
@@ -112,6 +111,7 @@ const placedOf = (
     starts: place === 0 || lines[place - 1]?.from !== line.from,
     saying: place === saying,
     guide: place < guided,
+    asks: typing && place === lines.length - 1 && line.from === "stephen",
   }));
 
 /** Which line he is saying now, guide first: the last of his guide while it comes in, else his line after it. */
@@ -194,6 +194,7 @@ const Rows = ({
   lines,
   saying,
   guided,
+  typing,
   onRemove,
   onEdit,
 }: {
@@ -201,11 +202,12 @@ const Rows = ({
   saying: number | null;
   /** How many lines at the top are his guide's: they can't be removed. */
   guided: number;
+  typing: boolean;
   onRemove: (place: number) => void;
   onEdit: (place: number, text: string) => void;
 }) => {
   const who = interviewerNames[useInterviewer()];
-  const placed = placedOf(lines, saying, guided);
+  const placed = placedOf(lines, saying, guided, typing);
   return placed.map((one) => (
     // The conversation only grows: a line's place is what it is, and core removes it by it.
     <MessageScrollerItem key={one.place} messageId={String(one.place)}>
@@ -229,36 +231,31 @@ const Rows = ({
   ));
 };
 
-/**
- * While the transcript stands alone, the stage that reads his line out is
- * inert, and the transcript's log only says how many lines came: each new
- * line of his is said once, in his words. Not their own, which they know,
- * and not when it is heard, which would say it twice.
- */
-const useHisNewLinesSaid = (alone: boolean, lines: InterviewLine[]): void => {
-  const known = useRef(lines.length);
-  useEffect(() => {
-    const before = known.current;
-    known.current = lines.length;
-    if (!alone || soundIsOn()) {
-      return;
-    }
-    for (const line of lines.slice(before)) {
-      if (line.from === "stephen" && line.removed !== true) {
-        announce(line.text);
-      }
-    }
-  }, [alone, lines]);
+/** What the transcript shows: his guide first, then the conversation, as far as he has said it. */
+export const useShown = (lines: InterviewLine[]) => {
+  const loop = useLoop();
+  const guide = useGuideSaid();
+  const said = saidSoFar(lines, loop);
+  // His guide stands first, on this page only: the conversation's places start after it.
+  const before = guide.lines.length;
+  return {
+    lines: [
+      ...guide.lines.map((text): InterviewLine => ({ from: "stephen", text })),
+      ...said.lines,
+    ],
+    saying: sayingAt(said.saying, before, guide.saying),
+    guided: before,
+  };
 };
 
 export const Transcript = ({
-  alone,
+  typing,
   lines,
   onRemove,
   onEdit,
 }: {
-  /** The stage made way for it: it is what a screen reader hears the conversation from. */
-  alone: boolean;
+  /** They type: his newest line is read here, and stands out. */
+  typing: boolean;
   lines: InterviewLine[];
   /** Removes the line at its place, for good. */
   onRemove: (at: number) => void;
@@ -267,25 +264,12 @@ export const Transcript = ({
 }) => {
   const { t } = useLingui();
   const [removing, setRemoving] = useState<number | null>(null);
-  useHisNewLinesSaid(alone, lines);
-  const loop = useLoop();
-  const guide = useGuideSaid();
-  const said = saidSoFar(lines, loop);
-  // His guide stands first, on this page only: the conversation's places start after it.
-  const before = guide.lines.length;
-  const shown = {
-    lines: [
-      ...guide.lines.map((text): InterviewLine => ({ from: "stephen", text })),
-      ...said.lines,
-    ],
-    saying: sayingAt(said.saying, before, guide.saying),
-    guided: before,
-  };
+  const shown = useShown(lines);
   return (
     <aside
       aria-label={t`Transcript`}
       id={transcriptId}
-      {...stylex.props(styles.aside, fadeIn)}
+      {...stylex.props(styles.aside)}
     >
       {/* Nothing said yet: empty, as the first words are about to roll in (Ruben). */}
       {shown.lines.length === 0 ? null : (
@@ -304,6 +288,7 @@ export const Transcript = ({
                       setRemoving(place - shown.guided);
                     }}
                     saying={shown.saying}
+                    typing={typing}
                   />
                 </MessageScrollerContent>
               </MessageScrollerViewport>

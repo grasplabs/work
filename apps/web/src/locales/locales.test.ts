@@ -151,6 +151,16 @@ describe("translations", () => {
     }
   );
 
+  // The rating's five (interview/rating.tsx) are told apart by their words alone.
+  it.each(translated)("%s names each of the five ratings its own", (locale) => {
+    const words = new Map(catalog(locale).map(({ key, str }) => [key, str]));
+    const names = ["Bad", "Not great", "Okay", "Good", "Great"].map((name) =>
+      words.get(name)
+    );
+    expect(new Set(names).size).toBe(5);
+    expect(names).not.toContain(undefined);
+  });
+
   it.each(translated)(
     "%s holds its own sentence, not every language's at once",
     (locale) => {

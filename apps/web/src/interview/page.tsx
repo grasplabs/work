@@ -5,13 +5,7 @@ import type {
 import { interviewerNames } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
 import { useLingui } from "@lingui/react/macro";
-import {
-  isValidElement,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { isValidElement, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatDateTime, formatDay } from "../format.ts";
@@ -27,21 +21,15 @@ import {
   remindLater,
   withdrawInterview,
 } from "./api.ts";
-import { Actions } from "./band.tsx";
+import { Actions, useShell } from "./band.tsx";
 import { Page, Words } from "./calm.tsx";
 import { Closed, DeleteInterview } from "./closed.tsx";
 import { SaveTrouble } from "./composer.tsx";
 import { Conversation } from "./conversation.tsx";
-import {
-  Countdown,
-  secondsLeft,
-  useCountdownMarks,
-  useNow,
-} from "./countdown.tsx";
+import { secondsLeft, useCountdownMarks, useNow } from "./countdown.tsx";
 import { DevJump } from "./dev-jump.tsx";
 import type { Jump } from "./dev-jump.tsx";
 import { Frame } from "./frame.tsx";
-import type { TrayShape } from "./frame.tsx";
 import { guideVoicing, useGuided, useGuideOpening } from "./guide.tsx";
 import {
   forgetInterview,
@@ -107,17 +95,16 @@ import {
 } from "./speech.ts";
 import { Consent, NotNow, Paused, remindTimes, Reminded } from "./start.tsx";
 import type { RemindAt } from "./start.tsx";
-import { besideQuery } from "./talk-room.tsx";
 import { useLoopWords } from "./words.ts";
 
 // Someone's interview, as their own link opens it: full screen, outside
 // the app, in the calm frame (frame.tsx). First one screen to agree, with
-// its quiet way out (start.tsx); then the conversation, Stephen's line
-// on a stage over the card they answer in, the minutes left over it
-// (conversation.tsx); at the end of the minutes, or when Stephen gets
-// there, the read-back; then his thanks (closed.tsx). The header holds the
-// transcript and the pause while they talk, and the way to delete what was
-// said once there is something to delete. Nothing on the page scrolls but
+// its quiet way out (start.tsx); then the conversation, Stephen on his
+// stage and the transcript in the tray, and under it the box they answer
+// in (conversation.tsx); at the
+// end of the minutes, or when Stephen gets there, the read-back; then his
+// thanks (closed.tsx). The header holds the way to delete what was said
+// once there is something to delete. Nothing on the page scrolls but
 // a screen's own room.
 
 /**
@@ -131,14 +118,6 @@ type Before =
   | { at: "reminded"; picked: RemindAt }
   | { at: "role" }
   | { at: "check" };
-
-const onBeside = (listener: () => void): (() => void) => {
-  const query = window.matchMedia(besideQuery);
-  query.addEventListener("change", listener);
-  return () => {
-    query.removeEventListener("change", listener);
-  };
-};
 
 /**
  * Runs the conversation until stopped: from the next task, not at once, so
@@ -160,19 +139,6 @@ const runLoop = (): (() => void) => {
     window.clearTimeout(id);
     stopTaken();
     stopLoop();
-  };
-};
-
-/** Does `then` when Escape is pressed, wherever the cursor is, until stopped. */
-const onEscape = (then: () => void): (() => void) => {
-  const putAway = (event: KeyboardEvent): void => {
-    if (event.key === "Escape") {
-      then();
-    }
-  };
-  window.addEventListener("keydown", putAway);
-  return () => {
-    window.removeEventListener("keydown", putAway);
   };
 };
 
@@ -706,6 +672,8 @@ const Thanks = ({
   const { t } = useLingui();
   const { rating } = useProgress();
   const research = useResearch();
+  // A research interview's thanks also hold its results: as tall as they are.
+  useShell(research === null);
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <Page>
@@ -917,69 +885,33 @@ const useClock = (progress: InterviewProgress, talkingNow: boolean) => {
   return { left, timeUp: asking && left <= timeUpSecondsLeft };
 };
 
-/** The transcript goes with the conversation, beside the stage or in its place; Escape puts it away. */
-const useTranscript = (running: boolean) => {
-  // Open from the start where it has room beside the stage (the owner's ask, 2026-11-26); on a
-  // narrow window it would take the stage's place, so there it waits to be asked for.
-  const [transcript, setTranscript] = useState(
-    () =>
-      typeof window !== "undefined" && window.matchMedia(besideQuery).matches
-  );
-  const floating = transcript && running;
-  const besideStage = useSyncExternalStore(
-    onBeside,
-    () => window.matchMedia(besideQuery).matches
-  );
-  useEffect(
-    () =>
-      floating
-        ? onEscape(() => {
-            setTranscript(false);
-          })
-        : undefined,
-    [floating]
-  );
-  return {
-    transcript,
-    setTranscript,
-    floating,
-    alone: floating && !besideStage,
-    beside: floating && besideStage,
-  };
-};
-
 /** The conversation; once its minutes are over he sums it up there too (`timeIsUp`). */
 const Talking = ({
   guiding,
-  transcript,
-  alone,
-  onTranscript,
+  left,
   paused = false,
   onResume,
   onPause,
 }: {
   /** The quick look round before the first question (guide.tsx). */
   guiding: boolean;
-  transcript: boolean;
-  alone: boolean;
-  onTranscript: () => void;
-  /** Paused where they were: his orb falls asleep in place, and the box is a button to go on. */
+  /** Seconds left. */
+  left: number;
+  /** Paused where they were: his orb falls asleep in place. */
   paused?: boolean;
   onResume?: () => void;
   /** They press his orb: the conversation pauses where it is. */
   onPause?: () => void;
 }) => (
   <Conversation
-    alone={alone}
     guiding={guiding}
-    onTranscript={onTranscript}
+    left={left}
     onTalk={() => {
       void talkAgain();
     }}
     {...(onResume === undefined ? {} : { onResume })}
     {...(onPause === undefined ? {} : { onPause })}
     paused={paused}
-    transcript={transcript}
   />
 );
 
@@ -987,39 +919,22 @@ const Talking = ({
 const isBefore = (stage: ReactNode): boolean =>
   isValidElement(stage) && stage.type === BeforeTalk;
 
-/** How the tray stands round a screen: one height while they talk, and as tall as it is for his summary and every other screen. */
-const useTray = (stage: ReactNode, choosing: boolean): TrayShape => {
-  const summing = useLoop().summary !== null;
-  if (choosing) {
-    return "bare";
-  }
-  return isValidElement(stage) && stage.type === Talking && !summing
-    ? "talk"
-    : "calm";
-};
-
 /** The language is still to be picked, on the start: the header offers none yet. */
 const onLanguageScreen = (stage: ReactNode, picking: boolean): boolean =>
   picking && isBefore(stage);
 
 /**
  * The header's end: on a local stack the jump menu, then the page's own
- * actions, and while they talk the minutes left, at its far end.
+ * actions.
  */
 const HeaderEnd = ({
   actions,
   inTalk,
-  left,
-  running,
   onJumped,
 }: {
   actions: ReactNode;
   /** They talk, or paused while talking: a research participant's role can be read again. */
   inTalk: boolean;
-  /** Seconds left. */
-  left: number;
-  /** The conversation runs: the minutes count. */
-  running: boolean;
   onJumped: (jump: Jump) => void;
 }) => {
   const research = useResearch();
@@ -1033,7 +948,6 @@ const HeaderEnd = ({
         <RoleAgain persona={research.persona} />
       ) : null}
       {actions}
-      {running ? <Countdown left={left} /> : null}
     </>
   );
 };
@@ -1247,7 +1161,7 @@ const showResearchPause = (
   stopped: boolean
 ) => research !== null && gone !== "notThem" && (stopped || gone === "stopped");
 
-/** During a research call Pause, in the band, is the only exit. Delete is on the paused screen. */
+/** During a research call pressing Stephen, which pauses, is the only exit. Delete is on the paused screen. */
 const InterviewActions = ({
   talking,
   onDelete,
@@ -1366,17 +1280,11 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   useEffect(() => (running ? runLoop() : undefined), [running]);
   // The tools for talking are there from the guide on, which tells about them.
   const talkTools = running || guiding;
-  // Paused, the transcript stays as it was, where it was: only his orb falls asleep.
   const inTalk = talkTools || stopped;
-  const { transcript, setTranscript, floating, alone, beside } =
-    useTranscript(inTalk);
   const canDelete =
     deleted !== "yes" &&
     deletable(progress, session, withdrawn, research && { agreed });
 
-  const onTranscript = () => {
-    setTranscript(!transcript);
-  };
   const pause = () => {
     pauseNow();
     setStopped(true);
@@ -1426,17 +1334,8 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   } else if (gone !== null) {
     stage = <Gone closes={closes} how={gone} name={session.name} />;
   } else if (stopped) {
-    // Paused where they were, on the same stage: his orb falls asleep, and the box is a button to go on.
-    stage = (
-      <Talking
-        alone={alone}
-        guiding={false}
-        onResume={resume}
-        onTranscript={onTranscript}
-        paused
-        transcript={floating}
-      />
-    );
+    // Paused where they were, on the same stage: his orb falls asleep, the transcript stays as it was.
+    stage = <Talking guiding={false} left={left} onResume={resume} paused />;
   } else if (progress.person === "completed" && progress.told) {
     stage = (
       <Thanks
@@ -1447,15 +1346,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
       />
     );
   } else if (started && progress.told) {
-    stage = (
-      <Talking
-        alone={alone}
-        guiding={guiding}
-        onPause={pause}
-        onTranscript={onTranscript}
-        transcript={floating}
-      />
-    );
+    stage = <Talking guiding={guiding} left={left} onPause={pause} />;
   } else {
     // Not started, or core doesn't hold that they agreed to take part, to
     // what this is as it says now: they read it, and agree, first.
@@ -1475,14 +1366,11 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   }
   // On the screen where the language is picked, the header doesn't offer one yet (Ruben).
   const choosing = onLanguageScreen(stage, picking);
-  const shape = useTray(stage, choosing);
 
   return (
     <Frame
       startOver={research === null}
       language={!choosing}
-      shape={shape}
-      wide={beside}
       actions={
         <HeaderEnd
           actions={
@@ -1495,8 +1383,6 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
             />
           }
           inTalk={inTalk}
-          left={left}
-          running={running}
           onJumped={(jump) => {
             setStopped(false);
             if (jump === "language" || jump === "start") {

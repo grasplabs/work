@@ -21,13 +21,16 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
+    justifyContent: "safe center",
+    // In a tray taller than what it holds (his thanks), it stands in the middle of it.
+    flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
     // A field focused in it comes into view with the button under it (rating.tsx).
     scrollPaddingBlockEnd: "4.5rem",
     paddingInline: { default: space["4"], [media.sm]: space["10"] },
     paddingBlock: {
-      default: space["8"],
+      default: space["6"],
       [media.sm]: space["10"],
       [short]: space["5"],
     },

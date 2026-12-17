@@ -103,9 +103,9 @@ test("a lead has their interview about their team, agrees to its summary, and th
   // He asks about the team; the lead answers, and agrees to his summary.
   await throughTheGuide(page, {
     ready: page.getByRole("button", { name: "I’m ready" }),
-    first: page.getByText(
-      "Hi Lea, I'm Stephen. What does your team do every week?"
-    ),
+    first: page
+      .getByRole("complementary", { name: "Transcript" })
+      .getByText("Hi Lea, I'm Stephen. What does your team do every week?"),
   });
   const answer = page.getByLabel("Your answer");
   await answer.fill(said);

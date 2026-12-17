@@ -307,10 +307,10 @@ const opened = async (
   await until(() => text().includes("Thank you, Oli."), "his thanks");
 };
 
-/** They press the face named `face`, then write `words` in the box it opens. */
-const rateAndWrite = async (face: string, words: string): Promise<void> => {
+/** They press the rating named `rating`, then write `words` in the box it opens. */
+const rateAndWrite = async (rating: string, words: string): Promise<void> => {
   await act(async () => {
-    button(face)?.click();
+    button(rating)?.click();
     await Promise.resolve();
   });
   await until(() => sendButton() !== undefined, "the box");
@@ -386,7 +386,7 @@ describe("their words with the rating, at the end of the interview", () => {
       });
       agree();
     });
-    await rateAndWrite("Good", "Quicker please");
+    await rateAndWrite("4: Good", "Quicker please");
     await pressSend();
     await pressEnter();
     await pressSend();
@@ -417,7 +417,7 @@ describe("their words with the rating, at the end of the interview", () => {
   it("says at once that their words weren't sent while the interview can't be saved, and sends them once it can", async () => {
     core.saves.push(unavailable, unavailable, unavailable);
     await opened(readBack, agree);
-    await rateAndWrite("Okay", "It was fine");
+    await rateAndWrite("3: Okay", "It was fine");
     const savesBefore = count("save");
     await pressSend();
     await until(() => text().includes(notSavedYet), "the refusal");
@@ -454,7 +454,7 @@ describe("their words with the rating, at the end of the interview", () => {
       return { saved: false, version: 5, progress: approved(readBack) };
     });
     await opened(readBack, agree);
-    await rateAndWrite("Great", "Lovely");
+    await rateAndWrite("5: Great", "Lovely");
     await pressSend();
     const whileSaving = count("feedback");
 
@@ -471,7 +471,7 @@ describe("their words with the rating, at the end of the interview", () => {
   it("sends them once when Send is pressed twice and Enter too, all before the page draws again", async () => {
     core.completed = true;
     await opened(approved(readBack));
-    await rateAndWrite("Good", "Quicker please");
+    await rateAndWrite("4: Good", "Quicker please");
     await act(async () => {
       sendButton()?.click();
       sendButton()?.click();
@@ -490,7 +490,7 @@ describe("their words with the rating, at the end of the interview", () => {
   it("sends them with Enter alone", async () => {
     core.completed = true;
     await opened(approved(readBack));
-    await rateAndWrite("Great", "Lovely");
+    await rateAndWrite("5: Great", "Lovely");
     await pressEnter();
     await until(() => core.feedback !== null, "their words kept");
 
@@ -504,7 +504,7 @@ describe("their words with the rating, at the end of the interview", () => {
     const first = held(unavailable);
     core.saves.push(first.answers);
     await opened(readBack, agree);
-    await rateAndWrite("Okay", "It was fine");
+    await rateAndWrite("3: Okay", "It was fine");
     await pressSend();
     const savesWhileWaiting = count("save");
 
@@ -537,7 +537,7 @@ describe("their words with the rating, at the end of the interview", () => {
     const first = held(closedForGood);
     core.saves.push(first.answers);
     await opened(readBack, agree);
-    await rateAndWrite("Okay", "It was fine");
+    await rateAndWrite("3: Okay", "It was fine");
     await pressSend();
 
     first.go();
@@ -558,7 +558,7 @@ describe("their words with the rating, at the end of the interview", () => {
   it("says it again when they closed it and press Send again, still unable to save", async () => {
     core.saves.push(...Array.from({ length: 12 }, () => unavailable));
     await opened(readBack, agree);
-    await rateAndWrite("Okay", "It was fine");
+    await rateAndWrite("3: Okay", "It was fine");
     await pressSend();
     await until(() => barSays(notSavedYet), "the refusal");
 
@@ -584,7 +584,7 @@ describe("their words with the rating, at the end of the interview", () => {
   it("keeps their words when they add something and agree again, never asking for them anew", async () => {
     core.completed = true;
     await opened(approved(readBack));
-    await rateAndWrite("Good", "Quicker please");
+    await rateAndWrite("4: Good", "Quicker please");
     await pressSend();
     await until(() => button("Continue") !== undefined, "his thanks for them");
     await act(async () => {
@@ -601,7 +601,7 @@ describe("their words with the rating, at the end of the interview", () => {
     await until(() => text().includes("Thank you, Oli."), "his thanks again");
 
     expect({
-      askedAgain: button("Good") !== undefined,
+      askedAgain: button("4: Good") !== undefined,
       feedbacks: count("feedback"),
       kept: core.feedback,
     }).toStrictEqual({

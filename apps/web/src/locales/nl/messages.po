@@ -1626,6 +1626,10 @@ msgstr "{questions, plural, one {# vraag} other {# vragen}}"
 msgid "{quiet, plural, one {# quiet team} other {# quiet teams}}"
 msgstr "{quiet, plural, one {# stil team} other {# stille teams}}"
 
+#: src/interview/rating.tsx
+msgid "{rating}: {name}"
+msgstr "{rating}: {name}"
+
 #: src/connections/connection-tools.tsx
 msgid "{reads, plural, one {Allow the # tool that only reads} other {Allow the # tools that only read}}"
 msgstr "{reads, plural, one {De # tool toestaan die alleen leest} other {De # tools toestaan die alleen lezen}}"
@@ -3816,10 +3820,6 @@ msgstr "en nog {more}"
 #: src/apps/app-data.tsx
 msgid "And more."
 msgstr "En meer."
-
-#: src/interview/guide.tsx
-msgid "And over here on the right, you’ll find the transcript. You can read everything back, tweak a word, or remove anything you’d rather leave out."
-msgstr "En hier rechts zie je het transcript. Daar lees je alles terug, en je kunt iets aanpassen of weghalen als je dat wilt."
 
 #: src/interview/guide.tsx
 msgid "And with the button right next to it, you mute your microphone for a moment, whenever you need to."
@@ -11898,6 +11898,10 @@ msgstr "Help me om ‘{title}’ te verkennen. Vraag me of deze acties samenhang
 msgid "Helsinki"
 msgstr "Helsinki"
 
+#: src/interview/guide.tsx
+msgid "Here’s the transcript. You can read everything back, correct a word, or remove anything you’d rather leave out."
+msgstr "Hier zie je het transcript. Je kunt alles teruglezen, een woord aanpassen of iets weghalen dat je liever niet deelt."
+
 #: src/chat/plan-card.tsx
 msgid "Here's what Grasp will make"
 msgstr "Dit gaat Grasp maken"
@@ -12318,7 +12322,6 @@ msgstr "Ik ben een AI en nog aan het leren, dus als ik even stilval of iets mis,
 msgid "I’m an AI and still learning, so if I pause or miss something, just cut in. What kind of work fills a normal week for you?"
 msgstr "Ik ben een AI en nog aan het leren, dus als ik even stilval of iets mis, onderbreek me gerust. Waar ben je in een normale week zoal mee bezig?"
 
-#: src/interview/conversation.tsx
 #: src/interview/page.tsx
 #: src/interview/start.tsx
 msgid "I’m done"
@@ -17723,7 +17726,7 @@ msgstr "Geplakt"
 #: src/frame/ui-words.tsx
 #: src/interview/conversation.tsx
 #: src/interview/guide.tsx
-#: src/interview/research.tsx
+#: src/interview/summary.tsx
 #: src/settings/stephen-card.tsx
 #: src/workflows/workflow-status.tsx
 msgid "Pause"
@@ -17732,10 +17735,6 @@ msgstr "Pauzeren"
 #: src/workflows/workflow-status.tsx
 msgid "Pause {name}?"
 msgstr "{name} pauzeren?"
-
-#: src/interview/research.tsx
-msgid "Pause interview"
-msgstr "Interview pauzeren"
 
 #: src/workflows/workflow-status.tsx
 msgid "Pause it"
@@ -28773,7 +28772,6 @@ msgid "What you may read about “{asked}”"
 msgstr "Wat je mag lezen over ‘{asked}’"
 
 #: src/interview/closed.tsx
-#: src/interview/conversation.tsx
 #: src/interview/start.tsx
 msgid "What you say about your work is only shared at team level, never traceable to you."
 msgstr "Wat je vertelt over je werk wordt alleen op teamniveau gedeeld, nooit herleidbaar naar jou."
