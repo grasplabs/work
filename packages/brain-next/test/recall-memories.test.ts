@@ -1371,13 +1371,16 @@ const holds = (pack: Pack, id: string): boolean =>
   pack.memories.some(({ memory }) => memory === id);
 
 describe("memories a reader never uses fade", () => {
-  it("refuses malformed usage without quoting the memory id", async () => {
-    const reader = readerOf(unique("ann"), unique("team"));
-    const memory = crypto.randomUUID();
-    const request = packFor(reader, word(), new Map([[memory, 0.5]]));
-    await expect(request).rejects.toThrow("The Brain refused it");
-    await expect(request).rejects.not.toThrow(memory);
-  });
+  it.each([0.5, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER])(
+    "refuses usage at %i without quoting the memory id",
+    async (at) => {
+      const reader = readerOf(unique("ann"), unique("team"));
+      const memory = crypto.randomUUID();
+      const request = packFor(reader, word(), new Map([[memory, at]]));
+      await expect(request).rejects.toThrow("The Brain refused it");
+      await expect(request).rejects.not.toThrow(memory);
+    }
+  );
 
   it("ranks a memory the reader used above an equal one they never used, and still packs both", async () => {
     const group = unique("team");

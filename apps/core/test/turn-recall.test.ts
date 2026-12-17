@@ -3834,7 +3834,7 @@ describe("memories a person never uses fade for them", setUpTime, () => {
     );
   });
 
-  it("passes over a use that doesn't name a memory's place, and still ranks by the others", async () => {
+  it("passes over malformed uses and still ranks by the others", async () => {
     const dan = await signedInWithRole(idp, "user");
     const topic = word();
     const [older = ""] = await rememberedAbout("company", `Depot ${word()}`, [
@@ -3854,6 +3854,7 @@ describe("memories a person never uses fade for them", setUpTime, () => {
         for (const [memory, at] of [
           ["not-a-memory", usedAt],
           [crypto.randomUUID(), usedAt - 0.5],
+          [crypto.randomUUID(), Number.MIN_SAFE_INTEGER],
           [older, usedAt],
         ] as const) {
           state.storage.sql.exec(

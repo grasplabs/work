@@ -3,6 +3,7 @@ import {
   entityIdSchema,
   entityKinds,
   identifierSchema,
+  isMemoryUseTime,
   memoryIdSchema,
   memoryText,
   namesPerEntityMax,
@@ -461,10 +462,7 @@ const memoryUsesSchema = z.custom<Map<string, number>>((uses) => {
     return false;
   }
   for (const [memory, at] of uses) {
-    if (
-      !memoryIdSchema.safeParse(memory).success ||
-      !Number.isSafeInteger(at)
-    ) {
+    if (!memoryIdSchema.safeParse(memory).success || !isMemoryUseTime(at)) {
       return false;
     }
   }

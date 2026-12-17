@@ -5,6 +5,7 @@ import type {
   AuditDetailValue,
   AuditEntry,
 } from "@grasp-os/shared/audit";
+import { isMemoryUseTime } from "@grasp-os/shared/brain-code";
 import { chatListPage, chatPlanKinds } from "@grasp-os/shared/chat";
 import type {
   ChatListOptions,
@@ -1421,7 +1422,7 @@ export class Workspace extends CoreObject {
     );
     for (const { store, memory, used_at: at } of rows) {
       const place = brainMemorySchema.safeParse([store, memory]);
-      if (place.success && Number.isSafeInteger(at)) {
+      if (place.success && isMemoryUseTime(at)) {
         uses[place.data[0]].set(place.data[1], at);
       }
     }
