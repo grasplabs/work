@@ -224,7 +224,7 @@ export const titles = action({
   });
 
   it("keeps a members-only recall out of a shared preview’s call arguments", async () => {
-    const topic = uniqueWord();
+    const topic = `Project ${uniqueWord()}`;
     const marker = uniqueWord();
     const { chat } = await setUp(
       [

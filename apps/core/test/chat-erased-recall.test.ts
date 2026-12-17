@@ -108,6 +108,10 @@ import { publishDefinition } from "./workflow-publishing.ts";
 
 const idp = mockIdp();
 
+// Two distinct terms let automatic recall tell a deliberate match from
+// an incidental word in a team memory.
+const recallTopic = () => `${word()} ${word()}`;
+
 /** Signing people in and whole turns take a while on CI. */
 const slow = { timeout: 120_000 };
 
@@ -2659,13 +2663,13 @@ describe("what a chat shows of what it read from the Brain", () => {
         teams: word(),
       };
       const topic = {
-        word: word(),
-        card: word(),
-        relation: word(),
-        kept: word(),
-        written: word(),
-        twin: word(),
-        teams: word(),
+        word: recallTopic(),
+        card: recallTopic(),
+        relation: recallTopic(),
+        kept: recallTopic(),
+        written: recallTopic(),
+        twin: recallTopic(),
+        teams: recallTopic(),
       };
       await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addMemories({
         change: crypto.randomUUID(),
