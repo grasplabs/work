@@ -7,7 +7,7 @@
 /**
  * The bounds an item's fields keep, so no vendor's value can make an item
  * unbounded. `@grasp-os/runtime/connector` fits every item a sync
- * answers to them (`fitItem`, `fitBrainItem`): a title is cut, a part that
+ * answers to them (`fitBrainItem`): a title is cut, a part that
  * doesn't fit is left out.
  */
 export const syncItemLimits = {
@@ -16,5 +16,21 @@ export const syncItemLimits = {
   versionLength: 1024,
   titleLength: 1024,
   toAddresses: 50,
+  attendees: 80,
+  linkLength: 2048,
+  /** A page can list many private facts without reading their content. */
+  aboutBytes: 64 * 1024,
   contentTypeLength: 255,
 } as const;
+
+/** Refresh stored mail and event content on the next provider listing. */
+export const syncFactVersion = "v3";
+
+/** Invitation answers common to the calendar providers. */
+export const syncResponses = [
+  "organizer",
+  "accepted",
+  "tentative",
+  "declined",
+  "pending",
+] as const;

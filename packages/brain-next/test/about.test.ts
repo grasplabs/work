@@ -4,16 +4,152 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import migrations from "../src/db/migrations/migrations.js";
-import { audience, readerOf, shared, unique } from "./entity-helpers.ts";
+import {
+  audience,
+  readerOf,
+  shared,
+  syncEvent,
+  unique,
+} from "./entity-helpers.ts";
 
 // Await rejected RPCs as plain promises so only the assertion handles them.
 const called = async <T>(rpc: Promise<T>): Promise<T> => await rpc;
 
 // A shared audience must never admit private facts, even if a caller
 // leaves the group out or tries the separate instructions entrypoint.
-const about = { at: "2026-12-01T10:00:00Z", pending: true, title: "Review" };
+const about = syncEvent("2026-12-01T10:00:00Z", "Review");
 
 describe("private facts on the current source", () => {
+  it("clears only obsolete mail and event facts, keeping the source versions and their texts", async () => {
+    const person = unique("person");
+    const own = env.BRAIN_STORE.getByName(`person:${person}`);
+    const group = unique("sync:private");
+    const reader = readerOf(person);
+    const add = async (name: string) => {
+      const source = `${group}/${name}`;
+      await own.addSource({
+        source,
+        group,
+        text: name,
+        change: unique("read"),
+        access: { kind: "owner", person },
+        about,
+      });
+      return { source, version: 1, reader };
+    };
+    const mail = await add("mail");
+    const event = await add("event");
+    const current = await add("current");
+    const cleared = await runInDurableObject(own, (_store, state) => {
+      const { sql } = state.storage;
+      return state.storage.transactionSync(() => {
+        for (const [kind, source] of [
+          ["mail", mail.source],
+          ["event", event.source],
+        ] as const) {
+          sql.exec(
+            "UPDATE current_versions SET about_kind = ?, about = ? WHERE source = ?",
+            kind,
+            JSON.stringify({ title: "Obsolete", at: about.at }),
+            source
+          );
+        }
+        sql.exec(migrations.migrations.m0036);
+        return sql
+          .exec(
+            "SELECT source FROM current_versions WHERE about IS NULL AND about_kind IS NULL AND about_at IS NULL ORDER BY source"
+          )
+          .toArray();
+      });
+    });
+    expect(cleared).toStrictEqual([
+      { source: event.source },
+      { source: mail.source },
+    ]);
+    await expect(own.readVersion(mail)).resolves.toMatchObject({
+      text: "mail",
+      version: 1,
+    });
+    await expect(own.readVersion(event)).resolves.toMatchObject({
+      text: "event",
+      version: 1,
+    });
+    await expect(
+      own.readVersion({ ...current, withAbout: true })
+    ).resolves.toMatchObject({ text: "current", version: 1, about });
+  });
+
+  it("reads only the current citation with its facts and waits for a new sync to replace an older format", async () => {
+    const person = unique("person");
+    const own = env.BRAIN_STORE.getByName(`person:${person}`);
+    const group = unique("sync:calendar");
+    const source = `${group}/event`;
+    const input = {
+      source,
+      group,
+      text: "Review",
+      about,
+      access: { kind: "owner" as const, person },
+    };
+    const reader = readerOf(person);
+    const request = { source, version: 1, reader, withAbout: true as const };
+    const window = {
+      reader,
+      kind: "event" as const,
+      prefixes: [`${group}/`],
+      from: new Date("2026-12-01T00:00:00Z"),
+      until: new Date("2026-12-02T00:00:00Z"),
+    };
+    await own.addSource({ ...input, change: "first" });
+    await runInDurableObject(own, (_store, state) => {
+      state.storage.sql.exec(
+        "UPDATE current_versions SET about_kind = 'event', about = ? WHERE source = ?",
+        JSON.stringify({ at: about.at, title: about.title, pending: true }),
+        source
+      );
+    });
+    const read = async () => {
+      const current = await own.readVersion(request);
+      const { sources: listed } = await own.listAbout(window);
+      const held = await own.listSources({
+        reader,
+        prefixes: window.prefixes,
+        withAbout: true,
+        limit: 1,
+      });
+      return {
+        version:
+          current === null
+            ? null
+            : { text: current.text, about: current.about },
+        listed,
+        held: held.sources.map((row) => row.source),
+      };
+    };
+    await expect(read()).resolves.toStrictEqual({
+      version: null,
+      listed: [],
+      held: [],
+    });
+    await expect(
+      own.addSource({ ...input, change: "relisted" })
+    ).resolves.toMatchObject({ version: 1 });
+    await expect(read()).resolves.toStrictEqual({
+      version: { text: input.text, about },
+      listed: [{ source, version: 1, about }],
+      held: [source],
+    });
+    await own.addSource({ ...input, change: "moved", text: "Review tomorrow" });
+    await expect(own.readVersion(request)).resolves.toBeNull();
+    await expect(
+      own.readVersion({ source, version: 1, reader })
+    ).resolves.toMatchObject({
+      source,
+      version: 1,
+      text: input.text,
+    });
+  });
+
   it("keeps facts only in a person's own sync group", async () => {
     const group = unique("sync:mail");
     const source = `${group}/event`;
@@ -149,6 +285,9 @@ describe("private facts on the current source", () => {
       inInbox: null,
       category: null,
       from: null,
+      fromName: null,
+      link: null,
+      bodyLength: 0,
     };
     await add("early", { ...about, at: "2026-12-01T08:00:00Z" });
     await add("late", { ...about, at: "2026-12-01T11:00:00+01:00" });

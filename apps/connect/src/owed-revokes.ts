@@ -61,10 +61,12 @@ export type OwedEnd =
 
 /**
  * Why a revoke was given up: its retries ran out, its tokens stopped
- * opening, or its connector's server moved (connector-providers.ts
- * `prepareBuiltIn`), whose new server never gets the old token.
+ * opening, its connector's server moved (connector-providers.ts
+ * `prepareBuiltIn`), whose new server never gets the old token, or its
+ * connector was removed (connector-removal.ts), and with it the client to
+ * revoke as.
  */
-export type GivenUpReason = "expired" | "unreadable" | "moved";
+export type GivenUpReason = "expired" | "unreadable" | "moved" | "removed";
 
 /**
  * The statement that keeps the owed revokes `where` picks as given up for

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { appErrors } from "@grasp-os/shared/apps";
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type {
   AppBindingsReview,
@@ -14,16 +15,16 @@ import { I18nProvider } from "@lingui/react";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
-  useRouterState,
 } from "@tanstack/react-router";
-import type { AnyRouter } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { Route as settingsRoute } from "../routes/_shell.apps.$app_.settings.tsx";
 import { AppSettings } from "./app-settings.tsx";
 import type { AppSettingsSection } from "./settings-sections.ts";
 
@@ -34,6 +35,7 @@ import type { AppSettingsSection } from "./settings-sections.ts";
 // the App only once they confirm.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+await settingsRoute.options.component?.preload?.();
 
 /** A shared connection to a connector an admin added by its URL. */
 const billing: ListedConnection = {
@@ -51,10 +53,10 @@ const billing: ListedConnection = {
 };
 
 /** Core as an App's settings read it, for someone with `role` in the App. */
-const fakeCore = (role: ViewedApp["role"]) => {
+const fakeCore = (role: ViewedApp["role"], owner = "user-1") => {
   const calls: string[] = [];
-  /** Whether core is out of reach from now on. */
-  const state = { unreachable: false };
+  /** Reads can lose their connection or their access to the App. */
+  const state = { unreachable: false, unreadable: false, candidateReads: 0 };
   let members: SubjectMember[] = [
     {
       type: "person",
@@ -69,7 +71,7 @@ const fakeCore = (role: ViewedApp["role"]) => {
     id: appIdSchema.parse("invoice-desk"),
     name: "Invoices",
     description: "Open invoices, by due date",
-    owner: "user-1",
+    owner,
     responsible: "user-1",
     audience: null,
     process: null,
@@ -85,16 +87,33 @@ const fakeCore = (role: ViewedApp["role"]) => {
     calls,
     state,
     apps: {
-      get: async (): Promise<ViewedApp> => await Promise.resolve(app),
+      list: async () => await Promise.resolve([app]),
+      get: async (): Promise<ViewedApp> => {
+        await Promise.resolve();
+        if (state.unreadable) {
+          throw appErrors.create("app.unreadable");
+        }
+        return app;
+      },
       archive: async (): Promise<App> => {
         calls.push("archive");
         await Promise.resolve();
         app = { ...app, archived: true };
         return app;
       },
+      restore: async (): Promise<App> => {
+        calls.push("restore");
+        await Promise.resolve();
+        app = { ...app, archived: false };
+        return app;
+      },
       answerers: async () =>
         await Promise.resolve([{ id: "user-1", name: "Ada" }]),
       members: {
+        candidates: async () => {
+          state.candidateReads += 1;
+          return await Promise.resolve({ people: [], teams: [] });
+        },
         list: async () => {
           await Promise.resolve();
           if (state.unreachable) {
@@ -181,9 +200,6 @@ const settled = async (): Promise<void> => {
   });
 };
 
-const isApp = (data: unknown): data is ViewedApp =>
-  typeof data === "object" && data !== null && "archived" in data;
-
 /** The App's settings, from `fake`, `within` the workspace or the page. */
 const opened = async (
   fake: ReturnType<typeof fakeCore>,
@@ -214,29 +230,39 @@ const opened = async (
     connected: false,
     onConnected: () => () => {},
   };
-  const rootRoute = createRootRoute({
-    loader: async () => await apps.get(),
+  const rootRoute = createRootRoute();
+  const shell = createRoute({
+    id: "_shell",
+    getParentRoute: () => rootRoute,
+    beforeLoad: () => ({ identity: identityOf(role) }),
   });
-  const Page = () => {
-    const loaded: unknown = useRouterState<AnyRouter>({
-      select: ({ matches }) => matches.at(0)?.loaderData,
-    });
-    if (!isApp(loaded)) {
-      return null;
-    }
-    return (
+  const workspace = createRoute({
+    getParentRoute: () => shell,
+    path: "/",
+    loader: async () => await apps.get(),
+    component: () => (
       <AppSettings
-        app={loaded}
+        app={workspace.useLoaderData()}
         identity={identityOf(role)}
         section={section}
-        within={within}
+        within="workspace"
       />
-    );
+    ),
+  });
+  // The settings route in its place in the generated tree.
+  const pageAt = {
+    ...settingsRoute.options,
+    id: "/apps/$app_/settings",
+    path: "/apps/$app/settings",
+    getParentRoute: () => shell,
   };
-  rootRoute.update({ component: Page });
+  const page = settingsRoute.update(pageAt);
+  const search = section === undefined ? "" : `?section=${section}`;
+  const start =
+    within === "page" ? `/apps/invoice-desk/settings${search}` : "/";
   const router = createRouter({
-    routeTree: rootRoute,
-    history: createMemoryHistory(),
+    routeTree: rootRoute.addChildren([shell.addChildren([workspace, page])]),
+    history: createMemoryHistory({ initialEntries: [start] }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -393,7 +419,7 @@ describe(AppSettings, () => {
       (each) => each.textContent.trim() === "Manage"
     );
     expect({
-      said: document.body.textContent.includes("AccessWhoever made it"),
+      said: document.body.textContent.includes("AccessEven owners and admins"),
       shared: manage?.parentElement?.textContent,
       to: manage?.getAttribute("href"),
     }).toStrictEqual({
@@ -420,6 +446,104 @@ describe(AppSettings, () => {
       archive: undefined,
       said: true,
     });
+  });
+
+  it("replaces the owner's open settings with sharing and archive controls when source access ends", async () => {
+    const fake = fakeCore("builder", "user-2");
+    const router = await opened(fake, "page", "general", "builder");
+    expect(nameField()?.value).toBe("Invoices");
+    fake.state.unreadable = true;
+    await act(async () => {
+      await router.invalidate({ sync: true });
+    });
+    await settled();
+
+    expect({
+      back: document.querySelector("a")?.getAttribute("href"),
+      warning: document.body.textContent.includes("You can manage this App"),
+      remove: button("Remove Ann") !== undefined,
+      changeRole: button("Access for Ann"),
+      add: button("Add"),
+      section: sections(),
+      name: nameField(),
+      reset: button("Reset data"),
+    }).toStrictEqual({
+      back: "/apps",
+      warning: true,
+      remove: true,
+      changeRole: undefined,
+      add: undefined,
+      section: [],
+      name: null,
+      reset: undefined,
+    });
+
+    await press("Archive and take offline");
+    await press("Archive");
+    expect(document.body.textContent).toContain(
+      "Restoring brings the published version back online"
+    );
+    expect(button("Delete")).toBeDefined();
+    await press("Remove Ann");
+    await press("Stop sharing");
+    await press("Restore");
+    expect({
+      calls: fake.calls,
+      empty: document.body.textContent.includes("It isn’t shared with anyone."),
+      candidateReads: fake.state.candidateReads,
+      warning: document.body.textContent.includes("You can manage this App"),
+    }).toStrictEqual({
+      calls: ["archive", "unshare user-ann", "restore"],
+      empty: true,
+      candidateReads: 0,
+      warning: true,
+    });
+  });
+
+  it("reopens the requested section on Try again once the owner can read the App", async () => {
+    const fake = fakeCore("builder", "user-2");
+    fake.state.unreadable = true;
+    await opened(fake, "page", "sharing", "builder");
+    await press("Try again");
+    expect(button("Remove Ann")).toBeDefined();
+    expect(fake.state.candidateReads).toBe(0);
+
+    fake.state.unreadable = false;
+    await press("Try again");
+    expect(sections().find((section) => section.open)?.name).toBe("Sharing");
+    expect(button("Access for Ann")).toBeDefined();
+    expect(fake.state.candidateReads).toBe(1);
+  });
+
+  it("offers an admin a confirmed reset instead of opening a link to unreadable history", async () => {
+    const fake = fakeCore("builder");
+    fake.state.unreadable = true;
+    await opened(fake, "page", "history", "admin");
+    await press("Reset data");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Type Invoices to confirm"
+    );
+  });
+
+  it("directs a shared builder without source access to the owner", async () => {
+    const fake = fakeCore("builder");
+    fake.state.unreadable = true;
+    await opened(fake, "page", "sharing", "builder");
+    expect(document.body.textContent).toContain(
+      "Try again or ask the owner for help."
+    );
+  });
+
+  it("lets a builder revoke a share on a readable archived App without restoring it", async () => {
+    const fake = fakeCore("builder");
+    await fake.apps.archive();
+    await opened(fake, "page", "sharing", "builder");
+    expect(button("Add")).toBeUndefined();
+    expect(button("Access for Ann")).toBeUndefined();
+    await press("Remove Ann");
+    await press("Stop sharing");
+    expect(fake.calls).toStrictEqual(["archive", "unshare user-ann"]);
+    expect(document.body.textContent).toContain("It isn’t shared with anyone.");
   });
 
   it("archives the App for a builder only once they confirm", async () => {

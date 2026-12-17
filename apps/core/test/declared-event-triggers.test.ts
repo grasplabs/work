@@ -6,8 +6,21 @@ import { z } from "zod";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { personOf } from "../src/connections.ts";
 import { classesOn } from "../src/tool-classes.ts";
-import { listenersOf } from "../src/workflows/connector-events.ts";
-import { delivered, minute, ownOutbox } from "./connector-outbox.ts";
+import {
+  listenersOf,
+  pumpConnectorEvents,
+} from "../src/workflows/connector-events.ts";
+import {
+  maxHeldMs,
+  sweepConnectorTriggerHolds,
+} from "../src/workflows/connector-triggers.ts";
+import { allEvents } from "./audit-events.ts";
+import {
+  atHourlyLimit,
+  delivered,
+  minute,
+  ownOutbox,
+} from "./connector-outbox.ts";
 import { mockIdp } from "./idp.ts";
 import {
   endedRun,
@@ -20,7 +33,8 @@ import { runMinuteTasks } from "./maintenance.ts";
 import { sampleDealsControlUrl } from "./sample-deals-fake.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
-import { idleStep } from "./workflow-publishing.ts";
+import { mailContract } from "./workflow-calls.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Workflows' connector triggers on the events a release's connector
 // declares (connect's declared-events.ts), end to end: core's clock tells
@@ -75,7 +89,7 @@ const aMinuteLater = async (): Promise<void> => {
 const dealFields = { deal: { kind: "string" }, wonAt: { kind: "string" } };
 
 /** The workflow a won deal starts: it hands back what it started with. */
-const closing = JSON.stringify({
+const closingDefinition = {
   $schema: workflowSchemaUrl,
   args: objectSchema(dealFields),
   returns: objectSchema(dealFields),
@@ -84,7 +98,8 @@ const closing = JSON.stringify({
     wonAt: { $expr: "args.wonAt" },
   },
   steps: [idleStep],
-});
+};
+const closing = JSON.stringify(closingDefinition);
 
 const mapping = {
   fields: { deal: "/payload/title", wonAt: "/payload/wonAt" },
@@ -266,6 +281,73 @@ describe("connector triggers on a connector's declared events", () => {
       ],
       again: "done",
       runs: once,
+    });
+  });
+
+  it("audit a held deal once even when a publish awaiting review stops its last source", async () => {
+    const at = await crm();
+    const builder = await signedIn("builder");
+    const { workflow, trigger } = await granted(at, builder);
+    await atHourlyLimit(trigger);
+    await setDeals(at.key, []);
+    await pumpConnectorEvents(env);
+    await setDeals(at.key, [won(2)]);
+    await aMinuteLater();
+    await pumpConnectorEvents(env);
+    const queued = await outboxed(at.connectionId);
+
+    const contract = await mailContract(await at.admin.api.whoami());
+    await publishDefinition(
+      env,
+      builder.acting,
+      workflow,
+      JSON.stringify({
+        ...closingDefinition,
+        bindings: { connectors: { mail: { contract } } },
+        steps: [
+          {
+            id: "send",
+            type: "call",
+            connection: "mail",
+            action: "mail.send",
+            args: { to: "Ada", subject: { $expr: "args.deal" } },
+          },
+        ],
+      })
+    );
+    // No listener remains. Connect erases the source and its queued
+    // events before core can take the held deal again.
+    await setDeals(at.key, [won(2), won(3)]);
+    await aMinuteLater();
+    await pumpConnectorEvents(env);
+    const expired = new Date(Date.now() + maxHeldMs);
+    await sweepConnectorTriggerHolds(env, expired);
+    await sweepConnectorTriggerHolds(env, expired);
+    const events = await allEvents();
+
+    expect({
+      queued: queued.length,
+      remaining: await outboxed(at.connectionId),
+      runs: await endedRuns(builder, workflow),
+      stopped: events
+        .filter(
+          ({ action, target }) =>
+            action === "connection.events.stopped" &&
+            target?.id === at.connectionId
+        )
+        .map(({ detail }) => detail.dropped),
+      dropped: events
+        .filter(
+          ({ action, target }) =>
+            action === "workflow.event.dropped" && target?.id === trigger
+        )
+        .map(({ detail }) => [detail.event, detail.reason]),
+    }).toStrictEqual({
+      queued: 1,
+      remaining: [],
+      runs: [],
+      stopped: [1],
+      dropped: [[dealWon, "hourly_limit"]],
     });
   });
 

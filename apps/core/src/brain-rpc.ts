@@ -740,10 +740,12 @@ const connectionsOf = async (
   );
   const activityGap = (key: string): { activityGap?: true } =>
     active.has(key) && !observing.has(key) ? { activityGap: true } : {};
-  // A hidden entry isn't offered, but a connection to it still runs:
-  // it stays, by its catalog name.
+  // Hidden and superseded entries are no longer offered, but their
+  // active connections stay here under their catalog names.
   const shown = entries.filter(
-    ({ source, id, hidden }) => !hidden || active.has(entryKey(source, id))
+    ({ source, id, hidden, supersededBy }) =>
+      (!hidden && supersededBy === undefined) ||
+      active.has(entryKey(source, id))
   );
   const offered = shown.map(({ source, id, name }): Connection => ({
     name,

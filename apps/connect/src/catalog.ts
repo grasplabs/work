@@ -22,6 +22,7 @@ import type { AppRecord } from "./bundled-connectors.ts";
 import { manifestFor } from "./connector-lookup.ts";
 import type { ConnectorManifestOf } from "./connector-lookup.ts";
 import {
+  builtInAt,
   builtIns,
   graspClientOf,
   holdsServer,
@@ -212,14 +213,37 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
   const rowOf = new Map(rows.map((row) => [row.id, row]));
   const made = rows.flatMap(({ id, manifest }) => {
     const stored = manifest === null ? undefined : storedManifest(id, manifest);
-    return stored?.mcp === undefined
-      ? []
-      : [{ name: id, title: stored.title ?? id, mcp: stored.mcp }];
+    if (stored?.mcp === undefined) {
+      return [];
+    }
+    const { mcp } = stored;
+    // Keep the original ID for existing accounts and for removal.
+    const replacement = builtInAt(mcp.url);
+    return [
+      {
+        name: id,
+        title: stored.title ?? id,
+        mcp,
+        catalog: undefined,
+        isBuiltIn: false,
+        details: {
+          logo:
+            logoDomainOf(mcp) === undefined
+              ? null
+              : catalogLogoUrl("connector", id),
+          ...(replacement && { supersededBy: replacement.name }),
+        },
+      },
+    ];
   });
   return [
-    ...builtIns().map((each) => ({ ...each, isBuiltIn: true })),
-    ...made.map((each) => ({ ...each, catalog: undefined, isBuiltIn: false })),
-  ].map(({ name, title, catalog: shown, mcp, isBuiltIn }) => {
+    ...builtIns().map((each) => ({
+      ...each,
+      isBuiltIn: true,
+      details: { logo: null },
+    })),
+    ...made,
+  ].map(({ name, title, catalog: shown, mcp, isBuiltIn, details }) => {
     const network = networkAddressOf(mcp);
     const auth = typeof mcp.registration === "object" ? "header" : "oauth";
     const row = rowOf.get(name);
@@ -239,12 +263,9 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       source: "connector",
       id: name,
       name: title,
+      ...details,
       ...shownAs(shown),
       toolCount: null,
-      logo:
-        !isBuiltIn && logoDomainOf(mcp) !== undefined
-          ? catalogLogoUrl("connector", name)
-          : null,
       auth: auth === "header" ? "key" : "managed",
       ...(network !== undefined && { companyNetwork: network }),
       // A built-in's alone: one made from a URL keeps the client it was

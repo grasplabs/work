@@ -17,6 +17,7 @@ import type {
 } from "@grasp-os/shared/workflows";
 
 import { matchedDescriptionOf } from "./descriptions.ts";
+import { logoOf } from "./saved-logos.ts";
 
 // Integrations, as the prototype lists them (`routes/integrations`): every
 // app Grasp can work in, one per catalog entry, each with the connections
@@ -28,6 +29,8 @@ type Entry = OfferedCatalog["entries"][number];
 
 /** One app Grasp can work in, and what is connected to it. */
 export interface Integration {
+  /** The built-in that takes new connections to this server. */
+  supersededBy?: string;
   /** `source:id`, as the address names it. */
   key: string;
   source: CatalogSource;
@@ -41,7 +44,7 @@ export interface Integration {
   auth: CatalogAuth | undefined;
   /** The host of its sign-in page, as the catalog sends it (`CatalogEntry.signInHost`). */
   signInHost?: string;
-  /** Where core serves its logo, or `null`: its first letter stands in. */
+  /** Its logo's address (`logoOf`), or `null`: the product's own mark or its first letter stands in. */
   logo: string | null;
   /** How many tools it has; unknown where the catalog doesn't list it, or doesn't count them (a connector's). */
   toolCount: number | undefined;
@@ -134,7 +137,8 @@ const byNewest = (one: ListedConnection, other: ListedConnection): number =>
  */
 export const integrationsOf = (
   entries: readonly Entry[],
-  connections: readonly ListedConnection[]
+  connections: readonly ListedConnection[],
+  detailKey?: string
 ): Integration[] => {
   const live = connections.filter(
     (connection) => connection.status !== "disconnected"
@@ -155,9 +159,12 @@ export const integrationsOf = (
     group: entry.group,
     auth: entry.auth,
     ...(entry.signInHost === undefined ? {} : { signInHost: entry.signInHost }),
-    logo: entry.logo,
+    logo: logoOf(entry.id, entry.logo),
     toolCount: entry.toolCount ?? undefined,
     offered: entry.offered,
+    ...(entry.supersededBy !== undefined && {
+      supersededBy: entry.supersededBy,
+    }),
     ...(entry.suite === true && { suite: true }),
     ...(entry.products === undefined || entry.products.length === 0
       ? {}
@@ -192,7 +199,7 @@ export const integrationsOf = (
         categories: [],
         group: "Other",
         auth: undefined,
-        logo: null,
+        logo: logoOf(connection.provider, null),
         toolCount: undefined,
         offered: false,
         listed: false,
@@ -200,7 +207,14 @@ export const integrationsOf = (
       });
     }
   }
-  return [...listed, ...unlisted.values()];
+  // An admin can still open the old connector directly to remove it,
+  // even when none of its accounts are visible to them.
+  return [...listed, ...unlisted.values()].filter(
+    (each) =>
+      each.supersededBy === undefined ||
+      each.connections.length > 0 ||
+      each.key === detailKey
+  );
 };
 
 /**
@@ -225,6 +239,7 @@ export const stateOf = ({ connections }: Integration): IntegrationState => {
  * As `canConnect` decides it for a member.
  */
 export const connectsPersonally = (integration: Integration): boolean =>
+  integration.supersededBy === undefined &&
   integration.companyNetwork === undefined &&
   integration.sharedOnly !== true &&
   integration.companyClient !== "needed" &&

@@ -6,6 +6,10 @@ import {
   chatPictureMaxBytes,
   chatPictureMaxPixels,
 } from "@grasp-os/shared/chat";
+import {
+  connectorExistsSchema,
+  urlConnectorIdSchema,
+} from "@grasp-os/shared/connect";
 import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
 import {
   internalErrors,
@@ -55,6 +59,8 @@ const filesPerMessage = chatFilesPerQuestionMax;
 const filesPerChat = chatFilesMax;
 /** The largest file the Brain takes, in MB. */
 const uploadMax = uploadMaxBytes / 1024 / 1024;
+
+export const appUnreadable = msg`Grasp can’t verify access to this App’s data. Try again or ask the owner for help. Owners and admins can open Settings from the Apps list.`;
 
 const words: Readonly<Record<string, MessageDescriptor>> = {
   "binding.invalid": msg`This can't be used here. Choose another option, and check that it has the access it needs.`,
@@ -122,7 +128,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "app.share_unreadable": msg`This App uses data this person isn't allowed to see, such as someone else's mailbox, so it can't be shared with them.`,
   "app.guest_sources": msg`This App reads company data, from a connection or the Brain, so it can't be shared with a guest.`,
   "app.guest_outside": msg`This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company.`,
-  "app.unreadable": msg`This App uses data you aren't allowed to see, so you can't open it. Ask the person who shared it.`,
+  "app.unreadable": appUnreadable,
   "app.blueprint_not_found": msg`This blueprint no longer exists.`,
   "app.version_not_found": msg`This version of the App no longer exists.`,
   "app.too_large": msg`This App would be too large. Ask Grasp in the chat to make it smaller.`,
@@ -303,6 +309,11 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "agent.search_unavailable": msg`Searching your chats isn't available right now. Your chats are all still here.`,
   "agent.too_many_files": msg`A message can carry up to ${filesPerMessage} files, and a chat up to ${filesPerChat}. Start a new chat to attach more.`,
   "agent.file_busy": msg`The file's text couldn't be read just now. Attach it again in a moment.`,
+  "agent.secret_not_found": msg`This request has expired or was already answered.`,
+  "agent.secret_key_invalid": msg`Enter an API key of up to 4,096 printable ASCII characters without spaces.`,
+  "agent.secret_login_invalid": msg`Enter a value of up to 1,024 characters in each sign-in field.`,
+  "agent.secret_failed": msg`Grasp could not save these details. Check the fields and try again.`,
+  "connection.secret_invalid": msg`These credentials are unavailable. Request them again.`,
   "agent.plan_not_found": msg`This plan is no longer here, or it was already built.`,
   "agent.plan_needs_connection": msg`This plan needs a connection that isn't set up yet. Connect it, then choose Build it.`,
   "agent.file_not_found": msg`This file is no longer attached. Attach it again.`,
@@ -386,6 +397,8 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connection.client_refused": msg`The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page.`,
   "connection.sign_in_changed": msg`This server now names a different sign-in service, so the client ID and secret weren't sent. Check the server again, and enter them only if you trust the service it names.`,
   "connection.connector_exists": msg`This MCP server is already added.`,
+  "connection.connector_not_removable": msg`Only a connector your company added by its address can be removed. This one wasn't, so it's still here.`,
+  "connection.connector_in_use": msg`Someone connected an account while this connector was being removed, so it's still here. Try removing it again.`,
   "connection.company_network_unavailable": msg`Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.`,
   "connection.website_refused": msg`Grasp can't look for an app there. Enter only the domain of the app's website, such as acme.com. If you know the address of its MCP server, add it by address instead.`,
   "connect.connection_not_found": msg`This connection no longer exists, or it can't be used here.`,
@@ -680,9 +693,23 @@ export const errorMessage = (
   error: unknown,
   reader: Reader = "any"
 ): string => {
+  const code = codeOf(error);
+  if (code === "connection.connector_exists") {
+    const details = connectorExistsSchema.safeParse(fieldOf(error, "details"));
+    if (
+      details.success &&
+      details.data.name !== undefined &&
+      !urlConnectorIdSchema.safeParse(details.data.connector).success
+    ) {
+      const { name } = details.data;
+      return i18n._(
+        msg`Use the built-in ${name} connector to connect a new account.`
+      );
+    }
+  }
   const message = fieldOf(error, "message");
   const text = codeText(
-    codeOf(error),
+    code,
     typeof message === "string" ? message : String(error),
     reader
   );

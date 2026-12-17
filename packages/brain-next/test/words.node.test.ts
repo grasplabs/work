@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   foldForSearch,
+  hasTellingWord,
   indexedOf,
   primaryLetters,
   termsOf,
@@ -207,6 +208,9 @@ describe("a question's terms", () => {
 
   it("asks nothing of a question of common words alone, or of no word, in any of its languages, and asks every other as written: a name, a short word, thanks", () => {
     const nothing = [
+      "",
+      "   ",
+      "❤️",
       "and him?",
       "What about that?",
       "En hij?",
@@ -219,6 +223,7 @@ describe("a question's terms", () => {
     ];
     const asked = ["Dale?", "Thanks!", "What is the tag?"];
 
+    expect([...nothing, ...asked].filter(hasTellingWord)).toStrictEqual(asked);
     expect([...nothing, ...asked].map(wordsAsked)).toStrictEqual([
       ...nothing.map(() => ({ telling: [], stops: [] })),
       { telling: ['"dale"'], stops: [] },

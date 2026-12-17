@@ -53,7 +53,7 @@ const styles = stylex.create({
   fewLines: { WebkitLineClamp: 3 },
   // Over the words in the box: a strip let into the box's top, as far from
   // its edges all round as Send is from its own, its corner round inside the
-  // box's, with the way out in Send's column.
+  // box's, and the way out in the middle of that corner.
   inBox: {
     [iconVars.size]: size.iconSm,
     [iconVars.stroke]: size.iconStroke,
@@ -69,8 +69,9 @@ const styles = stylex.create({
     marginBlockStart: `calc(-1 * ${space["2"]})`,
     paddingBlock: space["1"],
     paddingInlineStart: space["3"],
-    // The way out stands under Send's own middle.
-    paddingInlineEnd: `calc((${size.controlSm} - ${size.controlXs}) / 2)`,
+    // The way out stands as far from the strip's end as from its top, and,
+    // beside one line, its foot.
+    paddingInlineEnd: `calc((${size.controlDefault} - ${size.controlXs}) / 2)`,
     borderRadius: `calc(${radius.promptInputRadius} - ${space["2"]})`,
     backgroundColor: colors.accent,
     color: colors.mutedForeground,
@@ -82,6 +83,8 @@ const styles = stylex.create({
     animationTimingFunction: duration.ease,
   },
   mark: { display: "inline-flex", flexShrink: 0 },
+  // At the top of two lines, in the corner, not halfway down.
+  wayOut: { alignSelf: "flex-start" },
   grows: { flexGrow: 1, minWidth: 0 },
   flat: { margin: 0 },
   // Over the person's bubble, at its end of the line.
@@ -127,6 +130,7 @@ export const QuotedInBox = ({
           aria-label={t`Remove the quote`}
           onClick={onRemove}
           size="icon-xs"
+          style={styles.wayOut}
           variant="ghost"
         >
           <Icon icon={XIcon} />

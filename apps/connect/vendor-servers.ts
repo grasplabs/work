@@ -65,6 +65,20 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.akiflow.com/mcp", registration: "dcr" },
   },
   {
+    // Each person turns on Productivity MCP in their Algolia dashboard first.
+    // It only reads: algolia_call_read_tool runs a fixed list of reads its docs
+    // name. Plans meter search requests, and Algolia's pages don't say whether
+    // these count.
+    name: "algolia",
+    title: "Algolia",
+    catalog: { group: "Developer tools", categories: ["Search"] },
+    mcp: {
+      url: "https://mcp.algolia.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     name: "amie",
     title: "Amie",
     catalog: {
@@ -160,6 +174,15 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.aweber.com/mcp", registration: "dcr" },
   },
   {
+    // The US server, Axiom's default, which serves organizations in the EU too.
+    // Queries spend the plan's query compute: its usage page has a line for
+    // MCP, and its docs name no tool as free.
+    name: "axiom",
+    title: "Axiom",
+    catalog: { group: "Developer tools", categories: ["Observability"] },
+    mcp: { url: "https://mcp.axiom.co/mcp", registration: "dcr", paid: true },
+  },
+  {
     name: "baremetrics",
     title: "Baremetrics",
     catalog: {
@@ -241,10 +264,51 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://api.blitz-api.ai/mcp", registration: "dcr" },
   },
   {
+    // Lookups draw on the company's Brand API quota, billed beyond it (its
+    // limits and billing page). Only the tool named makes no API call, by its
+    // MCP page.
+    name: "brandfetch",
+    title: "Brandfetch",
+    catalog: { group: "Design and media", categories: ["Brand assets"] },
+    mcp: {
+      url: "https://mcp.brandfetch.io/mcp",
+      registration: "dcr",
+      paid: { except: ["build_logo_urls"] },
+    },
+  },
+  {
+    // Requests past the free monthly allowance and collected records are billed,
+    // on Bright Data's pricing page. Its docs don't say which tools are always
+    // free, so none is named as such.
+    name: "bright-data",
+    title: "Bright Data",
+    catalog: { group: "Data and analytics", categories: ["Web data"] },
+    mcp: {
+      url: "https://mcp.brightdata.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    // The company asks its Brightcove account team to turn MCP on first.
+    name: "brightcove",
+    title: "Brightcove",
+    catalog: { group: "Design and media", categories: ["Video"] },
+    mcp: { url: "https://mcp.brightcove.com/mcp", registration: "dcr" },
+  },
+  {
     name: "buffer",
     title: "Buffer",
     catalog: { group: "Marketing", categories: ["Social media"] },
     mcp: { url: "https://mcp.buffer.com/mcp", registration: "dcr" },
+  },
+  {
+    // Only writes cost: a build it starts or retries runs on the company's
+    // agents.
+    name: "buildkite",
+    title: "Buildkite",
+    catalog: { group: "Developer tools", categories: ["CI/CD"] },
+    mcp: { url: "https://mcp.buildkite.com/mcp", registration: "dcr" },
   },
   {
     name: "cal-com",
@@ -273,6 +337,18 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: {
       url: "https://api.canva.com/connect/v1/mcp",
       registration: "client",
+    },
+  },
+  {
+    // Needs a CB Insights subscription. Its docs price data requests in credits
+    // and don't say what its MCP tools cost, so none is named as free.
+    name: "cb-insights",
+    title: "CB Insights",
+    catalog: { group: "Data and analytics", categories: ["Market research"] },
+    mcp: {
+      url: "https://mcp.cbinsights.com/",
+      registration: "dcr",
+      paid: true,
     },
   },
   {
@@ -352,6 +428,13 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // Only a rerun spends credits, and a rerun is a write.
+    name: "circleci",
+    title: "CircleCI",
+    catalog: { group: "Developer tools", categories: ["CI/CD"] },
+    mcp: { url: "https://mcp.circleci.com/v1/mcp", registration: "dcr" },
+  },
+  {
     name: "clarify",
     title: "Clarify",
     catalog: { group: "CRM", categories: ["CRM"] },
@@ -371,6 +454,20 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // Someone turns on MCP for each service in the ClickHouse Cloud console
+    // first. Its docs call every tool read-only, the two that take SQL
+    // included: they run SELECT alone. Queries use metered compute, and no tool
+    // is named as free.
+    name: "clickhouse",
+    title: "ClickHouse",
+    catalog: { group: "Data and analytics", categories: ["Databases"] },
+    mcp: {
+      url: "https://mcp.clickhouse.cloud/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     // Uses no AI credits, by ClickUp's help pages. Each person has a daily
     // number of calls, set by the plan.
     name: "clickup",
@@ -385,11 +482,84 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.close.com/mcp", registration: "dcr" },
   },
   {
+    // Its sign-in page asks for the API key of the company's paid CoinDesk Data
+    // plan. Its API docs limit calls by plan and don't say what a call costs, so
+    // none is named as free.
+    name: "coindesk",
+    title: "CoinDesk",
+    catalog: { group: "Finance and accounting", categories: ["Market data"] },
+    mcp: {
+      url: "https://mcp.coindesk.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     // A Common Room admin can turn MCP off for the whole company.
     name: "common-room",
     title: "Common Room",
     catalog: { group: "CRM", categories: ["Sales intelligence"] },
     mcp: { url: "https://mcp.commonroom.io/mcp", registration: "dcr" },
+  },
+  {
+    // Needs Comscore's MCP Access subscription, beside one for its data. Its MCP
+    // page doesn't say whether queries are metered, so none is named as free.
+    name: "comscore",
+    title: "Comscore",
+    catalog: { group: "Data and analytics", categories: ["Audience data"] },
+    mcp: {
+      url: "https://mcp.comscore.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    // The company installs the Contentful MCP app in each space and environment
+    // first. The vendor's default address; its EU data residency has another.
+    // AI actions use AI Consumption Units, billed beyond the plan's (its usage
+    // limits page). Its docs don't say which tools are free, so none is named
+    // as such.
+    name: "contentful",
+    title: "Contentful",
+    catalog: { group: "Design and media", categories: ["Content management"] },
+    mcp: {
+      url: "https://mcp.contentful.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    // A Contentsquare Customer Admin sets it up first, under Connected apps in
+    // the account settings. Calls that answer analytics use an allowance the
+    // whole account shares, and more can be bought, by its help pages. They
+    // don't name the tools that don't count, so none is named as free.
+    name: "contentsquare",
+    title: "Contentsquare",
+    catalog: { group: "Data and analytics", categories: ["Product analytics"] },
+    mcp: {
+      url: "https://api.contentsquare.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    // Every call counts toward the plan's API calls, and paid plans charge for
+    // more than they include (its plans page).
+    name: "context7",
+    title: "Context7",
+    catalog: { group: "Developer tools", categories: ["Documentation"] },
+    mcp: {
+      url: "https://mcp.context7.com/mcp/oauth",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    // A connection reaches the one Craft space its person picks.
+    name: "craft",
+    title: "Craft",
+    catalog: { group: "Files and documents", categories: ["Documents"] },
+    mcp: { url: "https://mcp.craft.do/my/mcp", registration: "dcr" },
   },
   {
     // The US region's server. The EU region has its own, mcp-eu.craft.io, and
@@ -403,6 +573,41 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.craft.io/mcp", registration: "dcr" },
   },
   {
+    // Needs Dagster+. The US region's server: the EU region has its own,
+    // mcp.agent.eu.dagster.cloud, and an entry holds one address. Runs it
+    // launches spend Dagster+ credits; reading doesn't, by its pricing page.
+    name: "dagster",
+    title: "Dagster+",
+    catalog: { group: "Data and analytics", categories: ["Data pipelines"] },
+    mcp: { url: "https://mcp.agent.dagster.cloud/mcp", registration: "dcr" },
+  },
+  {
+    name: "dart",
+    title: "Dart",
+    catalog: { group: "Projects and tasks", categories: ["Task management"] },
+    mcp: { url: "https://mcp.dartai.com/mcp", registration: "dcr" },
+  },
+  {
+    // Databox's help centre: every request draws from the account's shared pool
+    // of AI credits.
+    name: "databox",
+    title: "Databox",
+    catalog: { group: "Data and analytics", categories: ["Dashboards"] },
+    mcp: {
+      url: "https://mcp.databox.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    // Every page it reads and every search spends requests of the company's
+    // Decodo plan.
+    name: "decodo",
+    title: "Decodo",
+    catalog: { group: "Data and analytics", categories: ["Web data"] },
+    mcp: { url: "https://mcp.decodo.com/mcp", registration: "dcr", paid: true },
+  },
+  {
     // Text and documents it translates count against the characters and files
     // of the company's DeepL plan. DeepL's pages don't say which tools cost
     // nothing, so none is named as such.
@@ -411,6 +616,18 @@ export const vendorServers: readonly VendorServer[] = [
     catalog: { group: "Other", categories: ["Translation"] },
     mcp: {
       url: "https://mcp.deepl.com/v1/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    // Imports use media minutes and AI edits use AI credits (its MCP page). It
+    // publishes no full list of tools, so none is named as free.
+    name: "descript",
+    title: "Descript",
+    catalog: { group: "Design and media", categories: ["Video", "Audio"] },
+    mcp: {
+      url: "https://api.descript.com/v2/mcp",
       registration: "dcr",
       paid: true,
     },
@@ -448,6 +665,14 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp-server.egnyte.com/mcp", registration: "dcr" },
   },
   {
+    // Only sending costs money, on Elastic Email's pricing page. Campaigns and
+    // contacts need one of its marketing plans, not an Email API plan.
+    name: "elastic-email",
+    title: "Elastic Email",
+    catalog: { group: "Marketing", categories: ["Email marketing"] },
+    mcp: { url: "https://mcp.elasticemail.com/", registration: "dcr" },
+  },
+  {
     name: "enterpret",
     title: "Enterpret",
     catalog: { group: "Support", categories: ["Product feedback"] },
@@ -482,6 +707,21 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // It only reads, and needs a FactSet licence. Its product page names every
+    // tool but no cost, so none is named as free.
+    name: "factset",
+    title: "FactSet",
+    catalog: {
+      group: "Finance and accounting",
+      categories: ["Market data", "Financial research"],
+    },
+    mcp: {
+      url: "https://mcp.factset.com/content/v1",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     name: "fastmail",
     title: "Fastmail",
     catalog: { group: "Email and calendar", categories: ["Email", "Calendar"] },
@@ -508,16 +748,46 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://fellow.app/mcp", registration: "dcr" },
   },
   {
+    // Every request counts against the company's plan or prepaid requests, by its
+    // pricing page, which licenses only the Professional plan and up for business
+    // use.
+    name: "financial-datasets",
+    title: "Financial Datasets",
+    catalog: { group: "Finance and accounting", categories: ["Market data"] },
+    mcp: {
+      url: "https://mcp.financialdatasets.ai/",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     name: "fireflies",
     title: "Fireflies",
     catalog: { group: "Files and documents", categories: ["Meeting notes"] },
     mcp: { url: "https://api.fireflies.ai/mcp", registration: "dcr" },
   },
   {
+    // Every Flourish plan includes it, and it uses no Flourish AI credits, by its
+    // product page.
+    name: "flourish",
+    title: "Flourish",
+    catalog: {
+      group: "Data and analytics",
+      categories: ["Data visualization"],
+    },
+    mcp: { url: "https://app.flourish.studio/mcp", registration: "dcr" },
+  },
+  {
     name: "folk",
     title: "folk",
     catalog: { group: "CRM", categories: ["CRM"] },
     mcp: { url: "https://mcp.folk.app/mcp", registration: "dcr" },
+  },
+  {
+    name: "framer",
+    title: "Framer",
+    catalog: { group: "Design and media", categories: ["Website builder"] },
+    mcp: { url: "https://mcp.framer.com/mcp", registration: "dcr" },
   },
   {
     // Heavy operations use the plan's monthly budget (its pricing page);
@@ -529,6 +799,18 @@ export const vendorServers: readonly VendorServer[] = [
       url: "https://next.frase.io/api/mcp",
       registration: "dcr",
       paid: true,
+    },
+  },
+  {
+    // An account admin turns MCP on first, and picks which tools it serves:
+    // only reads by default. Only starting a brand review, which an admin adds,
+    // is metered: its checks come from an allowance.
+    name: "frontify",
+    title: "Frontify",
+    catalog: { group: "Design and media", categories: ["Brand assets"] },
+    mcp: {
+      url: "https://mcp.frontify-integrations.com/mcp",
+      registration: "dcr",
     },
   },
   {
@@ -568,6 +850,39 @@ export const vendorServers: readonly VendorServer[] = [
     title: "GetResponse",
     catalog: { group: "Marketing", categories: ["Email marketing"] },
     mcp: { url: "https://mcp.getresponse.com/", registration: "dcr" },
+  },
+  {
+    // GitLab.com. An owner of the top-level group allows access to the MCP
+    // server first. Only writes cost: pipelines use compute minutes, and GitLab
+    // Duo sessions use GitLab credits.
+    name: "gitlab",
+    title: "GitLab",
+    catalog: {
+      group: "Developer tools",
+      categories: ["Source control", "Issue tracking"],
+    },
+    mcp: { url: "https://gitlab.com/api/v4/mcp", registration: "dcr" },
+  },
+  {
+    // Each test above the free hourly number costs a credit, on Globalping's
+    // page on credits. Those named run no test. Anyone with a measurement's ID
+    // can read its result.
+    name: "globalping",
+    title: "Globalping",
+    catalog: { group: "Developer tools", categories: ["Network monitoring"] },
+    mcp: {
+      url: "https://mcp.globalping.dev/mcp",
+      registration: "dcr",
+      paid: {
+        except: [
+          "locations",
+          "limits",
+          "getMeasurement",
+          "compareLocations",
+          "authStatus",
+        ],
+      },
+    },
   },
   {
     name: "grain",
@@ -633,6 +948,23 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // The US region's server. The EU region has its own, eu-mcp.honeybadger.io,
+    // and an entry holds one address.
+    name: "honeybadger",
+    title: "Honeybadger",
+    catalog: { group: "Developer tools", categories: ["Error monitoring"] },
+    mcp: { url: "https://mcp.honeybadger.io/mcp", registration: "dcr" },
+  },
+  {
+    // The US region's server; the EU region has its own, mcp.eu1.honeycomb.io.
+    // A team owner turns on Honeycomb Intelligence first. Its pricing page
+    // calls querying unlimited and names no charge for the server.
+    name: "honeycomb",
+    title: "Honeycomb",
+    catalog: { group: "Developer tools", categories: ["Observability"] },
+    mcp: { url: "https://mcp.honeycomb.io/mcp", registration: "dcr" },
+  },
+  {
     // The server of Perch, its publishing product; its inbox, listening and
     // employee advocacy each have their own. Plans hold AI credits (its plans
     // page), and its pages don't say whether calls use them.
@@ -652,11 +984,53 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.humaans.ai/mcp", registration: "dcr" },
   },
   {
+    // Its web tools alone, each of which spends the company's credits. Its full
+    // server, at /mcp, also runs any code in sandboxes.
+    name: "hyperbrowser",
+    title: "Hyperbrowser",
+    catalog: { group: "Developer tools", categories: ["Web data"] },
+    mcp: {
+      url: "https://mcp.hyperbrowser.ai/mcp/web",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    // It only reads, and the company's IBISWorld licence must include MCP. Its FAQ
+    // says the price depends on expected use, so none of its tools is named as
+    // free.
+    name: "ibisworld",
+    title: "IBISWorld",
+    catalog: { group: "Data and analytics", categories: ["Market research"] },
+    mcp: { url: "https://mcp.ibisworld.com/", registration: "dcr", paid: true },
+  },
+  {
+    // Each person turns on MCP access in their Inbox Zero account settings.
+    name: "inbox-zero",
+    title: "Inbox Zero",
+    catalog: { group: "Email and calendar", categories: ["Email"] },
+    mcp: { url: "https://www.getinboxzero.com/mcp", registration: "dcr" },
+  },
+  {
     // Messages it sends are billed to the company's Infobip account.
     name: "infobip",
     title: "Infobip",
     catalog: { group: "Chat", categories: ["Customer messaging"] },
     mcp: { url: "https://mcp.infobip.com/message", registration: "dcr" },
+  },
+  {
+    // What it can create depends on the company's iubenda plan. Its help page
+    // names no charge for a tool.
+    name: "iubenda",
+    title: "iubenda",
+    catalog: { group: "Other", categories: ["Privacy compliance"] },
+    mcp: { url: "https://mcp-server.iubenda.com/mcp", registration: "dcr" },
+  },
+  {
+    name: "jam",
+    title: "Jam",
+    catalog: { group: "Developer tools", categories: ["Bug reporting"] },
+    mcp: { url: "https://mcp.jam.dev/mcp", registration: "dcr" },
   },
   {
     // Jamie's Pro, Team and Enterprise plans have it.
@@ -686,6 +1060,12 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.jortt.nl/mcp", registration: "dcr" },
   },
   {
+    name: "jotform",
+    title: "Jotform",
+    catalog: { group: "Forms and surveys", categories: ["Forms"] },
+    mcp: { url: "https://mcp.jotform.com/", registration: "dcr" },
+  },
+  {
     // Needs a paid Juicebox plan. Leads its agents find, full profiles and
     // contact details each use up that plan's credits. Named as free are the
     // tools that return none of them and start nothing.
@@ -710,6 +1090,14 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // Analyzing a page for test ideas, a change, uses an idea credit on the
+    // free plan, by its page for that tool.
+    name: "kameleoon",
+    title: "Kameleoon",
+    catalog: { group: "Data and analytics", categories: ["A/B testing"] },
+    mcp: { url: "https://mcp.kameleoon.com/mcp", registration: "dcr" },
+  },
+  {
     // Needs a paid plan, Creator or Pro. A send is confirmed in Kit itself.
     name: "kit",
     title: "Kit",
@@ -732,6 +1120,23 @@ export const vendorServers: readonly VendorServer[] = [
       url: "https://mcp.klaviyo.com/mcp",
       registration: "dcr",
       paid: true,
+    },
+  },
+  {
+    // The server for accounts on kling.ai. Those on klingai.com, for China, have
+    // their own, and an entry holds one address. Generating spends the account's
+    // Kling credits. Those named are the connection check, which its plugin's
+    // guide says uses none.
+    name: "kling-ai",
+    title: "Kling AI",
+    catalog: {
+      group: "Design and media",
+      categories: ["Video generation", "Image generation"],
+    },
+    mcp: {
+      url: "https://kling.ai/mcp/plugin",
+      registration: "dcr",
+      paid: { except: ["query_membership_and_credits", "who_am_i"] },
     },
   },
   {
@@ -785,6 +1190,37 @@ export const vendorServers: readonly VendorServer[] = [
         ],
       },
     },
+  },
+  {
+    // Translating and detecting a language use characters of the company's plan.
+    // Lara's pricing page charges only for the text handed over, and those named
+    // read lists and take none.
+    name: "lara-translate",
+    title: "Lara Translate",
+    catalog: { group: "AI", categories: ["Translation"] },
+    mcp: {
+      url: "https://mcp.laratranslate.com/v1",
+      registration: "dcr",
+      paid: {
+        except: [
+          "check_glossary_import_status",
+          "check_import_status",
+          "get_glossary",
+          "get_glossary_counts",
+          "list_glossaries",
+          "list_languages",
+          "list_memories",
+        ],
+      },
+    },
+  },
+  {
+    // Not for LaunchDarkly's EU or federal instances. Only starting an AI
+    // evaluation costs, as AI runs (its pricing page), and that is no read.
+    name: "launchdarkly",
+    title: "LaunchDarkly",
+    catalog: { group: "Developer tools", categories: ["Feature flags"] },
+    mcp: { url: "https://mcp.launchdarkly.com/mcp", registration: "dcr" },
   },
   {
     // Full details, signals, financials and enrichment spend the company's
@@ -904,10 +1340,57 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // Reads by default. In older workspaces an admin turns on creating and
+    // editing studies.
+    name: "lyssna",
+    title: "Lyssna",
+    catalog: { group: "Data and analytics", categories: ["User research"] },
+    mcp: { url: "https://mcp.lyssna.com/mcp", registration: "dcr" },
+  },
+  {
+    // Mapbox bills a company per API request, by its pricing page. Those named
+    // work offline and send none, by its MCP server's page.
+    name: "mapbox",
+    title: "Mapbox",
+    catalog: { group: "Developer tools", categories: ["Maps"] },
+    mcp: {
+      url: "https://mcp.mapbox.com/mcp",
+      registration: "dcr",
+      paid: {
+        except: [
+          "area_tool",
+          "bbox_tool",
+          "bearing_tool",
+          "buffer_tool",
+          "centroid_tool",
+          "convex_tool",
+          "destination_tool",
+          "difference_tool",
+          "distance_tool",
+          "intersect_tool",
+          "length_tool",
+          "midpoint_tool",
+          "nearest_point_on_line_tool",
+          "nearest_point_tool",
+          "points_within_polygon_tool",
+          "simplify_tool",
+          "union_tool",
+        ],
+      },
+    },
+  },
+  {
     name: "marker-io",
     title: "Marker.io",
     catalog: { group: "Projects and tasks", categories: ["Bug reporting"] },
     mcp: { url: "https://connect.marker.io/mcp", registration: "dcr" },
+  },
+  {
+    // Needs a Maze plan with its AI features, by its pricing page.
+    name: "maze",
+    title: "Maze",
+    catalog: { group: "Data and analytics", categories: ["User research"] },
+    mcp: { url: "https://connect.maze.co/mcp", registration: "dcr" },
   },
   {
     name: "meetgeek",
@@ -929,6 +1412,15 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // Its AI features use AI credits (its account page), and its MCP page
+    // doesn't say whether titles and summaries of diagrams do, so no tool is
+    // named as free.
+    name: "mermaid",
+    title: "Mermaid",
+    catalog: { group: "Design and media", categories: ["Diagrams"] },
+    mcp: { url: "https://mcp.mermaid.ai/mcp", registration: "dcr", paid: true },
+  },
+  {
     // On every plan. Its AI credits are for the assistant and alt texts in its
     // app (its pricing page), neither of them a tool of the server's.
     name: "metricool",
@@ -944,6 +1436,60 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.miro.com/", registration: "dcr" },
   },
   {
+    // The US region's server: the EU and India have their own, and an entry
+    // holds one address. An organization admin turns MCP on for accounts from
+    // before August 2026.
+    name: "mixpanel",
+    title: "Mixpanel",
+    catalog: { group: "Data and analytics", categories: ["Product analytics"] },
+    mcp: { url: "https://mcp.mixpanel.com/mcp", registration: "dcr" },
+  },
+  {
+    // Needs a paid Mobbin plan.
+    name: "mobbin",
+    title: "Mobbin",
+    catalog: { group: "Design and media", categories: ["Design inspiration"] },
+    mcp: { url: "https://api.mobbin.com/mcp", registration: "dcr" },
+  },
+  {
+    // Its docs: the server itself isn't metered, but having its agent triage or
+    // troubleshoot an alert uses credits. Those named only read.
+    name: "monte-carlo",
+    title: "Monte Carlo",
+    catalog: { group: "Data and analytics", categories: ["Data quality"] },
+    mcp: {
+      url: "https://mcp.getmontecarlo.com/mcp",
+      registration: "dcr",
+      paid: {
+        except: [
+          "get_agent_metadata",
+          "get_agent_trace",
+          "get_alerts",
+          "get_asset_lineage",
+          "get_monitors",
+          "get_table",
+          "get_use_case_tables",
+          "search",
+        ],
+      },
+    },
+  },
+  {
+    // It only reads, and Moody's gives the company its access first. Its MCP page
+    // doesn't say what a call costs, so none is named as free.
+    name: "moodys",
+    title: "Moody's",
+    catalog: {
+      group: "Finance and accounting",
+      categories: ["Credit ratings"],
+    },
+    mcp: {
+      url: "https://api.moodys.com/genai-ready-data/m1/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     name: "morgen",
     title: "Morgen",
     catalog: {
@@ -953,11 +1499,52 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.morgen.so/mcp", registration: "dcr" },
   },
   {
+    // It only reads, and needs a licensed Morningstar account. Its developer docs
+    // don't say what a call costs, so none is named as free.
+    name: "morningstar",
+    title: "Morningstar",
+    catalog: {
+      group: "Finance and accounting",
+      categories: ["Market data", "Financial research"],
+    },
+    mcp: {
+      url: "https://mcp.morningstar.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    // Moz calls this server a beta, for account owners only. Needs a Moz Data API
+    // plan, whose monthly rows nearly every method uses, by its API docs.
+    name: "moz-data",
+    title: "Moz Data",
+    catalog: { group: "Marketing", categories: ["SEO"] },
+    mcp: {
+      url: "https://api.moz.com/mcp/v1/data",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     // Needs Navattic's Startup plan or above.
     name: "navattic",
     title: "Navattic",
     catalog: { group: "Marketing", categories: ["Product demos"] },
     mcp: { url: "https://app.navattic.com/api/mcp", registration: "dcr" },
+  },
+  {
+    // The US region's server; the EU region has its own, mcp.eu.newrelic.com. A
+    // New Relic admin keeps New Relic MCP Server on, and each person's role
+    // needs the right to read it. Its tool reference says most tools are
+    // metered as compute, and doesn't say which aren't.
+    name: "new-relic",
+    title: "New Relic",
+    catalog: { group: "Developer tools", categories: ["Observability"] },
+    mcp: {
+      url: "https://mcp.newrelic.com/mcp/",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     // Needs a plan with API access. Three tools spend the team's AI credits
@@ -1001,6 +1588,30 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.us.nylas.com/", registration: "dcr" },
   },
   {
+    name: "oncehub",
+    title: "OnceHub",
+    catalog: { group: "Email and calendar", categories: ["Scheduling"] },
+    mcp: { url: "https://my-mcp.oncehub.com/", registration: "dcr" },
+  },
+  {
+    // The server of Opik Cloud. A company that hosts Opik has an address of its own.
+    name: "opik",
+    title: "Opik",
+    catalog: { group: "Developer tools", categories: ["AI observability"] },
+    mcp: { url: "https://www.comet.com/opik/api/v1/mcp", registration: "dcr" },
+  },
+  {
+    // Its search server, for every O'Reilly member. The Expert server is an
+    // add-on with an address of its own.
+    name: "oreilly",
+    title: "O'Reilly",
+    catalog: { group: "Files and documents", categories: ["Training"] },
+    mcp: {
+      url: "https://api.oreilly.com/api/search/v1/mcp",
+      registration: "dcr",
+    },
+  },
+  {
     // The company's Outreach instance must have its MCP server enabled.
     name: "outreach",
     title: "Outreach",
@@ -1036,6 +1647,21 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.pennylane.com/mcp", registration: "dcr" },
   },
   {
+    // Making media spends the account's Picsart credits. Its public pages don't
+    // name its tools, so none is named as free.
+    name: "picsart",
+    title: "Picsart",
+    catalog: {
+      group: "Design and media",
+      categories: ["Image generation", "Video generation"],
+    },
+    mcp: {
+      url: "https://api.picsart.com/gen-ai/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     name: "pipe17",
     title: "Pipe17",
     catalog: { group: "Commerce", categories: ["Order management"] },
@@ -1058,6 +1684,17 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Planable",
     catalog: { group: "Marketing", categories: ["Social media"] },
     mcp: { url: "https://mcp.planable.io/mcp", registration: "dcr" },
+  },
+  {
+    // PlanetScale's own address for insights alone. Its main server runs any
+    // SQL on a database, which Grasp couldn't see inside.
+    name: "planetscale",
+    title: "PlanetScale",
+    catalog: { group: "Developer tools", categories: ["Databases"] },
+    mcp: {
+      url: "https://mcp.pscale.dev/mcp/planetscale-insights-only",
+      registration: "dcr",
+    },
   },
   {
     // Plivo bills messages, calls and numbers, and its plivo_api_* tools
@@ -1084,6 +1721,37 @@ export const vendorServers: readonly VendorServer[] = [
           "search_numbers",
         ],
       },
+    },
+  },
+  {
+    // Needs a Pro, Team, or Max plan. Creating and revising a deck uses the
+    // company's AI credits. Its MCP page doesn't say which tools are free, so
+    // none is named as such.
+    name: "plus-ai",
+    title: "Plus AI",
+    catalog: { group: "Design and media", categories: ["Presentations"] },
+    mcp: { url: "https://mcp.plusai.com/", registration: "dcr", paid: true },
+  },
+  {
+    // Its email tools need email turned on for the account. Its guide names no
+    // charge for a tool.
+    name: "poptin",
+    title: "Poptin",
+    catalog: { group: "Marketing", categories: ["Popups", "Email marketing"] },
+    mcp: { url: "https://mcp.popt.in/mcp", registration: "dcr" },
+  },
+  {
+    // The server's Code set, which only reads. The Minimal and Full sets can
+    // run a collection, which sends any request to any address. Postman's EU
+    // server takes only API keys. Plans meter API calls and AI credits, and its
+    // pages don't say whether these count.
+    name: "postman",
+    title: "Postman",
+    catalog: { group: "Developer tools", categories: ["API development"] },
+    mcp: {
+      url: "https://mcp.postman.com/code",
+      registration: "dcr",
+      paid: true,
     },
   },
   {
@@ -1157,6 +1825,21 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp2.readwise.io/mcp", registration: "dcr" },
   },
   {
+    // Every search and every page it reads spends the company's Ref credits.
+    name: "ref",
+    title: "Ref",
+    catalog: { group: "Developer tools", categories: ["Documentation search"] },
+    mcp: { url: "https://api.ref.tools/mcp", registration: "dcr", paid: true },
+  },
+  {
+    // Only creating a clips project, a change, uses something metered: the
+    // Clips add-on's monthly allowance (its help center).
+    name: "restream",
+    title: "Restream",
+    catalog: { group: "Design and media", categories: ["Live streaming"] },
+    mcp: { url: "https://mcp.restream.io/mcp", registration: "dcr" },
+  },
+  {
     name: "richpanel",
     title: "Richpanel",
     catalog: { group: "Support", categories: ["Help desk"] },
@@ -1190,6 +1873,28 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // Needs Riverside's Grow plan or higher, at no extra cost.
+    name: "riverside",
+    title: "Riverside",
+    catalog: { group: "Design and media", categories: ["Video", "Audio"] },
+    mcp: { url: "https://mcp.riverside.com/mcp", registration: "dcr" },
+  },
+  {
+    // What it generates uses the plan's credits (its MCP page). It publishes no
+    // list of tools, so none is named as free.
+    name: "runway",
+    title: "Runway",
+    catalog: {
+      group: "Design and media",
+      categories: ["Image generation", "Video generation"],
+    },
+    mcp: {
+      url: "https://mcp.runwayml.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     // The US region's server. The EU and Canada have their own, and an entry
     // holds one address. Every call draws on the organization's AI credits
     // from 1 February 2027, and questions to Samsara Assistant do already, by
@@ -1204,10 +1909,61 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // Generating and transforming an image use AI credits, and no other tool
+    // does, by its MCP page. Those named are its tools that only read. Those
+    // Grasp never runs, by their names, aren't listed.
+    name: "sanity",
+    title: "Sanity",
+    catalog: { group: "Design and media", categories: ["Content management"] },
+    mcp: {
+      url: "https://mcp.sanity.io/",
+      registration: "dcr",
+      paid: {
+        except: [
+          "assets_upload_status",
+          "cors_origins_list",
+          "documents_validate",
+          "get_document",
+          "get_project_studios",
+          "get_schema",
+          "list_datasets",
+          "list_embeddings_indices",
+          "list_organizations",
+          "list_projects",
+          "list_releases",
+          "list_workspace_schemas",
+          "media_library_get_document",
+          "media_library_get_schema",
+          "media_library_list",
+          "media_library_list_asset_references",
+          "media_library_query_documents",
+          "query_documents",
+          "read_docs",
+          "schema_type_get",
+          "search_docs",
+          "usage_history_get",
+          "usage_snapshot_get",
+        ],
+      },
+    },
+  },
+  {
     name: "savvycal",
     title: "SavvyCal",
     catalog: { group: "Email and calendar", categories: ["Scheduling"] },
     mcp: { url: "https://savvycal.com/mcp", registration: "dcr" },
+  },
+  {
+    // Each screenshot it renders counts towards the plan's quota, and nothing
+    // else does, on ScreenshotOne's pricing page.
+    name: "screenshotone",
+    title: "ScreenshotOne",
+    catalog: { group: "Developer tools", categories: ["Screenshots"] },
+    mcp: {
+      url: "https://mcp.screenshotone.com/",
+      registration: "dcr",
+      paid: { except: ["get-usage"] },
+    },
   },
   {
     // Needs a plan with API units, which its reports spend (its MCP and API
@@ -1217,6 +1973,22 @@ export const vendorServers: readonly VendorServer[] = [
     catalog: { group: "Marketing", categories: ["SEO"] },
     mcp: {
       url: "https://mcp.semrush.com/v2/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    // It wraps well over a hundred API methods, and its pages don't name every
+    // tool. Sends use the company's plan, and checking an address is billed, by
+    // its price page, so none is named as free.
+    name: "sendpulse",
+    title: "SendPulse",
+    catalog: {
+      group: "Marketing",
+      categories: ["Email marketing", "Chatbots"],
+    },
+    mcp: {
+      url: "https://mcp.sendpulse.com/mcp",
       registration: "dcr",
       paid: true,
     },
@@ -1444,6 +2216,52 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://app.smartsuite.com/v1/mcp", registration: "dcr" },
   },
   {
+    // Snyk's default US region; its other regions have servers of their own.
+    // Snyk turns on Evo for the company first. No call costs: its plans page
+    // charges Evo per contributor, machine or assessment.
+    name: "snyk-evo",
+    title: "Evo by Snyk",
+    catalog: { group: "Developer tools", categories: ["Security"] },
+    mcp: { url: "https://evo.snyk.io/mcp", registration: "dcr" },
+  },
+  {
+    // Stats and posts spend the workspace's MCP credits. Those named are the reads
+    // its tools page marks as free.
+    name: "sociality-io",
+    title: "Sociality.io",
+    catalog: { group: "Marketing", categories: ["Social media"] },
+    mcp: {
+      url: "https://api.sociality.io/mcp",
+      registration: "dcr",
+      paid: { except: ["social_accounts_list", "social_competitors_list"] },
+    },
+  },
+  {
+    name: "socket",
+    title: "Socket",
+    catalog: {
+      group: "Developer tools",
+      categories: ["Supply chain security"],
+    },
+    mcp: { url: "https://mcp.socket.dev/", registration: "dcr" },
+  },
+  {
+    // Kensho, S&P Global's AI company, runs it. It only reads, and needs a
+    // subscription to its LLM-ready API. Its docs don't say what a call costs, so
+    // none is named as free.
+    name: "sp-global",
+    title: "S&P Global",
+    catalog: {
+      group: "Finance and accounting",
+      categories: ["Market data", "Financial research"],
+    },
+    mcp: {
+      url: "https://kfinance.kensho.com/integrations/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     // Its tools that change something (beta) stay off until a Spendesk admin or
     // account owner turns them on for the connection.
     name: "spendesk",
@@ -1464,6 +2282,26 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Streak",
     catalog: { group: "CRM", categories: ["CRM"] },
     mcp: { url: "https://api.streak.com/mcp", registration: "dcr" },
+  },
+  {
+    // Changing designs needs an editor seat. Tools that generate designs or
+    // images use Subframe Agent credits (its plans page). Those named only list
+    // what is there.
+    name: "subframe",
+    title: "Subframe",
+    catalog: { group: "Design and media", categories: ["Interface design"] },
+    mcp: {
+      url: "https://mcp.subframe.com/mcp",
+      registration: "dcr",
+      paid: {
+        except: [
+          "list_canvases",
+          "list_components",
+          "list_pages",
+          "list_snippets",
+        ],
+      },
+    },
   },
   {
     // Needs a paid plan or the trial. An Enterprise admin can turn it off.
@@ -1596,11 +2434,48 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.sybill.ai/mcp", registration: "dcr" },
   },
   {
+    // Rendering a draft, and creating or editing a Syren video, use credits;
+    // its MCP page marks each tool that does. Those named are its tools that
+    // only read.
+    name: "synthesia",
+    title: "Synthesia",
+    catalog: { group: "Design and media", categories: ["Video generation"] },
+    mcp: {
+      url: "https://mcp.synthesia.io/mcp",
+      registration: "dcr",
+      paid: {
+        except: [
+          "get_brand_context",
+          "get_video",
+          "get_video_draft_status",
+          "get_video_generation_status",
+          "list_brand_kits",
+          "list_styles",
+          "list_templates",
+          "search_videos",
+          "syren_get_export_status",
+          "syren_get_frame",
+          "syren_get_publish_status",
+          "syren_get_status",
+          "syren_list_videos",
+          "syren_show_video",
+          "whoami",
+        ],
+      },
+    },
+  },
+  {
     // Without Tactiq's Team plan it only lists and searches meetings.
     name: "tactiq",
     title: "Tactiq",
     catalog: { group: "Files and documents", categories: ["Meeting notes"] },
     mcp: { url: "https://mcp.tactiq.io/", registration: "dcr" },
+  },
+  {
+    name: "tally",
+    title: "Tally",
+    catalog: { group: "Forms and surveys", categories: ["Forms"] },
+    mcp: { url: "https://api.tally.so/mcp", registration: "dcr" },
   },
   {
     name: "tana",
@@ -1676,16 +2551,97 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.trainual.com/", registration: "dcr" },
   },
   {
+    // It only reads, and each request uses credits of the company's plan, by its
+    // support page on credits.
+    name: "twelve-data",
+    title: "Twelve Data",
+    catalog: { group: "Finance and accounting", categories: ["Market data"] },
+    mcp: {
+      url: "https://mcp.twelvedata.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    // Generating a component spends the company's AI credits, and a free account
+    // gets two components' code a day. 21st.dev's pricing page calls those named
+    // free or unlimited on every plan. An ID starts with a letter.
+    name: "twenty-first-dev",
+    title: "21st.dev",
+    catalog: { group: "Design and media", categories: ["UI components"] },
+    mcp: {
+      url: "https://21st.dev/api/mcp",
+      registration: "dcr",
+      paid: { except: ["search", "get_inspiration", "search_logo"] },
+    },
+  },
+  {
     name: "typefully",
     title: "Typefully",
     catalog: { group: "Marketing", categories: ["Social media"] },
     mcp: { url: "https://mcp.typefully.com/mcp", registration: "dcr" },
   },
   {
+    // Needs the Enterprise plan with the AI Connectors add-on.
+    name: "udemy-business",
+    title: "Udemy Business",
+    catalog: { group: "Files and documents", categories: ["Training"] },
+    mcp: { url: "https://api.udemy.com/mcp", registration: "dcr" },
+  },
+  {
+    // Each page it processes is billed, on Unstructured's billing page. Its docs
+    // don't say which tools are free, so none is named as such.
+    name: "unstructured",
+    title: "Unstructured",
+    catalog: {
+      group: "Files and documents",
+      categories: ["Document processing"],
+    },
+    mcp: {
+      url: "https://mcp.transform.unstructured.io/",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     name: "unthread",
     title: "Unthread",
     catalog: { group: "Support", categories: ["Help desk"] },
     mcp: { url: "https://app.unthread.io/api/mcp", registration: "dcr" },
+  },
+  {
+    name: "uptimerobot",
+    title: "UptimeRobot",
+    catalog: { group: "Developer tools", categories: ["Uptime monitoring"] },
+    mcp: { url: "https://mcp.uptimerobot.com/mcp", registration: "dcr" },
+  },
+  {
+    // Userpilot sells credits for its AI, and its pages don't say whether calls
+    // use them.
+    name: "userpilot",
+    title: "Userpilot",
+    catalog: { group: "Data and analytics", categories: ["Product analytics"] },
+    mcp: {
+      url: "https://mcp.userpilot.io/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    // Starting a chat and sending it a message, both changes, spend v0 credits.
+    // The tools that read generate nothing.
+    name: "v0",
+    title: "v0",
+    catalog: { group: "Developer tools", categories: ["App builder"] },
+    mcp: { url: "https://v0.app/api/mcp", registration: "dcr" },
+  },
+  {
+    // Serves accounts in Vapi's US region only. Placing a call and running a
+    // simulation, both changes, are billed.
+    name: "vapi",
+    title: "Vapi",
+    catalog: { group: "AI", categories: ["Voice agents"] },
+    mcp: { url: "https://mcp.vapi.ai/mcp", registration: "dcr" },
   },
   {
     name: "vimcal",
@@ -1709,10 +2665,26 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // Reading works on every plan; building reports depends on it.
+    name: "whatagraph",
+    title: "Whatagraph",
+    catalog: { group: "Data and analytics", categories: ["Marketing reports"] },
+    mcp: { url: "https://mcp.whatagraph.com/mcp", registration: "dcr" },
+  },
+  {
     name: "workable",
     title: "Workable",
     catalog: { group: "HR", categories: ["Recruiting", "HR"] },
     mcp: { url: "https://mcp.workable.com/mcp", registration: "dcr" },
+  },
+  {
+    // Every search, page read and research request is billed, on You.com's
+    // pricing page. Its docs don't say which tools of this address are free, so
+    // none is named as such.
+    name: "you-com",
+    title: "You.com",
+    catalog: { group: "Data and analytics", categories: ["Web search"] },
+    mcp: { url: "https://api.you.com/mcp", registration: "dcr", paid: true },
   },
   {
     // Enrichment and research spend the company's ZoomInfo credits. Those

@@ -13,6 +13,7 @@ import {
 import type {
   AiCredentialSource,
   AiProviderId,
+  DecisionRoute,
   PlatformRoute,
 } from "@grasp-os/shared/ai-providers";
 import { signModelGrant } from "@grasp-os/shared/capability";
@@ -159,7 +160,9 @@ const stopLine = (): {
 };
 
 /** Cancels, unread, the answer to a request its caller stopped waiting for. */
-const cancelLate = async (sent: Promise<Response>): Promise<void> => {
+const cancelLate = async (
+  sent: Promise<Response> | Response
+): Promise<void> => {
   try {
     const late = await sent;
     await late.body?.cancel();
@@ -249,7 +252,9 @@ const cutOffBy = (
  */
 const sendThroughConnect = async (
   env: ConnectEnv,
-  target: ConnectTarget,
+  target:
+    | ConnectTarget
+    | { credential: "platform"; provider: "vertex-decisions"; project: string },
   host: string,
   request: Request,
   { providerRequest, endsAt, signal }: SentBy,
@@ -262,6 +267,9 @@ const sendThroughConnect = async (
     request: providerRequest,
     notAfter: endsAt,
     body: await sha256HexOfBytes(await request.clone().arrayBuffer()),
+    ...(target.provider === "vertex-decisions"
+      ? { method: "POST", project: target.project }
+      : {}),
     ...(method === undefined ? {} : { method }),
   });
   signal?.throwIfAborted();
@@ -504,3 +512,54 @@ export const connectRoute = (
         .find((value) => value !== undefined),
   };
 };
+
+const members = (json: string) =>
+  json.replaceAll(/"(?:[^"\\]|\\.)*"/gu, "").split(":").length;
+
+/** Rebuild the SDK request with fixed headers before signing. No SDK key,
+ * forwarding header or cookie crosses the binding. */
+export const decisionFetch =
+  (env: ConnectEnv, route: DecisionRoute, sent: SentBy): typeof fetch =>
+  async (input, init) => {
+    const asked = new Request(input, init);
+    if (asked.url !== route.url || asked.method !== "POST") {
+      throw new ConnectUnansweredError();
+    }
+    const request = new Request(route.url, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${aiCredentialPlaceholder}`,
+        "content-type": "application/json",
+      },
+      body: await asked.arrayBuffer(),
+    });
+    const response = await sendThroughConnect(
+      env,
+      {
+        credential: "platform",
+        provider: "vertex-decisions",
+        project: route.project,
+      },
+      route.host,
+      request,
+      sent
+    );
+    // A refusal ends the stage at the headers. Do not wait for, parse or
+    // attach a provider's error body (which may repeat the mail) to an error.
+    if (!response.ok) {
+      void cancelLate(response);
+      throw new ConnectUnansweredError();
+    }
+    // JSON.parse (including the SDK's parser) silently overwrites duplicate
+    // IDs. After validating JSON, count member separators outside strings
+    // before and after parsing. Escaped spellings of the same key count too.
+    const text = await response.text();
+    const parsed: unknown = JSON.parse(text);
+    if (members(text) !== members(JSON.stringify(parsed))) {
+      throw new ConnectUnansweredError();
+    }
+    const headers = new Headers(response.headers);
+    headers.delete("content-encoding");
+    headers.delete("content-length");
+    return new Response(text, { status: response.status, headers });
+  };

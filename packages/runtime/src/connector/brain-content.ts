@@ -2,7 +2,7 @@ import { syncAboutSchema, syncContentSchema } from "@grasp-os/shared/sync";
 import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { z } from "zod";
 
-import { contentBytes } from "./brain-item.ts";
+import { contentBytes, hasBody } from "./brain-item.ts";
 import { maxContentBytes } from "./content.ts";
 
 // What connect takes as a sync of Brain items' content (brain-item.ts,
@@ -23,7 +23,7 @@ const recordIdSchema = z
  * the version the content is of where the connector says it (or, with
  * `moved`, the one the item changed to while it was read), and
  * their content together at most `maxContentBytes` as JSON, the bound of a
- * sync's page (sync.ts `syncPageLimits.contentBytes`), the server having
+ * sync's page (event.ts `syncPageLimits.contentBytes`), the server having
  * answered one alone past it with none (`fitContents`). IDs not answered
  * are the Brain's to ask for again.
  */
@@ -44,11 +44,20 @@ export const syncContentResultSchemaOf = (ids: readonly string[]) =>
                 .max(syncItemLimits.versionLength)
                 .optional(),
               moved: z.literal(true).optional(),
+              unavailable: z.literal(true).optional(),
             })
             .refine(
+              ({ unavailable, content, version, moved }) =>
+                unavailable === undefined ||
+                (content === null &&
+                  version === undefined &&
+                  moved === undefined),
+              "An unavailable item has no content or version"
+            )
+            .refine(
               ({ about, content }) =>
-                about === undefined || content?.type === "text",
-              "Only text can carry facts"
+                about === undefined || hasBody(content, about),
+              "Facts must describe the body of this text or HTML mail"
             )
         )
         .max(ids.length),

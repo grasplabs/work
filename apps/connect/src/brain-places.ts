@@ -3,7 +3,12 @@ import { sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 
-import { brainListedPlaces, connections, syncPicks } from "./db/schema.ts";
+import {
+  brainListedPlaces,
+  brainListings,
+  connections,
+  syncPicks,
+} from "./db/schema.ts";
 import { declaredSyncOf, declaredSyncTypes } from "./declared-events.ts";
 import type { DeclaredEvent } from "./declared-events.ts";
 
@@ -22,9 +27,8 @@ import type { DeclaredEvent } from "./declared-events.ts";
 //   connector that declares it, for its provider (declared-events.ts
 //   `reportsDeclared`), and never one whose read reaches others: a source
 //   reads every minute, unattended.
-// - A connection's account is read only by its own person, as the native
-//   syncs read (sync.ts `mayRead`): a sync of no places reads a personal
-//   connection alone, the whole of it, and only where its read action
+// - A sync without places reads only a personal connection, the whole
+//   account, and only where its read action
 //   takes no place, as the SDK has it (`builtSync`); a sync of places the
 //   account lists itself (a mailbox's folders) reads a personal connection
 //   alone too, and only at a place connect listed of it, for that sync,
@@ -33,7 +37,9 @@ import type { DeclaredEvent } from "./declared-events.ts";
 //   names. A shared connection's account is one person's mailbox or
 //   drive, never the company's: on it only a sync of picked places reads,
 //   at a place an admin has picked for it there, and a personal connection
-//   never reads one.
+//   never reads one. Where the sync declares membership, a pick must
+//   also appear in the account's last complete listing. A partial
+//   listing never admits or revokes a place.
 // - Nothing else, failing closed.
 
 // Aliased, so a column the caller passes in (a source's, which may sit in
@@ -68,9 +74,10 @@ type Readable = [
 /**
  * How the Brain reads a sync: a personal connection's whole account (0),
  * places an admin picked on a shared connection (1), or places connect
- * listed of a personal connection's account (2).
+ * listed of a personal connection's account (2), or places both picked
+ * and listed on a shared connection (3).
  */
-type How = 0 | 1 | 2;
+type How = 0 | 1 | 2 | 3;
 
 /** How the Brain may read `sync` (of type `type`), by the rule above, if at all. */
 const readableOf = (
@@ -83,17 +90,20 @@ const readableOf = (
   ) {
     return undefined;
   }
-  const kind = sync.declared.places?.kind;
+  const { places } = sync.declared;
   const { name: server, provider } = sync.connector.manifest;
-  if (kind === undefined) {
+  if (places === undefined) {
     return sync.action.resource === null
       ? [type, 0, server, provider, sync.name]
       : undefined;
   }
-  if (kind === "picked") {
-    return [type, 1, server, provider, sync.name];
+  if (places.kind === "picked") {
+    const how = places.membership === true ? 3 : 1;
+    return [type, how, server, provider, sync.name];
   }
-  return kind === "listed" ? [type, 2, server, provider, sync.name] : undefined;
+  return places.kind === "listed"
+    ? [type, 2, server, provider, sync.name]
+    : undefined;
 };
 
 /** How the Brain may read the release's sync of type `type`, if at all. */
@@ -104,13 +114,41 @@ const howOf = (type: string): Readable | undefined => {
 
 /**
  * Of `types`, the release's syncs the Brain reads at places connect lists
- * of a personal connection's account (`brain_listed_places`), each once.
+ * of a personal account, and optionally the memberships of a shared one.
+ * Memberships constrain picks and never create sources by themselves.
  */
-export const brainListedSyncsOf = (types: readonly string[]): DeclaredEvent[] =>
+export const brainListedSyncsOf = (
+  types: readonly string[],
+  includeMemberships = false
+): DeclaredEvent[] =>
   [...new Set(types)].flatMap((type) => {
     const sync = declaredSyncOf(type);
-    return sync !== undefined && howOf(type)?.[1] === 2 ? [sync] : [];
+    if (sync === undefined) {
+      return [];
+    }
+    const how = readableOf(type, sync)?.[1];
+    return how === 2 || (includeMemberships && how === 3) ? [sync] : [];
   });
+
+/** Whether the current pick appears in the previous or incoming listing. */
+export const listedPick = (whole: boolean): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${brainListedPlaces} AS ${listed}
+    WHERE ${listed.connectionId} = ${syncPicks.connectionId}
+      AND ${listed.feed} = ${syncPicks.feed}
+      AND ${listed.whole} = ${whole ? 1 : 0}
+      AND ${listed.place} = ${syncPicks.place})`;
+
+/**
+ * The picks core should keep. Only a completed membership listing can
+ * withdraw a pick. Until the first completes, preserve prior data even if
+ * the provider is down. Reads themselves still require membership below.
+ */
+export const effectivePick = (): SQL =>
+  sql`(NOT EXISTS (SELECT 1 FROM ${brainListings}
+    WHERE ${brainListings.connectionId} = ${syncPicks.connectionId}
+      AND ${brainListings.feed} = ${syncPicks.feed}
+      AND ${brainListings.listedAt} IS NOT NULL)
+    OR ${listedPick(true)})`;
 
 /**
  * That the Brain may read a source at `at` now, as SQL (the rule above):
@@ -140,7 +178,7 @@ export const brainMayRead = (at: BrainAt): SQL => {
         (json_extract(brain_readable.value, '$[1]') = 0
           AND ${at.resource} = ''
           AND ${reporting.scope} = 'personal')
-        OR (json_extract(brain_readable.value, '$[1]') = 1
+        OR (json_extract(brain_readable.value, '$[1]') IN (1, 3)
           AND ${reporting.scope} = 'shared'
           AND EXISTS (SELECT 1 FROM ${syncPicks} AS ${picked}
             WHERE ${picked.connectionId} = ${at.connectionId}
@@ -148,10 +186,11 @@ export const brainMayRead = (at: BrainAt): SQL => {
               AND ${picked.place} = ${at.resource}))
         OR (json_extract(brain_readable.value, '$[1]') = 2
           AND ${at.resource} <> ''
-          AND ${reporting.scope} = 'personal'
-          AND EXISTS (SELECT 1 FROM ${brainListedPlaces} AS ${listed}
+          AND ${reporting.scope} = 'personal'))
+      AND (json_extract(brain_readable.value, '$[1]') IN (0, 1)
+          OR EXISTS (SELECT 1 FROM ${brainListedPlaces} AS ${listed}
             WHERE ${listed.connectionId} = ${at.connectionId}
               AND ${listed.feed} = json_extract(brain_readable.value, '$[4]')
               AND ${listed.whole} = 1
-              AND ${listed.place} = ${at.resource}))))`;
+              AND ${listed.place} = ${at.resource})))`;
 };

@@ -227,6 +227,7 @@ export const briefReply = (
     latestAt: sentAt,
     snippet: null,
     version: 1,
+    bodyLength: triaged.snippet?.length ?? 0,
     people: ["lena@client.test"],
     related: [],
     dismissLabel: null,

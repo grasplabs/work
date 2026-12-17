@@ -23,6 +23,7 @@ import {
   restart,
 } from "./drive-delta.ts";
 import type { DriveFeed, DriveFiles } from "./drive-delta.ts";
+import { fileTools } from "./files.ts";
 import { drive, nextOf, positionOf } from "./graph.ts";
 
 // A shared connection's picked SharePoint document libraries, as the
@@ -424,7 +425,7 @@ const choicesOf = async (
 export const libraryItems = sync({
   description:
     "The files of the SharePoint document libraries an admin picked, with their changes and deletions",
-  action: "drives.items.content.download",
+  action: fileTools["drives.items.content.download"],
   place: drive,
   choices: {
     routes: [`GET ${sitesRoute}`, `GET ${siteDrivesRoute}`],
@@ -432,7 +433,7 @@ export const libraryItems = sync({
   },
   routes: [`GET ${libraryRoute}`, `GET ${deltaRoute}`],
   record: brainItem,
-  read: async ({ checkpoint, mode, args }, api) =>
+  handler: async ({ api, checkpoint, mode }, args) =>
     await drivePage(api, libraryFeed(api, args.place), { checkpoint, mode }),
   content: { read: libraryContent },
 });

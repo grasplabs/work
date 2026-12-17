@@ -127,6 +127,8 @@ An action isn't atomic: each mutation it runs commits on its own. When a change 
 
 Each action a connection declares is a typed method of `ctx.connections.<alias>`: with `actions: ["send"]` you call `await ctx.connections.mail.send({ ... })`, and an action the connection doesn't declare isn't there. A name with `-` becomes camel case (`send-mail` is `sendMail`).
 
+If you change what the App runs, an admin must approve its connector bindings again, even if the tools stay the same. A README edit alone keeps the approval when Grasp can verify that the published App runs the same code.
+
 ### Streaming actions
 
 An action that declares `stream` reports its progress as it runs: each `await ctx.emit(progress)` publishes a snapshot, checked against `stream`, for the Page that runs it. A Page may skip a snapshot it hasn't shown yet for a newer one, so emit the whole state (the count so far, the text so far), never a change, and keep what must not be lost in a mutation.

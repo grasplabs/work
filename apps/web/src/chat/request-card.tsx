@@ -27,6 +27,7 @@ export const RequestCard = ({
   lead,
   rest,
   warning = false,
+  defaultOpen = false,
   children,
 }: {
   label: string;
@@ -34,9 +35,10 @@ export const RequestCard = ({
   lead: string;
   rest?: string | undefined;
   warning?: boolean;
+  defaultOpen?: boolean;
   children: ReactNode;
 }) => {
-  const [open, setOpen] = useState(warning);
+  const [open, setOpen] = useState(warning || defaultOpen);
   return (
     <CardShell draft label={label}>
       <Collapsible open={open} onOpenChange={setOpen}>

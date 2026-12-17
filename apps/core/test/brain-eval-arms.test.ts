@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { answerAndJudge, bothArms } from "./brain-eval-arms.ts";
+import type { Arm } from "./brain-eval-arms.ts";
 import { judgeSystem } from "./fixtures/brain-eval/everything.ts";
 import { brainEvalSet } from "./fixtures/brain-eval/set.ts";
 import { answeringProvider, testModel } from "./model-provider.ts";
@@ -22,11 +23,13 @@ import { answersRecorded, spentMicros } from "./model-usage.ts";
 const question = brainEvalSet.questions.find(
   ({ expects }) => expects.kind === "answer"
 );
-if (question === undefined) {
+if (question?.expects.kind !== "answer") {
   throw new Error("The set has no question with an answer");
 }
 
-/** What each arm is given: words a scripted provider tells them apart by. */
+const { quote } = question.expects;
+
+/** Words a scripted provider tells the arms apart by. */
 const contexts = { pack: "PACK-CONTEXT", everything: "EVERYTHING-CONTEXT" };
 
 /** A provider refusing a request it can't take, as one would. */
@@ -39,7 +42,7 @@ const refused: ProviderReply = {
  * A provider that refuses the arms in `refusing`, by what they were given,
  * and answers the rest, the judge with CORRECT.
  */
-const scripted = async (refusing: readonly ("pack" | "everything")[]) =>
+const scripted = async (refusing: readonly Arm[], answer = "An answer.") =>
   await answeringProvider(
     (requests: readonly SentRequest[]): ProviderReply => {
       const body = JSON.stringify(requests.at(-1)?.body ?? "");
@@ -47,9 +50,7 @@ const scripted = async (refusing: readonly ("pack" | "everything")[]) =>
         return refused;
       }
       return {
-        text: body.includes(judgeSystem.slice(0, 40))
-          ? "CORRECT"
-          : "An answer.",
+        text: body.includes(judgeSystem.slice(0, 40)) ? "CORRECT" : answer,
         inputTokens: 1000,
         outputTokens: 20,
       };
@@ -57,27 +58,14 @@ const scripted = async (refusing: readonly ("pack" | "everything")[]) =>
     { models: [testModel] }
   );
 
+const ask = async (arm: Arm, context = `${contexts[arm]} ${quote}`) =>
+  await answerAndJudge(env, testModel, question, arm, context, quote);
+
 /** Both arms of the question, through core's gateway. */
 const arms = async () =>
   await bothArms(
-    async () =>
-      await answerAndJudge(
-        env,
-        testModel,
-        question,
-        "pack",
-        contexts.pack,
-        "p"
-      ),
-    async () =>
-      await answerAndJudge(
-        env,
-        testModel,
-        question,
-        "everything",
-        contexts.everything,
-        "p"
-      )
+    async () => await ask("pack"),
+    async () => await ask("everything")
   );
 
 /** What the gateway recorded as spent this month, once it recorded every answer `provider` gave. */
@@ -87,6 +75,49 @@ const spentNow = async (provider: FakeProvider): Promise<number> => {
 };
 
 describe("a question's two arms", () => {
+  it.each([
+    { text: "NOT FOUND", truncated: true },
+    { text: " ", truncated: false },
+  ])(
+    "rejects incomplete replies before grading ($truncated)",
+    async (reply) => {
+      const provider = await answeringProvider(
+        () => ({ ...reply, inputTokens: 1000, outputTokens: 20 }),
+        { models: [testModel] }
+      );
+      await expect(ask("pack")).rejects.toThrow("incomplete reply");
+      await answersRecorded(provider);
+      expect(provider.requests).toHaveLength(1);
+    }
+  );
+
+  it("distinguishes abstaining on a miss from refusing with evidence or guessing without it", async () => {
+    const provider = await scripted([], "NOT FOUND");
+    const missing = await ask("pack", "");
+    const present = await ask("everything");
+    await answersRecorded(provider);
+    const guessing = await scripted([]);
+    const guess = await ask("pack", "");
+    await answersRecorded(guessing);
+
+    expect(missing).toMatchObject({
+      correct: false,
+      hasEvidence: false,
+      abstained: true,
+    });
+    expect(present).toMatchObject({
+      correct: false,
+      hasEvidence: true,
+      abstained: true,
+    });
+    expect(guess).toMatchObject({
+      correct: false,
+      hasEvidence: false,
+      abstained: false,
+    });
+    expect(provider.requests.length + guessing.requests.length).toBe(3);
+  });
+
   it("ends only once the arm that answered was recorded, when the other's provider refuses, and names the one that failed", async () => {
     const provider = await scripted(["pack"]);
     const before = await spentNow(provider);

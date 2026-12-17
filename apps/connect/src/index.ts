@@ -16,6 +16,7 @@ import {
   confirmActionSchema,
   connectCallSchema,
   connectErrors,
+  connectionErrors,
   declineActionSchema,
   heldOutcomeRequestSchema,
   markTaken,
@@ -91,10 +92,8 @@ import type {
 } from "@grasp-os/shared/packages";
 import type {
   PersonalConnectionPage,
-  SyncPage,
   SyncPlaceChoices,
   SyncPlaces,
-  SyncSourcePage,
 } from "@grasp-os/shared/sync";
 import type { ClockRegistration } from "@grasp-os/workerflow/clock";
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -121,6 +120,7 @@ import { catalog, catalogTools } from "./catalog.ts";
 import { keptChange } from "./changes.ts";
 import { channelSigningKeys } from "./channel-keys.ts";
 import { channelFetch } from "./channels.ts";
+import { sealChatSecret, sealedChatSecret } from "./chat-secrets.ts";
 import { requireClassRights } from "./class-rights.ts";
 import {
   approveConnectorVersion,
@@ -131,6 +131,7 @@ import { clock } from "./clock.ts";
 import { connectionOwners, personalAccounts } from "./connections.ts";
 import { manifestsFor } from "./connector-lookup.ts";
 import { connectorAt } from "./connector-providers.ts";
+import { connectorAccounts, removeConnector } from "./connector-removal.ts";
 import {
   actionShape,
   connectionTools,
@@ -228,9 +229,7 @@ import { findServer } from "./server-lookup.ts";
 import {
   listPersonalConnections,
   listSyncPlaces,
-  listSyncSources,
   pickSyncPlaces,
-  readSyncPage,
   syncPlaceChoices,
 } from "./sync.ts";
 import { microsoftTenantOf } from "./tenant-discovery.ts";
@@ -504,10 +503,29 @@ export default class Connect
     return finished;
   }
 
+  async sealedChatSecret(binding: unknown) {
+    return await sealedChatSecret(this.env, binding);
+  }
+
+  async sealChatSecret(request: unknown) {
+    return await sealChatSecret(this.env, request);
+  }
+
   async connectWithKey(request: ConnectWithKey): Promise<Connected> {
-    const connected = await connectWithKey(this.env, request);
-    await keepToolList(this.env, connected.connectionId);
-    return connected;
+    try {
+      const connected = await connectWithKey(this.env, request);
+      await keepToolList(this.env, connected.connectionId);
+      return connected;
+    } catch (error) {
+      if (request?.credential === undefined) {
+        throw error;
+      }
+      // A provider or storage failure after redemption may include request
+      // data. Only the public error code crosses the Worker boundary.
+      throw connectionErrors.create(
+        connectionErrors.codeOf(error) ?? "connection.secret_invalid"
+      );
+    }
   }
 
   async listConnections(
@@ -701,6 +719,17 @@ export default class Connect
     return await addConnector(this.env, request);
   }
 
+  // And removes it again, with every connection to it
+  // (src/connector-removal.ts).
+
+  async connectorAccounts(request: unknown): Promise<number> {
+    return await connectorAccounts(this.env, request);
+  }
+
+  async removeConnector(request: unknown): Promise<{ shared: string[] }> {
+    return await removeConnector(this.env, request);
+  }
+
   // A client's connectors (src/client-connectors.ts, GRA-2455): versions
   // core proposes from a draft, numbered here, each live only once an
   // admin approves it, and then run as a release's connector is
@@ -848,8 +877,7 @@ export default class Connect
     return await readPlaceFile(this.env, request);
   }
 
-  // Native sync (src/sync.ts): one page of a source's changes, for core's
-  // sync run, which applies it to the Brain and keeps the cursor.
+  // The Brain reads content by ID from its sync sources.
 
   async readSyncContent(request: unknown): Promise<SyncContents> {
     return await readSyncContent(this.env, request);
@@ -857,14 +885,6 @@ export default class Connect
 
   async withholdSyncRecords(request: unknown): Promise<void> {
     await withholdSyncRecords(this.env, request);
-  }
-
-  async readSyncPage(request: unknown): Promise<SyncPage> {
-    return await readSyncPage(this.env, request);
-  }
-
-  async syncSources(request: unknown): Promise<SyncSourcePage> {
-    return await listSyncSources(this.env, request);
   }
 
   /**

@@ -1,4 +1,9 @@
-import { packAcross, sourcesAcross } from "@grasp-os/brain-next/across";
+import {
+  canUseMeaning,
+  foundNothing,
+  packAcross,
+  sourcesAcross,
+} from "@grasp-os/brain-next/across";
 import {
   brainOf,
   contestedCursorSchema,
@@ -315,7 +320,7 @@ const sourceReadersSchema = z.discriminatedUnion("kind", [
   }),
   // Whoever the shared connection's audience holds now, while the
   // place an admin picked on it is still picked (GRA-1719): only for what
-  // native sync copies from that place (`sync`).
+  // Brain sync copies from that place (`sync`).
   z.strictObject({
     kind: z.literal("place"),
     connectionId: connectionIdSchema,
@@ -413,7 +418,7 @@ const kindsWithoutColon = <const K extends string>(
 // `connected`: what agents read through a shared connection, readable by
 // whoever its audience holds now (`connection` readers, GRA-1831),
 // keyed under the connection's ID; in the shared store alone.
-// `sync`: an item native sync copied from where it lives (brain-sync.ts,
+// `sync`: an item Brain sync copied from where it lives (brain-sync.ts,
 // GRA-1758), keyed under its connection: its owner's alone in their own
 // store, in the connection's group, or read by the item's own readers in
 // the shared store.
@@ -870,7 +875,7 @@ const connectionGroup = (connectionId: string): string =>
 
 /**
  * A place picked on a shared connection, as the Brain's group (GRA-1719):
- * what native sync copies from it is kept for this group, and core puts a
+ * what Brain sync copies from it is kept for this group, and core puts a
  * reader in it beside the connection's own group while the place is
  * still picked (`withConnections`). Its connection's group, a "/", then a
  * hash of the sync and the place: a connection's ID holds neither "/" nor
@@ -1241,7 +1246,7 @@ const refuseOtherConnectionReaders = (
       "Refused: only what agents read through a shared connection is for its audience, keyed under it"
     );
   }
-  // What native sync copies from a place picked on a shared connection
+  // What Brain sync copies from a place picked on a shared connection
   // (GRA-1719), and only that, is for the place's group: keyed under the
   // connection (brain-sync.ts `keyOf`).
   if (
@@ -1509,18 +1514,17 @@ const isUsableVector = (vector: readonly number[]): boolean =>
 
 /**
  * `question`'s vector by core's question embedder, for the Brain to
- * search by meaning too; none for a question of whitespace (which words
- * a question holds is the Brain's to say, so a question of punctuation
- * alone is still embedded, and the Brain finds nothing for it), or when
- * the embedder gave no vector the Brain can use in time: then why, logged
- * with nothing of the question or the person, and handed to the Brain,
- * which counts it for staff; recall goes ahead by words and exact parts.
+ * search by meaning too. Without a telling word or an exact part the
+ * Brain ignores a vector (`findOf`), though it still looks up entities
+ * such as Will in "Who is Will?". If the embedder fails to give a usable
+ * vector in time, the Brain counts the reason for staff and recall goes
+ * ahead by words and exact parts. No log names the question or the person.
  */
 const meaningOf = async (
   env: Pick<Env, "EMBEDDER" | "MODEL_FILES" | "DURABLE_OBJECT_JURISDICTION">,
   question: string
 ): Promise<Pick<RecallRequest, "meaning" | "withoutMeaning">> => {
-  if (question.trim() === "") {
+  if (!canUseMeaning(question)) {
     return {};
   }
   const embedded = await questionVectorOf(env, question);
@@ -1694,6 +1698,7 @@ const differsByOwn = (
   pack: Pack
 ): boolean =>
   own !== undefined &&
+  !foundNothing(own) &&
   handedOver(pack) !==
     handedOver(packAcross(question, budget.tokens, [shared]));
 
@@ -2226,14 +2231,15 @@ export interface OwnSyncedReader {
     wanted: AboutWanted
   ) => Promise<{ sources: AboutSource[]; next: AboutAfter | null }>;
   /**
-   * Version `version` of a synced `source` of theirs, whole: `null` when
-   * there is none (deleted, erased) or they may not read it, alike.
+   * A synced message or event and its own body, with the current facts.
+   * A stale citation, a missing source or facts, and a refused read all
+   * answer `null`. A refresh may update facts without changing the text.
    */
   version: (wanted: {
     source: SourceRef;
     version: number;
-  }) => Promise<SourceVersion | null>;
-  /** Whether the syncs of `connectionId` kept anything they may read. */
+  }) => Promise<(SourceVersion & { about: SyncAbout; body: string }) | null>;
+  /** Whether `connectionId` has any readable mail or event facts yet. */
   holds: (connectionId: string) => Promise<boolean>;
 }
 
@@ -2302,15 +2308,27 @@ export const ownSyncedReaderAs = async (
         source: sourceKeyOf(source),
         version,
         reader,
+        withAbout: true,
       });
-      return read === null
-        ? null
-        : { source, version, text: read.text, addedAt: read.addedAt };
+      if (read?.about === undefined) {
+        return null;
+      }
+      const { about, addedAt, text } = read;
+      const start = text.length - about.bodyLength;
+      const body = text.slice(start);
+      if (start < 0 || !body.isWellFormed()) {
+        // A corrupt boundary must neither reveal headers as body nor
+        // prevent the owner from reading unrelated messages.
+        log.warn("brain.sync.invalid_body_boundary", {});
+        return null;
+      }
+      return { source, version, text, addedAt, about, body };
     },
     holds: async (connectionId) => {
       const { sources } = await own.listSources({
         reader,
         prefixes: [syncPrefixOf(connectionId)],
+        withAbout: true,
         limit: 1,
       });
       return sources.length > 0;

@@ -22,13 +22,12 @@ import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { ItemFacts } from "./home-notice-body.tsx";
-import { EveryonesBody, OutcomeBody } from "./home-outcome-body.tsx";
+import { OutcomeBody } from "./home-outcome-body.tsx";
 
 // The body of something to decide or answer: whether a change whose
-// answer was lost happened, a workflow's decision, a question the Brain
-// asked, the bindings of an App or workflow version, a sign-in or a skill to
-// review on its own page, and someone else's lost answer, for an admin to
-// follow up (the lost answers in home-outcome-body.tsx).
+// answer was lost happened (home-outcome-body.tsx), a workflow's
+// decision, a question the Brain asked, the bindings of an App or workflow
+// version, and a sign-in or a skill to review on its own page.
 
 /** A question the Brain asked the person, answered in their own words. */
 const QuestionBody = ({
@@ -143,9 +142,6 @@ export const HomeDecisionBody = ({
   }
   if (subject.kind === "bindingApproval") {
     return <BindingsBody act={act} subject={subject} />;
-  }
-  if (subject.kind === "everyonesOutcome") {
-    return <EveryonesBody subject={subject} />;
   }
   if (subject.kind !== "signInAgain" && subject.kind !== "skillShare") {
     return null;

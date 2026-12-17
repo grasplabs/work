@@ -2,10 +2,20 @@ import { connectionErrors } from "@grasp-os/shared/connect";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { syncErrors } from "@grasp-os/shared/sync";
 import type { PickSyncPlaces, SyncPlacesRequest } from "@grasp-os/shared/sync";
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { auditEvents, heldPicks, someone, classesNow } from "./connect.ts";
+import { connections } from "../src/db/schema.ts";
+import { pickSyncPlaces } from "../src/sync.ts";
+import {
+  addConnection,
+  auditEvents,
+  heldPicks,
+  someone,
+  classesNow,
+} from "./connect.ts";
 import { samplePlacesHost } from "./fixtures/sample-places-connector.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
@@ -14,15 +24,13 @@ import { fakeProviders } from "./oauth-provider.ts";
 // how they are found (runtime/connector's event.ts `sync`, `places` and
 // `choices`): `folders` of `sample-places` (test/fixtures), which it lists
 // of the connection's own account, and `sites`, which an admin picks from
-// those it offers. Listed, offered and picked exactly as a native sync's
-// places are (sync-places.test.ts), the picks kept in `sync_picks` by the
-// sync's name. The ways it can fail come first: a listing that reaches
+// those it offers. Picks are kept in `sync_picks` by the sync's name.
+// The ways it can fail come first: a listing that reaches
 // inside a place, whatever its code sends; a place that steps out of one
 // path segment; a pick of a place the connector never offered, or by
 // someone other than an admin; a planted name shown as something else; a
-// listing's failure passed on as something else; and the sync's pages
-// read through the native syncs' read, which isn't how a declared sync's
-// are.
+// listing's failure passed on as something else; a concurrent edit
+// overwritten or a change made without an audit event.
 
 // Registered first: the internet hands sign-in's own requests on to them.
 fakeProviders();
@@ -237,7 +245,7 @@ describe("a declared sync's own places", () => {
     ]);
   });
 
-  it("lists no place of a shared connection's own account, nor reads a page through the native syncs' read", async () => {
+  it("lists personal folders and shared sites only on connections of the right scope", async () => {
     const shared = await connected(someone("admin"), "shared");
     const own = await connected(someone(), "personal");
     const before = internet.sent.length;
@@ -247,20 +255,21 @@ describe("a declared sync's own places", () => {
         feed: "folders",
         cursor: null,
       }),
-      page: await outcomeOf(
+      personal: await places({
+        connectionId: own,
+        feed: "sites",
+        cursor: null,
+      }),
+      absent: await outcomeOf(
         async () =>
-          await exports.default.readSyncPage({
-            connectionId: own,
-            feed: "folders",
-            place: "inbox",
-            cursor: null,
-          })
+          await places({ connectionId: own, feed: "unknown", cursor: null })
       ),
     };
     expect({ outcomes, sent: sentToApp(before) }).toStrictEqual({
       outcomes: {
         shared: { places: [], cursor: null },
-        page: "sync.not_found",
+        personal: { places: [], cursor: null },
+        absent: "sync.not_found",
       },
       sent: [],
     });
@@ -275,7 +284,8 @@ const everyone: PickSyncPlaces["audience"] = { kind: "everyone" };
 const pick = async (
   person: ReturnType<typeof someone>,
   connectionId: string,
-  picked: string[]
+  picked: string[],
+  audience: PickSyncPlaces["audience"] = everyone
 ) =>
   await exports.default.pickSyncPlaces({
     person,
@@ -283,7 +293,7 @@ const pick = async (
     feed: "sites",
     from: await heldPicks(connectionId, "sites"),
     places: picked,
-    audience: everyone,
+    audience,
   });
 
 /** What an admin's pick, or its refusal, recorded, for one connection. */
@@ -298,6 +308,17 @@ const picksRecorded = async (connectionId: string) => {
       actor: "userId" in actor ? actor.userId : actor.type,
       detail,
     }));
+};
+
+const sales = { id: "sales", name: "Sales", hub: null };
+const legal = { id: "legal", name: "Legal", hub: null };
+const board = { id: "board", name: "Board", hub: null };
+const longName = `Board ${"minutes ".repeat(60)}2026`;
+
+const sharedConnection = async () => {
+  app.sites = { "": { sites: [sales, legal, board], next: null } };
+  const admin = someone("admin");
+  return { admin, connectionId: await connected(admin, "shared") };
 };
 
 describe("a declared sync's picked places", () => {
@@ -371,41 +392,28 @@ describe("a declared sync's picked places", () => {
     });
   });
 
-  it("lets only the company's admins pick, on a shared connection, recording each change once and every refusal", async () => {
-    app.sites = {
-      "": { sites: [{ id: "sales", name: "Sales", hub: null }], next: null },
-    };
-    const admin = someone("admin");
+  it("lets only the company's admins pick, recording each change once and every refusal", async () => {
+    const { admin, connectionId } = await sharedConnection();
     const member = someone();
-    const connectionId = await connected(admin, "shared");
-    const own = await connected(member, "personal");
 
-    const refused = {
-      member: await outcomeOf(
-        async () => await pick(member, connectionId, ["sales"])
-      ),
-      personal: await outcomeOf(
-        async () => await pick(someone("admin"), own, ["sales"])
-      ),
-      personalChoices: await exports.default.syncPlaceChoices({
-        person: someone("admin"),
-        connectionId: own,
-        cursor: null,
-      }),
-    };
-    await pick(admin, connectionId, ["sales"]);
+    const refused = await outcomeOf(
+      async () => await pick(member, connectionId, ["sales"])
+    );
+    await pick(admin, connectionId, ["sales", "legal"]);
     // The same places again change nothing and record nothing.
-    await pick(admin, connectionId, ["sales"]);
+    await pick(admin, connectionId, ["legal", "sales"]);
+    await pick(admin, connectionId, ["board"], {
+      kind: "team",
+      teamId: "team-sales",
+    });
 
     expect({
       refused,
+      listed: await places({ connectionId, feed: "sites", cursor: null }),
       recorded: await picksRecorded(connectionId),
     }).toStrictEqual({
-      refused: {
-        member: "role.forbidden",
-        personal: "sync.not_shared",
-        personalChoices: null,
-      },
+      refused: "role.forbidden",
+      listed: { places: ["board"], cursor: null },
       recorded: [
         {
           actor: member.userId,
@@ -420,13 +428,303 @@ describe("a declared sync's picked places", () => {
           detail: {
             feed: "sites",
             outcome: "ok",
-            places: 1,
-            added: 1,
+            places: 2,
+            added: 2,
             removed: 0,
             who: "everyone",
           },
         },
+        {
+          actor: admin.userId,
+          detail: {
+            feed: "sites",
+            outcome: "ok",
+            places: 1,
+            added: 1,
+            removed: 2,
+            who: "team",
+            team: "team-sales",
+          },
+        },
       ],
+    });
+  });
+
+  it("refuses a save from a page another admin's pick made stale, changing nothing, and records both", async () => {
+    const { admin, connectionId } = await sharedConnection();
+    await pick(admin, connectionId, ["sales", "legal"]);
+    const other = someone("admin");
+    // The other admin's pick lands after this one's checks, right before
+    // its write.
+    let raced = false;
+    const racing: Env = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get: (target, name): unknown => {
+          const member: unknown = Reflect.get(target, name);
+          if (typeof member !== "function") {
+            return member;
+          }
+          if (name === "batch" && !raced) {
+            raced = true;
+            return async (
+              statements: D1PreparedStatement[]
+            ): Promise<unknown> => {
+              await pick(other, connectionId, ["board"]);
+              return await target.batch(statements);
+            };
+          }
+          return (...given: unknown[]): unknown =>
+            Reflect.apply(member, target, given);
+        },
+      }),
+    };
+    const { length: before } = await picksRecorded(connectionId);
+
+    // This admin's page started from Sales and Legal.
+    const from = await heldPicks(connectionId, "sites");
+    const outcome = await outcomeOf(
+      async () =>
+        await pickSyncPlaces(racing, {
+          person: admin,
+          connectionId,
+          feed: "sites",
+          from,
+          places: ["sales"],
+          audience: { kind: "everyone" },
+        })
+    );
+
+    const recordedAfter = await picksRecorded(connectionId);
+    expect({
+      raced,
+      outcome,
+      listed: await places({ connectionId, feed: "sites", cursor: null }),
+      recorded: recordedAfter.slice(before),
+    }).toStrictEqual({
+      raced: true,
+      outcome: "sync.picks_changed",
+      // The other admin's Board stays: the stale page undid nothing.
+      listed: { places: ["board"], cursor: null },
+      recorded: [
+        {
+          actor: other.userId,
+          detail: {
+            feed: "sites",
+            outcome: "ok",
+            places: 1,
+            added: 1,
+            removed: 2,
+            who: "everyone",
+          },
+        },
+        {
+          actor: admin.userId,
+          detail: {
+            feed: "sites",
+            outcome: "refused",
+            reason: "sync.picks_changed",
+          },
+        },
+      ],
+    });
+  });
+
+  it("keeps a picked place a page didn't show when a save leaves it alone, and refuses a save from picks that aren't held", async () => {
+    const { admin, connectionId } = await sharedConnection();
+    await pick(admin, connectionId, ["sales", "legal"]);
+    // Legal is no longer listed, but still picked: a page starts from
+    // every pick, ticks Board, and leaves Legal as it was.
+    app.sites = { "": { sites: [sales, board], next: null } };
+    const shown = await exports.default.syncPlaceChoices({
+      person: admin,
+      connectionId,
+      feed: "sites",
+      cursor: null,
+    });
+    await exports.default.pickSyncPlaces({
+      person: admin,
+      connectionId,
+      feed: "sites",
+      from: shown?.picks ?? [],
+      places: [...(shown?.picks ?? []), "board"],
+      audience: { kind: "everyone" },
+    });
+    const stale = await outcomeOf(
+      async () =>
+        await exports.default.pickSyncPlaces({
+          person: admin,
+          connectionId,
+          feed: "sites",
+          from: ["sales"],
+          places: ["sales"],
+          audience: { kind: "everyone" },
+        })
+    );
+    const held = await heldPicks(connectionId, "sites");
+    expect({
+      started: [...(shown?.picks ?? [])].toSorted(),
+      held: held.toSorted(),
+      stale,
+    }).toStrictEqual({
+      started: ["legal", "sales"],
+      held: ["board", "legal", "sales"],
+      stale: "sync.picks_changed",
+    });
+  });
+
+  it("records a pick refused for its connection or its sync, as one refused for its person", async () => {
+    const { admin, connectionId } = await sharedConnection();
+    const own = await connected(someone(), "personal");
+    const refused = {
+      personal: await outcomeOf(async () => await pick(admin, own, ["sales"])),
+      notPicked: await outcomeOf(
+        async () =>
+          await exports.default.pickSyncPlaces({
+            person: admin,
+            connectionId,
+            feed: "folders",
+            from: [],
+            places: ["inbox"],
+            audience: { kind: "everyone" },
+          })
+      ),
+    };
+    expect({
+      refused,
+      recorded: {
+        personal: await picksRecorded(own),
+        shared: await picksRecorded(connectionId),
+      },
+    }).toStrictEqual({
+      refused: { personal: "sync.not_shared", notPicked: "sync.place_refused" },
+      recorded: {
+        personal: [
+          {
+            actor: admin.userId,
+            detail: {
+              feed: "sites",
+              outcome: "refused",
+              reason: "sync.not_shared",
+            },
+          },
+        ],
+        shared: [
+          {
+            actor: admin.userId,
+            detail: {
+              feed: "folders",
+              outcome: "refused",
+              reason: "sync.place_refused",
+            },
+          },
+        ],
+      },
+    });
+  });
+
+  it("shows an admin what they may pick, with what is picked, and names only as data", async () => {
+    const { admin, connectionId } = await sharedConnection();
+    app.sites = {
+      "": {
+        sites: [
+          sales,
+          // A name planted to show as something else: a bidirectional
+          // override and a line break.
+          { id: "legal", hub: null, name: "Le\u202Egal\nTeam  " },
+          // A name longer than any bound Grasp could invent: shown whole.
+          { id: "board", hub: null, name: longName },
+        ],
+        next: null,
+      },
+    };
+    await pick(admin, connectionId, ["legal"]);
+    const member = someone();
+
+    expect({
+      choices: await exports.default.syncPlaceChoices({
+        person: admin,
+        connectionId,
+        feed: "sites",
+        cursor: null,
+      }),
+      member: await outcomeOf(
+        async () =>
+          await exports.default.syncPlaceChoices({
+            person: member,
+            connectionId,
+            feed: "sites",
+            cursor: null,
+          })
+      ),
+    }).toStrictEqual({
+      choices: {
+        feed: "sites",
+        choices: [
+          { place: "sales", title: "Sales", within: null, picked: false },
+          { place: "legal", title: "Legal Team", within: null, picked: true },
+          { place: "board", title: longName, within: null, picked: false },
+        ],
+        picks: ["legal"],
+        cursor: null,
+      },
+      member: "role.forbidden",
+    });
+  });
+
+  it("finds a connection's sync of picked places for a page that names none, and answers none where there is none", async () => {
+    const { admin, connectionId } = await sharedConnection();
+    const own = await connected(someone(), "personal");
+    const connector = await addConnection();
+    // Disconnected: nothing to pick, so the page shows nothing.
+    const { connectionId: disconnected } = await sharedConnection();
+    await drizzle(env.DB)
+      .update(connections)
+      .set({ status: "disconnected" })
+      .where(eq(connections.id, disconnected));
+    const choicesOf = async (id: string) =>
+      await exports.default.syncPlaceChoices({
+        person: admin,
+        connectionId: id,
+        cursor: null,
+      });
+    expect({
+      shared: await choicesOf(connectionId),
+      own: await choicesOf(own),
+      connector: await choicesOf(connector),
+      disconnected: await choicesOf(disconnected),
+    }).toStrictEqual({
+      shared: {
+        feed: "sites",
+        choices: [
+          { place: "sales", title: "Sales", within: null, picked: false },
+          { place: "legal", title: "Legal", within: null, picked: false },
+          { place: "board", title: "Board", within: null, picked: false },
+        ],
+        picks: [],
+        cursor: null,
+      },
+      own: null,
+      connector: null,
+      disconnected: null,
+    });
+  });
+
+  it("refuses a pick that steps out of one place, whole", async () => {
+    const { admin, connectionId } = await sharedConnection();
+    await pick(admin, connectionId, ["sales"]);
+    const refused = await Promise.all(
+      [["../admin"], ["own"], ["sales", "sales"], ["a/b"]].map(
+        async (picked) =>
+          await outcomeOf(async () => await pick(admin, connectionId, picked))
+      )
+    );
+    expect({
+      refused,
+      listed: await places({ connectionId, feed: "sites", cursor: null }),
+    }).toStrictEqual({
+      refused: Array.from({ length: 4 }, () => "sync.invalid"),
+      listed: { places: ["sales"], cursor: null },
     });
   });
 });

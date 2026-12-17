@@ -37,7 +37,7 @@ import { accountOf } from "./quotas.ts";
 // - the workflow is live;
 // - the approval its start froze for the alias is still active: an
 //   approval is of a declaration (alias, kind, contract, fingerprint),
-//   and serves whichever version declares the alias exactly so
+//   and for connectors of the exact version the run started on
 //   (binding-approvals.ts, `servesBinding`);
 // - the permission that approval names (a connector's or an operation's)
 //   is still active and still the workflow's own;
@@ -286,6 +286,7 @@ export const callAuthoritySql = (
         WHERE approval.id = ${binding.approval}
           AND approval.subject_type = 'workflow' AND approval.subject_id = ${id}
           AND approval.alias = ${binding.alias}
+          AND (approval.kind <> 'connector' OR approval.reviewed_version = ${run.version})
           AND approval.status = 'active')`;
   return sql`(${workflowRoleSql(env, run.principal, id)}
       AND EXISTS (SELECT 1 FROM workflow_resources AS live

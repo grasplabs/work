@@ -2,10 +2,7 @@ import { connectAccount, ownAccount, someone } from "./connect.ts";
 import { fakeInternet } from "./internet.ts";
 import type { fakeProviders } from "./oauth-provider.ts";
 
-// A person's OneDrive as Microsoft Graph serves it, for the tests of both
-// syncs of it: the native one (onedrive-sync.ts) and the declared one
-// (onedrive-items.ts), so each test of the cutover can run both against
-// one drive.
+// A person's OneDrive as Graph serves it to the sync and its read tool.
 
 export const graphHost = "graph.microsoft.com";
 export const storageHost = "acme-my.sharepoint.com";
@@ -55,11 +52,7 @@ export const start = "";
 /** Graph's clock, as its `Date` header gives it. */
 const graphDate = "Tue, 17 Nov 2026 10:00:00 GMT";
 
-/**
- * The timestamp token of when a listing began, by Graph's clock: where the
- * native sync's catch-up reads from, and the token `token=latest` answers
- * unless a test says otherwise, so one feed serves both syncs' catch-up.
- */
+/** The token Graph returns for `token=latest` when a listing begins. */
 export const listedAt = "2026-11-17T10:00:00Z";
 
 export const drive: Drive = {
@@ -108,10 +101,7 @@ const allArrived = async (): Promise<void> => {
   }
 };
 
-/**
- * The connected person's Entra object ID, in lower case, as both syncs
- * name the owner: the reader of every file of theirs.
- */
+/** The connected person's Entra object ID, the reader of every file. */
 export const ownerId = (): string => drive.person;
 
 export const reset = (owner: string): void => {
@@ -245,7 +235,7 @@ const itemOf = (id: string): Entry | undefined => {
 };
 
 /**
- * The rights Graph's reference pages list for what the syncs read of a
+ * The rights Graph's reference pages list for what the sync reads of a
  * person's own drive, of those Grasp asks for: drive-get, driveitem-delta,
  * driveitem-get and driveitem-get-content take `Files.Read` at least
  * (https://learn.microsoft.com/en-us/graph/api/driveitem-delta?view=graph-rest-1.0).

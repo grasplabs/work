@@ -358,23 +358,28 @@ msgstr "{company} pide a todo el mundo una conversación con {who}, nuestro entr
 
 #: src/chat/held-writes.tsx
 #: src/home/home-mail-body.tsx
-#: src/inbox/outcome-details.tsx
 msgid "{connection} ({tool})"
 msgstr "{connection} ({tool})"
 
-#: src/chat/held-writes.tsx
 #: src/inbox/outcome-details.tsx
+msgid "{connection} never confirmed this. Check there, then say whether it happened."
+msgstr "{connection} no lo ha confirmado. Compruébalo allí y di si ocurrió."
+
+#: src/chat/held-writes.tsx
 msgid "{connection}, {resource}"
 msgstr "{connection}, {resource}"
 
 #: src/chat/held-writes.tsx
-#: src/inbox/outcome-details.tsx
 msgid "{connection}, {resource} ({tool})"
 msgstr "{connection}, {resource} ({tool})"
 
 #: src/frame/ui-words.tsx
 msgid "{count, plural, =0 {No sources} one {# source} other {# sources}}"
 msgstr "{count, plural, =0 {Sin fuentes} one {# fuente} other {# fuentes}}"
+
+#: src/connections/remove-connector.tsx
+msgid "{count, plural, =0 {The connector is removed for everyone at your company. No account is connected to it.} one {The connector is removed for everyone at your company, and the # account connected to it is disconnected.} other {The connector is removed for everyone at your company, and the # accounts connected to it are disconnected.}}"
+msgstr "{count, plural, =0 {El conector se elimina para toda tu empresa. No hay ninguna cuenta conectada.} one {El conector se elimina para toda tu empresa y se desconecta la # cuenta conectada.} other {El conector se elimina para toda tu empresa y se desconectan las # cuentas conectadas.}}"
 
 #: src/workflows/step-inspector.tsx
 msgid "{count, plural, one {{readers} reads what it gives: deleting it leaves that step broken until it's changed.} other {{readers} read what it gives: deleting it leaves them broken until they're changed.}}"
@@ -562,6 +567,7 @@ msgstr "{count, plural, one {# comentario sobre herramientas} other {# comentari
 msgid "{count, plural, one {# requested app} other {# requested apps}}"
 msgstr "{count, plural, one {# app solicitada} other {# apps solicitadas}}"
 
+#: src/chat/mention-panel.tsx
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# result} other {# results}}"
 msgstr "{count, plural, one {# resultado} other {# resultados}}"
@@ -2448,6 +2454,10 @@ msgstr "Sobre {aboutShown}"
 msgid "About {ending} by the end of the month"
 msgstr "Unos {ending} a final de mes"
 
+#: src/chat/mention-panel.tsx
+msgid "About {label}"
+msgstr "Acerca de {label}"
+
 #: src/brain/brain-lists.tsx
 msgctxt "what a question is about"
 msgid "About {subjects}"
@@ -2667,7 +2677,7 @@ msgctxt "a panel section's action"
 msgid "Add"
 msgstr "Añadir"
 
-#: src/routes/_shell.connectors.index.tsx
+#: src/connections/overview-head.tsx
 msgctxt "add a connector or request one"
 msgid "Add"
 msgstr "Añadir"
@@ -3193,6 +3203,7 @@ msgstr "Agente no encontrado"
 #: src/agents/agent-page.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
+#: src/agents/skeletons.tsx
 #: src/agents/tabs.tsx
 #: src/chat/mentions.tsx
 #: src/frame/app-sidebar.tsx
@@ -3265,7 +3276,7 @@ msgctxt "a filter of workflows"
 msgid "All"
 msgstr "Todos"
 
-#: src/routes/_shell.connectors.index.tsx
+#: src/connections/overview-head.tsx
 msgctxt "all connectors"
 msgid "All"
 msgstr "Todos"
@@ -3295,6 +3306,11 @@ msgctxt "skills"
 msgid "All"
 msgstr "Todas"
 
+#: src/chat/mention-panel.tsx
+msgctxt "what to mention"
+msgid "All"
+msgstr "Todo"
+
 #: src/apps/apps-overview.tsx
 msgid "All apps"
 msgstr "Todas las apps"
@@ -3303,9 +3319,9 @@ msgstr "Todas las apps"
 msgid "All chats"
 msgstr "Todos los chats"
 
+#: src/connections/overview-head.tsx
 #: src/home/home-connect-more.tsx
 #: src/home/home-preferences-parts.tsx
-#: src/routes/_shell.connectors.index.tsx
 msgid "All connectors"
 msgstr "Todos los conectores"
 
@@ -3534,10 +3550,6 @@ msgstr "Una app para dar a {name}"
 msgid "An archived App is kept as it is and goes offline: nobody opens its pages, its triggers stop and its unfinished runs are cancelled. A builder can restore it later."
 msgstr "Una App archivada se conserva tal como está y queda fuera de línea: nadie abre sus páginas, sus disparadores se detienen y sus ejecuciones sin terminar se cancelan. Un creador puede restaurarla más tarde."
 
-#: src/apps/app-settings.tsx
-msgid "An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft."
-msgstr "Una aplicación archivada se conserva tal como estaba y queda fuera de línea: nadie la abre, sus disparadores se detienen y sus ejecuciones sin terminar se cancelan. Un creador puede restaurarla como borrador."
-
 #: src/error-words.ts
 msgid "An attachment is no longer available. Remove it and attach it again."
 msgstr "Un archivo adjunto ya no está disponible. Quítalo y vuelve a adjuntarlo."
@@ -3647,12 +3659,28 @@ msgid "An upload into the Brain failed"
 msgstr "Una subida al Brain falló"
 
 #: src/connections/descriptions.ts
+msgid "Analyze errors, logs, alerts, and performance"
+msgstr "Analiza errores, registros, alertas y rendimiento"
+
+#: src/connections/descriptions.ts
+msgid "Analyze product usage, funnels, and retention"
+msgstr "Analiza el uso del producto, los embudos y la retención"
+
+#: src/connections/descriptions.ts
 msgid "Analyze recurring revenue, retention, and customers"
 msgstr "Analiza ingresos recurrentes, retención y clientes"
 
 #: src/connections/descriptions.ts
 msgid "Analyze spending, suppliers, and card transactions"
 msgstr "Analiza gastos, proveedores y operaciones con tarjeta"
+
+#: src/connections/descriptions.ts
+msgid "Analyze visitor behavior, journeys, and page performance with plan calls"
+msgstr "Analiza el comportamiento y los recorridos de los visitantes y el rendimiento de las páginas, con llamadas del plan"
+
+#: src/connections/descriptions.ts
+msgid "Analyze your social media accounts and competitors"
+msgstr "Analiza tus cuentas en redes sociales y las de la competencia"
 
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
@@ -4186,6 +4214,10 @@ msgstr "Eventos archivados"
 msgid "Archived: nobody opens its pages and nothing runs, until a builder restores it."
 msgstr "Archivada: nadie abre sus páginas y nada se ejecuta, hasta que un creador la restaure."
 
+#: src/apps/app-settings.tsx
+msgid "Archiving takes this App offline, stops its triggers and cancels unfinished runs."
+msgstr "Al archivar esta aplicación, se desconecta, se detienen sus disparadores y se cancelan las ejecuciones pendientes."
+
 #: src/chat/chat-chart-frame.tsx
 msgid "Area"
 msgstr "Área"
@@ -4689,6 +4721,10 @@ msgstr "De vuelta en Inicio: {title}"
 msgid "Back to {name}"
 msgstr "Volver a {name}"
 
+#: src/routes/_shell.apps.$app_.settings.tsx
+msgid "Back to Apps"
+msgstr "Volver a Aplicaciones"
+
 #: src/frame/ui-words.tsx
 msgid "Back to reference {number}"
 msgstr "Volver a la referencia {number}"
@@ -4941,6 +4977,10 @@ msgstr "Recuperó un chat archivado"
 msgid "Brought changes from a connected system into the Brain"
 msgstr "Llevó al Brain los cambios de un sistema conectado"
 
+#: src/chat/mention-panel.tsx
+msgid "Browse all"
+msgstr "Ver todas"
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Brussels"
@@ -4976,6 +5016,10 @@ msgid "Build an App to onboard new hires: each person's start date, their checkl
 msgstr "Crea una App para incorporar a nuevos empleados con la fecha de inicio de cada persona, su lista de tareas y quién se encarga de cada una."
 
 #: src/connections/descriptions.ts
+msgid "Build and edit web apps by describing them"
+msgstr "Crea y edita aplicaciones web con solo describirlas"
+
+#: src/connections/descriptions.ts
 msgid "Build business apps and update their data"
 msgstr "Crea apps de empresa y actualiza sus datos"
 
@@ -4986,6 +5030,10 @@ msgstr "Crea salas de ventas, sigue propuestas y haz seguimiento de las firmas"
 #: src/connections/descriptions.ts
 msgid "Build email campaigns and analyze their results"
 msgstr "Crea campañas de correo y analiza sus resultados"
+
+#: src/connections/descriptions.ts
+msgid "Build forms and analyze their submissions"
+msgstr "Crea formularios y analiza los envíos"
 
 #: src/connections/descriptions.ts
 msgid "Build interactive demos and see how they perform"
@@ -4999,6 +5047,10 @@ msgstr "Constrúyelo"
 #: src/connections/descriptions.ts
 msgid "Build landing pages and review their leads"
 msgstr "Crea páginas de destino y revisa sus leads"
+
+#: src/connections/descriptions.ts
+msgid "Build voice assistants and review their calls"
+msgstr "Crea asistentes de voz y revisa sus llamadas"
 
 #: src/chat/home-starters.ts
 msgid "Build your first App"
@@ -5727,6 +5779,7 @@ msgctxt "a source of the Brain"
 msgid "Chat app"
 msgstr "App de chat"
 
+#: src/routes/_shell.settings.security.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Chat apps"
 msgstr "Aplicaciones de chat"
@@ -5767,13 +5820,37 @@ msgstr "Chats con Grasp"
 msgid "Check again"
 msgstr "Volver a comprobar"
 
+#: src/connections/descriptions.ts
+msgid "Check builds, logs, and test failures"
+msgstr "Consulta compilaciones, registros y pruebas fallidas"
+
+#: src/connections/descriptions.ts
+msgid "Check data alerts, tables, and lineage"
+msgstr "Revisa alertas de datos, tablas y su linaje"
+
+#: src/connections/descriptions.ts
+msgid "Check keywords, backlinks, and site authority"
+msgstr "Consulta palabras clave, enlaces entrantes y la autoridad de sitios web"
+
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Comprobar ahora"
 
+#: src/connections/descriptions.ts
+msgid "Check open source packages for security risks"
+msgstr "Revisa los riesgos de seguridad de paquetes de código abierto"
+
 #: src/frame/ai-key-banner.tsx
 msgid "Check or replace it in Settings › AI and spend."
 msgstr "Revísala o sustitúyela en Ajustes › IA y gasto."
+
+#: src/connections/descriptions.ts
+msgid "Check pipeline runs, logs, and data assets"
+msgstr "Revisa ejecuciones de pipelines, registros y activos de datos"
+
+#: src/connections/descriptions.ts
+msgid "Check search results, rankings, and analytics"
+msgstr "Consulta resultados de búsqueda, posiciones y estadísticas"
 
 #: src/connections/find-server.tsx
 msgid "Check that {domain} is exactly the website you know. Grasp can't tell who owns it."
@@ -5798,6 +5875,10 @@ msgstr "Comprueba el nombre y el formato del archivo y vuelve a intentarlo."
 #: src/agents/agent-page.tsx
 msgid "Check the instructions."
 msgstr "Revisa las instrucciones."
+
+#: src/connections/descriptions.ts
+msgid "Check uptime, incidents, and response times"
+msgstr "Revisa disponibilidad, incidentes y tiempos de respuesta"
 
 #: ../research/client/enroll.tsx
 msgid "Check your email address and the fields above, then try again."
@@ -6149,9 +6230,11 @@ msgstr "Ficha, pide vacaciones y busca a compañeros"
 #: src/agents/new-agent-stage.tsx
 #: src/brain/forget.tsx
 #: src/brain/skill-doc-dialog.tsx
+#: src/chat/mention-panel.tsx
 #: src/connections/app/skills.tsx
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
+#: src/connections/remove-connector.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/connections/requested-apps.tsx
 #: src/drafts/share-dialog.tsx
@@ -6289,11 +6372,12 @@ msgid "Company"
 msgstr "Empresa"
 
 #: src/brain/skill-doc-dialog.tsx
+#: src/chat/mentions.tsx
 msgctxt "a skill's audience"
 msgid "Company"
 msgstr "Empresa"
 
-#: src/routes/_shell.connectors.index.tsx
+#: src/connections/overview-head.tsx
 msgctxt "connectors the company connects"
 msgid "Company"
 msgstr "Empresa"
@@ -6334,6 +6418,14 @@ msgstr "Registros de la empresa, tras confirmación"
 #: src/connections/connector-information.tsx
 msgid "Company-wide, connected by an admin"
 msgstr "Para toda la empresa, conectado por un administrador"
+
+#: src/connections/descriptions.ts
+msgid "Compare audiences across web, TV, and social media"
+msgstr "Compara audiencias en la web, la televisión y las redes sociales"
+
+#: src/connections/descriptions.ts
+msgid "Compare popup results and prepare email campaigns"
+msgstr "Compara los resultados de tus pop-ups y prepara campañas de email"
 
 #: src/connections/descriptions.ts
 msgid "Compare website traffic and market trends"
@@ -6601,6 +6693,7 @@ msgctxt "a tool Grasp can reach"
 msgid "Connected"
 msgstr "Conectada"
 
+#: src/connections/overview-head.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgctxt "apps that are connected"
 msgid "Connected"
@@ -6680,7 +6773,6 @@ msgstr "Conectando…"
 #: src/apps/app-access-requests.tsx
 #: src/connections/app/words.ts
 #: src/home/home-item-text.ts
-#: src/home/home-outcome-body.tsx
 #: src/settings/ai-providers.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Connection"
@@ -6715,6 +6807,10 @@ msgstr "Conexiones"
 msgctxt "an app's settings section"
 msgid "Connections"
 msgstr "Conexiones"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Connections for other versions"
+msgstr "Conexiones de otras versiones"
 
 #: src/activity/audit-event.tsx
 msgid "Connections service"
@@ -7139,6 +7235,7 @@ msgid "Couldn't refresh. This may be out of date."
 msgstr "No se pudo actualizar. Puede que no esté al día."
 
 #: src/agents/agent-documents.tsx
+#: src/connections/remove-connector.tsx
 msgid "Couldn't remove"
 msgstr "No se pudo quitar"
 
@@ -7167,6 +7264,14 @@ msgid "Couldn't upload"
 msgstr "No se pudo subir"
 
 #: src/connections/descriptions.ts
+msgid "Create and edit forms and analyze responses"
+msgstr "Crea y edita formularios y analiza las respuestas"
+
+#: src/connections/descriptions.ts
+msgid "Create and edit images, videos, and audio"
+msgstr "Crea y edita imágenes, vídeos y audio"
+
+#: src/connections/descriptions.ts
 msgid "Create and manage business proposals"
 msgstr "Crea y gestiona propuestas comerciales"
 
@@ -7187,6 +7292,10 @@ msgid "Create issue"
 msgstr "Crear incidencia"
 
 #: src/connections/descriptions.ts
+msgid "Create presentations from a prompt and refine them"
+msgstr "Crea presentaciones a partir de un prompt y perfecciónalas"
+
+#: src/connections/descriptions.ts
 msgid "Create sales proposals and see how buyers respond"
 msgstr "Crea propuestas de venta y mira cómo responden los compradores"
 
@@ -7201,6 +7310,10 @@ msgstr "Crear tabla"
 #: src/settings/teams.tsx
 msgid "Create team"
 msgstr "Crear equipo"
+
+#: src/connections/descriptions.ts
+msgid "Create videos with AI avatars from a script"
+msgstr "Crea vídeos con avatares de IA a partir de un guion"
 
 #: src/connections/descriptions.ts
 msgid "Create, review, and update team designs"
@@ -7238,6 +7351,10 @@ msgstr "Creó un flujo de trabajo"
 #: src/activity/audit-words.ts
 msgid "Created an App"
 msgstr "Creó una aplicación"
+
+#: src/drafts/sharing.tsx
+msgid "Created by you. Even owners and admins can lose access to this App when a data source is restricted."
+msgstr "La has creado tú. Incluso los propietarios y administradores pueden perder el acceso a esta aplicación si se restringe una fuente de datos."
 
 #: src/drafts/sharing.tsx
 msgid "Created by you. It opens for you, the admins, and whoever it is shared with."
@@ -7456,6 +7573,7 @@ msgstr "Decisión no encontrada"
 
 #: src/agents/agent-share.tsx
 #: src/brain/skill-doc-dialog.tsx
+#: src/chat/secret-request-card.tsx
 #: src/home/home-mail-body.tsx
 #: src/home/home-yes-no.tsx
 msgid "Decline"
@@ -7802,10 +7920,18 @@ msgctxt "what the Brain remembers about something"
 msgid "Description"
 msgstr "Descripción"
 
+#: src/connections/descriptions.ts
+msgid "Design and edit app screens and components"
+msgstr "Diseña y edita pantallas y componentes de aplicaciones"
+
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Design and media"
 msgstr "Diseño y medios"
+
+#: src/connections/descriptions.ts
+msgid "Design, edit, and publish website pages"
+msgstr "Diseña, edita y publica páginas web"
 
 #: src/brain/brain.ts
 msgctxt "workflow status"
@@ -8909,6 +9035,10 @@ msgstr "Escribe una pregunta."
 msgid "Enter a valid email address."
 msgstr "Escribe una dirección de correo válida."
 
+#: src/error-words.ts
+msgid "Enter a value of up to 1,024 characters in each sign-in field."
+msgstr "Introduce un valor de hasta 1024 caracteres en cada campo de inicio de sesión."
+
 #: src/brain/interview-links.tsx
 msgid "Enter a whole email address."
 msgstr "Escribe un correo electrónico completo."
@@ -8917,6 +9047,10 @@ msgstr "Escribe un correo electrónico completo."
 #: src/settings/ai-providers.tsx
 msgid "Enter an address that starts with https://."
 msgstr "Escribe una dirección que empiece por https://."
+
+#: src/error-words.ts
+msgid "Enter an API key of up to 4,096 printable ASCII characters without spaces."
+msgstr "Introduce una clave de API de hasta 4096 caracteres ASCII imprimibles sin espacios."
 
 #: src/settings/event-source-activity.tsx
 msgid "Enter an event type."
@@ -9092,6 +9226,11 @@ msgstr "Error"
 msgid "European Union"
 msgstr "Unión Europea"
 
+#: src/apps/app-settings.tsx
+#: src/drafts/sharing.tsx
+msgid "Even owners and admins can lose access to this App when a data source is restricted."
+msgstr "Incluso los propietarios y administradores pueden perder el acceso a esta aplicación si se restringe una fuente de datos."
+
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
 #: src/home/home-item-details.ts
@@ -9154,6 +9293,10 @@ msgstr "Todo evento {action}"
 #: src/settings/apps-address.tsx
 msgid "Every App opens at an address below this one"
 msgstr "Cada aplicación se abre en una dirección por debajo de esta"
+
+#: src/connections/remove-connector.tsx
+msgid "Every App, agent and workflow loses it, and actions waiting on it are dropped. To use it again, add it by its address again."
+msgstr "Ninguna App, agente ni workflow podrá usarlo, y se descartan las acciones pendientes. Para volver a usarlo, añádelo de nuevo con su dirección."
 
 #: src/settings/ai-providers.tsx
 msgid "Every chat, app, and workflow in your company runs on Grasp’s AI right away, using {model}, up to {limit} a month."
@@ -9420,6 +9563,7 @@ msgid "Everything the Brain kept from it is erased for good, and nobody may use 
 msgstr "Todo lo que el Brain guardó de ella se borra para siempre, y desde ahora nadie puede usarla. No se puede deshacer. Para volver a abrirla, elige quién puede usarla cuando termine el borrado."
 
 #: src/connections/connection-list.tsx
+#: src/connections/remove-connector.tsx
 msgid "Everything the Brain kept from it is erased for good."
 msgstr "Todo lo que el Brain guardó de ella se borra para siempre."
 
@@ -9515,6 +9659,10 @@ msgstr "Caduca mañana a las {time}"
 #: src/connections/descriptions.ts
 msgid "Explore customer feedback from every channel"
 msgstr "Explora comentarios de clientes de todos los canales"
+
+#: src/connections/descriptions.ts
+msgid "Explore product usage and draft user surveys"
+msgstr "Explora el uso del producto y prepara encuestas a usuarios"
 
 #: src/chat/home-starters.ts
 msgid "Explore the Brain"
@@ -9846,8 +9994,16 @@ msgid "Find and enrich business contacts and companies"
 msgstr "Encuentra y enriquece contactos profesionales y empresas"
 
 #: src/connections/descriptions.ts
+msgid "Find and generate interface components"
+msgstr "Encuentra y genera componentes de interfaz"
+
+#: src/connections/descriptions.ts
 msgid "Find and update projects and actions"
 msgstr "Encuentra y actualiza proyectos y acciones"
+
+#: src/connections/descriptions.ts
+msgid "Find brand guidelines, assets, and templates"
+msgstr "Encuentra guías de marca, recursos y plantillas"
 
 #: src/connections/descriptions.ts
 msgid "Find business contacts and buying signals"
@@ -9860,6 +10016,18 @@ msgstr "Encuentra resúmenes, transcripciones y tareas de llamadas"
 #: src/connections/descriptions.ts
 msgid "Find candidates and run outreach sequences with plan credits"
 msgstr "Encuentra candidatos y gestiona secuencias de contacto con créditos del plan"
+
+#: src/connections/descriptions.ts
+msgid "Find courses, lectures, and learning paths"
+msgstr "Encuentra cursos, clases y rutas de aprendizaje"
+
+#: src/connections/descriptions.ts
+msgid "Find design inspiration in real app and website screens"
+msgstr "Encuentra inspiración de diseño en pantallas de apps y webs reales"
+
+#: src/connections/descriptions.ts
+msgid "Find failed runs and rerun workflows"
+msgstr "Encuentra ejecuciones fallidas y relanza flujos de trabajo"
 
 #: src/connections/descriptions.ts
 msgid "Find free time and schedule across time zones"
@@ -9894,12 +10062,20 @@ msgid "Find people"
 msgstr "Buscar personas"
 
 #: src/connections/descriptions.ts
+msgid "Find places, directions, and travel times"
+msgstr "Encuentra lugares, rutas y tiempos de viaje"
+
+#: src/connections/descriptions.ts
 msgid "Find prospects and run sales sequences"
 msgstr "Encuentra prospectos y gestiona secuencias de ventas"
 
 #: src/activity/audit-event.tsx
 msgid "Find similar"
 msgstr "Buscar similares"
+
+#: src/connections/descriptions.ts
+msgid "Find slow queries, errors, and schema improvements"
+msgstr "Encuentra consultas lentas, errores y mejoras del esquema"
 
 #: src/connections/connector-prompts.ts
 msgid "Find the answers that point to a problem we should fix soon"
@@ -9952,6 +10128,14 @@ msgstr "Busca dónde abandona más gente y sugiere una cosa que probar"
 #: src/connections/descriptions.ts
 msgid "Find work emails and phone numbers"
 msgstr "Encuentra correos de trabajo y teléfonos"
+
+#: src/connections/descriptions.ts
+msgid "Find, create, and update diagrams"
+msgstr "Encuentra, crea y actualiza diagramas"
+
+#: src/connections/descriptions.ts
+msgid "Find, edit, and publish content for websites and apps"
+msgstr "Encuentra, edita y publica contenido para webs y aplicaciones"
 
 #: src/activity/audit-words.ts
 msgid "Finished deleting the records a deletion reached"
@@ -10034,10 +10218,6 @@ msgstr "Hacer seguimiento de leads"
 #: src/frame/ui-words.tsx
 msgid "Footnote {number}"
 msgstr "Nota al pie {number}"
-
-#: src/home/home-outcome-body.tsx
-msgid "For"
-msgstr "Para"
 
 #. placeholder {0}: gap.owner
 #: src/chat/brain-questions.tsx
@@ -10339,6 +10519,14 @@ msgctxt "an app's workspace view"
 msgid "General"
 msgstr "General"
 
+#: src/connections/descriptions.ts
+msgid "Generate images, video, and audio"
+msgstr "Genera imágenes, vídeo y audio"
+
+#: src/connections/descriptions.ts
+msgid "Generate videos and images from prompts"
+msgstr "Genera vídeos e imágenes a partir de descripciones"
+
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
 msgstr "Consigue una clave de {name}"
@@ -10525,7 +10713,7 @@ msgstr "Bien"
 msgid "Good afternoon"
 msgstr "Buenas tardes"
 
-#: src/home/home-greeting.tsx
+#: src/home/home-hello.tsx
 msgctxt "the day's greeting, before the name"
 msgid "Good afternoon"
 msgstr "Buenas tardes"
@@ -10538,7 +10726,7 @@ msgstr "Buenas tardes, {name}"
 msgid "Good evening"
 msgstr "Buenas noches"
 
-#: src/home/home-greeting.tsx
+#: src/home/home-hello.tsx
 msgctxt "the day's greeting, before the name"
 msgid "Good evening"
 msgstr "Buenas noches"
@@ -10551,7 +10739,7 @@ msgstr "Buenas noches, {name}"
 msgid "Good morning"
 msgstr "Buenos días"
 
-#: src/home/home-greeting.tsx
+#: src/home/home-hello.tsx
 msgctxt "the day's greeting, before the name"
 msgid "Good morning"
 msgstr "Buenos días"
@@ -10626,7 +10814,7 @@ msgstr "Grasp ya tiene un conector para este sitio web."
 msgid "Grasp App"
 msgstr "App de Grasp"
 
-#: src/chat/asked-questions.tsx
+#: src/chat/asked-questions-card.tsx
 msgid "Grasp asks"
 msgstr "Grasp pregunta"
 
@@ -10779,6 +10967,10 @@ msgstr "Grasp no puede usar esta cuenta."
 msgid "Grasp can't use this server's sign-in"
 msgstr "Grasp no puede usar el inicio de sesión de este servidor"
 
+#: src/error-words.ts
+msgid "Grasp can’t verify access to this App’s data. Try again or ask the owner for help. Owners and admins can open Settings from the Apps list."
+msgstr "Grasp no puede verificar tu acceso a los datos de esta aplicación. Vuelve a intentarlo o pide ayuda al propietario. Los propietarios y administradores pueden abrir Ajustes desde la lista de aplicaciones."
+
 #: src/connections/requested-apps.tsx
 msgid "Grasp checks what it takes to connect each app."
 msgstr "Grasp comprueba qué hace falta para conectar cada app."
@@ -10791,6 +10983,10 @@ msgstr "Grasp comprueba qué hace falta para conectarla. La encuentras en Apps s
 #: src/interview/lab.tsx
 msgid "Grasp closed this interview"
 msgstr "Grasp cerró esta entrevista"
+
+#: src/error-words.ts
+msgid "Grasp could not save these details. Check the fields and try again."
+msgstr "Grasp no pudo guardar estos datos. Revisa los campos e inténtalo de nuevo."
 
 #: src/error-words.ts
 msgid "Grasp couldn't check these code packages for harmful code just now. Try again in a minute."
@@ -11162,10 +11358,6 @@ msgstr "Grasp envía los eventos de esta aplicación a cada dirección, firmados
 #: src/settings/chat-accounts.tsx
 msgid "Grasp sent this link to that account in {app}. Link it only if it is yours: Grasp then answers it as you, with what you can see."
 msgstr "Grasp envió este enlace a esa cuenta en {app}. Vincúlala solo si es tuya: Grasp le responderá en tu nombre, con lo que tú puedes ver."
-
-#: src/inbox/outcome-details.tsx
-msgid "Grasp sent this, but its answer was lost: nobody can tell whether it took effect. Check on {connection} before you say."
-msgstr "Grasp envió esto, pero su respuesta se perdió: nadie sabe si surtió efecto. Compruébalo en {connection} antes de responder."
 
 #: src/routes/_shell.settings.billing.tsx
 msgid "Grasp sets it up with you"
@@ -11692,7 +11884,7 @@ msgstr "Cómo lo notarían: aún no se ha dicho."
 msgid "How things are done here"
 msgstr "Cómo se hacen las cosas aquí"
 
-#: src/brain/skills-page.tsx
+#: src/brain/shelf-head.tsx
 msgid "How things are done here: guidance that never grants access."
 msgstr "Cómo se hacen las cosas aquí: guías que nunca dan acceso."
 
@@ -11943,6 +12135,10 @@ msgstr "Importar o exportar"
 msgid "Import your staff"
 msgstr "Importa a tu personal"
 
+#: src/connections/descriptions.ts
+msgid "Import, transcribe, and edit video and audio"
+msgstr "Importa, transcribe y edita vídeo y audio"
+
 #: src/frame/ui-words.tsx
 msgctxt "an alert in an answer"
 msgid "Important"
@@ -12082,6 +12278,10 @@ msgstr "Insertar datos en {label}"
 #: src/workflows/workflow-rows.tsx
 msgid "Inspect"
 msgstr "Inspeccionar"
+
+#: src/connections/descriptions.ts
+msgid "Inspect AI app traces, experiments, and prompts"
+msgstr "Revisa trazas, experimentos y prompts de aplicaciones de IA"
 
 #: src/connections/descriptions.ts
 msgid "Inspect errors, stack traces, and releases"
@@ -12241,10 +12441,6 @@ msgstr "No responde a nadie, y su horario y sus ajustes se eliminan. Los chats q
 #: src/workflows/delete-workflow.tsx
 msgid "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
 msgstr "Se puede eliminar cuando nada lo usa: ningún otro flujo de trabajo lo llama, ningún disparador ni app lo inicia y ninguna de sus ejecuciones sigue en curso."
-
-#: src/workflows/files-and-apps.tsx
-msgid "It can't start until an admin approves {alias} again. Runs already going fail when they next use it."
-msgstr "No puede iniciarse hasta que un administrador vuelva a aprobar {alias}. Las ejecuciones en curso fallarán la próxima vez que lo usen."
 
 #: src/workflows/files-and-apps.tsx
 msgid "It can't start until you approve what each binding reaches, for the version it runs."
@@ -12553,10 +12749,6 @@ msgstr "La cuenta se ha quedado sin crédito."
 msgid "Its address is made when you add it: {address}, with a code nobody can guess."
 msgstr "Su dirección se crea cuando lo añades: {address}, con un código que nadie puede adivinar."
 
-#: src/home/home-outcome-body.tsx
-msgid "Its answer was lost: nobody can tell whether it took effect."
-msgstr "Su respuesta se perdió: nadie sabe si tuvo efecto."
-
 #: src/agents/agent-apps-card.tsx
 msgid "Its apps couldn't be loaded. Reload the page."
 msgstr "No se pudieron cargar sus apps. Recarga la página."
@@ -12820,6 +13012,10 @@ msgstr "Mantenido a mano en {team} desde el {date}."
 #: src/settings/directory-placement.tsx
 msgid "Kept out of {team} by hand since {date}."
 msgstr "Mantenido a mano fuera de {team} desde el {date}."
+
+#: src/chat/secret-request-card.tsx
+msgid "Kept out of chat — encrypted directly in Grasp Connect"
+msgstr "Queda fuera del chat — se cifra directamente en Grasp Connect"
 
 #: src/chat/ask-offer.tsx
 msgid "Kept out of your draft, to add to it: {question}"
@@ -13422,11 +13618,16 @@ msgstr "Cargando el valor"
 msgid "Loading your results…"
 msgstr "Cargando tus resultados…"
 
+#: src/chat/mention-panel.tsx
+msgid "Loading your skills…"
+msgstr "Cargando tus skills…"
+
 #: src/activity/audit-log.tsx
+#: src/chat/mention-panel.tsx
 #: src/frame/page-states.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-pending.tsx
 #: src/settings/erasures.tsx
-#: src/settings/section.tsx
 #: src/settings/stephen-card.tsx
 #: src/workflows/runs.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -13497,6 +13698,22 @@ msgid "Look up and update accounts and opportunities"
 msgstr "Consulta y actualiza cuentas y oportunidades"
 
 #: src/connections/descriptions.ts
+msgid "Look up any company's logos, colors, and fonts"
+msgstr "Consulta los logotipos, colores y fuentes de cualquier empresa"
+
+#: src/connections/descriptions.ts
+msgid "Look up API collections, requests, and environments"
+msgstr "Consulta colecciones de API, solicitudes y entornos"
+
+#: src/connections/descriptions.ts
+msgid "Look up app errors, outages, and events"
+msgstr "Consulta errores, caídas y eventos de tus aplicaciones"
+
+#: src/connections/descriptions.ts
+msgid "Look up business metrics across your data sources"
+msgstr "Consulta métricas de negocio de todas tus fuentes de datos"
+
+#: src/connections/descriptions.ts
 msgid "Look up calls, voicemail, and faxes, and send texts"
 msgstr "Consulta llamadas, buzón de voz y faxes, y envía SMS"
 
@@ -13509,12 +13726,36 @@ msgid "Look up companies and contacts, billed per record"
 msgstr "Consulta empresas y contactos, con cargo por registro"
 
 #: src/connections/descriptions.ts
+msgid "Look up company financials, earnings calls, and deals"
+msgstr "Consulta datos financieros, presentaciones de resultados y operaciones de empresas"
+
+#: src/connections/descriptions.ts
+msgid "Look up company financials, estimates, and ownership"
+msgstr "Consulta datos financieros, estimaciones y accionistas de empresas"
+
+#: src/connections/descriptions.ts
 msgid "Look up contracts, bills, and journal entries"
 msgstr "Consulta contratos, facturas de proveedores y asientos contables"
 
 #: src/connections/descriptions.ts
+msgid "Look up credit ratings, outlooks, and research"
+msgstr "Consulta calificaciones crediticias, perspectivas y análisis"
+
+#: src/connections/descriptions.ts
+msgid "Look up crypto prices, derivatives, and news"
+msgstr "Consulta precios de criptomonedas, derivados y noticias"
+
+#: src/connections/descriptions.ts
+msgid "Look up current docs for code libraries"
+msgstr "Consulta documentación actualizada de bibliotecas de código"
+
+#: src/connections/descriptions.ts
 msgid "Look up goals, reviews, feedback, and absences"
 msgstr "Consulta objetivos, evaluaciones, comentarios y ausencias"
+
+#: src/connections/descriptions.ts
+msgid "Look up market prices, indicators, and fundamentals"
+msgstr "Consulta precios de mercado, indicadores y datos fundamentales"
 
 #: src/connections/descriptions.ts
 msgid "Look up meeting notes, action items, and agendas"
@@ -13527,6 +13768,14 @@ msgstr "Consulta reuniones y agrúpalas en proyectos"
 #: src/connections/descriptions.ts
 msgid "Look up meetings, notes, and call insights"
 msgstr "Consulta reuniones, notas y análisis de llamadas"
+
+#: src/connections/descriptions.ts
+msgid "Look up research studies, results, and transcripts"
+msgstr "Consulta estudios, resultados y transcripciones"
+
+#: src/connections/descriptions.ts
+msgid "Look up stock prices, filings, and insider trades"
+msgstr "Consulta cotizaciones, informes regulatorios y operaciones de directivos"
 
 #: src/connections/descriptions.ts
 msgid "Look up text and email campaign results"
@@ -13768,6 +14017,10 @@ msgid "Manage employee records, time off, and documents"
 msgstr "Gestiona fichas de empleados, ausencias y documentos"
 
 #: src/connections/descriptions.ts
+msgid "Manage feature flags, rollouts, and experiments"
+msgstr "Gestiona feature flags, despliegues y experimentos"
+
+#: src/connections/descriptions.ts
 msgid "Manage features, specs, and customer feedback"
 msgstr "Gestiona funciones, especificaciones y comentarios de clientes"
 
@@ -13819,6 +14072,14 @@ msgstr "Gestiona tareas, documentos y registro de tiempo"
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
 msgstr "Gestionar la conexión con {tool}"
+
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "Manage the connector added by address"
+msgstr "Gestionar el conector añadido por dirección"
+
+#: src/connections/descriptions.ts
+msgid "Manage videos and playlists and analyze their performance"
+msgstr "Gestiona vídeos y listas de reproducción y analiza su rendimiento"
 
 #: src/settings/ai-providers.tsx
 msgid "Managed by Grasp. No provider keys needed."
@@ -13939,8 +14200,8 @@ msgstr "Recuerdos"
 
 #: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
-#: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
+#: src/brain/shelf-head.tsx
 msgctxt "the Brain's memories page"
 msgid "Memories"
 msgstr "Recuerdos"
@@ -13950,9 +14211,13 @@ msgctxt "one thing the Brain remembers"
 msgid "Memory"
 msgstr "Recuerdo"
 
-#: src/chat/mentions.tsx
+#: src/chat/mention-panel.tsx
 msgid "mention"
 msgstr "mención"
+
+#: src/chat/mention-panel.tsx
+msgid "Mention"
+msgstr "Mencionar"
 
 #: src/brain/brain.ts
 msgctxt "folder of the tools named in interviews"
@@ -14537,6 +14802,7 @@ msgstr "Opción nueva"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
+#: src/chat/mention-panel.tsx
 msgid "New skill"
 msgstr "Nueva skill"
 
@@ -14647,6 +14913,7 @@ msgstr "Ahora conectemos las herramientas donde tu equipo guarda archivos e info
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
+#: src/chat/asked-questions-card.tsx
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "No"
@@ -15036,7 +15303,12 @@ msgstr "No se ha encontrado ningún servidor en {domain}"
 msgid "No skill is called or described as “{searched}”."
 msgstr "Ninguna skill se llama ni se describe como «{searched}»."
 
+#: src/chat/mention-panel.tsx
+msgid "No skills match “{query}”"
+msgstr "Ninguna skill coincide con «{query}»"
+
 #: src/brain/skills-page.tsx
+#: src/chat/mention-panel.tsx
 msgid "No skills yet"
 msgstr "Aún no hay skills"
 
@@ -15743,6 +16015,10 @@ msgstr "Aún no se ha compartido nada contigo"
 msgid "Nothing is shared with you yet."
 msgstr "Todavía no se ha compartido nada contigo."
 
+#: src/chat/mention-panel.tsx
+msgid "Nothing matches “{query}”"
+msgstr "Nada coincide con «{query}»"
+
 #: src/settings/add-connection/words.ts
 msgid "Nothing matches “{query}”."
 msgstr "Nada coincide con «{query}»."
@@ -15822,6 +16098,10 @@ msgstr "Todavía no hay nada que copiar al Brain"
 #: src/workflows/insert-data.tsx
 msgid "Nothing to insert matches."
 msgstr "No hay datos que coincidan."
+
+#: src/chat/mention-panel.tsx
+msgid "Nothing to mention here yet"
+msgstr "Aquí aún no hay nada que mencionar"
 
 #: src/error-words.ts
 msgid "Nothing to pick documents from is connected yet."
@@ -16043,7 +16323,6 @@ msgstr "Con eventos {type} de un webhook eliminado"
 
 #: src/chat/held-writes.tsx
 #: src/home/home-mail-body.tsx
-#: src/inbox/outcome-details.tsx
 msgid "On {where}"
 msgstr "En {where}"
 
@@ -16176,9 +16455,9 @@ msgstr "Solo"
 msgid "Only {accounts}"
 msgstr "Solo {accounts}"
 
-#: src/home/home-outcome-body.tsx
-msgid "Only {person} can say whether it happened."
-msgstr "Solo {person} puede decir si ocurrió."
+#: src/error-words.ts
+msgid "Only a connector your company added by its address can be removed. This one wasn't, so it's still here."
+msgstr "Solo se puede eliminar un conector que tu empresa haya añadido con su dirección. Este no lo es, así que sigue aquí."
 
 #: src/error-words.ts
 msgid "Only a deleted workflow's name can be freed up."
@@ -16330,7 +16609,7 @@ msgstr "Solo tú puedes leer este archivo subido."
 msgid "Only you can use it."
 msgstr "Solo tú puedes usarlo."
 
-#: src/agents/agents-overview.tsx
+#: src/agents/skeletons.tsx
 msgid "Only you see and ask these."
 msgstr "Solo tú los ves y les preguntas."
 
@@ -17183,7 +17462,11 @@ msgstr "Persona o ID"
 msgid "Person or ID: {name}"
 msgstr "Persona o ID: {name}"
 
-#: src/routes/_shell.connectors.index.tsx
+#: src/chat/secret-request-card.tsx
+msgid "Personal"
+msgstr "Personal"
+
+#: src/connections/overview-head.tsx
 msgctxt "connectors each person connects"
 msgid "Personal"
 msgstr "Personal"
@@ -17355,6 +17638,10 @@ msgstr "Plan"
 msgctxt "what Grasp will build, before it builds it"
 msgid "Plan"
 msgstr "Plan"
+
+#: src/connections/descriptions.ts
+msgid "Plan and update tasks, and write docs"
+msgstr "Planifica y actualiza tareas, y escribe documentos"
 
 #: src/connections/descriptions.ts
 msgid "Plan social posts and answer comments"
@@ -17803,6 +18090,18 @@ msgstr "Consultas de {app}"
 msgid "Queries, mutations and actions of {app}"
 msgstr "Consultas, mutaciones y acciones de {app}"
 
+#: src/connections/descriptions.ts
+msgid "Query databases and check service costs"
+msgstr "Consulta bases de datos y revisa el coste de los servicios"
+
+#: src/connections/descriptions.ts
+msgid "Query logs, traces, and metrics"
+msgstr "Consulta registros, trazas y métricas"
+
+#: src/connections/descriptions.ts
+msgid "Query production data and review SLOs"
+msgstr "Consulta datos de producción y revisa los SLO"
+
 #: src/workflows/step-inspector.tsx
 msgid "Question"
 msgstr "Pregunta"
@@ -17940,6 +18239,10 @@ msgstr "Lee y envía correos y gestiona calendarios de varios proveedores"
 msgid "Read and update docs and tables, formerly Coda"
 msgstr "Lee y actualiza documentos y tablas, antes Coda"
 
+#: src/connections/descriptions.ts
+msgid "Read bug recordings, console logs, and network requests"
+msgstr "Lee grabaciones de errores, registros de consola y peticiones de red"
+
 #: src/apps/draft-changes.tsx
 msgid "Read by <0/>"
 msgstr "Leído por <0/>"
@@ -18071,6 +18374,10 @@ msgstr "Leyó el contenido de un evento de webhook"
 #: src/settings/stephen-settings.tsx
 msgid "Read their own"
 msgstr "Leer lo suyo"
+
+#: src/connections/descriptions.ts
+msgid "Read web pages and search results with plan requests"
+msgstr "Lee páginas web y resultados de búsqueda con solicitudes del plan"
 
 #: src/activity/audit-words.ts
 msgid "Read what changed at a connection"
@@ -18253,10 +18560,6 @@ msgstr "Razonamiento"
 #: src/activity/audit-words.ts
 msgid "Recalled from the Brain"
 msgstr "Recuperó información del Cerebro"
-
-#: src/home/home-outcome-body.tsx
-msgid "Receipt"
-msgstr "Comprobante"
 
 #: src/settings/event-sources.tsx
 #: src/workflows/runs-panel.tsx
@@ -18509,6 +18812,7 @@ msgstr "Recordado hoy"
 #: src/apps/data-model-changes.tsx
 #: src/apps/field-editor.tsx
 #: src/drafts/share-access.tsx
+#: src/drafts/sharing.tsx
 #: src/interview/transcript-looks.tsx
 #: src/interview/transcript.tsx
 #: src/routes/_shell.settings.members.tsx
@@ -18540,6 +18844,7 @@ msgstr "Quitar {model} de favoritos"
 #: src/activity/audit-event.tsx
 #: src/brain/upload-files-dialog.tsx
 #: src/chat/chat-files.tsx
+#: src/drafts/sharing.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
@@ -18587,6 +18892,11 @@ msgstr "Quitar {words}"
 msgid "Remove a topic to add one."
 msgstr "Quita un tema para añadir."
 
+#: src/connections/app/words.ts
+#: src/connections/remove-connector.tsx
+msgid "Remove connector"
+msgstr "Eliminar conector"
+
 #: src/brain/brain-article/kern.tsx
 #: src/brain/note-actions.tsx
 msgid "Remove from the brain"
@@ -18599,6 +18909,10 @@ msgstr "Quita Grasp en {link}, con la sesión iniciada como {account}."
 #: src/connections/revocations-by-hand.tsx
 msgid "Remove Grasp's access in {app}'s settings for connected apps, signed in as {account}."
 msgstr "Quita el acceso de Grasp en la configuración de aplicaciones conectadas de {app}, con la sesión iniciada como {account}."
+
+#: src/connections/revocations-by-hand.tsx
+msgid "Remove Grasp's access in {app}'s settings for connected apps."
+msgstr "Quita el acceso de Grasp en los ajustes de {app}, en las aplicaciones conectadas."
 
 #: src/brain/forget.tsx
 msgid "Remove it"
@@ -18623,6 +18937,10 @@ msgstr "Quitar los espacios del principio y del final"
 #: src/apps/app-data-model.tsx
 msgid "Remove table"
 msgstr "Quitar tabla"
+
+#: src/connections/remove-connector.tsx
+msgid "Remove the {name} connector?"
+msgstr "¿Eliminar el conector {name}?"
 
 #: src/apps/indexes-view.tsx
 msgid "Remove the index {indexName}"
@@ -18681,6 +18999,10 @@ msgstr "Eliminado el {date}"
 #: src/apps/app-integrations.tsx
 msgid "Removed {integrationName} from the list"
 msgstr "{integrationName} quitado de la lista"
+
+#: src/activity/audit-words.ts
+msgid "Removed a connector, with every account connected to it"
+msgstr "Eliminó un conector y desconectó todas sus cuentas"
 
 #: src/activity/audit-words.ts
 msgid "Removed a document from an agent"
@@ -18851,9 +19173,14 @@ msgid "Request an app"
 msgstr "Solicitar una app"
 
 #: src/connections/find-server.tsx
+#: src/connections/overview-head.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Request app"
 msgstr "Solicitar app"
+
+#: src/chat/secret-request-card.tsx
+msgid "Request declined"
+msgstr "Solicitud rechazada"
 
 #: src/activity/audit-event.tsx
 msgid "Request ID"
@@ -18895,8 +19222,20 @@ msgid "Research companies, contacts, and buyer intent"
 msgstr "Investiga empresas, contactos e intención de compra"
 
 #: src/connections/descriptions.ts
+msgid "Research funds, stocks, and analyst views"
+msgstr "Investiga fondos, acciones y opiniones de analistas"
+
+#: src/connections/descriptions.ts
+msgid "Research industries, their outlook, and benchmarks"
+msgstr "Investiga sectores, sus perspectivas y sus valores de referencia"
+
+#: src/connections/descriptions.ts
 msgid "Research keywords, backlinks, and competitors"
 msgstr "Investiga palabras clave, backlinks y competidores"
+
+#: src/connections/descriptions.ts
+msgid "Research private companies, funding, and markets"
+msgstr "Investiga empresas no cotizadas, financiación y mercados"
 
 #: src/connections/descriptions.ts
 msgid "Research startups and the people behind them"
@@ -19046,6 +19385,10 @@ msgstr "Restauró una aplicación"
 msgid "Restored: {replaced}"
 msgstr "Restaurado: {replaced}"
 
+#: src/apps/app-settings.tsx
+msgid "Restoring brings the published version back online and enables its triggers. People it’s shared with can use it again if they still have access to all its data sources."
+msgstr "Al restaurar la aplicación, la versión publicada vuelve a estar en línea y se reactivan sus disparadores. Las personas con las que se ha compartido podrán volver a usarla si aún tienen acceso a todas sus fuentes de datos."
+
 #: src/brain/work-knowledge.tsx
 msgctxt "what a piece of work's knowledge rests on: said, written, seen or done"
 msgid "Rests on"
@@ -19129,6 +19472,10 @@ msgstr "Revisar"
 msgid "Review access"
 msgstr "Revisar acceso"
 
+#: src/connections/descriptions.ts
+msgid "Review AI assets, policies, and security issues"
+msgstr "Revisa recursos de IA, políticas y problemas de seguridad"
+
 #: src/connections/find-server.tsx
 msgid "Review and add"
 msgstr "Revisar y añadir"
@@ -19148,6 +19495,10 @@ msgstr "Revisa candidatos, entrevistas y procesos de selección"
 #: src/workflows/workflow-menu.tsx
 msgid "Review in Inbox"
 msgstr "Revisar en la bandeja de entrada"
+
+#: src/connections/descriptions.ts
+msgid "Review marketing performance and build reports"
+msgstr "Revisa el rendimiento de marketing y crea informes"
 
 #: src/connections/descriptions.ts
 msgid "Review recorded meetings and their summaries"
@@ -19177,6 +19528,14 @@ msgstr "Revocar"
 #: src/workflows/files-and-apps.tsx
 msgid "Revoke {alias}"
 msgstr "Revocar {alias}"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Revoke {alias} for version {otherVersion}"
+msgstr "Revocar el acceso a {alias} para la versión {otherVersion}"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Revoke {alias} for version {otherVersion}?"
+msgstr "¿Revocar el acceso a {alias} para la versión {otherVersion}?"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Revoke {alias}?"
@@ -19217,6 +19576,10 @@ msgstr "¿Revocar la versión {label}?"
 #: src/apps/release-controls.tsx
 msgid "Revoked"
 msgstr "Revocada"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Revoked {alias} for version {otherVersion}."
+msgstr "Se ha revocado el acceso a {alias} para la versión {otherVersion}."
 
 #: src/activity/audit-words.ts
 msgid "Revoked a disconnected account's access at its provider"
@@ -19393,6 +19756,10 @@ msgstr "Ejecutar una acción en {name}"
 msgid "Run cold email campaigns and handle replies"
 msgstr "Gestiona campañas de correo en frío y sus respuestas"
 
+#: src/connections/descriptions.ts
+msgid "Run email campaigns, chatbots, and a sales pipeline"
+msgstr "Gestiona campañas de email, chatbots y el embudo de ventas"
+
 #: src/agents/agent-status.tsx
 msgid "Run history"
 msgstr "Historial"
@@ -19504,6 +19871,10 @@ msgstr "Ejecuciones y pruebas"
 #: src/chat/plan-card.tsx
 msgid "Runs on its own"
 msgstr "Funciona por sí solo"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Runs on version {otherVersion} will fail the next time they use {alias}. Other versions keep their access."
+msgstr "Las ejecuciones de la versión {otherVersion} fallarán la próxima vez que usen {alias}. Las demás versiones conservarán el acceso."
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Runs steps, with a way for when they fail."
@@ -19662,6 +20033,10 @@ msgstr "Guardar primero"
 msgid "Save link"
 msgstr "Guardar enlace"
 
+#: src/chat/secret-request-card.tsx
+msgid "Save securely"
+msgstr "Guardar de forma segura"
+
 #: src/brain/memory-document.tsx
 msgid "Save the correction"
 msgstr "Guardar la corrección"
@@ -19709,6 +20084,10 @@ msgstr "Guardó cambios en una aplicación"
 #: src/home/home-preferences-dialog.tsx
 msgid "Saved choices couldn't be read. Choose again."
 msgstr "No se pudo leer tu selección. Elige de nuevo."
+
+#: src/activity/audit-words.ts
+msgid "Saved encrypted sign-in details"
+msgstr "Se guardaron las credenciales cifradas"
 
 #: src/brain/memory-document.tsx
 msgid "Saved for you alone. <0><1>See your own notes on it</1></0>"
@@ -19793,6 +20172,10 @@ msgstr "Di qué debe cambiar"
 msgid "Say why the run stops."
 msgstr "Indica por qué se detiene la ejecución."
 
+#: src/connections/descriptions.ts
+msgid "Scan sites and manage privacy and cookie policies"
+msgstr "Analiza sitios web y gestiona políticas de privacidad y cookies"
+
 #: src/agents/agent-page.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Schedule"
@@ -19805,6 +20188,10 @@ msgstr "Aprobación del horario"
 #: src/activity/pending.tsx
 msgid "Schedule for {workflow}"
 msgstr "Programación de {workflow}"
+
+#: src/connections/descriptions.ts
+msgid "Schedule livestreams and analyze viewers and chat"
+msgstr "Programa directos y analiza la audiencia y el chat"
 
 #: src/connections/descriptions.ts
 msgid "Schedule social posts and compare their results"
@@ -19873,6 +20260,14 @@ msgid "Search and organize email, contacts, and calendars"
 msgstr "Busca y organiza correos, contactos y calendarios"
 
 #: src/connections/descriptions.ts
+msgid "Search and read technical documentation with credits"
+msgstr "Busca y lee documentación técnica con créditos"
+
+#: src/connections/descriptions.ts
+msgid "Search and research the web, billed per request"
+msgstr "Busca e investiga en la web, con cargo por solicitud"
+
+#: src/connections/descriptions.ts
 msgid "Search and summarize recorded calls and meetings"
 msgstr "Busca y resume llamadas y reuniones grabadas"
 
@@ -19915,6 +20310,7 @@ msgid "Search chats"
 msgstr "Buscar chats"
 
 #: src/apps/app-integrations.tsx
+#: src/connections/integrations-skeleton.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Search connectors"
 msgstr "Buscar conectores"
@@ -19930,6 +20326,10 @@ msgstr "Buscar datos…"
 #: src/chat/search-short-line.tsx
 msgid "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
 msgstr "La búsqueda no incluye tus mensajes más recientes. Elimina los chats que ya no necesites para liberar espacio."
+
+#: src/connections/descriptions.ts
+msgid "Search email, draft replies, and see inbox statistics"
+msgstr "Busca correos, redacta borradores de respuesta y consulta estadísticas del buzón"
 
 #: src/activity/audit-log.tsx
 msgid "Search events by person or ID"
@@ -20034,6 +20434,10 @@ msgstr "Buscar skills"
 msgid "Search support conversations, customers, and reports"
 msgstr "Busca conversaciones de soporte, clientes e informes"
 
+#: src/connections/descriptions.ts
+msgid "Search technical books, videos, and courses"
+msgstr "Busca en libros técnicos, vídeos y cursos"
+
 #: src/activity/audit-log.tsx
 msgid "Search the archive"
 msgstr "Buscar en el archivo"
@@ -20041,6 +20445,10 @@ msgstr "Buscar en el archivo"
 #: src/brain/sources-page.tsx
 msgid "Search the Brain"
 msgstr "Buscar en el cerebro"
+
+#: src/connections/descriptions.ts
+msgid "Search the web and collect page data, billed by use"
+msgstr "Busca en la web y recopila datos de páginas, con cargo por uso"
 
 #: src/connections/descriptions.ts
 msgid "Search the web and read pages"
@@ -20059,6 +20467,14 @@ msgid "Search tools"
 msgstr "Buscar herramientas"
 
 #: src/connections/descriptions.ts
+msgid "Search transcripts, edit recordings, and create clips"
+msgstr "Busca en transcripciones, edita grabaciones y crea clips"
+
+#: src/connections/descriptions.ts
+msgid "Search user research and draft new studies"
+msgstr "Busca en tus estudios de usuarios y prepara otros nuevos"
+
+#: src/connections/descriptions.ts
 msgid "Search, create, and update pages of the team's wiki"
 msgstr "Busca, crea y actualiza páginas de la wiki del equipo"
 
@@ -20067,12 +20483,24 @@ msgid "Search, draft, and send email, and plan meetings"
 msgstr "Busca, redacta y envía correos, y planifica reuniones"
 
 #: src/connections/descriptions.ts
+msgid "Search, edit, and publish structured content"
+msgstr "Busca, edita y publica contenido estructurado"
+
+#: src/connections/descriptions.ts
+msgid "Search, read, and browse websites with credits"
+msgstr "Busca, lee y navega por sitios web con créditos"
+
+#: src/connections/descriptions.ts
 msgid "Search, summarize, and create diagrams"
 msgstr "Busca, resume y crea diagramas"
 
 #: src/apps/indexes-view.tsx
 msgid "Search, to find records by the words in them"
 msgstr "Búsqueda, para encontrar registros por sus palabras"
+
+#: src/connections/descriptions.ts
+msgid "Search, write, and organize documents and tasks"
+msgstr "Busca, escribe y organiza documentos y tareas"
 
 #: src/connections/descriptions.ts
 msgid "Search, write, and organize the team's knowledge base"
@@ -20206,6 +20634,10 @@ msgstr "Verlo en el cerebro"
 msgid "See this version"
 msgstr "Ver esta versión"
 
+#: src/connections/descriptions.ts
+msgid "See upcoming meetings, booking links, and availability"
+msgstr "Consulta próximas reuniones, enlaces de reserva y disponibilidad"
+
 #: src/apps/app-workspace.tsx
 msgid "See what your team sees"
 msgstr "Ver lo que ve tu equipo"
@@ -20298,6 +20730,10 @@ msgstr "Enviar respuesta"
 msgid "Send anyway"
 msgstr "Enviar de todos modos"
 
+#: src/connections/descriptions.ts
+msgid "Send email and manage campaigns and contacts"
+msgstr "Envía correos y gestiona campañas y contactos"
+
 #: src/settings/invitations.tsx
 msgid "Send invites"
 msgstr "Enviar invitaciones"
@@ -20373,7 +20809,6 @@ msgstr "Registros sensibles"
 
 #: src/brain/interview-links.tsx
 #: src/home/home-item-details.ts
-#: src/home/home-outcome-body.tsx
 msgid "Sent"
 msgstr "Enviado"
 
@@ -20389,6 +20824,10 @@ msgstr "Enviado · {time}"
 #: src/inbox/outcome-details.tsx
 msgid "Sent <0>{sent}</0>"
 msgstr "Enviado <0>{sent}</0>"
+
+#: src/inbox/outcome-details.tsx
+msgid "Sent <0>{sent}</0>, on {resource}"
+msgstr "Enviado <0>{sent}</0>, en {resource}"
 
 #: src/activity/audit-words.ts
 msgid "Sent a change from Grasp's admin"
@@ -20493,6 +20932,10 @@ msgstr "Definir el enlace"
 #: src/activity/audit-words.ts
 msgid "Set up a schedule for an agent"
 msgstr "Configuró una programación para un agente"
+
+#: src/connections/descriptions.ts
+msgid "Set up A/B tests and read their results"
+msgstr "Configura pruebas A/B y consulta sus resultados"
 
 #: src/home/first-account.tsx
 msgid "Set up Home"
@@ -20619,6 +21062,7 @@ msgid "Share…"
 msgstr "Compartir…"
 
 #: src/apps/resource-bindings.tsx
+#: src/chat/secret-request-card.tsx
 msgid "Shared"
 msgstr "Compartida"
 
@@ -21129,7 +21573,7 @@ msgstr "Skills"
 
 #: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
-#: src/brain/skills-page.tsx
+#: src/brain/shelf-head.tsx
 msgctxt "the Brain's skills page"
 msgid "Skills"
 msgstr "Skills"
@@ -21201,6 +21645,10 @@ msgstr "Puede que falten algunos elementos."
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Algunas de sus conexiones todavía se están desconectando. Grasp termina de borrar sus datos por sí solo cuando eso acabe."
 
+#: src/chat/mention-panel.tsx
+msgid "Some of this couldn't be loaded."
+msgstr "No se pudo cargar una parte."
+
 #: src/connections/connection-tools.tsx
 msgid "Some tools aren't available yet: your company hasn't turned on the kind of access they need."
 msgstr "Algunas herramientas aún no están disponibles: tu empresa no ha activado el tipo de acceso que necesitan."
@@ -21225,6 +21673,10 @@ msgstr "Alguien lo cambió mientras tanto. Vuelve a mirar su historial y luego i
 #: src/error-words.ts
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Alguien cambió estos datos al mismo tiempo. Vuelve a intentarlo."
+
+#: src/error-words.ts
+msgid "Someone connected an account while this connector was being removed, so it's still here. Try removing it again."
+msgstr "Alguien conectó una cuenta mientras se eliminaba este conector, así que sigue aquí. Prueba a eliminarlo otra vez."
 
 #: src/workflows/activity-words.ts
 #: src/workflows/workflow-settings.tsx
@@ -21441,7 +21893,7 @@ msgstr "Fuentes"
 
 #: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/shelf-head.tsx
 msgctxt "the Brain's sources page"
 msgid "Sources"
 msgstr "Fuentes"
@@ -21513,6 +21965,7 @@ msgctxt "how fast a sound plays"
 msgid "Speed"
 msgstr "Velocidad"
 
+#: src/routes/_shell.settings.ai-providers.tsx
 #: src/settings/ai-spend.tsx
 msgid "Spend"
 msgstr "Gasto"
@@ -22234,6 +22687,10 @@ msgstr "Participar"
 msgid "Take part in an interview"
 msgstr "Participar en una entrevista"
 
+#: src/connections/descriptions.ts
+msgid "Take screenshots of websites"
+msgstr "Haz capturas de pantalla de sitios web"
+
 #: src/agents/agent-apps-card.tsx
 msgid "Taken off"
 msgstr "Quitada"
@@ -22316,6 +22773,7 @@ msgstr "Tareas"
 #: src/brain/interview-links.tsx
 #: src/brain/interview-teams.tsx
 #: src/brain/upload-files-dialog.tsx
+#: src/chat/mentions.tsx
 #: src/interview/role.tsx
 #: src/onboarding/people-add.tsx
 msgid "Team"
@@ -22485,6 +22943,10 @@ msgstr "Probar con elementos recientes"
 #: src/workflows/item-test.tsx
 msgid "Test revision {revision} on recent items"
 msgstr "Probar la revisión {revision} con elementos recientes"
+
+#: src/connections/descriptions.ts
+msgid "Test websites and networks from locations worldwide"
+msgstr "Prueba sitios web y redes desde ubicaciones de todo el mundo"
 
 #: src/activity/audit-words.ts
 msgid "Tested an AI provider's key"
@@ -23107,6 +23569,10 @@ msgstr "La conexión con Grasp se cortó antes de confirmarse. Puede que se haya
 msgid "The connection trigger needs approval."
 msgstr "El disparador de conexión necesita aprobación."
 
+#: src/connections/remove-connector.tsx
+msgid "The connector is removed for everyone at your company, and every account connected to it is disconnected."
+msgstr "El conector se elimina para toda tu empresa y se desconectan todas las cuentas conectadas."
+
 #: src/settings/event-source-activity.tsx
 msgid "The contents of this delivery are no longer kept."
 msgstr "El contenido de esta entrega ya no se guarda."
@@ -23239,6 +23705,10 @@ msgstr "No se ha podido leer el texto del archivo. Comprueba que se abre y vuelv
 #: src/apps/apps-overview.tsx
 msgid "The filter hides apps named “{asked}”: choose Any status."
 msgstr "El filtro oculta apps llamadas «{asked}»: elige Cualquier estado."
+
+#: src/chat/skill-preview-dialog.tsx
+msgid "The full instructions can't be opened here. Grasp follows them when you use the skill."
+msgstr "Las instrucciones completas no se pueden abrir aquí. Grasp las sigue cuando usas la skill."
 
 #: src/connections/connector-form.tsx
 msgid "The header is a name of letters, digits and dashes, and not one Grasp sets itself."
@@ -23680,6 +24150,10 @@ msgstr "El trabajo de un equipo que dirijo"
 msgid "The work of the team they lead"
 msgstr "El trabajo del equipo que dirige"
 
+#: src/workflows/files-and-apps.tsx
+msgid "The workflow can't start until {alias} is approved again. Runs that rely on this approval will fail the next time they use it."
+msgstr "El flujo de trabajo no podrá iniciarse hasta que se vuelva a aprobar {alias}. Las ejecuciones que dependan de esta aprobación fallarán la próxima vez que la usen."
+
 #: src/error-words.ts
 msgid "The workflow can't start with this input. Check what you entered and try again."
 msgstr "El flujo de trabajo no puede iniciarse con estos datos. Revisa lo que escribiste y vuelve a intentarlo."
@@ -23810,6 +24284,10 @@ msgstr "Estos paquetes de código son demasiado grandes en conjunto."
 #: src/error-words.ts
 msgid "These code packages need versions that can't work together. Ask Grasp in the chat to pick versions that do."
 msgstr "Estos paquetes de código necesitan versiones que no pueden funcionar juntas. Pide a Grasp en el chat que elija versiones que sí funcionen."
+
+#: src/error-words.ts
+msgid "These credentials are unavailable. Request them again."
+msgstr "Estas credenciales no están disponibles. Vuelve a solicitarlas."
 
 #: src/error-words.ts
 msgid "These files aren't in the account your company signs in to Grasp with."
@@ -24183,9 +24661,9 @@ msgstr "Esta aplicación usa paquetes de código que nadie ha aprobado todavía.
 msgid "This App uses data this person isn't allowed to see, such as someone else's mailbox, so it can't be shared with them."
 msgstr "Esta aplicación usa datos que esta persona no puede ver, como el buzón de otra persona, así que no se puede compartir con ella."
 
-#: src/error-words.ts
-msgid "This App uses data you aren't allowed to see, so you can't open it. Ask the person who shared it."
-msgstr "Esta aplicación usa datos que no puedes ver, así que no puedes abrirla. Pregunta a la persona que la compartió."
+#: src/apps/app-settings.tsx
+msgid "This App will return as a draft. Only its builders with access to all its data sources can open it."
+msgstr "Esta aplicación volverá como borrador. Solo podrán abrirla quienes la desarrollan y tienen acceso a todas sus fuentes de datos."
 
 #: src/error-words.ts
 msgid "This App would be too large. Ask Grasp in the chat to make it smaller."
@@ -24282,6 +24760,10 @@ msgstr "Este chat está lleno. Empieza uno nuevo para continuar."
 #: src/error-words.ts
 msgid "This chat no longer exists."
 msgstr "Este chat ya no existe."
+
+#: src/chat/secret-request-card.tsx
+msgid "This chat read external content. Check the service and the request before sharing any details."
+msgstr "Este chat ha leído contenido externo. Comprueba el servicio y la solicitud antes de compartir datos."
 
 #: src/chat/held-writes.tsx
 #: src/home/home-held-write-body.tsx
@@ -24469,6 +24951,11 @@ msgstr "Este evento no registró nada más."
 #: src/error-words.ts
 msgid "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way."
 msgstr "Esta exportación no se puede restaurar aquí. Una restauración necesita un Brain vacío, una exportación de esta empresa y que no haya otra restauración en curso."
+
+#: src/chat/asked-questions-card.tsx
+#: src/chat/secret-request-card.tsx
+msgid "This field will be visible in chat."
+msgstr "Este campo será visible en el chat."
 
 #: src/error-words.ts
 msgid "This file can't be attached. You can attach PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV and JSON files, and PNG, JPEG, WebP and GIF images."
@@ -24867,6 +25354,10 @@ msgstr "Este registro se eliminó o no puedes cambiarlo. Vuelve a cargar la pág
 #: src/error-words.ts
 msgid "This request changed since you opened it. Reload the page, then decide."
 msgstr "Esta solicitud cambió desde que la abriste. Vuelve a cargar la página y decide después."
+
+#: src/error-words.ts
+msgid "This request has expired or was already answered."
+msgstr "Esta solicitud ha caducado o ya se ha respondido."
 
 #: src/error-words.ts
 msgid "This request no longer exists. Reload the page."
@@ -25697,6 +26188,10 @@ msgstr "Transcripción"
 msgid "Translate text and documents"
 msgstr "Traduce textos y documentos"
 
+#: src/connections/descriptions.ts
+msgid "Translate text with the company's own glossaries"
+msgstr "Traduce textos con los glosarios de la empresa"
+
 #: src/workflows/run-panel.tsx
 msgid "Tries a step"
 msgstr "Intenta un paso"
@@ -25766,6 +26261,7 @@ msgstr "Try / Si falla"
 #: src/chat/builds.tsx
 #: src/chat/chat-body.tsx
 #: src/chat/connect-ai-provider.tsx
+#: src/chat/mention-panel.tsx
 #: src/chat/models-unavailable.tsx
 #: src/chat/thread.tsx
 #: src/connections/connection-tools.tsx
@@ -25826,6 +26322,14 @@ msgstr "Reintentando…"
 msgctxt "opens Home's preferences"
 msgid "Tune Home"
 msgstr "Ajustar Inicio"
+
+#: src/connections/descriptions.ts
+msgid "Turn data into interactive charts and maps"
+msgstr "Convierte datos en gráficos y mapas interactivos"
+
+#: src/connections/descriptions.ts
+msgid "Turn files into structured text, billed per page"
+msgstr "Convierte archivos en texto estructurado, con cargo por página"
 
 #: src/agents/agent-templates.ts
 msgid "Turn long documents into the points, decisions and deadlines that matter."
@@ -25924,7 +26428,7 @@ msgstr "Escribe un número."
 msgid "Type a whole number."
 msgstr "Escribe un número entero."
 
-#: src/chat/asked-questions.tsx
+#: src/chat/asked-questions-card.tsx
 #: src/frame/ui-words.tsx
 msgid "Type instead"
 msgstr "Prefiero escribir"
@@ -26241,6 +26745,10 @@ msgstr "Usar nuestro sistema"
 msgid "Use our built-in system, or your own API key."
 msgstr "Usa nuestro sistema integrado o tu propia clave API."
 
+#: src/chat/skill-preview-dialog.tsx
+msgid "Use skill"
+msgstr "Usar skill"
+
 #: src/connections/app/skills.tsx
 msgid "Use the {command} skill."
 msgstr "Usa la skill {command}."
@@ -26248,6 +26756,10 @@ msgstr "Usa la skill {command}."
 #: src/brain/skills-page.tsx
 msgid "Use the {title} skill: "
 msgstr "Usa la skill {title}: "
+
+#: src/error-words.ts
+msgid "Use the built-in {name} connector to connect a new account."
+msgstr "Usa el conector integrado de {name} para conectar una cuenta nueva."
 
 #: src/workflows/resource-params.tsx
 msgid "Use the default"
@@ -26443,6 +26955,10 @@ msgstr "La versión {named} no declara ningún vínculo que aprobar."
 msgid "Version {named}, which runs now"
 msgstr "Versión {named}, la que se ejecuta ahora"
 
+#: src/workflows/files-and-apps.tsx
+msgid "Version {otherVersion}"
+msgstr "Versión {otherVersion}"
+
 #: src/drafts/draft-history.tsx
 msgid "version {version}"
 msgstr "versión {version}"
@@ -26450,6 +26966,7 @@ msgstr "versión {version}"
 #: src/brain/brain.ts
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/sources-page.tsx
+#: src/chat/skill-preview-dialog.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
 #: src/workflows/resource-runs.tsx
@@ -27346,7 +27863,7 @@ msgstr "Lo que el Brain aprendió de esta versión"
 msgid "What the Brain learns from sources and from what you tell it shows here."
 msgstr "Aquí aparece lo que el cerebro aprende de las fuentes y de lo que le cuentas."
 
-#: src/brain/sources-page.tsx
+#: src/brain/shelf-head.tsx
 msgid "What the Brain learns from, and who it may answer with each for."
 msgstr "De qué fuentes aprende el cerebro y a quién puede responder con cada una."
 
@@ -27355,7 +27872,7 @@ msgstr "De qué fuentes aprende el cerebro y a quién puede responder con cada u
 msgid "What the Brain remembers"
 msgstr "Lo que recuerda el Brain"
 
-#: src/brain/memories-page.tsx
+#: src/brain/shelf-head.tsx
 msgid "What the Brain remembers, and where sources disagree."
 msgstr "Lo que recuerda el cerebro y dónde no coinciden las fuentes."
 
@@ -27431,6 +27948,10 @@ msgstr "Lo que esto enviaría cambió desde que lo viste. Vuelve a mirarlo y lue
 msgid "What to ask it each time"
 msgstr "Qué preguntarle cada vez"
 
+#: src/chat/mention-panel.tsx
+msgid "What to mention"
+msgstr "Qué mencionar"
+
 #: src/workflows/traces.tsx
 msgid "What to show of the traces"
 msgstr "Qué mostrar de las trazas"
@@ -27440,7 +27961,6 @@ msgid "What to talk about"
 msgstr "De qué hablar"
 
 #: src/home/home-list.tsx
-#: src/home/home-pending.tsx
 msgid "What waits on you"
 msgstr "Lo que te espera"
 
@@ -27712,6 +28232,7 @@ msgstr "Qué apps"
 msgid "Which Apps and agents hold permissions"
 msgstr "Qué Apps y agentes tienen permisos"
 
+#: src/connections/integrations-skeleton.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Which connectors"
 msgstr "Qué conectores"
@@ -27938,10 +28459,6 @@ msgstr "quien añadió la fila"
 msgid "Whoever connects it types the key. Grasp sends it in this header exactly as typed."
 msgstr "Quien lo conecta escribe la clave. Grasp la envía en esta cabecera tal como se escribió."
 
-#: src/apps/app-settings.tsx
-msgid "Whoever made it and the admins can always open it."
-msgstr "Quien la creó y los administradores siempre pueden abrirla."
-
 #: src/connections/sync-places.tsx
 msgid "Whoever you let use {label} will be able to read everything in the places you pick, whatever their permissions in {label}."
 msgstr "Quien dejes usar {label} podrá leer todo lo que haya en los lugares que elijas, sean cuales sean sus permisos en {label}."
@@ -28066,6 +28583,10 @@ msgstr "Trabajo del equipo"
 #: src/connections/descriptions.ts
 msgid "Work through customer support threads"
 msgstr "Atiende hilos de soporte de clientes"
+
+#: src/connections/descriptions.ts
+msgid "Work with issues, merge requests, and pipelines"
+msgstr "Trabaja con incidencias, merge requests y pipelines"
 
 #: src/connections/descriptions.ts
 msgid "Work with records, tables, and automations"
@@ -28348,6 +28869,7 @@ msgstr "Escribió lo que un flujo de trabajo guarda entre sus ejecuciones"
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
+#: src/chat/asked-questions-card.tsx
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Yes"
@@ -28479,6 +29001,10 @@ msgstr "Puedes eliminar tu entrevista en cualquier momento desde tu enlace priva
 #: src/brain/organize-spaces-dialog.tsx
 msgid "You can have up to {teamGroupsMax} spaces. Remove one to add another."
 msgstr "Puedes tener hasta {teamGroupsMax} espacios. Quita uno para añadir otro."
+
+#: src/apps/app-settings.tsx
+msgid "You can manage this App, but Grasp can’t confirm access to all its data sources. Try again, then check your teams and connected accounts."
+msgstr "Puedes gestionar esta aplicación, pero Grasp no puede confirmar tu acceso a todas sus fuentes de datos. Vuelve a intentarlo y luego revisa tus equipos y cuentas conectadas."
 
 #: src/brain/memory-document.tsx
 msgid "You can no longer add to this. Look at it again first."
@@ -29169,6 +29695,10 @@ msgstr "Tu inicio de sesión, que cambia tu administrador"
 msgid "Your sign-up didn’t reach Grasp Research. Check your connection and try again."
 msgstr "Tu inscripción no ha llegado a Grasp Research. Comprueba tu conexión y vuelve a intentarlo."
 
+#: src/chat/mention-panel.tsx
+msgid "Your skills couldn't be loaded."
+msgstr "No se pudieron cargar tus skills."
+
 #: src/onboarding/company-step.tsx
 msgid "Your staff list is in"
 msgstr "Tu lista de personal ya está"
@@ -29250,8 +29780,9 @@ msgstr "Tu rol completo"
 msgid "Your work map"
 msgstr "Tu mapa de trabajo"
 
-#: src/agents/agents-overview.tsx
+#: src/agents/skeletons.tsx
 #: src/brain/skill-doc-dialog.tsx
+#: src/chat/mentions.tsx
 msgid "Yours"
 msgstr "Tuyos"
 

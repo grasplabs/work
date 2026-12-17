@@ -2,7 +2,7 @@
  * The Brain evaluation's second baseline (GRA-1813): a real model answers
  * each question of the evaluation (GRA-1726) twice, from the Brain's
  * recall pack and from everything the asker may read, and the same model
- * judges each answer. It costs money, so it runs only on request, never
+ * judges answers with evidence. It costs money, so it runs only on request, never
  * in CI or `vp test`, and only with a model's key and the most it may
  * spend:
  *
@@ -140,7 +140,7 @@ const mostUsd = costOf(most, cost);
 const plan = [
   `Brain evaluation against a model · set ${brainEvalSet.version} · ${questions.length} questions over ${sources.length} sources`,
   `Model: ${model} (window ${contextWindow} tokens; list price $${cost.input} / $${cost.output} per million input / output tokens), also the judge.`,
-  `Each question: the model answers from the Brain's recall pack (at most ${packTokens} tokens) and from everything the asker may read, newest first, cut at ${cap === null ? "the model's window" : `${cap} tokens`} (${Math.min(...sizes)} to ${Math.max(...sizes)} tokens; cut for ${planned.filter(({ everything }) => everything.cut).length} questions). The pack arm's recall searches by words and exact parts only: the run embeds no passage. The judge checks each answer to a question with an answer against the passage that answers it.`,
+  `Each question: the model answers from the Brain's recall pack (at most ${packTokens} tokens) and from everything the asker may read, newest first, cut at ${cap === null ? "the model's window" : `${cap} tokens`} (${Math.min(...sizes)} to ${Math.max(...sizes)} tokens; cut for ${planned.filter(({ everything }) => everything.cut).length} questions). The pack arm's recall searches by words and exact parts only: the run embeds no passage. The judge checks answers only when the context holds the expected quote and the model did not say NOT FOUND.`,
   `At most ${most.input} input and ${most.output} output tokens (the Brain's token count, above a real tokenizer's; every output at its limit): at most $${mostUsd.toFixed(2)} at list price for every question.`,
 ].join("\n");
 

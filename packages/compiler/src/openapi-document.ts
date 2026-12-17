@@ -1,8 +1,8 @@
+import { truncate } from "@grasp-os/runtime/connector/names";
 import { isRecord } from "@grasp-os/shared/json";
 import { dereference, normalize, upgrade } from "@scalar/openapi-parser";
 
 import { specMaxBytes, specTooLarge } from "./connector-check.ts";
-import { truncate } from "./truncate.ts";
 
 // A spec's text as the document the generator reads (openapi.ts): parsed,
 // upgraded to OpenAPI 3.1 and dereferenced by Scalar's parser, which runs

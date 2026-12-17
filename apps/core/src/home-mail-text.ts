@@ -56,13 +56,21 @@ const unquoted = (lines: readonly string[]): string =>
     .replaceAll(/\n{3,}/gu, "\n\n")
     .trim();
 
+/** Read enough of the body to see mailing footers while bounding the work per message. */
+export const mailBodyMax = 64_000;
+
 /**
  * A mail's own words: what stands above the first message it quotes, with
  * no quoted line. One that answers below its quote keeps what it wrote
  * there, and one that only passes a message on keeps that message.
  */
-export const ownWordsOf = (body: string): string => {
-  const lines = body.split(/\r?\n/u);
+export const ownWordsOf = (text: string): string => {
+  const body = text
+    .slice(0, mailBodyMax)
+    .replaceAll("\r\n", "\n")
+    .replace(/\r$/u, "")
+    .toWellFormed();
+  const lines = body.split("\n");
   const quote = lines.findIndex((_, at) => opensQuote(lines, at));
   if (quote === -1) {
     return unquoted(lines) || body.trim();
@@ -110,8 +118,50 @@ export const asksForInstructions = (body: string): boolean => {
 const unreadSender =
   /^(?:(?:no|do-?not|auto)[._-]?reply|mailer-daemon|postmaster|bounces?|notifications?|newsletters?)(?:[._+-]|$)/iu;
 
-const securitySubject =
-  /^(?:confirm (?:your )?(?:[\w.-]+ )?(?:sign[ -]?in|login)|(?:your )?(?:[\w.-]+ )?(?:verification code|one[- ]time (?:code|password|passcode)|otp|password reset|security alert)|reset your password)\b/iu;
+// Treat authentication language as a reason to redact, never by itself to discard.
+const credential =
+  /\b(?:verification (?:code|link)|one[- ]time (?:code|password|passcode|link)|otp|(?:login|log[ -]?in|sign[ -]?in|security|access|authentication) (?:code|link)|magic link|verificatie(?:code|link)|bevestigingscode|inlog(?:code|link)|eenmalige code|anmelde(?:code|link)|bestätigungscode|einmalpasswort|sicherheitscode|código de (?:verificación|acceso|seguridad|un solo uso)|enlace de (?:acceso|inicio de sesión)|code (?:de vérification|de sécurité|de connexion|à usage unique)|lien de connexion)\b/iu;
+
+const authWords =
+  /\b(?:code|pin|otp|passcode|verify|verification|verificatie|sign[ -]?in|log[ -]?in|reset|password|wachtwoord|passwort|contraseña|mot de passe|código|zurücksetzen|restablecer|réinitialiser|verificatiecode|beveiligingscode|bestätigungscode|code de vérification|inloggen|anmelden|iniciar sesión|se connecter)\b/iu;
+
+export const machineSender = (from: string | null): boolean =>
+  from !== null && unreadSender.test(from.split("@")[0] ?? "");
+
+/** Redact before truncating, including a bare secret under an authentication subject. */
+export const redactMail = (text: string, context = ""): string => {
+  const auth = credential.test(context) || authWords.test(context);
+  const links = auth || credential.test(text) || authWords.test(text);
+  return text.replaceAll(
+    /https?:\/\/[^\s<>"]+|\b(?:\d{3}[- ]\d{3}|(?=[a-z]{0,7}\d)[a-z\d]{4,8})\b/giu,
+    (value, at: number) => {
+      if (value.includes("://")) {
+        return links ||
+          /token|verify|verification|reset|login|sign[-_]?in|magic|auth|[?&]code=/iu.test(
+            value
+          )
+          ? "[redacted sign-in link]"
+          : value;
+      }
+      const nearby = text.slice(Math.max(0, at - 64), at + value.length + 64);
+      return auth || credential.test(nearby) || authWords.test(nearby)
+        ? "[redacted verification code]"
+        : value;
+    }
+  );
+};
+
+// Match the whole notice. A request that merely mentions a code or link
+// must still reach triage, even if sent by an automated service.
+const pureSignIn = (subject: string, words: string): boolean =>
+  words.length <= 300 &&
+  /^(?:(?:your |je )?(?:(?:verification|security|login|sign-in|one-time) )?(?:code|otp|pin|verificatiecode|inloglink)|confirm (?:your )?sign-in|sign in|verify your email|reset your password|set a new password)$/iu.test(
+    subject
+  ) &&
+  /^(?:(?:your (?:verification )?code is|enter this code|sign in|verify your email|reset your password)[: ]+)?(?:\d{4,8}(?:\s+|$))?(?:https?:\/\/\S+)?$/iu.test(
+    words
+  ) &&
+  /\d{4,8}|https?:\/\//iu.test(words);
 
 const deliveryAlert =
   /^(?:please reconnect your sender\b|(?:your )?(?:sender|mailbox|email (?:sending|warm-?up)|deliverability monitoring) (?:is |has been )?paused\b)/iu;
@@ -164,31 +214,24 @@ const footerLines = 6;
 const askingWords =
   /\b(?:please|(?:could|can|would|will) you|let (?:me|us) know|need(?:s)? (?:you|your)|waiting for you|your (?:approval|answer|reply|signature|feedback)|graag|(?:kun|kan|wil|zou) (?:je|jij|u)|kunt u|alsjeblieft|alstublieft|laat (?:me|het me|ons) weten|bitte|(?:könnten|können|würden) sie|(?:kannst|könntest|würdest) du|por favor|(?:podrías?|puedes?|podría usted)|avísame|s['’]il (?:te|vous) pla[iî]t|merci de|(?:pouvez|pourriez)-vous|(?:peux|pourrais)-tu)\b/iu;
 
-/**
- * Whether `body` is a mailing: a footer that says how to get no more of it
- * ends it (`offersWayOut`), and nothing above that asks anything.
- * Someone's own mail may carry such a footer too, so one that asks is left
- * to the model.
- */
+/** A mailing needs positive evidence as well as an opt-out footer. */
 const hasUnsubscribe = (body: string): boolean => {
   const lines = body.split("\n").filter((line) => line.trim() !== "");
-  const footer = lines.findIndex(
-    (line, at) =>
-      at >= lines.length - footerLines &&
-      (offersWayOut(line) ||
-        (unsubscribeLabel.test(line.trim()) &&
-          lines.some((row) => servicePrompt(bare(row)))))
-  );
   return (
-    footer !== -1 &&
-    !lines
-      .slice(0, footer)
-      // A link's own "?" asks nothing.
-      .map((line) => line.replaceAll(/https?:\/\/\S+/gu, ""))
+    lines.some(
+      (line) =>
+        deliveryAlert.test(bare(line)) ||
+        /\b(?:new this week|newsletter|weekly digest|special offer|nieuwsbrief|aanbieding|boletín|offre spéciale|angebot)\b/iu.test(
+          line
+        )
+    ) &&
+    lines
+      .slice(-footerLines)
       .some(
         (line) =>
-          !servicePrompt(bare(line)) &&
-          (line.includes("?") || askingWords.test(line))
+          offersWayOut(line) ||
+          unsubscribeLabel.test(line.trim()) ||
+          /[.!]\s+unsubscribe[.!]?$/iu.test(line.trim())
       )
   );
 };
@@ -242,34 +285,100 @@ const acknowledges = (words: string, sender: string): boolean => {
   );
 };
 
-/**
- * Whether a mail needs nobody, told without a model: an address nobody
- * reads sent it, it is a calendar's own word on an invitation, it ends as a
- * mailing does and asks nothing, or it only says thanks. Anything less sure
- * is the model's.
- */
+// Only explicit alerts can override a filing decision. Dates, attachments
+// and billing vocabulary also occur in offers and routine receipts.
+const consequences = [
+  /\b(?:security (?:alert|incident)|unauthorized (?:access|login)|password reset requested|suspicious activity|new (?:sign-in|login)|account (?:locked|disabled|compromised)|(?:access|permissions?|password) (?:has been |have been |was |were )?(?:revoked|granted|removed|changed)|administrator (?:was |has been )?added)\b/iu,
+  /\b(?:(?:payment|billing|charge) (?:has |was |is )?(?:failed|declined|overdue|past due|due)|(?:invoice|balance) (?:is )?(?:overdue|past due|due)|service (?:is |has been |will be )?(?:paused|unavailable|suspended|interrupted|interruption|stops|ends)|outage)\b/iu,
+  /\b(?:review (?:required|requested|assigned to you)|requested (?:a review from you|your review)|assigned (?:to )?you|signature (?:is )?required|action required|response required|filing deadline)\b/iu,
+  /\b(?:betaling mislukt|dienst (?:stopt|onderbroken|opgeschort)|rechten (?:zijn )?ingetrokken|beheerder (?:is )?toegevoegd|aan jou toegewezen|reactie vereist|uiterste datum|beveiligingswaarschuwing)\b/iu,
+  /\b(?:zahlung fehlgeschlagen|konto gesperrt|sicherheitswarnung|pago fallido|cuenta (?:bloqueada|suspendida)|alerta de seguridad|paiement refusé|compte suspendu|alerte de sécurité)(?!\p{L})/iu,
+];
+
+export const consequential = (text: string): boolean =>
+  consequences.some((pattern) => pattern.test(text));
+
+export const needsAttention = (text: string): boolean =>
+  consequential(text) ||
+  /\b(?:approve|please sign|review (?:the |your )?(?:attached|invoice|document)|your review|controleer (?:de |je )?(?:bijlage|factuur)|keur .{1,60} goed|zugewiesen|asignado|assigné)(?!\p{L})/iu.test(
+    text
+  ) ||
+  text.split("\n").some((line) => {
+    const prose = line.replaceAll(/https?:\/\/\S+/gu, "");
+    return (
+      !servicePrompt(bare(prose)) &&
+      (askingWords.test(prose) ||
+        (prose.includes("?") &&
+          !(/^had enough\?/iu.test(prose) && offersWayOut(line))))
+    );
+  });
+
 export const needsNobody = ({
   from,
   name,
   subject,
   words,
-  known = false,
-  viaService = false,
+  known,
+  viaService,
+  automated,
 }: {
   from: string | null;
-  /** What who sent it is called, as their mail says. */
   name: string | null;
   subject: string;
   words: string;
   known?: boolean;
   viaService?: boolean;
-}): boolean =>
-  (!known &&
-    ((from !== null && unreadSender.test(from.split("@")[0] ?? "")) ||
-      securitySubject.test(subject) ||
-      (viaService && deliveryAlert.test(subject)))) ||
-  (invitationSubject.test(subject) &&
-    (words === "" || invitationText.test(words)) &&
-    !askingWords.test(`${subject}\n${words}`)) ||
-  hasUnsubscribe(words) ||
-  acknowledges(words, `${name ?? ""} ${from ?? ""}`);
+  automated?: boolean;
+}): boolean => {
+  if (needsAttention(subject) || needsAttention(words)) {
+    return false;
+  }
+  const machine = automated === true || machineSender(from);
+  if (machine && pureSignIn(subject, words)) {
+    return true;
+  }
+  if (
+    /\b(?:code|pin)\b.{0,32}\d{4,8}\b/iu.test(`${subject}\n${words}`) ||
+    credential.test(subject) ||
+    credential.test(words) ||
+    /\b(?:sign[ -]?in|log[ -]?in|verify your email|password)\b/iu.test(
+      `${subject}\n${words}`
+    )
+  ) {
+    return false;
+  }
+  return (
+    machine ||
+    (known !== true && viaService === true && deliveryAlert.test(subject)) ||
+    (invitationSubject.test(subject) &&
+      (words === "" || invitationText.test(words))) ||
+    hasUnsubscribe(words) ||
+    acknowledges(words, `${name ?? ""} ${from ?? ""}`)
+  );
+};
+
+/** A reply subject may repeat a request that has already been answered. */
+export const automaticSubject = (title: string) =>
+  /^(?:automatic reply|auto[- ]reply|out of (?:the )?office|afwezigheid|abwesenheitsnotiz|réponse automatique|respuesta automática)\s*(?::|$)/iu.test(
+    title.trim()
+  );
+
+// Without a header, require the entire message to be an absence notice.
+// In particular, leave a handoff or a change of plans for triage.
+const absenceNotice =
+  /^(?:thank you for (?:your (?:email|message)|writing)[.!]\s*)?(?:(?:i(?:['’]m| am) )?(?:out of (?:the )?office|on vacation|on annual leave|away)|(?:ik ben )?afwezig|abwesenheitsnotiz|fuera de la oficina|absence du bureau)(?: (?:until|through|tot|bis|hasta|jusqu’au) (?:\p{L}+(?: \d{1,2} \p{L}+)?|[\d/-]+(?: \p{L}+)?)(?: \d{4})?)?[.!]?(?:\s+(?:thank you for (?:your (?:message|email)|writing)[.!]?|(?:please contact|for urgent matters contact|bitte wenden sie sich an|graag contact opnemen met|merci de contacter|por favor contacta con) [^!?]{1,160}))?$/iu;
+
+export const automaticReply = (
+  words: string,
+  subject = "",
+  automated = false
+) =>
+  automaticSubject(subject) ||
+  (automated &&
+    /\b(?:out of (?:the )?office|on vacation|on annual leave|automatic reply|auto[- ]reply|away until|afwezig|abwesenheitsnotiz|fuera de la oficina|absence du bureau)\b/iu.test(
+      words
+    )) ||
+  /^(?:this )?ticket (?:has been )?(?:created|logged|received)[.!]?$/iu.test(
+    words
+  ) ||
+  (words.length <= 350 && absenceNotice.test(words));

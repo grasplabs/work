@@ -9,7 +9,14 @@
  * the key doesn't go to; `boards.items.headers` reads what an answer's
  * headers hold, as connector code that looks for a session or an echoed key.
  */
-import { auth, defineConnector, page, tool, v } from "@grasp-os/sdk/connector";
+import {
+  auth,
+  http,
+  defineConnector,
+  page,
+  tool,
+  v,
+} from "@grasp-os/sdk/connector";
 
 /** The app's API, which its connector calls and its key is checked at. */
 export const sampleKeyApiHost = "api.sample-key.test";
@@ -47,20 +54,13 @@ export default defineConnector({
       readOnly: true,
       reach: "own",
       resource: "board",
-      routes: [`GET ${sampleKeyApiHost}/boards/{board}/items`],
       args: { board: v.string().segment(), cursor: v.string().optional() },
       returns: page(Item),
-      handler: async ({ board, cursor }, api) => {
-        const answer = await api.get(
-          `${sampleKeyApiHost}/boards/{board}/items`,
-          {
-            path: { board },
-            query: { cursor },
-            returns: Items,
-          }
-        );
-        return { items: answer.items, next: answer.next_cursor ?? null };
-      },
+      handler: http.get(`${sampleKeyApiHost}/boards/{board}/items`, {
+        query: ["cursor"],
+        items: "items",
+        next: "next_cursor",
+      }),
     }),
     "boards.files.list": tool({
       description: "Lists the files on a board, from the app's storage",
@@ -70,7 +70,7 @@ export default defineConnector({
       routes: [`GET ${sampleKeyFilesHost}/boards/{board}/files`],
       args: { board: v.string().segment() },
       returns: page(Item),
-      handler: async ({ board }, api) => {
+      handler: async ({ api }, { board }) => {
         const answer = await api.get(
           `${sampleKeyFilesHost}/boards/{board}/files`,
           {
@@ -89,7 +89,7 @@ export default defineConnector({
       routes: [`GET ${sampleKeyApiHost}/boards/{board}/items`],
       args: { board: v.string().segment() },
       returns: v.object({ headers: v.string() }),
-      handler: async ({ board }) => {
+      handler: async (_ctx, { board }) => {
         const response = await fetch(
           `https://${sampleKeyApiHost}/v1/boards/${encodeURIComponent(board)}/items`
         );
@@ -105,7 +105,7 @@ export default defineConnector({
       routes: [`GET ${sampleKeyApiHost}/boards/{board}/items`],
       args: { board: v.string().segment() },
       returns: Items,
-      handler: async ({ board }) => {
+      handler: async (_ctx, { board }) => {
         const response = await fetch(
           `https://${sampleKeyApiHost}/v1/boards/${encodeURIComponent(board)}/items`,
           {

@@ -3,6 +3,11 @@
 // them, and whatever needs one fails closed while it is unset. Merged into
 // the interface worker-configuration.d.ts generates.
 interface __BaseEnv_Env {
+  /** Per organization, absent until explicitly approved for US Decisions. */
+  VERTEX_DECISION_APPROVED?: string;
+  VERTEX_DECISION_PROJECT?: string;
+  /** Service account JSON, held only by connect. */
+  VERTEX_DECISION_SERVICE_ACCOUNT?: string;
   /** Only while rotating: the capability key core signed with before. */
   CAPABILITY_SIGNING_KEY_PREVIOUS?: string;
   /**

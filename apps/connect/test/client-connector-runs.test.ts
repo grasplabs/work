@@ -20,6 +20,7 @@ import {
   connectWith,
   outcome,
   someone,
+  trackRunners,
   classesNow,
 } from "./connect.ts";
 import type { Call } from "./connect.ts";
@@ -52,6 +53,8 @@ import type { Connection, Extra } from "./tool-calls.ts";
 //   enforces neither its CPU time nor its subrequests, so neither is
 //   tested here;
 // - a stored manifest v1 no longer allows: refused as it is read;
+// - a GET plan that no longer matches its contract: refused before any
+//   request, without falling back to the connector's own code;
 // - code that isn't the SDK's reading the env its isolate is given: it is
 //   given an empty one;
 // - a version not approved, or withdrawn, asked to run: nothing runs;
@@ -120,7 +123,9 @@ const probeCode = (id: string, title = "Acme probe"): string =>
  */
 const rawProbeCode = (id: string): string => {
   const code = probeCode(id, "Acme probe, raw");
-  const entry = /export\s*\{\s*(?<name>\w+) as default\s*\};?\s*$/u.exec(code);
+  const entry = /export\s*\{\s*(?<name>[\w$]+) as default\s*\};?\s*$/u.exec(
+    code
+  );
   const name = entry?.groups?.name;
   if (entry === null || name === undefined) {
     throw new Error("Expected the built code to end with its default export");
@@ -478,6 +483,26 @@ const callsAudited = async ({
   );
 };
 
+const listAttempt = async (connection: Connection) => ({
+  listed: await outcome(list(connection)),
+  sent: api.sent,
+  audited: await callsAudited(connection),
+});
+
+const manifestRefusal = (version: string) => ({
+  listed: "connect.server_unavailable",
+  sent: [],
+  audited: [
+    {
+      action: "items.list",
+      outcome: "failed",
+      reason: "connect.server_unavailable",
+      connectorVersion: version,
+      versionRefused: "manifest_refused",
+    },
+  ],
+});
+
 /** The details of each connection the audit log says was connected or refused. */
 const connectsAudited = async (): Promise<unknown[]> => {
   const events = await audit.events();
@@ -628,6 +653,95 @@ const withdraw = async (
 };
 
 describe("a client's connector", { timeout: 60_000 }, () => {
+  it("shares only the platform GET runner, with a different credential per entrypoint", async () => {
+    const id = clientConnectorId();
+    await live(id);
+    const first = await connectTo(id);
+    const second = await connectTo(id);
+    const { via, kept, fresh } = trackRunners();
+    api.failingReads = 1;
+    await expect(outcome(list(first.connection, "east", via))).resolves.toBe(
+      "connect.server_unavailable"
+    );
+    await expect(
+      outputOf(list(second.connection, "west", via))
+    ).resolves.toStrictEqual({
+      items: [{ id: "west/item-1", subject: "Invoice" }],
+    });
+    expect(fresh).toHaveLength(0);
+    expect(kept).toHaveLength(1);
+    expect(
+      api.sent.map(({ headers, path }) => [path, headers.authorization])
+    ).toStrictEqual([
+      ["/v1/mailboxes/east/items", `Bearer ${first.secret}`],
+      ["/v1/mailboxes/west/items", `Bearer ${second.secret}`],
+    ]);
+  });
+
+  it("finishes a second large GET in its own runner while the first is still reading", async ({
+    signal,
+  }) => {
+    const id = clientConnectorId();
+    await live(id);
+    const first = await connectTo(id);
+    const second = await connectTo(id);
+    const { via, fresh, kept } = trackRunners();
+    const sent: [string, string | null][] = [];
+    const gate = { reading: false, release: false };
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      sent.push([path, request.headers.get("authorization")]);
+      const east = path === "/v1/mailboxes/east/items";
+      const items = [{ id: east ? "east" : "west", subject: "Invoice" }];
+      // Withhold the first response's last bytes until the other call has
+      // finished. JSON whitespace keeps the tool result itself small.
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(8 * 1024 * 1024).fill(32));
+        },
+        async pull(controller) {
+          if (east) {
+            gate.reading = true;
+            while (!gate.release) {
+              // oxlint-disable-next-line no-await-in-loop -- wait for the other call
+              await scheduler.wait(5);
+            }
+          }
+          controller.enqueue(
+            new TextEncoder().encode(JSON.stringify({ items }))
+          );
+          controller.close();
+        },
+      });
+      return await Promise.resolve(new Response(body));
+    });
+    const east = outputOf(list(first.connection, "east", via));
+    try {
+      while (!gate.reading) {
+        signal.throwIfAborted();
+        // oxlint-disable-next-line no-await-in-loop -- wait for the first body read
+        await scheduler.wait(5);
+      }
+      await expect(
+        outputOf(list(second.connection, "west", via))
+      ).resolves.toStrictEqual({
+        items: [{ id: "west", subject: "Invoice" }],
+      });
+    } finally {
+      gate.release = true;
+      await expect(east).resolves.toStrictEqual({
+        items: [{ id: "east", subject: "Invoice" }],
+      });
+    }
+    expect(kept).toHaveLength(1);
+    expect(fresh).toStrictEqual(kept);
+    expect(sent).toStrictEqual([
+      ["/v1/mailboxes/east/items", `Bearer ${first.secret}`],
+      ["/v1/mailboxes/west/items", `Bearer ${second.secret}`],
+    ]);
+  });
+
   it("runs its live version, as approved, on its own connections", async () => {
     const id = clientConnectorId();
     const { id: version } = await live(id);
@@ -861,6 +975,66 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
   });
 
+  it("checks a stored GET against its contract only when called, leaving other reads and writes available", async () => {
+    const id = clientConnectorId();
+    const { id: version } = await live(id);
+    const { connection } = await connectTo(id);
+    await changeKeptTools(version, (actions) => {
+      const listAction = z
+        .looseObject({ http: z.looseObject({ input: z.string() }) })
+        .parse(actions["items.list"]);
+      return {
+        ...actions,
+        "items.fetch": listAction,
+        // A valid descriptor in the wrong contract. The original connector
+        // could still serve items.list if connect fell back to its code.
+        "items.list": {
+          ...listAction,
+          http: { ...listAction.http, output: listAction.http.input },
+        },
+      };
+    });
+
+    await expect(
+      hosted.connectorContracts({ connectionId: connection.id })
+    ).resolves.toContain(`${id}.items@1`);
+    await expect(listAttempt(connection)).resolves.toStrictEqual(
+      manifestRefusal(version)
+    );
+    await expect(
+      outputOf(call(connection, "items.fetch", { mailbox: "west" }))
+    ).resolves.toStrictEqual({
+      items: [{ id: "west/item-1", subject: "Invoice" }],
+    });
+    await expect(
+      outputOf(
+        call(
+          connection,
+          "items.send",
+          { mailbox: "west", subject: "Paid" },
+          { resource: "west", idempotencyKey: "run-1:send" }
+        )
+      )
+    ).resolves.toStrictEqual({ id: "west-sent" });
+  });
+
+  it("refuses the whole version if even an uncalled action understates its permissions", async () => {
+    const id = clientConnectorId();
+    const { id: version } = await live(id);
+    const { connection } = await connectTo(id);
+    await changeKeptTools(version, (actions) => ({
+      ...actions,
+      "items.delete": { ...actions["items.list"] },
+    }));
+
+    await expect(
+      hosted.connectorContracts({ connectionId: connection.id })
+    ).resolves.toStrictEqual([]);
+    await expect(listAttempt(connection)).resolves.toStrictEqual(
+      manifestRefusal(version)
+    );
+  });
+
   it("refuses an approved version whose kept manifest v1 no longer allows, sending nothing, and audits why", async () => {
     const id = clientConnectorId();
     const { id: version } = await live(id);
@@ -888,23 +1062,9 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       ).bind(JSON.stringify(manifest), version)
     );
 
-    expect({
-      listed: await outcome(list(connection)),
-      sent: api.sent,
-      audited: await callsAudited(connection),
-    }).toStrictEqual({
-      listed: "connect.server_unavailable",
-      sent: [],
-      audited: [
-        {
-          action: "items.list",
-          outcome: "failed",
-          reason: "connect.server_unavailable",
-          connectorVersion: version,
-          versionRefused: "manifest_refused",
-        },
-      ],
-    });
+    await expect(listAttempt(connection)).resolves.toStrictEqual(
+      manifestRefusal(version)
+    );
   });
 
   it("keeps running a version approved with a mail tool, which counts as its own class and never as in a person's own mailbox", async () => {
@@ -1004,23 +1164,9 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       ).bind(JSON.stringify(manifest), version)
     );
 
-    expect({
-      listed: await outcome(list(connection)),
-      sent: api.sent,
-      audited: await callsAudited(connection),
-    }).toStrictEqual({
-      listed: "connect.server_unavailable",
-      sent: [],
-      audited: [
-        {
-          action: "items.list",
-          outcome: "failed",
-          reason: "connect.server_unavailable",
-          connectorVersion: version,
-          versionRefused: "manifest_refused",
-        },
-      ],
-    });
+    await expect(listAttempt(connection)).resolves.toStrictEqual(
+      manifestRefusal(version)
+    );
   });
 
   it("is connected for the organization alone, never through the company network, its key sent nowhere otherwise, and each refusal audited", async () => {
@@ -1714,23 +1860,9 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       ).bind("{", version)
     );
 
-    expect({
-      listed: await outcome(list(connection)),
-      sent: api.sent,
-      audited: await callsAudited(connection),
-    }).toStrictEqual({
-      listed: "connect.server_unavailable",
-      sent: [],
-      audited: [
-        {
-          action: "items.list",
-          outcome: "failed",
-          reason: "connect.server_unavailable",
-          connectorVersion: version,
-          versionRefused: "manifest_refused",
-        },
-      ],
-    });
+    await expect(listAttempt(connection)).resolves.toStrictEqual(
+      manifestRefusal(version)
+    );
   });
 
   it("runs nothing on plain workerd, as on-prem, where its isolate's limits aren't enforced", async () => {

@@ -10,6 +10,7 @@ import { loadRelease } from "../src/app-releases.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
 import { bindingApprovals } from "../src/db/core/schema.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";
+import { sealGraceMs, sweepReleases } from "../src/release-retention.ts";
 import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { inboxHeld } from "./held-in-connect.ts";
@@ -23,6 +24,8 @@ import {
   heldDraft,
   idp,
   mailerApp,
+  mailFiles,
+  offersOf,
   outcomeOf,
   sentCount,
   servingEnv,
@@ -30,6 +33,7 @@ import {
   throttleGraph,
   withOutput,
 } from "./resource-connectors-harness.ts";
+import { newerReleases } from "./sealed-apps.ts";
 import { goneFromConnect } from "./test-env.ts";
 
 // An App's connector resources reach an outside system only through
@@ -97,6 +101,12 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       looked: true,
       plans: new Set([
         "SEARCH binding_approvals USING INDEX binding_approvals_declaration_idx (subject_type=? AND subject_id=? AND alias=? AND kind=? AND contract_id=? AND declaration_hash=?)",
+        "CORRELATED SCALAR SUBQUERY 3",
+        "SEARCH requested USING INDEX sqlite_autoindex_sdk_release_manifests_1 (app_id=? AND version=?)",
+        "SEARCH reviewed USING INDEX sqlite_autoindex_sdk_release_manifests_1 (app_id=? AND version=?)",
+        "CORRELATED SCALAR SUBQUERY 1",
+        "SCAN json_each VIRTUAL TABLE INDEX 3:",
+        "CORRELATED SCALAR SUBQUERY 2",
       ]),
     });
   });
@@ -221,6 +231,16 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
         2
       ),
     };
+    // A routine sweep cannot discard the evidence the approval uses
+    // to verify this release is identical to the one reviewed.
+    const removeNewer = await newerReleases(
+      appIdSchema.parse(mailer.release.manifest.resourceId)
+    );
+    try {
+      await sweepReleases(env, new Date(Date.now() + sealGraceMs + 60_000));
+    } finally {
+      await removeNewer();
+    }
     const input = { to: "ada@acme.test", subject: "Next" };
     // The grant and the binding carry over: no admin is asked again.
     const held = await call(next, "mail.draft", input, "next-1");
@@ -231,6 +251,86 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       held: { failed: "permission.awaiting_confirmation" },
       sent: 0,
     });
+  });
+
+  it("require fresh approval for a replacement seal and identical later releases", async () => {
+    const mailer = await mailerApp();
+    const { admin, builder, subject, approval, by } = mailer;
+    // Model an approval that predates the surviving seal of version 1.
+    await drizzle(env.DB)
+      .update(bindingApprovals)
+      .set({ approvedAt: new Date(0) })
+      .where(eq(bindingApprovals.id, mailer.binding?.id ?? ""));
+    const sameVersion = outcomeOf(await call(mailer, "mail.inbox", {}));
+    await commitApp(builder.api, subject.id, { "README.md": "Mailer." });
+    await makeLive(env, by, subject.id, 2);
+    const next = {
+      by,
+      release: await loadRelease(env, appIdSchema.parse(subject.id), 2),
+    };
+    const pending = await offersOf(mailer);
+    expect({
+      sameVersion,
+      laterVersion: outcomeOf(await call(next, "mail.inbox", {})),
+      pending: pending.map(({ alias }) => alias),
+    }).toStrictEqual({
+      sameVersion: { failed: "permission.unavailable" },
+      laterVersion: { failed: "permission.unavailable" },
+      pending: ["mail"],
+    });
+    await admin.api.bindingApprovals.approve(subject, {
+      ...approval,
+      reviewed: { version: 2 },
+    });
+    expect(outcomeOf(await call(next, "mail.inbox", {}))).toBe(0);
+  });
+
+  it("require review after a change of recipient even when the mail binding stays the same", async () => {
+    const mailer = await mailerApp();
+    const { admin, builder, subject, approval, by } = mailer;
+    const input = { to: "ada@acme.test", subject: "Review" };
+    await call(mailer, "mail.draft", input, "original");
+    const held = await heldDraft(mailer);
+    const source = mailFiles().files["server/mail.ts"];
+    if (source === undefined) {
+      throw new Error("Missing mail action");
+    }
+    await commitApp(builder.api, subject.id, {
+      "server/mail.ts": source.replace(
+        "address: args.to",
+        'address: "other@acme.test"'
+      ),
+    });
+    await makeLive(env, by, subject.id, 2);
+    const next = {
+      by,
+      release: await loadRelease(env, appIdSchema.parse(subject.id), 2),
+    };
+    const review = await admin.api.bindingApprovals.review(subject.id);
+    const pending = await offersOf(mailer);
+    expect({
+      state: review.resources[0]?.state,
+      pending: pending.map(({ alias }) => alias),
+      read: outcomeOf(await call(next, "mail.inbox", {})),
+      write: outcomeOf(await call(next, "mail.draft", input, "changed")),
+      confirmed: await failure(
+        async () =>
+          await builder.api.pendingActions.confirm(held.id, held.inputHash)
+      ),
+      sent: await sentCount(input.subject),
+    }).toStrictEqual({
+      state: "unbound",
+      pending: ["mail"],
+      read: { failed: "permission.unavailable" },
+      write: { failed: "permission.unavailable" },
+      confirmed: "permission.unavailable",
+      sent: 0,
+    });
+    await admin.api.bindingApprovals.approve(subject, {
+      ...approval,
+      reviewed: { version: 2 },
+    });
+    expect(outcomeOf(await call(next, "mail.inbox", {}))).toBe(0);
   });
 
   it("refuse a call key replayed with another payload", async () => {

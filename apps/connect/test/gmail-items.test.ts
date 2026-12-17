@@ -734,7 +734,7 @@ const nativelySaid = (
   }: { partOf?: string | null; changedBy?: string | null } = {}
 ) => ({
   id,
-  version: partOf ?? `${id}:INBOX`,
+  version: partOf ?? `v3:${id}:INBOX`,
   partOf,
   kind: "mail",
   changedAt: "2026-11-10T09:00:00.000Z",
@@ -907,9 +907,8 @@ describe("a person's own mailbox, declared", () => {
       {
         type: "file",
         contentType: "text/html",
-        base64: btoa(
-          `<pre>From: "Ann, Sales" &lt;Ann@Acme.test&gt;, bob@acme.test\nTo: ${mail.address}\nSubject: Quote m4</pre>\n<p>Hi</p>`
-        ),
+        headers: `From: "Ann, Sales" <Ann@Acme.test>, bob@acme.test\nTo: ${mail.address}\nSubject: Quote m4`,
+        base64: btoa("<p>Hi</p>"),
       },
       { changedBy: "ann@acme.test" }
     );
@@ -1453,6 +1452,9 @@ describe("the grant the declared Gmail sync needs", () => {
         inInbox: true,
         category: "primary",
         from: "sales@supplier.test",
+        fromName: "Supplier",
+        link: null,
+        bodyLength: "Coffee 3.20 (direct)".length,
         to: ["a@example.test"],
         title: "Quote direct",
         at: "2026-11-10T09:00:00.000Z",
@@ -1462,6 +1464,62 @@ describe("the grant the declared Gmail sync needs", () => {
       { automated: true },
     ]);
     await expect(hash()).resolves.toBe(before);
+  });
+
+  it("keeps sender facts separate from quoted headers and measures the body independently of the title", async () => {
+    const { connectionId, place } = await connected();
+    const ids = ["plain", "html"];
+    const body = "From: quoted@example.test\n\nReply 📨";
+    const subject = "a".repeat(1023);
+    const html = "<p>Link: https://example.test</p>";
+    mail.listed = ids;
+    mail.messages = {
+      plain: message("plain", {
+        subject: `${subject}📨`,
+        body: {
+          mimeType: "text/plain",
+          body: {
+            data: base64url(
+              String.fromCodePoint(...new TextEncoder().encode(body))
+            ),
+            size: new TextEncoder().encode(body).length,
+          },
+        },
+      }),
+      html: message("html", {
+        from: '"Ann, Sales" <Ann@Acme.test>',
+        body: {
+          mimeType: "text/html",
+          body: { data: base64url(html), size: html.length },
+        },
+      }),
+    };
+    await held(connectionId, place, ids);
+    const read = await contentOf(connectionId, place, ids);
+    expect(read).toMatchObject({
+      contents: [
+        {
+          about: {
+            title: subject,
+            bodyLength: body.length,
+            fromName: "Supplier",
+          },
+        },
+        {
+          about: {
+            fromName: "Ann, Sales",
+            from: "ann@acme.test",
+            link: null,
+            bodyLength: 0,
+          },
+          content: {
+            type: "file",
+            contentType: "text/html",
+            base64: btoa(html),
+          },
+        },
+      ],
+    });
   });
 
   it("refreshes the message and its inbox and category facts when archived", async () => {
@@ -1848,12 +1906,23 @@ describe("a person's own mailbox's content", () => {
     mail.messages.escaped = message("escaped", {
       body: plain("\u0001".repeat(2 * 1024 * 1024)),
     });
+    // Two 3 KiB subjects fit in the 10 KiB left by the escaped body.
+    // Counting both titles again as facts leaves the second for later.
+    const subject = "€".repeat(1024);
+    const bodyBudget = 8 * 1024 * 1024 - 10 * 1024;
+    mail.messages.first = message("first", {
+      subject,
+      body: plain("\u0001".repeat(Math.floor(bodyBudget / 6))),
+    });
+    mail.messages.next = message("next", { subject });
     const ids = [
       ...many,
       ...big.map((id) => `${id}/1`),
       "understated/1",
       "after",
       "escaped",
+      "first",
+      "next",
       ...bodies,
     ];
     await held(connectionId, place, ids);
@@ -1867,6 +1936,8 @@ describe("a person's own mailbox's content", () => {
         read,
         asked: asked.length,
       })),
+      withFacts: await askedIn(["first", "next", "after"]),
+      deferred: await askedIn(["next", "after"]),
       bodies: await askedIn(bodies),
       big: await askedIn(big.map((id) => `${id}/1`)),
       understated: await askedIn(["b0/1", "understated/1", "after"]),
@@ -1881,6 +1952,17 @@ describe("a person's own mailbox's content", () => {
       many: {
         read: many.slice(0, 25).map((id) => [id, "file"]),
         asked: 50,
+      },
+      withFacts: {
+        read: [["first", "text"]],
+        asked: ["messages/first", "messages/next"],
+      },
+      deferred: {
+        read: [
+          ["next", "text"],
+          ["after", "text"],
+        ],
+        asked: ["messages/next", "messages/after"],
       },
       // The third, which Gmail's size says won't fit, never downloaded.
       bodies: {

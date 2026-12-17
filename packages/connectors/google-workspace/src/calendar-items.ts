@@ -1,4 +1,12 @@
-import { brainItem, sync, ToolError, v } from "@grasp-os/sdk/connector";
+import {
+  brainContentVersion,
+  brainItem,
+  contentBytes,
+  eventAbout,
+  sync,
+  ToolError,
+  v,
+} from "@grasp-os/sdk/connector";
 import type {
   Api,
   BrainContent,
@@ -6,7 +14,7 @@ import type {
   SyncPage,
 } from "@grasp-os/sdk/connector";
 
-import { primaryEvents } from "./calendar.ts";
+import { calendarTools, primaryEvents } from "./calendar.ts";
 import { apisHost } from "./google.ts";
 
 // A person's own calendar as the Brain's items (GRA-2311), on the declared
@@ -287,13 +295,6 @@ const line = (label: string, value: string | null | undefined): string[] => {
   return clean === "" ? [] : [`${label}: ${clean}`];
 };
 
-/**
- * Format version of `textOf`: folded into `item.version` so bumping it
- * whenever the written header lines change makes the next relist see every
- * stored event as changed and rewrite its text once.
- */
-const textFormatVersion = "v2";
-
 /** An event's text: what people read of it in their calendar. */
 const textOf = (each: CalendarEvent): string =>
   [
@@ -344,8 +345,7 @@ const itemOf = (owner: string, each: Listed) => {
   return {
     id: each.id,
     kind: "event" as const,
-    // Moves with every change of the event and whenever `textFormatVersion` bumps.
-    version: rawVersion === "" ? "" : `${textFormatVersion}:${rawVersion}`,
+    version: brainContentVersion(rawVersion),
     changedAt: updated,
     title: oneLine(each.summary ?? ""),
     readers: [{ kind: "account" as const, id: owner }],
@@ -458,6 +458,38 @@ const isPending = (read: CalendarEvent): boolean =>
   read.attendees?.find((person) => person?.self === true)?.responseStatus ===
     "needsAction";
 
+const factsOf = (read: CalendarEvent) =>
+  eventAbout({
+    at: Date.parse(read.start?.dateTime ?? read.start?.date ?? ""),
+    end: Date.parse(read.end?.dateTime ?? read.end?.date ?? ""),
+    allDay: Boolean(read.start?.date),
+    title: oneLine(read.summary ?? ""),
+    bodyLength: read.description?.length ?? 0,
+    html: true,
+    pending: isPending(read),
+    organizer: read.organizer
+      ? {
+          name: read.organizer.displayName,
+          address: read.organizer.email,
+        }
+      : null,
+    attendees: (read.attendees ?? []).flatMap((attendee) =>
+      attendee
+        ? [
+            {
+              name: attendee.displayName,
+              address: attendee.email,
+              response: attendee.responseStatus,
+            },
+          ]
+        : []
+    ),
+    myResponse: myResponseOf(read),
+    location: read.location,
+    joinUrl: videoCallOf(read),
+    eventUrl: read.htmlLink,
+  });
+
 /**
  * An event's content: its text, or none once it is cancelled or gone
  * (Google answers 404, or 410 `deleted`, for an event deleted for good).
@@ -479,19 +511,11 @@ const contentOf = async (api: Api, id: string): Promise<BrainContent> => {
     if (read.status === "cancelled") {
       return { id, content: null };
     }
-    const start = Date.parse(read.start?.dateTime ?? read.start?.date ?? "");
+    const about = factsOf(read);
     return {
       id,
       content: { type: "text", text: textOf(read) },
-      ...(Number.isFinite(start)
-        ? {
-            about: {
-              at: new Date(start).toISOString(),
-              title: oneLine(read.summary ?? ""),
-              pending: isPending(read),
-            },
-          }
-        : {}),
+      ...(about === undefined ? {} : { about }),
     };
   } catch (error) {
     // Gone for good (404, or a 410 `deleted`), or past what connect's
@@ -512,13 +536,7 @@ const contentOf = async (api: Api, id: string): Promise<BrainContent> => {
  * The fewest bytes an event's answer takes: none's (`null`). With less
  * room left, no event's answer fits, so none is asked for.
  */
-const leastAnswerBytes = new TextEncoder().encode(
-  JSON.stringify(null)
-).byteLength;
-
-/** What `content` takes of a read's answer: its bytes as JSON. */
-const bytesOf = (content: BrainContent["content"]): number =>
-  new TextEncoder().encode(JSON.stringify(content)).byteLength;
+const leastAnswerBytes = contentBytes(null);
 
 /**
  * The content of `ids`, one event at a time, in order, until `deadline`
@@ -538,7 +556,7 @@ const contentsOf = async (
     return [];
   }
   const read = await contentOf(api, id);
-  const size = bytesOf(read.content);
+  const size = contentBytes(read.content, read.about);
   if (size > room) {
     return first ? [{ id, content: null }] : [];
   }
@@ -558,10 +576,10 @@ const contentsOf = async (
  */
 export const calendarItems = sync({
   description: "The events of a person's own calendar, for the Brain",
-  action: "calendar.calendars.primary.events.list",
+  action: calendarTools["calendar.calendars.primary.events.list"],
   routes: [`GET ${primaryEntry}`],
   record: brainItem,
-  read: async ({ checkpoint, mode }, api) => {
+  handler: async ({ api, checkpoint, mode }) => {
     const position = checkpoint === null ? null : positionOf(checkpoint);
     if (mode === "listing") {
       // A checkpoint of changes, read as a listing's: the caller asked wrong.

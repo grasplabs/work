@@ -168,12 +168,9 @@ import type { StateSnapshot } from "./workflows/state-snapshots.ts";
 //   fingerprint), and its target; the admitting statement requires each
 //   approval and the permission it names still active
 //   (`workflow.binding_unapproved` when there is none, or its target can't
-//   serve it now, binding-targets.ts's own answer). An approval is of
-//   the declaration, never of a version: it serves every version that
-//   declares the alias exactly so (`servesBinding`), so a builder may
-//   publish new code under the same declaration and use it with no admin
-//   approving again, by design. A declaration that changes needs an
-//   approval of its own.
+//   serve it now, binding-targets.ts's own answer). A connector also
+//   requires this exact version. Other approvals can serve the same
+//   declaration across versions (`servesBinding`).
 // - A frozen snapshot changed later: a receipt, with its frozen params and
 //   bindings and their hashes, is a row written once; the database refuses
 //   any change of it but retention removing its input and values, any
@@ -711,11 +708,12 @@ interface Required {
  * statement stays within D1's bound parameters however many bindings a
  * version declares.
  */
-const requiredSql = (id: string, required: string): SQL =>
+const requiredSql = (id: string, version: number, required: string): SQL =>
   sql`(NOT EXISTS (SELECT 1 FROM json_each(${required}, '$.approvals') AS needed
       WHERE NOT EXISTS (SELECT 1 FROM binding_approvals AS approval
         WHERE approval.id = needed.value AND approval.subject_type = 'workflow'
           AND approval.subject_id = ${id}
+          AND (approval.kind <> 'connector' OR approval.reviewed_version = ${version})
           AND approval.status = 'active'))
     AND NOT EXISTS (SELECT 1 FROM json_each(${required}, '$.permissions') AS needed
       WHERE NOT EXISTS (SELECT 1 FROM permissions AS held
@@ -725,8 +723,7 @@ const requiredSql = (id: string, required: string): SQL =>
 /**
  * The bindings version `version` of workflow `id` declares, as a start
  * freezes them: for each catalog binding the active approval serving
- * this version's declaration of it (`servesBinding`, whichever version
- * the admin reviewed) and its target
+ * this version's declaration of it (`servesBinding`) and its target
  * (`workflow.binding_unapproved` naming the alias when there is none), as
  * canonical JSON; and what of them must still hold as it is admitted.
  */
@@ -746,7 +743,8 @@ const frozenBindings = async (
     const approval = await approvalServing(
       env,
       { type: "workflow", id },
-      declarationOfPinned(binding)
+      declarationOfPinned(binding),
+      version
     );
     if (approval === undefined) {
       throw workflowResourceErrors.create("workflow.binding_unapproved", {
@@ -1455,7 +1453,7 @@ export const decideWorkflowStart = async (
     AND EXISTS (SELECT 1 FROM workflow_resource_versions AS pinned
       WHERE pinned.workflow_resource_id = ${id} AND pinned.version = ${version}
         AND pinned.manifest_hash = ${manifestHash})
-    AND ${requiredSql(id, JSON.stringify(bindings.required))}
+    AND ${requiredSql(id, version, JSON.stringify(bindings.required))}
     AND ${rule.holds}
     AND ${writersHeldSql(state)})`;
   const decided = await drizzle(env.DB).get<{ holds: number }>(

@@ -152,7 +152,7 @@ const fakeCore = (
     files: async () => await Promise.resolve([]),
   };
   const bindingApprovals = {
-    // As core answers them now: its active approvals, for version 2.
+    // The list includes active approvals for every version.
     list: async () => await Promise.resolve([...active]),
     pendingOf: async (subject: {
       type: "workflow";
@@ -162,7 +162,10 @@ const fakeCore = (
       asked.push("pendingOf");
       const done = new Set(
         active
-          .filter(({ reviewedVersion }) => reviewedVersion === 2)
+          .filter(
+            ({ kind, reviewedVersion }) =>
+              kind !== "connector" || reviewedVersion === 2
+          )
           .map(({ alias }) => alias)
       );
       const left = waiting.filter(({ alias }) => !done.has(alias));
@@ -574,8 +577,45 @@ describe("a workflow's What it may use dialog", () => {
     }).toStrictEqual({ afterApproval: false, afterFirstRead: false });
   });
 
+  it("revokes the selected older connector by approval ID and keeps the current account available", async () => {
+    const { session, revoked, answerFirstCatalog } = fakeCore([
+      {
+        ...crmApproval("former-crm"),
+        reviewedVersion: 1,
+      },
+      crmApproval("live-crm"),
+    ]);
+    answerFirstCatalog();
+    await shown(session, true);
+    const current = listed("crm");
+    expect(document.body.textContent).toContain(
+      "Connections for other versions"
+    );
+    await press(button("Revoke crm for version 1"));
+    expect(document.body.textContent).toContain(
+      "Runs on version 1 will fail the next time they use crm."
+    );
+    await press(buttons("Revoke").at(-1));
+    expect({
+      revoked,
+      said: saidNow(),
+      remaining: listed("crm"),
+      currentAction: buttons("Revoke crm").length,
+    }).toStrictEqual({
+      revoked: [
+        { subject: { type: "workflow", id: workflow }, approval: "former-crm" },
+      ],
+      said: ["Revoked crm for version 1."],
+      remaining: current,
+      currentAction: 1,
+    });
+    expect(document.body.textContent).not.toContain(
+      "Connections for other versions"
+    );
+  });
+
   it("lists each binding of the version that runs now with what an admin approved and who, and lets an admin revoke one once they confirm, after which it waits again", async () => {
-    // `approval` approved for version 1 only, which no longer runs.
+    // The decision still serves this unchanged declaration after publication.
     const { session, revoked, answerFirstCatalog } = fakeCore([
       crmApproval("approval-crm-first"),
       decisionApproval(1, ["role:admin"]),
@@ -605,7 +645,9 @@ describe("a workflow's What it may use dialog", () => {
         approval: [
           "approval",
           "decision: invoice-approval",
-          "Waiting for an admin's approval",
+          "Answered by Admin",
+          `Approved by Grace Hopper on ${formatDateTime("2026-11-04T09:00:00.000Z")}`,
+          "Revoke",
         ],
       },
       revoked: [
@@ -626,6 +668,11 @@ describe("a workflow's What it may use dialog", () => {
   it("shows anyone else what is approved, a decision's deciders by name, but never a way to revoke it", async () => {
     const { session, answerFirstCatalog } = fakeCore([
       crmApproval("approval-crm-first"),
+      {
+        ...crmApproval("former-crm"),
+        reviewedVersion: 1,
+        label: "Former account",
+      },
       decisionApproval(2, [
         "person:user-grace",
         "team:team-finance",
@@ -638,7 +685,8 @@ describe("a workflow's What it may use dialog", () => {
     expect({
       approval: listed("approval")?.[2],
       crm: listed("crm"),
-      revoke: buttons("Revoke crm").length,
+      revoke: buttons("Revoke").length,
+      formerAccount: document.body.textContent.includes("Former account"),
     }).toStrictEqual({
       approval: "Answered by Grace Hopper, Finance, and Admin",
       crm: [
@@ -648,6 +696,7 @@ describe("a workflow's What it may use dialog", () => {
         `Approved by Grace Hopper on ${formatDateTime("2026-11-04T09:00:00.000Z")}`,
       ],
       revoke: 0,
+      formerAccount: false,
     });
   });
 

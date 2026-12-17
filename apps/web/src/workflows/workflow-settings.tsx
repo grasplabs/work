@@ -379,7 +379,7 @@ const DialogPart = ({
   if (section === "sharing") {
     return (
       <Sharing
-        editable={builder}
+        mode={builder ? "edit" : "view"}
         identity={{ userId: names.me }}
         owner={resource.owner}
         subject={{ kind: "workflow", id: resource.id }}

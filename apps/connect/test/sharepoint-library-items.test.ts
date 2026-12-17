@@ -24,6 +24,7 @@ import {
   mailboxAccount,
   pauseWaitedOut,
   someone,
+  trackRunners,
 } from "./connect.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 import {
@@ -46,7 +47,8 @@ import type { Entry } from "./sharepoint-graph.ts";
 // pages. What it must never do comes first: say of an item anything but
 // its ID, its version, its title, when and by whom it changed and no
 // readers, which the Brain keeps its items by; read a OneDrive; offer a
-// library of a personal site; keep reading from a delta token
+// library of a personal site; revoke a pick based on site search;
+// keep reading from a delta token
 // Graph no longer knows; answer no content for a file whose read was
 // refused as a whole; read past a content read's bounds or its request
 // budget; send the token to SharePoint's storage.
@@ -352,13 +354,14 @@ const choicesRead = async (
   admin: ReturnType<typeof someone>,
   connectionId: string
 ) => {
+  const { via, loads } = trackRunners();
   const listed: string[] = [];
   const perRead: number[] = [];
   let cursor: string | null = null;
   for (;;) {
     const before = sentToGraph().length;
     // oxlint-disable-next-line no-await-in-loop -- one read after another, each from the last one's cursor
-    const answer = await exports.default.syncPlaceChoices({
+    const answer = await via.syncPlaceChoices({
       person: admin,
       connectionId,
       feed: declared,
@@ -368,7 +371,7 @@ const choicesRead = async (
     listed.push(...(answer?.choices ?? []).map(({ place }) => place));
     cursor = answer?.cursor ?? null;
     if (cursor === null || perRead.length > 10) {
-      return { listed, perRead };
+      return { listed, perRead, loads: loads() };
     }
   }
 };
@@ -600,6 +603,19 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     ]);
   });
 
+  it("keeps a picked library when site search no longer finds its site", async () => {
+    const { connectionId } = await sharedConnection([salesDocs.id]);
+    sharePoint.sitePages = [[]];
+    const { picks } = await exports.default.syncBrainSources({
+      connections: [connectionId],
+      syncs: [declaredType],
+      dropped: [],
+    });
+    expect(picks).toStrictEqual([
+      { connectionId, feed: declared, places: [salesDocs.id], version: 1 },
+    ]);
+  });
+
   it("lists a tenant of more sites than one read can take over several reads, every library once, no read past its requests, skipping a site no path can name", async () => {
     const { admin, connectionId } = await sharedConnection();
     // IDs past Latin-1, which the cursor carries.
@@ -618,6 +634,7 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     );
     const read = await choicesRead(admin, connectionId);
     expect(read).toStrictEqual({
+      loads: { kept: 1, fresh: 0 },
       listed: sites.map((_, at) => `b!s${at}`),
       // A page of sites and 49 sites' libraries; then the page again and
       // the 11 left. The odd site takes none.
@@ -646,6 +663,7 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     );
     const read = await choicesRead(admin, connectionId);
     expect(read).toStrictEqual({
+      loads: { kept: 1, fresh: 0 },
       listed: [0, 1].flatMap((site) =>
         Array.from({ length: 600 }, (_, at) => `b!${site}-${at}`)
       ),
@@ -1059,15 +1077,23 @@ describe("the picked SharePoint libraries' content", () => {
     }
     await held(connectionId, salesDocs.id, files);
 
-    // A refusal of the item, as a revoked token or Conditional Access
-    // answers (the SDK can't tell a 401 from a 403).
+    // A refusal of the item or a token that expires during download
+    // must not be mistaken for an empty file.
     sharePoint.refused.add("refused");
     const refused = await contentOf(connectionId, salesDocs.id, files);
     sharePoint.refused.delete("refused");
+    sharePoint.expired.add("refused");
+    const expired = await contentOf(connectionId, salesDocs.id, files);
+    sharePoint.expired.delete("refused");
     const allowed = await contentsOf(connectionId, salesDocs.id, files);
 
-    expect({ refused, allowed: Object.fromEntries(allowed) }).toStrictEqual({
+    expect({
+      refused,
+      expired,
+      allowed: Object.fromEntries(allowed),
+    }).toStrictEqual({
       refused: "sync.provider_failed",
+      expired: "sync.provider_failed",
       allowed: Object.fromEntries(
         files.map((id) => [
           id,

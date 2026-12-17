@@ -110,7 +110,7 @@ export const sheetsTools: Readonly<Record<string, ConnectorTool>> = {
     // A spreadsheet has no drive in its path: the handler checks its Drive
     // metadata first.
     routes: [`GET ${spreadsheet}`, fileRoute],
-    handler: async ({ driveId, spreadsheetId, ranges }, api) => {
+    handler: async ({ api }, { driveId, spreadsheetId, ranges }) => {
       const found = await fileIn(api, driveId, spreadsheetId);
       if (found.mimeType !== spreadsheetMimeType) {
         throw new ToolError("This isn't a Google spreadsheet", {

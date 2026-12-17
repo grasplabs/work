@@ -2,11 +2,8 @@ import { isAdmin } from "@grasp-os/shared/roles";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 
-import {
-  LoadingLines,
-  SettingsError,
-  SettingsGroup,
-} from "../settings/section.tsx";
+import { LoadingLines } from "../frame/page-states.tsx";
+import { SettingsError, SettingsGroup } from "../settings/section.tsx";
 import { readTeams } from "../settings/teams-read.ts";
 import { TeamsPanel } from "../settings/teams.tsx";
 

@@ -4,6 +4,7 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { workflowErrors } from "@grasp-os/shared/workflows";
 import { NonRetryableError } from "@grasp-os/workerflow/errors";
+import { tracing } from "cloudflare:workers";
 import type { RpcTarget } from "cloudflare:workers";
 
 import { envelopeModule, envelopeSource } from "../isolate-envelope.ts";
@@ -615,7 +616,10 @@ export const loadSealedIsolate = <Attempt extends object = AttemptHost>(
       run: async (host, start) => {
         // Read before the clock starts: none of the run's code runs yet.
         const loaded = await modules();
-        const entrypoint = quietLoader(env.LOADER)
+        const entrypoint = quietLoader(env.LOADER, {
+          tracing,
+          purpose: "workflow",
+        })
           .get(null, () => ({
             ...sealedSandbox,
             mainModule,

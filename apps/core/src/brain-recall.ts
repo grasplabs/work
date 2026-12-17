@@ -251,7 +251,7 @@ export const recallFor = async (
     // recall never reads; a team's claim or drawing, and the company's
     // opinions, from the onboarding's interviews are read by members as
     // themselves alone (brain-next.ts `membersGroup`), which code never
-    // reads as; and what native sync copied is its owner's own or read by
+    // reads as; and what Brain sync copied is its owner's own or read by
     // the accounts its source names (brain-sync.ts), which only a person
     // reading as themselves holds; so no statement of this recall ever
     // ranks or counts one: none can be here. Narrowed for the SDK's type,

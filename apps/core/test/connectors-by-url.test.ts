@@ -6,11 +6,13 @@ import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { madeBeforeRelease } from "../../connect/test/connector-before-release.ts";
 import {
   linearCopyOrigin,
   linearMcpUrl,
 } from "../../connect/test/linear-mcp-fake.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
+import { personOf } from "../src/connections.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   codeResults,
@@ -52,6 +54,7 @@ import { connectDb, testBinding } from "./test-env.ts";
 // is still connected; its sign-in leaves for the relay or another origin;
 // a connection whose access ran out shows nowhere, or can't be signed in
 // to again; a member reads its tools or blocks one (GRA-2347).
+// And: a member removes it, or core keeps something of one an admin removed.
 
 const idp = mockIdp();
 
@@ -159,6 +162,29 @@ const connect = async (
     );
   }
   return connectionId;
+};
+
+/** The sign-in prompts Home shows once Linear refuses a refresh. */
+const lapse = async (person: Person, connectionId: string) => {
+  // As connect leaves one once Linear refuses its refresh: its tokens gone.
+  const db = connectDb();
+  await db.batch([
+    db
+      .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
+      .bind(connectionId),
+    db
+      .prepare("DELETE FROM connection_tokens WHERE connection_id = ?")
+      .bind(connectionId),
+  ]);
+
+  const { items } = await person.api.waiting.list();
+  const waiting = items.filter(
+    (
+      item
+    ): item is Extract<WaitingFeed["items"][number], { kind: "signInAgain" }> =>
+      item.kind === "signInAgain" && item.connection.id === connectionId
+  );
+  return waiting.map(({ integration }) => integration);
 };
 
 /**
@@ -440,35 +466,46 @@ describe("a connector made from a URL", slow, () => {
     const id = await linear();
     const person = await signedInApi(idp, "user");
     const connectionId = await connect(person, id);
-    // As connect leaves one once Linear refuses its refresh: its tokens gone.
-    const db = connectDb();
-    await db.batch([
-      db
-        .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
-        .bind(connectionId),
-      db
-        .prepare("DELETE FROM connection_tokens WHERE connection_id = ?")
-        .bind(connectionId),
-    ]);
-
-    const { items } = await person.api.waiting.list();
-    const waiting = items.filter(
-      (
-        item
-      ): item is Extract<
-        WaitingFeed["items"][number],
-        { kind: "signInAgain" }
-      > => item.kind === "signInAgain" && item.connection.id === connectionId
-    );
-    expect(waiting.map(({ integration }) => integration)).toStrictEqual([
+    await expect(lapse(person, connectionId)).resolves.toStrictEqual([
       { source: "connector", id, name: "Linear" },
     ]);
-
     await expect(connect(person, id)).resolves.toBe(connectionId);
     const listed = await person.api.connections.list();
     expect(
       listed.find((connection) => connection.id === connectionId)?.status
     ).toBe("active");
+  });
+
+  it("keeps a superseded account named in the Brain and renewable from Home until an admin removes it", async () => {
+    const person = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const connectionId = await connect(person, "linear");
+    const name = "Linear by address";
+    const id = await madeBeforeRelease(
+      connectDb(),
+      "linear",
+      connectionId,
+      linearMcpUrl,
+      "dcr",
+      name
+    );
+    const { connections } = await person.api.brain.read();
+    const mentions = await person.api.chats.connectors();
+    expect({
+      status: connections.find((each) => each.name === name)?.status,
+      mentioned: mentions
+        .filter((each) => each.provider === id || each.provider === "linear")
+        .map((each) => each.provider),
+    }).toStrictEqual({ status: "connected", mentioned: ["linear"] });
+    await expect(lapse(person, connectionId)).resolves.toStrictEqual([
+      { source: "connector", id, name },
+    ]);
+    const lapsed = await person.api.brain.read();
+    expect(lapsed.connections.some((each) => each.name === name)).toBeFalsy();
+    await expect(connect(person, id)).resolves.toBe(connectionId);
+    await admin.api.connections.removeConnector(id);
+    const after = await person.api.connections.list();
+    expect(after.some((each) => each.id === connectionId)).toBeFalsy();
   });
 
   it("is asked about before it is added by an admin, never a member, and through core's and connect's own checks of its address", async () => {
@@ -635,6 +672,111 @@ describe("a connector made from a URL", slow, () => {
       code: "connection.connector_exists",
       details: { connector, name: "Linear" },
     });
+  });
+
+  it("is removed by an admin, never a member, with everyone's accounts and all core kept of it, and can be added again", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    const request = {
+      name: "Issues",
+      url: `${linearFoundOrigin}/mcp`,
+      auth: { kind: "oauth" as const },
+    };
+    const { id } = await admin.api.connections.addConnector(request);
+    const personal = await connect(member, id);
+    const shared = await connect(admin, id, "shared");
+    await chooseAudience(admin.api, shared, { kind: "everyone" });
+    const app = await admin.api.apps.create({ name: "Issue board" });
+    await admin.api.apps.integrations.add(app.id, { source: "connector", id });
+    await admin.api.connections.setOffered("connector", id, false);
+
+    const refused = {
+      count: await outcome(member.api.connections.connectorAccounts(id)),
+      remove: await outcome(member.api.connections.removeConnector(id)),
+      builtIn: await outcome(admin.api.connections.removeConnector("linear")),
+    };
+    const accounts = await admin.api.connections.connectorAccounts(id);
+    await admin.api.connections.removeConnector(id);
+    // Closed as this answers, before connect's record of it is drained.
+    const audiences = await admin.api.connections.audiences();
+    const events = await allEvents();
+
+    const coreRows = await env.DB.prepare(
+      `SELECT
+        (SELECT COUNT(*) FROM hidden_connectors WHERE connector_id = ?1) AS hidden,
+        (SELECT COUNT(*) FROM app_integrations WHERE connector_id = ?1) AS integrations`
+    )
+      .bind(id)
+      .first();
+    const { entries } = await admin.api.connections.catalog();
+    const mine = await member.api.connections.list();
+    const again = await admin.api.connections.addConnector(request);
+    const reconnected = await connect(member, again.id);
+    await admin.api.connections.removeConnector(again.id);
+
+    expect({
+      refused,
+      accounts,
+      audience: audiences.some(({ connectionId }) => connectionId === shared),
+      recorded: events
+        .filter(
+          ({ action, detail }) =>
+            action === "connector.removed" && detail.connector === id
+        )
+        .map(({ actor, detail }) => ({
+          by: actor?.type === "person" ? actor.userId : null,
+          outcome: detail.outcome,
+        })),
+      coreRows,
+      listed: entries.some((entry) => entry.id === id),
+      mine: mine.some((each) => each.id === personal),
+      again: { another: again.id !== id, connected: reconnected !== personal },
+    }).toStrictEqual({
+      refused: {
+        count: "role.forbidden",
+        remove: "role.forbidden",
+        builtIn: "connection.connector_not_removable",
+      },
+      accounts: 2,
+      audience: false,
+      recorded: [
+        { by: member.userId, outcome: "refused" },
+        { by: admin.userId, outcome: "ok" },
+      ],
+      coreRows: { hidden: 0, integrations: 0 },
+      listed: false,
+      mine: false,
+      again: { another: true, connected: true },
+    });
+  });
+
+  it("already removed in connect as core went down has what the Brain kept of it closed when the admin asks again", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const { id } = await admin.api.connections.addConnector({
+      name: "Issues",
+      url: `${linearFoundOrigin}/mcp`,
+      auth: { kind: "oauth" },
+    });
+    const shared = await connect(admin, id, "shared");
+    await chooseAudience(admin.api, shared, { kind: "everyone" });
+    // What core asks of connect, answered to nobody.
+    await env.CONNECT.removeConnector({
+      person: await personOf(env, await admin.api.whoami()),
+      connector: id,
+    });
+
+    await admin.api.connections.removeConnector(id);
+
+    const audiences = await admin.api.connections.audiences();
+    const closed = await env.DB.prepare(
+      "SELECT closed FROM connection_brain_erasures WHERE connection_id = ?"
+    )
+      .bind(shared)
+      .first();
+    expect({
+      open: audiences.some(({ connectionId }) => connectionId === shared),
+      closed,
+    }).toStrictEqual({ open: false, closed: { closed: 1 } });
   });
 
   it("is kept as the platform generated it from its fields, so nothing an admin typed is ever code", async () => {

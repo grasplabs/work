@@ -19,6 +19,7 @@ import { useId, useState } from "react";
 
 import { brands, isBrand } from "./brands.ts";
 import type { Integration } from "./integrations.ts";
+import { logoGround } from "./logo-ground.ts";
 
 // Who uses a connection an admin makes, as two cards side by side: just for
 // them, or for the company. Each card draws who reaches the app as a small
@@ -297,7 +298,12 @@ const ScopeCard = ({
         <span {...stylex.props(styles.arrow)}>
           <Icon icon={ArrowRightIcon} />
         </span>
-        <span {...stylex.props(styles.app)}>
+        <span
+          {...stylex.props(
+            styles.app,
+            integration.logo !== null && logoGround.tile
+          )}
+        >
           <CircleMark integration={integration} />
         </span>
       </span>

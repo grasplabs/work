@@ -342,7 +342,10 @@ const flowCookie = (value: string, maxAgeS: number): string =>
   `${flowCookieName}=${value}; Max-Age=${maxAgeS}; Path=/; Secure; HttpOnly; SameSite=Lax`;
 
 /** Cookie `name`'s value in `request`, if it sends exactly one. */
-const cookieOf = (request: Request, name: string): string | undefined => {
+export const cookieOf = (
+  request: Request,
+  name: string
+): string | undefined => {
   const values = (request.headers.get("cookie") ?? "")
     .split(";")
     .map((pair) => pair.trim())

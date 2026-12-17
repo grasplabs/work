@@ -1,5 +1,7 @@
 import {
+  brainContentVersion,
   brainItem,
+  contentBytes,
   mailAbout,
   sync,
   toBase64,
@@ -18,7 +20,7 @@ import type {
 import { codeOf, itemId, requestsPerRead, restart } from "./drive-delta.ts";
 import { deltaTokenOf, graphId, tokenGoneCodes } from "./graph.ts";
 import type { DeltaToken } from "./graph.ts";
-import { ownFolderMessagesRoute } from "./mail.ts";
+import { mailTools, ownFolderMessagesRoute } from "./mail.ts";
 
 // A person's own Outlook mailbox as the Brain's items, on the declared
 // sync: every message of every mail folder, then what changed and what
@@ -843,20 +845,12 @@ type Item = InferInput<typeof brainItem>;
 const oneLine = (value: string): string =>
   value.replaceAll(/[\r\n]+/gu, " ").trim();
 
-/**
- * Version of `textOf`'s written text format, folded into `item.version` for
- * message items (not attachments). Bump whenever header lines or formatting
- * written by `textOf` change so the next relist sees already-synced messages
- * as changed and re-writes them in the new format.
- */
-const textFormatVersion = "v2";
-
 const itemsOf = (place: string, owner: string, entry: Entry): Item[] => {
   const rawVersion = entry.changeKey ?? entry.lastModifiedDateTime ?? "";
   const message: Item = {
     id: keyIn(place, entry.id),
     kind: "mail",
-    version: rawVersion === "" ? "" : `${textFormatVersion}:${rawVersion}`,
+    version: brainContentVersion(rawVersion),
     changedAt: entry.lastModifiedDateTime ?? "",
     title: oneLine(entry.subject ?? ""),
     readers: [{ kind: "account", id: owner }],
@@ -1195,19 +1189,35 @@ interface Found {
   requests: number;
 }
 
-/** What `content` takes of a read's answer: its bytes as JSON. */
-const bytesOf = (content: BrainContent["content"]): number =>
-  new TextEncoder().encode(JSON.stringify(content)).byteLength;
-
 /** What an item's content takes as JSON besides its text or base64: its ID, type, keys. */
 const contentOverheadBytes = 1024;
+
+const factsOf = (found: Message, place: string) =>
+  mailAbout(
+    {
+      at: Date.parse(found.receivedDateTime ?? ""),
+      thread: found.conversationId ?? "",
+      sent: place === sentItems ? true : null,
+      inInbox: place === inbox,
+      // Graph's Other includes personal mail outside the focused view.
+      category: found.inferenceClassification === "focused" ? "primary" : null,
+      from: found.from?.emailAddress?.address ?? null,
+      fromName: found.from?.emailAddress?.name ?? null,
+      link: found.webLink ?? null,
+      bodyLength: found.body?.content?.length ?? 0,
+      to: (found.toRecipients ?? []).map(
+        (recipient) => recipient?.emailAddress?.address ?? ""
+      ),
+      title: oneLine(found.subject ?? ""),
+    },
+    found.internetMessageHeaders ?? []
+  );
 
 /** A message's text, or none (`noContent`). */
 const messageContent = async (
   api: Api,
   message: string,
-  place: string,
-  room: number
+  place: string
 ): Promise<Found> => {
   let found: Message;
   try {
@@ -1220,29 +1230,11 @@ const messageContent = async (
   } catch (error) {
     return { content: noContent(error), requests: 1 };
   }
-  const content = { type: "text" as const, text: textOf(found) };
-  const size = bytesOf(content) + contentOverheadBytes;
-  // Past what any read answers: no read will ever have room for it.
-  if (size > maxReadBytes) {
-    return { content: null, requests: 1 };
-  }
-  const about = mailAbout(
-    {
-      at: Date.parse(found.receivedDateTime ?? ""),
-      thread: found.conversationId ?? "",
-      sent: place === sentItems ? true : null,
-      inInbox: place === inbox,
-      // Graph's Other includes personal mail outside the focused view.
-      category: found.inferenceClassification === "focused" ? "primary" : null,
-      from: found.from?.emailAddress?.address ?? null,
-      to: (found.toRecipients ?? []).map(
-        (recipient) => recipient?.emailAddress?.address ?? ""
-      ),
-      title: oneLine(found.subject ?? ""),
-    },
-    found.internetMessageHeaders ?? []
-  );
-  return { content: size > room ? "later" : content, requests: 1, about };
+  return {
+    content: { type: "text", text: textOf(found) },
+    requests: 1,
+    about: factsOf(found, place),
+  };
 };
 
 /** Base64's length for `size` bytes. */
@@ -1327,7 +1319,7 @@ const contentOf = async (
     return { content: null, requests: 0 };
   }
   return named.attachment === null
-    ? await messageContent(api, named.message, place, bounds.room)
+    ? await messageContent(api, named.message, place)
     : await attachmentContent(
         api,
         { message: named.message, attachment: named.attachment },
@@ -1354,15 +1346,22 @@ const mailContent = async (
   let left = requestsPerRead;
   let room = maxReadBytes;
   for (const id of ids) {
-    if (Date.now() >= deadline || !(left >= 2)) {
+    if (Date.now() >= deadline || left < 2 || room < contentBytes(null)) {
       break;
     }
     // oxlint-disable-next-line no-await-in-loop -- one item after another, within the read's room
     const each = await contentOf(api, args.place, id, { room, deadline });
     left -= each.requests;
-    // Left for a read with the room or the time for it: never none, as
-    // an item that could never fit has none already.
     if (each.content === "later") {
+      break;
+    }
+    const size = contentBytes(each.content, each.about);
+    if (size > maxReadBytes) {
+      read.push({ id, content: null });
+      room -= contentBytes(null);
+      continue;
+    }
+    if (size > room) {
       break;
     }
     read.push({
@@ -1370,7 +1369,7 @@ const mailContent = async (
       content: each.content,
       ...(each.about === undefined ? {} : { about: each.about }),
     });
-    room -= bytesOf(each.content) + contentOverheadBytes;
+    room -= size;
   }
   return read;
 };
@@ -1379,7 +1378,7 @@ const mailContent = async (
 export const mailItems = sync({
   description:
     "The messages and attached files of each folder of a person's own mailbox, with their changes and removals",
-  action: "me.mailFolders.messages.list",
+  action: mailTools["me.mailFolders.messages.list"],
   place: graphId,
   places: {
     routes: [`GET ${foldersDeltaRoute}`, `GET ${folderRoute}`],
@@ -1387,7 +1386,7 @@ export const mailItems = sync({
   },
   routes: [`GET ${deltaRoute}`],
   record: brainItem,
-  read: async ({ checkpoint, mode, args }, api) => {
+  handler: async ({ api, checkpoint, mode }, args) => {
     const position = checkpoint === null ? null : positionOf(checkpoint);
     if (mode === "listing") {
       // A checkpoint of changes, read as a listing's: the caller asked wrong.

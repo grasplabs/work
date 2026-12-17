@@ -17,13 +17,14 @@ import { eventServer } from "../src/connectors.ts";
 import { connections, eventSources } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
+import { checkCalendarRuns } from "./calendar-runs.ts";
 import { connectAccount, ownAccount, someone } from "./connect.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
 // Microsoft 365's calendar as the Brain's items on the declared sync
 // (calendar-items.ts), read through connect against a Graph mocked at its
-// host: through a poll in a fresh isolate of the connector and the
+// host: through a poll in the isolate of the connector and the
 // egress, with each event's content read by ID as core reads it. Core
 // took the Brain's items over from the native sync this replaced under
 // the same IDs, so the ways it can go wrong come first: an item, a
@@ -230,13 +231,14 @@ const connected = async (
 
 /**
  * What the declared sync on `connectionId` answers a poll in `mode` from
- * `checkpoint`, unchecked: through a fresh isolate and the egress, as
+ * `checkpoint`, unchecked: through the isolate and the egress, as
  * connect polls a sync without a place.
  */
 const poll = async (
   connectionId: string,
   mode: "listing" | "changes",
-  checkpoint: string | null
+  checkpoint: string | null,
+  loader = env.LOADER
 ) => {
   const [connection] = await drizzle(env.DB)
     .select()
@@ -257,7 +259,7 @@ const poll = async (
     throw new Error(`No ${declaredType} to poll on ${connectionId}`);
   }
   const server = await eventServer(
-    env,
+    { ...env, LOADER: loader },
     connection,
     connector,
     { action, declared },
@@ -277,10 +279,11 @@ const poll = async (
 const declaredPage = async (
   connectionId: string,
   mode: "listing" | "changes",
-  checkpoint: string | null
+  checkpoint: string | null,
+  loader = env.LOADER
 ) =>
   syncPollResultSchemaOf({ mode, cursor: checkpoint }).parse(
-    await poll(connectionId, mode, checkpoint)
+    await poll(connectionId, mode, checkpoint, loader)
   );
 
 /** How a poll of the declared sync was refused: its JSON-RPC code and data. */
@@ -497,8 +500,39 @@ const offsite = event("offsite", {
 });
 
 const review = event("review");
+const reviewFacts = {
+  allDay: false,
+  html: false,
+  end: "2026-11-20T11:00:00.000Z",
+  organizer: { name: "Ann", address: "ann@acme.test" },
+  attendees: [
+    { name: "Sales", address: "sales@acme.test", response: null },
+    { name: null, address: "buyer@supplier.test", response: null },
+  ],
+  myResponse: null,
+  location: "Room 2",
+  eventUrl: null,
+  joinUrl: null,
+  bodyLength: "Agenda of review".length,
+};
 
 describe("the person's own calendar as the Brain's items", () => {
+  it("uses one Worker across two accounts' calendar pages and content, each with its own token", async () => {
+    const loads = await checkCalendarRuns({
+      type: declaredType,
+      sent,
+      page: declaredPage,
+      held,
+      connect: connected,
+      publish: (from, next, id, title) => {
+        publish({
+          [from]: { events: [event(id, { subject: title })], end: next },
+        });
+      },
+    });
+    expect(loads).toStrictEqual({ kept: 1, fresh: 0 });
+  });
+
   it("lists every event over Graph's pages, with the items, readers and text the native sync gave", async () => {
     const { connectionId, owner } = await connected();
     calendar.events.set(weekly.id, weekly);
@@ -511,7 +545,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "review",
           kind: "event",
-          version: "v2:review-1",
+          version: "v3:review-1",
           changedAt: "2026-11-10T09:00:00.1234567Z",
           title: "Meeting review",
           readers: [
@@ -526,7 +560,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "standup-1123",
           kind: "event",
-          version: "v2:standup-1123-1",
+          version: "v3:standup-1123-1",
           changedAt: "2026-11-10T09:00:00.1234567Z",
           title: "Standup",
           readers: [
@@ -541,7 +575,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "offsite",
           kind: "event",
-          version: "v2:offsite-1",
+          version: "v3:offsite-1",
           changedAt: "2026-11-10T09:00:00.1234567Z",
           title: "Offsite",
           readers: [
@@ -559,6 +593,8 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "review",
           about: {
+            ...reviewFacts,
+
             title: "Meeting review",
             at: "2026-11-20T10:00:00.000Z",
             pending: false,
@@ -571,6 +607,9 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "standup-1123",
           about: {
+            ...reviewFacts,
+            end: "2026-11-23T08:15:00.000Z",
+            bodyLength: "Agenda of standup-1123".length,
             title: "Standup",
             at: "2026-11-23T08:00:00.000Z",
             pending: false,
@@ -583,6 +622,12 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "offsite",
           about: {
+            ...reviewFacts,
+            allDay: true,
+            end: "2026-12-02T00:00:00.000Z",
+            attendees: [],
+            location: null,
+            bodyLength: "Agenda of offsite".length,
             title: "Offsite",
             at: "2026-12-01T00:00:00.000Z",
             pending: false,
@@ -631,7 +676,7 @@ describe("the person's own calendar as the Brain's items", () => {
           {
             id: "review",
             kind: "event",
-            version: "v2:review-2",
+            version: "v3:review-2",
             changedAt: "2026-11-17T09:00:00Z",
             title: "Review, an hour later",
             readers: [
@@ -649,6 +694,8 @@ describe("the person's own calendar as the Brain's items", () => {
           {
             id: "review",
             about: {
+              ...reviewFacts,
+
               title: "Review, an hour later",
               at: "2026-11-20T10:00:00.000Z",
               pending: false,
@@ -1110,6 +1157,22 @@ describe("the grant the declared calendar sync needs", () => {
     await held(connectionId, [teams.id, own.id]);
     const before = sent.length;
     const read = await contentOf(connectionId, [teams.id, own.id]);
+    expect(read.contents).toMatchObject([
+      {
+        about: {
+          eventUrl: "https://outlook.office365.com/owa/?itemid=abc",
+          joinUrl: "https://teams.microsoft.com/l/meetup-join/19%3ameeting",
+          myResponse: "tentative",
+          attendees: [
+            { name: "Chen, Sarah", response: "accepted" },
+            { response: "declined" },
+            { address: "guest@other.test", response: null },
+            { name: "Eve (accepted)", address: null, response: null },
+          ],
+        },
+      },
+      { about: { myResponse: "organizer" } },
+    ]);
     const texts = textsOf(read.contents);
     const select = new URL(
       `https://${graphHost}${sent.slice(before)[0]?.path ?? ""}`
@@ -1166,7 +1229,7 @@ describe("the grant the declared calendar sync needs", () => {
     });
     publish({ "": { events: [teams], end: "t1" } });
 
-    // Seed the source and sync index as if this event had already been listed under the pre-v2 version.
+    // Seed the source and sync index as if this event had already been listed under the v2 version.
     const sourceId = crypto.randomUUID();
     const past = new Date(0);
     await drizzle(env.DB).insert(eventSources).values({
@@ -1187,7 +1250,7 @@ describe("the grant the declared calendar sync needs", () => {
     const oldRecord = {
       id: teams.id,
       kind: "event",
-      version: "review-1",
+      version: "v2:review-1",
       changedAt: "2026-11-10T09:00:00.1234567Z",
       title: "Meeting review",
       readers: [{ kind: "account", id: owner }],
@@ -1316,7 +1379,7 @@ describe("the grant the declared calendar sync needs", () => {
       secondRecords,
       secondEventFetches,
     }).toStrictEqual({
-      firstRecords: [{ id: teams.id, version: "v2:review-1" }],
+      firstRecords: [{ id: teams.id, version: "v3:review-1" }],
       firstEventFetches: 1,
       hasFormatHeader: true,
       hasVideoCall: true,

@@ -65,21 +65,29 @@ export const reauthorizedCapability = async (
   const { subject, binding } = call;
   // An App's call names the version whose code made it: one naming none
   // is refused, as `authorize` would refuse it.
-  if (subject.type === "app" && call.appVersion === null) {
-    throw permissionErrors.create("permission.denied", {
-      action: call.action,
-    });
-  }
-  // A call an App made through a resource binding is decided only while
-  // that binding would still serve it now, as a live request would.
-  if (subject.type === "app" && binding !== undefined) {
-    try {
-      await requireHeldBinding(env, subject.appId, binding, call.action);
-    } catch (error) {
-      if (typeof error === "object" && error !== null) {
-        bindingRefusals.add(error);
+  if (subject.type === "app") {
+    if (call.appVersion === null) {
+      throw permissionErrors.create("permission.denied", {
+        action: call.action,
+      });
+    }
+    // A call an App made through a resource binding is decided only while
+    // that binding would still serve it now, as a live request would.
+    if (binding !== undefined) {
+      try {
+        await requireHeldBinding(
+          env,
+          subject.appId,
+          call.appVersion,
+          binding,
+          call.action
+        );
+      } catch (error) {
+        if (typeof error === "object" && error !== null) {
+          bindingRefusals.add(error);
+        }
+        throw error;
       }
-      throw error;
     }
   }
   const authority = authoritySchema.parse({

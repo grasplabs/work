@@ -2,6 +2,7 @@ import { brainPagePartSchema } from "@grasp-os/shared/connect";
 import type { EventListener } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
+import { relistDueAt } from "@grasp-os/shared/source-readers";
 import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import {
   deliveredConnectorEventSchema,
@@ -18,7 +19,6 @@ import {
 } from "vite-plus/test";
 
 import { declaredSyncTypes } from "../src/declared-events.ts";
-import { relistDueAt } from "../src/declared-syncs.ts";
 import { pollIntervalMs } from "../src/events.ts";
 import { auditEvents, classesNow, someone } from "./connect.ts";
 import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";

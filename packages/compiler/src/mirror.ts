@@ -3,6 +3,20 @@ import { toolContractOf } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import type { DeclaredShapes } from "@grasp-os/runtime/connector/declared";
 import {
+  isNamePart,
+  nameMaxLength,
+  pathSegments,
+  primaryRoute,
+  readRoute,
+  isVersion,
+  standardActions,
+  pageIn,
+} from "@grasp-os/runtime/connector/names";
+import type {
+  DeclaredRoute,
+  HttpMethod,
+} from "@grasp-os/runtime/connector/names";
+import {
   descriptorFromText,
   isPathSegment,
   validateValue,
@@ -19,19 +33,8 @@ import { z } from "zod";
 
 import { servedElsewhere } from "./openapi.ts";
 import type { Spec, SpecOperation } from "./openapi.ts";
-import {
-  isNamePart,
-  nameMaxLength,
-  pathSegments,
-  primaryRoute,
-  classedNoLower,
-  qualifiedBy,
-  readRoute,
-  isVersion,
-  routeName,
-  standardActions,
-} from "./tool-names.ts";
-import type { DeclaredRoute, HttpMethod, RuledShape } from "./tool-names.ts";
+import { classedNoLower, qualifiedBy, routeName } from "./tool-names.ts";
+import type { RuledShape } from "./tool-names.ts";
 
 // The mirror rule, checked for every connector's tools whoever wrote them
 // (GRA-2319): a tool is one route of the vendor's API, its primary route,
@@ -136,31 +139,6 @@ export type MirrorProblem =
   | { readonly route: string; readonly message: string };
 
 const listShape = "A list answers page(item): { items, next }.";
-
-/**
- * The page an answer is, if it is one: `page(item)`'s `{ items, next }` and
- * nothing else, or `countedPage(item)`'s, whose `next` is a whole number
- * (`counted`).
- */
-const pageIn = (
-  answer: ValueDescriptor
-): { item: ValueDescriptor; counted: boolean } | undefined => {
-  if (answer.kind !== "object" || answer.nullable) {
-    return undefined;
-  }
-  const { items, next, ...rest } = answer.fields;
-  const page =
-    Object.keys(rest).length === 0 &&
-    items?.kind === "array" &&
-    !items.nullable &&
-    items.presence === "required" &&
-    (next?.kind === "string" || (next?.kind === "number" && next.integer)) &&
-    next.nullable &&
-    next.presence === "required";
-  return page
-    ? { item: items.item, counted: next.kind === "number" }
-    : undefined;
-};
 
 /** A path's shape: its parameters' names left out. */
 export const shapeOf = (path: string): string =>

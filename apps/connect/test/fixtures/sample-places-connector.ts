@@ -151,7 +151,7 @@ export default defineConnector({
       routes: ["GET /folders/{folder}/items"],
       args: { folder: v.string().segment() },
       returns: page(Item),
-      handler: async ({ folder }, api) => {
+      handler: async ({ api }, { folder }) => {
         const { items } = await api.get("/folders/{folder}/items", {
           path: { folder },
           returns: Items,
@@ -167,7 +167,7 @@ export default defineConnector({
       routes: ["GET /boards/{board}/items"],
       args: { board: v.string().segment() },
       returns: page(Item),
-      handler: async ({ board }, api) => {
+      handler: async ({ api }, { board }) => {
         const { items } = await api.get("/boards/{board}/items", {
           path: { board },
           returns: Items,
@@ -182,7 +182,7 @@ export default defineConnector({
       routes: ["GET /notes"],
       args: {},
       returns: page(Item),
-      handler: async (_args, api) => {
+      handler: async ({ api }, _args) => {
         const { items } = await api.get("/notes", { returns: Items });
         return { items, next: null };
       },
@@ -195,7 +195,7 @@ export default defineConnector({
       routes: ["GET /receipts"],
       args: {},
       returns: page(Item),
-      handler: async (_args, api) => {
+      handler: async ({ api }, _args) => {
         const { items } = await api.get("/receipts", { returns: Items });
         return { items, next: null };
       },
@@ -208,7 +208,7 @@ export default defineConnector({
       routes: ["GET /sites/{site}/items"],
       args: { site: v.string().segment() },
       returns: page(Item),
-      handler: async ({ site }, api) => {
+      handler: async ({ api }, { site }) => {
         const { items } = await api.get("/sites/{site}/items", {
           path: { site },
           returns: Items,
@@ -244,7 +244,7 @@ export default defineConnector({
         },
       },
       record: Item,
-      read: nothing,
+      handler: nothing,
     }),
     boards: sync({
       description: "The items of each board of each of the account's teams",
@@ -273,7 +273,7 @@ export default defineConnector({
         },
       },
       record: Item,
-      read: nothing,
+      handler: nothing,
     }),
     sites: sync({
       description: "The items of each site an admin picked",
@@ -281,25 +281,25 @@ export default defineConnector({
       place: v.string().segment(),
       choices: siteChoices,
       record: Item,
-      read: nothing,
+      handler: nothing,
     }),
     notes: sync({
       description: "The account's notes, in no place of their own",
       action: "notes.list",
       record: Item,
-      read: nothing,
+      handler: nothing,
     }),
     receipts: sync({
       description: "Who read the account's messages",
       action: "receipts.list",
       record: Item,
-      read: nothing,
+      handler: nothing,
     }),
     "notes-pages": sync({
       description: "The account's notes, a page of the app's at a time",
       action: "notes.list",
       record: Item,
-      read: async ({ checkpoint }, api) => {
+      handler: async ({ api, checkpoint }) => {
         const { notes, next } = await api.get("/notes", {
           query: { from: checkpoint ?? undefined },
           returns: NotePage,
@@ -315,7 +315,7 @@ export default defineConnector({
       description: "The account's notes, as the Brain's items",
       action: "notes.list",
       record: brainItem,
-      read: async ({ checkpoint }, api) => {
+      handler: async ({ api, checkpoint }) => {
         const { notes, next } = await api.get("/notes", {
           query: { from: checkpoint ?? undefined },
           returns: NotePage,
@@ -348,7 +348,7 @@ export default defineConnector({
       place: v.string().segment(),
       choices: siteChoices,
       record: brainItem,
-      read: async ({ args: { place } }, api) => {
+      handler: async ({ api }, { place }) => {
         const { items } = await api.get("/sites/{site}/items", {
           path: { site: place },
           returns: Items,
@@ -397,7 +397,7 @@ export default defineConnector({
         },
       },
       record: brainItem,
-      read: async ({ args: { place } }, api) => {
+      handler: async ({ api }, { place }) => {
         if (place === "probe") {
           const probed = await fetch(
             `https://${samplePlacesHost}/v1/folders/inbox/items`
@@ -432,7 +432,7 @@ export default defineConnector({
       description: "Who read the account's messages, as the Brain's items",
       action: "receipts.list",
       record: brainItem,
-      read: nothing,
+      handler: nothing,
     }),
     // A read that takes a place, of no places declared: no place is the
     // Brain's to read it at, so it reads nowhere (brain-places.ts).
@@ -441,7 +441,7 @@ export default defineConnector({
       action: "boards.items.list",
       place: v.string().segment(),
       record: brainItem,
-      read: nothing,
+      handler: nothing,
     }),
   },
 });

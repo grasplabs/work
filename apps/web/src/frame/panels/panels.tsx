@@ -83,6 +83,9 @@ const HOT = ":is(:hover, :focus-visible, [data-hovering], [data-dragging])";
 // How far the seam and the grip stand from the window's top and foot: the cards' margin and their
 // corner, so the seam fades out where the cards begin to round.
 const SEAM_INSET = `calc(${size.sidebarCardGap} + 22px)`;
+// Everything drawn along the seam fades out toward both its ends: none of it stops at an edge.
+const SEAM_FADE =
+  "linear-gradient(to bottom, transparent, black 12%, black 88%, transparent)";
 
 /** How far an arrow key resizes the panels, in pixels; with Shift, five times as far. */
 const STEP = 24;
@@ -206,7 +209,7 @@ const styles = stylex.create({
     boxShadow: "none",
     [cardLine.width]: "0px",
     [panelFoot.room]: {
-      default: space["2"],
+      default: space["4"],
       [NARROW]: size.appShellPageInline,
     },
     transitionProperty: "opacity, translate, background-color, box-shadow",
@@ -231,7 +234,7 @@ const styles = stylex.create({
       [NARROW]: "0px",
     },
     [panelFoot.room]: {
-      default: space["2"],
+      default: space["4"],
       [CROWDED]: size.appShellPageInline,
       [NARROW]: size.appShellPageInline,
     },
@@ -358,6 +361,7 @@ const styles = stylex.create({
     insetInlineStart: `calc(100% - ${space["2"]})`,
     width: space["4"],
     backgroundImage: `linear-gradient(to right, transparent, ${colors.mint}, transparent)`,
+    maskImage: SEAM_FADE,
     opacity: distance * 0.4,
     pointerEvents: "none",
     transitionProperty: "opacity",
@@ -381,8 +385,7 @@ const styles = stylex.create({
     transitionProperty: "border-inline-start-color",
     transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
-    maskImage:
-      "linear-gradient(to bottom, transparent, black 12%, black 88%, transparent)",
+    maskImage: SEAM_FADE,
     pointerEvents: "none",
   },
   // The grip: a pill on the seam, out of sight at rest; it fades in, longer and in the accent, only
@@ -1058,8 +1061,17 @@ const floatTravelOf = (moving: boolean) => (moving ? styles.sideComing : null);
 const coverTravelOf = (cover: Cover) =>
   cover === "covering" || cover === "docking" ? styles.sideComing : null;
 
+/** Ends the resizer's own drag while the button is still down, as a cancelled pointer does: it gives
+ * up its capture, its cursor and its hold on text selection. It has no other way to be told. */
+const letGo = (grip: HTMLElement, pointerId: number) => {
+  grip.dispatchEvent(
+    new PointerEvent("pointercancel", { bubbles: true, pointerId })
+  );
+};
+
 /** The resizer captures the pointer even in its extended hit area. Its layout stops at the
- * limits, so measure the remaining travel from the same press, including the release itself. */
+ * limits, so measure the remaining travel from the same press. Far enough past a limit, the panels
+ * close or go full screen at once, without waiting for the release. */
 const usePanelDrag = ({
   enabled,
   phase,
@@ -1095,19 +1107,21 @@ const usePanelDrag = ({
   ) {
     setWanted(undefined);
   }
-  const finish = useEffectEvent((width: number, start: number) => {
+  /** What a pull this far past an edge does, if it does anything. The saved width stays as it is. */
+  const pastEdge = useEffectEvent((width: number) => {
     if (width <= min - EDGE_PULL && onClose) {
-      setWanted(min);
-      onClose();
-    } else if (width >= most + EDGE_PULL && onExpand) {
-      setWanted(most);
-      onExpand();
-    } else {
-      setWanted(undefined);
-      const next = clamp(width, min, most);
-      if (next !== start) {
-        onWidthChange?.(next);
-      }
+      return { edge: min, commit: onClose };
+    }
+    if (width >= most + EDGE_PULL && onExpand) {
+      return { edge: most, commit: onExpand };
+    }
+    return null;
+  });
+  const resize = useEffectEvent((width: number, start: number) => {
+    setWanted(undefined);
+    const next = clamp(width, min, most);
+    if (next !== start) {
+      onWidthChange?.(next);
     }
   });
   const start = useEffectEvent((event: PointerEvent) => {
@@ -1132,12 +1146,25 @@ const usePanelDrag = ({
       if (event.pointerId !== pointer.pointerId) {
         return;
       }
-      const width = at - (pointer.clientX - event.clientX) * towardEnd;
-      if (pointer.type === "pointerup") {
-        listeners.abort();
-        finish(width, at);
-      } else if (pointer.type === "pointercancel" || pointer.buttons === 0) {
+      const released = pointer.type === "pointerup";
+      if (
+        pointer.type === "pointercancel" ||
+        (!released && pointer.buttons === 0)
+      ) {
         cancel();
+        return;
+      }
+      const width = at - (pointer.clientX - event.clientX) * towardEnd;
+      const past = pastEdge(width);
+      if (past !== null) {
+        // The moment the pull is far enough, with the button still down: the drag ends here.
+        listeners.abort();
+        letGo(grip, event.pointerId);
+        setWanted(past.edge);
+        past.commit();
+      } else if (released) {
+        listeners.abort();
+        resize(width, at);
       } else {
         setWanted(width);
       }
@@ -1145,6 +1172,15 @@ const usePanelDrag = ({
     window.addEventListener("pointermove", follow, { signal });
     window.addEventListener("pointerup", follow, { signal });
     window.addEventListener("pointercancel", follow, { signal });
+    grip.addEventListener(
+      "lostpointercapture",
+      (lost) => {
+        if (lost.pointerId === event.pointerId) {
+          cancel();
+        }
+      },
+      { signal }
+    );
     // Listen alongside the resizer so it can also release pointer capture on Escape.
     grip.ownerDocument.addEventListener(
       "keydown",

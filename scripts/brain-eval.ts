@@ -2,13 +2,13 @@
  * The Brain evaluation (GRA-1726): how well recall finds the passage that
  * answers a question, per language, across languages, in the set written
  * in Dutch and in long documents, against plain text search over the same
- * passages, with a margin of error, and how long each recall takes.
+ * passages, with a margin of error. Also how long each recall takes
+ * and what evidence remains when limited to chat's first recall budget.
  * Outside the checks on each change: it is in no project the root runs,
  * so neither `vp test` nor CI runs it.
  *
- *   BRAIN_EVAL_MODEL=<dir> vp run brain:eval   run it against a local Brain
- *                                          running the model in <dir>
- *                                          (apps/core/vite.brain-eval.config.ts)
+ *   vp run brain:eval                      run with the cached shipped model
+ *   BRAIN_EVAL_MODEL=<dir> vp run brain:eval   use another local model
  *   vp run brain:eval -- --against <file>  compare with that run instead of the last
  *   vp run brain:eval -- --out <dir>       keep results there (default .brain-eval/)
  *
@@ -39,6 +39,7 @@ import {
   evalArgs,
   lastRunIn,
   latencyTargetsMs,
+  packUsageOf,
   questionResultSchema,
   report,
   resultBudget,
@@ -111,11 +112,17 @@ const tailOf = (output: string): string =>
   output.split("\n").slice(-60).join("\n");
 
 const { ok, output } = runInWorkerd();
+// The permissive schemas above also read earlier runs for comparison.
+const currentRun = runInfoSchema.required();
+const currentResult = questionResultSchema.extend({
+  brain: questionResultSchema.shape.brain.required(),
+  chat: questionResultSchema.shape.chat.unwrap(),
+});
 const [info] = linesAfter(output, "BRAIN_EVAL_RUN").map((line) =>
-  runInfoSchema.parse(line)
+  currentRun.parse(line)
 );
 const results = linesAfter(output, "BRAIN_EVAL_RESULT").map((line) =>
-  questionResultSchema.parse(line)
+  currentResult.parse(line)
 );
 const uncut = linesAfter(output, "BRAIN_EVAL_UNCUT").map((line) =>
   uncutSchema.parse(line)
@@ -165,13 +172,11 @@ if (passed) {
   writeFileSync(file, `${JSON.stringify({ ...run, summary }, null, 2)}\n`);
 }
 
-const passagesLine =
-  info.longDocuments === undefined || info.passages === undefined
-    ? ""
-    : ` (${info.longDocuments} long documents, ${info.passages} passages)`;
+const passagesLine = ` (${info.longDocuments} long documents, ${info.passages} passages)`;
 const head = [
   `Brain evaluation · set ${info.set} · ${info.questions} questions over ${info.sources} sources${passagesLine} · vectors: ${info.vectors ?? "none"} · ${run.identity.target} · ${sha.slice(0, 8)}${run.identity.dirty ? " (uncommitted changes)" : ""}`,
-  `R@${resultBudget}: the passage that answers the question among the first ${resultBudget} of at most ${info.recallLimit} results. Latency targets (${latencyTargetsMs.p50} ms / ${latencyTargetsMs.p95} ms) are for production; this is not.`,
+  `R@${resultBudget}: the passage that answers the question among the first ${resultBudget} results. Both ranking metrics use this cutoff. The coverage table checks the whole returned pack. Latency targets (${latencyTargetsMs.p50} ms / ${latencyTargetsMs.p95} ms) are for production.`,
+  `Each question runs twice, first at ${info.fullBudget} tokens (timed), then at chat's ${info.chatBudget} tokens. Shared-store vector searches across both passes: ${info.vectorSearches}. Question embedding failures: ${info.embeddingFailures}.`,
   before === undefined
     ? "No earlier run to compare with."
     : `Compared with ${againstPath} (set ${before.identity.run.set}, ${before.identity.sha.slice(0, 8)}).`,
@@ -189,15 +194,18 @@ process.stdout.write(
               passagesDigest: before.identity.run.passagesDigest,
               recallLimit: before.identity.run.recallLimit,
               resultBudget: before.identity.resultBudget,
+              fullBudget: before.identity.run.fullBudget,
             },
             {
               setDigest: info.setDigest,
               passagesDigest: info.passagesDigest,
               recallLimit: info.recallLimit,
               resultBudget,
+              fullBudget: info.fullBudget,
             }
           ),
-        })
+        }),
+    before === undefined ? null : packUsageOf(before.results, "brain")
   )}\n`
 );
 if (uncut.length > 0) {

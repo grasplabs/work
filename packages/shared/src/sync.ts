@@ -2,14 +2,7 @@ import { z } from "zod";
 
 import { connectionAudienceSchema, connectionPersonSchema } from "./connect.ts";
 import { defineErrorFamily } from "./errors.ts";
-import { syncItemLimits } from "./sync-limits.ts";
-
-// Native sync (GRA-1758, GRA-1759): what one synced item is, whichever
-// system it comes from. Connect reads a page of a source's changes with
-// the connection's token, which never leaves it, in an isolate of the
-// connection's own connector (`defineSync` in runtime/connector); core
-// applies the page to the Brain and keeps the cursor. Nothing here names
-// a provider: the Brain knows none.
+import { syncItemLimits, syncResponses } from "./sync-limits.ts";
 
 /** What kind of thing an item is. */
 export const syncItemKindSchema = z.enum(["mail", "file", "event"]);
@@ -38,42 +31,80 @@ export type SyncReader = z.infer<typeof syncReaderSchema>;
 /** An item's content: its text, or a file's bytes for core's extractor. */
 export const syncContentSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("text"), text: z.string() }),
-  z.strictObject({
-    type: z.literal("file"),
-    contentType: z.string().min(1).max(syncItemLimits.contentTypeLength),
-    base64: z.base64(),
-  }),
+  z
+    .strictObject({
+      type: z.literal("file"),
+      contentType: z.string().min(1).max(syncItemLimits.contentTypeLength),
+      base64: z.base64(),
+      /** For HTML mail, kept outside the body sent to the extractor. */
+      headers: z.string().optional(),
+    })
+    .refine(
+      ({ headers, contentType }) =>
+        headers === undefined || contentType === "text/html"
+    ),
 ]);
 export type SyncContent = z.infer<typeof syncContentSchema>;
 
-// Facts travel with a private text read only. The record in a page is
+// Facts travel with a private content read only. The record in a page is
 // queued and hashed, so its schema must never include them.
 const address = sourceIdSchema.lowercase();
+const instant = z.iso
+  .datetime({ offset: true })
+  .max(64)
+  .refine((value) => Number.isFinite(Date.parse(value)));
+const link = z.string().max(syncItemLimits.linkLength).nullable();
+const person = z.strictObject({
+  name: z.string().max(syncItemLimits.titleLength).nullable(),
+  address: address.nullable(),
+});
+const response = z.enum(syncResponses).nullable();
 const whenAndTitle = {
-  at: z.iso
-    .datetime({ offset: true })
-    .max(64)
-    .refine((value) => Number.isFinite(Date.parse(value))),
+  at: instant,
   title: z.string().max(syncItemLimits.titleLength),
+  /** UTF-16 units at the end of the text, set after extraction for HTML mail. */
+  bodyLength: z.int().nonnegative(),
 };
-export const syncAboutSchema = z.union([
-  z.strictObject({
-    ...whenAndTitle,
-    thread: z.string().max(syncItemLimits.idLength),
-    sent: z.boolean().nullable(),
-    // Provider hints. A message may carry neither.
-    inInbox: z.boolean().nullable().default(null),
-    category: z
-      .enum(["primary", "promotions", "updates", "forums", "social"])
-      .nullable()
-      .default(null),
-    to: z.array(address).max(syncItemLimits.toAddresses),
-    automated: z.boolean(),
-    viaService: z.boolean().optional(),
-    from: address.nullable(),
-  }),
-  z.strictObject({ ...whenAndTitle, pending: z.boolean() }),
-]);
+export const syncAboutSchema = z
+  .union([
+    z.strictObject({
+      ...whenAndTitle,
+      thread: z.string().max(syncItemLimits.idLength),
+      sent: z.boolean().nullable(),
+      // Provider hints. A message may carry neither.
+      inInbox: z.boolean().nullable().default(null),
+      category: z
+        .enum(["primary", "promotions", "updates", "forums", "social"])
+        .nullable()
+        .default(null),
+      to: z.array(address).max(syncItemLimits.toAddresses),
+      automated: z.boolean(),
+      viaService: z.boolean().optional(),
+      from: address.nullable(),
+      fromName: person.shape.name,
+      link,
+    }),
+    z.strictObject({
+      ...whenAndTitle,
+      pending: z.boolean(),
+      allDay: z.boolean(),
+      end: instant.nullable(),
+      organizer: person.nullable(),
+      attendees: z
+        .array(person.extend({ response }))
+        .max(syncItemLimits.attendees),
+      myResponse: response,
+      location: z.string().max(syncItemLimits.titleLength).nullable(),
+      joinUrl: link,
+      eventUrl: link,
+      html: z.boolean(),
+    }),
+  ])
+  .refine(
+    (about) =>
+      new TextEncoder().encode(JSON.stringify(about)).byteLength <=
+      syncItemLimits.aboutBytes
+  );
 export type SyncAbout = z.infer<typeof syncAboutSchema>;
 
 /**
@@ -138,25 +169,6 @@ export const syncCursorSchema = z
   .max(cursorMaxLength)
   .regex(/^[\w.~=+!*-]+$/u, "Not a position");
 
-/** One page of a source's changes, and where the next read goes on from. */
-export const syncPageSchema = z.strictObject({
-  items: z.array(syncItemSchema),
-  cursor: syncCursorSchema,
-  /** Whether more is there already: the next read is due at once. */
-  more: z.boolean(),
-});
-export type SyncPage = z.infer<typeof syncPageSchema>;
-
-/** The connection's own account: its mailbox, its own drive, its calendars. */
-export const ownPlace = "own";
-
-/**
- * The place of core's row that lists a sync's places (`listSyncPlaces`)
- * as work in the same queue as its pages: no place a sync lists can be
- * it, since a place never holds ":" (`syncPlaceSchema`).
- */
-export const placesListing = ":places";
-
 /**
  * One path segment's characters: none that can step out of it, and no
  * control character (`\p{Cc}`).
@@ -180,13 +192,13 @@ export const syncPlaceSchema = z
   .max(256)
   .regex(placePattern, "Not a place")
   .refine(
-    (place) => place !== "." && place !== ".." && place !== ownPlace,
+    (place) => place !== "." && place !== ".." && place !== "own",
     "Not a place"
   );
 
 /**
  * Places of a sync to read, each its own source with its own cursor, and
- * where the listing goes on (`cursor`): null once it is whole. Core puts
+ * where the listing goes on (`cursor`): null once it is whole. Connect puts
  * the reads of one listing together before it adds or drops a source.
  */
 export const syncPlacesSchema = z.strictObject({
@@ -229,40 +241,11 @@ export const syncPlacesRequestSchema = z.strictObject({
 });
 export type SyncPlacesRequest = z.input<typeof syncPlacesRequestSchema>;
 
-/** What core asks connect for: one page of one source, from `cursor` on. */
-export const syncPageRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
-  /** Which of the connector's syncs: `drive`, `gmail`, `calendar`. */
-  feed: syncFeedSchema,
-  /**
-   * `own`; a place the connection's sync lists of its own account
-   * (`listSyncPlaces`); or a place someone picked on a shared connection.
-   */
-  place: z.string().min(1).max(256),
-  /** Null for the first listing. */
-  cursor: syncCursorSchema.nullable(),
-  /**
-   * A names-only listing (core's daily pass over mail and calendar): from
-   * the start, with list calls only, each item named by its ID and
-   * version with no content and no readers, ending with nothing more and
-   * never going on into the change feed.
-   */
-  names: z.boolean().optional(),
-  /**
-   * Those items alone, read in full as a page reads them, or `gone`: what
-   * a names-only listing found unknown or held without content. At most
-   * one per request a page may send (connect checks it, by the connector
-   * kit's `connectorIsolateRequests`); the answer's cursor isn't used.
-   */
-  ids: z.array(sourceIdSchema).min(1).optional(),
-});
-export type SyncPageRequest = z.input<typeof syncPageRequestSchema>;
-
 /**
  * What core asks connect for: the content of items a release's sync of
  * Brain items listed on a connection (runtime/connector's `brainItem`),
  * by their IDs, as the source's index holds them. At most as many as a
- * page may request (connect checks it, by the connector kit's
+ * page may request (connect checks it, by the SDK's
  * `syncPageLimits.requests`).
  */
 export const syncContentRequestSchema = z.strictObject({
@@ -407,40 +390,6 @@ export const syncErrors = defineErrorFamily({
     "The service is limiting how often Grasp can read it, so it couldn't be read just now. Try again in a few minutes.",
   "sync.provider_failed":
     "The service didn't respond, so it couldn't be read just now. Try again in a few minutes.",
-});
-
-/**
- * One sync core's sync run reads (GRA-1758): a connection whose connector
- * has a sync (`feed`), what kind of items it brings, and whether it reads
- * the whole account (`own`), places it lists of it (`listed`), or the
- * places an admin picked on a shared connection (`picked`), each place
- * its own source (`listSyncPlaces`). With what core needs to name the
- * items' readers: the connection's person (null for a shared one, which
- * has none), provider and tenant, and its own account as its items'
- * readers name it (`account`, as `PersonalConnection`'s; null when its
- * connector doesn't say how, or the provider didn't give or confirm it).
- */
-export interface SyncSource {
-  connectionId: string;
-  ownerUserId: string | null;
-  provider: string;
-  tenant: string | null;
-  account: string | null;
-  feed: string;
-  kind: SyncItemKind;
-  places: "own" | "listed" | "picked";
-}
-
-/** A page of the sources there are to sync, and where the next page starts. */
-export interface SyncSourcePage {
-  sources: SyncSource[];
-  /** The connection the next page starts after; null on the last page. */
-  next: string | null;
-}
-
-/** What core asks for: the page of sync sources after `after`'s connection. */
-export const syncSourcesRequestSchema = z.strictObject({
-  after: z.string().min(1).max(128).nullable(),
 });
 
 /**

@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { shippedModel } from "@grasp-os/embed/model-files";
 
+import { cachedModelFile, isCached } from "../../scripts/model-files.ts";
 import { coreProject } from "./vite.config.ts";
 
 // The Brain evaluation (GRA-1726), on request only: it is in no project the
@@ -11,7 +12,8 @@ import { coreProject } from "./vite.config.ts";
 // repository root with `vp run brain:eval` (scripts/brain-eval.ts), which
 // runs this project, scores what it printed and keeps the result.
 //
-// It needs a real model: `BRAIN_EVAL_MODEL` names a directory outside the
+// By default it runs the shipped model from the local cache. To compare
+// another model, `BRAIN_EVAL_MODEL` names a directory outside the
 // repository holding a model's three files as scripts/export.py in
 // packages/embed writes them (tokenizer.bin, encoder-int8.bin,
 // tokens-int8.bin), such as the files of the model core ships. Core runs
@@ -29,9 +31,20 @@ const modelFileNames = {
   tokens: "tokens-int8.bin",
 } as const;
 
+const modelDirectory = process.env.BRAIN_EVAL_MODEL ?? "";
+
 /** A model file: its SHA-256, size and bytes. */
-const fileIn = (directory: string, name: string) => {
-  const bytes = readFileSync(path.join(directory, name));
+const fileOf = async (which: keyof typeof modelFileNames) => {
+  if (modelDirectory === "") {
+    const file = shippedModel[which];
+    if (!(await isCached(file))) {
+      throw new Error(
+        `Missing or invalid ${shippedModel.name} ${which}. Run vp run model-files or set BRAIN_EVAL_MODEL to a model directory.`
+      );
+    }
+    return { ...file, bytes: readFileSync(cachedModelFile(file)) };
+  }
+  const bytes = readFileSync(path.join(modelDirectory, modelFileNames[which]));
   return {
     sha256: createHash("sha256").update(bytes).digest("hex"),
     size: bytes.byteLength,
@@ -45,17 +58,10 @@ const hashed = ({ sha256, size }: { sha256: string; size: number }) => ({
   size,
 });
 
-const modelDirectory = process.env.BRAIN_EVAL_MODEL;
-if (modelDirectory === undefined || modelDirectory === "") {
-  throw new Error(
-    "The Brain evaluation needs a real model: set BRAIN_EVAL_MODEL to the directory of its files"
-  );
-}
-
 const files = {
-  tokenizer: fileIn(modelDirectory, modelFileNames.tokenizer),
-  encoder: fileIn(modelDirectory, modelFileNames.encoder),
-  tokens: fileIn(modelDirectory, modelFileNames.tokens),
+  tokenizer: await fileOf("tokenizer"),
+  encoder: await fileOf("encoder"),
+  tokens: await fileOf("tokens"),
 };
 
 export default coreProject(
@@ -80,7 +86,7 @@ export default coreProject(
       },
     },
     model: {
-      name: "local",
+      name: modelDirectory === "" ? shippedModel.name : "local",
       tokenizer: hashed(files.tokenizer),
       encoder: hashed(files.encoder),
       tokens: hashed(files.tokens),

@@ -9,6 +9,7 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { removeSource } from "../src/brain-next.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
 import { companyDayOf, daysAround } from "../src/home-brief.ts";
@@ -269,6 +270,35 @@ describe("a mail card on Home", slow, () => {
     const { person, cards } = await someoneWith([contract]);
     const prepared = await opened(person, cards[0]?.id);
     expect(prepared.ask).toBe(question);
+  });
+
+  it("asks the person to look again if the same message moved to another thread", async () => {
+    const model = await homeModel({
+      ...allWait("t1"),
+      draft: () => ({ c1: drafted("Hi Bob,\n\nBy Thursday.\n\nSam") }),
+    });
+    const person = await signedInApi(idp, "user");
+    const now = new Date();
+    const gmail = await ownGmail(person, now);
+    await gmail.receive(contract, { unsynced: true });
+    const sync = async (thread: string) => {
+      await syncedMail(person, gmail.connectionId, gmail.mailbox, {
+        id: "message",
+        at: now.getTime() - contract.ago * 60_000,
+        mail: { ...contract, thread },
+      });
+    };
+    await sync(contract.thread);
+    await person.api.home.makeBrief();
+    const [card] = await cardsOf(person);
+    await sync("moved-to-another-thread");
+    const result = await outcome(
+      person.api.home.prepareCards({ itemIds: [card?.id ?? ""], ahead: false })
+    );
+    expect({ result, calls: model.drafts().length }).toStrictEqual({
+      result: "home.thread_moved",
+      calls: 0,
+    });
   });
 
   it("is prepared with others in one call, and sends what the person wrote in its thread, to the people it showed, once", async () => {
@@ -1581,7 +1611,7 @@ describe("a mail card on Home", slow, () => {
     const { person, gmail, cards } = await someoneWith([contract]);
     await gmail.receive({
       ...contract,
-      from: "tickets@customer.test",
+      from: "Desk <no-reply@customer.test>",
       body: "Ticket created.",
       autoSubmitted: "auto-replied",
       ago: 3,
@@ -1620,48 +1650,95 @@ describe("a mail card on Home", slow, () => {
     });
   });
 
-  it("closes a request when the person's reply is followed by an out-of-office response", async () => {
-    const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
-    const { person, gmail, cards } = await someoneWith([contract]);
-    expect(cards).toHaveLength(1);
-    await gmail.receive({
-      ...contract,
-      from: String(person.person.email).toLowerCase(),
-      to: "bob@customer.test",
-      body: "Here's the signed contract.",
-      ago: 2,
-    });
-    await gmail.receive({
-      ...contract,
-      body: "I'm away until Monday.",
-      autoSubmitted: "auto-replied",
-      ago: 1,
-    });
-    await person.api.home.makeBrief();
-
-    await expect(cardsOf(person)).resolves.toHaveLength(0);
-    expect(model.triages()).toHaveLength(1);
-  });
-
-  it("shows a new customer request even when an automatic acknowledgement arrives before the first brief", async () => {
-    const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
+  it("keeps personal handoffs and rescheduling messages about time off", async () => {
+    await homeModel({ ...allWait("t1", "t2"), draft: () => ({}) });
     const { cards } = await someoneWith([
-      contract,
       {
         ...contract,
-        from: "tickets@customer.test",
-        subject: "Ticket received",
-        body: "This ticket has been logged.",
-        autoSubmitted: "auto-replied",
-        ago: 4,
+        body: "Hey, I'm on vacation next week so I'm handing the client rollout over to you.",
+      },
+      {
+        ...quote,
+        body: "Hoi, ik ben donderdag afwezig dus we verzetten de afspraak.",
       },
     ]);
-
     expect(cards.map(({ entry }) => entry)).toMatchObject([
-      { subject: contract.subject, people: ["bob@customer.test"], messages: 1 },
+      { subject: contract.subject },
+      { subject: quote.subject },
     ]);
-    expect(model.triages()[0]).toContain(contract.body);
   });
+
+  it.each([
+    {
+      body: "I am out of the office until Monday. Please contact Alice by Monday.",
+      autoSubmitted: "auto-replied",
+    },
+    { body: "Ik ben afwezig tot morgen." },
+    {
+      body: "Please contact Alice by Monday.",
+      subject: "Automatic reply: Contract",
+    },
+  ])(
+    "closes an answered request despite a later absence notice — $body",
+    async (notice) => {
+      const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
+      const { person, gmail, cards } = await someoneWith([contract]);
+      expect(cards).toHaveLength(1);
+      await gmail.receive({
+        ...contract,
+        from: String(person.person.email).toLowerCase(),
+        to: "bob@customer.test",
+        body: "Here's the signed contract.",
+        ago: 2,
+      });
+      await gmail.receive({
+        ...contract,
+        ...notice,
+        ago: 1,
+      });
+      await person.api.home.makeBrief();
+
+      await expect(cardsOf(person)).resolves.toHaveLength(0);
+      expect(model.triages()).toHaveLength(1);
+    }
+  );
+
+  it.each([
+    { body: "This ticket has been logged.", autoSubmitted: "auto-replied" },
+    {
+      body: "I am out of the office until Monday. Please contact Alice by Monday.",
+    },
+    { body: "Ik ben afwezig tot morgen." },
+    {
+      body: "I am out of the office until Monday 5 January. Thank you for writing.",
+    },
+    { body: "All checks have passed.", autoSubmitted: "auto-generated" },
+  ])(
+    "shows the customer request beside a later notice — $body",
+    async ({ body, autoSubmitted }) => {
+      const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
+      const { cards } = await someoneWith([
+        contract,
+        {
+          ...contract,
+          from: "Desk <tickets@customer.test>",
+          body,
+          ...(autoSubmitted === undefined ? {} : { autoSubmitted }),
+          ago: 4,
+        },
+      ]);
+      expect(cards.map(({ entry }) => entry)).toMatchObject([
+        {
+          subject: contract.subject,
+          from: "Bob Vos",
+          people: ["bob@customer.test"],
+          messages: 1,
+        },
+      ]);
+      expect(model.triages()[0]).toContain(contract.body);
+      expect(model.triages()[0]).toContain(body);
+    }
+  );
 
   it("clears the old deadline when the customer removes it in a follow-up", async () => {
     let details: Record<string, unknown> = {
@@ -1689,6 +1766,274 @@ describe("a mail card on Home", slow, () => {
       expiresAt: null,
       summary: details.summary,
     });
+  });
+
+  it("revisits an ignored participant, protects a related thread and requires evidence for a new-thread resolution", async () => {
+    let answer: ReturnType<Parameters<typeof homeModel>[0]["triage"]> = {
+      cards: [],
+    };
+    const model = await homeModel({ triage: () => answer, draft: () => ({}) });
+    const { person, gmail } = await someoneWith([
+      {
+        ...contract,
+        thread: "other",
+        subject: "Delivery",
+        body: "Thanks!",
+        ago: 10,
+      },
+    ]);
+    answer = {
+      cards: [
+        triaged("t1", {
+          title: "Request finance approval",
+          relatedThreads: ["t2"],
+        }),
+      ],
+    };
+    await gmail.receive(contract);
+    await gmail.receive({
+      ...quote,
+      thread: "annex",
+      subject: "Annex",
+      ago: 6,
+    });
+    await person.api.home.makeBrief();
+    answer = { cards: [], resolvesCardIds: ["c1"] };
+    await person.api.home.makeBrief();
+    const revisited = model.triages().at(-1);
+    await gmail.receive({
+      ...contract,
+      thread: "lunch",
+      subject: "Lunch",
+      body: "All sorted",
+      ago: 4,
+    });
+    await person.api.home.makeBrief();
+    const unrelated = await cardsOf(person);
+    answer = { cards: [triaged("t1", { mergeIntoCardId: "c1" })] };
+    await gmail.receive({
+      ...quote,
+      thread: "annex",
+      subject: "Annex",
+      body: "Thanks!",
+      ago: 3,
+    });
+    await person.api.home.makeBrief();
+    const related = model.triages().at(-1);
+    answer = { cards: [], resolvesCardIds: ["c1"] };
+    await gmail.receive({
+      ...contract,
+      thread: "new",
+      subject: "Update",
+      body: "Never mind, finance approved it",
+      ago: 2,
+    });
+    await person.api.home.makeBrief();
+    expect(revisited).toContain('"subject":"Delivery"');
+    expect(unrelated).toHaveLength(1);
+    expect(related).toContain('"subject":"Annex"');
+    await expect(cardsOf(person)).resolves.toHaveLength(0);
+  });
+
+  it("triages requests mentioning sign-in and redacts credentials in both model calls", async () => {
+    const model = await homeModel({
+      ...allWait("t1"),
+      draft: () => ({ c1: drafted("I will call before noon.") }),
+    });
+    const deliveries = [
+      [
+        "Support",
+        "Nobody here can log in, see https://login.test/private. Can you call me before noon?",
+      ],
+      ["Building", "Could you send me the access code for the building?"],
+      [
+        "Signature",
+        "Your signature is required. Enter this security code: 582913",
+      ],
+      [
+        "Administrator",
+        "An administrator was added. Was this you? Sign in to review: https://login.test/private",
+      ],
+      [
+        "Payment",
+        "Payment failed. Log in to update it: https://billing.test/private",
+      ],
+      [
+        "Verify your email",
+        "Please verify your email https://mail.test/verify?token=private",
+      ],
+      ["Set a new password", "Please use https://mail.test/reset/private"],
+      ["Security alert", "Was this you?"],
+      ["Code 843112", "Enter this code: 482913"],
+    ] as const;
+    const { person, gmail, cards } = await someoneWith(
+      deliveries.map(([subject, body], index) => ({
+        ...contract,
+        thread: subject,
+        subject,
+        body,
+        ago: index + 3,
+        ...(index >= 2 ? { autoSubmitted: "auto-generated" } : {}),
+      }))
+    );
+    for (const [subject] of deliveries) {
+      expect(model.triages()[0]).toContain(
+        `"subject":"${subject.replace("843112", "[redacted verification code]")}"`
+      );
+    }
+    await gmail.receive({
+      ...contract,
+      thread: "Support",
+      subject: "Support",
+      body: "Please stop the delivery and call me today. I can't log in to https://mail.test/private. Code: 481235",
+      ago: 1,
+    });
+    await person.api.home.makeBrief();
+    expect(model.triages().at(-1)).toContain("Please stop the delivery");
+    await opened(person, cards[0]?.id);
+    expect(model.drafts().join(" ")).toContain("Please stop the delivery");
+    expect([...model.triages(), ...model.drafts()].join(" ")).not.toMatch(
+      /test\/private|token=private|482913|481235|582913|843112/iu
+    );
+  });
+
+  it("redacts a code far below the subject of an automated update", async () => {
+    const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
+    await someoneWith([
+      contract,
+      {
+        ...contract,
+        subject: "Beveiligingscode",
+        autoSubmitted: "auto-generated",
+        body: `${"Information ".repeat(9)}A7K9P2`,
+        ago: 2,
+      },
+    ]);
+    expect(model.triages()[0]).toContain("[redacted verification code]");
+    expect(model.triages()[0]).not.toContain("A7K9P2");
+  });
+
+  it("keeps sign-in codes and links out of open work even for a focused sender", async () => {
+    const model = await homeModel({
+      triage: (asked) => ({
+        cards: asked.includes(contract.body) ? [triaged("t1")] : [],
+      }),
+      draft: () => ({}),
+    });
+    const { person, gmail } = await someoneWith([contract]);
+    const prefs = await person.api.home.preferences();
+    await person.api.home.setPreferences(
+      {
+        ...prefs.preferences,
+        enabledConnectionIds: [connectionIdSchema.parse(gmail.connectionId)],
+        focusRules: ["bob@customer.test"],
+      },
+      prefs.version
+    );
+    for (const [index, subject] of [
+      "Your login code",
+      "Je inloglink",
+      "Anmeldecode",
+      "Código de verificación",
+      "Code de connexion",
+    ].entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- the fake mailbox receives one message at a time
+      await gmail.receive({
+        ...contract,
+        thread: `access-${index}`,
+        subject,
+        body: "586321 https://access.test/private",
+        ago: 1,
+      });
+    }
+    await person.api.home.makeBrief();
+    const calls = model.triages();
+    expect(calls).toHaveLength(2);
+    expect(
+      calls[1]?.match(
+        /\[redacted verification code\] \[redacted sign-in link\]/gu
+      )
+    ).toHaveLength(5);
+    expect(calls.join(" ")).not.toMatch(/586321|access\.test/u);
+    await person.api.home.makeBrief();
+    expect(model.triages()).toHaveLength(2);
+    await expect(cardsOf(person)).resolves.toHaveLength(1);
+  });
+
+  it("leaves Done in place through a vacation reply and a ticket receipt until a new request arrives", async () => {
+    const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
+    const { person, gmail, cards } = await someoneWith([contract]);
+    const itemId = cards[0]?.id ?? "";
+    await person.api.waiting.dismiss({ kind: "brief", itemId });
+    // Place Done between the original request and both later deliveries.
+    await env.DB.prepare(
+      "UPDATE home_item_state SET updated_at = ? WHERE user_id = ? AND item_id = ?"
+    )
+      .bind(Date.now() - 4 * 60_000, person.userId, itemId)
+      .run();
+    await gmail.receive({
+      ...contract,
+      autoSubmitted: "auto-replied",
+      body: "Ik ben afwezig tot morgen.",
+      ago: 3,
+    });
+    await gmail.receive({
+      ...contract,
+      autoSubmitted: "auto-replied",
+      body: "Ticket received.",
+      ago: 2,
+    });
+    // The dismissed request must not protect unrelated mail from Bob.
+    await gmail.receive({
+      ...contract,
+      thread: "thanks",
+      subject: "Update",
+      body: "Thanks!",
+      ago: 2,
+    });
+    await person.api.home.makeBrief();
+    const { itemStates } = await person.api.waiting.list();
+    expect(itemStates[itemId]?.status).toBe("dismissed");
+    expect(model.triages()).toHaveLength(1);
+    await gmail.receive({
+      ...contract,
+      body: "Can you also confirm delivery?",
+      ago: 1,
+    });
+    await person.api.home.makeBrief();
+    expect(model.triages().at(-1)).toContain("Can you also confirm delivery?");
+  });
+
+  it("keeps Done and Snooze across a sender rule change and a protected delivery during snooze", async () => {
+    const model = await homeModel({
+      ...allWait("t1", "t2"),
+      draft: () => ({}),
+    });
+    const { person, gmail, cards } = await someoneWith([contract, quote]);
+    const done = cards[0]?.id ?? "";
+    const later = cards[1]?.id ?? "";
+    await person.api.waiting.dismiss({ itemId: done, kind: "brief" });
+    await person.api.waiting.snooze({
+      itemId: later,
+      snoozeUntil: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    const prefs = await person.api.home.preferences();
+    await person.api.home.setPreferences(
+      {
+        ...prefs.preferences,
+        enabledConnectionIds: [connectionIdSchema.parse(gmail.connectionId)],
+        focusRules: ["bob@customer.test", "lena@partner.test"],
+      },
+      prefs.version
+    );
+    await gmail.receive({ ...quote, subject: "Payment failed", ago: 1 });
+    await person.api.home.makeBrief();
+    const { itemStates } = await person.api.waiting.list();
+    expect([
+      itemStates[done]?.status,
+      itemStates[later]?.status,
+      model.triages().length,
+    ]).toStrictEqual(["dismissed", "snoozed", 1]);
   });
 
   it("keeps one card for what one answer settles, across refreshes, and lets only someone on a card settle it", async () => {
@@ -1802,6 +2147,101 @@ describe("a mail card on Home", slow, () => {
     });
   });
 
+  it.each(["changed threads", "changed its body boundary", "was erased"])(
+    "prepares a reply without a related message that %s",
+    async (change) => {
+      const title = "Check the private quote";
+      const summary = "Lena set a private ceiling.";
+      const model = await homeModel({
+        triage: () => ({
+          cards: [triaged("t1", { title, summary, relatedThreads: ["t2"] })],
+        }),
+        draft: () => ({ c1: drafted("Hi Bob,\n\nBy Thursday.\n\nSam") }),
+      });
+      const person = await signedInApi(idp, "user");
+      const now = new Date();
+      const gmail = await ownGmail(person, now);
+      await gmail.receive(contract);
+      const syncQuote = async (
+        thread: string,
+        bodyLength = quote.body.length
+      ) => {
+        await syncedMail(person, gmail.connectionId, gmail.mailbox, {
+          id: "quote",
+          at: now.getTime() - quote.ago * 60_000,
+          mail: { ...quote, thread },
+          bodyLength,
+        });
+      };
+      await syncQuote(quote.thread);
+      await person.api.home.makeBrief();
+      const [card] = await cardsOf(person);
+      expect(card?.entry).toMatchObject({
+        text: title,
+        summary,
+        related: [{ subject: quote.subject }],
+      });
+      if (change === "was erased") {
+        await removeSource(env, {
+          source: { producer: "sync", id: `${gmail.connectionId}/1/quote` },
+          readers: { kind: "owner", personId: person.userId },
+        });
+      } else if (change === "changed threads") {
+        await syncQuote("moved-to-another-thread");
+      } else {
+        await syncQuote(
+          quote.thread,
+          quote.body.length + "Subject: Quote\n\n".length
+        );
+      }
+      await opened(person, card?.id);
+      const told = model.drafts().at(-1) ?? "";
+      expect(told).toContain(contract.body);
+      expect(told).toContain('"isExternalRecipient":true');
+      const privateWords = [
+        title,
+        summary,
+        "48,250",
+        "lena@partner.test",
+        "Lena Smit",
+      ];
+      expect(privateWords.filter((word) => told.includes(word))).toStrictEqual(
+        []
+      );
+    }
+  );
+
+  it("prepares a fresh draft after the brief weighs a shorter body for the same related mail", async () => {
+    let card = triaged("t1", { relatedThreads: ["t2"] });
+    const model = await homeModel({
+      triage: () => ({ cards: [card] }),
+      draft: () => ({ c1: drafted("Hi Bob, by Thursday.") }),
+    });
+    const person = await signedInApi(idp, "user");
+    const now = new Date();
+    const gmail = await ownGmail(person, now);
+    await gmail.receive(contract);
+    const refresh = async (bodyLength: number) => {
+      await syncedMail(person, gmail.connectionId, gmail.mailbox, {
+        id: "quote",
+        at: now.getTime() - quote.ago * 60_000,
+        mail: quote,
+        bodyLength,
+      });
+      await person.api.home.makeBrief();
+      const [item] = await cardsOf(person);
+      await opened(person, item?.id);
+      return model.drafts().at(-1);
+    };
+    await expect(refresh(quote.body.length)).resolves.toContain(quote.body);
+    // Only the quote needs triage again. It still belongs with the contract.
+    card = triaged("t1", { mergeIntoCardId: "c1" });
+    const question = "Does that work for you?";
+    const told = await refresh(question.length);
+    expect(told).toContain(question);
+    expect(told).not.toContain("48,250");
+  });
+
   it("neither shows nor reads a card's other mail once the mailbox it came to is switched off", async () => {
     const model = await homeModel({
       triage: () => ({ cards: [triaged("t1", { relatedThreads: ["t2"] })] }),
@@ -1816,7 +2256,9 @@ describe("a mail card on Home", slow, () => {
       )
       .bind(outlook.id)
       .run();
-    await gmail.receive(contract);
+    // A block that looks like a header is part of the message itself.
+    const body = `Subject: marker-in-body\n\n${contract.body}`;
+    await gmail.receive({ ...contract, body });
     await syncedMail(person, outlook.id, "sam@other.test", {
       id: "m-private",
       at: Date.now() - 60 * 60_000,
@@ -1853,11 +2295,15 @@ describe("a mail card on Home", slow, () => {
       on: subjects,
       off: off.subjects,
       drafted: told.includes("signed contract before Friday"),
+      bodyStart: told.includes("Subject: marker-in-body"),
+      searchHeading: told.includes("Subject: Contract"),
       private: told.includes("77,400") || told.includes("Contract, private"),
     }).toStrictEqual({
       on: ["Contract, private"],
       off: [],
       drafted: true,
+      bodyStart: true,
+      searchHeading: false,
       private: false,
     });
   });

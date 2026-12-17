@@ -4,7 +4,8 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { LoadingLines, SettingsGroup } from "../settings/section.tsx";
+import { LoadingLines } from "../frame/page-states.tsx";
+import { SettingsGroup } from "../settings/section.tsx";
 import { brainStyles } from "./brain-styles.ts";
 
 // Brain › Interviews' frame, the page while its route reads it, and the

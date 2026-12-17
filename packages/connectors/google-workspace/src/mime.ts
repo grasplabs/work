@@ -1,4 +1,5 @@
 import { toBase64, v } from "@grasp-os/sdk/connector";
+import type { BrainContent } from "@grasp-os/sdk/connector";
 import { mimeMessage } from "@grasp-os/sdk/connector/formats";
 
 /** Gmail takes the message as unpadded base64url. */
@@ -225,36 +226,40 @@ const escapeHtml = (text: string): string =>
 /**
  * A message's content, from its body parts' bytes (`bodyParts`, in
  * order): its header lines, then every body part. All plain: text. Any
- * HTML: an HTML file for core's extractor, the header lines and plain
- * parts in it as preformatted text, so an HTML mail has its From, To, Cc
- * and Date too.
+ * HTML: only the body goes through the extractor. Core measures the
+ * extracted body before prepending the same searchable header lines.
  */
 export const messageContent = (
   payload: Part | undefined,
   bodies: readonly { part: Part; bytes: Uint8Array }[]
-):
-  | { type: "text"; text: string }
-  | { type: "file"; contentType: "text/html"; base64: string } => {
+): { content: NonNullable<BrainContent["content"]>; bodyLength: number } => {
   const pieces = bodies.map(({ part, bytes }) => ({
     html: typeOf(part) === "text/html",
     text: textOf(part, bytes),
   }));
   const headers = headerLines(payload);
   if (!pieces.some(({ html }) => html)) {
+    const body = pieces.map(({ text }) => text).join("\n\n");
     return {
-      type: "text",
-      text: [headers, ...pieces.map(({ text }) => text)].join("\n\n"),
+      content: {
+        type: "text",
+        text: pieces.length === 0 ? headers : `${headers}\n\n${body}`,
+      },
+      bodyLength: body.length,
     };
   }
-  const html = [
-    `<pre>${escapeHtml(headers)}</pre>`,
-    ...pieces.map(({ html: isHtml, text }) =>
+  const html = pieces
+    .map(({ html: isHtml, text }) =>
       isHtml ? text : `<pre>${escapeHtml(text)}</pre>`
-    ),
-  ].join("\n");
+    )
+    .join("\n");
   return {
-    type: "file",
-    contentType: "text/html",
-    base64: toBase64(new TextEncoder().encode(html)),
+    content: {
+      type: "file",
+      contentType: "text/html",
+      headers,
+      base64: toBase64(new TextEncoder().encode(html)),
+    },
+    bodyLength: 0,
   };
 };

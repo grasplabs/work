@@ -62,3 +62,20 @@ export const remember = async (
     memories,
     ...(reader === undefined ? {} : { reader }),
   });
+
+/** A personal calendar entry without a description or guests. */
+export const syncEvent = (at: string, title: string) => ({
+  at,
+  title,
+  pending: true,
+  allDay: false,
+  end: null,
+  organizer: null,
+  attendees: [],
+  myResponse: null,
+  location: null,
+  joinUrl: null,
+  eventUrl: null,
+  html: false,
+  bodyLength: 0,
+});

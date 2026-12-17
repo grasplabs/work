@@ -423,7 +423,7 @@ export const workbookTools = {
       next,
     },
     returns: page(TableRow),
-    handler: async ({ top, next: at, ...path }, api) => {
+    handler: async ({ api }, { top, next: at, ...path }) => {
       checkTable(path.table);
       const start = startOf(at);
       const columns = await columnsOf(api, path);
@@ -468,7 +468,7 @@ export const workbookTools = {
         { label: "Row", arg: "values" },
       ],
     },
-    handler: async ({ values, ...path }, api, call) => {
+    handler: async ({ api, call }, { values, ...path }) => {
       checkTable(path.table);
       checkCells("values", values);
       const columns = await columnsOf(api, path);
@@ -517,7 +517,7 @@ export const workbookTools = {
         { label: "Will be", arg: "values" },
       ],
     },
-    handler: async ({ index, before, values, ...path }, api, call) => {
+    handler: async ({ api, call }, { index, before, values, ...path }) => {
       checkTable(path.table);
       checkCells("before", before);
       checkCells("values", values);

@@ -1182,7 +1182,7 @@ const liveOf = async (table: string, gone: string): Promise<number> => {
 /** A subject's bindings and their approvals, by their keys. */
 const keyedPlan = [
   "SEARCH sdk_resource_bindings USING INDEX sqlite_autoindex_sdk_resource_bindings_1 (resource_id=? AND resource_version=?)",
-  "SEARCH binding_approvals USING COVERING INDEX binding_approvals_declaration_idx (subject_type=? AND subject_id=? AND alias=? AND kind=? AND contract_id=? AND declaration_hash=?)",
+  "SEARCH binding_approvals USING INDEX binding_approvals_declaration_idx (subject_type=? AND subject_id=? AND alias=? AND kind=? AND contract_id=? AND declaration_hash=?)",
 ];
 
 /**

@@ -3,7 +3,6 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import {
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -42,7 +41,6 @@ import {
   later,
   markerOf,
   ownSourcesOnly,
-  parkWorkerSources,
   pollMs,
   setUpTime,
   sharePointHolds,
@@ -262,7 +260,6 @@ const twoLibraries = async () => {
 };
 
 describe("a library's index at connect and what the Brain keeps of it", () => {
-  beforeAll(parkWorkerSources, setUpTime.timeout);
   beforeEach(ownSourcesOnly);
   afterEach(() => {
     vi.useRealTimers();
@@ -385,7 +382,7 @@ describe("a library's index at connect and what the Brain keeps of it", () => {
       const drive = `drive-${unique()}`;
       await admin.api.connections.pickSyncPlaces({
         connectionId,
-        feed: "shared-drives-declared",
+        feed: "shared-drives",
         from: [],
         places: [drive],
         acknowledged: await audienceNow(admin.api, connectionId),
@@ -394,7 +391,7 @@ describe("a library's index at connect and what the Brain keeps of it", () => {
       const left = pageEvent(
         {
           connectionId,
-          type: "google-workspace/shared-drives-declared",
+          type: "google-workspace/unknown",
           place: drive,
           sequence: 1,
           source: crypto.randomUUID(),
@@ -422,7 +419,7 @@ describe("a library's index at connect and what the Brain keeps of it", () => {
       const places = await env.DB.prepare(
         "SELECT place FROM brain_sync_sources WHERE connection_id = ? AND feed = ?"
       )
-        .bind(connectionId, "shared-drives-declared")
+        .bind(connectionId, "unknown")
         .all();
       expect({ rejected, contentReads, places: places.results }).toStrictEqual({
         rejected: [left.id],
@@ -474,6 +471,13 @@ describe("a library's index at connect and what the Brain keeps of it", () => {
         },
         t2: { entries: [], end: "t2" },
       });
+      // The old reader verification deadline must survive both empty scans.
+      const deadline = Date.now() - 3 * 86_400_000;
+      await env.DB.prepare(
+        "UPDATE brain_sync_sources SET relist_at = ? WHERE connection_id = ? AND place = ?"
+      )
+        .bind(deadline, connectionId, docs)
+        .run();
       await settle(connectionId);
       const changed = (await notesOf()) !== notesBefore;
       // Its delta link no longer answers (410): connect lists it again,
@@ -489,9 +493,15 @@ describe("a library's index at connect and what the Brain keeps of it", () => {
 
       expect({
         changed,
+        deadline: await env.DB.prepare(
+          "SELECT relist_at FROM brain_sync_sources WHERE connection_id = ? AND place = ?"
+        )
+          .bind(connectionId, docs)
+          .first("relist_at"),
         stored: stored.toSorted(),
       }).toStrictEqual({
         changed: true,
+        deadline,
         stored: [notesId, planId].toSorted(),
       });
     }

@@ -1,11 +1,17 @@
 import { deadline } from "@grasp-os/shared/deadline";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase, withNode } from "@grasp-os/shared/runtime";
 import { transcriptSchema } from "@grasp-os/shared/transcripts";
 import type { TranscriptInput } from "@grasp-os/shared/transcripts";
-import { uploadErrors } from "@grasp-os/shared/uploads";
+import {
+  uploadErrors,
+  uploadMaxBytes,
+  uploadTypes,
+} from "@grasp-os/shared/uploads";
 import type { UploadMediaType } from "@grasp-os/shared/uploads";
+import { tracing } from "cloudflare:workers";
 import { z } from "zod";
 
 import { LoadSlots } from "../load-slots.ts";
@@ -15,6 +21,7 @@ import {
   PlatformBoundError,
   platformWallMs,
   runPlatformCode,
+  warmThenFresh,
 } from "../platform-sandbox.ts";
 import {
   functionCapability,
@@ -22,22 +29,22 @@ import {
   noPlaceOf,
 } from "../sandbox-session.ts";
 import { sessionHost } from "../sandboxed.ts";
-import { extractedPart, extractorAsset } from "./extractor/asset.ts";
-import type ExtractorWorker from "./extractor/worker.ts";
+import { extractedPart, extractorAssets } from "./extractor/asset.ts";
+import type { ExtractorKind } from "./extractor/asset.ts";
+import { markdownMaxBytes, strictUtf8 } from "./extractor/plain-text.ts";
+import type { ExtractorWorker } from "./extractor/worker.ts";
 
 // Extracting an uploaded file's text as Markdown. Every upload core reads
 // now (into the Brain, a chat's files, the onboarding's documents) goes
 // through the local extractor (`localExtractor`), in a sandbox on the
 // deployment: nothing is sent out.
 
-// The local extractor (extractor/worker.ts, with the parsers in
-// extractor/formats.ts) never runs in core's isolate: core starts a
-// Dynamic Worker for each extraction, with its code from core's static
-// assets (build-extractor.ts), no bindings, no network and a CPU limit,
-// and calls it over RPC. A file crafted to exhaust a parser (a PDF whose
-// one stream inflates to gigabytes, an archive of millions of tags) kills
-// that isolate, and the upload fails for good as `upload.too_complex`;
-// core, and whatever else it runs, carry on.
+// Parser code runs outside core with no bindings, network or subrequests.
+// A compromised parser could carry text into the next answer despite
+// having no network. Reuse only within one private store and connection.
+// Shared files (whose readers can change), uploads and asynchronous PDF.js
+// each get a fresh isolate. Reused readers are synchronous, so their parses
+// cannot interleave. All file state belongs to the individual call.
 //
 // Cloudflare lets one request have at most four distinct Dynamic Workers
 // with calls in flight (a Durable Object ten, across its requests), and
@@ -48,8 +55,7 @@ import type ExtractorWorker from "./extractor/worker.ts";
 // while a second try alone worked. So core extracts at most
 // `extractionsAtOnce` files at a time in its own Loader, per isolate and
 // so per request too, and an extraction past them waits its turn: each
-// file is still read in a fresh isolate of its own, never beside another
-// person's file, and every file dropped at once is read.
+// file dropped at once gets its turn.
 //
 // That holds where the runtime enforces the isolate's CPU limit. Plain
 // workerd (on-prem) ignores `cpuMs` and runs a process's requests on one
@@ -131,12 +137,10 @@ export class ExtractorUnavailableError extends Error {
 /**
  * How the extractor's isolate runs: no bindings, no importable env, no
  * network (`globalOutbound: null` and no subrequests), and at most 20 s of
- * CPU, many times what a large document takes. `nodejs_compat` is for
- * pdf.js, which reaches for Node's built-ins.
+ * CPU. Only the fresh PDF worker adds Node compatibility for PDF.js.
  */
 const isolateSettings = {
   ...isolateBase,
-  compatibilityFlags: withNode(isolateBase.compatibilityFlags),
   env: {},
   globalOutbound: null,
   limits: { cpuMs: 20_000, subRequests: 0 },
@@ -147,24 +151,22 @@ const isolateSettings = {
  * paths with the frontend's index.html, so anything but JavaScript means
  * it is missing: a deployment built without it.
  */
-const extractorSource = async (assets: Fetcher): Promise<string> => {
-  const response = await assets.fetch(`https://assets/${extractorAsset}`);
+const extractorSource = async (
+  assets: Fetcher,
+  kind: ExtractorKind
+): Promise<string> => {
+  const response = await assets.fetch(
+    `https://assets/${extractorAssets[kind]}`
+  );
   const type = response.headers.get("content-type") ?? "";
   if (!(response.ok && type.includes("javascript"))) {
     // A deployment built without it (build-extractor.ts): nothing about
     // the file, so retried, and failed as unexpected once retries run out.
-    log.error("extractor.missing", { status: response.status });
-    throw new ExtractorUnavailableError();
+    log.error("extractor.missing", { kind, status: response.status });
+    throw new Error("Missing extractor asset");
   }
   return await response.text();
 };
-
-/**
- * The most Markdown core takes from the sandbox, in bytes of UTF-8: a
- * document's limit (documents.ts). Checked here, whatever the sandbox
- * says of itself.
- */
-const markdownMaxBytes = 1024 * 1024;
 
 /**
  * What the sandbox may answer. Its code is core's, but it runs what it was
@@ -183,17 +185,37 @@ const extractedSchema = z.discriminatedUnion("ok", [
   }),
 ]);
 
-/**
- * The extractor's module, read once per isolate from each assets binding:
- * it is the release's, as the static assets are. Only a module read is
- * kept, never a failure.
- */
-const sources = new WeakMap<Fetcher, string>();
+interface ExtractorModule {
+  source: string;
+  hash?: string;
+}
 
-const cachedSource = async (assets: Fetcher): Promise<string> => {
-  const source = sources.get(assets) ?? (await extractorSource(assets));
-  sources.set(assets, source);
-  return source;
+// Cache successful asset reads only. A Loader key includes the actual
+// code digest so different releases cannot share an outdated parser.
+const sources = new WeakMap<
+  Fetcher,
+  Partial<Record<ExtractorKind, ExtractorModule>>
+>();
+
+const cachedSource = async (
+  assets: Fetcher,
+  kind: ExtractorKind
+): Promise<ExtractorModule> => {
+  const cache = sources.get(assets) ?? {};
+  sources.set(assets, cache);
+  try {
+    cache[kind] ??= { source: await extractorSource(assets, kind) };
+    return cache[kind];
+  } catch (error) {
+    throw new ExtractorUnavailableError({ cause: error });
+  }
+};
+
+const extractorKind = (mediaType: UploadMediaType): ExtractorKind => {
+  if (mediaType === uploadTypes.pdf) {
+    return "pdf";
+  }
+  return mediaType === uploadTypes.html ? "html" : "documents";
 };
 
 /** What extracting runs as on the sandbox host: an owner of its own. */
@@ -247,24 +269,82 @@ const extractionTurn = async (): Promise<Slot> => {
   }
 };
 
+/** Only Core's confirmed private destination may scope a reusable sync parser. */
+interface PrivateSync {
+  personId: string;
+  connectionId: string;
+  beforeRetry: () => void;
+}
+
+type Origin = "upload" | "sync" | PrivateSync;
+
 /** What the extractor answers in a Dynamic Worker of core's own, in its turn. */
 const extractedInCore = async (
-  loader: WorkerLoader,
-  source: string,
+  env: LocalExtractorEnv,
+  origin: Origin,
+  kind: ExtractorKind,
+  bundle: ExtractorModule,
   { mediaType, bytes }: Pick<ExtractInput, "mediaType" | "bytes">
 ): Promise<unknown> => {
   const turn = await extractionTurn();
   try {
-    const worker = loader.load({
-      ...isolateSettings,
-      mainModule: "extractor.js",
-      modules: { "extractor.js": source },
+    const loader = quietLoader(env.LOADER, {
+      tracing,
+      purpose: origin === "upload" ? "extract" : "extractSync",
     });
-    return await boundedInCore(
+    const code = {
+      mainModule: "extractor.js",
+      modules: { "extractor.js": bundle.source },
+    };
+    const run = async (worker: ReturnType<WorkerLoader["load"]>) =>
+      await boundedInCore(
+        async () =>
+          await worker
+            .getEntrypoint<ExtractorWorker>()
+            .extract({ mediaType, bytes })
+      );
+    const fresh = async () =>
+      await run(
+        loader.load({
+          ...isolateSettings,
+          compatibilityFlags:
+            kind === "pdf"
+              ? withNode(isolateBase.compatibilityFlags)
+              : isolateBase.compatibilityFlags,
+          ...code,
+        })
+      );
+    if (
+      typeof origin === "string" ||
+      env.RUNTIME_PROFILE !== "cloudflare" ||
+      kind === "pdf" ||
+      // Large DOMs can consume much more heap than their source bytes.
+      (kind === "html" && bytes.byteLength > markdownMaxBytes)
+    ) {
+      return await fresh();
+    }
+    const scope = await sha256Hex(
+      JSON.stringify([origin.personId, origin.connectionId])
+    );
+    bundle.hash ??= await sha256Hex(bundle.source);
+    const { hash } = bundle;
+    // Memory pressure can come from an earlier file. Confirm it once in
+    // isolation before rejecting this file. CPU time is already per call.
+    return await warmThenFresh(
       async () =>
-        await worker
-          .getEntrypoint<ExtractorWorker>()
-          .extract({ mediaType, bytes })
+        await run(
+          loader.kept(
+            `extractor:${kind}:${scope}`,
+            hash,
+            isolateSettings,
+            async () => await Promise.resolve(code)
+          )
+        ),
+      async () => {
+        origin.beforeRetry();
+        return await fresh();
+      },
+      true
     );
   } catch (error) {
     if (error instanceof PlatformBoundError) {
@@ -340,14 +420,16 @@ export type LocalExtractorEnv = Pick<
 >;
 
 /**
- * Extracts in a fresh sandbox, whatever the file's collection: on the
- * sandbox host where `SANDBOX_HOST` is bound, otherwise in a Dynamic
- * Worker of core's own, only where the runtime bounds its CPU or the
- * deployment accepts that nothing does (`sessionHost`).
+ * Sync already takes text directly. On Cloudflare, a bounded UTF-8 file
+ * needing only a decode and trim can take the same path. Files that
+ * need a parser always go through the sandbox.
  */
 export const localExtractor =
-  (env: LocalExtractorEnv): Extractor =>
+  (env: LocalExtractorEnv, origin: Origin = "upload"): Extractor =>
   async ({ mediaType, bytes }) => {
+    if (bytes.byteLength > uploadMaxBytes) {
+      throw uploadErrors.create("upload.too_large");
+    }
     let host: Fetcher | undefined;
     try {
       host = sessionHost(env);
@@ -356,21 +438,31 @@ export const localExtractor =
       log.error("extractor.unbounded", {});
       throw new ExtractorUnavailableError({ cause: error });
     }
-    const source = await cachedSource(env.ASSETS);
+    if (
+      origin !== "upload" &&
+      host === undefined &&
+      env.RUNTIME_PROFILE === "cloudflare" &&
+      (mediaType === uploadTypes.txt || mediaType === uploadTypes.md) &&
+      bytes.byteLength <= markdownMaxBytes
+    ) {
+      // As in textMarkdown, trimming strict UTF-8 cannot increase its
+      // byte length. Other encodings and larger files need the sandbox.
+      const text = strictUtf8(bytes);
+      if (text !== undefined) {
+        return { markdown: text.trim() };
+      }
+    }
+    const kind = extractorKind(mediaType);
+    const bundle = await cachedSource(env.ASSETS, kind);
+    const file = { mediaType, bytes };
     const answer =
       host === undefined
-        ? await extractedInCore(quietLoader(env.LOADER), source, {
-            mediaType,
-            bytes,
-          })
+        ? await extractedInCore(env, origin, kind, bundle, file)
         : await extractedOnHost(
             host,
             platformWallMs(env, extractorWallMs),
-            source,
-            {
-              mediaType,
-              bytes,
-            }
+            bundle.source,
+            file
           );
     const parsed = extractedSchema.safeParse(answer);
     if (!parsed.success) {

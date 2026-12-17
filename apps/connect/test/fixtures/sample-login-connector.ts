@@ -47,7 +47,7 @@ export default defineConnector({
       routes: [`GET ${sampleLoginApiHost}/orders`],
       args: {},
       returns: page(Order),
-      handler: async (_args, api) => {
+      handler: async ({ api }, _args) => {
         const answer = await api.get(`${sampleLoginApiHost}/orders`, {
           returns: Orders,
         });
@@ -64,7 +64,7 @@ export default defineConnector({
       ],
       args: { id: v.string().segment() },
       returns: Order,
-      handler: async ({ id }, api) => {
+      handler: async ({ api }, { id }) => {
         await api.get(`${sampleLoginApiHost}/orders`, { returns: Orders });
         const { items } = await api.get(`${sampleLoginApiHost}/orders/{id}`, {
           path: { id },
@@ -80,7 +80,7 @@ export default defineConnector({
       routes: [`POST ${sampleLoginApiHost}/orders`],
       args: { title: v.string() },
       returns: Order,
-      handler: async ({ title }, api) =>
+      handler: async ({ api }, { title }) =>
         await api.post(`${sampleLoginApiHost}/orders`, {
           body: { title },
           returns: Order,
@@ -96,7 +96,7 @@ export default defineConnector({
       ],
       args: {},
       returns: Order,
-      handler: async (_args, api) => {
+      handler: async ({ api }, _args) => {
         const { items } = await api.get(`${sampleLoginApiHost}/orders`, {
           returns: Orders,
         });
@@ -113,7 +113,7 @@ export default defineConnector({
       routes: [`GET ${sampleLoginFilesHost}/files`],
       args: {},
       returns: page(Order),
-      handler: async (_args, api) => {
+      handler: async ({ api }, _args) => {
         const answer = await api.get(`${sampleLoginFilesHost}/files`, {
           returns: Orders,
         });
@@ -142,7 +142,7 @@ export default defineConnector({
       routes: [`GET ${sampleLoginApiHost}/orders`],
       args: { password: v.string() },
       returns: v.object({ status: v.number() }),
-      handler: async ({ password }) => {
+      handler: async (_ctx, { password }) => {
         const response = await fetch(
           `https://${sampleLoginApiHost}${sampleLoginPath}`,
           {

@@ -208,6 +208,4 @@ export const cardStyles = stylex.create({
   },
   // Why core refused: the note's place, in the error's colour, as Undo's.
   problem: { color: colors.destructive },
-  // A receipt, the effect key's hash: in the code face, broken anywhere.
-  receipt: { fontFamily: font.mono, overflowWrap: "anywhere" },
 });

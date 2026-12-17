@@ -1,4 +1,5 @@
 import { isRetryableCode } from "@grasp-os/shared/functions";
+import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type { Role } from "@grasp-os/shared/roles";
 import type { WorkflowResourceVersion } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
@@ -9,12 +10,14 @@ import { z } from "zod";
 import type { Acting } from "../src/auth/identity.ts";
 import { sweepReleases } from "../src/release-retention.ts";
 import { sandboxCpuHeader } from "../src/sandbox-headers.ts";
-import { loadWorkflowBuild } from "../src/workflow-builds.ts";
+import { loadRunVersion, loadWorkflowBuild } from "../src/workflow-builds.ts";
 import {
   createWorkflowResource,
+  versionContract,
   workflowSource,
 } from "../src/workflow-resources.ts";
 import { lostAnswerDb, racingDb } from "./apps.ts";
+import { recordedQueries } from "./query-plans.ts";
 import { artifactKey } from "./sealed-apps.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
@@ -297,6 +300,36 @@ describe("JSON workflow builds", () => {
     expect(identityOf(changed)).not.toBe(identityOf(first));
     // Each is still its own version, its manifest its own.
     expect(relabelled.manifestHash).not.toBe(first.manifestHash);
+  });
+
+  it("loads the pinned executable and output together and rechecks both pins on resume", async () => {
+    const { workflow, version } = await published(
+      await builder(),
+      definitionOf("done")
+    );
+    const pin = {
+      workflow: workflowResourceIdSchema.parse(workflow.id),
+      version: 1,
+      manifest: version.manifestHash,
+    };
+    const hash = identityOf(version);
+    const contract = await versionContract(env, workflow.id, pin.version);
+    const queries = await recordedQueries(async () => {
+      const loaded = await loadRunVersion(env, pin, hash);
+      expect(loaded.build.hash).toBe(hash);
+      expect(JSON.parse(loaded.output)).toStrictEqual(contract?.returns);
+    });
+    expect(
+      queries.filter(({ query }) =>
+        query.includes("workflow_resource_versions")
+      )
+    ).toHaveLength(1);
+    await expect(
+      outcome(loadRunVersion(env, { ...pin, manifest: "different" }, hash))
+    ).resolves.toBe("workflow.version_corrupt");
+    await expect(outcome(loadRunVersion(env, pin, "different"))).resolves.toBe(
+      "workflow.version_corrupt"
+    );
   });
 
   it("refuses a build whose sealed bytes changed in storage", async () => {

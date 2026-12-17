@@ -36,7 +36,7 @@ export default defineConnector({
       routes: ["GET /orders"],
       args: {},
       returns: page(Order),
-      handler: async (_args, api) => {
+      handler: async ({ api }, _args) => {
         const answer = await api.get("/orders", { returns: Orders });
         return { items: answer.items, next: null };
       },

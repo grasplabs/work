@@ -1,8 +1,6 @@
 import { minTeamShown } from "@grasp-os/shared/onboarding";
-import { env } from "cloudflare:workers";
 import {
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -13,37 +11,31 @@ import {
 import { runSync } from "../src/brain-sync.ts";
 import { newTeam } from "./brain-next-leaks-harness.ts";
 import { inStoreOf } from "./brain-next-out-reads.ts";
+import { oneDrivePages, outbox, run } from "./brain-sync-outbox.ts";
 import {
   idp,
   setUpTime,
   pollMs,
   markerOf,
-  connectSampleFeed,
-  mailItem,
-  feedPage,
   finds,
   later,
   syncOn,
   commitStatement,
-  sync,
   ownSourcesOnly,
-  parkWorkerSources,
 } from "./brain-sync-world.ts";
 import { interleaving } from "./d1-interleaving.ts";
 import { mockIdpWith } from "./idp.ts";
 import { signedInApi, signedInWithRole } from "./sign-in.ts";
 
-/** A file in the sample feed at `version`. */
-const file = (id: string, text: string, version: string) =>
-  mailItem(id, text, { kind: "file", version });
+const file = (id: string, text: string, version: string) => ({
+  id,
+  text,
+  version,
+});
 
 mockIdpWith(idp);
 
-// Native sync (src/brain-sync.ts, GRA-1758): the Brain's events of synced changes. The shared world,
-// fakes and clock are in test/brain-sync-world.ts.
-
-describe("native sync", () => {
-  beforeAll(parkWorkerSources, setUpTime.timeout);
+describe("events from a person's own OneDrive", () => {
   beforeEach(ownSourcesOnly);
   afterEach(() => {
     vi.useRealTimers();
@@ -68,17 +60,11 @@ describe("native sync", () => {
       ]);
       const note = markerOf();
       // Each with a copy of the same file: same ID, title, text, version.
-      const feed = {
-        "": feedPage(
-          [mailItem("note", `Note ${note}`, { kind: "file" })],
-          "p1"
-        ),
-        p1: feedPage([], "p1"),
-      };
-      const connections = [
-        await connectSampleFeed(owner, feed),
-        await connectSampleFeed(teammate, feed),
-      ];
+      const box = outbox({});
+      const first = await oneDrivePages(owner, box);
+      const second = await oneDrivePages(teammate, box);
+      const files = [file("note", `Note ${note}`, "1")];
+      const pages = [first.offer(files), second.offer(files)];
       const eventsOf = async () =>
         await inStoreOf("brain", (sql) =>
           sql
@@ -89,20 +75,10 @@ describe("native sync", () => {
             )
             .toArray()
         );
-      later(pollMs);
-      await sync();
+      await run(box);
       const kept = await eventsOf();
-      // The same pages applied again, from the start.
-      for (const { connectionId } of connections) {
-        // oxlint-disable-next-line no-await-in-loop -- one connection at a time
-        await env.DB.prepare(
-          "UPDATE brain_sync_sources SET cursor = NULL WHERE connection_id = ?"
-        )
-          .bind(connectionId)
-          .run();
-      }
-      later(pollMs);
-      await sync();
+      box.offer(...pages);
+      await run(box);
 
       expect({
         kept: kept.map(({ team, step, system, writes }) => ({
@@ -154,13 +130,9 @@ describe("native sync", () => {
       );
       const team = await newTeam(owner.userId, ...others);
       const note = markerOf();
-      const { connectionId } = await connectSampleFeed(owner, {
-        "": feedPage(
-          [mailItem("note", `Note ${note}`, { kind: "file" })],
-          "p1"
-        ),
-        p1: feedPage([], "p1"),
-      });
+      const { connectionId, box, offer } = await oneDrivePages(owner);
+      const files = [file("note", `Note ${note}`, "1")];
+      offer(files);
       const stepsKept = async () =>
         await inStoreOf("brain", (sql) =>
           sql
@@ -173,23 +145,22 @@ describe("native sync", () => {
         );
       // The first read saves the file and stops before its commit.
       later(pollMs);
-      await syncOn(
-        interleaving(
+      await syncOn({
+        ...box.given,
+        DB: interleaving(
           { pattern: commitStatement, bound: connectionId },
           async () => {
             await Promise.reject(new Error("Stopped before the commit"));
           }
-        )
-      );
+        ).DB,
+      });
       const stopped = await stepsKept();
-      later(pollMs);
-      await sync();
+      await run(box);
       const read = await stepsKept();
       // A day on, its relist reads it again.
       later(24 * 60 * 60 * 1000);
-      await sync();
-      later(pollMs);
-      await sync();
+      offer(files, [], true);
+      await run(box);
 
       expect({
         stopped,
@@ -223,14 +194,8 @@ describe("native sync", () => {
         y: markerOf(),
         y2: markerOf(),
       };
-      const pages: Record<string, unknown> = {
-        "": feedPage(
-          [file("x", `X ${marks.x}`, "1"), file("y", `Y ${marks.y}`, "1")],
-          "p1"
-        ),
-        p1: feedPage([], "p1"),
-      };
-      const { connectionId, post } = await connectSampleFeed(owner, pages);
+      const { connectionId, box, offer } = await oneDrivePages(owner);
+      offer([file("x", `X ${marks.x}`, "1"), file("y", `Y ${marks.y}`, "1")]);
       const stepsKept = async () =>
         await inStoreOf("brain", (sql) =>
           sql
@@ -241,49 +206,41 @@ describe("native sync", () => {
             .toArray()
             .map(({ step }) => step)
         );
-      later(pollMs);
-      await sync();
+      await run(box);
       // x changes on the next page, y on the page after it.
-      pages.p1 = {
-        changes: [file("x", `X ${marks.x2}`, "2")],
-        next: "p2",
-        more: true,
-      };
-      pages.p2 = feedPage([file("y", `Y ${marks.y2}`, "2")], "p3");
-      pages.p3 = feedPage([], "p3");
-      await post(pages);
+      offer([file("x", `X ${marks.x2}`, "2")]);
       // The first read of x's page saves its change and stops before its
       // commit.
       later(pollMs);
-      await syncOn(
-        interleaving(
+      await syncOn({
+        ...box.given,
+        DB: interleaving(
           { pattern: commitStatement, bound: connectionId },
           async () => {
             await Promise.reject(new Error("Stopped before the commit"));
           }
-        )
-      );
+        ).DB,
+      });
       // Its retry commits, and another run reads the next page, saving y's
       // change, as soon as that commit lets the source go.
       later(pollMs);
-      await syncOn(
-        interleaving(
+      await syncOn({
+        ...box.given,
+        DB: interleaving(
           { pattern: commitStatement, bound: connectionId },
           async () => {
             await Promise.resolve();
           },
           async () => {
-            await runSync(env);
+            offer([file("y", `Y ${marks.y2}`, "2")]);
+            await runSync(box.given);
           }
-        )
-      );
+        ).DB,
+      });
       const retried = await stepsKept();
       // A later page names x again, as it now is.
-      pages.p3 = feedPage([file("x", `X ${marks.x2}`, "2")], "p4");
-      pages.p4 = feedPage([], "p4");
-      await post(pages);
-      later(pollMs);
-      await sync();
+      offer([file("x", `X ${marks.x2}`, "2")]);
+      await run(box);
 
       expect({
         retried,

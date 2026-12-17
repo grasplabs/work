@@ -54,7 +54,7 @@ export default defineConnector({
       routes: ["GET /boards/{board}/items"],
       args: { board: v.string().segment() },
       returns: page(Item),
-      handler: async ({ board }, api) => {
+      handler: async ({ api }, { board }) => {
         const answer = await api.get("/boards/{board}/items", {
           path: { board },
           returns: Items,
@@ -70,7 +70,7 @@ export default defineConnector({
       routes: ["GET /boards/{board}/items"],
       args: { board: v.string().segment() },
       returns: Reached,
-      handler: async ({ board }) =>
+      handler: async (_ctx, { board }) =>
         await reach(`https://${sampleHostFilled}`, board),
     }),
     "boards.items.elsewhere": tool({
@@ -81,7 +81,8 @@ export default defineConnector({
       routes: ["GET /boards/{board}/items"],
       args: { board: v.string().segment() },
       returns: Reached,
-      handler: async ({ board }) => await reach("https://other.invalid", board),
+      handler: async (_ctx, { board }) =>
+        await reach("https://other.invalid", board),
     }),
   },
 });

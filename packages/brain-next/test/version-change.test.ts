@@ -11,11 +11,18 @@ import type {
   VersionChange,
   VersionChangeCursor,
 } from "@grasp-os/brain-next/contract";
+import { syncFactVersion } from "@grasp-os/shared/sync-limits";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { audience, readerOf, shared, unique } from "./entity-helpers.ts";
+import {
+  audience,
+  readerOf,
+  shared,
+  syncEvent,
+  unique,
+} from "./entity-helpers.ts";
 
 /** A version of a source in the shared store, readable as `access` says. */
 const addVersion = async (
@@ -909,7 +916,7 @@ const invitation = () => {
     access: { kind: "owner" as const, person },
   };
   const at = "2026-12-01T10:00:00Z";
-  const about = { at, pending: true, title: "Planning" };
+  const about = syncEvent(at, "Planning");
   const first = { ...base, change: "invited", readAt: 1, about };
   const current = async () =>
     await runInDurableObject(store, (_store, state) =>
@@ -920,7 +927,11 @@ const invitation = () => {
         )
         .one()
     );
-  const event = { version: 1, about_kind: "event", about_at: Date.parse(at) };
+  const event = {
+    version: 1,
+    about_kind: `event-${syncFactVersion}`,
+    about_at: Date.parse(at),
+  };
   return { store, source, base, first, event, about, at, current };
 };
 
@@ -948,11 +959,12 @@ describe("a synced invitation's current facts", () => {
         .exec(`CREATE TRIGGER keep_facts BEFORE UPDATE OF about, about_kind, about_at ON current_versions
       BEGIN SELECT RAISE(ABORT, 'equal facts rewritten'); END`);
     });
+    const { title, ...rest } = about;
     await store.addSource({
       ...first,
       change: "same",
       readAt: 2,
-      about: { title: "Planning", pending: true, at },
+      about: { title, ...rest, at },
     });
     await runInDurableObject(store, (_store, state) => {
       state.storage.sql.exec("DROP TRIGGER keep_facts");

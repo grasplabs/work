@@ -8,7 +8,12 @@ import type {
 import { canBuild, isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
-import { AlertAction, AlertTitle } from "@grasp-os/ui/components/alert";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Card,
@@ -35,7 +40,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactElement } from "react";
 
@@ -64,7 +69,7 @@ import { AppLinkDialog, linkAddress } from "./app-own-link.tsx";
 import { AppOwner } from "./app-owner.tsx";
 import { RemoveApp, removesApp } from "./app-remove.tsx";
 import { ResetAppData } from "./app-reset.tsx";
-import { buildsApp, sharesApp } from "./app-role.ts";
+import { appSharingMode, buildsApp } from "./app-role.ts";
 import { ArchiveDialog, useStatusMove, useStatusNote } from "./app-status.tsx";
 import { AppWebhooks, WebhookList } from "./app-webhooks.tsx";
 import { AppWorkflows } from "./app-workflows.tsx";
@@ -256,10 +261,18 @@ const PuttingAway = ({ app }: { app: App }) => {
   const { busy, failure, move } = useStatusMove(app.id);
   const [archiving, setArchiving] = useState(false);
   const { archived } = app;
+  const restoreHelp =
+    app.currentVersion === null
+      ? t`This App will return as a draft. Only its builders with access to all its data sources can open it.`
+      : t`Restoring brings the published version back online and enables its triggers. People it’s shared with can use it again if they still have access to all its data sources.`;
   return (
     <SettingRow
       error={failure}
-      help={t`An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft.`}
+      help={
+        archived
+          ? restoreHelp
+          : t`Archiving takes this App offline, stops its triggers and cancels unfinished runs.`
+      }
       label={archived ? t`Restore` : t`Archive`}
     >
       {archived ? (
@@ -537,13 +550,14 @@ const AccessRow = ({
   } else if (!live) {
     summary = formatList(who);
   }
-  const label = sharesApp(app) ? t`Manage` : t`See all`;
+  const label = buildsApp(app) ? t`Manage` : t`See all`;
   return (
     <Field orientation="responsive">
       <FieldContent>
         <FieldTitle>{t`Access`}</FieldTitle>
         <FieldDescription>
-          {note ?? t`Whoever made it and the admins can always open it.`}
+          {note ??
+            t`Even owners and admins can lose access to this App when a data source is restricted.`}
         </FieldDescription>
       </FieldContent>
       <div {...stylex.props(styles.line, styles.value)}>
@@ -834,20 +848,49 @@ const General = ({
 
 // --- Sharing -------------------------------------------------------------
 
-const AppSharing = ({
+/** Only controls that work without reading the App or any of its versions. */
+export const AppManagement = ({
   app,
   identity,
 }: {
   app: ViewedApp;
   identity: Identity;
-}) => (
-  <Sharing
-    editable={sharesApp(app)}
-    identity={identity}
-    owner={app.owner}
-    subject={{ kind: "app", id: app.id }}
-  />
-);
+}) => {
+  const { t } = useLingui();
+  const router = useRouter();
+  const loading = useRouterState({ select: (state) => state.isLoading });
+  return (
+    <div {...stylex.props(styles.pane)}>
+      <div {...stylex.props(styles.column, styles.columnPageTop)}>
+        <Alert variant="warning">
+          <AlertTitle>{app.name}</AlertTitle>
+          <AlertDescription>
+            {t`You can manage this App, but Grasp can’t confirm access to all its data sources. Try again, then check your teams and connected accounts.`}
+          </AlertDescription>
+          <AlertAction>
+            <Button
+              onClick={() => {
+                void router.invalidate({ sync: true });
+              }}
+              size="xs"
+              status={loading ? "loading" : "idle"}
+              variant="outline"
+            >
+              {t`Try again`}
+            </Button>
+          </AlertAction>
+        </Alert>
+        <Sharing
+          identity={identity}
+          owner={app.owner}
+          subject={{ kind: "app", id: app.id }}
+          mode="remove"
+        />
+        <DangerZone app={app} identity={identity} />
+      </div>
+    </div>
+  );
+};
 
 // --- Connections ---------------------------------------------------------
 
@@ -1030,7 +1073,14 @@ const SectionBody = ({
     );
   }
   if (section === "sharing") {
-    return <AppSharing app={app} identity={identity} />;
+    return (
+      <Sharing
+        identity={identity}
+        owner={app.owner}
+        subject={{ kind: "app", id: app.id }}
+        mode={appSharingMode(app)}
+      />
+    );
   }
   if (section === "history") {
     return (

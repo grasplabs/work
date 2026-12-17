@@ -97,6 +97,7 @@ const personCodes = <Code extends string>(
 const areaCodes: [string, string][] = [
   ...personCodes(connectionErrors, {
     "connection.invalid": false,
+    "connection.secret_invalid": true,
     "connection.audience_changed": true,
     "connection.brain_erasing": true,
     "connection.provider_unavailable": true,
@@ -128,6 +129,8 @@ const areaCodes: [string, string][] = [
     "connection.client_refused": true,
     "connection.sign_in_changed": true,
     "connection.connector_exists": true,
+    "connection.connector_not_removable": true,
+    "connection.connector_in_use": true,
     "connection.company_network_unavailable": true,
     "connection.website_refused": true,
     // Only core's calls of a client connector's versions get these, and
@@ -563,6 +566,20 @@ describe("a refusal's text", () => {
       )
     ).toBe(
       "Deze run is gestopt door een Grasp-update. Start de workflow opnieuw. Reference: r-1"
+    );
+  });
+
+  it("names the built-in that takes new accounts for a superseded connector", () => {
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    expect(
+      failureText(
+        connectionErrors.create("connection.connector_exists", {
+          connector: "lemlist",
+          name: "Lemlist",
+        })
+      )
+    ).toBe(
+      "Gebruik de ingebouwde connector voor Lemlist om een nieuw account te koppelen."
     );
   });
 

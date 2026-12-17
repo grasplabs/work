@@ -12,6 +12,7 @@ import { connectionIdSchema } from "./ids.ts";
 import type { ConnectionId } from "./ids.ts";
 import { oneLineText } from "./members.ts";
 import { runFileLimits } from "./run-file-limits.ts";
+import { syncResponses } from "./sync-limits.ts";
 
 // What a person chose for their Home: the topics to show them and to leave
 // out, and the connections Home may read for them. Their own, kept only in
@@ -210,16 +211,11 @@ export const homeBriefLimits = {
  * The shape of a brief kept now. One of another shape is none, and the
  * person makes it again.
  */
-export const homeBriefFormat = 9;
+// Rebuild cached cards using the Brain's structured mail and calendar facts.
+export const homeBriefFormat = 11;
 
 /** An invitation answer on a meeting card (null on an attendee when unreported). */
-export const briefResponseSchema = z.enum([
-  "organizer",
-  "accepted",
-  "tentative",
-  "declined",
-  "pending",
-]);
+export const briefResponseSchema = z.enum(syncResponses);
 export type BriefResponse = z.output<typeof briefResponseSchema>;
 
 /** One attendee on a meeting card: cleaned display name and invitation answer (null when unknown). */
@@ -258,6 +254,10 @@ const briefSourceSchema = z.strictObject({
   unreadAt: z.iso.datetime().nullable(),
   /** Whether more mail came in the window than the brief weighed. */
   more: z.boolean(),
+  /** Last delivered mail on an unfinished sweep of this connection. */
+  mailAfter: z
+    .strictObject({ at: z.iso.datetime(), id: z.string().min(1).max(256) })
+    .optional(),
   /**
    * How many more events today and tomorrow it holds than the brief
    * listed: events past what the brief read, which may be all-day ones
@@ -298,6 +298,7 @@ const relatedThreadSchema = z.strictObject({
   /** Its latest message, as it was weighed. */
   cite: citedSchema,
   version: z.int().min(1),
+  bodyLength: z.int().nonnegative(),
   sentAt: z.iso.datetime({ offset: true }),
   /** Who sent that message, by address. */
   address: z.string().min(3).max(254).nullable(),
@@ -332,6 +333,8 @@ export const replyBriefEntrySchema = z.strictObject({
   latestAt: z.iso.datetime({ offset: true }),
   /** The version of the latest message (`cites[0]`) that was weighed. */
   version: z.int().min(1),
+  /** The body boundary can change independently of the text version. */
+  bodyLength: z.int().nonnegative(),
   /** The addresses on the latest message that aren't the person's own. */
   people: z.array(z.string().min(3).max(254)).max(homeBriefLimits.maxPeople),
   related: z.array(relatedThreadSchema).max(homeBriefLimits.maxRelated),
@@ -367,7 +370,7 @@ const briefEntrySchema = z.discriminatedUnion("kind", [
       .nullable(),
     /** Cleaned attendee display names and their invitation answers. */
     attendees: z.array(briefAttendeeSchema).max(homeBriefLimits.maxAttendees),
-    /** The person's own standing on this meeting, or null when unreported (e.g. pre-v2 synced event). */
+    /** The person's own standing on this meeting, or null when unreported. */
     myResponse: briefResponseSchema.nullable(),
     /** Whether the person has yet to answer the meeting's invitation. */
     pending: z.boolean(),

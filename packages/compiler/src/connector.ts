@@ -53,8 +53,12 @@ export interface SdkModules {
   files: Readonly<Record<string, string>>;
 }
 
+/** Only Connect's release build can opt in. A client file or RPC field can't supply a symbol. */
+export const releaseEgress = Symbol("releaseEgress");
+
 /** A connector's own files, by path within its folder. */
 export interface ConnectorFiles {
+  [releaseEgress]?: true;
   /** The module that exports its connector: `src/index.ts`. */
   entry: string;
   /** The text of its file at `path`, a path within its folder, if it has one. */
@@ -74,6 +78,17 @@ export type ConnectorBuild =
 export const isolateEntry = (entry: string): string =>
   `import connector from ${JSON.stringify(entry)};
 export default { fetch: (request) => connector.fetch(request) };
+`;
+
+/** Only an audited built-in receives per-call props. Build probes and fixture replays have no egress. */
+const retainedIsolateEntry = (entry: string): string =>
+  `import connector from ${JSON.stringify(entry)};
+export default {
+  fetch(request, _env, ctx) {
+    const props = ctx?.props;
+    return props?.egress ? connector.fetch(request, props) : connector.fetch(request);
+  },
+};
 `;
 
 /**
@@ -122,7 +137,7 @@ const sdkFileOf = (
  * refuses the rest.
  */
 const connectorPlugin = (
-  { entry, read }: ConnectorFiles,
+  { entry, read, [releaseEgress]: retained }: ConnectorFiles,
   sdkModules: SdkModules
 ): Plugin => ({
   name: "connector",
@@ -156,7 +171,12 @@ const connectorPlugin = (
     }));
     builder.onLoad({ filter: anything, namespace: own }, ({ path }) => {
       if (path === main) {
-        return { contents: isolateEntry(entry), loader: "js" };
+        return {
+          contents: retained
+            ? retainedIsolateEntry(entry)
+            : isolateEntry(entry),
+          loader: "js",
+        };
       }
       const contents = read(path);
       if (contents === undefined) {

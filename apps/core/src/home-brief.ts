@@ -3,10 +3,10 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   homeBriefFormat,
   homeBriefLimits,
+  homePreferencesLimits,
 } from "@grasp-os/shared/home-preferences";
 import type {
   BriefAttendee,
-  BriefResponse,
   HomeBrief,
   HomeBriefEntry,
   HomePreferences,
@@ -34,23 +34,31 @@ import { z } from "zod";
 import { signInConfig } from "./auth/config.ts";
 import { activeMember } from "./auth/membership-sql.ts";
 import { ownSyncedReaderAs } from "./brain-next.ts";
-import type {
-  AboutAfter,
-  AboutSource,
-  AboutWanted,
-  OwnSyncedReader,
-} from "./brain-next.ts";
+import type { AboutAfter, AboutSource, OwnSyncedReader } from "./brain-next.ts";
 import type { HomeSkillCard } from "./brain-skills.ts";
 import { companyMidnightsBetween } from "./company-day.ts";
 import { connectionOwnersOf } from "./connections.ts";
 import { homeItemState, personErasures, users } from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";
 import { workspace } from "./durable-objects.ts";
-import { homeBriefMailWindowMs } from "./home-brief-cache.ts";
+import { homeBriefMailWindowMs, homeThreadPrefix } from "./home-brief-cache.ts";
 import type { HomeBriefThreadDecision } from "./home-brief-cache.ts";
 import { homeReachOf, ownAddressesOf } from "./home-calls.ts";
 import type { BriefUsableConnection } from "./home-choices.ts";
-import { needsNobody, ownWordsOf, triageTextMax } from "./home-mail-text.ts";
+import { minimizeInboxEvidence } from "./home-decision.ts";
+import {
+  automaticReply,
+  automaticSubject,
+  consequential,
+  machineSender,
+  mailBodyMax,
+  needsAttention,
+  needsNobody,
+  ownWordsOf,
+  redactMail,
+  triageTextMax,
+} from "./home-mail-text.ts";
+import type { ShadowCandidate, ShadowSample } from "./home-shadow.ts";
 import { resolveHomeSkillsForPerson } from "./home-skills-resolve.ts";
 import { buildHomeTriagePrompt, promptJsonOf } from "./home-skills.ts";
 import type { HomePrompt, HomeSkill, HomeSkills } from "./home-skills.ts";
@@ -70,15 +78,13 @@ import { ownedBy } from "./ungranted-reads.ts";
 // in their own Workspace object alongside its per-thread triage cache
 // (`home_brief_threads`).
 //
-// What it reads: the facts a person's own mail and calendar syncs keep
-// with each item (`SyncAbout`: a message's thread, sender, recipients,
-// whether they sent it and whether a machine did; an event's start, title
-// and whether their answer is pending), by the time they are about, on
-// the Brain's index of them (`ownSyncedReaderAs`). Meetings come from those
-// facts alone, with no model: their title, start and whether the person
-// still has to answer. Mail is grouped by thread; a thread whose latest
-// message the person sent, or a machine sent, is left out; of the most
-// recent rest (`shortlistMax`), the latest message's own words are read,
+// Home lists the person's own sync facts by time (`ownSyncedReaderAs`).
+// Only these facts supply names, addresses, answers, links and dates.
+// Event descriptions and mail bodies come from the listed version.
+// All-day events are excluded before reading descriptions. Meetings need
+// no model. Mail is grouped by thread. A thread whose latest
+// human message the person sent is left out unless newer automation needs
+// attention. Up to `candidatesMax` messages are read for `shortlistMax` places,
 // without what it quotes (home-mail-text.ts). One that can need nobody (a
 // newsletter, a calendar's word on an invitation, a bare "Thanks") costs no
 // model; the rest the organization's model for small tasks turns into cards
@@ -94,12 +100,6 @@ import { ownedBy } from "./ungranted-reads.ts";
 //   (calendar-items.ts): only its first time and the times changed one by
 //   one are kept as facts. Its other times are not listed. Outlook's sync
 //   keeps each time as an item of its own, so all of Outlook's are.
-// - An all-day event has no time to list, and its facts don't say it is
-//   one; the event's text, as the calendar syncs write it, does
-//   (`saysAllDay`), so each event's text is read for that and nothing
-//   else, and an all-day one is left out. A meeting at midnight is a
-//   meeting. Read so until the calendar syncs' facts say it themselves
-//   (the next connector change), which ends the read.
 //
 // How it can fail, and what holds:
 //
@@ -171,16 +171,16 @@ import { ownedBy } from "./ungranted-reads.ts";
 //   last brief stays as it was.
 
 /** Version of the mail-triage prompt and output shape; bump to invalidate cached verdicts. */
-const briefPromptVersion = 4;
+const briefPromptVersion = 7;
 
 /**
- * Most threads the model is asked about in one run: the most recent it
- * hasn't weighed as they are now. The next run goes on with the rest.
+ * Most threads the model weighs in a run. Deferred mail remains
+ * unsettled, including anything read past this cut.
  */
 const shortlistMax = 12;
 
 /** Most threads read to find them: what needs nobody (`needsNobody`) takes none of the model's room. */
-const candidatesMax = 2 * shortlistMax;
+const candidatesMax = 48;
 
 /** Most cards already open the model is told of. */
 const toldMax = 20;
@@ -199,13 +199,11 @@ const triageAnswer = { base: 1000, thread: 250 };
 
 /**
  * What one connection may read: pages of its events for today and
- * tomorrow (earliest first), event texts read to tell an all-day event
- * from a meeting (`saysAllDay`), and pages of its mail (latest first).
+ * tomorrow (earliest first) and event versions for their descriptions.
  */
 const perConnection = {
   eventPages: 2,
   eventTexts: 2 * meetingsMax,
-  mailPages: 20,
 };
 
 /**
@@ -219,24 +217,30 @@ const perConnection = {
  *
  * - their reader, once: a D1 batch, connect's account reads and one look
  *   per 100 shared audiences at whose they are, under 10;
- * - whose each connection is (`connectionOwnersOf`): 1 per 100;
+ * - whose each connection is, including the recheck after triage: 2 per 100;
  * - the model's settings and the organization's days: under 5;
  * - `ownConnections` own connections, each at most one read of whether it
  *   holds anything: 8;
  * - `eventPages` pages of events, `eventTexts` event texts, `mailPages`
- *   pages of mail and `candidatesMax` mail texts: 8 + 48 + 40 + 24 = 120;
+ *   pages of mail and `candidatesMax` mail texts: 200 + 48 + 40 + 48 = 336;
+ * - colleagues among the listed senders: 1 D1 query;
  * - what their connections let Home do and their Home skills: under 25;
  * - which cards the person set aside: 2;
  * - the model call through core's gateway, and what Home spent: under 18.
  *
- * Under 200 for the brief, and under 250 with what home-rpc.ts reads and
+ * The eight-mailbox short-page test exhausts the mail page and both text
+ * budgets with seven delta fetches unavailable. It measures 150 Brain calls
+ * (48 pages, 96 synced texts, 6 other reads) and 7 Connect calls, with a
+ * single triage. These counts exclude D1 and Workspace. Page attempts
+ * consume budget before the call, including a failed read that aborts it.
+ * Under 420 for the brief, and under 470 with what home-rpc.ts reads and
  * writes around it (the person, their connections, their object):
  * well under 1,000. Past a bound, the brief says so (`more`,
  * `meetingsLeft`).
  */
 const briefReads = {
   ownConnections: 8,
-  eventPages: 8,
+  eventPages: homePreferencesLimits.maxConnections * perConnection.eventPages,
   eventTexts: 48,
   mailPages: 40,
 } as const;
@@ -337,13 +341,19 @@ interface ListedMessage {
 /**
  * A thread that may wait for the person's answer: its latest message, how
  * many of its messages were read, and the cite keys of its latest few
- * (`maxCitations`), latest first. Nothing more of its other messages is
- * kept, so what a thread holds stays the same however long it is.
+ * (`maxCitations`), latest first. Keep automatic notices since the last
+ * human turn separately, so a receipt cannot hide the request behind it.
  */
 interface Thread {
   key: string;
   connection: BriefConnection;
   latest: ListedMessage;
+  priorAnswered?: boolean;
+  /** A machine response may leave an earlier human request outstanding. */
+  priorHuman?: Thread;
+  /** A vacation response may be recognizable only once we read the body. */
+  preceding?: ListedMessage | "sent";
+  notices?: Thread[];
   participatedInThread: boolean;
   messages: number;
   cites: string[];
@@ -354,10 +364,21 @@ const isMail = (
   about: SyncAbout
 ): about is Extract<SyncAbout, { thread: string }> => "thread" in about;
 
-/** Whether `about` is an event's facts. */
-const isEvent = (
-  about: SyncAbout
-): about is Extract<SyncAbout, { pending: boolean }> => "pending" in about;
+type EventFacts = Extract<SyncAbout, { pending: boolean }>;
+
+/** Facts can refresh without changing the text version. Never pair a new body boundary with an older listing. */
+const bodyAsListed = async (
+  reader: OwnSyncedReader,
+  { source, version, about }: AboutSource
+): Promise<{ body: string } | "changed" | null> => {
+  const current = await reader.version({ source, version });
+  if (current === null) {
+    return null;
+  }
+  return JSON.stringify(current.about) === JSON.stringify(about)
+    ? { body: current.body }
+    : "changed";
+};
 
 /**
  * A source's key without its generation (brain-sync.ts `keyOf`: the
@@ -372,6 +393,15 @@ const itemOf = (source: AboutSource["source"]): string => {
 /** The Brain's key of a source, as an entry cites it. */
 const citeKeyOf = ({ source }: AboutSource): string =>
   `${source.producer}:${source.id}`;
+
+const mailThreadKey = async (
+  connectionId: string,
+  thread: string,
+  source: AboutSource["source"]
+): Promise<string> =>
+  thread === ""
+    ? `mail:${itemOf(source)}`
+    : `mail:${connectionId}/${await sha256Hex(thread)}`;
 
 const mailAddressSchema = z.email().max(254);
 
@@ -413,129 +443,35 @@ const inTurns = async <T, R>(
   return done;
 };
 
-/**
- * Every page of what `connection` kept for the person of `kind` in the
- * window, latest first (or `order` `earliest`), each handed to `page`,
- * until it says it has what it needs, or `pagesMax` were read, or the
- * brief's `budget` of pages of the kind is spent: whether pages were left
- * unread.
- */
-const readAbout = async (
+/** Calendar pages stay in preference order, independent of the mail rotation. */
+const listEvents = async (
   reader: OwnSyncedReader,
   connection: BriefConnection,
-  window: Omit<AboutWanted, "after">,
-  pagesMax: number,
-  budget: Budget,
-  page: (sources: readonly AboutSource[]) => Promise<boolean> | boolean
-): Promise<{ more: boolean }> => {
-  const pages = window.kind === "event" ? "eventPages" : "mailPages";
+  { from, until }: { from: Date; until: Date },
+  budget: Budget
+) => {
+  const listed: AboutSource[] = [];
   let after: AboutAfter | undefined;
-  for (let read = 0; read < pagesMax; read += 1) {
-    if (!take(budget, pages)) {
-      return { more: true };
-    }
+  for (
+    let read = 0;
+    read < perConnection.eventPages && take(budget, "eventPages");
+    read += 1
+  ) {
     // oxlint-disable-next-line no-await-in-loop -- each page names where the next starts
     const { sources, next } = await reader.about(connection.id, {
-      ...window,
+      kind: "event",
+      from,
+      until,
+      order: "earliest",
       ...(after === undefined ? {} : { after }),
     });
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    if ((await page(sources)) || next === null) {
-      return { more: next !== null };
+    listed.push(...sources);
+    if (next === null) {
+      return { listed, more: false };
     }
     after = next;
   }
-  return { more: true };
-};
-
-/** Unforgeable first header line written by v2 calendar syncs before any sender-controlled field. */
-const calendarV2Format = "Format: calendar-v2";
-
-/**
- * Extracts the connector-written body from a stored Brain item.
- * `brain-sync.ts` stores every synced item as `${item.title}\n\n${body}`
- * (well-formed). Stripping the exact `${aboutTitle}\n\n` prefix (never
- * splitting on the first `\n\n`) ensures a pre-v2 item whose title contains
- * `\n\nFormat: ...`, equals `Format: ...`, or differs from `aboutTitle` can
- * never spoof connector headers from line 0.
- */
-const syncedPayloadOf = (
-  storedText: string,
-  aboutTitle: string
-): { payload: string; matched: boolean } => {
-  const prefix = `${aboutTitle}\n\n`.toWellFormed();
-  if (storedText.startsWith(prefix)) {
-    return { payload: storedText.slice(prefix.length), matched: true };
-  }
-  return { payload: storedText, matched: false };
-};
-
-/** Calendar item body after stripping `brain-sync.ts`'s `${aboutTitle}\n\n` prefix when present. */
-const calendarPayloadOf = (storedText: string, aboutTitle: string): string =>
-  syncedPayloadOf(storedText, aboutTitle).payload;
-
-/** Whether a stored calendar event's payload was written in v2 format. */
-const isCalendarV2 = (payload: string): boolean =>
-  payload === calendarV2Format || payload.startsWith(`${calendarV2Format}\n`);
-
-/** Header lines of a synced item's text: everything before the first blank line. */
-const headerLinesOf = (text: string): string[] =>
-  (text.split("\n\n", 1)[0] ?? "").split("\n");
-
-/**
- * Whether an event's text says it lasts all day, by the lines the
- * calendar syncs write above its description, which ends them with an
- * empty line: Google's start as a date with no time (`Start: 2027-03-28`,
- * google-workspace calendar-items.ts `whenOf`), Outlook's `All day: yes`
- * (microsoft-365 calendar-items.ts `textOf`). An invitation's title is one
- * of those lines and could break into more: at worst its sender hides
- * their own invitation from the brief, as a meeting shown is shown at the
- * start its facts give, never one read here.
- */
-const saysAllDay = (text: string): boolean =>
-  headerLinesOf(text).some(
-    (line) =>
-      line === "All day: yes" ||
-      /^Start: \d{4}-\d{2}-\d{2}(?: \(|$)/u.test(line)
-  );
-
-/**
- * The end time of a synced calendar event from its `End:` header line, as
- * ISO 8601 when it parses to a valid instant after `startIso`: Google's
- * `2027-03-28T09:30:00+01:00 (Zone)` or Outlook's
- * `2027-03-28T09:30:00.0000000 UTC`. Null when missing or unreadable.
- */
-const endOf = (text: string, startIso: string): string | null => {
-  const raw = headerLinesOf(text)
-    .find((line) => line.startsWith("End: "))
-    ?.slice("End: ".length, "End: ".length + 64)
-    .trim();
-  if (raw === undefined || raw === "") {
-    return null;
-  }
-  const [first = "", second = ""] = raw.split(/\s+/u);
-  let candidate: string | null = null;
-  if (/(?:Z|[+-]\d{2}:\d{2})$/u.test(first)) {
-    candidate = first;
-  } else if (
-    second === "UTC" &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/u.test(first)
-  ) {
-    candidate = `${first}Z`;
-  }
-  if (candidate === null) {
-    return null;
-  }
-  const endMs = Date.parse(candidate);
-  const startMs = Date.parse(startIso);
-  if (
-    !Number.isFinite(endMs) ||
-    !Number.isFinite(startMs) ||
-    endMs <= startMs
-  ) {
-    return null;
-  }
-  return new Date(endMs).toISOString();
+  return { listed, more: true };
 };
 
 /**
@@ -710,213 +646,63 @@ const shownBounded = (
   return trimWholeWords(line, most);
 };
 
-/**
- * A person's plain display name from a synced header value (`Name <email>`,
- * bare email, or plain name), with no address, URL or control character:
- * falls back to the email's local part spaced cleanly when no display name
- * passes `shownLine`.
- */
-const personNameOf = (raw: string, most: number): string | null => {
-  // Bound before trimming/cleaning so hostile header lines stay cheap.
-  const trimmed = raw.slice(0, most + 280).trim();
-  if (trimmed === "") {
-    return null;
+/** Show a person's name or, without a usable name, the words of their address before the @. */
+const personNameOf = (
+  person: EventFacts["organizer"],
+  most: number
+): string | null => {
+  const name = shownBounded(person?.name ?? "", most);
+  if (name !== null) {
+    return name;
   }
-  const angle = trimmed.indexOf("<");
-  if (angle !== -1) {
-    const close = trimmed.indexOf(">", angle + 1);
-    const display = shownLine(trimmed.slice(0, angle), most);
-    if (display !== null) {
-      return display;
-    }
-    const inside =
-      close === -1 ? trimmed.slice(angle + 1) : trimmed.slice(angle + 1, close);
-    const email = addressOf(inside);
-    if (email !== null) {
-      return shownLine(
-        (email.split("@")[0] ?? "").replaceAll(/[._+-]+/gu, " "),
-        most
-      );
-    }
-    return null;
-  }
-  const email = addressOf(trimmed);
-  if (email !== null) {
-    return shownLine(
-      (email.split("@")[0] ?? "").replaceAll(/[._+-]+/gu, " "),
-      most
-    );
-  }
-  return shownLine(trimmed, most);
+  const local = addressOf(person?.address ?? null)?.split("@")[0];
+  return shownLine(local?.replaceAll(/[._+-]+/gu, " ") ?? "", most);
 };
 
-/** Header value for `label` (`Label: value`) from a synced item's header lines. */
-const headerOf = (text: string, label: string): string | undefined => {
-  const prefix = `${label}: `;
-  return headerLinesOf(text)
-    .find((line) => line.startsWith(prefix))
-    ?.slice(prefix.length);
-};
-
-/**
- * Last header value for `label`: defense-in-depth on v2 calendar texts
- * (gated by `isCalendarV2`, where `oneLine` already folds newlines in every
- * header field and pre-v2 items are never read for headers at all).
- */
-const lastHeaderOf = (text: string, label: string): string | undefined => {
-  const prefix = `${label}: `;
-  return headerLinesOf(text)
-    .findLast((line) => line.startsWith(prefix))
-    ?.slice(prefix.length);
-};
-
-/** Known Google / Graph attendee response words (anything else, e.g. none/unknown, is null). */
-const knownAttendeeStatus: Readonly<Record<string, BriefResponse>> = {
-  organizer: "organizer",
-  accepted: "accepted",
-  tentative: "tentative",
-  tentativelyaccepted: "tentative",
-  declined: "declined",
-  needsaction: "pending",
-  notresponded: "pending",
-};
-
-/** Most raw characters read from one attendee line before parsing its trailing status. */
-const maxRawAttendeeLength = homeBriefLimits.maxAttendeeLength + 32;
-
-/** Most `Attendee:` lines examined per event so hostile invites cannot spin unbounded loops. */
-const maxAttendeeLines = homeBriefLimits.maxAttendees * 4;
-
-/**
- * Mandatory trailing `(<status>)` written by both v2 calendar syncs on every
- * `Attendee:` line (e.g. `(accepted)`, `(none)`, `(unknown)`), so a display
- * name ending in parentheses like `Eve (accepted)` can never fake an answer.
- */
-const trailingStatus = /\s+\((?<status>[^()]{1,40})\)$/u;
-
-/** Parses one bounded v2 attendee entry, stripping only the connector's trailing `(<status>)`. */
-const parseAttendee = (
-  raw: string,
-  internal: readonly string[]
-): { attendee: BriefAttendee; address: string | null } | null => {
-  const bounded = raw.slice(0, maxRawAttendeeLength).trim();
-  if (bounded === "") {
-    return null;
-  }
-  const match = trailingStatus.exec(bounded);
-  const statusKey = match?.groups?.status?.trim().toLowerCase();
-  const mapped =
-    statusKey === undefined ? undefined : knownAttendeeStatus[statusKey];
-  const withoutStatus =
-    match === null ? bounded : bounded.slice(0, match.index).trim();
-  const name = personNameOf(withoutStatus, homeBriefLimits.maxAttendeeLength);
-  if (name === null) {
-    return null;
-  }
-  // Only a complete, connector-written address can seed a lookup. Don't
-  // match a truncated name, a forged second address or a description line.
-  const mailbox = /^[^<>]*<(?<address>[^<>]+)>$/u.exec(withoutStatus)?.groups
-    ?.address;
-  const address =
-    match !== null && raw.length <= maxRawAttendeeLength
-      ? addressOf(mailbox ?? withoutStatus)
-      : null;
-  const domain = address?.split("@")[1];
-  const external =
-    domain !== undefined &&
-    z.hostname().safeParse(domain).success &&
-    !internal.some((own) => domain === own || domain.endsWith(`.${own}`));
-  return {
-    address,
-    attendee: {
-      name,
-      response: mapped ?? null,
-      ...(external ? { externalDomain: domain } : {}),
-    },
-  };
-};
-
-/**
- * Cleaned attendees (display name + known invitation answer, or null when
- * unreported) from one-per-line `Attendee:` headers (immune to commas in names).
- * Hard cut: older stored items with comma-separated `Attendees:` show no
- * attendees until the event changes and re-syncs.
- */
-const attendeesOf = (
-  text: string,
-  internal: readonly string[],
-  calendar: Set<string> | undefined
-): BriefAttendee[] => {
-  const rawParts = headerLinesOf(text)
-    .filter((line) => line.startsWith("Attendee: "))
-    .slice(0, maxAttendeeLines)
-    .map((line) => line.slice("Attendee: ".length));
-  if (rawParts.length === 0) {
-    return [];
-  }
-  const seen = new Set<string>();
-  const list: BriefAttendee[] = [];
-  for (const part of rawParts) {
-    const parsed = parseAttendee(part, internal);
-    if (parsed === null) {
-      continue;
-    }
-    const { attendee, address } = parsed;
-    if (address !== null && attendee.response !== "declined") {
-      calendar?.add(address);
-    }
-    const lower = attendee.name.toLowerCase();
-    if (list.length < homeBriefLimits.maxAttendees && !seen.has(lower)) {
-      seen.add(lower);
-      list.push(attendee);
-    }
-  }
-  return list;
-};
-
-/** Cleaned organizer display name from a synced event's `Organizer:` header. */
-const organizerOf = (text: string): string | null => {
-  const raw = lastHeaderOf(text, "Organizer");
-  return raw === undefined
-    ? null
-    : personNameOf(raw, homeBriefLimits.maxOrganizerLength);
-};
-
-/** The calendar owner's own standing from a v2 `Your response:` header, or null when unreported. */
-const myResponseOf = (text: string, pending: boolean): BriefResponse | null => {
-  const raw = lastHeaderOf(text, "Your response")?.trim().toLowerCase() ?? "";
-  if (raw === "organizer") {
-    return "organizer";
-  }
-  if (raw === "accepted") {
-    return "accepted";
-  }
-  if (raw === "tentative" || raw === "tentativelyaccepted") {
-    return "tentative";
-  }
-  if (raw === "declined") {
-    return "declined";
-  }
-  if (raw === "needsaction" || raw === "notresponded") {
-    return "pending";
-  }
-  return pending ? "pending" : null;
-};
-
-/** An invitation the person passed on cannot establish a relationship. */
-const meetingPeople = (
-  payload: string,
-  pending: boolean,
-  internal: readonly string[],
+/** Only provider addresses from invitations the person didn't pass on establish a relationship. */
+const rememberAttendees = (
+  { attendees, myResponse, pending }: EventFacts,
   calendar: Set<string>
 ) => {
-  const myResponse = myResponseOf(payload, pending);
-  const attending =
-    !pending && myResponse !== "declined" && myResponse !== "pending";
-  return {
-    myResponse,
-    attendees: attendeesOf(payload, internal, attending ? calendar : undefined),
-  };
+  if (pending || myResponse === "declined" || myResponse === "pending") {
+    return;
+  }
+  for (const person of attendees) {
+    const address = addressOf(person.address);
+    if (address !== null && person.response !== "declined") {
+      calendar.add(address);
+    }
+  }
+};
+
+const attendeesOf = (
+  { attendees }: EventFacts,
+  internal: readonly string[]
+): BriefAttendee[] => {
+  const seen = new Set<string>();
+  const list: BriefAttendee[] = [];
+  for (const person of attendees) {
+    const name = personNameOf(person, homeBriefLimits.maxAttendeeLength);
+    if (
+      name === null ||
+      list.length >= homeBriefLimits.maxAttendees ||
+      seen.has(name.toLowerCase())
+    ) {
+      continue;
+    }
+    seen.add(name.toLowerCase());
+    const domain = addressOf(person.address)?.split("@")[1];
+    const external =
+      domain !== undefined &&
+      z.hostname().safeParse(domain).success &&
+      !internal.some((own) => domain === own || domain.endsWith(`.${own}`));
+    list.push({
+      name,
+      response: person.response,
+      ...(external ? { externalDomain: domain } : {}),
+    });
+  }
+  return list;
 };
 
 const videoHosts: ReadonlySet<string> = new Set([
@@ -964,7 +750,7 @@ const outlookMailHosts: ReadonlySet<string> = new Set([
   "outlook.live.com",
 ]);
 
-/** Mail web URL allowlist for Outlook `webLink` headers. */
+/** Mail web URL allowlist for Outlook `webLink` values. */
 const isOutlookMailUrl = (parsed: URL): boolean =>
   outlookMailHosts.has(parsed.hostname.toLowerCase());
 
@@ -978,10 +764,10 @@ const isGmailMailUrl = (parsed: URL): boolean =>
  * non-default port, bounded to `maxUrlLength`, or null.
  */
 const safeUrlOn = (
-  raw: string | undefined,
+  raw: string | null,
   allowed: (parsed: URL) => boolean
 ): string | null => {
-  if (raw === undefined) {
+  if (raw === null) {
     return null;
   }
   const trimmed = raw.trim();
@@ -1009,13 +795,11 @@ const gmailThreadIdPattern = /^[A-Za-z0-9_-]{1,128}$/u;
  * Validated HTTPS link to open a mail thread in Gmail or Outlook:
  * - Gmail: constructed strictly from stored `threadId` (`SyncAbout.thread`) and
  *   the connection's own account email (never from mail text or headers).
- * - Outlook: validated `Link:` header written by `mail-items.ts` from Graph's
- *   `webLink`, restricted to Outlook web hosts.
+ * - Outlook: Graph's webLink, restricted to Outlook web hosts.
  */
 const mailUrlOf = (
   connection: BriefConnection,
-  threadId: string,
-  linkHeader: string | undefined
+  { thread: threadId, link }: ListedMessage["about"]
 ): string | null => {
   if (connection.source === "native" && connection.provider === "google") {
     if (!gmailThreadIdPattern.test(threadId)) {
@@ -1030,29 +814,15 @@ const mailUrlOf = (
     );
   }
   if (connection.source === "native" && connection.provider === "microsoft") {
-    return safeUrlOn(linkHeader, isOutlookMailUrl);
+    return safeUrlOn(link, isOutlookMailUrl);
   }
   return null;
 };
 
-/** Video call join link from `Video call:` or a bare video URL in `Location:`. */
-const joinUrlOf = (text: string): string | null =>
-  safeUrlOn(lastHeaderOf(text, "Video call"), isVideoUrl) ??
-  safeUrlOn(headerOf(text, "Location"), isVideoUrl);
-
-/** Link to open the event in Google Calendar or Outlook, from `Link:`. */
-const eventUrlOf = (text: string): string | null =>
-  safeUrlOn(lastHeaderOf(text, "Link"), isCalendarUrl);
-
-/** Physical room/location from `Location:`, omitting http(s) URLs and `joinUrl`. */
-const locationOf = (text: string, joinUrl: string | null): string | null => {
-  const raw = headerOf(text, "Location")
-    ?.slice(0, homeBriefLimits.maxLocationLength * 4)
-    .trim();
+/** A physical room, never a URL. */
+const locationOf = (location: string | null): string | null => {
+  const raw = location?.slice(0, homeBriefLimits.maxLocationLength * 4).trim();
   if (raw === undefined || raw === "") {
-    return null;
-  }
-  if (joinUrl !== null && raw === joinUrl) {
     return null;
   }
   // Only drop http/https URLs so rooms like "HQ:Floor 3" are not misread as URI schemes.
@@ -1070,12 +840,6 @@ const locationOf = (text: string, joinUrl: string | null): string | null => {
 /** Lines that mark the start of vendor conferencing footers in calendar descriptions. */
 const vendorFooterStart =
   /^(?:-::~:~|[_─—=-]{6,}|join with google meet|microsoft teams|join zoom meeting|get outlook for)/iu;
-
-/** Raw body of a synced calendar event (after its headers and the blank line). */
-const eventBodyOf = (text: string): string => {
-  const blank = text.indexOf("\n\n");
-  return blank === -1 ? "" : text.slice(blank + 2);
-};
 
 /** Most characters of a raw event description read before HTML/text cleaning. */
 const descriptionInputMax = homeBriefLimits.maxDescriptionLength * 8;
@@ -1223,22 +987,10 @@ export const htmlToPlainText = (bounded: string): string => {
   }
 };
 
-/**
- * Cleaned plain-text description from a synced v2 calendar event's body:
- * cut to a safe bound first, parsed with parse5 only for Google events
- * (`Title:` on line 2 after `Format: calendar-v2`; Outlook's `Subject:` body
- * arrives as plain text), vendor conferencing footers and link/phone clutter
- * removed, paragraph breaks preserved, bounded to `maxDescriptionLength` on a
- * code-point boundary.
- */
-const eventDescriptionOf = (text: string): string | null => {
-  const rawBody = eventBodyOf(text);
-  if (rawBody.trim() === "") {
-    return null;
-  }
-  const bounded = rawBody.slice(0, descriptionInputMax);
-  const isGoogle = headerLinesOf(text)[1]?.startsWith("Title: ") === true;
-  const plain = isGoogle ? htmlToPlainText(bounded) : bounded;
+/** Bound before parsing, strip vendor footers and omit lines with addresses. */
+const eventDescriptionOf = (body: string, html: boolean): string | null => {
+  const bounded = body.slice(0, descriptionInputMax);
+  const plain = html && bounded !== "" ? htmlToPlainText(bounded) : bounded;
   const kept: string[] = [];
   for (const rawLine of plain.split(/\r?\n/u)) {
     const trimmed = rawLine.trim();
@@ -1295,293 +1047,24 @@ const isMeaninglessSenderName = (name: string): boolean => {
   return normalized === "" || meaninglessSenderNames.has(normalized);
 };
 
-const senderAddressOf = (raw: string | null | undefined): string | null => {
-  if (raw === null || raw === undefined) {
-    return null;
+/** Show a meaningful display name, otherwise the provider's sender address. */
+const mailSenderOf = ({
+  fromName,
+  from,
+}: ListedMessage["about"]): string | null => {
+  const display = shownBounded(
+    redactMail(fromName ?? ""),
+    homeBriefLimits.maxSenderLength
+  );
+  if (display !== null && !isMeaninglessSenderName(display)) {
+    return display;
   }
-  const email = addressOf(raw);
-  return email !== null && email.length <= homeBriefLimits.maxSenderLength
-    ? email
+  const address = addressOf(from);
+  return address !== null && address.length <= homeBriefLimits.maxSenderLength
+    ? address
     : null;
 };
 
-/**
- * Mail sender shown on a reply card: meaningful display name from `From:`,
- * or the email address itself when there is no display name or the display
- * name is meaningless (`no-reply`, `do-not-reply`, etc.).
- */
-const mailSenderOf = (
-  fromHeader: string | undefined,
-  fallbackFrom: string | null
-): string | null => {
-  if (fromHeader !== undefined) {
-    const bounded = fromHeader
-      .slice(0, homeBriefLimits.maxSenderLength + 280)
-      .trim();
-    if (bounded !== "") {
-      const angle = bounded.indexOf("<");
-      if (angle === -1) {
-        const addr = senderAddressOf(bounded);
-        if (addr !== null) {
-          return addr;
-        }
-        const display = shownLine(bounded, homeBriefLimits.maxSenderLength);
-        if (display !== null && !isMeaninglessSenderName(display)) {
-          return display;
-        }
-      } else {
-        const close = bounded.indexOf(">", angle + 1);
-        const display = shownLine(
-          bounded.slice(0, angle),
-          homeBriefLimits.maxSenderLength
-        );
-        if (display !== null && !isMeaninglessSenderName(display)) {
-          return display;
-        }
-        const inside =
-          close === -1
-            ? bounded.slice(angle + 1)
-            : bounded.slice(angle + 1, close);
-        const addr = senderAddressOf(inside);
-        if (addr !== null) {
-          return addr;
-        }
-      }
-    }
-  }
-  const fallbackAddr = senderAddressOf(fallbackFrom);
-  if (fallbackAddr !== null) {
-    return fallbackAddr;
-  }
-  return fallbackFrom === null
-    ? null
-    : personNameOf(fallbackFrom, homeBriefLimits.maxSenderLength);
-};
-
-/** The header lines the mail syncs start a message's text with. */
-const syncedHeader = /^(?:Format|From|To|Cc|Date|Subject|Link): /u;
-
-/** Unforgeable first header line written by Outlook's v2 mail sync. */
-const mailV2Format = "Format: mail-v2";
-
-/** Most header lines walked at the start of a synced mail payload. */
-const maxMailHeaderLines = 64;
-
-/** Most raw characters sliced from a synced `From:` header (`mailSenderOf` uses the same bound). */
-const maxFromHeaderRead = homeBriefLimits.maxSenderLength + 280;
-
-/** Most raw characters sliced from a synced `Link:` header before `safeUrlOn` rejects it. */
-const maxLinkHeaderRead = homeBriefLimits.maxUrlLength * 2;
-
-/** Most characters of a mail's body read: a mailing says how to leave it at its end. */
-const parsedMailBodyMax = 64_000;
-
-/** Parsed mail text: synced `From` and v2-verified `Link` headers plus bounded body without header lines. */
-interface ParsedMailText {
-  from: string | undefined;
-  /** Populated only from Outlook texts carrying `Format: mail-v2` first, so pre-v2 multiline subjects cannot spoof a Link line. */
-  link: string | undefined;
-  body: string;
-}
-
-/** End offset of the line starting at `start` (excluding a trailing `\r`). */
-const lineEndOf = (text: string, start: number, nl: number): number => {
-  const end = nl === -1 ? text.length : nl;
-  return end > start && text[end - 1] === "\r" ? end - 1 : end;
-};
-
-/** Advances past consecutive blank lines (empty or `\r`-only) starting at `start`. */
-const skipBlankLines = (text: string, start: number): number => {
-  let at = start;
-  while (at < text.length) {
-    const nl = text.indexOf("\n", at);
-    if (lineEndOf(text, at, nl) !== at) {
-      break;
-    }
-    at = nl === -1 ? text.length : nl + 1;
-  }
-  return at;
-};
-
-/** Bounded mail body prefix with CRLF normalized to LF, avoiding full-body line splitting. */
-const sliceMailBody = (text: string, start: number): string =>
-  text
-    .slice(start, start + parsedMailBodyMax)
-    .replaceAll("\r\n", "\n")
-    .replace(/\r$/u, "");
-
-/** Parses a leading plain-text mail header block without splitting the full body. */
-const parsePlainMailHeaders = (payload: string): ParsedMailText | null => {
-  let at = 0;
-  let count = 0;
-  let isV2 = false;
-  let from: string | undefined;
-  let link: string | undefined;
-  while (
-    at < payload.length &&
-    count < maxMailHeaderLines &&
-    syncedHeader.test(payload.slice(at, at + 16))
-  ) {
-    const nl = payload.indexOf("\n", at);
-    const lineEnd = lineEndOf(payload, at, nl);
-    if (count === 0 && lineEnd - at === mailV2Format.length) {
-      isV2 = payload.slice(at, lineEnd) === mailV2Format;
-    }
-    if (from === undefined && payload.startsWith("From: ", at)) {
-      const valueStart = at + "From: ".length;
-      from = payload.slice(
-        valueStart,
-        Math.min(lineEnd, valueStart + maxFromHeaderRead)
-      );
-    } else if (isV2 && payload.startsWith("Link: ", at)) {
-      const valueStart = at + "Link: ".length;
-      link =
-        lineEnd - valueStart <= maxLinkHeaderRead
-          ? payload.slice(valueStart, lineEnd)
-          : undefined;
-    }
-    count += 1;
-    at = nl === -1 ? payload.length : nl + 1;
-  }
-  if (count === 0) {
-    return null;
-  }
-  // Skip a single blank line separating headers from body.
-  if (at < payload.length) {
-    const nl = payload.indexOf("\n", at);
-    if (lineEndOf(payload, at, nl) === at) {
-      at = nl === -1 ? payload.length : nl + 1;
-    }
-  }
-  return { from, link, body: sliceMailBody(payload, at) };
-};
-
-/** Reads an optional `# <title>` heading plus opening backtick fence at the start of `payload`. */
-const openFenceOf = (
-  payload: string
-): { fence: string; contentStart: number } | null => {
-  let at = 0;
-  if (payload.startsWith("# ", at)) {
-    const nl = payload.indexOf("\n", at);
-    if (nl === -1) {
-      return null;
-    }
-    at = skipBlankLines(payload, nl + 1);
-  }
-  const fenceNl = payload.indexOf("\n", at);
-  if (fenceNl === -1) {
-    return null;
-  }
-  const fenceEnd = lineEndOf(payload, at, fenceNl);
-  const fenceLen = fenceEnd - at;
-  if (fenceLen < 3 || fenceLen > 64) {
-    return null;
-  }
-  const fence = payload.slice(at, fenceEnd);
-  return /^`{3,}$/u.test(fence) ? { fence, contentStart: fenceNl + 1 } : null;
-};
-
-/** Parses `htmlMarkdown`-extracted HTML Gmail (`# <title>` + fenced `<pre>` header block) without splitting the body. */
-const parseFencedMailText = (payload: string): ParsedMailText | null => {
-  const opened = openFenceOf(payload);
-  if (opened === null) {
-    return null;
-  }
-  const { fence: openFence, contentStart } = opened;
-  let at = contentStart;
-  let insideCount = 0;
-  let hasIdentifyingHeader = false;
-  let from: string | undefined;
-  let closed = false;
-  while (at < payload.length && insideCount <= maxMailHeaderLines) {
-    const nl = payload.indexOf("\n", at);
-    const lineEnd = lineEndOf(payload, at, nl);
-    if (
-      lineEnd - at === openFence.length &&
-      payload.slice(at, lineEnd) === openFence
-    ) {
-      at = nl === -1 ? payload.length : nl + 1;
-      closed = true;
-      break;
-    }
-    if (insideCount === maxMailHeaderLines) {
-      return null;
-    }
-    const head = payload.slice(at, Math.min(lineEnd, at + 16));
-    if (insideCount === 0 && !syncedHeader.test(head)) {
-      return null;
-    }
-    hasIdentifyingHeader ||=
-      head.startsWith("From: ") ||
-      head.startsWith("Date: ") ||
-      head.startsWith("Subject: ");
-    if (from === undefined && payload.startsWith("From: ", at)) {
-      const valueStart = at + "From: ".length;
-      from = payload.slice(
-        valueStart,
-        Math.min(lineEnd, valueStart + maxFromHeaderRead)
-      );
-    }
-    insideCount += 1;
-    at = nl === -1 ? payload.length : nl + 1;
-  }
-  if (!closed || insideCount === 0 || !hasIdentifyingHeader) {
-    return null;
-  }
-  return {
-    from,
-    link: undefined,
-    body: sliceMailBody(payload, skipBlankLines(payload, at)),
-  };
-};
-
-/**
- * Reads a synced mail's stored text after verifying `brain-sync.ts`'s exact
- * `${aboutTitle}\n\n` prefix, in either format the syncs produce:
- * - plain-text headers (`Format: mail-v2` optional first, then `From:`, `To:`,
- *   `Cc:`, `Date:`, `Subject:`, `Link:`) followed by a blank line and body
- *   (Outlook and plain-text Gmail); or
- * - `htmlMarkdown`-extracted HTML Gmail (`apps/core/src/files/extractor/text.ts`),
- *   where an optional `# <title>` heading precedes a fenced code block holding
- *   `mime.ts`'s `<pre>` headers, followed by the body.
- * When the `${aboutTitle}\n\n` prefix does not match (for instance a pre-v2
- * multiline title or a subject that changed between list and read), line 0 is
- * attacker-controlled `item.title`, so no headers (`Format: mail-v2`, `Link:`,
- * `From:`) are parsed from it. `Link:` is trusted only when the matched
- * payload starts with `Format: mail-v2`.
- */
-export const parseMailText = (
-  storedText: string,
-  aboutTitle: string
-): ParsedMailText => {
-  const { payload, matched } = syncedPayloadOf(storedText, aboutTitle);
-  if (!matched) {
-    return {
-      from: undefined,
-      link: undefined,
-      body: sliceMailBody(storedText, 0),
-    };
-  }
-  return (
-    parsePlainMailHeaders(payload) ??
-    parseFencedMailText(payload) ?? {
-      from: undefined,
-      link: undefined,
-      body: sliceMailBody(payload, 0),
-    }
-  );
-};
-
-/**
- * Today's and tomorrow's meetings of `connection`, at most `meetingsMax`,
- * as its calendar sync kept them: none that started before today, none
- * all day. Those the person accepted or organised (not `pending`) come
- * before invitations they haven't answered, each earliest first, as the
- * facts say no more: not when a meeting ends, nor whether they declined
- * it. `left`: how many events past those listed it holds, read or not, as
- * one not read may be all day until the calendar syncs say so in the
- * facts; and at least one more when pages were left unread.
- */
 type MeetingBriefEntry = Extract<HomeBriefEntry, { kind: "meeting" }>;
 
 const meetingEnded = (start: string | null, end: string | null, now: number) =>
@@ -1593,6 +1076,7 @@ export const expired = (entry: HomeBriefEntry, now: number): boolean =>
     ? meetingEnded(entry.at, entry.end, now)
     : typeof entry.expiresAt === "string" && Date.parse(entry.expiresAt) <= now;
 
+/** Timed meetings first, then unanswered invitations. Read the exact version for its description. */
 const meetingsOf = async (
   reader: OwnSyncedReader,
   connection: BriefConnection,
@@ -1601,30 +1085,32 @@ const meetingsOf = async (
   calendar: Set<string>,
   budget: Budget
 ): Promise<{ entries: MeetingBriefEntry[]; events: number; left: number }> => {
-  const listed: AboutSource[] = [];
-  const { more } = await readAbout(
-    reader,
-    connection,
-    { kind: "event", from: day.from, until: day.until, order: "earliest" },
-    perConnection.eventPages,
-    budget,
-    (page) => {
-      listed.push(...page);
-      return false;
+  const { listed, more } = await listEvents(reader, connection, day, budget);
+  const upcoming: (AboutSource & { about: EventFacts })[] = [];
+  // Past and all-day events can establish contacts without spending a
+  // description read that could instead show an upcoming meeting.
+  for (const source of listed) {
+    const { about } = source;
+    if ("pending" in about) {
+      rememberAttendees(about, calendar);
+      if (
+        !about.allDay &&
+        !meetingEnded(about.at, about.end, day.now.getTime())
+      ) {
+        upcoming.push({ ...source, about });
+      }
     }
+  }
+  const sources = upcoming.toSorted(
+    (a, b) => Number(a.about.pending) - Number(b.about.pending)
   );
-  const events = listed.filter(({ about }) => isEvent(about));
-  const sources = [
-    ...events.filter(({ about }) => isEvent(about) && !about.pending),
-    ...events.filter(({ about }) => isEvent(about) && about.pending),
-  ];
   const entries: MeetingBriefEntry[] = [];
   let read = 0;
   while (
     entries.length < meetingsMax &&
     read < Math.min(sources.length, perConnection.eventTexts)
   ) {
-    const turn: AboutSource[] = [];
+    const turn: typeof sources = [];
     while (
       turn.length < fewAtATime &&
       read + turn.length < Math.min(sources.length, perConnection.eventTexts) &&
@@ -1640,74 +1126,42 @@ const meetingsOf = async (
     }
     read += turn.length;
     // oxlint-disable-next-line no-await-in-loop -- a few at a time, until there are enough
-    const texts = await Promise.all(
-      turn.map(
-        async (source) =>
-          await reader.version({
-            source: source.source,
-            version: source.version,
-          })
-      )
+    const bodies = await Promise.all(
+      turn.map(async (source) => await bodyAsListed(reader, source))
     );
     for (const [index, source] of turn.entries()) {
       const { about } = source;
-      const text = texts[index];
-      // One whose text can't be read now can't be told from an all-day one.
-      if (!isEvent(about) || text === null || text === undefined) {
+      const readBody = bodies[index];
+      const line = shownLine(about.title);
+      if (
+        line === null ||
+        readBody === null ||
+        readBody === undefined ||
+        readBody === "changed"
+      ) {
         continue;
       }
-      const payload = calendarPayloadOf(text.text, about.title);
-      const line = saysAllDay(payload) ? null : shownLine(about.title);
-      if (line !== null) {
-        const startIso = new Date(about.at).toISOString();
-        // Hard cut at the reader: only v2 payloads starting with `Format: calendar-v2`
-        // are parsed for structured headers or description. Pre-v2 stored items
-        // give no people, no answer, no links, and no description until rewritten.
-        const v2 = isCalendarV2(payload);
-        const end = v2 ? endOf(payload, startIso) : null;
-        const { myResponse, attendees } = v2
-          ? meetingPeople(payload, about.pending, internal, calendar)
-          : { myResponse: null, attendees: [] };
-        if (meetingEnded(startIso, end, day.now.getTime())) {
-          continue;
-        }
-        if (v2) {
-          const joinUrl = joinUrlOf(payload);
-          entries.push({
-            kind: "meeting",
-            key: `event:${itemOf(source.source)}`,
-            text: line,
-            at: startIso,
-            end,
-            organizer: organizerOf(payload),
-            attendees,
-            myResponse,
-            pending: about.pending,
-            location: locationOf(payload, joinUrl),
-            joinUrl,
-            eventUrl: eventUrlOf(payload),
-            description: eventDescriptionOf(payload),
-            cites: [{ key: citeKeyOf(source), connectionId: connection.id }],
-          });
-        } else {
-          entries.push({
-            kind: "meeting",
-            key: `event:${itemOf(source.source)}`,
-            text: line,
-            at: startIso,
-            end: null,
-            organizer: null,
-            attendees: [],
-            myResponse: null,
-            pending: about.pending,
-            location: null,
-            joinUrl: null,
-            eventUrl: null,
-            description: null,
-            cites: [{ key: citeKeyOf(source), connectionId: connection.id }],
-          });
-        }
-      }
+      entries.push({
+        kind: "meeting",
+        key: `event:${itemOf(source.source)}`,
+        text: line,
+        at: new Date(about.at).toISOString(),
+        end: about.end,
+        organizer: personNameOf(
+          about.organizer,
+          homeBriefLimits.maxOrganizerLength
+        ),
+        attendees: attendeesOf(about, internal),
+        myResponse: about.myResponse,
+        pending: about.pending,
+        location: locationOf(about.location),
+        joinUrl:
+          safeUrlOn(about.joinUrl, isVideoUrl) ??
+          safeUrlOn(about.location, isVideoUrl),
+        eventUrl: safeUrlOn(about.eventUrl, isCalendarUrl),
+        description: eventDescriptionOf(readBody.body, about.html),
+        cites: [{ key: citeKeyOf(source), connectionId: connection.id }],
+      });
     }
   }
   const kept = entries.slice(0, meetingsMax);
@@ -1724,9 +1178,9 @@ const meetingsOf = async (
  * them: what one of them is now decides what becomes of its card.
  */
 interface MailRead {
-  /** Those that may wait for the person's answer, latest first. */
+  /** Those that may wait for the person's answer. */
   threads: FingerprintedThread[];
-  /** Every thread with a human message listed, by key. */
+  /** Every thread listed, including automated notices, by key. */
   seen: ReadonlySet<string>;
   /** Those the person answered last, even when a card was cached. */
   answered: ReadonlySet<string>;
@@ -1734,10 +1188,6 @@ interface MailRead {
   /** Whether mail was left unlisted. */
   more: boolean;
 }
-
-const outsideInbox = (about: ListedMessage["about"]) =>
-  about.inInbox === false ||
-  (about.category !== null && about.category !== "primary");
 
 // Only explicit sender, domain or subject rules can be matched without
 // a model. Other preferences are still judged by the triage skill.
@@ -1758,93 +1208,201 @@ const focused = (about: ListedMessage["about"], rules: readonly string[]) => {
   });
 };
 
-/**
- * Lists `connection`'s threads until it holds `candidatesMax` that aren't
- * `settled`, or the window is read. The latest human message decides
- * whether a thread waits for the person, even after an automatic reply.
- */
-const threadsOf = async (
+type MailCursor = NonNullable<HomeBrief["sources"][number]["mailAfter"]>;
+
+// Give every active mailbox a page each round. A short or empty mailbox
+// immediately yields its remaining share. Always check the newest page
+// before continuing an unfinished sweep, so new mail needn't wait for it.
+const listMail = async (
   reader: OwnSyncedReader,
+  connections: BriefConnection[],
+  window: { from: Date; until: Date },
+  previous: ReadonlyMap<string, MailCursor | undefined>,
+  budget: Budget
+) => {
+  const boxes = connections.map<{
+    id: ConnectionId;
+    sources: Map<string, AboutSource>;
+    after: AboutAfter | undefined;
+    resume: MailCursor | undefined;
+    partial: boolean;
+    done: boolean;
+  }>(({ id }) => ({
+    id,
+    sources: new Map<string, AboutSource>(),
+    after: undefined,
+    resume: previous.get(id),
+    partial: false,
+    done: false,
+  }));
+  let pending = boxes;
+  while (pending.length > 0 && budget.mailPages > 0) {
+    // oxlint-disable-next-line no-await-in-loop -- the last delivered item starts the next page
+    await inTurns(pending.slice(0, budget.mailPages), async (box) => {
+      budget.mailPages -= 1;
+      const { sources, next } = await reader.about(box.id, {
+        kind: "mail",
+        ...window,
+        ...(box.after === undefined ? {} : { after: box.after }),
+      });
+      for (const source of sources) {
+        box.sources.set(source.source.id, source);
+      }
+      box.done = next === null;
+      if (
+        next !== null &&
+        box.after === undefined &&
+        box.resume !== undefined &&
+        Date.parse(box.resume.at) >= window.from.getTime()
+      ) {
+        box.partial = true;
+        box.after = {
+          at: new Date(box.resume.at),
+          source: { producer: "sync", id: box.resume.id },
+        };
+      } else {
+        box.after = next ?? undefined;
+      }
+    });
+    pending = pending.filter((box) => !box.done);
+  }
+  return new Map(
+    boxes.map((box) => [
+      box.id,
+      {
+        sources: [...box.sources.values()],
+        more: box.partial || !box.done,
+        cursor:
+          box.after === undefined
+            ? undefined
+            : { at: box.after.at.toISOString(), id: box.after.source.id },
+      },
+    ])
+  );
+};
+
+const requestOf = (thread: Thread) =>
+  (thread.priorHuman ?? thread).latest.about;
+
+const senderOf = (about: ListedMessage["about"]) =>
+  addressOf(
+    /<(?<address>[^<>]+)>\s*$/u.exec(about.from ?? "")?.groups?.address ??
+      about.from
+  );
+
+const automatedMail = (about: ListedMessage["about"]) =>
+  about.automated ||
+  machineSender(senderOf(about)) ||
+  automaticSubject(about.title);
+
+// Keep the newest update and the four most pressing earlier ones.
+const noticesMax = 5;
+const priorityOfNotice = (thread: Thread) =>
+  needsAttention(thread.latest.about.title) ? 0 : 1;
+
+const earlierNotices = (notices: readonly Thread[] = []) =>
+  notices
+    .toSorted((a, b) => priorityOfNotice(a) - priorityOfNotice(b))
+    .slice(0, noticesMax - 1);
+
+const addNotice = (
+  automatic: Map<string, Thread>,
+  key: string,
+  latest: ListedMessage
+) => {
+  const notice = {
+    key,
+    connection: latest.connection,
+    latest,
+    participatedInThread: false,
+    messages: 1,
+    cites: [citeKeyOf(latest.source)],
+  };
+  const first = automatic.get(key);
+  if (first === undefined) {
+    automatic.set(key, { ...notice, notices: [] });
+  } else {
+    first.notices?.push(notice);
+  }
+};
+
+const sentByOwner = (
+  about: ListedMessage["about"],
+  connection: BriefConnection
+) => {
+  const from = addressOf(about.from);
+  return about.sent ?? (from !== null && connection.own.has(from));
+};
+
+const threadsOf = async (
   connection: BriefConnection,
-  window: { since: Date; now: Date },
-  budget: Budget,
+  page: readonly AboutSource[],
+  more: boolean,
   contacts: Contacts,
-  { fingerprintOf, isSettled }: Pick<Weighing, "fingerprintOf" | "isSettled">
+  fingerprintOf: (thread: Thread) => Promise<string>
 ): Promise<MailRead> => {
-  const threads = new Map<string, Thread>();
+  const human = new Map<string, Thread>();
+  const automatic = new Map<string, Thread>();
   const seen = new Set<string>();
   const answered = new Set<string>();
-  const fingerprints = new Map<string, string>();
-  let unsettled = 0;
-  let messages = 0;
-  const { more } = await readAbout(
-    reader,
-    connection,
-    { kind: "mail", from: window.since, until: window.now },
-    perConnection.mailPages,
-    budget,
-    async (page) => {
-      messages += page.length;
-      for (const source of page) {
-        const { about } = source;
-        // Automatic replies neither decide a thread nor establish a relationship.
-        if (isMail(about) && !about.automated) {
-          const key =
-            about.thread === ""
-              ? `mail:${itemOf(source.source)}`
-              : // oxlint-disable-next-line no-await-in-loop -- one hash at a time, in order
-                `mail:${connection.id}/${await sha256Hex(about.thread)}`;
-          if (about.sent === true) {
-            rememberSent(contacts, about);
-          }
-          const known = threads.get(key);
-          if (known !== undefined) {
-            known.messages += 1;
-            known.participatedInThread ||= about.sent === true;
-            if (known.cites.length < homeBriefLimits.maxCitations) {
-              known.cites.push(citeKeyOf(source));
-            }
-          } else if (!seen.has(key)) {
-            seen.add(key);
-            // The sync's own flag where it gives one (Gmail), so a forged
-            // From hides nothing; an address of theirs only where it
-            // gives none (Outlook).
-            const from = addressOf(about.from);
-            const theirs =
-              about.sent ?? (from !== null && connection.own.has(from));
-            if (theirs) {
-              answered.add(key);
-            } else {
-              const thread = {
-                key,
-                connection,
-                latest: { connection, source, about },
-                participatedInThread: false,
-                messages: 1,
-                cites: [citeKeyOf(source)],
-              };
-              // oxlint-disable-next-line no-await-in-loop -- as above
-              const fingerprint = await fingerprintOf(thread);
-              threads.set(key, thread);
-              fingerprints.set(key, fingerprint);
-              // Filed and categorized mail still needs a relationship check
-              // after the other mailboxes and calendars have been read.
-              if (!outsideInbox(about) && !isSettled({ thread, fingerprint })) {
-                unsettled += 1;
-              }
-            }
-          }
-        }
-      }
-      // A later page holds only older messages: no thread it starts is
-      // more recent than these.
-      return unsettled >= candidatesMax;
+  const messages = page.length;
+  for (const source of page) {
+    const { about } = source;
+    if (!isMail(about)) {
+      continue;
     }
-  );
+    const theirs = sentByOwner(about, connection);
+    if (about.automated && theirs) {
+      continue;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- preserve source order
+    const key = await mailThreadKey(connection.id, about.thread, source.source);
+    seen.add(key);
+    if (!theirs && automatedMail(about)) {
+      if (!human.has(key) && !answered.has(key)) {
+        addNotice(automatic, key, { connection, source, about });
+      }
+      continue;
+    }
+    if (about.sent === true) {
+      rememberSent(contacts, about);
+    }
+    const known = human.get(key);
+    if (known !== undefined) {
+      known.preceding ??= theirs ? "sent" : { connection, source, about };
+      known.messages += 1;
+      known.participatedInThread ||= about.sent === true;
+      if (known.cites.length < homeBriefLimits.maxCitations) {
+        known.cites.push(citeKeyOf(source));
+      }
+    } else if (!answered.has(key)) {
+      if (theirs) {
+        answered.add(key);
+      } else {
+        human.set(key, {
+          key,
+          connection,
+          latest: { connection, source, about },
+          participatedInThread: false,
+          messages: 1,
+          cites: [citeKeyOf(source)],
+        });
+      }
+    }
+  }
+  for (const [key, thread] of automatic) {
+    const prior = human.get(key);
+    if (prior !== undefined) {
+      thread.priorHuman = prior;
+    }
+    thread.priorAnswered = answered.delete(key);
+    thread.notices = earlierNotices(thread.notices);
+    human.set(key, thread);
+  }
   return {
-    threads: [...threads].map(([key, thread]) => ({
+    threads: await inTurns([...human.values()], async (thread) => ({
       thread,
-      fingerprint: fingerprints.get(key) ?? "",
+      fingerprint: await fingerprintOf(thread),
     })),
     seen,
     answered,
@@ -1920,6 +1478,7 @@ interface TriageContext {
   now: Date;
   timeZone: string;
   companyDay: string;
+  shadow?: ShadowSample | undefined;
   modelId: string;
   caller: HomeCaller;
   own: ReadonlySet<string>;
@@ -1928,6 +1487,11 @@ interface TriageContext {
   triage: HomeSkill;
   suite: HomeSkills;
 }
+
+// Free-form instructions can change any verdict. An explicit address
+// or domain only changes the verdicts for that sender.
+const senderRule = (rule: string) =>
+  /^(?:vip[: ]+|from )?[^\s@]*@[^\s@]+$/iu.test(rule.trim());
 
 /**
  * Hashes what can change a thread's verdict without the thread itself
@@ -1951,8 +1515,8 @@ const triageContextHashOf = async ({
   await sha256Hex(
     JSON.stringify({
       v: briefPromptVersion,
-      focusRules: topicsWithin(focusRules),
-      muteRules: topicsWithin(muteRules),
+      focusRules: topicsWithin(focusRules).filter((rule) => !senderRule(rule)),
+      muteRules: topicsWithin(muteRules).filter((rule) => !senderRule(rule)),
       ownAddressesHash: await sha256Hex(JSON.stringify([...own].toSorted())),
       modelId,
       skills: [suite.triageSkill, ...suite.mandatoryPolicies].map((skill) =>
@@ -1966,49 +1530,48 @@ const triageContextHashOf = async ({
 /** Stable fingerprint of a thread's latest message under the active triage context. */
 const threadFingerprintOf = async (
   thread: Thread,
-  contextHash: string
-): Promise<string> =>
-  await sha256Hex(
+  contextHash: string,
+  context: Pick<TriageContext, "focusRules" | "muteRules">
+): Promise<string> => {
+  const hash = await sha256Hex(
     JSON.stringify({
-      at: new Date(thread.latest.about.at).toISOString(),
+      about: thread.latest.about,
       latestCiteKey: thread.cites[0] ?? "",
       latestVersion: thread.latest.source.version,
+      priorAnswered: thread.priorAnswered,
+      preceding:
+        thread.preceding === "sent"
+          ? "sent"
+          : [
+              thread.preceding?.source.source.id,
+              thread.preceding?.source.version,
+              thread.preceding?.about,
+            ],
+      previous: thread.priorHuman?.latest.source.version,
+      previousFacts: thread.priorHuman?.latest.about,
+      previousKey: thread.priorHuman?.cites[0],
+      notices: thread.notices?.map(({ latest }) => [
+        latest.source.source.id,
+        latest.source.version,
+        latest.about,
+      ]),
+      filing: [requestOf(thread).inInbox, requestOf(thread).category],
+      preferences: [context.focusRules, context.muteRules].map((rules) =>
+        rules.filter(
+          (rule) => senderRule(rule) && focused(requestOf(thread), [rule])
+        )
+      ),
       contextHash,
     })
   );
+  return `${homeThreadPrefix}${hash}`;
+};
 
 /** A thread, and which state of it this is. */
 interface FingerprintedThread {
   thread: Thread;
   fingerprint: string;
 }
-
-/** How a run tells the threads it must weigh from those it decided before. */
-interface Weighing {
-  fingerprintOf: (thread: Thread) => Promise<string>;
-  /** Whether a thread was weighed as it is now: as its own card, as mail that needs nobody, or on another's card. */
-  isSettled: (item: FingerprintedThread) => boolean;
-}
-
-const weighingOf = (
-  contextHash: string,
-  cachedThreads: ReadonlyMap<string, HomeBriefThreadDecision>
-): Weighing => {
-  const onCards = new Map(
-    [...cachedThreads.values()].flatMap(({ entry }) =>
-      (entry?.related ?? []).map(
-        ({ key, fingerprint }) => [key, fingerprint] as const
-      )
-    )
-  );
-  return {
-    fingerprintOf: async (thread) =>
-      await threadFingerprintOf(thread, contextHash),
-    isSettled: ({ thread: { key }, fingerprint }) =>
-      cachedThreads.get(key)?.fingerprint === fingerprint ||
-      onCards.get(key) === fingerprint,
-  };
-};
 
 const ignoredAs = (
   threadKey: string,
@@ -2034,7 +1597,7 @@ const citesOf = ({ cites, connection }: Thread): ReplyBriefEntry["cites"] =>
 interface MailRun {
   threads: readonly FingerprintedThread[];
   answered: ReadonlySet<string>;
-  /** Whether this thread was filtered out or missing from a complete mailbox read. */
+  /** Whether access was lost or a complete mailbox listing omitted this thread. */
   isGone: (key: string, connectionId: string) => boolean;
 }
 
@@ -2053,6 +1616,16 @@ interface KeptCard {
 /** When the latest message a card answers came. */
 const cameAt = ({ at, latestAt }: ReplyBriefEntry): number =>
   Date.parse(at ?? latestAt);
+
+/** Whether `thread`'s latest message is the one `entry` was made of. */
+const sameMessage = (
+  { latestAt, version, bodyLength, cites }: ReplyBriefEntry,
+  { latest, cites: [latestKey] }: Thread
+): boolean =>
+  latestAt === new Date(latest.about.at).toISOString() &&
+  version === latest.source.version &&
+  bodyLength === latest.about.bodyLength &&
+  cites[0]?.key === latestKey;
 
 /**
  * The cards of `cachedThreads` that still wait, and the keys of those that
@@ -2112,7 +1685,8 @@ const keptCardsOf = (
           ({ key, cite }) =>
             !answered.has(key) && !isGone(key, cite.connectionId)
         ),
-        ...(thread?.fingerprint === fingerprint
+        ...(thread?.fingerprint === fingerprint &&
+        sameMessage(entry, thread.thread)
           ? {
               messages: thread.thread.messages,
               cites: citesOf(thread.thread),
@@ -2132,7 +1706,8 @@ const keptCardsOf = (
 const unsettledOf = (
   threads: readonly FingerprintedThread[],
   kept: readonly KeptCard[],
-  cachedThreads: ReadonlyMap<string, HomeBriefThreadDecision>
+  cachedThreads: ReadonlyMap<string, HomeBriefThreadDecision>,
+  protectedMail: (thread: Thread) => boolean
 ): FingerprintedThread[] => {
   const settled = new Map(
     kept
@@ -2155,13 +1730,35 @@ const unsettledOf = (
       Date.parse(latest.about.at),
       Date.parse(beside.get(key) ?? "") || 0
     );
+  const deferred = new Set(
+    kept
+      .filter((card) => card.aside)
+      .flatMap(({ entry }) => [
+        entry.key,
+        ...entry.related.map(({ key }) => key),
+      ])
+  );
   return threads
-    .filter(
-      ({ thread: { key }, fingerprint }) =>
-        cachedThreads.get(key)?.fingerprint !== fingerprint &&
-        settled.get(key) !== fingerprint
-    )
-    .toSorted((a, b) => weighedAt(b) - weighedAt(a));
+    .filter(({ thread, fingerprint }) => {
+      const { key } = thread;
+      const before = cachedThreads.get(key);
+      if (deferred.has(key) || settled.get(key) === fingerprint) {
+        return false;
+      }
+      // An ignore is valid only until the sender or thread joins open work.
+      // Remember triage under that protection to avoid reweighing it forever.
+      if (before?.verdict === "ignore") {
+        return (
+          before.fingerprint !== `protected:${fingerprint}` &&
+          (before.fingerprint !== fingerprint || protectedMail(thread))
+        );
+      }
+      return before?.fingerprint !== fingerprint;
+    })
+    .toSorted(
+      (a, b) =>
+        weighedAt(b) - weighedAt(a) || a.thread.key.localeCompare(b.thread.key)
+    );
 };
 
 const relationOf = (thread: Thread, contacts: Contacts) => {
@@ -2187,7 +1784,9 @@ const isKnown = (relation: ReturnType<typeof relationOf>) =>
 
 /** A thread whose latest message was read, and what its sender wrote there. */
 interface ReadableThread extends FingerprintedThread {
-  parsed: ParsedMailText;
+  wholeBody: boolean;
+  subject: string | null;
+  snippet: string | null;
   words: string;
   relation: ReturnType<typeof relationOf>;
 }
@@ -2195,7 +1794,7 @@ interface ReadableThread extends FingerprintedThread {
 /** A thread as the triage reads it, in at most `share` bytes of the request. */
 const shownThread = (
   id: string,
-  { thread, parsed, words, relation }: ReadableThread,
+  { thread, words, relation }: ReadableThread,
   own: ReadonlySet<string>,
   share: number
 ) => {
@@ -2207,14 +1806,14 @@ const shownThread = (
   const head = {
     id,
     sentAt: about.at,
-    from: mailSenderOf(parsed.from, about.from),
+    from: mailSenderOf(about),
     address: addressOf(about.from),
     toYou: to.some((address) => address !== null && own.has(address)),
     to: others.slice(0, recipientsMax),
     alsoTo: about.to.length - Math.min(others.length, recipientsMax),
     messages: thread.messages,
     relation,
-    subject: plainLine(about.title, subjectMax),
+    subject: plainLine(redactMail(about.title, words), subjectMax),
   };
   return {
     ...head,
@@ -2297,7 +1896,7 @@ const triageCardOf = (raw: Record<string, unknown>): HomeTriageCard | null => {
 const relatedOf = ({
   thread,
   fingerprint,
-  parsed,
+  subject,
 }: ReadableThread): RelatedThread => {
   const { about, source } = thread.latest;
   return {
@@ -2308,11 +1907,12 @@ const relatedOf = ({
       connectionId: thread.connection.id,
     },
     version: source.version,
+    bodyLength: about.bodyLength,
     sentAt: new Date(about.at).toISOString(),
     address: addressOf(about.from),
-    from: mailSenderOf(parsed.from, about.from),
-    subject: shownLine(about.title, homeBriefLimits.maxSubjectLength),
-    mailUrl: mailUrlOf(thread.connection, about.thread, parsed.link),
+    from: mailSenderOf(about),
+    subject,
+    mailUrl: mailUrlOf(thread.connection, about),
   };
 };
 
@@ -2338,9 +1938,54 @@ const joinedWith = (
     .slice(0, homeBriefLimits.maxRelated),
 });
 
+const mailSubjectOf = (title: string, body: string) =>
+  shownLine(
+    redactMail(title, body.slice(0, mailBodyMax)),
+    homeBriefLimits.maxSubjectLength
+  );
+
+const snippetOf = (words: string) =>
+  cutText(words, homeBriefLimits.maxSnippetLength) || null;
+
+/** Facts may refresh while the same text version is current. Do not draft
+ * with a different message, sender or body from the one on the card. */
+export const wordsAsWeighed = async (
+  entry: ReplyBriefEntry | RelatedThread,
+  {
+    about,
+    body,
+    source,
+  }: Pick<AboutSource, "about" | "source"> & { body: string }
+): Promise<string | null> => {
+  if (
+    !isMail(about) ||
+    about.sent === true ||
+    about.bodyLength !== entry.bodyLength ||
+    mailSenderOf(about) !== entry.from ||
+    mailSubjectOf(about.title, body) !== entry.subject
+  ) {
+    return null;
+  }
+  const at = new Date(about.at).toISOString();
+  const words = redactMail(ownWordsOf(body), about.title);
+  if ("cite" in entry) {
+    return at === entry.sentAt &&
+      addressOf(about.from) === entry.address &&
+      (await mailThreadKey(entry.cite.connectionId, about.thread, source)) ===
+        entry.key
+      ? words
+      : null;
+  }
+  return at === entry.latestAt &&
+    about.thread === entry.thread &&
+    snippetOf(words) === entry.snippet
+    ? words
+    : null;
+};
+
 /** What a card says of its own thread's latest message, read in `item`. */
 const messageOf = (
-  { thread, parsed, words }: ReadableThread,
+  { thread, subject, snippet }: ReadableThread,
   own: ReadonlySet<string>
 ) => {
   const { about, source } = thread.latest;
@@ -2353,26 +1998,18 @@ const messageOf = (
     at: latestAt,
     latestAt,
     version: source.version,
+    bodyLength: about.bodyLength,
     people: [...new Set(people)]
       .filter((address) => !own.has(address))
       .slice(0, homeBriefLimits.maxPeople),
-    from: mailSenderOf(parsed.from, about.from),
-    subject: shownLine(about.title, homeBriefLimits.maxSubjectLength),
-    mailUrl: mailUrlOf(thread.connection, about.thread, parsed.link),
-    snippet: cutText(words, homeBriefLimits.maxSnippetLength) || null,
+    from: mailSenderOf(about),
+    subject,
+    mailUrl: mailUrlOf(thread.connection, about),
+    snippet,
     messages: thread.messages,
     cites: citesOf(thread),
   };
 };
-
-/** Whether `thread`'s latest message is the one `entry` was made of. */
-const sameMessage = (
-  { latestAt, version, cites }: ReplyBriefEntry,
-  { latest, cites: [latestKey] }: Thread
-): boolean =>
-  latestAt === new Date(latest.about.at).toISOString() &&
-  version === latest.source.version &&
-  cites[0]?.key === latestKey;
 
 /** The entry of `card`, which `item` is the thread of. */
 const entryOf = (
@@ -2404,8 +2041,55 @@ const entryOf = (
   };
 };
 
+const participants = (entry: ReplyBriefEntry) => [
+  ...entry.people,
+  ...entry.related.flatMap(({ address }) => address ?? []),
+];
+
+const requestTerms = (text: string) =>
+  text.toLowerCase().match(/[\p{L}\p{N}]{5,}/gu) ?? [];
+// Even a model-requested resolution needs a participant and evidence of
+// which obligation changed. In a new thread require a subject reference
+// or a distinctive term from the request. "All sorted" alone is ambiguous.
+const canResolve = (
+  entry: ReplyBriefEntry,
+  { thread, words }: ReadableThread
+) => {
+  const { about } = thread.latest;
+  if (!participants(entry).includes(addressOf(about.from) ?? "")) {
+    return false;
+  }
+  if (
+    entry.key === thread.key ||
+    entry.related.some(({ key }) => key === thread.key)
+  ) {
+    return true;
+  }
+  if (Date.parse(about.at) <= cameAt(entry)) {
+    return false;
+  }
+  const reference = new Set(
+    requestTerms(`${about.title} ${words.slice(0, triageTextMax)}`)
+  );
+  return requestTerms(
+    [
+      entry.subject,
+      entry.text,
+      ...entry.related.map((other) => other.subject),
+    ].join(" ")
+  ).some(
+    (term) =>
+      reference.has(term) &&
+      !/^(?:reply|please|request|update|follow|thanks|answer|question|confirmation|status|about|onderwerp|bedankt)$/u.test(
+        term
+      )
+  );
+};
+
 /** An open card the model is told of. */
 interface OpenCard {
+  /** Before detaching any related thread weighed by this call. */
+  original: ReplyBriefEntry;
   entry: ReplyBriefEntry;
   fingerprint: string;
   /** Its own thread, weighed again now as a newer message came in it. */
@@ -2457,9 +2141,6 @@ const settledBy = (
   const threads = new Map<string, ReadableThread>(
     weighed.map((item, index) => [`t${index + 1}`, item] as const)
   );
-  const senders = new Set(
-    weighed.flatMap(({ thread }) => addressOf(thread.latest.about.from) ?? [])
-  );
   const cards = new Map<string, OpenCard>(
     open.map((card, index) => [`c${index + 1}`, { ...card }] as const)
   );
@@ -2469,11 +2150,13 @@ const settledBy = (
     )
   );
   const gone = new Set(
-    answer.resolvesCardIds.filter(
-      (id) =>
-        cards.get(id)?.entry.people.some((address) => senders.has(address)) ===
-        true
-    )
+    answer.resolvesCardIds.filter((id) => {
+      const card = cards.get(id);
+      return (
+        card !== undefined &&
+        weighed.some((item) => canResolve(card.original, item))
+      );
+    })
   );
   const undecided = new Set<string>();
   const used = new Set<string>();
@@ -2594,6 +2277,76 @@ const settledBy = (
   };
 };
 
+const completeMessage = ({ thread, words, wholeBody }: ReadableThread) =>
+  thread.messages === 1 &&
+  !thread.priorHuman &&
+  (thread.notices?.length ?? 0) === 0 &&
+  wholeBody &&
+  !/(?:…|\.\.\.|\[truncated\])$/iu.test(words) &&
+  words.length <= 720 &&
+  thread.latest.about.title.length <= 120;
+
+// Match by thread, including secondary sources of a merged card. A
+// rejected card is undecided, never an implicit ignore. A previous card
+// (including a re-opened one) is outside the observation cohort.
+const shadowCandidate = (
+  item: ReadableThread & { rank: number },
+  settled: Settled,
+  prior: boolean
+): ShadowCandidate => {
+  const { thread, words, relation, rank } = item;
+  const {
+    connection,
+    latest: { about },
+    key,
+  } = thread;
+  const { provider } = connection;
+  const direct = about.to.some((to) => {
+    const address = addressOf(to);
+    return address !== null && connection.own.has(address);
+  });
+  if (
+    rank !== 2 ||
+    prior ||
+    !direct ||
+    senderOf(about) === null ||
+    connection.source !== "native" ||
+    (provider !== "google" && provider !== "microsoft") ||
+    !completeMessage(item)
+  ) {
+    return null;
+  }
+  const action = settled.replies.some(
+    ({ entry }) =>
+      entry.key === key || entry.related.some((other) => other.key === key)
+  );
+  if (!action && !settled.ignored.some(({ threadKey }) => threadKey === key)) {
+    return null;
+  }
+  const flags = {
+    protected: false,
+    incomplete: false,
+    restored: false,
+    expired: false,
+  };
+  const clean = minimizeInboxEvidence({
+    ...flags,
+    sourceKind: provider === "google" ? "gmail" : "outlook",
+    addressedTo: "direct",
+    relationship: isKnown(relation) ? "established" : "new",
+    title: about.title,
+    excerpt: words,
+  });
+  return clean === "abstain"
+    ? null
+    : {
+        connectionId: connection.id,
+        provenance: thread.cites,
+        evidence: { ...clean, ...flags },
+        home: action ? "action" : "ignore",
+      };
+};
+
 /** The model's triage of `weighed`, beside the cards still `open`. */
 const triageOf = async (
   env: Env,
@@ -2633,7 +2386,7 @@ const triageOf = async (
       data: { you, threads },
     });
   const share = shareOf(promptOf([]), weighed.length);
-  return await homeModelCall(
+  const answer = await homeModelCall(
     env,
     person,
     { day: context.companyDay, caller: context.caller },
@@ -2651,6 +2404,25 @@ const triageOf = async (
       modelId: context.modelId,
     }
   );
+  // An answer can combine any of the threads and cards it saw. Reject
+  // the whole result if one of those accounts disconnected in flight.
+  const cited = new Set([
+    ...weighed.map(({ thread }) => thread.connection.id),
+    ...open.flatMap(({ original }) => [
+      ...original.cites.map((cite) => cite.connectionId),
+      ...original.related.map((other) => other.cite.connectionId),
+    ]),
+  ]);
+  const current = await connectionOwnersOf(env, [...cited]);
+  if (
+    current.length !== cited.size ||
+    current.some(
+      (owner) => owner.status !== "active" || !ownedBy(owner, person.userId)
+    )
+  ) {
+    throw new Error("A mailbox changed while Home was refreshing. Look again.");
+  }
+  return answer;
 };
 
 /** The most pressing first, and of those the latest. */
@@ -2676,73 +2448,340 @@ const skillsOf = async (
     )
   );
 
-/**
- * The latest messages of `unsettled`, read until `shortlistMax` of them
- * need the model or `candidatesMax` were read: those it weighs, those that
- * can need nobody (`needsNobody`), and those whose latest message is gone
- * (deleted, erased) by now. A thread with a card still open is always the
- * model's to weigh (`open`): a "Thanks!" may or may not settle it.
- */
+/** An older request gets the first turn in each mailbox even under a
+ * continuous flood. Use the other places for protected work first. Within
+ * each round spread across senders too, preserving source order for ties.
+ * Return in the original order so IDs never depend on read completion. */
+const selectMail = <T extends FingerprintedThread>(
+  pending: readonly T[],
+  limit: number,
+  priority: (item: T) => number,
+  cost: (item: T) => number = () => 1
+): T[] => {
+  if (pending.reduce((total, item) => total + cost(item), 0) <= limit) {
+    return [...pending];
+  }
+  let remaining = limit;
+  const queues = Map.groupBy(pending, (item) => item.thread.connection.id);
+  const selected = new Set<T>();
+  for (const queue of queues.values()) {
+    const oldest = queue.at(-1);
+    if (oldest !== undefined && cost(oldest) <= remaining) {
+      selected.add(oldest);
+      remaining -= cost(oldest);
+    }
+  }
+  const rounds = [...queues.values()].flatMap((queue) => {
+    const counts = new Map<string, number>();
+    return queue
+      .filter((item) => !selected.has(item))
+      .map((item) => {
+        const sender = senderOf(requestOf(item.thread)) ?? item.thread.key;
+        const count = counts.get(sender) ?? 0;
+        counts.set(sender, count + 1);
+        // Reserve the first pass for distinct human senders, even
+        // when an automated subject contains alarming words.
+        const human =
+          !automatedMail(item.thread.latest.about) ||
+          item.thread.priorHuman !== undefined;
+        return {
+          item,
+          count,
+          rank:
+            human && count === 0 ? Math.min(priority(item), 1) : priority(item),
+        };
+      })
+      .toSorted((a, b) => a.rank - b.rank || a.count - b.count)
+      .map((value, round) => ({ ...value, round }));
+  });
+  for (const { item } of rounds.toSorted(
+    (a, b) => a.rank - b.rank || a.round - b.round
+  )) {
+    if (cost(item) <= remaining) {
+      selected.add(item);
+      remaining -= cost(item);
+    }
+  }
+  return pending.filter((item) => selected.has(item));
+};
+
+const protectionOf = (kept: readonly KeptCard[], rules: readonly string[]) => {
+  const active = kept.filter((card) => !card.aside);
+  const keys = new Set(
+    active.flatMap(({ entry }) => [
+      entry.key,
+      ...entry.related.map(({ key }) => key),
+    ])
+  );
+  const people = new Set(active.flatMap(({ entry }) => participants(entry)));
+  const open = (thread: Thread) =>
+    keys.has(thread.key) || people.has(senderOf(requestOf(thread)) ?? "");
+  const priority = (thread: Thread) => {
+    if (open(thread)) {
+      return 0;
+    }
+    const about = requestOf(thread);
+    return focused(about, rules) || needsAttention(about.title) ? 1 : 2;
+  };
+  const filed = (thread: Thread) => {
+    const about = requestOf(thread);
+    const { category } = about;
+    const outside =
+      about.inInbox === false ||
+      ((category === "promotions" ||
+        category === "social" ||
+        category === "forums") &&
+        !focused(about, rules));
+    return outside && !open(thread) && !consequential(about.title);
+  };
+  return { keys, open, priority, filed };
+};
+
+const readMail = async (
+  reader: OwnSyncedReader,
+  thread: Thread,
+  contacts: Contacts
+) => {
+  const { source, about } = thread.latest;
+  const read = await bodyAsListed(reader, source);
+  if (read === null || read === "changed") {
+    return read;
+  }
+  const words = ownWordsOf(read.body);
+  return {
+    thread,
+    subject: mailSubjectOf(about.title, read.body),
+    words,
+    wholeBody: words === read.body.trim(),
+    responder: automaticReply(words, about.title, about.automated),
+    relation: relationOf(thread, contacts),
+  };
+};
+
+const mailTurns = (thread: Thread) => [
+  ...(thread.priorHuman === undefined ? [] : [thread.priorHuman]),
+  thread,
+  ...(thread.notices ?? []),
+];
+
+// Only fall back to the preceding turn when the message itself identifies
+// a responder. Reserve that read in the scan even when no header was set.
+const readConversation = async (
+  reader: OwnSyncedReader,
+  thread: Thread,
+  contacts: Contacts
+) => {
+  const messages = await inTurns(
+    mailTurns(thread),
+    async (turn) => await readMail(reader, turn, contacts)
+  );
+  if (messages.includes("changed")) {
+    return "changed";
+  }
+  const visible = messages.filter(
+    (message) => message !== null && message !== "changed"
+  );
+  const candidate = thread.priorHuman ?? thread;
+  const { preceding } = candidate;
+  if (
+    preceding !== undefined &&
+    preceding !== "sent" &&
+    visible.some((message) => message.thread === candidate && message.responder)
+  ) {
+    const prior = await readMail(
+      reader,
+      {
+        key: thread.key,
+        connection: thread.connection,
+        latest: preceding,
+        participatedInThread: candidate.participatedInThread,
+        messages: candidate.messages - 1,
+        cites: candidate.cites.slice(1),
+      },
+      contacts
+    );
+    if (prior === "changed") {
+      return "changed";
+    }
+    if (prior !== null) {
+      visible.unshift(prior);
+    }
+  }
+  return visible;
+};
+
+const filingVerdict = (
+  listed: Thread,
+  {
+    thread,
+    responder,
+  }: Exclude<Awaited<ReturnType<typeof readMail>>, "changed" | null>,
+  protection: ReturnType<typeof protectionOf>,
+  card: KeptCard | undefined,
+  human: boolean,
+  action: boolean
+) => {
+  const { about } = thread.latest;
+  // Filing the exact message that backs a card dismisses it, even when
+  // a different delivery about that open work would deserve a look.
+  if (
+    (about.inInbox === false &&
+      card?.entry.cites[0]?.key === thread.cites[0]) ||
+    protection.filed(thread)
+  ) {
+    return "quiet";
+  }
+  if (
+    !action &&
+    (listed.notices !== undefined || responder || listed !== thread)
+  ) {
+    if (
+      listed.priorAnswered === true ||
+      (responder && (listed.priorHuman ?? listed).preceding === "sent")
+    ) {
+      return "quiet";
+    }
+    if (
+      (!human && protection.keys.has(thread.key)) ||
+      (card !== undefined && sameMessage(card.entry, thread))
+    ) {
+      return "unchanged";
+    }
+    if (responder) {
+      return "quiet";
+    }
+  }
+  return null;
+};
+
+/** Each text, including a human turn behind a machine response, spends
+ * one of the 48 reads. Nobody past either cut gets a cached verdict. */
 const readThreads = async (
   reader: OwnSyncedReader,
   unsettled: readonly FingerprintedThread[],
-  open: ReadonlySet<string>,
-  contacts: Contacts
-): Promise<{
-  weighed: ReadableThread[];
-  quiet: ReadableThread[];
-  gone: FingerprintedThread[];
-}> => {
-  const weighed: ReadableThread[] = [];
-  const quiet: ReadableThread[] = [];
-  const gone: FingerprintedThread[] = [];
-  for (
-    let at = 0;
-    at < Math.min(unsettled.length, candidatesMax) &&
-    weighed.length < shortlistMax;
-    at += fewAtATime
-  ) {
-    const turn = unsettled.slice(at, Math.min(at + fewAtATime, candidatesMax));
-    // oxlint-disable-next-line no-await-in-loop -- a few at a time, until there are enough
-    const read = await Promise.all(
-      turn.map(async ({ thread }) => {
-        const { source } = thread.latest;
-        return await reader.version({
-          source: source.source,
-          version: source.version,
-        });
-      })
+  protection: ReturnType<typeof protectionOf>,
+  contacts: Contacts,
+  kept: readonly KeptCard[]
+) => {
+  const priority = (item: FingerprintedThread) =>
+    protection.priority(item.thread);
+  const scan = selectMail(unsettled, candidatesMax, priority, ({ thread }) => {
+    const { preceding } = thread.priorHuman ?? thread;
+    return (
+      mailTurns(thread).length +
+      Number(preceding !== undefined && preceding !== "sent")
     );
-    for (const [index, item] of turn.entries()) {
-      const text = read[index] ?? null;
-      const { about } = item.thread.latest;
-      if (text === null) {
-        gone.push(item);
-        continue;
-      }
-      const parsed = parseMailText(text.text, about.title);
-      const relation = relationOf(item.thread, contacts);
-      const readable = {
-        ...item,
-        parsed,
-        words: ownWordsOf(parsed.body),
-        relation,
-      };
-      const nobody =
-        !open.has(item.thread.key) &&
-        needsNobody({
-          from: addressOf(about.from),
-          name: mailSenderOf(parsed.from, about.from),
-          subject: about.title,
-          words: readable.words,
-          known: isKnown(relation),
-          viaService: about.viaService === true,
-        });
-      (nobody ? quiet : weighed).push(readable);
+  });
+  const results = await inTurns(scan, async (item) => {
+    const { thread: listed } = item;
+    const visible = await readConversation(reader, listed, contacts);
+    if (visible === "changed") {
+      // The sync queues another refresh. Leave the card out of this triage.
+      return { kind: "changed", item } as const;
     }
-  }
-  // What a last turn read past the room is weighed next time.
-  return { weighed: weighed.slice(0, shortlistMax), quiet, gone };
+    const human = visible.find(
+      ({ thread, responder }) =>
+        !responder && !automatedMail(thread.latest.about)
+    );
+    const action = visible.find(
+      ({ thread, words, responder }) =>
+        !responder &&
+        automatedMail(thread.latest.about) &&
+        (consequential(words) || consequential(thread.latest.about.title))
+    );
+    const read = human ?? action ?? visible[0];
+    if (read === undefined) {
+      return { kind: "gone", item } as const;
+    }
+    const { thread, words, relation } = read;
+    const { about } = thread.latest;
+    const card = kept.find(({ entry }) => entry.key === thread.key);
+    const verdict = filingVerdict(
+      listed,
+      read,
+      protection,
+      card,
+      human !== undefined,
+      action !== undefined
+    );
+    if (verdict !== null) {
+      return verdict === "quiet"
+        ? ({ kind: "quiet", item } as const)
+        : ({ kind: "unchanged", item } as const);
+    }
+    const rank = Math.min(
+      protection.priority(thread),
+      action !== undefined ||
+        needsAttention(words) ||
+        /\b(?:mailbox|sender|service) (?:is |has been )?paused\b/iu.test(
+          `${about.title}\n${words}`
+        )
+        ? 1
+        : 2
+    );
+    if (
+      rank === 2 &&
+      !(human !== undefined && visible.length > 1) &&
+      needsNobody({
+        automated: automatedMail(about),
+        from: addressOf(about.from),
+        name: mailSenderOf(about),
+        subject: about.title,
+        words,
+        known: isKnown(relation),
+        viaService: about.viaService === true,
+      })
+    ) {
+      return { kind: "quiet", item } as const;
+    }
+    const context = visible
+      .filter((other) => other !== read)
+      .toSorted((a, b) => Number(b === action) - Number(a === action))
+      .map((other) => {
+        const { title } = other.thread.latest.about;
+        return redactMail(`${title} — ${other.words}`, title).slice(0, 300);
+      });
+    const safe = redactMail(words, about.title);
+    const text =
+      context.length === 0
+        ? safe
+        : `${safe.slice(0, 800)}\nAutomated updates: ${context.join("\n")}`;
+    return {
+      kind: "eligible",
+      item: {
+        ...item,
+        ...read,
+        words: text,
+        wholeBody: read.wholeBody && text === words,
+        snippet: snippetOf(safe),
+        rank,
+      },
+    } as const;
+  });
+  const eligible = results.flatMap((result) =>
+    result.kind === "eligible" ? [result.item] : []
+  );
+  return {
+    weighed: selectMail(eligible, shortlistMax, (item) => item.rank),
+    quiet: results.flatMap((result) =>
+      result.kind === "quiet" ? [result.item] : []
+    ),
+    gone: results.flatMap((result) =>
+      result.kind === "gone" ? [result.item] : []
+    ),
+    changed: new Set(
+      results.flatMap((result) =>
+        result.kind === "changed" ? [result.item.thread.key] : []
+      )
+    ),
+    unchanged: new Map(
+      results.flatMap((result) =>
+        result.kind === "unchanged"
+          ? [[result.item.thread.key, result.item.fingerprint] as const]
+          : []
+      )
+    ),
+  };
 };
 
 /**
@@ -2756,11 +2795,12 @@ const toldOf = (
   const senders = new Set(
     weighed.flatMap(({ thread }) => addressOf(thread.latest.about.from) ?? [])
   );
-  const rank = ({ item, entry }: OpenCard): number => {
-    if (item !== undefined) {
+  const keys = new Set(weighed.map(({ thread }) => thread.key));
+  const rank = ({ item, original: entry }: OpenCard): number => {
+    if (item !== undefined || entry.related.some(({ key }) => keys.has(key))) {
       return 0;
     }
-    return entry.people.some((address) => senders.has(address)) ? 1 : 2;
+    return participants(entry).some((address) => senders.has(address)) ? 1 : 2;
   };
   return cards
     .toSorted((a, b) => rank(a) - rank(b) || byPriority(a.entry, b.entry))
@@ -2771,9 +2811,17 @@ const toldOf = (
 interface Replies {
   replies: ReplyBriefEntry[];
   decisions: HomeBriefThreadDecision[];
-  /** The threads not weighed as they are now, for want of room. */
+  /** Threads left to weigh after a change or for want of room. */
   left: ReadonlySet<string>;
 }
+
+// A card whose thread went on is still open, and the model's to settle.
+// The same message under other rules is weighed as if it were new.
+const wentOn = ({ entry, settled, thread, aside }: KeptCard): boolean =>
+  !settled &&
+  !aside &&
+  thread !== undefined &&
+  !sameMessage(entry, thread.thread);
 
 /**
  * The cards of `person`'s mail, and the per-thread triage decisions to keep
@@ -2808,25 +2856,28 @@ const repliesOf = async (
     context.now.getTime(),
     standing
   );
-  const unsettled = unsettledOf(run.threads, kept, cachedThreads);
+  const protection = protectionOf(kept, context.focusRules);
+  const unsettled = unsettledOf(
+    run.threads,
+    kept,
+    cachedThreads,
+    protection.open
+  );
   if (unsettled.length > 0 && suite.triageSkill === null) {
     throw new Error("Home has no skill to triage with");
   }
-  // A card whose thread went on is still open, and the model's to settle;
-  // the same message under other rules is weighed as if it were new.
-  const wentOn = kept.filter(
-    ({ entry, settled, thread, aside }) =>
-      !settled &&
-      !aside &&
-      thread !== undefined &&
-      !sameMessage(entry, thread.thread)
+  // Settle filed mail from listing metadata before allocating any body reads.
+  const { filed = [], pending = [] } = Object.groupBy(unsettled, ({ thread }) =>
+    protection.filed(thread) ? "filed" : "pending"
   );
-  const { weighed, quiet, gone } = await readThreads(
-    reader,
-    unsettled,
-    new Set(wentOn.map(({ entry }) => entry.key)),
-    contacts
-  );
+  const {
+    weighed,
+    quiet: skipped,
+    gone,
+    changed,
+    unchanged,
+  } = await readThreads(reader, pending, protection, contacts, kept);
+  const quiet = [...filed, ...skipped];
   const read = new Set(
     [...weighed, ...quiet, ...gone].map(({ thread }) => thread.key)
   );
@@ -2836,16 +2887,22 @@ const repliesOf = async (
   for (const card of kept) {
     const { entry, fingerprint, aside } = card;
     const now = {
-      fingerprint,
+      original: entry,
+      fingerprint: unchanged.get(entry.key) ?? fingerprint,
       entry: {
         ...entry,
         // One weighed again now is whatever it is weighed as.
-        related: entry.related.filter(({ key }) => !read.has(key)),
+        related: entry.related
+          .filter(({ key }) => !read.has(key))
+          .map((other) => ({
+            ...other,
+            fingerprint: unchanged.get(other.key) ?? other.fingerprint,
+          })),
       },
     };
     if (!read.has(entry.key)) {
-      (aside ? untold : open).push(now);
-    } else if (wentOn.includes(card)) {
+      (aside || changed.has(entry.key) ? untold : open).push(now);
+    } else if (wentOn(card)) {
       const item = byKey.get(entry.key);
       // With its message gone, the card goes too.
       open.push(...(item === undefined ? [] : [{ ...now, item }]));
@@ -2865,6 +2922,20 @@ const repliesOf = async (
     context,
     priorReplies
   );
+  if (context.caller === "background" && context.shadow) {
+    context.shadow.day = context.companyDay;
+    context.shadow.candidates.push(
+      ...weighed.map((item) => {
+        const { key } = item.thread;
+        const prior =
+          priorReplies.has(key) ||
+          standing.aside.has(key) ||
+          cachedThreads.get(key)?.verdict === "reply" ||
+          protection.open(item.thread);
+        return shadowCandidate(item, settled, prior);
+      })
+    );
+  }
   const cards = await Promise.all(
     [...settled.replies, ...untold].map(async ({ entry, fingerprint }) => ({
       fingerprint,
@@ -2883,10 +2954,25 @@ const repliesOf = async (
       )
       .slice(0, repliesMax),
     decisions: [
-      ...settled.ignored,
-      ...quiet.map(ignored),
+      ...settled.ignored.map((decision) => {
+        const item = byKey.get(decision.threadKey);
+        return item === undefined || protection.open(item.thread)
+          ? {
+              ...decision,
+              fingerprint: `protected:${decision.fingerprint}`,
+            }
+          : decision;
+      }),
+      ...quiet.map((item) =>
+        ignoredAs(
+          item.thread.key,
+          protection.open(item.thread)
+            ? `protected:${item.fingerprint}`
+            : item.fingerprint
+        )
+      ),
       ...gone.map(ignored),
-      ...closed.map((key) => ignoredAs(key, "closed")),
+      ...closed.map((key) => ignoredAs(key, `${homeThreadPrefix}closed`)),
       ...cards.flatMap(({ entry, fingerprint }): HomeBriefThreadDecision[] => {
         const before = cachedThreads.get(entry.key);
         return before?.fingerprint === fingerprint &&
@@ -2896,7 +2982,9 @@ const repliesOf = async (
       }),
     ],
     left: new Set(
-      unsettled.map(({ thread }) => thread.key).filter((key) => !read.has(key))
+      unsettled
+        .map(({ thread }) => thread.key)
+        .filter((key) => !read.has(key) && !unchanged.has(key))
     ),
   };
 };
@@ -2965,7 +3053,8 @@ const setAsideOf = async (
   env: Env,
   { userId }: Identity,
   cachedThreads: ReadonlyMap<string, HomeBriefThreadDecision>,
-  now: Date
+  now: Date,
+  threads: readonly FingerprintedThread[]
 ): Promise<Set<string>> => {
   const entries = [...cachedThreads.values()].flatMap(
     ({ entry }) => entry ?? []
@@ -2977,10 +3066,33 @@ const setAsideOf = async (
     userId,
     entries.map(({ key }) => key)
   );
+  // Only a new request or explicit alert ends Done. A receipt can
+  // follow either one, and a live Snooze still wins.
+  const arrivals = new Map(
+    threads.map(({ thread }) => {
+      const about = requestOf(thread);
+      const requestAt = automatedMail(about) ? 0 : Date.parse(about.at);
+      const alert = [thread, ...(thread.notices ?? [])].find(
+        ({ latest }) =>
+          !automaticSubject(latest.about.title) &&
+          consequential(latest.about.title)
+      );
+      return [
+        thread.key,
+        alert === undefined
+          ? requestAt
+          : Math.max(requestAt, Date.parse(alert.latest.about.at)),
+      ];
+    })
+  );
   const cards = entries.map((entry, index) => ({
     key: entry.key,
     itemId: ids[index] ?? "",
-    at: cameAt(entry),
+    at: Math.max(
+      cameAt(entry),
+      arrivals.get(entry.key) ?? 0,
+      ...entry.related.map(({ key }) => arrivals.get(key) ?? 0)
+    ),
   }));
   const aside = await setAsideAmong(env, userId, cards, now);
   return new Set(
@@ -3016,10 +3128,13 @@ export const makeHomeBrief = async (
   {
     modelId: known,
     caller = "asked",
+    shadow,
     unread = new Set(),
   }: {
     modelId?: string;
     caller?: HomeCaller;
+    /** Ephemeral, minimized comparisons for the background caller only. */
+    shadow?: ShadowSample;
     /** The connections whose newest items couldn't be fetched first. */
     unread?: ReadonlySet<string>;
   } = {}
@@ -3078,6 +3193,7 @@ export const makeHomeBrief = async (
     now,
     timeZone: days.timeZone,
     companyDay: companyDayOf(now, days.timeZone),
+    shadow,
     modelId,
     caller,
     own: new Set(chosen.flatMap(({ own }) => [...own])),
@@ -3093,10 +3209,9 @@ export const makeHomeBrief = async (
       ...chosen.map(({ account }) => account),
     ].flatMap((email) => addressOf(email)?.split("@")[1] ?? []),
   ];
-  const weighing = weighingOf(
-    await triageContextHashOf(context),
-    cachedThreads
-  );
+  const contextHash = await triageContextHashOf(context);
+  const fingerprintOf = async (thread: Thread) =>
+    await threadFingerprintOf(thread, contextHash, context);
   const since = new Date(now.getTime() - homeBriefMailWindowMs);
   const budget: Budget = { ...briefReads };
   const contacts: Contacts = {
@@ -3114,51 +3229,73 @@ export const makeHomeBrief = async (
       more: true,
     },
   };
-  const listed = await inTurns(chosen, async (connection) => {
-    // Past the brief's bound: not read, and said so.
-    if (!take(budget, "ownConnections")) {
-      return { connection, ...nothing, synced: true };
-    }
-    const [meetings, mail] = await Promise.all([
-      meetingsOf(
-        reader,
+  // The last brief already records the order. Rotate beyond the eight
+  // connections read on the last turn without storing a second cursor.
+  const resume = previous?.sources[briefReads.ownConnections]?.connectionId;
+  const offset =
+    chosen.length > briefReads.ownConnections
+      ? Math.max(
+          0,
+          chosen.findIndex(({ id }) => id === resume)
+        )
+      : 0;
+  const ordered = [...chosen.slice(offset), ...chosen.slice(0, offset)];
+  const cursors = new Map(
+    previous?.sources.map((source) => [source.connectionId, source.mailAfter])
+  );
+  const [pages, calendars] = await Promise.all([
+    listMail(
+      reader,
+      ordered.slice(0, briefReads.ownConnections),
+      { from: since, until: now },
+      cursors,
+      budget
+    ),
+    inTurns(
+      chosen,
+      async (connection) =>
+        await meetingsOf(
+          reader,
+          connection,
+          { from: days.today, until: days.after, now },
+          internal,
+          contacts.calendar,
+          budget
+        )
+    ),
+  ]);
+  const byConnection = new Map(
+    chosen.map(({ id }, index) => [id, calendars[index]])
+  );
+  const reads = await inTurns(ordered, async (connection) => {
+    const page = pages.get(connection.id);
+    const meetings = byConnection.get(connection.id) ?? nothing.meetings;
+    if (page === undefined) {
+      return {
         connection,
-        { from: days.today, until: days.after, now },
-        internal,
-        contacts.calendar,
-        budget
-      ),
-      threadsOf(reader, connection, { since, now }, budget, contacts, weighing),
-    ]);
+        meetings,
+        mail: nothing.mail,
+        synced: true,
+        cursor: cursors.get(connection.id),
+      };
+    }
+    const mail = await threadsOf(
+      connection,
+      page.sources,
+      page.more,
+      contacts,
+      fingerprintOf
+    );
     const found = meetings.events + mail.messages > 0;
-    // Only when it found nothing: whether it holds anything at all.
     const synced = found || (await reader.holds(connection.id));
-    return { connection, meetings, mail, synced };
+    return { connection, meetings, mail, synced, cursor: page.cursor };
   });
   contacts.colleagues = await colleaguesAmong(
     env,
-    listed.flatMap(({ mail }) =>
-      mail.threads.flatMap(
-        ({ thread }) => addressOf(thread.latest.about.from) ?? []
-      )
+    reads.flatMap(({ mail }) =>
+      mail.threads.flatMap(({ thread }) => senderOf(requestOf(thread)) ?? [])
     )
   );
-  const filtered = new Set<string>();
-  const reads = listed.map(({ mail, ...rest }) => {
-    const threads = mail.threads.filter(({ thread }) => {
-      const { about } = thread.latest;
-      if (
-        !outsideInbox(about) ||
-        focused(about, context.focusRules) ||
-        isKnown(relationOf(thread, contacts))
-      ) {
-        return true;
-      }
-      filtered.add(thread.key);
-      return false;
-    });
-    return { ...rest, mail: { ...mail, threads } };
-  });
   // The meetings of all, earliest first, in a room of their own.
   const meetings = reads
     .flatMap(({ meetings: { entries } }) => entries)
@@ -3177,18 +3314,19 @@ export const makeHomeBrief = async (
   const mailById = new Map(
     reads.map(({ connection: { id }, mail }) => [String(id), mail] as const)
   );
+  const threads = reads.flatMap(({ mail }) => mail.threads);
   const { replies, decisions, left } = await repliesOf(
     env,
     person,
     reader,
     {
-      threads: reads.flatMap(({ mail }) => mail.threads),
+      threads,
       answered: new Set(reads.flatMap(({ mail }) => [...mail.answered])),
       isGone: (key, connectionId) => {
         const mail = mailById.get(connectionId);
         return (
-          filtered.has(key) ||
-          (mail !== undefined && !mail.more && !mail.seen.has(key))
+          mail === undefined ||
+          (!unread.has(connectionId) && !mail.more && !mail.seen.has(key))
         );
       },
     },
@@ -3199,7 +3337,7 @@ export const makeHomeBrief = async (
       cachedThreads,
       since,
       enabled,
-      aside: await setAsideOf(env, person, cachedThreads, now),
+      aside: await setAsideOf(env, person, cachedThreads, now, threads),
     }
   );
   const listedMeetings = new Set(meetings.map(({ key }) => key));
@@ -3218,23 +3356,26 @@ export const makeHomeBrief = async (
       madeAt: old?.madeAt ?? now.toISOString(),
       since: since.toISOString(),
       entries: [...meetings, ...replies],
-      sources: reads.map(({ connection, meetings: met, mail, synced }) => {
-        const shownMeetings = met.entries.filter(({ key }) =>
-          listedMeetings.has(key)
-        ).length;
-        const weighed = mail.threads.filter(
-          ({ thread }) => !left.has(thread.key)
-        ).length;
-        return {
-          connectionId: connection.id,
-          name: connection.name,
-          items: shownMeetings + weighed,
-          synced,
-          unreadAt: unread.has(connection.id) ? now.toISOString() : null,
-          more: mail.more || weighed < mail.threads.length,
-          meetingsLeft: met.left + met.entries.length - shownMeetings,
-        };
-      }),
+      sources: reads.map(
+        ({ connection, meetings: met, mail, synced, cursor }) => {
+          const shownMeetings = met.entries.filter(({ key }) =>
+            listedMeetings.has(key)
+          ).length;
+          const weighed = mail.threads.filter(
+            ({ thread }) => !left.has(thread.key)
+          ).length;
+          return {
+            connectionId: connection.id,
+            name: connection.name,
+            items: shownMeetings + weighed,
+            synced,
+            unreadAt: unread.has(connection.id) ? now.toISOString() : null,
+            ...(cursor === undefined ? {} : { mailAfter: cursor }),
+            more: mail.more || weighed < mail.threads.length,
+            meetingsLeft: met.left + met.entries.length - shownMeetings,
+          };
+        }
+      ),
       unreachable: preferences.enabledConnectionIds.length - chosen.length,
     },
     threadDecisions: decisions,

@@ -37,6 +37,7 @@ import type { AppState } from "./app/model.ts";
 import { needingLine } from "./app/parts.tsx";
 import { useAppIntegrationWords } from "./app/words.ts";
 import { ConnectDialog, waitsForAdmin } from "./connect-dialog.tsx";
+import { runStyles } from "./connector-row-styles.ts";
 import { fixOf } from "./fix.ts";
 import {
   aboutOf,
@@ -62,27 +63,7 @@ export const rowsShown = 6;
 
 const ring = `${sizes.ringWidth} solid ${colors.ring}`;
 
-// How many rows stand to a line, by the page's room (not the window: the sidebar and a docked chat
-// take from it): two airy columns on desktop, one as it narrows.
-const columns = (count: number) => `repeat(${count}, minmax(0, 1fr))`;
-
 const styles = stylex.create({
-  room: { containerType: "inline-size", width: "100%", minWidth: 0 },
-  // The rows' insides stand on the titles' start: the grid reaches past the column by their padding.
-  grid: {
-    display: "grid",
-    gridTemplateColumns: {
-      default: columns(1),
-      "@container (width >= 44rem)": columns(2),
-    },
-    columnGap: space["12"],
-    rowGap: space["2"],
-    margin: 0,
-    marginInline: `calc(-1 * ${space["3"]})`,
-    padding: 0,
-    listStyle: "none",
-  },
-  item: { display: "grid", minWidth: 0 },
   row: {
     display: "flex",
     alignItems: "center",
@@ -103,26 +84,17 @@ const styles = stylex.create({
   // A row with no trailing control (connected, not offered, or unconnectable) lets its link cover
   // the whole row for clicking, hover, and focus.
   rowFull: { paddingInlineEnd: 0 },
-  // The row's press: the mark and the words, the whole row but its end.
+  // The row's press (its box: runStyles.open).
   open: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["3"],
-    flexGrow: 1,
-    minWidth: 0,
-    paddingBlock: space["2"],
-    paddingInlineStart: space["3"],
     borderRadius: radius.xl,
     color: colors.foreground,
     textDecorationLine: "none",
     outline: { default: "none", ":focus-visible": ring },
     outlineOffset: `calc(-1 * ${sizes.ringWidth})`,
   },
-  openFull: { paddingInlineEnd: space["3"] },
   mark: { display: "inline-flex", flexShrink: 0 },
   // Muted inside the link, leaving the link's own focus ring at full strength.
   markMuted: { opacity: sizes.opacityDisabled, filter: "grayscale(1)" },
-  words: { display: "grid", flexGrow: 1, minWidth: 0 },
   wordsMuted: { opacity: sizes.opacityDisabled },
   titleLine: {
     display: "flex",
@@ -202,14 +174,11 @@ const styles = stylex.create({
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
-  // A section: its title, maybe its line, then its rows.
-  section: { display: "grid", gap: space["3"], minWidth: 0 },
   // A section the catalog follows: a hairline under it, with room above the line.
   divided: {
     paddingBlockEnd: space["8"],
     borderBlockEnd: `${sizes.hairline} solid ${colors.border}`,
   },
-  head: { display: "grid", gap: space["1"], minWidth: 0 },
   heading: {
     display: "flex",
     alignItems: "baseline",
@@ -412,7 +381,11 @@ export const ConnectorRow = ({
     <Link
       params={{ integration: integration.key }}
       to="/connectors/$integration"
-      {...stylex.props(styles.open, !hasControl && !works && styles.openFull)}
+      {...stylex.props(
+        runStyles.open,
+        styles.open,
+        !hasControl && !works && runStyles.openFull
+      )}
     >
       <span {...stylex.props(styles.mark, notOffered && styles.markMuted)}>
         <ProviderMark
@@ -422,7 +395,7 @@ export const ConnectorRow = ({
           size="default"
         />
       </span>
-      <span {...stylex.props(styles.words, notOffered && styles.wordsMuted)}>
+      <span {...stylex.props(runStyles.words, notOffered && styles.wordsMuted)}>
         <span {...stylex.props(styles.titleLine)}>
           <span {...stylex.props(styles.title)}>{integration.name}</span>
           {note === undefined ? null : (
@@ -494,9 +467,9 @@ export const ConnectorSection = ({
   return (
     <section
       aria-labelledby={id}
-      {...stylex.props(styles.section, divided && styles.divided)}
+      {...stylex.props(runStyles.section, divided && styles.divided)}
     >
-      <div {...stylex.props(styles.head)}>
+      <div {...stylex.props(runStyles.head)}>
         <h2 id={id} {...stylex.props(styles.heading)}>
           {group === undefined ? (
             title
@@ -569,10 +542,10 @@ export const ConnectorRows = ({
   );
   return (
     <>
-      <div {...stylex.props(styles.room)}>
-        <ul aria-label={label} {...stylex.props(styles.grid)}>
+      <div {...stylex.props(runStyles.room)}>
+        <ul aria-label={label} {...stylex.props(runStyles.grid)}>
           {shown.map(({ key, row }) => (
-            <li key={key} {...stylex.props(styles.item)}>
+            <li key={key} {...stylex.props(runStyles.item)}>
               {row}
             </li>
           ))}

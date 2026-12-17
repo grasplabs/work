@@ -29,7 +29,7 @@ import {
   companyDayOf,
   cutText,
   daysAround,
-  parseMailText,
+  wordsAsWeighed,
 } from "./home-brief.ts";
 import {
   busyTimesOf,
@@ -53,7 +53,6 @@ import type { HomeConnections } from "./home-choices.ts";
 import {
   asksForInstructions,
   draftTextMax,
-  ownWordsOf,
   relatedTextMax,
 } from "./home-mail-text.ts";
 import {
@@ -333,10 +332,11 @@ interface Material {
   text: string;
   /** The other mails its one answer settles. */
   related: {
+    key: string;
     from: string | null;
     subject: string | null;
     sentAt: string;
-    text: string | null;
+    text: string;
     /** Whether who wrote it is on the card too. */
     onCard: boolean;
   }[];
@@ -365,25 +365,24 @@ interface Run {
   inputs: ToolInputs;
 }
 
-/** The message `key` as it was weighed, as the Brain keeps it: its own words, `most` at most. */
+/** The message as it was weighed, limited to the draft's share. */
 const textOf = async (
   { reader }: Run,
-  key: string,
-  version: number,
-  most: number
+  entry: ReplyBriefEntry | RelatedThread
 ): Promise<string | null> => {
+  const related = "cite" in entry;
+  const key = related ? entry.cite.key : entry.cites[0]?.key;
+  if (key === undefined) {
+    return null;
+  }
   const read = await reader.version({
     // A card cites only what a sync kept (home-brief.ts `citeKeyOf`).
     source: { producer: "sync", id: key.slice("sync:".length) },
-    version,
+    version: entry.version,
   });
-  if (read === null) {
-    return null;
-  }
-  // Only its body is used, so what the text says of its title is enough.
-  const [title = ""] = read.text.split("\n\n", 1);
-  const { body } = parseMailText(read.text, title);
-  return ownWordsOf(body).slice(0, most).toWellFormed();
+  const most = related ? relatedTextMax : draftTextMax;
+  const words = read === null ? null : await wordsAsWeighed(entry, read);
+  return words?.slice(0, most).toWellFormed() ?? null;
 };
 
 /**
@@ -395,27 +394,28 @@ const relatedOf = async (
   entry: ReplyBriefEntry
 ): Promise<Material["related"]> => {
   const { related, people } = shownEntry(entry, run.reach.connections);
-  return await Promise.all(
+  const messages = await Promise.all(
     related
       .toSorted((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt))
       .slice(0, relatedMax)
-      .map(
-        async ({
-          cite,
-          version,
-          address,
-          from,
-          subject,
-          sentAt,
-        }: RelatedThread) => ({
-          from,
-          subject,
-          sentAt,
-          text: await textOf(run, cite.key, version, relatedTextMax),
-          onCard: address !== null && people.includes(address),
-        })
-      )
+      .map(async (item) => {
+        const text = await textOf(run, item);
+        if (text === null) {
+          return null;
+        }
+        return {
+          key: item.cite.key,
+          from: item.from,
+          subject: item.subject,
+          sentAt: item.sentAt,
+          text,
+          onCard: item.address !== null && people.includes(item.address),
+        };
+      })
   );
+  // Only the primary message is required. Leave changed or erased
+  // context out of both the model input and its source list.
+  return messages.filter((message) => message !== null);
 };
 
 /**
@@ -467,7 +467,7 @@ const materialOf = async (
     entry.consultSkills.includes(name)
   );
   const [text, latest, related] = await Promise.all([
-    textOf(run, entry.cites[0]?.key ?? "", entry.version, draftTextMax),
+    textOf(run, entry),
     latestFor(run, entry),
     relatedOf(run, entry),
   ]);
@@ -534,7 +534,7 @@ const answerSchema = z.object({
 const saidIn = (related: Material["related"]): string =>
   related
     .map(({ from, subject, text }) =>
-      [from ?? "", subject ?? "", text ?? ""].join("\n\n")
+      [from ?? "", subject ?? "", text].join("\n\n")
     )
     .join("\n\n");
 
@@ -919,10 +919,10 @@ const draftCards = async (
           cardId: `c${at + 1}`,
           isExternalRecipient: external,
           routedSkills: spokes.map(({ card: { name } }) => name),
+          // A title or summary can outlive a related message it quotes.
+          // Draft only from the messages verified for this call.
           card: {
             type: entry.card,
-            title: entry.text,
-            summary: entry.summary,
             declineSuitable: entry.declineSuitable,
           },
           calendarFreeSlots: entry.needsCalendar ? free.offered : [],
@@ -952,11 +952,9 @@ const draftCards = async (
       prompt,
       purpose: "home.draft",
       schema: answerSchema,
-      provenance: materials.flatMap(({ card: { entry } }) => [
+      provenance: materials.flatMap(({ card: { entry }, related }) => [
         ...entry.cites.slice(0, 1).map(({ key }) => key),
-        ...shownEntry(entry, reach.connections).related.map(
-          ({ cite }) => cite.key
-        ),
+        ...related.map(({ key }) => key),
       ]),
       maxTokens: draftAnswer.base + draftAnswer.card * materials.length,
       timeoutMs: draftTimeoutMs,

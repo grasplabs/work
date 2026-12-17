@@ -931,8 +931,7 @@ const findEffect = async (
  * let through: takes its key again (`retake`, so of two recoveries one
  * goes out), then sends it again (`repeat`), or looks its effect up first
  * (`find`): found, its answer is the call's; certainly absent, it is sent
- * under the same claim, from a fresh isolate with an egress window of its
- * own.
+ * under the same claim, with a new egress window for the send.
  */
 const recover = async (
   sent: Sent,

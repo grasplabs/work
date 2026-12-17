@@ -73,6 +73,7 @@
     "./brain": "./src/brain.ts",
     "./brain-memories": "./src/brain-memories.ts",
     "./brain-sources": "./src/brain-sources.ts",
+    "./microsoft-approval": "./src/microsoft-approval.ts",
     "./service-words": "./src/service-words.ts",
     "./skills": "./src/skills.ts",
     "./subject": "./src/subject.ts",

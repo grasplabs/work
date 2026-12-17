@@ -11,8 +11,13 @@ import {
   contentAs,
   defineConnector,
   egressTooLargeMessage,
+  http,
+  event,
+  httpServer,
+  httpRunnerBusy,
   isPaid,
   page,
+  runExclusive,
   tool,
   v,
 } from "../../src/connector/connector.ts";
@@ -38,6 +43,7 @@ import {
 } from "../../src/connector/protocol.ts";
 import type { Connector } from "../../src/connector/server.ts";
 import { signInHeaders, signInSchema } from "../../src/connector/sign-in.ts";
+import { mcpRequest, throughEgress } from "./mcp-request.ts";
 
 // A connector as @grasp-os/sdk/connector writes it, and the MCP server it
 // becomes: what it refuses to be defined as, and what a call of each of
@@ -105,7 +111,7 @@ const getStock = tool({
   routes: ["GET /v1/stock/{sku}"],
   args: { sku: v.string().max(64) },
   returns: Stock,
-  handler: async ({ sku }, api) =>
+  handler: async ({ api }, { sku }) =>
     await api.get("/v1/stock/{sku}", { path: { sku }, returns: Stock }),
 });
 
@@ -119,7 +125,7 @@ const listStock = tool({
     cursor: v.string().optional(),
   },
   returns: page(Stock),
-  handler: async (args, api) => {
+  handler: async ({ api }, args) => {
     const { data, next_cursor: next } = await api.get("/v1/stock", {
       query: args,
       returns: v.object({
@@ -141,7 +147,7 @@ const setStock = tool({
   returns: Stock,
   find: async ({ sku }, api) =>
     await api.get("/v1/stock/{sku}", { path: { sku }, returns: Stock }),
-  handler: async ({ sku, onHand }, api) =>
+  handler: async ({ api }, { sku, onHand }) =>
     await api.put("/v1/stock/{sku}", {
       path: { sku },
       body: { onHand },
@@ -157,7 +163,7 @@ const writeThenRead = tool({
   routes: ["GET /v1/stock/{sku}", "PUT /v1/stock/{sku}"],
   args: { sku: v.string() },
   returns: Stock,
-  handler: async ({ sku }, api) => {
+  handler: async ({ api }, { sku }) => {
     await api.put("/v1/stock/{sku}", { path: { sku }, body: { onHand: 1 } });
     return await api.get("/v1/stock/{sku}", { path: { sku }, returns: Stock });
   },
@@ -171,7 +177,7 @@ const writeDuringRead = tool({
   routes: ["GET /v1/stock/{sku}", "PUT /v1/stock/{sku}"],
   args: { sku: v.string() },
   returns: Stock,
-  handler: async ({ sku }, api) => {
+  handler: async ({ api }, { sku }) => {
     const [, written] = await Promise.all([
       api.get("/v1/stock/{sku}", { path: { sku } }),
       api.put("/v1/stock/{sku}", {
@@ -198,7 +204,7 @@ const findByWriting = tool({
       body: { onHand: 1 },
       returns: Stock,
     }),
-  handler: async ({ sku }, api) =>
+  handler: async ({ api }, { sku }) =>
     await api.put("/v1/stock/{sku}", {
       path: { sku },
       body: { onHand: 1 },
@@ -214,7 +220,7 @@ const readDuringWrite = tool({
   routes: ["GET /v1/stock/{sku}", "PUT /v1/stock/{sku}"],
   args: { sku: v.string() },
   returns: Stock,
-  handler: async ({ sku }, api) => {
+  handler: async ({ api }, { sku }) => {
     const [written] = await Promise.all([
       api.put("/v1/stock/{sku}", {
         path: { sku },
@@ -235,7 +241,7 @@ const throwAfterWrite = tool({
   routes: ["GET /v1/stock/{sku}", "PUT /v1/stock/{sku}"],
   args: { sku: v.string() },
   returns: Stock,
-  handler: async ({ sku }, api) => {
+  handler: async ({ api }, { sku }) => {
     const read = await api
       .get("/v1/stock/{sku}", { path: { sku } })
       .then(() => {})
@@ -253,7 +259,7 @@ const zeroStock = tool({
   routes: ["POST /v1/stock/{sku}/zero"],
   args: { sku: v.string() },
   returns: v.object({ answer: v.string() }),
-  handler: async ({ sku }, api) => ({
+  handler: async ({ api }, { sku }) => ({
     answer: String(await api.post("/v1/stock/{sku}/zero", { path: { sku } })),
   }),
 });
@@ -266,7 +272,7 @@ const strayRead = tool({
   routes: ["GET /v1/stock/{sku}"],
   args: { sku: v.string() },
   returns: Stock,
-  handler: async ({ sku }, api) =>
+  handler: async ({ api }, { sku }) =>
     await api.get("/v1/admin/{sku}", { path: { sku }, returns: Stock }),
 });
 
@@ -306,16 +312,11 @@ const vendorAnswers = (...responses: Response[]) => {
 };
 
 const rpc = async (
-  connector: Connector,
+  connector: Pick<Connector, "fetch">,
   method: string,
   params: Record<string, unknown>
 ) => {
-  const response = await connector.fetch(
-    new Request("https://connector.internal/mcp", {
-      method: "POST",
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    })
-  );
+  const response = await connector.fetch(mcpRequest(method, params));
   return z
     .object({ result: z.record(z.string(), z.unknown()) })
     .parse(await response.json()).result;
@@ -328,6 +329,537 @@ const call = async (
 ) => await rpc(stock, "tools/call", { name, arguments: args, _meta: meta });
 
 const key = "a".repeat(64);
+
+describe("a retained connector", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    asked.length = 0;
+  });
+
+  it("uses only the current egress for a write and its lookup, even after losing the answer", async () => {
+    const args = { sku: "a", onHand: 2 };
+    const update = (find: boolean) =>
+      mcpRequest("tools/call", {
+        name: "stock.update",
+        arguments: args,
+        _meta: { [effectKeyMetaKey]: key, [findMetaKey]: find },
+      });
+    const expiresAt = Date.now() + 30_000;
+    vendorAnswers(Response.json({ ...args, onHand: 3 }));
+    const write = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockRejectedValue(new Error("Lost response"));
+    const failed = await stock.fetch(update(false), {
+      egress: { fetch: write },
+      expiresAt,
+    });
+    await expect(failed.json()).resolves.toMatchObject({
+      result: { isError: true, _meta: { [outcomeUnknownMetaKey]: true } },
+    });
+    const direct = await call("stock.update", args, {
+      [effectKeyMetaKey]: key,
+      [findMetaKey]: true,
+    });
+    expect(direct.structuredContent).toStrictEqual({ ...args, onHand: 3 });
+    const url = `https://${host}/v1/stock/a`;
+    const recovered = await throughEgress(
+      stock,
+      update(true),
+      Response.json(args)
+    );
+    expect(recovered).toMatchObject({
+      sent: [`GET ${url}`],
+      message: { result: { structuredContent: args } },
+    });
+    expect(write).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ url, method: "PUT" })
+    );
+    expect(asked).toStrictEqual([{ url, method: "GET", body: "" }]);
+  });
+
+  it("releases the isolate immediately when the runner throws", async () => {
+    const expiresAt = Date.now() + 30_000;
+    await expect(
+      runExclusive(expiresAt, () => {
+        throw new Error("Cannot build the tool");
+      })
+    ).rejects.toThrow("Cannot build the tool");
+    const reply = await stock.fetch(mcpRequest("ping", {}), {
+      egress: { fetch: vi.fn<typeof fetch>() },
+      expiresAt,
+    });
+    await expect(reply.json()).resolves.toMatchObject({ result: {} });
+  });
+
+  it("claims the isolate before reading the message and ignores late cleanup after a deadline", async () => {
+    vendorAnswers();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(100);
+    const egress = { fetch: vi.fn<typeof fetch>() };
+    const pending = Promise.withResolvers<Response>();
+    const invalid = await stock.fetch(mcpRequest("ping", {}), {
+      egress,
+      expiresAt: Number.NaN,
+    });
+    expect(invalid.status).toBe(504);
+    const first = runExclusive(200, async () => await pending.promise);
+    const message = mcpRequest("ping", {});
+    const expired = await stock.fetch(message, { egress, expiresAt: 100 });
+    const busy = await stock.fetch(message, { egress, expiresAt: 300 });
+    expect({
+      expired: expired.status,
+      busy: busy.status,
+      signal: busy.headers.get(httpRunnerBusy),
+      read: message.bodyUsed,
+    }).toStrictEqual({ expired: 504, busy: 503, signal: "1", read: false });
+    clock.mockReturnValue(200);
+    const provider = Promise.withResolvers<Response>();
+    egress.fetch.mockReturnValue(provider.promise);
+    const second = stock.fetch(
+      mcpRequest("tools/call", { name: "stock.get", arguments: { sku: "a" } }),
+      { egress, expiresAt: 300 }
+    );
+    pending.resolve(new Response());
+    await first;
+    const overlapping = await stock.fetch(message, { egress, expiresAt: 400 });
+    provider.resolve(Response.json({ sku: "a", onHand: 1 }));
+    const answer = await second;
+    await expect(answer.json()).resolves.toMatchObject({
+      result: { structuredContent: { sku: "a", onHand: 1 } },
+    });
+    expect(overlapping.status).toBe(503);
+    const free = await stock.fetch(message, { egress, expiresAt: 400 });
+    await expect(free.json()).resolves.toMatchObject({ result: {} });
+  });
+});
+
+describe("registered GETs", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    asked.length = 0;
+  });
+
+  const request = http.get("/v2/warehouses/{warehouse}/stock", {
+    query: ["cursor"],
+    items: "data",
+    next: "after",
+  });
+  const options = {
+    description: "Lists products",
+    readOnly: true,
+    reach: "company",
+    args: { warehouse: v.string().segment(), cursor: v.string().optional() },
+    returns: page(Stock),
+  } as const;
+  const list = tool({ ...options, handler: request });
+  const base = { name: "stock", title: "Stock", hosts: [host], auth: keyAuth };
+  const changed = event({
+    description: "Stock changed",
+    action: list,
+    payload: Stock,
+    handler: async ({ cursor }) =>
+      await Promise.resolve({
+        events: [],
+        hasMore: false,
+        cursor: cursor ?? "start",
+      }),
+  });
+  const name = "warehouses.stock.list";
+  const defined = defineConnector({
+    ...base,
+    tools: [list, getStock],
+    events: { changed },
+  });
+
+  it("uses the same names for the manifest, tool references and server", async () => {
+    expect(Object.keys(defined.manifest.actions)).toStrictEqual([
+      name,
+      "stock.get",
+    ]);
+    expect(defined.manifest.events?.changed?.action).toBe(name);
+    expect(defined.manifest.actions["stock.get"]?.http).toBeUndefined();
+    expect(defined.declaration.tools?.[name]).toBe(list);
+    await expect(rpc(defined, "tools/list", {})).resolves.toMatchObject({
+      tools: [{ name }, { name: "stock.get" }],
+    });
+  });
+
+  it("keeps the public contract and route when replacing an explicit handler", () => {
+    const manual = tool({
+      ...options,
+      routes: [`GET ${request.path}`],
+      handler: async () => await Promise.resolve({ items: [], next: null }),
+    });
+    const original = defineConnector({ ...base, tools: { [name]: manual } });
+    const optimized = defined.manifest.actions[name];
+    expect(optimized?.http).toBeDefined();
+    const publicAction = { ...optimized };
+    delete publicAction.http;
+    expect(publicAction).toStrictEqual(original.manifest.actions[name]);
+  });
+
+  it("refuses ambiguous names, missing references and unused arguments", () => {
+    expect(() => defineConnector({ ...base, tools: [list, list] })).toThrow(
+      "Duplicate tool"
+    );
+    expect(() =>
+      defineConnector({ ...base, tools: [getStock], events: { changed } })
+    ).toThrow("exactly once");
+    expect(() =>
+      defineConnector({
+        ...base,
+        tools: { "stock.list": list, "stock.alt.list": list },
+        events: { changed },
+      })
+    ).toThrow("exactly once");
+    expect(() =>
+      defineConnector({
+        ...base,
+        tools: [tool({ ...options, handler: http.get(request.path) })],
+      })
+    ).toThrow("Every GET argument");
+  });
+
+  it("refuses conflicting route declarations and unsafe page fields", () => {
+    const mixed = {
+      ...options,
+      handler: request,
+      routes: ["GET /other"],
+    } as const;
+    // @ts-expect-error The same conflict must also be refused for untyped callers.
+    expect(() => tool(mixed)).toThrow("declares its own route");
+    const file = { ...options, handler: request, answersFile: true } as const;
+    // @ts-expect-error File conversion belongs in a function handler.
+    expect(() => tool(file)).toThrow(
+      "File responses require a function handler"
+    );
+    expect(() =>
+      defineConnector({
+        ...base,
+        tools: [
+          tool({
+            ...options,
+            handler: { ...request, items: "constructor", next: "after" },
+          }),
+        ],
+      })
+    ).toThrow(Error);
+  });
+
+  it("leaves nested default handling inside the original connector", () => {
+    const nested = page(
+      v.object({ sku: v.string().default("draft"), onHand: v.number() })
+    );
+    const withDefault = tool({ ...options, returns: nested, handler: request });
+    expect(
+      defineConnector({ ...base, tools: [withDefault] }).manifest.actions[name]
+        ?.http
+    ).toBeUndefined();
+  });
+
+  it("keeps a large client connector callable without optional GET metadata", async () => {
+    const fields = Object.fromEntries(
+      Array.from({ length: 120 }, (_, i) => [`field${i}`, v.string()])
+    );
+    const large = tool({
+      ...options,
+      returns: page(v.object(fields)),
+      handler: request,
+    });
+    const client = { ...base, name: "cc_0123456789abcdef0123456789abcdef" };
+    expect(
+      defineConnector({ ...client, tools: [large] }).manifest.actions[name]
+        ?.http
+    ).toBeDefined();
+    const tools = Object.fromEntries(
+      Array.from({ length: 40 }, (_, i) => [`stock${i}.list`, large])
+    );
+    const many = defineConnector({ ...client, tools });
+    expect(many.manifest.actions["stock0.list"]?.http).toBeUndefined();
+    await expect(rpc(many, "tools/list", {})).resolves.toHaveProperty(
+      "tools.length",
+      40
+    );
+    const item = tool({ ...options, answersItem: true, handler: request });
+    expect(() =>
+      defineConnector({ ...client, tools: { ...tools, "stock.get": item } })
+    ).toThrow("identifier at the top level");
+  });
+
+  it("allows an item GET with a numeric id, and refuses a list passed off as one item", () => {
+    const item = tool({
+      ...options,
+      answersItem: true,
+      returns: v.object({ id: v.number() }),
+      handler: http.get(request.path, { query: ["cursor"] }),
+    });
+    expect(
+      defineConnector({ ...base, tools: { "stock.get": item } }).manifest
+        .actions["stock.get"]?.http
+    ).toBeDefined();
+    const flag = tool({
+      ...options,
+      answersItem: true,
+      returns: v.object({ id: v.boolean() }),
+      handler: http.get(request.path, { query: ["cursor"] }),
+    });
+    expect(() =>
+      defineConnector({ ...base, tools: { "stock.get": flag } })
+    ).toThrow("identifier at the top level");
+    const wrong = tool({ ...options, answersItem: true, handler: request });
+    expect(() => defineConnector({ ...base, tools: [wrong] })).toThrow(
+      "identifier at the top level"
+    );
+    expect(() =>
+      defineConnector({
+        ...base,
+        tools: [wrong],
+        errors: { code: () => "custom" },
+      })
+    ).toThrow("identifier at the top level");
+    const withDefault = tool({
+      ...options,
+      answersItem: true,
+      args: { ...options.args, cursor: v.string().default("start") },
+      handler: request,
+    });
+    expect(() => defineConnector({ ...base, tools: [withDefault] })).toThrow(
+      "identifier at the top level"
+    );
+  });
+
+  it.each([
+    {
+      handler: http.get("/stock", { query: ["warehouse", "cursor"] }),
+      path: "/stock?warehouse=west&cursor=next",
+    },
+    {
+      handler: http.get("/stock/{warehouse}", { query: ["cursor"] }),
+      path: "/stock/west?cursor=next",
+    },
+  ])(
+    "keeps the authorized warehouse unchanged on $handler.path in both runners",
+    async ({ handler, path }) => {
+      const read = tool({
+        ...options,
+        resource: "warehouse",
+        args: { warehouse: v.string().trim(), cursor: v.string().trim() },
+        returns: Stock,
+        handler,
+      });
+      const tools = { [name]: read };
+      const fresh = defineConnector({
+        ...base,
+        tools,
+        errors: { code: () => "custom" },
+      });
+      const connector = defineConnector({ ...base, tools }).manifest;
+      const action = connector.actions[name];
+      if (!action?.http) {
+        throw new Error("Missing GET");
+      }
+      const stockItem = { sku: "a", onHand: 2 };
+      vendorAnswers(Response.json(stockItem), Response.json(stockItem));
+      const shared = httpServer({ connector, name, action }, fetch);
+      const checkRead = async (runner: Pick<Connector, "fetch">) => {
+        const readStock = async (warehouse: string) =>
+          await rpc(runner, "tools/call", {
+            name,
+            arguments: { warehouse, cursor: " next " },
+          });
+        await expect(readStock(" west ")).resolves.toMatchObject({
+          isError: true,
+        });
+        await expect(readStock("west\uD800")).resolves.toMatchObject({
+          isError: true,
+        });
+        await expect(readStock("west")).resolves.toMatchObject({
+          structuredContent: stockItem,
+        });
+      };
+      await checkRead(fresh);
+      await checkRead(shared);
+      expect(asked.map(({ url }) => url)).toStrictEqual([
+        `https://${host}${path}`,
+        `https://${host}${path}`,
+      ]);
+    }
+  );
+
+  it("keeps a function handler's own resource normalization", async () => {
+    const manual = tool({
+      ...options,
+      resource: "warehouse",
+      routes: ["GET /stock"],
+      args: { warehouse: v.string().trim() },
+      returns: v.object({ warehouse: v.string() }),
+      handler: async (_, args) => await Promise.resolve(args),
+    });
+    const connector = defineConnector({ ...base, tools: { [name]: manual } });
+    await expect(
+      rpc(connector, "tools/call", {
+        name,
+        arguments: { warehouse: " west " },
+      })
+    ).resolves.toMatchObject({ structuredContent: { warehouse: "west" } });
+  });
+
+  it("rechecks the plan against the declared operation when a manifest is read", () => {
+    const action = defined.manifest.actions[name];
+    if (!action?.http) {
+      throw new Error("Missing GET");
+    }
+    const invalid = [
+      { ...action, answersFile: true },
+      { ...action, answersItem: true },
+      { ...action, resource: "missing" },
+      {
+        ...action,
+        http: { ...action.http, page: { items: "constructor", next: "after" } },
+      },
+      {
+        ...action,
+        http: {
+          ...action.http,
+          output: JSON.stringify(
+            page(
+              v.object({ sku: v.string().default("draft"), onHand: v.number() })
+            ).descriptor
+          ),
+        },
+      },
+      { ...action, routes: [{ host, method: "POST", path: "/stock" }] },
+      { ...action, http: { ...action.http, output: "{}" } },
+      { ...action, http: { ...action.http, query: ["warehouse"] } },
+      { ...action, http: { ...action.http, query: ["cursor", "cursor"] } },
+      { ...action, http: { ...action.http, host: "other.test" } },
+      {
+        ...action,
+        contract: { ...action.contract, output: action.contract.input },
+      },
+    ];
+    for (const bad of invalid) {
+      expect(
+        connectorManifestSchema.safeParse({
+          ...defined.manifest,
+          actions: { ...defined.manifest.actions, [name]: bad },
+        }).success
+      ).toBeFalsy();
+    }
+  });
+
+  it("rejects a cursor that would change on the next request", async () => {
+    vendorAnswers(Response.json({ data: [], after: "west\uD800" }));
+    await expect(
+      rpc(defined, "tools/call", {
+        name,
+        arguments: { warehouse: "west" },
+      })
+    ).resolves.toMatchObject({ isError: true });
+  });
+
+  it("treats an omitted cursor as the last page even for an inherited name", async () => {
+    const handler = http.get(request.path, {
+      query: ["cursor"],
+      items: "data",
+      next: "toString",
+    });
+    const paged = defineConnector({
+      ...base,
+      tools: [tool({ ...options, handler })],
+    });
+    vendorAnswers(Response.json({ data: [] }));
+    await expect(
+      rpc(paged, "tools/call", {
+        name,
+        arguments: { warehouse: "west" },
+      })
+    ).resolves.toMatchObject({ structuredContent: { items: [], next: null } });
+  });
+
+  it("preserves argument checks, URL encoding, paging, projection and provider failures", async () => {
+    const action = defined.manifest.actions[name];
+    if (!action?.http) {
+      throw new Error("Missing GET");
+    }
+    const requests: string[] = [];
+    const runner = httpServer(
+      { connector: defined.manifest, name, action },
+      async (outgoing) => {
+        requests.push(outgoing.url);
+        return await Promise.resolve(
+          requests.length === 1
+            ? Response.json({
+                data: [{ sku: "a", onHand: 2, secret: "private" }],
+                after: "b",
+              })
+            : new Response(null, { status: 429 })
+        );
+      }
+    );
+    const read = async (args: Record<string, unknown>) =>
+      await rpc(runner, "tools/call", { name, arguments: args });
+    await expect(read({ warehouse: ".." })).resolves.toMatchObject({
+      isError: true,
+    });
+    await expect(read({ warehouse: "test", extra: 1 })).resolves.toMatchObject({
+      isError: true,
+    });
+    const result = await read({ warehouse: "west", cursor: "a&b" });
+    expect(requests).toStrictEqual([
+      `https://${host}/v2/warehouses/west/stock?cursor=a%26b`,
+    ]);
+    expect(result.structuredContent).toStrictEqual({
+      items: [{ sku: "a", onHand: 2 }],
+      next: "b",
+    });
+    await expect(read({ warehouse: "west" })).resolves.toMatchObject({
+      isError: true,
+    });
+  });
+
+  it.each(["{host}", "{tenant}.stock.test"])(
+    "leaves %s for egress and binds only the path parameters",
+    async (template) => {
+      const original = defined.manifest.actions[name];
+      const route = original?.routes[0];
+      if (!original || !route) {
+        throw new Error("Missing GET");
+      }
+      const connector = {
+        ...defined.manifest,
+        hosts: [template],
+        credentialHosts: [template],
+      };
+      const sent: string[] = [];
+      const runner = httpServer(
+        {
+          connector,
+          name,
+          action: { ...original, routes: [{ ...route, host: template }] },
+        },
+        async (req) => {
+          sent.push(new URL(req.url).pathname);
+          return await Promise.resolve(Response.json({ data: [] }));
+        }
+      );
+      const answer = await rpc(runner, "tools/call", {
+        name,
+        arguments: { warehouse: "north" },
+      });
+      expect(answer.structuredContent).toStrictEqual({ items: [], next: null });
+      expect(sent).toStrictEqual(["/v2/warehouses/north/stock"]);
+    }
+  );
+
+  it("keeps vendor error callbacks in the connector isolate", () => {
+    const custom = defineConnector({
+      ...base,
+      tools: [list],
+      errors: { code: () => "custom" },
+    });
+    expect(custom.manifest.actions[name]?.http).toBeUndefined();
+  });
+});
 
 describe("a tool's definition", () => {
   it("refuses a tool that declares two write routes", () => {
@@ -432,27 +964,17 @@ const relabel = (args: Record<string, ReturnType<typeof v.string>>) =>
 /** A tool that answers the stock, declared as `changes` say. */
 const declared = (
   changes: Pick<
-    Parameters<typeof tool>[0],
+    Extract<Parameters<typeof tool>[0], { routes: unknown }>,
     "readOnly" | "reach" | "routes" | "args"
   >
 ) =>
   tool({
     description: "Declared",
     ...changes,
+    ...(changes.readOnly ? { readOnly: true } : { readOnly: false }),
     returns: Stock,
     handler: async () => await Promise.resolve({ sku: "a", onHand: 1 }),
   });
-
-/** What `stock`'s manifest is refused for with one sync reading `path`. */
-const syncing = (path: string) =>
-  connectorManifestSchema
-    .safeParse({
-      ...stock.manifest,
-      syncs: {
-        products: { kind: "file", routes: [{ method: "GET", host, path }] },
-      },
-    })
-    .error?.issues.map(({ message }) => message) ?? [];
 
 const connectorWithTool = (name: string, each: ReturnType<typeof tool>) => () =>
   defineConnector({
@@ -1397,22 +1919,6 @@ describe("a connector's definition", () => {
     ).toThrow("scopes");
   });
 
-  it("refuses a native sync's manifest whose path delivers to people, as it would on every run, but not one that reads an invitation's word as a noun", () => {
-    expect({
-      postMessage: syncing("/api/chat.postMessage"),
-      declineReasons: syncing("/v1/orders/{id}/decline-reasons"),
-      acceptLanguages: syncing("/v1/accept-languages"),
-      acceptUrl: syncing("/quotes/{id}/accept_url"),
-    }).toStrictEqual({
-      postMessage: [
-        "A sync runs on its own, so its paths may not deliver to people",
-      ],
-      declineReasons: [],
-      acceptLanguages: [],
-      acceptUrl: [],
-    });
-  });
-
   it("makes the manifest connect decides by: its sign-in, routes, recovery and resource, and what each tool says it does", () => {
     expect({
       provider: stock.manifest.provider,
@@ -1605,7 +2111,7 @@ describe("a connector's definition", () => {
     });
   });
 
-  it("refuses, beside its vendor's MCP server, a name that isn't an app's, tools, hosts, scopes or syncs of its own, and a URL that isn't a server's", () => {
+  it("refuses, beside its vendor's MCP server, a name that isn't an app's, tools, hosts or scopes of its own, and a URL that isn't a server's", () => {
     const { manifest } = tracker("tracker");
     const withOwn = (own: Partial<typeof manifest>) =>
       connectorManifestSchema
@@ -1613,7 +2119,7 @@ describe("a connector's definition", () => {
         .error?.issues.some(
           ({ message }) =>
             message ===
-            "A connector serving an MCP server has no hosts, scopes, actions, syncs or events of its own"
+            "A connector serving an MCP server has no hosts, scopes, actions or events of its own"
         ) === true;
     expect(manifest.mcp?.registration).toStrictEqual({ header: "x-api-key" });
     expect(() => tracker("google-directory")).toThrow(
@@ -1629,16 +2135,7 @@ describe("a connector's definition", () => {
       tools: withOwn({ actions: stock.manifest.actions }),
       hosts: withOwn({ hosts: [host] }),
       scopes: withOwn({ scopes: ["read"] }),
-      syncs: withOwn({
-        syncs: {
-          stock: {
-            kind: "file",
-            places: "own",
-            routes: [{ method: "GET", host, path: "/v1/stock" }],
-          },
-        },
-      }),
-    }).toStrictEqual({ tools: true, hosts: true, scopes: true, syncs: true });
+    }).toStrictEqual({ tools: true, hosts: true, scopes: true });
   });
 
   it("takes how the catalog shows a connector of the release, its own tools or its vendor's MCP server, and none for one made from a URL", () => {
@@ -2140,6 +2637,21 @@ describe("a sign-in's reader of the account's addresses", () => {
     asked.length = 0;
   });
 
+  it("reads only through the egress of this sign-in", async () => {
+    vendorAnswers();
+    const primary = "ada@stock.test";
+    const answer = await throughEgress(
+      reading("GET /v1/account/mail"),
+      mcpRequest(accountAddressesMethod, {}),
+      Response.json({ primary, aliases: [] })
+    );
+    expect(answer).toMatchObject({
+      sent: [`GET https://${host}/v1/account/mail`],
+      message: { result: { receives: [primary], sends: [primary] } },
+    });
+    expect(asked).toStrictEqual([]);
+  });
+
   it("reads the addresses with the reads it declares, which its manifest names", async () => {
     const connector = reading("GET /v1/account/mail");
     vendorAnswers(
@@ -2277,7 +2789,7 @@ const notesTools = {
     routes: ["GET /v1/sheets/{sheetId}"],
     args: { sheetId: v.string() },
     returns: Sheet,
-    handler: async ({ sheetId }, api) =>
+    handler: async ({ api }, { sheetId }) =>
       await api.get("/v1/sheets/{sheetId}", {
         path: { sheetId },
         returns: Sheet,
@@ -2290,7 +2802,7 @@ const notesTools = {
     routes: ["GET /v1/notes"],
     args: {},
     returns: page(Note),
-    handler: async (_args, api) =>
+    handler: async ({ api }, _args) =>
       await api.get("/v1/notes", { returns: page(Note) }),
   }),
   "notes.get": tool({
@@ -2301,7 +2813,7 @@ const notesTools = {
     routes: ["GET /v1/notes/{id}"],
     args: { id: v.string() },
     returns: v.object({ id: v.string().optional(), text: v.string() }),
-    handler: async ({ id }, api) =>
+    handler: async ({ api }, { id }) =>
       await api.get("/v1/notes/{id}", {
         path: { id },
         returns: v.object({ id: v.string().optional(), text: v.string() }),
@@ -2316,7 +2828,7 @@ const notesTools = {
     redirects: { "GET /v1/notes/{id}/file": ["*.files.notes.test"] },
     args: { id: v.string(), as: v.enum(["text", "base64"]) },
     returns: FileAnswer,
-    handler: async ({ id, as }, api) => ({
+    handler: async ({ api }, { id, as }) => ({
       name: "note.bin",
       contentType: "application/octet-stream",
       ...contentAs(
@@ -2345,7 +2857,7 @@ const notesTools = {
       stamp: v.string().nullable(),
       confirmed: v.boolean(),
     }),
-    handler: async ({ text, attachments: named }, api, toolCall) => {
+    handler: async ({ api, call: toolCall }, { text, attachments: named }) => {
       const files = attachedFiles(named, toolCall);
       const { id } = await api.post("/v1/notes", {
         body: { text, files: files.map(({ name }) => name) },
@@ -2373,7 +2885,7 @@ const notesTools = {
       times: v.number().integer(),
     },
     returns: Note,
-    handler: async ({ id, text, times }, api, toolCall) => {
+    handler: async ({ api, call: toolCall }, { id, text, times }) => {
       const note = await api.put("/v1/notes/{id}", {
         path: { id },
         body: { text },
@@ -2828,7 +3340,7 @@ describe("a call of a tool that answers items and files", () => {
           routes: ["GET /v1/deals"],
           args: {},
           returns: page(Deal),
-          handler: async (_args, api) =>
+          handler: async ({ api }, _args) =>
             await api.get("/v1/deals", { returns: page(Deal) }),
         }),
         "deals.get": tool({
@@ -2839,7 +3351,7 @@ describe("a call of a tool that answers items and files", () => {
           routes: ["GET /v1/deals/{id}"],
           args: { id: v.string() },
           returns: Deal,
-          handler: async ({ id }, api) =>
+          handler: async ({ api }, { id }) =>
             await api.get("/v1/deals/{id}", { path: { id }, returns: Deal }),
         }),
         "deals.find": tool({
@@ -2849,7 +3361,7 @@ describe("a call of a tool that answers items and files", () => {
           routes: ["GET /v1/deals/find"],
           args: {},
           returns: v.object({ id: v.boolean(), title: v.string() }),
-          handler: async (_args, api) =>
+          handler: async ({ api }, _args) =>
             await api.get("/v1/deals/find", {
               returns: v.object({ id: v.boolean(), title: v.string() }),
             }),
@@ -3081,7 +3593,7 @@ const sending = async (request: ApiRequest<undefined> & { as?: undefined }) => {
         routes: ["PUT /v1/files/{id}"],
         args: {},
         returns: v.object({}),
-        handler: async (_args, api) => {
+        handler: async ({ api }, _args) => {
           await api.put("/v1/files/{id}", { ...request, path: { id: "f1" } });
           return {};
         },

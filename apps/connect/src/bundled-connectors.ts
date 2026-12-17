@@ -20,6 +20,8 @@ import bundled from "#connectors";
 export interface NativeConnector {
   manifest: ConnectorManifest;
   code: string;
+  /** Set by the release build alone, never read from a manifest. */
+  retainedHash?: string;
 }
 
 /** An app's provider record, and the connector that carries out its calls. */
@@ -43,7 +45,7 @@ interface VendorConnector {
 
 /** The release's connectors by name. */
 const connectors = new Map<string, NativeConnector | VendorConnector>();
-for (const { manifest, code } of bundled) {
+for (const { manifest, code, retainedHash } of bundled) {
   const parsed = connectorManifestSchema.safeParse(manifest);
   if (!parsed.success) {
     log.error("connectors.invalid_manifest", {});
@@ -52,7 +54,11 @@ for (const { manifest, code } of bundled) {
   } else if (code === undefined) {
     log.error("connectors.without_code", { connector: parsed.data.name });
   } else {
-    connectors.set(parsed.data.name, { manifest: parsed.data, code });
+    connectors.set(parsed.data.name, {
+      manifest: parsed.data,
+      code,
+      ...(retainedHash === undefined ? {} : { retainedHash }),
+    });
   }
 }
 
@@ -74,9 +80,8 @@ for (const name of recordlessConnectors(loaded)) {
  * The apps' records by provider. Two connectors each with a record for one
  * app would leave it unclear whose record signs in and whose code gets the
  * token: no record does (build.ts refuses such a release; this is in case
- * one got through). A connector written with the old kit has no record:
- * it runs on its suite's connections, where one names it as their server
- * (connect's sample connectors), until GRA-2329 removes the kit.
+ * one got through). Test fixtures also exercise callers that run on
+ * a suite connection. Only the suite owns its sign-in record.
  */
 const apps = new Map<string, AppRecord>();
 const claims = Map.groupBy(

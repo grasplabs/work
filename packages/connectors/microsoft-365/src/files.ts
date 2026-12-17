@@ -259,7 +259,7 @@ export const fileTools = {
     routes: [`GET ${rootChildrenRoute}`],
     args: { drive, top, next },
     returns: page(DriveItem),
-    handler: async (args, api) =>
+    handler: async ({ api }, args) =>
       itemsIn(
         args.drive,
         await api.get(rootChildrenRoute, {
@@ -283,7 +283,7 @@ export const fileTools = {
     routes: [`GET ${childrenRoute}`],
     args: { drive, folder: graphId, top, next },
     returns: page(DriveItem),
-    handler: async (args, api) =>
+    handler: async ({ api }, args) =>
       itemsIn(
         args.drive,
         await api.get(childrenRoute, {
@@ -307,7 +307,7 @@ export const fileTools = {
     routes: [`GET ${searchRoute}`],
     args: { drive, q: v.string().min(1).max(256), top, next },
     returns: page(DriveItem),
-    handler: async (args, api) => {
+    handler: async ({ api }, args) => {
       if (!searchText.test(args.q)) {
         throw new ToolError(
           "Invalid input: q holds a character a path can't carry (/ \\ ? # % ; : or a control)",
@@ -339,7 +339,7 @@ export const fileTools = {
     routes: [`GET ${versionsRoute}`, `GET ${itemRoute}`],
     args: { drive, item: graphId, top, next },
     returns: page(DriveItemVersion),
-    handler: async (args, api) => {
+    handler: async ({ api }, args) => {
       await fileIn(api, args.drive, args.item);
       const answer = await api.get(versionsRoute, {
         path: { drive: args.drive, item: args.item },
@@ -362,7 +362,7 @@ export const fileTools = {
     redirects: { [`GET ${contentRoute}`]: downloadHosts },
     args: { drive, item: graphId, as: readAs.optional() },
     returns: FileContent,
-    handler: async (args, api) => {
+    handler: async ({ api }, args) => {
       const file = await fileIn(api, args.drive, args.item);
       checkSize(file.size);
       const bytes = await api.get(contentRoute, {
@@ -390,7 +390,7 @@ export const fileTools = {
     redirects: { [`GET ${ownContentRoute}`]: downloadHosts },
     args: { item: graphId, as: readAs.optional() },
     returns: FileContent,
-    handler: async (args, api) => {
+    handler: async ({ api }, args) => {
       const file = await ownFile(api, args.item);
       checkSize(file.size);
       const bytes = await api.get(ownContentRoute, {
@@ -415,7 +415,7 @@ export const fileTools = {
     redirects: { [`GET ${versionContentRoute}`]: downloadHosts },
     args: { drive, item: graphId, version: graphId, as: readAs.optional() },
     returns: FileContent,
-    handler: async (args, api) => {
+    handler: async ({ api }, args) => {
       const file = await fileIn(api, args.drive, args.item);
       const path = {
         drive: args.drive,

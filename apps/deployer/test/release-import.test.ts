@@ -233,12 +233,49 @@ describe("importing releases", () => {
     const release = await publishRelease({ notes: "feat(core): again" });
     await runImport();
     const first = await releaseRow(release.id);
+    const { store, reads, heads } = countingStore();
 
-    const again = await runImport();
+    const again = await runImport(store);
 
     expect(again.imported).not.toContain(release.id);
+    expect([allReads(reads), allReads(heads)]).toStrictEqual([0, 0]);
     await expect(releaseRow(release.id)).resolves.toStrictEqual(first);
     await expect(importEvents(release.id)).resolves.toHaveLength(1);
+  });
+
+  it("rechecks the proofs on a model retry without fetching the previous manifest", async () => {
+    await publishRelease({ notes: "feat(core): before the model" });
+    await runImport();
+    const tokens = `tokens ${crypto.randomUUID()}`;
+    const release = await publishRelease({
+      notes: "feat(core): model retry",
+      modelFiles: { tokens },
+    });
+    const [model] = release.manifest.modelFiles;
+    if (model === undefined) {
+      throw new Error("expected a model file");
+    }
+    await env.RELEASES.delete(model.r2Key);
+    const first = await runImport();
+    expect(first.failed).toContain(release.id);
+    await expect(progressRow(release.id)).resolves.toMatchObject({
+      verifiedBlobs: blobsOf(release.manifest).length,
+    });
+
+    await env.RELEASES.put(model.r2Key, tokens, { sha256: model.sha256 });
+    const { store, reads, heads } = countingStore();
+    const retry = await runImport(store, { now: inMinutes(2) });
+    const digest = await manifestSha256Of(release);
+
+    expect(retry.imported).toContain(release.id);
+    expect({ reads, heads }).toStrictEqual({
+      reads: new Map([
+        [manifestKey(release.id), 1],
+        [proofKey(digest, "ci"), 1],
+        [proofKey(digest, "promotion"), 1],
+      ]),
+      heads: new Map([[model.r2Key, 1]]),
+    });
   });
 
   it("records a release once when two runs import it at the same time", async () => {

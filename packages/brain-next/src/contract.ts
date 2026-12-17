@@ -781,6 +781,8 @@ export const versionRequestSchema = z.strictObject({
   source: sourceIdSchema,
   version: versionSchema,
   reader: readerSchema,
+  /** Require the current version and its personal sync facts together. */
+  withAbout: z.literal(true).optional(),
 });
 export type VersionRequest = z.infer<typeof versionRequestSchema>;
 
@@ -816,6 +818,8 @@ export const listPrefixesMax = 16;
  */
 export const sourceListRequestSchema = z.strictObject({
   reader: readerSchema,
+  /** Only messages and events with current personal sync facts. */
+  withAbout: z.literal(true).optional(),
   prefixes: z
     .array(wellFormedString().min(1).max(sourceIdMaxLength))
     .min(1)
@@ -933,6 +937,8 @@ export type ReadableRequest = z.infer<typeof readableRequestSchema>;
 export interface SourceVersion extends SourceVersionRef {
   text: string;
   addedAt: Date;
+  /** Only on a current version explicitly read with `withAbout`. */
+  about?: SyncAbout;
 }
 
 /**

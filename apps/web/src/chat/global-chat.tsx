@@ -35,7 +35,7 @@ import {
   usePlanChoice,
 } from "./app-plan.ts";
 import type { AskOffer } from "./ask-offer.tsx";
-import { pendingAsk } from "./asked-questions.tsx";
+import { pendingAsk } from "./asked-questions-data.ts";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
 import type { ChatNames } from "./chat-details.ts";

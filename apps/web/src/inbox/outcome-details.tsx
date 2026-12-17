@@ -1,7 +1,7 @@
 import type { UnknownOutcome } from "@grasp-os/shared/connect";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { Described, ExactInput } from "../chat/held-writes.tsx";
@@ -11,7 +11,7 @@ import { formatDateTime } from "../format.ts";
 // A call of unknown outcome, as Home shows it: a change Grasp sent
 // for the person whose answer was lost, so nobody can tell whether it took
 // effect (spec 14.3). Only the person it acted for sees it, with what was
-// sent; its card on Home says what became of it (home/home-decision-body.tsx).
+// sent; its card on Home says what became of it (home/home-outcome-body.tsx).
 
 const styles = stylex.create({
   details: {
@@ -58,7 +58,8 @@ const RemovedInput = ({
 };
 
 /**
- * Where it acted and when it was sent, and what was sent, while kept.
+ * What happened and what to do, in one line; when it was sent, and what
+ * was sent, while kept. Where it acted its card's title says.
  */
 export const OutcomeDetails = ({
   outcome,
@@ -71,34 +72,27 @@ export const OutcomeDetails = ({
   unresolvableId: string;
   removedId: string;
 }) => {
-  const { t } = useLingui();
   const { description, resource, input, key } = outcome;
   const connection = outcome.connectionName ?? key.connectionId;
-  const tool = key.action;
   const sent = formatDateTime(outcome.sentAt);
-  let where = connection;
-  if (resource !== null && description !== undefined) {
-    where = t`${connection}, ${resource} (${tool})`;
-  } else if (resource !== null) {
-    where = t`${connection}, ${resource}`;
-  } else if (description !== undefined) {
-    where = t`${connection} (${tool})`;
-  }
   return (
     <div {...stylex.props(styles.details)}>
       <Text size="sm">
         <Trans>
-          Grasp sent this, but its answer was lost: nobody can tell whether it
-          took effect. Check on {connection} before you say.
+          {connection} never confirmed this. Check there, then say whether it
+          happened.
         </Trans>
       </Text>
       <Text size="sm" color="muted">
-        <Trans>On {where}</Trans>
-      </Text>
-      <Text size="sm" color="muted">
-        <Trans>
-          Sent <time dateTime={outcome.sentAt}>{sent}</time>
-        </Trans>
+        {resource === null ? (
+          <Trans>
+            Sent <time dateTime={outcome.sentAt}>{sent}</time>
+          </Trans>
+        ) : (
+          <Trans>
+            Sent <time dateTime={outcome.sentAt}>{sent}</time>, on {resource}
+          </Trans>
+        )}
       </Text>
       {description === undefined || input === null ? null : (
         <Described

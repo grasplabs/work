@@ -32,8 +32,10 @@ import {
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { allowingPermissionSql } from "../permissions.ts";
+import { connectorApprovalsReady } from "../trigger-resources.ts";
 import { isStaleRefusal, startWorkflow } from "../workflow-starts.ts";
 import type { TriggerCause } from "../workflow-starts.ts";
+import { rowsPerAlarm } from "./clock-batch.ts";
 import type { StampedRun } from "./mail-stamps.ts";
 import { admitInLineage } from "./quotas.ts";
 import { runOf } from "./resource-runs.ts";
@@ -406,6 +408,15 @@ const turnOf = async (
   };
 };
 
+/** No start receipt for this connector trigger and event, as SQL. */
+const unstartedConnectorEvent = (key: SQL): SQL =>
+  sql`NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
+    WHERE ${workflowStartReceipts.invokerType} = 'trigger'
+      AND ${workflowStartReceipts.invokerId} = ${triggerResources.id}
+      AND ${workflowStartReceipts.principalId} = ${triggerResources.principalBinding}
+      AND ${workflowStartReceipts.idempotencyKey} =
+        ${connectorKeyPrefix} || ${triggerResources.id} || ':' || ${key})`;
+
 /** Part `path` of the event `connectorTakers` reads, as SQL. */
 const part = (path: string): SQL => sql`json_extract(asked.value, ${path})`;
 
@@ -418,11 +429,13 @@ export interface HeardEvent {
 
 /**
  * For each of `heard`, the live, enabled connector triggers that take it
- * and may hear it, but for those it started already or was settled for:
- * in one statement however many events and triggers, each trigger's grant
- * to hear read in it by the rule `hearsSql` follows (active, the trigger's
- * own, held everywhere rather than in a chat, on its connection and part,
- * listing the event's read action). A filter only: each start reads its receipt
+ * and may hear it, except those it started already or was settled for.
+ * While a new version awaits connector review, skip fresh arrivals but
+ * keep existing holds so `startOnce` can retry or audit their expiry.
+ * One statement reads every trigger's grant to hear by the rule
+ * `hearsSql` follows (active, the trigger's own, held everywhere rather
+ * than in a chat, on its connection and part, listing the event's read
+ * action). A filter only: each start reads its receipt
  * and tombstone again in the statement that takes its place (`turnOf`),
  * and is admitted only while it still hears (`also`). Leaving out the
  * started is what lets an event left over part-way (connector-events.ts,
@@ -468,7 +481,12 @@ export const connectorTakers = async (
           AND ${triggerResources.connectionResource} IS ${part("$[2]")}
           AND (${part("$[3]")} IS NULL
             OR ${triggerResources.principalBinding} = ${part("$[3]")})
-      WHERE EXISTS (SELECT 1 FROM ${permissions}
+      LEFT JOIN ${connectorTriggerHolds}
+        ON ${connectorTriggerHolds.triggerId} = ${triggerResources.id}
+          AND ${connectorTriggerHolds.eventKey} = ${part("$[4]")}
+      WHERE ${connectorTriggerHolds.settled} IS NULL
+        AND (${connectorTriggerHolds.triggerId} IS NOT NULL OR ${connectorApprovalsReady()})
+        AND EXISTS (SELECT 1 FROM ${permissions}
           WHERE ${permissions.subjectType} = 'trigger'
             AND ${permissions.subjectId} = ${triggerResources.id}
             AND ${permissions.status} = 'active'
@@ -478,16 +496,7 @@ export const connectorTakers = async (
             AND ${permissions.chatId} IS NULL
             AND EXISTS (SELECT 1 FROM json_each(${permissions.actions})
               WHERE value = ${part("$[5]")}))
-        AND NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
-          WHERE ${workflowStartReceipts.invokerType} = 'trigger'
-            AND ${workflowStartReceipts.invokerId} = ${triggerResources.id}
-            AND ${workflowStartReceipts.principalId} = ${triggerResources.principalBinding}
-            AND ${workflowStartReceipts.idempotencyKey} =
-              ${connectorKeyPrefix} || ${triggerResources.id} || ':' || ${part("$[4]")})
-        AND NOT EXISTS (SELECT 1 FROM ${connectorTriggerHolds}
-          WHERE ${connectorTriggerHolds.triggerId} = ${triggerResources.id}
-            AND ${connectorTriggerHolds.eventKey} = ${part("$[4]")}
-            AND ${connectorTriggerHolds.settled} IS NOT NULL)
+        AND ${unstartedConnectorEvent(part("$[4]"))}
       ORDER BY asked.key, ${triggerResources.id}`
   );
   const takers: Taker[][] = heard.map(() => []);
@@ -805,6 +814,7 @@ const triggerListenerRows = (env: Env) =>
       and(
         eq(triggerResources.kind, "connector"),
         eq(triggerResources.enabled, true),
+        connectorApprovalsReady(),
         isNull(triggerResources.deletedAt),
         eq(permissions.status, "active"),
         eq(permissions.objectType, "connection"),
@@ -870,13 +880,63 @@ export const sweptPerStatement = 500;
 const sweepBudgetMs = 5000;
 
 /**
- * Removes the holds and tombstones of triggers past {@link holdsKeptMs}
- * before `now` (events that stopped arriving, the trigger disabled or its
- * grant revoked, connect giving up; events settled long ago), and the
- * places in their hourly rooms past their hour, which count for nothing
- * more. {@link sweptPerStatement} rows of each at a time, until none are
- * left or `budgetMs` has passed: what a clock run leaves, the next
- * deletes.
+ * A declared source loses its queued events when its last listener stops
+ * (including while a published version awaits review). No delivery may
+ * come back to `startOnce` to drop an expired hold. Settle those holds
+ * from their keys alone, without keeping the source listening or storing
+ * payloads here. Recheck the hold and receipt in each write so a start
+ * or a drop racing this sweep wins exactly once.
+ */
+const dropExpiredHolds = async (env: Env, now: Date): Promise<number> => {
+  const db = drizzle(env.DB);
+  const holds = connectorTriggerHolds;
+  const pending = sql`${triggerResources.id} = ${holds.triggerId}
+    AND ${triggerResources.kind} = 'connector'
+    AND ${triggerResources.enabled} = 1 AND ${triggerResources.deletedAt} IS NULL
+    AND ${unstartedConnectorEvent(sql`${holds.eventKey}`)}`;
+  const expired = await db
+    .select({
+      trigger: holds.triggerId,
+      key: holds.eventKey,
+      since: holds.heldSince,
+      event: triggerResources.eventType,
+    })
+    .from(holds)
+    .innerJoin(triggerResources, pending)
+    .where(sql`${holds.settled} IS NULL
+      AND coalesce(${holds.settledAt}, ${holds.heldSince}) <= ${now.getTime() - maxHeldMs}`)
+    .limit(rowsPerAlarm);
+  const [first, ...rest] = expired.flatMap(({ trigger, key, since, event }) => [
+    db
+      .update(holds)
+      .set({ settled: "dropped", settledAt: now })
+      .where(
+        and(
+          eq(holds.triggerId, trigger),
+          eq(holds.eventKey, key),
+          eq(holds.heldSince, since),
+          isNull(holds.settled),
+          sql`EXISTS (SELECT 1 FROM ${triggerResources} WHERE ${pending})`
+        )
+      ),
+    outboxedIfChanged(db, {
+      actor: { type: "system" },
+      action: "workflow.event.dropped",
+      target: { type: "trigger", id: trigger },
+      detail: { event, reason: "hourly_limit", heldSince: since.toISOString() },
+    }),
+  ]);
+  if (first !== undefined) {
+    await auditedBatch(env, db, [first, ...rest]);
+  }
+  return expired.length;
+};
+
+/**
+ * Drops expired connector holds, a page per run. Then removes holds and
+ * tombstones older than {@link holdsKeptMs} and places past their hour,
+ * {@link sweptPerStatement} rows of each at a time until none are left
+ * or `budgetMs` has passed. The next clock run resumes where this left off.
  */
 export const sweepConnectorTriggerHolds = async (
   env: Env,
@@ -886,7 +946,11 @@ export const sweepConnectorTriggerHolds = async (
   const holdsBefore = now.getTime() - holdsKeptMs;
   const placesBefore = now.getTime() - hourMs;
   const ends = Date.now() + budgetMs;
-  let done = 0;
+  let done = await dropExpiredHolds(env, now);
+  if (done === rowsPerAlarm) {
+    // Resume next minute before deleting any more holds past retention.
+    return { done, full: true };
+  }
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop -- one bounded batch after another
     const [holds, places] = await env.DB.batch([

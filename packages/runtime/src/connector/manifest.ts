@@ -14,15 +14,15 @@ import {
 import { attachmentsProperty } from "@grasp-os/shared/connector-attachments";
 import { isRecord } from "@grasp-os/shared/json";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
-import { syncCursorSchema, syncItemKindSchema } from "@grasp-os/shared/sync";
+import { syncFeedSchema } from "@grasp-os/shared/sync";
 import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { z } from "zod";
 
 import { isBatchSegment } from "../common/value-formats.ts";
 import { isClosed } from "./closed-schema.ts";
 import { dnsLabel, hostPattern, hostTemplateOf } from "./hosts.ts";
+import { httpProblem, httpDescriptorLimit } from "./http.ts";
 import {
-  connectorIsolateRequests,
   contentItemParameter,
   freeRouteIssue,
   itemIdPartNames,
@@ -256,80 +256,107 @@ const jsonSchemaObject = z.record(z.string(), z.json());
  * the only requests it may send. And how a held call of it is shown
  * (`describe`), if the tool says.
  */
-const actionManifestSchema = z.strictObject({
-  /** What it does, as the tool says: what the chat's agent searches. */
-  description: z.string().max(descriptionMaxLength),
-  routes: z.array(routeSchema).max(maxRoutes),
-  readOnly: z.boolean(),
-  /**
-   * Whom it reaches (`toolReaches`), which with `readOnly` makes its class
-   * (`toolClassOf`). Required: a tool that doesn't say has no class, and a
-   * manifest holding one is refused, by the build and by connect.
-   */
-  reach: toolReachSchema,
-  /** How a call of unknown outcome may be recovered (`recoveryModes`). */
-  recovery: z.enum(recoveryModes),
-  resource: z
-    .string()
-    .regex(/^[A-Za-z_]\w*$/u)
-    .nullable(),
-  input: z.array(z.string().min(1).max(128)).max(128),
-  describe: actionDescribeSchema.optional(),
-  /**
-   * It reads a file and answers its content (`contentAs`), which a
-   * workflow action may ask core to keep as a file of its run (GRA-886).
-   */
-  answersFile: z.literal(true).optional(),
-  /**
-   * It reads one item and answers its content, naming exactly that item in
-   * its provenance: what core keeps as a source in the Brain (GRA-1730).
-   */
-  answersItem: z.literal(true).optional(),
-  /**
-   * It attaches files (GRA-887): its input has an `attachments` property
-   * naming each by digest, and its bytes come beside the input
-   * (`attachmentsMetaKey`). In its generated contract the property names
-   * run files by ID instead, which a workflow's action gives and core
-   * turns into the digests and bytes. Only a write takes files.
-   */
-  takesFiles: z.literal(true).optional(),
-  /**
-   * Each call of it spends the company's money at the vendor, whether or
-   * not it changes anything there (a data provider's search). It keeps its
-   * class, and asks first: nobody can let it run unasked, and the chat's
-   * agent is held on every call of it (`isPaid`).
-   */
-  paid: z.literal(true).optional(),
-  /**
-   * It reads or changes email (`true`), or mails someone: a write whose
-   * `recipients` input properties hold the addresses it mails. Mail tools
-   * are held by the platform's mail rules: a chat's agent reaches only its
-   * person's own mailbox or one pointed at for them (a mail tool's
-   * resource is its mailbox), a card says the turn read mail, and a run's
-   * mail is stamped with its recipients (core's workflows/mail-stamps.ts).
-   */
-  mail: z
-    .union([
-      z.literal(true),
-      z.strictObject({
-        recipients: z
-          .array(z.string().regex(/^[A-Za-z_]\w*$/u))
-          .min(1)
-          .max(16),
-      }),
-    ])
-    .optional(),
-  /**
-   * Its input and its output, as the JSON Schemas the connector's own
-   * schemas make: the generated contract an App's resource binding is
-   * checked against (spec 12), in both directions. Data only: connect
-   * never runs anything from them.
-   */
-  contract: z.strictObject({
-    input: jsonSchemaObject,
-    output: jsonSchemaObject,
-  }),
-});
+const actionManifestSchema = z
+  .strictObject({
+    // Only data crosses to the platform's GET runner. The authority (host,
+    // method, path and resource) always comes from the approved action.
+    http: z
+      .strictObject({
+        input: z.string().max(httpDescriptorLimit),
+        output: z.string().max(httpDescriptorLimit),
+        query: z.array(z.string().min(1).max(128)).max(128),
+        page: z
+          .strictObject({
+            items: z.string().min(1).max(128),
+            next: z.string().min(1).max(128),
+          })
+          .optional(),
+        idField: z.string().min(1).max(128).optional(),
+      })
+      .optional(),
+    /** What it does, as the tool says: what the chat's agent searches. */
+    description: z.string().max(descriptionMaxLength),
+    routes: z.array(routeSchema).max(maxRoutes),
+    readOnly: z.boolean(),
+    /**
+     * Whom it reaches (`toolReaches`), which with `readOnly` makes its class
+     * (`toolClassOf`). Required: a tool that doesn't say has no class, and a
+     * manifest holding one is refused, by the build and by connect.
+     */
+    reach: toolReachSchema,
+    /** How a call of unknown outcome may be recovered (`recoveryModes`). */
+    recovery: z.enum(recoveryModes),
+    resource: z
+      .string()
+      .regex(/^[A-Za-z_]\w*$/u)
+      .nullable(),
+    input: z.array(z.string().min(1).max(128)).max(128),
+    describe: actionDescribeSchema.optional(),
+    /**
+     * It reads a file and answers its content (`contentAs`), which a
+     * workflow action may ask core to keep as a file of its run (GRA-886).
+     */
+    answersFile: z.literal(true).optional(),
+    /**
+     * It reads one item and answers its content, naming exactly that item in
+     * its provenance: what core keeps as a source in the Brain (GRA-1730).
+     */
+    answersItem: z.literal(true).optional(),
+    /**
+     * It attaches files (GRA-887): its input has an `attachments` property
+     * naming each by digest, and its bytes come beside the input
+     * (`attachmentsMetaKey`). In its generated contract the property names
+     * run files by ID instead, which a workflow's action gives and core
+     * turns into the digests and bytes. Only a write takes files.
+     */
+    takesFiles: z.literal(true).optional(),
+    /**
+     * Each call of it spends the company's money at the vendor, whether or
+     * not it changes anything there (a data provider's search). It keeps its
+     * class, and asks first: nobody can let it run unasked, and the chat's
+     * agent is held on every call of it (`isPaid`).
+     */
+    paid: z.literal(true).optional(),
+    /**
+     * It reads or changes email (`true`), or mails someone: a write whose
+     * `recipients` input properties hold the addresses it mails. Mail tools
+     * are held by the platform's mail rules: a chat's agent reaches only its
+     * person's own mailbox or one pointed at for them (a mail tool's
+     * resource is its mailbox), a card says the turn read mail, and a run's
+     * mail is stamped with its recipients (core's workflows/mail-stamps.ts).
+     */
+    mail: z
+      .union([
+        z.literal(true),
+        z.strictObject({
+          recipients: z
+            .array(z.string().regex(/^[A-Za-z_]\w*$/u))
+            .min(1)
+            .max(16),
+        }),
+      ])
+      .optional(),
+    /**
+     * Its input and its output, as the JSON Schemas the connector's own
+     * schemas make: the generated contract an App's resource binding is
+     * checked against (spec 12), in both directions. Data only: connect
+     * never runs anything from them.
+     */
+    contract: z.strictObject({
+      input: jsonSchemaObject,
+      output: jsonSchemaObject,
+    }),
+  })
+  .refine(
+    ({ http, readOnly, routes, takesFiles, recovery }) =>
+      http === undefined ||
+      (readOnly &&
+        routes.length === 1 &&
+        routes[0]?.method === "GET" &&
+        !takesFiles &&
+        recovery === "none"),
+    "An HTTP read declares exactly one GET and no write"
+  );
 export type ActionManifest = z.infer<typeof actionManifestSchema>;
 
 /** Most hosts one connector may reach. */
@@ -347,73 +374,6 @@ export const connectorNameSchema = z.union([
   urlConnectorIdSchema,
   clientConnectorIdSchema,
 ]);
-
-/**
- * A native sync's name, as core asks for it: `drive`, `mail`,
- * `calendar`. The native syncs (sync.ts) go with GRA-2311, and this with
- * them; a declared sync is named as an event is (`eventNameSchema`).
- */
-export const syncNameSchema = z.string().regex(/^[a-z][a-z\d-]{0,63}$/u);
-
-/**
- * A native sync (sync.ts), as the manifest declares it: the kind of item
- * it reads, and the only requests it may send, all reads. GRA-2311
- * removes it with the native syncs; a declared sync is an event's
- * (`eventManifestSchema`, `sync: true`).
- */
-export const syncManifestSchema = z.strictObject({
-  kind: syncItemKindSchema,
-  /**
-   * What it reads: of a personal connection, `own`, the whole account, or
-   * `listed`, places of the account the sync lists itself
-   * (`syncPlacesMethod`); of a shared connection, `picked`, the places of
-   * the connected account an admin picked from those it lists (shared
-   * drives, document libraries). Each place is read as a source of its
-   * own with its own cursor.
-   */
-  places: z.enum(["own", "listed", "picked"]).default("own"),
-  routes: z
-    .array(routeSchema)
-    .min(1)
-    .max(maxRoutes)
-    .refine(
-      (routes) => routes.every(({ method }) => method === "GET"),
-      "A sync only reads: its routes are GETs"
-    )
-    .refine(
-      (routes) => !routes.some(({ path }) => isDeliveringPath(path)),
-      // It runs on its own: one that delivers would on every run. Delivery
-      // only: never or change words would refuse real sync reads (a drive
-      // item's permissions, a changes start token).
-      "A sync runs on its own, so its paths may not deliver to people"
-    ),
-});
-export type SyncManifest = z.infer<typeof syncManifestSchema>;
-
-/** What connect asks a connector for a native sync's places. GRA-2311 removes it. */
-export const syncPlacesParamsSchema = z.strictObject({
-  name: syncNameSchema,
-  /** Where a listing too long for one read goes on; null from the start. */
-  cursor: syncCursorSchema.nullable(),
-});
-
-/** What connect asks a connector's native sync for. GRA-2311 removes it. */
-export const syncParamsSchema = z.strictObject({
-  name: syncNameSchema,
-  /** `own`, the connection's own account, or a picked place. */
-  place: z.string().min(1).max(256),
-  /** Null for the first listing. */
-  cursor: syncCursorSchema.nullable(),
-  /** A names-only listing (`SyncPageRequest.names`). */
-  names: z.boolean().optional(),
-  /** Those items alone, in full (`SyncPageRequest.ids`): one request each at most. */
-  ids: z
-    .array(z.string().min(1).max(1024))
-    .min(1)
-    .max(connectorIsolateRequests)
-    .optional(),
-});
-export type SyncParams = z.infer<typeof syncParamsSchema>;
 
 /**
  * An event's name, as `events/list` names it and a poll asks for it:
@@ -448,22 +408,29 @@ const requiresText = (
   );
 };
 
+const listingRoutes = z.array(routeSchema).min(1).max(maxRoutes);
+
 /**
  * How a declared sync's places are found, each read as a source of its
  * own (event.ts `SyncDeclaration.places`, `choices`): `listed`, places of
  * the connection's own account the sync lists itself (a mailbox's
  * folders); `picked`, places of a shared connection an admin picks from
- * those it offers (shared drives, document libraries). Its `routes` are
+ * those it offers (shared drives, document libraries). With `membership`,
+ * only picks in the last complete listing may be read. Its `routes` are
  * the only requests a listing sends: reads, GETs and HEADs following no
  * redirect, never one that delivers to people. Nothing binds their path
  * parameters, so each takes any one segment; the connector's own checks
  * keep them off every request its sync reads a place with.
  */
 export const placesManifestSchema = z
-  .strictObject({
-    kind: z.enum(["listed", "picked"]),
-    routes: z.array(routeSchema).min(1).max(maxRoutes),
-  })
+  .discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("listed"), routes: listingRoutes }),
+    z.strictObject({
+      kind: z.literal("picked"),
+      routes: listingRoutes,
+      membership: z.literal(true).optional(),
+    }),
+  ])
   .refine(
     ({ routes }) =>
       routes.every(
@@ -536,6 +503,7 @@ export const eventManifestSchema = z
      * connector carries them (`connectorManifestSchema`).
      */
     record: z.literal("brainItem").optional(),
+    confirmEmpty: z.literal(true).optional(),
     /**
      * A sync of Brain items answers its records' content
      * (`syncContentMethod`), sending its read action's routes, its own,
@@ -583,6 +551,11 @@ export const eventManifestSchema = z
     "Only a sync carries Brain items"
   )
   .refine(
+    ({ record, confirmEmpty }) =>
+      confirmEmpty === undefined || record === "brainItem",
+    "Only a sync of Brain items can confirm empty listings"
+  )
+  .refine(
     ({ record, content }) => content === undefined || record === "brainItem",
     "Only a sync of Brain items answers content"
   )
@@ -609,7 +582,6 @@ export const eventManifestSchema = z
   )
   .refine(
     ({ routes = [] }) => !routes.some(({ path }) => isDeliveringPath(path)),
-    // As a native sync's (`syncManifestSchema`): it runs on its own.
     "A sync runs on its own, so its routes may not deliver to people"
   );
 export type EventManifest = z.infer<typeof eventManifestSchema>;
@@ -745,7 +717,8 @@ const syncPageSchema = z
  * What a connector answers to `events/poll` of a sync (`sync: true`) in
  * `mode` from `cursor`, as connect takes it. At most `maxPollEvents`
  * records, each an object with its `id`, of at most `maxEventDataBytes`
- * of JSON; at most as many IDs of records gone, none in a listing; the
+ * of JSON; at most as many IDs of records gone (only explicit refusals
+ * for Brain items in a listing, as the manifest allows); the
  * checkpoint the next poll goes on from, as its `cursor`, which with
  * `hasMore` is another than `cursor`; how many records the connector's
  * server left out (`droppedEventsMetaKey`), and the IDs of those it could
@@ -773,14 +746,17 @@ const syncPageSchema = z
 export const syncPollResultSchemaOf = ({
   mode,
   cursor,
+  record,
 }: {
   mode: (typeof syncModes)[number];
   cursor: string | null;
+  record?: EventManifest["record"];
 }) =>
   syncPageSchema
     .refine(
-      ({ deleted }) => mode === "changes" || deleted.length === 0,
-      "A listing says what there is: it names no deleted IDs"
+      ({ deleted }) =>
+        mode === "changes" || record === "brainItem" || deleted.length === 0,
+      "Only a Brain listing can report explicit item refusals"
     )
     .refine(
       (result) => !result.hasMore || result.cursor !== cursor,
@@ -913,7 +889,7 @@ const connectorCatalogSchema = z.strictObject({
 });
 export type ConnectorCatalogInput = z.input<typeof connectorCatalogSchema>;
 
-export const connectorManifestSchema = z
+const manifestShape = z
   .strictObject({
     name: connectorNameSchema,
     /**
@@ -934,9 +910,8 @@ export const connectorManifestSchema = z
     ]),
     /**
      * An app's provider record: how a person signs in to it (sign-in.ts).
-     * Required for an app; a connector of the old kit may leave it to the
-     * suite whose connections it runs on, whose connector in the release
-     * carries it (`recordlessConnectors`).
+     * Required for a release app. Test fixtures can borrow a suite's
+     * sign-in record (`recordlessConnectors`).
      */
     signIn: signInSchema.optional(),
     /** The OAuth scopes its actions need, all among those connect asks for. */
@@ -957,19 +932,13 @@ export const connectorManifestSchema = z
      * The vendor's own MCP server it serves: its tools are the server's,
      * as `tools/list` names them, and connect signs in there as the
      * server says (RFC 9728 and 8414) or with a person's key. Such a
-     * connector has no hosts, sign-in, scopes, actions or syncs of its own.
+     * connector has no hosts, sign-in, scopes, actions or events of its own.
      */
     mcp: mcpManifestSchema.optional(),
     /** Each action (tool) by name, and the only requests it may send. */
     actions: z.record(permissionActionSchema, actionManifestSchema),
     /**
-     * Each native sync (sync.ts) by name, and the only requests it may
-     * send: none for a connector that syncs nothing. GRA-2311 removes it
-     * with the native syncs; a declared sync is one of `events`.
-     */
-    syncs: z.record(syncNameSchema, syncManifestSchema).optional(),
-    /**
-     * Each event (SEP-3415) by name, and the read action that carries it:
+     * Each event or sync by name, and the read action that carries it:
      * none for a connector that declares none.
      */
     events: z.record(eventNameSchema, eventManifestSchema).optional(),
@@ -1031,14 +1000,13 @@ export const connectorManifestSchema = z
     "A connector serving an MCP server carries no provider record, as its own provider by an app's name or a URL-made connector's ID, with its title"
   )
   .refine(
-    ({ mcp, hosts, scopes, actions, syncs = {}, events = {} }) =>
+    ({ mcp, hosts, scopes, actions, events = {} }) =>
       mcp === undefined ||
       (hosts.length === 0 &&
         scopes.length === 0 &&
         Object.keys(actions).length === 0 &&
-        Object.keys(syncs).length === 0 &&
         Object.keys(events).length === 0),
-    "A connector serving an MCP server has no hosts, scopes, actions, syncs or events of its own"
+    "A connector serving an MCP server has no hosts, scopes, actions or events of its own"
   )
   .refine(
     ({ name, provider, mcp, events = {} }) =>
@@ -1169,10 +1137,9 @@ export const connectorManifestSchema = z
     "hostsFrom names only the connector's host templates"
   )
   .refine(
-    ({ hosts, actions, syncs = {}, events = {} }) =>
+    ({ hosts, actions, events = {} }) =>
       [
         ...Object.values(actions),
-        ...Object.values(syncs),
         ...Object.values(events),
         ...Object.values(events).flatMap(({ content }) => content ?? []),
         ...Object.values(events).flatMap(({ places }) => places ?? []),
@@ -1206,17 +1173,13 @@ export const connectorManifestSchema = z
     "A listing of places stays off what its sync reads with: none of its routes may reach a request its read action or the sync itself declares"
   )
   .refine(
-    ({ syncs = {}, events = {} }) =>
+    ({ events = {} }) =>
       Object.entries(events).every(
         ([name, { places }]) =>
-          places === undefined ||
-          (syncNameSchema.safeParse(name).success &&
-            !Object.hasOwn(syncs, name))
+          places === undefined || syncFeedSchema.safeParse(name).success
       ),
-    // Connect and core name a sync's places, and an admin's picks of them,
-    // by the sync's name alone (shared sync.ts `syncFeedSchema`), a native
-    // sync's or a declared one's: one name is one sync.
-    "A sync that lists places is named in lowercase letters, digits and dashes, and no native sync shares its name"
+    // Connect and core key a listing and its picks by the sync's feed name.
+    "A sync that lists places is named in lowercase letters, digits and dashes"
   )
   .refine(
     ({ actions }) =>
@@ -1461,13 +1424,17 @@ export const connectorManifestSchema = z
     // "nothing done" (429) for the call holds for all of it (R7): a tool
     // with two write routes could have written with the first.
     "An action may declare at most one write (a method other than GET or HEAD)"
-  )
-  .superRefine(({ actions }, context) => {
+  );
+
+const checkedManifest = (plans: "all" | "on_use") =>
+  manifestShape.superRefine(({ actions }, context) => {
     // Its class is what it declares, so the declaration may claim no less
     // than the rules find (GRA-2346): checked wherever a manifest is read,
     // at build and when connect loads it.
     for (const [name, action] of Object.entries(actions)) {
-      const problem = declarationProblem(name, action);
+      const problem =
+        declarationProblem(name, action) ??
+        (plans === "all" ? httpProblem(action) : undefined);
       if (problem !== undefined) {
         context.addIssue({
           code: "custom",
@@ -1477,6 +1444,13 @@ export const connectorManifestSchema = z
       }
     }
   });
+
+/** Check every GET before accepting a new manifest or shipping a build. */
+export const connectorManifestSchema = checkedManifest("all");
+
+/** Only for immutable versions accepted with connectorManifestSchema.
+ * Connect checks the selected plan again with httpProblem before use. */
+export const storedConnectorManifestSchema = checkedManifest("on_use");
 export type ConnectorManifest = z.infer<typeof connectorManifestSchema>;
 
 /**
@@ -1508,11 +1482,9 @@ export const isSuite = ({
   signIn?.kind === "oauth2" && signIn.tenant !== undefined;
 
 /**
- * The connectors among `manifests` with no provider record that no suite's
- * record among them signs in for: one of the old kit runs on a suite's
- * connections, which name it as their server (connect's sample
- * connectors, until GRA-2329), and any other would have no way to sign
- * in. A release holds none (connect's build.ts).
+ * Find connectors without a sign-in record of their own or a suite's.
+ * The release build requires an explicit record for every non-MCP
+ * connector. Only the test bundle includes suite-backed probes.
  */
 export const recordlessConnectors = (
   manifests: readonly ConnectorManifest[]

@@ -2,8 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   asksForInstructions,
+  automaticReply,
+  consequential,
   needsNobody,
   ownWordsOf,
+  redactMail,
 } from "../src/home-mail-text.ts";
 
 // What a mail says before any model reads it (home-mail-text.ts). The ways
@@ -105,12 +108,12 @@ describe("a mail's own words", () => {
     expect(nobody(`${question}\n[Unsubscribe](https://a.test)`)).toBeFalsy();
   });
 
-  it("drops sign-in and service mail with calls to action before triage", () => {
+  it("keeps security questions and recognises service mail", () => {
     expect(
       nobody("Is this you?", {
         subject: "Confirm Google sign-in linked to your YC account",
       })
-    ).toBeTruthy();
+    ).toBeFalsy();
     expect(
       nobody(
         "Please reconnect your sender.\nNeed help?\n[Unsubscribe](https://a.test)",
@@ -143,19 +146,104 @@ describe("a mail's own words", () => {
     ).toBeFalsy();
   });
 
-  it("recognises verification codes, resets and security alerts", () => {
+  it("drops only a standalone automated code and keeps account questions", () => {
     expect(
-      nobody("Your code is 405621", { subject: "Your verification code" })
-    ).toBeTruthy();
-    expect(
-      nobody("Reset now", { subject: "Reset your password" })
-    ).toBeTruthy();
-    expect(
-      nobody("Was this you?", {
-        from: "account-security@example.test",
-        subject: "Security alert",
+      nobody("Your code is 405621", {
+        from: "no-reply@service.test",
+        subject: "Your verification code",
       })
     ).toBeTruthy();
+    expect(nobody("Reset now", { subject: "Reset your password" })).toBeFalsy();
+    expect(
+      nobody("Was this you?", {
+        from: "no-reply@example.test",
+        subject: "Security alert",
+      })
+    ).toBeFalsy();
+  });
+
+  it.each([
+    "Hey, I'm on vacation next week so I'm handing the client rollout over to you.",
+    "Hoi, ik ben donderdag afwezig dus we verzetten de afspraak.",
+    "I'm away until Monday so please take over.",
+    "I'm away until Monday so call Anne.",
+    "I'm on annual leave. Could you send the deck?",
+  ])("keeps a personal message about time off: %s", (body) => {
+    expect(automaticReply(body)).toBeFalsy();
+    expect(nobody(body)).toBeFalsy();
+  });
+
+  it.each([
+    "I am out of the office until Monday. Please contact Alice by Monday.",
+    "Ik ben afwezig tot morgen.",
+    "Out of office.",
+    "I am out of office until Friday. Bitte wenden Sie sich an Alice.",
+  ])("recognises a complete absence notice: %s", (body) => {
+    expect(automaticReply(body)).toBeTruthy();
+  });
+
+  it.each([
+    "Automatic reply",
+    "Out of Office",
+    "Afwezigheid",
+    "Abwesenheitsnotiz",
+    "Réponse automatique",
+    "Respuesta automática",
+  ])("recognises a %s prefix", (prefix) => {
+    expect(
+      automaticReply("Please contact Alice", `${prefix}: Contract`)
+    ).toBeTruthy();
+  });
+
+  it("recognises an offer with an inline opt-out from a named sender", () => {
+    expect(nobody("Special offer expires by Friday! Unsubscribe")).toBeTruthy();
+  });
+
+  it.each([
+    "Special offer expires by Friday! Unsubscribe",
+    "Special offer expires at midnight.\nUnsubscribe",
+    "Your payment was received. Attached: receipt.pdf",
+    "Billing tax payment",
+    "Konto",
+    "Cuenta",
+    "Compte",
+    "Morgen",
+  ])("does not mistake routine mail for an alert: %s", (words) => {
+    expect(consequential(words)).toBeFalsy();
+    expect(nobody(words, { from: "notifications@shop.test" })).toBeTruthy();
+  });
+
+  it.each([
+    "wachtwoord",
+    "passwort",
+    "contraseña",
+    "mot de passe",
+    "código",
+    "zurücksetzen",
+    "restablecer",
+    "réinitialiser",
+    "verificatiecode",
+    "beveiligingscode",
+    "bestätigungscode",
+    "code de vérification",
+  ])("redacts split and mixed verification codes under %s", (title) => {
+    expect(redactMail("482-913 482 913 A7K9P2", title)).toBe(
+      "[redacted verification code] [redacted verification code] [redacted verification code]"
+    );
+    expect(redactMail("Order A7K9P2")).toBe("Order A7K9P2");
+  });
+
+  it.each([
+    ["Verify your email", "https://example.test/a?token=private"],
+    ["Set a new password", "https://example.test/reset/private"],
+    ["Enter this code: 482913", "OTP 9821"],
+    ["Verificatiecode", "12345678"],
+    ["Access", "765432 is your PIN"],
+  ])("redacts authentication material in %s", (title, words) => {
+    expect(redactMail(words, title)).toContain("[redacted");
+    expect(redactMail(title, words) + redactMail(words, title)).not.toMatch(
+      /private|\d{4,}/u
+    );
   });
 
   it.each([

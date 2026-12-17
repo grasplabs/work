@@ -1053,6 +1053,35 @@ describe("a spec as tools", () => {
     expect(spec.skipped).toStrictEqual([]);
   });
 
+  it("generates lazy GET declarations only for direct reads", async () => {
+    const { source } = await generateConnector(
+      specText({
+        "/deals/{id}": {
+          get: {
+            parameters: [
+              {
+                name: "id",
+                in: "path",
+                required: true,
+                schema: { type: "string" },
+              },
+              queryParameter("fields"),
+            ],
+            responses: ok(Deal),
+          },
+        },
+        "/deals": { get: { responses: ok({ type: "array", items: Deal }) } },
+      }),
+      url
+    );
+    expect(source).toContain('get "deals.get"()');
+    expect(source).toContain(
+      'handler: http.get("/deals/{id}", { query: ["fields"] })'
+    );
+    expect(source).toContain("handler: async ({ api },");
+    expect(source).not.toContain('http.get("/deals"');
+  });
+
   it("writes source that records the spec's URL, its hash and the scheme it was read for", async () => {
     const text = specText(pipedrivePaths);
     const { source, spec } = await generateConnector(text, url);

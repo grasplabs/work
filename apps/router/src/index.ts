@@ -46,6 +46,8 @@ import {
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
 
 import { clientAddress } from "./client-address.ts";
+import { answerFont, approvalFontAt } from "./microsoft-approval-fonts.ts";
+import { answerApproval, isApprovalPath } from "./microsoft-approval.ts";
 import { limitPeriodS, relayHeaders, relayPage } from "./relay-pages.ts";
 import { routeCache } from "./route-cache.ts";
 import { answerBroker, brokerEndpointOf } from "./sign-in-broker.ts";
@@ -474,7 +476,9 @@ const brokerOf = (env: Env, stage: Stage): SignInBroker => ({
  * allows; anything else gets a plain page and goes nowhere. It reads
  * nothing of the code, forwards nothing to a core, and logs the client's
  * hostname alone. The sign-in broker's endpoints (`brokerEndpointOf`) are
- * on the same host: its browser-facing ones within the same limit.
+ * on the same host, its browser-facing ones within the same limit, and so
+ * is the Microsoft approval link (./microsoft-approval.ts); its fonts
+ * (./microsoft-approval-fonts.ts) are too, outside the limit.
  */
 const oauthRelay = async (
   request: Request,
@@ -489,11 +493,23 @@ const oauthRelay = async (
   if (brokered?.kind === "token" || brokered?.kind === "jwks") {
     return await answerBroker(brokerOf(env, stage), request, url, brokered);
   }
-  if (brokered === undefined && url.pathname !== connectionsRelayPath) {
+  const isApproval = isApprovalPath(url);
+  const font = approvalFontAt(url);
+  if (
+    brokered === undefined &&
+    font === undefined &&
+    !isApproval &&
+    url.pathname !== connectionsRelayPath
+  ) {
     return relayPage(url, "notFound");
   }
   if (request.method !== "GET") {
     return relayPage(url, "methodNotAllowed");
+  }
+  // The approval pages' fonts, up to four a page: fixed bytes of this
+  // Worker, so outside the limit, whose room is for the pages themselves.
+  if (font !== undefined) {
+    return answerFont(url, font);
   }
   // Per address across clients, before anything is looked up: a flood of
   // guessed states costs no map reads.
@@ -503,6 +519,14 @@ const oauthRelay = async (
   }
   if (brokered !== undefined) {
     return await answerBroker(brokerOf(env, stage), request, url, brokered);
+  }
+  if (isApproval) {
+    return await answerApproval(request, url, stage, {
+      signIn: env.ENTRA_CLIENT_ID,
+      suite: env.MICROSOFT_365_CLIENT_ID,
+      directory: env.MICROSOFT_DIRECTORY_CLIENT_ID,
+      documents: env.MICROSOFT_DOCUMENTS_CLIENT_ID,
+    });
   }
   const relayed = readRelayRequest(url, stage);
   if (relayed === null) {

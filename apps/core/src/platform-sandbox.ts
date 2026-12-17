@@ -17,6 +17,7 @@ import {
 import type { KeptLoader, PlatformCode } from "@grasp-os/compiler";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
+import { tracing } from "cloudflare:workers";
 
 import {
   functionCapability,
@@ -387,7 +388,7 @@ const warmPrograms: Record<
  * CPU time is thrown as it is: the runtime and the supervisor count each
  * call's CPU on its own, so that stop is the call's wherever it ran.
  */
-const warmThenFresh = async (
+export const warmThenFresh = async (
   warm: () => Promise<unknown>,
   fresh: () => Promise<unknown>,
   once: boolean
@@ -433,43 +434,35 @@ const callsOf = (program: PlatformProgram): number =>
  */
 const inCore = (env: PlatformEnv): PlatformRunner => {
   const shared = async (
-    { start, load }: WarmProgram,
+    program: Exclude<PlatformProgram, FreshProgram>,
     method: string,
     args: readonly unknown[],
     once: boolean
-  ): Promise<unknown> =>
-    await warmThenFresh(
+  ): Promise<unknown> => {
+    const { start, load } = warmPrograms[program];
+    const loader = quietLoader(env.LOADER, { tracing, purpose: program });
+    return await warmThenFresh(
+      async () => await loaderCall(start(loader, env.ASSETS), method, args),
       async () =>
-        await loaderCall(
-          start(quietLoader(env.LOADER), env.ASSETS),
-          method,
-          args
-        ),
-      async () =>
-        await loaderCall(
-          await load(quietLoader(env.LOADER), env.ASSETS),
-          method,
-          args
-        ),
+        await loaderCall(await load(loader, env.ASSETS), method, args),
       once
     );
+  };
   return {
     run: async (program, method, args, options) => {
       if (program === "spec-reader" || program === "bundler") {
         const start =
           program === "spec-reader" ? startSpecReader : startBundler;
         return await loaderCall(
-          await start(quietLoader(env.LOADER), env.ASSETS),
+          await start(
+            quietLoader(env.LOADER, { tracing, purpose: program }),
+            env.ASSETS
+          ),
           method,
           args
         );
       }
-      return await shared(
-        warmPrograms[program],
-        method,
-        args,
-        options?.once === true
-      );
+      return await shared(program, method, args, options?.once === true);
     },
     // No wall-clock bound in core: the runtime bounds each call's CPU.
     // A warm program's call is tried again at most once (`callsOf`). The

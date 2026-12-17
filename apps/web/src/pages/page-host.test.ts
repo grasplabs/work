@@ -357,7 +357,7 @@ describe("a running page whose App's version core refuses the person", () => {
   it.each([
     ["role.forbidden", { status: "failed", reason: "forbidden" }],
     ["app.not_found", { status: "failed", reason: "not-found" }],
-    ["app.unreadable", { status: "failed", reason: "forbidden" }],
+    ["app.unreadable", { status: "failed", reason: "unreadable" }],
     ["permission.person_inactive", { status: "failed", reason: "forbidden" }],
     [
       "auth.principal_changed",
@@ -1038,6 +1038,7 @@ describe("a preview whose builder loses the App", () => {
 
   it.each([
     ["role.forbidden", ["forbidden"]],
+    ["app.unreadable", ["unreadable"]],
     ["request.forbidden", ["forbidden"]],
     ["app.not_found", ["not-found"]],
     // Renewed by the frame and asked again; an ended session is the tab's.

@@ -27,7 +27,7 @@ import { fakeProviders } from "./oauth-provider.ts";
 //   Brain's items stops while its listener still names it.
 // - A sync read every minute, unattended, whose read reaches others (a
 //   read receipt, attendees told): never read for a listener.
-// - A sync read where a native sync never would be (sync.ts `mayRead`):
+// - A sync read outside the scope of its connection:
 //   the places of an account's own that a sync lists itself, read on a
 //   shared connection, which no one person's account is; places an admin
 //   picks, read on a personal one, where nobody picks them, or at a place

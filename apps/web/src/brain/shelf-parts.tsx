@@ -1,20 +1,18 @@
-import { PageHeader } from "@grasp-os/ui/components/page-header";
 import {
   SidePanel,
   SidePanelContent,
   SidePanelSection,
   SidePanelText,
 } from "@grasp-os/ui/components/side-panel";
-import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import type { ReactNode, Ref } from "react";
+import type { ReactNode } from "react";
 
 import { PagePanelHeader } from "../frame/page-panel.tsx";
 
-// What the Brain's shelf pages share (Sources, Memories): the head (the
-// title and a line under it), the row under it with the pills at its
+// What the Brain's shelf pages share (Sources, Memories) under their head
+// (shelf-head.tsx): the row with the pills at its
 // start and the search and the page's actions at its end, laid out by the
 // row's own width, the shelf under it, and the panel a thing opens in
 // beside the page (the frame's PagePanel), its sections as Damsko's
@@ -30,8 +28,6 @@ const STACKED = "@container (width < 26rem)";
 export const shelfStyles = stylex.create({
   // The page's parts a calm step apart.
   page: { gap: space["6"] },
-  // The title, and the line under it close below.
-  head: { display: "grid", rowGap: space["1"] },
   // The page's actions (Sources' Import files and "…"), side by side
   // always: the "…" never alone. Beside the search on one line; at the
   // pills' row's end when the search takes a row of its own; under the
@@ -62,32 +58,6 @@ export const shelfStyles = stylex.create({
     paddingBlockStart: space["5"],
   },
 });
-
-/**
- * A shelf page's head: its title, which takes focus where what had it
- * went and nothing on the shelf takes its place (`heading`), and a quiet
- * line under it.
- */
-export const ShelfHead = ({
-  title,
-  line,
-  heading,
-}: {
-  title: ReactNode;
-  line: ReactNode;
-  heading: Ref<HTMLSpanElement>;
-}) => (
-  <div {...stylex.props(shelfStyles.head)}>
-    <PageHeader
-      title={
-        <span ref={heading} tabIndex={-1}>
-          {title}
-        </span>
-      }
-    />
-    <Text color="muted">{line}</Text>
-  </div>
-);
 
 /** One section of a shelf's panel: its words, or what it holds. */
 export interface PanelPart {

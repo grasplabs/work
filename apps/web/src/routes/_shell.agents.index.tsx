@@ -4,7 +4,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { AgentsOverview } from "../agents/agents-overview.tsx";
 import { AgentsSkeleton } from "../agents/skeletons.tsx";
-import { AgentTabsWaiting, agentsTabOf } from "../agents/tabs.tsx";
+import { agentsTabOf } from "../agents/tabs.tsx";
 import type { AgentsTab } from "../agents/tabs.tsx";
 import type { Session } from "../core.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
@@ -58,21 +58,16 @@ const AgentsPage = () => {
   );
 };
 
-/** The desk cards and, for admins, the tabs while the page loads. */
+/** The page while its agents are read: its title, what its address names, and cards. */
 const AgentsLoading = () => {
   const { identity } = Route.useRouteContext();
   const { tab } = Route.useSearch();
-  // As the loader reads it: whoever gets the tabs on the loaded page.
-  const admin = isAdmin(identity.role);
   return (
     <CalmPage>
       <AgentsSkeleton
-        cards={4}
-        toolbar={
-          admin && tab === "organization" ? (
-            <AgentTabsWaiting tab={tab} />
-          ) : undefined
-        }
+        // As the loader reads it: whoever gets the tabs on the loaded page.
+        admin={isAdmin(identity.role)}
+        organization={tab === "organization"}
       />
     </CalmPage>
   );

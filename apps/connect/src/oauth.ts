@@ -12,6 +12,7 @@ import {
   connectionErrors,
   connectionPersonSchema,
   connectWithKeySchema,
+  isChatApiKey,
   disconnectPersonalSchema,
   disconnectSchema,
   anyTenant,
@@ -49,6 +50,7 @@ import { accountAddressesOf } from "./account-addresses.ts";
 import type { AccountAddresses } from "./account-addresses.ts";
 import { recordEventIf, recordEventWith } from "./audit.ts";
 import { suiteRecord } from "./bundled-connectors.ts";
+import { redeemChatSecret } from "./chat-secrets.ts";
 import { companyAddressOf, companyRoute, outbound } from "./company-network.ts";
 import type { Outbound } from "./company-network.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
@@ -60,6 +62,7 @@ import {
   isConnectorId,
   prepareBuiltIn,
   providerConfigFor,
+  supersededBy,
   serverStands,
 } from "./connector-providers.ts";
 import type { EnteredBy, EnteredClient } from "./connector-providers.ts";
@@ -99,6 +102,7 @@ import type {
   ProviderConfig,
 } from "./providers.ts";
 import { revokeAtProvider } from "./revocations.ts";
+import type { RevocationServer } from "./revocations.ts";
 import {
   apiKeyExpiresAt,
   discardMint,
@@ -190,6 +194,45 @@ const connectionHolding = async (
       )
     )
     .get();
+
+/**
+ * An MCP account is its owner, so we know before sign-in whether there
+ * is a connection to renew. A key can also replace a working key.
+ */
+const requireConnectable = async (
+  env: Env,
+  provider: ProviderConfig,
+  scope: ConnectionScope,
+  person: ConnectionPerson
+): Promise<void> => {
+  const replacement = supersededBy(provider.connector);
+  if (replacement === undefined) {
+    return;
+  }
+  const held = await connectionHolding(
+    env,
+    provider.id,
+    ownerOf({ scope }, person)
+  );
+  if (
+    held === undefined ||
+    (provider.kind === "oauth" && held.status !== "needs_reauth")
+  ) {
+    await auditRefusal(
+      env,
+      person,
+      "connection.connect",
+      {
+        provider: provider.id,
+        scope,
+        outcome: "refused",
+        reason: "connection.connector_exists",
+      },
+      held?.id
+    );
+    throw connectionErrors.create("connection.connector_exists", replacement);
+  }
+};
 
 /**
  * Whether finishing `flow` as `person` reconnects `held`, the connection
@@ -353,6 +396,7 @@ export const startConnection = async (
   }
   await prepareBuiltIn(env, providerId, origin, enteredBy(person, entered));
   const { provider, client, vault } = await ready(env, providerId);
+  await requireConnectable(env, provider, scope, person);
   // The directory's and the documents' connections read
   // for the organization: its own, never a person's.
   if (provider.sharedOnly === true && scope !== "shared") {
@@ -937,6 +981,7 @@ type Refuse = (
 ) => Promise<void>;
 
 type RefusalReason =
+  | "connection.connector_exists"
   | "connection.consent_partial"
   | "connection.scopes_refused"
   | "connection.wrong_account"
@@ -1003,11 +1048,15 @@ const keepAccount = async (
 ): Promise<Connected> => {
   const { provider } = setUp;
   const held = await connectionHolding(env, provider.id, account.id);
+  const replacement = supersededBy(provider.connector);
   const refusal = async (reason: RefusalReason): Promise<never> => {
     // Even an account refused here may be one an active connection holds.
     await drop?.(account.id);
     await refuse(reason, { connectionId: held?.id });
-    throw connectionErrors.create(reason);
+    throw connectionErrors.create(
+      reason,
+      reason === "connection.connector_exists" ? replacement : undefined
+    );
   };
   if (
     flow.scope === "personal" &&
@@ -1069,18 +1118,21 @@ const keepAccount = async (
         kept,
         addresses
       ));
-    return again === undefined
-      ? await storeConnection(
-          env,
-          setUp,
-          flow,
-          person,
-          account,
-          kept,
-          addresses,
-          classes
-        )
-      : { connectionId: again, startedReads: false };
+    if (again !== undefined) {
+      return { connectionId: again, startedReads: false };
+    }
+    if (replacement === undefined) {
+      return await storeConnection(
+        env,
+        setUp,
+        flow,
+        person,
+        account,
+        kept,
+        addresses,
+        classes
+      );
+    }
   } catch (storeError) {
     // Their erasure began as the flow finished, or its connector's sign-in
     // moved: nothing is made of it, and the tokens minted for it are
@@ -1100,6 +1152,9 @@ const keepAccount = async (
     await drop?.(account.id);
     throw storeError;
   }
+  // A disconnect during sign-in, or a flow started before this release,
+  // must not create a new account on a superseded URL connector.
+  return await refusal("connection.connector_exists");
 };
 
 /**
@@ -1196,16 +1251,18 @@ const keepTokens = async (
  * One read while it needed connecting again had no grant to revoke, so it
  * is stopped only while it still needs that: if it was reconnected
  * meanwhile, it is read again and stopped as the active connection it is
- * now, with the new grant revoked, not only deleted.
+ * now, with the new grant revoked, not only deleted. `server` is the one
+ * asked for the revoke, where many are stopped in one go.
  */
-const stop = async (
+export const stop = async (
   env: Env,
   person: ConnectionPerson | null,
   connection: ConnectionRow,
-  detail: Record<string, AuditDetailValue> = {}
+  detail: Record<string, AuditDetailValue> = {},
+  server?: RevocationServer
 ): Promise<{ revoked: boolean; stopped: boolean }> => {
   const db = drizzle(env.DB);
-  const revokeOutcome = await revokeAtProvider(env, connection);
+  const revokeOutcome = await revokeAtProvider(env, connection, server);
   const revokedGrant = revokeOutcome === "revoked";
   const owed = revokeOutcome === "failed";
   // Recorded only by the disconnect that stops it, if two run at once.
@@ -1298,7 +1355,7 @@ const stop = async (
           .get()
       : undefined;
   if (reconnected !== undefined) {
-    return await stop(env, person, reconnected, detail);
+    return await stop(env, person, reconnected, detail, server);
   }
   await dropPendingActions(
     env,
@@ -1955,6 +2012,39 @@ const hostsGiven = async (
   return hosts;
 };
 
+const credentialsFor = async (env: Env, request: unknown) => {
+  const parsed = connectionErrors.parse(
+    "connection.invalid",
+    connectWithKeySchema,
+    request
+  );
+  const { credential, ...direct } = parsed;
+  let input = direct;
+  if (credential !== undefined) {
+    if (direct.hosts !== undefined || direct.companyNetwork !== undefined) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    const values = await redeemChatSecret(env, {
+      ...credential,
+      userId: direct.person.userId,
+      target: direct.provider,
+    });
+    // The scope the card showed is fixed by the signed-in flow. A
+    // personal API key must never become a company connection.
+    const personal = isChatApiKey(values);
+    if (direct.scope !== (personal ? "personal" : "shared")) {
+      throw connectionErrors.create("connection.secret_invalid");
+    }
+    const typed = personal ? { key: values.key } : { fields: values };
+    const checked = connectWithKeySchema.safeParse({ ...direct, ...typed });
+    if (!checked.success) {
+      throw connectionErrors.create("connection.secret_invalid");
+    }
+    input = checked.data;
+  }
+  return input;
+};
+
 /**
  * Connects an app that signs in with what the person typed: an API key,
  * once the app's own lookup takes it and names its account; or a login's
@@ -1976,11 +2066,7 @@ export const connectWithKey = async (
     companyNetwork: asked,
     hosts: given = {},
     classes,
-  } = connectionErrors.parse(
-    "connection.invalid",
-    connectWithKeySchema,
-    request
-  );
+  } = await credentialsFor(env, request);
   if (!mayManage(person, scope)) {
     await auditRefusal(env, person, "connection.connect", {
       provider: providerId,
@@ -2047,6 +2133,7 @@ export const connectWithKey = async (
     asked,
     refuse
   );
+  await requireConnectable(env, provider, scope, person);
   const signedIn = await typedSignIn(
     provider,
     { key, fields },

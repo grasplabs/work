@@ -3,13 +3,25 @@ import {
   recallLimit,
   vectorModelNameOf,
 } from "@grasp-os/brain-next/contract";
+import { exactsOf } from "@grasp-os/brain-next/exact";
+import { termsOf } from "@grasp-os/brain-next/words";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { recallAs } from "../src/brain-next.ts";
+import {
+  brainWorkOverview,
+  recallAs,
+  recallOwnedAs,
+  recalledTokens,
+} from "../src/brain-next.ts";
+import type { RecalledPack } from "../src/brain-next.ts";
+import { inJurisdiction } from "../src/durable-objects.ts";
 import { embedderModel } from "../src/embedder.ts";
+import { turnRecallBudget } from "../src/turn-recall.ts";
 import { idIn, setUpEvalCompany } from "./brain-eval-company.ts";
+import { ownStoresMade } from "./brain-held.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
+import type { BrainEvalQuestion } from "./fixtures/brain-eval/company.ts";
 import {
   askerOf,
   brainEvalSet,
@@ -38,12 +50,12 @@ import { mockIdp } from "./idp.ts";
 // Brain's chunker cuts the sources into, with the same access. It prints
 // what each returned, one JSON line per question (`BRAIN_EVAL_RESULT`),
 // for the script to score, and each chunk it returned that the set didn't
-// cut (`BRAIN_EVAL_UNCUT`); it fails only when the set is broken, the
-// Brain returned something its asker may not read, or it returned a chunk
-// the set didn't cut.
+// cut (`BRAIN_EVAL_UNCUT`). A second pass measures how often the answer
+// survives in chat's first recall pack, after all timed recalls are done.
+// Both passes must respect permissions and run with working embeddings.
 //
-// It first has core embed every passage with the model it runs
-// (`BRAIN_EVAL_MODEL`, vite.brain-eval.config.ts), through the Brain's
+// It first has core embed every passage with the shipped model
+// by default (vite.brain-eval.config.ts), through the Brain's
 // queue and core's bulk embedders as core's clock would, and loads the
 // question embedder, so every recall searches by meaning too, its
 // question embedded inside the recall's time.
@@ -61,8 +73,45 @@ const passageTexts = new Map(
 
 const idp = mockIdp();
 
+/** Only actual text in the pack can earn a hit, even for an excerpt. */
+const scorePack = (question: BrainEvalQuestion, pack: RecalledPack) => {
+  // The set measures passages alone. A memory would need its own leak check.
+  expect(pack.memories).toHaveLength(0);
+  const returned: Returned = {
+    keys: pack.items.map(({ source }) => source.id),
+    texts: pack.items.map(({ text }) => text),
+  };
+  return {
+    rank: rankOf(question, returned),
+    sourceRank: sourceRankOf(question, returned),
+    returned: returned.keys.length,
+    packTokens: recalledTokens(pack),
+    leaks: leaksOf(sources, question, returned),
+  };
+};
+
 /** Most ticks the embedding of every passage may take: the set is large. */
 const embeddingTicksMost = 200;
+
+/** The queue may settle with unembeddable passages. Require complete
+ * coverage in the shared store and every personal store in this run. */
+const embedPassages = async () => {
+  const shared = await brainWorkedNow({ ticks: embeddingTicksMost });
+  const stores = inJurisdiction(env, env.BRAIN_STORE);
+  const own = await Promise.all(
+    [...ownStoresMade].map(
+      async (name) => await stores.getByName(name).workOverview()
+    )
+  );
+  let chunks = 0;
+  for (const { embedding } of [shared, ...own]) {
+    expect(embedding.embedded).toBe(embedding.chunks);
+    expect(embedding.unembeddable).toBe(0);
+    chunks += embedding.chunks;
+  }
+  expect(chunks).toBe(passages.length);
+  return shared.recall.ways.meaning.recalls;
+};
 
 describe("the Brain evaluation", () => {
   it("asks every question of the Brain and of plain text search; nothing reaches an asker who may not read it, and every chunk returned is one the set cut", async () => {
@@ -70,25 +119,12 @@ describe("the Brain evaluation", () => {
 
     const people = await setUpEvalCompany(idp, sources);
 
-    await brainWorkedNow({ ticks: embeddingTicksMost });
+    const before = await embedPassages();
     const vectors = vectorModelNameOf(await embedderModel());
-
-    console.log(
-      `BRAIN_EVAL_RUN ${JSON.stringify({
-        set: version,
-        setDigest: await setDigestOf(brainEvalSet),
-        passagesDigest: await passagesDigestOf(sources),
-        sources: sources.length,
-        longDocuments: sources.filter(isLongDocument).length,
-        passages: passages.length,
-        questions: questions.length,
-        recallLimit,
-        vectors,
-      })}`
-    );
 
     const leaking: string[] = [];
     const uncut: string[] = [];
+    const measured = [];
     for (const question of questions) {
       const asker = askerOf(question);
       const started = performance.now();
@@ -101,18 +137,8 @@ describe("the Brain evaluation", () => {
         budget: { tokens: recallBudgetMax },
       });
       const ms = performance.now() - started;
-      // Recall returns a pack of chunks: the question's source is found
-      // when a chunk of it holds the quote (`rankOf`), and the leak check
-      // reads every chunk returned.
-      const brain: Returned = {
-        keys: recalled.items.map(({ source }) => source.id),
-        texts: recalled.items.map(({ text }) => text),
-      };
-      const grep = grepRecall(passages, asker, question.question, recallLimit);
-      const brainLeaks = leaksOf(sources, question, brain);
-      if (brainLeaks.length > 0) {
-        leaking.push(`${question.id}: ${brainLeaks.join(", ")}`);
-      }
+      const brain = { ...scorePack(question, recalled), ms };
+      measured.push({ question, brain });
       // The set's checks (a quote whole in exactly one passage, no two
       // passages the same length) and the baseline hold only if the Brain
       // cuts each source as the set did: every chunk it returns of a source
@@ -130,19 +156,31 @@ describe("the Brain evaluation", () => {
           );
         }
       }
+    }
+    const full = await brainWorkOverview(env);
+    const fullSearches = full.recall.ways.meaning.recalls - before;
+    for (const { question, brain } of measured) {
+      const asker = askerOf(question);
+      // oxlint-disable-next-line no-await-in-loop -- one recall at a time
+      const { pack } = await recallOwnedAs(env, idIn(people, asker), {
+        personal: true,
+        question: question.question,
+        budget: turnRecallBudget,
+      });
+      const chat = scorePack(question, pack);
+      expect(chat.packTokens).toBeLessThanOrEqual(turnRecallBudget.tokens);
+      if (brain.leaks.length + chat.leaks.length > 0) {
+        leaking.push(question.id);
+      }
+      const grep = grepRecall(passages, asker, question.question, recallLimit);
       console.log(
         `BRAIN_EVAL_RESULT ${JSON.stringify({
           id: question.id,
           // oxlint-disable-next-line no-await-in-loop -- one per question
           digest: await questionDigestOf(brainEvalSet, question),
           ...groupingOf(sources, question),
-          brain: {
-            rank: rankOf(question, brain),
-            sourceRank: sourceRankOf(question, brain),
-            returned: brain.keys.length,
-            leaks: brainLeaks,
-            ms,
-          },
+          brain,
+          chat,
           grep: {
             rank: rankOf(question, grep),
             sourceRank: sourceRankOf(question, grep),
@@ -151,6 +189,46 @@ describe("the Brain evaluation", () => {
         })}`
       );
     }
+    // Measure coverage of the vector search itself. A model can be
+    // installed while a failing question embedder leaves recall lexical.
+    const { recall } = await brainWorkOverview(env);
+    const vectorSearches = recall.ways.meaning.recalls - before;
+    const embeddingFailures = Object.values(recall.withoutMeaning).reduce(
+      (total, count) => total + count,
+      0
+    );
+    console.log(
+      `BRAIN_EVAL_RUN ${JSON.stringify({
+        set: version,
+        setDigest: await setDigestOf(brainEvalSet),
+        passagesDigest: await passagesDigestOf(sources),
+        sources: sources.length,
+        longDocuments: sources.filter(isLongDocument).length,
+        passages: passages.length,
+        questions: questions.length,
+        recallLimit,
+        vectors,
+        chatBudget: turnRecallBudget.tokens,
+        fullBudget: recallBudgetMax,
+        vectorSearches,
+        embeddingFailures,
+      })}`
+    );
+    // Both passes search by meaning exactly where the store's parser
+    // finds signal. Count only the shared store, once per eligible query.
+    const eligible = questions.filter(
+      ({ question }) =>
+        termsOf(question).telling.length > 0 || exactsOf(question).length > 0
+    ).length;
+    expect({
+      embeddingFailures,
+      fullSearches,
+      chatSearches: vectorSearches - fullSearches,
+    }).toStrictEqual({
+      embeddingFailures: 0,
+      fullSearches: eligible,
+      chatSearches: eligible,
+    });
     expect(leaking).toStrictEqual([]);
     expect(uncut).toStrictEqual([]);
   });

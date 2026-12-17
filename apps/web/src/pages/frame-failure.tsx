@@ -26,6 +26,7 @@ import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { appUnreadable } from "../error-words.ts";
 import { PageFailed, shownFailure } from "../frame/page-states.tsx";
 import type { FailureReason, PageState } from "./page-host.ts";
 import { PreviewFailed } from "./preview-failed.tsx";
@@ -62,6 +63,7 @@ const styles = stylex.create({
 
 const titles: Readonly<Record<FailureReason, MessageDescriptor>> = {
   forbidden: msg`You can't open this App`,
+  unreadable: msg`You can't open this App`,
   "not-found": msg`This page doesn't exist`,
   "not-running": msg`Nothing to run yet`,
   broken: msg`This page couldn't load`,
@@ -83,6 +85,7 @@ const titles: Readonly<Record<FailureReason, MessageDescriptor>> = {
 };
 
 const reasons: Readonly<Record<FailureReason, MessageDescriptor>> = {
+  unreadable: appUnreadable,
   forbidden: msg`You can't open this App: your role doesn't allow it, or it uses data you aren't allowed to see.`,
   "not-found": msg`This page doesn't exist in the App.`,
   "not-running": msg`This App hasn't been published yet.`,

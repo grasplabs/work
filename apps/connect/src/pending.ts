@@ -80,7 +80,6 @@ import { isPaidConnectorTool } from "./connector-providers.ts";
 import {
   connections,
   erasedPeople,
-  connectors,
   connectorVersions,
   idempotentCalls,
   pendingActions,
@@ -179,14 +178,15 @@ export const shownConnection = {
   accountName: connections.accountName,
   serverKind: connections.serverKind,
   server: connections.server,
-  // A URL-made connector's title, as its version's manifest says it, for
-  // a connection to it; a built-in's is its manifest's, as `manifestFor`
-  // finds it (`reachedName`).
-  // Every column names its table: `connectors` has a `server` and an `id`
-  // too, which the subquery would otherwise read.
+  // A URL-made connector's title, as its one version's manifest says it,
+  // for a connection to it, also once the connector was removed
+  // (connector-removal.ts); a built-in's is its manifest's, as
+  // `manifestFor` finds it (`reachedName`).
+  // Every column names its table, which the subquery would otherwise read
+  // as its own.
   connectorName: sql<
     string | null
-  >`(select json_extract(${of(connectorVersions, connectorVersions.manifest)}, '$.title') from ${connectors} join ${connectorVersions} on ${of(connectorVersions, connectorVersions.id)} = ${of(connectors, connectors.version)} where ${of(connectors, connectors.id)} = ${of(connections, connections.server)})`,
+  >`(select json_extract(${of(connectorVersions, connectorVersions.manifest)}, '$.title') from ${connectorVersions} where ${of(connectorVersions, connectorVersions.connector)} = ${of(connections, connections.server)} and ${of(connectorVersions, connectorVersions.number)} is null)`,
 };
 
 const withConnection = { row: pendingActions, connection: shownConnection };

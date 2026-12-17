@@ -24,6 +24,9 @@ import type { AskAnswer } from "./asked-questions.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// Load the lazy form controls before the first render, outside the test timeout.
+await import("./asked-questions-card.tsx");
+
 const asked: ChatAsked = {
   callId: "call-1",
   questions: [
@@ -61,14 +64,14 @@ const unmount = (): void => {
  * `model` to answer; records what it sent, which core takes while
  * `core.takes`, and keeps a control of its own.
  */
-const placed = async (model = "openai/gpt-5") => {
+const placed = async (model = "openai/gpt-5", questions = asked) => {
   const sent: { text: string; given: readonly AskAnswer[] }[] = [];
   const core = { takes: true };
   const router = createRouter({
     routeTree: createRootRoute({
       component: () => (
         <AskOrCompose
-          asking={asked}
+          asking={questions}
           busy={false}
           model={model}
           models={model === "" ? [] : [model]}
@@ -269,8 +272,99 @@ const says = (text: string): boolean =>
 const typing = (): boolean =>
   document.querySelector('[role="textbox"]') !== null;
 
+const fill = async (selector: string, value: string) => {
+  const field = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+    selector
+  );
+  if (!field) {
+    throw new Error(`Missing field ${selector}`);
+  }
+  act(() => {
+    field.focus();
+    Reflect.getOwnPropertyDescriptor(
+      Reflect.getPrototypeOf(field) ?? {},
+      "value"
+    )?.set?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.blur();
+  });
+  await settle();
+};
+const control = (selector: string) => {
+  const element = document.querySelector<HTMLElement>(selector);
+  if (!element) {
+    throw new Error(`Missing ${selector} in ${document.body.textContent}`);
+  }
+  return element;
+};
 describe("questions in place of the box", () => {
   afterEach(unmount);
+
+  it("submits a structured answer entered after returning to a skipped item", async () => {
+    const { sent } = await placed(undefined, {
+      callId: "edited",
+      questions: [
+        { kind: "text", id: "a", label: "Name" },
+        { kind: "boolean", id: "b", label: "Invite" },
+      ],
+    });
+    await click(button("Skip"));
+    await click(button("Previous"));
+    await fill('input[aria-label="Name"]', "Team");
+    await click(button("Next"));
+    await click(button("Send answer"));
+    expect(sent.map((answer) => answer.text)).toStrictEqual([
+      "1. Name — Team\n2. Invite — No",
+    ]);
+  });
+
+  it("sends typed fields and a switch together as the next message", async () => {
+    const { sent } = await placed(undefined, {
+      callId: "fields",
+      questions: [
+        {
+          kind: "text",
+          id: "a",
+          label: "Name",
+          multiline: true,
+          required: true,
+          placeholder: "Enter name",
+        },
+        {
+          kind: "number",
+          id: "b",
+          label: "Seats",
+          min: 0,
+          max: 10,
+          step: 2,
+          required: true,
+        },
+        {
+          kind: "select",
+          id: "c",
+          label: "Region",
+          options: [
+            { label: "Europe", value: "eu" },
+            { label: "Asia", value: "as" },
+          ],
+          required: true,
+        },
+        { kind: "boolean", id: "d", label: "Invite", defaultValue: false },
+      ],
+    });
+    await fill('textarea[placeholder="Enter name"]', "Team");
+    await click(button("Next"));
+    await fill('input[aria-label="Seats"]', "4");
+    await click(button("Next"));
+    await click(control('[role="combobox"]'));
+    await click(control('[role="option"]'));
+    await click(button("Next"));
+    await click(control('[role="switch"]'));
+    await click(button("Send answer"));
+    expect(sent.map((answer) => answer.text)).toStrictEqual([
+      "1. Name — Team\n2. Seats — 4\n3. Region — Europe\n4. Invite — Yes",
+    ]);
+  });
 
   it("goes one question at a time, sends nothing on a pick, and sends each answer after its question once the last has one", async () => {
     const { sent } = await placed();
