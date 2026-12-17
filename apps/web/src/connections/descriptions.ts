@@ -195,6 +195,10 @@ export const ownDescriptions: Readonly<
       msg`Draft newsletters and manage email contacts`,
       "Draft newsletters and manage email contacts"
     ),
+    github: tagline(
+      msg`Work with code, issues, and pull requests`,
+      "Work with code, issues, and pull requests"
+    ),
     gitlab: tagline(
       msg`Work with issues, merge requests, and pipelines`,
       "Work with issues, merge requests, and pipelines"
