@@ -7516,6 +7516,7 @@ msgstr "Décision introuvable"
 
 #: src/agents/agent-share.tsx
 #: src/brain/skill-doc-dialog.tsx
+#: src/chat/secret-request-card.tsx
 #: src/home/home-mail-body.tsx
 #: src/home/home-yes-no.tsx
 msgid "Decline"
@@ -8977,6 +8978,10 @@ msgstr "Saisissez une question."
 msgid "Enter a valid email address."
 msgstr "Saisissez une adresse e-mail valide."
 
+#: src/error-words.ts
+msgid "Enter a value of up to 1,024 characters in each sign-in field."
+msgstr "Saisissez une valeur de 1 024 caractères maximum dans chaque champ de connexion."
+
 #: src/brain/interview-links.tsx
 msgid "Enter a whole email address."
 msgstr "Saisissez une adresse e-mail complète."
@@ -8985,6 +8990,10 @@ msgstr "Saisissez une adresse e-mail complète."
 #: src/settings/ai-providers.tsx
 msgid "Enter an address that starts with https://."
 msgstr "Saisissez une adresse qui commence par https://."
+
+#: src/error-words.ts
+msgid "Enter an API key of up to 4,096 printable ASCII characters without spaces."
+msgstr "Saisissez une clé API de 4 096 caractères ASCII imprimables maximum, sans espaces."
 
 #: src/settings/event-source-activity.tsx
 msgid "Enter an event type."
@@ -10730,7 +10739,7 @@ msgstr "Grasp a déjà un connecteur pour ce site web."
 msgid "Grasp App"
 msgstr "App Grasp"
 
-#: src/chat/asked-questions.tsx
+#: src/chat/asked-questions-card.tsx
 msgid "Grasp asks"
 msgstr "Grasp demande"
 
@@ -10895,6 +10904,10 @@ msgstr "Grasp vérifie ce qu’il faut pour la connecter. Vous la trouvez sous A
 #: src/interview/lab.tsx
 msgid "Grasp closed this interview"
 msgstr "Grasp a clôturé cet entretien"
+
+#: src/error-words.ts
+msgid "Grasp could not save these details. Check the fields and try again."
+msgstr "Grasp n’a pas pu enregistrer ces informations. Vérifiez les champs et réessayez."
 
 #: src/error-words.ts
 msgid "Grasp couldn't check these code packages for harmful code just now. Try again in a minute."
@@ -12933,6 +12946,10 @@ msgstr "Gardé à la main dans {team} depuis le {date}."
 msgid "Kept out of {team} by hand since {date}."
 msgstr "Tenu à la main hors de {team} depuis le {date}."
 
+#: src/chat/secret-request-card.tsx
+msgid "Kept out of chat — encrypted directly in Grasp Connect"
+msgstr "Hors du chat — chiffrement direct dans Grasp Connect"
+
 #: src/chat/ask-offer.tsx
 msgid "Kept out of your draft, to add to it: {question}"
 msgstr "Hors de votre brouillon, prêt à y être ajouté : {question}"
@@ -14783,6 +14800,7 @@ msgstr "Connectons maintenant les outils où votre équipe stocke ses fichiers e
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
+#: src/chat/asked-questions-card.tsx
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "No"
@@ -17319,6 +17337,10 @@ msgstr "Personne ou ID"
 msgid "Person or ID: {name}"
 msgstr "Personne ou ID : {name}"
 
+#: src/chat/secret-request-card.tsx
+msgid "Personal"
+msgstr "Personnel"
+
 #: src/routes/_shell.connectors.index.tsx
 msgctxt "connectors each person connects"
 msgid "Personal"
@@ -19015,6 +19037,10 @@ msgstr "Demander une app"
 msgid "Request app"
 msgstr "Demander une app"
 
+#: src/chat/secret-request-card.tsx
+msgid "Request declined"
+msgstr "Demande refusée"
+
 #: src/activity/audit-event.tsx
 msgid "Request ID"
 msgstr "ID de la requête"
@@ -19826,6 +19852,10 @@ msgstr "Enregistrer d'abord"
 msgid "Save link"
 msgstr "Enregistrer le lien"
 
+#: src/chat/secret-request-card.tsx
+msgid "Save securely"
+msgstr "Enregistrer en toute sécurité"
+
 #: src/brain/memory-document.tsx
 msgid "Save the correction"
 msgstr "Enregistrer la correction"
@@ -19873,6 +19903,10 @@ msgstr "A enregistré des modifications d’une application"
 #: src/home/home-preferences-dialog.tsx
 msgid "Saved choices couldn't be read. Choose again."
 msgstr "Choix illisibles. Choisissez à nouveau."
+
+#: src/activity/audit-words.ts
+msgid "Saved encrypted sign-in details"
+msgstr "Identifiants chiffrés enregistrés"
 
 #: src/brain/memory-document.tsx
 msgid "Saved for you alone. <0><1>See your own notes on it</1></0>"
@@ -20835,6 +20869,7 @@ msgid "Share…"
 msgstr "Partager…"
 
 #: src/apps/resource-bindings.tsx
+#: src/chat/secret-request-card.tsx
 msgid "Shared"
 msgstr "Partagé"
 
@@ -24036,6 +24071,10 @@ msgid "These code packages need versions that can't work together. Ask Grasp in 
 msgstr "Ces paquets de code ont besoin de versions qui ne peuvent pas fonctionner ensemble. Demandez à Grasp dans le chat de choisir des versions compatibles."
 
 #: src/error-words.ts
+msgid "These credentials are unavailable. Request them again."
+msgstr "Ces identifiants sont indisponibles. Demandez-les à nouveau."
+
+#: src/error-words.ts
 msgid "These files aren't in the account your company signs in to Grasp with."
 msgstr "Ces fichiers ne sont pas dans le compte avec lequel votre entreprise se connecte à Grasp."
 
@@ -24507,6 +24546,10 @@ msgstr "Ce chat est plein. Commencez-en un nouveau pour continuer."
 msgid "This chat no longer exists."
 msgstr "Ce chat n’existe plus."
 
+#: src/chat/secret-request-card.tsx
+msgid "This chat read external content. Check the service and the request before sharing any details."
+msgstr "Ce chat a lu du contenu externe. Vérifiez le service et la demande avant de partager des informations."
+
 #: src/chat/held-writes.tsx
 #: src/home/home-held-write-body.tsx
 msgid "This chat read private data: this may send it out"
@@ -24693,6 +24736,11 @@ msgstr "Cet événement n’a rien consigné de plus."
 #: src/error-words.ts
 msgid "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way."
 msgstr "Cet export ne peut pas être restauré ici. Une restauration nécessite un Brain vide, un export de cette entreprise et aucune autre restauration en cours."
+
+#: src/chat/asked-questions-card.tsx
+#: src/chat/secret-request-card.tsx
+msgid "This field will be visible in chat."
+msgstr "Ce champ sera visible dans le chat."
 
 #: src/error-words.ts
 msgid "This file can't be attached. You can attach PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV and JSON files, and PNG, JPEG, WebP and GIF images."
@@ -25091,6 +25139,10 @@ msgstr "Cet enregistrement a été supprimé, ou vous n’êtes pas autorisé à
 #: src/error-words.ts
 msgid "This request changed since you opened it. Reload the page, then decide."
 msgstr "Cette demande a changé depuis que vous l’avez ouverte. Rechargez la page, puis décidez."
+
+#: src/error-words.ts
+msgid "This request has expired or was already answered."
+msgstr "Cette demande a expiré ou a déjà reçu une réponse."
 
 #: src/error-words.ts
 msgid "This request no longer exists. Reload the page."
@@ -26148,7 +26200,7 @@ msgstr "Saisissez un nombre."
 msgid "Type a whole number."
 msgstr "Saisissez un nombre entier."
 
-#: src/chat/asked-questions.tsx
+#: src/chat/asked-questions-card.tsx
 #: src/frame/ui-words.tsx
 msgid "Type instead"
 msgstr "Plutôt écrire"
@@ -28576,6 +28628,7 @@ msgstr "A écrit ce qu’un workflow garde entre ses exécutions"
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
+#: src/chat/asked-questions-card.tsx
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Yes"

@@ -26,7 +26,8 @@ export const answeredOf = (
     return undefined;
   }
   const pairs: Answered[] = [];
-  for (const [index, { question }] of asked.questions.entries()) {
+  for (const [index, item] of asked.questions.entries()) {
+    const question = item.kind === "choice" ? item.question : item.label;
     const head = `${index + 1}. ${question} — `;
     const line = lines[index] ?? "";
     if (!line.startsWith(head)) {

@@ -1125,3 +1125,30 @@ export const aiProviderKeys = sqliteTable("ai_provider_keys", {
   createdAt: timestamp("created_at").notNull(),
   updatedAt: timestamp("updated_at").notNull(),
 });
+
+/** One short-lived credential, redeemable only by the chat that requested it. */
+export const chatSecrets = sqliteTable(
+  "chat_secrets",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    chatId: text("chat_id").notNull(),
+    callId: text("call_id").notNull(),
+    target: text("target").notNull(),
+    sealed: text("sealed").notNull(),
+    mask: text("mask").notNull(),
+    status: text("status", {
+      enum: ["sealed", "redeemed", "expired"],
+    }).notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (table) => [
+    index("chat_secrets_expiry").on(table.expiresAt),
+    uniqueIndex("chat_secrets_call").on(
+      table.userId,
+      table.chatId,
+      table.callId
+    ),
+  ]
+);

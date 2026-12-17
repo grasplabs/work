@@ -87,6 +87,13 @@ export const agentErrors = defineErrorFamily({
   "agent.too_many_files": `A message can carry up to ${chatFilesPerQuestionMax} files, and a chat up to ${chatFilesMax}. Start a new chat to attach more.`,
   "agent.file_busy":
     "The file's text couldn't be read just now. Attach it again in a moment.",
+  "agent.secret_not_found": "This request has expired or was already answered.",
+  "agent.secret_key_invalid":
+    "Enter an API key of up to 4,096 printable ASCII characters without spaces.",
+  "agent.secret_login_invalid":
+    "Enter a value of up to 1,024 characters in each sign-in field.",
+  "agent.secret_failed":
+    "Grasp could not save these details. Check the fields and try again.",
   "agent.plan_not_found":
     "This plan is no longer here, or it was already built.",
   "agent.plan_needs_connection":

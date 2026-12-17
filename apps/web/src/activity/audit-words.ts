@@ -25,6 +25,10 @@ export const actionWordList: readonly ActionWords[] = [
     action: "connection.call.unknown_listed",
     text: msg`Read everyone's calls of unknown outcome`,
   },
+  {
+    action: "connection.secret.sealed",
+    text: msg`Saved encrypted sign-in details`,
+  },
   { action: "connection.connect", text: msg`Connected an account` },
   {
     action: "channel.call",

@@ -5,7 +5,7 @@ import type { AiProviderConnectApi } from "./ai-providers.ts";
 import type { WebhookOutcome, WebhookPost } from "./app-webhooks.ts";
 import type { OutboxedAuditEvent, OutboxRejected } from "./audit.ts";
 import type { HeldBinding } from "./capability.ts";
-import { chatPlatformSchema } from "./chat.ts";
+import { chatPlatformSchema, chatSecretInputSchema, askLine } from "./chat.ts";
 import {
   companyToolClasses,
   companyToolClassSchema,
@@ -901,6 +901,53 @@ export const apiKeyMaxLength = 4096;
 /** Longest value a person gives a sign-in's field (a user name, a password). */
 export const loginFieldMaxLength = 1024;
 
+const apiKey = z
+  .string()
+  .min(1)
+  .max(apiKeyMaxLength)
+  .regex(/^[\u0021-\u007E]+$/u, "Not an API key");
+const loginFields = z.record(
+  z.string().max(64),
+  z.string().min(1).max(loginFieldMaxLength)
+);
+
+// A lone key goes into a header. A catalog login uses its provider's fields.
+export const isChatApiKey = (values: Record<string, string>) =>
+  Object.keys(values).length === 1 && values.key !== undefined;
+
+export const sealChatSecretSchema = z
+  .strictObject({
+    userId: identifierSchema,
+    staff: z.boolean(),
+    chatId: identifierSchema,
+    callId: askLine(512),
+    ...chatSecretInputSchema.pick({ target: true, fields: true }).shape,
+    values: z
+      .record(z.string(), z.string())
+      .refine((values) =>
+        isChatApiKey(values)
+          ? apiKey.safeParse(values.key).success
+          : loginFields.safeParse(values).success
+      ),
+  })
+  .refine(
+    ({ fields, values }) =>
+      Object.keys(values).length === fields.length &&
+      fields.every((f) => Object.hasOwn(values, f.name))
+  );
+export type SealChatSecret = z.infer<typeof sealChatSecretSchema>;
+export interface SealedChatSecret {
+  secretRef: string;
+  masks: Record<string, string>;
+  expiresAt: number;
+}
+const chatCredentialSchema = z.strictObject({
+  secretRef: z.uuid(),
+  chatId: identifierSchema,
+  callId: askLine(512),
+});
+export type ChatCredential = z.infer<typeof chatCredentialSchema>;
+
 /**
  * Connects an app that signs in with what the person typed: an API key,
  * which connect checks with the app (its provider record's account
@@ -924,21 +971,15 @@ export const connectWithKeySchema = z
       connectorIdSchema,
     ]),
     scope: connectionScopeSchema,
+    credential: chatCredentialSchema.optional(),
     /** Printable ASCII only: it goes into a request header as it is. */
-    key: z
-      .string()
-      .min(1)
-      .max(apiKeyMaxLength)
-      .regex(/^[\u0021-\u007E]+$/u, "Not an API key")
-      .optional(),
+    key: apiKey.optional(),
     /**
      * For an app that signs in with fields (`auth.login`, `auth.fields`),
      * in place of a key: each it asks for, by name, as the person gave it.
      * Sealed, and sent only in its login, or in the headers it names.
      */
-    fields: z
-      .record(z.string().max(64), z.string().min(1).max(loginFieldMaxLength))
-      .optional(),
+    fields: loginFields.optional(),
     /**
      * For an app's shared connection to a system inside the company's own
      * network: the one address its requests go to, through the
@@ -967,8 +1008,10 @@ export const connectWithKeySchema = z
     classes: consentAskedSchema.shape.classes,
   })
   .refine(
-    ({ key, fields }) => (key === undefined) !== (fields === undefined),
-    "A key or a sign-in's fields, one of them"
+    ({ key, fields, credential }) =>
+      [key, fields, credential].filter((value) => value !== undefined)
+        .length === 1,
+    "Supply one key, login or saved credential reference"
   );
 export type ConnectWithKey = z.input<typeof connectWithKeySchema>;
 
@@ -3283,6 +3326,10 @@ export interface ConnectApi
   finishConnection: (
     request: FinishConnection
   ) => Promise<Connected & { returnTo: string }>;
+  sealedChatSecret: (
+    binding: Pick<SealChatSecret, "userId" | "chatId" | "callId" | "target">
+  ) => Promise<SealedChatSecret | undefined>;
+  sealChatSecret: (request: SealChatSecret) => Promise<SealedChatSecret>;
   /**
    * Connects an app that signs in with an API key, once the app accepted
    * the key: the new connection, or the one that needed connecting again
@@ -3798,6 +3845,8 @@ export const connectionErrors = defineErrorFamily({
     "Someone else changed who can use this connection. Reload the page, then make your change.",
   "connection.brain_erasing":
     "The Brain is still erasing what it kept from this connection. Choose who can use it once that's finished.",
+  "connection.secret_invalid":
+    "These credentials are unavailable. Request them again.",
   /**
    * This deployment can't connect it, or change its tools, now: no
    * sign-in, client or vault set up for it, a tenant it doesn't serve, or
