@@ -37,7 +37,9 @@ const styles = stylex.create({
     overflowY: "auto",
     boxSizing: "border-box",
     paddingInline: { default: space["4"], [media.sm]: space["8"] },
-    paddingBlock: space["6"],
+    // Offset the 5rem top header + orb height so title and cards sit dead-center in the viewport.
+    paddingBlockStart: space["2"],
+    paddingBlockEnd: { default: "5rem", [media.sm]: "7.5rem" },
     textAlign: "center",
   },
   intro: {
