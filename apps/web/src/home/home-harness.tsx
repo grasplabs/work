@@ -126,7 +126,6 @@ export const openHome = async ({
   failReads = 0,
   brief,
   writtenOnRefresh,
-  mailSources = {},
   drafts = {},
   paused = false,
   unmade = {},
@@ -144,7 +143,6 @@ export const openHome = async ({
   /** Items added when Look again (`home.makeBrief`) runs. */
   writtenOnRefresh?: WaitingItem[];
   /** What core prepares for a mail, by its item, once asked. */
-  mailSources?: Record<string, string>;
   drafts?: Record<string, HomePrepared>;
   /** Home spent its share of the day: nothing more is prepared ahead. */
   paused?: boolean;
@@ -311,19 +309,6 @@ export const openHome = async ({
     return await Promise.resolve(state);
   };
   const core = tabOn({
-    brainSources: {
-      versions: async () =>
-        await Promise.resolve({
-          versions: [{ version: 2, addedAt: at }],
-          before: null,
-        }),
-      read: async (source: { id: string }, version: number) => {
-        const text = mailSources[`${source.id}:${version}`];
-        return await Promise.resolve(
-          text === undefined ? null : { source, version, text, addedAt: at }
-        );
-      },
-    },
     whoami: async () => await Promise.resolve(current),
     connections: {
       list: async () => {
