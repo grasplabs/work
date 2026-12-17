@@ -24,7 +24,11 @@ import {
 } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
-import { identifierSchema, storeIdSchema } from "@grasp-os/shared/ids";
+import {
+  appIdSchema,
+  identifierSchema,
+  storeIdSchema,
+} from "@grasp-os/shared/ids";
 import type { StoreId } from "@grasp-os/shared/ids";
 import { canonicalJson, canonicalText, isRecord } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -90,6 +94,7 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
+import { eraseResetMemories } from "./app-memory-erasure.ts";
 import {
   cascadeJobs,
   cascadeMembers,
@@ -1863,20 +1868,26 @@ export class StoreHost {
     input: StoreReset
   ): Promise<AppliedSchema | null> {
     const by = auditActorSchema.parse(input.actor);
-    const appId = identifierSchema.parse(input.app);
+    const appId = appIdSchema.parse(input.app);
     const onlyIfAppliedAt = appliedAtSchema
       .nullable()
       .optional()
       .parse(input.onlyIfAppliedAt);
     const applying =
       input.apply === undefined ? undefined : await applyingOf(input.apply);
+    // Refuse a stale reset before erasing anything. DataStore holds the
+    // input gate across both stores. Recheck in the transaction that
+    // writes the data, even though no other request can enter meanwhile.
+    const version = applying?.change.version;
+    this.#checkBinding(storeId);
+    this.#requireResettable(version, onlyIfAppliedAt);
+    await eraseResetMemories(this.env, appId, by);
     // What every watch hears of: each table, gone or back, at its new
     // generation.
     const reset = new Map<string, number>();
     const applied = this.ctx.storage.transactionSync(() => {
       this.#bind(storeId);
-      this.#requireResettable(applying?.change.version);
-      this.#requireAppliedAt(onlyIfAppliedAt);
+      this.#requireResettable(version, onlyIfAppliedAt);
       const previousAppliedAt =
         this.#db.select({ appliedAt: store.schemaAppliedAt }).from(store).get()
           ?.appliedAt ?? null;
@@ -1968,17 +1979,18 @@ export class StoreHost {
    * Refuses a reset of the store's data over another version than
    * `version`, the one it was asked for as current (none, without a schema
    * to apply), as a publish goes only over its base (`#requireBase`): one
-   * published meanwhile refuses it.
+   * published meanwhile refuses it, even the same version applied again
+   * since the caller read the schema.
    */
   #requireResettable(
-    version:
-      | { readonly number: number; readonly basedOn: number | null }
-      | undefined
+    version: SchemaApply["version"],
+    onlyIfAppliedAt: StoreReset["onlyIfAppliedAt"]
   ): void {
     this.#requireBase(
       { number: version?.number ?? null, basedOn: version?.basedOn ?? null },
       Date.now()
     );
+    this.#requireAppliedAt(onlyIfAppliedAt);
   }
 
   /**
@@ -5335,6 +5347,21 @@ export class StoreHost {
    * wasn't made for.
    */
   #bind(storeId: StoreId, create = true): void {
+    if (this.#checkBinding(storeId)) {
+      return;
+    }
+    // A read creates nothing: a store no schema was handed holds none.
+    if (!create) {
+      throw dataErrors.create("data.unknown_schema");
+    }
+    this.#db
+      .insert(store)
+      .values({ only: 1, storeId, createdAt: Date.now() })
+      .run();
+  }
+
+  /** Checks the identity and deletion mark. False for a store not yet created. */
+  #checkBinding(storeId: StoreId): boolean {
     const id = storeIdSchema.parse(storeId);
     if (this.ctx.id.name !== id) {
       throw new Error("This object holds another store");
@@ -5344,15 +5371,7 @@ export class StoreHost {
       .from(store)
       .get();
     if (bound === undefined) {
-      // A read creates nothing: a store no schema was handed holds none.
-      if (!create) {
-        throw dataErrors.create("data.unknown_schema");
-      }
-      this.#db
-        .insert(store)
-        .values({ only: 1, storeId: id, createdAt: Date.now() })
-        .run();
-      return;
+      return false;
     }
     if (bound.storeId !== id) {
       throw new Error("This object holds another store");
@@ -5362,5 +5381,6 @@ export class StoreHost {
     if (bound.deletedAt !== null) {
       throw dataErrors.create("data.store_unavailable");
     }
+    return true;
   }
 }

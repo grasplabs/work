@@ -205,6 +205,7 @@ const served = async (
           actor: caller.actor,
           key: context.idempotencyKey,
           builtInCall: caller.builtInCall(),
+          writerEpoch: caller.writerEpoch(),
         },
         method,
         args[0]

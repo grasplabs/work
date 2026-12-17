@@ -111,6 +111,10 @@ export const onlyInOwnStore =
 export const staleVersion =
   "The Brain refused it: the current version is not the one expected";
 
+/** A write from a call that began before the writer's last erasure. */
+export const staleWriter =
+  "The Brain refused it: this writer was erased during the call";
+
 /** Most groups a reader can be in. */
 export const readerGroupsMax = 1000;
 
@@ -2296,6 +2300,8 @@ export type NewMemory = z.infer<typeof newMemorySchema>;
  */
 export const newMemoriesSchema = z
   .strictObject({
+    /** When given, every writer must still have this epoch at commit. */
+    writerEpoch: z.int().nonnegative().optional(),
     change: changeKeySchema,
     access: accessSchema,
     entities: z.array(newEntitySchema).max(memoriesPerAddMax),
@@ -2627,6 +2633,8 @@ export interface Erased {
  * a reader of no person. The writer is the host's to decide, as an add's.
  */
 export const retireRequestSchema = z.strictObject({
+  /** The writer's epoch at the start of the call, when guarded. */
+  writerEpoch: z.int().nonnegative().optional(),
   memory: memoryIdSchema,
   reader: readerSchema,
   writer: principalSchema,
@@ -3444,6 +3452,8 @@ export interface Brain {
    * The shared store's alone: a person's own store refuses.
    */
   eraseWriter: (request: WriterErasure) => Promise<WriterErased>;
+  /** The last erasure stamp, zero before the first. Shared store only. */
+  writerEpoch: (writer: string) => Promise<number>;
   /**
    * Erases from the shared store what it derived about `person`, and what
    * is in their own word, for an erasure of the person (erasure.ts

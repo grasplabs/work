@@ -2611,6 +2611,7 @@ export const stamp = mutation({
         { manifest: release.app, run: hostedRelease(env, release, "live").run },
         invocationFor(env, release, {
           by: fixture.owner,
+          kind,
           origin: "page",
           admitted: await admittedCallOf(env, fixture.owner, release),
           requestId,
@@ -2808,6 +2809,7 @@ export const both = action({
         { manifest: release.app, run: hostedRelease(env, release, "live").run },
         invocationFor(env, release, {
           by,
+          kind,
           origin: "page",
           admitted: await admittedCallOf(env, by, release),
           requestId,
@@ -2940,6 +2942,7 @@ export const probe = action({ args: {}, returns: v.null(), handler: async () => 
       { manifest: release.app, run },
       invocationFor(env, release, {
         by: fixture.owner,
+        kind: "action",
         origin: "page",
         admitted: await admittedCallOf(env, fixture.owner, release),
         requestId: personRequest,

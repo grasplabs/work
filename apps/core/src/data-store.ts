@@ -118,9 +118,22 @@ export class DataStore extends CoreObject {
     storeId: StoreId,
     reset: StoreReset
   ): Promise<AppliedSchema | null> {
-    const applied = await this.#live().resetData(storeId, reset);
+    // Hold this store's gate across the reset checks, Brain erasure, its
+    // audit write and the local transaction. A call that sees the new
+    // writer epoch must wait to read until the old records are gone.
+    const result = await this.ctx.blockConcurrencyWhile(async () => {
+      try {
+        return { applied: await this.#live().resetData(storeId, reset) };
+      } catch (error) {
+        // A refused reset must not restart the object or drop its watches.
+        return { error };
+      }
+    });
+    if ("error" in result) {
+      throw result.error;
+    }
     await this.#afterFiles();
-    return applied;
+    return result.applied;
   }
 
   /** `StoreHost.clearSchema`; its event handed to core. */

@@ -45,6 +45,7 @@ import {
   ownExportRequestSchema,
   ownExportStartSchema,
   personErasureSchema,
+  principalSchema,
   proposalRequestSchema,
   proposalSettleSchema,
   proposalsRequestSchema,
@@ -195,6 +196,8 @@ import {
   subjectOf,
   subjectsOver,
   writerSubjectOf,
+  requireWriterEpoch,
+  writerEpochOf,
   keepMissingSubjects,
   ledgerPrefix,
   readLedgerStart,
@@ -1459,6 +1462,16 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     });
   }
 
+  /** A host captures this before a call reads anything it might remember. */
+  async writerEpoch(writer: string): Promise<number> {
+    if (this.#kind.kind === "person") {
+      throw new Error(sharedOnly);
+    }
+    const subject = await writerSubjectOf(checked(principalSchema, writer));
+    await this.#ready();
+    return writerEpochOf(this.ctx.storage.sql, subject);
+  }
+
   /**
    * Erases every memory a writer wrote, learned up to now (erasure.ts
    * `eraseWriter`), as `eraseSource` erases a source: recorded in the
@@ -2550,11 +2563,13 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
 
   /** Retires one of the writer's own memories the reader may read (memories.ts). */
   async retireMemory(request: RetireRequest): Promise<RetiredMemory | null> {
-    const { memory, reader, writer, change, undo } = checked(
+    const { memory, reader, writer, change, undo, writerEpoch } = checked(
       retireRequestSchema,
       request
     );
     this.#mayRead(reader);
+    const subject =
+      writerEpoch === undefined ? undefined : await writerSubjectOf(writer);
     return await this.#changing(async () => {
       if (!(await this.#readable())) {
         return null;
@@ -2563,6 +2578,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         // Refused while a restore runs, as an add is (restoring.ts).
         if (isRestoring(this.ctx.storage.sql)) {
           throw new Error(restoringNow);
+        }
+        if (subject !== undefined && writerEpoch !== undefined) {
+          requireWriterEpoch(this.ctx.storage.sql, subject, writerEpoch);
         }
         return retireMemory(this.ctx.storage.sql, {
           id: memory,

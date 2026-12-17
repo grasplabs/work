@@ -24,23 +24,21 @@ import { appDefaultStores } from "./db/core/schema.ts";
 //   marks the store deleted (store-deletion.ts), which the store's alarm
 //   repeats until it lands: so the deletion never reads as done before
 //   the memories are gone.
-// - A reset is one change a request, minted as it starts
-//   (data-stores.ts `resetAppStore`), erased before the store resets,
-//   whether or not the App has a store (an App without tables never gets
-//   one).
+// - A reset is one change per request. A store holds its input gate
+//   across erasure and reset (DataStore.resetData), so an action that
+//   sees the new erasure cannot read old rows. Without a store there
+//   are no rows to guard and core erases directly.
 //
-// Removing an App erases nothing: it keeps its stores and their records,
-// and its memories with them, unreadable, as nobody may open a removed
-// App, until its data is deleted for good. Nothing in the product does
-// that yet (`deleteStore` has no caller but tests, and a removed App
-// without a store has none to delete): GRA-1935.
+// An action may have read before either change, even if it hasn't yet
+// called the Brain. Core captures the writer's last erasure before the
+// action runs (invocationFor). The Brain compares it inside each write,
+// including retries. A stale call can neither restore erased data nor
+// forget a memory a new call wrote.
 //
-// What this doesn't close (the same for a reset and a store's deletion):
-// a call already running when the memories are erased can still write a
-// memory afterwards from what it read before, as the Brain stamps a
-// memory when it is written; it is erased by the next erasure of the
-// App, not by this one. The Brain can't tell yet when a write's call
-// began.
+// Archiving (reversible) and removal (a tombstone) both retain data.
+// Removing an App does not delete its store or its memories. Deleting
+// retained data, including for storeless Apps, needs a separate admin
+// operation (GRA-1935). Only tests call deleteStore today.
 //
 // One audit event an erasure, by ids and the count it covered, its ID
 // from the change and its time the one the Brain recorded, so a repeat
@@ -56,7 +54,7 @@ type Cause = "store_deleted" | "data_reset";
  * for `actor`. Throws while the Brain hasn't recorded it: the caller's
  * retry, with the same change, finishes it.
  */
-export const eraseAppMemories = async (
+const eraseAppMemories = async (
   env: Env,
   {
     app,
@@ -87,6 +85,20 @@ export const eraseAppMemories = async (
       source: "core",
     })
   );
+};
+
+/** One reset, including any retry of its Brain write. */
+export const eraseResetMemories = async (
+  env: Env,
+  app: AppId,
+  actor: AuditActor
+): Promise<void> => {
+  await eraseAppMemories(env, {
+    app,
+    change: `app-data-reset:${crypto.randomUUID()}`,
+    actor,
+    cause: "data_reset",
+  });
 };
 
 /**

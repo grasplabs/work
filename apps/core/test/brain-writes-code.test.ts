@@ -16,8 +16,9 @@ import {
   heldBy as heldByApp,
   holdingsOf,
 } from "../src/app-provenance.ts";
+import { readBackRelease } from "../src/app-releases.ts";
 import { removeApp } from "../src/app-removal.ts";
-import { resetAppData } from "../src/app-schema.ts";
+import { applyVersionSchema, resetAppData } from "../src/app-schema.ts";
 import { setArchived } from "../src/app-status.ts";
 import { uuidFromHash } from "../src/audit-outbox.ts";
 import { appUsersReadBy, appWriteFor } from "../src/brain-app-writes.ts";
@@ -29,7 +30,7 @@ import {
   recallAs,
 } from "../src/brain-next.ts";
 import { admitCall } from "../src/call-admission.ts";
-import { deleteStore, liveStoreOf } from "../src/data-stores.ts";
+import { deleteStore, liveStoreOf, openStore } from "../src/data-stores.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { setObjectEnv } from "./agent-chat.ts";
@@ -58,8 +59,9 @@ import {
   teamOf,
 } from "./brain-writing-app.ts";
 import type { App, Member } from "./brain-writing-app.ts";
+import { insertAll } from "./notes-stores.ts";
 import { triggerFed } from "./outside-fed.ts";
-import { racingDb } from "./racing-db.ts";
+import { racingDb, steppedDb } from "./racing-db.ts";
 import { failure as failureOf, person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
@@ -81,6 +83,11 @@ import { connectDb } from "./test-env.ts";
 //    agent's and Code Mode's calls are refused, and write nothing.
 // 4. A call made again writes again, or keeps an audit event that differs:
 //    one memory and one `done`, the same event, by ids alone.
+// 5. An action admitted before a reset or deletion may still be reading,
+//    already past authorization, or retrying a lost reply. Its remember
+//    must not recreate old data, nor may its forget retire a new memory.
+//    A call admitted during a reset must not see the old store under the
+//    new writer epoch. Other Apps and calls after the reset stay usable.
 // The leak harness (brain-next-leaks.test.ts) probes the same calls with
 // marked memories, every way they answer.
 
@@ -925,6 +932,7 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
           actor: { type: "app", appId: app.app, part: "server" },
           key: `call-${unique()}`,
           builtInCall: false,
+          writerEpoch: 0,
         },
         "remember",
         fact(name)
@@ -1169,6 +1177,43 @@ const failing = <T extends Rpc.DurableObjectBranded | undefined>(
 };
 
 describe("an App's memories go with its data", setUpTime, () => {
+  it("refuses a storeless action that started before the reset, even before its first write", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const app = await appOf(ada, admin, { store: false });
+    const name = `Before ${unique()}`;
+    const holding = holdingFirst(env.BRAIN_STORE, "findEntities", async () => {
+      await resetAppData(env, admin, app.app, "Accounts");
+    });
+    const stale = await onPage(app, ada, "both", fact(name), {
+      on: { ...env, BRAIN_STORE: holding },
+    });
+    const events = await allEvents();
+    expect({
+      stale,
+      held: await heldBy(`app:${app.app}`),
+      refused: events
+        .filter(
+          ({ action, target, detail }) =>
+            action === "brain.memory.remembered" &&
+            target?.id === app.app &&
+            detail?.reason === "permission.brain_write_erased"
+        )
+        .map(({ detail }) => detail),
+    }).toStrictEqual({
+      stale: { failed: "permission.brain_write_erased" },
+      held: 0,
+      refused: [
+        {
+          onBehalfOf: ada.userId,
+          outcome: "refused",
+          reason: "permission.brain_write_erased",
+        },
+      ],
+    });
+    rememberedSchema.parse(await onPage(app, ada, "remember", fact(name)));
+  });
+
   it("erases what an App remembered when its store is deleted: its users read none of it, the store deletes it, an export taken before is stale, and one event records it", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
@@ -1186,8 +1231,15 @@ describe("an App's memories go with its data", setUpTime, () => {
     const { id: before } = await shared().startExport("test");
     await expect(exportSettled(shared, before)).resolves.toBe("done");
 
-    await freed(app);
-    await deleteStore(env, ada, storeOf(app));
+    // Already authorized, with only the Brain's transaction left.
+    const holding = holdingFirst(env.BRAIN_STORE, "addMemories", async () => {
+      await freed(app);
+      await deleteStore(env, ada, storeOf(app));
+    });
+    const stale = await onPage(app, bob, "remember", fact(name), {
+      on: { ...env, BRAIN_STORE: holding },
+    });
+    expect(stale).toStrictEqual({ failed: "permission.brain_write_erased" });
     await tick(shared());
     const status = await shared().exportStatus({ id: before });
     const events = await erasuresOf(app.app);
@@ -1232,7 +1284,19 @@ describe("an App's memories go with its data", setUpTime, () => {
     const before = rememberedSchema.parse(
       await onPage(app, ada, "remember", fact(`Resetco ${unique()}`))
     );
-    await resetAppData(env, admin, app.app, "Accounts");
+    const holding = holdingFirst(env.BRAIN_STORE, "addMemories", async () => {
+      await resetAppData(env, admin, app.app, "Accounts");
+    });
+    const stale = await onPage(
+      app,
+      ada,
+      "remember",
+      fact(`Stale ${unique()}`),
+      {
+        on: { ...env, BRAIN_STORE: holding },
+      }
+    );
+    expect(stale).toStrictEqual({ failed: "permission.brain_write_erased" });
     const afterName = `Afterco ${unique()}`;
     const after = rememberedSchema.parse(
       await onPage(app, ada, "remember", fact(afterName))
@@ -1251,6 +1315,45 @@ describe("an App's memories go with its data", setUpTime, () => {
       after: [`${afterName} is active`],
       held: 1,
       events: [{ cause: "data_reset", memories: 1 }],
+    });
+  });
+
+  it("answers a store read begun after memory erasure with the reset table generation", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const app = await appOf(ada, admin, {
+      tables: { notes: table("appMembers") },
+    });
+    const id = storeOf(app);
+    const store = env.DATA_STORES.getByName(id);
+    const before = await store.generations(id, ["notes"]);
+    // The erasure's audit insert is after the Brain advanced the writer
+    // epoch and before the store changes a single row.
+    // The test and object have different I/O contexts. Each observes a
+    // flag because neither can settle the other's promise.
+    const gate = { erased: false, reading: false };
+    const db = steppedDb([
+      [
+        /insert into "audit_outbox"/iu,
+        async (run) => {
+          gate.erased = true;
+          await vi.waitUntil(() => gate.reading, { timeout: 10_000 });
+          return await run();
+        },
+      ],
+    ]);
+    await withStoreEnv(app, { DB: db }, async () => {
+      const resetting = resetAppData(env, admin, app.app, "Accounts");
+      const reading = async () => {
+        await vi.waitUntil(() => gate.erased, { timeout: 10_000 });
+        const pending = store.generations(id, ["notes"]);
+        gate.reading = true;
+        return await pending;
+      };
+      const [, during] = await Promise.all([resetting, reading()]);
+      const after = await store.generations(id, ["notes"]);
+      expect(after).not.toStrictEqual(before);
+      expect(during).toStrictEqual(after);
     });
   });
 
@@ -1324,11 +1427,12 @@ describe("an App's memories go with its data", setUpTime, () => {
       // oxlint-disable-next-line no-await-in-loop -- one memory at a time
       await onPage(app, ada, "remember", fact(name));
     }
-    await resetAppData(
-      { ...env, BRAIN_STORE: losingFirstReply(env.BRAIN_STORE, "eraseWriter") },
-      admin,
-      app.app,
-      "Accounts"
+    await withStoreEnv(
+      app,
+      { BRAIN_STORE: losingFirstReply(env.BRAIN_STORE, "eraseWriter") },
+      async () => {
+        await resetAppData(env, admin, app.app, "Accounts");
+      }
     );
     const events = await erasuresOf(app.app);
     expect(events.map(({ detail }) => detail)).toStrictEqual([
@@ -1336,19 +1440,69 @@ describe("an App's memories go with its data", setUpTime, () => {
     ]);
   });
 
-  it("never marks a store deleted while its App's memories can't be erased, and leaves a failed reset's memories erased", async () => {
+  it("keeps records and memories when a publish overtakes a reset, then erases both on retry", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
-    const [deleted, reset] = await Promise.all([
-      appOf(ada, admin),
-      appOf(ada, admin),
-    ]);
-    const kept = await Promise.all(
-      [deleted, reset].map(async (app) =>
-        rememberedSchema.parse(
-          await onPage(app, ada, "remember", fact(`Orderco ${unique()}`))
-        )
-      )
+    const app = await appOf(ada, admin, {
+      tables: { notes: table("appMembers") },
+    });
+    const store = await openStore(env, storeOf(app));
+    const { schemaHash } = await store.schemaState();
+    const name = `Orderco ${unique()}`;
+    const [id] = await insertAll(store, schemaHash ?? "", [{ title: name }]);
+    const { entity } = rememberedSchema.parse(
+      await onPage(app, ada, "remember", fact(name))
+    );
+    // Reapplying the same version changes only the time it was applied.
+    // The version check passes, but the reset read an older schema state.
+    const holding = holdingFirst(
+      env.DATA_STORES,
+      "resetData",
+      async () => {
+        const release = await readBackRelease(env, app.app, 1);
+        await applyVersionSchema(env, ada, release, 1);
+      },
+      (key) => key === store.id
+    );
+    const refused = await failureOf(async () => {
+      await resetAppData(
+        { ...env, DATA_STORES: holding },
+        admin,
+        app.app,
+        "Accounts"
+      );
+    });
+    expect({
+      refused,
+      record: await store.get("notes", id ?? ""),
+      statements: statementsOf(await onPage(app, ada, "get", { entity })),
+      erasures: await erasuresOf(app.app),
+    }).toMatchObject({
+      refused: "migration.busy",
+      record: { fields: { title: name } },
+      statements: [`${name} is active`],
+      erasures: [],
+    });
+
+    await resetAppData(env, admin, app.app, "Accounts");
+    const events = await erasuresOf(app.app);
+    expect({
+      record: await store.get("notes", id ?? ""),
+      memory: await onPage(app, ada, "get", { entity }),
+      erasures: events.map(({ detail }) => detail),
+    }).toStrictEqual({
+      record: null,
+      memory: null,
+      erasures: [{ cause: "data_reset", memories: 1 }],
+    });
+  });
+
+  it("never marks a store deleted while its App's memories can't be erased", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const deleted = await appOf(ada, admin);
+    const kept = rememberedSchema.parse(
+      await onPage(deleted, ada, "remember", fact(`Orderco ${unique()}`))
     );
     await freed(deleted);
     // Its erasure fails wherever it is tried: in core's call, and in the
@@ -1375,41 +1529,19 @@ describe("an App's memories go with its data", setUpTime, () => {
           env,
           ada.userId,
           "company",
-          { entity: kept[0]?.entity ?? "" },
+          { entity: kept.entity },
           deleted.app
         ).then((card) => card !== null),
       })
     );
-    const resetting = await failureOf(async () => {
-      await resetAppData(
-        {
-          ...env,
-          DATA_STORES: failing(env.DATA_STORES, storeOf(reset), "resetData"),
-        },
-        admin,
-        reset.app,
-        "Accounts"
-      );
-    });
     expect({
       erasing,
       marked: marked?.deleted_at ?? null,
-      resetting,
       deletedApps,
-      // The reset App's gone.
-      resetApps: await codeCardAs(
-        env,
-        ada.userId,
-        "company",
-        { entity: kept[1]?.entity ?? "" },
-        reset.app
-      ),
     }).toStrictEqual({
       erasing: "Error: The call failed (a test's)",
       marked: null,
-      resetting: "Error: The call failed (a test's)",
       deletedApps: true,
-      resetApps: null,
     });
   });
 

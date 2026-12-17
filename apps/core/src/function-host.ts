@@ -2001,6 +2001,7 @@ const brainWriteRefusals = {
   "permission.brain_write_caller": z.strictObject({
     caller: z.enum(["agent", "code_mode", "workflow"]),
   }),
+  "permission.brain_write_erased": z.undefined(),
   "permission.brain_write_not_user": z.undefined(),
   "permission.brain_write_table": z.strictObject({ table: z.string() }),
   "permission.brain_write_builders_table": z.strictObject({

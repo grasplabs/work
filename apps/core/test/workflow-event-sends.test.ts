@@ -514,6 +514,7 @@ const call = async (
 ): Promise<FunctionResult> => {
   const invocation = invocationFor(env, fx.release, {
     by,
+    kind: kinds[path],
     origin: "page",
     admitted: await admittedCallOf(env, by, fx.release),
     requestId: crypto.randomUUID(),

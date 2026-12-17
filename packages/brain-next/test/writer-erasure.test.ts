@@ -4,6 +4,7 @@
 // Each test has its own writers, groups and entities, so what others left
 // in the shared store is hidden from it; the export test, which restores
 // the store from empty, comes last.
+import { staleWriter } from "@grasp-os/brain-next/contract";
 import type {
   NewEntity,
   NewMemory,
@@ -489,6 +490,53 @@ describe("a writer's erasure", () => {
     }).toStrictEqual({ memories: 1, after: true, read: [], first: erased });
   });
 
+  it("checks a call's epoch on every write, including a retry and a retirement of a fresh memory", async () => {
+    const group = unique("g");
+    const writer = app();
+    const reader = { person: unique("p"), groups: [group] };
+    const adding = {
+      change: crypto.randomUUID(),
+      access: { kind: "audience" as const, group },
+      entities: [{ key: "c", kind: "customer" as const, names: [word()] }],
+      memories: [said("c", word(), { kind: "writer", writer })],
+      writerEpoch: await shared().writerEpoch(writer),
+    };
+    await shared().eraseWriter({
+      writer: app(),
+      reason: "deleted",
+      change: "other",
+    });
+    await shared().addMemories(adding);
+    const reset = { writer, reason: "deleted" as const, change: "reset" };
+    await shared().eraseWriter(reset);
+    await expect(
+      (async () => await shared().addMemories(adding))()
+    ).rejects.toThrow(staleWriter);
+    const fresh = {
+      ...adding,
+      change: crypto.randomUUID(),
+      writerEpoch: await shared().writerEpoch(writer),
+    };
+    const { memories } = await shared().addMemories(fresh);
+    await shared().eraseWriter(reset);
+    const forget = {
+      memory: memories[0] ?? "",
+      reader,
+      writer,
+      change: crypto.randomUUID(),
+    };
+    await expect(
+      (async () =>
+        await shared().retireMemory({
+          ...forget,
+          writerEpoch: adding.writerEpoch,
+        }))()
+    ).rejects.toThrow(staleWriter);
+    await expect(
+      shared().retireMemory({ ...forget, writerEpoch: fresh.writerEpoch })
+    ).resolves.toMatchObject({ change: forget.change });
+  });
+
   it("replays after an older copy of the store comes back: what it erased stays gone, what the writer added since is the copy's to hold, and a later add is kept", async () => {
     const group = unique("g");
     const reader: Reader = { person: unique("p"), groups: [group] };
@@ -535,6 +583,7 @@ describe("a writer's erasure", () => {
     // held. Its tick deletes the old one.
     await restore(shared(), before);
     const replayed = {
+      epoch: await shared().writerEpoch(writer),
       old: await read(entity),
       fresh: await read(fresh),
       // The stored answer, as the ledger's entry keeps it: not a recount.
@@ -549,6 +598,7 @@ describe("a writer's erasure", () => {
       ...replayed,
       held: await heldOf(writer, `${name} Group`),
     }).toStrictEqual({
+      epoch: erased.erasedAt.getTime(),
       old: [],
       fresh: [],
       retried: { erasedAt: erased.erasedAt, memories: 2 },

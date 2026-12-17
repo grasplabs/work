@@ -1,3 +1,4 @@
+import { isBrainWrite } from "@grasp-os/runtime/brain";
 import { declaredBinding } from "@grasp-os/runtime/host";
 import type {
   FunctionManifest,
@@ -44,6 +45,7 @@ import {
 } from "./app-webhook-queue.ts";
 import { releaseFunctionsOf } from "./apps.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
+import { appMemoryEpoch } from "./brain-next.ts";
 import {
   admitCall,
   admittedRelease,
@@ -93,6 +95,8 @@ interface FunctionCaller {
     Partial<Pick<Identity, "teams" | "staff">>;
   /** Where the call comes from (`InvocationOrigin`), as core resolved it. */
   readonly origin: InvocationOrigin;
+  /** Only a page action with a declared Brain write can change memories. */
+  readonly kind: FunctionManifest["kind"];
   /** The call as core admitted it (call-admission.ts), of this release. */
   readonly admitted: AdmittedCall;
   readonly requestId: string;
@@ -225,6 +229,7 @@ export const invocationFor = (
   {
     by,
     origin,
+    kind,
     admitted: admission,
     requestId,
     deadline,
@@ -256,20 +261,35 @@ export const invocationFor = (
   let admitted: WriterRoles | undefined;
   // Whether any admission so far let them in as a builder.
   let built = false;
+  let writerEpoch: number | undefined;
   const authorize = async () => {
-    const fromAdmission = starting
+    const first = starting;
+    const fromAdmission = first
       ? rolesAdmitted(admission, release, stillAllowed)
       : undefined;
     starting = false;
     admitted =
       fromAdmission ?? (await rolesNow(env, by, release, stillAllowed));
     built ||= admitted.appBuilder;
+    // Before even the first read. Later gates and nested actions must
+    // never renew a call that ran across an erasure.
+    if (
+      first &&
+      origin === "page" &&
+      kind === "action" &&
+      declaredBinding(release.app, "brain", "brain")?.operations.some(
+        isBrainWrite
+      ) === true
+    ) {
+      writerEpoch = await appMemoryEpoch(env, app);
+    }
     return admitted;
   };
   const bindings = resourceBindingsFor(env, {
     app,
     origin,
     builtInCall: () => built,
+    writerEpoch: () => writerEpoch,
     authority,
     context: { type: "app", appId: app },
     sources,
@@ -807,6 +827,7 @@ const invokedCall = async (
   try {
     const invocation = invocationFor(env, release, {
       by,
+      kind: call.reference.kind,
       origin: options.origin,
       admitted,
       requestId,
@@ -1310,6 +1331,7 @@ export const invokeAppAction = async (
     // (action-invocation.ts, through page-calls.ts).
     const invocation = invocationFor(env, release, {
       by,
+      kind: call.reference.kind,
       origin: "page",
       admitted,
       requestId,
