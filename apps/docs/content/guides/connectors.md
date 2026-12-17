@@ -65,7 +65,7 @@ An admin approves the version number and hash. Only one version is live at a tim
 
 ## Defining a connector
 
-`defineConnector` declares a connector's `name` (lowercase), user-facing `title`, exact `hosts`, optional `base` path prefix (e.g. `/v1`, omitted from route templates and prepended automatically), `auth`, `tools`, and optional `events`, `errors`, `openapi`, `provider` (defaults to `name`; set when sharing connections with another provider such as `microsoft` for `microsoft-365`), and `catalog` (`group`, `categories`, `products` — release connectors only).
+`defineConnector` declares a connector's `name` (lowercase), user-facing `title`, exact `hosts`, optional `base` path prefix (e.g. `/v1`, omitted from route templates and prepended automatically), `auth`, `tools`, and optional `events`, `errors`, `openapi`, `provider` (defaults to `name`; set when sharing connections with another provider such as `microsoft` for `microsoft-365`), and `catalog` (`group`, `categories`, `products`, and `website`, the brand's domain its logo is looked up by when the MCP server's own domain has none — release connectors only).
 
 The examples in this guide target a fictional vendor, Acme Billing (`api.acme-billing.test`):
 

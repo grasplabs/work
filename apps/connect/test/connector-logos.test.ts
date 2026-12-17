@@ -1,4 +1,3 @@
-import type { McpManifest } from "@grasp-os/runtime/connector";
 import { catalogLogoUrl } from "@grasp-os/shared/connect";
 import type { Catalog } from "@grasp-os/shared/connect";
 import { exports } from "cloudflare:workers";
@@ -19,10 +18,11 @@ import {
   servers,
 } from "./mcp-connectors-harness.ts";
 
-// The logos of connectors made from a URL (src/logo-dev.ts), from logo.dev
-// by their server's domain, with Grasp's secret key: only through
-// logo.dev's API, downloaded only from its image host without the key,
-// and only for a connector the deployment holds. Without the key, or
+// The logos of the built-ins and of connectors made from a URL
+// (src/logo-dev.ts), from logo.dev by their server's domain, with Grasp's
+// secret key: only through logo.dev's API, downloaded only from its image
+// host without the key, and only for a connector of the release or one the
+// deployment holds. Without the key, or
 // where logo.dev has none, the connector has the icon the domain's website
 // serves; without that either, none, and the page draws its first letter.
 // logo.dev and the websites are outside systems: faked here.
@@ -202,10 +202,16 @@ describe("a connector's logo from logo.dev", () => {
   });
 
   describe("a connector made from a URL", () => {
-    it("names its logo on the deployment's own origin, with logo.dev's key or without, and the built-ins none", async () => {
+    it("names its logo on the deployment's own origin, with logo.dev's key or without, as each built-in does whose server is on a public domain", async () => {
       const id = await added();
       const logos = {
-        ...Object.fromEntries(vendorServers.map(({ name }) => [name, null])),
+        ...Object.fromEntries(
+          vendorServers.map(({ name }) => [
+            name,
+            catalogLogoUrl("connector", name),
+          ])
+        ),
+        // At `.test` hosts, under no public suffix.
         "sample-tracker": null,
         "sample-chat": null,
         "sample-notes": null,
@@ -456,6 +462,36 @@ describe("a connector's logo from logo.dev", () => {
         await expect(logoOf(id)).resolves.toBeNull();
       }
       expect(downloads).toStrictEqual([]);
+    });
+  });
+
+  describe("a built-in of the release", () => {
+    it("has the logo of its server's domain, or of its brand's where its catalog entry names that one, before anyone connected it", async () => {
+      const ids = ["miro", "todoist"];
+      const logos = [];
+      for (const id of ids) {
+        // oxlint-disable-next-line no-await-in-loop -- each ID in turn
+        logos.push(await logoOf(id));
+      }
+      expect(logos).toStrictEqual(
+        ids.map(() => ({ contentType: "image/png", bytes: pngLogo }))
+      );
+      // Miro's server is at mcp.miro.com, Todoist's at ai.todoist.net.
+      expect(
+        lookups.map(({ url }) => new URL(url).searchParams.get("domain"))
+      ).toStrictEqual(["miro.com", "todoist.com"]);
+    });
+
+    it("has the icon its brand's website serves without logo.dev's key, and its server's domain is never asked", async () => {
+      siteAnswers({ "/apple-touch-icon.png": png }, "https://todoist.com");
+      sent.length = 0;
+      await expect(siteLogoOf("todoist")).resolves.toStrictEqual({
+        contentType: "image/png",
+        bytes: pngLogo,
+      });
+      expect(askedOfSites()).toStrictEqual([
+        "https://todoist.com/apple-touch-icon.png",
+      ]);
     });
   });
 
@@ -949,9 +985,14 @@ describe("a connector's logo from logo.dev", () => {
       expect(sentElsewhere()).toStrictEqual([]);
     });
 
-    it("for a connector the deployment doesn't hold, or one of the release's own", async () => {
+    it("for a connector the deployment doesn't hold, a built-in at no public domain, or an app with no MCP server", async () => {
       await added();
-      for (const id of [`mcp_${"0".repeat(32)}`, "linear", "sample-tracker"]) {
+      for (const id of [
+        `mcp_${"0".repeat(32)}`,
+        "nobody",
+        "sample-tracker",
+        "google-workspace",
+      ]) {
         // oxlint-disable-next-line no-await-in-loop -- each ID in turn
         await expect(logoOf(id)).resolves.toBeNull();
       }
@@ -963,12 +1004,20 @@ describe("a connector's logo from logo.dev", () => {
   });
 });
 
-/** A server's manifest at `url`. */
-const server = (url: string, network?: "company"): McpManifest => ({
-  url,
-  registration: "dcr",
-  ...(network === undefined ? {} : { network }),
-});
+/** What a connector's manifest says of its server at `url`, and of its brand's `website`. */
+const server = (
+  url: string,
+  {
+    network,
+    website,
+  }: { network?: "company" | undefined; website?: string } = {}
+) => ({ mcp: { url, network }, catalog: { website } });
+
+/** The logo's domain of a server whose catalog entry names its brand's `website`. */
+const domainAt = (website: string, network?: "company") =>
+  logoDomainOf(
+    server("https://mcp.acme-servers.com/mcp", { website, network })
+  );
 
 describe("the domain a server's logo is looked up by", () => {
   it("is its host's registrable domain by the public suffix list's ICANN section, never a subdomain", () => {
@@ -982,9 +1031,27 @@ describe("the domain a server's logo is looked up by", () => {
     ).toStrictEqual(["vendor.com", "acme.co.uk", "github.io", "acme.com"]);
   });
 
+  it("is its brand's website's where its catalog entry names one, by the same rules", () => {
+    expect([
+      domainAt("acme.com"),
+      domainAt("www.acme.com"),
+      domainAt("acme.local"),
+      domainAt("metadata.goog"),
+      domainAt("10.0.0.1.nip.io"),
+      domainAt("acme.com", "company"),
+    ]).toStrictEqual([
+      "acme.com",
+      "acme.com",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it("is none for a server inside the company's network, on plain http, at an address, a private, metadata or malformed name, or one under no public suffix", () => {
     const none = [
-      server("https://mcp.acme.com/mcp", "company"),
+      server("https://mcp.acme.com/mcp", { network: "company" }),
       server("http://mcp.acme.com/mcp"),
       server("https://10.0.0.8/mcp"),
       server("https://0x7f.1/mcp"),
@@ -1005,7 +1072,7 @@ describe("the domain a server's logo is looked up by", () => {
       server("https://mcp.acme.unknowntld/mcp"),
       server("https://mcp.acme.example/mcp"),
       server("https://co.uk/mcp"),
-    ].map(logoDomainOf);
+    ].map((each) => logoDomainOf(each));
     expect(none.filter((domain) => domain !== undefined)).toStrictEqual([]);
   });
 });

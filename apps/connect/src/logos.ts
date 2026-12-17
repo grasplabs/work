@@ -1,7 +1,6 @@
 import {
   catalogLogoRequestSchema,
   connectErrors,
-  urlConnectorIdSchema,
 } from "@grasp-os/shared/connect";
 import type { CatalogLogo, CatalogLogoType } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -12,12 +11,12 @@ import { manifestOf } from "./connector-providers.ts";
 import { logoDevKey, logoDomainOf, publicDomainOf } from "./logo-dev.ts";
 
 // Catalog entries' logos. The Integrations page shows the logo of each
-// connector made from a URL from the deployment's own origin: core asks
-// connect, and connect fetches it from logo.dev, by its server's domain,
-// else the icon that domain's website serves, so the browser never calls
-// either (an external call outside connect, which would tell them who
-// looks, and which the page's policy refuses anyway; src/logo-dev.ts says
-// why each step is as it is).
+// connector served through an MCP server, a built-in or one made from a URL,
+// from the deployment's own origin: core asks connect, and connect fetches
+// it from logo.dev, by its server's domain, else the icon that domain's
+// website serves, so the browser never calls either (an external call
+// outside connect, which would tell them who looks, and which the page's
+// policy refuses anyway; src/logo-dev.ts says why each step is as it is).
 //
 // Each safeguard, and why:
 // - What comes back is untrusted. It is read up to `maxLogoBytes` as it
@@ -26,9 +25,9 @@ import { logoDevKey, logoDomainOf, publicDomainOf } from "./logo-dev.ts";
 //   on, and the type core sends is ours. A raster image only: an SVG can
 //   carry script. Core serves logos under a policy that runs none all the
 //   same (security-headers.ts).
-// - logo.dev's: only through its API, for the domain of a connector the
-//   deployment holds, with Grasp's secret key, and downloaded only from
-//   logo.dev's image host over https, with no key and no redirect.
+// - logo.dev's: only through its API, for the domain of a built-in or a
+//   connector the deployment holds, with Grasp's secret key, and downloaded
+//   only from logo.dev's image host over https, with no key and no redirect.
 // - A website's icon: only from that domain over https, at two fixed paths,
 //   else where its homepage says it is, each through at most two redirects
 //   that stay on the domain, and only as a raster image.
@@ -890,8 +889,8 @@ const siteIcon = async (
 };
 
 /**
- * The logo of the connector `id` names, by its server's domain: only for
- * one made from a URL (the release's own have the product's marks). It is
+ * The logo of the connector `id` names, a built-in or one made from a URL,
+ * by its domain (`logoDomainOf`): none for any other ID. It is
  * logo.dev's while connect has its key, else, or where logo.dev has none
  * now, the icon the domain's website serves. Each of the two is kept,
  * cooled and held on its own, so logo.dev's rules hold whatever the
@@ -902,12 +901,8 @@ const connectorLogo = async (
   id: string,
   now: number
 ): Promise<CatalogLogo | null> => {
-  if (!urlConnectorIdSchema.safeParse(id).success) {
-    return null;
-  }
   const manifest = await manifestOf(env.DB, id);
-  const domain =
-    manifest?.mcp === undefined ? undefined : logoDomainOf(manifest.mcp);
+  const domain = manifest === undefined ? undefined : logoDomainOf(manifest);
   if (domain === undefined) {
     return null;
   }

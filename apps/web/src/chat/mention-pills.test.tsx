@@ -131,7 +131,13 @@ describe("mention pills", () => {
       <MentionText
         text={text}
         mentions={[
-          { kind: "connector", id: "connector:gmail", label: "Gmail" },
+          {
+            kind: "connector",
+            id: "connector:gmail",
+            label: "Gmail",
+            // Core serves a logo of it too: the product's own mark wins.
+            hasLogo: true,
+          },
           { kind: "app", id: "sales", label: "Sales CRM" },
           { kind: "workflow", id: "close", label: "Weekly Close" },
         ]}

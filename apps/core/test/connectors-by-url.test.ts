@@ -1008,7 +1008,7 @@ describe("the built-in Linear", slow, () => {
       categories: ["Issue tracking"],
       products: [],
       toolCount: null,
-      logo: null,
+      logo: "/api/catalog/logos/connector/linear",
       group: "Projects and tasks",
       auth: "managed",
       offered: true,

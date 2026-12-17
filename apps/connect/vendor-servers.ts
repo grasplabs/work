@@ -24,8 +24,10 @@ export type VendorServer = Extract<
  * permissions are kept by: it never changes.
  *
  * Adding a vendor is adding it here, and its tagline in the web's
- * connections/descriptions.ts. A connector with tools of its own is a
- * package in packages/connectors instead.
+ * connections/descriptions.ts. Its logo is its server's domain's
+ * (src/logo-dev.ts): `catalog.website` names its brand's domain only where
+ * the server's is another one without a logo. A connector with tools of its
+ * own is a package in packages/connectors instead.
  */
 export const vendorServers: readonly VendorServer[] = [
   {
@@ -261,7 +263,11 @@ export const vendorServers: readonly VendorServer[] = [
     // MCP page.
     name: "brandfetch",
     title: "Brandfetch",
-    catalog: { group: "Design and media", categories: ["Brand assets"] },
+    catalog: {
+      group: "Design and media",
+      categories: ["Brand assets"],
+      website: "brandfetch.com",
+    },
     mcp: {
       url: "https://mcp.brandfetch.io/mcp",
       registration: "dcr",
@@ -595,7 +601,11 @@ export const vendorServers: readonly VendorServer[] = [
     // programs and their commissions.
     name: "dub",
     title: "Dub",
-    catalog: { group: "Marketing", categories: ["Link management"] },
+    catalog: {
+      group: "Marketing",
+      categories: ["Link management"],
+      website: "dub.co",
+    },
     mcp: { url: "https://mcp.dub.sh/mcp/dub-links", registration: "dcr" },
   },
   {
@@ -641,7 +651,7 @@ export const vendorServers: readonly VendorServer[] = [
     // credits. Its other tools cost nothing, but Factorial publishes no names.
     name: "factorial",
     title: "Factorial",
-    catalog: { group: "HR", categories: ["HR"] },
+    catalog: { group: "HR", categories: ["HR"], website: "factorial.com" },
     mcp: {
       url: "https://mcp.factorialhr.com/",
       registration: "dcr",
@@ -710,7 +720,11 @@ export const vendorServers: readonly VendorServer[] = [
     // is metered: its checks come from an allowance.
     name: "frontify",
     title: "Frontify",
-    catalog: { group: "Design and media", categories: ["Brand assets"] },
+    catalog: {
+      group: "Design and media",
+      categories: ["Brand assets"],
+      website: "frontify.com",
+    },
     mcp: {
       url: "https://mcp.frontify-integrations.com/mcp",
       registration: "dcr",
@@ -772,7 +786,11 @@ export const vendorServers: readonly VendorServer[] = [
     // can read its result.
     name: "globalping",
     title: "Globalping",
-    catalog: { group: "Developer tools", categories: ["Network monitoring"] },
+    catalog: {
+      group: "Developer tools",
+      categories: ["Network monitoring"],
+      website: "globalping.io",
+    },
     mcp: {
       url: "https://mcp.globalping.dev/mcp",
       registration: "dcr",
@@ -1131,7 +1149,7 @@ export const vendorServers: readonly VendorServer[] = [
   {
     name: "lightfield",
     title: "Lightfield",
-    catalog: { group: "CRM", categories: ["CRM"] },
+    catalog: { group: "CRM", categories: ["CRM"], website: "lightfield.com" },
     mcp: { url: "https://mcp.lightfield.app/mcp", registration: "dcr" },
   },
   {
@@ -1453,7 +1471,7 @@ export const vendorServers: readonly VendorServer[] = [
   {
     name: "pipedrive",
     title: "Pipedrive",
-    catalog: { group: "CRM", categories: ["CRM"] },
+    catalog: { group: "CRM", categories: ["CRM"], website: "pipedrive.com" },
     mcp: { url: "https://mcp.pipedrive.ai/mcp", registration: "dcr" },
   },
   {
@@ -1473,7 +1491,11 @@ export const vendorServers: readonly VendorServer[] = [
     // SQL on a database, which Grasp couldn't see inside.
     name: "planetscale",
     title: "PlanetScale",
-    catalog: { group: "Developer tools", categories: ["Databases"] },
+    catalog: {
+      group: "Developer tools",
+      categories: ["Databases"],
+      website: "planetscale.com",
+    },
     mcp: {
       url: "https://mcp.pscale.dev/mcp/planetscale-insights-only",
       registration: "dcr",
@@ -2092,7 +2114,11 @@ export const vendorServers: readonly VendorServer[] = [
     // only read.
     name: "surfer",
     title: "Surfer",
-    catalog: { group: "Marketing", categories: ["SEO", "Content"] },
+    catalog: {
+      group: "Marketing",
+      categories: ["SEO", "Content"],
+      website: "surfer.ai",
+    },
     mcp: {
       url: "https://mcp.surferseo.com/mcp",
       registration: "dcr",
@@ -2233,7 +2259,11 @@ export const vendorServers: readonly VendorServer[] = [
   {
     name: "todoist",
     title: "Todoist",
-    catalog: { group: "Projects and tasks", categories: ["Task management"] },
+    catalog: {
+      group: "Projects and tasks",
+      categories: ["Task management"],
+      website: "todoist.com",
+    },
     mcp: { url: "https://ai.todoist.net/mcp", registration: "dcr" },
   },
   {
@@ -2301,7 +2331,11 @@ export const vendorServers: readonly VendorServer[] = [
     // use them.
     name: "userpilot",
     title: "Userpilot",
-    catalog: { group: "Data and analytics", categories: ["Product analytics"] },
+    catalog: {
+      group: "Data and analytics",
+      categories: ["Product analytics"],
+      website: "userpilot.com",
+    },
     mcp: {
       url: "https://mcp.userpilot.io/mcp",
       registration: "dcr",

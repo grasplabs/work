@@ -869,7 +869,7 @@ describe("a connected app's page", () => {
     );
   });
 
-  it("heads a built-in serving its vendor's MCP server with its own mark and what it is for, in the page's language", async () => {
+  it("heads a built-in serving its vendor's MCP server with the mark the product draws, not the logo core serves, and what it is for, in the page's language", async () => {
     i18n.loadAndActivate({ locale: "nl", messages: dutch });
     await shown(
       {
@@ -886,12 +886,14 @@ describe("a connected app's page", () => {
           name: "Notion",
           categories: ["Documents", "Wiki"],
           toolCount: null,
+          logo: "/api/catalog/logos/connector/notion",
           group: "Files and documents",
         },
         view: "overview",
       }
     );
     const page = document.querySelector('[data-slot="app-page"]');
+    expect(page?.querySelectorAll("img")).toHaveLength(0);
     // The head's mark: the hero's questions draw it again, small.
     const marks = [
       ...(page

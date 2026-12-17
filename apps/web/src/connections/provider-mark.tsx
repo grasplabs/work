@@ -3,18 +3,16 @@ import { colors, radius, size as sizes } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { brands, isBrand } from "./brands.ts";
+import { brands, isBrand, servedLogo } from "./brands.ts";
 
 // A provider's mark wherever a connector is named (Integrations, App
-// settings, and binding reviews), on Damsko's BrandIcon tile: the logo core
-// serves for it (`CatalogEntry.logo`) wins; where core serves none, the
-// product's own mark for a connector whose id is exactly one it has
-// (brands.ts); else BrandIcon's neutral first letter, as for a logo that
-// doesn't load. Never by its name: a name that starts like a brand's is not
-// that brand.
-// BrandIcon's sizes: `xs` 24px in compact rows and pickers, `sm` 32px on a
-// tile, `default` 40px at the head of an app's panel, `lg` 48px at the head
-// of its page.
+// settings, and binding reviews), on Damsko's BrandIcon tile: the product's
+// own mark for a connector whose id is exactly one it has (brands.ts); else
+// the logo core serves for it (`CatalogEntry.logo`); else BrandIcon's
+// neutral first letter, as for a logo that doesn't load. Never by its name:
+// a name that starts like a brand's is not that brand. BrandIcon's sizes:
+// `xs` 24px in compact rows and pickers, `sm` 32px on a tile, `default` 40px
+// at the head of an app's panel, `lg` 48px at the head of its page.
 
 /** The size of an app's mark: Damsko's BrandIcon's own, by where it stands. */
 export type MarkSize = "xs" | "sm" | "default" | "lg";
@@ -50,7 +48,7 @@ const styles = stylex.create({
 export const ProviderMark = ({
   id,
   name,
-  logo,
+  logo: served,
   size = "sm",
   decorative = true,
 }: {
@@ -62,13 +60,14 @@ export const ProviderMark = ({
   decorative?: boolean;
 }) => {
   const [missing, setMissing] = useState<string>();
+  const logo = servedLogo(id, served);
   const image = logo === null || logo === missing ? undefined : logo;
   if (image === undefined) {
     return (
       <BrandIcon
         decorative={decorative}
         name={name}
-        logo={logo === null && isBrand(id) ? brands[id].logo : undefined}
+        logo={isBrand(id) ? brands[id].logo : undefined}
         size={size}
       />
     );

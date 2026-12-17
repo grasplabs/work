@@ -880,12 +880,15 @@ export type McpManifestInput = z.input<typeof mcpManifestSchema>;
 /**
  * How the catalog shows a release's connector: its group among Grasp's kinds
  * of app, its categories, and the products it reaches, by their own names,
- * which a routine naming one of them is in.
+ * which a routine naming one of them is in. `website` is the domain of its
+ * brand's website, for its logo alone: named only where its MCP server's
+ * own domain is another one, which has no logo to show.
  */
 const connectorCatalogSchema = z.strictObject({
   group: z.enum(catalogGroups),
   categories: z.array(z.string().min(1).max(128)).max(8).default([]),
   products: z.array(z.string().min(1).max(64)).max(16).default([]),
+  website: z.hostname().optional(),
 });
 export type ConnectorCatalogInput = z.input<typeof connectorCatalogSchema>;
 

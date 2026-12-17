@@ -3519,11 +3519,12 @@ export interface ConnectApi
    */
   catalogTools: (request: CatalogToolsRequest) => Promise<CatalogTool[]>;
   /**
-   * One catalog entry's logo, fetched and checked: a connector made from
-   * a URL's from logo.dev by its server's domain, else the icon that
-   * domain's website serves. `null` when the catalog lists none for it, or
-   * the one fetched isn't an image connect serves (`catalogLogoTypes`,
-   * size-capped) or doesn't come.
+   * One catalog entry's logo, fetched and checked: that of a connector
+   * served through an MCP server, a built-in's or one's made from a URL,
+   * from logo.dev by its server's domain, else the icon that domain's
+   * website serves. `null` when the catalog lists none for it, or the one
+   * fetched isn't an image connect serves (`catalogLogoTypes`, size-capped)
+   * or doesn't come.
    */
   catalogLogo: (request: CatalogLogoRequest) => Promise<CatalogLogo | null>;
   /**

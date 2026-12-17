@@ -70,8 +70,8 @@ const onboardingAppSecrets = [
 type OnboardingAppSecret = (typeof onboardingAppSecrets)[number];
 
 /**
- * Grasp's logo.dev secret key: the logos of connectors made from a URL
- * (connect's src/logo-dev.ts). Connect goes without it, on the icon their
+ * Grasp's logo.dev secret key: the logos of connectors served through an
+ * MCP server (connect's src/logo-dev.ts). Connect goes without it, on the icon their
  * server's domain serves, so a deploy never waits on it.
  */
 const logoDevSecret = "LOGO_DEV_SECRET_KEY";

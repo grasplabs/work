@@ -707,14 +707,14 @@ describe("a workflow's canvas", () => {
     });
   });
 
-  it("shows the app a step acts in by its logo and in its line, the logo core serves once it has loaded, else the product's own mark, else the step's kind, as for a step whose app isn't known", async () => {
+  it("shows the app a step acts in by its logo and in its line, the product's own mark, else the logo core serves once it has loaded, else the step's kind, as for a step whose app isn't known", async () => {
     await drawn(
       {
         tasks: [
           calling("served", {
             kind: "connection",
             source: "connector",
-            id: "gmail",
+            id: "miro",
           }),
           calling("broken", {
             kind: "connection",
@@ -731,6 +731,11 @@ describe("a workflow's canvas", () => {
             source: "native",
             id: "microsoft",
           }),
+          calling("drawn", {
+            kind: "connection",
+            source: "connector",
+            id: "notion",
+          }),
           calling("unlisted", {
             kind: "connection",
             source: "connector",
@@ -741,17 +746,19 @@ describe("a workflow's canvas", () => {
         ],
       },
       [
-        entry(
-          "connector",
-          "gmail",
-          "Gmail",
-          catalogLogoUrl("connector", "gmail")
-        ),
+        entry("connector", "miro", "Miro", catalogLogoUrl("connector", "miro")),
         entry(
           "connector",
           "trello",
           "Trello",
           catalogLogoUrl("connector", "trello")
+        ),
+        // One the product draws a mark for: never the logo core serves.
+        entry(
+          "connector",
+          "notion",
+          "Notion",
+          catalogLogoUrl("connector", "notion")
         ),
         // A logo from anywhere but core's own route is never shown.
         entry("connector", "asana", "Asana", "https://logos.example/asana.png"),
@@ -775,11 +782,12 @@ describe("a workflow's canvas", () => {
       broken: markOf("broken"),
       outside: markOf("outside"),
       own: markOf("own"),
+      drawn: markOf("drawn"),
       unlisted: markOf("unlisted"),
       notes: markOf("notes"),
     }).toStrictEqual({
       names: [
-        "servedDo · Gmail",
+        "servedDo · Miro",
         "ownDo · Microsoft 365",
         "unlistedDo · unlisted · send",
         "unknownDo · unknown · send",
@@ -787,13 +795,13 @@ describe("a workflow's canvas", () => {
       ],
       // Until it has loaded: out of sight, the kind's icon in its place.
       loading: {
-        image: "/api/catalog/logos/connector/gmail",
+        image: "/api/catalog/logos/connector/miro",
         imageShown: false,
         brandMark: false,
         kindIcon: true,
       },
       served: {
-        image: "/api/catalog/logos/connector/gmail",
+        image: "/api/catalog/logos/connector/miro",
         imageShown: true,
         brandMark: false,
         kindIcon: false,
@@ -812,6 +820,12 @@ describe("a workflow's canvas", () => {
         kindIcon: true,
       },
       own: { image: null, imageShown: false, brandMark: true, kindIcon: false },
+      drawn: {
+        image: null,
+        imageShown: false,
+        brandMark: true,
+        kindIcon: false,
+      },
       unlisted: {
         image: null,
         imageShown: false,

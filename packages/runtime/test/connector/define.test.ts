@@ -2139,9 +2139,13 @@ describe("a connector's definition", () => {
   });
 
   it("takes how the catalog shows a connector of the release, its own tools or its vendor's MCP server, and none for one made from a URL", () => {
-    const catalog = { group: "CRM" as const, products: ["Stock"] };
+    const catalog = {
+      group: "CRM" as const,
+      products: ["Stock"],
+      website: "tracker.test",
+    };
     const madeFromUrl = `mcp_${"0".repeat(32)}`;
-    const shown = { group: "CRM", categories: [], products: ["Stock"] };
+    const shown = { ...catalog, categories: [] };
     expect({
       own: connectorManifestSchema.parse({ ...stock.manifest, catalog })
         .catalog,

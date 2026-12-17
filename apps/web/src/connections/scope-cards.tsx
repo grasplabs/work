@@ -17,7 +17,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
-import { brands, isBrand } from "./brands.ts";
+import { brands, isBrand, servedLogo } from "./brands.ts";
 import type { Integration } from "./integrations.ts";
 
 // Who uses a connection an admin makes, as two cards side by side: just for
@@ -211,7 +211,8 @@ const CircleMark = ({
   integration: Pick<Integration, "id" | "logo" | "name">;
 }) => {
   const [missing, setMissing] = useState(false);
-  if (integration.logo !== null && !missing) {
+  const logo = servedLogo(integration.id, integration.logo);
+  if (logo !== null && !missing) {
     return (
       <img
         alt=""
@@ -219,7 +220,7 @@ const CircleMark = ({
         onError={() => {
           setMissing(true);
         }}
-        src={integration.logo}
+        src={logo}
         {...stylex.props(styles.appLogo)}
       />
     );
