@@ -508,6 +508,27 @@ describe("the Orbs' stage", () => {
     }).toStrictEqual({ atMount: 1, afterSeen: 1, same: true });
   });
 
+  it("draws an Orb in view anew as its box changes size, before the page is shown with it blank", () => {
+    const { canvas, box, orb } = still();
+    const other = still();
+    inView();
+    untilStill();
+    const before = countOf(canvas);
+    const others = countOf(other.canvas);
+    box.size = 60;
+    inView();
+    // No frame has run: the observers answer before the page is painted.
+    expect(countOf(canvas)).toBe(before + 1);
+    expect(countOf(other.canvas)).toBe(others);
+    // The same for one that is alive, and the loop goes on with it.
+    orb.live(true);
+    framesFor(2);
+    const alive = countOf(canvas);
+    box.size = 40;
+    inView();
+    expect(countOf(canvas)).toBe(alive + 1);
+  });
+
   it("gives back all it holds with its last Orb, and makes it again for the next", () => {
     const first = still();
     inView();

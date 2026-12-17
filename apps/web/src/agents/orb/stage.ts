@@ -385,6 +385,13 @@ const watch = (): Held => {
       // Its first answer, as it is watched, is the size it was drawn at.
       if (each !== undefined && measure(each)) {
         each.dirty = true;
+        // Its canvas is blank now, and the page is shown before the loop's next frame: one in
+        // view is drawn here, as it stands, or it would blink out as it changes size.
+        if (each.visible) {
+          const still = calmNow || !moving(each);
+          paint(each, still ? 0.016 : 0, still);
+          each.dirty = !still;
+        }
       }
     }
     wake();
