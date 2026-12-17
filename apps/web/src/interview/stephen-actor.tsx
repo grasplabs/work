@@ -133,10 +133,10 @@ interface Jump {
   span: number;
 }
 
-/** Buoyant, fluid flight time that scales naturally with jump distance so hops never feel twitchy. */
+/** Smooth, responsive flight time (~390-460ms): fluid without feeling sluggish or twitchy. */
 const jumpSpan = (from: Pose, to: Pose): number => {
   const distance = Math.hypot(to.x - from.x, to.ground - from.ground);
-  return clamp(500 + distance * 0.26, 520, 680);
+  return clamp(370 + distance * 0.14, 380, 460);
 };
 
 // A gentle crouch, then buoyant flight and soft settle. Redirecting mid-air skips the crouch.
@@ -182,14 +182,16 @@ const jumping = (from: Pose, to: Pose, progress: number): Pose => {
       Math.max(0, p.ground - p.lift - p.size * (stephenGround * 1.14 + 0.09))
     );
   const height = Math.min(
-    clamp(distance * 0.48, 44, 136),
+    clamp(distance * 0.24, 34, 72),
     (room(from) + room(to)) ** 2 / 4
   );
+  // Never stack fresh arc height on top of mid-air lift when redirecting rapidly across cards.
+  const extra = Math.max(0, height - from.lift * 0.72);
   return {
     x: mix(from.x, to.x, glide),
     ground: mix(from.ground, to.ground, glide),
     size: mix(from.size, to.size, glide),
-    lift: from.lift * (1 - glide) + height * arc,
+    lift: from.lift * (1 - glide) + extra * arc,
     stretch:
       mix(wait === 0 ? from.stretch : 0.9, 1, ease(0, 0.3, t)) +
       0.11 * arc * ease(0, 0.3, t),

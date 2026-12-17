@@ -183,14 +183,14 @@ describe("Stephen on his stage", () => {
     await show(<Screen name="Welcome" />);
     const start = picture();
     await show(<Screen name="Guide" />);
-    await advance(260);
+    await advance(176);
     const high = picture();
-    expect(high.body.y).toBeLessThan(130);
+    expect(high.body.y).toBeLessThan(180);
     expect(start.opacity).toBe(1);
     expect(high.opacity).toBe(0);
     await show(<Screen name="Thanks" />);
     expect(picture()).toStrictEqual(high);
-    await advance(120);
+    await advance(96);
     expect(picture().body.x).toBeLessThan(high.body.x);
   });
 
@@ -228,16 +228,16 @@ describe("Stephen on his stage", () => {
     const canvas = stephen().querySelector("canvas");
     const start = picture();
     await show(<Screen name="Thanks" />);
-    await advance(80);
+    await advance(64);
     places.set("Thanks", 32);
-    await advance(420);
+    await advance(300);
     const contact = picture();
     expect(contact.body).toStrictEqual({ x: 32, y: 220 });
     expect(contact).toMatchObject({
       shadow: { y: start.shadow.y },
       opacity: 1,
     });
-    await advance(160);
+    await advance(120);
     expect(picture().transform).not.toBe(contact.transform);
     expect(picture().body).toStrictEqual(contact.body);
     expect(stephen().querySelector("canvas")).toBe(canvas);
@@ -248,13 +248,13 @@ describe("Stephen on his stage", () => {
     places.set("Welcome", 10).set("Guide", 440).set("Thanks", 20);
     await show(<Screen name="Welcome" />);
     await show(<Screen name="Guide" />);
-    await advance(260);
+    await advance(176);
     const apex = picture();
     expect(apex.body.y).toBeLessThan(top);
     await show(<Screen name="Thanks" />);
     const heights: number[] = [];
     await after(() => {
-      for (let frame = 0; frame < 45; frame += 1) {
+      for (let frame = 0; frame < 34; frame += 1) {
         vi.advanceTimersToNextFrame();
         heights.push(picture().body.y);
       }
@@ -338,7 +338,7 @@ describe("Stephen on his stage", () => {
     await after(() => {
       card("Nederlands").click();
     });
-    await advance(460);
+    await advance(340);
     expect(picture().body.x).toBe(100);
     expect(card("Nederlands").getAttribute("aria-current")).toBe("true");
     expect(told).toStrictEqual([]);

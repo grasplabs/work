@@ -28,13 +28,13 @@ import { StephenSpot } from "./stephen-spot.tsx";
 // card, and then on.
 
 const styles = stylex.create({
-  // The title and the cards on the middle of the room, with Stephen standing above at rest.
+  // Generous breathing room under the title so Stephen never collides with the heading even mid-hop.
   page: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "safe center",
-    gap: { default: space["8"], [media.sm]: space["10"] },
+    gap: { default: "4.75rem", [media.sm]: "6.5rem" },
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
@@ -48,7 +48,7 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: space["4"],
+    gap: space["3"],
   },
   cards: {
     display: "grid",
@@ -120,14 +120,14 @@ const styles = stylex.create({
     // His box runs on a little under the ground he stands on.
     insetBlockEnd: {
       default: "calc(100% - 10px)",
-      [media.sm]: "calc(100% - 12px)",
+      [media.sm]: "calc(100% - 11px)",
     },
-    width: { default: "68px", [media.sm]: "82px" },
-    height: { default: "68px", [media.sm]: "82px" },
+    width: { default: "64px", [media.sm]: "76px" },
+    height: { default: "64px", [media.sm]: "76px" },
   },
   atHome: {
-    width: { default: "112px", [media.sm]: "136px" },
-    height: { default: "112px", [media.sm]: "136px" },
+    width: { default: "96px", [media.sm]: "112px" },
+    height: { default: "96px", [media.sm]: "112px" },
   },
 });
 
@@ -145,7 +145,7 @@ const landed = async (): Promise<void> => {
   const { promise, resolve } = Promise.withResolvers<null>();
   window.setTimeout(() => {
     resolve(null);
-  }, 540);
+  }, 420);
   await promise;
 };
 
