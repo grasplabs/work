@@ -114,11 +114,12 @@ export const noteVectorWrite = (
 };
 
 /**
- * Of `hashes`, those whose vector by `model` a delete may still land on:
- * a sweep gave up waiting for R2 within the grace. Such an object is
- * neither read nor written meanwhile: what it holds may be gone any time.
+ * Only look in the bucket for a vector whose write was noted here.
+ * A row can outlive a failed write, so the object can still be missing.
+ * If a sweep stopped waiting for a delete, avoid both reads and writes
+ * until the grace has passed.
  */
-export const vectorsInDoubt = (
+export const readableVectorHashes = (
   store: SqlStorage,
   model: string,
   hashes: readonly string[]
@@ -127,7 +128,7 @@ export const vectorsInDoubt = (
     store
       .exec<{ hash: string }>(
         `SELECT hash FROM vector_files
-        WHERE model = ? AND in_doubt_until > ?
+        WHERE model = ? AND (in_doubt_until IS NULL OR in_doubt_until <= ?)
           AND hash IN (SELECT value FROM json_each(?))`,
         model,
         Date.now(),
