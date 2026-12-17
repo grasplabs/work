@@ -18,6 +18,7 @@ import { WorkflowClock, workflowClocks } from "../src/workflow-clock.ts";
 import { everyTaskClock } from "./brain-held.ts";
 import { deliver, invoiceMail } from "./email-triggers.ts";
 import { clockTasks } from "./maintenance.ts";
+import { seededWorkflows } from "./seeded-workflows.ts";
 
 // The client's clock (src/clock.ts) runs core's maintenance on its own
 // alarm: core has no cron. Tests run that alarm as Cloudflare does, and
@@ -525,6 +526,85 @@ describe("the client's clock", () => {
       schedule: { dueAt: slotStart("day", now), outcome: "ok", failures: 0 },
     });
     reached = now + clockLeaseMs;
+  });
+
+  it("repairs empty queues periodically across eviction and immediately once a workflow exists", async () => {
+    const now = freshTime();
+    at(now);
+    const name = crypto.randomUUID();
+    const parent = () => inJurisdiction(env, env.CLOCK).getByName(name);
+    const queues = workflowClocks(env, parent().id);
+    const first = queues[0]?.stub;
+    if (!first) {
+      throw new Error("Missing workflow clock");
+    }
+    const repair = vi.spyOn(WorkflowClock.prototype, "ensureQueue");
+    const tick = async (minute: number) => {
+      // Alarm delivery can be a little later in one slot than the next.
+      at(now + minute * clockPeriods.minute + (minute === 0 ? 500 : 0));
+      await runInDurableObject(parent(), async (instance, state) => {
+        const work = vi.spyOn(state, "waitUntil");
+        try {
+          await instance.alarm();
+          await Promise.all(work.mock.calls.flat());
+        } finally {
+          work.mockRestore();
+        }
+      });
+    };
+    try {
+      await tick(0);
+      expect(repair).toHaveBeenCalledTimes(queues.length);
+      await clearAlarm(first);
+      await runInDurableObject(parent(), (_, state) => {
+        state.abort("evicted");
+      }).catch(() => "evicted");
+      for (const minute of [1, 2, 3, 4]) {
+        // oxlint-disable-next-line no-await-in-loop -- successive maintenance alarms
+        await tick(minute);
+      }
+      expect(repair).toHaveBeenCalledTimes(queues.length);
+      await tick(5);
+      await expect(alarmAt(first)).resolves.not.toBeNull();
+      await clearAlarm(first);
+      const prepare = env.DB.prepare.bind(env.DB);
+      let probes = 0;
+      const database = vi
+        .spyOn(env.DB, "prepare")
+        .mockImplementation((query) => {
+          if (query.includes('EXISTS (SELECT 1 FROM "workflow_resources")')) {
+            probes += 1;
+            if (probes === 1) {
+              throw new Error("Cannot check for workflows");
+            }
+          }
+          return prepare(query);
+        });
+      try {
+        await tick(6);
+        await expect(alarmAt(first)).resolves.not.toBeNull();
+        await clearAlarm(first);
+        await tick(7);
+        await expect(alarmAt(first)).resolves.toBeNull();
+        await seededWorkflows("owner", [{ live: null }]);
+        await tick(8);
+        await expect(alarmAt(first)).resolves.not.toBeNull();
+        await clearAlarm(first);
+        await tick(9);
+        await expect(alarmAt(first)).resolves.not.toBeNull();
+        expect(probes).toBe(3);
+      } finally {
+        database.mockRestore();
+      }
+    } finally {
+      repair.mockRestore();
+      await clearAlarm(parent());
+      await Promise.all(
+        queues.map(async ({ stub: queue }) => {
+          await clearAlarm(queue);
+        })
+      );
+    }
   });
 
   it("reports an unarmed queue even when maintenance is armed", async () => {

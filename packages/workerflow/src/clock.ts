@@ -24,7 +24,7 @@ import { DurableObject } from "cloudflare:workers";
 //
 // A clock is armed by its alarm or by `ensure`. Requests, mail and the
 // provisioning probe arm core's maintenance clock and its workflow queues.
-// Every maintenance alarm also repairs the workflow queues' alarms.
+// Maintenance periodically repairs the workflow queues' alarms.
 // The provisioning probe and core's minute task both arm connect's clock.
 //
 // Nothing of a task's own work is here: a Worker gives the clock its tasks
@@ -123,6 +123,12 @@ export const nextSlotAfter = (period: ClockPeriod, at: number): number =>
  */
 const dueBy = (period: ClockPeriod, recorded: number, now: number): number =>
   recorded > nextSlotAfter(period, now) ? now : recorded;
+
+/** The slot or lease deadline recorded before a task starts. */
+const claimedDueAt = (period: ClockPeriod, started: number): number =>
+  Math.min(nextSlotAfter(period, started), started + clockLeaseMs);
+
+type Schedule = Map<string, Pick<ClockTaskState, "dueAt" | "runningSince">>;
 
 /**
  * How a run of a task ended: failed, or done and saying when it next
@@ -234,16 +240,17 @@ export abstract class ClockObject<E> extends DurableObject<E> {
    */
   override async alarm(): Promise<void> {
     const now = Date.now();
-    const claimed = this.#claim(now);
+    const { claimed, state } = this.#claim(now);
     // Persist the next wake alongside the claims, before starting any I/O.
-    await this.ctx.storage.setAlarm(this.#nextAlarm(now));
+    await this.ctx.storage.setAlarm(this.#nextAlarm(now, state));
     startClaimed(
       this.env,
       claimed,
       now,
       async (task, ending) => {
-        this.#settle(task, now, ending);
-        await this.#armEarliest();
+        if (this.#settle(task, now, ending)) {
+          await this.#armEarliest();
+        }
       },
       this.report,
       (promise) => {
@@ -324,11 +331,11 @@ export abstract class ClockObject<E> extends DurableObject<E> {
    * the alarm armed meanwhile is for the next slot, and a run that dies
    * unsettled is taken over at its lease's end, not its period's.
    */
-  #claim(now: number): ClockTask<E>[] {
+  #claim(now: number): { claimed: ClockTask<E>[]; state: Schedule } {
     this.#forgetUnknown();
     return this.ctx.storage.transactionSync(() => {
-      const state = this.#states();
-      return this.clockTasks.filter((task) => {
+      const state: Schedule = this.#states();
+      const claimed = this.clockTasks.filter((task) => {
         const known = state.get(task.name);
         const running = known?.runningSince ?? null;
         if (
@@ -337,15 +344,18 @@ export abstract class ClockObject<E> extends DurableObject<E> {
         ) {
           return false;
         }
+        const dueAt = claimedDueAt(task.period, now);
         this.ctx.storage.sql.exec(
           `INSERT INTO clock_schedule (name, due_at, running_since) VALUES (?, ?, ?)
            ON CONFLICT (name) DO UPDATE SET due_at = excluded.due_at, running_since = excluded.running_since`,
           task.name,
-          Math.min(nextSlotAfter(task.period, now), now + clockLeaseMs),
+          dueAt,
           now
         );
+        state.set(task.name, { dueAt, runningSince: now });
         return true;
       });
+      return { claimed, state };
     });
   }
 
@@ -356,11 +366,13 @@ export abstract class ClockObject<E> extends DurableObject<E> {
    * (after 1 minute, then 2, 4, … as failures follow in a row, never later
    * than its period's next slot after the run ended: a failed run that went
    * on past its slot waits as one that didn't, never just a second).
+   * Returns whether the earliest wake may have moved.
    */
-  #settle(task: ClockTask<E>, started: number, ending: Ending): void {
+  #settle(task: ClockTask<E>, started: number, ending: Ending): boolean {
     const now = Date.now();
     const slot = nextSlotAfter(task.period, started);
     const said = ending.failed ? undefined : ending.said;
+    const dueAt = said === undefined ? slot : Math.min(slot, said);
     this.ctx.storage.sql.exec(
       `UPDATE clock_schedule SET running_since = NULL, runs = runs + 1, outcome = ?,
          due_at = CASE WHEN ? THEN min(?, ? + ? * (1 << min(failures, 20))) ELSE ? END,
@@ -371,10 +383,17 @@ export abstract class ClockObject<E> extends DurableObject<E> {
       nextSlotAfter(task.period, Math.max(started, now)),
       now,
       minuteMs,
-      said === undefined ? slot : Math.min(slot, said),
+      dueAt,
       ending.failed ? 1 : 0,
       task.name,
       started
+    );
+    // An on-time task keeping its claimed deadline cannot change the
+    // earliest alarm. A late one may have moved it to the end of its lease.
+    return (
+      ending.failed ||
+      dueAt <= now ||
+      dueAt !== claimedDueAt(task.period, started)
     );
   }
 
@@ -384,8 +403,7 @@ export abstract class ClockObject<E> extends DurableObject<E> {
    * running past its due time is due once its run's lease is over: not
    * before then, or the alarm would come every second.
    */
-  #nextAlarm(now: number): number {
-    const state = this.#states();
+  #nextAlarm(now: number, state: Schedule = this.#states()): number {
     const due = this.clockTasks.map((task) => {
       const known = state.get(task.name);
       if (known === undefined) {

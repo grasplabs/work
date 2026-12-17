@@ -759,28 +759,6 @@ describe("embedder", () => {
     const { vector } = await embedder.embed("Hallo");
     expect(vector).toHaveLength(128);
   });
-
-  it("after an eviction, loads again from its own storage, not the bucket", async () => {
-    await upload(int8Model, int8Files);
-    const stub = env.INT8.getByName("evicted");
-    const text = "Customer onboarding starts with a call.";
-    const before = await stub.embed(text);
-    await Promise.all(
-      everyFile.map(async (which) => {
-        await env.MODEL_FILES.delete(modelFileKey(int8Model[which]));
-      })
-    );
-    try {
-      await runInDurableObject(stub, (_, state) => {
-        state.abort("evicted by the test");
-      });
-    } catch {
-      // The abort breaks the call that made it.
-    }
-    const after = await env.INT8.getByName("evicted").embed(text);
-    expect(bitsOf(after.vector)).toBe(bitsOf(before.vector));
-    expect(after.model).toStrictEqual(before.model);
-  });
 });
 
 /**
@@ -1091,6 +1069,24 @@ describe("embedder, waking", () => {
   const damaged =
     "fixture-int8's token table in storage is damaged: the next call copies it from the model files bucket again.";
 
+  it("warms from the bucket and serves questions from that copy even after eviction", async () => {
+    await upload(int8Model, int8Files);
+    const stub = env.INT8.getByName("evicted");
+    const text = "Customer onboarding starts with a call.";
+    await expect(stub.warm()).resolves.toBeUndefined();
+    await Promise.all(
+      everyFile.map(async (which) => {
+        await env.MODEL_FILES.delete(modelFileKey(int8Model[which]));
+      })
+    );
+    const before = await stub.embed(text);
+    await evict(stub);
+    const woken = env.INT8.getByName("evicted");
+    const [, after] = await Promise.all([woken.warm(), woken.embed(text)]);
+    expect(bitsOf(after.vector)).toBe(bitsOf(before.vector));
+    expect(after.model).toStrictEqual(before.model);
+  });
+
   it("wakes without reading every token row, and refuses a text whose row is missing or the wrong width, then copies the table again", async () => {
     await upload(int8Model, int8Files);
     const other = "Customer onboarding starts with a call.";
@@ -1158,8 +1154,8 @@ describe("embedder, waking", () => {
         await evict(stub);
         const woken = env.INT8.getByName(`wake-${name}`);
         const refused = await inObject(woken, async (embedder) => {
-          await embedder.embed("Hallo");
-          return "embedded";
+          await embedder.warm();
+          return "warmed";
         });
         const again = await woken.embed("Hallo");
         return [name, refused, bitsOf(again.vector) === bitsOf(vector)];

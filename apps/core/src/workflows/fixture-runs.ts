@@ -2,7 +2,6 @@ import { functionErrors } from "@grasp-os/shared/functions";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { keepsState } from "@grasp-os/workflow-schema/sealed";
 import { and, asc, eq, inArray, isNull, lt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -17,9 +16,8 @@ import {
   readStartCall,
   resultAsDeclared,
 } from "../page-workflows.ts";
-import { loadWorkflowBuild } from "../workflow-builds.ts";
+import { loadRunVersion, loadWorkflowBuild } from "../workflow-builds.ts";
 import { fixtureParams } from "../workflow-params.ts";
-import { versionContract } from "../workflow-resources.ts";
 import { acceptedInput, liveVersionOf } from "../workflow-starts.ts";
 import { runEngine } from "./engine.ts";
 import type { PinnedResourceRun } from "./engine.ts";
@@ -276,19 +274,7 @@ export const fixtureActivation = async (
   if (Date.now() > row.deadline.getTime()) {
     throw functionErrors.create("function.cancelled");
   }
-  const build = await loadWorkflowBuild(
-    env,
-    pin.workflow,
-    pin.version,
-    pin.manifest
-  );
-  if (build.hash !== row.buildHash) {
-    throw workflowResourceErrors.create("workflow.version_corrupt");
-  }
-  const contract = await versionContract(env, pin.workflow, pin.version);
-  if (contract === undefined) {
-    throw workflowResourceErrors.create("workflow.version_not_found");
-  }
+  const { build, output } = await loadRunVersion(env, pin, row.buildHash);
   const limits = quotaLimits(env);
   return {
     run: {
@@ -322,7 +308,7 @@ export const fixtureActivation = async (
       // answered by its fixture, never a model's.
       maxModelCalls: limits.lineageModelRequests,
     },
-    output: JSON.stringify(contract.returns),
+    output,
     owner: testRunOwnerOf(row.appId),
     admission: "fixture",
     // The fault its test gave it, unless it fired already.

@@ -543,9 +543,16 @@ const walkStep = (
  * What of a build other than `?1` (the host's) the drop (`dropStep`)
  * still has to take: vector rows not yet let go, and passages it couldn't
  * embed. Its codes are vectors.ts `replacedModels`'.
+ * Both primary keys start with model. Seek each side of the current
+ * build separately: SQLite can scan all its passages for `model <> ?1`
+ * or an OR of the two ranges, on every tick and alarm check.
  */
-const replacedVectorFiles = "model <> ?1 AND unheld = 0";
-const replacedUnembeddable = "model <> ?1";
+const replacedVectorFiles = `
+  SELECT rowid FROM vector_files WHERE model < ?1 AND unheld = 0
+  UNION ALL SELECT rowid FROM vector_files WHERE model > ?1 AND unheld = 0`;
+const replacedUnembeddable = `
+  SELECT rowid FROM unembeddable WHERE model < ?1
+  UNION ALL SELECT rowid FROM unembeddable WHERE model > ?1`;
 
 /**
  * Removes a few blocks of the codes of a build other than `model`, lets
@@ -557,14 +564,12 @@ const dropStep = (storage: DurableObjectStorage, model: string): void => {
   storage.transactionSync(() => {
     const { sql } = storage;
     sql.exec(
-      `UPDATE vector_files SET unheld = 1 WHERE rowid IN (
-        SELECT rowid FROM vector_files WHERE ${replacedVectorFiles} LIMIT ?2)`,
+      `UPDATE vector_files SET unheld = 1 WHERE rowid IN (${replacedVectorFiles} LIMIT ?2)`,
       model,
       dropRowsPerTick
     );
     sql.exec(
-      `DELETE FROM unembeddable WHERE rowid IN (
-        SELECT rowid FROM unembeddable WHERE ${replacedUnembeddable} LIMIT ?2)`,
+      `DELETE FROM unembeddable WHERE rowid IN (${replacedUnembeddable} LIMIT ?2)`,
       model,
       dropRowsPerTick
     );
@@ -604,8 +609,8 @@ export const embeddingDue = (storage: DurableObjectStorage): boolean => {
     sql
       .exec(
         `SELECT 1 WHERE EXISTS (SELECT 1 FROM vector_models WHERE ${replacedModels})
-          OR EXISTS (SELECT 1 FROM vector_files WHERE ${replacedVectorFiles})
-          OR EXISTS (SELECT 1 FROM unembeddable WHERE ${replacedUnembeddable})`,
+          OR EXISTS (${replacedVectorFiles})
+          OR EXISTS (${replacedUnembeddable})`,
         state.model
       )
       .toArray().length > 0

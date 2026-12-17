@@ -263,5 +263,5 @@ export const warmQuestionEmbedder = async (env: Env): Promise<void> => {
     });
     return;
   }
-  await questionEmbedderOf(env).embed("Warm-up.");
+  await questionEmbedderOf(env).warm();
 };

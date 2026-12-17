@@ -35,9 +35,11 @@ import {
   verifiedArtifactBytes,
 } from "./sealed-artifacts.ts";
 import { readEachAtOnce } from "./server-packages.ts";
+import { readContract, readWorkflowVersion } from "./versions.ts";
 import type { WorkflowVersionRead } from "./versions.ts";
 import { buildOf, requireSeal } from "./workflow-manifests.ts";
 import type { SealedBuild } from "./workflow-manifests.ts";
+import type { PinnedResourceRun } from "./workflows/engine.ts";
 
 // What a JSON workflow's version runs (platform specification 13.1, 19.1):
 // its definition, checked at publication, translated into TypeScript on
@@ -535,6 +537,30 @@ const verifiedBuild = async (
   });
 };
 
+/** Load the artifacts of an already checked manifest and seal. */
+const loadArtifacts = async (
+  env: Env,
+  id: string,
+  version: number,
+  hash: string,
+  build: SealedBuild
+): Promise<LoadedBuild> =>
+  await sharedRun(verifying, hash, buildReadMs(env, build), async () => {
+    const loaded = await verifiedBuild(env, id, version, build);
+    // A load that ran on past being taken for abandoned keeps what is
+    // there already: the same build, as the hash is the same.
+    if (!verified.has(hash)) {
+      verified.set(hash, loaded);
+      if (verified.size > verifiedMax) {
+        const [oldest] = verified.keys();
+        if (oldest !== undefined) {
+          verified.delete(oldest);
+        }
+      }
+    }
+    return loaded;
+  });
+
 /** `loadWorkflowBuild`'s work, of the manifest `row` keeps. */
 const loadSealedBuild = async (
   env: Env,
@@ -561,21 +587,29 @@ const loadSealedBuild = async (
     }
     throw corrupt(id, version, "build");
   }
-  return await sharedRun(verifying, hash, buildReadMs(env, build), async () => {
-    const loaded = await verifiedBuild(env, id, version, build);
-    // A load that ran on past being taken for abandoned keeps what is
-    // there already: the same build, as the hash is the same.
-    if (!verified.has(hash)) {
-      verified.set(hash, loaded);
-      if (verified.size > verifiedMax) {
-        const [oldest] = verified.keys();
-        if (oldest !== undefined) {
-          verified.delete(oldest);
-        }
-      }
-    }
-    return loaded;
-  });
+  return await loadArtifacts(env, id, version, hash, build);
+};
+
+/** An activation takes its executable and output contract from one verified version. */
+export const loadRunVersion = async (
+  env: Env,
+  { workflow, version, manifest }: PinnedResourceRun,
+  buildHash: string
+) => {
+  const { row, build } = await readWorkflowVersion(env, workflow, version);
+  if (row.manifestHash !== manifest) {
+    throw corrupt(workflow, version, "manifest");
+  }
+  if (build.hash !== buildHash) {
+    throw corrupt(workflow, version, "run's build");
+  }
+  const contract = await readContract(row);
+  return {
+    build:
+      verified.get(manifest) ??
+      (await loadArtifacts(env, workflow, version, manifest, build)),
+    output: JSON.stringify(contract.returns),
+  };
 };
 
 /**
