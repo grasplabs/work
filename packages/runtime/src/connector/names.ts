@@ -81,13 +81,21 @@ export const isNamePart = (text: string): boolean =>
 /**
  * Reads a path as segments, or undefined for one no route may take: not
  * absolute, an empty, dot or encoded segment, a parameter beside text in
- * one segment, or the same parameter twice.
+ * one segment, or the same parameter twice. A `.json` that ends the path
+ * (`/orders.json`, `/orders/{id}.json`) says how the answer is written, not
+ * what it is of, so it is no part of the last segment.
  */
 export const pathSegments = (path: string): Segment[] | undefined => {
   if (!path.startsWith("/")) {
     return undefined;
   }
-  const parts = path === "/" ? [] : path.slice(1).split("/");
+  const parts =
+    path === "/"
+      ? []
+      : path
+          .slice(1)
+          .replace(/(?<=[^/])\.json$/u, "")
+          .split("/");
   const segments: Segment[] = [];
   const names = new Set<string>();
   for (const part of parts) {
