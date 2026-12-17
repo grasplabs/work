@@ -61,6 +61,16 @@ export interface AnswerParts {
   copyText: string;
 }
 
+/**
+ * Automatic pre-turn Brain recall (`recall_*`, with no model `question`) runs
+ * quietly as background context and never shows as a visible tool step. Every
+ * explicit search the model chooses to run stays visible.
+ */
+export const visibleTool = (call: ChatToolCall): boolean =>
+  call.tool !== "searchBrain" ||
+  !call.callId.startsWith("recall_") ||
+  "question" in call.input;
+
 /** Classify the same transcript on every update and reload. A note remains
  * the answer until a later reply actually contributes words. */
 export const answerParts = (
@@ -98,7 +108,7 @@ export const answerParts = (
       });
     const narrates =
       reply.code.length > 0 ||
-      reply.tools.some(({ tool }) => tool !== "remember");
+      reply.tools.some((call) => call.tool !== "remember" && visibleTool(call));
     if (
       !card &&
       narrates &&
@@ -115,43 +125,6 @@ export const answerParts = (
     body: joined,
     copyText: joined.trim(),
   };
-};
-
-/** Synthetic recall is a describeRun envelope around forModel's pack.
- * notFound lists gaps and can coexist with evidence. */
-export const visibleTool = (call: ChatToolCall, result?: Result): boolean => {
-  if (
-    call.tool !== "searchBrain" ||
-    !call.callId.startsWith("recall_") ||
-    "question" in call.input
-  ) {
-    return true;
-  }
-  if (!result || result.failed) {
-    return false;
-  }
-  try {
-    const run: unknown = JSON.parse(result.text);
-    if (run === null || typeof run !== "object" || !("returned" in run)) {
-      return false;
-    }
-    if ("cut" in run && run.cut === true) {
-      return true;
-    }
-    const pack = run.returned;
-    return (
-      pack !== null &&
-      typeof pack === "object" &&
-      (("evidence" in pack &&
-        Array.isArray(pack.evidence) &&
-        pack.evidence.length > 0) ||
-        ("memories" in pack &&
-          Array.isArray(pack.memories) &&
-          pack.memories.length > 0))
-    );
-  } catch {
-    return false;
-  }
 };
 
 /** Format the vendor identifier alone. Reject payloads passed as names. */

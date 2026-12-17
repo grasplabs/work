@@ -579,11 +579,7 @@ const useAnswerSteps = (): ((
   return (replies, writing, context) =>
     replies.map((reply, at) =>
       stepsOf(reply)
-        .filter(
-          (step) =>
-            step.kind === "code" ||
-            visibleTool(step.call, context.results.get(step.call.callId))
-        )
+        .filter((step) => step.kind === "code" || visibleTool(step.call))
         .map((step): AnswerStep => {
           const callId =
             step.kind === "tool" ? step.call.callId : step.code.callId;
