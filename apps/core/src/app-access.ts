@@ -50,7 +50,7 @@ import type { SharedRole } from "./sharing.ts";
 // exist for them (`app.not_found`), just as an App that isn't there.
 // Opening App data requires access to every source (app-provenance.ts),
 // including for owners and admins. They can still manage the App without
-// opening its data, for example to revoke a grant or archive it.
+// opening its data, for example to remove a share or archive it.
 //
 // Whether it is live narrows that (app-status.ts): until its first publish
 // and while archived, it is open to its builders and the admins alone.

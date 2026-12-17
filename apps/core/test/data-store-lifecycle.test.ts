@@ -190,15 +190,17 @@ describe("deleting stores", () => {
       ["brain"],
       "BRAIN"
     );
-    await env.DB.batch([
-      env.DB.prepare("UPDATE permissions SET teams = ? WHERE id = ?").bind(
-        JSON.stringify([crypto.randomUUID()]),
-        grant
-      ),
-      env.DB.prepare(
-        "UPDATE apps SET removed_at = ?, removed_by = ? WHERE id = ?"
-      ).bind(Date.now(), owner.userId, id),
-    ]);
+    await env.DB.prepare("UPDATE permissions SET teams = ? WHERE id = ?")
+      .bind(JSON.stringify([crypto.randomUUID()]), grant)
+      .run();
+    await expect(deleteStore(env, owner, store)).rejects.toMatchObject({
+      code: "data.store_unavailable",
+    });
+    await env.DB.prepare(
+      "UPDATE apps SET removed_at = ?, removed_by = ? WHERE id = ?"
+    )
+      .bind(Date.now(), owner.userId, id)
+      .run();
     await expect(deleteStore(env, owner, store)).rejects.toMatchObject({
       code: "data.store_unavailable",
     });

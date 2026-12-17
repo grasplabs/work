@@ -459,14 +459,14 @@ const managedBy = async (
   if (app === undefined) {
     throw dataErrors.create("data.store_unavailable");
   }
-  // Like a reset, deletion reveals no records. Once the App is gone
-  // only an admin can delete its store, even if its team no longer exists.
+  // A live store requires normal builder access. After removal only
+  // an admin can erase it, even if the original team no longer exists.
   if (app.removed && !isAdmin(by.role)) {
     throw dataErrors.create("data.store_unavailable");
   }
   if (!app.removed) {
     try {
-      await requireAppRole(env, by, app, "builder", { managing: true });
+      await requireAppRole(env, by, app, "builder");
     } catch (error) {
       if (isExpectedError(error)) {
         throw dataErrors.create("data.store_unavailable");
