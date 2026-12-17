@@ -149,6 +149,8 @@ export interface BindingCaller {
    * it stays read once they no longer do.
    */
   readonly builtInCall: () => boolean;
+  /** Shared by all nested calls and retries of this page action. */
+  readonly writerEpoch: number | undefined;
   readonly authority: Authority;
   readonly context: WorkContext;
   readonly sources: InvocationSources;

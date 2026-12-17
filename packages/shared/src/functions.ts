@@ -100,6 +100,8 @@ export const functionErrors = defineErrorFamily({
   // brain-app-writes.ts), for its builder to act on: each its own words.
   "permission.brain_write_caller":
     "This App writes to the Brain only when a person calls it from the App's own page, never when an agent, Code Mode or a workflow calls it. Its details name which called.",
+  "permission.brain_write_erased":
+    "The App’s data was erased during this call. Reload the App before making another change.",
   "permission.brain_write_not_user":
     "The person this call is for doesn't use this App now, so its code can't write to the Brain for them.",
   "permission.brain_write_table":
@@ -168,6 +170,7 @@ const categories: Readonly<Record<string, ErrorCategory>> = {
   "permission.idempotency_conflict": "contract",
   "permission.limit_reached": "operational",
   "permission.brain_write_caller": "authorization",
+  "permission.brain_write_erased": "authorization",
   "permission.brain_write_not_user": "authorization",
   // The App's own definition and grants decide these, not the call.
   "permission.brain_write_table": "source",

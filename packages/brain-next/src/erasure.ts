@@ -6,6 +6,7 @@ import {
   personEventsSchema,
   refusalPrefix,
   restoringNow,
+  staleWriter,
 } from "./contract.ts";
 import type {
   ErasureReason,
@@ -291,6 +292,27 @@ export const subjectOf = async (id: string): Promise<string> =>
  */
 export const writerSubjectOf = async (writer: string): Promise<string> =>
   await subjectOf(lineageOfWriter(writer));
+
+/** The ledger is the clock, including after a replay. One indexed seek. */
+export const writerEpochOf = (sql: SqlStorage, subject: string): number =>
+  sql
+    .exec<{ epoch: number }>(
+      `SELECT coalesce(max(erased_at), 0) AS epoch FROM erasures
+     WHERE kind = 'writer' AND subject = ?`,
+      subject
+    )
+    .one().epoch;
+
+/** Inside the write transaction, before even answering a repeated change. */
+export const requireWriterEpoch = (
+  sql: SqlStorage,
+  subject: string,
+  expected: number
+): void => {
+  if (writerEpochOf(sql, subject) !== expected) {
+    throw new Error(staleWriter);
+  }
+};
 
 /**
  * Whether the source whose key's subject is `subject` was erased: its

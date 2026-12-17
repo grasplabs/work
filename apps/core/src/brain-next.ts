@@ -38,6 +38,7 @@ import {
   readableCheckMax,
   sourceIdMaxLength,
   staleVersion,
+  staleWriter,
   statementMaxLength,
   valueMaxLength,
   storeErased,
@@ -148,6 +149,7 @@ import { brainConnectionIdSchema } from "@grasp-os/shared/connect";
 import { deadline, withinTime } from "@grasp-os/shared/deadline";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import { functionErrors } from "@grasp-os/shared/functions";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -6934,6 +6936,9 @@ export const sharedAs = async (
  * mend.
  */
 const refusedAs = (error: unknown): unknown => {
+  if (error instanceof Error && error.message === staleWriter) {
+    return functionErrors.create("permission.brain_write_erased");
+  }
   const erased = erasedAs(error);
   if (erased !== error) {
     return erased;
@@ -7236,6 +7241,18 @@ export const isCodeEntitiesRequest = (
 /** Who writes for App `app`'s code, as the Brain names a writer. */
 const appWriterOf = (app: AppId): string => `app:${checked(appIdSchema, app)}`;
 
+/** Read once before a page action runs. Never accepted from App code. */
+export const appMemoryEpoch = async (
+  env: BrainEnv,
+  app: AppId
+): Promise<number> => await brain(env).writerEpoch(appWriterOf(app));
+
+interface AppMemoryChange {
+  app: AppId;
+  change: string;
+  writerEpoch: number;
+}
+
 /**
  * Whether identifier `value` is a credential by its own shape: a known
  * key format (`holdsKnownCredential`), or a link (a URL with a host) that
@@ -7325,7 +7342,7 @@ export const isCodeWriteRequest = (
 export const rememberForAppAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
-  { app, change }: { app: AppId; change: string },
+  { app, change, writerEpoch }: AppMemoryChange,
   request: unknown
 ): Promise<{ memory: MemoryId; entity: EntityId; learnedAt: Date }> => {
   const { about, statement, value, attribute } = checked(
@@ -7342,6 +7359,7 @@ export const rememberForAppAs = async (
   try {
     added = await brain(env).addMemories({
       change: checked(changeSchema, change),
+      writerEpoch,
       access: { kind: "audience", group: appUsersGroup(app) },
       // An entity's id is taken only as the App's code may see it.
       reader,
@@ -7397,7 +7415,7 @@ export const rememberForAppAs = async (
 export const forgetForAppAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
-  { app, change }: { app: AppId; change: string },
+  { app, change, writerEpoch }: AppMemoryChange,
   request: unknown
 ): Promise<RetiredMemory | null> => {
   const { memory } = checked(brainCatalog.forget.input, request);
@@ -7407,6 +7425,7 @@ export const forgetForAppAs = async (
       memory,
       reader,
       writer: appWriterOf(app),
+      writerEpoch,
       change: checked(changeSchema, change),
     });
   } catch (error) {

@@ -1655,6 +1655,7 @@ const leavingNone = [
   "addEvents",
   "erasePersonShared",
   "eraseWriter",
+  "writerEpoch",
   "erasureStatus",
   "expireEvents",
   "observedRoutines",

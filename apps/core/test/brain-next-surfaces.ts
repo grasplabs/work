@@ -1299,6 +1299,7 @@ type CoreCodeMember = "codeCardAs" | "codeEntitiesAs" | "isCodeEntitiesRequest";
 
 /** The exports of core's brain-next.ts for an App's code's writes, probed after code's entities (`coreAppWrites`). */
 type CoreAppMember =
+  | "appMemoryEpoch"
   | "rememberForAppAs"
   | "forgetForAppAs"
   | "isCodeWriteRequest"
@@ -9004,6 +9005,18 @@ const isCodeWriteAnswer = async (
 // an id no one holds, and so is forgetting what isn't its own. Nothing is
 // written that holds a marker: a write's answer holds ids alone.
 const coreAppWrites = {
+  appMemoryEpoch: async ({ markers }) => [
+    await answer(
+      "a writer named by the markers",
+      async () =>
+        await coreBrain.appMemoryEpoch(env, unchecked(markers.join("")))
+    ),
+    await answer(
+      "an unknown App",
+      async () =>
+        await coreBrain.appMemoryEpoch(env, unchecked(crypto.randomUUID()))
+    ),
+  ],
   rememberForAppAs: async (probing) => {
     const { personId, markers } = probing;
     const [fixture, others] = await Promise.all([
@@ -9025,7 +9038,11 @@ const coreAppWrites = {
           await coreBrain.rememberForAppAs(
             env,
             as,
-            { app: unchecked(app), change: `app:${crypto.randomUUID()}` },
+            {
+              app: unchecked(app),
+              change: `app:${crypto.randomUUID()}`,
+              writerEpoch: 0,
+            },
             { about, statement: "Plain" }
           ),
         kind
@@ -9090,6 +9107,7 @@ const coreAppWrites = {
             as,
             {
               app: unchecked(crypto.randomUUID()),
+              writerEpoch: 0,
               change: `app:${crypto.randomUUID()}`,
             },
             {
@@ -9256,6 +9274,7 @@ const writeCallerOf = (
   actor: { type: "app", appId: unchecked(app.app), part: "server" },
   key: `call-${crypto.randomUUID()}`,
   builtInCall: false,
+  writerEpoch: 0,
 });
 
 /** A fact an App's code says, of `statement`. */
@@ -11286,6 +11305,16 @@ export const storeProbes = {
       }),
     ];
   },
+  writerEpoch: async ({ markers }) => [
+    await answer(
+      "only a stamp for a marked writer",
+      async () => await store().writerEpoch(markers.join(""))
+    ),
+    await answer(
+      "a personal store",
+      async () => await personalStore(stranger()).writerEpoch(markers.join(""))
+    ),
+  ],
   // No reader either: the host names the writer. Its answer is a time and
   // a count, alike for a writer with marked memories and one with none.
   eraseWriter: async ({ markers }) => {
