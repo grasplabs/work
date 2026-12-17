@@ -115,7 +115,7 @@ const credential =
   /\b(?:verification (?:code|link)|one[- ]time (?:code|password|passcode|link)|otp|(?:login|log[ -]?in|sign[ -]?in|security|access|authentication) (?:code|link)|magic link|verificatie(?:code|link)|bevestigingscode|inlog(?:code|link)|eenmalige code|anmelde(?:code|link)|bestätigungscode|einmalpasswort|sicherheitscode|código de (?:verificación|acceso|seguridad|un solo uso)|enlace de (?:acceso|inicio de sesión)|code (?:de vérification|de sécurité|de connexion|à usage unique)|lien de connexion)\b/iu;
 
 const authWords =
-  /\b(?:code|pin|otp|passcode|verify|verification|verificatie|sign[ -]?in|log[ -]?in|reset|password|inloggen|anmelden|iniciar sesión|se connecter)\b/iu;
+  /\b(?:code|pin|otp|passcode|verify|verification|verificatie|sign[ -]?in|log[ -]?in|reset|password|wachtwoord|passwort|contraseña|mot de passe|código|zurücksetzen|restablecer|réinitialiser|verificatiecode|beveiligingscode|bestätigungscode|code de vérification|inloggen|anmelden|iniciar sesión|se connecter)\b/iu;
 
 export const machineSender = (from: string | null): boolean =>
   from !== null && unreadSender.test(from.split("@")[0] ?? "");
@@ -125,7 +125,7 @@ export const redactMail = (text: string, context = ""): string => {
   const auth = credential.test(context) || authWords.test(context);
   const links = auth || credential.test(text) || authWords.test(text);
   return text.replaceAll(
-    /https?:\/\/[^\s<>"]+|\b\d{4,8}\b/giu,
+    /https?:\/\/[^\s<>"]+|\b(?:\d{3}[- ]\d{3}|(?=[a-z]{0,7}\d)[a-z\d]{4,8})\b/giu,
     (value, at: number) => {
       if (value.includes("://")) {
         return links ||
@@ -219,7 +219,12 @@ const hasUnsubscribe = (body: string): boolean => {
     ) &&
     lines
       .slice(-footerLines)
-      .some((line) => offersWayOut(line) || unsubscribeLabel.test(line.trim()))
+      .some(
+        (line) =>
+          offersWayOut(line) ||
+          unsubscribeLabel.test(line.trim()) ||
+          /[.!]\s+unsubscribe[.!]?$/iu.test(line.trim())
+      )
   );
 };
 
@@ -272,25 +277,24 @@ const acknowledges = (words: string, sender: string): boolean => {
   );
 };
 
-// These are reasons to include mail, never evidence that a card is
-// settled. Err on the side of sending an ambiguous notice to triage.
+// Only explicit alerts can override a filing decision. Dates, attachments
+// and billing vocabulary also occur in offers and routine receipts.
 const consequences = [
-  /\b(?:signature|approve|review required|payment|billing|overdue|security alert|security incident|unauthorized|password reset requested|service (?:paused|unavailable)|suspend\w*|interruption|outage|disconnected|service (?:stops|ends)|account (?:locked|disabled|compromised)|admin(?:istrator)?|permissions?|security change|deadline|due|expires?|midnight|legal|court|tax|payroll|assigned (?:to )?you|review requested|action required|by (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|your review|attachment|attached)\b/iu,
-  /\b(?:betaling|facturering|mislukt|onderbroken|opgeschort|storing|dienst stopt|beheerder|rechten|toegang|uiterste datum|vervalt|morgen|middernacht|juridische|belasting\w*|loon\w*|aan jou toegewezen|bijlage\w*)\b/iu,
-  /\b(?:zahlung|abrechnung|fehlgeschlagen|gesperrt|unterbrochen|konto|berechtigungen|zugriff|frist|fällig|mitternacht|steuer\w*|gehalt\w*|zugewiesen|anhang|anbei)\b/iu,
-  /\b(?:pago|facturación|fallido|suspendido|interrupción|cuenta|administrador|permisos|acceso|plazo|vence|mañana|impuestos|nómina|asignado|adjunto)\b/iu,
-  /(?<!\p{L})(?:paiement|facturation|refusé|suspendu|interruption|compte|administrateur|autorisations|accès|échéance|demain|impôts|paie|assigné|pièce jointe)(?!\p{L})/iu,
-  /\.(?:pdf|docx?|xlsx?|pptx?|csv|zip)\b/iu,
+  /\b(?:security (?:alert|incident)|unauthorized (?:access|login)|password reset requested|suspicious activity|new (?:sign-in|login)|account (?:locked|disabled|compromised)|(?:access|permissions?|password) (?:has been |have been |was |were )?(?:revoked|granted|removed|changed)|administrator (?:was |has been )?added)\b/iu,
+  /\b(?:(?:payment|billing|charge) (?:has |was |is )?(?:failed|declined|overdue|past due|due)|(?:invoice|balance) (?:is )?(?:overdue|past due|due)|service (?:is |has been |will be )?(?:paused|unavailable|suspended|interrupted|interruption|stops|ends)|outage)\b/iu,
+  /\b(?:review (?:required|requested|assigned to you)|requested (?:a review from you|your review)|assigned (?:to )?you|signature (?:is )?required|action required|response required|filing deadline)\b/iu,
+  /\b(?:betaling mislukt|dienst (?:stopt|onderbroken|opgeschort)|rechten (?:zijn )?ingetrokken|beheerder (?:is )?toegevoegd|aan jou toegewezen|reactie vereist|uiterste datum|beveiligingswaarschuwing)\b/iu,
+  /\b(?:zahlung fehlgeschlagen|konto gesperrt|sicherheitswarnung|pago fallido|cuenta (?:bloqueada|suspendida)|alerta de seguridad|paiement refusé|compte suspendu|alerte de sécurité)(?!\p{L})/iu,
 ];
 
 export const consequential = (text: string): boolean =>
-  consequences.some((pattern) => pattern.test(text)) ||
-  /\b(?:requested (?:a review from you|your review)|assigned you|please sign|service interruption|new sign-in|suspicious activity|new login|security settings|access (?:has been |was )?(?:revoked|granted|removed)|password (?:has been |was )?changed)\b/iu.test(
-    text
-  );
+  consequences.some((pattern) => pattern.test(text));
 
 export const needsAttention = (text: string): boolean =>
   consequential(text) ||
+  /\b(?:approve|please sign|review (?:the |your )?(?:attached|invoice|document)|your review|controleer (?:de |je )?(?:bijlage|factuur)|keur .{1,60} goed|zugewiesen|asignado|assigné)(?!\p{L})/iu.test(
+    text
+  ) ||
   text.split("\n").some((line) => {
     const prose = line.replaceAll(/https?:\/\/\S+/gu, "");
     return (
@@ -345,8 +349,28 @@ export const needsNobody = ({
   );
 };
 
-/** A vacation response or receipt can have a greeting, dates and a footer. */
-export const automaticReply = (words: string) =>
-  /\b(?:out of (?:the )?office|on vacation|on annual leave|automatic reply|auto[- ]reply|i(?:['’]m| am) away until|(?:this )?ticket (?:has been )?(?:created|logged|received)|afwezig|abwesenheitsnotiz|fuera de la oficina|absence du bureau)\b/iu.test(
-    words
+/** A reply subject may repeat a request that has already been answered. */
+export const automaticSubject = (title: string) =>
+  /^(?:automatic reply|auto[- ]reply|out of (?:the )?office|afwezigheid|abwesenheitsnotiz|réponse automatique|respuesta automática)\s*(?::|$)/iu.test(
+    title.trim()
   );
+
+// Without a header, require the entire message to be an absence notice.
+// In particular, leave a handoff or a change of plans for triage.
+const absenceNotice =
+  /^(?:thank you for (?:your (?:email|message)|writing)[.!]\s*)?(?:(?:i(?:['’]m| am) )?(?:out of (?:the )?office|on vacation|on annual leave|away)|(?:ik ben )?afwezig|abwesenheitsnotiz|fuera de la oficina|absence du bureau)(?: (?:until|through|tot|bis|hasta|jusqu’au) (?:\p{L}+(?: \d{1,2} \p{L}+)?|[\d/-]+(?: \p{L}+)?)(?: \d{4})?)?[.!]?(?:\s+(?:thank you for (?:your (?:message|email)|writing)[.!]?|(?:please contact|for urgent matters contact|bitte wenden sie sich an|graag contact opnemen met|merci de contacter|por favor contacta con) [^!?]{1,160}))?$/iu;
+
+export const automaticReply = (
+  words: string,
+  subject = "",
+  automated = false
+) =>
+  automaticSubject(subject) ||
+  (automated &&
+    /\b(?:out of (?:the )?office|on vacation|on annual leave|automatic reply|auto[- ]reply|away until|afwezig|abwesenheitsnotiz|fuera de la oficina|absence du bureau)\b/iu.test(
+      words
+    )) ||
+  /^(?:this )?ticket (?:has been )?(?:created|logged|received)[.!]?$/iu.test(
+    words
+  ) ||
+  (words.length <= 350 && absenceNotice.test(words));

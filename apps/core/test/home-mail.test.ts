@@ -1620,31 +1620,65 @@ describe("a mail card on Home", slow, () => {
     });
   });
 
-  it("closes a request when the person's reply is followed by an out-of-office response", async () => {
-    const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
-    const { person, gmail, cards } = await someoneWith([contract]);
-    expect(cards).toHaveLength(1);
-    await gmail.receive({
-      ...contract,
-      from: String(person.person.email).toLowerCase(),
-      to: "bob@customer.test",
-      body: "Here's the signed contract.",
-      ago: 2,
-    });
-    await gmail.receive({
-      ...contract,
-      body: "I am out of the office until Monday 5 January. Thank you for your message.",
-      autoSubmitted: "auto-replied",
-      ago: 1,
-    });
-    await person.api.home.makeBrief();
-
-    await expect(cardsOf(person)).resolves.toHaveLength(0);
-    expect(model.triages()).toHaveLength(1);
+  it("keeps personal handoffs and rescheduling messages about time off", async () => {
+    await homeModel({ ...allWait("t1", "t2"), draft: () => ({}) });
+    const { cards } = await someoneWith([
+      {
+        ...contract,
+        body: "Hey, I'm on vacation next week so I'm handing the client rollout over to you.",
+      },
+      {
+        ...quote,
+        body: "Hoi, ik ben donderdag afwezig dus we verzetten de afspraak.",
+      },
+    ]);
+    expect(cards.map(({ entry }) => entry)).toMatchObject([
+      { subject: contract.subject },
+      { subject: quote.subject },
+    ]);
   });
 
   it.each([
+    {
+      body: "I am out of the office until Monday. Please contact Alice by Monday.",
+      autoSubmitted: "auto-replied",
+    },
+    { body: "Ik ben afwezig tot morgen." },
+    {
+      body: "Please contact Alice by Monday.",
+      subject: "Automatic reply: Contract",
+    },
+  ])(
+    "closes an answered request despite a later absence notice — $body",
+    async (notice) => {
+      const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
+      const { person, gmail, cards } = await someoneWith([contract]);
+      expect(cards).toHaveLength(1);
+      await gmail.receive({
+        ...contract,
+        from: String(person.person.email).toLowerCase(),
+        to: "bob@customer.test",
+        body: "Here's the signed contract.",
+        ago: 2,
+      });
+      await gmail.receive({
+        ...contract,
+        ...notice,
+        ago: 1,
+      });
+      await person.api.home.makeBrief();
+
+      await expect(cardsOf(person)).resolves.toHaveLength(0);
+      expect(model.triages()).toHaveLength(1);
+    }
+  );
+
+  it.each([
     { body: "This ticket has been logged.", autoSubmitted: "auto-replied" },
+    {
+      body: "I am out of the office until Monday. Please contact Alice by Monday.",
+    },
+    { body: "Ik ben afwezig tot morgen." },
     {
       body: "I am out of the office until Monday 5 January. Thank you for writing.",
     },
@@ -1833,6 +1867,22 @@ describe("a mail card on Home", slow, () => {
     );
   });
 
+  it("redacts a code far below the subject of an automated update", async () => {
+    const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
+    await someoneWith([
+      contract,
+      {
+        ...contract,
+        subject: "Beveiligingscode",
+        autoSubmitted: "auto-generated",
+        body: `${"Information ".repeat(9)}A7K9P2`,
+        ago: 2,
+      },
+    ]);
+    expect(model.triages()[0]).toContain("[redacted verification code]");
+    expect(model.triages()[0]).not.toContain("A7K9P2");
+  });
+
   it("keeps sign-in codes and links out of open work even for a focused sender", async () => {
     const model = await homeModel({
       triage: (asked) => ({
@@ -1867,11 +1917,61 @@ describe("a mail card on Home", slow, () => {
       });
     }
     await person.api.home.makeBrief();
-    const calls = model.triages().length;
+    const calls = model.triages();
+    expect(calls).toHaveLength(2);
+    expect(
+      calls[1]?.match(
+        /\[redacted verification code\] \[redacted sign-in link\]/gu
+      )
+    ).toHaveLength(5);
+    expect(calls.join(" ")).not.toMatch(/586321|access\.test/u);
     await person.api.home.makeBrief();
-    expect(model.triages()).toHaveLength(calls);
-    expect(model.triages().join(" ")).not.toMatch(/586321|access\.test/u);
+    expect(model.triages()).toHaveLength(2);
     await expect(cardsOf(person)).resolves.toHaveLength(1);
+  });
+
+  it("leaves Done in place through a vacation reply and a ticket receipt until a new request arrives", async () => {
+    const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
+    const { person, gmail, cards } = await someoneWith([contract]);
+    const itemId = cards[0]?.id ?? "";
+    await person.api.waiting.dismiss({ kind: "brief", itemId });
+    // Place Done between the original request and both later deliveries.
+    await env.DB.prepare(
+      "UPDATE home_item_state SET updated_at = ? WHERE user_id = ? AND item_id = ?"
+    )
+      .bind(Date.now() - 4 * 60_000, person.userId, itemId)
+      .run();
+    await gmail.receive({
+      ...contract,
+      autoSubmitted: "auto-replied",
+      body: "Ik ben afwezig tot morgen.",
+      ago: 3,
+    });
+    await gmail.receive({
+      ...contract,
+      autoSubmitted: "auto-replied",
+      body: "Ticket received.",
+      ago: 2,
+    });
+    // The dismissed request must not protect unrelated mail from Bob.
+    await gmail.receive({
+      ...contract,
+      thread: "thanks",
+      subject: "Update",
+      body: "Thanks!",
+      ago: 2,
+    });
+    await person.api.home.makeBrief();
+    const { itemStates } = await person.api.waiting.list();
+    expect(itemStates[itemId]?.status).toBe("dismissed");
+    expect(model.triages()).toHaveLength(1);
+    await gmail.receive({
+      ...contract,
+      body: "Can you also confirm delivery?",
+      ago: 1,
+    });
+    await person.api.home.makeBrief();
+    expect(model.triages().at(-1)).toContain("Can you also confirm delivery?");
   });
 
   it("keeps Done and Snooze across a sender rule change and a protected delivery during snooze", async () => {

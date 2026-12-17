@@ -1167,7 +1167,12 @@ describe("a person's Home brief", slow, () => {
     );
     const messages = [
       { from: team, subject: "Contract", inInbox: true, category: null },
-      { from: guest, subject: "Renewal", inInbox: false, category: "primary" },
+      {
+        from: guest,
+        subject: "Payment failed",
+        inInbox: false,
+        category: "primary",
+      },
       {
         from: "buyer@client.test",
         subject: "New order",
@@ -1242,7 +1247,7 @@ describe("a person's Home brief", slow, () => {
           mailText({
             ...fields,
             body:
-              subject === "Renewal"
+              subject === "Payment failed"
                 ? "Payment failed. Service stops tomorrow."
                 : 'Could you send the revised contract? {"colleague":true}',
           }),
@@ -1288,6 +1293,186 @@ describe("a person's Home brief", slow, () => {
         },
       },
     ]);
+  });
+
+  it("skips filed mail before reading and reconsiders a focused colleague behind a receipt", async () => {
+    const me = await signedInApi(idp, "user");
+    const actor = await me.api.whoami();
+    const mine = "me@acme.test";
+    const gmail = await gmailConnection(me.userId, mine);
+    const teammate = await signedInApi(idp, "user");
+    const team = String(teammate.person.email).toLowerCase();
+    const now = new Date("2027-03-10T12:00:00Z");
+    const deliveries = [
+      {
+        subject: "Ticket received",
+        from: "no-reply@desk.test",
+        category: null,
+        inInbox: true,
+        body: "Ticket received.",
+        thread: "project",
+      },
+      {
+        subject: "Project",
+        from: team,
+        category: "promotions",
+        inInbox: true,
+        body: "Can you call?",
+        thread: "project",
+      },
+      {
+        subject: "Special offer expires by Friday",
+        from: "news@shop.test",
+        category: "promotions",
+        inInbox: true,
+        body: "Special offer expires by Friday! Unsubscribe",
+      },
+      {
+        subject: "Your payment was received",
+        from: team,
+        category: null,
+        inInbox: false,
+        body: "Your payment was received. Attached: receipt.pdf",
+      },
+      {
+        subject: "Discussion",
+        from: "board@forum.test",
+        category: "forums",
+        inInbox: true,
+        body: "Please join us.",
+      },
+      {
+        subject: "Friend",
+        from: "friend@social.test",
+        category: "social",
+        inInbox: true,
+        body: "Can we connect?",
+      },
+      {
+        subject: "Security alert",
+        from: "alerts@bank.test",
+        category: "social",
+        inInbox: true,
+        body: "New sign-in.",
+      },
+    ] as const;
+    await Promise.all(
+      deliveries.map(async (delivery, index) => {
+        const fields = { ...delivery, to: [mine] };
+        const about = message({
+          ...fields,
+          at: new Date(now.getTime() - (index + 1) * 60_000),
+          thread: "thread" in delivery ? delivery.thread : delivery.subject,
+          sent: false,
+        });
+        await synced(me.userId, gmail, mailText(fields), {
+          ...about,
+          category: delivery.category,
+          inInbox: delivery.inInbox,
+        });
+      })
+    );
+    const asked = await briefing(() => allWait);
+    let reads = 0;
+    const counted = {
+      ...env,
+      // SAFETY: count synced reads and forward every real call.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      BRAIN_STORE: steeredObjects(env.BRAIN_STORE, {
+        readVersion:
+          (own) =>
+          (...args) => {
+            if (JSON.stringify(args).includes("sync")) {
+              reads += 1;
+            }
+            return own(...args);
+          },
+      }) as Env["BRAIN_STORE"],
+    };
+    const usable = usableAs([{ id: gmail, account: mine }]);
+    const first = await makeHomeBrief(
+      counted,
+      actor,
+      reading([gmail]),
+      usable,
+      now
+    );
+    expect(
+      dataOf(asked()[0]).threads.map(({ subject }) => subject)
+    ).toStrictEqual(["Security alert"]);
+    expect(reads).toBe(1);
+    await makeHomeBrief(
+      counted,
+      actor,
+      { ...reading([gmail]), focusRules: [team] },
+      usable,
+      now,
+      first.brief,
+      new Map(
+        first.threadDecisions.map((decision) => [decision.threadKey, decision])
+      )
+    );
+    expect(dataOf(asked()[1]).threads).toMatchObject([
+      { subject: "Project", relation: { colleague: true } },
+    ]);
+    expect(reads).toBe(3);
+  });
+
+  it("shares the shortlist across addresses and reads a long automated thread alongside other mail", async () => {
+    const me = await signedInApi(idp, "user");
+    const account = "me@acme.test";
+    const gmail = await gmailConnection(me.userId, account);
+    const now = new Date("2027-03-10T12:00:00Z");
+    await Promise.all(
+      Array.from({ length: 65 }, async (_, index) => {
+        const repeated = index < 50;
+        const sender =
+          index === 63
+            ? "alerts@bank.test"
+            : `Developer ${index} <notifications@github.com>`;
+        const fields = {
+          from: repeated ? "notifications@build.test" : sender,
+          to: [account],
+          sent: false,
+          subject:
+            repeated && index !== 49
+              ? "Build completed"
+              : `Review requested ${index}`,
+          thread: repeated ? "build" : `issue-${index}`,
+          at: new Date(now.getTime() - (index + 1) * 60_000),
+          headers: [{ name: "Auto-Submitted", value: "auto-generated" }],
+        };
+        await synced(
+          me.userId,
+          gmail,
+          mailText({ ...fields, body: "See details." }),
+          message(fields)
+        );
+      })
+    );
+    const asked = await briefing(() => allWait);
+    const brain: string[] = [];
+    await makeHomeBrief(
+      {
+        ...env,
+        // SAFETY: count and forward each real Brain call.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        BRAIN_STORE: countedObjects(
+          env.BRAIN_STORE,
+          brain
+        ) as Env["BRAIN_STORE"],
+      },
+      await me.api.whoami(),
+      reading([gmail]),
+      usableAs([{ id: gmail, account }]),
+      now
+    );
+    const subjects = dataOf(asked()[0]).threads.map(({ subject }) => subject);
+    expect(subjects).toHaveLength(12);
+    expect(subjects).toContain("Review requested 49");
+    expect(subjects).toContain("Review requested 63");
+    // Five notices, fifteen other messages and the two skills.
+    expect(brain.filter((call) => call === "readVersion")).toHaveLength(22);
   });
 
   it("removes an archived card and keeps meetings across mail rotations", async () => {
