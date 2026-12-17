@@ -172,8 +172,8 @@ const providerOf = ({ kind, id, provider, hasLogo }: ShownMention) => {
         ? null
         : logoOf(
             known,
-            entry !== undefined && hasLogo === true
-              ? catalogLogoUrl(entry.source, entry.id)
+            entry?.source === "connector" && hasLogo === true
+              ? catalogLogoUrl(entry.id)
               : null
           ),
   };

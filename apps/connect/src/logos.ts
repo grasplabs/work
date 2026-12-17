@@ -1,7 +1,6 @@
 import {
   catalogLogoRequestSchema,
   connectErrors,
-  urlConnectorIdSchema,
 } from "@grasp-os/shared/connect";
 import type { CatalogLogo } from "@grasp-os/shared/connect";
 import { log } from "@grasp-os/shared/log";
@@ -92,14 +91,9 @@ export const catalogLogo = async (
   if (!parsed.success) {
     throw connectErrors.create("connect.invalid");
   }
-  const { source, id } = parsed.data;
+  const { id } = parsed.data;
   const key = env.LOGO_DEV_SECRET_KEY;
-  if (
-    key === undefined ||
-    key === "" ||
-    source !== "connector" ||
-    !urlConnectorIdSchema.safeParse(id).success
-  ) {
+  if (key === undefined || key === "") {
     return null;
   }
   const manifest = await manifestOf(env.DB, id);

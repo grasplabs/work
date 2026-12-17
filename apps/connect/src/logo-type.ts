@@ -1,5 +1,8 @@
 import type { CatalogLogoType } from "@grasp-os/shared/connect";
 
+/** Maximum size of a built-in connector’s packaged PNG. */
+export const maxBuiltInLogoBytes = 40 * 1024;
+
 // What a logo's own bytes say it is, whatever its host or its name says: a
 // raster image only. Connect's logos.ts serves one by it, and
 // scripts/built-in-logos.ts saves one by it.

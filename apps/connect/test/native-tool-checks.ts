@@ -15,12 +15,6 @@ import type { Input } from "./tool-calls.ts";
 // name and checks that together they check every tool once.
 
 /**
- * A refusal of a key the tool doesn't declare: `v`'s code, or Zod's from
- * the tools still written with the old kit (GRA-2323, GRA-2324).
- */
-const unknownKey = /value\.unknown_key|unrecognized_keys/u;
-
-/**
  * The native tools the file `file` (a path or URL) checks, from its own
  * name: `native-tools-<part>-of-<parts>.test.ts`, every `parts`-th tool
  * from the `part`th.
@@ -41,7 +35,7 @@ export const nativeToolsOf = (file: string): typeof tools => {
  */
 export const everyNativeTool = (file: string): void => {
   const checked = nativeToolsOf(file);
-  // Each tool makes several calls at once, each in a fresh isolate: on a
+  // Each tool makes several calls at once: on a
   // loaded CI runner the slowest took a third of Vitest's default five
   // seconds. The calls go out together and nothing polls or sleeps, so
   // sixty seconds is room for a slow runner, as in connectors.test.ts.
@@ -107,7 +101,7 @@ export const everyNativeTool = (file: string): void => {
         expect(
           refusals
             .slice(0, undeclared.length)
-            .every((text) => unknownKey.test(String(text)))
+            .every((text) => String(text).includes("value.unknown_key"))
         ).toBeTruthy();
         expect(
           refusals

@@ -607,7 +607,7 @@ export const checkReleaseEntry = (directory: string, entry: string): void => {
  * for a package in packages/connectors, and else the entry's own folder,
  * so a sample connector of connect's tests reaches none of connect's code.
  */
-const ownFolderOf = (entry: string): string => {
+export const connectorFolder = (entry: string): string => {
   const [name] = path.relative(packages, entry).split(path.sep);
   return isWithin(packages, entry) && name !== undefined
     ? path.join(packages, name)
@@ -689,11 +689,11 @@ const buildHttpRunner = async (): Promise<string> => {
 
 /**
  * The files of the connector at `entry`, as the `connector` target reads
- * them: by path within its own folder (`ownFolderOf`), where each really
+ * them: by path within its own folder (`connectorFolder`), where each really
  * is, and nothing else.
  */
 const ownFiles = (entry: string): ConnectorFiles => {
-  const folder = ownFolderOf(entry);
+  const folder = connectorFolder(entry);
   const real = realOf(folder);
   return {
     entry: path.relative(folder, entry).split(path.sep).join("/"),
@@ -816,7 +816,7 @@ export const readConnector = async (
   }
   if (builtIn) {
     refuseUnwordedEvents(entry, bundle.manifest);
-    const id = path.basename(ownFolderOf(entry));
+    const id = path.basename(connectorFolder(entry));
     if (bundle.manifest.name !== id) {
       throw new Error(`${entry}: connector ID must match its folder (${id})`);
     }

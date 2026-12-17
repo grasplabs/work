@@ -75,10 +75,12 @@ export const ProviderMark = ({
   return (
     <span
       aria-hidden={decorative || undefined}
+      aria-label={decorative ? undefined : name}
+      role={decorative ? undefined : "img"}
       {...stylex.props(styles.tile, logoGround.tile, styles[size])}
     >
       <img
-        alt={name}
+        alt=""
         decoding="async"
         loading="lazy"
         onError={() => {

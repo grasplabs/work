@@ -621,7 +621,8 @@ describe("the catalog", () => {
     const { session } = await signedInWithRole(idp, "user");
     const statuses = await Promise.all(
       [
-        ["/api/catalog/logos/connector/linear", undefined],
+        [`/api/catalog/logos/connector/mcp_${"0".repeat(32)}`, undefined],
+        ["/api/catalog/logos/connector/linear", session],
         ["/api/catalog/logos/native/microsoft", session],
         ["/api/catalog/logos/connector/nobody", session],
         ["/api/catalog/logos/elsewhere/linear", session],
@@ -634,7 +635,7 @@ describe("the catalog", () => {
         return response.status;
       })
     );
-    expect(statuses).toStrictEqual([401, 404, 404, 404, 404]);
+    expect(statuses).toStrictEqual([401, 404, 404, 404, 404, 404]);
   });
 
   it("serves a URL-made connector's logo from Logo.dev, by its server's domain, to someone signed in", async () => {
