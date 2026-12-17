@@ -154,24 +154,25 @@ const valueBefore = /(?:(?:^|[\n|])[ \t>*_-]*|[:=][ \t*_]*)$/u;
 
 /**
  * Whether a lone number cites a page rather than says how many. The number
- * the page is drawn with says the same either way. Any other cites one only
- * if the searches found that many pages and nothing near it makes it an
- * amount: a number drawn twice is untidy, an amount left out is wrong.
+ * the page is drawn with says the same either way. Any other small positive
+ * integer (1–99) cites one unless something near it makes it an amount,
+ * count, or standalone value: a number drawn twice is untidy, an amount left
+ * out is wrong.
  */
 const citesByNumber = (
   words: string,
   number: number,
-  found: number,
   before: string,
   after: string
 ): boolean => {
   if (amountBefore.test(before) || amountAfter.test(after)) {
     return false;
   }
+  const value = Number(words);
   return (
-    Number(words) === number ||
-    (Number(words) > 0 &&
-      Number(words) <= found &&
+    value === number ||
+    (value > 0 &&
+      value < 100 &&
       !wordAfter.test(after) &&
       !valueBefore.test(before))
   );
@@ -260,8 +261,7 @@ interface Redrawn {
 const redrawn = (
   body: string,
   run: readonly PageLink[],
-  citations: ReadonlyMap<string, Citation>,
-  found: number
+  citations: ReadonlyMap<string, Citation>
 ): Redrawn | undefined => {
   const [first] = run;
   const last = run.at(-1);
@@ -278,7 +278,7 @@ const redrawn = (
     const words = own.trim();
     if (loneNumber.test(words)) {
       const number = citations.get(page.url)?.number ?? 0;
-      return citesByNumber(words, number, found, before, after);
+      return citesByNumber(words, number, before, after);
     }
     return (
       words === "" ||
@@ -342,6 +342,9 @@ const settled = (body: string): string => {
   return index === undefined ? body : body.slice(0, from + index);
 };
 
+/** Reference link definitions stripped from plain-text loading fallback so raw URLs never flash. */
+const definitionLine = new RegExp(`^${definition}$`, "gmu");
+
 /** The answer with its links to `pages` numbered; `writing` while more of it comes. */
 export const citedAnswer = (
   body: string,
@@ -363,7 +366,7 @@ export const citedAnswer = (
   let words = "";
   let from = 0;
   for (const run of runsOf(written, links)) {
-    const part = redrawn(written, run, citations, pages.size);
+    const part = redrawn(written, run, citations);
     if (part !== undefined) {
       const kept = written.slice(from, part.start);
       text += kept + part.text;
@@ -372,5 +375,9 @@ export const citedAnswer = (
     }
   }
   const rest = written.slice(from);
-  return { text: text + rest, words: words + rest, citations };
+  const plainWords = (words + rest)
+    .replaceAll(definitionLine, "")
+    .replaceAll(/\n{3,}/gu, "\n\n")
+    .trimEnd();
+  return { text: text + rest, words: plainWords, citations };
 };

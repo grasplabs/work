@@ -21,15 +21,6 @@ const natoLink = `[NATO](${nato.url})`;
 const natoNumber = `[](<${nato.url}>)`;
 const rutteLink = String.raw`(<https://en.wikipedia.org/wiki/Mark_Rutte_(NATO)?a=1\&amp;b=2>)`;
 
-/** Twelve more pages, so that a "12" may be one's number. */
-const many = new Map([
-  ...pages,
-  ...Array.from({ length: 12 }, (_, at): [string, WebPage] => {
-    const url = `https://example.org/${at}`;
-    return [url, { title: `Page ${at}`, url, host: "example.org" }];
-  }),
-]);
-
 const drawn = (body: string, writing = false) =>
   citedAnswer(body, pages, writing).text;
 
@@ -71,7 +62,12 @@ describe(citedAnswer, () => {
     "www.nato.int",
   ])("draws the bare mark %s as the number alone", (mark) => {
     const body = `Claim [${mark}](${nato.url}).`;
-    expect(citedAnswer(body, many, false).text).toBe(`Claim ${natoNumber}.`);
+    expect(drawn(body)).toBe(`Claim ${natoNumber}.`);
+  });
+
+  it("excludes reference definitions from plain loading words so raw URLs never flash", () => {
+    const body = `They met ([1][n]).\n\n[n]: ${nato.url}`;
+    expect(citedAnswer(body, pages, false).words).toBe("They met .");
   });
 
   it.each([
@@ -104,7 +100,7 @@ describe(citedAnswer, () => {
     "The [source](URL) says so.",
   ])("leaves out no claim, amount or date: %s", (sentence) => {
     const body = sentence.replaceAll("URL", nato.url);
-    expect(citedAnswer(body, many, false).text).toBe(body);
+    expect(citedAnswer(body, pages, false).text).toBe(body);
   });
 
   it("keeps words that are the answer's own", () => {
