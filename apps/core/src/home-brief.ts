@@ -1554,7 +1554,7 @@ const parseFencedMailText = (payload: string): ParsedMailText | null => {
  * - plain-text headers (`Format: mail-v2` optional first, then `From:`, `To:`,
  *   `Cc:`, `Date:`, `Subject:`, `Link:`) followed by a blank line and body
  *   (Outlook and plain-text Gmail); or
- * - `htmlMarkdown`-extracted HTML Gmail (`apps/core/src/files/extractor/text.ts`),
+ * - `htmlMarkdown`-extracted HTML Gmail (`apps/core/src/files/extractor/html.ts`),
  *   where an optional `# <title>` heading precedes a fenced code block holding
  *   `mime.ts`'s `<pre>` headers, followed by the body.
  * When the `${aboutTitle}\n\n` prefix does not match (for instance a pre-v2

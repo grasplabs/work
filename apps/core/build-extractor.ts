@@ -1,11 +1,4 @@
-/**
- * Builds the extractor (src/files/extractor/worker.ts) into one ES
- * module among core's static assets, once per release at core's build
- * time, as the App compiler is. Core reads it from there for each
- * extraction and runs it in a Dynamic Worker of its own
- * (src/files/extract.ts); its libraries (pdf.js above all) never load
- * in core's own isolate.
- */
+/** Build one self-contained module per sandbox, outside core's own bundle. */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
@@ -13,7 +6,7 @@ import path from "node:path";
 import { build } from "vite-plus";
 import type { Rolldown } from "vite-plus";
 
-import { extractorAsset } from "./src/files/extractor/asset.ts";
+import { extractorAssets } from "./src/files/extractor/asset.ts";
 
 const root = import.meta.dirname;
 
@@ -23,7 +16,7 @@ const nodeBuiltins = [
   ...builtinModules.filter((name) => !name.startsWith("_")),
 ];
 
-const bundleExtractor = async (): Promise<string> => {
+const bundleExtractor = async (kind: string): Promise<string> => {
   const result = await build({
     configFile: false,
     root,
@@ -32,7 +25,7 @@ const bundleExtractor = async (): Promise<string> => {
     resolve: { conditions: ["workerd", "worker", "browser"] },
     ssr: { noExternal: true, target: "webworker" },
     build: {
-      ssr: "src/files/extractor/worker.ts",
+      ssr: `src/files/extractor/${kind}-worker.ts`,
       write: false,
       minify: true,
       target: "es2022",
@@ -55,11 +48,17 @@ const bundleExtractor = async (): Promise<string> => {
 
 /** Builds the extractor into `assets`, core's static assets directory. */
 const buildExtractor = async (assets: string): Promise<void> => {
-  const code = await bundleExtractor();
-  const file = path.join(assets, extractorAsset);
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, code);
-  console.info(`Extractor: ${(code.length / 1e6).toFixed(1)} MB`);
+  await Promise.all(
+    Object.entries(extractorAssets).map(async ([kind, asset]) => {
+      const code = await bundleExtractor(kind);
+      const file = path.join(assets, asset);
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, code);
+      console.info(
+        `Extractor (${kind}): ${Math.round(new TextEncoder().encode(code).byteLength / 1024)} KiB`
+      );
+    })
+  );
 };
 
 export default buildExtractor;

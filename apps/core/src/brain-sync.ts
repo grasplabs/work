@@ -86,7 +86,7 @@ import {
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import type { InsertedRow } from "./db/insert-where.ts";
-import { localExtractor } from "./files/extract.ts";
+import { ExtractorUnavailableError, localExtractor } from "./files/extract.ts";
 import { nativeBrainSyncs } from "./native-tool-classes.gen.ts";
 import { brainCallsPerTick } from "./shared-reads.ts";
 import { erasureBegan, plainPrincipalOf } from "./source-readers.ts";
@@ -511,8 +511,8 @@ const bytesOf = (base64: string): Uint8Array =>
  * read, or a text the Brain refuses), which is counted as skipped.
  */
 const textOf = async (
-  env: Env,
-  budget: Budget,
+  { env, budget, source }: Applying,
+  plan: Plan,
   item: Extract<SyncItem, { gone: false }>
 ): Promise<string | undefined> => {
   const { content } = item;
@@ -529,15 +529,32 @@ const textOf = async (
     }
     spend(budget, 1);
     try {
-      ({ markdown: body } = await localExtractor(
+      // Authorize reuse by the destination we actually write, never by
+      // the document's own claims. With only one call left, start fresh.
+      const extract = localExtractor(
         env,
-        "sync"
-      )({
+        plan.store === "own" && source.personId !== null && budget.left > 0
+          ? {
+              personId: source.personId,
+              connectionId: source.connectionId,
+              beforeRetry: () => {
+                spend(budget, 1);
+              },
+            }
+          : "sync"
+      );
+      ({ markdown: body } = await extract({
         name: item.title,
         mediaType: contentType,
         bytes: bytesOf(content.base64),
       }));
     } catch (error) {
+      // A transient loader or sandbox failure says nothing about the
+      // file. Let Connect redeliver the page without committing its hash.
+      if (error instanceof ExtractorUnavailableError) {
+        // Preserve the tick's stop signal if the retry could not be charged.
+        throw error.cause instanceof SyncStoppedError ? error.cause : error;
+      }
       // The error's name only: a parser's message may quote the file.
       log.warn("brain.sync.unreadable", { errorName: errorName(error) });
       return undefined;
@@ -1460,7 +1477,7 @@ const applyAdds = async (
   page: Applicable,
   rows: ReadonlyMap<string, Item>
 ): Promise<void> => {
-  const { budget, source } = applying;
+  const { source } = applying;
   for (const item of page.items) {
     // Read at another version: its text isn't the one the page's readers
     // were given, and what the Brain holds stays, its readers no wider
@@ -1470,8 +1487,9 @@ const applyAdds = async (
       continue;
     }
     const row = rows.get(item.id);
+    const plan = planOf(source, applying.routes, item);
     // oxlint-disable-next-line no-await-in-loop -- in order, within the budget
-    const text = await textOf(applying.env, budget, item);
+    const text = await textOf(applying, plan, item);
     if (text === undefined) {
       if (row?.store === null || row === undefined) {
         // Counted by the read that commits the page, which meets every
@@ -1491,7 +1509,7 @@ const applyAdds = async (
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- in order, within the budget
-    await add(applying, row, item, planOf(source, applying.routes, item), text);
+    await add(applying, row, item, plan, text);
   }
 };
 
