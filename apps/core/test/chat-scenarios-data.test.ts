@@ -81,6 +81,7 @@ import {
   watched,
 } from "./teams-door.ts";
 import { newTeam } from "./teams.ts";
+import { connectionOwnerOutage } from "./test-env.ts";
 import { person as directPerson } from "./workflow-calls.ts";
 
 // What a chat holds beyond its words, end to end: what it read, which an
@@ -1168,7 +1169,7 @@ export const closed = query({
       ]);
     });
 
-    it("stops a call to an App before it runs when where its data comes from can't be found, and tells the model so", async () => {
+    it("stops an App write and explains how to retry when Connect cannot verify its sources", async () => {
       const builder = await signedInApi(idp, "builder");
       const notes = await liveNotes(builder);
       const mailbox = await appConnection([], mailWithSearch, {
@@ -1191,21 +1192,8 @@ export const closed = query({
       });
       const { chat, ask: question } = await chats.newChat();
       // Connect doesn't answer who owns the App's connections.
-      const connect = env.CONNECT;
       const restore = await setObjectEnv(chats.stub, {
-        CONNECT: new Proxy(connect, {
-          get: (target, property) => {
-            if (property === "connectionOwners") {
-              return async () =>
-                await Promise.reject(new Error("Connect isn't answering"));
-            }
-            const value: unknown = Reflect.get(target, property);
-            return typeof value === "function"
-              ? (...args: unknown[]): unknown =>
-                  Reflect.apply(value, target, args)
-              : value;
-          },
-        }),
+        CONNECT: connectionOwnerOutage().CONNECT,
       });
       try {
         await question("Write a note.");
@@ -1215,7 +1203,7 @@ export const closed = query({
 
       const [step] = await codeResults(chats.stub, chat.id);
       const plain: unknown = expect.stringMatching(
-        /^Script error:\nError: Something went wrong\. Try again, and contact Grasp support if it keeps happening\.\n/u
+        /^Script error:\nError: Grasp can't verify access to this App's data\. Try again or ask the owner for help\./u
       );
       const { result } = await callAppFunction(
         env,
