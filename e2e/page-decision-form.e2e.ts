@@ -104,8 +104,8 @@ const appFiles = (admin: string, colleague: string): TestApp =>
 export const followUp = bindings.followUp;
 `,
 
-      "src/components/review.tsx": `import type { WorkflowDecisionInboxItem } from "@grasp-os/sdk";
-import { useForm, useWorkflow } from "@grasp-os/sdk/react";
+      "src/components/review.tsx": `import type { WorkflowDecisionInboxItem } from "@grasp-os/sdk/app";
+import { useForm, useWorkflow } from "@grasp-os/sdk/app/react";
 import { Form, FormError, SubmitButton, TextField } from "@grasp-os/app-kit/form";
 import { workflows } from "@server/_generated/api";
 
@@ -154,7 +154,7 @@ export const Review = ({
   );
 };
 `,
-      "src/components/watched.tsx": `import { useWorkflow } from "@grasp-os/sdk/react";
+      "src/components/watched.tsx": `import { useWorkflow } from "@grasp-os/sdk/app/react";
 import { workflows } from "@server/_generated/api";
 
 /** Run \`runId\`'s status, as the person may see it: \`unavailable\` otherwise. */
@@ -164,7 +164,7 @@ export const Watched = ({ runId }: { runId: string }) => {
 };
 `,
       "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
-import { useQuery, useWorkflow } from "@grasp-os/sdk/react";
+import { useQuery, useWorkflow } from "@grasp-os/sdk/app/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import { useState } from "react";
 import { workflows } from "@server/_generated/api";

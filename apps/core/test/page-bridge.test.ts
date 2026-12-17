@@ -65,7 +65,7 @@ import {
 const idp = mockIdp();
 
 const pageCode = `import { createFileRoute } from "@tanstack/react-router";
-import { useRetryFailed } from "@grasp-os/sdk/react";
+import { useRetryFailed } from "@grasp-os/sdk/app/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 
 function Notes() {
@@ -281,7 +281,7 @@ describe("pages", { timeout: 60_000 }, () => {
       entry: appModulesOf(frame).includes(frame.entry),
       kit: {
         runtime: Object.hasOwn(kit, frame.page.runtime),
-        hooks: Object.hasOwn(kit, kitModuleName("@grasp-os/sdk/react")),
+        hooks: Object.hasOwn(kit, kitModuleName("@grasp-os/sdk/app/react")),
         button: Object.hasOwn(
           kit,
           kitModuleName("@grasp-os/app-kit/components/button")

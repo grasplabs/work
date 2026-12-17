@@ -1,4 +1,4 @@
-import { v } from "@grasp-os/sdk";
+import { v } from "@grasp-os/sdk/app";
 import { mutation } from "@server/_generated/server";
 
 /** Greets `name`, and says how many greetings this App has given. */

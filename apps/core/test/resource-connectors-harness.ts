@@ -59,7 +59,7 @@ export const mailFiles = (
   actions = `["create", "list"]`
 ): TestApp =>
   withFiles(mailerDefinition([connectionTo("mail", contract, actions)]), {
-    "server/mail.ts": `import { v } from "@grasp-os/sdk";
+    "server/mail.ts": `import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 import { bindings } from "../grasp.config.ts";
 
@@ -162,7 +162,7 @@ export const archiveFiles = (): TestApp =>
     },
     {
       ...mailFiles().files,
-      "server/archive.ts": `import { v } from "@grasp-os/sdk";
+      "server/archive.ts": `import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 import { bindings } from "../grasp.config.ts";
 
@@ -186,7 +186,7 @@ export const undeclaredMailFiles = (): TestApp =>
   testApp(
     {},
     {
-      "server/mail.ts": `import { v } from "@grasp-os/sdk";
+      "server/mail.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 
 export const ping = query({ args: {}, returns: v.string(), handler: () => "pong" });

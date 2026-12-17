@@ -31,7 +31,7 @@ const helloFiles = (greeting = "hello"): TestApp =>
   testApp(
     { tables: {} },
     {
-      "server/hello.ts": `import { v } from "@grasp-os/sdk";
+      "server/hello.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 
 export const hello = query({
@@ -45,7 +45,7 @@ export const hello = query({
 
 /** An App test of `helloFiles` expecting `greeting`. */
 const helloTest = (greeting: string): Record<string, string> => ({
-  "tests/hello.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
+  "tests/hello.test.ts": `import { appTest } from "@grasp-os/sdk/app/testing";
 import { api } from "@server/_generated/api";
 import { expect } from "vitest";
 import schema from "../server/schema.ts";
@@ -223,7 +223,7 @@ describe("publishing a version", { timeout: 120_000 }, () => {
     const { owner, app } = await appWith(helloFiles());
     await makeLive(env, owner, app, 1);
     const broken = await committed(owner, app, {
-      "server/hello.ts": `import { v } from "@grasp-os/sdk";
+      "server/hello.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 
 export const hello = query({

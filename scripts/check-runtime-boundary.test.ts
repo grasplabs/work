@@ -64,7 +64,7 @@ describe(runtimeBoundaryViolations, () => {
     expect(
       violationsWith({
         "packages/runtime/test/value-cases.js":
-          'import { v } from "../src/common/values.js";\nimport { query } from "@grasp-os/sdk/server";\nexport const runValueCases = () => [v, query];\n',
+          'import { v } from "../src/common/values.js";\nimport { query } from "@grasp-os/sdk/app/server";\nexport const runValueCases = () => [v, query];\n',
       })
     ).toContainEqual({
       rule: "browser-values",
@@ -214,7 +214,7 @@ describe(runtimeBoundaryViolations, () => {
     expect(
       violationsWith({
         "packages/connectors/sample/src/list.js":
-          'export { defineTable as list } from "@grasp-os/sdk/server";\n',
+          'export { defineTable as list } from "@grasp-os/sdk/app/server";\n',
       })
     ).toStrictEqual([
       {

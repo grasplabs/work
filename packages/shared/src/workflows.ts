@@ -464,7 +464,7 @@ const retryableCode = (code: unknown): boolean =>
  * Whether a step that failed with `error` may be tried again, as far as its
  * retries allow: a failure of a class trying again may fix, or an attempt
  * that ran out of time. Engines decide by this alone, so a step is retried
- * the same in tests (`@grasp-os/sdk/testing`) as in a real run.
+ * the same in tests (`@grasp-os/sdk/app/testing`) as in a real run.
  */
 export const isRetryable = (error: unknown): boolean =>
   typeof error === "object" &&

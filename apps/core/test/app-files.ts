@@ -64,7 +64,7 @@ export const files: TestApp = testApp(
     ],
   },
   {
-    "server/notes.ts": `import { AppError, v } from "@grasp-os/sdk";
+    "server/notes.ts": `import { AppError, v } from "@grasp-os/sdk/app";
 import { doc, mutation, query } from "@server/_generated/server";
 
 export const get = query({
@@ -185,7 +185,7 @@ export const unpin = mutation({
 `,
 
     "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
-import { useFile, useUpload } from "@grasp-os/sdk/react";
+import { useFile, useUpload } from "@grasp-os/sdk/app/react";
 import { bindings } from "@server/_generated/api";
 
 function Notes() {

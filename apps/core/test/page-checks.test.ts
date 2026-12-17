@@ -373,7 +373,7 @@ export const Route = createFileRoute("/when")({ component: When });
       env,
       app({
         [generatedPaths.api]: symbolicModules()[generatedPaths.api] ?? "",
-        "src/routes/writer.tsx": `import { createFileRoute } from "@tanstack/react-router"; import { useMutation, usePaginatedQuery, useQuery, useStream } from "@grasp-os/sdk/react";
+        "src/routes/writer.tsx": `import { createFileRoute } from "@tanstack/react-router"; import { useMutation, usePaginatedQuery, useQuery, useStream } from "@grasp-os/sdk/app/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 
 import { api } from "@server/_generated/api";

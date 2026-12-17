@@ -76,7 +76,7 @@ const files = (declares?: WorkflowEventContract): TestApp =>
       ...(declares === undefined ? {} : { contracts: { followUp: declares } }),
     },
     {
-      "server/requests.ts": `import { v } from "@grasp-os/sdk";
+      "server/requests.ts": `import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 import { bindings } from "../grasp.config.ts";
 

@@ -142,7 +142,7 @@ const skillsApp = () =>
       ],
     },
     {
-      "server/skills.ts": `import { v } from "@grasp-os/sdk";
+      "server/skills.ts": `import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
 export const howTo = action({

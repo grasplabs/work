@@ -393,7 +393,7 @@ const askApp = (declared = true) =>
       bindings: declared ? ['binding.brain({ operations: ["recall"] })'] : [],
     },
     {
-      "server/brain.ts": `import { v } from "@grasp-os/sdk";
+      "server/brain.ts": `import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
 export const ask = action({
@@ -1440,7 +1440,7 @@ const notesApp = () =>
       },
     },
     {
-      "server/notes.ts": `import { v } from "@grasp-os/sdk";
+      "server/notes.ts": `import { v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 
 export const create = mutation({
@@ -1948,7 +1948,7 @@ const keepApp = () =>
       bindings: ['binding.brain({ operations: ["recall"] })'],
     },
     {
-      "server/keep.ts": `import { v } from "@grasp-os/sdk";
+      "server/keep.ts": `import { v } from "@grasp-os/sdk/app";
 import { action, mutation, query } from "@server/_generated/server";
 
 export const save = mutation({

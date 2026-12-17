@@ -36,7 +36,7 @@ const session = async () => {
  * read being one state of the store already.
  */
 const twiceFiles = withFiles(appFiles, {
-  "server/twice.ts": `import { paginationOptionsValidator, paginationResultValidator } from "@grasp-os/sdk";
+  "server/twice.ts": `import { paginationOptionsValidator, paginationResultValidator } from "@grasp-os/sdk/app";
 import { doc, query } from "@server/_generated/server";
 
 export const list = query({

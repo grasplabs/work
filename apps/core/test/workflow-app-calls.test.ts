@@ -55,7 +55,7 @@ const idp = mockIdp();
 /** The Notes App's functions, as code exports them. */
 const notesCode = (
   create = "create"
-): string => `import { v } from "@grasp-os/sdk";
+): string => `import { v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 
 export const ${create} = mutation({

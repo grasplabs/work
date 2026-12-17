@@ -54,7 +54,7 @@ export const identified = async (session: {
 };
 
 /** Spec 28.2's first example, in the SDK's words as an App writes it. */
-export const specExample = `import { appTest } from "@grasp-os/sdk/testing";
+export const specExample = `import { appTest } from "@grasp-os/sdk/app/testing";
 import { api } from "@server/_generated/api";
 import { expect } from "vitest";
 import schema from "../server/schema.ts";
@@ -82,7 +82,7 @@ export default appTest(schema, {
 /** A suite of `tests`, each `"name": async (t) => { body }`. */
 export const suiteOf = (
   tests: Record<string, string>
-): string => `import { appTest } from "@grasp-os/sdk/testing";
+): string => `import { appTest } from "@grasp-os/sdk/app/testing";
 import { api } from "@server/_generated/api";
 import { expect } from "vitest";
 import schema from "../server/schema.ts";

@@ -3,22 +3,31 @@ import type { PackageFile } from "@grasp-os/shared/packages";
 import { describe, expect, it } from "vite-plus/test";
 
 import { oxcWasmModule } from "../oxc-wasm/wasm.ts";
-import { iconsModuleCode, pageIconsModule, rewriteImports } from "./imports.ts";
+import { typeImportError } from "./app-code.ts";
 import {
+  iconsModuleCode,
+  importError,
+  pageIconsModule,
+  rewriteAppCodeImports,
+  rewriteImports,
+} from "./imports.ts";
+import {
+  appSdk,
   iconFactory,
   kitModuleName,
   packageClassesOf,
   packageModuleName,
   packageRefusal,
+  pageSdk,
 } from "./kit.ts";
 import type { BundledPackages, Kit, PackageEntry } from "./kit.ts";
 import { startOxc } from "./oxc.ts";
 
 startOxc(await oxcWasmModule());
 
-/** A kit that provides recharts and two icons, as the release's does (build.ts). */
+/** A kit with the App SDK, recharts and two icons. */
 const kit: Kit = {
-  imports: ["react", "recharts"],
+  imports: ["react", "recharts", appSdk, pageSdk],
   icons: {
     Inbox: "inbox",
     InboxIcon: "inbox",
@@ -42,6 +51,79 @@ const entryOf = (
   exports: string[],
   commonJs = false
 ): PackageEntry => ({ address, exports: new Set(exports), commonJs });
+
+const serverImport = (file: string, entry: string) =>
+  rewriteAppCodeImports(`import "${entry}";`, file, new Set());
+
+const pageError = (specifier: string, name: string, typeOnly = false) =>
+  importError(
+    { specifier, names: [name], line: 1, ...(typeOnly ? { typeOnly } : {}) },
+    "src/routes/index.tsx",
+    new Set(),
+    kit
+  );
+
+describe("the App SDK's entry points", () => {
+  it.each([
+    ["server/schema.ts", "@grasp-os/sdk/app", "@grasp-os/sdk"],
+    [
+      "tests/tasks.test.ts",
+      "@grasp-os/sdk/app/testing",
+      "@grasp-os/sdk/testing",
+    ],
+  ])("%s resolves %s and refuses %s even for types", (file, entry, removed) => {
+    expect(serverImport(file, entry)).toContain(kitModuleName(entry));
+    expect(() => serverImport(file, removed)).toThrow(
+      `Change the import to "${entry}"`
+    );
+    expect(typeImportError(file, removed, false)).toContain(
+      `Change the import to "${entry}"`
+    );
+  });
+
+  it("resolves the generated server module and directs authors to typed imports", () => {
+    const entry = "@grasp-os/sdk/app/server";
+    expect(serverImport("server/_generated/server.ts", entry)).toContain(
+      kitModuleName(entry)
+    );
+    expect(() =>
+      serverImport("server/tasks.ts", "@grasp-os/sdk/server")
+    ).toThrow("@server/_generated/server");
+    expect(pageError("@grasp-os/sdk/server", "query")).toContain(
+      "@server/_generated/api"
+    );
+  });
+
+  it.each(["@grasp-os/sdk/app/server", "@grasp-os/sdk/app/testing"])(
+    "keeps %s out of handlers",
+    (entry) => {
+      expect(() => serverImport("server/tasks.ts", entry)).toThrow(
+        "can't be imported here"
+      );
+    }
+  );
+
+  it("lets pages use hooks, types and v while keeping server code private", () => {
+    expect(pageError("@grasp-os/sdk/app/react", "useQuery")).toBeUndefined();
+    expect(pageError("@grasp-os/sdk/app", "Id", true)).toBeUndefined();
+    expect(pageError("@grasp-os/sdk/app", "v")).toBeUndefined();
+    expect(pageError("@grasp-os/sdk/app", "defineApp")).toContain(
+      "only { v } from @grasp-os/sdk/app"
+    );
+    expect(pageError("@grasp-os/sdk/app/server", "QueryCtx", true)).toContain(
+      "server code"
+    );
+  });
+
+  it("refuses the old React entry for hooks and types", () => {
+    expect(pageError("@grasp-os/sdk/react", "useQuery")).toContain(
+      "@grasp-os/sdk/app/react"
+    );
+    expect(pageError("@grasp-os/sdk/react", "User", true)).toContain(
+      "@grasp-os/sdk/app/react"
+    );
+  });
+});
 
 describe("a page's imports", () => {
   it("take recharts from the kit, where the kit's chart has it, even beside an approved copy", () => {

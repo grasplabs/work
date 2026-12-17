@@ -433,7 +433,7 @@ describe("the docs the chat's agent builds from", () => {
     }).toStrictEqual({
       search: {
         path: "/reference/server",
-        title: "@grasp-os/sdk/server",
+        title: "@grasp-os/sdk/app/server",
         lines: [
           "5: ### query",
           "7: Declares a query: a server function that reads, as [a Page](/docs/guides/pages#reading) calls it.",

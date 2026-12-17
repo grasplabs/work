@@ -606,7 +606,7 @@ const inboxOnceToldFiles = withFiles(
     connectionTo("mail", "microsoft-365.users.messages@1", `["list"]`),
   ]),
   {
-    "server/mail.ts": `import { v } from "@grasp-os/sdk";
+    "server/mail.ts": `import { v } from "@grasp-os/sdk/app";
 import { action, mutation, query } from "@server/_generated/server";
 import { bindings } from "../grasp.config.ts";
 

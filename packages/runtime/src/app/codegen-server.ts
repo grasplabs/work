@@ -13,8 +13,8 @@ import {
  * `schema.ts` alone. The same for every App, so inspection can load it
  * before anything is generated from the App's manifest.
  */
-export const dataModelSource = `${banner}import type { Id as SdkId } from "@grasp-os/sdk";
-import type { Doc as SdkDoc } from "@grasp-os/sdk/server";
+export const dataModelSource = `${banner}import type { Id as SdkId } from "@grasp-os/sdk/app";
+import type { Doc as SdkDoc } from "@grasp-os/sdk/app/server";
 
 import type schema from "../schema.ts";
 
@@ -36,18 +36,18 @@ export type Doc<Table extends TableNames> = SdkDoc<Tables[Table], Table>;
  * The same for every App, so inspection can load it before anything is
  * generated from the App's manifest.
  */
-export const serverModuleSource = `${banner}import { serverModule } from "@grasp-os/sdk/server";
+export const serverModuleSource = `${banner}import { serverModule } from "@grasp-os/sdk/app/server";
 import type {
   ActionCtx as SdkActionCtx,
   MutationCtx as SdkMutationCtx,
   QueryCtx as SdkQueryCtx,
-} from "@grasp-os/sdk/server";
+} from "@grasp-os/sdk/app/server";
 
 import config from "../../grasp.config.ts";
 import schema from "../schema.ts";
 import type { DataModel } from "./dataModel.ts";
 
-export type { CallerCtx } from "@grasp-os/sdk/server";
+export type { CallerCtx } from "@grasp-os/sdk/app/server";
 export type { Doc, Id, TableNames } from "./dataModel.ts";
 
 const server = serverModule(schema, config);
@@ -119,5 +119,5 @@ export type Doc<Table extends TableNames> = Simplify<
     body,
     valueTypes.filter((name) => name !== "Id")
   );
-  return `${banner}import type { Id as SdkId } from "@grasp-os/sdk";\n${imports}\n${body}`;
+  return `${banner}import type { Id as SdkId } from "@grasp-os/sdk/app";\n${imports}\n${body}`;
 };

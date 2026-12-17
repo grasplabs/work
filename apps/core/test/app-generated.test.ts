@@ -113,7 +113,7 @@ describe("an App's server/_generated/", { timeout: 120_000 }, () => {
     // A function added, and a links permission declared.
     const next = redefined(
       withFiles(app, {
-        "server/extra.ts": `import { v } from "@grasp-os/sdk";
+        "server/extra.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 
 export const hello = query({ args: {}, returns: v.string(), handler: () => "hello" });
@@ -261,7 +261,7 @@ export const hello = query({ args: {}, returns: v.string(), handler: () => "hell
   it("refuses to publish a function made through an alias of a builder, or of another kind or visibility than its syntax says, naming each in the draft's check first", async () => {
     const fixture = await appWith(
       withFiles(notesFiles(), {
-        "server/aliased.ts": `import { v } from "@grasp-os/sdk";
+        "server/aliased.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 
 const read = query;
@@ -273,13 +273,13 @@ export const hidden = read({ args: {}, returns: v.string(), handler: () => "hidd
 export const fake = query({ args: {} });
 `,
         // An action, though its syntax reads as a query's.
-        "server/kinds.ts": `import { v } from "@grasp-os/sdk";
+        "server/kinds.ts": `import { v } from "@grasp-os/sdk/app";
 import { action as query } from "@server/_generated/server";
 
 export const act = query({ args: {}, returns: v.string(), handler: () => "act" });
 `,
         // Internal, though its syntax reads as a public query's.
-        "server/renamed.ts": `import { v } from "@grasp-os/sdk";
+        "server/renamed.ts": `import { v } from "@grasp-os/sdk/app";
 import { internalQuery as query } from "@server/_generated/server";
 
 export const secret = query({ args: {}, returns: v.string(), handler: () => "secret" });

@@ -64,7 +64,7 @@ const peopleFiles = (people = true): TestApp =>
       bindings: people ? ["people"] : [],
     },
     {
-      "server/dir.ts": `import { v } from "@grasp-os/sdk";
+      "server/dir.ts": `import { v } from "@grasp-os/sdk/app";
 import { action, mutation, query } from "@server/_generated/server";
 
 /** Who calls, as the function sees it. */

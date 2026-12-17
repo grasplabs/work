@@ -111,9 +111,9 @@ const pageMistakes: Record<string, string> = {
   "src/components/m-prop.tsx":
     'import { Button } from "@grasp-os/app-kit/components/button";\n\nexport const Wrong = () => <Button nope={1}>x</Button>;\n',
   "src/components/m-hook.tsx":
-    'import { useQuery } from "@grasp-os/sdk/react";\n\nexport const wrong: number = useQuery;\n',
+    'import { useQuery } from "@grasp-os/sdk/app/react";\n\nexport const wrong: number = useQuery;\n',
   "src/components/m-export.tsx":
-    'import { notThere } from "@grasp-os/sdk/react";\n\nexport const wrong = notThere;\n',
+    'import { notThere } from "@grasp-os/sdk/app/react";\n\nexport const wrong = notThere;\n',
   "src/components/m-implicit.tsx": "export const wrong = (x) => x;\n",
   "src/components/m-undefined.tsx":
     "export const wrong = (a?: { b: number }) => a.b;\n",
@@ -124,11 +124,11 @@ const pageMistakes: Record<string, string> = {
   "src/components/m-state.tsx":
     'import { useState } from "react";\n\nexport const Wrong = () => {\n  const [value, set] = useState(0);\n  set("x");\n  return value;\n};\n',
   "src/components/m-error.tsx":
-    'import { GraspError } from "@grasp-os/sdk/react";\n\nexport const wrong: string = new GraspError("x").nope;\n',
+    'import { GraspError } from "@grasp-os/sdk/app/react";\n\nexport const wrong: string = new GraspError("x").nope;\n',
   "src/components/m-dom.tsx":
     'export const wrong: HTMLInputElement = document.createElement("div");\n',
   "src/components/m-api.tsx":
-    'import { useQuery } from "@grasp-os/sdk/react";\n\nimport { api } from "@server/_generated/api";\n\nexport const Wrong = () => useQuery(api, 42 as unknown as { nope: true });\n',
+    'import { useQuery } from "@grasp-os/sdk/app/react";\n\nimport { api } from "@server/_generated/api";\n\nexport const Wrong = () => useQuery(api, 42 as unknown as { nope: true });\n',
   "src/components/m-callback.tsx":
     'import { useCallback } from "react";\n\nexport const useWrong = () => useCallback((event) => event, []);\n',
   "src/components/m-null.tsx":
@@ -150,14 +150,14 @@ const pageMistakes: Record<string, string> = {
 const serverMistakes: Record<string, string> = {
   "server/m-assign.ts": 'export const wrong: number = "x";\n',
   "server/m-returns.ts":
-    'import { v } from "@grasp-os/sdk";\nimport { query } from "@server/_generated/server";\n\nexport const wrong = query({ args: {}, returns: v.string(), handler: () => 1 });\n',
+    'import { v } from "@grasp-os/sdk/app";\nimport { query } from "@server/_generated/server";\n\nexport const wrong = query({ args: {}, returns: v.string(), handler: () => 1 });\n',
   "server/m-dom.ts": "export const wrong = (): string => document.title;\n",
   "server/m-implicit.ts": "export const wrong = (x) => x;\n",
   "server/m-undefined.ts": "export const wrong = (a?: { b: number }) => a.b;\n",
   // Modules the kit holds but doesn't give server code: a page's, a
   // library's, and the kit's files by path, relative, absolute and bare.
   "server/m-page-module.ts":
-    'import type { useQuery } from "@grasp-os/sdk/react";\n\nexport type Wrong = typeof useQuery;\n',
+    'import type { useQuery } from "@grasp-os/sdk/app/react";\n\nexport type Wrong = typeof useQuery;\n',
   "server/m-react.ts":
     'import type { ReactNode } from "react";\n\nexport type Wrong = ReactNode;\n',
   "server/m-library.ts":
@@ -178,7 +178,7 @@ const serverMistakes: Record<string, string> = {
  * Server functions the calls below name: a nullable record, a union, and
  * one that declares no `returns`, which answers what its handler does.
  */
-const callCases = `import { v } from "@grasp-os/sdk";
+const callCases = `import { v } from "@grasp-os/sdk/app";
 import { doc, query } from "@server/_generated/server";
 
 export const one = query({
@@ -244,7 +244,7 @@ export const Rows = <Table extends TableNames>({
   </ul>
 );
 `,
-  "src/components/c-fine.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+  "src/components/c-fine.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
 import type { Doc, Id } from "@server/_generated/dataModel";
 import { api } from "@server/_generated/api";
 
@@ -257,7 +257,7 @@ export const useFine = (id: Id<"greetings">) => {
   return [one?.name, size, untyped?.length, page?.items[0]?._id];
 };
 `,
-  "src/components/c-argument.tsx": `import { useMutation } from "@grasp-os/sdk/react";
+  "src/components/c-argument.tsx": `import { useMutation } from "@grasp-os/sdk/app/react";
 import { api } from "@server/_generated/api";
 
 export const useWrong = () => {
@@ -265,12 +265,12 @@ export const useWrong = () => {
   return hello({ nme: "x" });
 };
 `,
-  "src/components/c-argument-type.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+  "src/components/c-argument-type.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
 import { api } from "@server/_generated/api";
 
 export const useWrong = () => useQuery(api.cases.one, { id: 42 });
 `,
-  "src/components/c-result.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+  "src/components/c-result.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
 import type { Id } from "@server/_generated/dataModel";
 import { api } from "@server/_generated/api";
 
@@ -279,7 +279,7 @@ export const useWrong = (id: Id<"greetings">) => {
   return name;
 };
 `,
-  "src/components/c-nullable.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+  "src/components/c-nullable.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
 import type { Id } from "@server/_generated/dataModel";
 import { api } from "@server/_generated/api";
 
@@ -288,12 +288,12 @@ export const useWrong = (id: Id<"greetings">) => {
   return one === undefined ? "" : one.name;
 };
 `,
-  "src/components/c-union.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+  "src/components/c-union.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
 import { api } from "@server/_generated/api";
 
 export const useWrong = () => useQuery(api.cases.shape, { wide: true })?.size;
 `,
-  "src/components/c-paginated.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+  "src/components/c-paginated.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
 import { api } from "@server/_generated/api";
 
 export const useWrong = () => {
@@ -301,7 +301,7 @@ export const useWrong = () => {
   return page?.items[0]?.nope;
 };
 `,
-  "src/components/c-untyped.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+  "src/components/c-untyped.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
 import { api } from "@server/_generated/api";
 
 export const useWrong = () => {
@@ -327,7 +327,7 @@ export type Nope = Doc<"nope">;
  * that answers its records and a page that names them, and mistakes.
  */
 const heavyModel: Record<string, string> = {
-  "server/schema.ts": `import { defineSchema, defineTable, v } from "@grasp-os/sdk";
+  "server/schema.ts": `import { defineSchema, defineTable, v } from "@grasp-os/sdk/app";
 
 const status = v.enum([${Array.from({ length: 50 }, (_, at) => `"s${at}"`).join(", ")}]);
 
@@ -356,7 +356,7 @@ export default defineSchema({
   }).access({ read: "appMembers", write: "appMembers" }),
 });
 `,
-  "server/heavy.ts": `import { v } from "@grasp-os/sdk";
+  "server/heavy.ts": `import { v } from "@grasp-os/sdk/app";
 import { doc, query } from "@server/_generated/server";
 
 export const all = query({
@@ -365,7 +365,7 @@ export const all = query({
   handler: async (ctx) => await ctx.db.query("heavy").take(10),
 });
 `,
-  "src/components/h-fine.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+  "src/components/h-fine.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
 import type { Doc } from "@server/_generated/dataModel";
 import { api } from "@server/_generated/api";
 
@@ -390,7 +390,7 @@ export const wrong = (record: Doc<"heavy">): number => record.kind.a3;
 export const wrong = (record: Doc<"heavy">): string =>
   record.nested.inner.inner.inner.inner.inner.inner.leaf;
 `,
-  "src/components/h-call.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+  "src/components/h-call.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
 import { api } from "@server/_generated/api";
 
 export const useWrong = () => useQuery(api.heavy.all, { status: "s99" })?.[0]?.price?.cents;

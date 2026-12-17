@@ -243,7 +243,7 @@ describe("linting App code", { timeout: 60_000 }, () => {
   it("counts an App test's functions given to appTest as test blocks, and an expect outside any block still not", async () => {
     // The docs' testing guide's first suite, as written there, and an
     // `expect` at the top of a test file, which no runner runs.
-    const suite = `import { appTest } from "@grasp-os/sdk/testing";
+    const suite = `import { appTest } from "@grasp-os/sdk/app/testing";
 import { api } from "@server/_generated/api";
 import { expect } from "vitest";
 

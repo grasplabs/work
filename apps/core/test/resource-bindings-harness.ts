@@ -52,7 +52,7 @@ export const modelFiles = (maxOutputTokens = 300): TestApp =>
       bindings: [`binding.model({ maxOutputTokens: ${maxOutputTokens} })`],
     },
     {
-      "server/assist.ts": `import { v } from "@grasp-os/sdk";
+      "server/assist.ts": `import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 import { bindings } from "../grasp.config.ts";
 
@@ -358,7 +358,7 @@ export const deskFiles = ({
       ],
     },
     {
-      "server/desk.ts": `import { v } from "@grasp-os/sdk";
+      "server/desk.ts": `import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 ${withWriter || withBrain ? 'import { bindings } from "../grasp.config.ts";' : ""}
 

@@ -101,7 +101,7 @@ const filesWith = (tests: Record<string, string> = {}): TestApp =>
       ],
     },
     {
-      "server/requests.ts": `import { v } from "@grasp-os/sdk";
+      "server/requests.ts": `import { v } from "@grasp-os/sdk/app";
 import { bindings } from "../grasp.config.ts";
 
 export const followUp = bindings.followUp;
@@ -291,7 +291,7 @@ const refusal = async (work: () => Promise<unknown>): Promise<string> => {
 /** A suite of one test of the App's workflow, `body` with `owner` at hand. */
 const suiteOf = (
   body: string
-): string => `import { appTest } from "@grasp-os/sdk/testing";
+): string => `import { appTest } from "@grasp-os/sdk/app/testing";
 import { ${["api", "workflows"].filter((name) => body.includes(`${name}.`)).join(", ")} } from "@server/_generated/api";
 ${body.includes("expect(") ? 'import { expect } from "vitest";\n' : ""}import schema from "../server/schema.ts";
 
@@ -504,8 +504,8 @@ describe("an App's workflow tests", { timeout: 180_000 }, () => {
     const { builder, app } = await requestsApp(
       async (by) => await workflowOf(by, greeting()),
       {
-        "tests/greet.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
-import type { WorkflowTestRun } from "@grasp-os/sdk/testing";
+        "tests/greet.test.ts": `import { appTest } from "@grasp-os/sdk/app/testing";
+import type { WorkflowTestRun } from "@grasp-os/sdk/app/testing";
 import { workflows } from "@server/_generated/api";
 import { expect } from "vitest";
 import schema from "../server/schema.ts";

@@ -3,7 +3,7 @@ import {
   paginationOptionsValidator,
   paginationResultValidator,
   v,
-} from "@grasp-os/sdk";
+} from "@grasp-os/sdk/app";
 
 import { internal } from "./_generated/internal.ts";
 import {

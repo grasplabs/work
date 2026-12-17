@@ -2577,7 +2577,7 @@ describe("evidence of a refused use", () => {
           },
         },
         {
-          "server/vault.ts": `import { v } from "@grasp-os/sdk";
+          "server/vault.ts": `import { v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 export const peek = query({
   args: {},
@@ -2690,7 +2690,7 @@ export const stamp = mutation({
           },
         },
         {
-          "server/desk.ts": `import { v } from "@grasp-os/sdk";
+          "server/desk.ts": `import { v } from "@grasp-os/sdk/app";
 import { api } from "@server/_generated/api";
 import { action, mutation, query } from "@server/_generated/server";
 export const ledger = query({
@@ -2912,7 +2912,7 @@ export const both = action({
           },
         },
         {
-          "server/notes.ts": `import { v } from "@grasp-os/sdk";
+          "server/notes.ts": `import { v } from "@grasp-os/sdk/app";
 import { action, query } from "@server/_generated/server";
 export const label = query({ args: {}, returns: v.string(), handler: () => "label" });
 export const probe = action({ args: {}, returns: v.null(), handler: async () => null });

@@ -138,7 +138,7 @@ export const isolationFiles = (label = "one"): TestApp =>
     },
     {
       "server/notes.ts": `/* oxlint-disable promise/avoid-new, no-promise-executor-return, no-extend-native, func-names, typescript/consistent-type-definitions, unicorn/no-await-expression-member, unicorn/no-array-sort, no-await-in-loop, prefer-destructuring, promise/prefer-await-to-then, unicorn/no-useless-undefined, unicorn/error-message, promise/no-promise-in-callback, guard-for-in, unicorn/consistent-function-scoping, prefer-object-spread, class-methods-use-this, no-new-func, max-classes-per-file, no-empty-function, typescript/no-unsafe-return, typescript/no-unsafe-argument, typescript/no-unsafe-assignment -- what the isolation tests run, as they wrote it */
-import { AppError, v } from "@grasp-os/sdk";
+import { AppError, v } from "@grasp-os/sdk/app";
 import { action, mutation, query } from "@server/_generated/server";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

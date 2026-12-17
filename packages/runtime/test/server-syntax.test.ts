@@ -16,7 +16,7 @@ import { parseProgram } from "../src/common/oxc-parse.ts";
 // parser's reading, so unit tests. That a seal refuses a function this
 // doesn't read, and a stale copy, is core's (app-generated.test.ts).
 
-const tasks = `import { v } from "@grasp-os/sdk";
+const tasks = `import { v } from "@grasp-os/sdk/app";
 import { action, internalMutation, internalQuery, mutation, query } from "@server/_generated/server";
 
 export const list = query({ args: {}, handler: async () => [] });
@@ -39,7 +39,7 @@ const declaration = (
 
 /** A module of queries `list0`… up to `length` characters, and their names. */
 const moduleOf = (length: number): { source: string; names: string[] } => {
-  let source = `import { v } from "@grasp-os/sdk";\nimport { query } from "@server/_generated/server";\n`;
+  let source = `import { v } from "@grasp-os/sdk/app";\nimport { query } from "@server/_generated/server";\n`;
   const names: string[] = [];
   for (let index = 0; ; index += 1) {
     const next = declaration(index);

@@ -11,6 +11,16 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## App imports move under `@grasp-os/sdk/app`
+
+Surface: bf94a1e0e57d83f0
+
+- Values, schema, bindings and types use `@grasp-os/sdk` → `@grasp-os/sdk/app`.
+- React hooks use `@grasp-os/sdk/react` → `@grasp-os/sdk/app/react`.
+- App tests use `@grasp-os/sdk/testing` → `@grasp-os/sdk/app/testing`.
+- Keep importing functions such as `query` from `@server/_generated/server`. Grasp regenerates the underlying `@grasp-os/sdk/server` → `@grasp-os/sdk/app/server` imports.
+- Behaviour: the old paths no longer resolve. Update imports and re-exports in editable files before rebuilding. The package name and workflow and connector paths stay the same.
+
 ## Brain requests and results follow the same contract
 
 Surface: 3e80fefc02f72d5d

@@ -1162,7 +1162,7 @@ describe("an App's data page", () => {
     },
     {
       "server/requests.ts": `import { mutation } from "@server/_generated/server";
-import { v } from "@grasp-os/sdk";
+import { v } from "@grasp-os/sdk/app";
 
 export const add = mutation({
   args: { title: v.string(), team: v.string() },

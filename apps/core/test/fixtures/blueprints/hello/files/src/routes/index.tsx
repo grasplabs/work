@@ -4,7 +4,7 @@ import {
   SubmitButton,
   TextField,
 } from "@grasp-os/app-kit/form";
-import { useForm } from "@grasp-os/sdk/react";
+import { useForm } from "@grasp-os/sdk/app/react";
 import { api } from "@server/_generated/api";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";

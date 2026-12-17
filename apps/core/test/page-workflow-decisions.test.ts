@@ -137,7 +137,7 @@ const files = (
       contracts: { review: declares },
     },
     {
-      "server/invoices.ts": `import { v } from "@grasp-os/sdk";
+      "server/invoices.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 import { bindings } from "../grasp.config.ts";
 

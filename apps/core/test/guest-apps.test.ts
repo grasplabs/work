@@ -124,7 +124,7 @@ const deskFiles = testApp(
     bindings: ["people"],
   },
   {
-    "server/desk.ts": `import { v } from "@grasp-os/sdk";
+    "server/desk.ts": `import { v } from "@grasp-os/sdk/app";
 import { action, mutation, query } from "@server/_generated/server";
 
 const codeOf = (error: unknown): string => String(Reflect.get(Object(error), "code"));

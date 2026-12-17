@@ -42,7 +42,7 @@ const idp = mockIdp();
 /** The Notes App's functions, as code exports them. */
 const notesCode = (
   create = "create"
-): string => `import { v } from "@grasp-os/sdk";
+): string => `import { v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 
 export const ${create} = mutation({
@@ -458,7 +458,7 @@ export const create = mutation({
         .slice(notesCode().indexOf("export const titles"))
         .replace(
           /^/u,
-          `import { v } from "@grasp-os/sdk";
+          `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 
 `
@@ -596,7 +596,7 @@ import { query } from "@server/_generated/server";
   });
 
   it("gives an App's actions no ID, so no workflow reaches one, and a bound mutation turned into one is gone", async () => {
-    const stamps = `import { v } from "@grasp-os/sdk";
+    const stamps = `import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
 export const stamp = action({
@@ -874,7 +874,7 @@ export const list = query({
 
   it("fails as the host refused it, an attempt gone mid-call included, and as the App failed otherwise", async () => {
     const source = withFiles(notes(), {
-      "server/failing.ts": `import { AppError, v } from "@grasp-os/sdk";
+      "server/failing.ts": `import { AppError, v } from "@grasp-os/sdk/app";
 import { mutation } from "@server/_generated/server";
 
 export const fail = mutation({

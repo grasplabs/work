@@ -85,7 +85,7 @@ const files = ({
           }),
     },
     {
-      "server/review.ts": `import { v } from "@grasp-os/sdk";
+      "server/review.ts": `import { v } from "@grasp-os/sdk/app";
 import { action, mutation } from "@server/_generated/server";
 import { bindings } from "../grasp.config.ts";
 

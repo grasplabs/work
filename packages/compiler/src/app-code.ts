@@ -4,19 +4,19 @@
  * its own:
  *
  * - its schema (`server/schema.ts`) and shared values (`values.ts`): only
- *   the SDK's root module and each other, never a server function or the
+ *   the App SDK and each other, never a server function or the
  *   App's config, so declaring the schema can't run server code, and the
  *   modules generated from it can't depend on what they are generated
  *   for;
  * - its server (`grasp.config.ts`, `server/**`): its own
- *   server files, the schema and values, the SDK's root module and the
+ *   server files, the schema and values, the App SDK and the
  *   generated modules under `server/_generated/`: no platform module, no
  *   Workers runtime, nothing with authority of its own. Each module under
  *   `server/` (but the schema, `_generated/` and `migrations/`) is found
  *   for its functions: its path is their API (`server/tasks.ts`'s `list`
  *   is `api.tasks.list`);
  * - its migrations (`server/migrations/*.ts`, spec 17.2): the schema,
- *   values and the SDK's root module, never server code or the generated
+ *   values and the App SDK, never server code or the generated
  *   modules, so a transform is built from nothing that reaches a store or
  *   a function. The registration imports them to register them; the host
  *   runs them in an isolate with no env and no network whatever they
@@ -24,11 +24,11 @@
  * - what the host generated for it (`server/_generated/**`, which each
  *   version holds as every save writes it, and `.grasp/**`, which none
  *   does): the server constructors import
- *   `@grasp-os/sdk/server` and the schema; the references import nothing
+ *   `@grasp-os/sdk/app/server` and the schema; the references import nothing
  *   at run time; the entry the host runs (`serverEntryPath`) imports the
  *   registration and every server module;
- * - its tests (`tests/**`): each other, the schema and values, the SDK's
- *   root and testing modules and the public references
+ * - its tests (`tests/**`): each other, the schema and values, the App SDK
+ *   and its testing module and the public references
  *   (`@server/_generated/api`), so a test reaches the App only as its
  *   callers do, through references the host resolves, never through its
  *   handlers or server constructors. Tests are never part of a release
@@ -52,27 +52,27 @@ import {
 import type { CodeFolder } from "./inputs.ts";
 import {
   appModuleName,
+  appSdk,
   kitModuleName,
   packageModuleIn,
   packageRefusal,
   pageDataModel,
   pageFunctions,
+  pageSdk,
   serverRunner,
+  serverSdk,
+  testingSdk,
 } from "./kit.ts";
 import type { BundledPackages } from "./kit.ts";
 
 /**
- * The modules an App's server isolate loads: the SDK's root (values,
- * `defineApp`, `resource`, `AppError`), the server constructors the
+ * The modules an App's server isolate loads: the App SDK (values,
+ * `defineApp`, `binding`, `AppError`), the server constructors the
  * generated `server/_generated/server.ts` calls, and the runtime's runner
  * the host's main module and the generated entry call (`serverRunner`).
- * App code imports only the root (`platformImports`).
+ * App code imports only the App SDK (`platformImports`).
  */
-export const serverSdkImports = [
-  "@grasp-os/sdk",
-  "@grasp-os/sdk/server",
-  serverRunner,
-] as const;
+export const serverSdkImports = [appSdk, serverSdk, serverRunner] as const;
 
 /** The kinds of an App's server code, and its tests. */
 type AppCodeKind = "schema" | "server" | "migration" | "generated" | "test";
@@ -342,26 +342,28 @@ const reachable: Readonly<Record<AppCodeKind, ReadonlySet<AppCodeKind>>> = {
   test: new Set(["test", "schema"]),
 };
 
+const appSdkImport = [appSdk, kitModuleName(appSdk)] as const;
+
 /** The modules each kind may import besides files, and their flat names. */
 const platformImports: Readonly<
   Record<AppCodeKind, ReadonlyMap<string, string>>
 > = {
-  schema: new Map([["@grasp-os/sdk", kitModuleName("@grasp-os/sdk")]]),
+  schema: new Map([appSdkImport]),
   server: new Map([
-    ["@grasp-os/sdk", kitModuleName("@grasp-os/sdk")],
+    appSdkImport,
     ...Object.entries(generatedModules).map(
       ([alias, path]) => [alias, appModuleName(path)] as const
     ),
   ]),
-  migration: new Map([["@grasp-os/sdk", kitModuleName("@grasp-os/sdk")]]),
+  migration: new Map([appSdkImport]),
   generated: new Map([
-    ["@grasp-os/sdk/server", kitModuleName("@grasp-os/sdk/server")],
+    [serverSdk, kitModuleName(serverSdk)],
     // The entry's `registerApp` (`serverEntrySource`).
     [serverRunner, kitModuleName(serverRunner)],
   ]),
   test: new Map([
-    ["@grasp-os/sdk", kitModuleName("@grasp-os/sdk")],
-    ["@grasp-os/sdk/testing", kitModuleName("@grasp-os/sdk/testing")],
+    appSdkImport,
+    [testingSdk, kitModuleName(testingSdk)],
     // vitest's `expect`, as any vitest test imports it, and nothing else
     // of vitest, whose runner doesn't run in the sandbox (testExpect).
     [testExpect.specifier, kitModuleName(testExpect.module)],
@@ -374,14 +376,11 @@ const platformImports: Readonly<
 
 /** What each kind is, for messages. */
 const described: Readonly<Record<AppCodeKind, string>> = {
-  schema:
-    "The schema (server/schema.ts, values.ts) imports only @grasp-os/sdk and each other",
-  server:
-    "Server code (grasp.config.ts, server/) imports its own files, server/schema.ts, values.ts, server/migrations/, @grasp-os/sdk and the generated modules (@server/_generated/server, api, internal and dataModel)",
-  migration:
-    "A migration (server/migrations/) imports only server/schema.ts, values.ts and @grasp-os/sdk",
-  generated: `Generated code imports only @grasp-os/sdk/server, ${serverRunner}, server/schema.ts, the App's server code and its migrations`,
-  test: "Tests (tests/) import each other, server/schema.ts, values.ts, @grasp-os/sdk, @grasp-os/sdk/testing, vitest (for its expect) and @server/_generated/api: they reach the App through its references, as its callers do",
+  schema: `The schema (server/schema.ts, values.ts) imports only ${appSdk} and each other`,
+  server: `Server code (grasp.config.ts, server/) imports its own files, server/schema.ts, values.ts, server/migrations/, ${appSdk} and the generated modules (@server/_generated/server, api, internal and dataModel)`,
+  migration: `A migration (server/migrations/) imports only server/schema.ts, values.ts and ${appSdk}`,
+  generated: `Generated code imports only ${serverSdk}, ${serverRunner}, server/schema.ts, the App's server code and its migrations`,
+  test: `Tests (tests/) import each other, server/schema.ts, values.ts, ${appSdk}, ${testingSdk}, vitest (for its expect) and @server/_generated/api: they reach the App through its references, as its callers do`,
 };
 
 /**
@@ -439,11 +438,11 @@ export const isRelative = (specifier: string): boolean =>
  * kit's page imports).
  */
 const sdkEntries = [
-  "@grasp-os/sdk",
-  "@grasp-os/sdk/server",
-  "@grasp-os/sdk/react",
+  appSdk,
+  serverSdk,
+  pageSdk,
   "@grasp-os/sdk/workflow",
-  "@grasp-os/sdk/testing",
+  testingSdk,
 ] as const;
 
 const sdkEntrySet: ReadonlySet<string> = new Set(sdkEntries);
@@ -462,6 +461,14 @@ const isAppKitModule = (specifier: string): boolean =>
     .split("/")
     .every((segment) => segment !== "" && segment !== "." && segment !== "..");
 
+// A draft can outlive the SDK it was written against. Name the edit in
+// the refusal, including on a first build with no previous kit report.
+const movedImports = new Map([
+  ["@grasp-os/sdk", appSdk],
+  ["@grasp-os/sdk/react", pageSdk],
+  ["@grasp-os/sdk/testing", testingSdk],
+]);
+
 /**
  * Why App code may not import `specifier`, for its values or its types
  * alike, or undefined when it may: an allowlist of the platform's own
@@ -474,12 +481,23 @@ const isAppKitModule = (specifier: string): boolean =>
  * platform's scope is an npm package, which the rules of each kind of
  * file decide.
  */
-const platformImportError = (specifier: string): string | undefined =>
-  !specifier.startsWith(platformScope) ||
-  sdkEntrySet.has(specifier) ||
-  isAppKitModule(specifier)
-    ? undefined
-    : `"${specifier}" is the platform's own, which App code never imports, not even for its types. App code imports ${sdkEntries.join(", ")}, @grasp-os/app-kit, the npm packages its builder approved and its own files.`;
+const platformImportError = (specifier: string): string | undefined => {
+  if (
+    !specifier.startsWith(platformScope) ||
+    sdkEntrySet.has(specifier) ||
+    isAppKitModule(specifier)
+  ) {
+    return undefined;
+  }
+  if (specifier === "@grasp-os/sdk/server") {
+    return `"${specifier}" moved to "${serverSdk}" for generated code. Import server functions from "@server/_generated/server" in your server files. Pages call them through "@server/_generated/api".`;
+  }
+  const moved = movedImports.get(specifier);
+  if (moved !== undefined) {
+    return `"${specifier}" is no longer available. Change the import to "${moved}".`;
+  }
+  return `"${specifier}" is the platform's own, which App code never imports, not even for its types. App code imports ${sdkEntries.join(", ")}, @grasp-os/app-kit, the npm packages its builder approved and its own files.`;
+};
 
 /**
  * The flat module name `specifier`, imported by `file`, loads, or why it
@@ -551,7 +569,7 @@ const serverSpecifiers: ReadonlySet<string> = new Set([
   "@server/_generated/server",
   "@server/_generated/internal",
   "@server/_generated/dataModel",
-  "@grasp-os/sdk/server",
+  serverSdk,
 ]);
 
 /** A server file a page's relative import would reach, by its path. */

@@ -69,7 +69,7 @@ const notesSpec = (more: AppSpec["tables"] = {}): AppSpec => ({
 const notesFiles = (title = "Notes"): TestApp =>
   testApp(notesSpec(), {
     "server/notes.ts": `// ${title}
-import { v } from "@grasp-os/sdk";
+import { v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 
 export const create = mutation({
@@ -92,7 +92,7 @@ export const titles = query({
 const emptyFiles: TestApp = testApp(
   { tables: {} },
   {
-    "server/hello.ts": `import { v } from "@grasp-os/sdk";
+    "server/hello.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 
 export const hello = query({
@@ -200,7 +200,7 @@ const evolvingFiles = (
       },
     },
     {
-      "server/notes.ts": `import { v } from "@grasp-os/sdk";
+      "server/notes.ts": `import { v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 
 const note = v.object({ ${fields} });
@@ -821,7 +821,7 @@ const teamRenamedMigration = async (
     owner,
     app,
     withFiles(renamed, {
-      "server/migrations/title.ts": `import { defineMigration, v } from "@grasp-os/sdk";
+      "server/migrations/title.ts": `import { defineMigration, v } from "@grasp-os/sdk/app";
 
 ${prelude}
 
@@ -866,7 +866,7 @@ const migratedFiles = async (
 ): Promise<TestApp> => {
   const files = evolvingFiles({ category: "v.number()" });
   return withFiles(files, {
-    "server/migrations/category.ts": `import { defineMigration, v } from "@grasp-os/sdk";
+    "server/migrations/category.ts": `import { defineMigration, v } from "@grasp-os/sdk/app";
 
 export default defineMigration({
   name: "category",
