@@ -1,3 +1,4 @@
+import { fontFaces } from "./microsoft-approval-fonts.ts";
 import { approvalApps, approvalWords } from "./microsoft-approval-words.ts";
 import type { ApprovalApp, Language } from "./microsoft-approval-words.ts";
 import { relayHeaders } from "./relay-pages.ts";
@@ -5,11 +6,12 @@ import { relayHeaders } from "./relay-pages.ts";
 // How the Microsoft approval link's pages (./microsoft-approval.ts) are
 // drawn: plain HTML and CSS, kin to the onboarding that follows them
 // (apps/web/src/onboarding/calm-frame.tsx), with Grasp's mark on top, one
-// column, a serif title, and light or dark by the system's scheme. The
-// values are those of Damsko's Evergreen theme (packages/ui/src/styles),
-// written out here, as the router carries no design system.
+// column, its type (./microsoft-approval-fonts.ts), and light or dark by
+// the system's scheme. The values are those of Damsko's Evergreen theme
+// (packages/ui/src/styles), written out here: of the design system the
+// router carries the fonts alone.
 
-const style = `
+const style = `${fontFaces}
 :root {
   color-scheme: light dark;
   --background: light-dark(#fff, oklch(0.17 0.005 260));
@@ -103,7 +105,8 @@ const appList = (
 
 /**
  * `page` as the answer to `url`, in `language`: everything in it escaped,
- * with no script, frame or outside file, never stored or indexed.
+ * with no script, frame or file but this host's fonts, never stored or
+ * indexed.
  */
 export const approvalPage = (
   url: URL,
@@ -116,7 +119,7 @@ export const approvalPage = (
   headers.set("x-robots-tag", "noindex");
   headers.set(
     "content-security-policy",
-    `default-src 'none'; style-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'`
+    `default-src 'none'; style-src 'nonce-${nonce}'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'`
   );
   const heading = escapeHtml(title);
   const list = apps === undefined ? "" : appList(language, apps);

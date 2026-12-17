@@ -27,6 +27,8 @@ import {
 // - A tenant that isn't one, in the address or the page.
 // - Anything else the link carries, repeated in the page.
 // - The secret of a pass readable by a page, or by another host.
+// - Fonts that keep a page from its turn, or an address beside them that
+//   serves anything else.
 // - The link's addresses taken on an organization's own host.
 // - A stage whose apps aren't all configured.
 
@@ -105,9 +107,9 @@ const refused = (consent: URL): string => {
   return url.href;
 };
 
-/** A page that runs nothing, loads nothing but its own style, and is never framed. */
+/** A page that runs nothing, loads nothing but its own style and this host's fonts, and is never framed. */
 const pagePolicy =
-  /^default-src 'none'; style-src 'nonce-[0-9a-f-]{36}'; base-uri 'none'; frame-ancestors 'none'$/u;
+  /^default-src 'none'; style-src 'nonce-[0-9a-f-]{36}'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'$/u;
 
 /** What a page says and where its links lead. */
 const pageOf = async (response: Response) => {
@@ -319,6 +321,64 @@ describe("the Microsoft approval link", () => {
     });
   });
 
+  it("serves its pages' fonts for good, outside the sign-in limit, and nothing else beside them", async () => {
+    const { html } = await pageOf(
+      await browser()(`${link}?tenant=${tenantId}`)
+    );
+    const fonts = [...html.matchAll(/url\("(?<path>.*?)"\)/gu)].map(
+      ({ groups }) => new URL(groups?.path ?? "", link).href
+    );
+    const flooded = browser(
+      "en",
+      configured({ AUTH_RATE_LIMIT: limiter(false) })
+    );
+    const statusesOf = async (urls: string[], method?: string) =>
+      await Promise.all(
+        urls.map(async (url) => {
+          const { status } = await flooded(url, method);
+          return status;
+        })
+      );
+    const served = await Promise.all(
+      fonts.map(async (font) => {
+        const response = await flooded(font);
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        return [
+          response.status,
+          new TextDecoder().decode(bytes.subarray(0, 4)),
+          response.headers.get("content-type"),
+          response.headers.get("cache-control"),
+          response.headers.get("x-content-type-options"),
+        ];
+      })
+    );
+    const folder = new URL(".", fonts[0]).href;
+
+    expect({
+      origins: new Set(fonts.map((font) => new URL(font).origin)),
+      served,
+      posted: await statusesOf(fonts, "POST"),
+      others: await statusesOf([
+        folder,
+        `${folder}geist.css`,
+        `${folder}OFL.txt`,
+        `${folder}geist-mono-common.woff2`,
+        `${link}/fonts/geist-common.woff2`,
+      ]),
+    }).toStrictEqual({
+      origins: new Set([relay]),
+      served: Array.from({ length: 4 }, () => [
+        200,
+        "wOF2",
+        "font/woff2",
+        "public, max-age=31536000, immutable",
+        "nosniff",
+      ]),
+      posted: [405, 405, 405, 405],
+      others: [404, 404, 404, 404, 404],
+    });
+  });
+
   it("starts with the link's tenant alone, whatever else the link carries", async () => {
     const { links } = await pageOf(
       await browser()(`${link}?x=%22%3E1&tenant=Contoso.COM&state=forged`)
@@ -374,7 +434,12 @@ describe("the Microsoft approval link", () => {
       script: "grasp-core-acme",
       generation: 1,
     });
-    const urls = ["", "/start", "/callback"].map(
+    const urls = [
+      "",
+      "/start",
+      "/callback",
+      "/fonts/1.9.1/geist-common.woff2",
+    ].map(
       (path) =>
         `https://acme.joingrasp.app/microsoft/approve${path}?tenant=${tenantId}`
     );
@@ -390,7 +455,7 @@ describe("the Microsoft approval link", () => {
       }).toStrictEqual({
         received: urls.toSorted(),
         cookies: [],
-        sentOn: [null, null, null],
+        sentOn: urls.map(() => null),
       });
     } finally {
       await admin.delete(keyId);

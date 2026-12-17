@@ -46,6 +46,7 @@ import {
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
 
 import { clientAddress } from "./client-address.ts";
+import { answerFont, approvalFontAt } from "./microsoft-approval-fonts.ts";
 import { answerApproval, isApprovalPath } from "./microsoft-approval.ts";
 import { limitPeriodS, relayHeaders, relayPage } from "./relay-pages.ts";
 import { routeCache } from "./route-cache.ts";
@@ -476,7 +477,8 @@ const brokerOf = (env: Env, stage: Stage): SignInBroker => ({
  * nothing of the code, forwards nothing to a core, and logs the client's
  * hostname alone. The sign-in broker's endpoints (`brokerEndpointOf`) are
  * on the same host, its browser-facing ones within the same limit, and so
- * is the Microsoft approval link (./microsoft-approval.ts).
+ * is the Microsoft approval link (./microsoft-approval.ts); its fonts
+ * (./microsoft-approval-fonts.ts) are too, outside the limit.
  */
 const oauthRelay = async (
   request: Request,
@@ -492,8 +494,10 @@ const oauthRelay = async (
     return await answerBroker(brokerOf(env, stage), request, url, brokered);
   }
   const isApproval = isApprovalPath(url);
+  const font = approvalFontAt(url);
   if (
     brokered === undefined &&
+    font === undefined &&
     !isApproval &&
     url.pathname !== connectionsRelayPath
   ) {
@@ -501,6 +505,11 @@ const oauthRelay = async (
   }
   if (request.method !== "GET") {
     return relayPage(url, "methodNotAllowed");
+  }
+  // The approval pages' fonts, up to four a page: fixed bytes of this
+  // Worker, so outside the limit, whose room is for the pages themselves.
+  if (font !== undefined) {
+    return answerFont(url, font);
   }
   // Per address across clients, before anything is looked up: a flood of
   // guessed states costs no map reads.
