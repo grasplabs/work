@@ -141,9 +141,13 @@ export const openChat = (placement?: ChatPlacement): void => {
   update({ open: true, placement: placement ?? current().placement });
 };
 
-/** Closes the chat; it opens again where it was, as large, but not full screen. */
+/** Closes the chat; closing from full screen resets width back to normal. */
 export const closeChat = (): void => {
-  update({ open: false, expanded: false });
+  update({
+    open: false,
+    expanded: false,
+    ...(current().expanded ? { width: chatWidth.initial } : {}),
+  });
 };
 
 /** Keeps where the person moved the floating chat. */
@@ -173,14 +177,18 @@ const morphs = (): boolean =>
   !matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Moves the chat in or out of full screen inside its own view transition. */
-const morph = async (expanded: boolean): Promise<void> => {
+const morph = async (expanded: boolean, resetWidth: boolean): Promise<void> => {
+  const changes: Partial<ChatLayout> = {
+    expanded,
+    ...(expanded && resetWidth ? { width: chatWidth.initial } : {}),
+  };
   const transition = document.startViewTransition({
     // The new place is drawn at once, inside the transition's update, so
     // it is what the transition moves to.
     update: () => {
       morphing = true;
       flushSync(() => {
-        update({ expanded });
+        update(changes);
       });
     },
     // Growing, the box shows only its new self, cut round to its width at
@@ -203,12 +211,20 @@ const morph = async (expanded: boolean): Promise<void> => {
  * gliding between the two places (styles.css `chat-expand`), all in the
  * interface's time.
  */
-export const expandChat = (expanded: boolean): void => {
+export const expandChat = (
+  expanded: boolean,
+  options?: { resetWidth?: boolean }
+): void => {
+  const resetWidth = options?.resetWidth === true;
+  const changes: Partial<ChatLayout> = {
+    expanded,
+    ...(expanded && resetWidth ? { width: chatWidth.initial } : {}),
+  };
   if (expanded === current().expanded || !morphs()) {
-    update({ expanded });
+    update(changes);
     return;
   }
-  void morph(expanded);
+  void morph(expanded, resetWidth);
 };
 
 /** Forgets the layout, as for someone else signing in on this browser. */

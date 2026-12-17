@@ -123,7 +123,7 @@ const styles = stylex.create({
   },
   sideGoing: {
     transitionProperty: "flex-basis",
-    transitionDuration: motionVars.leave,
+    transitionDuration: motionVars.ui,
     transitionTimingFunction: duration.ease,
   },
   // The panels' side holds its card at its final width from the first frame: the card is uncovered
@@ -351,9 +351,19 @@ const styles = stylex.create({
   },
   handleGone: { display: "none" },
   pullingClosed: (distance: number) => ({
-    opacity: 1 - Math.abs(distance) * 0.28,
-    translate: { default: `${distance * 16}px`, [media.reducedMotion]: "none" },
-    transitionDuration: motionVars.hover,
+    opacity: 1 - Math.abs(distance) * 0.35,
+    translate: { default: `${distance * 20}px`, [media.reducedMotion]: "none" },
+    transitionDuration: "0s",
+  }),
+  dockedGoing: (direction: number) => ({
+    opacity: 0,
+    translate: {
+      default: `${direction * 24}px`,
+      [media.reducedMotion]: "none",
+    },
+    transitionProperty: "opacity, translate",
+    transitionDuration: motionVars.ui,
+    transitionTimingFunction: duration.ease,
   }),
   pullingOpen: (distance: number) => ({
     position: "absolute",
@@ -958,6 +968,7 @@ const useRoom = ({
 
 interface SideProps {
   closePull: number;
+  endDirection: number;
   panels: ReactNode;
   /** The host gives panels, open or not: closed, they stay drawn out of sight. */
   given: boolean;
@@ -982,9 +993,26 @@ const dockedOf = (over: boolean, cover: Cover, floatMoving: boolean) =>
 const openLook = (docked: boolean, measured: boolean) =>
   docked ? [styles.docked, !measured && styles.dockedGuess] : [];
 
+/** The docked panels' close gesture: tracks drag 1:1, then glides smoothly out. */
+const dockedCloseLook = (
+  docked: boolean,
+  phase: Phase,
+  closePull: number,
+  endDirection: number
+) => {
+  if (!docked) {
+    return null;
+  }
+  if (phase === "going") {
+    return styles.dockedGoing(endDirection);
+  }
+  return closePull === 0 ? null : styles.pullingClosed(closePull);
+};
+
 /** What stands in the panels' side: their card, held at its final width while the side moves. */
 const PanelsCard = ({
   closePull,
+  endDirection,
   panels,
   given,
   phase,
@@ -1016,7 +1044,7 @@ const PanelsCard = ({
             styles.panelsNarrow,
             ...placeLook({ measured, covered, crowded, moving, cover, shown }),
             ...openLook(docked, measured),
-            docked && closePull !== 0 && styles.pullingClosed(closePull),
+            dockedCloseLook(docked, phase, closePull, endDirection),
             styles.panelsUnderRow,
             aside && styles.panelsAside,
             // The phone's leaving first, then the wide one: the phone's sets no opacity on a wide
@@ -1220,6 +1248,7 @@ const usePanelDrag = ({
     handle,
     width,
     closePull: Math.max(0, -pull) * endDirection,
+    endDirection,
     glow: stylex.props(styles.pullingOpen(Math.max(0, pull))),
   };
 };
@@ -1298,6 +1327,7 @@ export const Panels = ({
     handle,
     width: shown,
     closePull,
+    endDirection,
     glow,
   } = usePanelDrag({
     enabled: still,
@@ -1417,6 +1447,7 @@ export const Panels = ({
           <div data-slot="app-shell-fit" {...stylex.props(styles.fit)}>
             <PanelsCard
               closePull={closePull}
+              endDirection={endDirection}
               panels={panels}
               given={given}
               phase={phase}
