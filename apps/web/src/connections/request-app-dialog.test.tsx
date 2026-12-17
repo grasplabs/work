@@ -72,10 +72,12 @@ const settled = async (): Promise<void> => {
 };
 
 /** The dialog open against core's connections, recording what it asked for. */
-const opened = async (): Promise<AppRequestInput[]> => {
+const opened = async (
+  previous: AppRequest = earlier
+): Promise<AppRequestInput[]> => {
   const sent: AppRequestInput[] = [];
   // What core keeps: the requests so far, latest first.
-  const asked: AppRequest[] = [earlier];
+  const asked: AppRequest[] = [previous];
   const connections = {
     appRequests: async (): Promise<AppRequest[]> =>
       await Promise.resolve([...asked]),
@@ -185,6 +187,21 @@ const click = async (name: string): Promise<void> => {
     await Promise.resolve();
   });
   await settled();
+};
+
+const requestedRows = async (label: string) => {
+  const requested = document.querySelector<HTMLElement>(
+    `button[aria-label="${label}"]`
+  );
+  await act(async () => {
+    requested?.click();
+    await Promise.resolve();
+  });
+  return [
+    ...document.querySelectorAll(
+      'ul[aria-label="Requested apps"] [data-slot="item"]'
+    ),
+  ];
 };
 
 describe("requesting an app", () => {
@@ -319,29 +336,43 @@ describe("requesting an app", () => {
     expect(document.body.textContent).toContain("Forwarded to our team");
   });
 
+  it("shows a known app logo and credits a former member when the only request has no note", async () => {
+    await opened({
+      ...earlier,
+      name: "Notion",
+      requestedBy: { ...earlier.requestedBy, name: null },
+    });
+    const [row] = await requestedRows("1 requested app");
+    expect(row?.textContent).toMatch(
+      /Notion.*Asked by a former member.*Requested .*Oct/u
+    );
+    expect(row?.querySelector('[data-slot="item-media"] svg')).toBeInstanceOf(
+      SVGElement
+    );
+  });
+
   it("shows the request it sent under Requested apps, with who asked and when", async () => {
     await opened();
     await type(field("request-name"), "Exact Online");
     await type(field("request-why"), "Read invoices");
     await click("Send request");
-    const requested = document.querySelector<HTMLElement>(
-      'button[aria-label="2 requested apps"]'
-    );
-    await act(async () => {
-      requested?.click();
-      await Promise.resolve();
-    });
-    const rows = [
-      ...document.querySelectorAll(
-        'ul[aria-label="Requested apps"] [data-slot="item"]'
-      ),
-    ].map((row) => row.textContent);
-    expect(rows).toStrictEqual([
+    const rows = await requestedRows("2 requested apps");
+    expect(rows.map((row) => row.textContent)).toStrictEqual([
       expect.stringMatching(
-        /Exact Online.*Asked by Sanne.*Read invoices.*Requested .*Oct/u
+        /Exact Online.*Asked by Sanne.*Requested .*Oct.*Read invoices/u
       ),
-      expect.stringContaining("Twinfield"),
+      expect.stringMatching(/Twinfield.*Asked by Sanne.*Requested .*Oct/u),
     ]);
+    expect(
+      rows.map(
+        (row) => row.querySelector('[data-slot="item-media"]')?.textContent
+      )
+    ).toStrictEqual(["E", "T"]);
+    expect(
+      rows.map(
+        (row) => row.querySelector('[data-slot="item-footer"]')?.textContent
+      )
+    ).toStrictEqual(["Read invoices", undefined]);
   });
 
   it("does not send a link that is not a web address", async () => {
@@ -412,9 +443,10 @@ describe("the requested apps button", () => {
       await Promise.resolve();
     });
     await settled();
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-      "No requested apps right now."
-    );
+    expect(
+      document.querySelector('[role="dialog"] [data-slot="empty-title"]')
+        ?.textContent
+    ).toBe("No requested apps right now.");
 
     await click("Close");
     expect(trigger()).toBeNull();
