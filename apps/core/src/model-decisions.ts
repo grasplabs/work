@@ -39,6 +39,9 @@ const approved = async (env: Env, url: string, signal: AbortSignal) => {
   );
 };
 
+const signalOf = (own: AbortSignal, caller?: AbortSignal) =>
+  caller ? AbortSignal.any([own, caller]) : own;
+
 /** One optional stage per refresh. Only the indexes safe to filter leave
  * this function. A failed stage discards every decision, including earlier
  * successes, but never discards the usage they incurred. */
@@ -73,16 +76,15 @@ export const decideInbox = async (
     return fallback;
   }
   const started = Date.now();
-  const controller = new AbortController();
-  const limit = deadline(
-    Math.min(
-      decisionDeadlineMs,
-      (call.endsAt ?? Number.POSITIVE_INFINITY) - started
-    ),
-    call.signal
-      ? AbortSignal.any([controller.signal, call.signal])
-      : controller.signal
+  const remaining = Math.min(
+    decisionDeadlineMs,
+    (call.endsAt ?? Number.POSITIVE_INFINITY) - started
   );
+  if (remaining <= 0) {
+    return { ...fallback, outcome: "timeout" };
+  }
+  const controller = new AbortController();
+  const limit = deadline(remaining, signalOf(controller.signal, call.signal));
   const { signal, endsAt } = limit;
   let timedOut = false;
   const expired = () => {

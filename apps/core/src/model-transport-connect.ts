@@ -558,5 +558,8 @@ export const decisionFetch =
     if (members(text) !== members(JSON.stringify(parsed))) {
       throw new ConnectUnansweredError();
     }
-    return new Response(text, { headers: response.headers });
+    const headers = new Headers(response.headers);
+    headers.delete("content-encoding");
+    headers.delete("content-length");
+    return new Response(text, { status: response.status, headers });
   };

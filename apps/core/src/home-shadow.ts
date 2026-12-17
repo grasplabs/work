@@ -8,7 +8,7 @@ import { log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { homeConnectionsOf } from "./home-choices.ts";
-import { decisionDeadlineMs } from "./home-decision.ts";
+import { decisionDeadlineMs, minimizeInboxEvidence } from "./home-decision.ts";
 import type { InboxEvidence } from "./home-decision.ts";
 import { shadowEnabled, shadowModelCall } from "./home-spend.ts";
 
@@ -58,7 +58,7 @@ export const observeHomeShadow = async (
     bothTriage: 0,
     shadowFilterHomeAction: 0,
     shadowTriageHomeIgnore: 0,
-    abstained: 0,
+    abstained: candidates.filter((candidate) => candidate === null).length,
     failed: 0,
     skippedBudget: 0,
     skippedDeadline: 0,
@@ -72,11 +72,14 @@ export const observeHomeShadow = async (
       async () => await homeConnectionsOf(env, person),
       decisionDeadlineMs
     );
-    const eligible = candidates.flatMap((candidate) =>
-      candidate !== null && allowed.enabled.has(candidate.connectionId)
-        ? [candidate]
-        : []
-    );
+    const eligible = candidates.flatMap((candidate) => {
+      if (candidate === null || !allowed.enabled.has(candidate.connectionId)) {
+        return [];
+      }
+      return typeof minimizeInboxEvidence(candidate.evidence) === "string"
+        ? []
+        : [candidate];
+    });
     counts.abstained = candidates.length - eligible.length;
     if (!eligible.length) {
       return;
