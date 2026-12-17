@@ -559,6 +559,8 @@ export default {
       // Stephen's eval against a real model, which costs money, on request
       // only: vite.stephen-model.config.ts.
       "test/stephen-real-model.test.ts",
+      // Paid chat quality trials run only with vite.chat-quality.config.ts.
+      "test/chat-quality-real-model.test.ts",
     ],
   }),
   run: { tasks: build },

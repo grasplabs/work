@@ -33,6 +33,7 @@
     "check:attribution": "node scripts/check-attribution.ts",
     "check:branch": "node scripts/check-branch-name.ts",
     "stephen:report": "node scripts/stephen-eval.ts report",
+    "chat:eval": "node scripts/chat-eval.ts",
     "brain:eval": "node scripts/brain-eval.ts",
     "brain:eval:model": "node scripts/brain-eval-model.ts",
     "brain:eval:extraction": "node scripts/brain-eval-extraction.ts",

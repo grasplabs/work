@@ -2833,10 +2833,13 @@ export class ChatHarness {
         : this.#recall(
             turn,
             request,
-            // Only pi's main conversation needs the credential receipt.
+            // Host notes and credential receipts aren't the person's words.
             // Filter while the entry keys still accompany the edited context.
             entries.flatMap(({ kind, data }, index) =>
-              kind === questionKind && isSecretAnswer(questionDataOf(data).key)
+              kind === noteKind ||
+              kind === noticeKind ||
+              (kind === questionKind &&
+                isSecretAnswer(questionDataOf(data).key))
                 ? []
                 : (contributions[index] ?? [])
             )

@@ -382,6 +382,7 @@ export const answeringProvider = async (
   {
     models = [testModel],
     platformKeys = [],
+    answerAnalysis,
   }: {
     models?: readonly string[];
     /**
@@ -390,6 +391,8 @@ export const answeringProvider = async (
      * on Grasp's Mistral key whatever the organization connected.
      */
     platformKeys?: readonly string[];
+    /** Paid chat trials also exercise the search rewrite on follow-ups. */
+    answerAnalysis?: (request: SentRequest) => Promise<ProviderReply>;
   } = {}
 ): Promise<FakeProvider> => {
   await stopModelProviders();
@@ -483,13 +486,19 @@ export const answeringProvider = async (
     }
     // A chat's recall analysis too, as it runs alongside the turn's script.
     if (isRecallAnalysis(body)) {
-      analyses.push({
+      const analysis = {
         url: `https://${taken.host}${taken.path}`,
         headers: new Headers(taken.headers),
         body,
         signal: controller.signal,
-      });
-      await answerWith(taken, analysisReplies.shift() ?? nothingToLookUp);
+      };
+      analyses.push(analysis);
+      await answerWith(
+        taken,
+        answerAnalysis === undefined
+          ? (analysisReplies.shift() ?? nothingToLookUp)
+          : await answerAnalysis(analysis)
+      );
       return;
     }
     // A new chat's title too, as it is asked for beside the turn.

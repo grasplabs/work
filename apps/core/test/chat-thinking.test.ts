@@ -345,7 +345,8 @@ describe("show_thinking in a chat", slow, () => {
     const first = await askedWithBrain(ids);
     const { member, chats, teamId, said } = await askedWithBrain(
       ids,
-      ...steps(first.said, first.teamId)
+      ...steps(first.said, first.teamId),
+      says("Ops.")
     );
     const { chat, ask } = await chats.newChat();
     await ask("Does the same pain hurt more than one team?");
@@ -410,6 +411,12 @@ describe("show_thinking in a chat", slow, () => {
         },
       ],
     });
+
+    await ask("Which team was that?");
+    const read = JSON.stringify(chats.provider.analyses.at(-1)?.body);
+    expect(read).toContain("Does the same pain hurt more than one team?");
+    expect(read).toContain("Only Ops says tickets come in through Zendesk.");
+    expect(read).not.toContain("You showed your thinking");
   });
 
   it("refuses a statement once fewer than five of the people behind it still agree", async () => {
