@@ -1784,6 +1784,7 @@ const isKnown = (relation: ReturnType<typeof relationOf>) =>
 
 /** A thread whose latest message was read, and what its sender wrote there. */
 interface ReadableThread extends FingerprintedThread {
+  wholeBody: boolean;
   subject: string | null;
   snippet: string | null;
   words: string;
@@ -2276,12 +2277,11 @@ const settledBy = (
   };
 };
 
-const completeMessage = ({ thread, words, parsed }: ReadableThread) =>
+const completeMessage = ({ thread, words, wholeBody }: ReadableThread) =>
   thread.messages === 1 &&
   !thread.priorHuman &&
   (thread.notices?.length ?? 0) === 0 &&
-  parsed.from !== undefined &&
-  words === parsed.body.trim() &&
+  wholeBody &&
   !/(?:…|\.\.\.|\[truncated\])$/iu.test(words) &&
   words.length <= 720 &&
   thread.latest.about.title.length <= 120;
@@ -2552,6 +2552,7 @@ const readMail = async (
     thread,
     subject: mailSubjectOf(about.title, read.body),
     words,
+    wholeBody: words === read.body.trim(),
     responder: automaticReply(words, about.title, about.automated),
     relation: relationOf(thread, contacts),
   };
@@ -2747,7 +2748,14 @@ const readThreads = async (
         : `${safe.slice(0, 800)}\nAutomated updates: ${context.join("\n")}`;
     return {
       kind: "eligible",
-      item: { ...item, ...read, words: text, snippet: snippetOf(safe), rank },
+      item: {
+        ...item,
+        ...read,
+        words: text,
+        wholeBody: read.wholeBody && text === words,
+        snippet: snippetOf(safe),
+        rank,
+      },
     } as const;
   });
   const eligible = results.flatMap((result) =>
@@ -2807,6 +2815,14 @@ interface Replies {
   left: ReadonlySet<string>;
 }
 
+// A card whose thread went on is still open, and the model's to settle.
+// The same message under other rules is weighed as if it were new.
+const wentOn = ({ entry, settled, thread, aside }: KeptCard): boolean =>
+  !settled &&
+  !aside &&
+  thread !== undefined &&
+  !sameMessage(entry, thread.thread);
+
 /**
  * The cards of `person`'s mail, and the per-thread triage decisions to keep
  * in `Workspace`'s cache, those that changed alone. A thread weighed before
@@ -2850,17 +2866,6 @@ const repliesOf = async (
   if (unsettled.length > 0 && suite.triageSkill === null) {
     throw new Error("Home has no skill to triage with");
   }
-  // A card whose thread went on is still open, and the model's to settle;
-  // the same message under other rules is weighed as if it were new.
-  const wentOn = new Set(
-    kept.filter(
-      ({ entry, settled, thread, aside }) =>
-        !settled &&
-        !aside &&
-        thread !== undefined &&
-        !sameMessage(entry, thread.thread)
-    )
-  );
   // Settle filed mail from listing metadata before allocating any body reads.
   const { filed = [], pending = [] } = Object.groupBy(unsettled, ({ thread }) =>
     protection.filed(thread) ? "filed" : "pending"
@@ -2897,7 +2902,7 @@ const repliesOf = async (
     };
     if (!read.has(entry.key)) {
       (aside || changed.has(entry.key) ? untold : open).push(now);
-    } else if (wentOn.has(card)) {
+    } else if (wentOn(card)) {
       const item = byKey.get(entry.key);
       // With its message gone, the card goes too.
       open.push(...(item === undefined ? [] : [{ ...now, item }]));
@@ -2919,19 +2924,17 @@ const repliesOf = async (
   );
   if (context.caller === "background" && context.shadow) {
     context.shadow.day = context.companyDay;
-    for (const item of weighed) {
-      const { key } = item.thread;
-      context.shadow.candidates.push(
-        shadowCandidate(
-          item,
-          settled,
+    context.shadow.candidates.push(
+      ...weighed.map((item) => {
+        const { key } = item.thread;
+        const prior =
           priorReplies.has(key) ||
-            standing.aside.has(key) ||
-            cachedThreads.get(key)?.verdict === "reply" ||
-            protection.open(item.thread)
-        )
-      );
-    }
+          standing.aside.has(key) ||
+          cachedThreads.get(key)?.verdict === "reply" ||
+          protection.open(item.thread);
+        return shadowCandidate(item, settled, prior);
+      })
+    );
   }
   const cards = await Promise.all(
     [...settled.replies, ...untold].map(async ({ entry, fingerprint }) => ({
