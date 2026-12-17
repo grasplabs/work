@@ -57,6 +57,10 @@ export const ownDescriptions: Readonly<
       msg`Find prospects and run sales sequences`,
       "Find prospects and run sales sequences"
     ),
+    asana: tagline(
+      msg`Track projects, tasks, and team goals`,
+      "Track projects, tasks, and team goals"
+    ),
     ashby: tagline(
       msg`Review candidates, interviews, and hiring pipelines`,
       "Review candidates, interviews, and hiring pipelines"
@@ -226,6 +230,10 @@ export const ownDescriptions: Readonly<
     hootsuite: tagline(
       msg`Plan social posts and check their results`,
       "Plan social posts and check their results"
+    ),
+    hubspot: tagline(
+      msg`Look up and update contacts, deals, and tickets`,
+      "Look up and update contacts, deals, and tickets"
     ),
     humaans: tagline(
       msg`Manage employee records, time off, and documents`,
