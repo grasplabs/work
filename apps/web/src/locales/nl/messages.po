@@ -13802,6 +13802,10 @@ msgid "Look up meetings, notes, and call insights"
 msgstr "Vergaderingen, notities en gespreksinzichten opzoeken"
 
 #: src/connections/descriptions.ts
+msgid "Look up orders, products, and customers"
+msgstr "Bestellingen, producten en klanten opzoeken"
+
+#: src/connections/descriptions.ts
 msgid "Look up research studies, results, and transcripts"
 msgstr "Onderzoeken, resultaten en transcripties opzoeken"
 
