@@ -144,6 +144,7 @@ const outsideReadKey = "outside-read";
 export class ChatCodeRuns {
   readonly #db: DrizzleSqliteDODatabase;
   readonly #storage: DurableObjectStorage;
+  readonly #outsideChanged: () => void;
 
   /** The chat whose object it is, as the object's name gives it. */
   readonly #chat: () => ChatRef;
@@ -169,12 +170,14 @@ export class ChatCodeRuns {
     db: DrizzleSqliteDODatabase,
     storage: DurableObjectStorage,
     chat: () => ChatRef,
-    write: PendingWrite
+    write: PendingWrite,
+    outsideChanged: () => void
   ) {
     this.#db = db;
     this.#storage = storage;
     this.#chat = chat;
     this.#write = write;
+    this.#outsideChanged = outsideChanged;
   }
 
   /**
@@ -728,7 +731,7 @@ export class ChatCodeRuns {
       .onConflictDoNothing()
       .run();
     if (reads.some((source) => outsideReadOf(source) !== undefined)) {
-      this.#storage.kv.put(outsideReadKey, true);
+      this.#markOutside();
     }
     return reads.flatMap((source) => memoryUseOf(source) ?? []);
   }
@@ -741,6 +744,13 @@ export class ChatCodeRuns {
    */
   readOutside(): boolean {
     return this.#storage.kv.get(outsideReadKey) === true;
+  }
+
+  #markOutside(): void {
+    if (!this.readOutside()) {
+      this.#storage.kv.put(outsideReadKey, true);
+      this.#outsideChanged();
+    }
   }
 
   /**
@@ -909,7 +919,7 @@ export class ChatCodeRuns {
       return false;
     }
     if (told.length > 0) {
-      this.#storage.kv.put(outsideReadKey, true);
+      this.#markOutside();
     }
     const noted = row.outsideText ?? [];
     const keys = new Set(

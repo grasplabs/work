@@ -10,6 +10,8 @@ import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import {
   chatAppPlanSchema,
   chatAskSchema,
+  chatSecretRequestSchema,
+  shownVisibly,
   chatPlanSchema,
   chatToolPreviewChars,
   scriptDescription,
@@ -17,6 +19,7 @@ import {
 import type {
   ChatAppPlanned,
   ChatAsked,
+  ChatSecretRequest,
   ChatCode,
   ChatPlan,
   ChatFile,
@@ -241,20 +244,74 @@ const appPlannedOf = (
   return written;
 };
 
-/**
- * What a response ended on for the person to answer: questions, a plan,
- * or the plan of a change to an App; each only where it was offered.
- */
+export interface SecretCards {
+  accepted: (callId: string) => number | undefined;
+  readOutside: boolean;
+  answer: (id: string) => Record<string, string> | null | undefined;
+}
+
+// A proposed call alone is never permission to show a credential form.
+// Wait for the successful tool result with the catalog checks behind it.
+const secretCardOf = (
+  id: number,
+  message: AssistantMessage,
+  { accepted, readOutside, answer }: SecretCards
+): ChatSecretRequest | undefined => {
+  for (const part of message.content) {
+    if (part.type !== "toolCall" || part.name !== "requestSecret") {
+      continue;
+    }
+    if (accepted(part.id) !== id) {
+      continue;
+    }
+    const masks = answer(part.id);
+    const parsed = chatSecretRequestSchema.safeParse({
+      ...part.arguments,
+      callId: part.id,
+      readOutside,
+      state: "pending",
+    });
+    if (!parsed.success) {
+      continue;
+    }
+    const { helpUrl, fields, reason, label, target, ...base } = parsed.data;
+    if (masks === null) {
+      base.state = "declined";
+    }
+    return {
+      ...base,
+      target: shownVisibly(target),
+      reason: shownVisibly(reason),
+      label: shownVisibly(label),
+      ...(readOutside || helpUrl === undefined ? {} : { helpUrl }),
+      fields: fields.map((field) => ({
+        ...field,
+        label: shownVisibly(field.label),
+        ...(field.placeholder === undefined
+          ? {}
+          : { placeholder: shownVisibly(field.placeholder) }),
+      })),
+      ...(masks ? { state: "saved", masks } : {}),
+    };
+  }
+  return undefined;
+};
+
 const cardsOf = (
-  message: AssistantMessage
+  id: number,
+  message: AssistantMessage,
+  secrets?: SecretCards
 ): Pick<
   Extract<ChatMessage, { role: "assistant" }>,
-  "asked" | "planned" | "appPlan"
+  "asked" | "planned" | "appPlan" | "secretRequest"
 > => {
+  const secretRequest =
+    secrets === undefined ? undefined : secretCardOf(id, message, secrets);
   const asked = askedOf(message);
   const planned = plannedOf(message);
   const appPlan = appPlannedOf(message);
   return {
+    ...(secretRequest === undefined ? {} : { secretRequest }),
     ...(asked === undefined ? {} : { asked }),
     ...(planned === undefined ? {} : { planned }),
     ...(appPlan === undefined ? {} : { appPlan }),
@@ -373,7 +430,8 @@ export const chatMessageOf = (
   asking = false,
   built?: ShownBuilt,
   key?: string,
-  plan?: true
+  plan?: true,
+  secrets?: SecretCards
 ): ChatMessage | undefined => {
   const at = createdAt.toISOString();
   if (message.role === "unanswered") {
@@ -407,7 +465,7 @@ export const chatMessageOf = (
       code: codeOf(message),
       tools: toolsOf(message),
       ...(reasoning === undefined ? {} : { reasoning }),
-      ...(asking ? cardsOf(message) : {}),
+      ...(asking ? cardsOf(id, message, secrets) : {}),
       end: ends[message.stopReason],
       ...(message.stopReason === "error"
         ? { failure: modelFailureOf(message.errorMessage) }

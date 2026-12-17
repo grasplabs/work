@@ -16,6 +16,7 @@ import {
   confirmActionSchema,
   connectCallSchema,
   connectErrors,
+  connectionErrors,
   declineActionSchema,
   heldOutcomeRequestSchema,
   markTaken,
@@ -119,6 +120,7 @@ import { catalog, catalogTools } from "./catalog.ts";
 import { keptChange } from "./changes.ts";
 import { channelSigningKeys } from "./channel-keys.ts";
 import { channelFetch } from "./channels.ts";
+import { sealChatSecret, sealedChatSecret } from "./chat-secrets.ts";
 import { requireClassRights } from "./class-rights.ts";
 import {
   approveConnectorVersion,
@@ -500,10 +502,29 @@ export default class Connect
     return finished;
   }
 
+  async sealedChatSecret(binding: unknown) {
+    return await sealedChatSecret(this.env, binding);
+  }
+
+  async sealChatSecret(request: unknown) {
+    return await sealChatSecret(this.env, request);
+  }
+
   async connectWithKey(request: ConnectWithKey): Promise<Connected> {
-    const connected = await connectWithKey(this.env, request);
-    await keepToolList(this.env, connected.connectionId);
-    return connected;
+    try {
+      const connected = await connectWithKey(this.env, request);
+      await keepToolList(this.env, connected.connectionId);
+      return connected;
+    } catch (error) {
+      if (request?.credential === undefined) {
+        throw error;
+      }
+      // A provider or storage failure after redemption may include request
+      // data. Only the public error code crosses the Worker boundary.
+      throw connectionErrors.create(
+        connectionErrors.codeOf(error) ?? "connection.secret_invalid"
+      );
+    }
   }
 
   async listConnections(

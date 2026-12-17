@@ -106,7 +106,7 @@ import {
 } from "./chat-agent.ts";
 import type { Audience } from "./chat-audiences.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
-import { questionKind, ShownDoc } from "./chat-entries.ts";
+import { isSecretAnswer, questionKind, ShownDoc } from "./chat-entries.ts";
 import { guidesFor } from "./chat-guides.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
 import {
@@ -2370,6 +2370,17 @@ export class ChatHarness {
     return newest === undefined ? { settled } : { settled, newest };
   }
 
+  /** A question pi already accepted, even if its caller lost the reply. */
+  async submissionFor(
+    requestId: string
+  ): Promise<SubmissionRecord | undefined> {
+    return await this.#conversation.commit(
+      async (tx) =>
+        await tx.submissionByRequest(this.#conversation.id, requestId),
+      context
+    );
+  }
+
   /**
    * Turn `request`'s question in pi: submitted once (`#submit`), and found
    * by the turn's ID when it is asked again. A turn refused before its
@@ -2379,11 +2390,7 @@ export class ChatHarness {
     request: TurnRequest,
     admitted?: AdmittedSession
   ): Promise<Submission> {
-    const placed = await this.#conversation.commit(
-      async (tx) =>
-        await tx.submissionByRequest(this.#conversation.id, request.turnId),
-      context
-    );
+    const placed = await this.submissionFor(request.turnId);
     try {
       const submission =
         placed === undefined
@@ -2810,7 +2817,8 @@ export class ChatHarness {
     const { withheld } = await this.#setUpGuard(request.scope);
     await this.#withholdNow(withheld);
     const turn = this.#codeTurn(request);
-    const { messages } = await this.#conversation.context(context);
+    const { messages, entries, contributions } =
+      await this.#conversation.context(context);
     const settingUp = this.#setUp(request, turn, messages, admitted);
     this.#answering = lastWordsOf(messages);
     // At least once: should the object reset before the submit below, the
@@ -2820,7 +2828,19 @@ export class ChatHarness {
     // A continue asks nothing new: its question's recall is in the context.
     const [, recall] = await allInOrder([
       settingUp,
-      continues ? undefined : this.#recall(turn, request, messages),
+      continues || isSecretAnswer(request.question.key)
+        ? undefined
+        : this.#recall(
+            turn,
+            request,
+            // Only pi's main conversation needs the credential receipt.
+            // Filter while the entry keys still accompany the edited context.
+            entries.flatMap(({ kind, data }, index) =>
+              kind === questionKind && isSecretAnswer(questionDataOf(data).key)
+                ? []
+                : (contributions[index] ?? [])
+            )
+          ),
     ]);
     try {
       // A continue is pi's own: a run on the context as it is, answering
@@ -3216,11 +3236,7 @@ export class ChatHarness {
   ): Promise<boolean> {
     const requestId = `${queuedRequestPrefix(turnId)}${question.id}`;
     // Sent again, as a call that broke on its way back is: taken once.
-    const known = await this.#conversation.commit(
-      async (tx) =>
-        await tx.submissionByRequest(this.#conversation.id, requestId),
-      context
-    );
+    const known = await this.submissionFor(requestId);
     if (known !== undefined) {
       return true;
     }
@@ -4180,6 +4196,8 @@ export class ChatHarness {
         context: contextOf(request, history, this.#host.kv),
         assets: env.ASSETS,
         history,
+        canRequestSecret: (callId) =>
+          this.#host.transcript.canRequestSecret(callId),
         // Only where the answer reaches the person alone, in a turn they
         // started (`personal`, workspace.ts `answersAlone`): their own chat
         // in Grasp's app, or their direct message on a chat app (GRA-1920),
@@ -4258,11 +4276,14 @@ export class ChatHarness {
     if (continues) {
       from = await this.#askedLast();
     }
+    const words = isSecretAnswer(request.question.key)
+      ? []
+      : [request.question.text];
     if (from === undefined) {
-      return [request.question.text];
+      return words;
     }
     // A continue's question is read from its entry, as the queued ones are.
-    const said = continues ? [] : [request.question.text];
+    const said = continues ? [] : words;
     let queuedLast: EntryId | undefined;
     let cursor: Cursor | undefined;
     do {
@@ -4275,14 +4296,15 @@ export class ChatHarness {
       );
       for (const { id, kind, data, model } of page.items) {
         const [message] = model ?? [];
-        const queued = questionDataOf(data).queued === true;
+        const { key, queued } = questionDataOf(data);
         if (
           kind === questionKind &&
+          !isSecretAnswer(key) &&
           message?.role === "user" &&
-          (queued || (continues && id === from))
+          (queued === true || (continues && id === from))
         ) {
           said.push(questionText(message));
-          if (queued) {
+          if (queued === true) {
             queuedLast = id;
           }
         }
@@ -4490,7 +4512,9 @@ export class ChatHarness {
     const queuedNow = JSON.stringify(this.#inbox.map(({ id }) => id));
     if (queuedNow !== this.#told.queued) {
       this.#host.show({
-        queued: this.#inbox.map((question) => queuedOf(question, this.#host)),
+        queued: this.#inbox
+          .filter(({ data }) => !isSecretAnswer(questionDataOf(data).key))
+          .map((question) => queuedOf(question, this.#host)),
       });
       this.#told.queued = queuedNow;
     }

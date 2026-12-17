@@ -19,6 +19,11 @@ import type {
   OfferedModels,
 } from "./models.ts";
 import type { PageBundle } from "./pages.ts";
+import {
+  carriesAddress,
+  isPrivateHost,
+  isMetadataHost,
+} from "./private-hosts.ts";
 import type { Role } from "./roles.ts";
 import type { ChatSubject, ChatSubjectKind } from "./subject.ts";
 import type { ThinkingStep } from "./thinking.ts";
@@ -847,17 +852,114 @@ const choiceAskSchema = z
     { message: "`recommended` is the index of one of the options" }
   );
 
-/**
- * One thing the agent asks, by its `kind`: so far a question with options.
- * Another kind (a yes or no, a few words) is a variant here and a way to
- * answer it on the page (asked-questions.tsx), nothing else.
- */
-const askSchema = z.discriminatedUnion("kind", [choiceAskSchema]);
+const input = { id: askLine(64), label: askLine(80) };
+const optionalInput = { ...input, required: z.boolean().optional() };
+const placeholder = askLine(120).optional();
+const askSchema = z.discriminatedUnion("kind", [
+  choiceAskSchema,
+  z.strictObject({
+    ...optionalInput,
+    kind: z.literal("text"),
+    placeholder,
+    multiline: z.boolean().optional(),
+    maxLength: z.int().positive().max(100_000).optional(),
+  }),
+  z
+    .strictObject({
+      ...optionalInput,
+      kind: z.literal("number"),
+      placeholder,
+      min: z.number().optional(),
+      max: z.number().optional(),
+      step: z.number().positive().optional(),
+    })
+    .refine(
+      ({ min, max }) => min === undefined || max === undefined || min <= max
+    ),
+  z.strictObject({
+    ...optionalInput,
+    kind: z.literal("select"),
+    options: z
+      .array(z.strictObject({ value: askLine(80), label: askLine(80) }))
+      .min(1)
+      .max(20)
+      .refine(
+        (options) =>
+          new Set(options.map((o) => o.value)).size === options.length &&
+          new Set(options.map((o) => o.label)).size === options.length
+      ),
+  }),
+  z.strictObject({
+    ...input,
+    kind: z.literal("boolean"),
+    description: askLine(160).optional(),
+    defaultValue: z.boolean().optional(),
+  }),
+]);
+
+const httpsUrlSchema = askLine(2048).refine((value) => {
+  const url = URL.parse(value);
+  if (!url) {
+    return false;
+  }
+  const host = url.hostname.replace(/\.+$/u, "");
+  return (
+    host.length > 0 &&
+    /^https:\/\/[^/?#@\\]+(?:[/?#]|$)/iu.test(value) &&
+    url.protocol === "https:" &&
+    !url.username &&
+    !url.password &&
+    !isPrivateHost(host) &&
+    !isMetadataHost(host) &&
+    !carriesAddress(host)
+  );
+});
+
+export const chatSecretFieldSchema = z.strictObject({
+  name: askLine(64)
+    .regex(/^[A-Za-z][A-Za-z0-9_-]*$/u)
+    .refine((name) => name !== "constructor" && name !== "prototype"),
+  label: askLine(80),
+  placeholder,
+  secret: z.boolean(),
+});
+export const chatSecretInputSchema = z.strictObject({
+  target: askLine(80),
+  label: askLine(100),
+  reason: askLine(300),
+  helpUrl: httpsUrlSchema.optional(),
+  fields: z
+    .array(chatSecretFieldSchema)
+    .min(1)
+    .max(4)
+    .refine(
+      (fields) =>
+        fields.some((f) => f.secret) &&
+        new Set(fields.map((f) => f.name)).size === fields.length
+    ),
+});
+export type ChatSecretInput = z.infer<typeof chatSecretInputSchema>;
+export const chatSecretRequestSchema = chatSecretInputSchema.extend({
+  callId: askLine(512),
+  readOutside: z.boolean(),
+  state: z.enum(["pending", "saved", "declined"]),
+  masks: z.record(z.string(), z.string()).optional(),
+});
+export type ChatSecretRequest = z.infer<typeof chatSecretRequestSchema>;
 export type ChatAskItem = z.infer<typeof askSchema>;
 
 /** What the agent asks the person at once, as it calls `askQuestions`. */
 export const chatAskSchema = z.strictObject({
-  questions: z.array(askSchema).min(1).max(chatAskLimits.questions),
+  questions: z
+    .array(askSchema)
+    .min(1)
+    .max(chatAskLimits.questions)
+    .refine((questions) => {
+      const ids = questions.flatMap((item) =>
+        item.kind === "choice" ? [] : [item.id]
+      );
+      return new Set(ids).size === ids.length;
+    }),
 });
 export type ChatAsk = z.infer<typeof chatAskSchema>;
 
@@ -1157,6 +1259,7 @@ export type ChatMessage =
        * composer until they answer.
        */
       asked?: ChatAsked;
+      secretRequest?: ChatSecretRequest;
       /**
        * The plan it proposed, if it ended its response proposing one
        * (`proposePlan`): shown as a card with Build it.
@@ -1843,6 +1946,17 @@ export interface ChatsApi {
    * is made, so the page follows it at once.
    */
   send: (chatId: string, question: ChatQuestion) => Promise<void>;
+  submitSecret: (
+    chatId: string,
+    callId: string,
+    target: string,
+    values: Record<string, string>
+  ) => Promise<Record<string, string>>;
+  declineSecret: (
+    chatId: string,
+    callId: string,
+    target: string
+  ) => Promise<void>;
   /**
    * Picks up the chat's last turn where it was cut off (`ChatUpdate.cutOff`),
    * with `model` at `effort`: the agent goes on from what it did, asked
