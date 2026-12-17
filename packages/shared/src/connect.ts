@@ -2801,8 +2801,9 @@ export const unknownOutcomeCursorSchema = z
 export type UnknownOutcomeCursor = z.infer<typeof unknownOutcomeCursorSchema>;
 
 /**
- * A call of unknown outcome as an organization's admin sees it, to follow
- * up with the person it acted for: whose it is, what and where, and when.
+ * A call of unknown outcome as an organization's admin reads it in an
+ * export of the audit log (`AuditApi.export`): whose it is, what and
+ * where, and when.
  * Never what was sent, nor its key (App code chooses keys), its claim or
  * its origin: only that person resolves it, and only they see its input.
  */
@@ -2812,12 +2813,6 @@ export interface UnknownOutcomeListing {
    * resolution name it: a SHA-256 of its effect key, never the key.
    */
   effectKeyHash: string;
-  /**
-   * For telling rows apart, unique across every page: a digest of what
-   * the listing shows anyway and the call's random list ID, never of its
-   * key.
-   */
-  id: string;
   /** The person it acted for: theirs to resolve. */
   onBehalfOf: string;
   subject: CodeSubject;
@@ -2844,13 +2839,6 @@ export interface UnknownOutcomesApi {
    * a page: a full page goes on `before` its last one's `cursor`.
    */
   list: (before?: UnknownOutcomeCursor) => Promise<UnknownOutcome[]>;
-  /**
-   * Every person's open calls of unknown outcome, newest first, paged as
-   * `list` is, for the organization's admins only, to follow up with
-   * each call's person: read only, as `UnknownOutcomeListing` shows them. An admin resolves only their own,
-   * with `resolve`.
-   */
-  listAll: (before?: UnknownOutcomeCursor) => Promise<UnknownOutcomeListing[]>;
   /**
    * Says what became of the call `key` names: `happened` keeps it from
    * ever being sent again; `not_happened` lets it be sent once more, with

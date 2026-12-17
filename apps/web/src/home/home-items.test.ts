@@ -94,11 +94,10 @@ describe("Home's items", () => {
     });
 
     expect(
-      openItems.map(({ id, body, source, snoozable, dismissible }) => ({
+      openItems.map(({ id, body, source, dismissible }) => ({
         id,
         body,
         source: source?.id,
-        snoozable,
         dismissible,
       }))
     ).toStrictEqual([
@@ -106,14 +105,12 @@ describe("Home's items", () => {
         id: "heldWrite:write-1",
         body: "action",
         source: "custom-erp-mcp",
-        snoozable: true,
         dismissible: false,
       },
       {
         id: "appMessage:note-1",
         body: "notice",
         source: undefined,
-        snoozable: true,
         dismissible: true,
       },
     ]);

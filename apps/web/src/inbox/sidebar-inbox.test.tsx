@@ -25,7 +25,7 @@ import { useWaitingFeed } from "./sidebar-inbox.tsx";
 // The sidebar's Home count against core's feed of what waits, faked as the
 // page reaches it over RPC: what waits open, without what the person put
 // off or dismissed; reading it marks no notification read, as only Home
-// does, and lists nobody else's unknown outcomes; it doesn't blank when
+// does; it doesn't blank when
 // the shell hears who is signed in again, as it does every half minute;
 // and it counts what the role the frame shows decides, whatever role the
 // connection last heard.
@@ -149,9 +149,6 @@ const shown = async (
       await Promise.resolve();
     }
   );
-  const listAll = vi.fn<() => Promise<unknown>>(async () => {
-    await Promise.resolve();
-  });
   const core = tabOn({
     whoami: async () => await Promise.resolve(heardAs),
     waiting: {
@@ -161,7 +158,6 @@ const shown = async (
       },
     },
     notifications: { markRead },
-    unknownOutcomes: { listAll },
   });
   const Frame = () => {
     const drawn = useSyncExternalStore(onRedraw, () => drawnFor);
@@ -193,7 +189,6 @@ const shown = async (
   });
   return {
     markRead,
-    listAll,
     lists: () => lists,
     /** The shell heard who is signed in again: the same person, a new answer. */
     heard: () => {
@@ -234,8 +229,8 @@ describe("the sidebar's Home count", () => {
     expect(markRead).not.toHaveBeenCalled();
   });
 
-  it("counts nothing the person put off or dismissed, and reads nobody else's unknown outcomes", async () => {
-    const { listAll } = await shown(
+  it("counts nothing the person put off or dismissed", async () => {
+    await shown(
       {
         ...feedOf([heldWrite, question]),
         itemStates: {
@@ -251,9 +246,6 @@ describe("the sidebar's Home count", () => {
     await vi.waitFor(() => {
       expect(counted()).toBe("1");
     });
-    // Everyone's unknown outcomes are Home's alone: core audits each read
-    // of them, and the sidebar reads every few minutes.
-    expect(listAll).not.toHaveBeenCalled();
   });
 
   it("counts none when nothing waits", async () => {

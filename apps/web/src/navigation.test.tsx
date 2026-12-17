@@ -39,8 +39,7 @@ import { coreStandIn } from "./test-core.ts";
 // didn't load as its link was pointed at is read again on the click, a
 // read handed on unawaited too; one still under way is the click's, and
 // the page shows how it went as it does any read of its own. A page whose
-// read does more than read (the Inbox marks what it shows read and audits
-// everyone's outcomes, Settings › Audit audits each search, Connect
+// read does more than read (the Inbox marks what it shows read, Settings › Audit audits each search, Connect
 // Microsoft starts a sign-in, the sign-in page forgets the last person's
 // chats) asks core nothing while it is only pointed at, and does what it
 // does once it is opened. Grasp's staff read nothing ahead: core audits
@@ -166,7 +165,6 @@ const shown = async ({
     "apps.overview": () => [],
     "waiting.list": () => feed,
     "notifications.markRead": () => null,
-    "unknownOutcomes.listAll": () => [],
     "onboarding.behind": () => true,
     "workflows.activity": () => null,
   };
@@ -488,7 +486,6 @@ describe("going from page to page", () => {
       expect(asked).toContain("notifications.markRead");
     });
     expect(asked).toContain("waiting.list");
-    expect(asked).toContain("unknownOutcomes.listAll");
   });
 
   it("forgets no chat and asks nothing as a link is pointed at once the session ran out", async () => {

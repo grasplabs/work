@@ -8,12 +8,13 @@ import {
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { at } from "../home/home-fixtures.ts";
-import { closeHome, openHome } from "../home/home-harness.tsx";
+import { closeHome, openHome, press } from "../home/home-harness.tsx";
 
 // A run's call of unknown outcome on Home, as core lists it (GRA-1999):
-// while the run may still read what it read, its input is there to read;
-// once core withholds it, its card shows why, nothing of it, and only
-// what sends nothing: "It happened".
+// while the run may still read what it read, its input is there to read,
+// its card says what happened and what to do, and what the person answers
+// goes to core; once core withholds it, its card shows why, nothing of
+// it, and only what sends nothing: "It happened".
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -61,7 +62,7 @@ const wordsOf = (element: HTMLElement): string => {
 
 /** The card of `lost` on Home: its text and its answers, by label, each whether it is off. */
 const opened = async (lost: UnknownOutcome) => {
-  await openHome({
+  const { asked } = await openHome({
     items: [
       {
         kind: "unknownOutcome",
@@ -76,8 +77,20 @@ const opened = async (lost: UnknownOutcome) => {
   });
   const card = document.querySelector<HTMLElement>("[data-home-item]");
   const buttons = [...(card?.querySelectorAll("button") ?? [])];
+  const titleId = card
+    ?.querySelector("section")
+    ?.getAttribute("aria-labelledby");
   return {
+    asked,
+    title: document.querySelector(`[id="${titleId ?? ""}"]`)?.textContent,
     text: card?.textContent ?? "",
+    /** Gives the answer named `label`, and confirms it as it is asked once more. */
+    answer: async (label: string) => {
+      const named = (button: HTMLElement) => wordsOf(button) === label;
+      await press(buttons.find(named));
+      const dialog = document.querySelector('[role="alertdialog"]');
+      await press([...(dialog?.querySelectorAll("button") ?? [])].find(named));
+    },
     actions: Object.fromEntries(
       buttons
         .map(
@@ -99,6 +112,24 @@ const opened = async (lost: UnknownOutcome) => {
 describe("a run's lost write on Home", () => {
   afterEach(() => {
     closeHome();
+  });
+
+  it("asks in plain words whether it happened, what to do first and what was sent, and tells core the answer given", async () => {
+    const { asked, text, title, answer } = await opened({
+      ...lostSend,
+      key: { ...lostSend.key, action: "outlook_send_invoice" },
+    });
+
+    expect(title).toBe("Did this happen? Send invoice on Outlook");
+    expect(text).toContain(
+      "Outlook never confirmed this. Check there, then say whether it happened."
+    );
+    expect(text).toContain("Invoice 42");
+
+    await answer("It didn't happen");
+    expect(asked.settle).toMatchObject([
+      { kind: "unknownOutcome", claim: 1, verdict: "notHappened" },
+    ]);
   });
 
   it("says a lost write can't be shown for now while it can't be checked, and only takes that it happened", async () => {

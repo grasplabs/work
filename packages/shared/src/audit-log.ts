@@ -788,8 +788,8 @@ export interface AuditApi {
    * reports. `openObligations` is every person's calls of unknown outcome
    * as the export ends, `{ listedAt, complete, obligations }`: the
    * export's filter doesn't apply to it, only to `records`. Each obligation
-   * is as `UnknownOutcomesApi.listAll` lists it, without its `id` and
-   * `cursor`; its `effectKeyHash` is the one the call's events and its
+   * is an `UnknownOutcomeListing` without its `cursor`; its
+   * `effectKeyHash` is the one the call's events and its
    * resolution's carry. It holds at most 1,000, and `complete` says whether
    * that is all of them; it is `null` for anyone but an admin (Grasp staff
    * reach it as admins, while their access lasts, as they do the log).

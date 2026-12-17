@@ -358,17 +358,18 @@ msgstr "{company} vraagt iedereen om een gesprek met {who}, onze AI‑interviewe
 
 #: src/chat/held-writes.tsx
 #: src/home/home-mail-body.tsx
-#: src/inbox/outcome-details.tsx
 msgid "{connection} ({tool})"
 msgstr "{connection} ({tool})"
 
-#: src/chat/held-writes.tsx
 #: src/inbox/outcome-details.tsx
+msgid "{connection} never confirmed this. Check there, then say whether it happened."
+msgstr "{connection} heeft dit niet bevestigd. Kijk daar en geef aan of het is gebeurd."
+
+#: src/chat/held-writes.tsx
 msgid "{connection}, {resource}"
 msgstr "{connection}, {resource}"
 
 #: src/chat/held-writes.tsx
-#: src/inbox/outcome-details.tsx
 msgid "{connection}, {resource} ({tool})"
 msgstr "{connection}, {resource} ({tool})"
 
@@ -6744,7 +6745,6 @@ msgstr "Bezig met koppelen…"
 #: src/apps/app-access-requests.tsx
 #: src/connections/app/words.ts
 #: src/home/home-item-text.ts
-#: src/home/home-outcome-body.tsx
 #: src/settings/ai-providers.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Connection"
@@ -10160,10 +10160,6 @@ msgstr "Leads opvolgen"
 msgid "Footnote {number}"
 msgstr "Voetnoot {number}"
 
-#: src/home/home-outcome-body.tsx
-msgid "For"
-msgstr "Voor"
-
 #. placeholder {0}: gap.owner
 #: src/chat/brain-questions.tsx
 msgid "For {0}"
@@ -11295,10 +11291,6 @@ msgstr "Grasp stuurt de gebeurtenissen van deze app naar elk adres, ondertekend 
 #: src/settings/chat-accounts.tsx
 msgid "Grasp sent this link to that account in {app}. Link it only if it is yours: Grasp then answers it as you, with what you can see."
 msgstr "Grasp stuurde deze link naar dat account in {app}. Koppel het alleen als het van jou is: Grasp antwoordt het dan namens jou, met wat jij kunt zien."
-
-#: src/inbox/outcome-details.tsx
-msgid "Grasp sent this, but its answer was lost: nobody can tell whether it took effect. Check on {connection} before you say."
-msgstr "Grasp heeft dit verstuurd, maar het antwoord ging verloren: niemand weet of het effect had. Controleer het op {connection} voordat je antwoordt."
 
 #: src/routes/_shell.settings.billing.tsx
 msgid "Grasp sets it up with you"
@@ -12693,10 +12685,6 @@ msgstr "Het tegoed van het account is op."
 #: src/workflows/workflow-triggers.tsx
 msgid "Its address is made when you add it: {address}, with a code nobody can guess."
 msgstr "Het adres wordt gemaakt als je hem toevoegt: {address}, met een code die niemand kan raden."
-
-#: src/home/home-outcome-body.tsx
-msgid "Its answer was lost: nobody can tell whether it took effect."
-msgstr "Het antwoord ging verloren: niemand weet of het effect had."
 
 #: src/agents/agent-apps-card.tsx
 msgid "Its apps couldn't be loaded. Reload the page."
@@ -16236,7 +16224,6 @@ msgstr "Bij {type}-gebeurtenissen van een verwijderde webhook"
 
 #: src/chat/held-writes.tsx
 #: src/home/home-mail-body.tsx
-#: src/inbox/outcome-details.tsx
 msgid "On {where}"
 msgstr "Op {where}"
 
@@ -16368,10 +16355,6 @@ msgstr "Alleen"
 #: src/settings/sign-in-settings.tsx
 msgid "Only {accounts}"
 msgstr "Alleen {accounts}"
-
-#: src/home/home-outcome-body.tsx
-msgid "Only {person} can say whether it happened."
-msgstr "Alleen {person} kan zeggen of het gebeurd is."
 
 #: src/error-words.ts
 msgid "Only a deleted workflow's name can be freed up."
@@ -18474,10 +18457,6 @@ msgstr "Redeneren"
 #: src/activity/audit-words.ts
 msgid "Recalled from the Brain"
 msgstr "Uit het Brein opgehaald"
-
-#: src/home/home-outcome-body.tsx
-msgid "Receipt"
-msgstr "Ontvangstbewijs"
 
 #: src/settings/event-sources.tsx
 #: src/workflows/runs-panel.tsx
@@ -20658,7 +20637,6 @@ msgstr "Gevoelige records"
 
 #: src/brain/interview-links.tsx
 #: src/home/home-item-details.ts
-#: src/home/home-outcome-body.tsx
 msgid "Sent"
 msgstr "Verstuurd"
 
@@ -20674,6 +20652,10 @@ msgstr "Verstuurd · {time}"
 #: src/inbox/outcome-details.tsx
 msgid "Sent <0>{sent}</0>"
 msgstr "Verstuurd <0>{sent}</0>"
+
+#: src/inbox/outcome-details.tsx
+msgid "Sent <0>{sent}</0>, on {resource}"
+msgstr "Verstuurd <0>{sent}</0>, op {resource}"
 
 #: src/activity/audit-words.ts
 msgid "Sent a change from Grasp's admin"
