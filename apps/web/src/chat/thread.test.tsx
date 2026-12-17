@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { setImmediate } from "node:timers/promises";
+
 import type { ThinkingGround } from "@grasp-os/shared/brain";
 import type {
   ChatFile,
@@ -345,30 +347,28 @@ const searchOf = (
   id: number,
   input: Record<string, unknown>,
   webSources: { title: string; url: string; host: string }[],
-  failed = false
-): ChatMessage[] => {
-  const callId = `search-${id}`;
-  return [
-    {
-      id,
-      role: "assistant",
-      text: "",
-      code: [],
-      end: "done",
-      at: asked.at,
-      tools: [{ callId, tool: "webSearch", codeBefore: 0, input }],
-    },
-    {
-      id: id + 1,
-      role: "result",
-      callId,
-      text: "{}",
-      failed,
-      at: asked.at,
-      webSources,
-    },
-  ];
-};
+  failed = false,
+  callId = `search-${id}`
+): ChatMessage[] => [
+  {
+    id,
+    role: "assistant",
+    text: "",
+    code: [],
+    end: "done",
+    at: asked.at,
+    tools: [{ callId, tool: "webSearch", codeBefore: 0, input }],
+  },
+  {
+    id: id + 1,
+    role: "result",
+    callId,
+    text: "{}",
+    failed,
+    at: asked.at,
+    webSources,
+  },
+];
 const weather = {
   title: "Forecast",
   url: "https://weather.example.com/today",
@@ -386,7 +386,11 @@ const unused = {
 };
 /** Each answer's words, its numbers among them, once its Markdown has come. */
 const answerWords = async (): Promise<string[]> => {
-  await vi.waitFor(() => {
+  await vi.waitFor(async () => {
+    // A turn of the event loop: the numbers come one after the Markdown.
+    await act(async () => {
+      await setImmediate();
+    });
     expect(
       document.querySelector('[data-slot="message-response"] > p:only-child')
     ).toBeNull();
@@ -1524,6 +1528,60 @@ describe(ChatThread, () => {
     expect(sourcesButton()).toBeUndefined();
   });
 
+  it("cites no page a later turn's search found under the same call", async () => {
+    const reply = `It is [sunny](${weather.url}).`;
+    await thread([
+      asked,
+      ...searchOf(2, { query: "weather" }, [], true, "call_0"),
+      answerBy(4, reply),
+      questionOf(5, "And now?"),
+      ...searchOf(6, { query: "weather" }, [weather], false, "call_0"),
+      answerBy(8, reply),
+    ]);
+    await answerWords();
+
+    expect(
+      [...document.querySelectorAll('article[aria-label="Grasp"]')].map(
+        (each) => [
+          each.querySelector('[data-slot="message-response"]')?.textContent,
+          each.querySelectorAll('[aria-label^="Source "]').length,
+          each.textContent.includes("Source (1)"),
+        ]
+      )
+    ).toStrictEqual([
+      ["It is sunny.", 0, false],
+      ["It is sunny1.", 1, true],
+    ]);
+  });
+
+  it.each([
+    "[1](https://weather.example.com/to",
+    "([Forecast](https://weather.exa",
+    "https://weather.",
+  ])("shows nothing of a citation still being written: %s", async (coming) => {
+    // With less motion all there is shows at once, the last word too.
+    vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+      Object.assign(new EventTarget(), {
+        matches: query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn<() => void>(),
+        removeListener: vi.fn<() => void>(),
+      })
+    );
+    await thread([asked, ...searchOf(2, { query: "weather" }, [weather])], {
+      text: `It is sunny. ${coming}`,
+      reasoning: "",
+      code: [],
+      tools: [],
+    });
+
+    const words = await answerWords();
+    vi.restoreAllMocks();
+
+    expect(words).toStrictEqual(["It is sunny."]);
+  });
+
   it("keeps all the pages its searches found behind one button, those it cites first", async () => {
     await thread([
       asked,
@@ -1550,9 +1608,9 @@ describe(ChatThread, () => {
       before: [],
       button: "Sources (3)",
       links: [
-        ["1rivers.example.orgRiver levels", river.url],
-        ["2weather.example.comForecast", weather.url],
-        ["example.comUnused", unused.url],
+        ["1, rivers.example.org, River levels", river.url],
+        ["2, weather.example.com, Forecast", weather.url],
+        ["example.com, Unused", unused.url],
       ],
     });
   });

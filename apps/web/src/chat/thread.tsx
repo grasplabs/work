@@ -103,6 +103,7 @@ import { ConnectorProposalCard } from "./connector-proposal-card.tsx";
 import { CutOff } from "./cut-off.tsx";
 import { answerFailureMessage, endsCutOff, retryMends } from "./failure.ts";
 import { pendingCard } from "./make-card.tsx";
+import { useMarkdownCame } from "./markdown-came.ts";
 import { MentionText } from "./mention-pills.tsx";
 import { shownMentionsOf } from "./mentions.tsx";
 import { ChatNote } from "./note.tsx";
@@ -124,6 +125,7 @@ import { thinkingCueOf } from "./thinking-cue.ts";
 import { latestThoughtTitle } from "./thoughts.ts";
 import { turnsOf, workedFor } from "./turns.ts";
 import { citedAnswer, webPagesOf } from "./web-citations.ts";
+import type { CitedAnswer } from "./web-citations.ts";
 import { Citations, WebSources } from "./web-sources.tsx";
 import { Working } from "./working-words.tsx";
 import type { WorkingNow } from "./working-words.tsx";
@@ -740,6 +742,8 @@ interface AnswerTurn {
   id: string;
   /** Its stored replies, oldest first. */
   replies: Answer[];
+  /** What their steps gave back, and no other answer's: a later one may use a call's ID again. */
+  results: Result[];
   /** The reply being written, once it shows something. */
   partial: ChatPartial | null;
   /** Grasp works on this answer now. */
@@ -898,6 +902,7 @@ const answerRow = (
   kind: "answer",
   id,
   replies,
+  results: [],
   partial,
   live,
   ...(again ? { again: true as const } : {}),
@@ -931,25 +936,25 @@ const addWithdrawn = (rows: Row[], message: Unanswered): void => {
 /**
  * `rows` with `reply`: joined to the answer that ends them, else an answer
  * of its own (`again`: to a question asked again); over the questions a
- * stop withdrew that end them (`withdrawnOff`).
+ * stop withdrew that end them (`withdrawnOff`). Returns that answer.
  */
-const addReply = (rows: Row[], reply: Answer, again: boolean): void => {
+const addReply = (rows: Row[], reply: Answer, again: boolean): AnswerTurn => {
   const withdrawn = withdrawnOff(rows);
-  const answer = rows.at(-1);
+  let answer = rows.at(-1);
   if (!again && answer?.kind === "answer") {
     answer.replies.push(reply);
   } else {
     const question = lastAsked(rows);
-    rows.push(
-      answerRow(
-        answerRowId(question.id, question.answers),
-        [reply],
-        null,
-        again
-      )
+    answer = answerRow(
+      answerRowId(question.id, question.answers),
+      [reply],
+      null,
+      again
     );
+    rows.push(answer);
   }
   rows.push(...withdrawn);
+  return answer;
 };
 
 /** The person's own words in a question: without what they quote, and its files. */
@@ -977,9 +982,17 @@ const rowsOf = (
   // Asked again: its answer starts a row of its own, never joined to the
   // answer that stopped.
   let again = false;
+  // The answer whose steps' results come now: none from a question on until
+  // its first reply, so no result joins the answer before it.
+  let answering: AnswerTurn | undefined;
   const keys = new Set<string>();
   for (const message of messages) {
-    if (message.role === "unanswered") {
+    if (message.role === "user") {
+      answering = undefined;
+    }
+    if (message.role === "result") {
+      answering?.results.push(message);
+    } else if (message.role === "unanswered") {
       addWithdrawn(rows, message);
     } else if (message.role === "user" && asksAgain(rows, message)) {
       again = true;
@@ -1000,7 +1013,7 @@ const rowsOf = (
         message.asked === undefined || askedOf(message, messages) !== undefined
           ? message
           : withoutAsked(message);
-      addReply(rows, reply, again);
+      answering = addReply(rows, reply, again);
       again = false;
     }
   }
@@ -1042,8 +1055,7 @@ const rowsOf = (
 const progressOf = (
   messages: readonly ChatMessage[],
   partial: ChatPartial | null,
-  running: boolean,
-  results: ReadonlyMap<string, Result>
+  running: boolean
 ): {
   shown: ChatPartial | null;
   doing: WorkState | undefined;
@@ -1062,25 +1074,15 @@ const progressOf = (
   const turns = turnsOf(messages);
   const current = running ? turns.at(-1) : undefined;
   const replies = current?.replies ?? [];
+  const ran = new Set(current?.results.map(({ callId }) => callId));
   return {
     shown,
     doing: running
-      ? signOf({ partial: shown, replies, ran: (id) => results.has(id) })
+      ? signOf({ partial: shown, replies, ran: (id) => ran.has(id) })
       : undefined,
     step: (shown ?? replies.at(-1))?.code.at(-1),
     worked: workedFor(turns),
   };
-};
-
-/** Each step's result in `messages`, by the step's call. */
-const resultsOf = (messages: readonly ChatMessage[]): Map<string, Result> => {
-  const results = new Map<string, Result>();
-  for (const message of messages) {
-    if (message.role === "result") {
-      results.set(message.callId, message);
-    }
-  }
-  return results;
 };
 
 /**
@@ -1442,9 +1444,9 @@ const AnswerBody = ({
   context,
   ending,
   status,
-  text,
+  cited,
 }: {
-  text: string;
+  cited: CitedAnswer;
   turn: AnswerTurn;
   context: AnswerContext;
   ending: Ending;
@@ -1452,6 +1454,10 @@ const AnswerBody = ({
 }) => {
   const { replies, partial } = turn;
   const stepped: Stepped[] = partial === null ? replies : [...replies, partial];
+  // Until Markdown can draw the numbers, the words without them: their source never shows.
+  const text = useMarkdownCame(cited.citations.size > 0)
+    ? cited.text
+    : cited.words;
   return (
     <div {...stylex.props(styles.stack)}>
       {context.card}
@@ -1826,8 +1832,8 @@ const AnswerRow = ({
     context.tools,
     context.results
   );
-  const pages = webPagesOf(replies, context.results);
-  const { text, citations } = citedAnswer(body, pages, turn.live);
+  const pages = webPagesOf(replies, turn.results);
+  const cited = citedAnswer(body, pages, turn.live);
   const written = copyText !== "";
   const { last, ending, status } = answerStateOf(
     turn,
@@ -1860,12 +1866,12 @@ const AnswerRow = ({
           />
         ) : null}
         {thinking ? null : (
-          <Citations value={citations}>
+          <Citations value={cited.citations}>
             <AnswerBody
+              cited={cited}
               context={context}
               ending={ending}
               status={status}
-              text={text}
               turn={turn}
             />
           </Citations>
@@ -1887,7 +1893,7 @@ const AnswerRow = ({
           retry={retry}
         >
           {turn.live ? null : (
-            <WebSources citations={citations} pages={pages} />
+            <WebSources citations={cited.citations} pages={pages} />
           )}
         </AnswerFoot>
       </MessageContent>
@@ -2352,14 +2358,8 @@ export const ChatThread = ({
 }) => {
   const { t } = useLingui();
   const workingLabelOf = useWorkingLabel();
-  const results = resultsOf(messages);
   const { lastAnswer, answersLast, lastFailed } = lastAnswerOf(messages);
-  const { shown, doing, step, worked } = progressOf(
-    messages,
-    partial,
-    running,
-    results
-  );
+  const { shown, doing, step, worked } = progressOf(messages, partial, running);
   const file = readingFileOf({ doing, step, tools, messages });
   const answerThinking = useAnswerThinking(messages, running);
   // On the brain's atlas the dive plays an answer's thinking; anywhere else,
@@ -2435,7 +2435,7 @@ export const ChatThread = ({
       turn.replies.includes(lastAnswer);
     return {
       chatId,
-      results,
+      results: new Map(turn.results.map((result) => [result.callId, result])),
       sourceNames,
       recovered,
       held,

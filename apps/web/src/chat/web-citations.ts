@@ -29,24 +29,47 @@ export interface Citation {
 export interface CitedAnswer {
   /** The answer as it is drawn; Copy keeps the words the model wrote. */
   text: string;
+  /** The same without those links, for while Markdown can't draw them yet. */
+  words: string;
   /** The pages it cites, by address, in the order of their numbers. */
   citations: ReadonlyMap<string, Citation>;
 }
 
-/** The pages the web searches of these replies found, each once, by address. */
+/**
+ * The pages the web searches of one answer found, each once, by address.
+ * `replies` and `results` are that answer's alone: a model may use a call's
+ * ID again in a later turn, and what that call found is no source of this
+ * one. A result counts only after the one reply that called it; where an ID
+ * names two calls or two results, neither can be told apart, so neither does.
+ */
 export const webPagesOf = (
-  replies: readonly Pick<Answer, "tools">[],
-  results: ReadonlyMap<string, Result>
+  replies: readonly Pick<Answer, "id" | "tools" | "code">[],
+  results: readonly Result[]
 ): ReadonlyMap<string, WebPage> => {
   const pages = new Map<string, WebPage>();
-  for (const { tool, callId } of replies.flatMap((reply) => reply.tools)) {
-    const result = results.get(callId);
-    if (tool !== "webSearch" || result?.failed !== false) {
-      continue;
-    }
-    for (const page of result.webSources ?? []) {
-      if (!pages.has(page.url) && page.url.startsWith("https://")) {
-        pages.set(page.url, page);
+  const called = replies.flatMap(({ tools, code }) =>
+    [...tools, ...code].map(({ callId }) => callId)
+  );
+  for (const [at, { id, tools }] of replies.entries()) {
+    const next = replies[at + 1]?.id ?? Number.POSITIVE_INFINITY;
+    for (const { tool, callId } of tools) {
+      const [result, ...others] = results.filter(
+        (each) => each.callId === callId
+      );
+      if (
+        tool !== "webSearch" ||
+        result?.failed !== false ||
+        others.length > 0 ||
+        called.filter((each) => each === callId).length > 1 ||
+        result.id < id ||
+        result.id > next
+      ) {
+        continue;
+      }
+      for (const page of result.webSources ?? []) {
+        if (!pages.has(page.url) && page.url.startsWith("https://")) {
+          pages.set(page.url, page);
+        }
       }
     }
   }
@@ -64,6 +87,9 @@ interface PageLink {
 const wordsOf = (node: Node): string => {
   if ("children" in node) {
     return node.children.map(wordsOf).join("");
+  }
+  if ("alt" in node) {
+    return node.alt ?? "";
   }
   return "value" in node ? node.value : "";
 };
@@ -112,13 +138,74 @@ const namesPage = (words: string, page: WebPage): boolean => {
   );
 };
 
-/** Whether they may point at it: a number, or (part of) its title or address ("NATO" for nato.int). */
-const pointsAt = (words: string, { title, url }: WebPage): boolean => {
-  const said = plain(words);
+/** A number in brackets of its own, as only a citation is written: "[1]". */
+const bracketedNumber = /^\[\d{1,3}\]$/u;
+/** A number alone: a citation, or an amount the answer states. */
+const loneNumber = /^\d{1,3}$/u;
+/** The bare word for a source, in the languages Grasp answers in most. */
+const sourceWord = /^(?:source|link|bron|quelle|fuente|enlace|lien)$/iu;
+/** What makes the number beside it an amount: "€[70](…)", "[20](…)%", "[3](…)-fold". */
+const amountBefore = /(?:[\p{Sc}\p{N}+±~≈<>=/−–-]|\p{N}[.,])[*_]*$/u;
+const amountAfter = /^[*_]*[\p{L}\p{N}\p{Sc}%‰°′″/−–-]/u;
+/** A word goes on from it: "[12](…) people", "the [source](…) says". */
+const wordAfter = /^[*_]*[ \t]*[\p{L}\p{N}]/u;
+/** It is all its line or cell holds so far, or what a colon leads to: a value. */
+const valueBefore = /(?:(?:^|[\n|])[ \t>*_-]*|[:=][ \t*_]*)$/u;
+
+/**
+ * Whether a lone number cites a page rather than says how many. The number
+ * the page is drawn with says the same either way. Any other cites one only
+ * if the searches found that many pages and nothing near it makes it an
+ * amount: a number drawn twice is untidy, an amount left out is wrong.
+ */
+const citesByNumber = (
+  words: string,
+  number: number,
+  found: number,
+  before: string,
+  after: string
+): boolean => {
+  if (amountBefore.test(before) || amountAfter.test(after)) {
+    return false;
+  }
   return (
-    /^\d{1,2}$/u.test(said) ||
-    plain(title).includes(said) ||
-    plain(url).includes(said)
+    Number(words) === number ||
+    (Number(words) > 0 &&
+      Number(words) <= found &&
+      !wordAfter.test(after) &&
+      !valueBefore.test(before))
+  );
+};
+
+/** Words for a kind of page, which with its site's name only say what it is. */
+const pageKinds: ReadonlySet<string> = new Set(
+  [
+    "source via news media press release advisory statement report article website",
+    "bron nieuws persbericht verklaring rapport artikel",
+    "quelle nachrichten pressemitteilung erklärung bericht",
+    "fuente noticias comunicado prensa declaración informe artículo",
+    "actualités communiqué presse déclaration",
+  ].flatMap((words) => words.split(" "))
+);
+
+/**
+ * Whether words only name the page: its whole title, or its site and a kind
+ * of page ("NATO media advisory" for nato.int). Anything else may be a
+ * claim, and so may anything with a number in it (a date, an amount).
+ */
+const labels = (words: string, { title, host }: WebPage): boolean => {
+  if (/\p{N}/u.test(words) || plain(words) === "") {
+    return false;
+  }
+  const name = words
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}]+/u)
+    .filter((word) => !pageKinds.has(word))
+    .join("");
+  return (
+    plain(words) === plain(title) ||
+    name === "" ||
+    host.split(".").slice(0, -1).map(plain).includes(plain(name))
   );
 };
 
@@ -154,18 +241,28 @@ const runsOf = (body: string, links: readonly PageLink[]): PageLink[][] => {
 const bare = (url: string): string =>
   `[](<${url.replaceAll(/[\\<>&|]/gu, String.raw`\$&`)}>)`;
 
+/** A run of links as it is drawn, and its words alone. */
+interface Redrawn {
+  start: number;
+  end: number;
+  text: string;
+  words: string;
+}
+
 /**
- * A run of links as it is drawn. A link named by its host or address, or
- * one that stands apart from the sentence (in brackets, or after its end)
- * and is named by its title or a number, becomes its number alone: the
- * card under that says the same. Any other words are the answer's own ("It
- * will be [about 20 degrees](…)") and stay, with the number after them, so
+ * A run of links as it is drawn. A link whose words only cite the page
+ * becomes its number alone: its host or address, "[1]", "source", or, apart
+ * from the sentence (in brackets, or after its end), its title or its
+ * site's name; the card under the number says the same. Any other words are
+ * the answer's own ("by [20%](…)") and stay, with the number after them, so
  * no claim is lost. Brackets round nothing but numbers go.
  */
 const redrawn = (
   body: string,
-  run: readonly PageLink[]
-): { start: number; end: number; text: string } | undefined => {
+  run: readonly PageLink[],
+  citations: ReadonlyMap<string, Citation>,
+  found: number
+): Redrawn | undefined => {
   const [first] = run;
   const last = run.at(-1);
   if (first === undefined || last === undefined) {
@@ -173,23 +270,40 @@ const redrawn = (
   }
   const before = body.slice(Math.max(0, first.start - near), first.start);
   const after = body.slice(last.end, last.end + near);
-  const bracketed = before.endsWith("(") && after.startsWith(")");
+  const bracketed =
+    (before.endsWith("(") && after.startsWith(")")) ||
+    (before.endsWith("[") && after.startsWith("]"));
   const apart = bracketed || (sentenceEnd.test(before) && lineEnd.test(after));
-  const numbered = run.map(
-    ({ words, page }) =>
-      namesPage(words, page) || (apart && pointsAt(words, page))
-  );
+  const numbered = run.map(({ words: own, page }) => {
+    const words = own.trim();
+    if (loneNumber.test(words)) {
+      const number = citations.get(page.url)?.number ?? 0;
+      return citesByNumber(words, number, found, before, after);
+    }
+    return (
+      words === "" ||
+      bracketedNumber.test(words) ||
+      (sourceWord.test(words) && !wordAfter.test(after)) ||
+      namesPage(words, page) ||
+      (apart && labels(words, page))
+    );
+  });
   const all = numbered.every(Boolean);
   let text = "";
+  let words = "";
   for (const [at, link] of run.entries()) {
     const previous = run[at - 1];
     if (previous !== undefined) {
-      text += all ? " " : body.slice(previous.end, link.start);
+      const gap = body.slice(previous.end, link.start);
+      text += all ? " " : gap;
+      words += all ? "" : gap;
     }
-    text +=
-      numbered[at] === true
-        ? bare(link.page.url)
-        : body.slice(link.start, link.end);
+    if (numbered[at] === true) {
+      text += bare(link.page.url);
+    } else {
+      text += body.slice(link.start, link.end);
+      words += link.words;
+    }
   }
   const bracket = bracketed && all ? 1 : 0;
   const start = first.start - bracket;
@@ -198,14 +312,27 @@ const redrawn = (
     end: last.end + bracket,
     // Right after a "!" the number would be a picture.
     text: body[start - 1] === "!" ? ` ${text}` : text,
+    words,
   };
 };
 
-// A link, or a run of them, at the end of an answer still being written:
-// whether it stands for a number shows once it is whole and what follows it
-// has come. Until then it waits, so its words never show and go again.
-const unsettled =
-  /\(?(?:\[[^[\]\n]{0,200}\]\([^()\s]{0,2000}\)[ \t,;]{0,4}){0,9}(?:\[(?:[^[\]\n]{0,200}(?:\](?:\([^()\s]{0,2000})?)?)?)?$/u;
+// What waits at the end of an answer still being written, so that neither a
+// raw address nor words that then go ever show: a link still coming, up to
+// its last bracket; a bare address, up to the space after it; the line that
+// defines one; and a whole link, or a run of them, until what follows shows
+// whether it stands for a number. Each part starts with a mark of its own,
+// so none is read two ways.
+const linkWords = String.raw`\[(?:[^[\]\n\\]|\\[^\n]|\[[^[\]\n]*\])*`;
+const address = String.raw`(?:[^()\s<\\]|\\\S|\([^()\s]*\))(?:[^()\s\\]|\\\S|\([^()\s]*\))*`;
+const wholeLink = String.raw`${linkWords}\]\((?:<[^<>\n]*>|${address})(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)`;
+const comingAddress = String.raw`(?:<[^<>\n]*>?|(?:${address})?(?:\\|\([^()\s]*)?)(?:[ \t]+(?:"[^"\n]*"?|'[^'\n]*'?)?)?`;
+const comingLink = String.raw`${linkWords}(?:\\|\[[^[\]\n]*|\](?:\(${comingAddress})?)?`;
+const bareAddress = String.raw`<?(?<!\]\(<?|[\p{L}\p{N}])(?:https:\/\/\S*|https:?\/?|http|htt|ht|h)|<`;
+const definition = String.raw`(?<![^\n])[ ]{0,3}\[[^[\]\n]+\]:[^\n]*`;
+const unsettled = new RegExp(
+  String.raw`(?:${definition}|[([]?(?:!?${wholeLink}[ \t,;*_]{0,8})*(?:!?${comingLink}|${bareAddress})?)$`,
+  "u"
+);
 /** As far back as one is looked for. */
 const unsettledLength = 4000;
 
@@ -223,7 +350,7 @@ export const citedAnswer = (
 ): CitedAnswer => {
   const citations = new Map<string, Citation>();
   if (pages.size === 0) {
-    return { text: body, citations };
+    return { text: body, words: body, citations };
   }
   const written = writing ? settled(body) : body;
   const links = linksTo(written, pages);
@@ -233,13 +360,17 @@ export const citedAnswer = (
     }
   }
   let text = "";
+  let words = "";
   let from = 0;
   for (const run of runsOf(written, links)) {
-    const part = redrawn(written, run);
+    const part = redrawn(written, run, citations, pages.size);
     if (part !== undefined) {
-      text += written.slice(from, part.start) + part.text;
+      const kept = written.slice(from, part.start);
+      text += kept + part.text;
+      words += kept + part.words;
       from = part.end;
     }
   }
-  return { text: text + written.slice(from), citations };
+  const rest = written.slice(from);
+  return { text: text + rest, words: words + rest, citations };
 };

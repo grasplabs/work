@@ -4,17 +4,14 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "@grasp-os/ui/components/hover-card";
+import { Link } from "@grasp-os/ui/components/link";
 import { MessageAfter } from "@grasp-os/ui/components/message";
 import {
   Popover,
   PopoverContent,
+  PopoverTitle,
   PopoverTrigger,
 } from "@grasp-os/ui/components/popover";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@grasp-os/ui/components/tooltip";
 import { GlobeIcon, Icon } from "@grasp-os/ui/lib/icons";
 import {
   focusRing,
@@ -34,11 +31,12 @@ import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createContext, use, useState } from "react";
+import { createContext, use } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { formatDate, formatDayMonth } from "../format.ts";
+import { useMediaQuery } from "../use-media-query.ts";
 import { useToday } from "../use-minute.ts";
 import { daysAgo } from "./chat-history.ts";
 import { domainMarkOf } from "./link-mark.tsx";
@@ -75,6 +73,8 @@ const styles = stylex.create({
     fontWeight: font.weightMedium,
     fontVariantNumeric: "tabular-nums",
     textDecoration: "none",
+    cursor: "pointer",
+    fontFamily: "inherit",
     color: {
       default: colors.mutedForeground,
       ":is([data-open])": colors.foreground,
@@ -93,17 +93,10 @@ const styles = stylex.create({
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
-  // The whole card leads to the page, up to its edges.
   card: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
     rowGap: space["2"],
-    margin: `calc(-1 * ${space.popoverPadding})`,
-    padding: space.popoverPadding,
-    borderRadius: radius.xl,
-    cornerShape: radius.shape,
-    color: "inherit",
-    textDecoration: "none",
   },
   heading: {
     display: "flex",
@@ -185,6 +178,8 @@ const styles = stylex.create({
   },
   chipItem: { minWidth: 0, maxWidth: "100%" },
   chip: { maxWidth: "100%" },
+  // Which of a site's pages it is: a few words, quieter than the site.
+  which: { maxWidth: "20ch", color: colors.mutedForeground },
   number: {
     color: colors.mutedForeground,
     fontVariantNumeric: "tabular-nums",
@@ -194,15 +189,26 @@ const styles = stylex.create({
 /** Opens a page in a tab of its own, which can't reach this one. */
 const leaving = { target: "_blank", rel: "noopener noreferrer" } as const;
 
-/** When a page was published: a day alone is that day wherever the reader is. */
+/** A day as a search gives it, alone or before a time. */
+const isoDay = /^(?<day>\d{4}-\d{2}-\d{2})(?<time>T.+)?$/u;
+
+/**
+ * When a page was published: a day alone is that day wherever the reader is.
+ * A day no calendar has (2026-02-30), which `Date` would take for a later
+ * one, is none.
+ */
 const publishedOf = (value: string | undefined): Date | undefined => {
-  if (value === undefined) {
+  const { day, time } = isoDay.exec(value ?? "")?.groups ?? {};
+  if (day === undefined) {
     return undefined;
   }
-  const at = new Date(
-    /^\d{4}-\d{2}-\d{2}$/u.test(value) ? `${value}T00:00:00` : value
-  );
-  return Number.isNaN(at.getTime()) ? undefined : at;
+  const midnight = new Date(`${day}T00:00:00Z`);
+  const at = new Date(`${day}${time ?? "T00:00:00"}`);
+  return Number.isNaN(midnight.getTime()) ||
+    Number.isNaN(at.getTime()) ||
+    midnight.toISOString().slice(0, 10) !== day
+    ? undefined
+    : at;
 };
 
 /** The day a page was published, as short as the card has room for. */
@@ -240,31 +246,26 @@ const SiteMark = ({ page }: { page: WebPage }) => {
   );
 };
 
-/** What a cited page says: its title, when and where it stands, and the passage found. */
-const PageCard = ({ page }: { page: WebPage }) => {
+/** What a cited page says: its title, when and where it stands, and the passage found. Nothing to press. */
+const PageCard = ({ page, title }: { page: WebPage; title: ReactNode }) => {
   const published = publishedOf(page.publishedAt);
   const excerpt = page.excerpt?.trim() ?? "";
   return (
-    <a
-      {...leaving}
-      data-slot="citation-card"
-      href={page.url}
-      {...stylex.props(styles.card, focusRing)}
-    >
-      <span {...stylex.props(styles.heading)}>
-        <span {...stylex.props(styles.title)}>{titleOf(page)}</span>
+    <div data-slot="citation-card" {...stylex.props(styles.card)}>
+      <div {...stylex.props(styles.heading)}>
+        {title}
         {published === undefined ? null : <PublishedDay at={published} />}
-      </span>
-      <span {...stylex.props(styles.origin)}>
+      </div>
+      <div {...stylex.props(styles.origin)}>
         <SiteMark page={page} />
         <span {...stylex.props(styles.host)}>{siteOf(page)}</span>
-      </span>
+      </div>
       {excerpt === "" ? null : (
         <blockquote {...stylex.props(styles.excerpt)}>
           <span {...stylex.props(styles.excerptWords)}>{excerpt}</span>
         </blockquote>
       )}
-    </a>
+    </div>
   );
 };
 
@@ -274,9 +275,10 @@ export const Citations = createContext<ReadonlyMap<string, Citation>>(
 );
 
 /**
- * A page cited in an answer's words, by its number. Resting on it or
- * tabbing to it shows the page's card, and a press opens the page. Where
- * nothing hovers, the first press shows the card, whose press opens it.
+ * A page cited in an answer's words, by its number. With a mouse the number
+ * is the link, and resting on it or tabbing to it shows the page's card,
+ * which holds nothing to press. Where nothing hovers, the number is a button
+ * that opens the same card as a popover, and the title in it is the link.
  */
 const CitationPill = ({
   citation: { number, page },
@@ -284,39 +286,47 @@ const CitationPill = ({
   citation: Citation;
 }) => {
   const { t } = useLingui();
-  const [pressed, setPressed] = useState(false);
+  const hovers = useMediaQuery("(hover: hover) and (pointer: fine)");
   const title = titleOf(page);
-  return (
-    <HoverCard
-      closeDelay={150}
-      onOpenChange={(open) => {
-        if (!open) {
-          setPressed(false);
-        }
-      }}
-      openDelay={100}
-      {...(pressed && { open: true })}
-    >
-      <HoverCardTrigger asChild variant="default">
-        <a
-          {...leaving}
-          aria-label={t`Source ${number}: ${title}`}
-          href={page.url}
-          onClick={(event) => {
-            if (!pressed && window.matchMedia("(hover: none)").matches) {
-              event.preventDefault();
-              setPressed(true);
+  const name = t`Source ${number}: ${title}`;
+  const look = stylex.props(styles.pill, tapTargetAfter, focusRing);
+  if (!hovers) {
+    return (
+      <Popover container={document.body}>
+        <PopoverTrigger asChild>
+          <button aria-label={name} type="button" {...look}>
+            {number}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent>
+          <PageCard
+            page={page}
+            title={
+              <PopoverTitle>
+                <Link external href={page.url}>
+                  {title}
+                </Link>
+              </PopoverTitle>
             }
-          }}
-          {...stylex.props(styles.pill, tapTargetAfter, focusRing)}
-        >
+          />
+        </PopoverContent>
+      </Popover>
+    );
+  }
+  return (
+    <HoverCard closeDelay={150} openDelay={100}>
+      <HoverCardTrigger asChild variant="default">
+        <a {...leaving} aria-label={name} href={page.url} {...look}>
           {number}
         </a>
       </HoverCardTrigger>
       {/* Out of the paragraph around the number, which can't hold its blocks. */}
       {createPortal(
         <HoverCardContent>
-          <PageCard page={page} />
+          <PageCard
+            page={page}
+            title={<span {...stylex.props(styles.title)}>{title}</span>}
+          />
         </HoverCardContent>,
         document.body
       )}
@@ -345,31 +355,66 @@ export const CitedLink = ({
   );
 };
 
-/** One page the answer's searches found: its host, with the number it is cited by. */
+/**
+ * Which of its site's pages among `pages` it is, where there are more: by
+ * its title, or by its path where that says no more. None for a site's only
+ * page, which its site names.
+ */
+const whichOf = (
+  page: WebPage,
+  pages: ReadonlyMap<string, WebPage>
+): string | undefined => {
+  const others = [...pages.values()].filter(
+    (each) => each.url !== page.url && siteOf(each) === siteOf(page)
+  );
+  if (others.length === 0) {
+    return undefined;
+  }
+  return page.title !== "" && others.every(({ title }) => title !== page.title)
+    ? page.title
+    : page.url.replace(/^https:\/\/[^/?#]*/u, "");
+};
+
+/**
+ * One page the answer's searches found: the number it is cited by, its site,
+ * and, where the list holds more of that site, which it is. A screen reader
+ * hears the title of every page once, each part apart from the next.
+ */
 const PageChip = ({
   page,
   number,
+  which,
 }: {
   page: WebPage;
   number: number | undefined;
+  which: string | undefined;
 }) => {
-  const title = titleOf(page);
+  const said = which ?? page.title;
   return (
     <li {...stylex.props(styles.chipItem)}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button asChild size="xs" style={styles.chip} variant="outline">
-            <a {...leaving} data-slot="source-link" href={page.url}>
-              {number === undefined ? null : (
-                <span {...stylex.props(styles.number)}>{number}</span>
+      <Button asChild size="xs" style={styles.chip} variant="outline">
+        <a {...leaving} data-slot="source-link" href={page.url}>
+          {number === undefined ? null : (
+            <span {...stylex.props(styles.number)}>
+              {number}
+              <span {...stylex.props(visuallyHidden)}>{", "}</span>
+            </span>
+          )}
+          <span {...stylex.props(styles.host)}>{siteOf(page)}</span>
+          {said === "" ? null : (
+            <span
+              {...stylex.props(
+                which === undefined
+                  ? visuallyHidden
+                  : [styles.host, styles.which]
               )}
-              <span {...stylex.props(styles.host)}>{siteOf(page)}</span>
-              <span {...stylex.props(visuallyHidden)}>{title}</span>
-            </a>
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>{title}</TooltipContent>
-      </Tooltip>
+            >
+              <span {...stylex.props(visuallyHidden)}>{", "}</span>
+              {said}
+            </span>
+          )}
+        </a>
+      </Button>
     </li>
   );
 };
@@ -416,7 +461,12 @@ export const WebSources = ({
             {...stylex.props(styles.chips)}
           >
             {found.map(({ page, number }) => (
-              <PageChip key={page.url} number={number} page={page} />
+              <PageChip
+                key={page.url}
+                number={number}
+                page={page}
+                which={whichOf(page, pages)}
+              />
             ))}
           </ul>
         </PopoverContent>
