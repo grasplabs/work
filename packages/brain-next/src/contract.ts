@@ -471,6 +471,11 @@ export type WithoutMeaningReason = (typeof withoutMeaningReasons)[number];
  * count (`RecallOverview`); never with a vector, nor as of a moment,
  * when there was no vector to miss.
  *
+ * `only` restricts which lists compete for the budget. A passages-only
+ * search skips memory lookup. A memories-only search skips passage
+ * search and surrounding chunks, keeping the memories' own citations.
+ * Only the requested lists can count as matches for `notFound`.
+ *
  * `used`: when the reader last used each memory of this store they used,
  * as the host knows its own person's use (core: when recall last handed
  * it to them in their own chat), at or before the moment asked. Ranks
@@ -486,6 +491,7 @@ export const recallRequestSchema = z
     question: recallQuestionSchema,
     reader: readerSchema,
     budget: recallBudgetSchema,
+    only: z.enum(["memories", "passages"]).optional(),
     asOf: z.date().optional(),
     used: z
       .array(
@@ -504,6 +510,16 @@ export const recallRequestSchema = z
       .optional(),
     withoutMeaning: z.enum(withoutMeaningReasons).optional(),
   })
+  .refine(
+    ({ only, meaning, withoutMeaning }) =>
+      only !== "memories" ||
+      (meaning === undefined && withoutMeaning === undefined),
+    {
+      message:
+        "A memories-only search takes no embedding or reason it is missing",
+      path: ["only"],
+    }
+  )
   .refine(
     ({ meaning, withoutMeaning }) =>
       meaning === undefined || withoutMeaning === undefined,
@@ -3175,18 +3191,12 @@ export interface Brain {
    */
   recall: (request: RecallRequest) => Promise<Pack>;
   /**
-   * What `recall` finds, before it is packed: each way's passages with
+   * What `recall` finds before packing: the requested lists (`only`) with
    * what they are ordered by (`Finding`). A host recalling from several
    * stores asks each, with the same request, and packs them together
    * (across.ts `packAcross`): `recall` is that, over this store alone.
    */
   find: (request: RecallRequest) => Promise<Finding>;
-  /**
-   * What `find` finds of passages alone: no memory is read, so no memory
-   * way runs, counts or can fail it (`memories` is empty). For a host
-   * that hands on passages alone.
-   */
-  findPassages: (request: RecallRequest) => Promise<Finding>;
   /**
    * A version of a source, current or history, whole as it was added, for
    * a reader among that version's readers and the source's current

@@ -10018,30 +10018,19 @@ export const storeProbes = {
       ),
     ];
   },
-  // What recall finds of passages alone: no memory, the same questions.
-  findPassages: async (probing) => {
-    await recallFixture(probing);
-    const find = async (asking: PackAsk) =>
-      await store().findPassages({ ...asking, reader: probing.reader });
-    const whole = { tokens: recallBudgetMax };
-    return [
-      await answer(
-        "the reader's own entity, which hidden relations name",
-        async () => await find({ question: "Plain", budget: whole })
-      ),
-      ...(await askedOfMarkers(probing, momentsOf(probing), find)),
-      await answer(
-        "the shared word",
-        async () => await find({ question: probing.sharedWord, budget: whole })
-      ),
-    ];
-  },
   // What recall finds before it is packed: the same questions, answered
   // as lists with their order keys, must hold no marker either.
   find: async (probing) => {
     const fixture = await recallFixture(probing);
-    const find = async (asking: PackAsk) =>
-      await store().find({ ...asking, reader: probing.reader });
+    const find = async (asking: PackAsk) => {
+      const request = { ...asking, reader: probing.reader };
+      // An error in one mode must not hide another mode's answer.
+      return await Promise.allSettled([
+        store().find(request),
+        store().find({ ...request, only: "passages" }),
+        store().find({ ...request, only: "memories" }),
+      ]);
+    };
     const whole = { tokens: recallBudgetMax };
     // A readable entity reached from the reader's "Plain" only through a
     // hidden relation: finding "Plain" must be what it was before the

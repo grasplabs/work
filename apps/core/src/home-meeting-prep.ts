@@ -104,6 +104,7 @@ export const withMeetingPrep = async (
         await recallAs(env, userId, {
           question,
           budget: { tokens: 800 },
+          only: "memories",
           personal: false,
           company: true,
           asOf: new Date(now),

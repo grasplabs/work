@@ -977,6 +977,7 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
       { question: word, budget: { tokens: 32_001 } },
       { question: tooLong, budget: { tokens: 800 } },
       { question: word, budget: { tokens: 800 }, asOf: `${word} at noon` },
+      { question: word, budget: { tokens: 800 }, only: "memories" },
       { question: word, budget: { tokens: 800 }, reader: ada.userId },
     ];
     const { stub, chat, ask } = await chatOf(

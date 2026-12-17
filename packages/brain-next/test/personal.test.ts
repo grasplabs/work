@@ -1609,9 +1609,6 @@ const leavingWork: Record<string, (who: string) => Promise<void>> = {
   find: async (who) => {
     await own(who).find(byMeaningOf(splitModel, who));
   },
-  findPassages: async (who) => {
-    await own(who).findPassages(byMeaningOf(splitModel, who));
-  },
   recall: async (who) => {
     await own(who).recall(byMeaningOf(splitModel, who));
   },
