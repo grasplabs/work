@@ -14030,6 +14030,10 @@ msgid "Look into bug reports and website feedback"
 msgstr "Investiga informes de errores y comentarios del sitio web"
 
 #: src/connections/descriptions.ts
+msgid "Look up accounts, contacts, and opportunities"
+msgstr "Consulta cuentas, contactos y oportunidades"
+
+#: src/connections/descriptions.ts
 msgid "Look up and update accounts and opportunities"
 msgstr "Consulta y actualiza cuentas y oportunidades"
 
