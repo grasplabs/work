@@ -1,8 +1,10 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
+import { brainCatalog } from "@grasp-os/runtime/brain";
 import { valueTypeOf } from "@grasp-os/runtime/host";
+import { z } from "zod";
 
 import type { CheckedWorkflow } from "./check.ts";
-import { eachStep, resultStepTypes } from "./format.ts";
+import { brainActions, eachStep, resultStepTypes } from "./format.ts";
 import type {
   BrainAction,
   ExpressionRoot,
@@ -264,25 +266,54 @@ export const filesTypes: Readonly<Record<FilesAction, string>> = {
   delete: "null",
 };
 
-/** An entity, as a Brain call answers one. */
-export const brainEntityType =
-  '{ readonly id: string; readonly kind: "person" | "team" | "customer" | "supplier" | "project" | "product" | "tool" | "routine" | "app" | "workflow" | "connection" | "term"; readonly name: string | null }';
+// Expressions compile in isolation without importing SDK declarations.
+// Print the immutable JSON types of the host's actual output schemas.
+// Reject a new kind here rather than silently type it as `any`.
+const brainResultType = (schema: unknown): string => {
+  if (schema instanceof z.ZodObject) {
+    const fields = Object.entries(schema.shape).map(
+      ([name, field]) => `readonly ${name}: ${brainResultType(field)}`
+    );
+    return `{ ${fields.join("; ")} }`;
+  }
+  if (schema instanceof z.ZodArray) {
+    return `ReadonlyArray<${brainResultType(schema.element)}>`;
+  }
+  if (schema instanceof z.ZodNullable) {
+    return `${brainResultType(schema.unwrap())} | null`;
+  }
+  if (schema instanceof z.ZodEnum) {
+    return schema.options.map((value) => JSON.stringify(value)).join(" | ");
+  }
+  if (
+    schema instanceof z.ZodType &&
+    (schema.type === "string" ||
+      schema.type === "number" ||
+      schema.type === "boolean")
+  ) {
+    return schema.type;
+  }
+  throw new Error("Unsupported Brain result type");
+};
 
-/** A memory on a card, as a Brain call answers one. */
-export const brainMemoryType =
-  "{ readonly id: string; readonly attribute: string | null; readonly value: string | null; readonly statement: string; readonly learnedAt: string; readonly confirmed: boolean; readonly contested: boolean }";
+export const brainEntityType = brainResultType(
+  brainCatalog["entities.find"].output.shape.entities.element
+);
+export const brainMemoryType = brainResultType(
+  brainCatalog["entities.get"].output.unwrap().shape.notes.element
+);
 
 /** What each action on the Brain answers (the SDK's `BrainActions`). */
-export const brainTypes: Readonly<Record<BrainAction, string>> = {
-  recall:
-    '{ readonly items: readonly { readonly source: { readonly producer: "upload" | "chat" | "channel" | "run" | "kickoff" | "roster" | "connected"; readonly id: string }; readonly version: number; readonly position: number; readonly text: string; readonly whole: boolean; readonly found: "exact" | "words" | "stop words" | "meaning" }[]; readonly notFound: readonly string[]; readonly truncated: boolean }',
-  "skills.select":
-    '{ readonly skills: readonly { readonly scope: "grasp" | "company"; readonly name: string; readonly version: number; readonly description: string }[] }',
-  "skills.read":
-    '{ readonly scope: "grasp" | "company"; readonly name: string; readonly version: number; readonly text: string }',
-  "entities.get": `{ readonly entity: ${brainEntityType}; readonly attributes: readonly { readonly attribute: string; readonly memories: readonly ${brainMemoryType}[]; readonly contested: boolean }[]; readonly relations: readonly { readonly attribute: string | null; readonly side: "about" | "object"; readonly other: ${brainEntityType}; readonly memory: ${brainMemoryType} }[]; readonly notes: readonly ${brainMemoryType}[]; readonly next: string | null } | null`,
-  "entities.find": `{ readonly entities: readonly ${brainEntityType}[]; readonly next: string | null }`,
-};
+export const brainTypes: Readonly<Record<BrainAction, string>> = z
+  .record(z.enum(brainActions), z.string())
+  .parse(
+    Object.fromEntries(
+      brainActions.map((action) => [
+        action,
+        brainResultType(brainCatalog[action].output),
+      ])
+    )
+  );
 
 /**
  * What `checked`'s expressions read, typed, and their sources: each step

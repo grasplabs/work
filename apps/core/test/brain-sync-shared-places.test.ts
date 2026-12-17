@@ -1,3 +1,4 @@
+import { brainOf } from "@grasp-os/brain-next/contract";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
@@ -12,10 +13,18 @@ import {
 import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { addSource } from "../src/brain-next.ts";
+import {
+  addSource,
+  codeCardAs,
+  codeEntitiesAs,
+  memoriesAs,
+  recallAs,
+  recallPassagesAs,
+} from "../src/brain-next.ts";
 import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
 import { syncForStaff } from "../src/brain-sync.ts";
 import { personOf } from "../src/connections.ts";
+import { inJurisdiction } from "../src/durable-objects.ts";
 import { completeOwedErasures } from "../src/shared-reads.ts";
 import { pickSyncPlaces } from "../src/sync-picks.ts";
 import { allEvents } from "./audit-events.ts";
@@ -319,6 +328,73 @@ describe("a shared connection’s picked Google drives", () => {
   );
 
   it(
+    "keeps entities from a shared file visible to the member without exposing them to code",
+    setUpTime,
+    async () => {
+      const [admin, seller] = await Promise.all([
+        signedInApi(idp, "admin"),
+        signedInApi(idp, "user"),
+      ]);
+      const marker = markerOf();
+      const site = `site-${unique()}`;
+      const { connectionId } = await connectSharedDrives(admin, {
+        [site]: marker,
+      });
+      await chooseAudience(admin.api, connectionId, { kind: "everyone" });
+      await pick(admin, connectionId, [site]);
+      await syncAll();
+      // A name drawn from a place the member may read in person cannot
+      // disclose the file through an entity search or a card either.
+      const { items } = await recallAs(env, seller.userId, {
+        question: marker,
+        budget: { tokens: 2000 },
+        personal: true,
+      });
+      const passage = items.find(({ text }) => text.includes(marker));
+      if (passage === undefined) {
+        throw new Error("Missing shared file");
+      }
+      const place = await sha256Hex(JSON.stringify([feed, site]));
+      const { entities } = await brainOf(
+        inJurisdiction(env, env.BRAIN_STORE)
+      ).addMemories({
+        change: crypto.randomUUID(),
+        access: {
+          kind: "audience",
+          group: `connection:${connectionId}/${place}`,
+        },
+        entities: [{ key: "customer", kind: "customer", names: [marker] }],
+        memories: [
+          {
+            about: "customer",
+            type: "fact",
+            statement: `Plan ${marker}`,
+            speaker: { kind: "system" },
+            basis: {
+              kind: "source",
+              source: `sync:${passage.source.id}`,
+              version: passage.version,
+              quote: `Plan ${marker}`,
+            },
+          },
+        ],
+      });
+      const entity = entities.customer;
+      const member = await memoriesAs(env, seller.userId, {
+        entity: { store: "shared", id: entity },
+      });
+      expect(member.memories).toHaveLength(1);
+      const page = await codeEntitiesAs(env, seller.userId, "company", {
+        name: marker,
+      });
+      expect(page.entities).toStrictEqual([]);
+      await expect(
+        codeCardAs(env, seller.userId, "teams", { entity })
+      ).resolves.toBeNull();
+    }
+  );
+
+  it(
     "takes a picked place from those outside a narrowed audience, and from whoever leaves its team, from the next read",
     setUpTime,
     async () => {
@@ -335,18 +411,32 @@ describe("a shared connection’s picked Google drives", () => {
       });
       await chooseAudience(admin.api, connectionId, { kind: "everyone" });
       await pick(admin, connectionId, [site]);
+      // SDK packs cannot cite sync items. Even a picked drive in the
+      // reader's audience must leave the ranking, budget and missing
+      // words exactly as they were before it was synced.
+      const codeRecall = async (company: boolean) =>
+        await recallPassagesAs(env, seller.userId, {
+          question: marker,
+          budget: { tokens: 100 },
+          personal: false,
+          company,
+        });
+      const before = await codeRecall(true);
+      const beforeTeam = await codeRecall(false);
       await syncAll();
       /** Whether the seller and the other colleague find the place's file. */
       const seen = async () => ({
         seller: await finds(seller.userId, marker),
         other: await finds(other.userId, marker),
       });
+      await expect(codeRecall(true)).resolves.toStrictEqual(before);
       const everyone = await seen();
 
       await chooseAudience(admin.api, connectionId, {
         kind: "team",
         teamId: sales,
       });
+      await expect(codeRecall(false)).resolves.toStrictEqual(beforeTeam);
       const narrowed = await seen();
       await leave(sales, seller.userId);
       const left = await seen();

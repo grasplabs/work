@@ -1,5 +1,6 @@
 import { brainOf } from "@grasp-os/brain-next/contract";
 import { v } from "@grasp-os/runtime/app";
+import { brainCatalog } from "@grasp-os/runtime/brain";
 import { readDefinition } from "@grasp-os/runtime/definition";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { functionErrors } from "@grasp-os/shared/functions";
@@ -236,15 +237,17 @@ const companysUntilDone = (source: SourceRef, readers: SourceReaders): void => {
 
 /**
  * A source everyone in the company may read, added to the shared store
- * as an upload shared with everyone is (brain-uploads.ts), until the test
- * ends (`companysUntilDone`).
+ * as an upload or onboarding source, until the test ends (`companysUntilDone`).
  */
-const forEveryone = async (text: string): Promise<SourceRef> => {
-  const source: SourceRef = { producer: "upload", id: crypto.randomUUID() };
+const forEveryone = async (
+  text: string,
+  producer: "upload" | "kickoff" | "roster" | "claim" = "upload"
+): Promise<SourceRef> => {
+  const source: SourceRef = { producer, id: crypto.randomUUID() };
   everyonesVersions.set(source.id, versionKey(source.id, 1));
   companysUntilDone(source, { kind: "everyone" });
   await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addSource({
-    source: `upload:${source.id}`,
+    source: `${producer}:${source.id}`,
     change: crypto.randomUUID(),
     text,
     access: { kind: "audience", group: "company" },
@@ -443,6 +446,15 @@ const askedOf = async (
 };
 
 // A workflow.
+
+const fixturePassage = (producer: string) => ({
+  source: { producer, id: crypto.randomUUID() },
+  version: 1,
+  position: 0,
+  text: "Our leave policy.",
+  found: "words",
+  whole: true,
+});
 
 /** A pack, as a workflow declares what it returns. */
 const packDescriptor = {
@@ -1240,6 +1252,38 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
     }).toStrictEqual({ unchanged: true, erased: false, narrowed: false });
   });
 
+  it("refuses the whole recall before keeping evidence when the store returns a member-only producer", async () => {
+    const { word, ada } = await company();
+    const { agent, chat, id } = await chatOf(ada.userId);
+    // Simulate a claim wrongly indexed with the company's audience.
+    await forEveryone(`Team reports ${word}.`, "claim");
+    const kept: number[] = [];
+    await expect(
+      recallFor(
+        env,
+        {
+          authority: authoritySchema.parse({
+            subject: agent,
+            onBehalfOf: ada.userId,
+            mode: "interactive",
+          }),
+          context: { type: "chat", workspaceId: id, chatId: chat.id },
+          permissionId: null,
+          actor: { type: "system" },
+          keep: (pack) => {
+            kept.push(pack.items.length);
+          },
+        },
+        requestOf(word)
+      )
+    ).rejects.toThrow("The Brain returned a source outside the SDK's reach");
+    const [event] = await recallEvents(ada.userId, 1);
+    expect({ kept, refused: event?.detail?.refused }).toStrictEqual({
+      kept: [],
+      refused: "internal.unexpected",
+    });
+  });
+
   it("answers nothing when the audit log can't take the recall", async () => {
     const { word, ada } = await company();
     const { agent, chat, id } = await chatOf(ada.userId);
@@ -1553,6 +1597,8 @@ describe(
   () => {
     it("recalls what everyone in the company may read with no grant, never a team's nor anyone's own, marked from its first read on, a refused one too", async () => {
       const { word, ada } = await company();
+      const kickoff = await forEveryone(`Our vision for ${word}.`, "kickoff");
+      const roster = await forEveryone(`Teams working on ${word}.`, "roster");
       const app = await askOf(ada, [], false);
       /** Whether the App is marked as having read the Brain by default. */
       const marked = async () =>
@@ -1572,16 +1618,26 @@ describe(
         before,
         refused,
         afterRefused,
-        // Of this company's notes, each holding `word`: the one for everyone.
-        texts: textsOf(pack).filter((text) => text.includes(word)),
+        texts: textsOf(pack)
+          .filter((text) => text.includes(word))
+          .toSorted(),
         audited: event?.target,
       }).toStrictEqual({
         before: false,
         refused: { failed: "permission.invalid_args" },
         afterRefused: true,
-        texts: [`For everyone: ${word} is in the handbook.`],
+        texts: [
+          `For everyone: ${word} is in the handbook.`,
+          `Our vision for ${word}.`,
+          `Teams working on ${word}.`,
+        ],
         audited: { type: "app", id: app.app },
       });
+      const citations = brainCatalog.recall.output
+        .parse(pack)
+        .items.map(({ source }) => source);
+      expect(citations).toContainEqual(kickoff);
+      expect(citations).toContainEqual(roster);
     });
   }
 );
@@ -1696,28 +1752,50 @@ describe(
           ],
         }),
       });
-      const answer = { items: [], notFound: ["leave"], truncated: false };
-      const { runId } = await startCandidateRun(env, ada, workflow.id, {
-        revision: saved.revision,
-        args: {},
-        fixtures: { brain: { result: answer } },
+      const runWith = async (result: unknown) => {
+        const { runId } = await startCandidateRun(env, ada, workflow.id, {
+          revision: saved.revision,
+          args: {},
+          fixtures: { brain: { result } },
+        });
+        const run: WorkflowCandidateRun = await vi.waitFor(
+          async () => {
+            const read = await candidateRunFor(env, ada, workflow.id, runId);
+            if (read.status === "starting" || read.status === "running") {
+              throw new Error(`Test run ${runId} is ${read.status}`);
+            }
+            return read;
+          },
+          { timeout: 20_000, interval: 100 }
+        );
+        return run.status === "completed"
+          ? { status: run.status, result: run.result }
+          : { status: run.status, code: run.error?.code };
+      };
+      const answer = {
+        items: [
+          "upload",
+          "chat",
+          "channel",
+          "run",
+          "kickoff",
+          "roster",
+          "connected",
+        ].map(fixturePassage),
+        notFound: [],
+        truncated: false,
+      };
+      expect(saved.problems).toStrictEqual([]);
+      await expect(runWith(answer)).resolves.toStrictEqual({
+        status: "completed",
+        result: answer,
       });
-      const run: WorkflowCandidateRun = await vi.waitFor(
-        async () => {
-          const read = await candidateRunFor(env, ada, workflow.id, runId);
-          if (read.status === "starting" || read.status === "running") {
-            throw new Error(`Test run ${runId} is ${read.status}`);
-          }
-          return read;
-        },
-        { timeout: 20_000, interval: 100 }
-      );
-
-      expect({
-        problems: saved.problems,
-        status: run.status,
-        result: run.result,
-      }).toStrictEqual({ problems: [], status: "completed", result: answer });
+      await expect(
+        runWith({ ...answer, items: [fixturePassage("capture")] })
+      ).resolves.toStrictEqual({
+        status: "failed",
+        code: "workflow.call_invalid",
+      });
     });
   }
 );

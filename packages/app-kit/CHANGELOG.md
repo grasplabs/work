@@ -11,6 +11,14 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## Brain requests and results follow the same contract
+
+Surface: 3e80fefc02f72d5d
+
+- Existing calls need no edits. For example, `ctx.brain.entities.get({ entity })` → `ctx.brain.entities.get({ entity })`. Read the same fields on the returned card, or handle `null`.
+- Behaviour: skill selection checks the 2,000-character limit before trimming spaces. Pass the selected skill to `skills.read` with its exact name. Fixtures and live calls enforce the same skill name rules.
+- Behaviour: a recall can now return passages from all source kinds listed by the SDK, including `channel`, `kickoff`, `roster` and `connected`. The reader's access still applies.
+
 ## A connector binding names a contract of Grasp's catalog only
 
 Surface: 489d8595f7df4dd5

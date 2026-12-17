@@ -1,9 +1,20 @@
+import { z } from "zod";
+
 import { defineErrorFamily } from "./errors.ts";
 
 // Skills: how things are done here, as `SKILL.md` documents kept in the
 // Brain: Grasp's own (shipped with each release), the company's and each
 // team's shared ones, and each person's own (core's brain-skills.ts and
 // skill-shares.ts).
+
+/**
+ * A skill's name, as the Agent Skills format has it: lowercase letters,
+ * digits and single hyphens, at most 64 characters.
+ */
+export const skillNameSchema = z
+  .string()
+  .max(64)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
 
 /** Why a skill couldn't be selected, read, written or shared. */
 export const skillErrors = defineErrorFamily({

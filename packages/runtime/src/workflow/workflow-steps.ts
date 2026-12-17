@@ -1,14 +1,10 @@
 import { z } from "zod";
 
+import type { WorkflowBrainAction } from "../common/brain-operations.ts";
 import type {
-  BrainCard,
-  BrainEntitiesFind,
-  BrainEntity,
+  BrainInput,
   BrainMembersOf,
-  BrainPack,
-  BrainRecall,
-  BrainSkill,
-  BrainSkillText,
+  BrainOutput,
 } from "../common/brain-recall.ts";
 
 // What a workflow's `ctx` calls take and answer: their options and
@@ -128,37 +124,12 @@ export interface FilesActions {
  * (`entities.get`, `entities.find`). A dotted action is a member of its group:
  * `ctx.brain.<alias>.entities.get`.
  */
-export interface BrainActions {
-  readonly recall: (
-    request: BrainRecall,
+export type BrainActions = {
+  readonly [Name in WorkflowBrainAction]: (
+    request: BrainInput<Name>,
     options: CallOptions
-  ) => Promise<BrainPack>;
-  readonly "skills.select": (
-    request: { readonly task: string },
-    options: CallOptions
-  ) => Promise<{ readonly skills: readonly BrainSkill[] }>;
-  readonly "skills.read": (
-    request: {
-      readonly skill: Pick<BrainSkill, "scope" | "name" | "version">;
-    },
-    options: CallOptions
-  ) => Promise<BrainSkillText>;
-  readonly "entities.get": (
-    request: {
-      readonly entity: string;
-      readonly asOf?: string;
-      readonly after?: string;
-    },
-    options: CallOptions
-  ) => Promise<BrainCard | null>;
-  readonly "entities.find": (
-    request: BrainEntitiesFind,
-    options: CallOptions
-  ) => Promise<{
-    readonly entities: readonly BrainEntity[];
-    readonly next: string | null;
-  }>;
-}
+  ) => Promise<BrainOutput<Name>>;
+};
 
 /** `ctx.brain.<alias>` for the brain actions `Listed` (`BrainMembersOf`). */
 export type BrainMembers<Listed extends keyof BrainActions> = BrainMembersOf<

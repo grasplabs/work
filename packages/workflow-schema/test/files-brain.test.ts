@@ -211,6 +211,8 @@ describe("calls on the run's files and the Brain", () => {
         // `ctx.brain`.
         open: withFiles({ ...listed, action: "open" }),
         brainDelete: withFiles({ ...recalled, action: "delete" }),
+        remember: withFiles({ ...recalled, action: "remember" }),
+        forget: withFiles({ ...recalled, action: "forget", brain: "brain" }),
         both: withFiles({ ...listed, connection: "mail" }),
         // `into` and `from` are a connection call's alone.
         filesInto: withFiles({ ...listed, into: "runFiles" }),
@@ -219,6 +221,8 @@ describe("calls on the run's files and the Brain", () => {
     ).toStrictEqual({
       open: { "/steps/5/action": "workflow.unknown_action" },
       brainDelete: { "/steps/5/action": "workflow.unknown_action" },
+      remember: { "/steps/5/action": "workflow.unknown_action" },
+      forget: { "/steps/5/action": "workflow.unknown_action" },
       both: twoMembers,
       filesInto: twoMembers,
       brainFrom: twoMembers,

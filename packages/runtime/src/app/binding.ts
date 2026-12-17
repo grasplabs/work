@@ -1,12 +1,12 @@
 import { isPlainObject } from "@grasp-os/shared/json";
 import { isEventType, sealedBuildLimits } from "@grasp-os/shared/sealed-builds";
 
+import { appBrainOperations } from "../common/brain-operations.ts";
 import { namePattern } from "../common/declaration.ts";
 import { descriptorOf } from "../common/sealed-descriptors.ts";
 import type { AnySchema } from "../common/value-schema.ts";
 import type { Infer, InferInput } from "../common/value-types.ts";
 import {
-  brainOperations,
   checkedAlias,
   checkedConfig,
   checkedContract,
@@ -249,8 +249,8 @@ export const binding = Object.freeze({
       "~binding": "brain",
       alias: bindingAliases.brain,
       operations: known(
-        checkedList(checked.operations, "operations", brainOperations),
-        brainOperations
+        checkedList(checked.operations, "operations", appBrainOperations),
+        appBrainOperations
       ),
     }) as BrainBinding<Operations>;
   },

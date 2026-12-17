@@ -1,3 +1,4 @@
+import type { brainReads } from "../common/brain-operations.ts";
 import type {
   AiClient,
   BrainClient,
@@ -23,7 +24,6 @@ import type {
   FunctionReturn,
   SingleAnswer,
 } from "./function-references.ts";
-import type { brainReads } from "./manifest-bindings.ts";
 import type { PeopleDirectory, User } from "./people.ts";
 import type { AnyTables } from "./server-function.ts";
 

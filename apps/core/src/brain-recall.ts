@@ -4,13 +4,13 @@ import type {
   BrainMemory,
   BrainPack,
   BrainSkill,
-  BrainSkillText,
 } from "@grasp-os/runtime/app";
+import { brainCatalog } from "@grasp-os/runtime/brain";
+import type { BrainOutput, BrainRead } from "@grasp-os/runtime/brain";
 import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
 import type { AppId, PermissionId } from "@grasp-os/shared/ids";
-import type { Json } from "@grasp-os/shared/json";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 import { skillErrors } from "@grasp-os/shared/skills";
@@ -37,13 +37,8 @@ import type {
   CodeRestsOn,
   SkillAt,
   SkillVersionRef,
+  SourceRef,
 } from "./brain-next.ts";
-import {
-  brainCardSchema,
-  brainEntitiesSchema,
-  skillReadSchema,
-  skillsSelectSchema,
-} from "./brain-pack.ts";
 import { readSkillFor, selectSkillsFor } from "./brain-skills.ts";
 import type { HeldNow, SkillsReach } from "./brain-skills.ts";
 import { uploadersOf } from "./brain-uploads.ts";
@@ -172,10 +167,6 @@ const requireBrainReader = async (
   );
 };
 
-/** Whether `input` is a recall as code asks for one (`BrainRecall`). */
-export const isBrainRecall = (input: unknown): boolean =>
-  codeRecallOf(input) !== undefined;
-
 /**
  * The teams App grant `permissionId` reaches (`teams` on its row), none
  * when it names none. A stored value that isn't a list of team IDs is
@@ -197,6 +188,37 @@ const grantTeamsOf = async (
     throw permissionErrors.create("permission.denied", { action: "brain" });
   }
   return teams;
+};
+
+/** Validate the SDK result before pinning any evidence or auditing success. */
+const handedAs = <T>(schema: z.ZodType<T>, answer: NoInfer<T>): T => {
+  const result = schema.safeParse(answer);
+  if (!result.success) {
+    throw new Error("The Brain returned an invalid answer for code");
+  }
+  return result.data;
+};
+
+/**
+ * The reader excludes these sources before ranking. Reject a misrouted
+ * passage rather than give code a partial pack whose missing words or
+ * budget reveal it. Every other producer must be one the SDK can cite.
+ */
+const codeSourceOf = ({
+  producer,
+  id,
+}: SourceRef): BrainPack["items"][number]["source"] => {
+  if (
+    producer === "capture" ||
+    producer === "interview" ||
+    producer === "claim" ||
+    producer === "drawing" ||
+    producer === "opinion" ||
+    producer === "sync"
+  ) {
+    throw new Error("The Brain returned a source outside the SDK's reach");
+  }
+  return { producer, id };
 };
 
 /**
@@ -246,32 +268,21 @@ export const recallFor = async (
           ? await grantTeamsOf(env, caller.permissionId)
           : [],
     });
-    // A capture and an interview are one person's own, kept only in their
-    // own store (core's addSource refuses them anywhere else), which this
-    // recall never reads; a team's claim or drawing, and the company's
-    // opinions, from the onboarding's interviews are read by members as
-    // themselves alone (brain-next.ts `membersGroup`), which code never
-    // reads as; and what Brain sync copied is its owner's own or read by
-    // the accounts its source names (brain-sync.ts), which only a person
-    // reading as themselves holds; so no statement of this recall ever
-    // ranks or counts one: none can be here. Narrowed for the SDK's type,
-    // never thrown over.
-    const pack: BrainPack = {
-      ...recalled,
-      // When a version was last read where it lives is a fact of what
-      // an agent read for its person, never code's.
-      items: recalled.items.flatMap(({ readAt: _read, ...item }) => {
-        const { producer, id } = item.source;
-        return producer === "capture" ||
-          producer === "interview" ||
-          producer === "claim" ||
-          producer === "drawing" ||
-          producer === "opinion" ||
-          producer === "sync"
-          ? []
-          : [{ ...item, source: { producer, id } }];
-      }),
-    };
+    // Expose only SDK fields, without the agent's read time.
+    const pack = handedAs(brainCatalog.recall.output, {
+      notFound: recalled.notFound,
+      truncated: recalled.truncated,
+      items: recalled.items.map(
+        ({ source, version, position, text, whole, found }) => ({
+          source: codeSourceOf(source),
+          version,
+          position,
+          text,
+          whole,
+          found,
+        })
+      ),
+    });
     await caller.keep?.(pack);
     await audit({ items: pack.items.length, truncated: pack.truncated });
     return pack;
@@ -470,7 +481,7 @@ export const whoKnowsFor = async (
 };
 
 /** What code asks of the Brain's skills: `ctx.brain.skills.<operation>`. */
-export type SkillsOperation = "skills.select" | "skills.read";
+export type SkillsOperation = Extract<BrainRead, `skills.${string}`>;
 
 /** `error` in the function host's words, a skill's refusals among them. */
 const inHostSkillWords = (error: unknown): unknown => {
@@ -490,7 +501,7 @@ const inHostSkillWords = (error: unknown): unknown => {
  * team's (GRA-1844: decided for now; whether an App whose Brain grant is
  * scoped to teams gets their skills is GRA-1844's follow-up with #2234).
  * Code's input is refused for naming any other scope before this is asked
- * (`skillReadSchema`, `grasp` and `company` alone).
+ * (the SDK allows `grasp` and `company` alone).
  */
 const codeSkills: SkillsReach = "company";
 
@@ -507,14 +518,15 @@ const codeHolds: HeldNow = async () => await Promise.resolve(heldNothing);
  * own or a team's is never asked for (`codeSkills`); one coming back
  * anyway fails the call, never passed on.
  */
-const forCode = <Skill extends { scope: SkillAt["scope"] }>(
-  skill: Skill
-): Skill & { scope: "grasp" | "company" } => {
-  const { scope } = skill;
+const skillRefForCode = ({
+  scope,
+  name,
+  version,
+}: SkillAt): Pick<BrainSkill, "scope" | "name" | "version"> => {
   if (scope !== "grasp" && scope !== "company") {
     throw new Error("A person's own or a team's skill reached code");
   }
-  return { ...skill, scope };
+  return { scope, name, version };
 };
 
 /** Who reads the Brain's skills: a recall's caller, with its own pins. */
@@ -551,7 +563,7 @@ export const skillsCallFor = async (
   caller: SkillsCaller,
   operation: SkillsOperation,
   input: unknown
-): Promise<{ skills: readonly BrainSkill[] } | BrainSkillText> => {
+): Promise<BrainOutput<SkillsOperation>> => {
   const audit = async (detail: Record<string, string | number | boolean>) => {
     await appendAuditEvent(env, {
       actor: caller.actor,
@@ -563,9 +575,8 @@ export const skillsCallFor = async (
   try {
     // The input first, as a recall's: a caller with no grant and bad
     // input is refused alike by both.
-    const request =
-      operation === "skills.select" ? skillsSelectSchema : skillReadSchema;
-    if (!request.safeParse(input).success) {
+    const request = brainCatalog[operation].input.safeParse(input);
+    if (!request.success) {
       throw functionErrors.create("permission.invalid_args");
     }
     await requireBrainReader(env, caller);
@@ -575,21 +586,31 @@ export const skillsCallFor = async (
         caller.authority,
         codeSkills,
         codeHolds,
-        input
+        request.data
       );
-      const handed = skills.map((skill) => forCode(skill));
-      await caller.keep?.(handed.map((skill) => skillVersionRefOf(skill)));
-      await audit({ skills: handed.length });
-      return { skills: handed };
+      const handed = handedAs(brainCatalog[operation].output, {
+        skills: skills.map((skill) => ({
+          ...skillRefForCode(skill),
+          description: skill.description,
+        })),
+      });
+      await caller.keep?.(
+        handed.skills.map((skill) => skillVersionRefOf(skill))
+      );
+      await audit({ skills: handed.skills.length });
+      return handed;
     }
     const read = await readSkillFor(
       env,
       caller.authority,
       codeSkills,
       codeHolds,
-      input
+      request.data
     );
-    const handed = forCode(read);
+    const handed = handedAs(brainCatalog[operation].output, {
+      ...skillRefForCode(read),
+      text: read.text,
+    });
     await caller.keep?.([skillVersionRefOf(handed)]);
     await audit({ scope: handed.scope, version: handed.version });
     return handed;
@@ -628,11 +649,7 @@ export const skillsCallFor = async (
 //   what it rests on (`CodeRestsOn`), before it gets the answer (a run's
 //   pins, a chat's reads), and code never sees them.
 
-// What a workflow's test run checks a request with before it answers from
-// its fixtures (workflows/brain-calls.ts), which reaches brain-next.ts
-// only through this module.
-export { isCodeEntitiesRequest } from "./brain-next.ts";
-export type { CodeEntitiesOperation } from "./brain-next.ts";
+export type { CodeEntitiesOperation, SourceVersionRef } from "./brain-next.ts";
 
 /**
  * Who reads the Brain's entities: a recall's caller, at its reach
@@ -703,20 +720,7 @@ const memoriesOn = (card: CodeCard): number =>
     card.relations.length + card.notes.length
   );
 
-/**
- * `answer` as code may be handed it: held to the strict shape every caller
- * hands code (brain-pack.ts, as the function host holds an App's), before
- * anything is kept or audited, so an answer core's own mapping got wrong
- * fails the call and is audited as refused, never as handed over.
- */
-const handedAs = <T>(schema: z.ZodType<T>, answer: Json): Json => {
-  if (!schema.safeParse(answer).success) {
-    throw new Error(
-      "An answer not as code is handed one reached the Brain's entities"
-    );
-  }
-  return answer;
-};
+type EntitiesAnswer = BrainOutput<CodeEntitiesOperation>;
 
 /** Reads `operation` for `caller`, checked already: what it answers code, and what its audit says. */
 const readFor = async (
@@ -725,7 +729,7 @@ const readFor = async (
   operation: CodeEntitiesOperation,
   input: unknown
 ): Promise<{
-  answer: Json;
+  answer: EntitiesAnswer;
   detail: Record<string, string | number | boolean | null>;
 }> => {
   const person = caller.authority.onBehalfOf;
@@ -743,14 +747,14 @@ const readFor = async (
     if (card === null) {
       return { answer: null, detail: { found: false, memories: 0 } };
     }
-    const answer = handedAs(brainCardSchema, codeCardOf(card));
+    const answer = handedAs(brainCatalog[operation].output, codeCardOf(card));
     // Kept by the caller before it gets them, as a recall's pack is:
     // everything what the card says rests on (contract `restsOn`).
     await caller.keep?.(card.restsOn);
     return { answer, detail: { found: true, memories: memoriesOn(card) } };
   }
   const page = await codeEntitiesAs(env, person, reach, input, appUsers);
-  const answer = handedAs(brainEntitiesSchema, {
+  const answer = handedAs(brainCatalog[operation].output, {
     entities: page.entities.map((entity) => codeEntityOf(entity)),
     next: page.next,
   });
@@ -774,7 +778,7 @@ export const entitiesCallFor = async (
   caller: EntitiesCaller,
   operation: CodeEntitiesOperation,
   input: unknown
-): Promise<Json> => {
+): Promise<EntitiesAnswer> => {
   const asked: Record<string, string | null> =
     operation === "entities.get" ? { entity: askedEntityOf(input) } : {};
   const audit = async (

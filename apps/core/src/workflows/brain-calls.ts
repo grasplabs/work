@@ -1,3 +1,4 @@
+import { brainCatalog, isWorkflowBrainAction } from "@grasp-os/runtime/brain";
 import { delegateActorOf } from "@grasp-os/shared/audit";
 import { permissionIdSchema } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
@@ -5,23 +6,7 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type { BrainAction } from "@grasp-os/workflow-schema/format";
 
 import { markBrainOutsideRead } from "../app-provenance.ts";
-import {
-  brainCardSchema,
-  brainEntitiesSchema,
-  brainPackSchema,
-  brainSkillsSelectedSchema,
-  brainSkillTextSchema,
-  skillReadSchema,
-  skillsSelectSchema,
-} from "../brain-pack.ts";
-import {
-  entitiesCallFor,
-  isBrainRecall,
-  isCodeEntitiesRequest,
-  recallFor,
-  skillsCallFor,
-} from "../brain-recall.ts";
-import { markBrainReadByDefault } from "../resource-brain.ts";
+import { markBrainReadByDefault, readBoundBrain } from "../resource-brain.ts";
 import {
   brainDefaultId,
   runAuthority,
@@ -51,90 +36,32 @@ export interface BrainCall {
   readonly arguments: Json;
 }
 
-/** What each action's request is, and what a test run says when it isn't. */
-const requests: Readonly<
-  Record<BrainAction, { valid: (input: unknown) => boolean; issue: string }>
-> = {
-  recall: {
-    valid: isBrainRecall,
-    issue:
-      "arguments: Give a question of at most 2,000 characters, a budget of 1 to 32,000 tokens, and an ISO 8601 date-time with its offset as asOf if any.",
-  },
-  "skills.select": {
-    valid: (input) => skillsSelectSchema.safeParse(input).success,
-    issue: "arguments: Give a task of at most 2,000 characters.",
-  },
-  "skills.read": {
-    valid: (input) => skillReadSchema.safeParse(input).success,
-    issue:
-      "arguments: Give a skill as a selection gave it: its scope, name and version.",
-  },
-  "entities.get": {
-    valid: (input) => isCodeEntitiesRequest("entities.get", input),
-    issue:
-      "arguments: Give the entity's id, and asOf (an ISO 8601 date-time with its offset) and after (a page's next) if any.",
-  },
-  "entities.find": {
-    valid: (input) => isCodeEntitiesRequest("entities.find", input),
-    issue:
-      "arguments: Give a kind, a name or an identifier, and after (a page's next) if any.",
-  },
-};
-
-/** What each action answers, and what a test run says when it doesn't. */
-const answers: Readonly<
-  Record<BrainAction, { valid: (answer: unknown) => boolean; issue: string }>
-> = {
-  recall: {
-    valid: (answer) => brainPackSchema.safeParse(answer).success,
-    issue:
-      "output: Answer a pack: items (each its source, version, position, text, whole and found), notFound and truncated.",
-  },
-  "skills.select": {
-    valid: (answer) => brainSkillsSelectedSchema.safeParse(answer).success,
-    issue:
-      "output: Answer skills: each its scope, name, version and description.",
-  },
-  "skills.read": {
-    valid: (answer) => brainSkillTextSchema.safeParse(answer).success,
-    issue: "output: Answer a skill: its scope, name, version and text.",
-  },
-  "entities.get": {
-    valid: (answer) => brainCardSchema.nullable().safeParse(answer).success,
-    issue:
-      "output: Answer a card (its entity, attributes, relations, notes and next), or null.",
-  },
-  "entities.find": {
-    valid: (answer) => brainEntitiesSchema.safeParse(answer).success,
-    issue: "output: Answer entities (each its id, kind and name) and next.",
-  },
-};
-
-/**
- * Refuses, as `workflow.call_invalid`, a call that isn't one of the
- * Brain's actions with its request: what a test run checks before it
- * answers from its fixtures.
- */
-export const requireBrainRequest = (call: BrainCall): void => {
-  const request = Object.hasOwn(requests, call.operation)
-    ? requests[call.operation]
-    : undefined;
-  if (request === undefined || !request.valid(call.arguments)) {
+/** Reject an unknown operation before looking up its request or result. */
+const workflowOperation = ({ operation }: BrainCall) => {
+  if (!isWorkflowBrainAction(operation)) {
     throw workflowResourceErrors.create("workflow.call_invalid", {
-      issues: [request?.issue ?? "operation: The Brain has no such action."],
+      issues: ["operation: The Brain has no such action."],
+    });
+  }
+  return brainCatalog[operation];
+};
+
+/** A test run checks the same request as the live operation before using a fixture. */
+export const requireBrainRequest = (call: BrainCall): void => {
+  const { input, inputIssue } = workflowOperation(call);
+  if (!input.safeParse(call.arguments).success) {
+    throw workflowResourceErrors.create("workflow.call_invalid", {
+      issues: [inputIssue],
     });
   }
 };
 
-/**
- * Refuses, as `workflow.call_invalid`, a test run's fixture answer to a
- * call of the Brain that isn't what its action answers.
- */
+/** A fixture must return exactly what the SDK hands to a live caller. */
 export const requireBrainAnswer = (call: BrainCall, answer: unknown): void => {
-  const { valid, issue } = answers[call.operation];
-  if (!valid(answer)) {
+  const { output, outputIssue } = workflowOperation(call);
+  if (!output.safeParse(answer).success) {
     throw workflowResourceErrors.create("workflow.call_invalid", {
-      issues: [issue],
+      issues: [outputIssue],
     });
   }
 };
@@ -150,7 +77,7 @@ export const callBrain = async (
   call: BrainCall
 ): Promise<Json> => {
   const { target } = binding;
-  if (target.kind !== "brain") {
+  if (target.kind !== "brain" || !isWorkflowBrainAction(call.operation)) {
     throw workflowResourceErrors.create("workflow.call_denied");
   }
   const authority = runAuthority(run);
@@ -175,59 +102,7 @@ export const callBrain = async (
   // of a connection, so an App it writes to is too, through the grants
   // between them (app-provenance.ts `markBrainOutsideRead`, `heldBy`).
   const workflow = { type: "workflow" as const, id: run.workflowId };
-  if (call.operation === "entities.get" || call.operation === "entities.find") {
-    return await entitiesCallFor(
-      env,
-      {
-        authority,
-        context: runContext(run),
-        ...reader,
-        actor: delegateActorOf(authority),
-        target: { type: "workflow_run", id: run.runId },
-        // Pinned with the run before it gets them, as a recall's pack: each
-        // version of a source, and each memory the answer rests on, so a
-        // person's erasure of one (their card, their word) refuses the run
-        // though the documents stay, and so does its writer retiring or
-        // taking it back, as a chat withholds it (GRA-1985).
-        keep: async ({ versions, memories }) => {
-          await markBrainOutsideRead(env, workflow, versions);
-          await recordRunVersions(env, run.runId, permissionId, versions);
-          await recordRunMemories(
-            env,
-            run.runId,
-            permissionId,
-            memories.map(({ memory }) => memory)
-          );
-        },
-      },
-      call.operation,
-      call.arguments
-    );
-  }
-  if (call.operation !== "recall") {
-    const answered = await skillsCallFor(
-      env,
-      {
-        authority,
-        context: runContext(run),
-        ...reader,
-        actor: delegateActorOf(authority),
-        target: { type: "workflow_run", id: run.runId },
-        // Pinned with the run as a recall's pack is, so the skills are
-        // checked again before anything leaves the run.
-        keep: async (versions) => {
-          await recordRunVersions(env, run.runId, permissionId, versions);
-        },
-      },
-      call.operation,
-      call.arguments
-    );
-    // As JSON, which the run's journal keeps.
-    return "skills" in answered
-      ? { skills: answered.skills.map((skill) => ({ ...skill })) }
-      : { ...answered };
-  }
-  const pack = await recallFor(
+  return await readBoundBrain(
     env,
     {
       authority,
@@ -235,23 +110,18 @@ export const callBrain = async (
       ...reader,
       actor: delegateActorOf(authority),
       target: { type: "workflow_run", id: run.runId },
-      // Pinned with the run before the run gets it, so what it recalled
-      // is checked again before anything leaves the run
-      // (resource-reads.ts).
-      keep: async ({ items }) => {
-        await markBrainOutsideRead(env, workflow, items);
-        await recordRunVersions(env, run.runId, permissionId, items);
+      // Pin the sources and memories a run was handed so it can no longer
+      // share its results once a source or memory is revoked or erased.
+      keep: async (versions, memories) => {
+        await markBrainOutsideRead(env, workflow, versions);
+        await recordRunVersions(env, run.runId, permissionId, versions);
+        await recordRunMemories(env, run.runId, permissionId, memories);
+      },
+      keepSkills: async (versions) => {
+        await recordRunVersions(env, run.runId, permissionId, versions);
       },
     },
+    call.operation,
     call.arguments
   );
-  // As JSON, which the run's journal keeps.
-  return {
-    items: pack.items.map(({ source, ...item }) => ({
-      ...item,
-      source: { ...source },
-    })),
-    notFound: [...pack.notFound],
-    truncated: pack.truncated,
-  };
 };

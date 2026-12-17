@@ -8,7 +8,6 @@ import { refuser } from "../common/declaration.ts";
 import { memberName } from "../common/member-names.ts";
 import type {
   AnyBinding,
-  BrainOperation,
   BrowserBinding,
   WorkflowBinding,
 } from "./binding-types.ts";
@@ -62,17 +61,6 @@ export const isWorkflowBinding = (value: unknown): value is WorkflowBinding =>
 /** Whether `value` is a files or links declaration `binding` made. */
 export const isBrowserBinding = (value: unknown): value is BrowserBinding =>
   typeof value === "object" && value !== null && browserDeclarations.has(value);
-
-/** Every Brain operation, as a declaration names it. */
-export const brainOperations: readonly BrainOperation[] = [
-  "recall",
-  "skills.select",
-  "skills.read",
-  "entities.get",
-  "entities.find",
-  "remember",
-  "forget",
-];
 
 /** The operations a files binding may declare. */
 export const filesOperations: readonly FilesOperation[] = [

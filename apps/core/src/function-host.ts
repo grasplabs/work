@@ -5,6 +5,7 @@ import type {
   ActionBindingKind,
   ValueSchema,
 } from "@grasp-os/runtime/app";
+import { brainCatalog, isBrainOperation } from "@grasp-os/runtime/brain";
 import {
   actionBinding,
   appErrorDetailsOf,
@@ -92,14 +93,6 @@ import { z } from "zod";
 import type { PeopleNotifications } from "./app-notifications.ts";
 import { answerPeople } from "./app-people.ts";
 import type { PeopleAccess } from "./app-people.ts";
-import {
-  brainCardSchema,
-  brainEntitiesSchema,
-  brainPackSchema,
-  brainRememberedSchema,
-  brainSkillsSelectedSchema,
-  brainSkillTextSchema,
-} from "./brain-pack.ts";
 import { callMaxNested, queryMaxReruns } from "./call-limits.ts";
 import { CallTree } from "./call-tree.ts";
 import type { RunnerCall } from "./call-tree.ts";
@@ -1922,17 +1915,6 @@ const isNormalized = (
   );
 };
 
-/** What each of the Brain's operations answers code. */
-const brainResults: Readonly<Record<string, z.ZodType>> = {
-  recall: brainPackSchema,
-  "skills.select": brainSkillsSelectedSchema,
-  "skills.read": brainSkillTextSchema,
-  "entities.get": brainCardSchema.nullable(),
-  "entities.find": brainEntitiesSchema,
-  remember: brainRememberedSchema,
-  forget: z.boolean(),
-};
-
 /**
  * What a binding answered, if its contract allows it: the model's text,
  * or the value the request asked for; the Brain's hits or document. A
@@ -1955,8 +1937,8 @@ const checkedResourceResult = (
         : isNormalized(schemaOfDescriptor(output), result);
   } else if (declaration["~binding"] === "brain") {
     valid =
-      Object.hasOwn(brainResults, method) &&
-      brainResults[method]?.safeParse(result).success === true;
+      isBrainOperation(method) &&
+      brainCatalog[method].output.safeParse(result).success;
   } else {
     valid = true;
   }

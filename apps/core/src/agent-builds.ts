@@ -14,6 +14,11 @@ import {
 } from "@earendil-works/pi-schema";
 import type { Properties } from "@earendil-works/pi-schema";
 import {
+  appBrainOperations,
+  brainDefinitions,
+} from "@grasp-os/runtime/brain-operations";
+import type { BrainOperation } from "@grasp-os/runtime/brain-operations";
+import {
   definitionSources,
   definitionText,
   emptyDefinition,
@@ -2078,6 +2083,12 @@ const fieldParameter = str({
   description: "The field, by its name.",
 });
 
+/** Teach each builder the operations its code can actually call. */
+export const brainGuide = (operations: readonly BrainOperation[]): string =>
+  operations
+    .map((name) => `\`${name}\` (${brainDefinitions[name].description})`)
+    .join("\n  ");
+
 /** A server function's path, as the definition tools take it. */
 const functionParameter = (description: string) =>
   str({ minLength: 1, maxLength: 512, description });
@@ -2731,6 +2742,15 @@ its own or takes steps, build an independent workflow with
 started with \`ctx.workflows.alias.start(args)\`) and bind it in the
 App's draft under that alias (\`bindWorkflow\`).
 
+An action uses \`ctx.brain\`. Company-wide reads are available by default.
+Use \`ctx.brain.recall({ question, budget: { tokens: 2000 } })\` and handle an empty
+\`items\` list. Cite the source, version and position of passages you use.
+A skill grants no access. Never claim access to someone's personal Brain.
+  ${brainGuide(appBrainOperations)}
+To write or include approved teams in recall, declare \`binding.brain({ operations: [...] })\`
+and request permission. A declaration replaces default reads, so include every
+operation the App uses. Only a person using the App's page can trigger a write.
+
 Reading the App's data (\`ctx.db\` in queries and mutations) is bounded
 by what one read examines (10,000 index entries, \`data.scan_limit\`
 past them), not by what it answers: \`collect\` suits a list that stays
@@ -2940,8 +2960,13 @@ systems only through its connections.`,
     defineCapability({
       name: "buildRequestPermission",
       callers: ["code"],
-      description:
-        'Asks for a permission the App needs, as its builders do: an admin grants it or not, and it allows nothing until then. `binding` is the name the App\'s code reaches it by, such as `MAIL`. To recall the Brain (`ctx.brain.recall`, declared as `binding.brain({ operations: ["recall"] })`), or to select and read its skills (`ctx.brain.skills.select` and `.read`, operations `"skills.select"` and `"skills.read"`), or to read its entities (`ctx.brain.entities.get` and `.find`, operations `"entities.get"` and `"entities.find"`, as everyone in the company may read them), or to remember and forget in the App\'s own name (`ctx.brain.remember` and `.forget`, operations `"remember"` and `"forget"`, read back only through the App\'s own entity reads, by whoever uses the App), it asks for `{ type: "platform" }` with actions `["brain"]`. A recall answers what everyone in the company may read, never anyone\'s own content. To recall teams\' content too, name those teams by ID (`{ type: "platform", teams: ["<team id>"] }`): a recall then also answers, of them, the teams the person it is for is in, and the App can be shared only with people in all of them; its skills stay the company\'s. An App that recalls can\'t be shared with a guest. Today everything in the Brain is one person\'s own: nothing readable by the whole company or by a team, so a recall returns an empty pack, with teams named or not: say so, and never build a feature that depends on it finding something. A write is refused, saying why, unless a person calls from the App\'s page (never an agent or a workflow), every table is read by everyone who uses the App (no owner\'s, person\'s or team\'s rows; builders\' alone refuse a builder), and nothing it can reach is narrower than the company (a personal connection, a team\'s part of the Brain, another App): design an App that remembers that way.',
+      description: `Requests access for the App. Set \`binding\` to its declared alias. An admin must approve it.
+Company-wide Brain reads need no declaration or request. For a declared Brain binding,
+request \`{ type: "platform" }\` with actions \`["brain"]\`. For team recall add \`teams\` with
+team IDs. The caller must belong to those teams. Only people in all of them can use the App.
+An App that reads the Brain cannot be shared with guests. App memory writes require
+every table to be readable by every App user and all sources to be company-wide.
+Only that App's entity reads can retrieve what it remembers.`,
       parameters: obj({
         app: appParameter,
         request: obj({

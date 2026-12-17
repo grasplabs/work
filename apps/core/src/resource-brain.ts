@@ -1,8 +1,10 @@
+import { isBrainRead, isBrainWrite } from "@grasp-os/runtime/brain";
+import type { BrainOutput, BrainRead } from "@grasp-os/runtime/brain";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { permissionIdSchema } from "@grasp-os/shared/ids";
-import type { PermissionId, AppId } from "@grasp-os/shared/ids";
+import type { PermissionId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { and, eq, sql } from "drizzle-orm";
@@ -15,7 +17,12 @@ import { isGuestNow } from "./auth/guest-codes.ts";
 import { appUsersReadBy, appWriteFor } from "./brain-app-writes.ts";
 import { connectionOfSource } from "./brain-next-origins.ts";
 import { entitiesCallFor, recallFor, skillsCallFor } from "./brain-recall.ts";
-import type { RecallCaller } from "./brain-recall.ts";
+import type {
+  EntitiesCaller,
+  RecallCaller,
+  SkillsCaller,
+  SourceVersionRef,
+} from "./brain-recall.ts";
 import { reachWidened } from "./data-policy.ts";
 import { brainDefaultReads } from "./db/core/schema.ts";
 import type { BoundResource } from "./function-host.ts";
@@ -64,57 +71,115 @@ const noteRecalled = (
 };
 
 /**
- * Brain read `method` with `args` for `caller`: a recall, skills,
- * entities (`appUsers` adds what the App remembered for a person on its
- * page who uses it now), each noting what it hands over rests on with
- * the invocation (`noteRecalled`), and the App marked, for good, when
- * that is what the Brain kept of a connection (app-provenance.ts
- * `markBrainOutsideRead`), so a later call that only reads what it kept
- * is named as outside data too. `permission.denied` for anything else.
+ * Each read keeps its evidence before the caller gets the result. Apps track
+ * the connections they read from. Runs also pin each version and memory.
+ * Only an App with a binding may add its own users' memories to a read.
  */
-const brainRead = async (
+interface BoundBrainReader extends Omit<RecallCaller, "keep" | "reach"> {
+  readonly keep: (
+    versions: readonly SourceVersionRef[],
+    memories: readonly string[]
+  ) => Promise<void>;
+  readonly keepSkills?: SkillsCaller["keep"];
+  readonly appUsers?: EntitiesCaller["appUsers"];
+}
+
+/** Dispatch every SDK read through the same audited operation for Apps and runs. */
+export const readBoundBrain = async (
   env: Env,
-  caller: Omit<RecallCaller, "keep"> & {
-    readonly target: { type: "app"; id: string };
-  },
-  sources: InvocationSources,
-  method: string,
-  args: readonly unknown[],
-  appUsers?: () => Promise<AppId | undefined>
-) => {
-  const app = caller.target;
-  if (method === "recall") {
-    return await recallFor(
-      env,
-      {
-        ...caller,
-        keep: async (pack) => {
-          await markBrainOutsideRead(env, app, pack.items);
-          noteRecalled(sources, pack.items);
+  reader: BoundBrainReader,
+  operation: BrainRead,
+  input: unknown
+): Promise<BrainOutput<BrainRead>> => {
+  const { keep, keepSkills, appUsers, ...caller } = reader;
+  switch (operation) {
+    case "recall": {
+      return await recallFor(
+        env,
+        {
+          ...caller,
+          keep: async ({ items }) => {
+            await keep(items, []);
+          },
         },
-      },
-      args[0]
-    );
-  }
-  if (method === "skills.select" || method === "skills.read") {
-    return await skillsCallFor(env, caller, method, args[0]);
-  }
-  if (method === "entities.get" || method === "entities.find") {
-    return await entitiesCallFor(
-      env,
-      {
-        ...caller,
-        keep: async (restsOn) => {
-          await markBrainOutsideRead(env, app, restsOn.versions);
-          noteRecalled(sources, restsOn.versions);
+        input
+      );
+    }
+    case "skills.select":
+    case "skills.read": {
+      return await skillsCallFor(
+        env,
+        {
+          ...caller,
+          ...(keepSkills === undefined ? {} : { keep: keepSkills }),
         },
-        ...(appUsers === undefined ? {} : { appUsers }),
-      },
-      method,
-      args[0]
-    );
+        operation,
+        input
+      );
+    }
+    case "entities.get":
+    case "entities.find": {
+      return await entitiesCallFor(
+        env,
+        {
+          ...caller,
+          ...(appUsers === undefined ? {} : { appUsers }),
+          keep: async ({ versions, memories }) => {
+            await keep(
+              versions,
+              memories.map(({ memory }) => memory)
+            );
+          },
+        },
+        operation,
+        input
+      );
+    }
+    default: {
+      operation satisfies never;
+      throw permissionErrors.create("permission.denied");
+    }
   }
-  throw permissionErrors.create("permission.denied");
+};
+
+/** Mark an App's connection reads for this invocation and all later calls. */
+const readForApp = async (
+  env: Env,
+  caller: BindingCaller,
+  permissionId: PermissionId | null,
+  operation: string,
+  input: unknown
+): Promise<BrainOutput<BrainRead>> => {
+  if (!isBrainRead(operation)) {
+    throw permissionErrors.create("permission.denied");
+  }
+  const target = { type: "app" as const, id: caller.app };
+  return await readBoundBrain(
+    env,
+    {
+      authority: caller.authority,
+      context: caller.context,
+      permissionId,
+      actor: caller.actor,
+      target,
+      ...(permissionId === null
+        ? { byDefault: true as const }
+        : {
+            appUsers: async () =>
+              await appUsersReadBy(env, {
+                app: caller.app,
+                origin: caller.origin,
+                personId: caller.authority.onBehalfOf,
+              }),
+          }),
+      keep: async (versions) => {
+        await markBrainOutsideRead(env, target, versions);
+        noteRecalled(caller.sources, versions);
+      },
+    },
+    operation,
+    input
+  );
 };
 
 /** A brain binding's target, served: its recalls, for each caller. */
@@ -127,15 +192,8 @@ const served = async (
     canonicalJson({ contract: brainContractId, permissionId })
   ),
   call: async (caller, { method, args }, context) => {
-    const brainCaller = {
-      authority: caller.authority,
-      context: caller.context,
-      permissionId,
-      actor: caller.actor,
-      target: { type: "app", id: caller.app },
-    } as const;
     // The function host allows only a declared operation through.
-    if (method === "remember" || method === "forget") {
+    if (isBrainWrite(method)) {
       return await appWriteFor(
         env,
         {
@@ -152,19 +210,7 @@ const served = async (
         args[0]
       );
     }
-    return await brainRead(
-      env,
-      brainCaller,
-      caller.sources,
-      method,
-      args,
-      async () =>
-        await appUsersReadBy(env, {
-          app: caller.app,
-          origin: caller.origin,
-          personId: caller.authority.onBehalfOf,
-        })
-    );
+    return await readForApp(env, caller, permissionId, method, args[0]);
   },
 });
 
@@ -252,19 +298,6 @@ export const brainByDefault = (
       { type: "app", id: caller.app },
       caller.actor
     );
-    return await brainRead(
-      env,
-      {
-        authority: caller.authority,
-        context: caller.context,
-        permissionId: null,
-        byDefault: true,
-        actor: caller.actor,
-        target: { type: "app", id: caller.app },
-      },
-      caller.sources,
-      method,
-      args
-    );
+    return await readForApp(env, caller, null, method, args[0]);
   },
 });

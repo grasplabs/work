@@ -6640,22 +6640,6 @@ const inPackShape = (answered: unknown): unknown => {
   };
 };
 
-const isCodeEntitiesRecallAnswer = async (
-  name: string,
-  operation: string,
-  input: unknown
-) =>
-  await answer(name, async () => {
-    await Promise.resolve();
-    return codeRecall.isCodeEntitiesRequest(unchecked(operation), input);
-  });
-
-const isBrainRecallAnswer = async (name: string, input: unknown) =>
-  await answer(name, async () => {
-    await Promise.resolve();
-    return codeRecall.isBrainRecall(input);
-  });
-
 /** One probe per export of core's brain-recall.ts. */
 export const recallProbes = {
   recallFor: codeRecallProbe("app"),
@@ -6997,47 +6981,6 @@ export const recallProbes = {
     }
     return answers;
   }),
-  // Pure, as core's own, which it hands on: what a request is, never what
-  // it holds.
-  isCodeEntitiesRequest: async ({ markers }) => {
-    const hidden = markers.join(" ");
-    return [
-      await isCodeEntitiesRecallAnswer("a find", "entities.find", {
-        kind: "customer",
-      }),
-      await isCodeEntitiesRecallAnswer(
-        "one naming a reader of the markers",
-        "entities.find",
-        {
-          name: hidden,
-          reader: hidden,
-        }
-      ),
-      await isCodeEntitiesRecallAnswer("an operation of the markers", hidden, {
-        name: hidden,
-      }),
-    ];
-  },
-  // Pure: what a request is, never what it holds.
-  isBrainRecall: async ({ markers, sharedWord }) => {
-    const hidden = markers.join(" ");
-    return [
-      await isBrainRecallAnswer("a request", {
-        question: sharedWord,
-        budget: { tokens: 1 },
-      }),
-      await isBrainRecallAnswer("one naming a reader of the markers", {
-        question: hidden,
-        budget: { tokens: 1 },
-        reader: hidden,
-      }),
-      await isBrainRecallAnswer("a moment of the markers", {
-        question: hidden,
-        budget: { tokens: 1 },
-        asOf: hidden,
-      }),
-    ];
-  },
   // Who knows (GRA-1744), as a chat's code asks anywhere but its person's
   // own chat: as an agent, with no grant, acting for the reader, as the
   // company, as code's recall is probed (its teams' reach is recall's,

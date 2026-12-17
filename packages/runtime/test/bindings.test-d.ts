@@ -253,6 +253,22 @@ await entitiesCtx.brain.entities.get({
 expectTypeOf(entitiesCtx.brain).not.toHaveProperty("recall");
 expectTypeOf(entitiesCtx.brain.entities).not.toHaveProperty("find");
 
+// App writes accept an entity with no aliases or identifiers. The
+// host fills them in, and the memory ID can be passed back to forget.
+const writing = binding.brain({ operations: ["remember", "forget"] });
+declare const writer: ActionCtx<typeof writing>;
+const fact = await writer.brain.remember({
+  about: { kind: "project", id: "p" },
+  statement: "The launch is in March.",
+});
+expectTypeOf(fact).toEqualTypeOf<{
+  readonly memory: string;
+  readonly entity: string;
+}>();
+expectTypeOf(
+  writer.brain.forget({ memory: fact.memory })
+).resolves.toEqualTypeOf<boolean>();
+
 // An action that lists none of them reaches none of them, save the
 // Brain's reads, which every App has (GRA-2218).
 declare const bare: ActionCtx;
