@@ -51,7 +51,8 @@ import { connectDb, testBinding } from "./test-env.ts";
 // which the tests start from: a member adds a server; a hidden connector
 // is still connected; its sign-in leaves for the relay or another origin;
 // a connection whose access ran out shows nowhere, or can't be signed in
-// to again; a member reads its tools or blocks one (GRA-2347).
+// to again; a member reads its tools or blocks one (GRA-2347); a member
+// removes it, or core keeps something of one an admin removed.
 
 const idp = mockIdp();
 
@@ -634,6 +635,83 @@ describe("a connector made from a URL", slow, () => {
     ).rejects.toMatchObject({
       code: "connection.connector_exists",
       details: { connector, name: "Linear" },
+    });
+  });
+
+  it("is removed by an admin, never a member, with everyone's accounts and all core kept of it, and can be added again", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    const request = {
+      name: "Issues",
+      url: `${linearFoundOrigin}/mcp`,
+      auth: { kind: "oauth" as const },
+    };
+    const { id } = await admin.api.connections.addConnector(request);
+    const personal = await connect(member, id);
+    const shared = await connect(admin, id, "shared");
+    await chooseAudience(admin.api, shared, { kind: "everyone" });
+    const app = await admin.api.apps.create({ name: "Issue board" });
+    await admin.api.apps.integrations.add(app.id, { source: "connector", id });
+    await admin.api.connections.setOffered("connector", id, false);
+
+    const refused = {
+      count: await outcome(member.api.connections.connectorAccounts(id)),
+      remove: await outcome(member.api.connections.removeConnector(id)),
+      builtIn: await outcome(admin.api.connections.removeConnector("linear")),
+    };
+    const accounts = await admin.api.connections.connectorAccounts(id);
+    await admin.api.connections.removeConnector(id);
+    // Closed as this answers, before connect's record of it is drained.
+    const audiences = await admin.api.connections.audiences();
+    const events = await allEvents();
+
+    const coreRows = await env.DB.prepare(
+      `SELECT
+        (SELECT COUNT(*) FROM hidden_connectors WHERE connector_id = ?1) AS hidden,
+        (SELECT COUNT(*) FROM app_integrations WHERE connector_id = ?1) AS integrations`
+    )
+      .bind(id)
+      .first();
+    const { entries } = await admin.api.connections.catalog();
+    const mine = await member.api.connections.list();
+    const again = await admin.api.connections.addConnector(request);
+    const reconnected = await connect(member, again.id);
+    await admin.api.connections.removeConnector(again.id);
+
+    expect({
+      refused,
+      accounts,
+      audience: audiences.some(({ connectionId }) => connectionId === shared),
+      recorded: events
+        .filter(
+          ({ action, detail }) =>
+            action === "connector.removed" && detail.connector === id
+        )
+        .map(({ actor, detail }) => ({
+          by: actor?.type === "person" ? actor.userId : null,
+          outcome: detail.outcome,
+          connections: detail.connections,
+        })),
+      coreRows,
+      listed: entries.some((entry) => entry.id === id),
+      mine: mine.some((each) => each.id === personal),
+      again: { another: again.id !== id, connected: reconnected !== personal },
+    }).toStrictEqual({
+      refused: {
+        count: "role.forbidden",
+        remove: "role.forbidden",
+        builtIn: "connection.connector_not_removable",
+      },
+      accounts: 2,
+      audience: false,
+      recorded: [
+        { by: member.userId, outcome: "refused", connections: undefined },
+        { by: admin.userId, outcome: "ok", connections: 2 },
+      ],
+      coreRows: { hidden: 0, integrations: 0 },
+      listed: false,
+      mine: false,
+      again: { another: true, connected: true },
     });
   });
 

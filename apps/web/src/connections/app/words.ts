@@ -18,6 +18,7 @@ export interface AppIntegrationWords {
   /** For a built-in that signs in with the company's own client: enter it again. */
   newClient: string;
   disconnect: string;
+  remove: string;
   close: string;
   /** Asks for attention on a connector's row: it has to be connected again. */
   needsConnect: string;
@@ -205,6 +206,7 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     connectAnother: t`Connect another account`,
     newClient: t`Enter the client again`,
     disconnect: t`Disconnect`,
+    remove: t`Remove connector`,
     close: t`Close`,
     needsConnect: t`Connect again`,
     needsYou: t({ message: "Needs you", context: "state of one app" }),

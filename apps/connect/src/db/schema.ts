@@ -219,7 +219,9 @@ export const connections = sqliteTable(
  * platform generated (`provenance`), with no number or status: its source
  * is exactly `mcpConnectorSource` of its manifest's own fields, which
  * connect checks as it writes the row (src/mcp-connectors.ts
- * `addConnector`), and its admin added it in one act.
+ * `addConnector`), and its admin added it in one act. It outlives its
+ * connector, once that is removed (src/connector-removal.ts): nothing runs
+ * it then, and what is left of the connector is named by it.
  *
  * A client's connector (`client_connectors`, GRA-2455) has a version for
  * each its builders proposed, numbered from 1 per connector, with the
@@ -889,10 +891,11 @@ export const tokenRevocations = sqliteTable(
 
 /**
  * Revokes connect gave up on (src/revocations.ts): its retries ran a year,
- * or the tokens it held stopped opening. The grant may still be live at
- * the provider, so the company's admins see it to revoke it there by hand
- * (src/revocations-by-hand.ts), for `givenUpShownMs` after. Nothing to
- * revoke with is kept: the row names the connection and how it ended.
+ * the tokens it held stopped opening, or its connector moved or was
+ * removed. The grant may still be live at the provider, so the company's
+ * admins see it to revoke it there by hand (src/revocations-by-hand.ts),
+ * for `givenUpShownMs` after. Nothing to revoke with is kept: the row
+ * names the connection and how it ended.
  */
 export const givenUpRevocations = sqliteTable(
   "given_up_revocations",
@@ -904,7 +907,9 @@ export const givenUpRevocations = sqliteTable(
     owedFor: text("owed_for", {
       enum: ["disconnected", "needs_reauth"],
     }).notNull(),
-    reason: text({ enum: ["expired", "unreadable", "moved"] }).notNull(),
+    reason: text({
+      enum: ["expired", "unreadable", "moved", "removed"],
+    }).notNull(),
     attempts: integer().notNull(),
     owedAt: timestamp("owed_at").notNull(),
     givenUpAt: timestamp("given_up_at").notNull(),

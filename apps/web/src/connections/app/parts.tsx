@@ -283,6 +283,8 @@ export interface AppActions {
   onNewClient?: (app: App) => void;
   /** Disconnect it (the host asks first): `connection` where the page's row of that account asks. */
   onDisconnect?: (app: App, connection?: AppConnection) => void;
+  /** Remove the app itself, with every account connected to it (the host asks first). */
+  onRemove?: (app: App) => void;
   /**
    * The person is a member, who cannot connect apps: where the app waits to be connected, the page
    * says "An admin connects this" in place of Connect. Left out, a missing Connect shows nothing
@@ -292,7 +294,7 @@ export interface AppActions {
   member?: boolean;
 }
 
-/** Manage: a menu of what can be done to the connection, Disconnect last. */
+/** Manage: a menu of what can be done to the connection, Disconnect and removing the app itself last. */
 export const ManageMenu = ({
   app,
   actions,
@@ -324,6 +326,9 @@ export const ManageMenu = ({
       run: actions.onDisconnect,
       danger: true,
     });
+  }
+  if (actions.onRemove !== undefined) {
+    items.push({ label: words.remove, run: actions.onRemove, danger: true });
   }
   if (items.length === 0) {
     return null;

@@ -710,6 +710,17 @@ export const addBuiltConnectorSchema = z.strictObject({
 export type AddBuiltConnector = z.input<typeof addBuiltConnectorSchema>;
 
 /**
+ * What an admin asks of a connector as a whole: how many accounts are
+ * connected through it (`ConnectApi.connectorAccounts`), or that it is
+ * removed (`ConnectApi.removeConnector`).
+ */
+export const connectorRequestSchema = z.strictObject({
+  person: connectionPersonSchema,
+  connector: connectorIdSchema,
+});
+export type ConnectorRequest = z.input<typeof connectorRequestSchema>;
+
+/**
  * A version of a client connector core proposes (`ConnectApi.
  * proposeConnectorVersion`): its connector's ID, the one ES module the
  * compiler's `connector` target built, and that compiler's version. No
@@ -1058,7 +1069,12 @@ export interface RevocationByHand {
   attempts: number;
   /** When connect gave up (ISO 8601), and why; null while it still tries. */
   givenUpAt: string | null;
-  reason: "expired" | "unreadable" | "moved" | null;
+  reason: "expired" | "unreadable" | "moved" | "removed" | null;
+  /**
+   * The app's name, for a connector made from a URL: the catalog has none
+   * for one that was removed.
+   */
+  name?: string;
   /** A shared connection's account, as the provider named it. */
   accountName: string | null;
   /** A personal connection's owner, by ID (core adds their name). */
@@ -1407,6 +1423,18 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * offered, from then on. Admins only; audited.
    */
   addConnector: (request: AddConnector) => Promise<{ id: string }>;
+  /**
+   * How many accounts are connected through a connector, everyone's own
+   * ones too, which no list shows an admin: what removing it disconnects.
+   * Admins only.
+   */
+  connectorAccounts: (connector: string) => Promise<number>;
+  /**
+   * Removes a connector made from a URL, for good, and disconnects every
+   * account connected through it, whoever's it is. Its server can be added
+   * again, as a new connector. Admins only; audited.
+   */
+  removeConnector: (connector: string) => Promise<void>;
   /**
    * Asks the MCP server at `url` what adding it needs (`ServerCheck`),
    * through the same checks of the address as adding it: nothing is
@@ -3348,6 +3376,17 @@ export interface ConnectApi
    */
   findServer: (request: FindServer) => Promise<ServerSearch>;
   /**
+   * How many connections to a connector aren't disconnected, anyone's: for
+   * an admin.
+   */
+  connectorAccounts: (request: ConnectorRequest) => Promise<number>;
+  /**
+   * Removes a connector made from a URL, for an admin, and disconnects
+   * every connection to it, each as `disconnect` does; audited once, with
+   * how many. The shared connections it disconnected, by ID.
+   */
+  removeConnector: (request: ConnectorRequest) => Promise<{ shared: string[] }>;
+  /**
    * The connector serving the MCP server at `url` (`mcpServerKey`), if any:
    * a built-in of this release, else one made from a URL; `null` when none
    * serves it or `url` is not a valid HTTP/HTTPS URL.
@@ -3926,6 +3965,12 @@ export const connectionErrors = defineErrorFamily({
     "This server now names a different sign-in service, so the client ID and secret weren't sent. Check the server again, and enter them only if you trust the service it names.",
   /** Which connector holds the server is in the details (`connectorExistsSchema`). */
   "connection.connector_exists": "This MCP server is already added.",
+  /** A built-in of the release, or any other not made from a URL. */
+  "connection.connector_not_removable":
+    "Only a connector your company added by its address can be removed. This one wasn't, so it's still here.",
+  /** New connections to it kept coming while it was removed. */
+  "connection.connector_in_use":
+    "Someone connected an account while this connector was being removed, so it's still here. Try removing it again.",
   "connection.company_network_unavailable":
     "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.",
   /** Its domain isn't one a company has of its own on the public internet. */

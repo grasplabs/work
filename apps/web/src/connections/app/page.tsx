@@ -325,8 +325,8 @@ export interface AppPageProps extends AppActions {
 
 /**
  * The head's actions. Connected: the quiet ⋯ that manages it (when it has items), Settings, and
- * the host's main status or action. Waiting to be connected: Settings where there are any, and
- * Connect (or, for a member who can't, who does).
+ * the host's main status or action. Waiting to be connected: the ⋯ where the app itself can be
+ * removed, Settings where there are any, and Connect (or, for a member who can't, who does).
  */
 const HeadActions = ({
   app,
@@ -372,6 +372,15 @@ const HeadActions = ({
   }
   return (
     <>
+      {actions.onRemove === undefined ? null : (
+        <ManageMenu
+          app={app}
+          actions={{ onRemove: actions.onRemove }}
+          words={words}
+          size="sm"
+          icon
+        />
+      )}
       {toThem}
       {connect}
     </>

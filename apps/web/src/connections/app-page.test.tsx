@@ -136,6 +136,8 @@ let root: Root | undefined;
 let offers: unknown[][] = [];
 /** Each connection ID disconnected from the page, as sent to core. */
 let disconnected: string[] = [];
+/** Each connector removed from the page, as sent to core. */
+let removed: string[] = [];
 let history: ReturnType<typeof createMemoryHistory> | undefined;
 
 /** Lets every pending promise and render settle. */
@@ -193,6 +195,11 @@ const shown = async (
     },
     disconnect: async (id: string): Promise<void> => {
       disconnected.push(id);
+      await answered;
+    },
+    connectorAccounts: async (): Promise<number> => await Promise.resolve(3),
+    removeConnector: async (id: string): Promise<void> => {
+      removed.push(id);
       await answered;
     },
   };
@@ -350,6 +357,31 @@ const rowOf = () =>
     .querySelector<HTMLElement>('[data-slot="app-account"]')
     ?.querySelectorAll("button").length;
 
+/** Whether the Manage menu of `app`'s page offers to remove it. */
+const offersRemoval = async (
+  listed: ListedConnection | undefined,
+  app: OfferedCatalog["entries"][number],
+  identity?: Identity
+): Promise<boolean> => {
+  await shown(listed, {
+    app,
+    view: "overview",
+    ...(identity === undefined ? {} : { identity }),
+  });
+  const trigger = document.querySelector('[data-slot="dropdown-menu-trigger"]');
+  if (trigger !== null) {
+    await press(trigger);
+  }
+  const items = [...document.querySelectorAll('[role="menuitem"]')].map(
+    wordsOf
+  );
+  act(() => {
+    root?.unmount();
+  });
+  document.body.innerHTML = "";
+  return items.includes("Remove connector");
+};
+
 describe("a connected app's page", () => {
   afterEach(() => {
     act(() => {
@@ -361,6 +393,7 @@ describe("a connected app's page", () => {
     history = undefined;
     offers = [];
     disconnected = [];
+    removed = [];
     document.body.innerHTML = "";
     i18n.loadAndActivate({ locale: "en", messages: {} });
   });
@@ -1048,6 +1081,75 @@ describe("a connected app's page", () => {
     }).toStrictEqual({
       offered: ["Connect another account", "Enter the client again"],
       hidden: [],
+    });
+  });
+
+  it("offers an admin alone to remove a connector made from a URL, connected or not, never a built-in", async () => {
+    const byUrl: OfferedCatalog["entries"][number] = {
+      ...entry,
+      id: "mcp_0123456789abcdef0123456789abcdef",
+      name: "Planner",
+    };
+    const member = person({ role: "user" });
+    const ours = { ...connection, provider: byUrl.id, name: byUrl.name };
+    expect({
+      connected: await offersRemoval(ours, byUrl),
+      unconnected: await offersRemoval(undefined, byUrl),
+      hidden: await offersRemoval(undefined, { ...byUrl, offered: false }),
+      member: await offersRemoval(
+        { ...ours, scope: "personal", ownerUserId: "u1" },
+        byUrl,
+        member
+      ),
+      builtIn: await offersRemoval(connection, entry),
+    }).toStrictEqual({
+      connected: true,
+      unconnected: true,
+      hidden: true,
+      member: false,
+      builtIn: false,
+    });
+  });
+
+  it("says how many accounts go with a connector before it is removed, then goes back to the list", async () => {
+    const id = "mcp_0123456789abcdef0123456789abcdef";
+    await shown(undefined, {
+      app: { ...entry, id, name: "Planner" },
+      view: "overview",
+    });
+    await press(document.querySelector('[data-slot="dropdown-menu-trigger"]'));
+    await press(
+      [...document.querySelectorAll('[role="menuitem"]')].find(
+        (item) => wordsOf(item) === "Remove connector"
+      )
+    );
+    const dialog = document.querySelector('[role="alertdialog"]');
+    const asked = {
+      title: dialog?.querySelector("h2")?.textContent,
+      count: dialog?.textContent.includes(
+        "the 3 accounts connected to it are disconnected"
+      ),
+      removed: [...removed],
+    };
+    await press(
+      [...(dialog?.querySelectorAll("button") ?? [])].find(
+        (button) => wordsOf(button) === "Remove connector"
+      )
+    );
+    await settled();
+
+    expect({
+      asked,
+      removed,
+      at: history?.location.pathname,
+    }).toStrictEqual({
+      asked: {
+        title: "Remove the Planner connector?",
+        count: true,
+        removed: [],
+      },
+      removed: [id],
+      at: "/connectors",
     });
   });
 

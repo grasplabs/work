@@ -1198,7 +1198,7 @@ const keepTokens = async (
  * meanwhile, it is read again and stopped as the active connection it is
  * now, with the new grant revoked, not only deleted.
  */
-const stop = async (
+export const stop = async (
   env: Env,
   person: ConnectionPerson | null,
   connection: ConnectionRow,

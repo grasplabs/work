@@ -671,6 +671,10 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Added a connector by its server's address`,
   },
   {
+    action: "connector.removed",
+    text: msg`Removed a connector, with every account connected to it`,
+  },
+  {
     action: "connector.checked",
     text: msg`Asked a server what adding it as a connector needs`,
   },

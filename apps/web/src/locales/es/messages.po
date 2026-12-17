@@ -376,6 +376,10 @@ msgstr "{connection}, {resource} ({tool})"
 msgid "{count, plural, =0 {No sources} one {# source} other {# sources}}"
 msgstr "{count, plural, =0 {Sin fuentes} one {# fuente} other {# fuentes}}"
 
+#: src/connections/remove-connector.tsx
+msgid "{count, plural, =0 {The connector is removed for everyone at your company. No account is connected to it.} one {The connector is removed for everyone at your company, and the # account connected to it is disconnected.} other {The connector is removed for everyone at your company, and the # accounts connected to it are disconnected.}}"
+msgstr "{count, plural, =0 {El conector se elimina para toda tu empresa. No hay ninguna cuenta conectada.} one {El conector se elimina para toda tu empresa y se desconecta la # cuenta conectada.} other {El conector se elimina para toda tu empresa y se desconectan las # cuentas conectadas.}}"
+
 #: src/workflows/step-inspector.tsx
 msgid "{count, plural, one {{readers} reads what it gives: deleting it leaves that step broken until it's changed.} other {{readers} read what it gives: deleting it leaves them broken until they're changed.}}"
 msgstr "{count, plural, one {{readers} lee lo que devuelve: si lo eliminas, ese paso quedará roto hasta que se cambie.} other {{readers} leen lo que devuelve: si lo eliminas, quedarán rotos hasta que se cambien.}}"
@@ -6200,6 +6204,7 @@ msgstr "Ficha, pide vacaciones y busca a compañeros"
 #: src/connections/app/skills.tsx
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
+#: src/connections/remove-connector.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/connections/requested-apps.tsx
 #: src/drafts/share-dialog.tsx
@@ -7187,6 +7192,7 @@ msgid "Couldn't refresh. This may be out of date."
 msgstr "No se pudo actualizar. Puede que no esté al día."
 
 #: src/agents/agent-documents.tsx
+#: src/connections/remove-connector.tsx
 msgid "Couldn't remove"
 msgstr "No se pudo quitar"
 
@@ -9223,6 +9229,10 @@ msgstr "Todo evento {action}"
 msgid "Every App opens at an address below this one"
 msgstr "Cada aplicación se abre en una dirección por debajo de esta"
 
+#: src/connections/remove-connector.tsx
+msgid "Every App, agent and workflow loses it, and actions waiting on it are dropped. To use it again, add it by its address again."
+msgstr "Ninguna App, agente ni workflow podrá usarlo, y se descartan las acciones pendientes. Para volver a usarlo, añádelo de nuevo con su dirección."
+
 #: src/settings/ai-providers.tsx
 msgid "Every chat, app, and workflow in your company runs on Grasp’s AI right away, using {model}, up to {limit} a month."
 msgstr "Todos los chats, apps y flujos de trabajo de tu empresa pasan a usar de inmediato la IA de Grasp, con {model} y hasta {limit} al mes."
@@ -9488,6 +9498,7 @@ msgid "Everything the Brain kept from it is erased for good, and nobody may use 
 msgstr "Todo lo que el Brain guardó de ella se borra para siempre, y desde ahora nadie puede usarla. No se puede deshacer. Para volver a abrirla, elige quién puede usarla cuando termine el borrado."
 
 #: src/connections/connection-list.tsx
+#: src/connections/remove-connector.tsx
 msgid "Everything the Brain kept from it is erased for good."
 msgstr "Todo lo que el Brain guardó de ella se borra para siempre."
 
@@ -16317,6 +16328,10 @@ msgid "Only {person} can say whether it happened."
 msgstr "Solo {person} puede decir si ocurrió."
 
 #: src/error-words.ts
+msgid "Only a connector your company added by its address can be removed. This one wasn't, so it's still here."
+msgstr "Solo se puede eliminar un conector que tu empresa haya añadido con su dirección. Este no lo es, así que sigue aquí."
+
+#: src/error-words.ts
 msgid "Only a deleted workflow's name can be freed up."
 msgstr "Solo se puede liberar el nombre de un flujo de trabajo eliminado."
 
@@ -18747,6 +18762,11 @@ msgstr "Quitar {words}"
 msgid "Remove a topic to add one."
 msgstr "Quita un tema para añadir."
 
+#: src/connections/app/words.ts
+#: src/connections/remove-connector.tsx
+msgid "Remove connector"
+msgstr "Eliminar conector"
+
 #: src/brain/brain-article/kern.tsx
 #: src/brain/note-actions.tsx
 msgid "Remove from the brain"
@@ -18759,6 +18779,10 @@ msgstr "Quita Grasp en {link}, con la sesión iniciada como {account}."
 #: src/connections/revocations-by-hand.tsx
 msgid "Remove Grasp's access in {app}'s settings for connected apps, signed in as {account}."
 msgstr "Quita el acceso de Grasp en la configuración de aplicaciones conectadas de {app}, con la sesión iniciada como {account}."
+
+#: src/connections/revocations-by-hand.tsx
+msgid "Remove Grasp's access in {app}'s settings for connected apps."
+msgstr "Quita el acceso de Grasp en los ajustes de {app}, en las aplicaciones conectadas."
 
 #: src/brain/forget.tsx
 msgid "Remove it"
@@ -18783,6 +18807,10 @@ msgstr "Quitar los espacios del principio y del final"
 #: src/apps/app-data-model.tsx
 msgid "Remove table"
 msgstr "Quitar tabla"
+
+#: src/connections/remove-connector.tsx
+msgid "Remove the {name} connector?"
+msgstr "¿Eliminar el conector {name}?"
 
 #: src/apps/indexes-view.tsx
 msgid "Remove the index {indexName}"
@@ -18841,6 +18869,10 @@ msgstr "Eliminado el {date}"
 #: src/apps/app-integrations.tsx
 msgid "Removed {integrationName} from the list"
 msgstr "{integrationName} quitado de la lista"
+
+#: src/activity/audit-words.ts
+msgid "Removed a connector, with every account connected to it"
+msgstr "Eliminó un conector y desconectó todas sus cuentas"
 
 #: src/activity/audit-words.ts
 msgid "Removed a document from an agent"
@@ -21442,6 +21474,10 @@ msgstr "Alguien lo cambió mientras tanto. Vuelve a mirar su historial y luego i
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Alguien cambió estos datos al mismo tiempo. Vuelve a intentarlo."
 
+#: src/error-words.ts
+msgid "Someone connected an account while this connector was being removed, so it's still here. Try removing it again."
+msgstr "Alguien conectó una cuenta mientras se eliminaba este conector, así que sigue aquí. Prueba a eliminarlo otra vez."
+
 #: src/workflows/activity-words.ts
 #: src/workflows/workflow-settings.tsx
 msgid "Someone else"
@@ -23330,6 +23366,10 @@ msgstr "La conexión con Grasp se cortó antes de confirmarse. Puede que se haya
 #: src/workflows/workflow-menu.tsx
 msgid "The connection trigger needs approval."
 msgstr "El disparador de conexión necesita aprobación."
+
+#: src/connections/remove-connector.tsx
+msgid "The connector is removed for everyone at your company, and every account connected to it is disconnected."
+msgstr "El conector se elimina para toda tu empresa y se desconectan todas las cuentas conectadas."
 
 #: src/settings/event-source-activity.tsx
 msgid "The contents of this delivery are no longer kept."

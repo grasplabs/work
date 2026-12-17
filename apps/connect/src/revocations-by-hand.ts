@@ -17,6 +17,7 @@ import {
   givenUpRevocations,
   tokenRevocations,
 } from "./db/schema.ts";
+import { shownConnection } from "./pending.ts";
 import { providerFor } from "./providers.ts";
 import { grantHeldAgain, stuckAttempts } from "./revocations.ts";
 
@@ -104,11 +105,16 @@ const oldestStillOwed = async <T>(
 };
 
 /**
- * A connection, as the list names it: never a personal account. With
- * where its owner removes the access by hand, where its provider's
+ * A connection, as the list names it: never a personal account. With its
+ * connector's title, `name`, where that was made from a URL, as the
+ * catalog no longer names one that was removed (connector-removal.ts), and
+ * with where its owner removes the access by hand, where its provider's
  * sign-in declares a place for it.
  */
-const who = (connection: typeof connections.$inferSelect) => {
+const who = (
+  connection: typeof connections.$inferSelect,
+  name: string | null
+) => {
   const provider = providerFor(connection.provider);
   return {
     connectionId: connection.id,
@@ -117,6 +123,7 @@ const who = (connection: typeof connections.$inferSelect) => {
     accountName: connection.scope === "shared" ? connection.accountName : null,
     ownerUserId:
       connection.scope === "personal" ? connection.ownerUserId : null,
+    ...(name === null ? {} : { name }),
     ...(provider?.kind === "oauth" && provider.revokeByHand !== undefined
       ? { revokeByHand: provider.revokeByHand }
       : {}),
@@ -163,7 +170,11 @@ export const revocationsByHand = async (
     oldestStillOwed(
       async (after) =>
         await db
-          .select({ owed: tokenRevocations, connection: connections })
+          .select({
+            owed: tokenRevocations,
+            connection: connections,
+            name: shownConnection.connectorName,
+          })
           .from(tokenRevocations)
           .innerJoin(
             connections,
@@ -192,7 +203,11 @@ export const revocationsByHand = async (
     oldestStillOwed(
       async (after) =>
         await db
-          .select({ ended: givenUpRevocations, connection: connections })
+          .select({
+            ended: givenUpRevocations,
+            connection: connections,
+            name: shownConnection.connectorName,
+          })
           .from(givenUpRevocations)
           .innerJoin(
             connections,
@@ -220,9 +235,9 @@ export const revocationsByHand = async (
   ]);
 
   return [
-    ...stillStuck.map(({ owed, connection }) => ({
+    ...stillStuck.map(({ owed, connection, name }) => ({
       id: owed.id,
-      ...who(connection),
+      ...who(connection, name),
       state: "stuck" as const,
       owedFor: owed.reason,
       since: owed.createdAt.toISOString(),
@@ -230,9 +245,9 @@ export const revocationsByHand = async (
       givenUpAt: null,
       reason: null,
     })),
-    ...stillGivenUp.map(({ ended, connection }) => ({
+    ...stillGivenUp.map(({ ended, connection, name }) => ({
       id: ended.id,
-      ...who(connection),
+      ...who(connection, name),
       state: "given_up" as const,
       owedFor: ended.owedFor,
       since: ended.owedAt.toISOString(),
