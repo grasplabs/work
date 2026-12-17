@@ -44,6 +44,7 @@ import type { DefaultTreeAdapterTypes } from "parse5";
 import { logoDomainOf, publicDomainOf } from "../apps/connect/src/logo-dev.ts";
 import { logoTypeOf } from "../apps/connect/src/logo-type.ts";
 import { vendorServers } from "../apps/connect/vendor-servers.ts";
+import { maxBuiltInLogoBytes } from "../apps/web/src/connections/built-in-logo-size.ts";
 
 /** Where the files are, each named by its built-in's ID. */
 const folder = path.join(
@@ -94,14 +95,20 @@ const withoutFile: ReadonlySet<string> = new Set([
   "unstructured",
 ]);
 
-/** Largest icon saved, in bytes. */
-const maxBytes = 40 * 1024;
+/**
+ * Most of a homepage read, in bytes: more than the 64 KB connect reads, as
+ * several vendors' pages declare their icon after their styles, further in.
+ */
+const maxPageBytes = 512 * 1024;
 
 /** How long a website may take over each thing asked of it. */
 const timeoutMs = 15_000;
 
 /** Most redirects followed for each. */
 const maxRedirects = 2;
+
+/** The statuses that send on to another address. */
+const redirects: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 
 /** How many websites are asked at once. */
 const atOnce = 8;
@@ -131,10 +138,35 @@ const onWeb = (named: string, base: URL, domain?: string): URL | undefined => {
     : undefined;
 };
 
-/** What answers at `from`, after its redirects, all on `domain` where given; none where nothing does. */
+/** The first `most` bytes of `body`, which is cancelled once they are read. */
+const firstBytes = async (
+  body: ReadableStream<Uint8Array>,
+  most: number
+): Promise<Uint8Array> => {
+  const reader = body.getReader();
+  const parts: Uint8Array[] = [];
+  let left = most;
+  while (left > 0) {
+    // oxlint-disable-next-line no-await-in-loop -- a stream reads in order
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    parts.push(value.subarray(0, left));
+    left -= value.byteLength;
+  }
+  await reader.cancel();
+  return new Uint8Array(Buffer.concat(parts));
+};
+
+/**
+ * The first `most` bytes of what answers at `from`, after its redirects, all
+ * on `domain` where given; none where nothing does.
+ */
 const ask = async (
   from: URL,
   accept: string,
+  most: number,
   domain?: string
 ): Promise<{ at: URL; bytes: Uint8Array } | undefined> => {
   const signal = AbortSignal.timeout(timeoutMs);
@@ -147,13 +179,15 @@ const ask = async (
         redirect: "manual",
         signal,
       });
-      if (response.ok) {
+      if (response.ok && response.body !== null) {
         // oxlint-disable-next-line no-await-in-loop -- the last one's body
-        return { at, bytes: new Uint8Array(await response.arrayBuffer()) };
+        return { at, bytes: await firstBytes(response.body, most) };
       }
       // oxlint-disable-next-line no-await-in-loop -- each redirect in turn
       await response.body?.cancel();
-      const location = response.headers.get("location");
+      const location = redirects.has(response.status)
+        ? response.headers.get("location")
+        : null;
       const to = location === null ? undefined : onWeb(location, at, domain);
       if (to === undefined) {
         return undefined;
@@ -169,10 +203,20 @@ const ask = async (
 /** The elements of `node`, in the order the page has them. */
 const elementsOf = (
   node: DefaultTreeAdapterTypes.ParentNode
-): DefaultTreeAdapterTypes.Element[] =>
-  node.childNodes.flatMap((child) =>
-    defaultTreeAdapter.isElementNode(child) ? [child, ...elementsOf(child)] : []
-  );
+): DefaultTreeAdapterTypes.Element[] => {
+  const elements: DefaultTreeAdapterTypes.Element[] = [];
+  const left = node.childNodes.toReversed();
+  for (let next = left.pop(); next !== undefined; next = left.pop()) {
+    if (defaultTreeAdapter.isElementNode(next)) {
+      elements.push(next);
+      // One at a time: a page may have more children than a call takes.
+      for (const child of next.childNodes.toReversed()) {
+        left.push(child);
+      }
+    }
+  }
+  return elements;
+};
 
 /** Attribute `name` of `element`, or an empty text. */
 const attribute = (
@@ -194,14 +238,15 @@ const touchWidth = 180;
 /** The icons `page` declares, wherever they are. */
 const declaredIcons = (page: string, at: URL): Candidate[] => {
   const elements = elementsOf(parse(page));
-  const href = elements.find(({ tagName }) => tagName === "base");
-  const base = (href && URL.parse(attribute(href, "href"), at.href)) ?? at;
+  const named = elements.find(({ tagName }) => tagName === "base");
+  const base = (named && URL.parse(attribute(named, "href"), at.href)) ?? at;
   return elements.flatMap((element) => {
     const rel = attribute(element, "rel").toLowerCase().split(/\s+/u);
     const touch =
       rel.includes("apple-touch-icon") ||
       rel.includes("apple-touch-icon-precomposed");
-    const url = onWeb(attribute(element, "href"), base);
+    const href = attribute(element, "href").trim();
+    const url = href === "" ? undefined : onWeb(href, base);
     const widths = attribute(element, "sizes")
       .split(/\s+/u)
       .map((size) => Number(size.toLowerCase().split("x")[0]) || 0);
@@ -224,11 +269,17 @@ const iconAt = async ({
   url,
   domain,
 }: Candidate): Promise<Icon | undefined> => {
-  const answer = await ask(url, "image/*", domain);
+  const answer = await ask(
+    url,
+    "image/*",
+    // One more than may be saved, which tells one that is larger.
+    maxBuiltInLogoBytes + 1,
+    domain
+  );
   const type = answer === undefined ? undefined : logoTypeOf(answer.bytes);
   const extension = type === undefined ? undefined : extensions[type];
   return answer === undefined ||
-    answer.bytes.byteLength > maxBytes ||
+    answer.bytes.byteLength > maxBuiltInLogoBytes ||
     extension === undefined
     ? undefined
     : { bytes: answer.bytes, extension };
@@ -240,7 +291,7 @@ const iconFrom = async (
   domain: string
 ): Promise<Icon | undefined> => {
   const site = new URL(`https://${host}/`);
-  const page = await ask(site, "text/html", domain);
+  const page = await ask(site, "text/html", maxPageBytes, domain);
   const candidates = [
     {
       url: new URL("/apple-touch-icon.png", site),

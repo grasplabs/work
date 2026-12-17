@@ -23,6 +23,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { logoOf } from "../connections/saved-logos.ts";
 import type { HeldStatus } from "./chat-states.ts";
 import type { PendingQuestion } from "./pending-question.ts";
 import { ChatSources } from "./sources.tsx";
@@ -2102,9 +2103,10 @@ describe(ChatThread, () => {
           new Map([
             ["conn-1", { name: "Gmail", provider: "gmail", logo: null }],
             ["conn-3", { name: "Orders", provider: "custom", logo: null }],
+            ["conn-5", { name: "Miro", provider: "miro", logo: null }],
           ])
         }
-        sources={["conn-1", "conn-2", "conn-3", "conn-4"]}
+        sources={["conn-1", "conn-2", "conn-3", "conn-4", "conn-5"]}
       />
     );
     const four: ChatMessage = {
@@ -2142,8 +2144,14 @@ describe(ChatThread, () => {
 
     expect({ writing, done: sourcesByAnswer() }).toStrictEqual({
       writing: [[], []],
-      done: [[], ["Gmail", "Orders", "2 connections"]],
+      done: [[], ["Gmail", "Orders", "Miro", "2 connections"]],
     });
+    // The one whose logo the web app ships shows it; the others an icon.
+    expect(
+      [...document.querySelectorAll('ul[aria-label="Sources"] li img')].map(
+        (image) => image.getAttribute("src")
+      )
+    ).toStrictEqual([logoOf("miro", null)]);
   });
 
   describe("an answer stopped part way tells a screen reader so once", () => {

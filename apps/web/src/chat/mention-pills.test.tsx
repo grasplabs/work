@@ -209,15 +209,27 @@ describe("mention pills", () => {
     expect(host.querySelector("img")).toBeNull();
   });
 
-  it("shows the logo the web app ships for a built-in that core has none for", () => {
+  it("shows the logo the web app ships for a built-in that core has none for, and for a skill that needs it", () => {
     const host = render(
       <MentionText
-        text="@Miro"
-        mentions={[{ kind: "connector", id: "connector:miro", label: "Miro" }]}
+        text="@Miro /Draw a board"
+        mentions={[
+          { kind: "connector", id: "connector:miro", label: "Miro" },
+          {
+            kind: "skill",
+            id: "draw",
+            label: "Draw a board",
+            provider: "miro",
+          },
+        ]}
       />
     );
-    expect(host.querySelector("img")?.getAttribute("src")).toMatch(
-      /\/built-in-logos\/miro\.png/u
+    const logos = [...host.querySelectorAll("img")].map((image) =>
+      image.getAttribute("src")
     );
+    expect(logos).toHaveLength(2);
+    for (const logo of logos) {
+      expect(logo).toMatch(/\/built-in-logos\/miro\.png/u);
+    }
   });
 });

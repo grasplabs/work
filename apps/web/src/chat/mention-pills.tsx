@@ -21,14 +21,13 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { miniOrbIcon, orbIcon } from "../agents/orb/orb-icon.ts";
 import { paletteFrom, stephensPalette } from "../agents/orb/palette.ts";
+import { BareLogo } from "../connections/bare-logo.tsx";
 import { brands, isBrand } from "../connections/brands.ts";
 import { parseIntegrationKey } from "../connections/integrations.ts";
-import { logoGround } from "../connections/logo-ground.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { logoOf } from "../connections/saved-logos.ts";
 import { linkedText } from "./link-mark.tsx";
@@ -114,7 +113,6 @@ const styles = stylex.create({
     [iconVars.size]: size.iconDefault,
   },
   menuOrb: { [iconVars.size]: size.iconSm },
-  logo: { width: size.iconSm, height: size.iconSm, objectFit: "contain" },
   words: { display: "grid", minWidth: 0 },
   line: {
     minWidth: 0,
@@ -164,14 +162,17 @@ const initial = (name: string): IconData =>
 /** Only ever load a logo from the deployment itself, including for a restored draft. */
 const providerOf = ({ kind, id, provider, hasLogo }: ShownMention) => {
   const entry = kind === "connector" ? parseIntegrationKey(id) : undefined;
+  const known = entry?.id ?? provider;
   return {
-    id: entry?.id ?? provider,
+    id: known,
     logo:
-      entry === undefined
+      known === undefined
         ? null
         : logoOf(
-            entry.id,
-            hasLogo === true ? catalogLogoUrl(entry.source, entry.id) : null
+            known,
+            entry !== undefined && hasLogo === true
+              ? catalogLogoUrl(entry.source, entry.id)
+              : null
           ),
   };
 };
@@ -205,7 +206,8 @@ const MenuMark = ({ mention }: { mention: ShownMention }) => {
   const { id, logo } = providerOf(mention);
   if (
     id !== undefined &&
-    (mention.kind === "connector" || (mention.kind === "skill" && isBrand(id)))
+    (mention.kind === "connector" ||
+      (mention.kind === "skill" && (logo !== null || isBrand(id))))
   ) {
     return <ProviderMark id={id} logo={logo} name={mention.label} size="xs" />;
   }
@@ -225,24 +227,14 @@ const MenuMark = ({ mention }: { mention: ShownMention }) => {
 
 const ConnectorMark = ({ mention }: { mention: ShownMention }) => {
   const { id, logo } = providerOf(mention);
-  const [missing, setMissing] = useState<string>();
-  return logo === null || logo === missing ? (
-    <Icon icon={iconOf(mention, id)} />
-  ) : (
-    <img
-      alt=""
-      onError={() => {
-        setMissing(logo);
-      }}
-      src={logo}
-      {...stylex.props(styles.logo, logoGround.bare)}
-    />
-  );
+  const icon = <Icon icon={iconOf(mention, id)} />;
+  return logo === null ? icon : <BareLogo fallback={icon} src={logo} />;
 };
 
 const InlineMention = ({ mention }: { mention: ShownMention }) => {
   const { kind, label, provider } = mention;
   if (kind === "skill") {
+    const { logo } = providerOf(mention);
     return (
       <span title={`/${label}`} {...stylex.props(styles.inline, styles.skill)}>
         <span {...stylex.props(styles.slash)}>/</span>
@@ -251,6 +243,7 @@ const InlineMention = ({ mention }: { mention: ShownMention }) => {
             <Icon icon={brands[provider].logo} />
           </span>
         )}
+        {logo === null ? null : <BareLogo fallback={null} src={logo} />}
         <span {...stylex.props(styles.line)}>{label}</span>
       </span>
     );

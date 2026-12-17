@@ -2,10 +2,9 @@ import type { HomeItemSource } from "@grasp-os/shared/waiting";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { colors, font, size } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
 
+import { BareLogo } from "../connections/bare-logo.tsx";
 import { brands, isBrand } from "../connections/brands.ts";
-import { logoGround } from "../connections/logo-ground.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { logoOf } from "../connections/saved-logos.ts";
 import { GraspMark } from "../frame/grasp-mark.ts";
@@ -19,8 +18,6 @@ import { GraspMark } from "../frame/grasp-mark.ts";
 // (home-card-head.tsx). The mark itself is decorative.
 
 const styles = stylex.create({
-  // A served logo, bare: at the mark's own size beside words.
-  logo: { width: size.iconSm, height: size.iconSm, objectFit: "contain" },
   // No mark at all: its first letter, bare, in the same 16px square.
   letter: {
     display: "inline-grid",
@@ -64,7 +61,6 @@ export const HomeSourceMark = ({
 }: {
   source: HomeItemSource | undefined;
 }) => {
-  const [missing, setMissing] = useState<string>();
   if (source === undefined) {
     return (
       <BrandIcon
@@ -77,22 +73,6 @@ export const HomeSourceMark = ({
     );
   }
   const { id, name } = source;
-  const logo = logoOf(id, source.logo);
-  if (logo !== null && logo !== missing) {
-    return (
-      <img
-        alt=""
-        aria-hidden="true"
-        decoding="async"
-        loading="lazy"
-        onError={() => {
-          setMissing(logo);
-        }}
-        src={logo}
-        {...stylex.props(styles.logo, logoGround.bare)}
-      />
-    );
-  }
   if (isBrand(id)) {
     return (
       <BrandIcon
@@ -104,9 +84,11 @@ export const HomeSourceMark = ({
       />
     );
   }
-  return (
+  const logo = logoOf(id, source.logo);
+  const letter = (
     <span aria-hidden="true" {...stylex.props(styles.letter)}>
       {firstLetter(name)}
     </span>
   );
+  return logo === null ? letter : <BareLogo fallback={letter} src={logo} />;
 };
