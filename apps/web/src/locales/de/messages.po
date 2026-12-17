@@ -13989,6 +13989,10 @@ msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
 msgstr "Verbindung zu {tool} verwalten"
 
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "Manage the connector added by address"
+msgstr "Den über die Adresse hinzugefügten Konnektor verwalten"
+
 #: src/connections/descriptions.ts
 msgid "Manage videos and playlists and analyze their performance"
 msgstr "Videos und Playlists verwalten und ihre Leistung auswerten"
@@ -26599,6 +26603,10 @@ msgstr "Verwende den Skill {command}."
 #: src/brain/skills-page.tsx
 msgid "Use the {title} skill: "
 msgstr "Verwende den Skill {title}: "
+
+#: src/error-words.ts
+msgid "Use the built-in {name} connector to connect a new account."
+msgstr "Verwende den integrierten Konnektor für {name}, um ein neues Konto zu verbinden."
 
 #: src/workflows/resource-params.tsx
 msgid "Use the default"

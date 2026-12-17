@@ -62,6 +62,7 @@ import {
   isConnectorId,
   prepareBuiltIn,
   providerConfigFor,
+  supersededBy,
   serverStands,
 } from "./connector-providers.ts";
 import type { EnteredBy, EnteredClient } from "./connector-providers.ts";
@@ -193,6 +194,45 @@ const connectionHolding = async (
       )
     )
     .get();
+
+/**
+ * An MCP account is its owner, so we know before sign-in whether there
+ * is a connection to renew. A key can also replace a working key.
+ */
+const requireConnectable = async (
+  env: Env,
+  provider: ProviderConfig,
+  scope: ConnectionScope,
+  person: ConnectionPerson
+): Promise<void> => {
+  const replacement = supersededBy(provider.connector);
+  if (replacement === undefined) {
+    return;
+  }
+  const held = await connectionHolding(
+    env,
+    provider.id,
+    ownerOf({ scope }, person)
+  );
+  if (
+    held === undefined ||
+    (provider.kind === "oauth" && held.status !== "needs_reauth")
+  ) {
+    await auditRefusal(
+      env,
+      person,
+      "connection.connect",
+      {
+        provider: provider.id,
+        scope,
+        outcome: "refused",
+        reason: "connection.connector_exists",
+      },
+      held?.id
+    );
+    throw connectionErrors.create("connection.connector_exists", replacement);
+  }
+};
 
 /**
  * Whether finishing `flow` as `person` reconnects `held`, the connection
@@ -356,6 +396,7 @@ export const startConnection = async (
   }
   await prepareBuiltIn(env, providerId, origin, enteredBy(person, entered));
   const { provider, client, vault } = await ready(env, providerId);
+  await requireConnectable(env, provider, scope, person);
   // The directory's and the documents' connections read
   // for the organization: its own, never a person's.
   if (provider.sharedOnly === true && scope !== "shared") {
@@ -940,6 +981,7 @@ type Refuse = (
 ) => Promise<void>;
 
 type RefusalReason =
+  | "connection.connector_exists"
   | "connection.consent_partial"
   | "connection.scopes_refused"
   | "connection.wrong_account"
@@ -1006,11 +1048,15 @@ const keepAccount = async (
 ): Promise<Connected> => {
   const { provider } = setUp;
   const held = await connectionHolding(env, provider.id, account.id);
+  const replacement = supersededBy(provider.connector);
   const refusal = async (reason: RefusalReason): Promise<never> => {
     // Even an account refused here may be one an active connection holds.
     await drop?.(account.id);
     await refuse(reason, { connectionId: held?.id });
-    throw connectionErrors.create(reason);
+    throw connectionErrors.create(
+      reason,
+      reason === "connection.connector_exists" ? replacement : undefined
+    );
   };
   if (
     flow.scope === "personal" &&
@@ -1072,18 +1118,21 @@ const keepAccount = async (
         kept,
         addresses
       ));
-    return again === undefined
-      ? await storeConnection(
-          env,
-          setUp,
-          flow,
-          person,
-          account,
-          kept,
-          addresses,
-          classes
-        )
-      : { connectionId: again, startedReads: false };
+    if (again !== undefined) {
+      return { connectionId: again, startedReads: false };
+    }
+    if (replacement === undefined) {
+      return await storeConnection(
+        env,
+        setUp,
+        flow,
+        person,
+        account,
+        kept,
+        addresses,
+        classes
+      );
+    }
   } catch (storeError) {
     // Their erasure began as the flow finished, or its connector's sign-in
     // moved: nothing is made of it, and the tokens minted for it are
@@ -1103,6 +1152,9 @@ const keepAccount = async (
     await drop?.(account.id);
     throw storeError;
   }
+  // A disconnect during sign-in, or a flow started before this release,
+  // must not create a new account on a superseded URL connector.
+  return await refusal("connection.connector_exists");
 };
 
 /**
@@ -2081,6 +2133,7 @@ export const connectWithKey = async (
     asked,
     refuse
   );
+  await requireConnectable(env, provider, scope, person);
   const signedIn = await typedSignIn(
     provider,
     { key, fields },

@@ -78,7 +78,7 @@ export const mentionableConnectors = async (
   ]);
   const entries: MentionableConnector[] = [];
   for (const entry of catalog.entries) {
-    if (!listedTo(entry.source, entry.id)) {
+    if (entry.supersededBy !== undefined || !listedTo(entry.source, entry.id)) {
       continue;
     }
     const id = entryKey(entry.source, entry.id);

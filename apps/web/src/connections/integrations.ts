@@ -29,6 +29,8 @@ type Entry = OfferedCatalog["entries"][number];
 
 /** One app Grasp can work in, and what is connected to it. */
 export interface Integration {
+  /** The built-in that takes new connections to this server. */
+  supersededBy?: string;
   /** `source:id`, as the address names it. */
   key: string;
   source: CatalogSource;
@@ -135,7 +137,8 @@ const byNewest = (one: ListedConnection, other: ListedConnection): number =>
  */
 export const integrationsOf = (
   entries: readonly Entry[],
-  connections: readonly ListedConnection[]
+  connections: readonly ListedConnection[],
+  detailKey?: string
 ): Integration[] => {
   const live = connections.filter(
     (connection) => connection.status !== "disconnected"
@@ -159,6 +162,9 @@ export const integrationsOf = (
     logo: logoOf(entry.id, entry.logo),
     toolCount: entry.toolCount ?? undefined,
     offered: entry.offered,
+    ...(entry.supersededBy !== undefined && {
+      supersededBy: entry.supersededBy,
+    }),
     ...(entry.suite === true && { suite: true }),
     ...(entry.products === undefined || entry.products.length === 0
       ? {}
@@ -201,7 +207,14 @@ export const integrationsOf = (
       });
     }
   }
-  return [...listed, ...unlisted.values()];
+  // An admin can still open the old connector directly to remove it,
+  // even when none of its accounts are visible to them.
+  return [...listed, ...unlisted.values()].filter(
+    (each) =>
+      each.supersededBy === undefined ||
+      each.connections.length > 0 ||
+      each.key === detailKey
+  );
 };
 
 /**
@@ -226,6 +239,7 @@ export const stateOf = ({ connections }: Integration): IntegrationState => {
  * As `canConnect` decides it for a member.
  */
 export const connectsPersonally = (integration: Integration): boolean =>
+  integration.supersededBy === undefined &&
   integration.companyNetwork === undefined &&
   integration.sharedOnly !== true &&
   integration.companyClient !== "needed" &&

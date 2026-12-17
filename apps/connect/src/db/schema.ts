@@ -355,8 +355,8 @@ export const connectors = sqliteTable(
     /** The server's URL, as the URL parser writes it. */
     url: text().notNull(),
     /**
-     * `url` as `mcpServerKey` writes it, for its unique index alone: one
-     * connector per server, however its URL is spelled.
+     * `url` as `mcpServerKey` writes it. A built-in and the URL connector
+     * that predates it keep separate sign-ins for the same server.
      */
     server: text().notNull(),
     /** A connector made from a URL: its version. None for a built-in. */
@@ -394,7 +394,14 @@ export const connectors = sqliteTable(
     createdBy: text("created_by").notNull(),
     createdAt: timestamp("created_at").notNull(),
   },
-  (table) => [uniqueIndex("connectors_server_idx").on(table.server)]
+  (table) => [
+    uniqueIndex("connectors_builtin_server_idx")
+      .on(table.server)
+      .where(sql`${table.version} IS NULL`),
+    uniqueIndex("connectors_url_server_idx")
+      .on(table.server)
+      .where(sql`${table.version} IS NOT NULL`),
+  ]
 );
 
 /**

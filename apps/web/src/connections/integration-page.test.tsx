@@ -411,7 +411,8 @@ const notHere = async (): Promise<never> => {
 const coreAsks: {
   sent: { asked: string; afterAnswers: number }[];
   answers: number;
-} = { sent: [], answers: 0 };
+  listFails: boolean;
+} = { sent: [], answers: 0, listFails: false };
 
 /** What the pages asked of core at once, and what only after core had answered something. */
 const sendings = () => ({
@@ -473,8 +474,12 @@ const coreOf = (
             revokeByHand: "https://myaccount.google.com/connections",
           },
         ]),
-      list: async (): Promise<ListedConnection[]> =>
-        await Promise.resolve(connections),
+      list: async (): Promise<ListedConnection[]> => {
+        if (coreAsks.listFails) {
+          throw new Error("Could not load connections");
+        }
+        return await Promise.resolve([...connections]);
+      },
       catalogTools: async (_source: string, id: string) =>
         await Promise.resolve(
           id === linear.id && catalogOrder.linear !== undefined
@@ -745,6 +750,7 @@ const unmounted = (): void => {
   root = undefined;
   goTo = undefined;
   document.body.innerHTML = "";
+  Reflect.deleteProperty(document, "visibilityState");
   brainKept.sources = [];
   toolAsks.blocks = [];
   toolAsks.calls = 0;
@@ -773,6 +779,7 @@ const unmounted = (): void => {
   catalogOrder.linear = undefined;
   coreAsks.sent = [];
   coreAsks.answers = 0;
+  coreAsks.listFails = false;
 };
 
 /** What a reader hears of `element`: its text, leaving out what is hidden from them. */
@@ -1101,8 +1108,146 @@ const empty = (): string[] =>
     ),
   ].map((each) => wordsOf(each));
 
+const keyField = () =>
+  document.querySelector<HTMLInputElement>(
+    '[role="dialog"] input[type="password"]'
+  );
+
+const connectionReads = () =>
+  coreAsks.sent.filter(({ asked }) => asked === "connections.list").length;
+
+const visibility = async (state: DocumentVisibilityState): Promise<void> => {
+  await act(async () => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: state,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+  });
+  await settled();
+};
+
 describe("the Connectors pages, back from a sign-in", () => {
   afterEach(unmounted);
+
+  it("keeps a typed key across a failed tab refresh and picks up a shared account on recovery", async () => {
+    const connections: ListedConnection[] = [];
+    await shown(
+      `/connectors/connector:${linear.id}`,
+      connections,
+      person({ role: "user" }),
+      async () => {
+        if (coreAsks.listFails) {
+          throw new Error("Could not load catalog");
+        }
+        return await Promise.resolve({ entries: [{ ...linear, auth: "key" }] });
+      }
+    );
+    await press(button("Connect"));
+    const input = keyField();
+    if (!input) {
+      throw new Error("Expected an API key field");
+    }
+    act(() => {
+      Reflect.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(input, "draft-key");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await visibility("hidden");
+    coreAsks.listFails = true;
+    await visibility("visible");
+    expect({
+      reads: connectionReads(),
+      title: document.querySelector("h1")?.textContent,
+      value: keyField()?.value,
+    }).toStrictEqual({ reads: 2, title: "Linear", value: "draft-key" });
+    await visibility("hidden");
+    coreAsks.listFails = false;
+    connections.push({
+      ...sharedLinear,
+      connectedBy: "u2",
+      connectedByName: "Ben",
+    });
+    await visibility("visible");
+    expect({
+      reads: connectionReads(),
+      value: keyField()?.value,
+    }).toStrictEqual({
+      reads: 3,
+      value: "draft-key",
+    });
+    await goTo?.(`/connectors/connector:${linear.id}?tab=settings`);
+    expect({ reads: connectionReads(), rows: rows() }).toStrictEqual({
+      reads: 3,
+      rows: ["acmeBen, Oct 1, 2026 · For the company"],
+    });
+  });
+
+  it("links admins from the built-in settings to the removable connector even without an account", async () => {
+    const catalog = async (): Promise<OfferedCatalog> =>
+      await Promise.resolve({
+        entries: [
+          { ...linear, id: "linear" },
+          { ...linear, supersededBy: "linear" },
+        ],
+      });
+    await shown(
+      "/connectors/connector:linear?tab=settings",
+      [],
+      person(),
+      catalog
+    );
+    const old = link("Manage the connector added by address");
+    expect(decodeURIComponent(old?.getAttribute("href") ?? "")).toBe(
+      `/connectors/connector:${linear.id}`
+    );
+    await press(old);
+    await press(control("Manage"));
+    expect(document.querySelector('[role="menuitem"]')?.textContent).toBe(
+      "Remove connector"
+    );
+    unmounted();
+    await shown(
+      "/connectors/connector:linear?tab=settings",
+      [linearConnection({ status: "needs_reauth" })],
+      person({ role: "user" }),
+      catalog
+    );
+    expect(document.body.textContent).not.toContain(
+      "Manage the connector added by address"
+    );
+    await goTo?.(`/connectors/connector:${linear.id}?tab=settings`);
+    expect(rows().join(" ")).toContain("Sign in again");
+  });
+
+  it("reads a new shared account once on returning to the tab and stays in Settings", async () => {
+    const connections: ListedConnection[] = [];
+    await shown(
+      `/connectors/connector:${linear.id}?tab=settings`,
+      connections,
+      person({ role: "user" })
+    );
+    await visibility("hidden");
+    connections.push({
+      ...sharedLinear,
+      connectedBy: "u2",
+      connectedByName: "Ben",
+    });
+    expect({ reads: connectionReads(), rows: rows() }).toStrictEqual({
+      reads: 1,
+      rows: [],
+    });
+
+    await visibility("visible");
+    await visibility("visible");
+    expect({ reads: connectionReads(), rows: rows() }).toStrictEqual({
+      reads: 2,
+      rows: ["acmeBen, Oct 1, 2026 · For the company"],
+    });
+  });
 
   it("keeps the accounts that loaded when the catalog didn't, saying beside them why it didn't", async () => {
     await shown(
@@ -1761,6 +1906,9 @@ describe("the Connectors pages, back from a sign-in", () => {
     const sent = () => choiceAsks.sets.map(({ choices }) => choices);
     await press(control("Allow List issues"));
     await press(control("Allow Create issue"));
+    // Returning to the tab during the first save keeps both pending choices.
+    await visibility("hidden");
+    await visibility("visible");
     const saving = { sent: sent(), issues: issues() };
     await act(async () => {
       save.resolve(null);
@@ -2879,8 +3027,12 @@ describe("the Connectors pages, back from a sign-in", () => {
   });
 
   it("says where a connector made from a URL signs people in, as they connect it", async () => {
-    await shown(`/connectors/connector:${linear.id}`, []);
+    const connections: ListedConnection[] = [];
+    await shown(`/connectors/connector:${linear.id}`, connections);
     await press(button("Connect"));
+    await visibility("hidden");
+    connections.push(sharedLinear);
+    await visibility("visible");
 
     expect(
       document

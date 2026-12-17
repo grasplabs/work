@@ -15,10 +15,13 @@ import {
   connectionErrors,
   urlConnectorIdSchema,
 } from "@grasp-os/shared/connect";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type {
+  ConnectionPerson,
+  ConnectorExists,
+} from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { waitUntil } from "cloudflare:workers";
-import { and, eq, exists, inArray, like, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, like, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -127,9 +130,30 @@ export const builtIns = (): BuiltIn[] =>
     return each === undefined ? [] : [each];
   });
 
+// A release serves each server through at most one built-in.
+const byServer = new Map(
+  builtIns().map((each) => [mcpServerKey(each.mcp.url), each])
+);
+
 /** The built-in that serves the server at `url`, if one does. */
-const builtInAt = (url: string): BuiltIn | undefined =>
-  builtIns().find(({ mcp }) => mcpServerKey(mcp.url) === mcpServerKey(url));
+export const builtInAt = (url: string): BuiltIn | undefined =>
+  byServer.get(mcpServerKey(url));
+
+/** A URL connector superseded by a built-in can only reconnect its accounts. */
+export const supersededBy = (
+  server: ConnectorServer | undefined
+): ConnectorExists | undefined => {
+  if (
+    server === undefined ||
+    !urlConnectorIdSchema.safeParse(server.id).success
+  ) {
+    return undefined;
+  }
+  const replacement = builtInAt(server.url);
+  return (
+    replacement && { connector: replacement.name, name: replacement.title }
+  );
+};
 
 /** Whether `id` names a connector: a built-in, or one made from a URL. */
 export const isConnectorId = (id: string): boolean =>
@@ -201,7 +225,12 @@ export const connectorAt = async (
   const held = await drizzle(db)
     .select({ id: connectors.id })
     .from(connectors)
-    .where(eq(connectors.server, mcpServerKey(url)))
+    .where(
+      and(
+        eq(connectors.server, mcpServerKey(url)),
+        isNotNull(connectors.version)
+      )
+    )
     .get();
   if (held === undefined) {
     return undefined;
@@ -754,9 +783,9 @@ const moveRow = async (
  * Two first connections at once of one connect registers may each
  * register, but one row is written, or moved from the URL it was made
  * for, and both use it: the other's client is never used. Throws
- * `connection.connector_exists` when a connector made from a URL holds
- * the server, and `connection.provider_unavailable` for a sign-in at the
- * server without an origin to return to.
+ * `connection.connector_exists` when another built-in holds the server,
+ * and `connection.provider_unavailable` for a sign-in at the server
+ * without an origin to return to.
  */
 export const prepareBuiltIn = async (
   env: Env,

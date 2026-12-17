@@ -6,6 +6,10 @@ import {
   chatPictureMaxBytes,
   chatPictureMaxPixels,
 } from "@grasp-os/shared/chat";
+import {
+  connectorExistsSchema,
+  urlConnectorIdSchema,
+} from "@grasp-os/shared/connect";
 import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
 import {
   internalErrors,
@@ -687,9 +691,23 @@ export const errorMessage = (
   error: unknown,
   reader: Reader = "any"
 ): string => {
+  const code = codeOf(error);
+  if (code === "connection.connector_exists") {
+    const details = connectorExistsSchema.safeParse(fieldOf(error, "details"));
+    if (
+      details.success &&
+      details.data.name !== undefined &&
+      !urlConnectorIdSchema.safeParse(details.data.connector).success
+    ) {
+      const { name } = details.data;
+      return i18n._(
+        msg`Use the built-in ${name} connector to connect a new account.`
+      );
+    }
+  }
   const message = fieldOf(error, "message");
   const text = codeText(
-    codeOf(error),
+    code,
     typeof message === "string" ? message : String(error),
     reader
   );
