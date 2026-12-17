@@ -1,4 +1,3 @@
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { ghostVars } from "@grasp-os/ui/components/button.stylex";
 import {
@@ -10,7 +9,7 @@ import {
 } from "@grasp-os/ui/components/dropdown-menu";
 import { Text } from "@grasp-os/ui/components/text";
 import { ChevronDownIcon, Icon, XIcon } from "@grasp-os/ui/lib/icons";
-import { focusRing, tapTarget, visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { focusRing, tapTarget } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
@@ -22,15 +21,23 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useRef, useState } from "react";
-import type { FocusEvent, ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { CollapsibleSection } from "../home/collapsible-section.tsx";
 import { mailboxes } from "./fixtures.ts";
 import type { Envelope } from "./fixtures.ts";
-import { envelopeOf, isAddress } from "./look-state.ts";
-import type { Line, Look } from "./look-state.ts";
+import { copies, envelopeOf, linesOf } from "./look-state.ts";
+import type { Copy, Line, Look } from "./look-state.ts";
+import {
+  addressError,
+  endsAddress,
+  isAddress,
+  readAddresses,
+  withAddresses,
+} from "./recipients.ts";
 import { useTakesFocus } from "./use-takes-focus.ts";
+import { watchLeaving } from "./watch-leaving.ts";
 
 // Who a mail goes out from and who gets it, always to be changed where it
 // is read. One grid of rows: the line's name in a narrow column, what
@@ -86,32 +93,25 @@ const styles = stylex.create({
   removes: {
     marginInlineEnd: `calc((${size.iconSm} - ${size.controlXs}) / 2)`,
   },
+  // Always leaves the caret its place beside it.
   slot: {
     display: "inline-flex",
     alignItems: "center",
     minWidth: 0,
     minHeight: lineHeight,
-    // Always leaves the caret its place beside it.
     maxWidth: `calc(100% - ${space["2"]})`,
   },
-  pill: { display: "inline-flex", minWidth: 0, borderRadius: radius.full },
-  // An address that isn't one yet: kept to be seen and put right, as Damsko's TagsInput does.
-  wrong: {
-    outlineWidth: size.hairline,
-    outlineStyle: { default: "solid", [media.forcedColors]: "dashed" },
-    outlineColor: colors.destructive,
-    outlineOffset: `calc(-1 * ${size.hairline})`,
-  },
-  // The mailbox, drawn as Damsko's label Badge with its remove button is:
-  // the same height, room, corner and ground, with the menu's chevron in
-  // the button's place. Nothing of it moves or grows as the menu opens.
-  mailbox: {
+  // A mailbox or a person: Damsko's label Badge in its height, room, corner
+  // and ground, at the weight of the words under it, so an envelope is as
+  // quiet as the letter in it.
+  chip: {
     [iconVars.size]: size.badgeIcon,
     position: "relative",
     display: "inline-flex",
     alignItems: "center",
     gap: space["1"],
     boxSizing: "border-box",
+    minWidth: 0,
     maxWidth: "100%",
     height: size.badgeLabelHeight,
     margin: 0,
@@ -123,21 +123,73 @@ const styles = stylex.create({
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
-    fontWeight: font.weightMedium,
+    fontWeight: font.weightNormal,
+    letterSpacing: font.trackingUi,
     color: colors.foreground,
+    backgroundColor: colors.badgeSecondary,
+    outline: {
+      default: "none",
+      [media.forcedColors]: "1px solid currentColor",
+    },
+  },
+  // Pressed, it opens the menu. Nothing of it moves or grows as it does.
+  mailbox: {
     backgroundColor: {
       default: colors.badgeSecondary,
       ":hover": { default: null, [media.hover]: colors.toggleBgPressedHover },
       ":is([aria-expanded=true])": colors.toggleBgPressedHover,
     },
-    outline: {
-      default: "none",
-      [media.forcedColors]: "1px solid currentColor",
-    },
     cursor: "pointer",
     transitionProperty: "background-color",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
+  },
+  // An address that isn't one yet: kept to be seen, and a press puts it
+  // back in the field where it stands.
+  wrong: {
+    outlineWidth: size.hairline,
+    outlineStyle: { default: "solid", [media.forcedColors]: "dashed" },
+    outlineColor: colors.destructive,
+    outlineOffset: `calc(-1 * ${size.hairline})`,
+  },
+  bare: {
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    font: "inherit",
+    letterSpacing: "inherit",
+    color: "inherit",
+    backgroundColor: "transparent",
+    cursor: "pointer",
+  },
+  takeOff: {
+    position: "relative",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+    width: size.iconSm,
+    height: size.iconSm,
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: radius.full,
+    color: {
+      default: colors.mutedForeground,
+      ":hover": { default: null, [media.hover]: colors.foreground },
+    },
+    backgroundColor: "transparent",
+    cursor: "pointer",
+  },
+  error: {
+    gridColumn: "2 / -1",
+    margin: 0,
+    paddingBlockEnd: space["1"],
+    fontFamily: font.sans,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.destructive,
   },
   mailboxName: {
     minWidth: 0,
@@ -207,7 +259,15 @@ interface EnvelopeProps {
 const lineWords: Record<Line, string> = { to: "To", cc: "Cc", bcc: "Bcc" };
 
 /** The mailbox it goes out from, and the way to send it from another. */
-const FromRow = ({ look, id, ready }: EnvelopeProps) => {
+const FromRow = ({
+  look,
+  id,
+  ready,
+  adds,
+}: EnvelopeProps & {
+  /** The lines that can still be opened, at its end: the addresses under it need their whole line. */
+  adds: ReactNode;
+}) => {
   const { from } = envelopeOf(look, id, ready);
   return (
     <div {...stylex.props(styles.row)}>
@@ -222,7 +282,7 @@ const FromRow = ({ look, id, ready }: EnvelopeProps) => {
             <button
               aria-label={`From: ${from}`}
               type="button"
-              {...stylex.props(styles.mailbox, focusRing)}
+              {...stylex.props(styles.chip, styles.mailbox, focusRing)}
             >
               <span aria-hidden="true" {...stylex.props(tapTarget)} />
               <span {...stylex.props(styles.mailboxName)}>{from}</span>
@@ -231,7 +291,8 @@ const FromRow = ({ look, id, ready }: EnvelopeProps) => {
               </span>
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
+          {/* Over its line, so To stays in sight; under it where there is no room. */}
+          <DropdownMenuContent align="start" side="top">
             <DropdownMenuRadioGroup
               onValueChange={(next: string) => {
                 look.change({ do: "address", id, changed: { from: next } });
@@ -255,121 +316,155 @@ const FromRow = ({ look, id, ready }: EnvelopeProps) => {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {adds}
     </div>
   );
 };
 
-/** Several addresses in one go, as they are pasted: split by commas, semicolons or lines. */
-const split = (written: string): string[] =>
-  written
-    .split(/[,;\r\n]+/u)
-    .map((each) => each.trim())
-    .filter((each) => each !== "");
+/** Puts the caret after the words just put in a field. */
+const caretTo = (field: HTMLInputElement, at: number) => {
+  requestAnimationFrame(() => {
+    field.setSelectionRange(at, at);
+  });
+};
 
-/** How a line that may go goes: for good, with the caret sent back, or because it was left empty. */
-interface Closing {
-  onClose: () => void;
-  onLeave: () => void;
-}
+/** One person on a line: an address, and the way to take it off. One that isn't whole is a press away from being put right. */
+const Person = ({
+  address,
+  errorId,
+  onEdit,
+  onRemove,
+}: {
+  address: string;
+  /** What says what is wrong with it. */
+  errorId: string;
+  onEdit: () => void;
+  onRemove: () => void;
+}) => {
+  const wrong = !isAddress(address);
+  return (
+    <span {...stylex.props(styles.slot)}>
+      <span {...stylex.props(styles.chip, wrong && styles.wrong)}>
+        {wrong ? (
+          <button
+            aria-describedby={errorId}
+            aria-label={`Edit ${address}`}
+            onClick={onEdit}
+            type="button"
+            {...stylex.props(styles.bare, styles.mailboxName, focusRing)}
+          >
+            {address}
+          </button>
+        ) : (
+          <span title={address} {...stylex.props(styles.mailboxName)}>
+            {address}
+          </span>
+        )}
+        <button
+          aria-label={`Remove ${address}`}
+          onClick={onRemove}
+          type="button"
+          {...stylex.props(styles.takeOff, focusRing)}
+        >
+          <span aria-hidden="true" {...stylex.props(tapTarget)} />
+          <Icon icon={XIcon} />
+        </button>
+      </span>
+    </span>
+  );
+};
 
 /**
  * The people on one line: each with a way to take them off, and room to
  * type the next. Enter, a comma or leaving the field adds what was typed.
  * Backspace in the empty field takes the last one off; one that isn't a
- * full address yet goes back into the field, to be put right. With nobody
- * on it, Backspace, Escape, leaving it or its own button closes a line
- * that may go (`closing`).
+ * full address yet goes back into the field, where it stood. With nobody on
+ * it, Backspace, Escape or its own button closes a line that may go.
  */
 const PeopleRow = ({
   look,
   id,
   ready,
   line,
-  takesFocus = false,
-  closing,
-  adds,
+  takesFocus,
+  onClose,
 }: EnvelopeProps & {
   line: Line;
-  /** Whether the caret goes to it as it shows. */
-  takesFocus?: boolean;
-  closing?: Closing;
-  /** The lines that can still be opened, at this one's end. */
-  adds?: ReactNode;
+  /** The caret goes to it as it shows. */
+  takesFocus?: object;
+  onClose?: () => void;
 }) => {
   const fieldId = useId();
+  const errorId = useId();
   const [typed, setTyped] = useState("");
-  const row = useRef<HTMLDivElement>(null);
-  const field = useTakesFocus<HTMLInputElement>(takesFocus);
+  /** An address put back in the field: where it stood, and how it read. */
+  const [edited, setEdited] = useState<{ at: number; was: string }>();
+  const field = useTakesFocus<HTMLInputElement>(edited ?? takesFocus);
   const people = envelopeOf(look, id, ready)[line];
+  const error = addressError(people);
+  const name = lineWords[line];
   const keep = (next: readonly string[]) => {
     look.change({ do: "address", id, changed: { [line]: next } });
   };
   const add = (written: string) => {
-    const known = new Set(people.map((each) => each.toLowerCase()));
-    const added = split(written).filter((each) => {
-      const isNew = !known.has(each.toLowerCase());
-      known.add(each.toLowerCase());
-      return isNew;
-    });
+    const added = readAddresses(written);
     if (added.length > 0) {
-      keep([...people, ...added]);
+      keep(withAddresses(people, added, edited?.at));
     }
     setTyped("");
+    setEdited(undefined);
   };
-  /** Focus left the field or the line's button, and not for another window: the line goes only as all of it is left. */
-  const leave = (event: FocusEvent<HTMLElement>) => {
-    const within =
-      event.relatedTarget instanceof Node &&
-      row.current?.contains(event.relatedTarget) === true;
-    if (document.activeElement === event.currentTarget) {
-      return;
-    }
-    if (split(typed).length > 0) {
-      add(typed);
-    } else if (people.length === 0 && !within) {
-      closing?.onLeave();
+  const edit = (at: number) => {
+    const was = people[at];
+    if (was !== undefined) {
+      // What was being typed is kept first, at the end of the line.
+      const others = people.filter((each) => each !== was);
+      keep(withAddresses(others, readAddresses(typed)));
+      setTyped(was);
+      setEdited({ at, was });
     }
   };
+  const chip = (each: string) => (
+    <Person
+      address={each}
+      errorId={errorId}
+      key={each}
+      onEdit={() => {
+        edit(people.indexOf(each));
+      }}
+      onRemove={() => {
+        keep(people.filter((other) => other !== each));
+        field.current?.focus({ preventScroll: true });
+      }}
+    />
+  );
+  const at = edited?.at ?? people.length;
   return (
-    <div ref={row} {...stylex.props(styles.row)}>
+    <div {...stylex.props(styles.row)}>
       <label htmlFor={fieldId} {...stylex.props(styles.label)}>
         <Text as="span" color="muted" size="sm">
-          {lineWords[line]}
+          {name}
         </Text>
       </label>
-      <fieldset aria-label={lineWords[line]} {...stylex.props(styles.value)}>
-        {people.map((each) => {
-          const wrong = !isAddress(each);
-          return (
-            <span key={each} {...stylex.props(styles.slot)}>
-              <span {...stylex.props(styles.pill, wrong && styles.wrong)}>
-                <Badge
-                  onRemove={() => {
-                    keep(people.filter((other) => other !== each));
-                    field.current?.focus({ preventScroll: true });
-                  }}
-                  variant="secondary"
-                >
-                  {each}
-                </Badge>
-              </span>
-              {wrong ? (
-                <span {...stylex.props(visuallyHidden)}>
-                  , not a full address
-                </span>
-              ) : null}
-            </span>
-          );
-        })}
+      <fieldset aria-label={name} {...stylex.props(styles.value)}>
+        {people.slice(0, at).map(chip)}
         <input
-          aria-label={`Add to ${lineWords[line]}`}
+          aria-describedby={error === undefined ? undefined : errorId}
+          aria-invalid={error === undefined ? undefined : true}
+          aria-label={`Add to ${name}`}
           autoComplete="off"
           id={fieldId}
           inputMode="email"
-          onBlur={leave}
+          key="field"
+          onBlur={({ currentTarget }) => {
+            // Another window has the focus now: the field has it again on the way back.
+            if (document.activeElement !== currentTarget) {
+              add(typed);
+            }
+          }}
           onChange={({ currentTarget }) => {
             const { value } = currentTarget;
-            if (/[,;]/u.test(value)) {
+            if (endsAddress(value)) {
               add(value);
             } else {
               setTyped(value);
@@ -383,12 +478,15 @@ const PeopleRow = ({
             if (event.key === "Enter" && typed.trim() !== "") {
               event.preventDefault();
               add(typed);
+            } else if (event.key === "Escape" && edited !== undefined) {
+              event.stopPropagation();
+              add(edited.was);
             } else if (event.key === "Escape" && typed !== "") {
               event.stopPropagation();
               setTyped("");
             } else if (event.key === "Escape" && last === undefined) {
               event.stopPropagation();
-              closing?.onClose();
+              onClose?.();
             } else if (
               event.key === "Backspace" &&
               typed === "" &&
@@ -397,21 +495,36 @@ const PeopleRow = ({
             ) {
               event.preventDefault();
               if (last === undefined) {
-                closing?.onClose();
-              } else {
+                onClose?.();
+              } else if (isAddress(last)) {
                 keep(people.slice(0, -1));
-                setTyped(isAddress(last) ? "" : last);
+              } else {
+                edit(people.length - 1);
               }
             }
           }}
           onPaste={(event) => {
             const pasted = event.clipboardData.getData("text");
-            if (split(pasted).length > 1) {
-              event.preventDefault();
-              add(`${typed}${pasted}`);
+            const from = event.currentTarget;
+            const start = from.selectionStart ?? typed.length;
+            const end = from.selectionEnd ?? start;
+            const [before, after] = [typed.slice(0, start), typed.slice(end)];
+            event.preventDefault();
+            if (endsAddress(pasted.trim())) {
+              add(`${before}${pasted}${after}`);
+              return;
             }
+            // One address: bare where it is all there is, as "Name <address>" is pasted.
+            const [one = ""] =
+              before === "" && after === "" ? readAddresses(pasted) : [pasted];
+            setTyped(`${before}${one}${after}`);
+            caretTo(from, before.length + one.length);
           }}
-          placeholder={people.length === 0 ? "Add recipient" : undefined}
+          placeholder={
+            people.length === 0 && edited === undefined
+              ? "Add recipient"
+              : undefined
+          }
           ref={field}
           spellCheck={false}
           type="text"
@@ -421,18 +534,19 @@ const PeopleRow = ({
             people.length > 0 && typed === "" && styles.waiting
           )}
         />
+        {people.slice(at).map(chip)}
       </fieldset>
-      {closing === undefined ? (
-        adds
-      ) : (
+      {onClose === undefined ? null : (
         <span {...stylex.props(styles.end, styles.removes)}>
           <Button
-            aria-label={`Remove ${lineWords[line]}`}
-            onBlur={leave}
+            aria-label={
+              people.length === 0
+                ? `Remove ${name}`
+                : `Remove ${name} and all recipients`
+            }
             onClick={() => {
               setTyped("");
-              keep([]);
-              closing.onClose();
+              onClose();
             }}
             size="icon-xs"
             variant="ghost"
@@ -440,6 +554,11 @@ const PeopleRow = ({
             <Icon icon={XIcon} />
           </Button>
         </span>
+      )}
+      {error === undefined ? null : (
+        <p id={errorId} {...stylex.props(styles.error)}>
+          {error}
+        </p>
       )}
     </div>
   );
@@ -451,8 +570,8 @@ const AddLine = ({
   takesFocus,
   onOpen,
 }: {
-  line: Line;
-  takesFocus: boolean;
+  line: Copy;
+  takesFocus: object | undefined;
   onOpen: () => void;
 }) => {
   const button = useTakesFocus<HTMLButtonElement>(takesFocus);
@@ -464,63 +583,36 @@ const AddLine = ({
 };
 
 /**
- * Runs something now, or once the pointer is let go: a line that closes
- * under a press would move the button pressed from under it, and lose it.
- */
-const useAfterPress = () => {
-  const pressed = useRef(false);
-  useEffect(() => {
-    const press = () => {
-      pressed.current = true;
-    };
-    const release = () => {
-      pressed.current = false;
-    };
-    const options = { capture: true };
-    document.addEventListener("pointerdown", press, options);
-    document.addEventListener("pointerup", release, options);
-    document.addEventListener("pointercancel", release, options);
-    return () => {
-      document.removeEventListener("pointerdown", press, options);
-      document.removeEventListener("pointerup", release, options);
-      document.removeEventListener("pointercancel", release, options);
-    };
-  }, []);
-  return (run: () => void) => {
-    if (pressed.current) {
-      document.addEventListener("pointerup", run, { once: true });
-    } else {
-      run();
-    }
-  };
-};
-
-const copies = ["cc", "bcc"] as const;
-type Copy = (typeof copies)[number];
-
-/**
- * An envelope as rows: From, To, and Cc and Bcc once they are wanted. To
- * ends with a quiet button for each line not there; a line with people on
- * it is there from the start, and each can be taken away again.
+ * An envelope as rows: From, To, and Cc and Bcc once they are wanted, one or
+ * both. From ends with a quiet button for each line not there; a line with
+ * people on it is there from the start, and each can be taken away again.
  */
 export const EnvelopeRows = (props: EnvelopeProps) => {
-  const envelope = envelopeOf(props.look, props.id, props.ready);
-  const [open, setOpen] = useState<readonly Copy[]>(() =>
-    copies.filter((line) => envelope[line].length > 0)
-  );
+  const { look, id, ready } = props;
+  const open = linesOf(look, id, ready);
   // What was pressed last: the line opened takes the caret, the one closed gives it to its button.
-  const [opened, setOpened] = useState<Copy>();
-  const [closed, setClosed] = useState<Copy>();
-  const afterPress = useAfterPress();
-  const without = (line: Copy) => {
-    setOpen((was) => was.filter((each) => each !== line));
-    setOpened(undefined);
+  const [landing, setLanding] = useState<{ line: Copy; open: boolean }>();
+  const envelope = useRef<HTMLDivElement>(null);
+  const tidy = useEffectEvent(() => {
+    look.change({ do: "tidy", id, ready });
+  });
+  useEffect(
+    () =>
+      envelope.current === null
+        ? undefined
+        : watchLeaving(envelope.current, () => {
+            tidy();
+          }),
+    []
+  );
+  const show = (line: Copy, shown: boolean) => {
+    look.change({ do: "line", id, ready, line, open: shown });
+    setLanding({ line, open: shown });
   };
   const addable = copies.filter((line) => !open.includes(line));
   return (
-    <div {...stylex.props(styles.envelope)}>
-      <FromRow {...props} />
-      <PeopleRow
+    <div ref={envelope} {...stylex.props(styles.envelope)}>
+      <FromRow
         {...props}
         adds={
           addable.length === 0 ? null : (
@@ -530,36 +622,31 @@ export const EnvelopeRows = (props: EnvelopeProps) => {
                   key={line}
                   line={line}
                   onOpen={() => {
-                    setOpen([...open, line]);
-                    setOpened(line);
-                    setClosed(undefined);
+                    show(line, true);
                   }}
-                  takesFocus={closed === line}
+                  takesFocus={
+                    landing?.line === line && !landing.open
+                      ? landing
+                      : undefined
+                  }
                 />
               ))}
             </span>
           )
         }
-        line="to"
       />
+      <PeopleRow {...props} line="to" />
       {copies.map((line) => (
         <CollapsibleSection key={line} open={open.includes(line)}>
           <PeopleRow
             {...props}
-            closing={{
-              onClose: () => {
-                without(line);
-                setClosed(line);
-              },
-              onLeave: () => {
-                afterPress(() => {
-                  without(line);
-                  setClosed(undefined);
-                });
-              },
-            }}
             line={line}
-            takesFocus={opened === line}
+            onClose={() => {
+              show(line, false);
+            }}
+            takesFocus={
+              landing?.line === line && landing.open ? landing : undefined
+            }
           />
         </CollapsibleSection>
       ))}

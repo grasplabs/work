@@ -23,13 +23,26 @@ const outgoing = `color-mix(in oklab, ${colors.bubbleTinted} 60%, ${colors.card}
 /** Writing in the block: its message, or a name on its envelope. */
 const writing = ":has(:is(input, textarea):focus)";
 
+/** Room round the tinted block inside a white one, less where a phone needs it for words. */
+const inset = { default: space["2"], [media.maxSm]: space["1"] };
+
+/**
+ * One left and one right edge for all that is read in a card: the marks,
+ * the names, the mail and the words of the reply, whose own room is
+ * `space-4` inside its inset and hairline.
+ */
+const edge = {
+  default: `calc(${space["2"]} + ${size.hairline} + ${space["4"]})`,
+  [media.maxSm]: `calc(${space["1"]} + ${size.hairline} + ${space["4"]})`,
+};
+
 export const surface = stylex.create({
   tray: {
     display: "flex",
     flexDirection: "column",
     gap: space["2"],
     minWidth: 0,
-    padding: space["2"],
+    padding: { default: space["2"], [media.maxSm]: space["1"] },
     backgroundColor: colors.muted,
     borderWidth: size.hairline,
     borderStyle: "solid",
@@ -47,8 +60,9 @@ export const surface = stylex.create({
     borderRadius: radius.lg,
     cornerShape: radius.shape,
   },
-  padded: { gap: space["3"], padding: space["4"] },
   raised: { backgroundColor: raised },
+  /** The ground of what goes out, for a part that lies over its words. */
+  ground: { backgroundColor: outgoing },
   outgoing: {
     backgroundColor: outgoing,
     borderColor: {
@@ -57,7 +71,7 @@ export const surface = stylex.create({
     },
   },
   /** The outgoing block inside a white one, with the tray's own room round it. */
-  inset: { marginInline: space["2"] },
+  inset: { marginInline: inset },
 });
 
 /** Words to read and words to write, in one type: the mail that came, the reply, and its copy. */
@@ -88,16 +102,19 @@ export const layout = stylex.create({
     gap: space["3"],
     minWidth: 0,
   },
+  /** What is read stands on the card's one edge. */
+  edge: { paddingInline: edge },
+  /** Where focus lands to go on from, not a control: no ring. */
+  landing: { outline: "none" },
   stack: { display: "flex", flexDirection: "column", minWidth: 0 },
   grow: { flexGrow: 1, flexBasis: 0, minWidth: 0 },
   inline: { display: "block" },
   strong: { color: colors.foreground },
-  /** A card's actions, closer together on a phone, where they share one line. */
+  /** A card's actions, on one line at every width. */
   foot: {
     display: "flex",
-    flexWrap: "wrap",
     alignItems: "center",
-    gap: { default: space["2"], [media.maxSm]: space["1"] },
+    gap: space["2"],
     paddingBlock: space["2"],
     paddingInline: space["2"],
   },
@@ -107,7 +124,7 @@ export const layout = stylex.create({
     gap: { default: space["1"], [media.maxSm]: 0 },
     marginInlineStart: "auto",
   },
-  atEnd: { marginInlineStart: "auto" },
+  atEnd: { display: "inline-flex", marginInlineStart: "auto" },
   /** The Orb in its canvas's own air, its ball as wide as a row's mark. */
   orb: {
     display: "inline-flex",

@@ -61,28 +61,28 @@ export interface Mail {
   angles: readonly Angle[];
 }
 
-/** What goes out: words, a field's new value, or a file with its note. */
+/** What goes out: a mail with the file it may carry, or a field's new value. */
 export type Change =
-  | { kind: "words"; envelope: Envelope; text: string }
+  | {
+      kind: "mail";
+      envelope: Envelope;
+      /** What it is, before the name of who gets it: to approve, and once it went. */
+      asks: string;
+      done: string;
+      text: string;
+      file?: { name: string; size: string };
+    }
   | {
       kind: "stage";
       from: string;
       stage: string;
       stages: readonly string[];
-    }
-  | {
-      kind: "file";
-      envelope: Envelope;
-      file: string;
-      size: string;
-      text: string;
     };
 
-/** One thing a teammate made ready and may not do alone. */
+/** One thing a teammate made ready and may not do alone; its title follows what the person makes of it (`actionOf`). */
 export interface Action {
   id: string;
   app: { id: string; name: string };
-  title: string;
   /** What it rests on, in the words that were said. */
   quote: string;
   said: string;
@@ -96,8 +96,9 @@ export interface Teammate {
   name: string;
   role: string;
   palette: AgentPalette;
+  /** The company it works on, and the person it writes to there. */
   about: string;
-  contact: string;
+  contact: { name: string; address: string };
   time: string;
   actions: readonly Action[];
 }
@@ -321,27 +322,28 @@ const nova: Teammate = {
   role: "SDR",
   palette: "dusk",
   about: "Hofstra",
-  contact: "Femke",
+  contact: { name: "Femke", address: "femke@hofstra.example" },
   time: "07:40",
   actions: [
     {
       id: "reply",
       app: { id: "gmail", name: "Gmail" },
-      title: "Reply to Femke at Hofstra",
       quote: "Can you send the proposal before the holidays?",
       said: "Femke, yesterday's mail",
       change: {
-        kind: "words",
+        kind: "mail",
         envelope: toFemke,
+        asks: "Reply to",
+        done: "Reply sent to",
         text: "Hi Femke,\n\nThe proposal is attached. Pricing is on page 3, with the phased start you asked for. Shall we go through it on Monday at 10:00?",
+        file: { name: "Proposal Hofstra.pdf", size: "1.2 MB" },
       },
     },
     {
       id: "stage",
       app: { id: "hubspot", name: "HubSpot" },
-      title: "Move Hofstra to Proposal",
       quote: "Send us the numbers and we'll decide in January.",
-      said: "Femke, Tuesday's call at 18:42",
+      said: "Femke, Tuesday's call",
       change: {
         kind: "stage",
         from: "Demo",
@@ -352,15 +354,15 @@ const nova: Teammate = {
     {
       id: "rates",
       app: { id: "gmail", name: "Gmail" },
-      title: "Send the rate sheet you promised",
       quote: "I'll get you the 2027 rate sheet this week.",
-      said: "You, Tuesday's call at 24:10",
+      said: "You, Tuesday's call",
       change: {
-        kind: "file",
+        kind: "mail",
         envelope: toFemke,
-        file: "Rate sheet 2027.pdf",
-        size: "240 KB",
+        asks: "Send the rate sheet to",
+        done: "Rate sheet sent to",
         text: "Here is the 2027 rate sheet I promised on Tuesday.",
+        file: { name: "Rate sheet 2027.pdf", size: "240 KB" },
       },
     },
   ],

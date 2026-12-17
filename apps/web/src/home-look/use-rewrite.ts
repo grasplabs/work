@@ -6,80 +6,84 @@ import {
   useState,
 } from "react";
 
-import type { Look, Rewrite, Span } from "./look-state.ts";
-import { rewrite, understands } from "./rewriting.ts";
+import { caretAfterUndo } from "./history.ts";
+import { writingOf } from "./look-state.ts";
+import type { Look } from "./look-state.ts";
+import { rewrite } from "./rewriting.ts";
 import type { Tone } from "./rewriting.ts";
+import { meant } from "./words-picked.ts";
+import type { Span } from "./words-picked.ts";
 
-/**
- * The part meant by a pick made by hand: without the spaces at its ends,
- * each word at its edges whole, and the full stop too of a sentence picked
- * from its start. Nothing when only spaces were picked.
- */
-const meant = (text: string, { start, end }: Span): Span | undefined => {
-  const part = text.slice(start, end);
-  const inner = part.trim();
-  if (inner === "") {
-    return undefined;
-  }
-  const from = start + part.indexOf(inner);
-  const to = from + inner.length;
-  const before = /[\p{L}\p{N}'’]*$/u.exec(text.slice(0, from))?.[0] ?? "";
-  const after = /^[\p{L}\p{N}'’]*/u.exec(text.slice(to))?.[0] ?? "";
-  const whole = {
-    start: /^[\p{L}\p{N}]/u.test(inner) ? from - before.length : from,
-    end: /[\p{L}\p{N}]$/u.test(inner) ? to + after.length : to,
-  };
-  const begins = /(?:^|\n|[.!?][”"’)]?\s)$/u.test(text.slice(0, whole.start));
-  const stop = /^[.!?][”"’)]?/u.exec(text.slice(whole.end))?.[0] ?? "";
-  return begins ? { ...whole, end: whole.end + stop.length } : whole;
-};
+const isSame = (one: Span | undefined, other: Span | undefined): boolean =>
+  one?.start === other?.start && one?.end === other?.end;
 
-/** What the part picked read before each rewrite of it, the latest first. */
-const origins = (done: readonly Rewrite[], picked: Span): string[] => {
-  const words: string[] = [];
-  let at = picked;
-  for (const { before, picked: from, placed } of done.toReversed()) {
-    if (placed.start !== at.start || placed.end !== at.end) {
-      break;
-    }
-    words.push(before.slice(from.start, from.end));
-    at = from;
+/** Selects part of a field, the way it was selected, without giving it focus. */
+const select = (
+  field: HTMLTextAreaElement | null,
+  { start, end }: Span
+): void => {
+  if (
+    field !== null &&
+    (field.selectionStart !== start || field.selectionEnd !== end)
+  ) {
+    field.setSelectionRange(start, end, field.selectionDirection);
   }
-  return words;
 };
 
 /**
  * Rewriting a text where it is written: what is picked in its field, and
- * what a press on a tone or an instruction makes of that part alone. The
- * part that took its place is picked in turn, so a second press goes on
- * from it, and each can be undone until something is typed.
+ * what a press on a tone or an instruction makes of that part alone, as it
+ * reads now. The part that took its place is picked in turn, so a second
+ * press goes on from it. Undo takes back whatever came last, a rewrite or
+ * a word typed.
  */
-export const useRewrite = (look: Look, key: string, text: string) => {
+export const useRewrite = (look: Look, key: string, ready: string) => {
+  const { text, steps, undone } = writingOf(look, key, ready);
   const field = useRef<HTMLTextAreaElement>(null);
+  /** The part the controls are about; with none, they are away. */
   const [picked, setPicked] = useState<Span>();
-  /** What the field is to pick once its new words are in it. */
-  const [placing, setPlacing] = useState<Span>();
+  /** What was put away by hand: the same selection doesn't bring the controls back. */
+  const [dropped, setDropped] = useState<Span>();
+  /** What was selected before all of it was picked by a press on Rewrite. */
+  const [prior, setPrior] = useState<Span>();
+  const [asked, setAsked] = useState("");
+  /** What the field is to select once its new words are in it, and whether it takes focus. */
+  const [placing, setPlacing] = useState<Span & { focus: boolean }>();
+  /** Why the last press changed nothing. */
   const [note, setNote] = useState<string>();
   useLayoutEffect(() => {
     if (placing !== undefined) {
-      field.current?.focus({ preventScroll: true });
-      field.current?.setSelectionRange(placing.start, placing.end);
+      if (placing.focus) {
+        field.current?.focus({ preventScroll: true });
+      }
+      select(field.current, placing);
     }
   }, [placing]);
-  const done = look.state.rewrites[key] ?? [];
-  const last = done.at(-1);
-  const onPick = useEffectEvent(() => {
+  const last = steps.at(-1);
+  /** The controls are about this now: an instruction typed for another part goes. */
+  const pick = (next?: Span) => {
+    setPicked(next);
+    setNote(undefined);
+    setAsked("");
+  };
+  const onPick = useEffectEvent((settled: boolean) => {
     const from = field.current;
     if (from === null || document.activeElement !== from) {
       return;
     }
-    const next = meant(text, {
-      start: from.selectionStart,
-      end: from.selectionEnd,
-    });
-    if (next?.start !== picked?.start || next?.end !== picked?.end) {
-      setPicked(next);
-      setNote(undefined);
+    const raw = { start: from.selectionStart, end: from.selectionEnd };
+    if (isSame(raw, dropped)) {
+      return;
+    }
+    const next = meant(text, raw);
+    if (!isSame(next, picked)) {
+      pick(next);
+      setDropped(undefined);
+      setPrior(undefined);
+    }
+    // Let go of, the selection is the part lit: whole words.
+    if (settled && next !== undefined) {
+      select(from, next);
     }
   });
   // The browser's own event, as React's `onSelect` misses the handles a
@@ -88,14 +92,16 @@ export const useRewrite = (look: Look, key: string, text: string) => {
     const listening = new AbortController();
     const { signal } = listening;
     let dragging = false;
-    const settle = () => {
+    const settle = ({ target }: PointerEvent) => {
+      if (dragging || target === field.current) {
+        onPick(dragging);
+      }
       dragging = false;
-      onPick();
     };
     document.addEventListener(
       "pointerdown",
-      ({ pointerType }) => {
-        dragging = pointerType === "mouse";
+      ({ pointerType, target }) => {
+        dragging = pointerType === "mouse" && target === field.current;
       },
       { signal }
     );
@@ -105,7 +111,7 @@ export const useRewrite = (look: Look, key: string, text: string) => {
       "selectionchange",
       () => {
         if (!dragging) {
-          onPick();
+          onPick(false);
         }
       },
       { signal }
@@ -114,69 +120,117 @@ export const useRewrite = (look: Look, key: string, text: string) => {
       listening.abort();
     };
   }, []);
-  const place = (span: Span) => {
-    setPicked(span.start === span.end ? undefined : span);
-    setPlacing({ ...span });
-    setNote(undefined);
+  const place = (span: Span, focus: boolean) => {
+    setPlacing({ ...span, focus });
   };
   return {
     field,
     text,
     picked,
-    /** What was just rewritten, for as long as it can be undone. */
-    placed: last?.placed,
-    /** Why the last press changed nothing. */
+    /** Whether all of it is picked. */
+    whole:
+      picked !== undefined &&
+      text.trim() === text.slice(picked.start, picked.end),
+    /** Whether Rewrite was pressed, and the caret belongs to its instruction. */
+    asking: prior !== undefined,
+    /** What was just rewritten, for as long as nothing came after it. */
+    placed: last?.kind === "rewritten" ? last.placed : undefined,
     note,
-    /** Puts the bar away: the field was left, or is typed in. */
-    close: () => {
-      setPicked(undefined);
+    asked,
+    ask: (next: string) => {
+      setAsked(next);
+      setNote(undefined);
     },
-    /** Lets go of the part picked: the caret goes to its end. */
-    drop: () => {
+    /** Focus goes from the field into the controls: what is selected there is what is lit. */
+    hold: () => {
       if (picked !== undefined) {
-        place({ start: picked.end, end: picked.end });
+        select(field.current, picked);
+      }
+    },
+    /** Puts the controls away: the field was left, or is typed in. */
+    close: () => {
+      pick();
+      setPrior(undefined);
+    },
+    /** Puts the controls away by hand: the caret goes back to the field, with what was selected there. */
+    drop: () => {
+      const back = prior ?? picked;
+      pick();
+      setPrior(undefined);
+      if (back !== undefined) {
+        setDropped(back);
+        place(back, true);
       }
     },
     /** Picks all of it. */
     pickAll: () => {
-      place(
-        meant(text, { start: 0, end: text.length }) ?? { start: 0, end: 0 }
-      );
+      const from = field.current;
+      const all = meant(text, { start: 0, end: text.length });
+      if (from !== null && all !== undefined) {
+        setPrior({ start: from.selectionStart, end: from.selectionEnd });
+        setDropped(undefined);
+        pick(all);
+        place(all, false);
+      }
     },
-    /** Writes the part picked again; gives whether that changed it. */
+    write: (next: string) => {
+      pick();
+      setDropped(undefined);
+      setPrior(undefined);
+      look.change({ do: "write", key, from: text, text: next });
+    },
+    /** Writes the part picked again, as it reads now; gives whether that changed it. */
     apply: (ask: { tone: Tone } | { instruction: string }): boolean => {
       if (picked === undefined) {
         return false;
       }
-      const was = text.slice(picked.start, picked.end);
-      // Already rewritten, it may have nothing left for this tone: then the
-      // words it came from are tried, the latest first.
-      const said = [was, ...origins(done, picked)]
-        .map((words) => ({ words, said: rewrite(words, ask) }))
-        .find((each) => each.said !== each.words && each.said !== was)?.said;
-      if (said === undefined) {
-        setNote(
-          "tone" in ask || understands(ask.instruction)
-            ? "It already reads that way."
-            : "Try “shorter”, “add that …” or “change … to …”."
-        );
+      const said = rewrite(text.slice(picked.start, picked.end), ask);
+      if ("why" in said) {
+        setNote(said.why);
         return false;
       }
-      const placed = { start: picked.start, end: picked.start + said.length };
+      const placed = {
+        start: picked.start,
+        end: picked.start + said.words.length,
+      };
       look.change({
         do: "rewrite",
         key,
-        text: `${text.slice(0, picked.start)}${said}${text.slice(picked.end)}`,
-        from: { before: text, picked, placed },
+        from: text,
+        text: `${text.slice(0, picked.start)}${said.words}${text.slice(picked.end)}`,
+        picked,
+        placed,
       });
-      place(placed);
+      pick(placed);
+      setPrior(undefined);
+      place(placed, false);
       return true;
     },
-    /** Puts the words back and picks them again, to try something else. */
+    /**
+     * Takes back what came last. Among the controls, the part a rewrite was
+     * made of is picked again, to try something else; else the caret goes
+     * where the words came back.
+     */
     undo: () => {
-      if (last !== undefined) {
-        look.change({ do: "unrewrite", key });
-        place(last.picked);
+      if (last === undefined) {
+        return;
+      }
+      look.change({ do: "undo", key });
+      const again = last.kind === "rewritten" && picked !== undefined;
+      pick(again ? last.picked : undefined);
+      const caret = caretAfterUndo(last.before, text);
+      const back = again ? last.picked : { start: caret, end: caret };
+      setDropped(undefined);
+      place(back, true);
+    },
+    /** Does again what was just taken back. */
+    redo: () => {
+      const next = undone.at(-1);
+      if (next !== undefined) {
+        look.change({ do: "redo", key });
+        pick();
+        const caret = caretAfterUndo(next.text, text);
+        place({ start: caret, end: caret }, true);
       }
     },
   };

@@ -9,21 +9,22 @@ import {
 import { Text } from "@grasp-os/ui/components/text";
 import {
   ArrowUpIcon,
+  CheckIcon,
   Icon,
   UndoIcon,
   WandSparklesIcon,
   XIcon,
 } from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
-  font,
+  media,
   radius,
-  shadow,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { FocusEvent, ReactNode } from "react";
 
 import { arrival } from "../home/collapsible-section.tsx";
@@ -37,19 +38,16 @@ import { tones } from "./rewriting.ts";
 import type { Rewriting } from "./use-rewrite.ts";
 
 // What goes out in the person's name, all of it changed where it is read:
-// the envelope, the words, and the signature. Words picked in the field
-// bring up the bar that rewrites them (RewriteBar), over the envelope, so
-// nothing moves under the pointer.
+// the envelope and the words, and under them one strip of what belongs to
+// this mail alone: Rewrite, and whether it is signed. Words picked in the
+// field turn the strip into the ways to rewrite them, in the same place, so
+// nothing is covered and nothing over it moves.
 
-/** The bar's tones and its instruction side by side, where both have their room (a container query takes no var()). */
-const beside = "@container (width >= 36rem)";
-
-/** Room for the four tones on one line; with less, they stand two by two. */
-const abreast = "@container (width >= 22rem)";
+/** The tones and the instruction side by side, where both have their room (a container query takes no var()). */
+const beside = "@container (width >= 34rem)";
 
 const styles = stylex.create({
-  // The bar lies over the parts above the words, never clipped by the block.
-  block: { position: "relative", containerType: "inline-size" },
+  block: { containerType: "inline-size" },
   angles: { paddingBlockStart: space["4"], paddingInline: space["4"] },
   // The field and a hidden copy of its words share one cell, so the field
   // is always as tall as what is written in it, and the copy can light up
@@ -95,75 +93,55 @@ const styles = stylex.create({
     borderRadius: radius.sm,
     cornerShape: radius.shape,
   },
-  // No height of its own, right over the words: the bar hangs up from it,
-  // and stays in sight while a long text scrolls.
-  anchor: {
-    position: "sticky",
-    insetBlockStart: "8rem",
-    zIndex: 1,
-    height: 0,
-  },
-  bar: {
-    position: "absolute",
-    insetBlockEnd: `calc(-1 * ${space["2"]})`,
-    insetInline: space["1"],
+  strip: {
+    [ghostVars.ink]: colors.mutedForeground,
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: space["2"],
-    margin: 0,
-    padding: space["3"],
-    borderWidth: 0,
-    borderRadius: radius.lg,
+    columnGap: space["1"],
+    rowGap: space["1"],
+    boxSizing: "border-box",
+    minWidth: 0,
+    minHeight: { default: "3rem", [media.maxSmOrCoarse]: "3.25rem" },
+    paddingBlock: space["2"],
+    // With an `xs` button's own room, its words stand on the letter's edge.
+    paddingInline: space["1"],
+    borderBlockStartWidth: size.hairline,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
+    borderEndStartRadius: `calc(${radius.lg} - ${size.hairline})`,
+    borderEndEndRadius: `calc(${radius.lg} - ${size.hairline})`,
     cornerShape: radius.shape,
-    backgroundColor: colors.popover,
-    boxShadow: shadow.menuShadow,
     outline: "none",
   },
-  cue: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["2"],
-    flexBasis: "100%",
-    minWidth: 0,
-    minHeight: size.controlXs,
+  // While it rewrites, it stays in sight at the foot of the page as a long
+  // text scrolls under it, on the block's own ground.
+  docked: {
+    position: "sticky",
+    insetBlockEnd: `calc(-1 * ${size.appShellPageRoomBelow})`,
+    zIndex: 1,
   },
   tones: {
-    display: { default: "grid", [abreast]: "flex" },
-    gridTemplateColumns: "1fr 1fr",
-    flexBasis: { default: "100%", [abreast]: "auto" },
-    gap: space["1"],
+    display: "flex",
+    minWidth: 0,
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    flexShrink: 0,
+    flexBasis: { default: "100%", [beside]: "auto" },
+    justifyContent: { default: "space-between", [beside]: "flex-start" },
   },
   ask: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["1"],
     flexGrow: 1,
     flexBasis: { default: "100%", [beside]: 0 },
     minWidth: 0,
     margin: 0,
   },
-  signature: {
-    [ghostVars.ink]: colors.mutedForeground,
-    display: "flex",
-    alignItems: "flex-start",
-    gap: space["2"],
-    minWidth: 0,
-    marginInline: space["4"],
-    paddingBlock: space["3"],
-    borderBlockStartWidth: size.hairline,
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: colors.border,
-  },
-  // As tall as the lines it takes the place of, so the card keeps its height.
-  unsigned: {
-    alignItems: "center",
-    minHeight: `calc(2 * ${font.textSmLine})`,
-  },
-  hides: {
-    marginInlineEnd: `calc((${size.iconSm} - ${size.controlXs}) / 2)`,
-  },
-  adds: { marginInlineStart: `calc(-1 * ${space["3"]})` },
-  // The foot's own Undo keeps its place while the bar shows one, so nothing
-  // beside it moves as a press there puts the bar away.
-  kept: { visibility: "hidden" },
+  // Why nothing changed, on a line of its own under the instruction.
+  note: { flexBasis: "100%", minWidth: 0, paddingInline: space["2"] },
 });
 
 /** A press on one of its parts keeps the bar; one anywhere else puts it away. */
@@ -176,111 +154,243 @@ const staysIn = (event: FocusEvent<HTMLElement>): boolean =>
       ?.contains(event.relatedTarget) === true);
 
 /** Takes the last rewrite back, for as long as nothing was typed after it. */
-const UndoRewrite = ({ rewriting }: { rewriting: Rewriting }) =>
-  rewriting.placed === undefined ? null : (
+const UndoRewrite = ({
+  rewriting,
+  among = false,
+}: {
+  rewriting: Rewriting;
+  /** Among the controls it is an icon, as their room is for the tones. */
+  among?: boolean;
+}) => {
+  if (rewriting.placed === undefined) {
+    return null;
+  }
+  return among ? (
+    <Button
+      aria-label="Undo rewrite"
+      onClick={() => {
+        rewriting.undo();
+      }}
+      size="icon-xs"
+      variant="ghost"
+    >
+      <Icon icon={UndoIcon} />
+    </Button>
+  ) : (
     <Button
       onClick={() => {
         rewriting.undo();
       }}
       size="xs"
-      variant="outline"
+      variant="ghost"
     >
       <Icon icon={UndoIcon} />
       Undo rewrite
     </Button>
   );
+};
 
-/** Rewrites the words picked: four ways in one press, or as asked in a line. */
-const RewriteBar = ({ rewriting }: { rewriting: Rewriting }) => {
-  const { picked, text, note } = rewriting;
-  const [asked, setAsked] = useState("");
-  if (picked === undefined) {
-    return null;
-  }
-  const whole = text.trim() === text.slice(picked.start, picked.end);
-  const cue = whole
-    ? "All of your reply"
-    : `“${text.slice(picked.start, picked.end).replaceAll(/\s+/gu, " ")}”`;
+/**
+ * The ways to rewrite the part picked, in the strip's place: four tones, or
+ * a line that says how. They stand after the field, so Tab goes from the
+ * words picked to them and they stay.
+ */
+const RewriteControls = ({
+  rewriting,
+  whole,
+  takesFocus,
+}: {
+  rewriting: Rewriting;
+  /** Whether all of the text is picked. */
+  whole: boolean;
+  /** Whether the caret goes to the instruction: Rewrite was pressed. */
+  takesFocus: boolean;
+}) => {
+  const { asked, note } = rewriting;
+  const instruction = useRef<HTMLInputElement>(null);
+  const toneRow = useRef<HTMLFieldSetElement>(null);
+  useLayoutEffect(() => {
+    if (!takesFocus) {
+      return;
+    }
+    // A finger's keyboard would cover the words: there the tones come first.
+    if (matchMedia("(pointer: coarse)").matches) {
+      toneRow.current?.focus({ preventScroll: true });
+    } else {
+      instruction.current?.focus({ preventScroll: true });
+    }
+  }, [takesFocus]);
   return (
-    <div {...stylex.props(styles.anchor)}>
-      <div
-        aria-label="Rewrite"
-        onBlur={(event) => {
-          if (!staysIn(event)) {
-            rewriting.close();
-          }
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.stopPropagation();
-            rewriting.drop();
-          }
-        }}
-        role="toolbar"
-        // A press between its buttons stays in the bar.
+    <>
+      <fieldset
+        aria-label="Tone"
+        ref={toneRow}
         tabIndex={-1}
-        {...stylex.props(styles.bar, arrival.fade)}
+        {...stylex.props(styles.tones, layout.landing)}
       >
-        <div {...stylex.props(styles.cue)}>
-          <output {...stylex.props(layout.grow)}>
-            <Text
-              as="span"
-              color="muted"
-              size="xs"
-              style={layout.inline}
-              truncate
+        {tones.map(({ tone, label }) => (
+          <Button
+            key={tone}
+            onClick={() => {
+              rewriting.apply({ tone });
+            }}
+            size="xs"
+            variant="ghost"
+          >
+            {label}
+          </Button>
+        ))}
+      </fieldset>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (asked.trim() !== "") {
+            rewriting.apply({ instruction: asked });
+          }
+        }}
+        {...stylex.props(styles.ask)}
+      >
+        <InputGroup size="sm">
+          <InputGroupInput
+            aria-label={whole ? "Rewrite your reply" : "Rewrite selection"}
+            autoComplete="off"
+            onValueChange={(next) => {
+              rewriting.ask(next);
+            }}
+            placeholder={whole ? "Or say how…" : "Or say how, for this part…"}
+            ref={instruction}
+            value={asked}
+          />
+          <InputGroupAddon align="inline-end">
+            <InputGroupButton
+              aria-label="Rewrite"
+              disabled={asked.trim() === ""}
+              type="submit"
             >
-              {note ?? cue}
-            </Text>
-          </output>
-          <UndoRewrite rewriting={rewriting} />
-        </div>
-        <div {...stylex.props(styles.tones)}>
-          {tones.map(({ tone, label }) => (
+              <Icon icon={ArrowUpIcon} />
+            </InputGroupButton>
+          </InputGroupAddon>
+        </InputGroup>
+        <UndoRewrite among rewriting={rewriting} />
+        <Button
+          aria-label="Close rewrite"
+          onClick={() => {
+            rewriting.drop();
+          }}
+          size="icon-xs"
+          variant="ghost"
+        >
+          <Icon icon={XIcon} />
+        </Button>
+      </form>
+      <output
+        {...stylex.props(note === undefined ? visuallyHidden : styles.note)}
+      >
+        {note === undefined ? null : (
+          <Text as="span" color="muted" size="xs">
+            {note}
+          </Text>
+        )}
+      </output>
+    </>
+  );
+};
+
+/** Whether the mail goes out signed, as its mailbox signs; a press changes that. */
+const Signature = ({
+  look,
+  id,
+  ready,
+}: {
+  look: Look;
+  id: string;
+  ready: Envelope;
+}) => {
+  const signed = signatureOf(look, id, ready) !== undefined;
+  return (
+    <span {...stylex.props(layout.atEnd)}>
+      <Button
+        onClick={() => {
+          look.change({ do: "sign", id, signed: !signed });
+        }}
+        size="xs"
+        tooltip={signed ? "Send without it" : "Add your signature"}
+        variant="ghost"
+      >
+        {signed ? <Icon icon={CheckIcon} /> : null}
+        {signed ? "Signature included" : "No signature"}
+      </Button>
+    </span>
+  );
+};
+
+/** Under the words: Rewrite and the signature, or the ways to rewrite what is picked. */
+const Strip = ({
+  look,
+  id,
+  ready,
+  rewriting,
+}: {
+  look: Look;
+  id: string;
+  ready: Envelope;
+  rewriting: Rewriting;
+}) => {
+  const { picked, text, whole } = rewriting;
+  const empty = text.trim() === "";
+  return (
+    <div
+      aria-label={picked === undefined ? undefined : "Rewrite"}
+      onBlur={(event) => {
+        if (picked !== undefined && !staysIn(event)) {
+          rewriting.close();
+        }
+      }}
+      onKeyDown={(event) => {
+        if (
+          event.key === "Escape" &&
+          picked !== undefined &&
+          !event.nativeEvent.isComposing
+        ) {
+          event.stopPropagation();
+          rewriting.drop();
+        }
+      }}
+      role="toolbar"
+      // A press between its buttons stays in the strip.
+      tabIndex={-1}
+      {...stylex.props(
+        styles.strip,
+        surface.ground,
+        picked !== undefined && styles.docked
+      )}
+    >
+      {picked === undefined ? (
+        <>
+          <Why why={empty ? "Write your message first." : undefined}>
             <Button
-              key={tone}
+              disabled={empty}
+              focusableWhenDisabled
               onClick={() => {
-                rewriting.apply({ tone });
+                rewriting.pickAll();
               }}
               size="xs"
-              variant="outline"
+              variant="ghost"
             >
-              {label}
+              <Icon icon={WandSparklesIcon} />
+              Rewrite
             </Button>
-          ))}
-        </div>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (
-              asked.trim() !== "" &&
-              rewriting.apply({ instruction: asked })
-            ) {
-              setAsked("");
-            }
-          }}
-          {...stylex.props(styles.ask)}
-        >
-          <InputGroup size="sm">
-            <InputGroupInput
-              aria-label={whole ? "Rewrite your reply" : "Rewrite selection"}
-              autoComplete="off"
-              onValueChange={setAsked}
-              placeholder={whole ? "Rewrite your reply…" : "Rewrite selection…"}
-              value={asked}
-            />
-            <InputGroupAddon align="inline-end">
-              <InputGroupButton
-                aria-label="Rewrite"
-                disabled={asked.trim() === ""}
-                type="submit"
-              >
-                <Icon icon={ArrowUpIcon} />
-              </InputGroupButton>
-            </InputGroupAddon>
-          </InputGroup>
-        </form>
-      </div>
+          </Why>
+          <UndoRewrite rewriting={rewriting} />
+          <Signature id={id} look={look} ready={ready} />
+        </>
+      ) : (
+        <RewriteControls
+          rewriting={rewriting}
+          takesFocus={rewriting.asking}
+          whole={whole}
+        />
+      )}
     </div>
   );
 };
@@ -289,19 +399,17 @@ const RewriteBar = ({ rewriting }: { rewriting: Rewriting }) => {
  * Words that are always a field: a press anywhere in them starts writing,
  * with no mode to enter or leave. The part picked, or the one just
  * rewritten, is lit in the copy behind it, so it shows while the caret is
- * in the bar.
+ * in the strip under it.
  */
 const Words = ({
   rewriting,
   label,
   short,
-  onChange,
   onSend,
 }: {
   rewriting: Rewriting;
   label: string;
   short: boolean;
-  onChange: (text: string) => void;
   /** ⌘ or Ctrl and Enter. */
   onSend?: () => void;
 }) => {
@@ -326,30 +434,36 @@ const Words = ({
       <textarea
         aria-label={label}
         onBlur={(event) => {
-          if (!staysIn(event)) {
+          if (staysIn(event)) {
+            rewriting.hold();
+          } else {
             rewriting.close();
           }
         }}
         onChange={({ currentTarget }) => {
-          rewriting.close();
-          onChange(currentTarget.value);
+          rewriting.write(currentTarget.value);
         }}
         onKeyDown={(event) => {
+          // A key that writes an accent or a character of another script is
+          // the keyboard's own, never a shortcut.
+          if (event.nativeEvent.isComposing) {
+            return;
+          }
           const command = event.metaKey || event.ctrlKey;
-          if (event.key === "Enter" && command) {
+          const key = event.key.toLowerCase();
+          if (key === "enter" && command) {
             event.preventDefault();
             onSend?.();
-          } else if (event.key === "Escape" && picked !== undefined) {
+          } else if (key === "escape" && picked !== undefined) {
             event.stopPropagation();
             rewriting.drop();
-          } else if (
-            event.key.toLowerCase() === "z" &&
-            command &&
-            !event.shiftKey &&
-            placed !== undefined
-          ) {
+          } else if (key === "z" && command) {
             event.preventDefault();
-            rewriting.undo();
+            if (event.shiftKey) {
+              rewriting.redo();
+            } else {
+              rewriting.undo();
+            }
           }
         }}
         placeholder="Write your message"
@@ -358,61 +472,6 @@ const Words = ({
         value={text}
         {...stylex.props(room, styles.field)}
       />
-    </div>
-  );
-};
-
-/** How the mail is signed, as its mailbox signs, and the way to leave that off. */
-const Signature = ({
-  look,
-  id,
-  ready,
-}: {
-  look: Look;
-  id: string;
-  ready: Envelope;
-}) => {
-  const signature = signatureOf(look, id, ready);
-  const sign = (signed: boolean) => {
-    look.change({ do: "sign", id, signed });
-  };
-  if (signature === undefined) {
-    return (
-      <div {...stylex.props(styles.signature, styles.unsigned)}>
-        <Button
-          onClick={() => {
-            sign(true);
-          }}
-          size="xs"
-          style={styles.adds}
-          variant="ghost"
-        >
-          Add signature
-        </Button>
-      </div>
-    );
-  }
-  return (
-    <div {...stylex.props(styles.signature)}>
-      <div key={signature.line} {...stylex.props(layout.grow, arrival.fade)}>
-        <Text color="muted" size="sm">
-          {signature.name}
-        </Text>
-        <Text color="muted" size="sm">
-          {signature.line}
-        </Text>
-      </div>
-      <Button
-        aria-label="Hide signature"
-        onClick={() => {
-          sign(false);
-        }}
-        size="icon-xs"
-        style={styles.hides}
-        variant="ghost"
-      >
-        <Icon icon={XIcon} />
-      </Button>
     </div>
   );
 };
@@ -450,48 +509,16 @@ export const Compose = ({
       <div {...stylex.props(styles.angles)}>{children}</div>
     )}
     <div data-rewriting="" {...stylex.props(layout.stack)}>
-      <RewriteBar rewriting={rewriting} />
       <div key={wordsKey} {...stylex.props(arrival.fade)}>
         <Words
           label={label}
-          onChange={(text) => {
-            look.change({ do: "write", key: wordsKey, text });
-          }}
           onSend={onSend}
           rewriting={rewriting}
           short={short}
         />
       </div>
+      {under}
+      <Strip id={id} look={look} ready={ready} rewriting={rewriting} />
     </div>
-    {under}
-    <Signature id={id} look={look} ready={ready} />
   </div>
 );
-
-/** Rewrites all of the words: brings up the bar with everything picked. Undo stands beside it once the bar is gone. */
-export const RewriteButton = ({ rewriting }: { rewriting: Rewriting }) => {
-  const empty = rewriting.text.trim() === "";
-  return (
-    <>
-      <Why why={empty ? "Write your message first." : undefined}>
-        <Button
-          disabled={empty}
-          focusableWhenDisabled
-          onClick={() => {
-            rewriting.pickAll();
-          }}
-          size="sm"
-          variant="ghost"
-        >
-          <Icon icon={WandSparklesIcon} />
-          Rewrite
-        </Button>
-      </Why>
-      {rewriting.placed === undefined ? null : (
-        <span {...stylex.props(rewriting.picked !== undefined && styles.kept)}>
-          <UndoRewrite rewriting={rewriting} />
-        </span>
-      )}
-    </>
-  );
-};

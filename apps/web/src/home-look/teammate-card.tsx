@@ -20,20 +20,21 @@ import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { Ref } from "react";
 
 import { AgentOrb } from "../agents/orb/agent-orb.tsx";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { CollapsibleSection } from "../home/collapsible-section.tsx";
 import { CompletionCheckmark } from "../home/completion-checkmark.tsx";
 import { Why } from "../why-tooltip.tsx";
-import { Compose, RewriteButton } from "./compose.tsx";
+import { Compose } from "./compose.tsx";
 import type { Action, Change, Teammate } from "./fixtures.ts";
-import { approveBlock, standOf, workWords } from "./look-state.ts";
-import type { Look } from "./look-state.ts";
+import { actionOf, standOf, workWords } from "./look-state.ts";
+import type { Look, Verdict } from "./look-state.ts";
 import { layout, surface } from "./look-styles.ts";
 import { NextButton, Receipt } from "./mail.tsx";
 import { useRewrite } from "./use-rewrite.ts";
+import { useTakesFocus } from "./use-takes-focus.ts";
 
 // A teammate's work in the tray: who made it, a white block for each thing
 // that waits, and one press for all of it. What goes out stands on the same
@@ -46,8 +47,8 @@ const styles = stylex.create({
     gap: space["3"],
     minWidth: 0,
     paddingBlock: space["3"],
-    paddingInline: space["4"],
   },
+  own: { display: "flex", flexDirection: "column", paddingBlock: space["4"] },
   stage: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -64,7 +65,7 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
     minWidth: 0,
-    paddingBlockEnd: space["3"],
+    paddingBlockEnd: space["4"],
     paddingInline: space["4"],
     color: colors.mutedForeground,
   },
@@ -78,6 +79,7 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: space["3"],
     minWidth: 0,
+    paddingBlockStart: space["3"],
   },
   row: {
     display: "flex",
@@ -87,14 +89,6 @@ const styles = stylex.create({
     minWidth: 0,
   },
 });
-
-/** How much of a teammate's work waits, as its row says it. */
-export const readyWords = (look: Look, teammate: Teammate): string => {
-  const { length } = standOf(look, teammate).waiting;
-  return length === 1
-    ? "1 thing ready for your sign-off"
-    : `${length} things ready for your sign-off`;
-};
 
 /** A teammate's Orb: it listens while the person has the seat, and smiles once all is settled. */
 export const TeammateOrb = ({
@@ -121,11 +115,11 @@ export const TeammateOrb = ({
 /**
  * Taking a teammate's place in a conversation, right where its work is
  * shown: what happens to both, a note to leave, and one press. Once taken,
- * who has it and the way back.
+ * the way back; the card's head says who has it.
  */
-export const SeatPrompt = ({
+const SeatPrompt = ({
   look,
-  teammate: { name, about, contact },
+  teammate: { name, contact },
   open,
   onClose,
 }: {
@@ -138,16 +132,11 @@ export const SeatPrompt = ({
   return (
     <CollapsibleSection open={open || yours}>
       <div data-home-look-seat="" {...stylex.props(styles.seat)}>
-        <div>
-          <Text color="default" size="sm" weight="medium">
-            {yours ? `You have ${about} now` : `Step in on ${about}`}
-          </Text>
-          <Text color="muted" size="sm">
-            {yours
-              ? `${name} watches and sends nothing until you hand back.`
-              : `You write to ${contact} yourself. ${name} pauses, keeps watching, and goes on when you hand back.`}
-          </Text>
-        </div>
+        <Text color="muted" size="sm">
+          {yours
+            ? `${name} watches and sends nothing until you hand back.`
+            : `You write to ${contact.name} yourself. ${name} pauses, keeps watching, and goes on when you hand back.`}
+        </Text>
         <Textarea
           aria-label={`Note for ${name}`}
           onValueChange={(note) => {
@@ -185,17 +174,19 @@ export const SeatPrompt = ({
   );
 };
 
-/** Approves all that is left at once; while the person has the seat, it says why not. */
-export const ApproveAll = ({
+/** Approves all that is left at once; while one of them can't be, it says why. */
+const ApproveAll = ({
   look,
   teammate,
+  onJudge,
 }: {
   look: Look;
   teammate: Teammate;
+  onJudge: Judge;
 }) => {
   const { waiting } = standOf(look, teammate);
   const [why] = waiting.flatMap(
-    (action) => approveBlock(look, teammate, action) ?? []
+    (action) => actionOf(look, teammate, action).blocked ?? []
   );
   return (
     <Why why={why}>
@@ -203,12 +194,12 @@ export const ApproveAll = ({
         disabled={why !== undefined}
         focusableWhenDisabled
         onClick={() => {
-          look.change({
-            do: "judge",
-            ids: waiting.map(({ id }) => id),
-            verdict: "approved",
-          });
+          onJudge(
+            waiting.map(({ id }) => id),
+            "approved"
+          );
         }}
+        size="sm"
       >
         {waiting.length === 1 ? "Approve" : `Approve all ${waiting.length}`}
       </Button>
@@ -216,33 +207,32 @@ export const ApproveAll = ({
   );
 };
 
+/** Settles actions and moves focus on from the one that had it. */
+type Judge = (ids: readonly string[], verdict: Verdict) => void;
+
 interface ActionProps {
   look: Look;
   teammate: Teammate;
   action: Action;
+  onJudge: Judge;
 }
 
-/** Approves one thing or leaves it; while it can't be approved, it says why. `children` go between these and the end. */
-const ActionFoot = ({
-  look,
-  teammate,
-  action,
-  children,
-}: ActionProps & { children?: ReactNode }) => {
-  const why = approveBlock(look, teammate, action);
+/**
+ * Approves one thing or leaves it. While it can't be approved it says why;
+ * while the person has the seat, nothing of the teammate's is settled at all.
+ */
+const ActionFoot = ({ look, teammate, action, onJudge }: ActionProps) => {
+  const { title, blocked } = actionOf(look, teammate, action);
+  const handling = look.state.seat === "you";
   return (
     <div {...stylex.props(layout.foot)}>
-      <Why why={why}>
+      <Why why={blocked}>
         <Button
-          aria-label={`Approve: ${action.title}`}
-          disabled={why !== undefined}
+          aria-label={`Approve: ${title}`}
+          disabled={blocked !== undefined}
           focusableWhenDisabled
           onClick={() => {
-            look.change({
-              do: "judge",
-              ids: [action.id],
-              verdict: "approved",
-            });
+            onJudge([action.id], "approved");
           }}
           size="sm"
           variant="outline"
@@ -250,17 +240,20 @@ const ActionFoot = ({
           Approve
         </Button>
       </Why>
-      <Button
-        aria-label={`Skip: ${action.title}`}
-        onClick={() => {
-          look.change({ do: "judge", ids: [action.id], verdict: "skipped" });
-        }}
-        size="sm"
-        variant="ghost"
-      >
-        Skip
-      </Button>
-      {children}
+      <Why why={handling ? blocked : undefined}>
+        <Button
+          aria-label={`Skip: ${title}`}
+          disabled={handling}
+          focusableWhenDisabled
+          onClick={() => {
+            onJudge([action.id], "skipped");
+          }}
+          size="sm"
+          variant="ghost"
+        >
+          Skip
+        </Button>
+      </Why>
     </div>
   );
 };
@@ -302,11 +295,14 @@ const StageAction = ({
               }}
               value={stage}
             >
-              {change.stages.map((each) => (
-                <DropdownMenuRadioItem closeOnSelect key={each} value={each}>
-                  {each}
-                </DropdownMenuRadioItem>
-              ))}
+              {/* Where it is now is no move. */}
+              {change.stages
+                .filter((each) => each !== change.from)
+                .map((each) => (
+                  <DropdownMenuRadioItem closeOnSelect key={each} value={each}>
+                    {each}
+                  </DropdownMenuRadioItem>
+                ))}
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -320,60 +316,64 @@ const StageAction = ({
 const MailAction = ({
   change,
   ...props
-}: ActionProps & { change: Exclude<Change, { kind: "stage" }> }) => {
-  const { look, action } = props;
-  const rewriting = useRewrite(
-    look,
-    action.id,
-    look.state.texts[action.id] ?? change.text
-  );
+}: ActionProps & { change: Extract<Change, { kind: "mail" }> }) => {
+  const { look, action, teammate } = props;
+  const rewriting = useRewrite(look, action.id, change.text);
+  const { file } = change;
   return (
     <>
       <div {...stylex.props(layout.stack, surface.inset)}>
         <Compose
           id={action.id}
-          label={action.title}
+          label={actionOf(look, teammate, action).title}
           look={look}
           ready={change.envelope}
           rewriting={rewriting}
-          short={change.kind === "file"}
+          short={!change.text.includes("\n")}
           under={
-            change.kind === "file" ? (
+            file === undefined ? null : (
               <div {...stylex.props(styles.file)}>
                 <Icon icon={FilePdfIcon} />
-                <Text as="span" color="default" size="sm" weight="medium">
-                  {change.file}
+                <Text as="span" color="default" size="sm" truncate>
+                  {file.name}
                 </Text>
                 <Text as="span" color="muted" size="xs">
-                  {change.size}
+                  {file.size}
                 </Text>
               </div>
-            ) : null
+            )
           }
           wordsKey={action.id}
         />
       </div>
-      <ActionFoot {...props}>
-        <RewriteButton rewriting={rewriting} />
-      </ActionFoot>
+      <ActionFoot {...props} />
     </>
   );
 };
 
-const OpenAction = (props: ActionProps) => {
-  const { app, title, quote, said, change } = props.action;
+const OpenAction = ({
+  heading,
+  ...props
+}: ActionProps & {
+  /** Its title, to land focus on once the one before it is settled. */
+  heading: Ref<HTMLHeadingElement>;
+}) => {
+  const { app, quote, said, change } = props.action;
+  const { title } = actionOf(props.look, props.teammate, props.action);
   return (
     <section
       aria-label={title}
       {...stylex.props(surface.block, surface.raised)}
     >
-      <div {...stylex.props(styles.head)}>
-        <ProviderMark id={app.id} logo={null} name={app.name} size="xs" />
+      <div {...stylex.props(styles.head, layout.edge)}>
+        <ProviderMark id={app.id} logo={null} name={app.name} />
         <div {...stylex.props(layout.grow)}>
-          <Heading level={3} size="2xs">
-            {title}
+          <Heading level={3} ref={heading} size="2xs" tabIndex={-1}>
+            <Text as="span" color="default" size="sm">
+              {title}
+            </Text>
           </Heading>
-          <Text color="muted" size="xs">
+          <Text color="muted" size="sm">
             {`“${quote}” ${said}`}
           </Text>
         </div>
@@ -387,9 +387,15 @@ const OpenAction = (props: ActionProps) => {
   );
 };
 
-/** One thing the person settled, with the way back while it was only skipped. */
-const SettledAction = ({ look, action }: Omit<ActionProps, "teammate">) => {
+/** One thing the person settled, as it went, with the way back. */
+const SettledAction = ({
+  look,
+  teammate,
+  action,
+  onBack,
+}: Omit<ActionProps, "onJudge"> & { onBack: () => void }) => {
   const skipped = look.state.verdicts[action.id] === "skipped";
+  const { title, done } = actionOf(look, teammate, action);
   return (
     <div {...stylex.props(surface.block, surface.raised)}>
       <Receipt
@@ -402,14 +408,12 @@ const SettledAction = ({ look, action }: Omit<ActionProps, "teammate">) => {
             <CompletionCheckmark />
           )
         }
-        title={action.title}
+        title={skipped ? title : done}
         words={skipped ? "Skipped" : "Approved"}
       >
         <Button
-          aria-label={`Undo: ${action.title}`}
-          onClick={() => {
-            look.change({ do: "unjudge", id: action.id });
-          }}
+          aria-label={`Undo: ${title}`}
+          onClick={onBack}
           size="sm"
           variant="ghost"
         >
@@ -432,35 +436,63 @@ export const TeammateCard = ({
   const [seat, setSeat] = useState(false);
   const yours = look.state.seat === "you";
   const left = look.left(teammate);
+  /** Where a press that takes itself away leads: an action's title, the card's own, or the way to step in. */
+  const [landing, setLanding] = useState<{ on: string }>();
+  const at = (on: string) => (landing?.on === on ? landing : undefined);
+  const own = useTakesFocus<HTMLHeadingElement>(at("card"));
+  const stepIn = useTakesFocus<HTMLButtonElement>(at("seat"));
+  const action = useTakesFocus<HTMLHeadingElement>(
+    landing === undefined || landing.on === "card" || landing.on === "seat"
+      ? undefined
+      : landing
+  );
+  const judge: Judge = (ids, verdict) => {
+    const { waiting } = standOf(look, teammate);
+    const last = waiting.findLastIndex(({ id }) => ids.includes(id));
+    const rest = [...waiting.slice(last + 1), ...waiting.slice(0, last)].find(
+      ({ id }) => !ids.includes(id)
+    );
+    look.change({ do: "judge", ids, verdict });
+    setLanding({ on: rest?.id ?? "card" });
+  };
   return (
     <article
       aria-label={`${teammate.name} · ${teammate.role}`}
       {...stylex.props(surface.tray)}
     >
-      <div {...stylex.props(surface.block, surface.padded, surface.raised)}>
+      <div
+        {...stylex.props(
+          surface.block,
+          surface.raised,
+          styles.own,
+          layout.edge
+        )}
+      >
         <div {...stylex.props(layout.row)}>
           <span {...stylex.props(layout.orb)}>
             <TeammateOrb live look={look} teammate={teammate} />
           </span>
           <div {...stylex.props(layout.grow)}>
-            <Heading level={2} size="xs">
-              {`${teammate.name} · ${teammate.role}`}
+            <Heading level={2} ref={own} size="2xs" tabIndex={-1}>
+              <Text as="span" color="default" size="sm">
+                {`${teammate.name} · ${teammate.role}`}
+              </Text>
             </Heading>
             <Text color="muted" size="sm">
-              {left
-                ? workWords(look, teammate)
-                : `${teammate.about}, ready for your sign-off`}
+              {workWords(look, teammate)}
             </Text>
           </div>
           {yours || seat || left ? null : (
             <Button
+              aria-label={`Step in for ${teammate.name}`}
               onClick={() => {
                 setSeat(true);
               }}
+              ref={stepIn}
               size="sm"
               variant="outline"
             >
-              {`Step in for ${teammate.name}`}
+              Step in
             </Button>
           )}
           {left ? (
@@ -471,29 +503,43 @@ export const TeammateCard = ({
           look={look}
           onClose={() => {
             setSeat(false);
+            setLanding({ on: "seat" });
           }}
-          open={seat}
+          open={seat && !left}
           teammate={teammate}
         />
       </div>
-      {teammate.actions.map((action) =>
-        look.state.verdicts[action.id] === undefined ? (
+      {teammate.actions.map((each) =>
+        look.state.verdicts[each.id] === undefined ? (
           <OpenAction
-            action={action}
-            key={action.id}
+            action={each}
+            heading={landing?.on === each.id ? action : null}
+            key={each.id}
             look={look}
+            onJudge={judge}
             teammate={teammate}
           />
         ) : (
-          <SettledAction action={action} key={action.id} look={look} />
+          <SettledAction
+            action={each}
+            key={each.id}
+            look={look}
+            onBack={() => {
+              look.change({ do: "unjudge", id: each.id });
+              setLanding({ on: each.id });
+            }}
+            teammate={teammate}
+          />
         )
       )}
       {left ? null : (
         <div {...stylex.props(layout.foot)}>
-          <ApproveAll look={look} teammate={teammate} />
-          <Text as="span" color="muted" size="xs" style={layout.atEnd}>
-            Nothing goes out before you approve
-          </Text>
+          <ApproveAll look={look} onJudge={judge} teammate={teammate} />
+          <span {...stylex.props(layout.atEnd)}>
+            <Text as="span" color="muted" size="xs">
+              Nothing goes out before you approve
+            </Text>
+          </span>
         </div>
       )}
     </article>

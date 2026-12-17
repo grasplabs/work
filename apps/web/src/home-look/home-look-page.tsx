@@ -5,6 +5,7 @@ import { Text } from "@grasp-os/ui/components/text";
 import { Icon, UndoIcon } from "@grasp-os/ui/lib/icons";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { arrival } from "../home/collapsible-section.tsx";
 import { homeStyles } from "../home/home-styles.ts";
@@ -17,6 +18,7 @@ import { useLook } from "./look-state.ts";
 import type { Look } from "./look-state.ts";
 import { MailCard } from "./mail.tsx";
 import { TeammateCard } from "./teammate-card.tsx";
+import { useSettledScroll } from "./use-settled-scroll.ts";
 
 // `/home-look`, a preview for this branch alone: Home's two columns with
 // made-up work, its cards drawn as the contrast tray. Home itself
@@ -63,7 +65,7 @@ const styles = stylex.create({
     columnGap: space["12"],
     rowGap: space["8"],
   },
-  stage: { minWidth: 0 },
+  stage: { minWidth: 0, scrollMarginBlockStart: space["2"] },
 });
 
 /** The greeting and how many wait, as Home says them. */
@@ -123,7 +125,22 @@ export const HomeLookPage = ({
   onItem: (id: string) => void;
 }) => {
   const look = useLook();
+  const stage = useRef<HTMLDivElement>(null);
   const item = items.find(({ id }) => id === chosen) ?? items[0];
+  /** The item gone to last, and whether Next led there: that button is gone then, so focus goes on to the card's heading. */
+  const [gone, setGone] = useState<{ id: string; next: boolean }>();
+  // Once the address has brought it here.
+  const arrived = gone?.id === item?.id ? gone : undefined;
+  useLayoutEffect(() => {
+    if (arrived?.next === true) {
+      stage.current
+        ?.querySelector<HTMLElement>("h2")
+        ?.focus({ preventScroll: true });
+    }
+  }, [arrived]);
+  // Under the list, as on a phone, the card comes up from below the fold.
+  // Beside it, its top is in sight unless the last one was scrolled.
+  useSettledScroll(arrived, stage, () => stage.current, "start");
   if (item === undefined) {
     return null;
   }
@@ -151,13 +168,28 @@ export const HomeLookPage = ({
                 first={name?.trim().split(/\s+/u)[0] ?? ""}
                 open={look.open.length}
               />
-              <LookList look={look} onItem={onItem} selected={item.id} />
+              <LookList
+                look={look}
+                onItem={(id) => {
+                  setGone({ id, next: false });
+                  onItem(id);
+                }}
+                selected={item.id}
+              />
             </div>
             <div
               key={`${item.id}:${look.state.round}`}
+              ref={stage}
               {...stylex.props(styles.stage, arrival.rise)}
             >
-              <LookCard item={item} look={look} onItem={onItem} />
+              <LookCard
+                item={item}
+                look={look}
+                onItem={(id) => {
+                  setGone({ id, next: true });
+                  onItem(id);
+                }}
+              />
             </div>
           </div>
         </div>

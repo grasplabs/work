@@ -1,10 +1,13 @@
 // How `/home-look` rewrites words: rules that run in the page and give the
 // same answer each time, in place of the model that would do it for real.
 // They are good enough to try the interaction on any sentence of a draft.
-// Where nothing can be improved the words come back as they were, and the
-// card says so.
+// They work on the words as they stand, and drop courtesy at most: what was
+// promised, for how much, for whom and by when always stays. Where nothing
+// can be improved, or the rules can't do what was asked, the words stay as
+// they were and the card says why.
 
-export type Tone = "shorter" | "warmer" | "direct" | "formal";
+/** The four on their buttons, and "less formal", which is asked for in words. */
+export type Tone = "shorter" | "warmer" | "direct" | "formal" | "casual";
 
 export const tones = [
   { tone: "shorter", label: "Shorter" },
@@ -21,9 +24,6 @@ const sentenceEnd = /(?<=[.!?][”"’)]?)\s+/u;
 const upperFirst = (words: string): string =>
   `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 
-const countWords = (words: string): number =>
-  words.split(/\s+/u).filter((each) => each !== "").length;
-
 /** Every rule that fits, with a sentence's capital kept. */
 const apply = (words: string, rules: readonly Rule[]): string => {
   let said = words;
@@ -35,28 +35,23 @@ const apply = (words: string, rules: readonly Rule[]): string => {
 };
 
 const shorterRules: readonly Rule[] = [
-  [/^Yes, we'll keep your 2026 price\b.*$/u, "Yes, your 2026 price stays."],
-  [/^Thanks for (?:the clear deadline|spotting this)\.$/u, "Thanks."],
-  [/^Thanks for thinking of me\.$/u, "Thanks for asking."],
+  [/^Thanks for [^.,!?]*[.!]$/u, "Thanks."],
+  [/^Thank you (?:so much )?for [^.,!?]*[.!]$/u, "Thank you."],
   [/^Happy to help\. /u, ""],
-  [/\bthe updated order form follows\b/iu, "the order form follows"],
-  [/\bI'm checking the price on our side today\b/u, "I'm checking the price"],
-  [/\byou'll have a firm answer from me\b/iu, "you'll hear from me"],
-  [/\bShall we go through it on\b/u, "Shall we talk"],
+  [/, lovely to hear from you,$/u, ","],
+  [/^Yes, of course!$/u, "Yes."],
+  [/^Yes, of course, /u, "Yes, "],
+  [/^(?:If you don't mind|Whenever it suits you), /u, ""],
+  [/^Do feel free: /u, ""],
   [/\bturns out to be\b/u, "is"],
   [/\bin order to\b/u, "to"],
   [/\bas soon as possible\b/u, "soon"],
   [/\bwould like to\b/u, "want to"],
   [/\bat this moment\b/u, "now"],
-  [/\bPlease put it on a separate line of\b/u, "Please list it on"],
-  [/\bwith the phased start you asked for\b/u, "with the phased start"],
+  [/\bdue to the fact that\b/u, "because"],
+  [/\bWould you be so kind as to\b/u, "Could you"],
   [
-    / (?:instead of one|on our side|for your team|from me|as it is now)\b/gu,
-    "",
-  ],
-  [/\b(?:really|very|just|actually|quite|simply|clearly) /giu, ""],
-  [
-    /,? (?:so (?:your|we|I|the|that|please)|in time for|which|as|because|under the same|at any time|to set up)\b[^.!?]*(?=[.!?]|$)/u,
+    /\b(?:really|very|just|actually|quite|simply|basically|gladly|happily|kindly) /giu,
     "",
   ],
 ];
@@ -68,6 +63,7 @@ const warmerRules: readonly Rule[] = [
   ],
   [/^Yes, we'll\b/u, "Yes, of course! We'll happily"],
   [/^Yes, go ahead\b/u, "Yes, of course, please go ahead"],
+  [/^Thanks\.$/u, "Thank you so much!"],
   [/^Thanks for\b/u, "Thank you so much for"],
   [/^Sorry about that\b/u, "I'm so sorry about that"],
   [/^Sorry for\b/u, "I'm so sorry for"],
@@ -98,10 +94,12 @@ const warmerBits: readonly Rule[] = [
 
 const directRules: readonly Rule[] = [
   [
-    /^(?:Thanks for|Thank you for|Sorry|Great to see|Happy to help)[^.!?]*[.!?]\s*/u,
+    /^(?:(?:Thanks|Thank you|Sorry) for [^.,!?]*|Great to see [^.,!?]*|Happy to help)[.!]$/u,
     "",
   ],
+  [/^Yes, of course!$/u, "Yes."],
   [/^Yes, we'll keep\b/u, "Yes. We keep"],
+  [/\b(?:gladly|happily|kindly) /giu, ""],
   [
     /^Shall we go through it on\b(?<part>[^?]*)\?/u,
     "Let's go through it on$<part>.",
@@ -128,10 +126,31 @@ const directRules: readonly Rule[] = [
   [/\bplease (?=book|start|send)/u, ""],
   [/\bYou can throw\b/u, "Throw"],
   [/\bYou can use\b/u, "Use"],
+];
+
+/** Words as people speak, each commitment as it was. */
+const casualRules: readonly Rule[] = [
+  [/^(?:Hi|Hello|Dear) (?<part>[^,\n]+),.*$/u, "Hey $<part>,"],
+  [/^Yes, (?=we|go)/u, "Sure, "],
+  [/^Thank you (?:so much )?for\b/u, "Thanks for"],
+  [/^Thank you\b/u, "Thanks"],
+  [/^Please accept my apologies\b/u, "Sorry about that"],
+  [/^Would you be so kind as to\b/u, "Could you"],
+  [/^(?:We are pleased|I am pleased) to confirm that\b/u, "Good news:"],
+  [/\bcannot\b/gu, "can't"],
   [
-    /,? (?:so (?:your|we|I|the|that)|in time for|which|because)\b[^.!?]*(?=[.!?]|$)/u,
-    "",
+    /\b(?<part>do|does|did|is|are|was|were|has|have|would|could|should) not\b/giu,
+    "$<part>n't",
   ],
+  [/\b(?<part>I|we|you|they) will\b/giu, "$<part>'ll"],
+  [/\b(?<part>I|we|you|they) would\b/giu, "$<part>'d"],
+  [/\bI am\b/gu, "I'm"],
+  [/\b(?<part>we|you|they) are\b/giu, "$<part>'re"],
+  [/\bmaintain\b/gu, "keep"],
+  [/\bprovide you with\b/gu, "get you"],
+  [/\breceive\b/gu, "get"],
+  [/\bso that\b/gu, "so"],
+  [/\bworks well\b/gu, "works great"],
 ];
 
 const formalRules: readonly Rule[] = [
@@ -174,56 +193,67 @@ const mendNegation: Rule = [
   "$<part> not",
 ];
 
-/** Cuts a sentence that no rule made shorter: its last clause, else its last detail. */
-const cut = (sentence: string): string => {
-  const end = /[.!?][”"’)]?$/u.exec(sentence)?.[0] ?? "";
-  const words = sentence.slice(0, sentence.length - end.length);
-  const clause = words.slice(0, Math.max(0, words.lastIndexOf(", ")));
-  // What is left of "If it fits, go" without its end says nothing.
-  if (/^(?:if|when|whenever|once|while)\b/iu.test(words)) {
-    return sentence;
-  }
-  if (countWords(clause) >= 3) {
-    return `${clause}${end}`;
-  }
-  const detail =
-    /^(?<kept>.*\S)\s(?:and|for|in|on|before|with|from|by|at|of|under|about|after)\s\S.*$/su.exec(
-      words
-    )?.groups?.kept;
-  return detail !== undefined && countWords(detail) >= 4
-    ? `${detail}${end}`
-    : sentence;
-};
-
-/** Sentences of the drafts that no general rule changes well, each in its own words. */
+/**
+ * The sentences of the made-up drafts that no general rule changes well,
+ * each in its own words. However short, each keeps what it commits to: the
+ * amount, the number, the day and the hour.
+ */
 const prepared: Readonly<
   Record<string, Partial<Record<Tone, string>> | undefined>
 > = {
+  "Yes, we'll keep your 2026 price for the full renewal year, for the same number of seats.":
+    {
+      shorter:
+        "Yes, you keep your 2026 price for the full renewal year, same number of seats.",
+    },
   "The updated order form follows this afternoon, so your board has it before Friday.":
     {
+      shorter: "Your board has the order form this afternoon, before Friday.",
       warmer:
-        "I'll make sure the updated order form is with you this afternoon, so your board can relax before Friday.",
+        "I'll make sure the updated order form is with you this afternoon, so your board has it well before Friday.",
+      direct:
+        "You get the updated order form this afternoon, before your board meets on Friday.",
+      casual:
+        "I'll send the updated order form over this afternoon, so your board has it before Friday.",
     },
   "We can keep your 2026 price if you renew for two years instead of one.": {
+    shorter: "Renew for two years and you keep your 2026 price.",
     formal:
       "We are able to maintain your 2026 price, provided that you renew for two years instead of one.",
+    casual:
+      "We can hold on to your 2026 price if you go for two years instead of one.",
   },
   "That fixes your cost through 2028.": {
-    shorter: "Your cost is fixed through 2028.",
     warmer: "That way you won't have to worry about your cost until 2029!",
     direct: "Your cost is then fixed through 2028.",
     formal: "This arrangement secures your cost through 2028.",
   },
+  "Shall I send the order form for two years, so your board has it before Friday?":
+    {
+      shorter: "Shall I send the two-year order form before Friday?",
+    },
   "I'm checking the price on our side today and you'll have a firm answer from me by tomorrow noon, in time for your board.":
     {
+      shorter:
+        "I'm checking the price today. You'll have a firm answer by tomorrow noon, in time for your board.",
       warmer:
         "I'm looking into the price for you today, and I promise you'll have a firm answer by tomorrow noon, well in time for your board.",
+      casual:
+        "I'm checking the price on our side today, and I'll get back to you for sure by tomorrow noon, in time for your board.",
     },
+  "10:00 works well, please book the big room.": {
+    shorter: "10:00 works, please book the big room.",
+  },
   "I'll bring the printed agenda and we'll be there from 9:45 to set up.": {
-    direct: "We'll be there at 9:45 with the printed agenda.",
+    shorter: "We'll be there from 9:45 with the printed agenda.",
+    direct: "We'll set up from 9:45 and I'll bring the printed agenda.",
+  },
+  "Let's take 14:00, please book the big room.": {
+    shorter: "14:00, please book the big room.",
   },
   "That leaves the morning to finish the agenda, which I'll send you before lunch.":
     {
+      shorter: "You'll have the agenda before lunch.",
       warmer:
         "That gives us a calm morning to finish the agenda, and I'll gladly send it to you before lunch.",
     },
@@ -233,35 +263,61 @@ const prepared: Readonly<
     formal: "Unfortunately, Tuesday is no longer convenient for us.",
   },
   "Would Wednesday or Thursday work for your team, at any time?": {
+    shorter: "Would any time on Wednesday or Thursday work?",
+    direct: "Does any time on Wednesday or Thursday work for you?",
     formal:
       "Would Wednesday or Thursday, at any time, be convenient for your team?",
   },
-  "Sorry for the extra round.": { shorter: "Sorry." },
+  "Sorry for the extra round.": {
+    shorter: "Sorry.",
+    casual: "Sorry for the back and forth!",
+  },
   "I'll send you a corrected invoice with the Tilburg address today, under the same number.":
     {
+      shorter:
+        "You'll have a corrected invoice with the Tilburg address today, under the same number.",
       direct:
-        "You'll have a corrected invoice with the Tilburg address today, same number.",
+        "The corrected invoice with the Tilburg address comes today, under the same number.",
+      casual:
+        "I'll get you a corrected invoice with the Tilburg address today, under the same number.",
     },
   "You can throw the old one away.": { shorter: "Ignore the old one." },
+  "Sorry about that, we missed your move.": {
+    shorter: "Sorry, we missed your move.",
+    direct: "We missed your move.",
+  },
+  "Could you send me the full Tilburg address, so I can get you a corrected invoice today?":
+    {
+      shorter:
+        "Could you send me the full Tilburg address for a corrected invoice today?",
+    },
   "You can use this: “Our team used to spend Mondays catching up.": {
     shorter: "Use this: “Our team used to spend Mondays catching up.",
     formal:
       "You are welcome to quote me as follows: “Our team used to spend Mondays catching up.",
   },
   "Now we start the week knowing what matters.”": {
-    shorter: "Now we know what matters.”",
     warmer: "Now we start every week together, knowing what truly matters.”",
-    direct: "Now we know what matters on Monday morning.”",
     formal: "We now begin each week with a clear view of our priorities.”",
+  },
+  "Could you send me the final page before it goes to print?": {
+    shorter: "Could I see the final page before it goes to print?",
   },
   "Great to see this come together.": {
     shorter: "Great work.",
     warmer: "I love how this is coming together, thank you for all your work!",
     formal: "I am delighted with the progress of this publication.",
   },
-  "You'll have it from me by Friday.": { direct: "You get it by Friday." },
+  "Could you send me the page as it is now, so the quote fits the story?": {
+    shorter: "Could you send me the current page, so the quote fits?",
+  },
+  "You'll have it from me by Friday.": {
+    shorter: "You'll have it by Friday.",
+    direct: "You get it by Friday.",
+  },
   "I can't do this one justice before Monday, so please go ahead without my quote.":
     {
+      shorter: "I can't make it before Monday, so go ahead without my quote.",
       warmer:
         "I'd so love to, but I can't do this one justice before Monday, so please go ahead without me.",
     },
@@ -273,13 +329,23 @@ const prepared: Readonly<
     shorter: "Yes, go ahead for €4,800.",
     direct: "Approved: €4,800 for the night shift.",
   },
+  "Please put it on a separate line of the next invoice, so we can book it on the opening.":
+    {
+      shorter: "Please give it a separate line on the next invoice.",
+      warmer:
+        "If you don't mind, please put it on a separate line of the next invoice, so we can book it on the opening.",
+      direct:
+        "Put it on a separate line of the next invoice, so we can book it on the opening.",
+      casual:
+        "Could you put it on a separate line of the next invoice? Then we can book it on the opening.",
+    },
   "We can go up to €4,000 for the night shift.": {
     shorter: "Our limit is €4,000.",
     formal: "We are able to approve a maximum of €4,000 for the night shift.",
   },
   "If the crew can do it for that, please start tonight and send me a short confirmation.":
     {
-      shorter: "If that works, please start tonight.",
+      shorter: "If that works, please start tonight and send me a short yes.",
       warmer:
         "If the crew can make that work, I'd be so grateful if you start tonight and send me a short confirmation.",
       formal:
@@ -288,12 +354,10 @@ const prepared: Readonly<
   "Let's not do the night shift.": {
     shorter: "No night shift.",
     direct: "No to the night shift.",
+    formal: "We have decided against the night shift.",
   },
   "We'll open a week later and I'll tell the guests today.": {
     direct: "We open a week later. I tell the guests today.",
-  },
-  "Could you send me the new planning tomorrow?": {
-    shorter: "Can I get the new planning tomorrow?",
   },
   "The proposal is attached.": {
     warmer: "I'm so pleased to share the proposal with you, it's attached.",
@@ -301,42 +365,39 @@ const prepared: Readonly<
     formal: "Please find our proposal attached.",
   },
   "Pricing is on page 3, with the phased start you asked for.": {
+    shorter: "Pricing and the phased start are on page 3.",
     warmer:
       "You'll find the pricing on page 3, with the phased start you asked for, of course.",
-    direct: "See page 3 for pricing and the phased start.",
+    direct: "See page 3 for pricing and the phased start you asked for.",
     formal:
       "The pricing is set out on page 3, including the phased start you requested.",
   },
+  "Shall we go through it on Monday at 10:00?": {
+    shorter: "Shall we talk on Monday at 10:00?",
+  },
   "Here is the 2027 rate sheet I promised on Tuesday.": {
-    direct: "The 2027 rate sheet, as promised.",
+    shorter: "Here is the promised 2027 rate sheet.",
+    direct: "The 2027 rate sheet, as promised on Tuesday.",
   },
 };
 
-const toneSentence = (sentence: string, tone: Tone): string => {
-  const own = prepared[sentence]?.[tone];
-  if (own !== undefined) {
-    return own;
-  }
-  if (greeting.test(sentence)) {
-    if (tone === "warmer") {
-      return /lovely/u.test(sentence) ? sentence : apply(sentence, warmerRules);
-    }
-    if (tone === "direct") {
-      return sentence.replace(/^(?:Hi|Hey|Hello|Dear) /u, "");
-    }
-    return tone === "formal" ? apply(sentence, formalRules) : sentence;
+const courteous =
+  /\b(?:gladly|happily|love|of course|so much|so sorry|suits you|like (?:me|us|I|we) to|feel free|perfectly|lovely|pleased|pleasure|grateful|wish|calm|relax|worry|mind|promise)\b/u;
+
+/** A sentence in a tone by the general rules alone. */
+const byRules = (sentence: string, tone: Tone): string => {
+  if (greeting.test(sentence) && tone === "direct") {
+    return sentence.replace(
+      /^(?:Hi|Hey|Hello|Dear) (?<name>[^,\n]+),.*$/u,
+      "$<name>,"
+    );
   }
   switch (tone) {
     case "shorter": {
-      const said = apply(sentence, shorterRules);
-      return said === sentence ? cut(sentence) : said;
+      return apply(sentence, shorterRules);
     }
     case "warmer": {
-      return /\b(?:gladly|happily|love|of course|so much|so sorry|suits you|like (?:me|us|I|we) to|feel free|perfectly|lovely|pleased|pleasure|grateful|wish|calm|relax|worry|mind|promise)\b/u.test(
-        sentence
-      )
-        ? sentence
-        : apply(sentence, warmerRules);
+      return courteous.test(sentence) ? sentence : apply(sentence, warmerRules);
     }
     case "direct": {
       const said = apply(sentence, directRules);
@@ -345,25 +406,53 @@ const toneSentence = (sentence: string, tone: Tone): string => {
     case "formal": {
       return apply(sentence, [...formalRules, mendNegation]);
     }
+    case "casual": {
+      return apply(sentence, casualRules);
+    }
     default: {
       return tone satisfies never;
     }
   }
 };
 
-/** Part of a sentence: only what can change inside it, its first letter as it was. */
+const allTones = ["shorter", "warmer", "direct", "formal", "casual"] as const;
+
+/**
+ * Which prepared sentence each way of saying it belongs to, so one that was
+ * made less formal is still known when it is to be shorter. Only as long as
+ * it reads word for word like that: with a word or a number changed by
+ * hand, the rules work on what it says now.
+ */
+const known: ReadonlyMap<string, string> = new Map(
+  Object.entries(prepared).flatMap(([sentence, ways]) => [
+    ...allTones.map(
+      (tone) => [ways?.[tone] ?? byRules(sentence, tone), sentence] as const
+    ),
+    [sentence, sentence] as const,
+  ])
+);
+
+const toneSentence = (sentence: string, tone: Tone): string => {
+  const own = prepared[known.get(sentence) ?? sentence]?.[tone];
+  return own === undefined ||
+    (tone === "shorter" && own.length >= sentence.length)
+    ? byRules(sentence, tone)
+    : own;
+};
+
+/** The rules for part of a sentence: only what can change inside it. */
+const bits: Readonly<Record<Tone, readonly Rule[]>> = {
+  shorter: shorterRules,
+  warmer: warmerBits,
+  direct: directRules,
+  formal: [...formalRules, mendNegation],
+  casual: casualRules,
+};
+
+/** Part of a sentence, its first letter as it was. The sentence goes on after it, with a full stop of its own. */
 const toneBit = (words: string, tone: Tone): string => {
-  if (tone === "warmer") {
-    return apply(words, warmerBits);
-  }
-  if (tone === "formal") {
-    return apply(words, [...formalRules, mendNegation]);
-  }
-  const said = apply(words, tone === "shorter" ? shorterRules : directRules);
-  // The sentence goes on after it, with a full stop of its own.
-  return said === words && tone === "shorter"
-    ? cut(words)
-    : said.replace(/[.!?]$/u, "");
+  const said = apply(words, bits[tone]);
+  return /[.!?]$/u.test(words) ? said : said.replace(/[.!?]$/u, "");
 };
 
 /** Every paragraph by itself, so a greeting stays a greeting and blank lines stay. */
@@ -393,34 +482,59 @@ const inTone = (words: string, tone: Tone): string => {
   return said.trim() === "" ? words : said;
 };
 
-/** Words as people speak: formal, the other way round. */
-const casualRules: readonly Rule[] = [
-  [/\bDear\b/gu, "Hi"],
-  [/\bThank you\b/gu, "Thanks"],
-  [/\b(?<part>I|we|you|they) will\b/giu, "$<part>'ll"],
-  [/\bcannot\b/gu, "can't"],
-  [/\bdo not\b/gu, "don't"],
-  [/\bI am\b/gu, "I'm"],
-  [/\b(?<part>we|you|they) are\b/giu, "$<part>'re"],
-  [/\bso that\b/gu, "so"],
-  [/^Hi (?<part>[^,\n]+),$/gmu, "Hey $<part>,"],
-  [/\bworks well\b/gu, "works great"],
-  [/\bPlease\b/gu, "Can you please"],
-];
+/** The words a tone is asked for by, English or Dutch. */
+const asks: Readonly<Record<Tone, RegExp>> = {
+  shorter:
+    /^(?:short|shorter|shorten|brief|briefer|concise|tighter|tighten|trim|simple|simpler|simplify|kort|korter|bondig|bondiger)$/iu,
+  warmer:
+    /^(?:warm|warmer|friendly|friendlier|kind|kinder|nice|nicer|personal|polite|politer|soft|softer|vriendelijk|vriendelijker|aardig|aardiger|persoonlijker|beleefder)$/iu,
+  direct:
+    /^(?:direct|directer|clearer|firm|firmer|confident|stronger|assertive|blunt|duidelijker|stelliger)$/iu,
+  formal:
+    /^(?:formal|formally|professional|professionally|businesslike|formeel|formeler|zakelijk|zakelijker)$/iu,
+  casual:
+    /^(?:casual|casually|informal|informally|relaxed|looser|informeel|informeler|losser)$/iu,
+};
 
-/** Instructions in a person's own words, English or Dutch, and the tone each one asks for. */
-const asks: readonly (readonly [RegExp, Tone])[] = [
-  [/short|brief|concise|tight|less|trim|cut|simpl|kort|bondig/iu, "shorter"],
-  [
-    /warm|friend|kind|nice|personal|enthus|soft|polite|vriend|aardig/iu,
-    "warmer",
-  ],
-  [
-    /direct|clear|firm|confident|strong|assert|urgen|blunt|duidelijk/iu,
-    "direct",
-  ],
-  [/formal|formeel|profession|business|official|zakelijk/iu, "formal"],
-];
+/** What "less" makes of a tone; less of the others is nothing the rules know. */
+const less: Partial<Record<Tone, Tone>> = {
+  formal: "casual",
+  direct: "warmer",
+  casual: "formal",
+};
+
+/** Words that only carry the request. */
+const carries =
+  /^(?:please|can|could|you|make|rewrite|write|keep|be|sound|it|this|that|the|reply|email|mail|text|tone|message|a|an|bit|little|slightly|much|more|and|but|in|way|tad|maak|herschrijf|schrijf|het|dit|de|een|beetje|iets|wat|meer|en|toon|tekst|graag)$/iu;
+
+/**
+ * The tones an instruction asks for, in its order. None unless every word
+ * of it is understood: "translate it and make it shorter" must not come
+ * back as done once it is only shorter.
+ */
+const tonesAsked = (instruction: string): readonly Tone[] => {
+  const found: Tone[] = [];
+  let fewer = false;
+  for (const word of instruction.match(/[\p{L}\p{M}\p{N}'’-]+/gu) ?? []) {
+    const tone = allTones.find((each) => asks[each].test(word));
+    if (tone !== undefined) {
+      const meant = fewer ? less[tone] : tone;
+      if (meant === undefined) {
+        return [];
+      }
+      found.push(meant);
+      fewer = false;
+    } else if (/^(?:less|minder)$/iu.test(word)) {
+      fewer = true;
+    } else if (fewer && /^(?:wordy|long|words|lang|woorden)$/iu.test(word)) {
+      found.push("shorter");
+      fewer = false;
+    } else if (!carries.test(word)) {
+      return [];
+    }
+  }
+  return fewer ? [] : found;
+};
 
 /** What was typed, as a sentence: its capital and its full stop. */
 const asSentence = (said: string): string => {
@@ -431,58 +545,58 @@ const asSentence = (said: string): string => {
 const unquoted = (words: string): string =>
   words.trim().replaceAll(/^["“'‘]|["”'’]$/gu, "");
 
-/** Follows an instruction typed by hand, as far as rules can; else the words stay. */
-const follow = (words: string, instruction: string): string => {
+/** Words written again, or why they stayed as they were, in one line. */
+export type Rewritten = { words: string } | { why: string };
+
+const already: Rewritten = { why: "It already reads that way." };
+const shortest: Rewritten = { why: "Nothing to cut without losing something." };
+
+/** Follows an instruction typed by hand, as far as rules can. */
+const follow = (words: string, instruction: string): Rewritten => {
   const asked = instruction.trim().replace(/[.!]$/u, "");
-  const { from = "", to = "" } =
+  const swap =
     /^(?:replace|change|swap)\s+(?<from>.+?)\s+(?:with|to|for|by)\s+(?<to>.+)$/iu.exec(
       asked
-    )?.groups ?? {};
-  if (from !== "" && words.includes(unquoted(from))) {
-    return words.replaceAll(unquoted(from), () => unquoted(to));
+    )?.groups;
+  if (swap !== undefined) {
+    const from = unquoted(swap.from ?? "");
+    return from !== "" && words.includes(from)
+      ? { words: words.replaceAll(from, () => unquoted(swap.to ?? "")) }
+      : { why: `“${from}” isn't in this part.` };
   }
-  const added =
-    /^(?:add|mention|say|include|tell (?:him|her|them))\s+(?:that\s+)?(?<added>.+)$/iu.exec(
-      asked
-    )?.groups?.added;
+  const added = /^add\s+(?:that\s+)?(?<added>.+)$/iu.exec(asked)?.groups?.added;
   if (added !== undefined) {
-    return `${words} ${asSentence(unquoted(added))}`;
+    return isWhole(words)
+      ? { words: `${words} ${asSentence(unquoted(added))}` }
+      : { why: "Pick a whole sentence to add one after it." };
   }
-  if (/casual|informal|relax|loose|informeel/iu.test(asked)) {
-    return apply(words, casualRules);
-  }
-  if (/bullet|list|opsom/iu.test(asked)) {
-    return byParagraph(words, (paragraph) =>
-      greeting.test(paragraph)
-        ? paragraph
-        : paragraph
-            .split(sentenceEnd)
-            .map((sentence) => `• ${sentence}`)
-            .join("\n")
-    );
+  const wanted = tonesAsked(asked);
+  if (wanted.length === 0) {
+    return { why: "Can't do that yet. Try “less formal” or “change … to …”." };
   }
   let said = words;
-  for (const [asking, tone] of asks) {
-    if (asking.test(asked)) {
-      said = inTone(said, tone);
-    }
+  for (const tone of wanted) {
+    said = inTone(said, tone);
   }
-  return said;
+  return { words: said };
 };
 
 /** The words again in a tone, or as an instruction asks; the spaces round them stay as they were. */
 export const rewrite = (
   words: string,
   ask: { tone: Tone } | { instruction: string }
-): string => {
+): Rewritten => {
   const inner = words.trim();
   const said =
-    "tone" in ask ? inTone(inner, ask.tone) : follow(inner, ask.instruction);
-  return said.trim() === "" ? words : words.replace(inner, () => said.trim());
+    "tone" in ask
+      ? { words: inTone(inner, ask.tone) }
+      : follow(inner, ask.instruction);
+  if ("why" in said) {
+    return said;
+  }
+  const next = said.words.trim();
+  if (next === "" || next === inner) {
+    return "tone" in ask && ask.tone === "shorter" ? shortest : already;
+  }
+  return { words: words.replace(inner, () => next) };
 };
-
-/** Whether an instruction is one the rules can follow. */
-export const understands = (instruction: string): boolean =>
-  /^(?:replace|change|swap|add|mention|say|include|tell)\s|casual|informal|relax|loose|informeel|bullet|list|opsom/iu.test(
-    instruction.trim()
-  ) || asks.some(([said]) => said.test(instruction));

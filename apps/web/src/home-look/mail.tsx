@@ -1,11 +1,12 @@
-import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
 import { Button } from "@grasp-os/ui/components/button";
-import { ghostVars } from "@grasp-os/ui/components/button.stylex";
 import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
 import { Heading } from "@grasp-os/ui/components/heading";
@@ -17,37 +18,45 @@ import {
   CheckIcon,
   ChevronDownIcon,
   CircleMinusIcon,
+  EllipsisIcon,
   Icon,
   XIcon,
 } from "@grasp-os/ui/lib/icons";
+import { focusRing, tapTarget } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
   font,
+  media,
+  radius,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
+import { ProviderMark } from "../connections/provider-mark.tsx";
 import { arrival, CollapsibleSection } from "../home/collapsible-section.tsx";
 import { CompletionCheckmark } from "../home/completion-checkmark.tsx";
 import { snoozeChoices } from "../home/snooze-choices.ts";
 import { useMinute } from "../use-minute.ts";
+import { useNarrow } from "../use-narrow.ts";
 import { Why } from "../why-tooltip.tsx";
-import { Compose, RewriteButton } from "./compose.tsx";
+import { Compose } from "./compose.tsx";
 import type { LookItem, Mail } from "./fixtures.ts";
-import { mailWords, replyOf, wholeText } from "./look-state.ts";
+import { mailWords, outcomeKind, replyOf, wholeText } from "./look-state.ts";
 import type { Look, Outcome } from "./look-state.ts";
 import { layout, prose, surface } from "./look-styles.ts";
 import { useRewrite } from "./use-rewrite.ts";
+import { useTakesFocus } from "./use-takes-focus.ts";
 
-// A mail on `/home-look` and the reply to it: white is what came in, the
-// tinted block is what goes out, the actions stand under both. The same
-// parts draw one mail in a tray of its own (MailCard) and each draft of a
-// bundle (bundle.tsx).
+// A mail on `/home-look` and the reply to it, in one white block: who and
+// what, a hairline, why it is here, then the tinted block that goes out and
+// the actions under it. Everything read is in one size and one weight; only
+// its ink says what comes first. The same parts draw one mail in a tray of
+// its own (MailCard) and each draft of a bundle (bundle.tsx).
 
 const styles = stylex.create({
   chevron: {
@@ -60,38 +69,78 @@ const styles = stylex.create({
     transitionTimingFunction: duration.easeInOut,
   },
   turned: { transform: "rotate(180deg)" },
-  // The disclosure's words stand on the block's own line, its room taken
-  // from the lines round it.
-  disclosure: {
-    [ghostVars.ink]: colors.mutedForeground,
-    alignSelf: "flex-start",
-    marginBlockStart: space["1"],
-    marginBlockEnd: `calc(-1 * ${space["2"]})`,
-    marginInlineStart: `calc(-1 * ${space["3"]})`,
+  who: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["3"],
+    boxSizing: "border-box",
+    minWidth: 0,
+    minHeight: "4rem",
+    paddingBlock: space["3"],
+  },
+  first: { display: "flex", alignItems: "center", gap: space["3"] },
+  /** A phone has room for the name alone. */
+  company: { display: { default: "inline", [media.maxSm]: "none" } },
+  // Set apart from who wrote by a hairline, and from the reply by the same
+  // room as over it.
+  about: {
+    display: "flex",
+    flexDirection: "column",
+    minWidth: 0,
+    paddingBlock: space["3"],
+    borderBlockStartWidth: size.hairline,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
+  },
+  why: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    columnGap: space["4"],
+    rowGap: space["1"],
+    minWidth: 0,
+  },
+  // Words that open what is under them: the sentence's own size and weight.
+  original: {
+    position: "relative",
+    display: "inline-flex",
+    flexShrink: 0,
+    alignItems: "center",
+    gap: space["1"],
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightNormal,
+    letterSpacing: font.trackingUi,
+    color: {
+      default: colors.mutedForeground,
+      ":hover": { default: null, [media.hover]: colors.foreground },
+    },
+    backgroundColor: "transparent",
+    cursor: "pointer",
+    transitionProperty: "color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
   },
   message: {
     display: "flex",
     flexDirection: "column",
     gap: space["3"],
-    marginBlockStart: space["3"],
-    paddingBlockStart: space["3"],
-    borderBlockStartWidth: size.hairline,
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: colors.border,
+    paddingBlockStart: space["4"],
+    paddingBlockEnd: space["1"],
   },
   facts: {
-    margin: 0,
-    fontFamily: font.sans,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    letterSpacing: font.trackingUi,
-    color: colors.mutedForeground,
+    display: "flex",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    columnGap: space["4"],
+    minWidth: 0,
   },
-  fact: {
-    display: "grid",
-    gridTemplateColumns: "2.75rem minmax(0, 1fr)",
-  },
-  factValue: { margin: 0, overflowWrap: "anywhere" },
   body: { color: colors.bodyForeground },
   angles: {
     display: "flex",
@@ -116,8 +165,13 @@ const styles = stylex.create({
     minWidth: 0,
     minHeight: size.controlLg,
     paddingBlock: space["1"],
-    paddingInlineStart: space["4"],
-    paddingInlineEnd: space["2"],
+  },
+  // As wide as the logo it takes the place of, so its words stay in line.
+  mark: {
+    display: "inline-flex",
+    flexShrink: 0,
+    justifyContent: "center",
+    width: size.avatarSm,
   },
 });
 
@@ -128,76 +182,86 @@ export const Chevron = ({ turned }: { turned: boolean }) => (
   </span>
 );
 
-/** Who wrote and when, on one line; `children` stand under the name. */
-export const SenderLine = ({
+/**
+ * Who wrote, what about and when, beside the logo of the app it came in:
+ * two lines, the name in ink and the subject under it. Open, the company
+ * stands beside the name.
+ */
+export const MailLines = ({
   mail,
-  children,
+  open,
+  end,
 }: {
   mail: Mail;
-  children?: ReactNode;
+  open: boolean;
+  /** What stands after the time, on the name's line. */
+  end?: ReactNode;
 }) => (
   <>
-    <Avatar decorative name={mail.from} size="sm">
-      <AvatarFallback />
-    </Avatar>
+    <ProviderMark id="gmail" logo={null} name="Gmail" />
     <span {...stylex.props(layout.grow)}>
+      <span {...stylex.props(styles.first)}>
+        <Text
+          as="span"
+          color="muted"
+          size="sm"
+          style={[layout.grow, layout.inline]}
+          truncate
+        >
+          <span {...stylex.props(layout.strong)}>{mail.from}</span>
+          {open ? (
+            <span
+              {...stylex.props(styles.company)}
+            >{` · ${mail.company}`}</span>
+          ) : null}
+        </Text>
+        <Text as="span" color="muted" size="xs">
+          {mail.time}
+        </Text>
+        {end}
+      </span>
       <Text as="span" color="muted" size="sm" style={layout.inline} truncate>
-        <span {...stylex.props(layout.strong)}>{mail.from}</span>
-        {` · ${mail.company}`}
+        {mail.subject}
       </Text>
-      {children}
     </span>
-    <Text as="span" color="muted" size="xs">
-      {mail.time}
-    </Text>
   </>
 );
 
-/**
- * Why a mail is here, in one line, and the mail itself a press away, as it
- * came: from whom, to whom and when in small words, then its message in
- * the type of the reply under it.
- */
+/** Why a mail is here, in one line, and the mail itself a press away: when it came and from which address, then its words. */
 export const About = ({ mail }: { mail: Mail }) => {
   const [reading, setReading] = useState(false);
   return (
-    <div {...stylex.props(layout.stack)}>
-      <Text color="muted" size="sm">
-        {mail.why}
-      </Text>
-      <span {...stylex.props(styles.disclosure)}>
-        <Button
+    <div {...stylex.props(styles.about, layout.edge)}>
+      <div {...stylex.props(styles.why)}>
+        <Text color="muted" size="sm">
+          {mail.why}
+        </Text>
+        <button
           aria-expanded={reading}
           onClick={() => {
             setReading(!reading);
           }}
-          size="xs"
-          variant="ghost"
+          type="button"
+          {...stylex.props(styles.original, focusRing)}
         >
+          <span aria-hidden="true" {...stylex.props(tapTarget)} />
           Original email
           <Chevron turned={reading} />
-        </Button>
-      </span>
+        </button>
+      </div>
       <CollapsibleSection open={reading}>
         <div {...stylex.props(styles.message)}>
-          <dl {...stylex.props(styles.facts)}>
-            {[
-              { name: "From", value: `${mail.from} <${mail.address}>` },
-              { name: "To", value: mail.sentTo },
-              { name: "Date", value: mail.date },
-            ].map(({ name, value }) => (
-              <div key={name} {...stylex.props(styles.fact)}>
-                <dt>{name}</dt>
-                <dd {...stylex.props(styles.factValue)}>{value}</dd>
-              </div>
-            ))}
-          </dl>
+          <div {...stylex.props(styles.facts)}>
+            <Text as="span" color="muted" size="xs" wrap="anywhere">
+              {`${mail.address} · ${mail.date}`}
+            </Text>
+            <Text as="span" color="muted" size="xs">
+              <Link external href="https://mail.google.com/">
+                Open in Gmail
+              </Link>
+            </Text>
+          </div>
           <p {...stylex.props(prose.text, styles.body)}>{mail.original}</p>
-          <Text size="xs">
-            <Link external href="https://mail.google.com/">
-              Open in Gmail
-            </Link>
-          </Text>
         </div>
       </CollapsibleSection>
     </div>
@@ -233,71 +297,114 @@ const snoozeWords = {
   nextWeek: "Next week",
 };
 
-/** Puts a mail off, marks it done or dismisses it: three quiet icons. */
+/** When a mail that is put off comes back, as a menu's items. */
+const SnoozeItems = ({ onLeave }: { onLeave: (outcome: Outcome) => void }) =>
+  snoozeChoices(useMinute()).map(({ choice, until }) => (
+    <DropdownMenuItem
+      key={choice}
+      onSelect={() => {
+        onLeave({ kind: "snoozed", until });
+      }}
+    >
+      {snoozeWords[choice]}
+    </DropdownMenuItem>
+  ));
+
+/** The ways to settle a mail with no reply: what each is called, and what it says about the mail. */
+const settling = [
+  {
+    kind: "dismissed",
+    label: "Dismiss",
+    hint: "Dismiss: it needs nothing from you",
+    icon: XIcon,
+  },
+  {
+    kind: "done",
+    label: "Mark done",
+    hint: "Mark done: you took care of it",
+    icon: CheckIcon,
+  },
+] as const;
+
+/** Puts a mail off, dismisses it or marks it done: three quiet icons, or on a phone one menu. */
 const QuietActions = ({ onLeave }: { onLeave: (outcome: Outcome) => void }) => {
-  const now = useMinute();
-  return (
-    <>
+  const narrow = useNarrow();
+  if (narrow) {
+    return (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button aria-label="Snooze" size="icon-sm" variant="ghost">
-            <Icon icon={BellIcon} />
+          <Button aria-label="More actions" size="icon-sm" variant="ghost">
+            <Icon icon={EllipsisIcon} />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {snoozeChoices(now).map(({ choice, until }) => (
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Snooze</DropdownMenuLabel>
+            <SnoozeItems onLeave={onLeave} />
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          {settling.map(({ kind, label, icon }) => (
             <DropdownMenuItem
-              key={choice}
+              icon={icon}
+              key={kind}
               onSelect={() => {
-                onLeave({ kind: "snoozed", until });
+                onLeave({ kind });
               }}
             >
-              {snoozeWords[choice]}
+              {label}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      <Button
-        aria-label="Dismiss"
-        onClick={() => {
-          onLeave({ kind: "dismissed" });
-        }}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <Icon icon={XIcon} />
-      </Button>
-      <Button
-        aria-label="Mark done"
-        onClick={() => {
-          onLeave({ kind: "done" });
-        }}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <Icon icon={CheckIcon} />
-      </Button>
+    );
+  }
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            aria-label="Snooze"
+            size="icon-sm"
+            tooltip="Snooze: back here later"
+            variant="ghost"
+          >
+            <Icon icon={BellIcon} />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <SnoozeItems onLeave={onLeave} />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {settling.map(({ kind, label, hint, icon }) => (
+        <Button
+          aria-label={label}
+          key={kind}
+          onClick={() => {
+            onLeave({ kind });
+          }}
+          size="icon-sm"
+          tooltip={hint}
+          variant="ghost"
+        >
+          <Icon icon={icon} />
+        </Button>
+      ))}
     </>
   );
 };
 
-/**
- * The reply to a mail and what can be done with it. `inset` is for one
- * inside a white block, where the tinted one keeps the tray's room round it.
- */
+/** The reply to a mail, with all that changes it, and under it what can be done with the mail. */
 export const Reply = ({
   look,
   mail,
-  inset = false,
   onLeave,
 }: {
   look: Look;
   mail: Mail;
-  inset?: boolean;
   onLeave: (outcome: Outcome) => void;
 }) => {
-  const { blocked, key, text } = replyOf(look, mail);
-  const rewriting = useRewrite(look, key, text);
+  const { blocked, key, ready, text } = replyOf(look, mail);
+  const rewriting = useRewrite(look, key, ready);
   const send = () => {
     if (blocked === undefined) {
       onLeave({ kind: "sent" });
@@ -305,7 +412,7 @@ export const Reply = ({
   };
   return (
     <>
-      <div {...stylex.props(layout.stack, inset && surface.inset)}>
+      <div {...stylex.props(layout.stack, surface.inset)}>
         <Compose
           id={mail.id}
           label="Your reply"
@@ -331,7 +438,6 @@ export const Reply = ({
           </Button>
         </Why>
         <CopyButton value={wholeText(look, mail.id, mail.envelope, text)} />
-        <RewriteButton rewriting={rewriting} />
         <div {...stylex.props(layout.end)}>
           <QuietActions onLeave={onLeave} />
         </div>
@@ -340,17 +446,22 @@ export const Reply = ({
   );
 };
 
-/** What became of a mail: a tick, a bell or a neutral mark. */
-export const MailMark = ({ look, mail }: { look: Look; mail: Mail }) => {
-  const kind = look.state.outcomes[mail.id]?.kind;
-  if (kind === "snoozed" || kind === "dismissed") {
-    return (
-      <span {...stylex.props(styles.neutral)}>
-        <Icon icon={kind === "snoozed" ? BellIcon : CircleMinusIcon} />
-      </span>
-    );
-  }
-  return <CompletionCheckmark />;
+/** What became of one mail, or of several as one: a tick, a bell or a neutral mark. */
+export const OutcomeMark = ({
+  look,
+  mails,
+}: {
+  look: Look;
+  mails: readonly Mail[];
+}) => {
+  const kind = outcomeKind(look, mails);
+  return kind === "done" ? (
+    <CompletionCheckmark />
+  ) : (
+    <span {...stylex.props(styles.neutral)}>
+      <Icon icon={kind === "snoozed" ? BellIcon : CircleMinusIcon} />
+    </span>
+  );
 };
 
 /** One line for what was settled: its mark, what became of it, what it was, and a way back or on. */
@@ -358,28 +469,42 @@ export const Receipt = ({
   mark,
   words,
   title,
+  heading,
   children,
 }: {
   mark: ReactNode;
   words: string;
   title: string;
+  /** Given, the line is the card's own heading, to land focus on. */
+  heading?: Ref<HTMLHeadingElement>;
   children?: ReactNode;
-}) => (
-  <div {...stylex.props(styles.receipt, arrival.fade)}>
-    {mark}
-    <Text
-      as="span"
-      color="muted"
-      size="sm"
-      style={[layout.grow, layout.inline]}
-      truncate
-    >
+}) => {
+  const line = (
+    <Text as="span" color="muted" size="sm" style={layout.inline} truncate>
       <span {...stylex.props(layout.strong)}>{words}</span>
       {` · ${title}`}
     </Text>
-    {children}
-  </div>
-);
+  );
+  return (
+    <div {...stylex.props(styles.receipt, layout.edge, arrival.fade)}>
+      <span {...stylex.props(styles.mark)}>{mark}</span>
+      {heading === undefined ? (
+        <span {...stylex.props(layout.grow)}>{line}</span>
+      ) : (
+        <Heading
+          level={2}
+          ref={heading}
+          size="2xs"
+          style={layout.grow}
+          tabIndex={-1}
+        >
+          {line}
+        </Heading>
+      )}
+      {children}
+    </div>
+  );
+};
 
 /** On to the next item that waits. */
 export const NextButton = ({
@@ -414,48 +539,53 @@ export const MailCard = ({
   look: Look;
   mail: Mail;
   onItem: (id: string) => void;
-}) => (
-  <article aria-label={mail.subject} {...stylex.props(surface.tray)}>
-    {look.left(mail) ? (
+}) => {
+  // What was pressed goes as the card turns into its receipt and back:
+  // focus goes to the card's own words then.
+  const [turned, setTurned] = useState<object>();
+  const words = useTakesFocus<HTMLHeadingElement>(turned);
+  const left = look.left(mail);
+  return (
+    <article aria-label={mail.subject} {...stylex.props(surface.tray)}>
       <div {...stylex.props(surface.block, surface.raised)}>
-        <Receipt
-          mark={<MailMark look={look} mail={mail} />}
-          title={mail.subject}
-          words={mailWords(look, mail)}
-        >
-          <Button
-            onClick={() => {
-              look.change({ do: "back", id: mail.id });
-            }}
-            size="sm"
-            variant="ghost"
+        {left ? (
+          <Receipt
+            heading={words}
+            mark={<OutcomeMark look={look} mails={[mail]} />}
+            title={mail.subject}
+            words={mailWords(look, mail)}
           >
-            Undo
-          </Button>
-          <NextButton item={mail} look={look} onItem={onItem} />
-        </Receipt>
-      </div>
-    ) : (
-      <>
-        <div {...stylex.props(surface.block, surface.padded, surface.raised)}>
-          <div {...stylex.props(layout.row)}>
-            <SenderLine mail={mail} />
-          </div>
-          <div>
-            <Heading level={2} size="xs">
-              {mail.subject}
+            <Button
+              onClick={() => {
+                look.change({ do: "back", id: mail.id });
+                setTurned({});
+              }}
+              size="sm"
+              variant="ghost"
+            >
+              Undo
+            </Button>
+            <NextButton item={mail} look={look} onItem={onItem} />
+          </Receipt>
+        ) : (
+          <>
+            <Heading level={2} ref={words} size="2xs" tabIndex={-1}>
+              <span {...stylex.props(styles.who, layout.edge)}>
+                <MailLines mail={mail} open />
+              </span>
             </Heading>
             <About mail={mail} />
-          </div>
-        </div>
-        <Reply
-          look={look}
-          mail={mail}
-          onLeave={(outcome) => {
-            look.change({ do: "leave", id: mail.id, outcome });
-          }}
-        />
-      </>
-    )}
-  </article>
-);
+            <Reply
+              look={look}
+              mail={mail}
+              onLeave={(outcome) => {
+                look.change({ do: "leave", id: mail.id, outcome });
+                setTurned({});
+              }}
+            />
+          </>
+        )}
+      </div>
+    </article>
+  );
+};

@@ -13,12 +13,18 @@ import { ProviderMark } from "../connections/provider-mark.tsx";
 import { CompletionCheckmark } from "../home/completion-checkmark.tsx";
 import { listStyles } from "../home/home-list-styles.ts";
 import { items } from "./fixtures.ts";
-import type { LookItem } from "./fixtures.ts";
-import { draftsOf, mailWords, workWords } from "./look-state.ts";
+import type { Bundle, LookItem, Mail } from "./fixtures.ts";
+import {
+  draftsOf,
+  mailWords,
+  outcomeKind,
+  progressWords,
+  workWords,
+} from "./look-state.ts";
 import type { Look } from "./look-state.ts";
 import { layout } from "./look-styles.ts";
-import { MailMark } from "./mail.tsx";
-import { readyWords, TeammateOrb } from "./teammate-card.tsx";
+import { OutcomeMark } from "./mail.tsx";
+import { TeammateOrb } from "./teammate-card.tsx";
 
 // Home's list beside the card: what it is on one line, and who or how much
 // on a quiet one under it.
@@ -45,13 +51,12 @@ const rowOf = (
   const left = look.left(item);
   switch (item.kind) {
     case "bundle": {
-      const { waiting, sent } = draftsOf(look, item);
-      const names = (left ? item.drafts : waiting).map(({ from }) => from);
+      const { waiting } = draftsOf(look, item);
       return {
         title: item.title,
         under: left
-          ? `${sent === item.drafts.length ? "All" : sent} sent`
-          : firstNames(names),
+          ? progressWords(look, item)
+          : firstNames(waiting.map(({ from }) => from)),
         ...(left ? {} : { end: `${waiting.length} left` }),
       };
     }
@@ -67,7 +72,7 @@ const rowOf = (
     case "teammate": {
       return {
         title: `${item.name} · ${item.role}`,
-        under: left ? workWords(look, item) : readyWords(look, item),
+        under: workWords(look, item),
       };
     }
     default: {
@@ -76,14 +81,22 @@ const rowOf = (
   }
 };
 
+const mailsOf = (item: Bundle | Mail): readonly Mail[] =>
+  item.kind === "bundle" ? item.drafts : [item];
+
+/** Whether an item is finished: what was only put off comes back, so it isn't struck through. */
+const isFinished = (look: Look, item: LookItem): boolean =>
+  look.left(item) &&
+  (item.kind === "teammate" || outcomeKind(look, mailsOf(item)) !== "snoozed");
+
 const RowMark = ({ look, item }: { look: Look; item: LookItem }) => {
   if (look.left(item)) {
     return (
       <span {...stylex.props(listStyles.tick)}>
-        {item.kind === "mail" ? (
-          <MailMark look={look} mail={item} />
-        ) : (
+        {item.kind === "teammate" ? (
           <CompletionCheckmark />
+        ) : (
+          <OutcomeMark look={look} mails={mailsOf(item)} />
         )}
       </span>
     );
@@ -129,7 +142,7 @@ const LookRow = ({
                   listStyles.rowTitle,
                   listStyles.rowChosen,
                   styles.title,
-                  look.left(item) && listStyles.struck
+                  isFinished(look, item) && listStyles.struck
                 )}
               >
                 {title}
