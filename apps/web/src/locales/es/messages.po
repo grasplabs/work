@@ -4846,6 +4846,10 @@ msgstr "Volver a las fuentes"
 msgid "Back to the interview"
 msgstr "Volver a la entrevista"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Back to the options"
+msgstr "Volver a las opciones"
+
 #: src/workflows/workflow-menu.tsx
 msgid "Back to workflow"
 msgstr "Volver al flujo de trabajo"
@@ -5997,6 +6001,10 @@ msgstr "Revisa tu dirección de correo y los campos de arriba, y vuelve a intent
 msgid "Check your inbox"
 msgstr "Revisa tu bandeja de entrada"
 
+#: src/error-words.ts
+msgid "Check your reply and rewrite instructions, then try again."
+msgstr "Revisa tu respuesta y las instrucciones para reformularla e inténtalo de nuevo."
+
 #: src/interview/sound-check.tsx
 msgid "Check your sound"
 msgstr "Comprueba el sonido"
@@ -6384,6 +6392,10 @@ msgstr "Cerrar actividad"
 #: src/brain/gap-actions.tsx
 msgid "Close it"
 msgstr "Cerrarla"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Close rewrite"
+msgstr "Cerrar la reformulación"
 
 #: src/brain/gap-actions.tsx
 msgid "Close this question without an answer?"
@@ -7993,6 +8005,10 @@ msgstr "Denegó paquetes"
 #: ../research/client/results.tsx
 msgid "Dependencies"
 msgstr "Dependencias"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Describe how to rewrite this…"
+msgstr "Describe cómo quieres reformular el texto…"
 
 #: src/apps/app-start.tsx
 msgid "Describe the App"
@@ -10526,6 +10542,10 @@ msgstr "Olvidado, guardado en el historial"
 msgid "Forgotten: {statement}"
 msgstr "Olvidado: {statement}"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Formal"
+msgstr "Formal"
+
 #: src/activity/audit-log.tsx
 msgid "Format"
 msgstr "Formato"
@@ -11206,6 +11226,10 @@ msgstr "Grasp no ha podido registrar este cambio ahora, así que no ha cambiado 
 #: src/connections/revocations-by-hand.tsx
 msgid "Grasp couldn't remove its own access at these apps. Until someone removes it there, it may still work."
 msgstr "Grasp no pudo quitar su propio acceso en estas aplicaciones. Hasta que alguien lo quite allí, puede que siga funcionando."
+
+#: src/error-words.ts
+msgid "Grasp couldn’t rewrite this text safely. Try a different instruction."
+msgstr "Grasp no pudo reformular el texto de forma segura. Prueba con otra instrucción."
 
 #. Under a step of an answer that didn't work because the place Grasp runs it failed or restarted: nothing the person did.
 #: src/chat/answer-steps.tsx
@@ -14613,6 +14637,10 @@ msgctxt "connectors of kinds with one"
 msgid "More connectors"
 msgstr "Más conectores"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "More direct"
+msgstr "Más directo"
+
 #: src/frame/ui-words.tsx
 msgid "More for {label}"
 msgstr "Más para {label}"
@@ -17236,6 +17264,7 @@ msgid "Other"
 msgstr "Otros"
 
 #: src/frame/ui-words.tsx
+#: src/home/home-rewrite-strip.tsx
 msgctxt "an answer of one's own"
 msgid "Other"
 msgstr "Otra"
@@ -19908,6 +19937,18 @@ msgstr "Reformular {title}"
 msgid "Reword the goal"
 msgstr "Reformular el objetivo"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Rewrite"
+msgstr "Reformular"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Rewrite selection"
+msgstr "Reformular la selección"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Rewrite your reply"
+msgstr "Reformular tu respuesta"
+
 #: src/activity/audit-words.ts
 msgid "Rewrote an App's records with its version's migration"
 msgstr "Reescribió los registros de una aplicación con la migración de su versión"
@@ -21456,6 +21497,10 @@ msgstr "Etiqueta de error corta"
 #: src/connections/descriptions.ts
 msgid "Shorten links and see their clicks"
 msgstr "Acorta enlaces y consulta sus clics"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Shorter"
+msgstr "Más breve"
 
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
@@ -26860,6 +26905,10 @@ msgstr "Deshacer"
 msgid "Undo forgetting: {statement}"
 msgstr "Deshacer el olvido: {statement}"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Undo rewrite"
+msgstr "Deshacer la reformulación"
+
 #: src/chat/call-foot.tsx
 msgid "Undo your changes: {name}"
 msgstr "Deshacer tus cambios: {name}"
@@ -27696,6 +27745,10 @@ msgstr "Espera hasta que ocurra algo, como mucho este tiempo."
 msgid "Walk through “{title}”."
 msgstr "Explica «{title}» paso a paso."
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Warmer"
+msgstr "Más cercano"
+
 #: src/frame/ui-words.tsx
 msgctxt "a badge's dot"
 msgid "Warning"
@@ -27791,6 +27844,10 @@ msgstr "Formas de recopilar"
 #: src/chat/chat-start.tsx
 msgid "Ways to begin"
 msgstr "Formas de empezar"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Ways to rewrite"
+msgstr "Opciones para reformular"
 
 #: src/interview/closed.tsx
 #: src/interview/research.tsx
@@ -29206,6 +29263,7 @@ msgid "Write your message"
 msgstr "Escribe tu mensaje"
 
 #: src/home/home-mail-body.tsx
+#: src/home/home-rewrite-strip.tsx
 msgid "Write your message first."
 msgstr "Escribe primero tu mensaje."
 

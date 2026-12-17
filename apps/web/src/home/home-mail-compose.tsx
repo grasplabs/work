@@ -1,15 +1,8 @@
 import type { HomePrepared } from "@grasp-os/shared/home-preferences";
 import { Button } from "@grasp-os/ui/components/button";
-import { ghostVars } from "@grasp-os/ui/components/button.stylex";
 import { Toggle } from "@grasp-os/ui/components/toggle";
 import { CheckIcon, Icon } from "@grasp-os/ui/lib/icons";
-import {
-  colors,
-  media,
-  radius,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
@@ -20,6 +13,8 @@ import { answersOf, pickedOf } from "./home-mail-stack.ts";
 import type { MailItem, MailReply } from "./home-mail-stack.ts";
 import { layout, surface } from "./home-mail-styles.ts";
 import { HomeReplyEditor } from "./home-reply-editor.tsx";
+import { RewriteStrip } from "./home-rewrite-strip.tsx";
+import { useHomeRewrite } from "./use-home-rewrite.ts";
 
 // What goes out in the person's name, all of it changed where it is read:
 // the envelope, the answers to pick from, the words and their files, and
@@ -41,27 +36,6 @@ const styles = stylex.create({
     borderWidth: 0,
   },
   files: { paddingBlockEnd: space["3"], paddingInline: space["4"] },
-  strip: {
-    [ghostVars.ink]: colors.mutedForeground,
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: space["1"],
-    rowGap: space["1"],
-    boxSizing: "border-box",
-    minWidth: 0,
-    minHeight: { default: "3rem", [media.maxSmOrCoarse]: "3.25rem" },
-    paddingBlock: space["2"],
-    // With an `xs` button's own room, its words stand on the letter's edge.
-    paddingInline: space["1"],
-    borderBlockStartWidth: size.hairline,
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: colors.border,
-    borderEndStartRadius: `calc(${radius.lg} - ${size.hairline})`,
-    borderEndEndRadius: `calc(${radius.lg} - ${size.hairline})`,
-    cornerShape: radius.shape,
-    outline: "none",
-  },
 });
 
 /** The answers to pick from, as pills, each with its own reply. */
@@ -130,6 +104,65 @@ const Signature = ({
   );
 };
 
+const Writing = ({
+  itemId,
+  reply,
+  prepared,
+  disabled,
+  sends,
+  onSend,
+  onTouch,
+}: {
+  itemId: string;
+  reply: MailReply;
+  prepared: HomePrepared;
+  disabled: boolean;
+  sends: boolean;
+  onSend: () => void;
+  onTouch: () => void;
+}) => {
+  const { work, includeSignature, onWork } = reply;
+  const rewriting = useHomeRewrite(
+    itemId,
+    prepared,
+    reply,
+    sends && !disabled && work.uncertain !== prepared.revision
+  );
+  return (
+    <div data-rewriting="" {...stylex.props(layout.stack)}>
+      <div {...stylex.props(arrival.fade)}>
+        <HomeReplyEditor
+          disabled={disabled}
+          rewriting={rewriting}
+          onSend={onSend}
+          onTouch={onTouch}
+        />
+      </div>
+      {reply.files.length === 0 ? null : (
+        <div {...stylex.props(styles.files)}>
+          <MailFiles disabled={disabled} reply={reply} />
+        </div>
+      )}
+      {sends ? (
+        <RewriteStrip rewriting={rewriting}>
+          <span {...stylex.props(layout.atEnd)}>
+            <AttachFiles disabled={disabled} reply={reply} />
+            {includeSignature === undefined ? null : (
+              <Signature
+                disabled={disabled}
+                onSign={(next) => {
+                  onWork({ includeSignature: next });
+                }}
+                signed={includeSignature}
+              />
+            )}
+          </span>
+        </RewriteStrip>
+      ) : null}
+    </div>
+  );
+};
+
 /** A reply as it goes out. */
 export const Compose = ({
   item,
@@ -144,9 +177,8 @@ export const Compose = ({
   disabled: boolean;
   onSend: () => void;
 }) => {
-  const { people, work, includeSignature, onWork, onLine, onPeople, onTidy } =
-    reply;
-  const { choice, text } = pickedOf(prepared, work);
+  const { people, work, onWork, onLine, onPeople, onTidy } = reply;
+  const { choice } = pickedOf(prepared, work);
   const sends = item.subject.sending === "on" && people !== null;
   const known = new Set(
     [
@@ -181,44 +213,23 @@ export const Compose = ({
         }}
         prepared={prepared}
       />
-      <div {...stylex.props(layout.stack)}>
-        <div key={choice} {...stylex.props(arrival.fade)}>
-          <HomeReplyEditor
-            disabled={disabled}
-            onChange={(words) => {
-              onWork({
-                choice,
-                texts: { ...work.texts, [choice]: words },
-                revision: prepared.revision,
-              });
-            }}
-            onSend={onSend}
-            onTouch={touch}
-            text={text}
-          />
-        </div>
-        {reply.files.length === 0 ? null : (
-          <div {...stylex.props(styles.files)}>
-            <MailFiles disabled={disabled} reply={reply} />
-          </div>
-        )}
-        {sends ? (
-          <div {...stylex.props(styles.strip, surface.ground)}>
-            <span {...stylex.props(layout.atEnd)}>
-              <AttachFiles disabled={disabled} reply={reply} />
-              {includeSignature === undefined ? null : (
-                <Signature
-                  disabled={disabled}
-                  onSign={(next) => {
-                    onWork({ includeSignature: next });
-                  }}
-                  signed={includeSignature}
-                />
-              )}
-            </span>
-          </div>
-        ) : null}
-      </div>
+      <Writing
+        key={JSON.stringify([
+          item.id,
+          prepared.revision,
+          choice,
+          disabled,
+          sends,
+          work.uncertain,
+        ])}
+        itemId={item.id}
+        reply={reply}
+        prepared={prepared}
+        disabled={disabled}
+        sends={sends}
+        onSend={onSend}
+        onTouch={touch}
+      />
     </div>
   );
 };

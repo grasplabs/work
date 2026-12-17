@@ -321,6 +321,7 @@ export const rpcParamNames: ParamNames = {
     "prepareCards": ["input"],
     "removeAttachment": ["input"],
     "restoreFiltered": ["id"],
+    "rewriteDraft": ["input"],
     "sendReply": ["input"],
     "setPreferences": ["preferences","version"],
     "signature": ["input"],

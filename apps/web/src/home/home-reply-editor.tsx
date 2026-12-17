@@ -6,6 +6,8 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 import { prose } from "./home-mail-styles.ts";
+import { staysIn } from "./home-rewrite-strip.tsx";
+import type { Rewriting } from "./use-home-rewrite.ts";
 
 // The words of a reply, always a field: a press anywhere in them starts
 // writing, with no mode to enter or leave. Each gap in [brackets] is lit in
@@ -29,6 +31,15 @@ const styles = stylex.create({
     color: colors.foreground,
   },
   copy: { color: "transparent", pointerEvents: "none" },
+  lit: {
+    color: "transparent",
+    borderRadius: radius.xs,
+    boxDecorationBreak: "clone",
+  },
+  picked: { backgroundColor: colors.inputSelection },
+  placed: {
+    backgroundColor: `color-mix(in oklab, ${colors.mint} 28%, transparent)`,
+  },
   gap: {
     color: "transparent",
     backgroundColor: colors.infoSubtle,
@@ -63,23 +74,21 @@ const selectGap = (box: HTMLTextAreaElement, { start, end }: Gap) => {
 };
 
 export const HomeReplyEditor = ({
-  text: body,
+  rewriting,
   disabled,
-  onChange,
   onSend,
   onTouch,
 }: {
-  text: string;
+  rewriting: Rewriting;
   disabled: boolean;
-  onChange: (words: string) => void;
   /** ⌘ or Ctrl and Enter. */
   onSend: () => void;
   /** The field took focus. */
   onTouch: () => void;
 }) => {
   const { t } = useLingui();
-  // Selection offsets in a textarea count CRLF as a single newline.
-  const text = body.replaceAll(/\r\n?/gu, "\n");
+  const { field, text, picked, placed } = rewriting;
+  const lit = picked ?? placed;
   const parts: ReactNode[] = [];
   const gaps: Gap[] = [];
   let from = 0;
@@ -100,16 +109,41 @@ export const HomeReplyEditor = ({
   return (
     <div {...stylex.props(styles.words)}>
       <p aria-hidden="true" {...stylex.props(room, styles.copy)}>
-        {parts}
-        {text.slice(from)}
+        {lit === undefined ? (
+          <>
+            {parts}
+            {text.slice(from)}
+          </>
+        ) : (
+          <>
+            {text.slice(0, lit.start)}
+            <span
+              {...stylex.props(
+                styles.lit,
+                picked === undefined ? styles.placed : styles.picked
+              )}
+            >
+              {text.slice(lit.start, lit.end)}
+            </span>
+            {text.slice(lit.end)}
+          </>
+        )}
         {"\u200B"}
       </p>
       <textarea
         aria-label={t`Your reply`}
         disabled={disabled}
+        ref={field}
+        onBlur={(event) => {
+          if (staysIn(event)) {
+            rewriting.hold();
+          } else {
+            rewriting.close();
+          }
+        }}
         maxLength={homeBriefLimits.maxReplyLength}
         onChange={({ currentTarget }) => {
-          onChange(currentTarget.value);
+          rewriting.write(currentTarget.value);
         }}
         onClick={({ currentTarget: box }) => {
           const at = box.selectionStart;
@@ -125,6 +159,23 @@ export const HomeReplyEditor = ({
           // A key that writes an accent or a character of another script is
           // the keyboard's own, never a shortcut.
           if (event.nativeEvent.isComposing) {
+            return;
+          }
+          if (event.key === "Escape" && picked !== undefined) {
+            event.stopPropagation();
+            rewriting.drop();
+            return;
+          }
+          if (
+            event.key.toLowerCase() === "z" &&
+            (event.metaKey || event.ctrlKey)
+          ) {
+            event.preventDefault();
+            if (event.shiftKey) {
+              rewriting.redo();
+            } else {
+              rewriting.undo();
+            }
             return;
           }
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {

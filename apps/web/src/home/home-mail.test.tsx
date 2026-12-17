@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
+import type { HomeApi } from "@grasp-os/shared/home-preferences";
+import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
+import { modelErrors } from "@grasp-os/shared/models";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -253,12 +256,220 @@ const delivery = async (beforeSend = Promise.resolve(null)) => {
   return { asked, urgent, second, third };
 };
 
+const originalReply = "Please confirm the delivery today.";
+const rewriteMail = briefReply("1", "Confirm delivery", {
+  prepared: preparedReply({ reply: originalReply, decline: "No thanks." }),
+});
+const strip = () =>
+  shown().querySelector('[data-rewriting] [role="toolbar"]') ?? shown();
+const replyText = () => shown().querySelector("textarea")?.value;
+const stripButtons = () =>
+  [...strip().querySelectorAll("button")].map(
+    (button) => button.getAttribute("aria-label") ?? button.textContent.trim()
+  );
+const ways = ["Shorter", "Warmer", "More direct", "Formal", "Other"];
+const keyIn = async (key: string, extra: KeyboardEventInit = {}) => {
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, ...extra })
+    );
+    await Promise.resolve();
+  });
+};
+const instruction = async (words: string) => {
+  await press(buttonIn(strip(), "Other"));
+  await act(async () => {
+    const field = strip().querySelector("input");
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(field, words);
+    field?.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
+  });
+};
+
 describe("Home's mail", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
     closeHome();
     localStorage.clear();
+  });
+
+  it.each([
+    ["Shorter", "shorter"],
+    ["Warmer", "warmer"],
+    ["More direct", "direct"],
+    ["Formal", "formal"],
+  ])(
+    "applies %s to the whole reply as one undoable edit",
+    async (label, tone) => {
+      const rewriteDraft = vi.fn<HomeApi["rewriteDraft"]>(
+        async () => await Promise.resolve({ replacement: "Confirm today." })
+      );
+      await openHome({ items: [rewriteMail], brief: canMake, rewriteDraft });
+      await press(buttonIn(strip(), "Rewrite"));
+      expect(stripButtons()).toStrictEqual([...ways, "Close rewrite"]);
+      await press(buttonIn(strip(), label));
+      expect(rewriteDraft).toHaveBeenCalledWith({
+        itemId: rewriteMail.id,
+        revision: "draft-1",
+        body: originalReply,
+        selection: null,
+        instruction: { tone },
+      });
+      expect(replyText()).toBe("Confirm today.");
+      await keyIn("z", { metaKey: true });
+      expect(replyText()).toBe(originalReply);
+      await keyIn("z", { ctrlKey: true, shiftKey: true });
+      expect(replyText()).toBe("Confirm today.");
+    }
+  );
+
+  it("keeps a partial selection lit as whole words through Other and restores it on Undo", async () => {
+    const rewriteDraft = vi.fn<HomeApi["rewriteDraft"]>(
+      async () => await Promise.resolve({ replacement: "verify" })
+    );
+    await openHome({ items: [rewriteMail], brief: canMake, rewriteDraft });
+    const box = shown().querySelector("textarea");
+    await act(async () => {
+      box?.focus();
+      box?.setSelectionRange(9, 12);
+      document.dispatchEvent(new Event("selectionchange"));
+      await Promise.resolve();
+    });
+    await instruction("Use verify");
+    expect([
+      box?.selectionStart,
+      box?.selectionEnd,
+      shown().querySelector("[data-rewriting] p span")?.textContent,
+    ]).toStrictEqual([7, 14, "confirm"]);
+
+    await press(buttonIn(strip(), "Rewrite"));
+    expect(rewriteDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        selection: { start: 7, end: 14 },
+        instruction: { tone: "other", text: "Use verify" },
+      })
+    );
+    expect(stripButtons()).toStrictEqual([
+      ...ways,
+      "Undo rewrite",
+      "Close rewrite",
+    ]);
+    expect(replyText()).toBe("Please verify the delivery today.");
+    await press(buttonIn(strip(), "Undo rewrite"));
+    expect(replyText()).toBe(originalReply);
+  });
+
+  it("keeps the custom instruction on failure and backs out one step per Escape", async () => {
+    await openHome({
+      items: [rewriteMail],
+      brief: canMake,
+      rewriteDraft: async () =>
+        await Promise.reject(
+          homePreferencesErrors.create("home.rewrite_failed")
+        ),
+    });
+    await press(buttonIn(strip(), "Rewrite"));
+    await instruction("Make it lively");
+    expect([
+      stripButtons(),
+      document.activeElement === strip().querySelector("input"),
+    ]).toStrictEqual([["Rewrite", "Back to the options"], true]);
+    await press(buttonIn(strip(), "Rewrite"));
+    expect([
+      replyText(),
+      strip().querySelector("input")?.value,
+      strip().querySelector("output")?.textContent,
+    ]).toStrictEqual([
+      originalReply,
+      "Make it lively",
+      "Grasp couldn’t rewrite this text safely. Try a different instruction.",
+    ]);
+    await keyIn("Escape", { isComposing: true });
+    expect(stripButtons()).toStrictEqual(["Rewrite", "Back to the options"]);
+    await keyIn("Escape");
+    expect(stripButtons()).toStrictEqual([...ways, "Close rewrite"]);
+    await keyIn("Escape");
+    expect(stripButtons()).toContain("Rewrite");
+  });
+
+  it.each([
+    [
+      "model.grasp_limit_reached",
+      "This month's AI allowance is used up. It resets next month.",
+    ],
+    [
+      "model.provider_unavailable",
+      "The AI model isn't responding. Try again in a moment.",
+    ],
+  ] as const)(
+    "explains %s under the presets and keeps the reply",
+    async (code, message) => {
+      await openHome({
+        items: [rewriteMail],
+        brief: canMake,
+        rewriteDraft: async () =>
+          await Promise.reject(modelErrors.create(code)),
+      });
+      await press(buttonIn(strip(), "Rewrite"));
+      await press(buttonIn(strip(), "Formal"));
+      expect([
+        replyText(),
+        strip().querySelector("output")?.textContent,
+      ]).toStrictEqual([originalReply, message]);
+    }
+  );
+
+  it("ignores a second press and a late rewrite after typing", async () => {
+    const gate = Promise.withResolvers<null>();
+    const rewriteDraft = vi.fn<HomeApi["rewriteDraft"]>(async () => {
+      await gate.promise;
+      return { replacement: "too late" };
+    });
+    await openHome({ items: [rewriteMail], brief: canMake, rewriteDraft });
+    await press(buttonIn(strip(), "Rewrite"));
+    await press(buttonIn(strip(), "Formal"));
+    await press(buttonIn(strip(), "Warmer"));
+    await write("My own reply");
+    await release(gate);
+    expect(rewriteDraft).toHaveBeenCalledOnce();
+    expect(replyText()).toBe("My own reply");
+  });
+
+  it("keeps history with the answer and drops requests that outlive it or its revision", async () => {
+    const gate = Promise.withResolvers<null>();
+    const rewriteDraft = vi
+      .fn<HomeApi["rewriteDraft"]>()
+      .mockResolvedValueOnce({ replacement: "Confirmed." })
+      .mockImplementation(async () => {
+        await gate.promise;
+        return { replacement: "Late." };
+      });
+    const { change } = await openHome({
+      items: [rewriteMail],
+      brief: canMake,
+      rewriteDraft,
+    });
+    await press(buttonIn(strip(), "Rewrite"));
+    await press(buttonIn(strip(), "Shorter"));
+    await press(buttonIn(strip(), "Warmer"));
+    await press(buttonIn(shown(), "Decline"));
+    expect(replyText()).toBe("No thanks.");
+    await press(buttonIn(shown(), "Reply"));
+    expect(replyText()).toBe("Confirmed.");
+    await press(buttonIn(strip(), "Undo rewrite"));
+    expect(replyText()).toBe(originalReply);
+    await press(buttonIn(strip(), "Rewrite"));
+    await press(buttonIn(strip(), "Formal"));
+    await change([
+      { ...rewriteMail, prepared: preparedReply({ revision: "new" }) },
+    ]);
+    await release(gate);
+    expect(replyText()).toBe(originalReply);
+    expect(stripButtons()).not.toContain("Undo rewrite");
   });
 
   it("bundles the drafts, the urgent one first and open, with who it goes out from and to", async () => {
@@ -1665,6 +1876,7 @@ describe("Home's mail", () => {
       offered,
       taken,
       unknown: shown().querySelector('[role="alert"]')?.textContent,
+      rewrite: buttonIn(shown(), "Rewrite"),
       off: isOff(buttonIn(shown(), "Send")),
       again: buttonIn(shown(), "Send anyway"),
       anyway: asked.replies.map(({ anyway }) => anyway),
@@ -1676,6 +1888,7 @@ describe("Home's mail", () => {
         "Your reply may have been sent. Check your sent mail, and answer from your mailbox if it isn't there.",
       off: true,
       again: undefined,
+      rewrite: undefined,
       anyway: [false, true],
     });
   });

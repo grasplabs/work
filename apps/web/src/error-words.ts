@@ -345,6 +345,8 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "home.attachment_missing": msg`An attachment is no longer available. Remove it and attach it again.`,
   "home.attachment_limit": msg`Attach up to ${filesPerReply} files totalling ${replyMiB} MiB or less.`,
   "home.invalid_attachment": msg`Check the file name and format, then try again.`,
+  "home.invalid_rewrite": msg`Check your reply and rewrite instructions, then try again.`,
+  "home.rewrite_failed": msg`Grasp couldn’t rewrite this text safely. Try a different instruction.`,
   "home.invalid_reply": msg`Write your reply first, then send it.`,
   "home.invalid_recipients": msg`Check who your reply goes to: at least one in To, each a full address, each once.`,
   "home.recipient_not_allowed": msg`Your reply can only go to people in this conversation. Remove anyone else, or write to them from your mailbox.`,

@@ -24,7 +24,7 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 // version the card weighed, with sign-in codes left out as on the card.
 
 /** The card `itemId` of `person`'s own brief, while its mailbox is on for Home. */
-const ownCard = async (
+export const ownCard = async (
   env: Env,
   person: Identity,
   itemId: string

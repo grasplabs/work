@@ -481,7 +481,9 @@ export const drafted = (body: string, more: Record<string, unknown> = {}) => ({
 export const homeModel = async ({
   triage,
   draft,
+  rewrite,
 }: {
+  rewrite?: (asked: string) => unknown;
   triage: (asked: string) => {
     cards: unknown[];
     resolvesCardIds?: string[];
@@ -490,6 +492,9 @@ export const homeModel = async ({
 }) => {
   const answerTo = (request: SentRequest): unknown => {
     const asked = askedText(request);
+    if (asked.includes("Rewrite the supplied email")) {
+      return rewrite?.(asked) ?? null;
+    }
     if (isDraft(request)) {
       return {
         drafts: Object.entries(draft(asked)).map(([cardId, each]) => ({

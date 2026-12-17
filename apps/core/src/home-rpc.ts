@@ -16,6 +16,7 @@ import {
   noHomePreferences,
   originalEmailSchema,
   prepareCardsSchema,
+  rewriteDraftSchema,
   sendReplySchema,
   uploadAttachmentSchema,
   removeAttachmentSchema,
@@ -60,6 +61,7 @@ import {
 import { homeChoicesOf, usableBy } from "./home-choices.ts";
 import { prepareCards } from "./home-drafts.ts";
 import { originalEmailOf, signatureOf } from "./home-mail-read.ts";
+import { rewriteDraft } from "./home-rewrite.ts";
 import { clearReplyFiles, runFollowUp, sendReply } from "./home-send.ts";
 import { modelSettings } from "./models.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
@@ -665,6 +667,19 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         { itemId, revision },
         attachmentId
       );
+    });
+  }
+
+  async rewriteDraft(
+    input: z.input<typeof rewriteDraftSchema>
+  ): ReturnType<HomeApi["rewriteDraft"]> {
+    return await withPerson(this.#check, async (person) => {
+      const { data } = rewriteDraftSchema.safeParse(input);
+      if (data === undefined) {
+        throw homePreferencesErrors.create("home.invalid_rewrite");
+      }
+      await this.#requireStanding(person);
+      return await rewriteDraft(this.#env, person, data);
     });
   }
 

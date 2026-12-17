@@ -521,6 +521,8 @@ const settingsCodes: [string, string][] = [
     "home.attachment_missing": true,
     "home.attachment_limit": true,
     "home.invalid_attachment": true,
+    "home.invalid_rewrite": true,
+    "home.rewrite_failed": true,
     "home.invalid_reply": true,
     "home.invalid_recipients": true,
     "home.recipient_not_allowed": true,

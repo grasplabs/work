@@ -135,6 +135,7 @@ export const openHome = async ({
   sendRefusals = [],
   originals,
   signature = null,
+  rewriteDraft,
   beforeSend,
   beforeUpload,
   beforePrepare,
@@ -165,6 +166,7 @@ export const openHome = async ({
   originals?: Record<string, OriginalEmail>;
   /** The signature of the mailbox a reply goes out from. */
   signature?: string | null;
+  rewriteDraft?: HomeApi["rewriteDraft"];
   /** Each Look again waits until the test lets it through (`letRefreshThrough`). */
   holdRefresh?: boolean;
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
@@ -601,6 +603,7 @@ export const openHome = async ({
         }
         return mail;
       },
+      rewriteDraft,
       signature: async () => await Promise.resolve(signature),
       sendReply: async (input: (typeof replies)[number]) => {
         replies.push(input);
