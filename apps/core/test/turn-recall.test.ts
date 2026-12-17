@@ -3829,8 +3829,9 @@ describe("memories a person never uses fade for them", setUpTime, () => {
     );
 
     const uses = await chats.stub.memoriesUsed(Date.now());
-    const used = new Set(uses.map(({ memory }) => memory));
-    expect(memories.filter((memory) => !used.has(memory))).toStrictEqual([]);
+    expect(memories.filter((memory) => !uses.shared.has(memory))).toStrictEqual(
+      []
+    );
   });
 
   it("passes over a use that doesn't name a memory's place, and still ranks by the others", async () => {
@@ -3850,11 +3851,15 @@ describe("memories a person never uses fade for them", setUpTime, () => {
     await runInDurableObject(
       workspace(env, personalWorkspaceId(dan.userId)),
       (_instance, state) => {
-        for (const memory of ["not-a-memory", older]) {
+        for (const [memory, at] of [
+          ["not-a-memory", usedAt],
+          [crypto.randomUUID(), usedAt - 0.5],
+          [older, usedAt],
+        ] as const) {
           state.storage.sql.exec(
             "INSERT INTO memory_uses (store, memory, used_at) VALUES ('shared', ?, ?)",
             memory,
-            usedAt
+            at
           );
         }
       }

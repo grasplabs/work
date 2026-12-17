@@ -106,7 +106,6 @@ import {
   homePreferences,
   homeSpend,
   keptEventPayloads,
-  memoryUses,
 } from "./db/workspace/schema.ts";
 import { callObject, chatSession, CoreObject } from "./durable-objects.ts";
 import { brainMemorySchema } from "./history-access.ts";
@@ -211,12 +210,8 @@ const listedOf = (chat: Chat): TurnListed => ({
   make: makeOf(chat),
 });
 
-/** A memory this person used, by its store and id, and when they last did. */
-export interface MemoryUse {
-  store: "own" | "shared";
-  memory: string;
-  at: number;
-}
+/** When this person last used each memory, in milliseconds, by store. */
+type MemoryUses = Record<MemoryUsed["store"], Map<string, number>>;
 
 /**
  * How long the object waits to deliver its audit events again while the
@@ -1412,26 +1407,25 @@ export class Workspace extends CoreObject {
    * reaches another's recall. One scan of their uses, a row a memory; a
    * row that isn't a memory's place is passed over, never failing recall.
    */
-  memoriesUsed(until: number): MemoryUse[] {
-    return this.#db
-      .select()
-      .from(memoryUses)
-      .where(lte(memoryUses.usedAt, new Date(until)))
-      .all()
-      .flatMap(({ store, memory, usedAt }) => {
-        // A row is a pin's place: read back by the same rule
-        // (history-access.ts `brainMemorySchema`).
-        const place = brainMemorySchema.safeParse([store, memory]);
-        return place.success
-          ? [
-              {
-                store: place.data[0],
-                memory: place.data[1],
-                at: usedAt.getTime(),
-              },
-            ]
-          : [];
-      });
+  memoriesUsed(until: number): MemoryUses {
+    // The primary key already gives us one latest use per store and id.
+    // Send each store the map it ranks by, without building a row list.
+    const uses: MemoryUses = { own: new Map(), shared: new Map() };
+    const rows = this.ctx.storage.sql.exec<{
+      store: string;
+      memory: string;
+      used_at: number;
+    }>(
+      "SELECT store, memory, used_at FROM memory_uses WHERE used_at <= ?",
+      until
+    );
+    for (const { store, memory, used_at: at } of rows) {
+      const place = brainMemorySchema.safeParse([store, memory]);
+      if (place.success && Number.isSafeInteger(at)) {
+        uses[place.data[0]].set(place.data[1], at);
+      }
+    }
+    return uses;
   }
 
   /**

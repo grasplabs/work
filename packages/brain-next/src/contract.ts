@@ -454,6 +454,23 @@ export const withoutMeaningReasons = [
 ] as const;
 export type WithoutMeaningReason = (typeof withoutMeaningReasons)[number];
 
+// A map schema reports a failing key in the error path. Keep memory ids
+// out of refusals and validate the ranking map without copying it again.
+const memoryUsesSchema = z.custom<Map<string, number>>((uses) => {
+  if (!(uses instanceof Map)) {
+    return false;
+  }
+  for (const [memory, at] of uses) {
+    if (
+      !memoryIdSchema.safeParse(memory).success ||
+      !Number.isSafeInteger(at)
+    ) {
+      return false;
+    }
+  }
+  return true;
+});
+
 /**
  * A recall: a question, in the reader's words, the reader, how many tokens
  * the pack may hold (`tokensOf`), to read the past, the moment the
@@ -476,7 +493,7 @@ export type WithoutMeaningReason = (typeof withoutMeaningReasons)[number];
  * search and surrounding chunks, keeping the memories' own citations.
  * Only the requested lists can count as matches for `notFound`.
  *
- * `used`: when the reader last used each memory of this store they used,
+ * `used`: memory id to the reader's last use in milliseconds in this store,
  * as the host knows its own person's use (core: when recall last handed
  * it to them in their own chat), at or before the moment asked. Ranks
  * memories by freshness among equals (`FoundMemory.usedAt`), so one they
@@ -493,14 +510,7 @@ export const recallRequestSchema = z
     budget: recallBudgetSchema,
     only: z.enum(["memories", "passages"]).optional(),
     asOf: z.date().optional(),
-    used: z
-      .array(
-        z.strictObject({
-          memory: memoryIdSchema,
-          at: z.date(),
-        })
-      )
-      .optional(),
+    used: memoryUsesSchema.optional(),
     meaning: z
       .strictObject({
         model: embedModelSchema,

@@ -1324,7 +1324,7 @@ describe("recall through memories, the names a question holds", () => {
 
 /** The reader's use: each memory of `ids`, last used at `at`. */
 const usedAt = (at: Date, ...ids: string[]) =>
-  ids.map((memory) => ({ memory, at }));
+  new Map(ids.map((memory) => [memory, at.getTime()]));
 
 /**
  * `count` memories `group` may read that hold `topic` alike, each about an
@@ -1350,7 +1350,7 @@ const equalMemories = async (group: string, topic: string, count = 2) => {
 const packFor = async (
   reader: Reader,
   question: string,
-  used: { memory: string; at: Date }[] = []
+  used = new Map<string, number>()
 ): Promise<Pack> =>
   await shared().recall({
     question,
@@ -1371,6 +1371,14 @@ const holds = (pack: Pack, id: string): boolean =>
   pack.memories.some(({ memory }) => memory === id);
 
 describe("memories a reader never uses fade", () => {
+  it("refuses malformed usage without quoting the memory id", async () => {
+    const reader = readerOf(unique("ann"), unique("team"));
+    const memory = crypto.randomUUID();
+    const request = packFor(reader, word(), new Map([[memory, 0.5]]));
+    await expect(request).rejects.toThrow("The Brain refused it");
+    await expect(request).rejects.not.toThrow(memory);
+  });
+
   it("ranks a memory the reader used above an equal one they never used, and still packs both", async () => {
     const group = unique("team");
     const reader = readerOf(unique("ann"), group);
@@ -1428,7 +1436,7 @@ describe("memories a reader never uses fade", () => {
     }
     const [oldest = ""] = ids;
     /** Whether the entities way finds the oldest fact, the use as `used` says. */
-    const findsOldest = async (used: { memory: string; at: Date }[]) => {
+    const findsOldest = async (used: Map<string, number>) => {
       const { memories } = await shared().find({
         question: name,
         reader,
@@ -1439,7 +1447,7 @@ describe("memories a reader never uses fade", () => {
     };
 
     expect({
-      unused: await findsOldest([]),
+      unused: await findsOldest(new Map()),
       used: await findsOldest(usedAt(new Date(), oldest)),
     }).toStrictEqual({ unused: false, used: true });
   });

@@ -1735,24 +1735,20 @@ const usedOf = async (
   personId: string,
   until: Date
 ): Promise<Used> => {
-  const used: Used = { own: [], shared: [] };
   try {
-    const uses = await withinTime(
+    return await withinTime(
       async () =>
         await workspace(env, personalWorkspaceId(personId)).memoriesUsed(
           until.getTime()
         ),
       questionVectorMs
     );
-    for (const { store, memory, at } of uses) {
-      used[store].push({ memory, at: new Date(at) });
-    }
   } catch (error) {
     log.warn("brain.recall.without_use", {
       error: error instanceof Error ? error.name : "unknown",
     });
   }
-  return used;
+  return { own: new Map(), shared: new Map() };
 };
 
 /**
