@@ -47,7 +47,7 @@ const limiter = (success: boolean): RateLimit => ({
   limit: async () => await Promise.resolve({ success }),
 });
 
-/** The router's config with the apps' ids, which the repository's leaves empty. */
+/** The router's config with app ids of the test's own, whatever the repository's are. */
 const configured = (overrides: Record<string, unknown> = {}): Env => {
   const vars = { ...env, AUTH_RATE_LIMIT: limiter(true) };
   for (const [name, value] of Object.entries({

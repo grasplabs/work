@@ -46,9 +46,9 @@
     "STAGE": "production",
     "GOOGLE_CLIENT_ID": "740037143590-b2d0cpupcj0t800rth3ekr6g310unatv.apps.googleusercontent.com",
     "ENTRA_CLIENT_ID": "01228906-bd5b-488e-b7c1-720f4dc12dc2",
-    "MICROSOFT_365_CLIENT_ID": "",
-    "MICROSOFT_DIRECTORY_CLIENT_ID": "",
-    "MICROSOFT_DOCUMENTS_CLIENT_ID": "",
+    "MICROSOFT_365_CLIENT_ID": "91394c67-7382-4895-a198-b5c1bbf5a310",
+    "MICROSOFT_DIRECTORY_CLIENT_ID": "a8342764-21c6-4c06-a53e-45c39a83c483",
+    "MICROSOFT_DOCUMENTS_CLIENT_ID": "de313a16-01e8-4ade-b837-0a4b6e476011",
   },
   "observability": {
     "enabled": true,
@@ -208,9 +208,9 @@
         "STAGE": "staging",
         "GOOGLE_CLIENT_ID": "740037143590-9sb4tsn4di5lqvq5vc1ldtr2kgmm16p2.apps.googleusercontent.com",
         "ENTRA_CLIENT_ID": "01228906-bd5b-488e-b7c1-720f4dc12dc2",
-        "MICROSOFT_365_CLIENT_ID": "",
-        "MICROSOFT_DIRECTORY_CLIENT_ID": "",
-        "MICROSOFT_DOCUMENTS_CLIENT_ID": "",
+        "MICROSOFT_365_CLIENT_ID": "12dd28b9-43e1-49d0-a4a2-4b31ca57dda2",
+        "MICROSOFT_DIRECTORY_CLIENT_ID": "22546856-5bb7-4e4f-a372-bffd84ed1934",
+        "MICROSOFT_DOCUMENTS_CLIENT_ID": "b2485d67-5e29-4505-aeb2-d8cd65b39bdc",
       },
       "ratelimits": [
         {
