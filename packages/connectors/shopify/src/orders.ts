@@ -3,9 +3,12 @@ import { page, tool, v } from "@grasp-os/sdk/connector";
 import {
   Address,
   amount,
+  askedId,
   flag,
   id,
+  listFilter,
   listed,
+  nameFilter,
   otherId,
   pageArgs,
   paging,
@@ -146,8 +149,8 @@ export const orderTools = {
       processed_at_max: time,
       updated_at_min: time,
       updated_at_max: time,
-      name: v.string().min(1).optional(),
-      ids: v.string().min(1).optional(),
+      name: nameFilter,
+      ids: listFilter,
       ...pageArgs,
     },
     returns: page(Order),
@@ -159,7 +162,7 @@ export const orderTools = {
     readOnly: true,
     reach: "company",
     routes: ["GET /orders/{order_id}.json"],
-    args: { order_id: id },
+    args: { order_id: askedId },
     returns: Order,
     handler: async ({ api }, { order_id }) => {
       const { order } = await api.get("/orders/{order_id}.json", {

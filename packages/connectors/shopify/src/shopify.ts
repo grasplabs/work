@@ -31,6 +31,8 @@ export const flag = v.boolean().nullable().optional();
 export const amount = v.number().nullable().optional();
 /** A record's number at Shopify. */
 export const id = v.number().integer();
+/** A record's number as a call gives it, which goes in the request's path. */
+export const askedId = id.min(1);
 /** A record another names, which may be gone. */
 export const otherId = v.number().integer().nullable().optional();
 
@@ -49,6 +51,10 @@ export const Address = v.object({
   country_code: text,
   phone: text,
 });
+
+/** A filter by one name, or by a list of names or ids split by commas. */
+export const nameFilter = v.string().min(1).max(255).optional();
+export const listFilter = v.string().min(1).max(4096).optional();
 
 /** What every list takes to be read page by page. */
 export const pageArgs = {
@@ -73,7 +79,7 @@ interface ListSchema<Item> {
       value: unknown
     ) =>
       | { readonly value: Item[]; readonly issues?: undefined }
-      | { readonly issues: readonly unknown[] };
+      | { readonly issues: readonly { readonly code: string }[] };
   };
 }
 
@@ -89,7 +95,8 @@ const kept = (descriptor: Descriptor, value: unknown): unknown => {
   if (
     descriptor.kind === "object" &&
     typeof value === "object" &&
-    value !== null
+    value !== null &&
+    !Array.isArray(value)
   ) {
     return Object.fromEntries(
       Object.entries(descriptor.fields).flatMap(([name, field]) =>
@@ -105,6 +112,11 @@ const kept = (descriptor: Descriptor, value: unknown): unknown => {
 const unexpected = (): ToolError =>
   new ToolError("Shopify's answer isn't what the connector expects", {
     code: "failed",
+  });
+
+const tooLarge = (): ToolError =>
+  new ToolError("Shopify's answer is too large to read: ask for less", {
+    code: "too_large",
   });
 
 // A `Link` header, by RFC 8288's grammar (section 3): each link a target in
@@ -142,18 +154,73 @@ const nextPage = (header: string | null): string | null => {
   return null;
 };
 
-/** Why Shopify didn't answer a list, worded as `ctx.api` words it. */
+// How connect's egress marks an answer of its own, and how the body of one
+// past its size limit ends (`egressHeader` and `egressTooLargeMessage` in
+// the runtime). The SDK gives a connector neither, so they are named here,
+// and connect's test/shopify.test.ts holds them to what the egress sends.
+const egressHeader = "grasp-egress";
+const egressTooLargeMessage = "The provider's response is too large";
+
+/** The wait a rate limit stands for where it names none, in seconds. */
+const defaultWaitSeconds = 60;
+const maxWaitSeconds = 3600;
+
+/**
+ * The seconds `retry-after` gives, if it does. Connect's egress writes
+ * what it read of Shopify's there, as whole seconds.
+ */
+const waitOf = (headers: Headers): number | undefined => {
+  const value = headers.get("retry-after")?.trim() ?? "";
+  return /^\d+$/u.test(value)
+    ? Math.min(Number(value), maxWaitSeconds)
+    : undefined;
+};
+
+/** An answer connect's egress gave in Shopify's place. */
+const egressFailure = (kind: string): ToolError => {
+  if (kind === "refused") {
+    return new ToolError("Connect's egress refused the request", {
+      code: "egress_refused",
+    });
+  }
+  if (kind === "held") {
+    return new ToolError(
+      "Connect held the request back for now: nothing was done. Try again in a moment.",
+      { code: "egress_held", notPerformed: true }
+    );
+  }
+  return new ToolError("Connect's egress withheld Shopify's answer", {
+    code: "egress_failed",
+  });
+};
+
+/**
+ * Why a list wasn't answered: the same error `ctx.api` gives a read for the
+ * same answer (the runtime's provider.ts), as a list can't go through it
+ * (`listed`). But for the code an answer names, as Shopify's name none.
+ */
 const failureOf = ({ status, headers }: Response): ToolError => {
-  if (status === 429) {
+  const egress = headers.get(egressHeader);
+  if (egress !== null) {
+    return egressFailure(egress);
+  }
+  const retryAfterSeconds = waitOf(headers);
+  if (status === 429 || (status === 403 && retryAfterSeconds !== undefined)) {
     return new ToolError(
       "Shopify is rate limiting requests: nothing was done. Try again later.",
       {
         code: "throttled",
+        retryAfterSeconds: retryAfterSeconds ?? defaultWaitSeconds,
         notPerformed: true,
-        // What connect's egress says is left of the connection's pause.
-        retryAfterSeconds: Number(headers.get("retry-after") ?? 60),
       }
     );
+  }
+  if (status === 503) {
+    return new ToolError("Shopify is unavailable. Try again later.", {
+      code: "unavailable",
+      ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
+      notPerformed: true,
+    });
   }
   if (status === 401 || status === 403) {
     return new ToolError("Shopify refused access", {
@@ -167,9 +234,22 @@ const failureOf = ({ status, headers }: Response): ToolError => {
   if (status === 400 || status === 422) {
     return new ToolError("Shopify refused the request", { code: "invalid" });
   }
-  return new ToolError(`Shopify answered ${status}`, {
-    code: status === 503 ? "unavailable" : "failed",
-  });
+  if (status === 410) {
+    return new ToolError("Shopify no longer has this item", { code: "gone" });
+  }
+  return new ToolError(`Shopify answered ${status}`, { code: "failed" });
+};
+
+/** The body of Shopify's answer, whole. */
+const bodyOf = async (response: Response): Promise<string> => {
+  try {
+    return await response.text();
+  } catch (error) {
+    // One that broke off on the way is another failure, to try again.
+    throw error instanceof Error && error.message === egressTooLargeMessage
+      ? tooLarge()
+      : error;
+  }
 };
 
 /**
@@ -177,8 +257,8 @@ const failureOf = ({ status, headers }: Response): ToolError => {
  * call: whoever calls asks for the next page, so a shop that always names
  * one keeps no call going.
  *
- * Sent with `fetch`, as `ctx.api` gives an answer's body alone and Shopify
- * names the next page only in the `Link` header. Connect's egress holds it
+ * Sent with `fetch`, as `ctx.api` gives an answer's body alone, with no way
+ * to read a header, and Shopify names the next page only in `Link`. Connect's egress holds it
  * to the tool's declared routes all the same.
  */
 export const listed = async <Item>(
@@ -209,16 +289,7 @@ export const listed = async <Item>(
     await response.body?.cancel();
     throw failureOf(response);
   }
-  let body: string;
-  try {
-    body = await response.text();
-  } catch {
-    // Past what connect's egress reads of one answer, or broken off.
-    throw new ToolError(
-      "Shopify's answer didn't come through whole: ask for fewer at a time with limit",
-      { code: "too_large" }
-    );
-  }
+  const body = await bodyOf(response);
   let answer: unknown;
   try {
     answer = JSON.parse(body);
@@ -231,7 +302,9 @@ export const listed = async <Item>(
       : undefined;
   const checked = items["~standard"].validate(kept(items.descriptor, records));
   if (checked.issues !== undefined) {
-    throw unexpected();
+    throw checked.issues.some(({ code }) => code === "value.too_complex")
+      ? tooLarge()
+      : unexpected();
   }
   return {
     items: checked.value,

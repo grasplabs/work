@@ -3,8 +3,10 @@ import { page, tool, v } from "@grasp-os/sdk/connector";
 import {
   Address,
   amount,
+  askedId,
   flag,
   id,
+  listFilter,
   listed,
   otherId,
   pageArgs,
@@ -48,7 +50,7 @@ export const customerTools = {
     reach: "company",
     routes: ["GET /customers.json"],
     args: {
-      ids: v.string().min(1).optional(),
+      ids: listFilter,
       created_at_min: time,
       created_at_max: time,
       updated_at_min: time,
@@ -65,7 +67,7 @@ export const customerTools = {
     readOnly: true,
     reach: "company",
     routes: ["GET /customers/{customer_id}.json"],
-    args: { customer_id: id },
+    args: { customer_id: askedId },
     returns: Customer,
     handler: async ({ api }, { customer_id }) => {
       const { customer } = await api.get("/customers/{customer_id}.json", {
@@ -80,7 +82,7 @@ export const customerTools = {
     readOnly: true,
     reach: "company",
     routes: ["GET /customers/search.json"],
-    args: { query: v.string().min(1).optional(), ...pageArgs },
+    args: { query: v.string().min(1).max(1024).optional(), ...pageArgs },
     returns: page(Customer),
     handler: async (_ctx, args) =>
       await listed(

@@ -1,11 +1,15 @@
+import { egressHeader, egressKind } from "@grasp-os/runtime/connector";
+import { connectErrors } from "@grasp-os/shared/connect";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import shopifyConnector from "../../../packages/connectors/shopify/src/index.ts";
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { connectionTokens } from "../src/db/schema.ts";
+import { maxEgressResponseBytes } from "../src/egress.ts";
 import type { EgressProps } from "../src/egress.ts";
 import { connectorCredentialFor } from "../src/tokens.ts";
 import { auditEvents, classesNow, outcome, someone } from "./connect.ts";
@@ -29,6 +33,7 @@ import type { Input } from "./tool-calls.ts";
 // SH6  Paging: a list that never ends, one that stops early, or a link to
 //      the next page that leads a token elsewhere.
 // SH7  Something changed in the shop: any request but a GET.
+//      A request with an id that names something else, or nothing.
 // SH8  More of the shop given than was asked for: what opens an order or
 //      signs a customer in without a password.
 
@@ -412,6 +417,8 @@ describe("the shop's lists", () => {
     const ends = [];
     for (const answer of [
       () => json({ errors: "none" }),
+      // A list where one thing belongs.
+      () => json({ orders: [{ ...order, shipping_address: [] }] }),
       () => new Response("<html>"),
       () =>
         Response.json(
@@ -425,7 +432,7 @@ describe("the shop's lists", () => {
     }
 
     expect(ends).toMatchObject(
-      Array.from({ length: 3 }, () => ({ error: { code: "failed" } }))
+      Array.from({ length: 4 }, () => ({ error: { code: "failed" } }))
     );
   });
 });
@@ -448,23 +455,145 @@ describe("one record of the shop", () => {
   );
 });
 
-describe("what Shopify refuses", () => {
+/** All that a call's failure tells its caller: its tool's error, or connect's. */
+const endOf = async (promise: Promise<unknown>): Promise<unknown> => {
+  try {
+    return await toolError(promise);
+  } catch (error) {
+    const details: unknown =
+      error instanceof Error ? Reflect.get(error, "details") : undefined;
+    return { code: connectErrors.codeOf(error) ?? String(error), details };
+  }
+};
+
+/** A tool's own error of `code`, and connect's of a call that did nothing. */
+const failed = (code: string) => ({ error: { code } });
+const unavailable = (retryAfterSeconds?: number) => ({
+  code: "connect.server_unavailable",
+  ...(retryAfterSeconds === undefined
+    ? {}
+    : { details: { retryAfterSeconds } }),
+});
+
+/** What the connector's own code answers a call of its tool `name`, as text. */
+const answerOf = async (name: string, input: Input) => {
+  const response = await shopifyConnector.fetch(
+    new Request("https://connector.invalid/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: input },
+      }),
+    })
+  );
+  return await response.text();
+};
+
+const refusal = (status: number, wait?: string) => (): Response =>
+  Response.json(
+    { errors: "No" },
+    { status, headers: wait === undefined ? {} : { "retry-after": wait } }
+  );
+
+describe("what Shopify, or connect's egress, refuses", () => {
+  // A list is read with `fetch` and one record with `ctx.api`, whose errors
+  // are the platform's: each answer here must read the same from both.
   it.each([
-    [402, "failed"],
-    [403, "access_denied"],
-    [404, "not_found"],
-    [422, "invalid"],
-    [500, "failed"],
-  ])("a %s says %s, from a list as from one record", async (status, code) => {
+    ["a 402", refusal(402), failed("failed")],
+    ["a 403", refusal(403), failed("access_denied")],
+    ["a 403 that names a wait", refusal(403, "25"), unavailable(25)],
+    ["a 404", refusal(404), failed("not_found")],
+    ["a 410", refusal(410), failed("gone")],
+    ["a 422", refusal(422), failed("invalid")],
+    ["a 429 with a wait", refusal(429, "40"), unavailable(40)],
+    ["a 429 with a blank wait", refusal(429, ""), unavailable(60)],
+    [
+      "a 429 with a wait no one can read",
+      refusal(429, "soon"),
+      unavailable(60),
+    ],
+    ["a 500", refusal(500), failed("failed")],
+    ["a 503", refusal(503), unavailable()],
+    ["a 503 with a wait", refusal(503, "20"), unavailable(20)],
+    ["a 503 with a wait no one can read", refusal(503, "soon"), unavailable()],
+    [
+      "a redirect, which the egress refuses",
+      () => Response.redirect("https://evil.test/orders.json", 302),
+      failed("egress_failed"),
+    ],
+    [
+      "no answer at all",
+      (): Response => {
+        throw new TypeError("Network connection lost.");
+      },
+      failed("egress_failed"),
+    ],
+    [
+      "an answer past what the egress reads",
+      () => new Response(new Uint8Array(maxEgressResponseBytes + 1)),
+      failed("too_large"),
+    ],
+  ])(
+    "%s reads the same from a list as from one record",
+    async (_what, answer, expected) => {
+      const [forList, forOne] = [await connect(), await connect()];
+      shopify.answer = answer;
+      const list = await endOf(callTool(forList, "orders.list", {}));
+      const one = await endOf(callTool(forOne, "orders.get", { order_id: 1 }));
+
+      expect(list).toMatchObject(expected);
+      expect(list).toStrictEqual(one);
+      expect(requests()).not.toContain("GET evil.test/orders.json");
+    }
+  );
+
+  it("doesn't call an answer that broke off too large, from a list as from one record", async () => {
     const connection = await connect();
-    shopify.answer = () => json({ errors: "No" }, status);
+    shopify.answer = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            controller.enqueue(new TextEncoder().encode('{"orders":['));
+            controller.error(new TypeError("Network connection lost."));
+          },
+        })
+      );
     const ends = [
-      await toolError(callTool(connection, "orders.list", {})),
-      await toolError(callTool(connection, "orders.get", { order_id: 1 })),
+      await endOf(callTool(connection, "orders.list", {})),
+      await endOf(callTool(connection, "orders.get", { order_id: 1 })),
     ];
 
-    expect(ends).toMatchObject([{ error: { code } }, { error: { code } }]);
+    expect(ends[0]).toStrictEqual(ends[1]);
+    expect(JSON.stringify(ends)).not.toContain("didn't fail");
+    expect(JSON.stringify(ends)).not.toContain("too_large");
   });
+
+  it.each(Object.values(egressKind))(
+    "says connect's egress, not Shopify, gave the answer it marks %s, from a list as from one record",
+    async (kind) => {
+      // The connector's own code, as the egress lets no test make it refuse
+      // a request a tool's routes allow.
+      vi.mocked(globalThis.fetch).mockImplementation(
+        async () =>
+          await Promise.resolve(
+            new Response(null, {
+              status: 403,
+              headers: { [egressHeader]: kind },
+            })
+          )
+      );
+      const list = await answerOf("orders.list", {});
+
+      expect(list).toContain(`egress_${kind}`);
+      expect(list).toBe(await answerOf("orders.get", { order_id: 1 }));
+    }
+  );
 
   it.each([
     ["orders.list", {}],
@@ -493,6 +622,34 @@ describe("what Shopify refuses", () => {
 });
 
 describe("the shop stays as it is", () => {
+  it("SH7: sends nothing for an id that is no record's, or a filter longer than any list of them", async () => {
+    const connection = await connect();
+    internet.sent.length = 0;
+    const calls: [string, Input][] = [
+      ...[1.5, 0, -1].flatMap((id): [string, Input][] => [
+        ["orders.get", { order_id: id }],
+        ["products.get", { product_id: id }],
+        ["products.variants.list", { product_id: id }],
+        ["variants.get", { variant_id: id }],
+        ["customers.get", { customer_id: id }],
+        ["products.list", { collection_id: id }],
+      ]),
+      ["orders.list", { ids: "1,".repeat(2049) }],
+      ["orders.list", { name: "1".repeat(256) }],
+      ["customers.search.list", { query: "a".repeat(1025) }],
+    ];
+    const ends = await Promise.all(
+      calls.map(async ([action, input]) =>
+        String(await toolError(callTool(connection, action, input)))
+      )
+    );
+
+    expect(ends.filter((end) => !end.includes("Invalid input"))).toStrictEqual(
+      []
+    );
+    expect(internet.sent).toStrictEqual([]);
+  });
+
   it("SH7: lets no request but a GET of the API out, from any tool", async () => {
     const actions = nativeConnector("shopify")?.manifest.actions ?? {};
     const routes = Object.values(actions).flatMap((action) => action.routes);

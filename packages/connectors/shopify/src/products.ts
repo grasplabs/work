@@ -2,9 +2,12 @@ import { page, tool, v } from "@grasp-os/sdk/connector";
 
 import {
   amount,
+  askedId,
   flag,
   id,
+  listFilter,
   listed,
+  nameFilter,
   otherId,
   pageArgs,
   paging,
@@ -71,10 +74,10 @@ export const productTools = {
     reach: "company",
     routes: ["GET /products.json"],
     args: {
-      ids: v.string().min(1).optional(),
-      handle: v.string().min(1).optional(),
-      product_type: v.string().min(1).optional(),
-      collection_id: id.optional(),
+      ids: listFilter,
+      handle: listFilter,
+      product_type: nameFilter,
+      collection_id: askedId.optional(),
       created_at_min: time,
       created_at_max: time,
       published_at_min: time,
@@ -91,7 +94,7 @@ export const productTools = {
     readOnly: true,
     reach: "company",
     routes: ["GET /products/{product_id}.json"],
-    args: { product_id: id },
+    args: { product_id: askedId },
     returns: Product,
     handler: async ({ api }, { product_id }) => {
       const answer = await api.get("/products/{product_id}.json", {
@@ -106,7 +109,7 @@ export const productTools = {
     readOnly: true,
     reach: "company",
     routes: ["GET /products/{product_id}/variants.json"],
-    args: { product_id: id, ...pageArgs },
+    args: { product_id: askedId, ...pageArgs },
     returns: page(Variant),
     handler: async (_ctx, { product_id, ...args }) =>
       await listed(
@@ -121,7 +124,7 @@ export const productTools = {
     readOnly: true,
     reach: "company",
     routes: ["GET /variants/{variant_id}.json"],
-    args: { variant_id: id },
+    args: { variant_id: askedId },
     returns: Variant,
     handler: async ({ api }, { variant_id }) => {
       const { variant } = await api.get("/variants/{variant_id}.json", {
