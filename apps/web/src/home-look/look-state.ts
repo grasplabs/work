@@ -2,12 +2,19 @@ import { useReducer } from "react";
 import { z } from "zod";
 
 import { formatDateTime } from "../format.ts";
-import { items } from "./fixtures.ts";
-import type { Action, Envelope, LookItem, Mail, Teammate } from "./fixtures.ts";
+import { items, mailboxes } from "./fixtures.ts";
+import type {
+  Action,
+  Bundle,
+  Envelope,
+  LookItem,
+  Mail,
+  Teammate,
+} from "./fixtures.ts";
 
-// What the person did on `/home-look`, kept in the page alone: the same
-// in all four directions, so a switch between them compares the same
-// moment. Nothing leaves the browser; a reload starts over.
+// What the person did on `/home-look`, kept in the page alone, so an item
+// left and opened again is as it was. Nothing leaves the browser; a reload
+// or Start over begins anew.
 
 /** What became of an item that left. */
 export type Outcome =
@@ -19,14 +26,33 @@ export type Verdict = "approved" | "skipped";
 /** The lines of an envelope that hold people. */
 export type Line = "to" | "cc" | "bcc";
 
+/** Part of a text, by its first character and the one after its last. */
+export interface Span {
+  start: number;
+  end: number;
+}
+
+/** Words rewritten: the text before it, the part picked then, and the part that took its place. */
+export interface Rewrite {
+  before: string;
+  picked: Span;
+  placed: Span;
+}
+
 interface LookState {
   outcomes: Readonly<Record<string, Outcome>>;
   /** The answer picked for each mail. */
   choices: Readonly<Record<string, number>>;
   /** Words changed, by what they belong to (`wordsKey`). */
   texts: Readonly<Record<string, string>>;
+  /** The rewrites since the last key typed, by the same key, to undo one by one. */
+  rewrites: Readonly<Record<string, readonly Rewrite[]>>;
   /** What was changed on an envelope, by the mail or the action it is on. */
   envelopes: Readonly<Record<string, Partial<Envelope>>>;
+  /** The mails and actions that go out without a signature. */
+  unsigned: Readonly<Record<string, boolean>>;
+  /** The drafts of a bundle opened or folded by hand, else its first is open. */
+  unfolded: Readonly<Record<string, boolean>>;
   stages: Readonly<Record<string, string>>;
   verdicts: Readonly<Record<string, Verdict>>;
   /** Who writes to the teammate's contact now. */
@@ -41,6 +67,10 @@ type Change =
   | { do: "back"; id: string }
   | { do: "choose"; id: string; choice: number }
   | { do: "write"; key: string; text: string }
+  | { do: "rewrite"; key: string; text: string; from: Rewrite }
+  | { do: "unrewrite"; key: string }
+  | { do: "sign"; id: string; signed: boolean }
+  | { do: "unfold"; ids: readonly string[]; open: boolean }
   | { do: "address"; id: string; changed: Partial<Envelope> }
   | { do: "stage"; id: string; stage: string }
   | { do: "judge"; ids: readonly string[]; verdict: Verdict }
@@ -53,7 +83,10 @@ const fresh: LookState = {
   outcomes: {},
   choices: {},
   texts: {},
+  rewrites: {},
   envelopes: {},
+  unsigned: {},
+  unfolded: {},
   stages: {},
   verdicts: {},
   seat: "teammate",
@@ -85,7 +118,47 @@ const reduce = (state: LookState, change: Change): LookState => {
       };
     }
     case "write": {
-      return { ...state, texts: { ...state.texts, [change.key]: change.text } };
+      return {
+        ...state,
+        texts: { ...state.texts, [change.key]: change.text },
+        rewrites: without(state.rewrites, change.key),
+      };
+    }
+    case "rewrite": {
+      const { key, text, from } = change;
+      return {
+        ...state,
+        texts: { ...state.texts, [key]: text },
+        rewrites: {
+          ...state.rewrites,
+          [key]: [...(state.rewrites[key] ?? []), from],
+        },
+      };
+    }
+    case "unrewrite": {
+      const { key } = change;
+      const done = state.rewrites[key] ?? [];
+      const last = done.at(-1);
+      return last === undefined
+        ? state
+        : {
+            ...state,
+            texts: { ...state.texts, [key]: last.before },
+            rewrites: { ...state.rewrites, [key]: done.slice(0, -1) },
+          };
+    }
+    case "sign": {
+      return {
+        ...state,
+        unsigned: { ...state.unsigned, [change.id]: !change.signed },
+      };
+    }
+    case "unfold": {
+      const said = change.ids.map((id) => [id, change.open] as const);
+      return {
+        ...state,
+        unfolded: { ...state.unfolded, ...Object.fromEntries(said) },
+      };
     }
     case "address": {
       return {
@@ -130,17 +203,28 @@ const reduce = (state: LookState, change: Change): LookState => {
 /** What was done on the page, and how to do more. */
 export const useLook = () => {
   const [state, change] = useReducer(reduce, fresh);
-  /** Whether an item left: a teammate's row does once all of it is settled. */
-  const left = (item: LookItem): boolean =>
-    item.kind === "mail"
-      ? state.outcomes[item.id] !== undefined
-      : item.actions.every(({ id }) => state.verdicts[id] !== undefined);
-  const open = items.filter((item) => !left(item));
+  /** Whether an item left: a bundle's or a teammate's row does once all of it is settled. */
+  const left = (item: LookItem): boolean => {
+    switch (item.kind) {
+      case "bundle": {
+        return item.drafts.every(({ id }) => state.outcomes[id] !== undefined);
+      }
+      case "mail": {
+        return state.outcomes[item.id] !== undefined;
+      }
+      case "teammate": {
+        return item.actions.every(({ id }) => state.verdicts[id] !== undefined);
+      }
+      default: {
+        return item satisfies never;
+      }
+    }
+  };
   return {
     state,
     change,
     left,
-    open,
+    open: items.filter((item) => !left(item)),
     /** The next open item after this one, round to the first. */
     after: (item: LookItem): LookItem | undefined => {
       const at = items.indexOf(item);
@@ -166,6 +250,27 @@ export const envelopeOf = (
   ready: Envelope
 ): Envelope => ({ ...ready, ...state.envelopes[id] });
 
+/** How a mail is signed: as its mailbox signs, unless the person took that off. */
+export const signatureOf = (look: Look, id: string, ready: Envelope) => {
+  const { from } = envelopeOf(look, id, ready);
+  return look.state.unsigned[id] === true
+    ? undefined
+    : mailboxes.find(({ address }) => address === from)?.signature;
+};
+
+/** All a mail says as it goes out, its signature under it: what Copy takes. */
+export const wholeText = (
+  look: Look,
+  id: string,
+  ready: Envelope,
+  text: string
+): string => {
+  const signature = signatureOf(look, id, ready);
+  return signature === undefined
+    ? text
+    : `${text}\n\n${signature.name}\n${signature.line}`;
+};
+
 /** Why a mail can't go out as it is, in one line that says what to do. */
 const sendBlock = (
   { to, cc, bcc }: Envelope,
@@ -189,13 +294,11 @@ export const replyOf = (look: Look, mail: Mail) => {
   const text = state.texts[key] ?? mail.angles[choice]?.draft ?? "";
   return {
     choice,
+    key,
     text,
     blocked: sendBlock(envelopeOf(look, mail.id, mail.envelope), text),
     pick: (next: number) => {
       change({ do: "choose", id: mail.id, choice: next });
-    },
-    write: (written: string) => {
-      change({ do: "write", key, text: written });
     },
   };
 };
@@ -236,24 +339,41 @@ const sentWords = ({ to, cc, bcc }: Envelope, mail: Mail): string => {
   return others > 0 ? `Sent to ${name} and ${others} more` : `Sent to ${name}`;
 };
 
-/** What became of an item, in a few words. */
-export const outcomeWords = (look: Look, item: LookItem): string => {
-  if (item.kind === "teammate") {
-    const { approved, skipped } = standOf(look, item);
-    if (skipped === 0) {
-      return `All ${approved} approved`;
-    }
-    return approved === 0
-      ? `All ${skipped} skipped`
-      : `${approved} approved, ${skipped} skipped`;
-  }
-  const outcome = look.state.outcomes[item.id];
+/** What became of a mail, in a few words. */
+export const mailWords = (look: Look, mail: Mail): string => {
+  const outcome = look.state.outcomes[mail.id];
   if (outcome?.kind === "snoozed") {
     return `Back at ${formatDateTime(outcome.until)}`;
   }
   return {
-    sent: sentWords(envelopeOf(look, item.id, item.envelope), item),
+    sent: sentWords(envelopeOf(look, mail.id, mail.envelope), mail),
     done: "Marked done",
     dismissed: "Dismissed",
   }[outcome?.kind ?? "done"];
+};
+
+/** What became of a teammate's work, in a few words. */
+export const workWords = (look: Look, teammate: Teammate): string => {
+  const { approved, skipped } = standOf(look, teammate);
+  if (skipped === 0) {
+    return `All ${approved} approved`;
+  }
+  return approved === 0
+    ? `All ${skipped} skipped`
+    : `${approved} approved, ${skipped} skipped`;
+};
+
+/** A bundle's drafts that still wait, which of those are open, and how many were sent. */
+export const draftsOf = (
+  { state }: Look,
+  { drafts }: Bundle
+): { waiting: readonly Mail[]; open: readonly Mail[]; sent: number } => {
+  const waiting = drafts.filter(({ id }) => state.outcomes[id] === undefined);
+  return {
+    waiting,
+    open: waiting.filter(
+      (draft) => state.unfolded[draft.id] ?? draft === drafts[0]
+    ),
+    sent: drafts.filter(({ id }) => state.outcomes[id]?.kind === "sent").length,
+  };
 };

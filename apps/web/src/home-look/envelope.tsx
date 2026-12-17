@@ -9,9 +9,8 @@ import {
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
 import { Text } from "@grasp-os/ui/components/text";
-import { Toggle } from "@grasp-os/ui/components/toggle";
-import { ArrowRightIcon, ChevronDownIcon, Icon } from "@grasp-os/ui/lib/icons";
-import { focusRingInset, visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { ChevronDownIcon, Icon, XIcon } from "@grasp-os/ui/lib/icons";
+import { focusRing, tapTarget, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
@@ -21,63 +20,77 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
+import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { FocusEvent, ReactNode } from "react";
 
 import { CollapsibleSection } from "../home/collapsible-section.tsx";
 import { mailboxes } from "./fixtures.ts";
 import type { Envelope } from "./fixtures.ts";
 import { envelopeOf, isAddress } from "./look-state.ts";
 import type { Line, Look } from "./look-state.ts";
+import { useTakesFocus } from "./use-takes-focus.ts";
 
 // Who a mail goes out from and who gets it, always to be changed where it
-// is read: a menu of the person's own mailboxes, and a field of people per
-// line. The four directions of `/home-look` lay these out in four ways:
-// one strip (1), labelled rows (2), one sentence that opens (3), and a grid
-// with every line at hand (4).
+// is read. One grid of rows: the line's name in a narrow column, what
+// stands on it beside that, and the line's own buttons at its end. From is
+// a chip as the people are, so every row has the same height and edges. Cc
+// and Bcc are rows only while they are used.
 
-/** Two lines side by side, where both have room for an address (a container query takes no var()). */
-const paired = "@container (width >= 32rem)";
-
-/** One line of an envelope: what it names, each person on it and the field share its height. */
+/** One line of an envelope: its name, each chip on it and the field share this height. */
 const lineHeight = {
   default: size.controlXs,
   [media.maxSmOrCoarse]: size.controlDefault,
 };
 
 const styles = stylex.create({
-  choice: {
-    display: "inline-flex",
-    alignItems: "center",
-    minHeight: lineHeight,
+  envelope: {
+    display: "flex",
+    flexDirection: "column",
     minWidth: 0,
-    maxWidth: "100%",
-    [ghostVars.ink]: colors.foreground,
+    paddingBlock: space["1"],
+    borderBlockEndWidth: size.hairline,
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colors.border,
   },
-  // The menu's words stand on the line's own edge, its ground reaching past it.
-  flush: { marginInline: `calc(-1 * ${space["3"]})` },
-  hint: {
-    color: colors.mutedForeground,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
+  row: {
+    display: "grid",
+    gridTemplateColumns: "2.75rem minmax(0, 1fr) auto",
+    alignItems: "start",
+    minWidth: 0,
+    paddingBlock: space["1"],
+    paddingInline: space["4"],
   },
-  option: { display: "grid" },
-  plain: { margin: 0, padding: 0, borderWidth: 0 },
-  people: {
+  label: { display: "inline-flex", alignItems: "center", height: lineHeight },
+  value: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: space["1"],
-    flexGrow: 1,
-    flexBasis: 0,
+    columnGap: space["1"],
     minWidth: 0,
+    minHeight: lineHeight,
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
   },
-  chip: {
+  // Its buttons' words and icons end on the row's own edge.
+  end: {
+    [ghostVars.ink]: colors.mutedForeground,
+    display: "flex",
+    alignItems: "center",
+    height: lineHeight,
+    marginInlineStart: space["2"],
+  },
+  adds: { marginInlineEnd: `calc(-1 * ${space["3"]})` },
+  removes: {
+    marginInlineEnd: `calc((${size.iconSm} - ${size.controlXs}) / 2)`,
+  },
+  slot: {
     display: "inline-flex",
     alignItems: "center",
-    minHeight: lineHeight,
     minWidth: 0,
+    minHeight: lineHeight,
     // Always leaves the caret its place beside it.
     maxWidth: `calc(100% - ${space["2"]})`,
   },
@@ -89,6 +102,63 @@ const styles = stylex.create({
     outlineColor: colors.destructive,
     outlineOffset: `calc(-1 * ${size.hairline})`,
   },
+  // The mailbox, drawn as Damsko's label Badge with its remove button is:
+  // the same height, room, corner and ground, with the menu's chevron in
+  // the button's place. Nothing of it moves or grows as the menu opens.
+  mailbox: {
+    [iconVars.size]: size.badgeIcon,
+    position: "relative",
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
+    boxSizing: "border-box",
+    maxWidth: "100%",
+    height: size.badgeLabelHeight,
+    margin: 0,
+    paddingBlock: 0,
+    paddingInlineStart: space.badgeLabelPadding,
+    paddingInlineEnd: space["1"],
+    borderWidth: 0,
+    borderRadius: radius.full,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+    backgroundColor: {
+      default: colors.badgeSecondary,
+      ":hover": { default: null, [media.hover]: colors.toggleBgPressedHover },
+      ":is([aria-expanded=true])": colors.toggleBgPressedHover,
+    },
+    outline: {
+      default: "none",
+      [media.forcedColors]: "1px solid currentColor",
+    },
+    cursor: "pointer",
+    transitionProperty: "background-color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
+  mailboxName: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  chevron: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+    width: size.iconSm,
+    color: colors.mutedForeground,
+  },
+  hint: {
+    color: colors.mutedForeground,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+  },
+  option: { display: "grid" },
   typing: {
     flexGrow: 1,
     flexBasis: "auto",
@@ -98,8 +168,7 @@ const styles = stylex.create({
     maxWidth: "100%",
     height: lineHeight,
     margin: 0,
-    paddingBlock: 0,
-    paddingInline: space["1"],
+    padding: 0,
     appearance: "none",
     borderWidth: 0,
     backgroundColor: "transparent",
@@ -124,164 +193,10 @@ const styles = stylex.create({
   // Beside people and with nothing typed it takes what is left of their
   // line, however little, never a line of its own: the line's name leads to
   // it as well.
-  waiting: { flexBasis: 0, minWidth: space["1"], paddingInline: 0 },
-  envelope: {
-    display: "flex",
-    flexDirection: "column",
-    minWidth: 0,
-    containerType: "inline-size",
-  },
-  line: {
-    display: "flex",
-    alignItems: "flex-start",
-    columnGap: space["2"],
-    minWidth: 0,
-    paddingBlock: space["2"],
-    paddingInline: space["4"],
-  },
-  // Closer together where several of them belong to one part.
-  tight: { paddingBlock: space["1"] },
-  wraps: { flexWrap: "wrap" },
-  ruled: {
-    borderBlockEndWidth: size.hairline,
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: colors.border,
-  },
-  label: {
-    display: "inline-flex",
-    alignSelf: "flex-start",
-    alignItems: "center",
-    flexShrink: 0,
-    minHeight: lineHeight,
-  },
-  // Who it is to, its name and its people as one: they wrap together.
-  recipients: {
-    display: "flex",
-    columnGap: space["2"],
-    flexGrow: 1,
-    flexBasis: "13rem",
-    minWidth: 0,
-  },
-  // Every row's label is as wide as the widest, so what they name lines up.
-  labelColumn: { width: space["10"] },
-  end: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["1"],
-    flexShrink: 0,
-    minHeight: lineHeight,
-    marginInlineStart: "auto",
-  },
-  // A taller control on the line adds no height to it.
-  level: { marginBlock: `calc((${size.controlXs} - ${size.controlSm}) / 2)` },
-  quiet: { [ghostVars.ink]: colors.mutedForeground },
-  // Its words end on the line's own edge, and stand close together.
-  adds: { gap: 0, marginInlineEnd: `calc(-1 * ${space["3"]})` },
-  // The sentence of an envelope at rest: one press opens all of it.
-  sentence: {
-    [iconVars.size]: size.iconSm,
-    display: "flex",
-    alignItems: "center",
-    gap: space["2"],
-    boxSizing: "border-box",
-    width: "100%",
-    minWidth: 0,
-    minHeight: size.controlLg,
-    margin: 0,
-    paddingBlock: space["1"],
-    paddingInline: space["4"],
-    borderWidth: 0,
-    fontFamily: font.sans,
-    textAlign: "start",
-    color: colors.mutedForeground,
-    backgroundColor: {
-      default: "transparent",
-      ":hover": { default: null, [media.hover]: colors.accent },
-    },
-    cursor: "pointer",
-    transitionProperty: "background-color",
-    transitionDuration: duration.hover,
-    transitionTimingFunction: duration.ease,
-  },
-  strong: { color: colors.foreground },
-  // On a narrow card the address it goes to is cut, never the one it is from.
-  whole: { display: "block", flexShrink: 0 },
-  shrinks: { display: "block", minWidth: 0, flexShrink: 1 },
-  // Who is on copy gives way first, long before the address it goes to.
-  copied: {
-    display: "block",
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 0,
-    minWidth: space["12"],
-  },
-  opened: { paddingBlockEnd: space["1"] },
-  arrow: { display: "inline-flex", flexShrink: 0 },
-  turned: { display: "inline-flex", transform: "rotate(180deg)" },
-  pair: {
-    display: "grid",
-    gridTemplateColumns: {
-      default: "minmax(0, 1fr)",
-      [paired]: "minmax(0, 1fr) minmax(0, 1fr)",
-    },
-  },
-  // The line between the two: under the first while they are stacked.
-  first: {
-    borderInlineEndStyle: "solid",
-    borderInlineEndColor: colors.border,
-    borderInlineEndWidth: { default: 0, [paired]: size.hairline },
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: colors.border,
-    borderBlockEndWidth: { default: size.hairline, [paired]: 0 },
-  },
+  waiting: { flexBasis: 0, minWidth: space["1"] },
 });
 
-/** One of a few, chosen from a menu that hangs off the choice itself. */
-export const ChoiceMenu = ({
-  label,
-  value,
-  options,
-  onPick,
-  variant = "ghost",
-}: {
-  label: string;
-  value: string;
-  options: readonly { value: string; hint?: string }[];
-  onPick: (value: string) => void;
-  variant?: "ghost" | "outline";
-}) => (
-  <span {...stylex.props(styles.choice, variant === "ghost" && styles.flush)}>
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button aria-label={`${label}: ${value}`} size="xs" variant={variant}>
-          {value}
-          <Icon icon={ChevronDownIcon} />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent>
-        <DropdownMenuRadioGroup onValueChange={onPick} value={value}>
-          {options.map(({ value: each, hint }) => (
-            <DropdownMenuRadioItem
-              closeOnSelect
-              key={each}
-              label={each}
-              value={each}
-            >
-              <span {...stylex.props(styles.option)}>
-                <span>{each}</span>
-                {hint === undefined ? null : (
-                  <span {...stylex.props(styles.hint)}>{hint}</span>
-                )}
-              </span>
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  </span>
-);
-
-/** What every envelope takes: whose it is, and how it was made ready. */
+/** What an envelope takes: whose it is, and how it was made ready. */
 interface EnvelopeProps {
   look: Look;
   /** The mail or the action it is on. */
@@ -289,36 +204,60 @@ interface EnvelopeProps {
   ready: Envelope;
 }
 
-/** The mailbox it goes out from, and the way to send it from another. */
-const Sender = ({
-  look,
-  id,
-  ready,
-  variant,
-}: EnvelopeProps & { variant?: "ghost" | "outline" }) => (
-  <ChoiceMenu
-    label="From"
-    onPick={(from) => {
-      look.change({ do: "address", id, changed: { from } });
-    }}
-    options={mailboxes.map(({ address, kind }) => ({
-      value: address,
-      hint: kind,
-    }))}
-    value={envelopeOf(look, id, ready).from}
-    variant={variant}
-  />
-);
-
-const FromLabel = ({ column = false }: { column?: boolean }) => (
-  <span {...stylex.props(styles.label, column && styles.labelColumn)}>
-    <Text as="span" color="muted" size="sm">
-      From
-    </Text>
-  </span>
-);
-
 const lineWords: Record<Line, string> = { to: "To", cc: "Cc", bcc: "Bcc" };
+
+/** The mailbox it goes out from, and the way to send it from another. */
+const FromRow = ({ look, id, ready }: EnvelopeProps) => {
+  const { from } = envelopeOf(look, id, ready);
+  return (
+    <div {...stylex.props(styles.row)}>
+      <span {...stylex.props(styles.label)}>
+        <Text as="span" color="muted" size="sm">
+          From
+        </Text>
+      </span>
+      <div {...stylex.props(styles.value)}>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              aria-label={`From: ${from}`}
+              type="button"
+              {...stylex.props(styles.mailbox, focusRing)}
+            >
+              <span aria-hidden="true" {...stylex.props(tapTarget)} />
+              <span {...stylex.props(styles.mailboxName)}>{from}</span>
+              <span {...stylex.props(styles.chevron)}>
+                <Icon icon={ChevronDownIcon} />
+              </span>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuRadioGroup
+              onValueChange={(next: string) => {
+                look.change({ do: "address", id, changed: { from: next } });
+              }}
+              value={from}
+            >
+              {mailboxes.map(({ address, kind }) => (
+                <DropdownMenuRadioItem
+                  closeOnSelect
+                  key={address}
+                  label={address}
+                  value={address}
+                >
+                  <span {...stylex.props(styles.option)}>
+                    <span>{address}</span>
+                    <span {...stylex.props(styles.hint)}>{kind}</span>
+                  </span>
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </div>
+  );
+};
 
 /** Several addresses in one go, as they are pasted: split by commas, semicolons or lines. */
 const split = (written: string): string[] =>
@@ -327,41 +266,41 @@ const split = (written: string): string[] =>
     .map((each) => each.trim())
     .filter((each) => each !== "");
 
+/** How a line that may go goes: for good, with the caret sent back, or because it was left empty. */
+interface Closing {
+  onClose: () => void;
+  onLeave: () => void;
+}
+
 /**
- * The people on one line of an envelope: each with a way to take them off,
- * and room to type the next. Enter, a comma or leaving the field adds what
- * was typed; Backspace in the empty field takes the last one back into it,
- * to correct it. What isn't an address is kept and marked.
+ * The people on one line: each with a way to take them off, and room to
+ * type the next. Enter, a comma or leaving the field adds what was typed.
+ * Backspace in the empty field takes the last one off; one that isn't a
+ * full address yet goes back into the field, to be put right. With nobody
+ * on it, Backspace, Escape, leaving it or its own button closes a line
+ * that may go (`closing`).
  */
-const People = ({
+const PeopleRow = ({
   look,
   id,
   ready,
   line,
-  hint,
-  invites = false,
   takesFocus = false,
-  column = false,
+  closing,
+  adds,
 }: EnvelopeProps & {
   line: Line;
-  /** What the empty line says. */
-  hint?: string;
-  /** Whether it says so beside people too. */
-  invites?: boolean;
   /** Whether the caret goes to it as it shows. */
   takesFocus?: boolean;
-  /** Whether its name stands in a column with the other lines'. */
-  column?: boolean;
+  closing?: Closing;
+  /** The lines that can still be opened, at this one's end. */
+  adds?: ReactNode;
 }) => {
   const fieldId = useId();
   const [typed, setTyped] = useState("");
-  const field = useRef<HTMLInputElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const field = useTakesFocus<HTMLInputElement>(takesFocus);
   const people = envelopeOf(look, id, ready)[line];
-  useLayoutEffect(() => {
-    if (takesFocus) {
-      field.current?.focus({ preventScroll: true });
-    }
-  }, [takesFocus]);
   const keep = (next: readonly string[]) => {
     look.change({ do: "address", id, changed: { [line]: next } });
   };
@@ -377,24 +316,32 @@ const People = ({
     }
     setTyped("");
   };
+  /** Focus left the field or the line's button, and not for another window: the line goes only as all of it is left. */
+  const leave = (event: FocusEvent<HTMLElement>) => {
+    const within =
+      event.relatedTarget instanceof Node &&
+      row.current?.contains(event.relatedTarget) === true;
+    if (document.activeElement === event.currentTarget) {
+      return;
+    }
+    if (split(typed).length > 0) {
+      add(typed);
+    } else if (people.length === 0 && !within) {
+      closing?.onLeave();
+    }
+  };
   return (
-    <span {...stylex.props(styles.recipients)}>
-      <label
-        htmlFor={fieldId}
-        {...stylex.props(styles.label, column && styles.labelColumn)}
-      >
+    <div ref={row} {...stylex.props(styles.row)}>
+      <label htmlFor={fieldId} {...stylex.props(styles.label)}>
         <Text as="span" color="muted" size="sm">
           {lineWords[line]}
         </Text>
       </label>
-      <fieldset
-        aria-label={lineWords[line]}
-        {...stylex.props(styles.plain, styles.people)}
-      >
+      <fieldset aria-label={lineWords[line]} {...stylex.props(styles.value)}>
         {people.map((each) => {
           const wrong = !isAddress(each);
           return (
-            <span key={each} {...stylex.props(styles.chip)}>
+            <span key={each} {...stylex.props(styles.slot)}>
               <span {...stylex.props(styles.pill, wrong && styles.wrong)}>
                 <Badge
                   onRemove={() => {
@@ -419,9 +366,7 @@ const People = ({
           autoComplete="off"
           id={fieldId}
           inputMode="email"
-          onBlur={() => {
-            add(typed);
-          }}
+          onBlur={leave}
           onChange={({ currentTarget }) => {
             const { value } = currentTarget;
             if (/[,;]/u.test(value)) {
@@ -438,14 +383,25 @@ const People = ({
             if (event.key === "Enter" && typed.trim() !== "") {
               event.preventDefault();
               add(typed);
+            } else if (event.key === "Escape" && typed !== "") {
+              event.stopPropagation();
+              setTyped("");
+            } else if (event.key === "Escape" && last === undefined) {
+              event.stopPropagation();
+              closing?.onClose();
             } else if (
               event.key === "Backspace" &&
               typed === "" &&
-              last !== undefined
+              // Held down to clear what was typed, it stops there.
+              !event.repeat
             ) {
               event.preventDefault();
-              keep(people.slice(0, -1));
-              setTyped(last);
+              if (last === undefined) {
+                closing?.onClose();
+              } else {
+                keep(people.slice(0, -1));
+                setTyped(isAddress(last) ? "" : last);
+              }
             }
           }}
           onPaste={(event) => {
@@ -455,256 +411,158 @@ const People = ({
               add(`${typed}${pasted}`);
             }
           }}
-          placeholder={people.length === 0 || invites ? hint : undefined}
+          placeholder={people.length === 0 ? "Add recipient" : undefined}
           ref={field}
           spellCheck={false}
           type="text"
           value={typed}
           {...stylex.props(
             styles.typing,
-            people.length > 0 && !invites && typed === "" && styles.waiting
+            people.length > 0 && typed === "" && styles.waiting
           )}
         />
       </fieldset>
-    </span>
+      {closing === undefined ? (
+        adds
+      ) : (
+        <span {...stylex.props(styles.end, styles.removes)}>
+          <Button
+            aria-label={`Remove ${lineWords[line]}`}
+            onBlur={leave}
+            onClick={() => {
+              setTyped("");
+              keep([]);
+              closing.onClose();
+            }}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <Icon icon={XIcon} />
+          </Button>
+        </span>
+      )}
+    </div>
   );
+};
+
+/** Opens a line; it takes focus as it comes back for a line closed by hand. */
+const AddLine = ({
+  line,
+  takesFocus,
+  onOpen,
+}: {
+  line: Line;
+  takesFocus: boolean;
+  onOpen: () => void;
+}) => {
+  const button = useTakesFocus<HTMLButtonElement>(takesFocus);
+  return (
+    <Button onClick={onOpen} ref={button} size="xs" variant="ghost">
+      {`+ ${lineWords[line]}`}
+    </Button>
+  );
+};
+
+/**
+ * Runs something now, or once the pointer is let go: a line that closes
+ * under a press would move the button pressed from under it, and lose it.
+ */
+const useAfterPress = () => {
+  const pressed = useRef(false);
+  useEffect(() => {
+    const press = () => {
+      pressed.current = true;
+    };
+    const release = () => {
+      pressed.current = false;
+    };
+    const options = { capture: true };
+    document.addEventListener("pointerdown", press, options);
+    document.addEventListener("pointerup", release, options);
+    document.addEventListener("pointercancel", release, options);
+    return () => {
+      document.removeEventListener("pointerdown", press, options);
+      document.removeEventListener("pointerup", release, options);
+      document.removeEventListener("pointercancel", release, options);
+    };
+  }, []);
+  return (run: () => void) => {
+    if (pressed.current) {
+      document.addEventListener("pointerup", run, { once: true });
+    } else {
+      run();
+    }
+  };
 };
 
 const copies = ["cc", "bcc"] as const;
 type Copy = (typeof copies)[number];
 
 /**
- * Direction 1, one calm strip: who it is from and who it is to. Cc and Bcc
- * wait as two quiet words at its end, and each opens its own line; a line
- * with people on it is open from the start.
+ * An envelope as rows: From, To, and Cc and Bcc once they are wanted. To
+ * ends with a quiet button for each line not there; a line with people on
+ * it is there from the start, and each can be taken away again.
  */
-export const EnvelopeStrip = (props: EnvelopeProps) => {
+export const EnvelopeRows = (props: EnvelopeProps) => {
   const envelope = envelopeOf(props.look, props.id, props.ready);
   const [open, setOpen] = useState<readonly Copy[]>(() =>
     copies.filter((line) => envelope[line].length > 0)
   );
-  // The line opened by hand takes the caret; one that was there does not.
-  const [asked, setAsked] = useState<Copy>();
-  const closed = copies.filter((line) => !open.includes(line));
+  // What was pressed last: the line opened takes the caret, the one closed gives it to its button.
+  const [opened, setOpened] = useState<Copy>();
+  const [closed, setClosed] = useState<Copy>();
+  const afterPress = useAfterPress();
+  const without = (line: Copy) => {
+    setOpen((was) => was.filter((each) => each !== line));
+    setOpened(undefined);
+  };
+  const addable = copies.filter((line) => !open.includes(line));
   return (
-    <div
-      {...stylex.props(
-        styles.envelope,
-        styles.ruled,
-        open.length > 0 && styles.opened
-      )}
-    >
-      <div {...stylex.props(styles.line, styles.wraps)}>
-        <FromLabel />
-        <Sender {...props} />
-        <People {...props} hint="Add recipient" line="to" />
-        {closed.length === 0 ? null : (
-          <span {...stylex.props(styles.end, styles.quiet, styles.adds)}>
-            {closed.map((line) => (
-              <Button
-                key={line}
-                onClick={() => {
-                  setOpen([...open, line]);
-                  setAsked(line);
-                }}
-                size="xs"
-                variant="ghost"
-              >
-                {`+ ${lineWords[line]}`}
-              </Button>
-            ))}
-          </span>
-        )}
-      </div>
+    <div {...stylex.props(styles.envelope)}>
+      <FromRow {...props} />
+      <PeopleRow
+        {...props}
+        adds={
+          addable.length === 0 ? null : (
+            <span {...stylex.props(styles.end, styles.adds)}>
+              {addable.map((line) => (
+                <AddLine
+                  key={line}
+                  line={line}
+                  onOpen={() => {
+                    setOpen([...open, line]);
+                    setOpened(line);
+                    setClosed(undefined);
+                  }}
+                  takesFocus={closed === line}
+                />
+              ))}
+            </span>
+          )
+        }
+        line="to"
+      />
       {copies.map((line) => (
         <CollapsibleSection key={line} open={open.includes(line)}>
-          <div {...stylex.props(styles.line, styles.tight)}>
-            <People
-              {...props}
-              hint="Add recipient"
-              line={line}
-              takesFocus={asked === line}
-            />
-          </div>
+          <PeopleRow
+            {...props}
+            closing={{
+              onClose: () => {
+                without(line);
+                setClosed(line);
+              },
+              onLeave: () => {
+                afterPress(() => {
+                  without(line);
+                  setClosed(undefined);
+                });
+              },
+            }}
+            line={line}
+            takesFocus={opened === line}
+          />
         </CollapsibleSection>
       ))}
     </div>
   );
 };
-
-/**
- * Direction 2, the envelope as labelled rows with a hairline under each.
- * One toggle at the end of To shows and hides Cc and Bcc together; hidden,
- * it still counts who is on them.
- */
-export const EnvelopeRows = (props: EnvelopeProps) => {
-  const { cc, bcc } = envelopeOf(props.look, props.id, props.ready);
-  const copied = cc.length + bcc.length;
-  const [open, setOpen] = useState(copied > 0);
-  const [asked, setAsked] = useState(false);
-  return (
-    <div {...stylex.props(styles.envelope)}>
-      <div {...stylex.props(styles.line, styles.ruled)}>
-        <FromLabel column />
-        <Sender {...props} variant="outline" />
-      </div>
-      <div {...stylex.props(styles.line, styles.ruled)}>
-        <People column {...props} hint="+ Add" invites line="to" />
-        <span {...stylex.props(styles.end, styles.level)}>
-          <Toggle
-            onPressedChange={(pressed) => {
-              setOpen(pressed);
-              setAsked(pressed);
-            }}
-            pressed={open}
-            size="sm"
-          >
-            {open || copied === 0 ? "Cc / Bcc" : `Cc / Bcc · ${copied}`}
-          </Toggle>
-        </span>
-      </div>
-      <CollapsibleSection open={open}>
-        {copies.map((line) => (
-          <div key={line} {...stylex.props(styles.line, styles.ruled)}>
-            <People
-              column
-              {...props}
-              hint="+ Add"
-              invites
-              line={line}
-              takesFocus={asked && line === "cc"}
-            />
-          </div>
-        ))}
-      </CollapsibleSection>
-    </div>
-  );
-};
-
-/** Who is on copy, as the sentence says it; else where they would go. */
-const copyWords = ({ cc, bcc }: Envelope): string => {
-  const lines = [
-    ...(cc.length > 0 ? [`Cc ${cc.join(", ")}`] : []),
-    ...(bcc.length > 0 ? [`Bcc ${bcc.join(", ")}`] : []),
-  ];
-  return lines.length === 0 ? "Cc, Bcc" : lines.join(" · ");
-};
-
-/**
- * Direction 3, the envelope as one sentence: from whom, to whom, who is on
- * copy. A press anywhere on it opens every line in the same place, with
- * the caret where the next person goes; the chevron folds it again.
- */
-export const EnvelopeSentence = (props: EnvelopeProps) => {
-  const envelope = envelopeOf(props.look, props.id, props.ready);
-  const [open, setOpen] = useState(false);
-  const sentence = useRef<HTMLButtonElement>(null);
-  const [folded, setFolded] = useState(false);
-  // Folding it takes the chevron away, so focus goes back to the sentence.
-  useLayoutEffect(() => {
-    if (folded) {
-      sentence.current?.focus({ preventScroll: true });
-    }
-  }, [folded]);
-  const { from, to } = envelope;
-  return (
-    <div {...stylex.props(styles.envelope, styles.ruled)}>
-      {open ? (
-        <div {...stylex.props(styles.line)}>
-          <FromLabel column />
-          <Sender {...props} />
-          <span {...stylex.props(styles.end, styles.quiet)}>
-            <Button
-              aria-expanded
-              aria-label="Sender and recipients"
-              onClick={() => {
-                setOpen(false);
-                setFolded(true);
-              }}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <span {...stylex.props(styles.turned)}>
-                <Icon icon={ChevronDownIcon} />
-              </span>
-            </Button>
-          </span>
-        </div>
-      ) : (
-        <button
-          aria-expanded={false}
-          onClick={() => {
-            setOpen(true);
-            setFolded(false);
-          }}
-          ref={sentence}
-          type="button"
-          {...stylex.props(styles.sentence, focusRingInset)}
-        >
-          <Text as="span" color="muted" size="sm" style={styles.whole} truncate>
-            From <span {...stylex.props(styles.strong)}>{from}</span>
-          </Text>
-          <span {...stylex.props(styles.arrow)}>
-            <Icon icon={ArrowRightIcon} label="to" />
-          </span>
-          <Text as="span" size="sm" style={styles.shrinks} truncate>
-            {to.length === 0 ? "nobody yet" : to.join(", ")}
-          </Text>
-          <Text
-            as="span"
-            color="muted"
-            size="sm"
-            style={styles.copied}
-            truncate
-          >
-            {copyWords(envelope)}
-          </Text>
-          <span {...stylex.props(styles.end)}>
-            <Icon icon={ChevronDownIcon} />
-          </span>
-        </button>
-      )}
-      <CollapsibleSection open={open}>
-        <div {...stylex.props(styles.opened)}>
-          {(["to", ...copies] as const).map((line) => (
-            <div key={line} {...stylex.props(styles.line, styles.tight)}>
-              <People
-                column
-                {...props}
-                hint="Add recipient"
-                line={line}
-                takesFocus={line === "to"}
-              />
-            </div>
-          ))}
-        </div>
-      </CollapsibleSection>
-    </div>
-  );
-};
-
-/**
- * Direction 4, every line at hand: To with the sender at its end, then Cc
- * and Bcc side by side as two open fields. Nothing to open first.
- */
-export const EnvelopeGrid = (props: EnvelopeProps) => (
-  <div {...stylex.props(styles.envelope, styles.ruled)}>
-    <div {...stylex.props(styles.line, styles.wraps, styles.ruled)}>
-      <People {...props} hint="Add recipient" line="to" />
-      <span {...stylex.props(styles.end)}>
-        <FromLabel />
-        <Sender {...props} />
-      </span>
-    </div>
-    <div {...stylex.props(styles.pair)}>
-      {copies.map((line) => (
-        <div
-          key={line}
-          {...stylex.props(styles.line, line === "cc" && styles.first)}
-        >
-          <People {...props} hint="Add recipient" line={line} />
-        </div>
-      ))}
-    </div>
-  </div>
-);

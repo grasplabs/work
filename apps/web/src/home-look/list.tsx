@@ -5,39 +5,97 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { Text } from "@grasp-os/ui/components/text";
+import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 import { ProviderMark } from "../connections/provider-mark.tsx";
+import { CompletionCheckmark } from "../home/completion-checkmark.tsx";
 import { listStyles } from "../home/home-list-styles.ts";
 import { items } from "./fixtures.ts";
 import type { LookItem } from "./fixtures.ts";
+import { draftsOf, mailWords, workWords } from "./look-state.ts";
 import type { Look } from "./look-state.ts";
-import { LeftMark, readyWords, TeammateOrb } from "./parts.tsx";
+import { layout } from "./look-styles.ts";
+import { MailMark } from "./mail.tsx";
+import { readyWords, TeammateOrb } from "./teammate-card.tsx";
 
-// Home's list beside the card, one line a row: the same for directions 1,
-// 2 and 4, so what is compared there is the card. The desk (3) has a list
-// of its own.
+// Home's list beside the card: what it is on one line, and who or how much
+// on a quiet one under it.
 
 const styles = stylex.create({
-  grow: { flexGrow: 1, flexBasis: 0, minWidth: 0 },
-  // The Orb in its canvas's own air: its ball as wide as a row's tile.
-  orb: {
-    display: "inline-flex",
-    flexShrink: 0,
-    margin: `calc(-1 * ${space["2"]})`,
+  // A phone has no room for the longest name on one line, so it goes on to
+  // a second; inline, its strike runs through both.
+  title: {
+    display: { default: "block", [media.maxSm]: "inline" },
+    whiteSpace: { default: "nowrap", [media.maxSm]: "normal" },
   },
-  who: { color: colors.foreground },
 });
 
-const LookTile = ({ look, item }: { look: Look; item: LookItem }) =>
-  item.kind === "mail" ? (
-    <ProviderMark id="gmail" logo={null} name="Gmail" />
-  ) : (
-    <span {...stylex.props(styles.orb)}>
+const firstNames = (names: readonly string[]): string =>
+  new Intl.ListFormat("en-GB").format(
+    names.map((name) => name.split(" ")[0] ?? name)
+  );
+
+/** What a row says: its name, the line under it, and how much or by when at its end. */
+const rowOf = (
+  look: Look,
+  item: LookItem
+): { title: string; under: string; end?: string; pressing?: boolean } => {
+  const left = look.left(item);
+  switch (item.kind) {
+    case "bundle": {
+      const { waiting, sent } = draftsOf(look, item);
+      const names = (left ? item.drafts : waiting).map(({ from }) => from);
+      return {
+        title: item.title,
+        under: left
+          ? `${sent === item.drafts.length ? "All" : sent} sent`
+          : firstNames(names),
+        ...(left ? {} : { end: `${waiting.length} left` }),
+      };
+    }
+    case "mail": {
+      return {
+        title: item.subject,
+        under: left ? mailWords(look, item) : `${item.from} · ${item.company}`,
+        ...(left || item.due === undefined
+          ? {}
+          : { end: item.due, pressing: true }),
+      };
+    }
+    case "teammate": {
+      return {
+        title: `${item.name} · ${item.role}`,
+        under: left ? workWords(look, item) : readyWords(look, item),
+      };
+    }
+    default: {
+      return item satisfies never;
+    }
+  }
+};
+
+const RowMark = ({ look, item }: { look: Look; item: LookItem }) => {
+  if (look.left(item)) {
+    return (
+      <span {...stylex.props(listStyles.tick)}>
+        {item.kind === "mail" ? (
+          <MailMark look={look} mail={item} />
+        ) : (
+          <CompletionCheckmark />
+        )}
+      </span>
+    );
+  }
+  return item.kind === "teammate" ? (
+    <span {...stylex.props(layout.orb)}>
       <TeammateOrb look={look} teammate={item} />
     </span>
+  ) : (
+    <ProviderMark id="gmail" logo={null} name="Gmail" />
   );
+};
 
 const LookRow = ({
   look,
@@ -50,9 +108,7 @@ const LookRow = ({
   selected: boolean;
   onItem: (id: string) => void;
 }) => {
-  const left = look.left(item);
-  const who = item.kind === "mail" ? item.from : `${item.name} · ${item.role}`;
-  const what = item.kind === "mail" ? item.subject : readyWords(look, item);
+  const { title, under, end, pressing = false } = rowOf(look, item);
   return (
     <li>
       <Item active={selected} asChild showChevron={false} size="sm">
@@ -64,34 +120,36 @@ const LookRow = ({
           type="button"
         >
           <ItemMedia>
-            {left ? (
-              <span {...stylex.props(listStyles.tick)}>
-                <LeftMark item={item} look={look} />
-              </span>
-            ) : (
-              <LookTile item={item} look={look} />
-            )}
+            <RowMark item={item} look={look} />
           </ItemMedia>
-          <ItemContent style={styles.grow}>
+          <ItemContent style={layout.grow}>
             <ItemTitle>
               <span
                 {...stylex.props(
                   listStyles.rowTitle,
-                  selected && listStyles.rowChosen,
-                  left && listStyles.struck
+                  listStyles.rowChosen,
+                  styles.title,
+                  look.left(item) && listStyles.struck
                 )}
               >
-                <span {...stylex.props(!left && styles.who)}>{who}</span>
-                {"\u2002"}
-                {left && item.kind === "teammate" ? item.about : what}
+                {title}
               </span>
             </ItemTitle>
+            <Text
+              as="span"
+              color="muted"
+              size="sm"
+              style={layout.inline}
+              truncate
+            >
+              {under}
+            </Text>
           </ItemContent>
-          {item.kind === "mail" && item.due !== undefined && !left ? (
-            <Badge size="sm" variant="warning">
-              {item.due}
+          {end === undefined ? null : (
+            <Badge size="sm" variant={pressing ? "warning" : "default"}>
+              {end}
             </Badge>
-          ) : null}
+          )}
         </button>
       </Item>
     </li>
