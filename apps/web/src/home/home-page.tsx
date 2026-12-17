@@ -1,5 +1,4 @@
 import { homePreferencesLimits } from "@grasp-os/shared/home-preferences";
-import { isAdmin } from "@grasp-os/shared/roles";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
@@ -11,6 +10,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import type { Integration } from "../connections/integrations.ts";
 import { keepRead } from "../frame/frame-read.ts";
@@ -21,14 +21,16 @@ import { notLoadedText } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { useTabShown } from "../use-tab-shown.ts";
+import { CollapsibleSection } from "./collapsible-section.tsx";
 import { FirstAccount } from "./first-account.tsx";
-import type { CardOutcome } from "./home-card.tsx";
+import type { CardOutcome, MailAction } from "./home-card.tsx";
 import { HomeCard } from "./home-card.tsx";
 import { HomeConnectMore } from "./home-connect-more.tsx";
 import { useDeparted } from "./home-departed.ts";
 import type { DepartStage } from "./home-departed.ts";
 import { HomeDoneShutter } from "./home-done-shutter.tsx";
 import type { ShutterMode } from "./home-done-shutter.tsx";
+import { DraftBundle } from "./home-draft-bundle.tsx";
 import { HomeGreeting } from "./home-greeting.tsx";
 import { openWaitingItems } from "./home-items.ts";
 import type { HomeItem } from "./home-items.ts";
@@ -36,14 +38,26 @@ import { HomeListFoot } from "./home-list-foot.tsx";
 import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
 import { useLookAgain } from "./home-look-again.ts";
 import { useLookedAt } from "./home-looked-at.ts";
+import { MailBar } from "./home-mail-bar.tsx";
 import { isMail, useMailStack } from "./home-mail-stack.ts";
 import { HomePreferencesDialog } from "./home-preferences-dialog.tsx";
 import { homeStyles } from "./home-styles.ts";
 import { TuneButton } from "./home-tune.tsx";
 
-// Mail has one reading column, with each draft open in priority order.
-// The index still jumps to non-mail work. A settled card keeps its place
-// for Undo while Home reads again (home-departed.ts).
+// Home: what waits on the person, for every person, in two columns. On
+// the left the greeting, which says how many things wait, the list of
+// them, and under it Show all and what waits for later; on the right a
+// card each, in the same order, to act on in place, but for the mail,
+// which pages through questions and a bundle of ready drafts. A
+// card the person settles, puts off or marks done stays where it was for a
+// while, saying what became of it, while Home reads again
+// (home-departed.ts), a mail under the next one, which takes its place at
+// once; the row of the card looked at stands out
+// (home-looked-at.ts). Tune Home stands at the card's end, beside the
+// chat's button, and opens Home's preferences (home-preferences-dialog.tsx).
+// Once the person's work account is connected, a card under the list
+// offers a few more apps until they dismiss it (home-connect-more.tsx).
+// The count here and the sidebar's are the same read (`countOpenHomeItems`).
 
 // The shared clock ticks each minute and when the tab becomes visible.
 // Only bring back due cards still open for this person. A full reload
@@ -112,7 +126,7 @@ const useReminders = (base: WaitingFeed, role: Role): WaitingFeed => {
   return feed;
 };
 
-/** Where a card is in its leave: a mail settles at once, so keyboard focus can advance immediately. */
+/** Where a card is in its leave: a mail settles at once, as the next one takes its place. */
 const stageOf = (
   item: HomeItem,
   stage: DepartStage | undefined
@@ -124,6 +138,18 @@ const stageOf = (
 const ownsFocus = (from: HTMLElement) =>
   document.activeElement === document.body ||
   from.contains(document.activeElement);
+
+const draftTrigger = (stream: HTMLElement | null) => {
+  const triggers = [
+    ...(stream?.querySelectorAll<HTMLButtonElement>(
+      "[data-home-draft] button[aria-expanded]"
+    ) ?? []),
+  ].filter((node) => node.closest("[inert]") === null);
+  return (
+    triggers.find((node) => node.getAttribute("aria-expanded") === "true") ??
+    triggers[0]
+  );
+};
 
 export const HomePage = ({
   read: loaded,
@@ -162,21 +188,34 @@ export const HomePage = ({
     said,
     say,
   } = useDeparted(read);
-  const { canMake, making, muteRuleCount = 0 } = read.feed.brief ?? {};
   const mail = useMailStack({
     cards,
     outcomes,
-    admin: isAdmin(role),
-    canPrepare: canMake === true,
+    chosen,
+    canPrepare: read.feed.brief?.canMake === true,
   });
-  const rows = allRows.filter(({ item }) => !isMail(item));
-  const stacked = rows.length !== cards.length;
+  const rows = mail.rowsOf(allRows);
+  const { bundle } = mail;
+  const regroupFocus = useRef<string | undefined>(undefined);
   const advanceFocus = useRef<{ from: HTMLElement; id: string } | null>(null);
-  const { selected, flash, pick } = useLookedAt(stream, chosen);
+  const mailLabel = useRef<HTMLSpanElement>(null);
+  const { selected, flash, pick } = useLookedAt(stream, mail.litFor(chosen));
   useLayoutEffect(() => {
     const pending = advanceFocus.current;
+    const single = regroupFocus.current;
     advanceFocus.current = null;
-    if (pending === null || !ownsFocus(pending.from)) {
+    regroupFocus.current = undefined;
+    if (pending === null) {
+      if (
+        single !== undefined &&
+        single === bundle?.expanded &&
+        document.activeElement === document.body
+      ) {
+        draftTrigger(stream.current)?.focus();
+      }
+      return;
+    }
+    if (!ownsFocus(pending.from)) {
       return;
     }
     const cardsNow = [
@@ -190,17 +229,27 @@ export const HomePage = ({
     const following =
       cardsNow.slice(start + 1).find(open) ?? cardsNow.find(open);
     (
+      draftTrigger(stream.current) ??
+      mailLabel.current ??
       following?.querySelector<HTMLElement>('[tabindex="-1"]') ??
       leftCol.current
     )?.focus();
   });
+  const pickRow = (id: string) => {
+    // A mail's card has to be on the page before it comes into view.
+    flushSync(() => {
+      mail.pick(id);
+    });
+    pick(id);
+  };
   const left = async (
     item: HomeItem,
     outcome: CardOutcome | undefined,
     words: string,
-    from?: HTMLElement | null
+    action?: MailAction
   ) => {
     const back = outcome === undefined && outcomes.has(item.id);
+    const from = action?.focusFrom;
     if (outcome !== undefined && from && ownsFocus(from)) {
       advanceFocus.current = { from, id: item.id };
     }
@@ -219,25 +268,31 @@ export const HomePage = ({
               await session.waiting.reopen({ itemId: item.id });
             });
             await onBack(item);
+            if (isMail(item)) {
+              mail.toggle(item.id, true);
+            }
           },
         },
       });
     } else if (back) {
       toast.dismiss(toastId);
     }
-    await onOutcome(item, outcome, words);
-    // Undo may remount the card after the feed has refreshed.
-    if (back && from && ownsFocus(from)) {
-      const restored = [
-        ...(stream.current?.querySelectorAll<HTMLElement>("[data-home-item]") ??
-          []),
-      ].find((card) => card.dataset.homeItem === item.id);
-      restored?.querySelector<HTMLElement>('[tabindex="-1"]')?.focus();
+    await onOutcome(item, outcome, words, action?.bundled);
+    if (back && isMail(item)) {
+      if (from) {
+        if (!ownsFocus(from)) {
+          return;
+        }
+        advanceFocus.current = { from, id: item.id };
+      }
+      mail.toggle(item.id, true);
     }
   };
-  const look = useLookAgain(making === true);
+  const look = useLookAgain(read.feed.brief?.making === true);
   const still = useReducedMotion();
-  const muteFull = muteRuleCount >= homePreferencesLimits.maxRulesPerList;
+  const muteFull =
+    (read.feed.brief?.muteRuleCount ?? 0) >=
+    homePreferencesLimits.maxRulesPerList;
   const notLoaded = read.notRead
     .map((part) => notLoadedText(part, i18n))
     .filter((text) => text !== undefined);
@@ -284,13 +339,6 @@ export const HomePage = ({
       setMobileShift(shift);
     }
   }, [shutter]);
-  const connectMore = (
-    <HomeConnectMore
-      key={identity.userId}
-      identity={identity}
-      column={leftCol}
-    />
-  );
   if (firstRun) {
     return (
       <div {...stylex.props(homeStyles.screen)}>
@@ -311,14 +359,8 @@ export const HomePage = ({
     <div {...stylex.props(homeStyles.screen)}>
       <div {...stylex.props(homeStyles.pane)}>
         <div {...stylex.props(homeStyles.frame)}>
-          <div
-            {...stylex.props(homeStyles.page, stacked && homeStyles.stacked)}
-          >
-            <div
-              ref={leftCol}
-              tabIndex={-1}
-              {...stylex.props(homeStyles.left, stacked && homeStyles.above)}
-            >
+          <div {...stylex.props(homeStyles.page)}>
+            <div ref={leftCol} tabIndex={-1} {...stylex.props(homeStyles.left)}>
               <HomeGreeting
                 brief={read.feed.brief}
                 complete={notLoaded.length === 0}
@@ -335,9 +377,9 @@ export const HomePage = ({
                 <HomeList
                   all={all}
                   listRef={listRef}
-                  onPick={pick}
+                  onPick={pickRow}
                   rows={rows}
-                  selected={selected}
+                  selected={mail.litFor(selected)}
                 />
               )}
               <HomeListFoot
@@ -349,7 +391,11 @@ export const HomePage = ({
                 }}
                 onBack={onBack}
               />
-              {!stacked && connectMore}
+              <HomeConnectMore
+                key={identity.userId}
+                identity={identity}
+                column={leftCol}
+              />
             </div>
             <div ref={stream} {...stylex.props(homeStyles.cards)}>
               {notLoaded.length === 0 ? null : (
@@ -359,23 +405,69 @@ export const HomePage = ({
               )}
               {cards.length > 0 && (
                 <ul aria-label={t`Cards`} {...stylex.props(homeStyles.stream)}>
-                  {cards.map((item) => (
-                    <HomeCard
-                      directory={read.directory}
-                      flash={item.id === flash}
-                      item={item}
-                      key={item.id}
-                      muteFull={muteFull}
-                      onHold={onHold}
-                      onOutcome={left}
-                      outcome={outcomes.get(item.id)}
-                      reply={isMail(item) ? mail.replyOf(item) : undefined}
-                      stage={stageOf(item, stages.get(item.id))}
-                    />
-                  ))}
+                  {mail.onPage.flatMap((item) => [
+                    item === mail.shown && mail.total > 1 ? (
+                      <MailBar
+                        key="mail"
+                        label={mailLabel}
+                        onStep={(by) => {
+                          mail.step(by);
+                        }}
+                        place={mail.place}
+                        total={mail.total}
+                      />
+                    ) : null,
+                    item === mail.shown && bundle !== undefined ? (
+                      <DraftBundle
+                        key="drafts"
+                        first={item}
+                        flash={item.id === flash}
+                        title={bundle.title}
+                      >
+                        {bundle.drafts.map((draft) => (
+                          <CollapsibleSection
+                            key={draft.id}
+                            open={!outcomes.has(draft.id)}
+                          >
+                            <HomeCard
+                              directory={read.directory}
+                              disclosure={{
+                                open: bundle.expanded === draft.id,
+                                onChange: (open) => {
+                                  mail.toggle(draft.id, open);
+                                },
+                              }}
+                              flash={false}
+                              item={draft}
+                              muteFull={muteFull}
+                              onOutcome={left}
+                              outcome={undefined}
+                              reply={mail.replyOf(draft)}
+                            />
+                          </CollapsibleSection>
+                        ))}
+                      </DraftBundle>
+                    ) : (
+                      <HomeCard
+                        directory={read.directory}
+                        flash={item.id === flash}
+                        regroupFocus={
+                          item === mail.shown ? regroupFocus : undefined
+                        }
+                        item={item}
+                        key={item.id}
+                        muteFull={muteFull}
+                        onHold={onHold}
+                        onOutcome={left}
+                        outcome={outcomes.get(item.id)}
+                        pile={item === mail.shown ? mail.total - 1 : 0}
+                        reply={isMail(item) ? mail.replyOf(item) : undefined}
+                        stage={stageOf(item, stages.get(item.id))}
+                      />
+                    ),
+                  ])}
                 </ul>
               )}
-              {stacked && connectMore}
               {shutter === null ? null : (
                 <HomeDoneShutter
                   mobileShift={mobileShift}
