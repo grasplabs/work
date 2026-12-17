@@ -26,6 +26,11 @@ import { json } from "./internet.ts";
 // - two refreshes of one rotating token, which the vendor takes for theft,
 //   and a sign-in lost, or kept, for the wrong answer of the vendor;
 // - a token, code or verifier sent on by a redirect;
+// - a client ID, which the pasted address names and so anyone can have
+//   written, that reaches more than one form field of the one token
+//   endpoint, or that a sign-in it isn't of is refreshed with;
+// - tokens kept that can't do what they are for: not granted for direct
+//   use, with nothing to renew them by, or with no time they last;
 // - one person's tokens used for another, through a request or a row moved
 //   in the database, or ever answered over RPC;
 // - a secret in a log line, an audit event or the database in plain;
@@ -63,9 +68,13 @@ const finish = async (who: Person, address: string): Promise<void> => {
   await exports.default.finishAiSignIn({ person: who, address });
 };
 
-const signIn = async (who: Person, accountId?: string): Promise<void> => {
-  await finish(who, vendor.authorize(await start(who), accountId));
+const signIn = async (who: Person, account?: string): Promise<void> => {
+  await finish(who, vendor.authorize(await start(who), account));
 };
+
+/** Whose account a model call of `who`'s would be made with. */
+const accountOf = async ({ userId }: Person, on = env) =>
+  vendor.accountOf(await tokenForPerson(on, userId));
 
 const signedIn = async (who: Person): Promise<boolean> => {
   const status = await exports.default.aiSignIn({ person: who });
@@ -104,6 +113,16 @@ const event = (who: Person, act: string, detail = {}) => ({
   detail: { provider: "chatgpt", ...detail },
 });
 
+/** `address` with its parameter `name` as `value`, in its place. */
+const withParam = (address: string, name: string, value: string): string => {
+  const url = new URL(address);
+  url.searchParams.set(name, value);
+  return url.href;
+};
+
+const paramOf = (address: string, name: string): string =>
+  new URL(address).searchParams.get(name) ?? "";
+
 /** Time passes. */
 const later = (ms: number): void => {
   vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ms });
@@ -129,38 +148,60 @@ describe("signing in to one's own ChatGPT account", () => {
     vi.useRealTimers();
   });
 
-  it("asks the vendor for a code with PKCE, and answers nothing secret but the state in the address", async () => {
-    const started = new URL(await start(person()));
-    const {
-      state = "",
-      code_challenge: challenge = "",
-      ...params
-    } = Object.fromEntries(started.searchParams);
+  it("asks the vendor for a code with PKCE, as a new installation each time, and says nothing of who asks", async () => {
+    const who = person();
+    const addresses = [new URL(await start(who)), new URL(await start(who))];
+    const asked = addresses.map(({ searchParams }) => {
+      const {
+        state = "",
+        nonce = "",
+        code_challenge: challenge = "",
+        ext_agent_host_id: host = "",
+        ...params
+      } = Object.fromEntries(searchParams);
+      return { random: [state, nonce, challenge], host, params };
+    });
     expect({
-      endpoint: `${started.origin}${started.pathname}`,
-      params,
-      random: [state, challenge].map((value) => /^[\w-]{43}$/u.test(value)),
+      endpoints: addresses.map(({ origin, pathname }) => origin + pathname),
+      params: asked.map(({ params }) => params),
+      random: asked
+        .flatMap(({ random }) => random)
+        .every((value) => /^[\w-]{43}$/u.test(value)),
+      hosts: asked.every(({ host }) =>
+        /^urn:uuid:[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u.test(host)
+      ),
+      distinct: new Set(asked.flatMap(({ random, host }) => [...random, host]))
+        .size,
     }).toStrictEqual({
-      endpoint: "https://auth.openai.com/oauth/authorize",
-      params: {
+      endpoints: Array.from(
+        { length: 2 },
+        () => "https://auth.openai.com/api/accounts/authorize"
+      ),
+      params: Array.from({ length: 2 }, () => ({
+        client_id: "dynamic_agent_client",
+        agent_name_hint: "Grasp",
         response_type: "code",
-        client_id: "app_EMoamEEZ73f0CkXaXp7hrann",
-        redirect_uri: "http://localhost:1455/auth/callback",
-        scope: "openid profile email offline_access",
+        redirect_uri: "http://127.0.0.1:1455/auth/callback",
+        resource: "https://api.openai.com/v1",
+        scope:
+          "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
         code_challenge_method: "S256",
-        id_token_add_organizations: "true",
-        codex_cli_simplified_flow: "true",
-        originator: "grasp",
-      },
-      random: [true, true],
+      })),
+      random: true,
+      hosts: true,
+      distinct: 8,
     });
   });
 
   it("signs the person in, and only them, with their account", async () => {
     const who = person();
     const other = person();
-    await signIn(who, "account-of-who");
-    const token = await tokenForPerson(env, who.userId);
+    const address = vendor.authorize(await start(who), "account of who");
+    await finish(who, address);
+    const [exchange] = vendor.sent;
+    const { code_verifier: verifier = "", ...form } = Object.fromEntries(
+      exchange?.form ?? []
+    );
 
     expect({
       who: await signedIn(who),
@@ -168,8 +209,8 @@ describe("signing in to one's own ChatGPT account", () => {
       others: await codeOf(tokenForPerson(env, other.userId)),
       othersSignOut: await signOut(other),
       stillIn: await signedIn(who),
-      accountId: token.accountId,
-      issued: vendor.secrets.includes(token.accessToken),
+      account: await accountOf(who),
+      exchange: { url: exchange?.url, form, verifier: verifier.length },
       events: await recorded(),
       kept: await kept(who),
     }).toStrictEqual({
@@ -178,8 +219,18 @@ describe("signing in to one's own ChatGPT account", () => {
       others: "ai_sign_in.signed_out",
       othersSignOut: { signedOut: false },
       stillIn: true,
-      accountId: "account-of-who",
-      issued: true,
+      account: "account of who",
+      exchange: {
+        url: vendor.tokenUrl,
+        form: {
+          grant_type: "authorization_code",
+          client_id: paramOf(address, "client_id"),
+          code: paramOf(address, "code"),
+          redirect_uri: "http://127.0.0.1:1455/auth/callback",
+          resource: "https://api.openai.com/v1",
+        },
+        verifier: 43,
+      },
       events: [event(who, "signed_in")],
       kept: { signIns: 1, flows: 0 },
     });
@@ -189,9 +240,7 @@ describe("signing in to one's own ChatGPT account", () => {
     const who = person();
     await signIn(who, "first");
     await signIn(who, "second");
-    await expect(tokenForPerson(env, who.userId)).resolves.toMatchObject({
-      accountId: "second",
-    });
+    await expect(accountOf(who)).resolves.toBe("second");
     await expect(kept(who)).resolves.toStrictEqual({ signIns: 1, flows: 0 });
   });
 
@@ -224,9 +273,11 @@ describe("signing in to one's own ChatGPT account", () => {
 
   it("refuses a state no flow has, and a connection's flow, which stays the connection's", async () => {
     const who = person();
-    const unknown = vendor
-      .authorize(await start(who))
-      .replace(/state=[^&]+/u, `state=${crypto.randomUUID()}`);
+    const unknown = withParam(
+      vendor.authorize(await start(who)),
+      "state",
+      crypto.randomUUID()
+    );
     const connecting = someone();
     const { url } = await exports.default.startConnection({
       person: connecting,
@@ -236,7 +287,7 @@ describe("signing in to one's own ChatGPT account", () => {
       returnTo: "/connectors",
     });
     const state = new URL(url).searchParams.get("state") ?? "";
-    const address = `http://localhost:1455/auth/callback?code=c&state=${state}`;
+    const address = `http://127.0.0.1:1455/auth/callback?code=c&state=${state}&client_id=c`;
 
     await expect(codeOf(finish(who, unknown))).resolves.toBe(
       "ai_sign_in.flow_invalid"
@@ -319,31 +370,54 @@ describe("signing in to one's own ChatGPT account", () => {
   });
 
   it.each([
-    ["another host", (a: string) => a.replace("localhost", "evil.example")],
+    ["another host", (a: string) => a.replace("127.0.0.1", "evil.example")],
     [
       "a host that starts as the right one",
-      (a: string) => a.replace("localhost:1455", "localhost:1455.evil.example"),
+      (a: string) => a.replace("127.0.0.1:1455", "127.0.0.1:1455.evil.example"),
     ],
     [
-      "the loopback by number",
-      (a: string) => a.replace("localhost", "127.0.0.1"),
+      "the loopback by name",
+      (a: string) => a.replace("127.0.0.1", "localhost"),
     ],
     ["another port", (a: string) => a.replace(":1455", ":1456")],
     ["another scheme", (a: string) => a.replace("http:", "https:")],
     ["another path", (a: string) => a.replace("/callback", "/callback/x")],
     [
       "credentials",
-      (a: string) => a.replace("localhost", "someone:secret@localhost"),
+      (a: string) => a.replace("127.0.0.1", "someone:secret@127.0.0.1"),
     ],
     [
       "the right host as credentials of another",
-      (a: string) => a.replace("localhost:1455", "localhost:1455@evil.example"),
+      (a: string) => a.replace("127.0.0.1:1455", "127.0.0.1:1455@evil.example"),
     ],
     ["no scheme", (a: string) => a.replace("http://", "")],
     ["no state", (a: string) => a.replace(/&state=[^&]+/u, "")],
     ["two states", (a: string) => `${a}&state=other`],
     ["no code", (a: string) => a.replace(/code=[^&]+&/u, "")],
     ["two codes", (a: string) => `${a}&code=other`],
+    ["no client ID", (a: string) => a.replace(/&client_id=[^&]+/u, "")],
+    ["two client IDs", (a: string) => `${a}&client_id=other`],
+    ["an empty client ID", (a: string) => withParam(a, "client_id", "")],
+    [
+      "white space in its client ID",
+      (a: string) => withParam(a, "client_id", "a client"),
+    ],
+    [
+      "a line break in its client ID",
+      (a: string) => withParam(a, "client_id", "client\r\nX-Header: 1"),
+    ],
+    [
+      "a control character in its client ID",
+      (a: string) => withParam(a, "client_id", "client\u0000"),
+    ],
+    [
+      "letters beyond ASCII in its client ID",
+      (a: string) => withParam(a, "client_id", "cliënt"),
+    ],
+    [
+      "a client ID past any length",
+      (a: string) => withParam(a, "client_id", "c".repeat(513)),
+    ],
     ["only the code", (a: string) => new URL(a).searchParams.get("code") ?? ""],
     ["only the query", (a: string) => new URL(a).search],
   ])(
@@ -363,11 +437,52 @@ describe("signing in to one's own ChatGPT account", () => {
     }
   );
 
+  it("sends a client ID someone made up to the token endpoint alone, as one field", async () => {
+    const who = person();
+    const madeUp =
+      "https://evil.example/?x=1&resource=https://evil.example#&grant_type=other";
+    const address = withParam(
+      vendor.authorize(await start(who)),
+      "client_id",
+      madeUp
+    );
+    await expect(codeOf(finish(who, address))).resolves.toBe(
+      "ai_sign_in.refused"
+    );
+    expect({
+      sent: vendor.sent.map(({ url, form }) => ({
+        url,
+        clientIds: form.getAll("client_id"),
+        resources: form.getAll("resource"),
+        grants: form.getAll("grant_type"),
+      })),
+      kept: await kept(who),
+      events: await recorded(),
+    }).toStrictEqual({
+      sent: [
+        {
+          url: vendor.tokenUrl,
+          clientIds: [madeUp],
+          resources: ["https://api.openai.com/v1"],
+          grants: ["authorization_code"],
+        },
+      ],
+      kept: { signIns: 0, flows: 0 },
+      events: [event(who, "refused", { reason: "exchange_failed" })],
+    });
+  });
+
   it("ends a flow whose address says the vendor refused", async () => {
     const who = person();
     const address = vendor.authorize(await start(who));
+    const state = paramOf(address, "state");
     await expect(
-      codeOf(finish(who, `${address}&error=access_denied`))
+      codeOf(
+        finish(
+          who,
+          `http://127.0.0.1:1455/auth/callback?error=access_denied&state=${state}`
+        )
+      )
     ).resolves.toBe("ai_sign_in.refused");
     await expect(codeOf(finish(who, address))).resolves.toBe(
       "ai_sign_in.flow_invalid"
@@ -387,35 +502,12 @@ describe("signing in to one's own ChatGPT account", () => {
   });
 
   it.each([
-    ["down", () => new Response("Down", { status: 503 }), "exchange_failed"],
-    [
-      "refusing the code",
-      () => json({ error: "invalid_grant" }, 400),
-      "exchange_failed",
-    ],
-    [
-      "redirecting",
-      () => Response.redirect("https://evil.example/token", 307),
-      "exchange_failed",
-    ],
-    [
-      "giving no refresh token",
-      () => json({ access_token: "opaque", expires_in: 3600 }),
-      "answer_incomplete",
-    ],
-    [
-      "naming no account",
-      () =>
-        json({
-          access_token: "opaque",
-          refresh_token: "refresh",
-          expires_in: 3600,
-        }),
-      "answer_incomplete",
-    ],
+    ["is down", () => new Response("Down", { status: 503 })],
+    ["refuses the code", () => json({ error: "invalid_grant" }, 400)],
+    ["redirects", () => Response.redirect("https://evil.example/token", 307)],
   ])(
-    "keeps nothing of a vendor %s, sends it on nowhere, and leaves the earlier sign-in",
-    async (_, answer, reason) => {
+    "keeps nothing of a vendor that %s, sends it on nowhere, and leaves the earlier sign-in",
+    async (_, answer) => {
       const who = person();
       await signIn(who, "earlier");
       const address = vendor.authorize(await start(who), "later");
@@ -423,16 +515,61 @@ describe("signing in to one's own ChatGPT account", () => {
       await expect(codeOf(finish(who, address))).resolves.toBe(
         "ai_sign_in.refused"
       );
-      const token = await tokenForPerson(env, who.userId);
       expect({
-        account: token.accountId,
-        hosts: vendor.sent.map(({ host }) => host),
+        account: await accountOf(who),
+        sentTo: vendor.sent.map(({ url }) => url),
         events: await recorded(),
         kept: await kept(who),
       }).toStrictEqual({
         account: "earlier",
-        hosts: ["auth.openai.com", "auth.openai.com"],
-        events: [event(who, "signed_in"), event(who, "refused", { reason })],
+        sentTo: [vendor.tokenUrl, vendor.tokenUrl],
+        events: [
+          event(who, "signed_in"),
+          event(who, "refused", { reason: "exchange_failed" }),
+        ],
+        kept: { signIns: 1, flows: 0 },
+      });
+    }
+  );
+
+  it.each([
+    ["no refresh token", { refresh_token: undefined }],
+    ["an empty refresh token", { refresh_token: "" }],
+    ["no ID token", { id_token: undefined }],
+    ["an empty ID token", { id_token: " " }],
+    ["no scope", { scope: undefined }],
+    [
+      "a scope without direct use",
+      { scope: "openid profile email offline_access resource.invoke" },
+    ],
+    [
+      "a scope that only starts as direct use",
+      { scope: "offline_access chatgpt.tokens.use.direct.read" },
+    ],
+    ["no lifetime", { expires_in: undefined }],
+    ["a lifetime of nothing", { expires_in: 0 }],
+    ["a lifetime already over", { expires_in: -1 }],
+    ["a lifetime that is no number", { expires_in: "soon" }],
+  ])(
+    "refuses tokens granted with %s, and leaves the earlier sign-in",
+    async (_, changed) => {
+      const who = person();
+      await signIn(who, "earlier");
+      const address = vendor.authorize(await start(who), "later");
+      vendor.granting(changed);
+      await expect(codeOf(finish(who, address))).resolves.toBe(
+        "ai_sign_in.refused"
+      );
+      expect({
+        account: await accountOf(who),
+        events: await recorded(),
+        kept: await kept(who),
+      }).toStrictEqual({
+        account: "earlier",
+        events: [
+          event(who, "signed_in"),
+          event(who, "refused", { reason: "answer_incomplete" }),
+        ],
         kept: { signIns: 1, flows: 0 },
       });
     }
@@ -441,7 +578,8 @@ describe("signing in to one's own ChatGPT account", () => {
   it("refuses Grasp's staff, whom nobody would ever sign out", async () => {
     const staff = { ...person(), staff: true };
     await expect(codeOf(start(staff))).resolves.toBe("role.forbidden");
-    const address = "http://localhost:1455/auth/callback?code=c&state=s";
+    const address =
+      "http://127.0.0.1:1455/auth/callback?code=c&state=s&client_id=c";
     await expect(codeOf(finish(staff, address))).resolves.toBe(
       "role.forbidden"
     );
@@ -479,11 +617,11 @@ describe("keeping the access token fresh", () => {
     vi.useRealTimers();
   });
 
-  it("refreshes only a token that ran out, and keeps the account and the rotated token", async () => {
+  it("refreshes only a token that ran out, with the rotated token", async () => {
     const who = person();
     await signIn(who, "mine");
     const first = await tokenForPerson(env, who.userId);
-    await expect(tokenForPerson(env, who.userId)).resolves.toStrictEqual(first);
+    await expect(tokenForPerson(env, who.userId)).resolves.toBe(first);
     expect(vendor.tokenRequests("refresh_token")).toHaveLength(0);
 
     expired();
@@ -491,10 +629,31 @@ describe("keeping the access token fresh", () => {
     expired();
     const third = await tokenForPerson(env, who.userId);
     expect({
-      distinct: new Set([first, second, third].map((t) => t.accessToken)).size,
-      accounts: [second.accountId, third.accountId],
+      distinct: new Set([first, second, third]).size,
+      accounts: [second, third].map((token) => vendor.accountOf(token)),
       refreshes: vendor.tokenRequests("refresh_token").length,
     }).toStrictEqual({ distinct: 3, accounts: ["mine", "mine"], refreshes: 2 });
+  });
+
+  it("refreshes as the client its own sign-in came back with, whatever address was pasted since", async () => {
+    const who = person();
+    const address = vendor.authorize(await start(who), "mine");
+    await finish(who, address);
+    const another = vendor.authorize(await start(who), "another");
+    await codeOf(finish(who, withParam(another, "client_id", "made-up")));
+    expired();
+    await expect(accountOf(who)).resolves.toBe("mine");
+    const forms = vendor
+      .tokenRequests("refresh_token")
+      .map((form) => Object.fromEntries(form));
+    expect(forms).toStrictEqual([
+      {
+        grant_type: "refresh_token",
+        client_id: paramOf(address, "client_id"),
+        refresh_token: forms[0]?.refresh_token,
+        resource: "https://api.openai.com/v1",
+      },
+    ]);
   });
 
   it("refreshes once for two calls at the same time", async () => {
@@ -506,7 +665,7 @@ describe("keeping the access token fresh", () => {
       tokenForPerson(env, who.userId),
     ]);
     expect({
-      same: one.accessToken === other.accessToken,
+      same: one === other,
       refreshes: vendor.tokenRequests("refresh_token").length,
       signedIn: await signedIn(who),
     }).toStrictEqual({ same: true, refreshes: 1, signedIn: true });
@@ -521,13 +680,12 @@ describe("keeping the access token fresh", () => {
     // meanwhile, and spends the token this one sent.
     vendor.next(async () => {
       later(leaseMs);
-      const token = await tokenForPerson(env, who.userId);
-      theirs = token.accessToken;
+      theirs = await tokenForPerson(env, who.userId);
       return json({ error: "invalid_grant" }, 400);
     });
     const mine = await tokenForPerson(env, who.userId);
     expect({
-      mine: mine.accessToken,
+      mine,
       signedIn: await signedIn(who),
       events: await recorded(),
     }).toStrictEqual({
@@ -558,9 +716,7 @@ describe("keeping the access token fresh", () => {
       await signOut(who);
       await signIn(who, "since");
     });
-    await expect(tokenForPerson(env, who.userId)).resolves.toMatchObject({
-      accountId: "since",
-    });
+    await expect(accountOf(who)).resolves.toBe("since");
   });
 
   it.each([
@@ -586,15 +742,39 @@ describe("keeping the access token fresh", () => {
       await tokenForPerson(env, who.userId);
       expect({
         inStill,
-        hosts: [...new Set(vendor.sent.map(({ host }) => host))],
+        sentTo: [...new Set(vendor.sent.map(({ url }) => url))],
         events: await recorded(),
       }).toStrictEqual({
         inStill: true,
-        hosts: ["auth.openai.com"],
+        sentTo: [vendor.tokenUrl],
         events: [event(who, "signed_in")],
       });
     }
   );
+
+  it.each([
+    ["no refresh token", { refresh_token: undefined }],
+    ["no scope", { scope: undefined }],
+    ["a scope without direct use", { scope: "openid offline_access" }],
+    ["no lifetime", { expires_in: undefined }],
+    ["a lifetime of nothing", { expires_in: 0 }],
+  ])("keeps nothing of a refresh answered with %s", async (_, changed) => {
+    const who = person();
+    await signIn(who);
+    const stored = async () =>
+      await env.DB.prepare(
+        "SELECT sealed, access_expires_at, generation FROM ai_sign_ins WHERE user_id = ?"
+      )
+        .bind(who.userId)
+        .first();
+    const before = await stored();
+    expired();
+    vendor.granting(changed);
+    await expect(codeOf(tokenForPerson(env, who.userId))).resolves.toBe(
+      "ai_sign_in.refresh_failed"
+    );
+    await expect(stored()).resolves.toStrictEqual(before);
+  });
 
   it("ends the sign-in once the vendor says the grant is gone, recorded once", async () => {
     const who = person();
@@ -760,12 +940,15 @@ describe("what is kept and written of a sign-in", () => {
       }
     };
     const address = vendor.authorize(await start(who));
-    await tried(finish(who, address.replace("localhost", "evil.example")));
+    await tried(finish(who, address.replace("127.0.0.1", "evil.example")));
+    await tried(finish(who, `${address}&client_id=other`));
     await tried(finish(who, address));
     await tried(finish(who, address));
     await tried(exports.default.aiSignIn({ person: who }));
     expired();
     vendor.next(echo);
+    await tried(tokenForPerson(env, who.userId));
+    vendor.granting({ scope: "openid" });
     await tried(tokenForPerson(env, who.userId));
     const refused = vendor.authorize(await start(who));
     vendor.next(echo);
@@ -805,6 +988,8 @@ describe("what is kept and written of a sign-in", () => {
   });
 
   it("outlives a rotated key, the sign-in under way too, and ends what doesn't open", async () => {
+    // One run seals a batch: none of it may be other tests' sign-ins.
+    await env.DB.prepare("DELETE FROM ai_sign_ins").run();
     const who = person();
     const broken = person();
     await signIn(who, "mine");
@@ -824,12 +1009,12 @@ describe("what is kept and written of a sign-in", () => {
     await resealFlows(rotating);
     const rotated = { ...rotating, TOKEN_ENCRYPTION_KEY_PREVIOUS: "" };
 
-    const before = await tokenForPerson(rotated, who.userId);
+    const before = await accountOf(who, rotated);
     await finishAiSignIn(rotated, { person: who, address: open });
-    const after = await tokenForPerson(rotated, who.userId);
+    const after = await accountOf(who, rotated);
     const events = await recorded();
     expect({
-      accounts: [before.accountId, after.accountId],
+      accounts: [before, after],
       broken: await signedIn(broken),
       ended: events.filter(({ target }) => target?.id === broken.userId),
     }).toStrictEqual({

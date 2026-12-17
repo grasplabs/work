@@ -114,6 +114,11 @@ export interface TokenSet {
   refreshToken?: string;
   /** Epoch milliseconds, counted from before the request. */
   expiresAt: number;
+  /**
+   * How long the access token lasts, in seconds, as the answer says; none
+   * where it says nothing valid, and `expiresAt` is then assumed.
+   */
+  expiresIn?: number;
   idToken?: string;
   /**
    * The scopes the provider says it granted, joined with a space; none
@@ -229,11 +234,11 @@ const post = async (
   return body;
 };
 
-const lifetimeSeconds = (value: unknown): number => {
+const lifetimeSeconds = (value: unknown): number | undefined => {
   const seconds = typeof value === "string" ? Number(value) : value;
   return typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0
     ? seconds
-    : defaultLifetimeSeconds;
+    : undefined;
 };
 
 /**
@@ -328,20 +333,22 @@ const tokenSet = (
   const {
     access_token: accessToken,
     refresh_token: refreshToken,
-    expires_in: expiresIn,
+    expires_in: lifetime,
     id_token: idToken,
     scope,
   } = body;
   if (typeof accessToken !== "string" || accessToken === "") {
     throw new OAuthResponseError(200);
   }
+  const expiresIn = lifetimeSeconds(lifetime);
   return {
     accessToken,
     refreshToken:
       typeof refreshToken === "string" && refreshToken !== ""
         ? refreshToken
         : undefined,
-    expiresAt: requestedAt + lifetimeSeconds(expiresIn) * 1000,
+    expiresAt: requestedAt + (expiresIn ?? defaultLifetimeSeconds) * 1000,
+    expiresIn,
     idToken: typeof idToken === "string" ? idToken : undefined,
     scope: grantedScope(provider, scope),
     hosts:

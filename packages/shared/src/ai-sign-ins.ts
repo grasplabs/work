@@ -36,7 +36,7 @@ export const aiSignInErrors = defineErrorFamily({
   "ai_sign_in.invalid": "That isn't a valid sign-in request.",
   /** Not the address the vendor sends the browser back to; nothing is spent. */
   "ai_sign_in.address_invalid":
-    "That isn't the address to paste. Copy the whole address from your browser's address bar, starting with http://localhost, and paste it here.",
+    "That isn't the address to paste. Copy the whole address from your browser's address bar, starting with http://127.0.0.1, and paste it here.",
   /** Unknown, used, older than ten minutes, or another person's. */
   "ai_sign_in.flow_invalid":
     "This sign-in can't be finished any more. Start signing in again.",

@@ -1141,8 +1141,8 @@ export const aiProviderKeys = sqliteTable("ai_provider_keys", {
 
 /**
  * A person's own AI account (ai-sign-ins.ts), one row per person: its
- * OAuth tokens and account ID, sealed with the vault and bound to that
- * person, so a row moved to someone else's doesn't open. Never an
+ * OAuth tokens and the client they were issued to, sealed with the vault
+ * and bound to that person, so a row moved to someone else's doesn't open. Never an
  * organization's. Refreshed as `connection_tokens` is: `generation` goes
  * up with every write, and a write names the one it read, so a refresh
  * that ends after a sign-out stores nothing; `refresh_until` is the lease

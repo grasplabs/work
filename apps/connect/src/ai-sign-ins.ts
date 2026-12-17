@@ -23,7 +23,6 @@ import { erasureBegan } from "./erased-people.ts";
 import {
   exchangeCode,
   expirySkewMs,
-  idTokenClaims,
   isInvalidGrant,
   refreshTokens,
 } from "./oauth-client.ts";
@@ -46,16 +45,17 @@ import type { Vault } from "./vault.ts";
 // tokens are sealed for them alone. No RPC method answers a token; connect
 // itself reads one to send a person's own model call (`tokenForPerson`).
 //
-// The sign-in is the OAuth authorization code flow of a public client the
-// vendor registered for tools on a person's own computer: its redirect
-// address is a port there, where nothing of Grasp's listens. So the person
-// pastes the whole address their browser ended on, and connect takes the
-// code and the state from it. The flow is an `oauth_flows` row, as a
-// connection's is: its state is 256 random bits, single-use, good for ten
-// minutes and only for the person who started it, and its PKCE verifier
-// never leaves connect. What that can't stop: someone talked into handing
-// an attacker the address they ended on, who then finishes the attacker's
-// own flow with it.
+// The sign-in is the vendor's "Sign in with ChatGPT", for other products to
+// use a person's plan through its public API: the OAuth authorization code
+// flow of a public client it registers for each sign-in, whose redirect
+// address is a port on the person's own computer, where nothing of Grasp's
+// listens. So the person pastes the whole address their browser ended on,
+// and connect takes the code, the state and the client's ID from it. The
+// flow is an `oauth_flows` row, as a connection's is: its state is 256
+// random bits, single-use, good for ten minutes and only for the person who
+// started it, and its PKCE verifier never leaves connect. What that can't
+// stop: someone talked into handing an attacker the address they ended on,
+// who then finishes the attacker's own flow with it.
 //
 // Every write that keeps tokens is guarded by what would end them: a
 // sign-in by its flow's row, which signing out, a removal and an erasure
@@ -69,40 +69,42 @@ import type { Vault } from "./vault.ts";
  */
 const flowProvider = "ai:chatgpt";
 
-// The vendor's public client for its own command-line tool and tools like
-// it, as the `openai-codex` sign-in of `@earendil-works/pi-ai` has it. It
-// has no secret and no revocation endpoint there.
-const client: OAuthClientCredentials = {
-  id: "app_EMoamEEZ73f0CkXaXp7hrann",
-  secret: "",
-};
-const authorizationUrl = "https://auth.openai.com/oauth/authorize";
-const redirectUri = "http://localhost:1455/auth/callback";
+// The vendor's contract, as `@earendil-works/pi-ai` has it (its
+// `auth/oauth/openai-chatgpt`). It names no revocation endpoint.
+const authorizationUrl = "https://auth.openai.com/api/accounts/authorize";
+const redirectUri = "http://127.0.0.1:1455/auth/callback";
+/** What the tokens are for: the vendor's public API. */
+const resource = "https://api.openai.com/v1";
+/** Lets the access token itself be sent there; no use without it. */
+const directScope = "chatgpt.tokens.use.direct";
 const authorizationParams = {
-  scope: "openid profile email offline_access",
-  id_token_add_organizations: "true",
-  codex_cli_simplified_flow: "true",
-  originator: "grasp",
+  // Asks for a client of this sign-in's own, whose ID comes back with the
+  // code.
+  client_id: "dynamic_agent_client",
+  agent_name_hint: "Grasp",
+  scope: `openid profile email offline_access resource.invoke ${directScope}`,
 };
 const tokenEndpoint: TokenEndpoint = {
-  tokenEndpoint: () => "https://auth.openai.com/oauth/token",
+  tokenEndpoint: () => "https://auth.openai.com/api/accounts/oauth/token",
   clientAuthentication: "none",
+  tokenParams: { resource },
   scopeSeparator: " ",
 };
 
-/** Where the vendor's access token names its account. */
-const accessClaimsSchema = z.object({
-  "https://api.openai.com/auth": z.object({
-    chatgpt_account_id: z.string().min(1),
-  }),
-});
+/**
+ * A client ID the vendor issued, as the pasted address has it, so anyone
+ * may have written it: printable ASCII (RFC 6749 appendix A.1), without its
+ * space, and of a bounded length. It only ever goes to `tokenEndpoint`, as
+ * one field of a form.
+ */
+const clientIdSchema = z.string().regex(/^[!-~]{1,512}$/u);
 
 /** What a row seals. */
 const signInSchema = z.strictObject({
+  /** The client the tokens were issued to, which alone can renew them. */
+  clientId: clientIdSchema,
   accessToken: z.string().min(1),
   refreshToken: z.string().min(1),
-  /** The account at the vendor, which each request names beside the token. */
-  accountId: z.string().min(1),
 });
 type SignIn = z.infer<typeof signInSchema>;
 
@@ -195,10 +197,15 @@ export const startAiSignIn = async (
   const url = new URL(authorizationUrl);
   url.search = new URLSearchParams({
     ...authorizationParams,
+    // The installation that asks. A new one each time: one kept for a
+    // person would outlive their signing out, and link their accounts.
+    ext_agent_host_id: `urn:uuid:${crypto.randomUUID()}`,
     response_type: "code",
-    client_id: client.id,
     redirect_uri: redirectUri,
+    resource,
     state,
+    // For the ID token, which nothing here reads.
+    nonce: randomToken(),
     code_challenge: await pkceChallenge(verifier),
     code_challenge_method: "S256",
   }).toString();
@@ -211,14 +218,20 @@ const onlyParam = (url: URL, name: string): string | undefined => {
   return more.length > 0 || value === "" ? undefined : value;
 };
 
+/** What the vendor gave for a person's consent. */
+interface Consent {
+  code: string;
+  clientId: string;
+}
+
 /**
  * What `address` says of the flow it ends, if it is the redirect address
- * exactly, with the vendor's answer: its state, and the code, or none where
- * the vendor says it refused.
+ * exactly, with the vendor's answer: its state, and the consent, or none
+ * where the vendor says it refused.
  */
 const answerIn = (
   address: string
-): { state: string; code: string | undefined } | undefined => {
+): { state: string; consent: Consent | undefined } | undefined => {
   if (!URL.canParse(address)) {
     return undefined;
   }
@@ -235,10 +248,13 @@ const answerIn = (
     return undefined;
   }
   if (url.searchParams.has("error")) {
-    return { state, code: undefined };
+    return { state, consent: undefined };
   }
   const code = onlyParam(url, "code");
-  return code === undefined ? undefined : { state, code };
+  const clientId = clientIdSchema.safeParse(onlyParam(url, "client_id"));
+  return code === undefined || !clientId.success
+    ? undefined
+    : { state, consent: { code, clientId: clientId.data } };
 };
 
 /** Why a sign-in failed, as its event says, and the code its person reads. */
@@ -267,21 +283,22 @@ const refusal = async (
   return aiSignInErrors.create(refusals[reason]);
 };
 
-/** The sign-in a code's tokens make, if they hold all of one. */
-const signInOf = ({
-  accessToken,
-  refreshToken,
-}: TokenSet): SignIn | undefined => {
-  const claims = accessClaimsSchema.safeParse(idTokenClaims(accessToken));
-  return claims.success && refreshToken !== undefined
-    ? {
-        accessToken,
-        refreshToken,
-        accountId:
-          claims.data["https://api.openai.com/auth"].chatgpt_account_id,
-      }
+/** The public client `id`, which has no secret. */
+const clientOf = (id: string): OAuthClientCredentials => ({ id, secret: "" });
+
+/**
+ * The sign-in tokens issued to `clientId` make, if they hold all of one:
+ * they may be used directly, can be renewed, and say how long they last.
+ */
+const signInOf = (
+  { accessToken, refreshToken, scope, expiresIn }: TokenSet,
+  clientId: string
+): SignIn | undefined =>
+  refreshToken !== undefined &&
+  expiresIn !== undefined &&
+  scope?.split(" ").includes(directScope) === true
+    ? { clientId, accessToken, refreshToken }
     : undefined;
-};
 
 /**
  * Keeps `person`'s sign-in, in place of one they had, with its event: only
@@ -335,12 +352,12 @@ const keep = async (
   );
 };
 
-/** Finishes `flow`, taken, with the vendor's `code` (`finishAiSignIn`). */
+/** Finishes `flow`, taken, with the vendor's `consent` (`finishAiSignIn`). */
 const finishFlow = async (
   env: Env,
   person: AiSignInRequest["person"],
   flow: FlowRow | undefined,
-  code: string | undefined
+  consent: Consent | undefined
 ): Promise<void> => {
   if (
     flow === undefined ||
@@ -349,23 +366,31 @@ const finishFlow = async (
   ) {
     throw await refusal(env, person, "flow_invalid");
   }
-  if (code === undefined) {
+  if (consent === undefined) {
     throw await refusal(env, person, "vendor_refused");
   }
+  const { code, clientId } = consent;
   const vault = await requireVault(env);
   let tokens: TokenSet;
   try {
-    tokens = await exchangeCode(tokenEndpoint, client, flow.tenant, {
-      code,
-      redirectUri: flow.redirectUri,
-      verifier: await vault.open(flow.verifier, flowContext(flow.stateHash)),
-    });
+    tokens = await exchangeCode(
+      tokenEndpoint,
+      clientOf(clientId),
+      flow.tenant,
+      {
+        code,
+        redirectUri: flow.redirectUri,
+        verifier: await vault.open(flow.verifier, flowContext(flow.stateHash)),
+      }
+    );
   } catch (error) {
     log.warn("ai_sign_in.exchange_failed", errorFields(error));
     throw await refusal(env, person, "exchange_failed");
   }
-  const signIn = signInOf(tokens);
-  if (signIn === undefined) {
+  const signIn = signInOf(tokens, clientId);
+  // The ID token is part of a whole answer, and only that: who they are at
+  // the vendor is nothing Grasp reads.
+  if (signIn === undefined || (tokens.idToken ?? "").trim() === "") {
     throw await refusal(env, person, "answer_incomplete");
   }
   if (!(await keep(env, vault, person, flow, signIn, tokens.expiresAt))) {
@@ -394,7 +419,7 @@ export const finishAiSignIn = async (
   }
   const flow = await takeFlow(env, answer.state, flowProvider);
   try {
-    await finishFlow(env, person, flow, answer.code);
+    await finishFlow(env, person, flow, answer.consent);
   } finally {
     if (flow !== undefined) {
       await doneWith(env, flow);
@@ -548,24 +573,17 @@ const endSignIn = async (
     [drizzle(env.DB).delete(aiSignIns).where(unchanged(row))]
   );
 
-/** What a request of the person's own is sent with. Never leaves connect. */
-export type PersonToken = Pick<SignIn, "accessToken" | "accountId">;
-
-const tokenOf = ({ accessToken, accountId }: SignIn): PersonToken => ({
-  accessToken,
-  accountId,
-});
-
 /**
- * Refreshes under the lease just taken on `row`. `undefined` when it lost
- * to a change meanwhile, and what it got is dropped: the caller looks at
- * what is stored now. The lease is let go whatever goes wrong.
+ * Refreshes under the lease just taken on `row`; the new access token.
+ * `undefined` when it lost to a change meanwhile, and what it got is
+ * dropped: the caller looks at what is stored now. The lease is let go
+ * whatever goes wrong.
  */
 const refreshUnderLease = async (
   env: Env,
   vault: Vault,
   row: SignInRow
-): Promise<PersonToken | undefined> => {
+): Promise<string | undefined> => {
   const db = drizzle(env.DB);
   try {
     const held = await open(vault, row);
@@ -573,7 +591,7 @@ const refreshUnderLease = async (
     try {
       minted = await refreshTokens(
         tokenEndpoint,
-        client,
+        clientOf(held.clientId),
         "",
         held.refreshToken
       );
@@ -587,12 +605,13 @@ const refreshUnderLease = async (
       }
       throw aiSignInErrors.create("ai_sign_in.signed_out");
     }
-    const next: SignIn = {
-      accessToken: minted.accessToken,
-      refreshToken: minted.refreshToken ?? held.refreshToken,
-      // A refresh renews the same grant, so the account is the same.
-      accountId: held.accountId,
-    };
+    const next = signInOf(minted, held.clientId);
+    if (next === undefined) {
+      // Not the vendor ending the grant, so the sign-in stays: should its
+      // refresh token be spent now, the next refresh hears so and ends it.
+      log.warn("ai_sign_in.refresh_failed", { reason: "answer_incomplete" });
+      throw aiSignInErrors.create("ai_sign_in.refresh_failed");
+    }
     const stored = await db
       .update(aiSignIns)
       .set({
@@ -603,7 +622,7 @@ const refreshUnderLease = async (
       })
       .where(unchanged(row))
       .returning({ userId: aiSignIns.userId });
-    return stored.length > 0 ? tokenOf(next) : undefined;
+    return stored.length > 0 ? next.accessToken : undefined;
   } catch (error) {
     await db
       .update(aiSignIns)
@@ -614,18 +633,18 @@ const refreshUnderLease = async (
 };
 
 /**
- * The access token of `userId`'s own account, good for at least a minute,
- * and the account it is of; refreshed first when it is about to run out,
- * one refresh at a time across isolates, as tokens.ts does it. Only for
- * connect itself, to send a model call of that person's own: never to be
- * answered over RPC. `ai_sign_in.signed_out` when they aren't signed in, or
+ * The access token of `userId`'s own account, good for at least a minute:
+ * the bearer of a request to `resource`, and all one needs. Refreshed first
+ * when it is about to run out, one refresh at a time across isolates, as
+ * tokens.ts does it. Only for connect itself, to send a model call of that
+ * person's own: never to be answered over RPC. `ai_sign_in.signed_out` when they aren't signed in, or
  * the vendor ended their grant; `ai_sign_in.refresh_failed` when it
  * couldn't say.
  */
 export const tokenForPerson = async (
   env: Env,
   userId: string
-): Promise<PersonToken> => {
+): Promise<string> => {
   const vault = await requireVault(env);
   const deadline = Date.now() + refreshLeaseMs + refreshPollMs;
   while (Date.now() < deadline) {
@@ -637,7 +656,8 @@ export const tokenForPerson = async (
     const now = Date.now();
     if (row.accessExpiresAt.getTime() - expirySkewMs > now) {
       // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
-      return tokenOf(await open(vault, row));
+      const { accessToken } = await open(vault, row);
+      return accessToken;
     }
     // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
     if (await takeLease(env.DB, row, now)) {
