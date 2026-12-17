@@ -43,10 +43,8 @@ const suites = {
 } as const satisfies Record<string, { logo: IconData; name: string }>;
 
 /**
- * Each mark the product draws, by the connector's id exactly:
- * the suites', the built-ins' that serve their vendor's MCP server, and
- * HubSpot's for a HubSpot connection the catalog doesn't list (core serves
- * its logo only with the catalog), as #2503 draws it.
+ * Each mark the product draws, by the connector's id exactly: the suites'
+ * and the built-ins' that serve their vendor's MCP server.
  */
 export const brands = {
   ...suites,

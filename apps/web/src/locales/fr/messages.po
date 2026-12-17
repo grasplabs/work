@@ -13703,6 +13703,10 @@ msgid "Look up and update accounts and opportunities"
 msgstr "Consulter et mettre à jour comptes et opportunités"
 
 #: src/connections/descriptions.ts
+msgid "Look up and update contacts, deals, and tickets"
+msgstr "Consulter et mettre à jour contacts, affaires et tickets"
+
+#: src/connections/descriptions.ts
 msgid "Look up any company's logos, colors, and fonts"
 msgstr "Trouver les logos, couleurs et polices de toute entreprise"
 
@@ -26246,6 +26250,10 @@ msgstr "Suivre les devis en cours"
 #: src/connections/descriptions.ts
 msgid "Track product feedback, ideas, and changelogs"
 msgstr "Suivre retours produit, idées et journaux des modifications"
+
+#: src/connections/descriptions.ts
+msgid "Track projects, tasks, and team goals"
+msgstr "Suivre projets, tâches et objectifs d'équipe"
 
 #: src/connections/descriptions.ts
 msgid "Track recurring revenue, trials, and churn"

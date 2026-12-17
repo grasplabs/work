@@ -24,6 +24,7 @@ const drawn = new Set([
   "attio",
   "blitz",
   "canva",
+  "hubspot",
   "lemlist",
   "linear",
   "notion",
