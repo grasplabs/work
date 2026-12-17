@@ -502,26 +502,41 @@ describe("what a chat writes for others once it used something only its person m
     }
   );
 
-  it(
-    "refuses a write before holding it when the App cannot protect a previous turn’s team recall",
+  it.each(["passage", "skill"])(
+    "refuses a write before holding it when the App cannot protect a previous turn’s team %s",
     slow,
-    async () => {
+    async (source) => {
       const depot = word();
       const marker = word();
       const notes = await notesChat((app, release) => [
+        ...(source === "skill"
+          ? [toolStep("skillsSelect", { task: depot })]
+          : []),
         says("Found it."),
         writesNote(app, release, marker),
         says("Waiting."),
       ]);
       const { admin, person, chats, chat, ask, titles } = notes;
-      await addSource(env, {
-        source: { producer: "upload", id: crypto.randomUUID() },
-        change: crypto.randomUUID(),
-        text: `Depot ${depot} opens at ${marker}.`,
-        readers: { kind: "team", teamId: await newTeam(admin, [person]) },
-      });
+      const team = await newTeam(admin, [person]);
+      if (source === "skill") {
+        const saved = await person.api.skills.save(
+          `---\nname: ${depot}\ndescription: Check depot ${marker}\n---\nSteps for ${depot}`
+        );
+        const share = await person.api.skills.share(depot, saved.version, {
+          team,
+        });
+        await admin.api.skills.approve(share.id);
+        await person.api.skills.remove(depot);
+      } else {
+        await addSource(env, {
+          source: { producer: "upload", id: crypto.randomUUID() },
+          change: crypto.randomUUID(),
+          text: `Depot ${depot} opens at ${marker}.`,
+          readers: { kind: "team", teamId: team },
+        });
+      }
       await ask(`When does depot ${depot} open?`);
-      expect(JSON.stringify(chats.provider.requests[0]?.body)).toContain(
+      expect(JSON.stringify(chats.provider.requests.at(-1)?.body)).toContain(
         marker
       );
       await ask("Thanks!");

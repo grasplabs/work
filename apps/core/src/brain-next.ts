@@ -3344,6 +3344,14 @@ const pinnedVersionRefsSchema = z.array(pinnedVersionRefSchema);
 /** A personal skill's key names no owner. Only their store can answer it. */
 const ownSkillPrefix = `${skillsKind}:person:`;
 
+const keyOfPin = ({ source, version }: PinnedVersionRef) => ({
+  source: sourceKeyOf(source),
+  version,
+});
+
+const mayBeShared = ({ source }: { source: string }): boolean =>
+  !source.startsWith(ownSkillPrefix);
+
 const mayBeOwn = (key: string): boolean =>
   !key.startsWith(`${skillsKind}:`) || key.startsWith(ownSkillPrefix);
 
@@ -3367,12 +3375,7 @@ export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
   versions: readonly Ref[],
   { reach = "person" }: { reach?: Reach } = {}
 ): Promise<Ref[]> => {
-  const asked = checked(pinnedVersionRefsSchema, versions).map(
-    ({ source, version }) => ({
-      source: sourceKeyOf(source),
-      version,
-    })
-  );
+  const asked = checked(pinnedVersionRefsSchema, versions).map(keyOfPin);
   if (asked.length === 0) {
     return [];
   }
@@ -3383,7 +3386,7 @@ export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
   const inShared = await readableIn(
     brain(env),
     reader,
-    keys.filter(({ source }) => !source.startsWith(ownSkillPrefix))
+    keys.filter(mayBeShared)
   );
   const shared = new Set(inShared.map((key) => versionKeyOf(key)));
   const rest = keys.filter(
@@ -3434,20 +3437,17 @@ export const coversBrainReads = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   teams: readonly string[],
-  versions: readonly (SourceVersionRef & { personal: boolean })[],
+  versions: readonly (PinnedVersionRef & { personal: boolean })[],
   memories: readonly string[]
 ): Promise<boolean> => {
   if (versions.length === 0 && memories.length === 0) {
     return true;
   }
   const reader = await readerOf(env, personId, "company", teams);
-  const keys = versions.map(({ source, version }) => ({
-    source: sourceKeyOf(source),
-    version,
-  }));
+  const keys = versions.map(keyOfPin);
   const shared = brain(env);
   const [visible, readable] = await Promise.all([
-    readableIn(shared, reader, keys),
+    readableIn(shared, reader, keys.filter(mayBeShared)),
     readableMemoriesIn(shared, reader, memories),
   ]);
   const allowed = new Set(readable);
@@ -3458,7 +3458,7 @@ export const coversBrainReads = async (
   const missing = [];
   for (const [index, key] of keys.entries()) {
     if (!seen.has(versionKeyOf(key))) {
-      if (versions[index]?.personal !== true) {
+      if (versions[index]?.personal !== true || !mayBeOwn(key.source)) {
         return false;
       }
       missing.push(key);
