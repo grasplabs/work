@@ -18,7 +18,7 @@ const tokenUrl = "https://auth.openai.com/oauth/token";
 export const accessLifetimeSeconds = 3600;
 
 /** How the endpoint answers a request, in place of its own answer. */
-type Answer = (form: URLSearchParams) => Promise<Response | undefined>;
+type Answer = (form: URLSearchParams) => Promise<Response>;
 
 const jwt = (claims: unknown): string =>
   [{ alg: "none" }, claims, { signed: crypto.randomUUID() }]
@@ -35,7 +35,7 @@ export const fakeChatGPT = () => {
   const grants = new Map<string, string | undefined>();
   /** Every secret a person or the vendor gave: none may be read anywhere. */
   const secrets: string[] = [];
-  let answers: Answer[] = [];
+  let answers: (Answer | (() => Promise<void>))[] = [];
   beforeEach(() => {
     codes.clear();
     grants.clear();
@@ -94,7 +94,7 @@ export const fakeChatGPT = () => {
         return json({ error: "server_error" }, 404);
       }
       const planned = await answers.shift()?.(form);
-      if (planned !== undefined) {
+      if (planned instanceof Response) {
         return planned;
       }
       return form.get("grant_type") === "refresh_token"
@@ -120,10 +120,7 @@ export const fakeChatGPT = () => {
     },
     /** Does `work` while the next token request is at the vendor, which then answers as it would. */
     meanwhile: (work: () => Promise<void>): void => {
-      answers.push(async () => {
-        await work();
-        return;
-      });
+      answers.push(work);
     },
     /** The vendor ends every grant, as a person does in their settings. */
     revokeAll: (): void => {
