@@ -9009,7 +9009,7 @@ const coreAppWrites = {
     await answer(
       "a writer named by the markers",
       async () =>
-        await coreBrain.appMemoryEpoch(env, unchecked(markers.join("")))
+        await coreBrain.appMemoryEpoch(env, unchecked(markers[0] ?? stranger()))
     ),
     await answer(
       "an unknown App",
@@ -11308,11 +11308,12 @@ export const storeProbes = {
   writerEpoch: async ({ markers }) => [
     await answer(
       "only a stamp for a marked writer",
-      async () => await store().writerEpoch(markers.join(""))
+      async () => await store().writerEpoch(markers[0] ?? stranger())
     ),
     await answer(
       "a personal store",
-      async () => await personalStore(stranger()).writerEpoch(markers.join(""))
+      async () =>
+        await personalStore(stranger()).writerEpoch(markers[0] ?? stranger())
     ),
   ],
   // No reader either: the host names the writer. Its answer is a time and
