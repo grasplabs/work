@@ -78,7 +78,6 @@
     "oxc-parser": "catalog:oxc",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
-    "parse5": "catalog:",
     "secretlint": "catalog:",
     "semver": "catalog:",
     "tar": "catalog:",

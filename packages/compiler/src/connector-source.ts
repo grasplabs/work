@@ -1,6 +1,6 @@
 /**
  * The source of a connector made from an MCP server's URL: one
- * `defineConnector` with its name, title and server, and nothing else.
+ * `defineConnector` with its ID, name and server, and nothing else.
  * Core generates it from what an admin entered, once each field is
  * checked, and builds it with the `connector` target (connector.ts).
  * Connect keeps a version only when its source is exactly this, generated
@@ -15,7 +15,7 @@
 
 import type { AddConnector } from "@grasp-os/shared/connect";
 
-/** The fields a connector made from a URL is generated from. */
+/** The manifest fields a connector made from a URL is generated from. */
 export interface McpConnectorFields {
   name: string;
   title: string;
@@ -77,8 +77,8 @@ export const mcpConnectorSource = ({
   return `import { defineConnector } from "@grasp-os/sdk/connector";
 
 export default defineConnector({
-  name: ${literal(name)},
-  title: ${literal(title)},
+  id: ${literal(name)},
+  name: ${literal(title)},
   mcp: { url: ${literal(new URL(mcp.url).href)}, registration: ${registration}${network} },
 });
 `;

@@ -25,8 +25,8 @@ const Item = v.object({ id: v.string(), title: v.string() });
 const Items = v.object({ items: v.array(Item) });
 
 export default defineConnector({
-  name: "sample-company",
-  title: "Sample company app",
+  id: "sample-company",
+  name: "Sample company app",
   hosts: [sampleCompanyTemplate],
   base: "/v1",
   auth: auth.oauth2({

@@ -27,6 +27,15 @@ import {
 // picks one (provider-mark.tsx); Recommended draws a suite's beside its
 // reason. The suites' marks are the ones sign-in draws (brand-logos.ts).
 
+/** Suites whose catalog provider ID differs from the connector's directory and contract ID. */
+export const suiteByServer: ReadonlyMap<
+  string,
+  { provider: string; label: string }
+> = new Map([
+  ["google-workspace", { provider: "google", label: "Google Workspace" }],
+  ["microsoft-365", { provider: "microsoft", label: "Microsoft 365" }],
+]);
+
 /** The mark of each of Grasp's own connectors, by its id, and the name its company goes by. */
 const suites = {
   microsoft: { logo: MicrosoftLogo, name: "Microsoft" },

@@ -14,7 +14,7 @@ import { recordEvents } from "./audit.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import { builtIns, connectorAt } from "./connector-providers.ts";
 import { connectors } from "./db/schema.ts";
-import { publicDomainOf } from "./logo-dev.ts";
+import { publicDomainOf } from "./logo-domain.ts";
 import { refuseHeld } from "./mcp-connectors.ts";
 import { firstSignIn } from "./mcp-discovery.ts";
 

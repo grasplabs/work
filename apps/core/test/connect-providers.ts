@@ -927,10 +927,7 @@ const handler = {
       return searchDirectGroups(request, url);
     }
     if (url.hostname === "api.logo.dev" || url.hostname === "img.logo.dev") {
-      return logoDev(request, url);
-    }
-    if (iconSites.includes(url.hostname)) {
-      return iconSite(url);
+      return logoDev(request,url);
     }
     if (url.hostname === "mail-control.test") {
       return await mailServer(request, url);

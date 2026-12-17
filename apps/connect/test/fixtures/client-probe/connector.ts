@@ -74,8 +74,8 @@ const send = async (
 let remembered: string | null = null;
 
 export default defineConnector({
-  name: "cc_ffffffffffffffffffffffffffffffff",
-  title: "client-connector-title",
+  id: "cc_ffffffffffffffffffffffffffffffff",
+  name: "client-connector-title",
   hosts: [host],
   auth: auth.apiKey({
     hosts: [host],

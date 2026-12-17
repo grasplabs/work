@@ -1,13 +1,11 @@
 /**
- * Builds the native connectors into dist/connectors.js, once per release at
- * connect's build time: every package in packages/connectors and every
- * vendor's MCP server in vendor-servers.ts, each as its
+ * Builds the release connectors into dist/connectors.js, once per release at
+ * connect's build time: every entry in packages/connectors, each as its
  * manifest and its MCP server built into one ES module by the compiler's
  * `connector` target, which core builds a connector made from a URL with
  * too (@grasp-os/compiler/connector). Connect imports
  * the result through `#connectors`. Eligible GETs use the platform runner.
- * Custom code gets a fresh isolate per call. Adding a connector means a
- * package, or an entry to that list: no Worker, no wrangler.jsonc entry.
+ * Custom code gets a fresh isolate per call. Each built-in lives in its own folder.
  * A connector that serves its vendor's MCP server is built and checked as
  * any other, and shipped as its manifest alone: connect calls the vendor's
  * server, never its module.
@@ -85,13 +83,13 @@ import type { Plugin, Rolldown } from "vite-plus";
 import { z } from "zod";
 
 import { typesDeclaredBy } from "./src/declared-types.ts";
+import { publicDomainOf } from "./src/logo-domain.ts";
 import {
   callTimeoutMs,
   McpError,
   mcpServer,
   nativeResponseBytes,
 } from "./src/mcp.ts";
-import { vendorServers } from "./vendor-servers.ts";
 
 const root = import.meta.dirname;
 const checkout = path.resolve(root, "../..");
@@ -113,65 +111,33 @@ const packageSchema = z.object({
   exports: z.object({ ".": z.string() }),
 });
 
-/** A connector package's folder and its package.json. */
-const connectorPackages = (): {
-  dir: string;
-  manifest: z.infer<typeof packageSchema>;
-}[] =>
-  readdirSync(packages)
-    .map((dir) => path.join(packages, dir))
-    .filter((dir) => existsSync(path.join(dir, "package.json")))
-    .map((dir) => ({
-      dir,
-      manifest: packageSchema.parse(
-        JSON.parse(readFileSync(path.join(dir, "package.json"), "utf-8"))
-      ),
-    }));
-
-/** The entry of the vendor's server named `name` in vendor-servers.ts. */
-const vendorEntry = (name: string): string =>
-  `${path.join(root, "vendor-servers.ts")}#${name}`;
-
-/**
- * Each vendor's server in vendor-servers.ts, by its entry, as the files of
- * the connector a package would hold for it: one `defineConnector` of what
- * the list says, which is JSON and so JavaScript as it is.
- */
-const vendorFiles = new Map<string, ConnectorFiles>();
-for (const server of vendorServers) {
-  const key = vendorEntry(server.name);
-  if (vendorFiles.has(key)) {
-    throw new Error(
-      `Two entries of vendor-servers.ts are named ${server.name}`
-    );
-  }
-  const entry = "connector.ts";
-  const source = `import { defineConnector } from ${JSON.stringify(sdkConnector)};
-
-export default defineConnector(${JSON.stringify(server)});
-`;
-  vendorFiles.set(key, {
-    entry,
-    read: (file) => (file === entry ? source : undefined),
-  });
-}
-
-/**
- * Every connector the release ships: each package's entry module, then
- * each vendor's server in vendor-servers.ts, by its name after that file's
- * path.
- */
-export const connectorEntries = (): string[] => [
-  ...connectorPackages().map(({ dir, manifest }) => {
-    const entry = path.resolve(dir, manifest.exports["."]);
-    // A package builds only its own code, never a file outside its folder.
-    if (!entry.startsWith(`${dir}${path.sep}`)) {
-      throw new Error(`${dir}'s entry is outside its folder`);
+/** Each built-in has an index.ts, or a package that exports its entry.
+ * Keep packages first and IDs sorted to preserve the published order. */
+export const connectorEntries = (directory = packages): string[] => {
+  const packaged: string[] = [];
+  const standalone: string[] = [];
+  for (const id of readdirSync(directory).toSorted()) {
+    const dir = path.join(directory, id);
+    const file = path.join(dir, "package.json");
+    const index = path.join(dir, "index.ts");
+    if (existsSync(file)) {
+      const manifest = packageSchema.parse(
+        JSON.parse(readFileSync(file, "utf-8"))
+      );
+      const entry = path.resolve(dir, manifest.exports["."]);
+      if (!entry.startsWith(`${dir}${path.sep}`)) {
+        throw new Error(`${dir}'s entry is outside its folder`);
+      }
+      if (existsSync(index) && index !== entry) {
+        throw new Error(`Two connector entries in ${dir}`);
+      }
+      packaged.push(entry);
+    } else if (existsSync(index)) {
+      standalone.push(index);
     }
-    return entry;
-  }),
-  ...vendorServers.map(({ name }) => vendorEntry(name)),
-];
+  }
+  return [...packaged, ...standalone];
+};
 
 /**
  * The spec a connector declares, from the file beside its entry
@@ -271,15 +237,8 @@ const checkMirrorOf = async (
 export const fixturesFileOf = (entry: string): string =>
   path.join(path.dirname(entry), "fixtures.json");
 
-/**
- * The recorded vendor answers beside a connector's `entry`, if it has any:
- * none for a vendor's server in vendor-servers.ts, which has no folder of
- * its own and no tools to replay.
- */
+/** The vendor answers recorded beside this connector, if any. */
 const fixturesBeside = (entry: string): Fixtures | undefined => {
-  if (vendorFiles.has(entry)) {
-    return undefined;
-  }
   const file = fixturesFileOf(entry);
   return existsSync(file)
     ? fixturesSchema.parse(JSON.parse(readFileSync(file, "utf-8")))
@@ -630,7 +589,7 @@ const isWithin = (folder: string, file: string): boolean => {
 };
 
 /** Resolve checkout aliases and drive casing only. No path component
- * inside the checkout may redirect the audited module elsewhere. */
+ * inside the checkout may redirect the connector module elsewhere. */
 export const checkReleaseEntry = (directory: string, entry: string): void => {
   const expected = path.join(
     realOf(directory),
@@ -638,7 +597,7 @@ export const checkReleaseEntry = (directory: string, entry: string): void => {
   );
   if (realOf(entry) !== expected) {
     throw new Error(
-      `The audited connector entry resolves outside its expected path: ${entry}`
+      `The connector entry resolves outside its expected path: ${entry}`
     );
   }
 };
@@ -822,11 +781,32 @@ export const readConnector = async (
   entry: string,
   timeoutMs: number = callTimeoutMs
 ): Promise<ReadConnector> => {
-  const built = await builder(vendorFiles.get(entry) ?? ownFiles(entry));
+  const builtIn = isWithin(packages, entry);
+  if (builtIn) {
+    checkReleaseEntry(checkout, entry);
+  }
+  const built = await builder(ownFiles(entry));
   if (!built.ok) {
     throw new Error(`${entry} doesn't build:\n${built.refusals.join("\n")}`);
   }
-  return await readBundle(entry, built.code, timeoutMs);
+  const bundle = await readBundle(entry, built.code, timeoutMs);
+  const { domain } = bundle.declared;
+  if (
+    domain !== undefined &&
+    publicDomainOf(new URL(`https://${domain}`)) !== domain
+  ) {
+    throw new Error(`${entry}: use a registrable public domain for the logo`);
+  }
+  if (builtIn) {
+    const id = path.basename(ownFolderOf(entry));
+    if (bundle.manifest.name !== id) {
+      throw new Error(`${entry}: connector ID must match its folder (${id})`);
+    }
+    if (!bundle.manifest.catalog) {
+      throw new Error(`${entry}: every built-in needs a catalog category`);
+    }
+  }
+  return bundle;
 };
 
 /**
@@ -855,18 +835,21 @@ const eachOf = async <Value>(
   );
 };
 
-/**
- * The manifest of each connector at `entries`, read as the build reads it
- * (`readConnector`), all at once.
- */
+/** Read release metadata through the compiler and isolate, including for
+ * offline catalog tooling. Never import connector code into Node. */
+export const readCatalog = async (entries: readonly string[]) => {
+  const builder = await connectorBuilder();
+  return await eachOf(entries, async (entry) => {
+    const { manifest, declared } = await readConnector(builder, entry);
+    return { entry, manifest, domain: declared.domain };
+  });
+};
+
 export const connectorManifests = async (
   entries: readonly string[]
 ): Promise<ConnectorManifest[]> => {
-  const builder = await connectorBuilder();
-  return await eachOf(entries, async (entry) => {
-    const { manifest } = await readConnector(builder, entry);
-    return manifest;
-  });
+  const catalog = await readCatalog(entries);
+  return catalog.map(({ manifest }) => manifest);
 };
 
 /**
@@ -893,12 +876,7 @@ export const refuseUnwordedEvents = async (
   entries: readonly string[]
 ): Promise<void> => {
   const ownTypes: readonly string[] = ownEventTypes;
-  const builder = await connectorBuilder();
-  const reads = await eachOf(entries, async (entry) => {
-    const { manifest } = await readConnector(builder, entry);
-    return { entry, manifest };
-  });
-  for (const { entry, manifest } of reads) {
+  for (const { entry, manifest } of await readCatalog(entries)) {
     const unworded = typesDeclaredBy(manifest).find(
       (type) => !ownTypes.includes(type)
     );
@@ -1024,9 +1002,6 @@ export const buildConnectors = async (
   // Read together, each in an isolate of its own; checked one at a time.
   const reads = await eachOf(entries, async (entry) => {
     const retained = retainedEntries.has(entry);
-    if (retained) {
-      checkReleaseEntry(checkout, entry);
-    }
     const bundle = await readConnector(
       retained ? retainedBuilder : builder,
       entry,

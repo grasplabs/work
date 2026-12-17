@@ -363,13 +363,16 @@ export const runtimeBoundaryViolations = (root: string): Violation[] => {
 
   const connectors = path.join(root, "packages/connectors");
   const fromConnectors = (existsSync(connectors) ? readdirSync(connectors) : [])
-    .map((each) => path.join(connectors, each, "package.json"))
-    .filter(isFile)
-    .flatMap((file) =>
-      lookUp(manifestOf(file).exports, ".").map((entry) =>
-        path.resolve(path.dirname(file), entry)
-      )
-    )
+    .flatMap((each) => {
+      const folder = path.join(connectors, each);
+      const file = path.join(folder, "package.json");
+      if (!isFile(file)) {
+        return [path.join(folder, "index.ts")].filter(isFile);
+      }
+      return lookUp(manifestOf(file).exports, ".").map((entry) =>
+        path.resolve(folder, entry)
+      );
+    })
     .flatMap((entry) =>
       reach(entry, forbids)
         .filter(({ reached }) => forbids(reached))

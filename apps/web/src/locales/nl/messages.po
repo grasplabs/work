@@ -13664,6 +13664,10 @@ msgstr "Logo"
 msgid "Logo removed"
 msgstr "Logo verwijderd"
 
+#: src/routes/_shell.connectors.index.tsx
+msgid "Logos provided by Logo.dev"
+msgstr "Logo’s van Logo.dev"
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "London"

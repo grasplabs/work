@@ -275,13 +275,13 @@ describe("a connector's source, checked in the sandbox", () => {
       files: {
         ...files,
         "table.ts": `export const table: string = "${"x".repeat(connectorCodeMaxLength)}";\n`,
-        "connector.ts": `import { table } from "./table.ts";\n${connector.replace('title: "Pipedrive",', "title: table,")}`,
+        "connector.ts": `import { table } from "./table.ts";\n${connector.replace('name: "Pipedrive",', "name: table,")}`,
       },
       entry: "connector.ts",
     });
 
     expect({
-      carriesTable: connector.includes('title: "Pipedrive",'),
+      carriesTable: connector.includes('name: "Pipedrive",'),
       diagnostics: checked.diagnostics,
       code: checked.code,
     }).toStrictEqual({

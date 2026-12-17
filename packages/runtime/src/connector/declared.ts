@@ -35,8 +35,10 @@ export interface DeclaredSpec {
   readonly list?: SpecList;
 }
 
-/** What a declared connector says of itself for the mirror rule. */
+/** Metadata available to the release builder outside the execution manifest. */
 export interface DeclaredShapes {
+  /** The brand domain used to prepare a catalog logo. Grants no network access. */
+  readonly domain?: string;
   readonly base?: string;
   readonly openapi?: DeclaredSpec;
   readonly tools: Readonly<Record<string, DeclaredToolShapes>>;

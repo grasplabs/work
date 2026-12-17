@@ -17,8 +17,8 @@ const Item = v.object({ id: v.string(), title: v.string() });
 const Items = v.object({ items: v.array(Item) });
 
 export default defineConnector({
-  name: "sample-oauth",
-  title: "Sample OAuth app",
+  id: "sample-oauth",
+  name: "Sample OAuth app",
   auth: {
     signIn: {
       kind: "oauth2",

@@ -318,7 +318,7 @@ export const builtInClientSchema = z.strictObject({
 
 /**
  * An admin adding a connector by its MCP server's URL: what core
- * generates its one-line `defineConnector({ name, title, mcp })` from,
+ * generates its one-line `defineConnector({ id, name, mcp })` from,
  * and how its server signs in.
  * OAuth (MCP's authorization), with the client ID and secret its vendor
  * issued where the server registers no clients itself; or a fixed key in
@@ -3598,8 +3598,8 @@ export interface ConnectApi
   catalogTools: (request: CatalogToolsRequest) => Promise<CatalogTool[]>;
   /**
    * One catalog entry's logo, fetched and checked: a connector made from
-   * a URL's from logo.dev by its server's domain, else the icon that
-   * domain's website serves. `null` when the catalog lists none for it, or
+   * a URL uses Logo.dev with the server's public domain. `null` when
+   * the catalog lists none for it, or
    * the one fetched isn't an image connect serves (`catalogLogoTypes`,
    * size-capped) or doesn't come.
    */

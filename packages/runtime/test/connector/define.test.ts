@@ -33,6 +33,7 @@ import {
   attachmentsMetaKey,
   changeMetaKey,
   confirmedMetaKey,
+  declarationMethod,
   effectKeyMetaKey,
   findMetaKey,
   maxChangeBytes,
@@ -62,8 +63,8 @@ const keyAuth = auth.apiKey({
 /** The manifest of a connector on its vendor's own MCP server, its tools paid as `paid` says. */
 const served = (paid?: true | { except: string[] }) =>
   defineConnector({
-    name: "tracker",
-    title: "Tracker",
+    id: "tracker",
+    name: "Tracker",
     mcp: {
       url: "https://mcp.tracker.test/mcp",
       registration: "dcr",
@@ -86,8 +87,8 @@ const companySignIn =
   ) =>
   () =>
     defineConnector({
-      name: "stock",
-      title: "Stock",
+      id: "stock",
+      name: "Stock",
       hosts,
       auth: auth.oauth2({
         hosts,
@@ -277,8 +278,8 @@ const strayRead = tool({
 });
 
 const stock = defineConnector({
-  name: "stock",
-  title: "Stock",
+  id: "stock",
+  name: "Stock",
   hosts: [host],
   auth: keyAuth,
   tools: {
@@ -451,7 +452,7 @@ describe("registered GETs", () => {
     returns: page(Stock),
   } as const;
   const list = tool({ ...options, handler: request });
-  const base = { name: "stock", title: "Stock", hosts: [host], auth: keyAuth };
+  const base = { id: "stock", name: "Stock", hosts: [host], auth: keyAuth };
   const changed = event({
     description: "Stock changed",
     action: list,
@@ -565,7 +566,7 @@ describe("registered GETs", () => {
       returns: page(v.object(fields)),
       handler: request,
     });
-    const client = { ...base, name: "cc_0123456789abcdef0123456789abcdef" };
+    const client = { ...base, id: "cc_0123456789abcdef0123456789abcdef" };
     expect(
       defineConnector({ ...client, tools: [large] }).manifest.actions[name]
         ?.http
@@ -894,10 +895,10 @@ describe("a tool's definition", () => {
 });
 
 /** A connector serving a tracker's MCP server, which takes a key. */
-const tracker = (name: string, url = "https://mcp.tracker.test/mcp") =>
+const tracker = (id: string, url = "https://mcp.tracker.test/mcp") =>
   defineConnector({
-    name,
-    title: "Tracker",
+    id,
+    name: "Tracker",
     mcp: { url, registration: { header: "X-Api-Key" } },
   });
 
@@ -942,8 +943,8 @@ const withTool =
   (each: ReturnType<typeof tool>, hosts = [host]) =>
   () =>
     defineConnector({
-      name: "stock",
-      title: "Stock",
+      id: "stock",
+      name: "Stock",
       hosts,
       auth: keyAuth,
       tools: { "stock.get": each },
@@ -978,8 +979,8 @@ const declared = (
 
 const connectorWithTool = (name: string, each: ReturnType<typeof tool>) => () =>
   defineConnector({
-    name: "stock",
-    title: "Stock",
+    id: "stock",
+    name: "Stock",
     hosts: [host],
     auth: keyAuth,
     tools: { [name]: each },
@@ -1614,8 +1615,8 @@ describe("a connector's definition", () => {
     expect(stock.manifest.credentialHosts).toStrictEqual([host]);
     const several = (hosts?: string[]) => () =>
       defineConnector({
-        name: "stock",
-        title: "Stock",
+        id: "stock",
+        name: "Stock",
         hosts: [host, files],
         auth: auth.apiKey({
           ...(hosts === undefined ? {} : { hosts }),
@@ -1636,8 +1637,8 @@ describe("a connector's definition", () => {
       overrides: { url?: string; fields?: Record<string, AnySchema> } = {}
     ) =>
       defineConnector({
-        name: "stock",
-        title: "Stock",
+        id: "stock",
+        name: "Stock",
         hosts: [host, "files.stock.test"],
         auth: auth.login({
           hosts: [host],
@@ -1693,8 +1694,8 @@ describe("a connector's definition", () => {
       > = {}
     ) =>
       defineConnector({
-        name: "stock",
-        title: "Stock",
+        id: "stock",
+        name: "Stock",
         hosts: [host, "files.stock.test"],
         auth: auth.fields({
           hosts: [host],
@@ -1774,8 +1775,8 @@ describe("a connector's definition", () => {
   it("takes a host set per connection as a template, and refuses one that isn't", () => {
     const at = (template: string) => () =>
       defineConnector({
-        name: "stock",
-        title: "Stock",
+        id: "stock",
+        name: "Stock",
         hosts: [host, template],
         auth: auth.apiKey({
           hosts: [host, template],
@@ -1807,8 +1808,8 @@ describe("a connector's definition", () => {
     const twice = ["{company}.stock.test", "{company}.other.test"];
     expect(() =>
       defineConnector({
-        name: "stock",
-        title: "Stock",
+        id: "stock",
+        name: "Stock",
         hosts: twice,
         auth: auth.apiKey({
           hosts: twice,
@@ -1894,8 +1895,8 @@ describe("a connector's definition", () => {
   it("refuses a scope its sign-in doesn't ask for", () => {
     expect(() =>
       defineConnector({
-        name: "stock",
-        title: "Stock",
+        id: "stock",
+        name: "Stock",
         hosts: [host],
         auth: auth.oauth2({
           authorizeUrl: "https://auth.stock.test/authorize",
@@ -1942,11 +1943,11 @@ describe("a connector's definition", () => {
     });
   });
 
-  it("is its provider's, its name unless it names one, and asks by class for nothing beyond its scopes", () => {
+  it("is its provider's, its id unless it names one, and asks by class for nothing beyond its scopes", () => {
     const suite = defineConnector({
-      name: "stock-suite",
+      id: "stock-suite",
       provider: "stock",
-      title: "Stock",
+      name: "Stock",
       hosts: [host],
       auth: keyAuth,
       tools: { "stock.get": getStock },
@@ -1957,8 +1958,8 @@ describe("a connector's definition", () => {
     ]);
     expect(() =>
       defineConnector({
-        name: "stock",
-        title: "Stock",
+        id: "stock",
+        name: "Stock",
         hosts: [host],
         auth: auth.oauth2({
           authorizeUrl: "https://auth.stock.test/authorize",
@@ -1984,8 +1985,8 @@ describe("a connector's definition", () => {
 
   it("serves its vendor's MCP server from its URL alone, with no hosts, sign-in or tools of its own", () => {
     const { manifest } = defineConnector({
-      name: "tracker",
-      title: "Tracker",
+      id: "tracker",
+      name: "Tracker",
       mcp: { url: "https://mcp.tracker.test/mcp", registration: "dcr" },
     });
     expect(manifest).toStrictEqual({
@@ -2138,6 +2139,51 @@ describe("a connector's definition", () => {
     }).toStrictEqual({ tools: true, hosts: true, scopes: true });
   });
 
+  it("uses the brand domain only for preparation, preserving the connection and its reach", async () => {
+    const branded = defineConnector({
+      ...stock.declaration,
+      domain: "stock.com",
+      catalog: {
+        category: "CRM",
+        tags: ["Inventory"],
+        products: ["Acme Stock"],
+      },
+    });
+    expect(branded.manifest).toStrictEqual({
+      ...stock.manifest,
+      catalog: {
+        group: "CRM",
+        categories: ["Inventory"],
+        products: ["Acme Stock"],
+      },
+    });
+    await expect(rpc(branded, declarationMethod, {})).resolves.toMatchObject({
+      domain: "stock.com",
+    });
+  });
+
+  it("refuses a URL, a private host or an address as the brand domain", () => {
+    for (const domain of [
+      "https://stock.com",
+      "stock.com:443",
+      "stock.com/path",
+      "stock.internal",
+      "127.0.0.1",
+      "10.0.0.1.nip.io",
+    ]) {
+      expect(() => defineConnector({ ...stock.declaration, domain })).toThrow(
+        "public domain"
+      );
+    }
+  });
+
+  it("refuses unexpected catalog fields even on a value supplied by reference", () => {
+    const catalog = { category: "CRM" as const, typo: ["Inventory"] };
+    expect(() => defineConnector({ ...stock.declaration, catalog })).toThrow(
+      "category, tags and products"
+    );
+  });
+
   it("takes how the catalog shows a connector of the release, its own tools or its vendor's MCP server, and none for one made from a URL", () => {
     const catalog = { group: "CRM" as const, products: ["Stock"] };
     const madeFromUrl = `mcp_${"0".repeat(32)}`;
@@ -2146,9 +2192,9 @@ describe("a connector's definition", () => {
       own: connectorManifestSchema.parse({ ...stock.manifest, catalog })
         .catalog,
       mcp: defineConnector({
-        name: "tracker",
-        title: "Tracker",
-        catalog,
+        id: "tracker",
+        name: "Tracker",
+        catalog: { category: "CRM", products: ["Stock"] },
         mcp: { url: "https://mcp.tracker.test/mcp", registration: "dcr" },
       }).manifest.catalog,
       madeFromUrl: connectorManifestSchema
@@ -2590,8 +2636,8 @@ const reading = (
   tools: Readonly<Record<string, ConnectorTool>> = mailTools
 ) =>
   defineConnector({
-    name: "stock",
-    title: "Stock",
+    id: "stock",
+    name: "Stock",
     hosts,
     auth: auth.oauth2({
       hosts: credential,
@@ -2900,8 +2946,8 @@ const notesTools = {
 };
 
 const notes = defineConnector({
-  name: "notes",
-  title: "Notes",
+  id: "notes",
+  name: "Notes",
   hosts: [host],
   auth: keyAuth,
   tools: notesTools,
@@ -2949,8 +2995,8 @@ const pastTypes = (
 
 const withNotes = (each: ReturnType<typeof tool>) => () =>
   defineConnector({
-    name: "notes",
-    title: "Notes",
+    id: "notes",
+    name: "Notes",
     hosts: [host],
     auth: keyAuth,
     tools: { "notes.one": each },
@@ -2982,8 +3028,8 @@ describe("what a tool declares of items, files and confirmation", () => {
 
   it("says in its manifest which tool is paid: its own where it says so, and its vendor's server's, every one or all but those named as free", () => {
     const own = defineConnector({
-      name: "people",
-      title: "People",
+      id: "people",
+      name: "People",
       hosts: [host],
       auth: auth.apiKey({
         header: "x-api-key",
@@ -3328,8 +3374,8 @@ describe("a call of a tool that answers items and files", () => {
   it("names a numeric id by its text, and nothing that isn't a finite number or a string", async () => {
     const Deal = v.object({ id: v.number(), title: v.string() });
     const deals = defineConnector({
-      name: "deals",
-      title: "Deals",
+      id: "deals",
+      name: "Deals",
       hosts: [host],
       auth: keyAuth,
       tools: {
@@ -3581,8 +3627,8 @@ describe("a call of a write that reports its change", () => {
 const sending = async (request: ApiRequest<undefined> & { as?: undefined }) => {
   const seen = vendorSees(() => Response.json({}));
   const connector = defineConnector({
-    name: "files",
-    title: "Files",
+    id: "files",
+    name: "Files",
     hosts: [host],
     auth: keyAuth,
     tools: {

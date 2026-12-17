@@ -104,8 +104,8 @@ const unawaited: Promise<Response>[] = [];
 const bodyChunks = 16;
 
 export default defineConnector({
-  name: "sample",
-  title: "Sample",
+  id: "sample",
+  name: "Sample",
   hosts: [sampleHost],
   auth: auth.oauth2({
     authorizeUrl: `${api}/oauth/authorize`,

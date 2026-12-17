@@ -10,8 +10,8 @@ import { defineConnector } from "@grasp-os/sdk/connector";
 export const sampleChatOrigin = "https://mcp.sample-chat.test";
 
 export default defineConnector({
-  name: "sample-chat",
-  title: "Sample chat",
-  catalog: { group: "Chat" },
+  id: "sample-chat",
+  name: "Sample chat",
+  catalog: { category: "Chat" },
   mcp: { url: `${sampleChatOrigin}/mcp`, registration: "client" },
 });

@@ -98,7 +98,7 @@ const specialNames = /(?:^|\.)(?:invalid|localhost)$/u;
  * that leads to a private address is stopped by the network a request
  * goes out on.
  */
-const reachableHost = (host: string): boolean =>
+export const reachableHost = (host: string): boolean =>
   hostPattern.test(host) &&
   !specialNames.test(host) &&
   !isPrivateHost(host) &&

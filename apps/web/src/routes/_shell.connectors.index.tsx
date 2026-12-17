@@ -29,7 +29,7 @@ import {
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { Icon, LinkIcon, PlusIcon, SearchIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -128,6 +128,12 @@ interface IntegrationsSearch {
 const step = 80;
 
 const styles = stylex.create({
+  logoCredit: {
+    justifySelf: "center",
+    color: colors.mutedForeground,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+  },
   mark: { display: "block", height: "1px" },
   // The room #2503's Empty kept round its words for the faint cards it
   // drew behind them (its `shape`), which Damsko's Empty doesn't draw
@@ -847,6 +853,16 @@ const Integrations = () => {
             </div>
           ) : (
             lists
+          )}
+          {overview && shown > 0 && (
+            <a
+              href="https://www.logo.dev/"
+              target="_blank"
+              rel="noopener noreferrer"
+              {...stylex.props(styles.logoCredit)}
+            >
+              {t`Logos provided by Logo.dev`}
+            </a>
           )}
         </div>
       </CalmPage>

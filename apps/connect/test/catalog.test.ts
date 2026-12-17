@@ -1,7 +1,7 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { vendorServers } from "../vendor-servers.ts";
+import { vendorServers } from "../../../packages/connectors/testing.ts";
 import { outcome } from "./connect.ts";
 
 // The catalog: the native providers of this release, then its connectors
@@ -86,7 +86,7 @@ describe("the catalog", () => {
       ["sample-login-host", undefined, "Other"],
       ["sample-tenant", undefined, "Other"],
       ...vendorServers.map(
-        ({ name, catalog: { products = [], group, categories = [] } }) => [
+        ({ name, catalog: { products, group, categories } }) => [
           name,
           products,
           group,

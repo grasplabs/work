@@ -14,8 +14,8 @@ const Order = v.object({ id: v.string(), title: v.string() });
 const Orders = v.object({ items: v.array(Order) });
 
 export default defineConnector({
-  name: "sample-cookie-expiry",
-  title: "Sample cookie ERP with an expiry",
+  id: "sample-cookie-expiry",
+  name: "Sample cookie ERP with an expiry",
   hosts: [sampleCookieHost],
   base: "/session",
   auth: auth.login({

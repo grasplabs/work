@@ -30,7 +30,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `packages/chat` | `@grasp-os/chat`: Vercel's Chat SDK on workerd, its state in Durable Objects |
 | `packages/ui` | `@grasp-os/ui`: Damsko, Grasp's design system, installed as source from its registry (StyleX); draws `apps/web` and `apps/admin` |
 | `packages/app-kit` | `@grasp-os/app-kit`: the component kit for App pages (the registry's default components, Tailwind v4) and its SDK-bound parts |
-| `packages/connectors/*` | Native connectors with tools of their own, each loaded by connect into its own isolate. A built-in that only serves its vendor's own MCP server is an entry in `apps/connect/vendor-servers.ts` instead |
+| `packages/connectors/*` | One folder per built-in SDK connector. Vendor MCP entries export `defineConnector` from `index.ts` and ship only a manifest. Packages with their own tools export their entry through `package.json`. |
 | `packages/mail` | `@grasp-os/mail`: the one mail sender (what an organization's mail may be) and its transport, Cloudflare's Email Sending |
 | `packages/shared` | `@grasp-os/shared`: types and Zod schemas |
 | `e2e` | Playwright journeys (`*.e2e.ts`; the admin's in `e2e/admin`) |

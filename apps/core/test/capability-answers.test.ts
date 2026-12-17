@@ -148,7 +148,7 @@ const dealsConnector = `import { defineConnector } from "@grasp-os/sdk/connector
 
 import { base, hosts, openapi, tools } from "./tools.gen.ts";
 
-export default defineConnector({ name: "deals", title: "Deals", hosts, base, openapi, tools });
+export default defineConnector({ id: "deals", name: "Deals", hosts, base, openapi, tools });
 `;
 
 /**

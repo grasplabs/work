@@ -146,8 +146,8 @@ const folders = (
   ownReader: OwnReader | null = "subject"
 ) =>
   defineConnector({
-    name: "folders",
-    title: "Folders",
+    id: "folders",
+    name: "Folders",
     hosts: [host],
     auth: auth.apiKey({
       header: "x-api-token",
@@ -332,8 +332,8 @@ describe("a sync of Brain items' definition", () => {
   it("leaves {item} to a read action's resource where its sync reads no content", () => {
     const Ids = v.object({ ids: v.array(v.string()) });
     const withItems = defineConnector({
-      name: "folders",
-      title: "Folders",
+      id: "folders",
+      name: "Folders",
       hosts: [host],
       auth: auth.apiKey({
         header: "x-api-token",
@@ -465,8 +465,8 @@ describe("a sync of Brain items' definition", () => {
     /** A sync of every document's readers, reading each under `GET /docs/{item}`, its content sending `routes`. */
     const underRead = (routes: `GET ${string}`[]) =>
       defineConnector({
-        name: "folders",
-        title: "Folders",
+        id: "folders",
+        name: "Folders",
         hosts: [host],
         auth: auth.apiKey({
           header: "x-api-token",
@@ -646,8 +646,8 @@ describe("a sync of Brain items' definition", () => {
     );
     expect(() =>
       defineConnector({
-        name: "folders",
-        title: "Folders",
+        id: "folders",
+        name: "Folders",
         hosts: [host],
         auth: auth.apiKey({
           header: "x-api-token",

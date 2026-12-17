@@ -739,7 +739,7 @@ export default defineConfig({
       "packages/runtime/vite.browser.config.ts",
       "packages/workerflow/vite.process.config.ts",
       "packages/workerflow/vite.conformance.config.ts",
-      "packages/connectors/*",
+      "packages/connectors/*/vite.config.ts",
       // Node's tests: repo tooling's, the end-to-end specs' own pure logic,
       // and every `*.node.test.ts` of the packages whose tests otherwise run
       // in workerd: their pure logic and their build steps. Each of those

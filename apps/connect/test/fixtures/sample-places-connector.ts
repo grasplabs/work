@@ -129,8 +129,8 @@ const brainRecord = (
 });
 
 export default defineConnector({
-  name: "sample-places",
-  title: "Sample places",
+  id: "sample-places",
+  name: "Sample places",
   hosts: [samplePlacesHost],
   base: "/v1",
   auth: auth.apiKey({

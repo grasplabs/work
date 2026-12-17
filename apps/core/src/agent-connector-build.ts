@@ -272,10 +272,10 @@ spec and generator options. If you cannot regenerate it, explain what the
 builder needs to replace. Creating from a spec makes a new connector ID.
 
 Then write \`connector.ts\`, the module that exports it, as
-\`export default defineConnector({ name, title, hosts, base, openapi, auth, tools })\`
+\`export default defineConnector({ id, name, hosts, base, openapi, auth, tools })\`
 from \`@grasp-os/sdk/connector\`, with \`hosts\`, \`base\`, \`openapi\`, \`signIn\`
-and \`tools\` imported from \`./tools.gen.ts\`: \`name\` is the connector's ID,
-\`title\` the vendor's name, and \`auth\` is
+and \`tools\` imported from \`./tools.gen.ts\`: \`id\` is the connector's ID,
+\`name\` the vendor's name, and \`auth\` is
 \`auth.apiKey({ ...signIn, account: { url, id, name } })\`, where \`url\` is
 the vendor's route that answers the signed-in account and the others JSON
 Pointers into its answer (\`"/data/id"\`). Omit \`email\` for client connectors.

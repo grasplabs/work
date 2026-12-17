@@ -37,6 +37,7 @@ export interface Integration {
   /** A native provider (`microsoft`), or a connector's ID. */
   id: string;
   name: string;
+  /** The connector's searchable tags, in the catalog wire format. */
   categories: string[];
   /** Which of Grasp's kinds of app it is; `Other` where the catalog doesn't list it. */
   group: CatalogGroup;
@@ -263,10 +264,6 @@ export const keeps = (
   }
   return filter.show === "all" || stateOf(integration) !== "not_connected";
 };
-
-/** What kind of app it is, in the catalog's own words: its first category. */
-export const kindOf = (integration: Integration): string | undefined =>
-  integration.categories[0];
 
 /**
  * The apps most companies look for first, in the order they are shown

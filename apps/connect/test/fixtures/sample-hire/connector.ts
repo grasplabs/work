@@ -18,8 +18,8 @@ import { auth, defineConnector, v } from "@grasp-os/sdk/connector";
 import { base, hosts, openapi, tools } from "./tools.gen.ts";
 
 export default defineConnector({
-  name: "sample-hire",
-  title: "Sample hire",
+  id: "sample-hire",
+  name: "Sample hire",
   hosts,
   base,
   openapi,

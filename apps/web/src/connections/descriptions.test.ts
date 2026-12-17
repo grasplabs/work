@@ -1,7 +1,7 @@
 import { i18n } from "@lingui/core";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { vendorServers } from "../../../connect/vendor-servers.ts";
+import { vendorServers } from "../../../../packages/connectors/testing.ts";
 import { messages as german } from "../locales/de/messages.po";
 import { messages as dutch } from "../locales/nl/messages.po";
 import { promptsOf } from "./connector-prompts.ts";
@@ -16,7 +16,7 @@ import {
 // page's language; a connector made from a URL has none.
 
 // The release's: each package under packages/connectors, by its provider as
-// the catalog lists it, and each vendor's server in connect's list.
+// the catalog lists it, and each connector serving a vendor's MCP server.
 const packages = import.meta.glob<{
   default: { manifest: { provider: string } };
 }>("../../../../packages/connectors/*/src/index.ts", { eager: true });

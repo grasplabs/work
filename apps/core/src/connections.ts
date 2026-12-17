@@ -1854,15 +1854,6 @@ const catalogLogoPattern = new RegExp(
 export const isCatalogLogoPath = (pathname: string): boolean =>
   pathname.startsWith(`${catalogLogoPath}/`);
 
-/** How long a browser keeps a logo. */
-const logoMaxAgeSeconds = 24 * 60 * 60;
-
-/**
- * How long a browser keeps that an entry has no logo: shorter, as a logo
- * that didn't come in time is none too.
- */
-const noLogoMaxAgeSeconds = 10 * 60;
-
 /**
  * A catalog entry's logo, from the deployment's own origin, for anyone
  * signed in whose catalog lists the entry (`catalogListing`, the one rule
@@ -1910,19 +1901,12 @@ export const catalogLogoResponse = async (
     id: named.id,
   });
   if (logo === null) {
-    const none = notFound();
-    // The page draws the first letter instead: no need to ask each time.
-    none.headers.set(
-      "cache-control",
-      `private, max-age=${noLogoMaxAgeSeconds}`
-    );
-    return none;
+    return notFound();
   }
   return new Response(logo.bytes, {
     headers: {
       "content-type": logo.contentType,
       "content-length": String(logo.bytes.byteLength),
-      "cache-control": `private, max-age=${logoMaxAgeSeconds}`,
     },
   });
 };

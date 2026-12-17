@@ -10,6 +10,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { vendorServers } from "../../../packages/connectors/testing.ts";
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { builtIns, prepareBuiltIn } from "../src/connector-providers.ts";
 import { connections } from "../src/db/schema.ts";
@@ -17,7 +18,6 @@ import { connectorAction, currentTools } from "../src/mcp-connectors.ts";
 import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
 import { retryRevocations } from "../src/revocations.ts";
 import { allowReadTools, setToolChoices } from "../src/tool-choices.ts";
-import { vendorServers } from "../vendor-servers.ts";
 import {
   auditEvents,
   callAs,
@@ -53,7 +53,7 @@ import {
 import { racingDb, racingRead } from "./racing-db.ts";
 
 // A built-in of the release that serves its vendor's MCP server
-// (`defineConnector`'s `mcp`): Linear (vendor-servers.ts) at
+// (`defineConnector`'s `mcp`): Linear (packages/connectors/linear) at
 // Linear's own server, connect's faithful fake. It is in the catalog by
 // its name, connected by the same start as a connector made from a URL,
 // its sign-in learned and Grasp registered there on its first connection,

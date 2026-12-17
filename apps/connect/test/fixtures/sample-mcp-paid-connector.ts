@@ -9,8 +9,8 @@ import { defineConnector } from "@grasp-os/sdk/connector";
 export const sampleLookupOrigin = "https://mcp.sample-lookup.test";
 
 export default defineConnector({
-  name: "sample-lookup",
-  title: "Sample lookup",
+  id: "sample-lookup",
+  name: "Sample lookup",
   mcp: {
     url: `${sampleLookupOrigin}/mcp`,
     registration: { header: "X-Api-Key" },
