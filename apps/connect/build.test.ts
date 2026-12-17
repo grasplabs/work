@@ -26,7 +26,7 @@ import type {
   FixtureCall,
   Fixtures,
 } from "@grasp-os/runtime/connector";
-import { afterAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, assert, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import {
@@ -1034,13 +1034,13 @@ describe(
         import.meta.dirname,
         "test/fixtures/sample-deals/connector.ts"
       );
-      await expect(refuseUnwordedEvents([deals])).rejects.toThrow(
+      const [sample] = await buildRelease([deals], []);
+      assert.isDefined(sample);
+      expect(() => {
+        refuseUnwordedEvents(deals, sample.manifest);
+      }).toThrow(
         "declares the event sample-deals/deal.won, which isn't one of ownEventTypes"
       );
-      await expect(buildRelease([deals], [])).resolves.toHaveLength(1);
-      await expect(
-        refuseUnwordedEvents(connectorEntries())
-      ).resolves.toBeUndefined();
     });
   }
 );

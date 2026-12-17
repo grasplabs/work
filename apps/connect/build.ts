@@ -771,6 +771,23 @@ export const readBundle = async (
   };
 };
 
+/** Check the manifest already read in the isolate. Only built-in events
+ * need translated names in the web app. Syncs have no trigger to name. */
+export const refuseUnwordedEvents = (
+  entry: string,
+  manifest: ConnectorManifest
+): void => {
+  const ownTypes: readonly string[] = ownEventTypes;
+  const unworded = typesDeclaredBy(manifest).find(
+    (type) => !ownTypes.includes(type)
+  );
+  if (unworded !== undefined) {
+    throw new Error(
+      `${entry} declares the event ${unworded}, which isn't one of ownEventTypes: add it there, and its words in the web's connections/event-names.ts`
+    );
+  }
+};
+
 /**
  * Build every release entry with the compiler's connector target. Read its
  * manifest and required declaration in an isolate that reaches nothing
@@ -798,6 +815,7 @@ export const readConnector = async (
     throw new Error(`${entry}: use a registrable public domain for the logo`);
   }
   if (builtIn) {
+    refuseUnwordedEvents(entry, bundle.manifest);
     const id = path.basename(ownFolderOf(entry));
     if (bundle.manifest.name !== id) {
       throw new Error(`${entry}: connector ID must match its folder (${id})`);
@@ -860,33 +878,6 @@ export const connectorManifests = async (
 const isPlatformMadeName = (name: string): boolean =>
   urlConnectorIdSchema.safeParse(name).success ||
   clientConnectorIdSchema.safeParse(name).success;
-
-/**
- * Refuses the connectors the release ships, at `entries` (connectorEntries:
- * never a test's), for an event one declares that isn't one of the
- * release's own types (`ownEventTypes`), which the web words in the page's
- * language: any other would read in English on every page. Each event goes
- * by its type as connect names a declared one (`typesDeclaredBy`); a sync
- * is no event. Reads each manifest as buildConnectors does, in an isolate
- * that reaches nothing (`readConnector`). The type is the manifest's
- * name and an event's, which their schemas hold to lowercase words: no
- * line break, so no quoting.
- */
-export const refuseUnwordedEvents = async (
-  entries: readonly string[]
-): Promise<void> => {
-  const ownTypes: readonly string[] = ownEventTypes;
-  for (const { entry, manifest } of await readCatalog(entries)) {
-    const unworded = typesDeclaredBy(manifest).find(
-      (type) => !ownTypes.includes(type)
-    );
-    if (unworded !== undefined) {
-      throw new Error(
-        `${entry} declares the event ${unworded}, which isn't one of ownEventTypes: add it there, and its words in the web's connections/event-names.ts`
-      );
-    }
-  }
-};
 
 // Keep confirmation cards, including their input fields and structured previews.
 // Descriptions, derived argument names and the executor can change independently.
@@ -1104,7 +1095,6 @@ if (import.meta.main) {
       throw new Error(`Missing audited connector entry: ${entry}`);
     }
   }
-  await refuseUnwordedEvents(entries);
   await buildConnectors(entries, connectorsFile, {
     contracts: {
       file: path.join(root, "contracts.txt"),
