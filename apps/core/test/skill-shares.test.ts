@@ -753,6 +753,88 @@ describe("writing and sharing skills", setUpTime, () => {
     });
   });
 
+  it.each(["guest", "retire"])(
+    "withholds company cards and reads when a shared chat loses access (%s)",
+    async (change) => {
+      const [author, admin, member] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "admin"),
+        signedInApi(idp, "user"),
+      ]);
+      const name = nameOf("dispatch");
+      const description = `Dispatch goods ${unique()}`;
+      const steps = `Manifest ${unique()}`;
+      const saved = await author.api.skills.save(
+        skillText(name, description, steps)
+      );
+      const share = await author.api.skills.share(
+        name,
+        saved.version,
+        "company"
+      );
+      await admin.api.skills.approve(share.id);
+      const task = "dispatch";
+      const select = () => toolStep("skillsSelect", { task });
+      const read = () =>
+        toolStep("skillsRead", {
+          skill: { scope: "company", name, version: 1 },
+        });
+      const provider = await fakeProvider(
+        select(),
+        says("Selected."),
+        read(),
+        says("Read."),
+        select(),
+        read(),
+        says("Done.")
+      );
+      const place = (outsiders: boolean): ChannelPlace => ({
+        kind: "group",
+        audience: { members: [member.userId], outsiders },
+      });
+      const { conversation } = await conversationTurn(
+        member.userId,
+        "Find guidance.",
+        place(false)
+      );
+      const selection = JSON.stringify(provider.requests.at(-1)?.body);
+      await conversationTurn(
+        member.userId,
+        "Read it.",
+        place(false),
+        conversation
+      );
+      const before = JSON.stringify(provider.requests.at(-1)?.body);
+      if (change === "retire") {
+        await admin.api.skills.retire(name, "company");
+      }
+      const start = provider.requests.length;
+      await conversationTurn(
+        member.userId,
+        "Check again.",
+        place(change === "guest"),
+        conversation
+      );
+      const later = provider.requests.slice(start);
+      const after = JSON.stringify(later.map(({ body }) => body));
+      expect({
+        selected: selection.includes(description),
+        read: before.includes(steps),
+        replayedName: JSON.stringify(later[0]?.body).includes(name),
+        withheld: after.includes(withheldResult),
+        revealed: [description, steps].filter((text) => after.includes(text)),
+        refused: after.includes("This skill or version no longer exists."),
+      }).toStrictEqual({
+        selected: true,
+        read: true,
+        replayedName: false,
+        withheld: true,
+        revealed: [],
+        refused: true,
+      });
+    }
+  );
+
   it("withholds a deleted personal skill from the model and the chat even when another person has the same version", async () => {
     const [author, other] = await Promise.all([
       signedInApi(idp, "user"),
@@ -1379,7 +1461,7 @@ describe("sharing a skill with a team", setUpTime, () => {
       const chat = await chatOf(
         member.userId,
         says("Hello."),
-        codeStep('return await tools.skillsSelect({ task: "forecast" });'),
+        toolStep("skillsSelect", { task: "forecast" }),
         says("Selected."),
         toolStep("skillsRead", {
           skill: { scope: "team", team, name, version: 1 },
@@ -1393,6 +1475,7 @@ describe("sharing a skill with a team", setUpTime, () => {
         const body = JSON.stringify(chat.provider.requests.at(-1)?.body);
         return {
           name: body.includes(name),
+          team: body.includes(team),
           card: body.includes(teamName),
           text: body.includes(steps),
           marked: await object.isPrivateRead(),
@@ -1407,23 +1490,26 @@ describe("sharing a skill with a team", setUpTime, () => {
       const hidden = await sent("What did it say?");
       expect(opening).toStrictEqual({
         name: false,
+        team: false,
         card: false,
         text: false,
         marked: false,
       });
       expect(selectedCard).toStrictEqual({
         name: true,
+        team: true,
         card: true,
         text: false,
         marked: true,
       });
       expect(read).toStrictEqual({
         name: true,
+        team: true,
         card: true,
         text: true,
         marked: true,
       });
-      expect(hidden).toMatchObject({ card: false, text: false, marked: true });
+      expect(hidden).toStrictEqual({ ...opening, marked: true });
     }
   );
 

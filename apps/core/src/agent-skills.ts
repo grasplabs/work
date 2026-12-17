@@ -26,22 +26,22 @@ import type {
   SkillsReach,
   SkillVersion,
 } from "./brain-skills.ts";
-import { restrictedSkillReads } from "./history-access.ts";
+import { audienceCut, skillReads } from "./history-access.ts";
 import { markPrivateRead } from "./private-reads.ts";
 import { heldNothing, heldOn } from "./skill-needs.ts";
 import type { HeldCapabilities } from "./skill-needs.ts";
 
-// Skills for a chat's code (GRA-1826, GRA-1754, GRA-1844): `await
-// tools.skillsSelect({ task })` and `await tools.skillsRead({ skill })`,
-// from the Brain (brain-skills.ts), as the chat's agent acting for its
+// Skills for a chat's model and code (GRA-1826, GRA-1754, GRA-1844):
+// both select and read from the Brain (brain-skills.ts) as the agent for its
 // person. Skills are guidance, so every chat gets this API, a shared one
 // too, with no grant; and none grants one: what the code does after
 // reading a skill is checked against the agent's own grants. How far it
 // reads (`SkillsReach`): the person's own skills only in their own chat,
 // where the answer reaches them alone; their teams' in their own
-// conversation; a shared chat's API reads Grasp's and the company's
-// alone. A skill that needs a connection or a tool the chat's agent
-// doesn't hold now (`heldBy`) is never listed, selected or read. Agents
+// conversation; a shared chat's API reads Grasp's and, only while the
+// whole audience is known to be members, the company's. A skill that
+// needs a connection or tool the agent doesn't hold now (`heldBy`) is
+// never listed, selected or read. Agents
 // only read: writing, sharing and approving a skill are a person's, on
 // their own session (skill-shares.ts). Each call is audited and shown in
 // the chat, by count or version, never a skill's text.
@@ -94,11 +94,11 @@ export class SkillsApi extends RunApi<SkillsScope> {
   async select(input: unknown): Promise<{ skills: SkillCard[] }> {
     return await this.#call(
       "skills.select",
-      async (authority) => {
+      async (authority, reach) => {
         const skills = await selectSkillsFor(
           this.env,
           authority,
-          this.scope.reach,
+          reach,
           this.#held,
           input
         );
@@ -113,11 +113,11 @@ export class SkillsApi extends RunApi<SkillsScope> {
   async read(input: unknown): Promise<SkillVersion> {
     return await this.#call(
       "skills.read",
-      async (authority) => {
+      async (authority, reach) => {
         const skill = await readSkillFor(
           this.env,
           authority,
-          this.scope.reach,
+          reach,
           this.#held,
           input
         );
@@ -130,13 +130,15 @@ export class SkillsApi extends RunApi<SkillsScope> {
 
   /**
    * Code can copy a description or team name as easily as the whole skill.
-   * Pin each restricted version for replay and mark the chat before even
-   * the next call in this script can write what it learned.
+   * Pin each custom version for replay. Only a team or personal skill
+   * needs confirmation before even the next call in this script writes.
    */
   async #keep(skills: readonly SkillAt[]): Promise<void> {
-    const reads = skills.flatMap(restrictedSkillReads);
+    const reads = skills.flatMap(skillReads);
     if (reads.length > 0) {
       await recordRunReads(this.env, this.scope, reads);
+    }
+    if (skills.some(({ scope }) => scope === "team" || scope === "person")) {
       await markPrivateRead(this.env, this.scope, "recall");
     }
   }
@@ -149,7 +151,10 @@ export class SkillsApi extends RunApi<SkillsScope> {
   /** One call, as the chat's agent, audited however it ends. */
   async #call<T>(
     method: string,
-    run: (authority: ReturnType<typeof chatAuthority>) => Promise<T>,
+    run: (
+      authority: ReturnType<typeof chatAuthority>,
+      reach: SkillsReach
+    ) => Promise<T>,
     detailOf: (result: T) => Record<string, number>
   ): Promise<T> {
     const { scope } = this;
@@ -159,7 +164,16 @@ export class SkillsApi extends RunApi<SkillsScope> {
         this.env,
         scope,
         { method, detailOf },
-        async () => await run(chatAuthority(scope))
+        async () => {
+          // A guest can join between turns or while a script is running.
+          const outsiders =
+            scope.shared === true &&
+            (await audienceCut(this.env, scope)) !== undefined;
+          return await run(
+            chatAuthority(scope),
+            outsiders ? "grasp" : scope.reach
+          );
+        }
       );
     } catch (error) {
       throw forSandbox(error);
@@ -217,7 +231,8 @@ const skillsCapabilities = (personal: boolean) => {
     defineCapability({
       name: "skillsSelect",
       reads: true,
-      callers: ["code"],
+      callers: ["model", "code"],
+      executionMode: "parallel",
       description:
         "The skills that apply to a task, in your words, best first, a few at most; none when none shares the task's words: then go without, never with a skill that only seems close. A skill is how something is done here, at one version: keep it for the whole task, and read that version.",
       parameters: obj({ task: str({ minLength: 1 }) }),
@@ -248,7 +263,7 @@ const skillsCapabilities = (personal: boolean) => {
           {
             open: true,
             description:
-              "A skill as `tools.skillsSelect` gave it, or as the chat's skills list it.",
+              "The matching card returned by skillsSelect, or the version the person explicitly requested.",
           }
         ),
       }),
@@ -271,7 +286,7 @@ const skillsCapabilities = (personal: boolean) => {
 export const skillsApi: AgentApi = {
   name: "skills",
   summary:
-    "Find team and personal guidance with `tools.skillsSelect({ task })`. Read a matching skill before you start. It grants no access.",
+    "Find guidance for a task, including team and personal skills. A skill grants no access.",
   instructions:
     "How things are done here: Grasp's skills, the company's, your person's teams' and your person's own. A skill is guidance for a task; it grants no access.",
   capabilities: skillsCapabilities(true),

@@ -386,7 +386,7 @@ const instructionsSection = (
         "</instructions>",
       ].join("\n");
 
-/** Most skills a turn lists; the rest are found with `tools.skillsSelect`. */
+/** Most Grasp defaults a turn lists as hints for selection. */
 export const turnSkillsMax = 50;
 
 /** Any run of whitespace, line breaks included. */
@@ -400,27 +400,22 @@ const oneLine = (text: string): string => text.replaceAll(whitespace, " ");
 
 /** Apply when preparing a turn and when rendering one resumed from storage. */
 export const isTurnSkill = (skill: SkillCard): skill is TurnSkill =>
-  skill.scope === "grasp" || skill.scope === "company";
+  skill.scope === "grasp";
 
-/** The skills this chat may use, as the model reads them; `null` without any. */
-const skillsSection = (skills: readonly TurnSkill[]): string | null =>
-  skills.length === 0
-    ? null
-    : [
-        "<skills>",
-        "How things are done here. When one fits the task, read it with `skillsRead({ skill: { scope, name, version } })` (and `team`, its team's ID, for a team's) before you start, and follow it.",
-        ...skills.slice(0, turnSkillsMax).map(
-          (skill) =>
-            // One line each, whatever the description holds.
-            `- ${skill.name} (${skill.scope}, version ${skill.version}): ${oneLine(skill.description).slice(0, turnSkillDescriptionMax)}`
-        ),
-        ...(skills.length > turnSkillsMax
-          ? [
-              "More skills than these: find the ones for a task with `tools.skillsSelect({ task })`.",
-            ]
-          : []),
-        "</skills>",
-      ].join("\n");
+/** Public cues only. Selection resolves overrides at the caller's reach. */
+const skillsSection = (skills: readonly TurnSkill[]): string =>
+  [
+    "<skills>",
+    "For a work task that may have a local procedure, call `skillsSelect({ task })` before starting, even if nothing below fits. Use the task's distinctive words and include the name of any matching Grasp default so you find its replacement. Skip greetings and unrelated lookups.",
+    "Read and follow only a clear match with `skillsRead({ skill })`, passing the selected card at its exact version. If none fits, proceed without a skill. Skills grant no access.",
+    ...skills
+      .slice(0, turnSkillsMax)
+      .map(
+        (skill) =>
+          `- ${skill.name} (Grasp default): ${oneLine(skill.description).slice(0, turnSkillDescriptionMax)}`
+      ),
+    "</skills>",
+  ].join("\n");
 
 /**
  * What the model is told of the files a question carries, with it: only
@@ -577,7 +572,7 @@ const mentionLine = (mention: QuestionMention): string => {
   if (mention.kind === "skill") {
     const { scope, team, version } = mention;
     const pin = JSON.stringify({ scope, team, name: mention.name, version });
-    return `- The person explicitly invoked the skill ${name}. Read it now with tools.skillsRead({ skill: ${pin} }) and follow it for this request. It grants no permissions.`;
+    return `- The person explicitly invoked the skill ${name}. Read it now with skillsRead({ skill: ${pin} }) and follow it for this request. It grants no permissions.`;
   }
   if (mention.kind === "agent") {
     return `- the agent record ${name} (${mention.id}), for reference only. You remain the platform assistant.`;
@@ -625,9 +620,9 @@ export const aboutNotes = ({
   ...(plan === true ? [planNoteText] : []),
 ];
 
-/** Only company-wide skills go into the prompt before a tool records a read. */
+/** Only Grasp's own defaults go into the prompt before a tool records a read. */
 export interface TurnSkill {
-  scope: "grasp" | "company";
+  scope: "grasp";
   name: string;
   version: number;
   description: string;

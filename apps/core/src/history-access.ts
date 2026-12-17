@@ -28,7 +28,6 @@ import type {
   RecalledMemory,
   SkillAt,
   StoredMemoryPlace,
-  SourceVersionRef,
 } from "./brain-next.ts";
 import { audienceOf } from "./chat-audiences.ts";
 import type { OutsideRead } from "./code-mode.ts";
@@ -137,16 +136,6 @@ const brainTeamVersionPrefix = "brain-team-version:";
 export const brainTeamVersionRead = (ref: PinnedVersionRef): string =>
   `${brainTeamVersionPrefix}${brainVersionRead(ref).slice(brainVersionPrefix.length)}`;
 
-/** A selected card or a whole skill, checked at its scope on every replay. */
-export const restrictedSkillReads = (skill: SkillAt): string[] => {
-  if (skill.scope === "team") {
-    return [brainTeamVersionRead(skillVersionRefOf(skill))];
-  }
-  return skill.scope === "person"
-    ? [brainVersionRead(skillVersionRefOf(skill))]
-    : [];
-};
-
 // What a chat's recall before a question read as the company alone
 // (turn-recall.ts: anywhere but the person's own chat, in Grasp or their
 // direct message, in a turn they started) is pinned under a prefix of its own too, and checked as
@@ -157,8 +146,22 @@ export const restrictedSkillReads = (skill: SkillAt): string[] => {
 const brainCompanyVersionPrefix = "brain-company-version:";
 
 /** The source a version a recall as the company handed a run is recorded as. */
-export const brainCompanyVersionRead = (ref: SourceVersionRef): string =>
+export const brainCompanyVersionRead = (ref: PinnedVersionRef): string =>
   `${brainCompanyVersionPrefix}${brainVersionRead(ref).slice(brainVersionPrefix.length)}`;
+
+/** A selected card or a whole skill, checked at its scope on every replay. */
+export const skillReads = (skill: SkillAt): string[] => {
+  if (skill.scope === "grasp") {
+    return [];
+  }
+  const ref = skillVersionRefOf(skill);
+  if (skill.scope === "company") {
+    return [brainCompanyVersionRead(ref)];
+  }
+  return [
+    skill.scope === "team" ? brainTeamVersionRead(ref) : brainVersionRead(ref),
+  ];
+};
 
 // The memories' prefixes (below), beside the versions': what a recall as
 // the company pinned is either kind.
@@ -231,19 +234,18 @@ const readableAt = async (
 export type AudienceCut = "outsiders" | "unkept";
 
 /**
- * Why the chat may not be sent what a recall as the company handed over,
- * or `undefined` while it may (`AudienceCut`), or `sources` holds none
- * of its pins. The row can be gone while
+ * Why the chat may not receive company content, or `undefined` while it
+ * may, or when rechecking sources without company pins. The row can be gone while
  * the chat keeps its pins (core's database restored to before it, a turn
  * a restart cut short set up again without the turn's own check). A chat
  * nobody else shares keeps none, and reads as the company may.
  */
-const audienceCut = async (
+export const audienceCut = async (
   env: Env,
   scope: Omit<AgentScope, "runId">,
-  sources: readonly string[]
+  sources?: readonly string[]
 ): Promise<AudienceCut | undefined> => {
-  if (!sources.some((source) => isCompanyPin(source))) {
+  if (sources !== undefined && !sources.some(isCompanyPin)) {
     return undefined;
   }
   const audience = await audienceOf(env, chatContext(scope));

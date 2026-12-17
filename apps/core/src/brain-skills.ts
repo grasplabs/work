@@ -21,11 +21,11 @@ import {
   readSkillAs,
 } from "./brain-next.ts";
 import type {
-  Reach,
   SkillAt,
   SkillCardAt,
   SkillListed,
   SkillScope,
+  SkillsReach,
   SkillVersion,
 } from "./brain-next.ts";
 import { shippedSkills } from "./shipped-skills.ts";
@@ -40,7 +40,12 @@ import {
 } from "./skill-needs.ts";
 import type { HeldCapabilities, HomeSkillMeta } from "./skill-needs.ts";
 
-export type { SkillAt, SkillCardAt, SkillVersion } from "./brain-next.ts";
+export type {
+  SkillAt,
+  SkillCardAt,
+  SkillsReach,
+  SkillVersion,
+} from "./brain-next.ts";
 
 // Skills in the Brain (GRA-1826, GRA-1754, GRA-1844), as chats, Apps and
 // workflows read them: Grasp's own, which each release ships and installs
@@ -55,8 +60,8 @@ export type { SkillAt, SkillCardAt, SkillVersion } from "./brain-next.ts";
 //   grants.
 // - How far (`SkillsReach`): a person's own skills only where what they
 //   shape reaches that person alone, their own chat; their teams' in the
-//   rest of their own conversation; a conversation others share gets
-//   Grasp's and the company's alone, as it recalls nothing of a team.
+//   rest of their own conversation. A shared conversation gets Grasp's
+//   defaults and, with members alone, the company's skills.
 //   Where a person's own skills reach (GRA-1868, the threat model on the
 //   issue): a turn they ask in their own chat in Grasp or their direct
 //   message on a chat app, and so every build, which is such a turn
@@ -175,18 +180,6 @@ export const installShippedSkills = async (
 const personOf = (by: Authority): string =>
   permissionErrors.parse("permission.context_invalid", authoritySchema, by)
     .onBehalfOf;
-
-/**
- * How far the skills read for a chat go, as recall's reach (brain-next.ts
- * `Reach`): `person` where what they shape reaches the person alone (their
- * own attended chat), with their own skills and their teams'; `teams` in
- * the rest of their own conversation (a turn nobody asked for), with
- * their teams' but never their own; and
- * `company` where others read the answer too (a thread or channel they
- * share), with Grasp's and the company's alone, as such a conversation
- * recalls nothing of a team either.
- */
-export type SkillsReach = Reach;
 
 /**
  * What a chat's scope may read of skills (`SkillsReach`): opt-in, so a

@@ -562,12 +562,9 @@ const connectedNote = async (
 };
 
 /**
- * Resolve overrides first so a team's or person's instructions still
- * replace a default. Only list company-wide cards in the prompt: a model
- * could quote any name or description without ever calling a tool. Code
- * discovers restricted cards through skillsSelect, which records exactly
- * what it hands over. Audit by count and continue without guidance if
- * the Brain is unavailable.
+ * Only ask for Grasp's defaults here. A private override must neither
+ * appear in the prompt nor reveal itself by removing a default. Selection
+ * resolves overrides with the full reach and pins what it hands over.
  */
 const turnSkills = async (
   env: Env,
@@ -580,12 +577,11 @@ const turnSkills = async (
   let skills: TurnSkill[] = [];
   let unavailable = false;
   try {
-    const reach = skillsReachOf(scope, shared);
     const available = await skillsFor(
       env,
       authority,
-      reach,
-      held ?? heldIn(env, scope, reach),
+      "grasp",
+      held ?? heldIn(env, scope, skillsReachOf(scope, shared)),
       member
     );
     skills = available.filter(isTurnSkill);

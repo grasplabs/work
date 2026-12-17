@@ -3169,6 +3169,12 @@ const skillScopes = ["grasp", "company", "team", "person"] as const;
 /** Where a skill comes from. */
 export type SkillScope = (typeof skillScopes)[number];
 
+/**
+ * A skill reader's reach is the same as recall's, with one narrower
+ * choice for public hints and chats with guests: only Grasp's defaults.
+ */
+export type SkillsReach = Reach | "grasp";
+
 const skillSchema = z.union([
   z.strictObject({
     scope: z.enum(["grasp", "company", "person"]),
@@ -3771,7 +3777,7 @@ const listedOf = (
 const skillReaderWithTeamsOf = async (
   env: Pick<Env, "DB">,
   personId: string,
-  reach: Reach,
+  reach: SkillsReach,
   /** `personId` as read a moment ago, for the same turn: not read again. */
   read?: Member
 ): Promise<{
@@ -3783,7 +3789,7 @@ const skillReaderWithTeamsOf = async (
   if (member === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
-  const teams = reach === "company" ? [] : member.teams;
+  const teams = reach === "teams" || reach === "person" ? member.teams : [];
   return {
     reader: {
       person: member.userId,
@@ -3804,7 +3810,7 @@ const skillReaderWithTeamsOf = async (
 const skillReaderOf = async (
   env: Pick<Env, "DB">,
   personId: string,
-  reach: Reach
+  reach: SkillsReach
 ): Promise<PersonReader> => {
   const { reader } = await skillReaderWithTeamsOf(env, personId, reach);
   return reader;
@@ -3931,8 +3937,8 @@ const ownSkillsAs = async (
 };
 
 /**
- * Every skill `personId` may read, as far as `reach` goes (`Reach`), at
- * its current version, with its description and what it needs: Grasp's
+ * Every skill `personId` may read, as far as `reach` goes (`SkillsReach`),
+ * at its current version, with its description and what it needs: Grasp's
  * by the names in `shipped` (this release's), read by name, so however
  * long ago they were installed; the company's, and, beyond the company's
  * reach, their teams' (as the store filters them by the teams core counts
@@ -3953,7 +3959,7 @@ export const listSkillsAs = async (
     reach,
     member,
   }: {
-    reach: Reach;
+    reach: SkillsReach;
     /**
      * `personId` as a member, read a moment ago for the same turn's setup
      * (chat-turn.ts `memberTakingTurn`): taken in place of reading them again.
@@ -3978,8 +3984,12 @@ export const listSkillsAs = async (
   // refused as one after the other would be. Their own part may go
   // missing when their store fails, never the shared part (`ownOr`).
   const [company, listedTeams, grasp, own] = await allInOrder([
-    sharedSkillsAs(store, reader, `${skillsKind}:company:`),
-    reach === "company" ? [] : sharedSkillsAs(store, reader, teamSkillPrefix),
+    reach === "grasp"
+      ? []
+      : sharedSkillsAs(store, reader, `${skillsKind}:company:`),
+    reach === "teams" || reach === "person"
+      ? sharedSkillsAs(store, reader, teamSkillPrefix)
+      : [],
     sharedSkillsAs(store, reader, graspSources),
     reach === "person"
       ? ownOr(async () => await ownSkillsAs(env, reader), [])
@@ -4058,7 +4068,7 @@ export const readSkillAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   wanted: SkillAt,
-  { reach }: { reach: Reach }
+  { reach }: { reach: SkillsReach }
 ): Promise<SkillVersion | null> => {
   const { version, ...skill } = skillErrors.parse(
     "skills.invalid",
@@ -4066,6 +4076,9 @@ export const readSkillAs = async (
     wanted
   );
   const reader = await skillReaderOf(env, personId, reach);
+  if (reach === "grasp" && skill.scope !== "grasp") {
+    return null;
+  }
   if (skill.scope === "person" && reach !== "person") {
     // Their own store is never addressed short of the person's reach.
     return null;
