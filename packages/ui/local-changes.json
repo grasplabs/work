@@ -236,7 +236,7 @@
   },
   {
     "path": "src/components/prompt-input.tsx",
-    "reason": "Tokens can be plain, round or tinted to match their appearance in sent messages. A token is as snug at its end as at its start: with a pointer its cross lies over that end on a wash of the token's colour, shown on hover or focus within, and takes no room at rest; on touch it stands in the row, always shown.",
+    "reason": "Tokens can be plain (regular weight), round or tinted to match their appearance in sent messages. A token is as snug at its end as at its start: with a pointer its cross lies over that end on a wash of the token's colour, shown on hover or focus within, and takes no room at rest; on touch it stands in the row, always shown.",
     "since": "2026-12-16"
   },
   {
