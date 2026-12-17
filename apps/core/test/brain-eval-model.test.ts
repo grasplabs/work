@@ -40,8 +40,9 @@ import { withoutEmbedder } from "./without-embedder.ts";
 // question, in a seeded order, of the model twice, through core's model
 // gateway as any of core's calls: once with the Brain's recall pack for
 // the asker, once with everything the asker may read
-// (fixtures/brain-eval/everything.ts); and for a question with an answer,
-// the same model judges each answer against the passage that answers it.
+// (fixtures/brain-eval/everything.ts). The same model judges an answer
+// against the reference passage when the quote is in context and the
+// model did not abstain.
 // The model is reached as the Brain baseline's run reached it (GRA-676):
 // connect's provider bridge, then the provider's own API with the real key
 // (brain-real-provider.ts). It prints one JSON line per question

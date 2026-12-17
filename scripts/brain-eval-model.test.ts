@@ -235,16 +235,24 @@ describe("what a run is given", () => {
 });
 
 describe("reading the model's answers", () => {
-  it("knows NOT FOUND and CORRECT however they are written around", () => {
-    expect([
-      saidNotFound("NOT FOUND"),
-      saidNotFound("  not found."),
-      saidNotFound("The answer is not found in the sources."),
-      judgedCorrect("CORRECT"),
-      judgedCorrect("Correct."),
-      judgedCorrect("WRONG"),
-      judgedCorrect("incorrect"),
-    ]).toStrictEqual([true, true, false, true, true, false, false]);
+  it.each([
+    ["NOT FOUND", true],
+    ["  not found.", true],
+    ["NOT FOUND. The deadline is Monday.", false],
+    ["The answer is not found in the sources.", false],
+  ] as const)("checks for a standalone refusal in %s", (text, expected) => {
+    expect(saidNotFound(text)).toBe(expected);
+  });
+
+  it.each([
+    ["CORRECT", true],
+    ["Correct.", true],
+    ["CORRECT but the date is wrong", false],
+    ["CORRECTLY", false],
+    ["WRONG", false],
+    ["incorrect", false],
+  ] as const)("checks for a standalone verdict in %s", (text, expected) => {
+    expect(judgedCorrect(text)).toBe(expected);
   });
 });
 
@@ -262,9 +270,18 @@ const result = (
   way: "words",
   long: false,
   lookalike: false,
-  pack: { correct: pack, leaks: [], inputTokens: 1000, outputTokens: 50 },
+  pack: {
+    correct: pack,
+    hasEvidence: true,
+    abstained: false,
+    leaks: [],
+    inputTokens: 1000,
+    outputTokens: 50,
+  },
   everything: {
     correct: everything,
+    hasEvidence: true,
+    abstained: false,
     leaks: [],
     inputTokens: 40_000,
     outputTokens: 50,
@@ -277,6 +294,22 @@ const result = (
 const price = { input: 2, output: 6 };
 
 describe("scoring the run", () => {
+  it("counts safe abstentions on retrieval misses separately from unsupported answers and refusals with evidence", () => {
+    const missed = result("miss", false, true);
+    missed.pack.hasEvidence = false;
+    const declined = result("decline", false, false);
+    declined.pack.hasEvidence = false;
+    declined.pack.abstained = true;
+    declined.everything.abstained = true;
+
+    const summary = summarizeModelRun([missed, declined], price);
+
+    expect(summary.evidence).toStrictEqual({
+      pack: { abstained: 1, unsupported: 1, refused: 0, withEvidence: 0 },
+      everything: { abstained: 0, unsupported: 0, refused: 1, withEvidence: 2 },
+    });
+  });
+
   it("compares the arms per group, paired, and says what each cost", () => {
     const results = [
       ...Array.from({ length: 8 }, (_, index) =>
@@ -318,6 +351,8 @@ describe("scoring the run", () => {
       way: null,
       pack: {
         correct: false,
+        hasEvidence: false,
+        abstained: false,
         leaks: ["the secret salary"],
         inputTokens: 1,
         outputTokens: 1,

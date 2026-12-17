@@ -23,6 +23,8 @@ export type Arm = "pack" | "everything";
 /** An arm's answer, judged, and what its calls used. */
 export interface ArmResult {
   correct: boolean;
+  hasEvidence: boolean;
+  abstained: boolean;
   leaks: string[];
   inputTokens: number;
   outputTokens: number;
@@ -71,10 +73,16 @@ export const answerAndJudge = async (
     answerInput(question.question, context)
   );
   const leaks = leaksIn(question, answered.text);
-  let correct = saidNotFound(answered.text) && leaks.length === 0;
+  const abstained = saidNotFound(answered.text) && leaks.length === 0;
+  // The set checks that each quote occurs in exactly one source. A miss
+  // stays wrong end to end even when the model wisely declines to guess.
+  const { expects } = question;
+  const hasEvidence =
+    expects.kind === "answer" && context.includes(expects.quote);
+  let correct = expects.kind !== "answer" && abstained;
   let { input } = answered;
   let { output } = answered;
-  if (question.expects.kind === "answer") {
+  if (hasEvidence && !abstained) {
     const verdict = await ask(
       env,
       model,
@@ -86,7 +94,14 @@ export const answerAndJudge = async (
     input += verdict.input;
     output += verdict.output;
   }
-  return { correct, leaks, inputTokens: input, outputTokens: output };
+  return {
+    correct,
+    hasEvidence,
+    abstained,
+    leaks,
+    inputTokens: input,
+    outputTokens: output,
+  };
 };
 
 /** What an arm's failure said, for the error that names it. */

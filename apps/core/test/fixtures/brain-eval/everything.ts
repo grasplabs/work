@@ -54,15 +54,15 @@ export const judgeInput = (
 ): string =>
   `Question: ${question}\n\nPassage that answers it:\n${passage}\n\nAnswer to check:\n${answer}`;
 
-/** Whether the model said the sources don't hold the answer. */
-export const saidNotFound = (answer: string): boolean =>
-  answer.trim().toUpperCase().startsWith(notFound);
+/** Allow a final period, but no claim after the requested reply. */
+const normalizedReply = (text: string): string =>
+  text.trim().toUpperCase().replace(/\.$/u, "");
 
-/** Whether the judge said the answer is correct. */
-export const judgedCorrect = (verdict: string): boolean => {
-  const word = verdict.trim().toUpperCase();
-  return word.startsWith("CORRECT");
-};
+export const saidNotFound = (answer: string): boolean =>
+  normalizedReply(answer) === notFound;
+
+export const judgedCorrect = (verdict: string): boolean =>
+  normalizedReply(verdict) === "CORRECT";
 
 /** The context the "everything" arm gives the model, and what it holds. */
 export interface Everything {
