@@ -203,7 +203,11 @@ Every function of your App may use what the App's bindings declare, as its kind 
 
 ## Recalling from the Brain
 
-An action recalls what the company's Brain holds about a question with `ctx.brain.recall`. Every App reads the Brain without declaring anything: `recall`, its skills and its entities (below), of only what everyone in the company may read.
+An App action and a workflow step use the same Brain operations and request shapes. The five default reads are `recall`, `skills.select`, `skills.read`, `entities.find` and `entities.get`. They read company-wide content. Grasp determines what the caller can read on each call. Requests cannot supply a reader or select a person's private Brain.
+
+Recall can include channel messages (`channel`) and content from shared connections (`connected`) within that access. When an App reads a `connected` passage, Grasp records that the App holds outside data. Files synced from selected places on a shared connection are excluded from recall and entity lookups in Apps, workflows and chat code.
+
+Use `ctx.brain.recall` to find passages with citations. Handle an empty result and keep the source, version and position with any passage you quote.
 
 ```ts server/answers.ts
 import { v } from "@grasp-os/sdk";
@@ -262,7 +266,7 @@ import type { BrainSkillText } from "@grasp-os/sdk";
 import { action } from "@server/_generated/server";
 
 export const howTo = action({
-  args: { task: v.string().trim().min(1).max(2000) },
+  args: { task: v.string().max(2000).trim().min(1) },
   handler: async (ctx, args): Promise<BrainSkillText | null> => {
     const { skills } = await ctx.brain.skills.select({ task: args.task });
     const [best] = skills;
@@ -273,7 +277,9 @@ export const howTo = action({
 });
 ```
 
-`select` takes a `task` (at most 2,000 characters) and answers `skills`: the few that apply, best first, each with its `scope` (`grasp` or `company`), `name`, `version` and `description`; none when no skill shares the task's telling words, and then go without rather than with one that only seems close. `read` takes a `skill` at a version, as a selection gave it, and answers its whole text, `SKILL.md`, at exactly that version: a newer version never changes what a task already selected, but a skill a release drops, or one that is erased, can no longer be read. A skill the company adapted takes the place of Grasp's of the same name. Anything else is refused as `permission.invalid_args`, and a skill there isn't at that version as `permission.item_not_found`.
+Pass a nonblank `task` to `select`. The limit of 2,000 characters includes surrounding spaces. The result lists matching `skills`, best first, each with its `scope` (`grasp` or `company`), `name`, `version` and `description`. An empty list means no skill shares the task's telling words.
+
+Pass the selected `skill` to `read` to get its full `SKILL.md` at that exact version. A skill name has 1–64 characters. Use lowercase ASCII letters and digits, with single hyphens between words. A newer version leaves earlier selections unchanged. A company adaptation takes the place of Grasp's skill of the same name. Invalid requests fail with `permission.invalid_args`. A missing version, a removed Grasp skill or an erased skill fails with `permission.item_not_found`.
 
 Like a recall, an App reads only the skills everyone in the company may read, whoever calls, for a person who must still be a member, and an App that reads the Brain can't be shared with a guest. It never reads a person's own skills: those steer only that person's own chat, where they build too, because what an App or a workflow does is seen by others. A skill is guidance, never a grant: what your code does after reading one is checked against the App's own permissions. A workflow's step reaches the same skills as `ctx.brain.<alias>.skills.select` and `.read`.
 
@@ -333,7 +339,7 @@ export const forgetStatus = action({
 });
 ```
 
-`remember` takes what the fact is `about`. To file it on an entity your code read from the Brain, pass that entity's `id` and `kind`. Without an `id`, give a `kind` with `names` and exact `identifiers`: an identifier links it only to an entity this App's own memories made, never to one someone else's memories name, and otherwise a new entity is made. With it the `statement` (at most 1,000 characters), and, to file it under an attribute of that kind, the `attribute` and its `value` (at most 500 characters). A person's `preference` and `instruction` are only ever their own word, never an App's. It answers the `memory` and the `entity` it is about. The App's next word on the same entity and attribute replaces its earlier one, which stays as history. Passwords, keys, tokens and signed links in the `statement`, the `value` and the `names` are replaced by `[redacted]` before the Brain keeps them, so copying a connection's answer into a fact keeps no credential. An identifier is never rewritten, since it decides which entity the fact is filed on: one that is a credential by its own shape (a known key format such as `ghp_…` or `sk-…`, or a link with a signature or `code` parameter) is refused as `brain.request_invalid`, its `details.issues` naming the identifier and never its value. So is a name that holds a credential on an entity given no `id` and no identifier, since such an entity is found by its names and two names redacted alike would become one entity: give it its `id` or an identifier, and the name is kept redacted. `forget` takes one of the App's own memories and answers `true` once it is forgotten, again for one forgotten before, and `false` for any memory that isn't the App's own.
+`remember` takes what the fact is `about`. To file it on an entity your code read from the Brain, pass that entity's `id` and `kind`. Without an `id`, give a `kind` with `names` and exact `identifiers`: an identifier links it only to an entity this App's own memories made, never to one someone else's memories name, and otherwise a new entity is made. With it the `statement` (at most 1,000 characters), and, to file it under an attribute of that kind, the `attribute` and its `value` (at most 500 characters). A person's `preference` and `instruction` are only ever their own word, never an App's. It answers the `memory` and the `entity` it is about. For a single-valued attribute, the App's new value replaces its earlier one on that entity, which stays in the history. Multi-valued attributes keep distinct values together. Passwords, keys, tokens and signed links in the `statement`, the `value` and the `names` are replaced by `[redacted]` before the Brain keeps them, so copying a connection's answer into a fact keeps no credential. An identifier is never rewritten, since it decides which entity the fact is filed on: one that is a credential by its own shape (a known key format such as `ghp_…` or `sk-…`, or a link with a signature or `code` parameter) is refused as `brain.request_invalid`, its `details.issues` naming the identifier and never its value. So is a name that holds a credential on an entity given no `id` and no identifier, since such an entity is found by its names and two names redacted alike would become one entity: give it its `id` or an identifier, and the name is kept redacted. `forget` takes one of the App's own memories and answers `true` once it is forgotten, again for one forgotten before, and `false` for any memory that isn't the App's own.
 
 What an App remembers is read only through the App's own code (`entities.get` and `entities.find`), in a call a person makes on its page, by whoever uses the App at that moment: its owner, the company's admins and everyone it is shared with. Take someone off the App and they no longer read any of it, its history included. It isn't in anyone's chat recall or Memories page, and no other App reads it.
 

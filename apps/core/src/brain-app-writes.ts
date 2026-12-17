@@ -1,10 +1,10 @@
+import type { BrainOutput } from "@grasp-os/runtime/brain";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
 import type { AppId, PermissionId } from "@grasp-os/shared/ids";
-import type { Json } from "@grasp-os/shared/json";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 
@@ -295,9 +295,11 @@ const askedOf = (
       }
     : {};
 
+type WriteAnswer = BrainOutput<CodeWriteOperation>;
+
 /** What a write answers App code, its outcome's details, and what this call's change did. */
 interface Written {
-  answer: Json;
+  answer: WriteAnswer;
   detail: Record<string, string | boolean | null>;
   /** Only for what this call's change did: its `done`'s change and stored time. */
   once?: { change: string; at: Date };
@@ -358,7 +360,7 @@ export const appWriteFor = async (
   caller: AppWriteCaller,
   operation: CodeWriteOperation,
   input: unknown
-): Promise<Json> => {
+): Promise<WriteAnswer> => {
   const action = actions[operation];
   const person = caller.authority.onBehalfOf;
   const audit: MemoryCaller = {

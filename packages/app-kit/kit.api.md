@@ -2658,6 +2658,189 @@ type IsReservedFieldName<Name> = Name extends `_${string}` ? true : Name extends
 type ReservedFieldNames<Fields> = { [Key in keyof Fields]: IsReservedFieldName<Key> extends true ? Key : never; }[keyof Fields];
 
 export declare const defineTable: <const Fields extends ValueShape>(fields: Fields & Readonly<Record<ReservedFieldNames<Fields>, never>>) => TableDefinition<Fields>;
+type Signatures<Inputs, Outputs> = { [Name in keyof Inputs]: {
+  input: {
+    parse: (value: Inputs[Name]) => unknown;
+  };
+}; } & { [Name in keyof Outputs]: {
+  output: {
+    parse: (value: unknown) => Outputs[Name];
+  };
+}; };
+declare const signatures: Signatures<{
+  readonly recall: {
+    question: string;
+    budget: {
+      tokens: number;
+    };
+    asOf?: string | undefined;
+  };
+  readonly "skills.select": {
+    task: string;
+  };
+  readonly "skills.read": {
+    skill: {
+      scope: "company" | "grasp";
+      name: string;
+      version: number;
+    };
+  };
+  readonly "entities.get": {
+    entity: string;
+    asOf?: string | undefined;
+    after?: string | undefined;
+  };
+  readonly "entities.find": {
+    kind?: "app" | "connection" | "customer" | "person" | "product" | "project" | "routine" | "supplier" | "team" | "term" | "tool" | "workflow" | undefined;
+    name?: string | undefined;
+    identifier?: {
+      type: "email";
+      value: string;
+    } | {
+      type: "ref";
+      value: string;
+    } | undefined;
+    after?: string | undefined;
+  };
+  readonly remember: {
+    about: {
+      kind: "app" | "connection" | "customer" | "person" | "product" | "project" | "routine" | "supplier" | "team" | "term" | "tool" | "workflow";
+      id?: string | undefined;
+      names?: string[] | undefined;
+      identifiers?: ({
+        type: "email";
+        value: string;
+      } | {
+        type: "ref";
+        value: string;
+      })[] | undefined;
+    };
+    attribute?: string | undefined;
+    value?: string | undefined;
+    statement: string;
+  };
+  readonly forget: {
+    memory: string;
+  };
+}, {
+  readonly recall: {
+    items: {
+      source: {
+        producer: "channel" | "chat" | "connected" | "kickoff" | "roster" | "run" | "upload";
+        id: string;
+      };
+      version: number;
+      position: number;
+      text: string;
+      whole: boolean;
+      found: "exact" | "meaning" | "stop words" | "words";
+    }[];
+    notFound: string[];
+    truncated: boolean;
+  };
+  readonly "skills.select": {
+    skills: {
+      scope: "company" | "grasp";
+      name: string;
+      version: number;
+      description: string;
+    }[];
+  };
+  readonly "skills.read": {
+    scope: "company" | "grasp";
+    name: string;
+    version: number;
+    text: string;
+  };
+  readonly "entities.get": {
+    entity: {
+      id: string;
+      kind: "app" | "connection" | "customer" | "person" | "product" | "project" | "routine" | "supplier" | "team" | "term" | "tool" | "workflow";
+      name: string | null;
+    };
+    attributes: {
+      attribute: string;
+      memories: {
+        id: string;
+        attribute: string | null;
+        value: string | null;
+        statement: string;
+        learnedAt: string;
+        confirmed: boolean;
+        contested: boolean;
+      }[];
+      contested: boolean;
+    }[];
+    relations: {
+      attribute: string | null;
+      side: "about" | "object";
+      other: {
+        id: string;
+        kind: "app" | "connection" | "customer" | "person" | "product" | "project" | "routine" | "supplier" | "team" | "term" | "tool" | "workflow";
+        name: string | null;
+      };
+      memory: {
+        id: string;
+        attribute: string | null;
+        value: string | null;
+        statement: string;
+        learnedAt: string;
+        confirmed: boolean;
+        contested: boolean;
+      };
+    }[];
+    notes: {
+      id: string;
+      attribute: string | null;
+      value: string | null;
+      statement: string;
+      learnedAt: string;
+      confirmed: boolean;
+      contested: boolean;
+    }[];
+    next: string | null;
+  } | null;
+  readonly "entities.find": {
+    entities: {
+      id: string;
+      kind: "app" | "connection" | "customer" | "person" | "product" | "project" | "routine" | "supplier" | "team" | "term" | "tool" | "workflow";
+      name: string | null;
+    }[];
+    next: string | null;
+  };
+  readonly remember: {
+    memory: string;
+    entity: string;
+  };
+  readonly forget: boolean;
+}>;
+type BrainSignatures = typeof signatures;
+type BrainOperation = keyof BrainSignatures;
+type Immutable<Data> = { readonly [Key in keyof Data]: Immutable<Data[Key]>; };
+type BrainInput<Name extends BrainOperation> = Immutable<Parameters<BrainSignatures[Name]["input"]["parse"]>[0]>;
+type BrainOutput<Name extends BrainOperation> = Immutable<ReturnType<BrainSignatures[Name]["output"]["parse"]>>;
+
+type BrainRecall = BrainInput<"recall">;
+
+type BrainFound = BrainPackItem["found"];
+
+type BrainPackItem = BrainPack["items"][number];
+
+type BrainPack = BrainOutput<"recall">;
+
+type BrainSkill = BrainOutput<"skills.select">["skills"][number];
+
+type BrainSkillText = BrainOutput<"skills.read">;
+
+type BrainEntity = BrainOutput<"entities.find">["entities"][number];
+
+type BrainMemory = BrainCard["notes"][number];
+
+type BrainCard = NonNullable<BrainOutput<"entities.get">>;
+
+type BrainRemember = BrainInput<"remember">;
+
+type BrainMembersOf<Calls, Listed extends keyof Calls & string> = Pick<Calls, Exclude<Listed, `${string}.${string}`>> & { readonly [Group in Listed extends `${infer Prefix}.${string}` ? Prefix : never]: { readonly [Operation in Extract<Listed, `${Group}.${string}`> as Operation extends `${Group}.${infer Name}` ? Name : never]: Calls[Operation]; }; };
 
 interface BoundWorkflowEvent {
 
@@ -2694,8 +2877,6 @@ interface ConnectorConfig<Contract extends ConnectorContract, Actions extends re
 
   readonly actions: Actions;
 }
-
-type BrainOperation = "recall" | "skills.select" | "skills.read" | "entities.get" | "entities.find" | "remember" | "forget";
 
 interface BrainConfig<Operations extends readonly BrainOperation[]> {
   readonly operations: Operations;
@@ -2916,114 +3097,6 @@ export declare const binding: Readonly<{
   }) => LinksBinding<Origins>;
 }>;
 
-interface BrainRecall {
-
-  readonly question: string;
-
-  readonly budget: {
-    readonly tokens: number;
-  };
-
-  readonly asOf?: string;
-}
-
-type BrainFound = "exact" | "words" | "stop words" | "meaning";
-
-interface BrainPackItem {
-  readonly source: {
-    readonly producer: "upload" | "chat" | "channel" | "run" | "kickoff" | "roster" | "connected";
-    readonly id: string;
-  };
-  readonly version: number;
-  readonly position: number;
-  readonly text: string;
-  readonly whole: boolean;
-  readonly found: BrainFound;
-}
-
-interface BrainPack {
-  readonly items: readonly BrainPackItem[];
-  readonly notFound: readonly string[];
-  readonly truncated: boolean;
-}
-
-interface BrainSkill {
-  readonly scope: "grasp" | "company";
-  readonly name: string;
-  readonly version: number;
-
-  readonly description: string;
-}
-
-interface BrainSkillText {
-  readonly scope: "grasp" | "company";
-  readonly name: string;
-  readonly version: number;
-  readonly text: string;
-}
-
-type BrainEntityKind = "person" | "team" | "customer" | "supplier" | "project" | "product" | "tool" | "routine" | "app" | "workflow" | "connection" | "term";
-
-interface BrainEntity {
-  readonly id: string;
-  readonly kind: BrainEntityKind;
-  readonly name: string | null;
-}
-
-interface BrainIdentifier {
-  readonly type: "email" | "ref";
-  readonly value: string;
-}
-
-interface BrainMemory {
-  readonly id: string;
-  readonly attribute: string | null;
-  readonly value: string | null;
-  readonly statement: string;
-  readonly learnedAt: string;
-  readonly confirmed: boolean;
-  readonly contested: boolean;
-}
-
-interface BrainCard {
-  readonly entity: BrainEntity;
-  readonly attributes: readonly {
-    readonly attribute: string;
-    readonly memories: readonly BrainMemory[];
-    readonly contested: boolean;
-  }[];
-  readonly relations: readonly {
-    readonly attribute: string | null;
-    readonly side: "about" | "object";
-    readonly other: BrainEntity;
-    readonly memory: BrainMemory;
-  }[];
-  readonly notes: readonly BrainMemory[];
-  readonly next: string | null;
-}
-
-interface BrainRemember {
-  readonly about: {
-    readonly kind: BrainEntityKind;
-    readonly id?: string;
-    readonly names?: readonly string[];
-    readonly identifiers?: readonly BrainIdentifier[];
-  };
-  readonly attribute?: string;
-  readonly value?: string;
-  readonly statement: string;
-}
-
-interface BrainEntitiesFind {
-  readonly kind?: BrainEntityKind;
-  readonly name?: string;
-  readonly identifier?: BrainIdentifier;
-
-  readonly after?: string;
-}
-
-type BrainMembersOf<Calls, Listed extends keyof Calls & string> = Pick<Calls, Exclude<Listed, `${string}.${string}`>> & { readonly [Group in Listed extends `${infer Prefix}.${string}` ? Prefix : never]: { readonly [Operation in Extract<Listed, `${Group}.${string}`> as Operation extends `${Group}.${infer Name}` ? Name : never]: Calls[Operation]; }; };
-
 type MemberName<Name extends string> = Name extends `${infer Head}-${infer Tail}` ? `${Head}${Capitalize<MemberName<Tail>>}` : Name;
 
 interface AiClient {
@@ -3037,43 +3110,7 @@ interface AiClient {
 
 type ConnectionClient<Contract extends string, Actions extends readonly string[]> = { readonly [Action in Actions[number] as MemberName<Action>]: (args: ContractAction<Contract, Action>["input"]) => Promise<ContractAction<Contract, Action>["output"]>; };
 
-interface BrainCalls {
-
-  readonly recall: (request: BrainRecall) => Promise<BrainPack>;
-
-  readonly "skills.select": (request: {
-
-    readonly task: string;
-  }) => Promise<{
-    readonly skills: readonly BrainSkill[];
-  }>;
-
-  readonly "skills.read": (request: {
-
-    readonly skill: Pick<BrainSkill, "scope" | "name" | "version">;
-  }) => Promise<BrainSkillText>;
-
-  readonly remember: (memory: BrainRemember) => Promise<{
-    readonly memory: string;
-    readonly entity: string;
-  }>;
-
-  readonly forget: (request: {
-    readonly memory: string;
-  }) => Promise<boolean>;
-
-  readonly "entities.get": (request: {
-    readonly entity: string;
-    readonly asOf?: string;
-
-    readonly after?: string;
-  }) => Promise<BrainCard | null>;
-
-  readonly "entities.find": (request: BrainEntitiesFind) => Promise<{
-    readonly entities: readonly BrainEntity[];
-    readonly next: string | null;
-  }>;
-}
+type BrainCalls = { readonly [Name in BrainOperation]: (request: BrainInput<Name>) => Promise<BrainOutput<Name>>; };
 
 type BrainClient<Operations extends readonly BrainOperation[]> = BrainMembersOf<BrainCalls, Operations[number]>;
 export type { AccessMode, ActionBindingKind, AiClient, AnyBinding, AnyFunctionReference, AnyWorkflowDecisionReference, AnyWorkflowReference, App, AppBinding, AppBindings, AppConfig, AppErrorPayload, ArraySchema, BrainBinding, BrainCard, BrainClient, BrainEntity, BrainFound, BrainMemory, BrainOperation, BrainPack, BrainPackItem, BrainRecall, BrainRemember, BrainSkill, BrainSkillText, BrowserBinding, ConnectionClient, ConnectorAction, ConnectorBinding, ConnectorContract, DecisionContextOf, DecisionOutputOf, DecisionValueOf, ErrorCategory, EventDataOf, FileValue, FilesBinding, FilesOperation, FilesReference, FunctionArgs, FunctionReference, FunctionReferenceFromExport, FunctionReturn, Id, IndexDefinition, IndexField, Infer, InferInput, JsonValue, LinksBinding, LinksReference, Migration, MigrationContext, MigrationDefinition, ModelBinding, MoneyValue, NumberSchema, ObjectInput, ObjectOutput, ObjectSchema, PageOptions, PeopleDirectory, PeoplePage, Person, ProgressOf, ReferenceKind, ReferenceVisibility, RowRole, RowRule, RowRules, RunHandle, ScheduleValue, SchemaDefinition, SimpleSchema, StringSchema, TableAccess, TableDefinition, TeamRef, User, ValueDefinitionCode, ValueDescriptor, ValueIssue, ValueIssueCode, ValueResult, ValueSchema, ValueShape, WorkflowArgsOf, WorkflowBinding, WorkflowConfig, WorkflowDecisionDetail, WorkflowDecisionInboxItem, WorkflowDecisionReference, WorkflowDecisionWait, WorkflowDecisionsOf, WorkflowEngineWait, WorkflowEventReference, WorkflowEventWait, WorkflowEventsOf, WorkflowQueryPage, WorkflowReference, WorkflowReturnOf, WorkflowWait, WorkflowWaitOf };

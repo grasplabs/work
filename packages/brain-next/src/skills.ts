@@ -1,3 +1,4 @@
+import { skillNameSchema } from "@grasp-os/shared/skills";
 import { parseDocument } from "yaml";
 import { z } from "zod";
 
@@ -12,14 +13,7 @@ import { holdsTerm, termsOf, wordsOf } from "./words.ts";
 // skill's card from its text and ranks cards for a task, the same way
 // for every word, with no model.
 
-/**
- * A skill's name, as the Agent Skills format has it: lowercase letters,
- * digits and single hyphens, at most 64 characters.
- */
-export const skillNameSchema = z
-  .string()
-  .max(64)
-  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
+export { skillNameSchema } from "@grasp-os/shared/skills";
 
 /** Most characters of a skill's description, as the format has it. */
 export const skillDescriptionMaxLength = 1024;

@@ -1,3 +1,4 @@
+import { workflowBrainActions } from "@grasp-os/runtime/brain-operations";
 import { memberName } from "@grasp-os/runtime/host";
 import type { CompactDescriptor } from "@grasp-os/runtime/host";
 import { decidersPattern } from "@grasp-os/shared/decisions";
@@ -233,24 +234,8 @@ export const bindingsOf = (
 export const filesActions = ["read", "write", "list", "delete"] as const;
 export type FilesAction = (typeof filesActions)[number];
 
-/**
- * What a `call` step on a `brain` binding does, as
- * `ctx.brain.<alias>.<action>` names it, of what everyone in the company
- * may read, whoever the run acts for, as an App's action does: `recall`
- * recalls what bears on a question (`{ question, budget: { tokens },
- * asOf? }`); `skills.select` selects the skills for a task (`{ task }`),
- * and `skills.read` reads one at the version selected (`{ skill: { scope,
- * name, version } }`); `entities.get` reads an entity's card (`{ entity,
- * asOf?, after? }`) and `entities.find` finds entities (`{ kind?, name?,
- * identifier?, after? }`).
- */
-export const brainActions = [
-  "recall",
-  "skills.select",
-  "skills.read",
-  "entities.get",
-  "entities.find",
-] as const;
+/** The Brain calls available to a workflow, as named under `ctx.brain.<alias>`. */
+export const brainActions = workflowBrainActions;
 export type BrainAction = (typeof brainActions)[number];
 
 export type StepType = Step["type"];

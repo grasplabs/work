@@ -1,24 +1,25 @@
-// The Brain's recall, as every caller reaches it: an App's action
-// (`ctx.brain.recall`), a workflow's step (`ctx.brain.<alias>.recall`) and
-// a chat's code (`tools.brainRecall`) send the same request and get the
-// same pack. These types are the SDK's own; a type test holds them to the
-// Brain's contract (`test/brain-recall.test-d.ts`), and core's recall
-// answers a value of them.
+import type { BrainSignatures } from "./brain-catalog.ts";
 
-/** What to recall. */
-export interface BrainRecall {
-  /** The question, in the asker's words: at most 2,000 characters. */
-  readonly question: string;
-  /** How many tokens the pack may hold: a whole number, 1 to 32,000. */
-  readonly budget: { readonly tokens: number };
-  /**
-   * Read each source as it was at this moment, an ISO 8601 date-time with
-   * its offset, to the millisecond and including it. For "on 14 March
-   * 2026" in Amsterdam pass that day's last millisecond,
-   * `2026-03-14T23:59:59.999+01:00`, not its midnight. Left out: now.
-   */
-  readonly asOf?: string;
-}
+export type BrainOperation = keyof BrainSignatures;
+
+// The SDK sees immutable JSON. A request describes what a caller supplies,
+// before the host fills in missing values. A result is what came out of
+// the validator. Neither the store nor its validators run in App code.
+type Immutable<Data> = { readonly [Key in keyof Data]: Immutable<Data[Key]> };
+export type BrainInput<Name extends BrainOperation> = Immutable<
+  Parameters<BrainSignatures[Name]["input"]["parse"]>[0]
+>;
+export type BrainOutput<Name extends BrainOperation> = Immutable<
+  ReturnType<BrainSignatures[Name]["output"]["parse"]>
+>;
+
+/**
+ * What to recall. Pass a question of at most 2,000 characters and a budget
+ * of 1 to 32,000 tokens. An optional ISO 8601 date-time with offset reads
+ * each source as of that millisecond, inclusive. For 14 March 2026 in
+ * Amsterdam, pass the day's last millisecond, `2026-03-14T23:59:59.999+01:00`.
+ */
+export type BrainRecall = BrainInput<"recall">;
 
 /**
  * How recall found a passage: as the question wrote one of its IDs or
@@ -26,7 +27,7 @@ export interface BrainRecall {
  * its commonest words alone (`stop words`), which is no answer by itself,
  * or by meaning alone (`meaning`).
  */
-export type BrainFound = "exact" | "words" | "stop words" | "meaning";
+export type BrainFound = BrainPackItem["found"];
 
 /**
  * A passage of a pack, cited by its source (what kind of thing added it,
@@ -37,24 +38,7 @@ export type BrainFound = "exact" | "words" | "stop words" | "meaning";
  * source's version and the passage's place in it, from 0: the part that
  * best answers the question, or the whole passage (`whole`).
  */
-export interface BrainPackItem {
-  readonly source: {
-    readonly producer:
-      | "upload"
-      | "chat"
-      | "channel"
-      | "run"
-      | "kickoff"
-      | "roster"
-      | "connected";
-    readonly id: string;
-  };
-  readonly version: number;
-  readonly position: number;
-  readonly text: string;
-  readonly whole: boolean;
-  readonly found: BrainFound;
-}
+export type BrainPackItem = BrainPack["items"][number];
 
 /**
  * What answers the question, best first, within the budget: from an App,
@@ -68,11 +52,7 @@ export interface BrainPackItem {
  * question nothing it may read holds (`notFound`), and whether the budget
  * left out or shortened a passage found (`truncated`).
  */
-export interface BrainPack {
-  readonly items: readonly BrainPackItem[];
-  readonly notFound: readonly string[];
-  readonly truncated: boolean;
-}
+export type BrainPack = BrainOutput<"recall">;
 
 // Skills, beside recall: an App's action (`ctx.brain.skills`) and a
 // workflow's step (`ctx.brain.<alias>.skills`) select and read the same
@@ -84,21 +64,10 @@ export interface BrainPack {
  * or the company's (`company`): keep it for the whole task, and read that
  * version.
  */
-export interface BrainSkill {
-  readonly scope: "grasp" | "company";
-  readonly name: string;
-  readonly version: number;
-  /** When to use it. */
-  readonly description: string;
-}
+export type BrainSkill = BrainOutput<"skills.select">["skills"][number];
 
 /** A skill at its version, whole: its `SKILL.md`. */
-export interface BrainSkillText {
-  readonly scope: "grasp" | "company";
-  readonly name: string;
-  readonly version: number;
-  readonly text: string;
-}
+export type BrainSkillText = BrainOutput<"skills.read">;
 
 // Entities, beside recall: an App's action (`ctx.brain.entities`) and a
 // workflow's step (`ctx.brain.<alias>.entities`) read the entities and
@@ -107,32 +76,13 @@ export interface BrainSkillText {
 // uses the App.
 
 /** What kind of thing an entity is. */
-export type BrainEntityKind =
-  | "person"
-  | "team"
-  | "customer"
-  | "supplier"
-  | "project"
-  | "product"
-  | "tool"
-  | "routine"
-  | "app"
-  | "workflow"
-  | "connection"
-  | "term";
+export type BrainEntityKind = BrainEntity["kind"];
 
 /** An entity, as everyone in the company may see it: its ID, kind and earliest name. */
-export interface BrainEntity {
-  readonly id: string;
-  readonly kind: BrainEntityKind;
-  readonly name: string | null;
-}
+export type BrainEntity = BrainOutput<"entities.find">["entities"][number];
 
 /** An exact identifier of an entity: an email address, or a reference such as `crm:ACME-1`. */
-export interface BrainIdentifier {
-  readonly type: "email" | "ref";
-  readonly value: string;
-}
+export type BrainIdentifier = NonNullable<BrainEntitiesFind["identifier"]>;
 
 /**
  * A memory on a card: what it says (`statement`), the attribute it is
@@ -140,37 +90,14 @@ export interface BrainIdentifier {
  * a person confirmed it, and whether another current
  * memory says otherwise (`contested`).
  */
-export interface BrainMemory {
-  readonly id: string;
-  readonly attribute: string | null;
-  readonly value: string | null;
-  readonly statement: string;
-  readonly learnedAt: string;
-  readonly confirmed: boolean;
-  readonly contested: boolean;
-}
+export type BrainMemory = BrainCard["notes"][number];
 
 /**
  * A page of an entity's card: its current memories by attribute, its
  * relations to other entities, and its memories under no attribute
  * (`notes`). `next`, while more follow, is the `after` of the next page.
  */
-export interface BrainCard {
-  readonly entity: BrainEntity;
-  readonly attributes: readonly {
-    readonly attribute: string;
-    readonly memories: readonly BrainMemory[];
-    readonly contested: boolean;
-  }[];
-  readonly relations: readonly {
-    readonly attribute: string | null;
-    readonly side: "about" | "object";
-    readonly other: BrainEntity;
-    readonly memory: BrainMemory;
-  }[];
-  readonly notes: readonly BrainMemory[];
-  readonly next: string | null;
-}
+export type BrainCard = NonNullable<BrainOutput<"entities.get">>;
 
 /**
  * A fact an App remembers (`ctx.brain.remember`), in its own name: what
@@ -180,29 +107,21 @@ export interface BrainCard {
  * entity the App read from the Brain. Without an `id`, give its `kind`,
  * `names` and exact `identifiers`: an identifier links it only to an
  * entity this App's own memories made, never to one someone else's
- * memories name, and otherwise a new entity is made. A person's `preference` or `instruction` is only ever their own
- * word, never an App's.
+ * memories name, and otherwise a new entity is made. A person's
+ * `preference` or `instruction` is only ever their own word.
+ *
+ * Only a person using the App's own page can cause a write. Every table
+ * must be readable by the App's users and its sources by everyone in the
+ * company. The App reads its memories back for its current users through
+ * `entities.get` and `entities.find`. A new value replaces the App's
+ * previous one for a single-valued attribute. Multi-valued attributes
+ * keep distinct values together. The same access rules apply to
+ * `forget`, which takes one of the App's own memory IDs.
  */
-export interface BrainRemember {
-  readonly about: {
-    readonly kind: BrainEntityKind;
-    readonly id?: string;
-    readonly names?: readonly string[];
-    readonly identifiers?: readonly BrainIdentifier[];
-  };
-  readonly attribute?: string;
-  readonly value?: string;
-  readonly statement: string;
-}
+export type BrainRemember = BrainInput<"remember">;
 
 /** Entities to find (`entities.find`): of a kind, by a whole name, or by an exact identifier. */
-export interface BrainEntitiesFind {
-  readonly kind?: BrainEntityKind;
-  readonly name?: string;
-  readonly identifier?: BrainIdentifier;
-  /** A page's `next`, for the page after it. */
-  readonly after?: string;
-}
+export type BrainEntitiesFind = BrainInput<"entities.find">;
 
 /**
  * `Calls` (each operation's member, by its name) for the operations

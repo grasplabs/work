@@ -806,7 +806,7 @@ describe("a chat's code reading the Brain's entities", setUpTime, () => {
       })),
     }).toStrictEqual({
       read: returnedText([
-        "failed An answer not as code is handed one reached the Brain's entities",
+        "failed The Brain returned an invalid answer for code",
       ]),
       audited: [{ found: undefined, refused: "internal.unexpected" }],
     });

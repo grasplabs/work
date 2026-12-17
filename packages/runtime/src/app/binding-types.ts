@@ -1,3 +1,4 @@
+import type { BrainOperation } from "../common/brain-recall.ts";
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
 import type { AnySchema } from "../common/value-schema.ts";
 import type {
@@ -49,22 +50,7 @@ export interface ConnectorConfig<
   readonly actions: Actions;
 }
 
-/**
- * What an action may ask the Brain (`brain-recall.ts`): `recall`;
- * `skills.select` and `skills.read`, as `ctx.brain.skills.select` and
- * `ctx.brain.skills.read`; `entities.get` and `entities.find`, as
- * `ctx.brain.entities.get` and `ctx.brain.entities.find`; and, for an
- * App alone, `remember` and `forget`, which write in the App's own name
- * for its users.
- */
-export type BrainOperation =
-  | "recall"
-  | "skills.select"
-  | "skills.read"
-  | "entities.get"
-  | "entities.find"
-  | "remember"
-  | "forget";
+export type { BrainOperation } from "../common/brain-recall.ts";
 
 /** What a `brain` binding may say. */
 export interface BrainConfig<Operations extends readonly BrainOperation[]> {

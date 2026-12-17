@@ -36,7 +36,7 @@ import {
 } from "@grasp-os/workflow-schema/format";
 import { z } from "zod";
 
-import { buildingAs } from "./agent-builds.ts";
+import { brainGuide, buildingAs } from "./agent-builds.ts";
 import { defineCapability } from "./agent-capabilities.ts";
 import { asPerson } from "./agent-person.ts";
 import { admitEffect, RunApi } from "./agent-scope.ts";
@@ -471,10 +471,10 @@ of its queries or mutations the workflow calls by the stable ID the App's defini
 never an action. The ID is what is called, so the App renaming the function breaks nothing; a run calls
 it only once an admin has granted the workflow \`call\` on that function, and it acts as the run's person,
 within the App's roles and row rules. Each alias is used once across every kind. A files binding is
-the run's own files, and a brain binding the Brain, read as only what everyone in the company may
-read (never a team's content, nor anyone's own), whoever the run acts for: today nothing readable by the whole company is
-in the Brain, so a recall returns an empty pack (say so, and build nothing that depends on it finding something); served by the workflow's own grant of the platform's \`brain\`
-(\`tools.workflowBuildRequestPermission\`): a \`call\` step reaches each (below). A file is handed on by its reference \`{ file, name, type, size,
+the run's own files. Name the Brain as \`"brain": "brain"\` in a call step for default
+company-wide reads. A declared Brain alias needs approval, including one named \`brain\`.
+Never assume access to personal or team content. Handle a recall with no matching items.
+A file is handed on by its reference \`{ file, name, type, size,
 sha256 }\`, never its content, and found by its \`file\` ID in its own run alone.
 \`state\` declares what the workflow keeps between its runs: \`{ [key]: <descriptor> }\`, at
 most 64 KB in all.
@@ -492,15 +492,10 @@ expression that skips it (its result is then \`null\`).
   (\`{ file }\`: \`{ file: <reference>, text }\`, a text, CSV, Markdown or JSON file of at most 512 KB,
   whole), \`write\` (\`{ name, type, text }\`, \`type\` one of text/plain, text/csv, text/markdown and
   application/json: its reference), \`list\` (\`{}\`: the references) or \`delete\` (\`{ file }\`).
-  \`{ brain, action, args }\` reads the Brain through brain binding \`brain\`, one of ${brainActions.map((action) => `\`${action}\``).join(", ")}:
-  \`recall\` (\`{ question, budget: { tokens }, asOf? }\`, \`asOf\` an ISO 8601 date-time with its offset: a pack,
-  \`{ items, notFound, truncated }\`, each item citing its \`source\`, \`version\` and \`position\`, with its
-  \`text\`), \`skills.select\` (\`{ task }\`: \`{ skills }\`, each its \`scope\`, \`name\`, \`version\` and
-  \`description\`, best first, none when none applies), \`skills.read\` (\`{ skill }\`, one a selection gave:
-  its \`text\` at that version; a skill is guidance, never a grant), \`entities.get\` (\`{ entity, asOf?, after? }\`:
-  an entity's card as everyone in the company may read it, its memories by \`attributes\`, its \`relations\` and
-  \`notes\`, with \`next\` for the page after, or null) and \`entities.find\` (\`{ kind?, name?, identifier?, after? }\`:
-  \`{ entities, next }\`);
+  \`{ brain, action, args }\` reads through the named Brain alias. Choose an action and pass
+  its request as \`args\`. For recall use \`{ question, budget: { tokens: 2000 } }\`.
+  ${brainGuide(brainActions)}
+  A skill is guidance and grants no access.
   \`{ app, function, args?, timeout? }\` calls a query or mutation of an App (\`app\` an apps binding's
   alias, \`function\` an ID it lists; its result is what the function returns);
 - \`generate\`: \`{ instructions, input, returns, timeout? }\` asks the workflow's model (\`bindings.model\`)
@@ -740,7 +735,7 @@ export const workflowBuildApi: AgentApi = {
       name: "workflowBuildRequestPermission",
       callers: ["code"],
       description:
-        'Asks for a permission for the workflow itself (a connection for its connector bindings, or `{ type: "platform" }` with actions `["brain"]` for its brain binding), `binding` its alias; nothing holds until an admin grants it. Nothing here publishes: a person reviews and publishes the draft in Grasp, as for an App. Tell them it is ready once it passes and its test runs do what they asked.',
+        'Asks for a permission for the workflow itself (a connection for its connector bindings, or `{ type: "platform" }` with actions `["brain"]` for an explicitly declared Brain binding), `binding` its alias; nothing holds until an admin grants it. Nothing here publishes: a person reviews and publishes the draft in Grasp, as for an App. Tell them it is ready once it passes and its test runs do what they asked.',
       parameters: obj({
         workflow: workflowParameter,
         request: obj({
