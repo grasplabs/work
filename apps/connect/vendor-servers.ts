@@ -261,7 +261,11 @@ export const vendorServers: readonly VendorServer[] = [
     name: "blitz",
     title: "Blitz API",
     catalog: { group: "CRM", categories: ["Sales intelligence"] },
-    mcp: { url: "https://api.blitz-api.ai/mcp", registration: "dcr" },
+    mcp: {
+      url: "https://api.blitz-api.ai/mcp",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     // Lookups draw on the company's Brand API quota, billed beyond it (its
