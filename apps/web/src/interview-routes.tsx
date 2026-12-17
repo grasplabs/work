@@ -86,15 +86,9 @@ const router = createRouter({
 export const routePattern = (): string | undefined =>
   router.state.matches.at(-1)?.fullPath;
 
-/**
- * The interview, mounted afresh in each language, as the app's routes are
- * (app-routes.tsx). Damsko's components say their own words here too.
- */
-export const Routes = () => {
-  const { i18n } = useLingui();
-  return (
-    <UiWords>
-      <RouterProvider key={i18n.locale} router={router} />
-    </UiWords>
-  );
-};
+/** The interview, which draws itself afresh in each language (route.tsx). Damsko's components say their own words here too. */
+export const Routes = () => (
+  <UiWords>
+    <RouterProvider router={router} />
+  </UiWords>
+);

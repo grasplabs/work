@@ -4,10 +4,14 @@ import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
+import { StephenSpot } from "./stephen-spot.tsx";
+
 // A calm screen of the interview link, as every one but the start and the
 // conversation stands: one column in the middle of the room under the
 // header, on one centred axis, the serif title and one line of the body's
 // words under it, then what there is to do.
+
+const short = "@container interview (max-height: 32rem)";
 
 const styles = stylex.create({
   // A screen of its own, its column in the middle of its room, scrolled in its own room when the window is low.
@@ -44,6 +48,11 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["3"],
   },
+  // Stephen over the title; smaller where the window is low.
+  stephen: {
+    width: { default: "112px", [short]: "72px" },
+    height: { default: "112px", [short]: "72px" },
+  },
   actions: { display: "flex", flexDirection: "column", gap: space["3"] },
   quiet: {
     display: "flex",
@@ -66,7 +75,7 @@ export const Page = ({
   </div>
 );
 
-/** A screen's title, and a line under it. */
+/** A screen's title, and a line under it, with Stephen over them. */
 export const Words = ({
   title,
   line,
@@ -78,6 +87,7 @@ export const Words = ({
   live?: boolean;
 }) => (
   <div aria-live={live ? "polite" : undefined} {...stylex.props(styles.words)}>
+    <StephenSpot id="words" step="words" style={styles.stephen} />
     <Heading level={1} size="xl">
       {title}
     </Heading>

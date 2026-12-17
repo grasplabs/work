@@ -41,6 +41,7 @@ import {
   useNow,
 } from "./countdown.tsx";
 import { DevJump } from "./dev-jump.tsx";
+import type { Jump } from "./dev-jump.tsx";
 import { Frame, tool } from "./frame.tsx";
 import { guideVoicing, useGuided, useGuideOpening } from "./guide.tsx";
 import {
@@ -55,6 +56,7 @@ import {
   useProgress,
   useSaveState,
 } from "./kept.ts";
+import { LanguageStep } from "./language-step.tsx";
 import { useVoiceConnecting, warmAgent } from "./live.ts";
 import {
   clocked,
@@ -105,14 +107,7 @@ import {
   soundIsOn,
   unlockAudio,
 } from "./speech.ts";
-import {
-  Consent,
-  NotNow,
-  Paused,
-  PickLanguage,
-  remindTimes,
-  Reminded,
-} from "./start.tsx";
+import { Consent, NotNow, Paused, remindTimes, Reminded } from "./start.tsx";
 import type { RemindAt } from "./start.tsx";
 import { useLoopWords } from "./words.ts";
 
@@ -444,6 +439,9 @@ const LeftResearch = ({
  * whole page, so the pick lives outside it, or they would be asked again.
  */
 let languagePicked = false;
+/** From their press on a language card until the page speaks it: the same visit goes on in it (route.tsx). */
+let pickingLanguage = false;
+export const isPickingLanguage = (): boolean => pickingLanguage;
 /** The research step they agreed their way to on this visit, kept the same way through a new language. */
 let readying: "role" | "check" | null = null;
 
@@ -589,11 +587,13 @@ const BeforeTalk = ({
   switch (before.at) {
     case "language": {
       return (
-        <PickLanguage
+        <LanguageStep
           onPicked={() => {
             languagePicked = true;
+            pickingLanguage = true;
           }}
           onChosen={() => {
+            pickingLanguage = false;
             setBefore({ at: afterLanguage });
             onLanguage();
           }}
@@ -1012,13 +1012,17 @@ const Talking = ({
   />
 );
 
-/** Every screen but the conversation stands on Stephen's field; the conversation keeps its own room. */
+/** The steps before the conversation stand on the clean ground, with Stephen himself on what is there. */
+const isBefore = (stage: ReactNode): boolean =>
+  isValidElement(stage) && stage.type === BeforeTalk;
+
+/** Every screen after it but the conversation stands on Stephen's field; the conversation keeps its own room. */
 const poseOf = (stage: ReactNode): Pose | undefined =>
   isValidElement(stage) && stage.type === Talking ? undefined : beside;
 
 /** The language is still to be picked, on the start: the header offers none yet. */
 const onLanguageScreen = (stage: ReactNode, picking: boolean): boolean =>
-  picking && isValidElement(stage) && stage.type === BeforeTalk;
+  picking && isBefore(stage);
 
 /**
  * The header's end: on a local stack the jump menu, then the page's own
@@ -1038,7 +1042,7 @@ const HeaderEnd = ({
   left: number;
   /** The conversation runs: the minutes count. */
   running: boolean;
-  onJumped: () => void;
+  onJumped: (jump: Jump) => void;
 }) => {
   const research = useResearch();
   return (
@@ -1330,6 +1334,8 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   );
   // Until the language is picked on this visit (a new one remounts the page, so it lives outside it).
   const [picking, setPicking] = useState(() => !languagePicked);
+  // Each time a local stack's jump menu starts it over (dev-jump.tsx), which draws the start afresh.
+  const [starts, setStarts] = useState(0);
   // A research participant's yes, as core keeps it before anything is said: given on an earlier
   // visit, or on this one, also before a new language remounted the page (`readying`).
   const [agreed, setAgreed] = useState(
@@ -1482,6 +1488,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
     stage = (
       <BeforeTalk
         closes={closes}
+        key={starts}
         onAgreed={() => {
           setAgreed(true);
         }}
@@ -1518,11 +1525,17 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
           inTalk={inTalk}
           left={left}
           running={running}
-          onJumped={() => {
+          onJumped={(jump) => {
             setStopped(false);
+            if (jump === "language" || jump === "start") {
+              languagePicked = jump === "start";
+              setPicking(!languagePicked);
+              setStarts((was) => was + 1);
+            }
           }}
         />
       }
+      plain={isBefore(stage)}
       pose={poseOf(stage)}
     >
       {stage}

@@ -1,22 +1,17 @@
 import { colors, media } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
-import { AgentOrb } from "../agents/orb/agent-orb.tsx";
-import type { OrbState } from "../agents/orb/engine.ts";
-import { stephensPalette } from "../agents/orb/palette.ts";
-import { liveLevels, useLoop } from "./loop.ts";
-import { voiceLevel } from "./speech.ts";
+import { useLoop } from "./loop.ts";
+import type { StephenState, StephenStep } from "./stephen-actor.tsx";
+import { StephenSpot } from "./stephen-spot.tsx";
 
-// Stephen on the stage while they talk: his Orb, the one the agents' pages
-// draw (agents/orb), in his jade, large, in the middle where his question
-// stood, its eyes on the pointer. It breathes and blinks while nobody
-// speaks; it leans in and looks at you as he listens; its eyes go up and
-// round while he thinks; while he speaks it talks with his voice, louder
-// as he is. Each state is eased into: paused, it falls asleep in grey and
-// wakes the same way. Its size never changes. With reduced motion, one
-// still picture of the state.
+// Stephen's place while they talk: large, in the middle, where his question
+// stood. He is the stage's one Orb (stephen-stage.tsx), alive to the
+// conversation there: he breathes and blinks while nobody speaks, leans in
+// as he listens, looks up and round while he thinks, talks with his voice
+// while he speaks, and sleeps in grey while paused. What lies on him here,
+// a press or a word, is the step's own, over him.
 
 const styles = stylex.create({
   orb: { display: "grid", placeItems: "center" },
@@ -51,9 +46,24 @@ const styles = stylex.create({
   },
 });
 
+/** A window this short has no room for him at his full size over what he says and the box. */
+const short = "@media (max-height: 760px)";
+const heroSide = "min(360px, 62vw, 42vh)";
+
+const sizes = stylex.create({
+  hero: {
+    width: { default: heroSide, [short]: "128px" },
+    height: { default: heroSide, [short]: "128px" },
+  },
+  small: {
+    width: { default: "200px", [short]: "128px" },
+    height: { default: "200px", [short]: "128px" },
+  },
+});
+
 /**
  * His orb, pressable when `onPress` is given (the owner's ask, 2026-11-28: press him to pause,
- * press him again to go on); the same box either way, so the orb in it never starts over.
+ * press him again to go on); the same box either way.
  */
 export const OrbPress = ({
   label,
@@ -84,110 +94,35 @@ export const OrbPress = ({
   </div>
 );
 
-type Doing = ReturnType<typeof useLoop>["doing"];
-
-/** The state his Orb takes while the conversation is doing `doing`; asleep while paused. */
-const stateOf = (doing: Doing, asleep: boolean): OrbState => {
-  if (asleep) {
-    return "sleep";
-  }
-  if (doing === "listening") {
-    return "listen";
-  }
-  if (doing === "thinking") {
-    return "think";
-  }
-  if (doing === "speaking") {
-    return "speak";
-  }
-  return "idle";
-};
-
 /**
- * How loud he is now, 0 to 1: as the session plays him, or, for a line
- * said outside one, a voice's rise and fall at the pace of speech.
- */
-const hisLevel = (heard: number, at: number): number => {
-  if (heard > 0.01) {
-    return Math.min(1, heard * 2.2);
-  }
-  // Syllables, about five a second, in phrases that rise and fall, with a breath now and then.
-  const syllable = Math.abs(Math.sin(at / 100)) ** 0.6;
-  const phrase = 0.5 + 0.5 * Math.sin(at / 900);
-  const breath = Math.sin(at / 2300) > 0.85 ? 0.3 : 1;
-  return (0.25 + 0.75 * syllable * phrase) * breath;
-};
-
-/** What the Orb on the stage shows now: the one there is, read by it every frame. */
-const shown: { doing: Doing; asleep: boolean } = {
-  doing: "idle",
-  asleep: false,
-};
-
-/** How loud he is now, 0 to 1, for his Orb's mouth while he speaks. */
-const voiceNow = (): number => {
-  if (shown.asleep || shown.doing !== "speaking") {
-    return 0;
-  }
-  // In the session, or a line said outside one (the guide), as it is heard.
-  const heard = Math.max(liveLevels().his, voiceLevel());
-  return hisLevel(heard, performance.now());
-};
-
-/** His orb's size: smaller on the screen he isn't the whole of, and smallest on a short window. */
-const orbSize = (small: boolean, short: boolean): "lg" | "xl" | "hero" => {
-  if (short) {
-    return "lg";
-  }
-  return small ? "xl" : "hero";
-};
-
-/** A window this short has no room for his orb at its full size over what he says and the box. */
-const shortQuery = "(max-height: 760px)";
-const onShortChange = (listener: () => void): (() => void) => {
-  const query = window.matchMedia(shortQuery);
-  query.addEventListener("change", listener);
-  return () => {
-    query.removeEventListener("change", listener);
-  };
-};
-
-/**
- * His orb in the middle of the stage, alive to the conversation; `asleep`
+ * His place in the middle of a step, alive to the conversation; `asleep`
  * while paused. `doing`, where it isn't the conversation's (the guide
  * before it), is what he does there.
  */
 export const StephenOrb = ({
+  step,
   asleep = false,
   doing: own,
+  here = true,
   small = false,
 }: {
+  step: StephenStep;
   asleep?: boolean;
-  doing?: Doing;
+  doing?: StephenState;
+  /** Not while something else stands in his place (his summary): he steps aside. */
+  here?: boolean;
   /** Smaller, for a screen he isn't the whole of (the end, where he says thanks). */
   small?: boolean;
 }) => {
   const loop = useLoop();
-  const doing = own ?? loop.doing;
-  // On a short window (a 1280x640 laptop) a size down, so his words and the box fit under him.
-  const short = useSyncExternalStore(
-    onShortChange,
-    () => window.matchMedia(shortQuery).matches,
-    () => false
-  );
-  useEffect(() => {
-    shown.doing = doing;
-    shown.asleep = asleep;
-  }, [doing, asleep]);
   return (
     <div {...stylex.props(styles.orb)}>
-      <AgentOrb
-        follow
-        levelOf={voiceNow}
-        live
-        palette={stephensPalette}
-        size={orbSize(small, short)}
-        state={stateOf(doing, asleep)}
+      <StephenSpot
+        here={here}
+        id={step}
+        state={asleep ? "paused" : (own ?? loop.doing)}
+        step={step}
+        style={small ? sizes.small : sizes.hero}
       />
     </div>
   );

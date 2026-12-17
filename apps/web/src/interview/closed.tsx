@@ -65,17 +65,13 @@ const styles = stylex.create({
     display: "grid",
     placeItems: "center",
     transitionProperty: {
-      default: "filter, transform",
+      default: "transform",
       [media.reducedMotion]: "none",
     },
     transitionDuration: duration.open,
     transitionTimingFunction: duration.ease,
   },
-  glad: {
-    filter:
-      "drop-shadow(0 0 18px color-mix(in srgb, var(--damsko-mint) 75%, transparent)) drop-shadow(0 0 48px color-mix(in srgb, var(--damsko-mint) 45%, transparent))",
-    transform: "translateY(-4px) scale(1.04)",
-  },
+  glad: { transform: "translateY(-4px) scale(1.04)" },
   // A breath of light that comes and goes, while the good one stands.
   gladPulse: {
     animationName: {
@@ -90,23 +86,17 @@ const styles = stylex.create({
     animationIterationCount: "infinite",
     animationTimingFunction: "ease-in-out",
   },
+  // Round him, never on him: he is under this screen (stephen-stage.tsx).
   aura: {
     position: "absolute",
     inset: "-18%",
     borderRadius: "50%",
     backgroundImage:
-      "radial-gradient(circle, color-mix(in srgb, var(--damsko-mint) 38%, transparent) 0%, transparent 65%)",
+      "radial-gradient(circle, transparent 34%, color-mix(in srgb, var(--damsko-mint) 60%, transparent) 36%, transparent 60%)",
     pointerEvents: "none",
-    zIndex: -1,
   },
-  okay: {
-    filter:
-      "drop-shadow(0 0 10px color-mix(in srgb, var(--damsko-mint) 35%, transparent))",
-  },
-  sad: {
-    filter: "saturate(0.25) brightness(0.92)",
-    transform: "translateY(10px) scale(0.94)",
-  },
+  okay: { opacity: 0.4 },
+  sad: { transform: "translateY(10px) scale(0.94)" },
   ring: {
     position: "absolute",
     inset: 0,
@@ -267,12 +257,14 @@ export const Closed = ({
         {...stylex.props(
           styles.orb,
           moodOf(lean ?? rating) === "glad" && styles.glad,
-          moodOf(lean ?? rating) === "okay" && styles.okay,
           moodOf(lean ?? rating) === "sad" && styles.sad
         )}
       >
         {moodOf(lean ?? rating) === "glad" ? (
           <span {...stylex.props(styles.aura, styles.gladPulse)} />
+        ) : null}
+        {moodOf(lean ?? rating) === "okay" ? (
+          <span {...stylex.props(styles.aura, styles.okay)} />
         ) : null}
         <StephenOrb
           asleep={moodOf(lean ?? rating) === "sad"}
@@ -280,6 +272,7 @@ export const Closed = ({
             saying || moodOf(lean ?? rating) === "glad" ? "speaking" : "idle"
           }
           small
+          step="thanks"
         />
         {/* A ring afresh for each rating; the orb itself stays as it is, only swells. */}
         {answered > 0 ? (

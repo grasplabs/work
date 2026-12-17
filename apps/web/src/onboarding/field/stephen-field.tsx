@@ -33,6 +33,7 @@ const styles = stylex.create({
   listening: { display: "contents" },
   // Over the page: the pictures he draws on the things he holds.
   marks: { zIndex: 1 },
+  unseen: { visibility: "hidden" },
 });
 
 /** What he comes to: anything that can be pressed, chosen or typed in. */
@@ -73,10 +74,13 @@ export const useField = (): Field => use(FieldContext);
 
 export const StephenField = ({
   pose,
+  unseen = false,
   children,
 }: {
   /** Where he rests on this screen and how he moves there. */
   pose: Pose;
+  /** None of him is drawn: a screen that keeps its ground clean. */
+  unseen?: boolean;
   children: ReactNode;
 }) => {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -97,7 +101,11 @@ export const StephenField = ({
   }, [pose]);
   return (
     <FieldContext value={field}>
-      <canvas aria-hidden="true" ref={canvas} {...stylex.props(styles.layer)} />
+      <canvas
+        aria-hidden="true"
+        ref={canvas}
+        {...stylex.props(styles.layer, unseen && styles.unseen)}
+      />
       {/* He comes to whatever is pressed, chosen or typed in, on every screen, and lets go once it is left. */}
       <div
         onBlur={(event) => {
@@ -128,7 +136,7 @@ export const StephenField = ({
       <canvas
         aria-hidden="true"
         ref={marks}
-        {...stylex.props(styles.layer, styles.marks)}
+        {...stylex.props(styles.layer, styles.marks, unseen && styles.unseen)}
       />
     </FieldContext>
   );

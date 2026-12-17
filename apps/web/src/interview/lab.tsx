@@ -29,6 +29,7 @@ import {
 } from "./research-audio.ts";
 import { ResearchContext } from "./research.tsx";
 import type { ResearchInvite, ResearchRecording } from "./research.tsx";
+import { StephenStage } from "./stephen-stage.tsx";
 
 /**
  * Claiming a private link requires an explicit press, even on a first
@@ -501,17 +502,19 @@ export const LabInterview = ({
         recording,
       }}
     >
-      <Participant
-        key={attempt}
-        api={api}
-        inviteId={inviteId}
-        notice={notice}
-        languageChosen={languageChosen}
-        discardVoice={recordingHost?.discardVoice}
-        retry={() => {
-          setAttempt((previous) => previous + 1);
-        }}
-      />
+      <StephenStage>
+        <Participant
+          key={attempt}
+          api={api}
+          inviteId={inviteId}
+          notice={notice}
+          languageChosen={languageChosen}
+          discardVoice={recordingHost?.discardVoice}
+          retry={() => {
+            setAttempt((previous) => previous + 1);
+          }}
+        />
+      </StephenStage>
     </ResearchContext>
   );
 };

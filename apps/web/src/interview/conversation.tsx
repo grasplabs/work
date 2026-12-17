@@ -410,7 +410,7 @@ const Asking = ({
     return (
       <div aria-live="polite" {...stylex.props(styles.question, styles.held)}>
         <OrbPress label={t`Continue`} onPress={onResume}>
-          <StephenOrb asleep />
+          <StephenOrb asleep step="talk" />
           <span aria-hidden="true" {...stylex.props(styles.orbPill, fadeIn)}>
             {t`Continue`}
           </span>
@@ -432,7 +432,12 @@ const Asking = ({
       >
         <div {...stylex.props(!talking && styles.typedOrb)}>
           <OrbPress label={t`Pause`} onPress={summing ? undefined : onPause}>
-            <StephenOrb {...(opening ? { doing: "idle" as const } : {})} />
+            <StephenOrb
+              // His summary stands where he stood: he makes room for it.
+              here={!summing}
+              step="talk"
+              {...(opening ? { doing: "idle" as const } : {})}
+            />
           </OrbPress>
         </div>
         {talking || summing || loop.line === "" || shown === null ? null : (

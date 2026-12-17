@@ -17999,7 +17999,7 @@ msgstr "Wählen Sie, was es enthält. Sie können es später ändern."
 msgid "Pick whom to play from the list."
 msgstr "Wähle aus der Liste, wen du spielst."
 
-#: src/interview/start.tsx
+#: src/interview/language-step.tsx
 #: src/onboarding/setup-steps.tsx
 msgid "Pick your language"
 msgstr "Sprache wählen"
@@ -30365,6 +30365,7 @@ msgstr "Dein Interviewbericht"
 msgid "Your interview with Stephen"
 msgstr "Dein Interview mit Stephen"
 
+#: src/interview/language-step.tsx
 #: src/onboarding/language-cards.tsx
 msgid "Your language"
 msgstr "Sprachen"

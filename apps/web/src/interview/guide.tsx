@@ -637,7 +637,10 @@ export const ReadyOrb = ({
       )}
     >
       <span {...stylex.props(offered && !pressed && styles.orbBreath)}>
-        <StephenOrb doing={!speaking && !pressed ? "idle" : "speaking"} />
+        <StephenOrb
+          doing={!speaking && !pressed ? "idle" : "speaking"}
+          step="guide"
+        />
       </span>
       {!offered && onPause !== undefined ? (
         <button

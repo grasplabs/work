@@ -4,7 +4,9 @@ import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import type { SignInOption } from "@grasp-os/shared/rpc";
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { createRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
@@ -12,7 +14,7 @@ import type { ReactNode } from "react";
 import { forgetTyped, loadCoreStatus, signOut } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { TopError } from "../frame/top-error.tsx";
-import { fromTheTop, gathering } from "../onboarding/field/poses.ts";
+import { fromTheTop } from "../onboarding/field/poses.ts";
 import { Route as rootRoute } from "../routes/__root.tsx";
 import { signInErrorMessage, signInErrorSearch } from "../sign-in-errors.ts";
 import { SignInOptions } from "../sign-in-options.tsx";
@@ -27,7 +29,9 @@ import { jumpOnOpen } from "./dev-jump.tsx";
 import { Frame } from "./frame.tsx";
 import { holdSession, releaseInterview } from "./kept.ts";
 import { stopLoop } from "./loop.ts";
-import { InterviewPage } from "./page.tsx";
+import { InterviewPage, isPickingLanguage } from "./page.tsx";
+import { StephenSpot } from "./stephen-spot.tsx";
+import { StephenStage } from "./stephen-stage.tsx";
 
 // Where someone's interview invitation leads (`/interviews`): their
 // interview with Stephen, full screen, outside the app. They sign in with
@@ -35,6 +39,16 @@ import { InterviewPage } from "./page.tsx";
 // to the account signed in, and to nobody else; anyone else is told no
 // interview waits for them, and nothing that was said (core's
 // onboarding/interview-rpc.ts).
+
+const styles = stylex.create({
+  opening: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: space["3"],
+  },
+  stephen: { width: "184px", height: "184px" },
+});
 
 /** What the page shows. */
 type Page =
@@ -166,13 +180,14 @@ const Notice = ({
   </Frame>
 );
 
-/** While it opens: Stephen gathered round the words, in his serif, until the screen it opens takes him on. */
+/** While it opens: Stephen over the words, until the screen it opens takes him on. */
 const Loading = () => {
   const { t } = useLingui();
   return (
-    <Frame pose={gathering}>
+    <Frame plain>
       <Calm>
-        <output>
+        <output {...stylex.props(styles.opening)}>
+          <StephenSpot id="opening" step="opening" style={styles.stephen} />
           <Heading level={1} size="lg">
             {t`Opening your conversation…`}
           </Heading>
@@ -280,8 +295,9 @@ const tryAgainWhenOnline = (again: () => void): (() => void) => {
   };
 };
 
-const Interview = () => {
-  const { t } = useLingui();
+/** One opening of the interview, and what it shows. */
+const Visit = () => {
+  const { t, i18n } = useLingui();
   // oxlint-disable-next-line no-use-before-define -- the route this is the page of
   const { core } = interviewsRoute.useRouteContext();
   // oxlint-disable-next-line no-use-before-define -- the route this is the page of
@@ -369,12 +385,35 @@ const Interview = () => {
       );
     }
     case "open": {
-      return <InterviewPage session={page.session} />;
+      // Drawn afresh in each language.
+      return <InterviewPage key={i18n.locale} session={page.session} />;
     }
     default: {
       return page satisfies never;
     }
   }
+};
+
+/**
+ * The interview, opened afresh in each language, as the app's routes are
+ * (app-routes.tsx), except for the one picked on its first step: nothing
+ * was said yet, so that goes straight on to the next. Stephen's stage is
+ * round all of it, so he is the same one throughout.
+ */
+const Interview = () => {
+  const { i18n } = useLingui();
+  const [visit, setVisit] = useState({ locale: i18n.locale, count: 0 });
+  if (visit.locale !== i18n.locale) {
+    setVisit({
+      locale: i18n.locale,
+      count: isPickingLanguage() ? visit.count : visit.count + 1,
+    });
+  }
+  return (
+    <StephenStage>
+      <Visit key={visit.count} />
+    </StephenStage>
+  );
 };
 
 /** What the address may ask of the page. */

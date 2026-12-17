@@ -68,6 +68,13 @@ const chosenLocale = async (): Promise<string | undefined> => {
   }
 };
 
+/**
+ * The language this person has chosen in this browser, now or before; null
+ * while the page only speaks the browser's.
+ */
+let kept: Locale | null = null;
+export const keptLocale = (): Locale | null => kept;
+
 /** Loads a language and switches every message to it. */
 const activate = async (locale: Locale): Promise<void> => {
   const part = needed;
@@ -90,8 +97,10 @@ const activate = async (locale: Locale): Promise<void> => {
  */
 export const startI18n = async (part: Part): Promise<void> => {
   needed = part;
+  const chosen = await chosenLocale();
+  kept = isLocale(chosen) ? chosen : null;
   const picked = pickLocale(
-    await chosenLocale(),
+    chosen,
     navigator.languages,
     Object.keys(localeNames)
   );
@@ -109,6 +118,7 @@ export const startI18n = async (part: Part): Promise<void> => {
 /** Switches to `locale` and keeps the choice in this browser for a year. */
 export const chooseLocale = async (locale: Locale): Promise<void> => {
   await activate(locale);
+  kept = locale;
   try {
     await cookieStore.set({
       name: localeCookie,

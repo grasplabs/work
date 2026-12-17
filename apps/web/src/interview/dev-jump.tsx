@@ -31,7 +31,8 @@ import { begun, freshProgress } from "./progress.ts";
 
 // On a local stack only (`vp run dev`): a way through the interview for
 // whoever works on it, so every part can be seen without talking through
-// the ones before it. A menu in the interview's header jumps to the start,
+// the ones before it. A menu in the interview's header jumps to the
+// language cards, to the start,
 // to any phase of the conversation (with what was said before it filled
 // in), to his summary (the conversation opens and he sums it up at once,
 // loop.ts `startLoop`), or to the end, his thanks; the same as an
@@ -41,8 +42,9 @@ import { begun, freshProgress } from "./progress.ts";
 // menu and everything here out. Its words are a developer's, in English,
 // and not in the catalogs.
 
-/** Where the menu jumps: the start, the guide, a phase, his summary, or done. */
+/** Where the menu jumps: the language, the start, the guide, a phase, his summary, or done. */
 export const jumps = [
+  "language",
   "start",
   "guide",
   "you",
@@ -55,10 +57,15 @@ export const jumps = [
   "readback",
   "done",
 ] as const;
-type Jump = (typeof jumps)[number];
+export type Jump = (typeof jumps)[number];
+
+/** Before they agreed: nothing is said yet, and core isn't told they take part. */
+const isFresh = (jump: Jump): jump is "language" | "start" =>
+  jump === "language" || jump === "start";
 
 const jumpNames: Record<Jump, string> = {
-  start: "Start over (the consent screen)",
+  language: "Start over (the language cards)",
+  start: "The welcome (the consent screen)",
   guide: "The quick guide (after the yes)",
   you: "You: their role",
   anchor: "Anchor: one piece of work",
@@ -256,7 +263,7 @@ const wantsAt: Partial<Record<Jump, InterviewWants>> = {
 
 /** The interview as it stands at `jump`: what was said before it, and where it is. */
 const progressAt = (
-  jump: Exclude<Jump, "start" | "guide">,
+  jump: Exclude<Jump, "language" | "start" | "guide">,
   was: InterviewProgress
 ): InterviewProgress => {
   const ended = jump === "readback" || jump === "done";
@@ -310,7 +317,7 @@ const progressAt = (
 /** The interview as it stands after jumping to `jump` from `was`. */
 const jumpedTo = (jump: Jump, was: InterviewProgress): InterviewProgress => {
   const fresh = { ...freshProgress, interviewer: was.interviewer };
-  if (jump === "start") {
+  if (isFresh(jump)) {
     return fresh;
   }
   // Just agreed, nothing said yet: the guide comes first.
@@ -323,11 +330,14 @@ const jumpedTo = (jump: Jump, was: InterviewProgress): InterviewProgress => {
  * Jumps the interview to `jump`, kept in core as any change
  * is; core is told they take part first, so what it keeps isn't refused.
  */
-const jumpTo = async (jump: Jump, onJumped?: () => void): Promise<void> => {
+const jumpTo = async (
+  jump: Jump,
+  onJumped?: (jump: Jump) => void
+): Promise<void> => {
   if (!isHeld()) {
     return;
   }
-  if (jump !== "start") {
+  if (!isFresh(jump)) {
     const answer = await participate();
     if (isRefused(answer)) {
       console.warn(`Jumping in the interview: ${answer.message}`);
@@ -336,13 +346,13 @@ const jumpTo = async (jump: Jump, onJumped?: () => void): Promise<void> => {
   // The conversation goes on from where it jumped, not from where it was.
   stopLoop({ keep: false });
   const was = progressNow();
-  if (jump === "start" || jump === "guide") {
+  if (isFresh(jump) || jump === "guide") {
     forgetGuided();
   }
   update(() => jumpedTo(jump, was));
   keepNow();
-  onJumped?.();
-  if (jump !== "start" && jump !== "guide" && jump !== "done") {
+  onJumped?.(jump);
+  if (!isFresh(jump) && jump !== "guide" && jump !== "done") {
     // Started again where it now stands; the page starts it too when it
     // wasn't on screen, and the second start does nothing.
     window.setTimeout(startLoop, 120);
@@ -378,14 +388,14 @@ export const jumpOnOpen = async (): Promise<void> => {
   }
   url.searchParams.delete("jump");
   window.history.replaceState(window.history.state, "", url);
-  if (asked !== "start") {
+  if (!isFresh(asked)) {
     const answer = await participate();
     if (isRefused(answer)) {
       console.warn(`Jumping in the interview: ${answer.message}`);
     }
   }
   const was = progressNow();
-  if (asked === "start" || asked === "guide") {
+  if (isFresh(asked) || asked === "guide") {
     forgetGuided();
   }
   update(() => jumpedTo(asked, was));
@@ -394,7 +404,7 @@ export const jumpOnOpen = async (): Promise<void> => {
 
 const label = "Jump through the interview (local only)";
 
-const Menu = ({ onJumped }: { onJumped: () => void }) => (
+const Menu = ({ onJumped }: { onJumped: (jump: Jump) => void }) => (
   <DropdownMenu>
     <DropdownMenuTrigger asChild>
       <Button aria-label={label} size={tool.button} variant="ghost">
@@ -432,5 +442,5 @@ const Menu = ({ onJumped }: { onJumped: () => void }) => (
 );
 
 /** The jump menu in the interview's header: on a local stack only. */
-export const DevJump = ({ onJumped }: { onJumped: () => void }) =>
+export const DevJump = ({ onJumped }: { onJumped: (jump: Jump) => void }) =>
   import.meta.env.DEV ? <Menu onJumped={onJumped} /> : null;

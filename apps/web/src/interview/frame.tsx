@@ -22,6 +22,8 @@ import { aside } from "../onboarding/field/poses.ts";
 import { StephenField } from "../onboarding/field/stephen-field.tsx";
 import { LanguagePicker } from "../onboarding/language-picker.tsx";
 import { StartOver } from "../onboarding/start-over.tsx";
+import { StephenSpot } from "./stephen-spot.tsx";
+import { StephenStage } from "./stephen-stage.tsx";
 
 // The frame every screen of someone's interview link stands in, full
 // screen, outside the app, as the sign-in page before it: Grasp's mark at
@@ -57,9 +59,11 @@ const styles = stylex.create({
     containerType: "size",
     containerName: "interview",
     overflow: "hidden",
-    // Stephen's field lies under the page, inside the frame.
+    // Stephen's field lies under the page, inside the frame; he himself under it or over it
+    // (stephen-stage.tsx), on the stage's own ground.
+    position: "relative",
+    zIndex: 1,
     isolation: "isolate",
-    backgroundColor: colors.background,
     color: colors.bodyForeground,
   },
   header: {
@@ -97,8 +101,18 @@ const styles = stylex.create({
     boxShadow: `0 0 ${space["4"]} ${space["3"]} ${colors.background}`,
   },
   tool: { display: "inline-flex" },
+  // Where Stephen waits while a screen has no place for him: beside the mark, taking no room of its own.
+  aside: {
+    position: "absolute",
+    insetBlockStart: "50%",
+    insetInlineStart: `calc(100% + ${space["1"]})`,
+    width: "52px",
+    height: "52px",
+    marginBlockStart: "-26px",
+  },
   // The website's mark, as the sign-in page has it.
   brand: {
+    position: "relative",
     display: "inline-flex",
     alignItems: "center",
     [iconVars.size]: "21px",
@@ -212,6 +226,7 @@ export const Frame = ({
   language = true,
   startOver = true,
   pose,
+  plain = false,
   actions,
   scene,
   children,
@@ -224,6 +239,8 @@ export const Frame = ({
   startOver?: boolean;
   /** Where Stephen's field rests behind the screen; left out, he keeps out of the way and the header has its texture. */
   pose?: Pose;
+  /** On the page's clean ground: no texture behind the header and none of his light, only Stephen himself. */
+  plain?: boolean;
   /** More at the header's end, after the language and light or dark, as the setup's bar ends with its way out. */
   actions?: ReactNode;
   children: ReactNode;
@@ -235,6 +252,7 @@ export const Frame = ({
   if (seen.scene !== scene) {
     setSeen({ scene, moved: true });
   }
+  const textured = pose === undefined && !plain;
   const screen = (
     <>
       <div {...stylex.props(styles.errors)}>
@@ -242,12 +260,11 @@ export const Frame = ({
       </div>
       <header {...stylex.props(styles.header)}>
         {/* Grasp's mark alone: "Grasp" is its name. */}
-        <span
-          {...stylex.props(styles.brand, pose === undefined && styles.clear)}
-        >
+        <span {...stylex.props(styles.brand, textured && styles.clear)}>
           <Icon icon={GraspLogo} label="Grasp" />
+          <StephenSpot fallback id="aside" step="aside" style={styles.aside} />
         </span>
-        <div {...stylex.props(styles.end, pose === undefined && styles.clear)}>
+        <div {...stylex.props(styles.end, textured && styles.clear)}>
           {/* Its own box, so the guide's light can find it (guide.tsx). */}
           {language ? (
             <span data-guide="language" {...stylex.props(styles.tool)}>
@@ -259,7 +276,7 @@ export const Frame = ({
           {actions}
         </div>
       </header>
-      {pose === undefined ? (
+      {textured ? (
         <div
           aria-hidden="true"
           {...stylex.props(styles.field, styles.strip, seen.moved && fadeIn)}
@@ -288,10 +305,17 @@ export const Frame = ({
   // Always on his field, so a screen that changes to or from the conversation never takes the
   // page out from under him (React lost track of it when it did).
   return (
-    <div
-      {...stylex.props(styles.frame, height !== null && styles.visible(height))}
-    >
-      <StephenField pose={pose ?? aside}>{screen}</StephenField>
-    </div>
+    <StephenStage>
+      <div
+        {...stylex.props(
+          styles.frame,
+          height !== null && styles.visible(height)
+        )}
+      >
+        <StephenField pose={plain ? aside : (pose ?? aside)} unseen={plain}>
+          {screen}
+        </StephenField>
+      </div>
+    </StephenStage>
   );
 };
