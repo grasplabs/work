@@ -1,6 +1,6 @@
 import type { UploadState } from "@grasp-os/shared/app-files";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { appIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
+import { storeIdSchema } from "@grasp-os/shared/ids";
 import type { StoreId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { ReadScope } from "@grasp-os/shared/store-queries";
@@ -13,7 +13,6 @@ import type {
 } from "@grasp-os/shared/stores";
 import { dataErrors } from "@grasp-os/shared/stores";
 
-import { eraseResetMemories } from "./app-memory-erasure.ts";
 import migrations from "./db/data-store/migrations/migrations.js";
 import { migrateOnWake } from "./db/migrate.ts";
 import { CoreObject } from "./durable-objects.ts";
@@ -119,17 +118,12 @@ export class DataStore extends CoreObject {
     storeId: StoreId,
     reset: StoreReset
   ): Promise<AppliedSchema | null> {
-    // A call that sees the new writer epoch must wait to read the store
-    // until the old records are gone. Keep this gate local to this store.
+    // Hold this store's gate across the reset checks, Brain erasure, its
+    // audit write and the local transaction. A call that sees the new
+    // writer epoch must wait to read until the old records are gone.
     const result = await this.ctx.blockConcurrencyWhile(async () => {
       try {
-        const host = this.#live();
-        await eraseResetMemories(
-          this.env,
-          appIdSchema.parse(reset.app),
-          reset.actor
-        );
-        return { applied: await host.resetData(storeId, reset) };
+        return { applied: await this.#live().resetData(storeId, reset) };
       } catch (error) {
         // A refused reset must not restart the object or drop its watches.
         return { error };

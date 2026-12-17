@@ -96,7 +96,7 @@ interface FunctionCaller {
   /** Where the call comes from (`InvocationOrigin`), as core resolved it. */
   readonly origin: InvocationOrigin;
   /** Only a page action with a declared Brain write can change memories. */
-  readonly kind?: FunctionManifest["kind"];
+  readonly kind: FunctionManifest["kind"];
   /** The call as core admitted it (call-admission.ts), of this release. */
   readonly admitted: AdmittedCall;
   readonly requestId: string;
@@ -263,10 +263,18 @@ export const invocationFor = (
   let built = false;
   let writerEpoch: number | undefined;
   const authorize = async () => {
+    const first = starting;
+    const fromAdmission = first
+      ? rolesAdmitted(admission, release, stillAllowed)
+      : undefined;
+    starting = false;
+    admitted =
+      fromAdmission ?? (await rolesNow(env, by, release, stillAllowed));
+    built ||= admitted.appBuilder;
     // Before even the first read. Later gates and nested actions must
     // never renew a call that ran across an erasure.
     if (
-      starting &&
+      first &&
       origin === "page" &&
       kind === "action" &&
       declaredBinding(release.app, "brain", "brain")?.operations.some(
@@ -275,22 +283,13 @@ export const invocationFor = (
     ) {
       writerEpoch = await appMemoryEpoch(env, app);
     }
-    const fromAdmission = starting
-      ? rolesAdmitted(admission, release, stillAllowed)
-      : undefined;
-    starting = false;
-    admitted =
-      fromAdmission ?? (await rolesNow(env, by, release, stillAllowed));
-    built ||= admitted.appBuilder;
     return admitted;
   };
   const bindings = resourceBindingsFor(env, {
     app,
     origin,
     builtInCall: () => built,
-    get writerEpoch() {
-      return writerEpoch;
-    },
+    writerEpoch: () => writerEpoch,
     authority,
     context: { type: "app", appId: app },
     sources,

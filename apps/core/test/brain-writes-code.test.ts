@@ -16,8 +16,9 @@ import {
   heldBy as heldByApp,
   holdingsOf,
 } from "../src/app-provenance.ts";
+import { readBackRelease } from "../src/app-releases.ts";
 import { removeApp } from "../src/app-removal.ts";
-import { resetAppData } from "../src/app-schema.ts";
+import { applyVersionSchema, resetAppData } from "../src/app-schema.ts";
 import { setArchived } from "../src/app-status.ts";
 import { uuidFromHash } from "../src/audit-outbox.ts";
 import { appUsersReadBy, appWriteFor } from "../src/brain-app-writes.ts";
@@ -29,7 +30,7 @@ import {
   recallAs,
 } from "../src/brain-next.ts";
 import { admitCall } from "../src/call-admission.ts";
-import { deleteStore, liveStoreOf, resetAppStore } from "../src/data-stores.ts";
+import { deleteStore, liveStoreOf, openStore } from "../src/data-stores.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { setObjectEnv } from "./agent-chat.ts";
@@ -58,6 +59,7 @@ import {
   teamOf,
 } from "./brain-writing-app.ts";
 import type { App, Member } from "./brain-writing-app.ts";
+import { insertAll } from "./notes-stores.ts";
 import { triggerFed } from "./outside-fed.ts";
 import { racingDb, steppedDb } from "./racing-db.ts";
 import { failure as failureOf, person } from "./sealed-apps.ts";
@@ -1438,19 +1440,69 @@ describe("an App's memories go with its data", setUpTime, () => {
     ]);
   });
 
-  it("never marks a store deleted while its App's memories can't be erased, and leaves a failed reset's memories erased", async () => {
+  it("keeps records and memories when a publish overtakes a reset, then erases both on retry", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
-    const [deleted, reset] = await Promise.all([
-      appOf(ada, admin),
-      appOf(ada, admin),
-    ]);
-    const kept = await Promise.all(
-      [deleted, reset].map(async (app) =>
-        rememberedSchema.parse(
-          await onPage(app, ada, "remember", fact(`Orderco ${unique()}`))
-        )
-      )
+    const app = await appOf(ada, admin, {
+      tables: { notes: table("appMembers") },
+    });
+    const store = await openStore(env, storeOf(app));
+    const { schemaHash } = await store.schemaState();
+    const name = `Orderco ${unique()}`;
+    const [id] = await insertAll(store, schemaHash ?? "", [{ title: name }]);
+    const { entity } = rememberedSchema.parse(
+      await onPage(app, ada, "remember", fact(name))
+    );
+    // Reapplying the same version changes only the time it was applied.
+    // The version check passes, but the reset read an older schema state.
+    const holding = holdingFirst(
+      env.DATA_STORES,
+      "resetData",
+      async () => {
+        const release = await readBackRelease(env, app.app, 1);
+        await applyVersionSchema(env, ada, release, 1);
+      },
+      (key) => key === store.id
+    );
+    const refused = await failureOf(async () => {
+      await resetAppData(
+        { ...env, DATA_STORES: holding },
+        admin,
+        app.app,
+        "Accounts"
+      );
+    });
+    expect({
+      refused,
+      record: await store.get("notes", id ?? ""),
+      statements: statementsOf(await onPage(app, ada, "get", { entity })),
+      erasures: await erasuresOf(app.app),
+    }).toMatchObject({
+      refused: "migration.busy",
+      record: { fields: { title: name } },
+      statements: [`${name} is active`],
+      erasures: [],
+    });
+
+    await resetAppData(env, admin, app.app, "Accounts");
+    const events = await erasuresOf(app.app);
+    expect({
+      record: await store.get("notes", id ?? ""),
+      memory: await onPage(app, ada, "get", { entity }),
+      erasures: events.map(({ detail }) => detail),
+    }).toStrictEqual({
+      record: null,
+      memory: null,
+      erasures: [{ cause: "data_reset", memories: 1 }],
+    });
+  });
+
+  it("never marks a store deleted while its App's memories can't be erased", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const deleted = await appOf(ada, admin);
+    const kept = rememberedSchema.parse(
+      await onPage(deleted, ada, "remember", fact(`Orderco ${unique()}`))
     );
     await freed(deleted);
     // Its erasure fails wherever it is tried: in core's call, and in the
@@ -1477,34 +1529,19 @@ describe("an App's memories go with its data", setUpTime, () => {
           env,
           ada.userId,
           "company",
-          { entity: kept[0]?.entity ?? "" },
+          { entity: kept.entity },
           deleted.app
         ).then((card) => card !== null),
       })
     );
-    const resetting = await failureOf(async () => {
-      // A stale schema read refuses the transaction after the erasure.
-      await resetAppStore(env, admin, reset.app, { onlyIfAppliedAt: 0 });
-    });
     expect({
       erasing,
       marked: marked?.deleted_at ?? null,
-      resetting,
       deletedApps,
-      // The reset App's gone.
-      resetApps: await codeCardAs(
-        env,
-        ada.userId,
-        "company",
-        { entity: kept[1]?.entity ?? "" },
-        reset.app
-      ),
     }).toStrictEqual({
       erasing: "Error: The call failed (a test's)",
       marked: null,
-      resetting: "migration.busy",
       deletedApps: true,
-      resetApps: null,
     });
   });
 

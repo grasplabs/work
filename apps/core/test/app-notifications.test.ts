@@ -275,6 +275,7 @@ const call = async (
   await callWith(
     invocationFor(options.runEnv ?? env, fx.release, {
       by,
+      kind: kinds[path],
       origin: "page",
       admitted: await admittedCallOf(options.runEnv ?? env, by, fx.release),
       requestId: crypto.randomUUID(),

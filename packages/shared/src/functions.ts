@@ -101,7 +101,7 @@ export const functionErrors = defineErrorFamily({
   "permission.brain_write_caller":
     "This App writes to the Brain only when a person calls it from the App's own page, never when an agent, Code Mode or a workflow calls it. Its details name which called.",
   "permission.brain_write_erased":
-    "The App’s data was erased during this call. Reload the App before making another change.",
+    "The App’s memories were erased during this call. Reload the App before trying again.",
   "permission.brain_write_not_user":
     "The person this call is for doesn't use this App now, so its code can't write to the Brain for them.",
   "permission.brain_write_table":
