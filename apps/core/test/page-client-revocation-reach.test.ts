@@ -2,11 +2,14 @@ import { guestRole } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { drainAuditOutboxes } from "../src/audit-drains.ts";
+import { personOf } from "../src/connections.ts";
 import { newTeam } from "./admin-teams.ts";
 import { testApp, withFiles, withoutDefinition } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { grantReviewed, outlook, requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
+import { connectMicrosoft, signInShared } from "./brain-sync-world.ts";
 import { heldClock } from "./held-clock.ts";
 import { appConnection } from "./mail-connection.ts";
 import { notesFiles, notesSpec, referenceTo } from "./notes-client-app.ts";
@@ -26,6 +29,7 @@ import type { Opened } from "./page-client.ts";
 import { enteredFrame, frameCall, frameWatch } from "./page-frames.ts";
 import {
   countedRevocations,
+  flakyDb,
   followedList,
   refusedAndLetGo,
   revocationsClock,
@@ -45,8 +49,9 @@ import { ended, published, started as runStarted } from "./workflow-calls.ts";
 // admin leaves (what a Brain grant recalled of the team, rows a table's
 // team rule shows), the one way a team left revokes (access-revocations.ts
 // `teamLeftRevocations`), kept for the clock when nothing can be told at
-// once; a shared connection it read narrowed, erased or disconnected, and
-// a lost race that narrows nothing; and a grant of a source those it is
+// once; a shared connection narrowed or erased, a personal or shared
+// connection disconnected or needing sign-in, a lost race that narrows
+// nothing; and a grant of a source those it is
 // shared with can't read. Unsharing, roles and removals:
 // page-client-revocation*.test.ts.
 
@@ -429,6 +434,67 @@ describe(
       await admin.api.connections.disconnect(mail);
 
       await expect(whenCleared(follower)).resolves.toStrictEqual(
+        refusedAndLetGo
+      );
+    });
+
+    it("clears the owner's idle page on a personal disconnect, even before Connect's outbox drains", async () => {
+      const opened = await openedApp();
+      const { id } = await appConnection([], ["mail.send"], {
+        owner: opened.userId,
+      });
+      await requestGranted(idp, opened.builder, {
+        ...outlook(opened.app),
+        object: { type: "connection", connectionId: id },
+      });
+      const follower = await followedList(opened, opened.frame);
+      using _clock = heldClock();
+
+      await opened.builder.api.connections.disconnect(id);
+      await expect(whenCleared(follower)).resolves.toStrictEqual(
+        refusedAndLetGo
+      );
+    });
+
+    it("clears shared reads when Connect requires sign-in again and personal reads only once disconnected", async () => {
+      const own = await openedApp();
+      const shared = await openedApp();
+      const { connectionId } = await connectMicrosoft(own.builder);
+      const { id } = await signInShared(shared.admin, `shared-${unique()}`);
+      await chooseAudience(shared.admin.api, id, { kind: "everyone" });
+      await requestGranted(idp, own.builder, {
+        ...outlook(own.app),
+        object: { type: "connection", connectionId },
+      });
+      await requestGranted(idp, shared.builder, {
+        ...outlook(shared.app),
+        object: { type: "connection", connectionId: id },
+      });
+      await drainAuditOutboxes(env);
+      const personal = await followedList(own, own.frame);
+      const member = await memberFollows(shared);
+      using _clock = heldClock();
+
+      await env.CONNECT.requireClassRights({ classes: ["read-others"] });
+      await expect(
+        env.CONNECT.connectionOwners([connectionId])
+      ).resolves.toMatchObject([{ status: "needs_reauth" }]);
+      // A drain that can't keep the recheck leaves it for the next one.
+      const unavailable = flakyDb(/insert into "access_revocations"/u);
+      unavailable.fail();
+      await drainAuditOutboxes(unavailable.env);
+      expect(member.state.released).toBeFalsy();
+      await drainAuditOutboxes(env);
+      await expect(whenCleared(member)).resolves.toStrictEqual(refusedAndLetGo);
+      expect(personal.state.released).toBeFalsy();
+
+      // Disconnect directly in Connect, without core's immediate recheck.
+      await env.CONNECT.disconnect({
+        person: await personOf(env, await own.builder.api.whoami()),
+        connectionId,
+      });
+      await drainAuditOutboxes(env);
+      await expect(whenCleared(personal)).resolves.toStrictEqual(
         refusedAndLetGo
       );
     });
