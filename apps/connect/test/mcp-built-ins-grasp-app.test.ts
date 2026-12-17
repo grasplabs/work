@@ -5,11 +5,13 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { catalog } from "../src/catalog.ts";
 import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
+import { erasePersonal } from "../src/person-erasure.ts";
 import { retryRevocations } from "../src/revocations.ts";
 import { accessTokenFor } from "../src/tokens.ts";
 import {
   auditEvents,
   callAsIs,
+  choose,
   classesNow,
   clientOrigin,
   outcome,
@@ -829,6 +831,8 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
           .run();
         return { at: env };
       },
+      // No try could ever make it: given up at the first.
+      { revoke: { tries: null, givenUp: "moved" }, held: false },
     ],
     [
       "Grasp replaced its app with another",
@@ -842,6 +846,7 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
           }),
         };
       },
+      { revoke: { tries: 1, givenUp: null }, held: true },
     ],
     [
       "Grasp's app was removed",
@@ -849,10 +854,11 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
         at: withoutGrasps(),
         client: companys(server),
       }),
+      { revoke: { tries: 1, givenUp: null }, held: true },
     ],
   ])(
-    "GA4, GA8: sends no owed revoke once %s, and gives it up, its token deleted, as the connector moves",
-    async (_, change) => {
+    "GA4, GA8: sends no owed revoke once %s, and gives it up, its token deleted, by the time the connector moves",
+    async (_, change, tried) => {
       const server = notesServer();
       const anna = someone();
       const annas = await connect(server, anna);
@@ -890,11 +896,7 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
           .slice(before)
           .filter(({ body }) => new URLSearchParams(body).has("token")),
       }).toStrictEqual({
-        retried: {
-          sent: [],
-          revoke: { tries: 1, givenUp: null },
-          held: true,
-        },
+        retried: { sent: [], ...tried },
         moved: { revoke: { tries: null, givenUp: "moved" }, held: false },
         revokes: [],
       });
@@ -1307,16 +1309,22 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
   });
 
   it.each(["issuer", "token_endpoint", "revocation_endpoint"])(
-    "GA8: redeems, renews and revokes nothing with the company's client through a row whose %s is off the pin, and asks for it again",
+    "GA8: redeems, renews and revokes nothing with the company's client through a row whose %s is off the pin, owes no revoke, and asks for it again",
     async (column) => {
       const server = notesServer();
       const client = companys(server);
       const ada = someone("admin");
       const anna = someone();
       const ben = someone();
+      const cara = someone();
       const at = withoutGrasps();
       await connect(server, ada, { at, client, direct: true });
       const annas = await connect(server, anna, { at, direct: true });
+      await choose(annas, "list_issues", "read");
+      const caras = await connect(server, cara, { at, direct: true });
+      // Ben left one whose revoke was owed before.
+      const earlier = await connect(server, ben, { at, direct: true });
+      const sealed = await owedRevoke(server, ben, earlier);
       const bens = await start(ben, { at, direct: true });
       const answer = server.consent(bens.url);
       // As kept from metadata the manifest doesn't pin.
@@ -1325,61 +1333,167 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
       )
         .bind(`${offPin}/${column}`)
         .run();
-      await stale(annas);
       const before = sent.length;
+      const redeemed = await outcome(finish(ben, answer, at));
+      const called = await outcome(
+        callAsIs(chatAgent(anna), {
+          connectionId: annas,
+          action: "list_issues",
+          input: {},
+        })
+      );
+      const fresh = await outcome(accessTokenFor(at, annas));
+      await stale(annas);
+      const renewed = await outcome(accessTokenFor(at, annas));
+      const annasSealed = await env.DB.prepare(
+        "SELECT sealed FROM connection_tokens WHERE connection_id = ?"
+      )
+        .bind(annas)
+        .first<string>("sealed");
+      const revoked = await outcome(
+        disconnect(at, { person: anna, connectionId: annas })
+      );
       expect({
-        redeemed: await outcome(finish(ben, answer, at)),
-        renewed: await outcome(accessTokenFor(at, annas)),
-        revoked: await outcome(
-          disconnect(at, { person: anna, connectionId: annas })
-        ),
+        redeemed,
+        called,
+        fresh,
+        renewed,
+        revoked,
+        erased: [
+          await outcome(erasePersonal(at, { ownerUserId: cara.userId })),
+          await outcome(erasePersonal(at, { ownerUserId: ben.userId })),
+        ],
         sent: sent.slice(before),
-        annas: await stateOf(annas),
+        states: [await stateOf(annas), await stateOf(caras)],
+        owed: await env.DB.prepare(
+          "SELECT count(*) AS owed FROM token_revocations"
+        ).first("owed"),
+        // For the company's admins to revoke by hand.
+        revokes: [
+          await revokeOf(annas),
+          await revokeOf(caras),
+          await revokeOf(earlier),
+        ],
+        sealedKept: [await stores(annasSealed ?? ""), await stores(sealed)],
         shown: await companyClientIn(at),
-        member: await outcome(start(ben, { at, direct: true })),
+        member: await outcome(start(someone(), { at, direct: true })),
       }).toStrictEqual({
-        redeemed: "connection.provider_unavailable",
-        renewed: "connection.provider_unavailable",
+        redeemed: "connection.client_required",
+        called: "connection.client_required",
+        fresh: "connection.client_required",
+        renewed: "connection.client_required",
         revoked: "ok",
+        erased: ["ok", "ok"],
         sent: [],
-        annas: { status: "disconnected", tokens: 0 },
+        states: [
+          { status: "disconnected", tokens: 0 },
+          { status: "disconnected", tokens: 0 },
+        ],
+        owed: 0,
+        revokes: Array.from({ length: 3 }, () => ({
+          tries: null,
+          givenUp: "moved",
+        })),
+        sealedKept: [false, false],
         shown: "needed",
         member: "connection.client_required",
       });
     }
   );
 
-  it("GA8: refuses metadata naming a revocation endpoint its manifest pins none of, and connects once it names none", async () => {
+  it("GA8: owes the revoke of a sign-in made as its connection was stopped off the pin, rather than give it up", async () => {
+    const server = notesServer();
+    const client = companys(server);
+    const ada = someone("admin");
+    const anna = someone();
+    await connect(server, ada, { client, direct: true });
+    const annas = await connect(server, anna, { direct: true });
+    await env.DB.prepare(
+      "UPDATE connectors SET token_endpoint = ? WHERE id = 'sample-notes'"
+    )
+      .bind(`${offPin}/token`)
+      .run();
+    // Just before her disconnect lands, an admin enters the client again
+    // and Anna signs in at the pinned sign-in: her tokens are its own now.
+    let again: string | undefined;
+    const racing: Env = {
+      ...env,
+      DB: racingDb(async () => {
+        if (again === undefined) {
+          again = "";
+          await connect(server, ada, { client, direct: true });
+          again = await connect(server, anna, { direct: true });
+        }
+      }),
+    };
+    await disconnect(racing, { person: anna, connectionId: annas });
+    const stopped = {
+      annas: await stateOf(annas),
+      revoke: await revokeOf(annas),
+    };
+    await env.DB.prepare("UPDATE token_revocations SET retry_at = 0").run();
+    await retryRevocations(env);
+    expect({
+      sameConnection: again === annas,
+      stopped,
+      revoked: [...server.tokens.values()].some(({ revoked }) => revoked),
+      after: await revokeOf(annas),
+    }).toStrictEqual({
+      sameConnection: true,
+      stopped: {
+        annas: { status: "disconnected", tokens: 0 },
+        revoke: { tries: 0, givenUp: null },
+      },
+      // Made, at the pinned sign-in.
+      revoked: true,
+      after: { tries: null, givenUp: null },
+    });
+  });
+
+  it("GA8: connects where the metadata names a revocation endpoint its manifest pins none of, and never uses it, whatever address it has", async () => {
     const wiki = appClients["connector:sample-wiki"];
     const server = vendorServer(sampleWikiOrigin, wiki);
     const anna = someone();
-    const named = await outcome(start(anna, { provider: "sample-wiki" }));
-    const secretSent = sent.some((each) => carriesSecret(each, wiki));
+    const ben = someone();
+    const annas = await connect(server, anna, { provider: "sample-wiki" });
+    // Learned again, now naming one that resolves nowhere.
+    await env.DB.prepare(
+      "DELETE FROM connectors WHERE id = 'sample-wiki'"
+    ).run();
     answeringMetadata(
       server,
       "/.well-known/oauth-authorization-server",
-      ({ revocation_endpoint: _named, ...metadata }) => metadata
+      (metadata) => ({
+        ...metadata,
+        revocation_endpoint: "https://nowhere.sample-wiki.test/revoke",
+      })
     );
-    const annas = await connect(server, anna, { provider: "sample-wiki" });
+    const bens = await connect(server, ben, { provider: "sample-wiki" });
     const before = sent.length;
-    const disconnected = await outcome(
-      disconnect(env, { person: anna, connectionId: annas })
-    );
+    const disconnected = [
+      await outcome(disconnect(env, { person: anna, connectionId: annas })),
+      await outcome(disconnect(env, { person: ben, connectionId: bens })),
+    ];
     expect({
-      named,
-      secretSent,
       disconnected,
-      // Nowhere to revoke: its tokens go, and the vendor hears nothing.
+      // Nowhere to revoke: their tokens go, and the vendor hears nothing.
       sent: sent.slice(before),
+      kept: await env.DB.prepare(
+        "SELECT revocation_endpoint FROM connectors WHERE id = 'sample-wiki'"
+      ).first("revocation_endpoint"),
       annas: await stateOf(annas),
-      revoke: await revokeOf(annas),
+      bens: await stateOf(bens),
+      revokes: [await revokeOf(annas), await revokeOf(bens)],
     }).toStrictEqual({
-      named: "connection.sign_in_unsupported",
-      secretSent: false,
-      disconnected: "ok",
+      disconnected: ["ok", "ok"],
       sent: [],
+      kept: null,
       annas: { status: "disconnected", tokens: 0 },
-      revoke: { tries: null, givenUp: null },
+      bens: { status: "disconnected", tokens: 0 },
+      revokes: [
+        { tries: null, givenUp: null },
+        { tries: null, givenUp: null },
+      ],
     });
   });
 
@@ -1446,10 +1560,12 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
       disconnected,
       sent: sent.slice(before),
       annas: await stateOf(annas),
+      revoke: await revokeOf(annas),
     }).toStrictEqual({
       disconnected: "ok",
       sent: [],
       annas: { status: "disconnected", tokens: 0 },
+      revoke: { tries: null, givenUp: "moved" },
     });
   });
 

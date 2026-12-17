@@ -25,3 +25,10 @@ export const unpinned: McpDeclaration = { url, registration: "grasp" };
 
 // @ts-expect-error -- a pin with a client the server registers
 export const pinnedDcr: McpDeclaration = { url, registration: "dcr", oauth };
+
+// @ts-expect-error -- a pin with a key each person types
+export const pinnedKey: McpDeclaration = {
+  url,
+  registration: { header: "x-api-key" },
+  oauth,
+};

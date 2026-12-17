@@ -56,8 +56,10 @@ import { readCapped } from "./oauth-client.ts";
 //   comes with the client, and adding sends and keeps nothing unless the
 //   sign-in discovered then is still there (mcp-connectors.ts
 //   `signInWith`). A revocation endpoint gets the client too, with a
-//   person's token: one on another host than the token endpoint's is
-//   never used, whoever's client it is (`signInOf`).
+//   person's token (`revocationOf`): with a client an admin entered, one
+//   on another host than the token endpoint's is not kept, unless a
+//   built-in's manifest pins it; where a manifest pins none, none is. A
+//   client connect got for itself there revokes wherever the server says.
 // - A server that names a trusted host for the client and a page of its own
 //   for people to sign in at, to collect their passwords: the host of the
 //   authorization endpoint is told, shown where it is another, and held to
@@ -89,7 +91,7 @@ export interface SignIn {
   issuer: string;
   authorizationEndpoint: string;
   tokenEndpoint: string;
-  /** Only one on the token endpoint's host (`signInOf`). */
+  /** Where the client it was learned for revokes (`revocationOf`). */
   revocationEndpoint: string | undefined;
   registrationEndpoint: string | undefined;
   /** The scopes to ask for, space-separated; null where none are named. */
@@ -544,18 +546,43 @@ const requireClientAuthentication = ({
 };
 
 /**
+ * The revocation endpoint connect uses of those an issuer's metadata
+ * names, for the client it was `given`, if any: revoking sends that
+ * client's secret and a person's token. One pinned decides for itself, so
+ * one its pin leaves out is ignored: a vendor that adds one later locks
+ * nobody out. With a client an admin entered and nothing pinned, only one
+ * on the token endpoint's host, which gets both anyway. With none of these,
+ * tokens are only deleted here, as for a server that names none. A client
+ * connect registers there itself was the server's to begin with.
+ */
+const revocationOf = (
+  {
+    token_endpoint: token,
+    revocation_endpoint: revocation,
+  }: z.infer<typeof issuerMetadataSchema>,
+  given: GivenClient | undefined
+): string | undefined => {
+  if (given === undefined || revocation === undefined) {
+    return revocation;
+  }
+  const used =
+    given.pinned === undefined
+      ? new URL(revocation).host === new URL(token).host
+      : given.pinned.revocationEndpoint !== undefined;
+  return used ? revocation : undefined;
+};
+
+/**
  * The sign-in `resource`, a server's metadata, names, its issuer's
  * metadata checked as above, asking for the scopes of the server's
- * `challenge` before its own. Throws `connection.sign_in_unsupported` for
- * anything else. Revoking sends the client and a person's token, which
- * the token endpoint's host gets anyway: a revocation endpoint on any other
- * host is left out, and their tokens are then only deleted here, as for a
- * server that names none.
+ * `challenge` before its own, for the client connect was `given`, if any.
+ * Throws `connection.sign_in_unsupported` for anything else.
  */
 const signInOf = async (
   challenge: Record<string, string>,
   resource: z.infer<typeof resourceMetadataSchema>,
-  deadline: Deadline
+  deadline: Deadline,
+  given?: GivenClient
 ): Promise<SignIn> => {
   const [issuer] = resource.authorization_servers;
   const issuerUrl = issuer === undefined ? null : URL.parse(issuer);
@@ -577,10 +604,11 @@ const signInOf = async (
   ) {
     throw unsupported();
   }
+  const revocationEndpoint = revocationOf(found, given);
   const endpoints = [
     found.authorization_endpoint,
     found.token_endpoint,
-    found.revocation_endpoint,
+    revocationEndpoint,
     found.registration_endpoint,
   ].flatMap((each) => (each === undefined ? [] : [new URL(each)]));
   const reaches = await Promise.all(
@@ -591,16 +619,12 @@ const signInOf = async (
   }
   const scopes =
     challenge.scope ?? resource.scopes_supported?.join(" ") ?? null;
-  const revokesThere =
-    found.revocation_endpoint !== undefined &&
-    new URL(found.revocation_endpoint).host ===
-      new URL(found.token_endpoint).host;
   return {
     resource: resource.resource,
     issuer,
     authorizationEndpoint: found.authorization_endpoint,
     tokenEndpoint: found.token_endpoint,
-    revocationEndpoint: revokesThere ? found.revocation_endpoint : undefined,
+    revocationEndpoint,
     registrationEndpoint: found.registration_endpoint,
     scopes: scopes === "" ? null : scopes,
     issParameter: found.authorization_response_iss_parameter_supported === true,
@@ -613,10 +637,14 @@ const signInOf = async (
 };
 
 /**
- * How `server` signs in, as its metadata says, checked as above. Throws
+ * How `server` signs in, as its metadata says, checked as above, for the
+ * client connect was `given`, if any. Throws
  * `connection.sign_in_unsupported` for anything else.
  */
-export const discoverSignIn = async (server: URL): Promise<SignIn> => {
+export const discoverSignIn = async (
+  server: URL,
+  given?: GivenClient
+): Promise<SignIn> => {
   const response = await probe(server, ownTime);
   await response?.body?.cancel();
   if (response?.status !== 401) {
@@ -631,7 +659,7 @@ export const discoverSignIn = async (server: URL): Promise<SignIn> => {
   if (resource === undefined) {
     throw unsupported();
   }
-  return await signInOf(challenge, resource, ownTime);
+  return await signInOf(challenge, resource, ownTime, given);
 };
 
 /**

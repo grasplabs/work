@@ -2102,9 +2102,6 @@ describe("a connector's definition", () => {
       endpoints.map((name) => takes({ [name]: value }));
     expect({
       written: takes({}),
-      revocationElsewhere: takes({
-        revocationEndpoint: "https://revoke.tracker.test/revoke",
-      }),
       issuerWithSlash: takes({ issuer: "https://auth.tracker.test/" }),
       issuerWithPath: takes({ issuer: "https://auth.tracker.test/oauth" }),
       issuerUserinfo: takes({ issuer: "https://me@auth.tracker.test" }),
@@ -2127,7 +2124,6 @@ describe("a connector's definition", () => {
       capitals: each("https://AUTH.tracker.test/token"),
     }).toStrictEqual({
       written: true,
-      revocationElsewhere: false,
       issuerWithSlash: true,
       issuerWithPath: true,
       issuerUserinfo: false,

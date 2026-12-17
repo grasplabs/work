@@ -148,14 +148,19 @@ export const mcpInternet = (): void => {
   });
 };
 
-/** `server`'s metadata at `path` from now on, as `change` makes it. */
+/**
+ * `server`'s metadata at `path` from now on, as `change` makes it, on top of
+ * what an earlier call changed.
+ */
 export const answeringMetadata = (
   server: LinearMcpFake,
   path: string,
   change: (metadata: Record<string, unknown>) => Record<string, unknown>
 ): void => {
-  const { handle } = server;
-  vi.spyOn(server, "handle").mockImplementation(async (request) => {
+  const { handle: own } = server;
+  const spy = vi.spyOn(server, "handle");
+  const handle = spy.getMockImplementation() ?? own;
+  spy.mockImplementation(async (request) => {
     const answer = await handle(request);
     if (new URL(request.url).pathname !== path) {
       return answer;

@@ -244,6 +244,12 @@ export interface OAuthProviderConfig {
   clientAuthentication: "none" | "client_secret_post" | "client_secret_basic";
   client: (env: Env) => OAuthClientCredentials | undefined;
   /**
+   * Set where its connector's row is off the sign-in its manifest pins, so
+   * it has no `client` to sign in, renew or revoke with, ever: what it
+   * answers then.
+   */
+  offPin?: "connection.client_required" | "connection.provider_unavailable";
+  /**
    * Whether its client is registered with the deployment's own callback,
    * as a connector's is unless it is Grasp's app: its flows never go
    * through the OAuth relay. Grasp's apps name the relay's alone.

@@ -740,8 +740,8 @@ interface McpServerDeclaration {
  * The vendor's sign-in, each URL exactly as its metadata names it. The
  * client's secret goes nowhere else: a server whose metadata names another
  * issuer or endpoint is refused before anything is sent with it.
- * `revocationEndpoint` only where the vendor has one on the token
- * endpoint's host: one on any other is never used.
+ * `revocationEndpoint` only where the vendor has one: left out, one its
+ * metadata names is ignored, and nothing is revoked there.
  */
 interface PinnedSignInDeclaration {
   issuer: string;
