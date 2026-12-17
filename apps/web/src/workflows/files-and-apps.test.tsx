@@ -162,7 +162,10 @@ const fakeCore = (
       asked.push("pendingOf");
       const done = new Set(
         active
-          .filter(({ reviewedVersion }) => reviewedVersion === 2)
+          .filter(
+            ({ kind, reviewedVersion }) =>
+              kind !== "connector" || reviewedVersion === 2
+          )
           .map(({ alias }) => alias)
       );
       const left = waiting.filter(({ alias }) => !done.has(alias));
@@ -612,7 +615,7 @@ describe("a workflow's What it may use dialog", () => {
   });
 
   it("lists each binding of the version that runs now with what an admin approved and who, and lets an admin revoke one once they confirm, after which it waits again", async () => {
-    // `approval` approved for version 1 only, which no longer runs.
+    // The decision still serves this unchanged declaration after publication.
     const { session, revoked, answerFirstCatalog } = fakeCore([
       crmApproval("approval-crm-first"),
       decisionApproval(1, ["role:admin"]),
@@ -642,7 +645,9 @@ describe("a workflow's What it may use dialog", () => {
         approval: [
           "approval",
           "decision: invoice-approval",
-          "Waiting for an admin's approval",
+          "Answered by Admin",
+          `Approved by Grace Hopper on ${formatDateTime("2026-11-04T09:00:00.000Z")}`,
+          "Revoke",
         ],
       },
       revoked: [

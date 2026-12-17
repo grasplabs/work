@@ -479,7 +479,9 @@ const Approved = ({
           {bindings.map((binding) => {
             const approval = approvals.find(
               (each) =>
-                each.reviewedVersion === version &&
+                each.status === "active" &&
+                (each.kind !== "connector" ||
+                  each.reviewedVersion === version) &&
                 each.alias === binding.alias &&
                 each.kind === binding.kind &&
                 each.contractId === binding.contractId &&

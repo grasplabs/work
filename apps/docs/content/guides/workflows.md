@@ -9,7 +9,7 @@ Anything that runs on its own is a workflow: steps that call models and connecte
 
 Each published workflow version needs its own approval for each connector binding. While those approvals are pending, new starts are refused and schedules skip occurrences before approval. A run can use only an approval for its own version. Publishing a new version leaves matching approvals for older runs in place. Under **What it may use**, an admin can revoke each version's approval separately. Runs using that approval will fail when they next call the connector.
 
-When upgrading to version-specific approvals, check the version listed for each connector. If a workflow previously reused an older version's approval, approve the published version before starting it again. A run that started with another version's approval cannot use it again, even after the new approval.
+When upgrading to version-specific approvals, check the version listed for each connector. If a workflow previously reused an older version's approval, approve the published version before starting it again. Existing runs that relied on another version's approval fail at the next connector call. Approving the current version lets new runs start.
 
 An App doesn't contain workflows. It starts them, and follows their runs. This guide shows how.
 
