@@ -1,11 +1,11 @@
-/**
- * Where the extractor's module is among core's static assets
- * (build-extractor.ts writes it, extract.ts reads it).
- */
-export const extractorAsset = "_extractor/extractor.js";
+/** Separate release assets keep unrelated parsers out of each sandbox. */
+export const extractorAssets = {
+  html: "_extractor/html.js",
+  documents: "_extractor/documents.js",
+  pdf: "_extractor/pdf.js",
+} as const;
 
-/**
- * The name the file goes by as the sandbox host's extractor reads it a
- * chunk at a time (`extractRead`): its one part.
- */
+export type ExtractorKind = keyof typeof extractorAssets;
+
+/** The single file part read in chunks on the sandbox host. */
 export const extractedPart = "file";

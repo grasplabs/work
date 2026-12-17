@@ -1,26 +1,18 @@
 import { parse as parseCsv } from "csv-parse/browser/esm/sync";
 import { unzipSync } from "fflate";
-import { extractText } from "unpdf";
 
-import { dataMarkdown, decoded, htmlMarkdown, textMarkdown } from "./text.ts";
+import { Markdown } from "./markdown.ts";
+import { markdownMaxBytes } from "./plain-text.ts";
+import { dataMarkdown, decoded, textMarkdown } from "./text.ts";
 import { TooLargeError } from "./too-large.ts";
 import { vttExtraction } from "./vtt.ts";
 import type { VttExtraction } from "./vtt.ts";
 
-// Each file type's text as Markdown, with the headings that make its
-// sections: a PDF's pages, a Word document's own headings, an Excel
-// workbook's sheets, a PowerPoint deck's slides, a WebVTT file's turns
-// (vtt.ts, with its transcript), a web page's own headings, and text
-// files as they are (text.ts). This runs only inside the extractor's sandbox (worker.ts),
-// never in core: a file crafted to exhaust a parser exhausts
-// only that isolate.
-//
-// Word and Excel files are ZIP archives of XML, unzipped with fflate's
-// synchronous `unzipSync` (its asynchronous `unzip` starts Web Workers,
-// which a Worker doesn't have) and read here in one pass each: every
-// pattern stops at the next `<`, so no input makes them scan back over
-// what they read. Excel's parts may prefix their namespace
-// (`<x:worksheet>`): each part is read with its root element's prefix.
+// The sandbox's readers for Office files, tables, transcripts and text.
+// Office files are ZIP archives of XML, unzipped with fflate's synchronous
+// unzipSync (its asynchronous unzip starts Web Workers, which a Worker
+// doesn't have). Excel's parts may prefix their namespace (`<x:worksheet>`):
+// each part is read with its root element's prefix.
 
 /**
  * The most an Office file may unzip to, by the sizes it declares: far past
@@ -51,17 +43,6 @@ const unzipParts = (
   return new Map(
     Object.entries(parts).map(([name, data]) => [name, decoder.decode(data)])
   );
-};
-
-/** A PDF, a section per page, as its text layer has it. */
-const pdfMarkdown = async (bytes: Uint8Array): Promise<string> => {
-  // A copy: pdf.js may take over the buffer it's given.
-  const { text } = await extractText(new Uint8Array(bytes), {
-    mergePages: false,
-  });
-  return text
-    .map((page, index) => `## Page ${index + 1}\n\n${page.trim()}`)
-    .join("\n\n");
 };
 
 const xmlEntity =
@@ -99,21 +80,32 @@ const xmlText = (text: string): string =>
  * The elements `closing` ends, each from its last opening tag (`opening`,
  * followed by a space, `>` or `/`) up to its closing tag: one pass over
  * the text, whatever it holds. An opening tag never closed is dropped.
+ *
+ * @yields {string} One element at a time, without its closing tag.
  */
-const elements = (text: string, opening: string, closing: string): string[] =>
-  text.split(closing).flatMap((piece, index, pieces) => {
-    if (index === pieces.length - 1) {
-      return [];
-    }
+const elements = function* elements(
+  text: string,
+  opening: string,
+  closing: string
+): Generator<string> {
+  let start = 0;
+  for (
+    let end = text.indexOf(closing);
+    end !== -1;
+    end = text.indexOf(closing, start)
+  ) {
+    const piece = text.slice(start, end);
+    start = end + closing.length;
     for (let at = piece.lastIndexOf(opening); at !== -1;) {
       const next = piece[at + opening.length];
       if (next === " " || next === ">" || next === "/") {
-        return [piece.slice(at)];
+        yield piece.slice(at);
+        break;
       }
       at = at === 0 ? -1 : piece.lastIndexOf(opening, at - 1);
     }
-    return [];
-  });
+  }
+};
 
 /**
  * Each tag named `name` in `text`, from just after its name: one pass. A
@@ -200,19 +192,24 @@ const docxMarkdown = (bytes: Uint8Array): string => {
     throw new Error("The file has no Word document in it");
   }
   const headings = headingStyles(parts.get("word/styles.xml") ?? "");
-  return elements(document, "<w:p", "</w:p>")
-    .map((paragraph) => {
-      const text = paragraphText(paragraph);
-      const style = paragraphStyle.exec(paragraph)?.groups?.id;
-      const level =
-        levelOfOutline(paragraph) ??
-        (style === undefined ? undefined : headings.get(style));
-      return level === undefined || text === ""
-        ? text
-        : `${"#".repeat(level)} ${text}`;
-    })
-    .filter((paragraph) => paragraph !== "")
-    .join("\n\n");
+  const markdown = new Markdown();
+  for (const paragraph of elements(document, "<w:p", "</w:p>")) {
+    const text = paragraphText(paragraph);
+    if (text === "") {
+      continue;
+    }
+    const style = paragraphStyle.exec(paragraph)?.groups?.id;
+    const level =
+      levelOfOutline(paragraph) ??
+      (style === undefined ? undefined : headings.get(style));
+    if (markdown.toString() !== "") {
+      markdown.append("\n\n");
+    }
+    markdown.append(
+      level === undefined ? text : `${"#".repeat(level)} ${text}`
+    );
+  }
+  return markdown.toString();
 };
 
 const columnLetters = /^[A-Z]{1,3}/u;
@@ -235,33 +232,28 @@ const prefixOf = (part: string, root: string): string => {
 };
 
 /** The patterns for a string's runs and a cell's value, by prefix. */
-const valuePatterns = new Map<string, { text: RegExp; value: RegExp }>();
+interface CellPatterns {
+  text: RegExp;
+  value: RegExp;
+}
 
-const patternsFor = (prefix: string): { text: RegExp; value: RegExp } => {
-  let patterns = valuePatterns.get(prefix);
-  if (patterns === undefined) {
-    const escaped = prefix.replaceAll(
-      /[.-]/gu,
-      (character) => `\\${character}`
-    );
-    patterns = {
-      text: new RegExp(
-        `<${escaped}t(?:\\s[^<>]*)?>(?<text>[^<]*)</${escaped}t>`,
-        "gu"
-      ),
-      value: new RegExp(
-        `<${escaped}v(?:\\s[^<>]*)?>(?<value>[^<]*)</${escaped}v>`,
-        "u"
-      ),
-    };
-    valuePatterns.set(prefix, patterns);
-  }
-  return patterns;
+const patternsFor = (prefix: string): CellPatterns => {
+  const escaped = prefix.replaceAll(/[.-]/gu, (character) => `\\${character}`);
+  return {
+    text: new RegExp(
+      `<${escaped}t(?:\\s[^<>]*)?>(?<text>[^<]*)</${escaped}t>`,
+      "gu"
+    ),
+    value: new RegExp(
+      `<${escaped}v(?:\\s[^<>]*)?>(?<value>[^<]*)</${escaped}v>`,
+      "u"
+    ),
+  };
 };
 
 /** The text of every `<t>` in `element`, joined: a string's runs. */
-const texts = (element: string, prefix: string): string =>
-  Array.from(element.matchAll(patternsFor(prefix).text), ({ groups }) =>
+const texts = (element: string, patterns: CellPatterns): string =>
+  Array.from(element.matchAll(patterns.text), ({ groups }) =>
     xmlText(groups?.text ?? "")
   ).join("");
 
@@ -279,14 +271,16 @@ const columnOf = (reference: string | undefined): number | undefined => {
 };
 
 /** A cell as its text: a shared or inline string, a boolean, a number as written. */
-const cellText = (cell: string, shared: string[], prefix: string): string => {
+const cellText = (
+  cell: string,
+  shared: string[],
+  patterns: CellPatterns
+): string => {
   const type = attribute(cell, "t");
   if (type === "inlineStr") {
-    return texts(cell, prefix);
+    return texts(cell, patterns);
   }
-  const value = xmlText(
-    patternsFor(prefix).value.exec(cell)?.groups?.value ?? ""
-  );
+  const value = xmlText(patterns.value.exec(cell)?.groups?.value ?? "");
   if (type === "s") {
     return shared[Number(value)] ?? "";
   }
@@ -301,37 +295,67 @@ const lineBreaks = /\r?\n/gu;
 
 /** Text as one cell of a Markdown table. */
 const tableCell = (text: string): string =>
-  text
-    .replaceAll(tableSeparator, (character) => `\\${character}`)
-    .replaceAll(lineBreaks, " ")
-    .trim();
+  text.trim().replaceAll(tableSeparator, "\\$&").replaceAll(lineBreaks, " ");
 
-/** A sheet's rows as a Markdown table, its first row as the header. */
-const markdownTable = (rows: string[][]): string => {
-  let width = 1;
-  for (const row of rows) {
-    width = Math.max(width, row.length);
+type ReadRows = (append: (row: string[]) => void) => void;
+
+/**
+ * Format each row as we read it. Only if the header was too narrow do we
+ * need another pass, this time knowing how far to pad every row.
+ */
+const markdownTable = (readRows: ReadRows): string => {
+  let widest = 0;
+  let width = 0;
+  let markdown = new Markdown();
+  const append = (row: string[]): void => {
+    widest = Math.max(widest, row.length, 1);
+    const header = width === 0;
+    if (header) {
+      width = widest;
+    }
+    if (widest > width) {
+      return;
+    }
+    // A row can reference the same large shared string many times.
+    let line = "|";
+    for (let index = 0; index < width; index += 1) {
+      line += ` ${tableCell(row[index] ?? "")} |`;
+      if (line.length > markdownMaxBytes) {
+        throw new TooLargeError();
+      }
+    }
+    markdown.append(header ? line : `\n${line}`);
+    if (header) {
+      markdown.append(`\n|${" --- |".repeat(width)}`);
+    }
+  };
+  readRows(append);
+  if (widest > width) {
+    markdown = new Markdown();
+    width = 0;
+    readRows(append);
   }
-  const line = (row: string[]) =>
-    `| ${Array.from({ length: width }, (_, index) => tableCell(row[index] ?? "")).join(" | ")} |`;
-  const [header = [], ...body] = rows;
-  return [
-    line(header),
-    `|${" --- |".repeat(width)}`,
-    ...body.map((row) => line(row)),
-  ].join("\n");
+  return markdown.toString();
 };
 
-/** A sheet's rows, each cell at its column, with the strings it shares. */
-const sheetRows = (sheet: string, shared: string[]): string[][] => {
+/** A sheet's cells at their columns, with the strings they share. */
+const sheetTable = (sheet: string, shared: string[]): string => {
   const prefix = prefixOf(sheet, "worksheet");
-  return elements(sheet, `<${prefix}row`, `</${prefix}row>`).map((row) => {
-    const cells: string[] = [];
-    for (const cell of elements(row, `<${prefix}c`, `</${prefix}c>`)) {
-      const column = columnOf(attribute(cell, "r")) ?? cells.length;
-      cells[column] = cellText(cell, shared, prefix);
+  const patterns = patternsFor(prefix);
+  return markdownTable((append) => {
+    let empty = true;
+    for (const row of elements(sheet, `<${prefix}row`, `</${prefix}row>`)) {
+      empty = false;
+      const cells: string[] = [];
+      for (const cell of elements(row, `<${prefix}c`, `</${prefix}c>`)) {
+        const column = columnOf(attribute(cell, "r")) ?? cells.length;
+        cells[column] = cellText(cell, shared, patterns);
+      }
+      append(cells);
     }
-    return Array.from(cells, (cell) => cell ?? "");
+    if (empty) {
+      append([]);
+    }
   });
 };
 
@@ -353,15 +377,18 @@ const partPath = (target: string, folder: string): string => {
   return segments.join("/");
 };
 
+const workbookParts = new Set([
+  "xl/workbook.xml",
+  "xl/_rels/workbook.xml.rels",
+  "xl/sharedStrings.xml",
+]);
+
 /**
- * An Excel workbook, a section per sheet, each as a table: numbers as
- * written (a date is its serial number), strings, booleans.
+ * An Excel workbook, a section per sheet. Only inflate each sheet when
+ * we reach it in workbook order, after the whole archive's size check.
  */
 const xlsxMarkdown = (bytes: Uint8Array): string => {
-  const parts = unzipParts(
-    bytes,
-    (name) => name.endsWith(".xml") || name.endsWith(".rels")
-  );
+  const parts = unzipParts(bytes, (name) => workbookParts.has(name));
   const workbook = parts.get("xl/workbook.xml");
   if (workbook === undefined) {
     throw new Error("The file has no workbook in it");
@@ -378,27 +405,31 @@ const xlsxMarkdown = (bytes: Uint8Array): string => {
   );
   const strings = parts.get("xl/sharedStrings.xml") ?? "";
   const stringsPrefix = prefixOf(strings, "sst");
-  const shared = elements(
-    strings,
-    `<${stringsPrefix}si`,
-    `</${stringsPrefix}si>`
-  ).map((item) => texts(item, stringsPrefix));
-  const sheets = tags(
-    workbook,
-    `${prefixOf(workbook, "workbook")}sheet`
-  ).flatMap((tag) => {
+  const stringsPatterns = patternsFor(stringsPrefix);
+  const shared = Array.from(
+    elements(strings, `<${stringsPrefix}si`, `</${stringsPrefix}si>`),
+    (item) => texts(item, stringsPatterns)
+  );
+  const markdown = new Markdown();
+  const decoder = new TextDecoder();
+  for (const tag of tags(workbook, `${prefixOf(workbook, "workbook")}sheet`)) {
     const name = attribute(tag, "name");
     const target = targets.get(attribute(tag, "r:id") ?? "");
-    return name === undefined || target === undefined
-      ? []
-      : [{ name, path: partPath(target, "xl") }];
-  });
-  return sheets
-    .map(
-      ({ name, path }) =>
-        `## ${name}\n\n${markdownTable(sheetRows(parts.get(path) ?? "", shared))}`
-    )
-    .join("\n\n");
+    if (name === undefined || target === undefined) {
+      continue;
+    }
+    if (markdown.toString() !== "") {
+      markdown.append("\n\n");
+    }
+    markdown.append(`## ${name}\n\n`);
+    const path = partPath(target, "xl");
+    const sheet =
+      path.endsWith(".xml") || path.endsWith(".rels")
+        ? unzipSync(bytes, { filter: (entry) => entry.name === path })[path]
+        : undefined;
+    markdown.append(sheetTable(decoder.decode(sheet), shared));
+  }
+  return markdown.toString();
 };
 
 /**
@@ -409,18 +440,41 @@ const xlsxMarkdown = (bytes: Uint8Array): string => {
 const tableMarkdown =
   (delimiter: string) =>
   (bytes: Uint8Array): string => {
-    let rows: string[][];
+    const text = decoded(bytes);
     try {
-      rows = parseCsv(decoded(bytes), {
-        bom: true,
-        delimiter,
-        relax_column_count: true,
-        skip_empty_lines: true,
+      return markdownTable((append) => {
+        let tooLarge = false;
+        parseCsv(text, {
+          bom: true,
+          delimiter,
+          relax_column_count: true,
+          skip_empty_lines: true,
+          on_record: (row: string[]) => {
+            // Validate through EOF even after overflow: a malformed file
+            // falls back to fenced text, which may still fit.
+            if (!tooLarge) {
+              try {
+                append(row);
+              } catch (error) {
+                if (!(error instanceof TooLargeError)) {
+                  throw error;
+                }
+                tooLarge = true;
+              }
+            }
+            return null;
+          },
+        });
+        if (tooLarge) {
+          throw new TooLargeError();
+        }
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof TooLargeError) {
+        throw error;
+      }
       return dataMarkdown(bytes);
     }
-    return rows.length === 0 ? "" : markdownTable(rows);
   };
 
 const slideText =
@@ -473,30 +527,28 @@ const pptxMarkdown = (bytes: Uint8Array): string => {
   if (slides.length === 0) {
     throw new Error("The file has no slides in it");
   }
-  return slides
-    .map((slide, index) => {
-      const paragraphs = elements(slide, "<a:p", "</a:p>")
-        .map((paragraph) =>
-          Array.from(paragraph.matchAll(slideText), ({ groups }) =>
-            groups?.text === undefined ? "\n" : xmlText(groups.text)
-          )
-            .join("")
-            .trim()
-        )
-        .filter((paragraph) => paragraph !== "");
-      return [`## Slide ${index + 1}`, ...paragraphs].join("\n\n");
-    })
-    .join("\n\n");
+  const markdown = new Markdown();
+  for (const [index, slide] of slides.entries()) {
+    markdown.append(`${index === 0 ? "" : "\n\n"}## Slide ${index + 1}`);
+    for (const paragraph of elements(slide, "<a:p", "</a:p>")) {
+      const text = Array.from(paragraph.matchAll(slideText), ({ groups }) =>
+        groups?.text === undefined ? "\n" : xmlText(groups.text)
+      )
+        .join("")
+        .trim();
+      if (text !== "") {
+        markdown.append(`\n\n${text}`);
+      }
+    }
+  }
+  return markdown.toString();
 };
 
 /** What reading a file gives: its Markdown, or that and its transcript. */
 export type Extraction = string | VttExtraction;
 
 /** The types the extractor reads, by media type. */
-export const formats: Readonly<
-  Record<string, (bytes: Uint8Array) => Extraction | Promise<Extraction>>
-> = {
-  "application/pdf": pdfMarkdown,
+export const formats = {
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
     docxMarkdown,
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
@@ -504,7 +556,6 @@ export const formats: Readonly<
   "application/vnd.openxmlformats-officedocument.presentationml.presentation":
     pptxMarkdown,
   "text/vtt": vttExtraction,
-  "text/html": htmlMarkdown,
   "text/plain": textMarkdown,
   "text/markdown": textMarkdown,
   "text/csv": tableMarkdown(","),
@@ -512,4 +563,4 @@ export const formats: Readonly<
   "application/json": dataMarkdown,
   "application/xml": dataMarkdown,
   "application/yaml": dataMarkdown,
-};
+} as const;

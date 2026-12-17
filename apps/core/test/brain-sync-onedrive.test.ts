@@ -90,14 +90,21 @@ describe("personal OneDrive through Microsoft Graph", () => {
         personal: { driveId, readers: {} },
       });
       const loading = vi.spyOn(env.LOADER, "load");
+      const getting = vi.spyOn(env.LOADER, "get");
       try {
         await settle(connectionId, { ...env, RUNTIME_PROFILE: "cloudflare" });
         expect(
           loading.mock.calls.filter(([code]) =>
             Object.hasOwn(code.modules, "extractor.js")
           )
+        ).toHaveLength(0);
+        expect(
+          getting.mock.calls.filter(
+            ([key]) => key?.startsWith("extractor:html") === true
+          )
         ).toHaveLength(1);
       } finally {
+        getting.mockRestore();
         loading.mockRestore();
       }
       await expect(

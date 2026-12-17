@@ -10,7 +10,7 @@ import {
   extractionTurnWaitMs,
   localExtractor,
 } from "../src/files/extract.ts";
-import { extractorAsset } from "../src/files/extractor/asset.ts";
+import { extractorAssets } from "../src/files/extractor/asset.ts";
 import { lookAgainMs } from "../src/load-slots.ts";
 import { sandboxStopping } from "./sandbox-stopping.ts";
 import { outcome } from "./sign-in.ts";
@@ -266,7 +266,7 @@ describe("core's extractor", { timeout: 60_000 }, () => {
     });
   });
 
-  it("reads synced UTF-8 directly on Cloudflare and gives each other file its own sandbox", async () => {
+  it("reads synced UTF-8 directly on Cloudflare and sandboxes other encodings and HTML", async () => {
     const cloudflare = { ...env, RUNTIME_PROFILE: "cloudflare" };
     const sync = localExtractor(cloudflare, "sync");
     const notes = {
@@ -311,10 +311,86 @@ describe("core's extractor", { timeout: 60_000 }, () => {
         { markdown: "Hi" },
         { markdown: "Quote" },
       ]);
-      expect(loading).toHaveBeenCalledTimes(sandboxed.length);
+      // The upload and unbounded workerd get fresh workers.
+      expect(loading).toHaveBeenCalledTimes(2);
     } finally {
       loading.mockRestore();
     }
+  });
+
+  it("reuses separate synced HTML and document parsers, even after errors, and keeps PDFs and uploads fresh", async () => {
+    const prefix = crypto.randomUUID();
+    const cold: WorkerLoaderWorkerCode[] = [];
+    let fresh = 0;
+    const loader: WorkerLoader = {
+      get(key, getCode) {
+        return env.LOADER.get(`${prefix}:${key}`, async () => {
+          const code = await getCode();
+          cold.push(code);
+          return code;
+        });
+      },
+      load(code) {
+        fresh += 1;
+        return env.LOADER.load(code);
+      },
+    };
+    const cloud = { ...env, RUNTIME_PROFILE: "cloudflare", LOADER: loader };
+    const sync = localExtractor(cloud, "sync");
+    const html = {
+      name: "message.html",
+      mediaType: uploadTypes.html,
+      bytes: bytesOf("<p>First message</p>"),
+    };
+    const doc = {
+      name: "letter.docx",
+      mediaType: uploadTypes.docx,
+      bytes: await fixture("travel-policy.docx"),
+    };
+    const pdf = {
+      name: "policy.pdf",
+      mediaType: uploadTypes.pdf,
+      bytes: await fixture("expense-policy.pdf"),
+    };
+    const firstMessage = await sync(html);
+    await expect(sync({ ...doc, bytes: bytesOf("broken") })).rejects.toThrow(
+      "couldn't read"
+    );
+    const [letters, messages] = await Promise.all([
+      sync(doc),
+      Promise.all(
+        Array.from(
+          { length: 10 },
+          async (_, i) =>
+            await sync({ ...html, bytes: bytesOf(`<b>Letter ${i}</b>`) })
+        )
+      ),
+    ]);
+    expect({
+      firstMessage,
+      letters: letters.markdown.includes("Travel policy"),
+      messages,
+      fresh,
+    }).toStrictEqual({
+      firstMessage: { markdown: "First message" },
+      letters: true,
+      messages: Array.from({ length: 10 }, (_, i) => ({
+        markdown: `Letter ${i}`,
+      })),
+      fresh: 0,
+    });
+    const isolated = {
+      globalOutbound: null,
+      limits: { cpuMs: 20_000, subRequests: 0 },
+    };
+    expect(cold).toMatchObject([isolated, isolated]);
+
+    const upload = localExtractor(cloud);
+    const [first, second] = await Promise.all([sync(pdf), sync(pdf)]);
+    expect(second).toStrictEqual(first);
+    await upload(html);
+    await upload(doc);
+    expect(fresh).toBe(4);
   });
 
   it("keeps a bound sandbox host in charge of synced text", async () => {
@@ -355,7 +431,7 @@ describe("core's extractor", { timeout: 60_000 }, () => {
       await expect(outcome(read(`x${atLimit}`))).resolves.toBe(
         "upload.text_too_large"
       );
-      expect(loading).toHaveBeenCalledTimes(2);
+      expect(loading).toHaveBeenCalledTimes(0);
     } finally {
       loading.mockRestore();
     }
@@ -604,16 +680,21 @@ export default class extends WorkerEntrypoint {
     }
   });
 
-  it("is served among core's static assets", async () => {
-    const response = await env.ASSETS.fetch(`https://assets/${extractorAsset}`);
-    const code = await response.text();
+  it.each(Object.values(extractorAssets))(
+    "serves %s as a Worker module",
+    async (extractorAsset) => {
+      const response = await env.ASSETS.fetch(
+        `https://assets/${extractorAsset}`
+      );
+      const code = await response.text();
 
-    expect({
-      ok: response.ok,
-      type: response.headers.get("content-type")?.includes("javascript"),
-      entrypoint: code.includes("WorkerEntrypoint"),
-    }).toStrictEqual({ ok: true, type: true, entrypoint: true });
-  });
+      expect({
+        ok: response.ok,
+        type: response.headers.get("content-type")?.includes("javascript"),
+        entrypoint: code.includes("WorkerEntrypoint"),
+      }).toStrictEqual({ ok: true, type: true, entrypoint: true });
+    }
+  );
 
   it("can't be reached while its code is missing from the deployment", async () => {
     // A deployment built without the extractor: the assets answer with the

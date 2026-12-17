@@ -7,22 +7,20 @@ import {
   localExtractor,
 } from "../../src/files/extract.ts";
 import type { LocalExtractorEnv } from "../../src/files/extract.ts";
-import { extractorAsset } from "../../src/files/extractor/asset.ts";
+import { extractorAssets } from "../../src/files/extractor/asset.ts";
+import type { ExtractorKind } from "../../src/files/extractor/asset.ts";
 import { transcriptOf } from "../../src/onboarding/kickoff.ts";
 
 // Extracting an upload's text on plain workerd
 // (scripts/workerd-sandbox-extraction.test.ts): the same `localExtractor`
 // an upload, a shared document and a kickoff's transcript run, with
 // `SANDBOX_HOST` bound to the sandbox supervisor as on-prem binds it. The
-// extractor's module is the one core's build makes, given as the static
-// assets give it, or one a file that took it over would run instead.
+// modules come from core's build, or from a file that took a parser over.
 
-interface StandInEnv {
+interface StandInEnv extends Record<ExtractorKind, string> {
   SANDBOX_HOST: Fetcher;
   RUNTIME_PROFILE: string;
   SANDBOX_DEADLINE_MS?: string;
-  /** The extractor core's build makes (build-extractor.ts). */
-  EXTRACTOR: string;
 }
 
 /** An extractor's module of `body`: what a file that took it over runs. */
@@ -68,16 +66,30 @@ const hostile: Readonly<Record<string, string>> = {
     }`),
 };
 
-/** Core's static assets as far as extracting reads them: the extractor. */
-const assetsServing = (source: string): Fetcher => ({
-  fetch: async (input, init) =>
-    await Promise.resolve(
-      new URL(new Request(input, init).url).pathname === `/${extractorAsset}`
-        ? new Response(source, {
+const kindByPath = new Map<string, ExtractorKind>([
+  [`/${extractorAssets.html}`, "html"],
+  [`/${extractorAssets.documents}`, "documents"],
+  [`/${extractorAssets.pdf}`, "pdf"],
+]);
+
+/** Serve core's extractor modules and record which ones the upload needed. */
+const assetsServing = (
+  env: StandInEnv,
+  requested: string[],
+  override: string | undefined
+): Fetcher => ({
+  fetch: async (input, init) => {
+    const { pathname } = new URL(new Request(input, init).url);
+    requested.push(pathname);
+    const kind = kindByPath.get(pathname);
+    return await Promise.resolve(
+      kind === undefined
+        ? new Response("Not found", { status: 404 })
+        : new Response(override ?? env[kind], {
             headers: { "content-type": "text/javascript" },
           })
-        : new Response("Not found", { status: 404 })
-    ),
+    );
+  },
   connect: () => {
     throw new Error("The assets take no connections.");
   },
@@ -145,9 +157,12 @@ export default {
     const posted = new Uint8Array(await request.arrayBuffer());
     const pad = Number(searchParams.get("pad") ?? 0);
     const bytes = pad > 0 ? padded(posted, pad) : posted;
+    const assets: string[] = [];
     const extractorEnv = {
       ASSETS: assetsServing(
-        hostile[searchParams.get("extractor") ?? ""] ?? env.EXTRACTOR
+        env,
+        assets,
+        hostile[searchParams.get("extractor") ?? ""]
       ),
       RUNTIME_PROFILE: env.RUNTIME_PROFILE,
       SANDBOX_DEADLINE_MS: env.SANDBOX_DEADLINE_MS,
@@ -172,14 +187,13 @@ export default {
     if (mediaType === undefined) {
       return new Response("Which type?", { status: 400 });
     }
-    return Response.json(
-      await outcomeOf(async () => {
-        const { markdown } = await localExtractor({
-          ...extractorEnv,
-          LOADER: noLoader,
-        })({ name: "upload", mediaType, bytes });
-        return markdown;
-      })
-    );
+    const outcome = await outcomeOf(async () => {
+      const { markdown } = await localExtractor({
+        ...extractorEnv,
+        LOADER: noLoader,
+      })({ name: "upload", mediaType, bytes });
+      return markdown;
+    });
+    return Response.json({ ...outcome, assets });
   },
 } satisfies ExportedHandler<StandInEnv>;

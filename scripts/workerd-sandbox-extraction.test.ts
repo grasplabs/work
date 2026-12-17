@@ -3,7 +3,7 @@
  * stand-in core (apps/core/test/workerd/extraction-worker.ts) runs the
  * same `localExtractor` core runs for an upload, a shared document and a
  * kickoff's transcript, with `SANDBOX_HOST` bound to the supervisor
- * (workerd-sandbox.ts) and the extractor core's build makes. Plain workerd
+ * (workerd-sandbox.ts) and the extractors core's build makes. Plain workerd
  * ignores an isolate's CPU limit, so a file that exhausts or takes over a
  * parser must never run in core's own process.
  */
@@ -15,6 +15,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { extractorAssets } from "../apps/core/src/files/extractor/asset.ts";
 import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import { serveStandIn } from "./workerd-stand-in.ts";
@@ -46,6 +47,7 @@ const NEARLY_LIMIT_BYTES = Math.floor(9.9 * 1024 * 1024);
 
 const outcomeSchema = z.object({
   status: z.enum(["ok", "failed", "unavailable"]),
+  assets: z.array(z.string()).optional(),
   text: z.string().optional(),
   code: z.string().optional(),
   error: z.string().optional(),
@@ -64,7 +66,7 @@ describe("extracting an upload on the on-prem sandbox", () => {
       processes: 2,
       log: () => {},
     });
-    // The extractor as core's build makes it, pdf.js and all.
+    // The same modules core serves from its static assets.
     const assets = tempDir();
     execFileSync(
       process.execPath,
@@ -75,7 +77,12 @@ describe("extracting an upload on the on-prem sandbox", () => {
       "extraction-worker.ts",
       supervisor.socket,
       { SANDBOX_DEADLINE_MS: String(DEADLINE_MS) },
-      { EXTRACTOR: path.join(assets, "_extractor/extractor.js") }
+      Object.fromEntries(
+        Object.entries(extractorAssets).map(([kind, file]) => [
+          kind,
+          path.join(assets, file),
+        ])
+      )
     );
   }, 180_000);
 
@@ -106,45 +113,27 @@ describe("extracting an upload on the on-prem sandbox", () => {
     return Date.now() - started;
   };
 
-  it("reads a PDF, a Word and an Excel file on the sandbox host, not in core", async () => {
-    // One at a time: the extractor's owner holds one of the two processes.
-    const pdf = await extract("expense-policy.pdf", `type=${types.pdf}`);
-    const docx = await extract("travel-policy.docx", `type=${types.docx}`);
-    const xlsx = await extract("offices.xlsx", `type=${types.xlsx}`);
-
-    expect({
-      pdf: pdf.status,
-      pdfPages: pdf.text?.includes("## Page 2"),
-      docx: docx.status,
-      docxHeading: docx.text?.includes("# Travel policy"),
-      xlsx: xlsx.status,
-      xlsxSheet: xlsx.text?.includes("Contacts"),
-    }).toStrictEqual({
-      pdf: "ok",
-      pdfPages: true,
-      docx: "ok",
-      docxHeading: true,
-      xlsx: "ok",
-      xlsxSheet: true,
-    });
-  }, 60_000);
-
-  it("reads a table and a web page on the sandbox host, whose parsers run without Node", async () => {
-    const csv = await extract("offices.csv", `type=${types.csv}`);
-    const html = await extract("notice.html", `type=${types.html}`);
-
-    expect({
-      csv: csv.status,
-      csvRow: csv.text?.includes("| Utrecht | 12 |"),
-      html: html.status,
-      htmlHeading: html.text?.includes("Office notice"),
-    }).toStrictEqual({
-      csv: "ok",
-      csvRow: true,
-      html: "ok",
-      htmlHeading: true,
-    });
-  }, 60_000);
+  it.each([
+    ["notice.html", types.html, extractorAssets.html, "# Office notice"],
+    [
+      "travel-policy.docx",
+      types.docx,
+      extractorAssets.documents,
+      "# Travel policy",
+    ],
+    ["offices.xlsx", types.xlsx, extractorAssets.documents, "Contacts"],
+    ["offices.csv", types.csv, extractorAssets.documents, "| Utrecht | 12 |"],
+    ["expense-policy.pdf", types.pdf, extractorAssets.pdf, "## Page 2"],
+  ])(
+    "reads %s on the sandbox host with only its own extractor",
+    async (file, mediaType, asset, markdown) => {
+      const outcome = await extract(file, `type=${mediaType}`);
+      expect(outcome.status).toBe("ok");
+      expect(outcome.assets).toStrictEqual([`/${asset}`]);
+      expect(outcome.text).toContain(markdown);
+    },
+    60_000
+  );
 
   it("reads a file larger than one message to the sandbox carries, whole and in order", async () => {
     // A Word file of 3 MiB, its parts' directory at its very end.
