@@ -175,7 +175,7 @@ if (passed) {
 const passagesLine = ` (${info.longDocuments} long documents, ${info.passages} passages)`;
 const head = [
   `Brain evaluation · set ${info.set} · ${info.questions} questions over ${info.sources} sources${passagesLine} · vectors: ${info.vectors ?? "none"} · ${run.identity.target} · ${sha.slice(0, 8)}${run.identity.dirty ? " (uncommitted changes)" : ""}`,
-  `R@${resultBudget}: the passage that answers the question among the first ${resultBudget} results. Each search method ranks up to ${info.recallLimit} passages. Latency targets (${latencyTargetsMs.p50} ms / ${latencyTargetsMs.p95} ms) are for production.`,
+  `R@${resultBudget}: the passage that answers the question among the first ${resultBudget} results. Both ranking metrics use this cutoff. The coverage table checks the whole returned pack. Latency targets (${latencyTargetsMs.p50} ms / ${latencyTargetsMs.p95} ms) are for production.`,
   `Each question runs twice, first at ${info.fullBudget} tokens (timed), then at chat's ${info.chatBudget} tokens. Shared-store vector searches: ${info.vectorSearches}. Question embedding failures: ${info.embeddingFailures}.`,
   before === undefined
     ? "No earlier run to compare with."
@@ -194,12 +194,14 @@ process.stdout.write(
               passagesDigest: before.identity.run.passagesDigest,
               recallLimit: before.identity.run.recallLimit,
               resultBudget: before.identity.resultBudget,
+              fullBudget: before.identity.run.fullBudget,
             },
             {
               setDigest: info.setDigest,
               passagesDigest: info.passagesDigest,
               recallLimit: info.recallLimit,
               resultBudget,
+              fullBudget: info.fullBudget,
             }
           ),
         }),

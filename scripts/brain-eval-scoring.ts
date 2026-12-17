@@ -7,7 +7,7 @@
  * chunk of its source holding the quote) among the first
  * {@link resultBudget} results (recall at that budget: each question has
  * one such passage, so it is whether it was found), and where (the
- * reciprocal of its rank, MRR). For questions over long documents, cut
+ * reciprocal of its rank within that budget, MRR). For questions over long documents, cut
  * into several passages, also how often the right source was returned but
  * not the passage that answers.
  *
@@ -215,7 +215,7 @@ const found = (rank: number | null): boolean =>
   rank !== null && rank <= resultBudget;
 
 const reciprocal = (rank: number | null): number =>
-  rank === null ? 0 : 1 / rank;
+  rank !== null && found(rank) ? 1 / rank : 0;
 
 /** `first` against `second`, paired: found by one and not the other. */
 const signTestOf = (pairs: readonly (readonly [boolean, boolean])[]) =>
@@ -434,7 +434,7 @@ export const packUsageOf = (
  * have no eligible quote. A missing chat pass is unmeasured, never empty.
  */
 const evidenceOf = (results: readonly QuestionResult[]) => {
-  const counts = (arm: "brain" | "chat" | "grep") => {
+  const counts = (arm: "brain" | "chat") => {
     let supported = 0;
     let empty = 0;
     for (const result of results) {
@@ -458,7 +458,6 @@ const evidenceOf = (results: readonly QuestionResult[]) => {
     questions: results.length,
     brain: counts("brain"),
     chat: counts("chat"),
-    grep: counts("grep"),
   };
 };
 
@@ -517,6 +516,7 @@ export interface RunMeasure {
   passagesDigest?: string | undefined;
   recallLimit: number;
   resultBudget: number;
+  fullBudget?: number | undefined;
 }
 
 /**
@@ -531,6 +531,8 @@ export const comparable = (before: RunMeasure, now: RunMeasure): boolean =>
   before.passagesDigest !== undefined &&
   before.passagesDigest === now.passagesDigest &&
   before.recallLimit === now.recallLimit &&
+  before.fullBudget !== undefined &&
+  before.fullBudget === now.fullBudget &&
   before.resultBudget === now.resultBudget;
 
 /**
@@ -610,9 +612,9 @@ const qualityHeader = [
   "only Brain/grep",
   "p",
   "vs grep",
-  "Brain MRR",
-  "grep MRR",
-  "Δ MRR [95%]",
+  `Brain MRR@${resultBudget}`,
+  `grep MRR@${resultBudget}`,
+  `Δ MRR@${resultBudget} [95%]`,
 ] as const;
 
 const qualityRow = (group: GroupScore): string[] => [
@@ -639,7 +641,7 @@ const usageLine = (usage: NonNullable<Summary["packUsage"]>): string => {
 const evidenceRow = (label: string, group: Summary["answerable"]): string[] => [
   label,
   String(group.questions),
-  ...[group.brain, group.chat, group.grep].flatMap((counts) =>
+  ...[group.brain, group.chat].flatMap((counts) =>
     counts === null
       ? ["–", "–", "–"]
       : [
@@ -679,14 +681,14 @@ export const report = (
     `Long documents: questions over a source the Brain cuts into several passages, in any language and any way; such a question is found only when the passage that answers it is returned. "Source, not passage": a passage of the right source among the first ${resultBudget} results, but not the one that answers.`,
     "Every other group holds only questions over sources of one passage. grep ranks the same passages the Brain's chunker cuts.",
     "",
-    `R@${resultBudget} ± and Δ [95%]: seeded bootstrap over questions, for size. "vs grep": exact sign test (McNemar) on the questions only one of them found. MRR: paired bootstrap, not tested.`,
+    `R@${resultBudget} ± and Δ [95%]: seeded bootstrap over questions, for size. "vs grep": exact sign test (McNemar) on the questions only one of them found. MRR@${resultBudget} uses that same cutoff and a paired bootstrap.`,
     judgedLine,
     "",
     table(
       [
         "Evidence",
         "n",
-        ...["Full", "Chat", "grep"].flatMap((arm) => [
+        ...["Full", "Chat"].flatMap((arm) => [
           `${arm} quote`,
           `${arm} candidates only`,
           `${arm} empty`,
@@ -725,7 +727,7 @@ export const report = (
       "",
       judged
         ? judgedLine
-        : "The set, how it is cut into passages, the result limit or the result budget changed since that run (or that run doesn't record its passages), and every rank depends on them: changes are shown, not judged.",
+        : "The runs need the same questions, passages, token budget and result limits for a fair comparison. Changes are shown without a verdict.",
       table(
         ["Against that run", "paired", "gained", "lost", "p", "verdict"],
         changes.map((change) => [

@@ -106,7 +106,7 @@ describe("the Brain evaluation's scoring", () => {
       "All answerable"
     );
     expect(scored?.brain.recall?.mean).toBe(0.5);
-    expect(scored?.brain.mrr?.mean).toBeCloseTo((1 + 1 / 5 + 1 / 6) / 4);
+    expect(scored?.brain.mrr?.mean).toBeCloseTo((1 + 1 / 5) / 4);
   });
 
   it("charges every pack against the top-five passage hits, including misses, hidden and absent questions", () => {
@@ -378,7 +378,6 @@ describe("the Brain evaluation's scoring", () => {
       questions: 1,
       brain: { supported: 0, candidatesOnly: 0, empty: 1 },
       chat: null,
-      grep: { supported: 0, candidatesOnly: 1, empty: 0 },
     });
     expect(summary.leaks).toStrictEqual([
       { id: "hidden", leaks: ["secret:3.980"] },
@@ -424,10 +423,23 @@ describe("the Brain evaluation's scoring", () => {
     expect(all).toMatchObject({ gained: 30, lost: 0, judged: false });
   });
 
+  it("withholds a verdict when token budgets differ or are unknown", () => {
+    const run = {
+      setDigest: "set",
+      passagesDigest: "cut",
+      recallLimit: 10,
+      resultBudget: 5,
+    };
+    const measured = { ...run, fullBudget: 32_000 };
+    expect(comparable(run, measured)).toBeFalsy();
+    expect(comparable(measured, { ...run, fullBudget: 3000 })).toBeFalsy();
+  });
+
   it("compares runs only on the same set, cut the same way, result limit and result budget", () => {
     const measure = {
       setDigest: "set",
       passagesDigest: "cut",
+      fullBudget: 32_000,
       recallLimit: 10,
       resultBudget: 5,
     };
