@@ -21,7 +21,7 @@ import {
   noteVectorWrite,
   settleVectorWrites,
   vectorKeyOf,
-  vectorsInDoubt,
+  readableVectorHashes,
 } from "./files.ts";
 import type { VectorObject } from "./files.ts";
 import {
@@ -188,7 +188,7 @@ type Result = number[] | "unembeddable" | null;
 /**
  * The results of `hashes`' texts by `model`, by hash: kept vectors from
  * the bucket, but never one whose delete may still land
- * (`vectorsInDoubt`), the rest from the host's embedders; and which came
+ * (`readableVectorHashes`), the rest from the host's embedders; and which came
  * from the embedders. Throws a `WorkError` when the embedders gave
  * nothing, or gave what isn't theirs to give.
  */
@@ -199,10 +199,10 @@ const resultsOf = async (
 ): Promise<{ results: Map<string, Result>; made: Set<string> }> => {
   const name = vectorModelNameOf(model);
   const hashes = [...texts.keys()];
-  const inDoubt = vectorsInDoubt(storage.sql, name, hashes);
+  const readable = readableVectorHashes(storage.sql, name, hashes);
   const kept = await Promise.all(
     hashes.map(async (hash): Promise<[string, Result]> => {
-      if (inDoubt.has(hash)) {
+      if (!readable.has(hash)) {
         return [hash, null];
       }
       const object = await bucketCall(

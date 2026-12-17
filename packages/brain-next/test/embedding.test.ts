@@ -256,10 +256,11 @@ const withTimersFaked = async (ms: number, run: () => Promise<void>) => {
  * vectors that never answer (they land once released). Each held call
  * first moves the faked clock and timers (`withTimersFaked`) on by the ms
  * `hold` gives it: the store's deadline for the call passes, as if the
- * bucket had kept it waiting that long. Notes every vector it writes.
+ * bucket had kept it waiting that long. Notes vector reads and writes.
  */
 const holding = async (hold: { deletes?: number; puts?: number }) => {
   const puts: string[] = [];
+  const gets: string[] = [];
   const release = {
     deletes: hold.deletes === undefined,
     puts: hold.puts === undefined,
@@ -268,7 +269,12 @@ const holding = async (hold: { deletes?: number; puts?: number }) => {
   const writes = { landed: 0 };
   const real = env.BRAIN_OBJECTS;
   const bucket = {
-    get: async (key: string) => await real.get(key),
+    get: async (key: string) => {
+      if (key.startsWith("vectors/")) {
+        gets.push(key);
+      }
+      return await real.get(key);
+    },
     head: async (key: string) => await real.head(key),
     list: async (options?: R2ListOptions) => await real.list(options),
     put: async (key: string, value: ArrayBuffer | string) => {
@@ -296,6 +302,7 @@ const holding = async (hold: { deletes?: number; puts?: number }) => {
     Reflect.set(instance, "env", { ...env, BRAIN_OBJECTS: bucket });
   });
   return {
+    gets,
     puts,
     releaseDeletes: () => {
       release.deletes = true;
@@ -434,20 +441,26 @@ describe("embedding through the queue", () => {
   });
 
   it("runs the model once for a text, however many sources and versions hold it", async () => {
+    const { gets } = await holding({});
     const text = textOf("Utrecht", 3);
     await add("first", text, readBy("anna"));
     await tick(embeddersOf(int8));
     const once = asked.length;
+    const firstReads = gets.length;
 
     const version = await add("second", text, readBy("bert"));
     await tick(embeddersOf(int8));
 
     expect({
       once,
+      firstReads,
+      reusedReads: gets.length - firstReads,
       after: asked.length,
       bert: await placesFound("bert", paragraph("Utrecht", 1)),
     }).toStrictEqual({
       once: 3,
+      firstReads: 0,
+      reusedReads: 3,
       after: 3,
       bert: placesOf("second", version, 3),
     });
