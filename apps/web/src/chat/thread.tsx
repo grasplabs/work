@@ -123,7 +123,8 @@ import type { SourceName } from "./sources.tsx";
 import { thinkingCueOf } from "./thinking-cue.ts";
 import { latestThoughtTitle } from "./thoughts.ts";
 import { turnsOf, workedFor } from "./turns.ts";
-import { WebSources } from "./web-sources.tsx";
+import { citedAnswer, webPagesOf } from "./web-citations.ts";
+import { Citations, WebSources } from "./web-sources.tsx";
 import { Working } from "./working-words.tsx";
 import type { WorkingNow } from "./working-words.tsx";
 
@@ -244,6 +245,17 @@ const styles = stylex.create({
 const fieldOf = (input: Record<string, unknown>, field: string): string => {
   const value = input[field];
   return typeof value === "string" ? value : "…";
+};
+
+/** What a web search looked for: one question, or the few it was split into. */
+const searchedOf = (input: Record<string, unknown>): string => {
+  const { queries } = input;
+  const asked = Array.isArray(queries)
+    ? queries.filter(
+        (query): query is string => typeof query === "string" && query !== ""
+      )
+    : [];
+  return asked.length === 0 ? fieldOf(input, "query") : formatList(asked);
 };
 
 /** The tools that change an App's definition. */
@@ -368,7 +380,7 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
           : t`Searching the app's files for ${text}`;
       }
       case "webSearch": {
-        const query = fieldOf(input, "query");
+        const query = searchedOf(input);
         return done
           ? t`Searched the web for ${query}`
           : t`Searching the web for ${query}`;
@@ -1717,10 +1729,13 @@ const AnswerFoot = ({
   at,
   copyText,
   retry,
+  children,
 }: {
   at: string | undefined;
   copyText: string;
   retry: (() => void) | undefined;
+  /** What stands beside its actions: the web pages it stands on. */
+  children: ReactNode;
 }) => {
   const { t } = useLingui();
   return copyText === "" ? null : (
@@ -1733,6 +1748,7 @@ const AnswerFoot = ({
           </MessageAction>
         )}
       </MessageActions>
+      {children}
       {/* Level with the actions, in the middle of their line. */}
       {at === undefined ? null : <SentAt at={at} style={styles.beside} />}
     </div>
@@ -1810,6 +1826,8 @@ const AnswerRow = ({
     context.tools,
     context.results
   );
+  const pages = webPagesOf(replies, context.results);
+  const { text, citations } = citedAnswer(body, pages, turn.live);
   const written = copyText !== "";
   const { last, ending, status } = answerStateOf(
     turn,
@@ -1842,13 +1860,15 @@ const AnswerRow = ({
           />
         ) : null}
         {thinking ? null : (
-          <AnswerBody
-            context={context}
-            ending={ending}
-            status={status}
-            text={body}
-            turn={turn}
-          />
+          <Citations value={citations}>
+            <AnswerBody
+              context={context}
+              ending={ending}
+              status={status}
+              text={text}
+              turn={turn}
+            />
+          </Citations>
         )}
         {status === "error" ? (
           <AnswerFailure
@@ -1857,18 +1877,7 @@ const AnswerRow = ({
             onContinue={onContinue}
           />
         ) : null}
-        {written && status !== "error" ? (
-          <>
-            {!turn.live && (
-              <WebSources
-                body={body}
-                replies={replies}
-                results={context.results}
-              />
-            )}
-            {context.sources}
-          </>
-        ) : null}
+        {written && status !== "error" ? context.sources : null}
         {turn.forYou === undefined ? null : (
           <MessageAfter>{turn.forYou}</MessageAfter>
         )}
@@ -1876,7 +1885,11 @@ const AnswerRow = ({
           at={last?.at}
           copyText={status === "error" ? "" : copyText}
           retry={retry}
-        />
+        >
+          {turn.live ? null : (
+            <WebSources citations={citations} pages={pages} />
+          )}
+        </AnswerFoot>
       </MessageContent>
     </Message>
   );

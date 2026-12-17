@@ -707,6 +707,10 @@ msgstr "{count, plural, one {# pagina tonen} other {Alle # pagina's tonen}}"
 msgid "{count, plural, one {Show # unchanged line} other {Show # unchanged lines}}"
 msgstr "{count, plural, one {# ongewijzigde regel tonen} other {# ongewijzigde regels tonen}}"
 
+#: src/chat/web-sources.tsx
+msgid "{count, plural, one {Source (#)} other {Sources (#)}}"
+msgstr "{count, plural, one {Bron (#)} other {Bronnen (#)}}"
+
 #: src/settings/event-sources.tsx
 msgid "{count, plural, one {Starts # workflow} other {Starts # workflows}}"
 msgstr "{count, plural, one {Start # workflow} other {Start # workflows}}"
@@ -21962,6 +21966,10 @@ msgctxt "where a citation comes from"
 msgid "Source"
 msgstr "Bron"
 
+#: src/chat/web-sources.tsx
+msgid "Source {number}: {title}"
+msgstr "Bron {number}: {title}"
+
 #: src/workflows/version-source.tsx
 msgid "Source files"
 msgstr "Bronbestanden"
@@ -21977,6 +21985,7 @@ msgstr "Kandidaten werven, beoordelen en volgen"
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
 #: src/chat/sources.tsx
+#: src/chat/web-sources.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Sources"
 msgstr "Bronnen"
@@ -26076,6 +26085,11 @@ msgctxt "the workflows' runs of today, laid out in time"
 msgid "Today"
 msgstr "Vandaag"
 
+#: src/chat/web-sources.tsx
+msgctxt "when a web page was published"
+msgid "Today"
+msgstr "Vandaag"
+
 #: src/workflows/when-words.ts
 msgid "Today {time}"
 msgstr "Vandaag {time}"
@@ -29068,6 +29082,11 @@ msgstr "Ja, dat klopt"
 #: src/activity/audit-event.tsx
 msgid "Yes: it is unchanged and links to the event before it."
 msgstr "Ja: het is ongewijzigd en sluit aan op de vorige gebeurtenis."
+
+#: src/chat/web-sources.tsx
+msgctxt "when a web page was published"
+msgid "Yesterday"
+msgstr "Gisteren"
 
 #: src/home/home-card-head.tsx
 msgid "yesterday {clock}"
