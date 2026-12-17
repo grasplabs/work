@@ -653,6 +653,51 @@ describe("the recall before a chat's question", setUpTime, () => {
     }).toStrictEqual({ accepted: true, offer: true });
   });
 
+  it("searches only the offered subject and leaves private acknowledgements unread", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const depot = word();
+    const fact = `${depot} closes at nine.`;
+    const { readers } = await teamOf(userId);
+    await added(fact, readers);
+    await added("Wij horen graag van u.", owner(userId));
+    await added("Please find the parking rules attached.", owner(userId));
+
+    const accepted = async (answer: string, analysis: ProviderReply) => {
+      const chat = await chatOf(
+        userId,
+        says(`Shall I check the closing time of depot ${depot}?`),
+        says("OK.")
+      );
+      await chat.ask("Hi!");
+      chat.provider.analysisReplies.push(analysis);
+      await chat.ask(answer);
+      const object = chatObjectOf(chat.stub, chat.chat.id);
+      await expect(object.isPrivateRead()).resolves.toBeFalsy();
+      return recallIn(chat.provider.requests.at(-1)?.body);
+    };
+
+    const dutch = await accepted("ja graag", analysed(depot));
+    const english = await accepted("yes please", analysed(depot));
+    for (const recall of [dutch, english]) {
+      expect(recall).toContain(fact);
+      expect(recall).not.toMatch(/Wij horen graag|parking rules/u);
+    }
+    expect({
+      empty: await accepted("ja graag", analysed(null)),
+      failed: await accepted("yes please", {
+        status: 500,
+        errorType: "api_error",
+      }),
+      late: await accepted("ja graag", { hang: true }),
+      echoed: await accepted("yes please", analysed("Yes, please!")),
+    }).toStrictEqual({
+      empty: undefined,
+      failed: undefined,
+      late: undefined,
+      echoed: undefined,
+    });
+  });
+
   it("keeps a held change and its decision in one exchange for the next search", async () => {
     const person = await signedInApi(idp, "user");
     const binding = bindingOf("MAIL");

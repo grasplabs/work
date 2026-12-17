@@ -405,7 +405,7 @@ const trialsOf = async function* trialsOf(cases: QualityCase[]) {
 };
 
 describe("web chat quality", () => {
-  it("checks independent paired trials against the regression bar", async () => {
+  it("checks independent paired trials against the selected suite’s bar", async () => {
     if (
       !realProviderTakes(settings.model) ||
       !parseModelRef(settings.model) ||
@@ -436,6 +436,11 @@ describe("web chat quality", () => {
       `CHAT_QUALITY_REPORT ${JSON.stringify({ ...settings, judge, spentUsd, ...report })}`
     );
     expect(spentUsd).toBeLessThanOrEqual(settings.budgetUsd);
-    expect(report.reliable).toBeTruthy();
+    if (report.reliable === null) {
+      console.info(
+        "No regression cases gated. Each capability case must pass at least once."
+      );
+    }
+    expect(report.passed).toBeTruthy();
   });
 });

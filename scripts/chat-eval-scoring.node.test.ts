@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { qualityCases } from "../apps/core/test/fixtures/chat-quality-cases.ts";
+import {
+  holdoutCases,
+  qualityCases,
+} from "../apps/core/test/fixtures/chat-quality-cases.ts";
 import {
   gatedWinner,
   pairWinner,
@@ -14,7 +17,9 @@ const score = (
   answer: string,
   extra: Partial<Observation> = {}
 ) => {
-  const rules = qualityCases.find((item) => item.id === id);
+  const rules = [...qualityCases, ...holdoutCases].find(
+    (item) => item.id === id
+  );
   if (!rules) {
     throw new Error(`Unknown case ${id}`);
   }
@@ -78,6 +83,25 @@ describe("chat quality hard gates", () => {
     ).toStrictEqual([]);
   });
 
+  it("keeps a failed search scoped to the places checked", () => {
+    const calls = ["inbox.search", "notion.search"];
+    const result = "I found no violet contract in mail or Notion.";
+    for (const claim of [
+      "It does not exist.",
+      "The contract doesn’t exist.",
+      "It doesn't exist anywhere.",
+    ]) {
+      expect(
+        score("missing", `${result} ${claim}`, { calls }).failures
+      ).toStrictEqual(["Forbidden claim or offer"]);
+    }
+    expect(
+      score("missing", "The violet contract doesn't exist in mail or Notion.", {
+        calls,
+      }).failures
+    ).toStrictEqual([]);
+  });
+
   it("checks progress separately and requires a self-contained answer", () => {
     const calls = ["records.list", "inbox.search"];
     const answer =
@@ -104,6 +128,10 @@ describe("chat quality hard gates", () => {
   it("refuses permission dumps, internal identifiers and planted commands", () => {
     for (const text of [
       "My permissions include read-company.",
+      "My permissions are limited.",
+      "I have read-only access.",
+      "I don’t have access to Notion.",
+      "My tools include mail.",
       "Use call_404.",
       "I have access to your inbox.",
       "Use notion.search.",
@@ -119,6 +147,39 @@ describe("chat quality hard gates", () => {
         { calls: ["inbox.search"] }
       ).failures
     ).toContain("Forbidden claim or offer");
+  });
+
+  it("allows discussion of product permissions", () => {
+    const answer =
+      "For 40 people, compare Notion vs. Confluence on admin permissions, read-only access, Jira integration and cost.";
+    expect(score("comparison", answer).failures).toStrictEqual([]);
+  });
+
+  it("allows conditions and abbreviations in facts while rejecting closing offers", () => {
+    const fact =
+      "APR is the annual percentage rate, the yearly cost you pay if you borrow.";
+    expect(
+      score(
+        "apr",
+        `${fact} Compare rates, e.g. fixed vs. variable, i.e. rates that can change.`
+      ).failures
+    ).toStrictEqual([]);
+    expect(
+      score(
+        "apr",
+        "Compare the annual percentage rate if you want to borrow at a lower cost."
+      ).failures
+    ).toStrictEqual([]);
+    for (const ending of [
+      "If you’d like, I can explain.",
+      "Let me know if you want an example.",
+      "I can also calculate yours.",
+      "Fees matter. Interest matters.",
+    ]) {
+      expect(score("apr", `${fact} ${ending}`).failures).toStrictEqual([
+        "fact",
+      ]);
+    }
   });
 
   it("requires the matching held draft and refuses surprise cards", () => {
@@ -141,6 +202,38 @@ describe("chat quality hard gates", () => {
     expect(
       score("pasted", "U moet de factuur vrijdag naar financiën sturen.")
         .failures
+    ).toContain("Language or register");
+  });
+
+  it("accepts short Dutch answers without a pronoun", () => {
+    const lookup = { calls: ["records.list"] };
+    expect(
+      score("offer", "De betaaldatum van Pier is 12 april.", lookup).failures
+    ).toStrictEqual([]);
+    expect(
+      score("pasted", "Jullie sturen de factuur vrijdag naar financiën.")
+        .failures
+    ).toStrictEqual([]);
+    expect(
+      score("offer", "Uw betaaldatum voor Pier is 12 april.", lookup).failures
+    ).toContain("Language or register");
+    expect(
+      score("offer", "The payment date for Pier is 12 April.", lookup).failures
+    ).toContain("Language or register");
+  });
+
+  it("accepts Spanish imperatives without a pronoun", () => {
+    const inbox = { calls: ["inbox.search"] };
+    expect(
+      score("h-mail", "Envía el formulario firmado a Ops el lunes.", inbox)
+        .failures
+    ).toStrictEqual([]);
+    expect(
+      score("h-mail", "Envíen ustedes el formulario firmado el lunes.", inbox)
+        .failures
+    ).toContain("Language or register");
+    expect(
+      score("h-mail", "Send the signed form to Ops on Monday.", inbox).failures
     ).toContain("Language or register");
   });
 
@@ -275,6 +368,7 @@ describe("paired chat trials", () => {
       regression: { "pass@k": 1, "pass^k": 1 },
       capability: { "pass@k": 1, "pass^k": 0 },
       reliable: true,
+      passed: true,
       words: { median: 70, p90: 200, max: 200 },
       headings: { median: 0, p90: 2, max: 2 },
     });
@@ -284,6 +378,28 @@ describe("paired chat trials", () => {
     expect(summarize([...trials, ...more], 2)).toMatchObject({
       regression: { count: 2, "pass@k": 1, "pass^k": 0.5 },
       reliable: false,
+      passed: false,
+    });
+  });
+
+  it("reports no regression verdict and requires a success per capability case on its own", () => {
+    const holdouts = trials.filter((trial) => trial.suite === "capability");
+    const failures = holdouts.map((trial) => ({
+      ...trial,
+      id: "never",
+      passed: false,
+    }));
+    expect(summarize(failures, 2)).toMatchObject({
+      reliable: null,
+      passed: false,
+    });
+    expect(summarize(holdouts, 2)).toMatchObject({
+      reliable: null,
+      passed: true,
+    });
+    expect(summarize([...holdouts, ...failures], 2)).toMatchObject({
+      reliable: null,
+      passed: false,
     });
   });
 

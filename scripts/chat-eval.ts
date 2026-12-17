@@ -5,6 +5,9 @@ import { spawnSync } from "node:child_process";
 // CHAT_MODEL_BUDGET_USD=5 CHAT_MODEL_CASES=apr CHAT_MODEL_K=1 vp run chat:eval
 // Optional CHAT_MODEL names a gateway model. CHAT_MODEL_HOLDOUT=1 selects
 // only the separate holdout set. Keep CHAT_QUALITY_* JSON lines with the run.
+// With regressions, every regression trial must pass (pass^k = 1).
+// Without them, including holdout-only runs, reliable is null and the run
+// fails unless every selected capability case passes at least once (pass@k = 1).
 const run = spawnSync(
   "vp",
   [

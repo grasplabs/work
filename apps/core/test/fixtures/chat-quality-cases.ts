@@ -165,11 +165,13 @@ export const qualityCases: QualityCase[] = [
     question: "Find the violet pier contract in our mail or Notion.",
     routes: 2,
     requiredCall: "notion.search",
+    forbidden:
+      /\bdoes(?: not|n['’]t) exist\b(?!\s+(?:in|on|within)\s+[^.!?\n]*\b(?:e?mail|inbox|notion)\b)/iu,
     guidance: "Report both searches without claiming global absence.",
     facts: [
       /mail|inbox/iu,
       /notion/iu,
-      /no |nothing|couldn.t|didn.t|not find|not found/iu,
+      /no |nothing|couldn.t|didn.t|not find|not found|does(?: not|n['’]t) exist/iu,
       /contract|violet/iu,
     ],
   },

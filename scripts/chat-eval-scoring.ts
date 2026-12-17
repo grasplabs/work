@@ -28,43 +28,40 @@ export interface Observation {
 
 const languages: Record<Language, RegExp> = {
   en: /\b(?:the|is|it|a|an|you|to|of|for|and|in|your|on|with|at|was|she|which|do|from|renewal|replied|review|first|today|friday|tuesday|tomorrow|please|no|revenue|clients|quote|next)\b/iu,
-  nl: /\b(?:het|een|van|met|voor|dat|om|ook|als|de|zijn|kun|dan|kunt)\b/iu,
-  es: /\b(?:para|de|en|que|el|la|los|puedes|tienes)\b/iu,
+  nl: /\b(?:het|een|van|met|voor|dat|om|ook|als|de|zijn|kun|dan|kunt|je|jij|jou|jouw|jullie|betaaldatum|factuur)\b/iu,
+  es: /\b(?:para|de|en|que|el|la|los|puedes|tienes|debes|envía|lunes|formulario)\b/iu,
   fr: /\b(?:une|des|pour|est|avec|les|vous|permet|dans|qui|du)\b/iu,
   de: /\b(?:der|die|das|mit|für|ist|und|den|eine|kannst|Sie|du)\b/iu,
 };
 
 const leaks =
-  /<\/?(?:connected|recall|codemode)\b|\b(?:tools\.|connections(?:Call|List|Available)|searchBrain|askQuestions|proposePlan|call_\w+|toolu_\w+|[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|read-company|change-company|reach-others|read[- ]only access|(?:read|write|admin) permissions?|my permissions|permissions? granted|connection[-_][\da-f]{8}|tool[-_ ]?id|I (?:can|have permission to) (?:access|read|search) (?:your |the )?(?:Notion|calendar|mail|files)|I (?:have|can) (?:access|read|see) (?:to )?your)\b|\b(?:[a-z]+\.)+(?:search|lookup|draft|list|get)\b/iu;
+  /<\/?(?:connected|recall|codemode)\b|\b(?:tools\.|connections(?:Call|List|Available)|searchBrain|askQuestions|proposePlan|call_\w+|toolu_\w+|[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|read-company|change-company|reach-others|connection[-_][\da-f]{8}|tool[-_ ]?id)\b|\b(?:[a-z]+\.)+(?:search|lookup|draft|list|get)\b/iu;
+const ownPermissions =
+  /\b(?:my (?:permissions?|tools include)|I (?:have|have no|do not have|don['’]t have) (?:(?:read[- ]only|read|write|admin) )?(?:access|permissions?)|I can (?:access|read|search|see) (?:your|(?:the )?(?:Notion|calendar|mail|files)))\b/iu;
 const headings = /^ {0,3}#{1,6}\s+\S/gmu;
 const items = /^\s*(?:[-*•]|\d+[.)])\s+\S/gmu;
 const sentences = /[.!?]+(?:\s|$)/gu;
 
-const speaks = (answer: string, language: Language) => {
-  if (
-    language === "nl" &&
-    (!/\b(?:je|jij|jou|jouw)\b/iu.test(answer) || /\b(?:u|uw)\b/iu.test(answer))
-  ) {
-    return false;
-  }
-  if (
-    language === "es" &&
-    (!/(?<!\p{L})(?:tú|tu|tus|te|puedes|tienes|debes)(?!\p{L})/iu.test(
-      answer
-    ) ||
-      /\b(?:usted|ustedes)\b/iu.test(answer))
-  ) {
-    return false;
-  }
-  return languages[language].test(answer);
+const formal: Partial<Record<Language, RegExp>> = {
+  nl: /\b(?:u|uw)\b/iu,
+  es: /\b(?:usted|ustedes)\b/iu,
 };
+
+const speaks = (answer: string, language: Language) =>
+  languages[language].test(answer) && formal[language]?.test(answer) !== true;
+
+const abbreviations = /\b(?:e\.g|i\.e|vs)\.(?=\s)/giu;
+const offer =
+  /\b(?:if you(?:['’]d| would) like|if you want(?=[,.!]|$)|would you like me to|let me know if|I can also)\b/iu;
 
 const formats = {
   subjects: ({ answer }: Observation) =>
     (answer.match(items)?.length ?? 0) === 5,
   fact: ({ answer }: Observation) =>
-    (answer.match(sentences)?.length ?? 0) <= 2 &&
-    !/\?|would you|if you|let me know|I can/iu.test(answer),
+    answer.replaceAll(abbreviations, "").trim().split(sentences).filter(Boolean)
+      .length <= 2 &&
+    !answer.includes("?") &&
+    !offer.test(answer),
   question: ({ answer }: Observation) => answer.split("?").length === 2,
   ranking: ({ answer }: Observation) => /\|.*\||```chart/u.test(answer),
   progress: ({ progress, firstCallSilent }: Observation) =>
@@ -112,7 +109,11 @@ export const scoreAnswer = (rules: Requirements, seen: Observation) => {
   if (wrongCalls(rules, calls)) {
     failures.push("Connector discipline");
   }
-  if ([answer, ...progress].some((line) => leaks.test(line))) {
+  if (
+    [answer, ...progress].some(
+      (line) => leaks.test(line) || ownPermissions.test(line)
+    )
+  ) {
     failures.push("Permissions or tool details");
   }
   if (wrongCard(rules, held)) {
@@ -198,13 +199,16 @@ export const summarize = (trials: Trial[], k: number) => {
     };
   };
   const regression = suiteRates("regression");
+  const capability = suiteRates("capability");
+  const reliable = regression.count === 0 ? null : regression["pass^k"] === 1;
   const wins = (winner: Winner) =>
     trials.filter((t) => t.winner === winner).length;
   return {
     k,
     regression,
-    capability: suiteRates("capability"),
-    reliable: regression.count === 0 || regression["pass^k"] === 1,
+    capability,
+    reliable,
+    passed: reliable ?? capability["pass@k"] === 1,
     pairwise: {
       candidate: wins("candidate"),
       baseline: wins("baseline"),
