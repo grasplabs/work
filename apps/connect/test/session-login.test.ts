@@ -528,6 +528,56 @@ const loginAsked = async (
     })
   );
 
+/** A login answered with the session `newer-session`, good for an hour. */
+const newerSession = (): Response =>
+  json({ token: "newer-session", expires_in: 3600 });
+
+/**
+ * Two logins of a connection whose session ran out, both held open: the
+ * first stalled past its lease, which the second then took over, and past
+ * the time a call has to wait for one.
+ */
+const loginTakenOver = async () => {
+  const id = await connect(someone("admin"));
+  await expire(id);
+  const held = Array.from({ length: 2 }, () => ({
+    sent: Promise.withResolvers<true>(),
+    answer: Promise.withResolvers<Response>(),
+  }));
+  const [one, two] = held;
+  if (one === undefined || two === undefined) {
+    throw new Error("Two logins are held");
+  }
+  let count = 0;
+  vendor.login = async () => {
+    const login = held[count];
+    count += 1;
+    login?.sent.resolve(true);
+    return (await login?.answer.promise) ?? unavailable()();
+  };
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const first = connectorCredentialFor(env, id);
+  await one.sent.promise;
+  const leasedRow = await tokenRow(id);
+  if (!leasedRow?.refreshUntil) {
+    throw new Error("The first login holds no lease");
+  }
+  vi.setSystemTime(leasedRow.refreshUntil.getTime() + 1000);
+  const second = connectorCredentialFor(env, id);
+  await two.sent.promise;
+  return {
+    id,
+    first,
+    second,
+    answerFirst: one.answer.resolve,
+    answerSecond: two.answer.resolve,
+    logins: () => count,
+  };
+};
+
 describe("a connector's sign-in with a call", () => {
   beforeEach(() => {
     vendor.password = password;
@@ -1042,61 +1092,69 @@ describe("a connector's sign-in with a call", () => {
     });
   });
 
-  it("SL6: pauses nothing for a login that fails once its lapsed lease was taken over, and goes with the newer login's session", async () => {
-    const id = await connect(someone("admin"));
-    await expire(id);
-    const held = Array.from({ length: 2 }, () => ({
-      sent: Promise.withResolvers<true>(),
-      answer: Promise.withResolvers<Response>(),
-    }));
-    const [one, two] = held;
-    if (one === undefined || two === undefined) {
-      throw new Error("Two logins are held");
-    }
-    let count = 0;
-    vendor.login = async () => {
-      const login = held[count];
-      count += 1;
-      login?.sent.resolve(true);
-      return (await login?.answer.promise) ?? unavailable()();
-    };
-    vi.useFakeTimers({ toFake: ["Date"] });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    const first = outcome(connectorCredentialFor(env, id));
-    await one.sent.promise;
-    const leasedRow = await tokenRow(id);
-    if (!leasedRow?.refreshUntil) {
-      throw new Error("The first login holds no lease");
-    }
-    vi.setSystemTime(leasedRow.refreshUntil);
-    const second = connectorCredentialFor(env, id);
-    await two.sent.promise;
-
-    // The first fails while the second is out: it ends, or waits for it.
-    const waits = Promise.withResolvers<true>();
-    const wait = scheduler.wait.bind(scheduler);
-    vi.spyOn(scheduler, "wait").mockImplementation(async (...args) => {
-      waits.resolve(true);
-      await wait(...args);
-    });
-    one.answer.resolve(unavailable("120")());
-    await Promise.race([first, waits.promise]);
-    two.answer.resolve(json({ token: "newer-session", expires_in: 3600 }));
+  it("SL6: pauses nothing for a login that fails once its lapsed lease was taken over, and keeps the newer login's session", async () => {
+    const { id, first, second, ...held } = await loginTakenOver();
+    held.answerFirst(unavailable("120")());
+    const firstEnded = await outcome(first);
+    held.answerSecond(newerSession());
     const { credential } = await second;
     const row = await tokenRow(id);
 
     expect({
-      first: await first,
+      first: firstEnded,
       credential,
       next: await outcome(connectorCredentialFor(env, id)),
-      logins: count,
+      logins: held.logins(),
       pausedUntil: row?.pausedUntil,
     }).toStrictEqual({
-      first: "ok",
+      // It has no time left to wait for the newer login.
+      first: "connection.refresh_failed",
       credential: bearer("newer-session"),
       next: "ok",
+      logins: 2,
+      pausedUntil: null,
+    });
+  });
+
+  it("SL6: ends nothing for a login refused once its lapsed lease was taken over, and keeps the newer login's session", async () => {
+    const { id, first, second, ...held } = await loginTakenOver();
+    held.answerFirst(answered(401)());
+    const firstEnded = await outcome(first);
+    held.answerSecond(newerSession());
+    const { credential } = await second;
+    const reasons = await reasonsOf();
+
+    expect({
+      first: firstEnded,
+      credential,
+      next: await outcome(connectorCredentialFor(env, id)),
+      logins: held.logins(),
+      status: await statusOf(id),
+      marks: reasons.filter(([action]) => action === "connection.needs_reauth"),
+    }).toStrictEqual({
+      first: "connection.refresh_failed",
+      credential: bearer("newer-session"),
+      next: "ok",
+      logins: 2,
+      status: "active",
+      marks: [],
+    });
+  });
+
+  it("SL6: goes with the session a newer login stored by the time one that stalled past its lease fails", async () => {
+    const { id, first, second, ...held } = await loginTakenOver();
+    held.answerSecond(newerSession());
+    await second;
+    held.answerFirst(unavailable("120")());
+    const { credential } = await first;
+    const row = await tokenRow(id);
+
+    expect({
+      credential,
+      logins: held.logins(),
+      pausedUntil: row?.pausedUntil,
+    }).toStrictEqual({
+      credential: bearer("newer-session"),
       logins: 2,
       pausedUntil: null,
     });

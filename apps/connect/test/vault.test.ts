@@ -258,7 +258,8 @@ describe("sealed tokens", () => {
 
 /**
  * Two refreshes of a new connection, both with their request held open: the
- * first stalled past its lease, which the second then took over.
+ * first stalled past its lease, which the second then took over, and past
+ * the time a call has to wait for one.
  */
 const leaseTakenOver = async (provider: Account["provider"] = "microsoft") => {
   const connectionId = await connected(provider);
@@ -294,7 +295,7 @@ const leaseTakenOver = async (provider: Account["provider"] = "microsoft") => {
   if (!leasedRow?.refreshUntil) {
     throw new Error("The first refresh holds no lease");
   }
-  vi.setSystemTime(leasedRow.refreshUntil);
+  vi.setSystemTime(leasedRow.refreshUntil.getTime() + 1000);
   const second = accessTokenFor(env, connectionId);
   await two.sent.promise;
   return {
@@ -410,14 +411,27 @@ describe("refreshing", () => {
 
   it("that hears the grant is gone once its lapsed lease was taken over leaves the connection to the new holder", async () => {
     const { connectionId, first, second, ...held } = await leaseTakenOver();
+    const before = await tokenRow(connectionId);
     held.answerFirst(providers.oauthError("invalid_grant"));
-    const firstEnded = outcome(first);
-    await Promise.race([firstEnded, held.nextWaitsOrSends()]);
+    // It has no time left to wait for the new holder.
+    await expect(outcome(first)).resolves.toBe("connection.refresh_failed");
+    await expect(tokenRow(connectionId)).resolves.toStrictEqual(before);
     held.answerSecond(new Response(null, { status: 200 }));
     const token = await second;
-    await expect(firstEnded).resolves.toBe("ok");
-    await expect(first).resolves.toBe(token);
     await expect(accessTokenFor(env, connectionId)).resolves.toBe(token);
+    expect({
+      refreshes: providers.tokenRequests("refresh_token").length,
+      status: await statusOf(connectionId),
+      marks: await marksOf(connectionId),
+    }).toStrictEqual({ refreshes: 2, status: "active", marks: [] });
+  });
+
+  it("that hears the grant is gone once its lapsed lease was taken over gives the token the new holder stored by then", async () => {
+    const { connectionId, first, second, ...held } = await leaseTakenOver();
+    held.answerSecond(new Response(null, { status: 200 }));
+    const token = await second;
+    held.answerFirst(providers.oauthError("invalid_grant"));
+    await expect(first).resolves.toBe(token);
     expect({
       refreshes: providers.tokenRequests("refresh_token").length,
       status: await statusOf(connectionId),
@@ -428,8 +442,7 @@ describe("refreshing", () => {
   it("that succeeds once its lapsed lease was taken over keeps its tokens, though the new holder hears the grant is gone", async () => {
     const { connectionId, first, second, ...held } = await leaseTakenOver();
     held.answerFirst(new Response(null, { status: 200 }));
-    // Its own token at once: it doesn't wait for the new holder.
-    const token = await Promise.race([first, held.nextWaitsOrSends()]);
+    const token = await first;
     expect(token).toBe(
       providers.state.issued.findLast((each) => each.startsWith("access"))
     );
@@ -447,13 +460,12 @@ describe("refreshing", () => {
       await leaseTakenOver("google");
     providers.state.rotate = true;
     providers.state.refreshGranted = await grantLess(connectionId, gmailModify);
-    const firstEnded = outcome(first);
     held.answerFirst(new Response(null, { status: 200 }));
-    await Promise.race([firstEnded, held.nextWaitsOrSends()]);
+    const firstEnded = await outcome(first);
     const minted = providers.state.issued.at(-1);
     held.answerSecond(providers.oauthError("invalid_grant"));
     expect({
-      first: await firstEnded,
+      first: firstEnded,
       second: await outcome(second),
       revoked: providers.revocations().map(({ form }) => form.get("token")),
       status: await statusOf(connectionId),

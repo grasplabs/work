@@ -133,6 +133,9 @@ const refreshPollMs = 100;
 
 type TokenRow = typeof connectionTokens.$inferSelect;
 
+/** A row as a renewal leased it (`takeLease`), with the lease it wrote. */
+type LeasedRow = TokenRow & { refreshUntil: Date };
+
 const sealTokens = async (
   vault: Vault,
   connectionId: string,
@@ -273,13 +276,13 @@ const unchanged = (row: TokenRow): SQL =>
   sql`${connectionTokens.connectionId} = ${row.connectionId} AND ${connectionTokens.generation} = ${row.generation}`;
 
 /**
- * `row` unchanged, and the lease on it still the one it was read with. A
+ * `row` unchanged, and the lease on it still the one it was taken with. A
  * lease that lapsed may be another renewal's by now, its own request in
  * flight: letting it go, or ending or pausing the connection for a renewal
  * that failed, is then that one's to do.
  */
-const stillLeased = (row: TokenRow): SQL =>
-  sql`${unchanged(row)} AND ${connectionTokens.refreshUntil} IS ${row.refreshUntil?.getTime() ?? null}`;
+const stillLeased = (row: LeasedRow): SQL =>
+  sql`${unchanged(row)} AND ${eq(connectionTokens.refreshUntil, row.refreshUntil)}`;
 
 /** Whether connection `connectionId` is disconnected. */
 const disconnected = async (
@@ -309,10 +312,11 @@ const takeLease = async (
   row: TokenRow,
   server: ConnectorServer | undefined,
   now: number
-): Promise<TokenRow | undefined> => {
+): Promise<LeasedRow | undefined> => {
+  const refreshUntil = new Date(now + refreshLeaseMs);
   const [taken] = await drizzle(db)
     .update(connectionTokens)
-    .set({ refreshUntil: new Date(now + refreshLeaseMs) })
+    .set({ refreshUntil })
     .where(
       and(
         unchanged(row),
@@ -324,11 +328,11 @@ const takeLease = async (
       )
     )
     .returning();
-  return taken;
+  return taken === undefined ? undefined : { ...taken, refreshUntil };
 };
 
 /** Lets go the lease `row` was taken with, and never another's. */
-const releaseLease = async (db: D1Database, row: TokenRow): Promise<void> => {
+const releaseLease = async (db: D1Database, row: LeasedRow): Promise<void> => {
   await drizzle(db)
     .update(connectionTokens)
     .set({ refreshUntil: null })
@@ -708,7 +712,7 @@ const storeRefreshed = async (
  */
 const refreshUnderLease = async (
   context: RefreshContext,
-  row: TokenRow
+  row: LeasedRow
 ): Promise<string | undefined> => {
   const { env, vault, provider, client, tenant } = context;
   try {
@@ -971,6 +975,10 @@ type Active = Awaited<ReturnType<typeof activeConnection>>;
  * (a vendor's 429, or a login that couldn't be made) refuses its waiters
  * too, so they don't each try again. A lease is taken only while its
  * connector's row still holds `server` (`takeLease`).
+ *
+ * A call waits, or renews, until just past one lease, and then fails. What
+ * is stored is read before that is said: a renewal that stalled past its
+ * lease, and lost it, still gets what the one after it stored by then.
  */
 const leased = async <Value>(
   db: D1Database,
@@ -987,11 +995,11 @@ const leased = async <Value>(
      * Given the row as leased. `undefined` when it lost to a change: what
      * is stored now decides.
      */
-    renew: (row: TokenRow) => Promise<Value | undefined>;
+    renew: (row: LeasedRow) => Promise<Value | undefined>;
   }
 ): Promise<Value> => {
   const deadline = Date.now() + refreshLeaseMs + refreshPollMs;
-  while (Date.now() < deadline) {
+  for (;;) {
     // oxlint-disable-next-line no-await-in-loop -- waits for the lease holder
     const row = await readRow(db, connectionId);
     // Gone, or its connection stopped meanwhile.
@@ -1007,6 +1015,9 @@ const leased = async <Value>(
     if (done(row, now)) {
       // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
       return await read(row);
+    }
+    if (now >= deadline) {
+      throw connectionErrors.create("connection.refresh_failed");
     }
     // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
     const taken = await takeLease(db, row, server, now);
@@ -1028,7 +1039,6 @@ const leased = async <Value>(
     // oxlint-disable-next-line no-await-in-loop -- waits for the lease holder
     await scheduler.wait(refreshPollMs);
   }
-  throw connectionErrors.create("connection.refresh_failed");
 };
 
 /** A fresh access token, refreshing it first when it is about to expire. */
@@ -1163,7 +1173,7 @@ const workedUntil = (row: TokenRow, now: number): number => {
  */
 const logInUnderLease = async (
   { env, vault, provider }: LoginContext,
-  row: TokenRow,
+  row: LeasedRow,
   reason: "expired" | "refused"
 ): Promise<Session | undefined> => {
   try {
