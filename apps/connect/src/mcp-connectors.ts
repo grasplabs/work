@@ -279,7 +279,8 @@ type SignInHosts = ReturnType<typeof hostsOf>;
  * admin was shown, where it goes and where people sign in: the server may
  * name others by now. Then it is refused when the service turns it down,
  * as nothing replaces it once the connector is there. `refused` records
- * either, with the hosts the server names.
+ * either, with the hosts the server names. A revocation endpoint on any
+ * other host is not kept (mcp-discovery.ts `revocationOf`).
  */
 const signInWith = async (
   client: AddBuiltConnector["client"],
@@ -289,7 +290,11 @@ const signInWith = async (
   origin: string,
   refused: (reason: string, hosts: SignInHosts) => Promise<void>
 ) => {
-  const signIn = await discoverSignIn(server);
+  const entered =
+    client === undefined
+      ? undefined
+      : enteredClient({ id: client.id, secret: client.secret });
+  const signIn = await discoverSignIn(server, entered);
   if (client === undefined) {
     return {
       row: await signInRow(vault, id, signIn, origin),
@@ -305,13 +310,7 @@ const signInWith = async (
     throw connectionErrors.create("connection.sign_in_changed");
   }
   const { id: clientId, secret } = client;
-  const row = await signInRow(
-    vault,
-    id,
-    signIn,
-    origin,
-    enteredClient({ id: clientId, secret })
-  );
+  const row = await signInRow(vault, id, signIn, origin, entered);
   if (
     await refusesClient(
       row.tokenEndpoint,

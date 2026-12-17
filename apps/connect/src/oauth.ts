@@ -77,6 +77,7 @@ import {
   connectionTools,
   oauthFlows,
   pendingActions,
+  tokenRevocations,
 } from "./db/schema.ts";
 import { readDirectory } from "./directory.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
@@ -87,7 +88,7 @@ import {
   OAuthResponseError,
 } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
-import { oweRevoke } from "./owed-revokes.ts";
+import { giveUpOwed, oweRevoke } from "./owed-revokes.ts";
 import { dropPendingActions, reachedName, shownConnection } from "./pending.ts";
 import { holdsClassRights, rightsFor } from "./provider-rights.ts";
 import { atHosts, grantedAsAsked, renewedAsGranted } from "./providers.ts";
@@ -316,7 +317,10 @@ const ready = async (env: Env, providerId: string): Promise<Ready> => {
     client === undefined ||
     vault === undefined
   ) {
-    throw connectionErrors.create("connection.provider_unavailable");
+    throw connectionErrors.create(
+      (provider?.kind === "oauth" ? provider.offPin : undefined) ??
+        "connection.provider_unavailable"
+    );
   }
   return { provider, client, vault };
 };
@@ -1245,6 +1249,8 @@ const keepTokens = async (
  * event, then drops the actions held for it, which can no longer run. A
  * revoke the provider wouldn't take is owed: a sealed copy of the tokens
  * stays with it, for the cron trigger to revoke with (src/revocations.ts).
+ * One that can never be made, as its connector's row is off the sign-in its
+ * manifest pins, is given up in that same write, with no copy kept.
  * Returns whether the provider revoked the grant, and whether this call
  * stopped it (a concurrent one may have first).
  *
@@ -1264,12 +1270,20 @@ export const stop = async (
   const db = drizzle(env.DB);
   const revokeOutcome = await revokeAtProvider(env, connection, server);
   const revokedGrant = revokeOutcome === "revoked";
+  const offPin =
+    typeof revokeOutcome === "object" ? revokeOutcome.offPin : undefined;
   const owed = revokeOutcome === "failed";
   // Recorded only by the disconnect that stops it, if two run at once.
   const waiting = connection.status === "needs_reauth";
   const stillConnected = waiting
     ? sql`${connections.id} = ${connection.id} AND ${connections.status} = 'needs_reauth'`
     : sql`${connections.id} = ${connection.id} AND ${connections.status} <> 'disconnected'`;
+  // Its revokes to give up, while its connector's row is the one read: once
+  // that moved, its tokens are the new sign-in's, which takes them.
+  const givenUp =
+    offPin === undefined
+      ? undefined
+      : sql`${tokenRevocations.connectionId} = ${connection.id} AND ${serverStands(offPin)} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`;
   const stopped = await recordEventIf(
     env,
     connectionEvent(person, "connection.disconnect", connection.id, {
@@ -1279,6 +1293,7 @@ export const stop = async (
       outcome: "ok",
       revoked: revokedGrant,
       ...(owed ? { revokePending: true } : {}),
+      ...(offPin === undefined ? {} : { revokeGivenUp: "moved" }),
     }),
     { from: connections, where: stillConnected },
     [
@@ -1297,7 +1312,7 @@ export const stop = async (
         .where(stillConnected),
       // After the status, by the call that stopped it: the revoke it owes,
       // with a copy of the tokens to revoke with, before they go.
-      ...(owed
+      ...(owed || givenUp !== undefined
         ? [
             oweRevoke(
               db,
@@ -1307,6 +1322,12 @@ export const stop = async (
             ),
           ]
         : []),
+      ...(givenUp === undefined
+        ? []
+        : [
+            giveUpOwed(db, givenUp, "moved"),
+            db.delete(tokenRevocations).where(givenUp),
+          ]),
       // After the status: only a stopped connection's tokens go, and the
       // tool list its connector's server gave it.
       db

@@ -560,7 +560,7 @@ const builtInState = async (
   return await signInRow(
     vault,
     name,
-    await discoverSignIn(new URL(mcp.url)),
+    await discoverSignIn(new URL(mcp.url), given),
     new URL(origin).origin,
     given
   );
@@ -907,15 +907,13 @@ const keyWorks = async (
  * and endpoints, which the request goes to, are those this release pins:
  * none once Grasp removed or replaced it, or for a row written for
  * another sign-in. Any other, the row's own, its secret opened
- * here: none for a confidential client whose secret can't be opened, or
- * for a row off the sign-in `pinned`, where its built-in pins one.
+ * here: none for a confidential client whose secret can't be opened.
  */
 const rowClient = async (
   env: Env,
   row: ConnectorRow,
   issuer: string,
-  clientId: string,
-  pinned: PinnedSignIn | undefined
+  clientId: string
 ): Promise<(now: Env) => OAuthClientCredentials | undefined> => {
   if (row.registration === "grasp") {
     return (now) => {
@@ -936,8 +934,7 @@ const rowClient = async (
     log.error("vault.open_failed", errorFields(error));
   }
   const client =
-    (pinned === undefined || isPinned(row, pinned)) &&
-    (row.clientAuthentication === "none" || secret !== undefined)
+    row.clientAuthentication === "none" || secret !== undefined
       ? { id: clientId, secret: secret ?? "" }
       : undefined;
   return () => client;
@@ -984,7 +981,11 @@ const providerOf = async (
   ) {
     return undefined;
   }
-  const client = await rowClient(env, row, issuer, clientId, mcp.oauth);
+  // Off the sign-in its manifest pins, no client goes with any request.
+  const offPin = mcp.oauth !== undefined && !isPinned(row, mcp.oauth);
+  const client = offPin
+    ? undefined
+    : await rowClient(env, row, issuer, clientId);
   return {
     kind: "oauth",
     id: row.id,
@@ -1004,7 +1005,14 @@ const providerOf = async (
     tokenParams: { resource: row.resource ?? row.url },
     issuer: { id: issuer, inAnswers: row.issParameter === true },
     clientAuthentication,
-    client,
+    client: (now) => client?.(now),
+    // Grasp's app is entered by nobody: the next sign-in learns it again.
+    ...(offPin && {
+      offPin:
+        row.registration === "grasp"
+          ? "connection.provider_unavailable"
+          : "connection.client_required",
+    }),
     // Grasp's app names the relay; any other client this deployment's
     // own callback.
     ...(row.registration !== "grasp" && { ownCallback: true }),

@@ -795,22 +795,15 @@ export const isWhole = (
  * A vendor's sign-in pinned for Grasp's app or a company's, each URL as its
  * metadata names it, which connect compares exactly, and checked as a
  * native sign-in's are: on a DNS name, as written, with no credentials,
- * port, query or fragment. Connect uses no revocation endpoint on another
- * host than the token endpoint's, so none is pinned there.
+ * port, query or fragment. With no revocation endpoint pinned, one the
+ * metadata names is never used.
  */
-const pinnedSignInSchema = z
-  .strictObject({
-    issuer: issuerUrlSchema,
-    authorizationEndpoint: plainEndpointSchema,
-    tokenEndpoint: plainEndpointSchema,
-    revocationEndpoint: plainEndpointSchema.optional(),
-  })
-  .refine(
-    ({ tokenEndpoint, revocationEndpoint }) =>
-      revocationEndpoint === undefined ||
-      URL.parse(revocationEndpoint)?.host === URL.parse(tokenEndpoint)?.host,
-    "A pinned revocation endpoint is on the token endpoint's host: one on another is never used, so leave it out"
-  );
+const pinnedSignInSchema = z.strictObject({
+  issuer: issuerUrlSchema,
+  authorizationEndpoint: plainEndpointSchema,
+  tokenEndpoint: plainEndpointSchema,
+  revocationEndpoint: plainEndpointSchema.optional(),
+});
 
 /**
  * The vendor's own MCP server a connector serves (`defineConnector`'s

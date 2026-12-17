@@ -1328,7 +1328,9 @@ const freshAccessToken = async (
   }
   const client = provider.client(env);
   if (client === undefined) {
-    throw connectionErrors.create("connection.provider_unavailable");
+    throw connectionErrors.create(
+      provider.offPin ?? "connection.provider_unavailable"
+    );
   }
   if (isFresh(row, Date.now())) {
     return await accessTokenOf(vault, row);

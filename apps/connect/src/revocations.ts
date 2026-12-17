@@ -16,6 +16,7 @@ import { OAuthResponseError, revokeToken } from "./oauth-client.ts";
 import { endOwedRevoke, firstRevokeRetryMs } from "./owed-revokes.ts";
 import type { GivenUpReason, OwedEnd } from "./owed-revokes.ts";
 import { providerFor } from "./providers.ts";
+import type { ConnectorServer } from "./providers.ts";
 import {
   owedRefreshToken,
   resealOwedTokens,
@@ -74,11 +75,20 @@ import {
 //   is on record, and every end is too (`connection.revoked`,
 //   `connection.revoke_superseded`, `connection.revoke_abandoned`). An
 //   erasure of the connection's owner waits for it (person-erasure.ts).
+// - One owed that no try can ever make, its connector's row off the sign-in
+//   its manifest pins (`offPin`): it would keep a sealed token for good and
+//   hold up its owner's erasure. It is given up at once, kept for an admin
+//   to make by hand (`revokeGivenUp` on the disconnect's event).
 // - Providers without a revocation endpoint (Microsoft): nothing is owed,
 //   and their tokens go, as ever.
 
 /** How a revoke at the provider went. */
-export type RevokeOutcome = "revoked" | "nothing" | "unreadable" | "failed";
+export type RevokeOutcome =
+  | "revoked"
+  | "nothing"
+  | "unreadable"
+  | "failed"
+  | { offPin: ConnectorServer };
 
 /** The longest wait between two tries. */
 const maxRetryMs = 24 * 60 * 60 * 1000;
@@ -145,6 +155,9 @@ const revokeWith = async (
   if (!(await stillServes(env.DB, provider.connector))) {
     return "failed";
   }
+  if (provider.offPin !== undefined && provider.connector !== undefined) {
+    return { offPin: provider.connector };
+  }
   if (token === "unreadable") {
     return "unreadable";
   }
@@ -189,7 +202,9 @@ const revokeWith = async (
  * (no grant, no revocation endpoint, no refresh token), `unreadable` where
  * a key that is held doesn't open the tokens, `failed` while the provider
  * won't, connect has no client to ask it with, or the tokens' key isn't
- * held.
+ * held. `offPin` where its connector's row, as given, is off the sign-in
+ * its manifest pins: nothing may be sent there, now or later, so its
+ * revoke is given up, never owed.
  */
 export const revokeAtProvider = async (
   env: Env,
@@ -497,6 +512,16 @@ const tryOwed = async (
       "connection.revoke_abandoned",
       { attempts, reason: "unreadable" },
       "unreadable"
+    );
+    return;
+  }
+  if (typeof outcome === "object") {
+    // As the move its connector's row waits for would give it up
+    // (connector-providers.ts `moveRow`).
+    await end(
+      "connection.revoke_abandoned",
+      { attempts: owed.attempts, reason: "moved" },
+      "moved"
     );
     return;
   }

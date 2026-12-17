@@ -32,7 +32,10 @@ import {
 } from "./connect.ts";
 import type { Call } from "./connect.ts";
 import { sampleChatOrigin } from "./fixtures/sample-mcp-client-connector.ts";
-import { sampleFormsOrigin } from "./fixtures/sample-mcp-client-pinned-connector.ts";
+import {
+  sampleFormsOrigin,
+  sampleFormsRevocation,
+} from "./fixtures/sample-mcp-client-pinned-connector.ts";
 import { sampleTrackerOrigin } from "./fixtures/sample-mcp-key-connector.ts";
 import { linearMcpFake } from "./linear-mcp-fake.ts";
 import type { LinearMcpFake } from "./linear-mcp-fake.ts";
@@ -1711,11 +1714,23 @@ describe("a built-in serving its vendor's MCP server with a client each company 
   });
 });
 
-/** The server of a vendor whose sign-in its built-in, Sample forms, pins. */
+const issuerMetadata = "/.well-known/oauth-authorization-server";
+
+/**
+ * The server of a vendor whose sign-in its built-in, Sample forms, pins,
+ * and its revocation endpoint, on a host of its own.
+ */
 const formsServer = (): LinearMcpFake => {
   const server = linearMcpFake(sampleFormsOrigin);
   servers.set(server.origin, async (request) => await server.handle(request));
   dns.set(new URL(server.origin).hostname, ["34.120.10.7"]);
+  answeringMetadata(server, issuerMetadata, (metadata) => ({
+    ...metadata,
+    revocation_endpoint: sampleFormsRevocation,
+  }));
+  const revoking = new URL(sampleFormsRevocation);
+  servers.set(revoking.origin, () => Response.json({}));
+  dns.set(revoking.hostname, ["34.120.10.8"]);
   return server;
 };
 
@@ -1738,8 +1753,6 @@ const secretSentTo = (client: { id: string; secret: string }): string[] =>
     )
     .map(({ url }) => url);
 
-const issuerMetadata = "/.well-known/oauth-authorization-server";
-
 // What a vendor's server says of its sign-in, at the moment an admin enters
 // the company's client, decides where the client's secret, people's codes
 // and their refresh tokens go. The ways that could go wrong:
@@ -1750,9 +1763,11 @@ const issuerMetadata = "/.well-known/oauth-authorization-server";
 //      anything is sent or kept.
 // CP2  One that names another authorization endpoint: people would sign in
 //      on someone else's page. Refused as well.
-// CP3  One that names a revocation endpoint elsewhere, pinned or not: it
-//      would receive the client and a live refresh token at a disconnect.
-//      It is never used.
+// CP3  One that names a revocation endpoint elsewhere: it would receive the
+//      client and a live refresh token at a disconnect. Where the manifest
+//      pins one, any other is refused; where it pins nothing, one on
+//      another host than the token endpoint's is never used. A client that
+//      server registered itself is its own: it revokes where it says.
 // CP4  A row kept from metadata off the pin, as before the release pinned
 //      it: its client goes with no request, and an admin enters it again.
 // CP5  A pin that locks the vendor itself out: a server that says what its
@@ -1792,8 +1807,8 @@ describe("a company's client at the sign-in its vendor's server names", () => {
       // the client.
       const other = linearMcpFake(elsewhere);
       registered(other);
-      standElsewhere();
       servers.set(elsewhere, async (request) => await other.handle(request));
+      dns.set(new URL(elsewhere).hostname, ["34.120.10.9"]);
       expect({
         entered: await outcome(
           startChat(someone("admin"), client, "sample-forms")
@@ -1810,7 +1825,7 @@ describe("a company's client at the sign-in its vendor's server names", () => {
     }
   );
 
-  it("CP5: signs everyone in where the metadata names what the manifest pins, its secret sent to the pinned token endpoint alone, to revoke too", async () => {
+  it("CP5: signs everyone in where the metadata names what the manifest pins, its secret sent to the pinned token and revocation endpoints alone", async () => {
     const server = formsServer();
     const client = registered(server);
     const ada = someone("admin");
@@ -1834,12 +1849,16 @@ describe("a company's client at the sign-in its vendor's server names", () => {
       connected: { status: "active", tokens: 1 },
       shown: "entered",
       disconnected: { revoked: true },
-      // Two codes and Anna's revoke.
-      secretSentTo: Array.from({ length: 3 }, () => `${server.origin}/token`),
+      // Two codes, and Anna's revoke.
+      secretSentTo: [
+        `${server.origin}/token`,
+        `${server.origin}/token`,
+        sampleFormsRevocation,
+      ],
     });
   });
 
-  it("CP3, CP5: connects where the manifest pins nothing, and sends nothing to a revocation endpoint on another host than the token endpoint's", async () => {
+  it("CP3, CP5: connects where the manifest pins nothing, and sends a company's client to no revocation endpoint on another host than the token endpoint's, as it does one the server registered", async () => {
     await forgetChat();
     standElsewhere();
     const server = chatServer();
@@ -1853,7 +1872,6 @@ describe("a company's client at the sign-in its vendor's server names", () => {
       }));
     }
     const adas = await finishChat(server, ada, await startChat(ada, client));
-    // A server that registers Grasp itself is held to the same.
     const annas = await connectLinear("linear", anna, "personal", linearItself);
     const connected = [await stateOf(adas), await stateOf(annas)];
     const disconnected = [
@@ -1865,18 +1883,22 @@ describe("a company's client at the sign-in its vendor's server names", () => {
       connected,
       disconnected,
       after: [await stateOf(adas), await stateOf(annas)],
-      toElsewhere: sent.filter(({ url }) => url.startsWith(elsewhere)),
+      companysSecretTo: [...new Set(secretSentTo(client))],
+      toElsewhere: sent
+        .filter(({ url }) => url.startsWith(elsewhere))
+        .map(({ body }) => new URLSearchParams(body).get("client_id")),
     }).toStrictEqual({
       connected: [
         { status: "active", tokens: 1 },
         { status: "active", tokens: 1 },
       ],
-      disconnected: [{ revoked: false }, { revoked: false }],
+      disconnected: [{ revoked: false }, { revoked: true }],
       after: [
         { status: "disconnected", tokens: 0 },
         { status: "disconnected", tokens: 0 },
       ],
-      toElsewhere: [],
+      companysSecretTo: [`${server.origin}/token`],
+      toElsewhere: [linearItself.registrations[0]?.clientId],
     });
   });
 
@@ -1917,7 +1939,7 @@ describe("a company's client at the sign-in its vendor's server names", () => {
         "SELECT token_endpoint FROM connectors WHERE id = 'sample-forms'"
       ).first("token_endpoint"),
     }).toStrictEqual({
-      renewed: "connection.provider_unavailable",
+      renewed: "connection.client_required",
       off: { shown: "needed", member: "connection.client_required" },
       toElsewhere: [],
       shown: "entered",

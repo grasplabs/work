@@ -865,7 +865,7 @@ export default defineConnector({
 - `"grasp"` uses Grasp's registered OAuth app from deployment env `APP_OAUTH_CLIENTS` under `connector:<id>` (falling back to `"client"` if unset). You must pin exact vendor metadata URLs in `oauth` (`issuer`, `authorizationEndpoint`, `tokenEndpoint`, optional `revocationEndpoint`) so Grasp's secret never reaches unexpected endpoints.
 - `{ header: "X-Api-Key" }` sends a per-user API key in that header.
 
-A pinned sign-in must match the vendor's metadata exactly, for Grasp's app and for a company's client alike: connect refuses any other issuer or endpoint before it sends the client's secret. A connector already set up at another sign-in stops using its client: users sign in again, after an admin re-enters the company's client where it uses one. A revocation endpoint on a different host than the token endpoint is never used, pinned or not, so leave it out of `oauth`; disconnecting then only deletes the tokens in Grasp.
+A pinned sign-in must match the vendor's metadata exactly, for Grasp's app and for a company's client alike: connect refuses any other issuer or endpoint before it sends the client's secret. A connector already set up at another sign-in stops using its client: users sign in again, after an admin re-enters the company's client where it uses one. Where `oauth` leaves out `revocationEndpoint`, one the vendor's metadata names is ignored and disconnecting only deletes the tokens in Grasp. With a company's client and no `oauth`, a revocation endpoint is used only on the token endpoint's host. With `"dcr"`, Grasp revokes wherever the metadata says.
 
 ```ts notes.ts
 import { defineConnector } from "@grasp-os/sdk/connector";
