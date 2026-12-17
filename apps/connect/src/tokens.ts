@@ -125,7 +125,7 @@ const sealContext = (connectionId: string): string => `token:${connectionId}`;
 
 /**
  * How long one refresh holds its lease: past the token request's own
- * timeout, so a lease only lapses when its holder is gone.
+ * timeout, so a lease only lapses when its holder is gone, or stalled.
  */
 const refreshLeaseMs = 15_000;
 /** How often a call waiting for another's refresh looks again. */
@@ -272,6 +272,15 @@ const isFresh = (row: TokenRow, now: number): boolean =>
 const unchanged = (row: TokenRow): SQL =>
   sql`${connectionTokens.connectionId} = ${row.connectionId} AND ${connectionTokens.generation} = ${row.generation}`;
 
+/**
+ * `row` unchanged, and the lease on it still the one it was read with. A
+ * lease that lapsed may be another renewal's by now, with the same refresh
+ * token in flight: letting it go, or ending the connection, is then that
+ * one's to do.
+ */
+const stillLeased = (row: TokenRow): SQL =>
+  sql`${unchanged(row)} AND ${connectionTokens.refreshUntil} IS ${row.refreshUntil?.getTime() ?? null}`;
+
 /** Whether connection `connectionId` is disconnected. */
 const disconnected = async (
   db: D1Database,
@@ -291,15 +300,17 @@ const notDisconnected = (row: TokenRow): SQL =>
 /**
  * Takes the refresh lease on `row`, unless someone holds it, and only
  * while a connector's row still holds `server`: a move deletes `row`
- * with it, so a row leased is the server's that issued it.
+ * with it, so a row leased is the server's that issued it. `row` as
+ * leased, with the lease this call wrote, which no other holds
+ * (`stillLeased`): one that takes it over later writes a later time.
  */
 const takeLease = async (
   db: D1Database,
   row: TokenRow,
   server: ConnectorServer | undefined,
   now: number
-): Promise<boolean> => {
-  const taken = await drizzle(db)
+): Promise<TokenRow | undefined> => {
+  const [taken] = await drizzle(db)
     .update(connectionTokens)
     .set({ refreshUntil: new Date(now + refreshLeaseMs) })
     .where(
@@ -312,15 +323,16 @@ const takeLease = async (
         )
       )
     )
-    .returning({ connectionId: connectionTokens.connectionId });
-  return taken.length > 0;
+    .returning();
+  return taken;
 };
 
+/** Lets go the lease `row` was taken with, and never another's. */
 const releaseLease = async (db: D1Database, row: TokenRow): Promise<void> => {
   await drizzle(db)
     .update(connectionTokens)
     .set({ refreshUntil: null })
-    .where(unchanged(row));
+    .where(stillLeased(row));
 };
 
 /** Why a connection's tokens are no use any more (`markDead`). */
@@ -338,10 +350,10 @@ const grantStillValid = (reason: DeadReason): boolean =>
 /**
  * The connection's tokens are no use any more (the grant is gone, or they
  * don't open): it needs the person to connect again, and they go. Only if
- * `row` is still what is stored; a refresh whose lease lapsed may hear
- * `invalid_grant` for a refresh token another refresh already replaced,
- * and that connection is fine. Recorded only when it changed something.
- * Whether it did.
+ * `row` is still what is stored, its lease too (`stillLeased`): a refresh
+ * whose lease lapsed may hear `invalid_grant` for a refresh token another
+ * refresh already replaced, or is replacing, and that connection is fine.
+ * Recorded only when it changed something. Whether it did.
  */
 const markDead = async (
   env: Env,
@@ -365,7 +377,7 @@ const markDead = async (
     // the disconnect's to end.
     {
       from: connectionTokens,
-      where: sql`${unchanged(row)} AND ${notDisconnected(row)}`,
+      where: sql`${stillLeased(row)} AND ${notDisconnected(row)}`,
     },
     [
       // A grant still valid that loses its tokens here is revoked as owed
@@ -379,7 +391,7 @@ const markDead = async (
               db,
               row.connectionId,
               "needs_reauth",
-              sql`${unchanged(row)} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${row.connectionId} AND ${connections.status} = 'active')`
+              sql`${stillLeased(row)} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${row.connectionId} AND ${connections.status} = 'active')`
             ),
           ]
         : []),
@@ -390,12 +402,12 @@ const markDead = async (
           and(
             eq(connections.id, row.connectionId),
             eq(connections.status, "active"),
-            exists(db.select().from(connectionTokens).where(unchanged(row)))
+            exists(db.select().from(connectionTokens).where(stillLeased(row)))
           )
         ),
       db
         .delete(connectionTokens)
-        .where(and(unchanged(row), notDisconnected(row))),
+        .where(and(stillLeased(row), notDisconnected(row))),
     ]
   );
 };
@@ -578,7 +590,9 @@ const refuseRenewal = async (
  * (the row is gone, or the connection disconnected), the minted tokens
  * are revoked (threat model CN14), and the call goes no
  * further; if another refresh did (its lease had lapsed), they are dropped
- * and the stored ones stand.
+ * and the stored ones stand. One whose lease lapsed still stores what it
+ * got while the other is under way: the vendor may have retired the
+ * refresh token they both sent, and these are then the only good ones.
  *
  * With the address the provider confirmed now (`address`), in the same
  * transaction: the connection's confirmed address and when it was
@@ -947,7 +961,10 @@ const leased = async <Value>(
   }: {
     done: (row: TokenRow, now: number) => boolean;
     read: (row: TokenRow) => Promise<Value>;
-    /** `undefined` when it lost to a change: what is stored now decides. */
+    /**
+     * Given the row as leased. `undefined` when it lost to a change: what
+     * is stored now decides.
+     */
     renew: (row: TokenRow) => Promise<Value | undefined>;
   }
 ): Promise<Value> => {
@@ -970,9 +987,10 @@ const leased = async <Value>(
       return await read(row);
     }
     // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
-    if (await takeLease(db, row, server, now)) {
+    const taken = await takeLease(db, row, server, now);
+    if (taken !== undefined) {
       // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
-      const value = await renew(row);
+      const value = await renew(taken);
       if (value !== undefined) {
         return value;
       }

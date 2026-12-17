@@ -3,7 +3,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { connections, connectionTokens, oauthFlows } from "../src/db/schema.ts";
 import { finishConnection, resealFlows } from "../src/oauth.ts";
@@ -36,6 +36,16 @@ import type { Account } from "./oauth-provider.ts";
 // ciphertext changed or moved to another connection, a rotated key, two
 // refreshes racing (or one racing a disconnect) and storing stale tokens,
 // a disconnect that leaves a usable grant behind.
+//
+// The lease that keeps refreshes one at a time fails in ways of its own. A
+// vendor that rotates refresh tokens may take one sent twice as stolen and
+// revoke the grant, so:
+// - a holder that died must not hold it for good, nor one that failed;
+// - a holder that stalled past it, its lease taken over, must not let the
+//   new holder's go when it fails, or a third call sends the token again;
+// - nor may it end the connection on what it heard late, while the new
+//   holder's answer is still to come;
+// - but the tokens it got late are kept: they may be the only good ones.
 
 const providers = fakeProviders();
 const audit = auditEvents();
@@ -245,6 +255,63 @@ describe("sealed tokens", () => {
   });
 });
 
+/**
+ * Two refreshes of a new connection, both with their request held open: the
+ * first stalled past its lease, which the second then took over.
+ */
+const leaseTakenOver = async () => {
+  const connectionId = await connected("microsoft");
+  await expire(connectionId);
+  const held = Array.from({ length: 2 }, () => ({
+    sent: Promise.withResolvers<true>(),
+    answer: Promise.withResolvers<Response>(),
+  }));
+  /** Settles once a refresh beyond those two is sent. */
+  const sentAgain = Promise.withResolvers<true>();
+  let count = 0;
+  providers.state.refresh = async () => {
+    const request = held[count];
+    count += 1;
+    if (request === undefined) {
+      sentAgain.resolve(true);
+      return new Response(null, { status: 200 });
+    }
+    request.sent.resolve(true);
+    return await request.answer.promise;
+  };
+  const [one, two] = held;
+  if (one === undefined || two === undefined) {
+    throw new Error("Two refreshes are held");
+  }
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const first = outcome(accessTokenFor(env, connectionId));
+  await one.sent.promise;
+  const leasedRow = await tokenRow(connectionId);
+  vi.setSystemTime(leasedRow?.refreshUntil ?? 0);
+  const second = accessTokenFor(env, connectionId);
+  await two.sent.promise;
+  return {
+    connectionId,
+    first,
+    second,
+    answerFirst: one.answer.resolve,
+    answerSecond: two.answer.resolve,
+    /** Settles once a call waits for the lease, or sends a refresh itself. */
+    nextWaitsOrSends: async () => {
+      const waits = Promise.withResolvers<true>();
+      const wait = scheduler.wait.bind(scheduler);
+      vi.spyOn(scheduler, "wait").mockImplementation(async (...args) => {
+        waits.resolve(true);
+        await wait(...args);
+      });
+      await Promise.race([waits.promise, sentAgain.promise]);
+    },
+  };
+};
+
 describe("refreshing", () => {
   it("gets a new access token once the stored one is about to expire, and keeps it", async () => {
     const connectionId = await connected("microsoft");
@@ -323,6 +390,47 @@ describe("refreshing", () => {
       firstAccessToken()
     );
     expect(providers.tokenRequests("refresh_token")).toHaveLength(1);
+  });
+
+  it("that fails once its lapsed lease was taken over leaves the new holder's, so a third call waits", async () => {
+    const { connectionId, first, second, ...held } = await leaseTakenOver();
+    held.answerFirst(providers.oauthError("server_error", 503));
+    await expect(first).resolves.toBe("connection.refresh_failed");
+    const third = accessTokenFor(env, connectionId);
+    await held.nextWaitsOrSends();
+    held.answerSecond(new Response(null, { status: 200 }));
+    const token = await second;
+    await expect(third).resolves.toBe(token);
+    expect(providers.tokenRequests("refresh_token")).toHaveLength(2);
+  });
+
+  it("that hears the grant is gone once its lapsed lease was taken over leaves the connection to the new holder", async () => {
+    const { connectionId, first, second, ...held } = await leaseTakenOver();
+    held.answerFirst(providers.oauthError("invalid_grant"));
+    await Promise.race([first, held.nextWaitsOrSends()]);
+    held.answerSecond(new Response(null, { status: 200 }));
+    const token = await second;
+    await expect(first).resolves.toBe("ok");
+    await expect(accessTokenFor(env, connectionId)).resolves.toBe(token);
+    expect({
+      refreshes: providers.tokenRequests("refresh_token").length,
+      status: await statusOf(connectionId),
+      marks: await marksOf(connectionId),
+    }).toStrictEqual({ refreshes: 2, status: "active", marks: [] });
+  });
+
+  it("that succeeds once its lapsed lease was taken over keeps its tokens, though the new holder hears the grant is gone", async () => {
+    const { connectionId, first, second, ...held } = await leaseTakenOver();
+    held.answerFirst(new Response(null, { status: 200 }));
+    await first;
+    const token = await accessTokenFor(env, connectionId);
+    held.answerSecond(providers.oauthError("invalid_grant"));
+    await expect(second).resolves.toBe(token);
+    expect({
+      refreshes: providers.tokenRequests("refresh_token").length,
+      status: await statusOf(connectionId),
+      marks: await marksOf(connectionId),
+    }).toStrictEqual({ refreshes: 2, status: "active", marks: [] });
   });
 
   it("that finishes after a disconnect stores nothing, and its tokens are revoked", async () => {
