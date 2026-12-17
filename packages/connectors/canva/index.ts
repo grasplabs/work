@@ -8,5 +8,10 @@ export default defineConnector({
   mcp: {
     url: "https://api.canva.com/connect/v1/mcp",
     registration: "client",
+    oauth: {
+      issuer: "https://www.canva.com",
+      authorizationEndpoint: "https://www.canva.com/api/oauth/authorize",
+      tokenEndpoint: "https://api.canva.com/auth/v1/oauth/token",
+    },
   },
 });

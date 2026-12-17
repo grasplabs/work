@@ -188,10 +188,12 @@ const generatedFields = (
 ): McpConnectorFields | undefined => {
   const { name, title, mcp } = manifest;
   const registration = mcp?.registration;
-  // Grasp's own app is a built-in's alone (connector-providers.ts).
+  // Grasp's own app and a pinned sign-in are a built-in's alone
+  // (connector-providers.ts).
   return name === id &&
     title !== undefined &&
     mcp !== undefined &&
+    mcp.oauth === undefined &&
     registration !== undefined &&
     registration !== "grasp"
     ? { name, title, mcp: { ...mcp, registration } }
@@ -275,12 +277,9 @@ type SignInHosts = ReturnType<typeof hostsOf>;
  * the `client` the admin entered, if any, and the hosts it is used at.
  * Before it is sent anywhere or sealed, they must still be the ones the
  * admin was shown, where it goes and where people sign in: the server may
- * name others by now. Then it
- * is refused when the service turns it down, as nothing replaces it once
- * the connector is there. `refused` records either, with the hosts the
- * server names. Revoking sends the client and a person's token too, so a
- * revocation endpoint on any other host is not kept: their tokens are then
- * only deleted here, as for a server that names none.
+ * name others by now. Then it is refused when the service turns it down,
+ * as nothing replaces it once the connector is there. `refused` records
+ * either, with the hosts the server names.
  */
 const signInWith = async (
   client: AddBuiltConnector["client"],
@@ -305,18 +304,11 @@ const signInWith = async (
     await refused("connection.sign_in_changed", hosts);
     throw connectionErrors.create("connection.sign_in_changed");
   }
-  const { revocationEndpoint } = signIn;
-  const revokesThere =
-    revocationEndpoint !== undefined &&
-    new URL(revocationEndpoint).host === hosts.tokenHost;
   const { id: clientId, secret } = client;
   const row = await signInRow(
     vault,
     id,
-    {
-      ...signIn,
-      revocationEndpoint: revokesThere ? revocationEndpoint : undefined,
-    },
+    signIn,
     origin,
     enteredClient({ id: clientId, secret })
   );

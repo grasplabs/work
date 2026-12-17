@@ -56,7 +56,8 @@ import { readCapped } from "./oauth-client.ts";
 //   comes with the client, and adding sends and keeps nothing unless the
 //   sign-in discovered then is still there (mcp-connectors.ts
 //   `signInWith`). A revocation endpoint gets the client too, with a
-//   person's token: one on another host than they saw is not kept.
+//   person's token: one on another host than the token endpoint's is
+//   never used, whoever's client it is (`signInOf`).
 // - A server that names a trusted host for the client and a page of its own
 //   for people to sign in at, to collect their passwords: the host of the
 //   authorization endpoint is told, shown where it is another, and held to
@@ -88,6 +89,7 @@ export interface SignIn {
   issuer: string;
   authorizationEndpoint: string;
   tokenEndpoint: string;
+  /** Only one on the token endpoint's host (`signInOf`). */
   revocationEndpoint: string | undefined;
   registrationEndpoint: string | undefined;
   /** The scopes to ask for, space-separated; null where none are named. */
@@ -545,7 +547,10 @@ const requireClientAuthentication = ({
  * The sign-in `resource`, a server's metadata, names, its issuer's
  * metadata checked as above, asking for the scopes of the server's
  * `challenge` before its own. Throws `connection.sign_in_unsupported` for
- * anything else.
+ * anything else. Revoking sends the client and a person's token, which
+ * the token endpoint's host gets anyway: a revocation endpoint on any other
+ * host is left out, and their tokens are then only deleted here, as for a
+ * server that names none.
  */
 const signInOf = async (
   challenge: Record<string, string>,
@@ -586,12 +591,16 @@ const signInOf = async (
   }
   const scopes =
     challenge.scope ?? resource.scopes_supported?.join(" ") ?? null;
+  const revokesThere =
+    found.revocation_endpoint !== undefined &&
+    new URL(found.revocation_endpoint).host ===
+      new URL(found.token_endpoint).host;
   return {
     resource: resource.resource,
     issuer,
     authorizationEndpoint: found.authorization_endpoint,
     tokenEndpoint: found.token_endpoint,
-    revocationEndpoint: found.revocation_endpoint,
+    revocationEndpoint: revokesThere ? found.revocation_endpoint : undefined,
     registrationEndpoint: found.registration_endpoint,
     scopes: scopes === "" ? null : scopes,
     issParameter: found.authorization_response_iss_parameter_supported === true,
@@ -639,9 +648,8 @@ export interface Client {
 }
 
 /**
- * The vendor's sign-in as a built-in that signs in with Grasp's app names
- * it (`McpManifest["oauth"]`): the only issuer and endpoints Grasp's
- * client is used at.
+ * The vendor's sign-in as a built-in names it (`McpManifest["oauth"]`): the
+ * only issuer and endpoints its client is used at, Grasp's or a company's.
  */
 export interface PinnedSignIn {
   issuer: string;
@@ -671,20 +679,30 @@ export const isPinned = (
 
 /**
  * A client connect was given rather than registered: one an admin
- * entered, its secret if it has one, or Grasp's own app, by its ID alone,
- * used only at the sign-in its built-in pins.
+ * entered, its secret if it has one, used only at the sign-in its built-in
+ * pins, where it pins one; or Grasp's own app, by its ID alone, whose
+ * built-in always does.
  */
 export type GivenClient =
-  | { registration: "preregistered"; id: string; secret?: string | undefined }
+  | {
+      registration: "preregistered";
+      id: string;
+      secret?: string | undefined;
+      pinned?: PinnedSignIn | undefined;
+    }
   | { registration: "grasp"; id: string; pinned: PinnedSignIn };
 
-/** The client an admin `entered`, if they entered one, as given. */
+/**
+ * The client an admin `entered`, if they entered one, as given, for the
+ * sign-in `pinned`, if its built-in pins one.
+ */
 export const enteredClient = (
-  entered: { id: string; secret?: string | undefined } | undefined
+  entered: { id: string; secret?: string | undefined } | undefined,
+  pinned?: PinnedSignIn
 ): GivenClient | undefined =>
   entered === undefined
     ? undefined
-    : { registration: "preregistered", ...entered };
+    : { registration: "preregistered", ...entered, pinned };
 
 const registrationAnswerSchema = z.object({
   client_id: z.string().min(1).max(512),
@@ -802,9 +820,9 @@ export const clientFor = async (
 ): Promise<Client> => {
   requireClientAuthentication(signIn);
   if (given !== undefined) {
-    // Grasp's app only at the vendor's own sign-in: a server naming
-    // another issuer or endpoint gets nothing, Grasp's secret least.
-    if (given.registration === "grasp" && !isPinned(signIn, given.pinned)) {
+    // Only at the vendor's own sign-in, where it is pinned: a server
+    // naming another issuer or endpoint gets nothing, the secret least.
+    if (given.pinned !== undefined && !isPinned(signIn, given.pinned)) {
       throw unsupported();
     }
     const secret =

@@ -792,17 +792,25 @@ export const isWhole = (
     : page._meta[droppedEventsMetaKey] === 0;
 
 /**
- * A vendor's sign-in pinned for Grasp's app, each URL as its metadata names
- * it, which connect compares exactly, and checked as a native sign-in's
- * are: on a DNS name, as written, with no credentials, port, query or
- * fragment.
+ * A vendor's sign-in pinned for Grasp's app or a company's, each URL as its
+ * metadata names it, which connect compares exactly, and checked as a
+ * native sign-in's are: on a DNS name, as written, with no credentials,
+ * port, query or fragment. Connect uses no revocation endpoint on another
+ * host than the token endpoint's, so none is pinned there.
  */
-const pinnedSignInSchema = z.strictObject({
-  issuer: issuerUrlSchema,
-  authorizationEndpoint: plainEndpointSchema,
-  tokenEndpoint: plainEndpointSchema,
-  revocationEndpoint: plainEndpointSchema.optional(),
-});
+const pinnedSignInSchema = z
+  .strictObject({
+    issuer: issuerUrlSchema,
+    authorizationEndpoint: plainEndpointSchema,
+    tokenEndpoint: plainEndpointSchema,
+    revocationEndpoint: plainEndpointSchema.optional(),
+  })
+  .refine(
+    ({ tokenEndpoint, revocationEndpoint }) =>
+      revocationEndpoint === undefined ||
+      URL.parse(revocationEndpoint)?.host === URL.parse(tokenEndpoint)?.host,
+    "A pinned revocation endpoint is on the token endpoint's host: one on another is never used, so leave it out"
+  );
 
 /**
  * The vendor's own MCP server a connector serves (`defineConnector`'s
@@ -811,13 +819,14 @@ const pinnedSignInSchema = z.strictObject({
  * `dcr`: the server registers it (RFC 7591, or a client metadata
  * document). `client`: an admin enters the client its vendor issued,
  * kept as the connector's state, never in its source. `grasp`: Grasp's
- * own app at the vendor, its secret the deployment's, which goes only to
- * the endpoints `oauth` names: the vendor's issuer, authorization, token
- * and revocation endpoints, exactly as its metadata names them, and as
- * Grasp registered its app there. A server whose metadata names any other
- * is refused before anything is sent with it, so a server that names
- * another host as its sign-in never receives Grasp's secret. Only
- * `grasp` has `oauth`. `{ header }`:
+ * own app at the vendor, its secret the deployment's. `oauth` pins the
+ * vendor's issuer, authorization, token and revocation endpoints, exactly
+ * as its metadata names them: a client, Grasp's or a company's, is used
+ * only there, and a server whose metadata names any other is refused
+ * before anything is sent with it, so a server that names another host as
+ * its sign-in never receives the client's secret. `grasp` always has it;
+ * `client` wherever the vendor's endpoints are the same for every
+ * company; no other does. `{ header }`:
  * each person's key goes in that header. `network: "company"`: inside
  * the company's own network, reached through the deployment's company
  * network at its URL's origin alone, so plain http is taken there, and
@@ -871,8 +880,9 @@ export const mcpManifestSchema = z
   )
   .refine(
     ({ registration, oauth }) =>
+      registration === "client" ||
       (registration === "grasp") === (oauth !== undefined),
-    "A server signed in to with Grasp's app (`registration: \"grasp\"`) names its vendor's sign-in (`oauth`), and no other does"
+    'A server signed in to with Grasp\'s app (`registration: "grasp"`) names its vendor\'s sign-in (`oauth`), one with a company\'s (`"client"`) may, and no other does'
   );
 export type McpManifest = z.output<typeof mcpManifestSchema>;
 export type McpManifestInput = z.input<typeof mcpManifestSchema>;

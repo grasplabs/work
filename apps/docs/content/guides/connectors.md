@@ -868,9 +868,11 @@ export default defineConnector({
 `mcp.url` must be HTTPS without credentials, query or fragment (plain `http` is allowed only with `network: "company"` on URL-added connectors). `registration` is one of:
 
 - `"dcr"`: dynamic client registration on first connection.
-- `"client"`: admin enters the company's vendor OAuth client ID and secret (stored sealed, never in source). Re-entering the client or changing `mcp.url` drops tokens without revoking them and prompts users to sign in again.
+- `"client"`: admin enters the company's vendor OAuth client ID and secret (stored sealed, never in source). Re-entering the client or changing `mcp.url` drops tokens without revoking them and prompts users to sign in again. Pin the vendor's sign-in in `oauth`, as for `"grasp"`, unless its endpoints differ per customer.
 - `"grasp"`: uses Grasp's registered OAuth app from deployment env `APP_OAUTH_CLIENTS` under `connector:<id>` (falling back to `"client"` if unset). Must pin exact vendor metadata URLs in `oauth` (`issuer`, `authorizationEndpoint`, `tokenEndpoint`, optional `revocationEndpoint`) so Grasp's secret is never sent to unexpected endpoints.
 - `{ header: "X-Api-Key" }`: per-user API key sent in that header.
+
+A pinned sign-in must match the vendor's metadata exactly, for Grasp's app and for a company's client alike: connect refuses any other issuer or endpoint before it sends the client's secret. A connector already set up at another sign-in stops using its client: users sign in again, after an admin re-enters the company's client where it uses one. A revocation endpoint on a different host than the token endpoint is never used, pinned or not, so leave it out of `oauth`; disconnecting then only deletes the tokens in Grasp.
 
 ```ts notes.ts
 import { defineConnector } from "@grasp-os/sdk/connector";
