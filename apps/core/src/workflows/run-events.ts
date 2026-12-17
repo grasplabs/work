@@ -18,9 +18,9 @@ import {
   contentType,
   eventTypeKey,
   matchAttribute,
-  storedEventSchema,
+  inboxEventSchema,
 } from "./event-envelopes.ts";
-import type { StoredEvent } from "./event-envelopes.ts";
+import type { ChatPins, StoredEvent } from "./event-envelopes.ts";
 import { quotaLimits } from "./quotas.ts";
 import { callingRunOf, requireCallAuthority } from "./resource-authority.ts";
 import { runOf } from "./resource-runs.ts";
@@ -213,7 +213,7 @@ export const acceptedEvent = async (
   if (sent === null) {
     return undefined;
   }
-  const stored = storedEventSchema.safeParse(decode(sent.payload));
+  const stored = inboxEventSchema.safeParse(decode(sent.payload));
   const data = z.json().safeParse(delivery.data);
   const same =
     stored.success &&
@@ -268,6 +268,25 @@ const eventBindingOf = async (
   return { binding, descriptor };
 };
 
+/** Mark outside data before the inbox can wake a waiting run. */
+const markEventSource = async (
+  env: Env,
+  row: NonNullable<Awaited<ReturnType<typeof runOf>>>,
+  sentBy: AppId | undefined
+): Promise<void> => {
+  // What anyone outside sent (a reply to the run's mail, a webhook
+  // source's event), or what an App that may hold such data sent, marks
+  // the run before the engine takes it: it then hands the Brain only how
+  // it ended (run-evidence.ts). What an App holding none sent is the
+  // company's own. A run marked already needs no walk of the App.
+  if (
+    row.outsideDataAt === null &&
+    (sentBy === undefined || outsideHeld(await heldBy(env, sentBy)))
+  ) {
+    await markOutsideData(env, row.id);
+  }
+};
+
 /**
  * Admits `delivery` to its run's inbox, as the header says: its ID, and
  * whether this delivery was the first of it. Refused before anything is
@@ -287,7 +306,8 @@ export const admitRunEvent = async (
    * `ctx.sendEvent`): then only a type its binding's contract lets a page
    * send (`pinnedEventDataOf`), whatever the App's release declares.
    */
-  sentBy?: AppId
+  sentBy?: AppId,
+  chatPins?: ChatPins
 ): Promise<AdmittedEvent> => {
   const parsed = deliverySchema.safeParse(delivery);
   if (!parsed.success) {
@@ -331,17 +351,7 @@ export const admitRunEvent = async (
   if (Date.now() - row.createdAt.getTime() >= quotaLimits(env).workflowAgeMs) {
     throw workflowResourceErrors.create("workflow.event_refused");
   }
-  // What anyone outside sent (a reply to the run's mail, a webhook
-  // source's event), or what an App that may hold such data sent, marks
-  // the run before the engine takes it: it then hands the Brain only how
-  // it ended (run-evidence.ts). What an App holding none sent is the
-  // company's own. A run marked already needs no walk of the App.
-  if (
-    row.outsideDataAt === null &&
-    (sentBy === undefined || outsideHeld(await heldBy(env, sentBy)))
-  ) {
-    await markOutsideData(env, event.runId);
-  }
+  await markEventSource(env, row, sentBy);
   const id = await eventIdOf(event);
   const stored: StoredEvent = {
     id,
@@ -353,7 +363,7 @@ export const admitRunEvent = async (
   };
   const outcome = await runEngine(env).admitEvent(event.runId, {
     type: await eventTypeKey(event.binding, event.type),
-    payload: stored,
+    payload: chatPins === undefined ? stored : { ...stored, chatPins },
     // Its ID names the delivery: a sender's key is its own, never
     // another's; or the wait it answers does, one event a wait.
     key: event.answers ?? id,
@@ -366,6 +376,15 @@ export const admitRunEvent = async (
       return { id, accepted: outcome === "accepted" };
     }
     case "conflict": {
+      // The chat may have continued after an earlier admission. Compare
+      // the sender's event alone and keep the first delivery's evidence.
+      if (chatPins !== undefined) {
+        return await unlessAccepted(
+          env,
+          event,
+          workflowResourceErrors.create("workflow.event_conflict")
+        );
+      }
       throw workflowResourceErrors.create("workflow.event_conflict");
     }
     case "ended": {

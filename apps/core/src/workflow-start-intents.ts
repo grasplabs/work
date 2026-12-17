@@ -110,6 +110,21 @@ import type { StartingAgent } from "./workflow-starts.ts";
 /** The agent whose call of the App a start comes from (agent-apps.ts). */
 export type CallingAgent = StartingAgent;
 
+/** The chat and confirmed request behind a committed start or event. */
+export const intentAgentOf = (
+  agent: CallingAgent | null
+): WorkflowStartIntent["agent"] =>
+  agent === null
+    ? null
+    : {
+        agentId: agent.agentId,
+        workspaceId: agent.workspaceId,
+        chatId: agent.chatId,
+        ...(agent.heldAppCallId === undefined
+          ? {}
+          : { heldAppCallId: agent.heldAppCallId }),
+      };
+
 /** The handle of an App start, as App code gets it. */
 const handleOf = (start: WorkflowStart) => ({
   startId: start.id,
@@ -256,17 +271,7 @@ export const appWorkflowStarts = (
       principal: authority.onBehalfOf,
       alias,
       input,
-      agent:
-        agent === null
-          ? null
-          : {
-              agentId: agent.agentId,
-              workspaceId: agent.workspaceId,
-              chatId: agent.chatId,
-              ...(agent.heldAppCallId === undefined
-                ? {}
-                : { heldAppCallId: agent.heldAppCallId }),
-            },
+      agent: intentAgentOf(agent),
     };
     // As its dispatch will read it, or not staged at all.
     workflowStartIntentSchema.parse(intent);

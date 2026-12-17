@@ -46,7 +46,6 @@ import {
   workflowResources,
   workflowResourceVersions,
   workflowStartReceipts,
-  runChatSources,
   keptRunEvidence,
   runStateWriters,
 } from "./db/core/schema.ts";
@@ -69,13 +68,14 @@ import { workflowRoleSql } from "./workflow-roles.ts";
 import { sourceAudienceHolds } from "./workflow-source-access.ts";
 import { readableStateOf } from "./workflow-state.ts";
 import { acceptedBy } from "./workflows/accepted-values.ts";
+import type { ChatPins } from "./workflows/event-envelopes.ts";
 import type { EventListen } from "./workflows/event-waits.ts";
 import { triggeredAccountClaimed } from "./workflows/quotas.ts";
 import type { LineagePlace } from "./workflows/quotas.ts";
 import { frozenBindingsOf } from "./workflows/resource-authority.ts";
 import { runAdmitted, startResourceRun } from "./workflows/resource-runs.ts";
 import { tellQueryFollowers } from "./workflows/run-changes.ts";
-import { runEvidenceMaxRows } from "./workflows/run-evidence.ts";
+import { pinsAdmitted, runEvidenceMaxRows } from "./workflows/run-evidence.ts";
 import { startFilesDropped } from "./workflows/run-files.ts";
 import { inboxesAdmitted } from "./workflows/run-inboxes.ts";
 import { handFiles } from "./workflows/start-files.ts";
@@ -1037,7 +1037,7 @@ const startingChatOf = (invoker: StartInvoker): StartingAgent | undefined => {
 };
 
 /**
- * What the chat behind a start by `invoker` has read, withheld or not
+ * What the chat behind a start or event by `invoker` has read, withheld or not
  * (GRA-1093): the chat of the agent that started it, itself or through
  * an App's call, or a person pressing an offer in their own conversation
  * (`startingChatOf`). Its run is held to them
@@ -1056,7 +1056,7 @@ const startingChatOf = (invoker: StartInvoker): StartingAgent | undefined => {
  * held starts and offers, read only the verified prefix that could have
  * reached the input, even when the chat has continued since.
  */
-const chatPinsOf = async (
+export const chatPinsOf = async (
   env: Env,
   invoker: StartInvoker
 ): Promise<ChatPins | undefined> => {
@@ -1076,6 +1076,9 @@ const chatPinsOf = async (
   if (sources === null) {
     throw denied();
   }
+  if (sources.length === 0) {
+    return undefined;
+  }
   if (sources.length > runEvidenceMaxRows) {
     throw workflowResourceErrors.create("brain.budget_exceeded");
   }
@@ -1091,49 +1094,6 @@ const chatPinsOf = async (
     },
     sources,
   };
-};
-
-/** The chat a run was started from, and what it had read. */
-interface ChatPins {
-  scope: {
-    workspaceId: string;
-    chatId: string;
-    agentId: string;
-    personId: string;
-  };
-  sources: readonly string[];
-}
-
-/** `pins` copied onto run `runId`, once it is `admitted`. */
-const pinsAdmitted = (
-  env: Env,
-  runId: string,
-  pins: ChatPins | undefined,
-  admitted: SQL
-): BatchItem<"sqlite">[] => {
-  if (pins === undefined || pins.sources.length === 0) {
-    return [];
-  }
-  const { workspaceId, chatId, agentId, personId } = pins.scope;
-  const db = drizzle(env.DB);
-  return [
-    db
-      .insert(runChatSources)
-      .select(
-        db
-          .select({
-            runId: value(runId, "run_id"),
-            sourceId: sql<string>`value`.as("source_id"),
-            workspaceId: value(workspaceId, "workspace_id"),
-            chatId: value(chatId, "chat_id"),
-            agentId: value(agentId, "agent_id"),
-            personId: value(personId, "person_id"),
-          })
-          .from(sql`json_each(${JSON.stringify(pins.sources)})`)
-          .where(admitted)
-      )
-      .onConflictDoNothing(),
-  ];
 };
 
 /**
@@ -1471,7 +1431,9 @@ export const decideWorkflowStart = async (
       id: runId,
       alsoAdmitted: (admitted) => [
         ...(handed.admitted?.(admitted) ?? []),
-        ...pinsAdmitted(env, runId, pins, admitted),
+        ...(pins === undefined
+          ? []
+          : [pinsAdmitted(drizzle(env.DB), runId, pins, admitted)]),
         ...writersAdmitted(env, runId, state, admitted),
         ...inboxes(admitted),
       ],

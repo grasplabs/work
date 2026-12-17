@@ -5,9 +5,11 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
+import { activeMember } from "../auth/membership-sql.ts";
 import {
   runBrainMemories,
   runBrainVersions,
+  runChatSources,
   runStateWriters,
   triggerResources,
   workflowResourceRuns,
@@ -15,6 +17,7 @@ import {
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { value } from "../db/insert-where.ts";
+import type { ChatPins } from "./event-envelopes.ts";
 import { unended } from "./runs.ts";
 
 // What a workflow run recalled stays pinned to the run (GRA-299, kept on
@@ -54,6 +57,108 @@ import { unended } from "./runs.ts";
  * growing, so each check before something leaves the run stays bounded.
  */
 export const runEvidenceMaxRows = 1000;
+
+/** `pins` copied onto run `runId`, once it is `admitted`. */
+export const pinsAdmitted = (
+  db: DrizzleD1Database,
+  runId: string,
+  pins: ChatPins,
+  admitted: SQL
+) => {
+  const { workspaceId, chatId, agentId, personId } = pins.scope;
+  return db
+    .insert(runChatSources)
+    .select(
+      db
+        .select({
+          runId: value(runId, "run_id"),
+          sourceId: sql<string>`value`.as("source_id"),
+          workspaceId: value(workspaceId, "workspace_id"),
+          chatId: value(chatId, "chat_id"),
+          agentId: value(agentId, "agent_id"),
+          personId: value(personId, "person_id"),
+        })
+        .from(sql`json_each(${JSON.stringify(pins.sources)})`)
+        .where(admitted)
+    )
+    .onConflictDoNothing();
+};
+
+/** A run can take the same source from two chats with different grants.
+ * The primary key is (run, source), so scope event keys to their chat.
+ * Start pins keep their source verbatim. */
+export const eventPinPrefix = ({
+  workspaceId,
+  chatId,
+  agentId,
+  personId,
+}: Omit<typeof runChatSources.$inferSelect, "runId" | "sourceId">): string =>
+  `event:${JSON.stringify([workspaceId, chatId, agentId, personId])}:`;
+
+/** Before a wait hands an event to code, keep all its dependencies in
+ * one statement. A replay uses the same keys. An erasure while the event
+ * was waiting must never recreate that person's pins. */
+export const recordEventPins = async (
+  env: Env,
+  runId: string,
+  pins: ChatPins
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  // A start's unprefixed keys are immutable. Reuse them for the same
+  // chat so a later event doesn't count the same read twice. The batch
+  // below still checks every key, the run and the person together.
+  const { workspaceId, chatId, agentId, personId } = pins.scope;
+  const start = await db
+    .select({ sourceId: runChatSources.sourceId })
+    .from(runChatSources)
+    .where(
+      and(
+        eq(runChatSources.runId, runId),
+        eq(runChatSources.workspaceId, workspaceId),
+        eq(runChatSources.chatId, chatId),
+        eq(runChatSources.agentId, agentId),
+        eq(runChatSources.personId, personId),
+        inList(runChatSources.sourceId, pins.sources)
+      )
+    );
+  const keptAtStart = new Set(start.map(({ sourceId }) => sourceId));
+  const prefix = eventPinPrefix(pins.scope);
+  const sources = pins.sources.map((source) =>
+    keptAtStart.has(source) ? source : prefix + source
+  );
+  const handed = JSON.stringify(sources);
+  const withinBudget = sql`(SELECT count(*) FROM (
+    SELECT source_id FROM run_chat_sources WHERE run_id = ${runId}
+    UNION SELECT value FROM json_each(${handed})
+  )) <= ${runEvidenceMaxRows}`;
+  const live = sql`EXISTS (SELECT 1 FROM workflow_resource_runs
+    WHERE id = ${runId} AND ${inArray(workflowResourceRuns.status, unended)})
+    AND ${activeMember(env, pins.scope.personId)}`;
+  const insert = pinsAdmitted(
+    db,
+    runId,
+    { scope: pins.scope, sources },
+    sql`(${live}) AND ${withinBudget}`
+  );
+  const [, [kept]] = await db.batch([
+    insert,
+    db
+      .select({ count: sql<number>`count(*)`, live: sql<number>`(${live})` })
+      .from(runChatSources)
+      .where(
+        and(
+          eq(runChatSources.runId, runId),
+          inList(runChatSources.sourceId, sources)
+        )
+      ),
+  ]);
+  if (kept?.live !== 1) {
+    throw workflowResourceErrors.create("brain.revoked");
+  }
+  if (kept.count !== sources.length) {
+    throw workflowResourceErrors.create("brain.budget_exceeded");
+  }
+};
 
 /**
  * Adds `versions`, handed to run `runId` through the permission

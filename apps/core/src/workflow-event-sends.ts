@@ -1,4 +1,5 @@
 import { declaredWorkflows } from "@grasp-os/runtime/host";
+import { agentErrors } from "@grasp-os/shared/agent";
 import { delegateActorOf } from "@grasp-os/shared/audit";
 import { isExpectedError, issuesOf } from "@grasp-os/shared/errors";
 import { functionArgsMaxBytes } from "@grasp-os/shared/function-limits";
@@ -16,19 +17,22 @@ import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
+import { workflowBrainTeamsOf } from "./app-provenance.ts";
 import type { Release } from "./app-releases.ts";
 import { bindingNamesSql } from "./app-workflow-bindings.ts";
 import { holds } from "./db/d1.ts";
+import { readableSources, requireBrainAccess } from "./history-access.ts";
 import { defaultMaxAttempts } from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
 import {
   audited,
   auditIntentOnce,
+  intentAgentOf,
   requireLive,
   requireWorkflowIntentAccess,
 } from "./workflow-start-intents.ts";
 import type { CallingAgent } from "./workflow-start-intents.ts";
-import { appSendHoldsSql } from "./workflow-starts.ts";
+import { appSendHoldsSql, chatPinsOf } from "./workflow-starts.ts";
 import { acceptedBy } from "./workflows/accepted-values.ts";
 import { admitRunEvent, unlessAccepted } from "./workflows/run-events.ts";
 import type { RunEventDelivery } from "./workflows/run-events.ts";
@@ -71,6 +75,10 @@ import type { RunEventDelivery } from "./workflows/run-events.ts";
 //   handler may catch), and again as it is delivered, with
 //   the run's own binding authority (`admitRunEvent`): a commit's success
 //   is its local commit, never the run taking the event.
+// - A staged event may quote a chat read whose audience has narrowed.
+//   Check the same confirmed request and destination as a start. Its
+//   evidence travels with the event in the inbox, so a failed delivery
+//   adds nothing and a replay takes only the original reads (host.ts).
 // - A run of another person's. The App is the sender, for the person the
 //   call acts for: a run it started for anyone through the binding is one
 //   it may send events to, as its code decides (the App's own grant, which an admin
@@ -249,18 +257,61 @@ export const appWorkflowEventSends = (
       type: resolved.type,
       runId,
       data: accepted.value,
-      agent:
-        agent === null
-          ? null
-          : {
-              agentId: agent.agentId,
-              workspaceId: agent.workspaceId,
-              chatId: agent.chatId,
-            },
+      agent: intentAgentOf(agent),
     };
     return intent;
   },
 });
+
+/** Recheck the App, then the reads behind this specific request. */
+const checkedEventPins = async (
+  env: Env,
+  authority: Authority,
+  intent: SendEventIntent
+) => {
+  await requireWorkflowIntentAccess(
+    env,
+    intent.app,
+    intent.principal,
+    intent.agent
+  );
+  if (
+    !(await holds(
+      env,
+      sql`(${appSendHoldsSql(env, intent.app, intent.appVersion, intent.principal, intent.workflowId)} AND ${bindingNamesSql(intent.app, intent.workflow, intent.workflowId)})`
+    ))
+  ) {
+    throw workflowResourceErrors.create("workflow.event_denied");
+  }
+  const pins = await chatPinsOf(env, {
+    type: "app",
+    authority,
+    agent: intent.agent,
+  });
+  if (pins !== undefined) {
+    const [{ readable }, teams] = await Promise.all([
+      readableSources(env, pins.scope, pins.sources),
+      workflowBrainTeamsOf(env, [intent.workflowId]),
+    ]);
+    if (!pins.sources.every((source) => readable.has(source))) {
+      throw workflowResourceErrors.create("workflow.event_denied");
+    }
+    await requireBrainAccess(
+      env,
+      intent.principal,
+      pins.sources,
+      teams.get(intent.workflowId) ?? []
+    );
+  }
+  return pins;
+};
+
+const eventRefusal = (error: unknown): unknown =>
+  workflowResourceErrors.codeOf(error) === "workflow.start_denied" ||
+  workflowResourceErrors.codeOf(error) === "brain.budget_exceeded" ||
+  agentErrors.codeOf(error) === "agent.brain_destination_denied"
+    ? workflowResourceErrors.create("workflow.event_denied")
+    : error;
 
 /** Refusals no later attempt would turn into a delivery. */
 const settledRefusal = z.enum([
@@ -340,37 +391,22 @@ export const dispatchSendEventIntent = async (
   try {
     requireLive(entry.signal);
     let admitted;
+    let pins;
     try {
       if (pending !== undefined) {
         throw workflowResourceErrors.create(settledRefusal.parse(pending));
       }
-      await requireWorkflowIntentAccess(
-        env,
-        intent.app,
-        intent.principal,
-        intent.agent
-      );
-      if (
-        !(await holds(
-          env,
-          sql`(${appSendHoldsSql(env, intent.app, intent.appVersion, intent.principal, intent.workflowId)} AND ${bindingNamesSql(intent.app, intent.workflow, intent.workflowId)})`
-        ))
-      ) {
-        throw workflowResourceErrors.create("workflow.event_denied");
-      }
+      pins = await checkedEventPins(env, authority, intent);
     } catch (error) {
       // Losing the App, a source or the agent's permission refuses the event.
-      const refusal =
-        workflowResourceErrors.codeOf(error) === "workflow.start_denied"
-          ? workflowResourceErrors.create("workflow.event_denied")
-          : error;
+      const refusal = eventRefusal(error);
       if (workflowResourceErrors.codeOf(refusal) === "workflow.event_denied") {
         remember("workflow.event_denied");
       }
       admitted = await unlessAccepted(env, delivery, refusal);
     }
     requireLive(entry.signal);
-    admitted ??= await admitRunEvent(env, delivery, intent.app);
+    admitted ??= await admitRunEvent(env, delivery, intent.app, pins);
     requireLive(entry.signal);
     await audited(env, actor, "workflow.event.sent", target, {
       ...detail,

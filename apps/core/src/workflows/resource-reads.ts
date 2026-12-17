@@ -35,6 +35,7 @@ import {
 import type { CallingRun } from "./resource-authority.ts";
 import {
   erasedChatPin,
+  eventPinPrefix,
   evidenceOfRuns,
   memoryEvidenceOfRuns,
   stateWritersOfRuns,
@@ -103,9 +104,9 @@ const groupedBy = <T>(
 
 /**
  * What runs read, as their evidence keeps it: the pins of the chats that
- * started them (`runChatSources`), the versions their recalls were handed,
- * the memories their entity reads rested on (run-evidence.ts), and the
- * runs whose kept state they started from.
+ * started them or sent them events (`runChatSources`), the versions their
+ * recalls were handed, the memories their entity reads rested on
+ * (run-evidence.ts), and the runs whose kept state they started from.
  */
 export interface EvidenceRead {
   readonly pins: readonly (typeof runChatSources.$inferSelect)[];
@@ -150,8 +151,8 @@ const readOf = (
 
 /**
  * A chat's person may still read a source now restricted to a team.
- * The workflow must enforce that team too. Check each start's own pins:
- * an earlier start in the same chat needn't have read the same sources.
+ * The workflow must enforce that team too. Check each person separately:
+ * a run may take events from people other than the one who started it.
  * Only look up workflow grants for reads that need a narrower audience.
  */
 const chatAudienceChecked = async (
@@ -166,19 +167,20 @@ const chatAudienceChecked = async (
     personId: string;
     sources: string[];
   }[] = [];
+  const byPerson = Map.groupBy(rows, ({ runId, personId }) =>
+    JSON.stringify([runId, personId])
+  );
   await Promise.all(
-    [...Map.groupBy(rows, (row) => row.runId)].map(async ([runId, pins]) => {
-      const run = runs.get(runId);
+    [...byPerson.values()].map(async (pins) => {
       const [first] = pins;
-      if (
-        !run ||
-        !first ||
-        checked.refused.has(runId) ||
-        checked.failed.has(runId)
-      ) {
+      if (!first) {
         return;
       }
-      const { personId } = first;
+      const { runId, personId } = first;
+      const run = runs.get(runId);
+      if (!run || checked.refused.has(runId) || checked.failed.has(runId)) {
+        return;
+      }
       const sources = pins.map(({ sourceId }) => sourceId);
       try {
         if (!(await brainReadsFit(env, personId, sources))) {
@@ -220,12 +222,9 @@ const chatAudienceChecked = async (
 };
 
 /**
- * Of `runs`, those the chat whose agent had one started may no longer
- * read, for its person, something it had read then (GRA-1093,
- * workflow-starts.ts): as the chat's own history check decides it
- * (`readableSources`), under the chat's agent and person as they are
- * now: one check per chat, however many runs it started. A run whose chat's
- * person was erased (`erasedChatPin`) may read none of it, ever, unasked.
+ * Recheck each chat that contributed input or event data under its own
+ * agent and person (`readableSources`), once per chat across runs. A
+ * person's erasure (`erasedChatPin`) permanently refuses the whole run.
  */
 const chatPinsChecked = async (
   env: Env,
@@ -241,18 +240,15 @@ const chatPinsChecked = async (
   for (const runId of erased) {
     checked.refused.add(runId);
   }
-  const rows = allRows.filter(({ runId }) => !erased.has(runId));
-  // Each run's pins are its one chat's: its first row names it.
-  const chatOf = new Map<string, string>();
-  for (const row of rows) {
-    if (!chatOf.has(row.runId)) {
-      chatOf.set(
-        row.runId,
-        JSON.stringify([row.workspaceId, row.chatId, row.agentId, row.personId])
-      );
-    }
-  }
-  const byChat = groupedBy(rows, (row) => chatOf.get(row.runId) ?? "");
+  const rows = allRows
+    .filter(({ runId }) => !erased.has(runId))
+    .map((row) => {
+      const prefix = eventPinPrefix(row);
+      return row.sourceId.startsWith(prefix)
+        ? { ...row, sourceId: row.sourceId.slice(prefix.length) }
+        : row;
+    });
+  const byChat = Map.groupBy(rows, eventPinPrefix);
   await Promise.all(
     [...byChat.values()].map(async (pins) => {
       const [first] = pins;
