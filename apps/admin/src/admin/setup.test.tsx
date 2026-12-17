@@ -1717,6 +1717,54 @@ describe("what an organization's Setup puts first", () => {
     });
   });
 
+  it("gives staff the Microsoft approval link for its tenant, and says what it lacks without one", async () => {
+    const signIn = {
+      domains: ["acme.example"],
+      admins: ["ada@acme.example"],
+      entraTenantId: "00000000-0000-4000-8000-000000000003",
+    };
+    const live = setupOf({ signIn });
+    const staged = {
+      ...live,
+      provisioning: {
+        ...live.provisioning,
+        hostname: "acme.staging.joingrasp.app",
+      },
+    };
+    await openSetup(live, "settings");
+    const copies = buttonOf("microsoft-approval", "Copy link") !== undefined;
+    const production = partOf("microsoft-approval");
+    await openSetup(staged, "settings");
+    const staging = partOf("microsoft-approval");
+    await openSetup(
+      setupOf({
+        signIn: {
+          domains: signIn.domains,
+          admins: signIn.admins,
+          googleHostedDomain: "acme.example",
+        },
+      }),
+      "settings"
+    );
+
+    const query = `/microsoft/approve?tenant=${signIn.entraTenantId}`;
+    expect({
+      copies,
+      production: production?.includes(`https://auth.joingrasp.app${query}`),
+      staging: staging?.includes(`https://auth.staging.joingrasp.app${query}`),
+      lacking: partOf("microsoft-approval")?.includes(
+        "No Microsoft Entra tenant ID yet."
+      ),
+      copiesNothing: buttonOf("microsoft-approval", "Copy link"),
+    }).toStrictEqual({
+      copies: true,
+      production: true,
+      staging: true,
+      lacking: true,
+      copiesNothing: undefined,
+    });
+  });
+
   it("removes its Teams bot only once staff confirm, saying Stephen stops answering there", async () => {
     const page = await openSetup(setupOf({ teamsBot: bot }), "settings", {
       setTeamsBotFn: { done: true },

@@ -1,3 +1,4 @@
+import { microsoftApprovalLink } from "@grasp-os/shared/microsoft-approval";
 import { authRelayHost } from "@grasp-os/shared/names";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -22,6 +23,8 @@ import worker from "../src/index.ts";
 const relay = `https://${authRelayHost("production")}`;
 const link = `${relay}/microsoft/approve`;
 const callback = `${link}/callback`;
+const tenantId = "cccccccc-0000-4000-8000-000000000001";
+const startAt = `${link}/start?tenant=${tenantId}`;
 
 const suiteId = "aaaaaaaa-0000-4000-8000-000000000001";
 const directoryId = "aaaaaaaa-0000-4000-8000-000000000002";
@@ -103,8 +106,8 @@ const pageOf = async (response: Response) => {
     status: response.status,
     html,
     title: /<h1>(?<title>.*?)<\/h1>/u.exec(html)?.groups?.title,
-    /** What stands under each app. */
-    apps: [...html.matchAll(/<span>(?<text>.*?)<\/span>/gu)].map(
+    /** How each app stands. */
+    apps: [...html.matchAll(/<b class="\w+">(?<text>.*?)<\/b>/gu)].map(
       ({ groups }) => groups?.text
     ),
     links: [...html.matchAll(/href="(?<href>.*?)"/gu)].map(
@@ -120,11 +123,11 @@ const appAt = (consent: URL | undefined): string | null | undefined =>
 describe("the Microsoft approval link", () => {
   it("leads an admin through the four apps in their tenant, and ends on the last page", async () => {
     const go = browser();
-    const opened = await go(`${link}?tenant=Contoso.com`);
+    const opened = await go(microsoftApprovalLink("production", "Contoso.com"));
     const first = await pageOf(opened);
-    const [startAt] = first.links;
+    const [button] = first.links;
 
-    const signIn = locationOf(await go(startAt?.href ?? ""));
+    const signIn = locationOf(await go(button?.href ?? ""));
     const suite = locationOf(await go(approved(signIn)));
     const directory = locationOf(await go(approved(suite)));
     const documents = locationOf(await go(approved(directory)));
@@ -168,7 +171,7 @@ describe("the Microsoft approval link", () => {
 
   it("says which app was refused, goes on with the rest, and comes back to it", async () => {
     const go = browser();
-    const signIn = locationOf(await go(`${link}/start`));
+    const signIn = locationOf(await go(startAt));
     const suite = locationOf(await go(approved(signIn)));
     const refusal = await pageOf(await go(refused(suite)));
     const [again, next] = refusal.links;
@@ -188,14 +191,14 @@ describe("the Microsoft approval link", () => {
       left: [left.title, left.apps, left.links.map(appAt)],
       done: done.title,
     }).toStrictEqual({
-      tenant: "/organizations/adminconsent",
-      title: "The app “Microsoft 365” isn&#39;t approved yet",
+      tenant: `/${tenantId}/adminconsent`,
+      title: "The app “Microsoft\u00A0365” isn&#39;t approved yet",
       apps: ["Approved", "Not approved", "Still to do", "Still to do"],
       offered: [suiteId, directoryId],
       microsoftsWords: false,
       afterNext: documentsId,
       left: [
-        "The app “Microsoft 365” isn&#39;t approved yet",
+        "The app “Microsoft\u00A0365” isn&#39;t approved yet",
         ["Approved", "Not approved", "Approved", "Approved"],
         [suiteId],
       ],
@@ -205,7 +208,7 @@ describe("the Microsoft approval link", () => {
 
   it("offers every app still refused after the last one", async () => {
     const go = browser();
-    const signIn = locationOf(await go(`${link}/start`));
+    const signIn = locationOf(await go(startAt));
     const first = await pageOf(await go(refused(signIn)));
     const [, suite] = first.links;
     const directory = locationOf(await go(approved(suite ?? signIn)));
@@ -226,7 +229,7 @@ describe("the Microsoft approval link", () => {
     const go = browser();
     const consent = locationOf(await go(`${link}/start?tenant=contoso.com`));
     const other = browser();
-    await other(`${link}/start`);
+    await other(startAt);
     const state = consent.searchParams.get("state") ?? "";
     const [header, payload = "", signature] = state.split(".");
     const changed = btoa(
@@ -262,21 +265,25 @@ describe("the Microsoft approval link", () => {
     });
   });
 
-  it("takes a domain or a tenant ID, and nothing else", async () => {
+  it("says a link without one domain or tenant ID is incomplete, and starts nothing", async () => {
     const go = browser();
-    const id = "cccccccc-0000-4000-8000-000000000001";
     const refusedTenants = [
       "",
       "common",
+      "organizations",
       "contoso",
       "contoso.com/oauth2",
       "contoso.com?client_id=x",
       "..",
       "//evil.example",
       '"><script>alert(1)</script>',
-      `${id}0`,
+      `${tenantId}0`,
     ].map((tenant) => `tenant=${encodeURIComponent(tenant)}`);
-    const queries = [...refusedTenants, "tenant=a.example&tenant=b.example"];
+    const queries = [
+      "",
+      ...refusedTenants,
+      "tenant=a.example&tenant=b.example",
+    ];
 
     const pages = await Promise.all(
       queries.flatMap((query) =>
@@ -285,18 +292,15 @@ describe("the Microsoft approval link", () => {
         )
       )
     );
-    const byId = locationOf(await go(`${link}/start?tenant=${id}`));
 
     expect({
       statuses: new Set(pages.map(({ status }) => status)),
       titles: new Set(pages.map(({ title }) => title)),
       script: pages.some(({ html }) => html.includes("<script")),
-      byId: byId.pathname,
     }).toStrictEqual({
       statuses: new Set([400]),
-      titles: new Set(["This link isn&#39;t right"]),
+      titles: new Set(["This link is incomplete"]),
       script: false,
-      byId: `/${id}/adminconsent`,
     });
   });
 
@@ -319,28 +323,43 @@ describe("the Microsoft approval link", () => {
     );
   });
 
-  it("speaks Dutch to a browser that prefers it, and English to any other", async () => {
-    const titles = await Promise.all(
+  it("speaks the browser's language of the product's five, and English to any other", async () => {
+    const spoken = await Promise.all(
       [
         "nl-NL,nl;q=0.9,en;q=0.8",
-        "de, en;q=0.5, NL;q=0.7",
+        "it, en;q=0.5, NL;q=0.7",
+        "de-CH",
+        "es-419,es;q=0.9",
+        "fr-BE,nl;q=0.9",
         "en-US,en;q=0.9,nl;q=0.8",
         "nl;q=0, en;q=0.1",
-        "fr",
+        "it",
         "",
       ].map(async (language) => {
-        const { html, title } = await pageOf(await browser(language)(link));
+        const { html, title } = await pageOf(
+          await browser(language)(`${link}?tenant=${tenantId}`)
+        );
         return [/lang="(?<lang>\w+)"/u.exec(html)?.groups?.lang, title];
       })
     );
     const go = browser("nl");
-    const signIn = locationOf(await go(`${link}/start`));
+    const signIn = locationOf(await go(startAt));
     const refusal = await pageOf(await go(refused(signIn)));
 
     const dutch = ["nl", "Keur Grasp goed voor je bedrijf"];
     const english = ["en", "Approve Grasp for your company"];
-    expect({ titles, refusal: refusal.title }).toStrictEqual({
-      titles: [dutch, dutch, english, english, english, english],
+    expect({ spoken, refusal: refusal.title }).toStrictEqual({
+      spoken: [
+        dutch,
+        dutch,
+        ["de", "Grasp für Ihr Unternehmen genehmigen"],
+        ["es", "Aprueba Grasp para tu empresa"],
+        ["fr", "Approuvez Grasp pour votre entreprise"],
+        english,
+        english,
+        english,
+        english,
+      ],
       refusal: "De app ‘Inloggen’ is nog niet goedgekeurd",
     });
   });
@@ -352,8 +371,8 @@ describe("the Microsoft approval link", () => {
     );
 
     const responses = [
-      await browser()(`${link}/start`, "POST"),
-      await flooded(`${link}/start`),
+      await browser()(startAt, "POST"),
+      await flooded(startAt),
     ];
 
     expect(responses.map(({ status }) => status)).toStrictEqual([405, 429]);

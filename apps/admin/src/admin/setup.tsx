@@ -25,6 +25,8 @@ import type {
 } from "@grasp-os/shared/deployer/organizations";
 import type { ClientProgress } from "@grasp-os/shared/deployer/rollout";
 import type { MailLimits } from "@grasp-os/shared/mail-limits";
+import { microsoftApprovalLink } from "@grasp-os/shared/microsoft-approval";
+import { stageOfHost } from "@grasp-os/shared/names";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -348,6 +350,50 @@ const FoldedChange = ({
 );
 
 /**
+ * The link its IT admin approves Grasp's four apps at Microsoft with, in
+ * its own tenant, on the auth host of the stage it is served in
+ * (apps/router/src/microsoft-approval.ts): what it lacks, while the link
+ * can't be made.
+ */
+const MicrosoftApproval = ({ setup }: { setup: ClientSetup }) => {
+  const { hostname } = setup.provisioning;
+  const tenantId = setup.signIn?.entraTenantId;
+  const link =
+    hostname === null || tenantId === undefined
+      ? null
+      : microsoftApprovalLink(stageOfHost(hostname), tenantId);
+  return (
+    <Group
+      actions={
+        link === null ? null : (
+          <CopyButton size="xs" value={link} variant="outline">
+            Copy link
+          </CopyButton>
+        )
+      }
+      description="Send this link to the organization's IT admin before the onboarding. It leads them through approving Grasp's four Microsoft apps, without a Grasp account."
+      id="microsoft-approval"
+      title="Microsoft approval"
+    >
+      {link === null ? (
+        <Quiet>
+          {tenantId === undefined
+            ? "No Microsoft Entra tenant ID yet. If this organization uses Microsoft, add it under Sign-in to get the link."
+            : "Configure a domain for this organization first to get the link."}
+        </Quiet>
+      ) : (
+        <Facts
+          rows={[
+            { label: "Entra tenant ID", value: tenantId, mono: true },
+            { label: "Link", value: link, mono: true },
+          ]}
+        />
+      )}
+    </Group>
+  );
+};
+
+/**
  * The client's own Teams bot: its app id, tenant and secret's expiry, and
  * whether its secret is set; setting each, and its app package for its IT.
  */
@@ -601,6 +647,11 @@ const Settings = ({
         >
           <SignInChange clientId={clientId} refresh={refresh} signIn={signIn} />
         </FoldedChange>
+      )}
+      {/* An on-prem install signs in with its own apps, never Grasp's. */}
+      {hosting.status === "fulfilled" &&
+      hosting.value?.hosting.hosting === "on_prem" ? null : (
+        <MicrosoftApproval setup={setup} />
       )}
       {applyFirst ? null : apply}
       <Group

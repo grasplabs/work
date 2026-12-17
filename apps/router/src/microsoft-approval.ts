@@ -2,13 +2,20 @@ import { accountDomainSchema } from "@grasp-os/shared/directory";
 import { fromBase64Url, toBase64Url } from "@grasp-os/shared/encoding";
 import { microsoftOrigin } from "@grasp-os/shared/identity-providers";
 import { log } from "@grasp-os/shared/log";
+import { microsoftApprovalPath } from "@grasp-os/shared/microsoft-approval";
 import type { Stage } from "@grasp-os/shared/names";
 import { oauthRelayOrigin } from "@grasp-os/shared/oauth-relay";
 import { SignJWT, jwtVerify } from "jose";
 import { z } from "zod";
 
-import { approvalWords, languageOf } from "./microsoft-approval-words.ts";
-import type { Language } from "./microsoft-approval-words.ts";
+import { approvalPage } from "./microsoft-approval-page.ts";
+import type { ApprovalStatus } from "./microsoft-approval-page.ts";
+import {
+  approvalApps,
+  approvalWords,
+  languageOf,
+} from "./microsoft-approval-words.ts";
+import type { ApprovalApp, Language } from "./microsoft-approval-words.ts";
 import { relayHeaders } from "./relay-pages.ts";
 import { cookieOf } from "./sign-in-broker.ts";
 
@@ -47,26 +54,18 @@ import { cookieOf } from "./sign-in-broker.ts";
 //   pages ask not to be indexed, and they count against the sign-in
 //   limit of the caller's address (src/index.ts).
 
-/** Grasp's apps at Microsoft, in the order the admin approves them. */
-export const approvalApps = [
-  "signIn",
-  "suite",
-  "directory",
-  "documents",
-] as const;
-export type ApprovalApp = (typeof approvalApps)[number];
-
-/** Where staff send the admin: `?tenant=` names the company's tenant, when they know it. */
-export const approvalPath = "/microsoft/approve";
-
 /** Where the page's button leads: starts a pass. */
-const startPath = `${approvalPath}/start`;
+const startPath = `${microsoftApprovalPath}/start`;
 
-/** Where Microsoft sends the admin back, registered with each of the four apps. */
-const callbackPath = `${approvalPath}/callback`;
+/**
+ * Where Microsoft sends the admin back: one address on the stage's auth
+ * host for every company, registered once with each of the four apps, as
+ * Microsoft matches it exactly.
+ */
+const callbackPath = `${microsoftApprovalPath}/callback`;
 
 const approvalPaths: ReadonlySet<string> = new Set([
-  approvalPath,
+  microsoftApprovalPath,
   startPath,
   callbackPath,
 ]);
@@ -87,12 +86,9 @@ type AppIds = z.infer<typeof appIdsSchema>;
 /** A tenant as Microsoft's address names one: a domain of it, or its id. */
 const tenantSchema = z.union([accountDomainSchema, z.guid()]);
 
-/** Microsoft's name for the tenant of whoever signs in, when the link names none. */
-const anyTenant = "organizations";
-
 /** A pass through the apps, as `state` carries it. */
 const passSchema = z.object({
-  tenant: z.union([z.literal(anyTenant), tenantSchema]),
+  tenant: tenantSchema,
   /** The app the admin is at Microsoft for. */
   asked: z.enum(approvalApps),
   approved: z.array(z.enum(approvalApps)),
@@ -116,88 +112,9 @@ const passSecretOf = (request: Request): string | undefined => {
     : undefined;
 };
 
-const htmlEscapes: Readonly<Record<string, string>> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
-
-/** `text`, safe in HTML text and in a quoted attribute. */
-const escapeHtml = (text: string): string =>
-  text.replaceAll(/[&<>"']/gu, (char) => htmlEscapes[char] ?? char);
-
-/** System colours, so the page follows the browser's light or dark scheme. */
-const style = `
-:root { color-scheme: light dark; }
-body { font: 1rem/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 36rem; padding: 2rem 1rem; }
-h1 { font-size: 1.5rem; line-height: 1.25; }
-ol { padding-left: 1.5rem; }
-li { margin: 0.75rem 0; }
-li span { display: block; }
-nav { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
-nav a { border: 1px solid; border-radius: 0.5rem; color: CanvasText; padding: 0.5rem 1rem; text-decoration: none; }
-nav a:first-child { background: CanvasText; color: Canvas; }
-`;
-
-interface Page {
-  status: number;
-  title: string;
-  /** Paragraphs above the list of apps. */
-  lines: readonly string[];
-  /** What stands under each app's name, when the page lists them. */
-  apps?: (app: ApprovalApp) => string;
-  /** Paragraphs below the list. */
-  after?: readonly string[];
-  /** The first is the one to take. */
-  links?: readonly { label: string; href: string }[];
-}
-
-/** `page` as its answer: everything in it escaped, and no script, frame or outside file. */
-const pageAnswer = (url: URL, language: Language, page: Page): Response => {
-  const { status, title, lines, apps, after = [], links = [] } = page;
-  const { appNames } = approvalWords[language];
-  const paragraphs = (texts: readonly string[]): string =>
-    texts.map((text) => `<p>${escapeHtml(text)}</p>`).join("");
-  const list =
-    apps === undefined
-      ? ""
-      : `<ol>${approvalApps
-          .map(
-            (app) =>
-              `<li><strong>${escapeHtml(appNames[app])}</strong><span>${escapeHtml(apps(app))}</span></li>`
-          )
-          .join("")}</ol>`;
-  const nav =
-    links.length === 0
-      ? ""
-      : `<nav>${links
-          .map(
-            ({ label, href }) =>
-              `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`
-          )
-          .join("")}</nav>`;
-  const nonce = crypto.randomUUID();
-  const headers = relayHeaders(url);
-  headers.set("content-type", "text/html; charset=utf-8");
-  headers.set("x-robots-tag", "noindex");
-  headers.set(
-    "content-security-policy",
-    `default-src 'none'; style-src 'nonce-${nonce}'; frame-ancestors 'none'`
-  );
-  return new Response(
-    `<!doctype html><html lang="${language}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escapeHtml(title)}</title><style nonce="${nonce}">${style}</style><main><h1>${escapeHtml(title)}</h1>${paragraphs(lines)}${list}${paragraphs(after)}${nav}</main></html>`,
-    { status, headers }
-  );
-};
-
-/** The tenant the link names, `anyTenant` when it names none, undefined when it isn't one. */
+/** The tenant the link names, undefined when it names none, or no tenant. */
 const tenantOf = (url: URL): string | undefined => {
   const values = url.searchParams.getAll("tenant");
-  if (values.length === 0) {
-    return anyTenant;
-  }
   return values.length === 1
     ? tenantSchema.safeParse(values[0]).data
     : undefined;
@@ -258,11 +175,11 @@ const redirectTo = (url: URL, location: string): Response => {
 /** The page staff's link opens: what is about to happen, and the button that starts. */
 const startPage = (url: URL, language: Language): Response => {
   const words = approvalWords[language];
-  return pageAnswer(url, language, {
+  return approvalPage(url, language, {
     status: 200,
     title: words.start.title,
     lines: words.start.lines,
-    apps: (app) => words.purposes[app],
+    apps: "purposes",
     after: words.start.after,
     links: [{ label: words.start.button, href: `${startPath}${url.search}` }],
   });
@@ -319,7 +236,7 @@ const returnFromMicrosoft = async (
     secret === undefined ? undefined : await returnedPass(url, secret);
   if (secret === undefined || pass === undefined) {
     log.info("router.approval_refused", { reason: "no_pass" });
-    return pageAnswer(url, language, { status: 400, ...words.invalid });
+    return approvalPage(url, language, { status: 400, ...words.invalid });
   }
   const { tenant, asked } = pass;
   const isApproved = isApproval(url);
@@ -348,16 +265,16 @@ const returnFromMicrosoft = async (
   if (isApproved && unasked !== undefined) {
     return redirectTo(url, await addressOf(unasked));
   }
-  const statusOf = (app: ApprovalApp): string => {
+  const statusOf = (app: ApprovalApp): ApprovalStatus => {
     if (approved.includes(app)) {
-      return words.status.approved;
+      return "approved";
     }
-    return refused.includes(app) ? words.status.refused : words.status.open;
+    return refused.includes(app) ? "refused" : "open";
   };
   // The app just refused, or, with every app asked for, the first left.
   const current = isApproved ? refused[0] : asked;
   if (current === undefined) {
-    return pageAnswer(url, language, {
+    return approvalPage(url, language, {
       status: 200,
       title: words.done.title,
       lines: words.done.lines,
@@ -365,7 +282,7 @@ const returnFromMicrosoft = async (
     });
   }
   const next = unasked ?? refused.find((app) => app !== current);
-  return pageAnswer(url, language, {
+  return approvalPage(url, language, {
     status: 200,
     title: words.refused.title(words.appNames[current]),
     lines: [
@@ -394,14 +311,14 @@ export const answerApproval = async (
   const ids = appIdsSchema.safeParse(configuredIds).data;
   if (ids === undefined) {
     log.warn("router.approval_unconfigured", {});
-    return pageAnswer(url, language, { status: 503, ...words.unconfigured });
+    return approvalPage(url, language, { status: 503, ...words.unconfigured });
   }
   if (url.pathname === callbackPath) {
     return await returnFromMicrosoft(request, url, stage, ids, language);
   }
   const tenant = tenantOf(url);
   if (tenant === undefined) {
-    return pageAnswer(url, language, { status: 400, ...words.badTenant });
+    return approvalPage(url, language, { status: 400, ...words.incomplete });
   }
   return url.pathname === startPath
     ? await start(url, stage, ids, tenant)
