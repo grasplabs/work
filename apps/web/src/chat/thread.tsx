@@ -1769,11 +1769,12 @@ const AnswerRow = ({
   return (
     <Message aria-label="Grasp" status={status}>
       <MessageContent>
-        {showSummary || work.length > 0 ? (
+        {showSummary || working !== undefined || work.length > 0 ? (
           <AnswerSteps
             showSummary={showSummary}
             live={turn.live}
             line={line}
+            working={working}
             sourceNames={context.sourceNames}
             work={work}
           />
@@ -1787,9 +1788,6 @@ const AnswerRow = ({
             turn={turn}
           />
         )}
-        {working !== undefined && stepAtWork(work) === undefined ? (
-          <Working {...working} />
-        ) : null}
         {status === "error" ? (
           <AnswerFailure
             failure={last?.failure}

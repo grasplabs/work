@@ -724,9 +724,9 @@ describe(ChatThread, () => {
 
     expect(shimmer?.textContent).toBeTruthy();
     expect({ closed, open: firstStep() }).toStrictEqual({
-      closed: { line: "Reasoning", open: false, shows: undefined },
+      closed: { line: "Thinking", open: false, shows: undefined },
       // Still arriving, as the answer's words do: its last word once whole.
-      open: { line: "Reasoning", open: true, shows: "Add two to" },
+      open: { line: "Thinking", open: true, shows: "Add two to" },
     });
   });
 
@@ -968,7 +968,7 @@ describe(ChatThread, () => {
 
     expect([folded, firstStep()]).toStrictEqual([
       { line: "Thought for 5s", open: false, shows: undefined },
-      { line: "Thought for 5s", open: true, shows: "Reasoning" },
+      { line: "Thought for 5s", open: true, shows: "Add two to two." },
     ]);
   });
 
@@ -1011,7 +1011,7 @@ describe(ChatThread, () => {
     ]);
 
     expect({ writing, saved: firstStep().line }).toStrictEqual({
-      writing: "Reasoning",
+      writing: "Thought for 2s",
       saved: "Thought for 9s",
     });
   });
@@ -1076,7 +1076,7 @@ describe(ChatThread, () => {
 
     expect({ parked, answering, answered }).toStrictEqual({
       parked: "Worked for 9s",
-      answering: "Reasoning",
+      answering: "Worked for 9s",
       answered: "Worked for 13s",
     });
   });
@@ -1711,17 +1711,22 @@ describe(ChatThread, () => {
       undefined,
       names
     );
-    const group = answer()?.querySelector<HTMLButtonElement>("li button");
-    expect([
-      stepLines(),
-      spoken(group),
-      group?.getAttribute("aria-expanded"),
-    ]).toStrictEqual([
-      ["Checking the inbox.", "Used Lemlist", "Checking a connected app"],
-      "Used Lemlist, 46 calls",
-      "false",
-    ]);
+    const live = stepLines();
     await openSteps();
+    const group = answer()?.querySelector<HTMLButtonElement>("li button");
+    expect({
+      live,
+      group: spoken(group),
+      expanded: group?.getAttribute("aria-expanded"),
+    }).toStrictEqual({
+      live: ["Checking the inbox."],
+      group: "Used Lemlist, 46 calls",
+      expanded: "false",
+    });
+    await act(async () => {
+      group?.click();
+      await Promise.resolve();
+    });
     const rows = [...document.querySelectorAll('li [data-slot="work-line"]')];
     expect(rows.map((row) => spoken(row))).toStrictEqual([
       "Used Lemlist, 46 calls",

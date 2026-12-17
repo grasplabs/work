@@ -660,6 +660,7 @@ const WorkLines = ({
     }
   }, [work, live]);
   const thoughts = work.filter((each) => each.kind === "thought");
+  const hasOther = work.some((each) => each.kind !== "thought");
   return (
     <ul
       {...stylex.props(styles.lines, styles.timeline, !live && styles.opened)}
@@ -689,13 +690,20 @@ const WorkLines = ({
           />
         ) : null;
       })}
-      {thoughts.length > 0 ? (
+      {thoughts.length > 0 && hasOther ? (
         <Line icon={BrainIcon} words={t`Reasoning`}>
           {thoughts.map((each, at) => (
             <ThoughtLine key={at} {...each} />
           ))}
         </Line>
       ) : null}
+      {thoughts.length > 0 && !hasOther
+        ? thoughts.map((each, at) => (
+            <li key={`thought:${at}`}>
+              <ThoughtLine {...each} />
+            </li>
+          ))
+        : null}
     </ul>
   );
 };
@@ -715,17 +723,95 @@ export const workWaits = (work: readonly AnswerWork[]): boolean =>
   stepAtWork(work) === undefined &&
   work.some((each) => each.kind === "step" && each.step.status === "waiting");
 
-/** Keep the same list mounted when the reader opens a detail or leaves
- * the end of the stream. Folding must not take away their place. */
+const LiveNotes = ({
+  notes,
+}: {
+  notes: readonly Extract<AnswerWork, { kind: "note" }>[];
+}) =>
+  notes.length === 0 ? null : (
+    <ul {...stylex.props(styles.lines, styles.timeline)}>
+      {notes.map((each, at) => (
+        <li key={`note:${at}`} {...stylex.props(styles.note)}>
+          <Markdown size="message">{each.text}</Markdown>
+        </li>
+      ))}
+    </ul>
+  );
+
+const StepsTrigger = ({
+  controls,
+  open,
+  live,
+  working,
+  said,
+  onToggle,
+}: {
+  controls: string;
+  open: boolean;
+  live: boolean;
+  working: { words: string; says: boolean } | undefined;
+  said: string;
+  onToggle: () => void;
+}) => (
+  <button
+    type="button"
+    aria-expanded={open}
+    aria-controls={controls}
+    onClick={onToggle}
+    {...stylex.props(styles.summary, styles.line, focusRing)}
+  >
+    {live && working !== undefined ? (
+      <span data-slot="working">
+        <WorkingWords says={working.says} words={working.words} />
+      </span>
+    ) : (
+      <span {...stylex.props(styles.said)}>
+        {said}
+        <span aria-hidden="true" {...stylex.props(styles.lineChevron)}>
+          <Icon icon={ChevronDownIcon} />
+        </span>
+      </span>
+    )}
+  </button>
+);
+
+const EmptySteps = ({
+  live,
+  line,
+  working,
+}: {
+  live: boolean;
+  line: string;
+  working: { words: string; says: boolean } | undefined;
+}) => {
+  if (working !== undefined) {
+    return (
+      <span data-slot="working" {...stylex.props(styles.summary)}>
+        <WorkingWords says={working.says} words={working.words} />
+      </span>
+    );
+  }
+  return live ? null : <span {...stylex.props(styles.summary)}>{line}</span>;
+};
+
+/**
+ * All of an answer's work behind one collapsible line (`Worked for … ⌄` once
+ * done, or the quiet active `<WorkingWords>` line while live). Only the
+ * assistant's real progress sentences (`note`) show outside the disclosure
+ * while live; raw steps and provider reasoning stay collapsed unless opened.
+ */
 export const AnswerSteps = ({
   work,
   line,
+  working,
   showSummary,
   live,
   sourceNames,
 }: {
   work: readonly AnswerWork[];
   line: string;
+  /** What Grasp does now, while it works; `says`: more than that it works. */
+  working: { words: string; says: boolean } | undefined;
   showSummary: boolean;
   live: boolean;
   sourceNames: ReadonlyMap<string, SourceName>;
@@ -735,42 +821,39 @@ export const AnswerSteps = ({
   const [open, setOpen] = useState(false);
   const [wasLive, setWasLive] = useState(live);
   const { end } = useMessageScrollerScrollable();
+  const liveNotes = live ? work.filter((each) => each.kind === "note") : [];
   if (wasLive !== live) {
     setWasLive(live);
-    if (wasLive && !live && showSummary && end && !open) {
+    if (wasLive && showSummary && end && liveNotes.length > 0 && !open) {
       setOpen(true);
     }
   }
-  if (!showSummary) {
+  if (!live && !showSummary) {
     return null;
   }
   if (work.length === 0) {
-    return live ? null : <span {...stylex.props(styles.summary)}>{line}</span>;
+    return <EmptySteps line={line} live={live} working={working} />;
   }
   const said = workWaits(work) ? t`Waiting for you` : line;
   return (
-    <section aria-label={t`What Grasp did`}>
-      {live ? null : (
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={id}
-          onClick={() => {
-            setOpen(!open);
-          }}
-          {...stylex.props(styles.summary, styles.line, focusRing)}
-        >
-          <span {...stylex.props(styles.said)}>
-            {said}
-            <span aria-hidden="true" {...stylex.props(styles.lineChevron)}>
-              <Icon icon={ChevronDownIcon} />
-            </span>
-          </span>
-        </button>
-      )}
+    <section
+      aria-busy={working !== undefined || undefined}
+      aria-label={t`What Grasp did`}
+    >
+      {open ? null : <LiveNotes notes={liveNotes} />}
+      <StepsTrigger
+        controls={id}
+        live={live}
+        onToggle={() => {
+          setOpen(!open);
+        }}
+        open={open}
+        said={said}
+        working={working}
+      />
       <div id={id}>
         <KeepWorkOpen value={live ? setOpen : undefined}>
-          {live || open ? (
+          {open ? (
             <WorkLines work={work} sourceNames={sourceNames} live={live} />
           ) : null}
         </KeepWorkOpen>
