@@ -48,7 +48,8 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { accountAddressesOf } from "./account-addresses.ts";
 import type { AccountAddresses } from "./account-addresses.ts";
-import { recordEventIf, recordEventWith } from "./audit.ts";
+import { recordEventIf, recordEventsIf, recordEventWith } from "./audit.ts";
+import type { GuardedChange } from "./audit.ts";
 import { suiteRecord } from "./bundled-connectors.ts";
 import { redeemChatSecret } from "./chat-secrets.ts";
 import { companyAddressOf, companyRoute, outbound } from "./company-network.ts";
@@ -1284,84 +1285,115 @@ export const stop = async (
     offPin === undefined
       ? undefined
       : sql`${tokenRevocations.connectionId} = ${connection.id} AND ${serverStands(offPin)} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`;
-  const stopped = await recordEventIf(
-    env,
-    connectionEvent(person, "connection.disconnect", connection.id, {
+  const holdsTokens = sql`EXISTS (SELECT 1 FROM ${connectionTokens} WHERE ${connectionTokens.connectionId} = ${connection.id})`;
+  /** The disconnect's event with how its revoke `ended`, recorded while `when`. */
+  const disconnectIf = (
+    when: SQL,
+    ended: Record<string, AuditDetailValue> = {}
+  ): GuardedChange => ({
+    entry: connectionEvent(person, "connection.disconnect", connection.id, {
       ...detail,
       provider: connection.provider,
       scope: connection.scope,
       outcome: "ok",
       revoked: revokedGrant,
-      ...(owed ? { revokePending: true } : {}),
-      ...(offPin === undefined ? {} : { revokeGivenUp: "moved" }),
+      ...ended,
     }),
-    { from: connections, where: stillConnected },
-    [
-      db
-        .update(connections)
-        .set({
-          status: "disconnected",
-          // The groups its account is in: nothing counts a disconnected
-          // connection's, so none are kept (reader-groups.ts).
-          readerGroups: null,
-          readerGroupsAt: null,
-          readerGroupsTriedAt: null,
-          readerGroupsReading: null,
-          updatedAt: new Date(),
-        })
-        .where(stillConnected),
-      // After the status, by the call that stopped it: the revoke it owes,
-      // with a copy of the tokens to revoke with, before they go.
-      ...(owed || givenUp !== undefined
-        ? [
-            oweRevoke(
-              db,
-              connection.id,
-              "disconnected",
-              sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
+    from: connections,
+    where: sql`${stillConnected} AND ${when}`,
+    writes: [],
+  });
+  const writes: GuardedChange["writes"] = [
+    db
+      .update(connections)
+      .set({
+        status: "disconnected",
+        // The groups its account is in: nothing counts a disconnected
+        // connection's, so none are kept (reader-groups.ts).
+        readerGroups: null,
+        readerGroupsAt: null,
+        readerGroupsTriedAt: null,
+        readerGroupsReading: null,
+        updatedAt: new Date(),
+      })
+      .where(stillConnected),
+    // After the status, by the call that stopped it: the revoke it owes,
+    // with a copy of the tokens to revoke with, before they go.
+    ...(owed || givenUp !== undefined
+      ? [
+          oweRevoke(
+            db,
+            connection.id,
+            "disconnected",
+            sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
+          ),
+        ]
+      : []),
+    ...(givenUp === undefined
+      ? []
+      : [
+          giveUpOwed(db, givenUp, "moved"),
+          db.delete(tokenRevocations).where(givenUp),
+        ]),
+    // After the status: only a stopped connection's tokens go, and the
+    // tool list its connector's server gave it.
+    db
+      .delete(connectionTokens)
+      .where(
+        sql`${connectionTokens.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
+      ),
+    db
+      .delete(connectionTools)
+      .where(
+        sql`${connectionTools.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
+      ),
+    // And what its tools were allowed to do: a connection made again is
+    // another, chosen anew.
+    db
+      .delete(connectionToolChoices)
+      .where(
+        sql`${connectionToolChoices.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
+      ),
+    // And connect's listing of its account's places for the Brain (a
+    // mailbox's folders), list and all: nothing reads them once it is
+    // stopped, and a connection made again is listed anew.
+    db
+      .delete(brainListedPlaces)
+      .where(
+        sql`${brainListedPlaces.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
+      ),
+    db
+      .delete(brainListings)
+      .where(
+        sql`${brainListings.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
+      ),
+  ];
+  // All recorded before any write, and one at most: while the row read off
+  // the pin stands, its revokes are given up; once it moved, the tokens of
+  // a sign-in made since are owed theirs, and with none nothing is.
+  const recorded = await recordEventsIf(
+    env,
+    offPin === undefined
+      ? [
+          {
+            ...disconnectIf(sql`1`, owed ? { revokePending: true } : {}),
+            writes,
+          },
+        ]
+      : [
+          disconnectIf(serverStands(offPin), { revokeGivenUp: "moved" }),
+          disconnectIf(sql`NOT ${serverStands(offPin)} AND ${holdsTokens}`, {
+            revokePending: true,
+          }),
+          {
+            ...disconnectIf(
+              sql`NOT ${serverStands(offPin)} AND NOT ${holdsTokens}`
             ),
-          ]
-        : []),
-      ...(givenUp === undefined
-        ? []
-        : [
-            giveUpOwed(db, givenUp, "moved"),
-            db.delete(tokenRevocations).where(givenUp),
-          ]),
-      // After the status: only a stopped connection's tokens go, and the
-      // tool list its connector's server gave it.
-      db
-        .delete(connectionTokens)
-        .where(
-          sql`${connectionTokens.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
-        ),
-      db
-        .delete(connectionTools)
-        .where(
-          sql`${connectionTools.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
-        ),
-      // And what its tools were allowed to do: a connection made again is
-      // another, chosen anew.
-      db
-        .delete(connectionToolChoices)
-        .where(
-          sql`${connectionToolChoices.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
-        ),
-      // And connect's listing of its account's places for the Brain (a
-      // mailbox's folders), list and all: nothing reads them once it is
-      // stopped, and a connection made again is listed anew.
-      db
-        .delete(brainListedPlaces)
-        .where(
-          sql`${brainListedPlaces.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
-        ),
-      db
-        .delete(brainListings)
-        .where(
-          sql`${brainListings.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
-        ),
-    ]
+            writes,
+          },
+        ]
   );
+  const stopped = recorded.includes(true);
   const reconnected =
     waiting && !stopped
       ? await db
