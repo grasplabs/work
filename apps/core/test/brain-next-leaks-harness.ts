@@ -306,7 +306,6 @@ export const readingSurfaces = new Set([
   "store ownEntity",
   "store readProfile",
   "store readCard",
-  "store findPassages",
   "store listContested",
   "store readVersionChange",
   "store readableVersions",
@@ -326,7 +325,7 @@ export const recallSurfaces = new Set([
   "core recallOwnedAs",
   "core recallPassagesAs",
   "store recall",
-  "store findPassages",
+  "store find",
   "recall recallFor",
   "recall whoKnowsFor",
 ]);

@@ -561,7 +561,8 @@ export const memoriesByTheirWords = (
  * (milliseconds): those its words found (`words`, from
  * `memoriesByTheirWords`), those along the entities it names, through
  * `way` (which counts it) for a question of some word, and the other sides
- * of the contested ones (above), each with its context.
+ * of the contested ones (above). Only look up surrounding chunks when
+ * the caller requested passages.
  */
 export const findMemories = (
   sql: SqlStorage,
@@ -571,12 +572,14 @@ export const findMemories = (
     at,
     used,
     words,
+    withPassages,
   }: {
     question: string;
     reader: Reader;
     at: number;
     used: UsedAt;
     words: Reached[];
+    withPassages: boolean;
   },
   way: WayRunner
 ): Finding["memories"] => {
@@ -585,6 +588,9 @@ export const findMemories = (
       ? []
       : way("entities", () => byEntities(sql, question, reader, at, used));
   const rivals = rivalsOf(sql, [...words, ...entities], reader, at, used);
+  if (!withPassages) {
+    return { words, entities, rivals };
+  }
   return {
     words: withContext(sql, words),
     entities: withContext(sql, entities),

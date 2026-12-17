@@ -606,6 +606,8 @@ export interface SourceVersionRef {
 export interface Recall {
   question: string;
   budget: { tokens: number };
+  /** Limit the search to memories, leaving the full budget for them. */
+  only?: "memories";
   /**
    * Whether the pack may hold what only this person may read, from their
    * own store: only where the answer reaches them alone (their own chat,
@@ -1524,7 +1526,7 @@ const isUsableVector = (vector: readonly number[]): boolean =>
 /**
  * `question`'s vector by core's question embedder, for the Brain to
  * search by meaning too. Without a telling word or an exact part the
- * Brain ignores a vector (`findOf`), though it still looks up entities
+ * Brain ignores a vector (`find`), though it still looks up entities
  * such as Will in "Who is Will?". If the embedder fails to give a usable
  * vector in time, the Brain counts the reason for staff and recall goes
  * ahead by words and exact parts. No log names the question or the person.
@@ -1587,17 +1589,20 @@ const recallRequestAs = async (
   sources: "all" | "sdk"
 ): Promise<RecallRequest> => {
   const { question: asked, budget, asOf, teams } = recall;
+  // Code can never ask for memories or have them affect its budget.
+  const only = sources === "sdk" ? "passages" : recall.only;
   const question = checked(questionSchema, asked);
   const reach = reachOf(recall);
   const [reader, meaning] = await Promise.all([
     readerOf(env, personId, reach, teams, sources),
-    // As of a moment the Brain never searches by meaning: nothing to embed.
-    asOf === undefined ? meaningOf(env, question) : {},
+    // Only current passages can be found by meaning.
+    asOf === undefined && only !== "memories" ? meaningOf(env, question) : {},
   ]);
   return {
     question,
     reader,
     budget,
+    ...(only === undefined ? {} : { only }),
     ...(asOf === undefined ? {} : { asOf }),
     ...meaning,
   };
@@ -1612,8 +1617,7 @@ type Findings =
   | readonly [shared: Finding, own: Finding];
 
 /**
- * What every store `request`'s reader may read from finds for it, by
- * `finding` (`find`, or `findPassages` for passages alone): the shared
+ * What every store `request`'s reader may read from finds for it: the shared
  * store, and their own when the reader names them (`ownBrainOf`), the
  * shared store first, as ties go to the store given first. With `used`,
  * each store is given the reader's use of its own memories (`usedOf`).
@@ -1621,15 +1625,14 @@ type Findings =
 const findingsOf = async (
   env: BrainEnv,
   request: RecallRequest,
-  finding: "find" | "findPassages",
   used?: Used
 ): Promise<Findings> => {
   const own = ownBrainOf(env, request.reader);
   const asked = (store: MemoryStore): RecallRequest =>
     used === undefined ? request : { ...request, used: used[store] };
   const [shared, ownFinding] = await Promise.all([
-    brain(env)[finding](asked("shared")),
-    own?.[finding](asked("own")),
+    brain(env).find(asked("shared")),
+    own?.find(asked("own")),
   ]);
   return ownFinding === undefined ? [shared] : [shared, ownFinding];
 };
@@ -1778,7 +1781,7 @@ const packedAs = async (
       ? usedOf(env, personId, recall.asOf ?? new Date())
       : undefined,
   ]);
-  const findings = await findingsOf(env, request, "find", used);
+  const findings = await findingsOf(env, request, used);
   const packed = packAcross(request.question, request.budget.tokens, findings);
   const { items, memories, contested, notFound, truncated } = packed;
   const stores = storesOf(findings);
@@ -1866,7 +1869,7 @@ export const recallAs = async (
 /**
  * A pack of the passages alone that the member `personId` may read for
  * `question`, as `recallAs` finds them, the whole budget theirs: the
- * stores find passages alone (`findPassages`), so no memory is read,
+ * stores find passages alone, so no memory is read,
  * takes room, reaches the caller, or counts as found in `notFound`, and
  * no memory way can fail the recall. What code recalls (`recallFor`, the
  * SDK's `BrainPack`).
@@ -1887,7 +1890,7 @@ export const recallPassagesAs = async (
   const { items, notFound, truncated } = packAcross(
     request.question,
     request.budget.tokens,
-    await findingsOf(env, request, "findPassages")
+    await findingsOf(env, request)
   );
   return { items: recalledItems(items), notFound, truncated };
 };

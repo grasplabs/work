@@ -525,6 +525,13 @@ describe("recall by meaning, through core", () => {
     const before = calls.length;
     const counts = await recallCounts();
     const name = await recalled("Who is Will?", { asker });
+    const facts = await recallAs(env, asker, {
+      only: "memories",
+      question: "Will depot",
+      personal: true,
+      budget: { tokens: 800 },
+    });
+    expect(facts.memories.map((fact) => fact.statement)).toContain(statement);
     const followUp = await recalled("And him?");
     const symbol = await recalled("👍");
     const phrase = await recalled('"on the"');

@@ -243,7 +243,7 @@ import {
   newRecallCounts,
   recallOverviewOf,
 } from "./recall-counts.ts";
-import { find, findPassages, recall } from "./recall.ts";
+import { find, recall } from "./recall.ts";
 import { addMemories } from "./remember.ts";
 import { isRemoved, removeSources } from "./removal.ts";
 import { checkRestore, restoreStatus, startRestore } from "./restore.ts";
@@ -1039,19 +1039,6 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * each way counted as `recall` counts it.
    */
   async find(request: RecallRequest): Promise<Finding> {
-    return await this.#find(request, find);
-  }
-
-  /**
-   * What `find` finds of passages alone: no memory way runs or counts
-   * (recall.ts `findPassages`).
-   */
-  async findPassages(request: RecallRequest): Promise<Finding> {
-    return await this.#find(request, findPassages);
-  }
-
-  /** `request` checked and found by `finding`, each way counted. */
-  async #find(request: RecallRequest, finding: typeof find): Promise<Finding> {
     const asked = checked(recallRequestSchema, request);
     this.#mayRead(asked.reader);
     const readable = await this.#readable();
@@ -1060,11 +1047,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       return nothingFound;
     }
     await this.#wakeForModel(asked);
-    return finding(
-      this.ctx.storage.sql,
-      asked,
-      countingInto(this.#recallCounts)
-    );
+    return find(this.ctx.storage.sql, asked, countingInto(this.#recallCounts));
   }
 
   /**

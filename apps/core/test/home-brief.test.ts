@@ -629,7 +629,8 @@ describe("a person's Home brief", slow, () => {
     await Promise.all(
       Array.from(
         { length: 11 },
-        async (_, i) => await meeting(`Meeting ${i}`, `customer${i}.test`)
+        // Each domain looks like an ID. Only passages use exact ID searches.
+        async (_, i) => await meeting(`Meeting ${i}`, `customer${100 + i}.test`)
       )
     );
     await me.api.home.makeBrief();
@@ -644,6 +645,8 @@ describe("a person's Home brief", slow, () => {
       fullReads:
         afterFull.recall.ways.words.recalls -
         afterInternal.recall.ways.words.recalls,
+      exactReads:
+        afterFull.recall.ways.exact.recalls - before.recall.ways.exact.recalls,
       embeddings:
         afterFull.recall.ways.meaning.recalls -
         before.recall.ways.meaning.recalls,
@@ -653,6 +656,7 @@ describe("a person's Home brief", slow, () => {
       internalReads: 0,
       full: 12,
       fullReads: 1,
+      exactReads: 0,
       embeddings: 0,
       triage: 0,
     });

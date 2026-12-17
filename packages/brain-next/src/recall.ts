@@ -488,20 +488,19 @@ const byMeaning = (
  * moment: vectors are kept for current versions only, so the scan can't
  * tell which were current then, and nearer chunks added since would take
  * every place. A way that throws fails the recall.
- * Of `passages` alone (`findPassages`), no memory is read at all: none
- * of the memory ways runs, nor counts.
+ * An omitted way never reads, counts, or competes for the budget.
  */
-const findOf = (
+export const find = (
   sql: SqlStorage,
-  { question, reader, asOf, meaning, used }: RecallRequest,
-  way: WayRunner,
-  of: "passages" | "passages and memories"
+  { question, reader, asOf, meaning, used, only }: RecallRequest,
+  way: WayRunner
 ): Finding => {
-  const withMemories = of === "passages and memories";
-  const exacts = exactsOf(question);
+  const withMemories = only !== "passages";
+  const withPassages = only !== "memories";
+  const exacts = withPassages ? exactsOf(question) : [];
   const terms = termsOf(question);
   const at: AsOf = asOf === undefined ? [] : [asOf.getTime()];
-  const asks = terms.telling.length + exacts.length > 0;
+  const asks = withPassages && terms.telling.length + exacts.length > 0;
   // Memories are read as of the moment asked, or the store's read moment
   // (memories.ts `readMoment`), never the caller's clock: a memory written
   // in the same millisecond is seen. Their two clocks say what was
@@ -509,6 +508,7 @@ const findOf = (
   // Read only when memories are: passages alone need no moment of theirs.
   const memoriesAt = withMemories ? (asOf?.getTime() ?? readMoment(sql)) : 0;
   const usedAt = usedAtOf(used);
+  const empty = { words: [], stopWords: [], terms: [] };
   const {
     memoryWords,
     ...words
@@ -516,9 +516,9 @@ const findOf = (
     memoryWords: Reached[];
   } =
     terms.telling.length === 0
-      ? { words: [], stopWords: [], terms: [], memoryWords: [] }
+      ? { ...empty, memoryWords: [] }
       : way("words", () => ({
-          ...byWords(sql, terms, reader, at),
+          ...(withPassages ? byWords(sql, terms, reader, at) : empty),
           memoryWords: withMemories
             ? memoriesByTheirWords(sql, {
                 question,
@@ -545,29 +545,13 @@ const findOf = (
           at: memoriesAt,
           used: usedAt,
           words: memoryWords,
+          withPassages,
         },
         way
       )
     : { words: [], entities: [], rivals: [] };
   return { ...words, ...exact, meaning: meant, memories };
 };
-
-/** What the reader may read for the question, passages and memories (`findOf`). */
-export const find = (
-  sql: SqlStorage,
-  request: RecallRequest,
-  way: WayRunner
-): Finding => findOf(sql, request, way, "passages and memories");
-
-/**
- * The passages alone the reader may read for the question (`findOf`):
- * what core hands where memories don't reach yet (its `recallPassagesAs`).
- */
-export const findPassages = (
-  sql: SqlStorage,
-  request: RecallRequest,
-  way: WayRunner
-): Finding => findOf(sql, request, way, "passages");
 
 /**
  * What the reader may read for the question, as a pack within its budget

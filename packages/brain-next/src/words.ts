@@ -324,7 +324,7 @@ export interface Term extends Word {
  * A question of stop words alone, or of no word at all ("and him?",
  * "what about that?", "👍"), has no telling words and no stop words, so
  * recall searches it neither by words nor by meaning, only for the
- * entities it names by their names ("Who is Will?": recall.ts `findOf`).
+ * entities it names by their names ("Who is Will?": recall.ts `find`).
  * Whatever words or meaning found would be unrelated, yet would take the
  * budget and mark the chat for what it read. A follow-up such as "and
  * him?" is searched in the words the chat's analysis gives it (core's
