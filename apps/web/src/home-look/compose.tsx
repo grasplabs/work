@@ -36,6 +36,7 @@ import type { Look } from "./look-state.ts";
 import { layout, prose, surface } from "./look-styles.ts";
 import { tones } from "./rewriting.ts";
 import type { Rewriting } from "./use-rewrite.ts";
+import { useTakesFocus } from "./use-takes-focus.ts";
 
 // What goes out in the person's name, all of it changed where it is read:
 // the envelope and the words, and under them one strip of what belongs to
@@ -43,11 +44,7 @@ import type { Rewriting } from "./use-rewrite.ts";
 // field turn the strip into the ways to rewrite them, in the same place, so
 // nothing is covered and nothing over it moves.
 
-/** The tones and the instruction side by side, where both have their room (a container query takes no var()). */
-const beside = "@container (width >= 34rem)";
-
 const styles = stylex.create({
-  block: { containerType: "inline-size" },
   angles: { paddingBlockStart: space["4"], paddingInline: space["4"] },
   // The field and a hidden copy of its words share one cell, so the field
   // is always as tall as what is written in it, and the copy can light up
@@ -121,22 +118,22 @@ const styles = stylex.create({
     insetBlockEnd: `calc(-1 * ${size.appShellPageRoomBelow})`,
     zIndex: 1,
   },
-  tones: {
+  ways: {
     display: "flex",
+    flexWrap: "wrap",
+    flexGrow: 1,
+    flexBasis: 0,
     minWidth: 0,
     margin: 0,
     padding: 0,
     borderWidth: 0,
-    flexShrink: 0,
-    flexBasis: { default: "100%", [beside]: "auto" },
-    justifyContent: { default: "space-between", [beside]: "flex-start" },
   },
-  ask: {
+  away: { display: "inline-flex", flexShrink: 0, alignSelf: "flex-start" },
+  telling: {
     display: "flex",
     alignItems: "center",
     gap: space["1"],
-    flexGrow: 1,
-    flexBasis: { default: "100%", [beside]: 0 },
+    flexBasis: "100%",
     minWidth: 0,
     margin: 0,
   },
@@ -159,7 +156,7 @@ const UndoRewrite = ({
   among = false,
 }: {
   rewriting: Rewriting;
-  /** Among the controls it is an icon, as their room is for the tones. */
+  /** Among the controls it is an icon, as their room is for the ways to rewrite. */
   among?: boolean;
 }) => {
   if (rewriting.placed === undefined) {
@@ -190,43 +187,80 @@ const UndoRewrite = ({
   );
 };
 
-/**
- * The ways to rewrite the part picked, in the strip's place: four tones, or
- * a line that says how. They stand after the field, so Tab goes from the
- * words picked to them and they stay.
- */
-const RewriteControls = ({
+/** What to make of the part picked, in the person's own words: the strip's whole width. */
+const Telling = ({
   rewriting,
   whole,
-  takesFocus,
 }: {
   rewriting: Rewriting;
   /** Whether all of the text is picked. */
   whole: boolean;
-  /** Whether the caret goes to the instruction: Rewrite was pressed. */
-  takesFocus: boolean;
 }) => {
-  const { asked, note } = rewriting;
-  const instruction = useRef<HTMLInputElement>(null);
-  const toneRow = useRef<HTMLFieldSetElement>(null);
+  const { asked } = rewriting;
+  const field = useTakesFocus<HTMLInputElement>(true);
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (asked.trim() !== "") {
+          rewriting.apply({ instruction: asked });
+        }
+      }}
+      {...stylex.props(styles.telling)}
+    >
+      <InputGroup size="sm">
+        <InputGroupInput
+          aria-label={whole ? "Rewrite your reply" : "Rewrite selection"}
+          autoComplete="off"
+          onValueChange={(next) => {
+            rewriting.ask(next);
+          }}
+          placeholder="Describe how to rewrite this…"
+          ref={field}
+          value={asked}
+        />
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton
+            aria-label="Rewrite"
+            disabled={asked.trim() === ""}
+            type="submit"
+          >
+            <Icon icon={ArrowUpIcon} />
+          </InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>
+      <Button
+        aria-label="Back to the options"
+        onClick={() => {
+          rewriting.tell(false);
+        }}
+        size="icon-xs"
+        variant="ghost"
+      >
+        <Icon icon={XIcon} />
+      </Button>
+    </form>
+  );
+};
+
+/** The ways to rewrite the part picked that are ready to press, and Other, to say how. */
+const Ways = ({ rewriting }: { rewriting: Rewriting }) => {
+  const row = useRef<HTMLFieldSetElement>(null);
+  const { asking } = rewriting;
   useLayoutEffect(() => {
-    if (!takesFocus) {
-      return;
+    // Focus comes here when Rewrite was pressed, and when what had it is
+    // gone: the line to say how in. From words picked it stays in them.
+    if (asking || document.activeElement === document.body) {
+      row.current?.focus({ preventScroll: true });
     }
-    // A finger's keyboard would cover the words: there the tones come first.
-    if (matchMedia("(pointer: coarse)").matches) {
-      toneRow.current?.focus({ preventScroll: true });
-    } else {
-      instruction.current?.focus({ preventScroll: true });
-    }
-  }, [takesFocus]);
+  }, [asking]);
   return (
     <>
       <fieldset
-        aria-label="Tone"
-        ref={toneRow}
+        aria-label="Ways to rewrite"
+        ref={row}
         tabIndex={-1}
-        {...stylex.props(styles.tones, layout.landing)}
+        {...stylex.props(styles.ways, layout.landing)}
       >
         {tones.map(({ tone, label }) => (
           <Button
@@ -240,37 +274,17 @@ const RewriteControls = ({
             {label}
           </Button>
         ))}
+        <Button
+          onClick={() => {
+            rewriting.tell(true);
+          }}
+          size="xs"
+          variant="ghost"
+        >
+          Other
+        </Button>
       </fieldset>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (asked.trim() !== "") {
-            rewriting.apply({ instruction: asked });
-          }
-        }}
-        {...stylex.props(styles.ask)}
-      >
-        <InputGroup size="sm">
-          <InputGroupInput
-            aria-label={whole ? "Rewrite your reply" : "Rewrite selection"}
-            autoComplete="off"
-            onValueChange={(next) => {
-              rewriting.ask(next);
-            }}
-            placeholder={whole ? "Or say how…" : "Or say how, for this part…"}
-            ref={instruction}
-            value={asked}
-          />
-          <InputGroupAddon align="inline-end">
-            <InputGroupButton
-              aria-label="Rewrite"
-              disabled={asked.trim() === ""}
-              type="submit"
-            >
-              <Icon icon={ArrowUpIcon} />
-            </InputGroupButton>
-          </InputGroupAddon>
-        </InputGroup>
+      <span {...stylex.props(styles.away)}>
         <UndoRewrite among rewriting={rewriting} />
         <Button
           aria-label="Close rewrite"
@@ -282,7 +296,31 @@ const RewriteControls = ({
         >
           <Icon icon={XIcon} />
         </Button>
-      </form>
+      </span>
+    </>
+  );
+};
+
+/**
+ * What rewrites the part picked, in the strip's place: the ways ready to
+ * press, or the line that says how. They stand after the field, so Tab goes
+ * from the words picked to them and they stay.
+ */
+const RewriteControls = ({
+  rewriting,
+  whole,
+}: {
+  rewriting: Rewriting;
+  whole: boolean;
+}) => {
+  const { note, telling } = rewriting;
+  return (
+    <>
+      {telling ? (
+        <Telling rewriting={rewriting} whole={whole} />
+      ) : (
+        <Ways rewriting={rewriting} />
+      )}
       <output
         {...stylex.props(note === undefined ? visuallyHidden : styles.note)}
       >
@@ -353,7 +391,11 @@ const Strip = ({
           !event.nativeEvent.isComposing
         ) {
           event.stopPropagation();
-          rewriting.drop();
+          if (rewriting.telling) {
+            rewriting.tell(false);
+          } else {
+            rewriting.drop();
+          }
         }
       }}
       role="toolbar"
@@ -385,11 +427,7 @@ const Strip = ({
           <Signature id={id} look={look} ready={ready} />
         </>
       ) : (
-        <RewriteControls
-          rewriting={rewriting}
-          takesFocus={rewriting.asking}
-          whole={whole}
-        />
+        <RewriteControls rewriting={rewriting} whole={whole} />
       )}
     </div>
   );
@@ -503,7 +541,7 @@ export const Compose = ({
   /** What goes with its words: a file. */
   under?: ReactNode;
 }) => (
-  <div {...stylex.props(surface.block, surface.outgoing, styles.block)}>
+  <div {...stylex.props(surface.block, surface.outgoing)}>
     <EnvelopeRows id={id} look={look} ready={ready} />
     {children === undefined ? null : (
       <div {...stylex.props(styles.angles)}>{children}</div>

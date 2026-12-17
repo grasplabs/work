@@ -45,9 +45,8 @@ export interface Mail {
   from: string;
   company: string;
   address: string;
-  /** When it came, as its row says it, and in full. */
+  /** When it came, as its row says it. */
   time: string;
-  date: string;
   subject: string;
   /** Why it is on Home: one line, the only one. */
   why: string;
@@ -120,7 +119,6 @@ const sophie: Mail = {
   company: "Brightwater",
   address: "sophie@brightwater.example",
   time: "08:12",
-  date: "Thursday 17 December 2026, 08:12",
   subject: "Can we keep the 2026 price?",
   why: "The board signs the renewal on Friday and needs your price first.",
   sentTo: "ruben@acme.nl, marc@brightwater.example",
@@ -158,7 +156,6 @@ const daan: Mail = {
   company: "Kade Studio",
   address: "daan@kadestudio.example",
   time: "07:55",
-  date: "Thursday 17 December 2026, 07:55",
   subject: "Workshop at 10:00 or 14:00?",
   why: "Daan books the room today. You're free at both times.",
   sentTo: "ruben@acme.nl",
@@ -196,7 +193,6 @@ const willem: Mail = {
   company: "Bakker Logistics",
   address: "willem@bakkerlogistics.example",
   time: "07:31",
-  date: "Thursday 17 December 2026, 07:31",
   subject: "Invoice 2026-118 shows the old address",
   why: "His accountant can't book the invoice until the address is right.",
   sentTo: "ruben@acme.nl",
@@ -229,7 +225,6 @@ const clara: Mail = {
   company: "Studio Noord",
   address: "clara@studionoord.example",
   time: "Yesterday",
-  date: "Wednesday 16 December 2026, 17:46",
   subject: "Your quote for our case study",
   why: "The case study goes to print on Monday and only misses your quote.",
   sentTo: "ruben@acme.nl",
@@ -275,7 +270,6 @@ const pieter: Mail = {
   company: "Havenbouw",
   address: "pieter@havenbouw.example",
   time: "08:40",
-  date: "Thursday 17 December 2026, 08:40",
   subject: "Approve €4,800 for tonight?",
   why: "The crew goes home at 16:00. Without a yes, the opening moves a week.",
   due: "Today",

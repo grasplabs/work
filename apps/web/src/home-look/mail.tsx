@@ -134,13 +134,6 @@ const styles = stylex.create({
     paddingBlockStart: space["4"],
     paddingBlockEnd: space["1"],
   },
-  facts: {
-    display: "flex",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    columnGap: space["4"],
-    minWidth: 0,
-  },
   body: { color: colors.bodyForeground },
   angles: {
     display: "flex",
@@ -227,7 +220,7 @@ export const MailLines = ({
   </>
 );
 
-/** Why a mail is here, in one line, and the mail itself a press away: when it came and from which address, then its words. */
+/** Why a mail is here, in one line, and the mail's own words a press away, with the way to it in Gmail under them. */
 export const About = ({ mail }: { mail: Mail }) => {
   const [reading, setReading] = useState(false);
   return (
@@ -251,17 +244,12 @@ export const About = ({ mail }: { mail: Mail }) => {
       </div>
       <CollapsibleSection open={reading}>
         <div {...stylex.props(styles.message)}>
-          <div {...stylex.props(styles.facts)}>
-            <Text as="span" color="muted" size="xs" wrap="anywhere">
-              {`${mail.address} · ${mail.date}`}
-            </Text>
-            <Text as="span" color="muted" size="xs">
-              <Link external href="https://mail.google.com/">
-                Open in Gmail
-              </Link>
-            </Text>
-          </div>
           <p {...stylex.props(prose.text, styles.body)}>{mail.original}</p>
+          <Text as="span" color="muted" size="xs">
+            <Link external href="https://mail.google.com/">
+              Open in Gmail
+            </Link>
+          </Text>
         </div>
       </CollapsibleSection>
     </div>

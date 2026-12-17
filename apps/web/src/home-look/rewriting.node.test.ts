@@ -4,16 +4,19 @@ import { items } from "./fixtures.ts";
 import { rewrite } from "./rewriting.ts";
 import type { Tone } from "./rewriting.ts";
 
-const drafts = items
-  .flatMap((item) => {
-    if (item.kind === "teammate") {
-      return [];
-    }
-    return item.kind === "bundle" ? item.drafts : [item];
-  })
-  .flatMap(({ from, angles }) =>
-    angles.map(({ label, draft }) => [`${from}, ${label}`, draft] as const)
+const drafts = items.flatMap((item) => {
+  if (item.kind === "teammate") {
+    return item.actions.flatMap(({ id, change }) =>
+      change.kind === "mail"
+        ? [[`${item.name}, ${id}`, change.text] as const]
+        : []
+    );
+  }
+  return (item.kind === "bundle" ? item.drafts : [item]).flatMap(
+    ({ from, angles }) =>
+      angles.map(({ label, draft }) => [`${from}, ${label}`, draft] as const)
   );
+});
 
 /** What a person commits to by sending it: each time, amount, number and page. */
 const facts = (text: string): string[] =>
@@ -28,6 +31,7 @@ describe("a rewrite", () => {
   it.each(drafts)("shortens without losing a fact: %s", (_, draft) => {
     for (const before of [
       undefined,
+      "longer",
       "casual",
       "formal",
       "warmer",
@@ -38,6 +42,20 @@ describe("a rewrite", () => {
       expect(shorter.length).toBeLessThanOrEqual(from.length);
       expect(facts(shorter)).toStrictEqual(facts(from));
     }
+  });
+
+  it.each(drafts)("lengthens without making up a fact: %s", (_, draft) => {
+    const longer = said(draft, { instruction: "longer" });
+    expect(longer.length).toBeGreaterThan(draft.length);
+    expect(facts(longer)).toStrictEqual(facts(draft));
+    const back = said(longer, { tone: "shorter" });
+    expect(back.length).toBeLessThanOrEqual(draft.length);
+  });
+
+  it("asks for a whole sentence before it makes one longer", () => {
+    expect(
+      rewrite("the order form", { instruction: "longer" })
+    ).not.toHaveProperty("words");
   });
 
   it("never cuts a refusal or a condition", () => {
@@ -55,6 +73,9 @@ describe("a rewrite", () => {
     ["less formal", "casual"],
     ["make it shorter", "shorter"],
     ["less wordy", "shorter"],
+    ["longer", "longer"],
+    ["add more detail", "longer"],
+    ["less detailed", "shorter"],
   ])("takes %j as a tone", (instruction, tone) => {
     const [first] = drafts;
     const draft = first?.[1] ?? "";

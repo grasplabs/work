@@ -47,6 +47,8 @@ export const useRewrite = (look: Look, key: string, ready: string) => {
   /** What was selected before all of it was picked by a press on Rewrite. */
   const [prior, setPrior] = useState<Span>();
   const [asked, setAsked] = useState("");
+  /** Whether the controls are the line to say how in, rather than the ways ready to press. */
+  const [telling, setTelling] = useState(false);
   /** What the field is to select once its new words are in it, and whether it takes focus. */
   const [placing, setPlacing] = useState<Span & { focus: boolean }>();
   /** Why the last press changed nothing. */
@@ -65,6 +67,7 @@ export const useRewrite = (look: Look, key: string, ready: string) => {
     setPicked(next);
     setNote(undefined);
     setAsked("");
+    setTelling(false);
   };
   const onPick = useEffectEvent((settled: boolean) => {
     const from = field.current;
@@ -131,12 +134,19 @@ export const useRewrite = (look: Look, key: string, ready: string) => {
     whole:
       picked !== undefined &&
       text.trim() === text.slice(picked.start, picked.end),
-    /** Whether Rewrite was pressed, and the caret belongs to its instruction. */
+    /** Whether Rewrite was pressed, and focus belongs to the controls. */
     asking: prior !== undefined,
     /** What was just rewritten, for as long as nothing came after it. */
     placed: last?.kind === "rewritten" ? last.placed : undefined,
     note,
     asked,
+    telling,
+    /** Opens the line to say how in, empty, or goes back from it to the ways ready to press. */
+    tell: (next: boolean) => {
+      setTelling(next);
+      setNote(undefined);
+      setAsked("");
+    },
     ask: (next: string) => {
       setAsked(next);
       setNote(undefined);
