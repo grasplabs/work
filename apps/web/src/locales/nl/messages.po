@@ -2470,6 +2470,7 @@ msgid "A skill"
 msgstr "Een skill"
 
 #: ../research/client/interview.tsx
+#: src/interview/start.tsx
 msgid "A spoken interview about your work"
 msgstr "Een gesproken interview over je werk"
 

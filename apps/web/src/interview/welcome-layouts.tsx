@@ -1,4 +1,3 @@
-import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   colors,
@@ -8,30 +7,25 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { StephenSpot } from "./stephen-spot.tsx";
-import type { WelcomeDirection } from "./welcome-direction.ts";
+import {
+  PineRoom,
+  QuietStrip,
+  SoftBlock,
+  StudioPoster,
+} from "./welcome-contrast.tsx";
+import type { WelcomeDirection, WelcomeWords } from "./welcome-direction.ts";
+import { Title } from "./welcome-title.tsx";
 
-// The welcome in three directions, the same words in each (start.tsx),
-// while one is being chosen:
+// The welcome in seven directions, the same words in each (start.tsx),
+// while one is being chosen; 4 to 7 are welcome-contrast.tsx's:
 //   1 Quiet page: one centred column, set as a title page is.
 //   2 Folded letter: a sheet folded once, the words over the crease and the
 //     answer under it; Stephen stands on its top edge.
 //   3 Same room: Stephen as large as someone across the table, the words at
 //     his feet's height beside him.
-
-/** What the welcome says, whatever it looks like. */
-export interface WelcomeWords {
-  /** The title, in its two lines. */
-  lines: readonly string[];
-  lead: ReactNode;
-  /** The yes and "Not right now". */
-  reply: ReactNode;
-  /** What becomes of their answers. */
-  answers: ReactNode;
-}
 
 /** A laptop's low window: he and the gaps draw in, so the whole of it is seen at once. */
 const low = "@media (max-height: 720px)";
@@ -41,112 +35,6 @@ const low = "@media (max-height: 720px)";
  * (stephen-actor.tsx), written out as StyleX reads no value of another module's.
  */
 const underFeet = 0.145;
-
-// ---- The title on two whole lines ----
-
-const titleStyles = stylex.create({
-  // The room it is measured in: all of its column, however short its words.
-  room: { width: "100%" },
-  line: { display: { default: "inline", [media.sm]: "block" } },
-  whole: { whiteSpace: { default: null, [media.sm]: "nowrap" } },
-});
-
-/** The title's sizes, from the largest: a step down before a line of it would break. */
-const titleSizes = ["xl", "lg", "default"] as const;
-const sizeNames: readonly string[] = titleSizes;
-
-const nothing = (): void => {
-  // No title to measure.
-};
-
-/**
- * The title's size: the largest at which each of its two lines stands whole
- * in the room. A new width of the room starts again from the largest; a
- * line that runs over takes the next size down. On a phone the lines are
- * one run of words, which never runs over.
- */
-const useTitleSize = () => {
-  const [step, setStep] = useState(0);
-  const firstLine = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const title = firstLine.current?.parentElement;
-    const room = title?.parentElement;
-    if (
-      title === null ||
-      title === undefined ||
-      room === null ||
-      room === undefined
-    ) {
-      return nothing;
-    }
-    // The room's width, not the title's: the title is only as wide as its words.
-    let width = -1;
-    const runsOver = (): boolean =>
-      [...title.children].some((line) => line.scrollWidth > line.clientWidth);
-    const fit = (): void => {
-      const at = sizeNames.indexOf(title.dataset.size ?? "");
-      if (room.clientWidth !== width && at > 0) {
-        width = room.clientWidth;
-        setStep(0);
-        return;
-      }
-      width = room.clientWidth;
-      if (runsOver()) {
-        setStep(Math.min(at + 1, titleSizes.length - 1));
-      }
-    };
-    const watch = new ResizeObserver(fit);
-    watch.observe(room);
-    watch.observe(title);
-    let current = true;
-    // The serif arrives after the first measure, a little wider or narrower: measured again.
-    const settle = async (): Promise<void> => {
-      try {
-        await document.fonts.ready;
-      } catch {
-        // A page without the fonts' API measures once, as it is.
-        return;
-      }
-      if (current) {
-        width = -1;
-        fit();
-      }
-    };
-    void settle();
-    return () => {
-      current = false;
-      watch.disconnect();
-    };
-  }, []);
-  return {
-    size: titleSizes[step] ?? "xl",
-    // At the smallest size a line that still runs over wraps, rather than leave the window.
-    whole: step < titleSizes.length - 1,
-    firstLine,
-  };
-};
-
-/** The title's two lines, each whole from a small laptop up; on a phone one balanced run. */
-const Title = ({ lines }: { lines: readonly string[] }) => {
-  const { size, whole, firstLine } = useTitleSize();
-  return (
-    <div {...stylex.props(titleStyles.room)}>
-      <Heading level={1} size={size}>
-        {lines.map((line, at) => (
-          <span
-            key={line}
-            ref={at === 0 ? firstLine : undefined}
-            {...stylex.props(titleStyles.line, whole && titleStyles.whole)}
-          >
-            {/* On a phone the two lines are one run of words: a space between them. */}
-            {at === 0 ? "" : " "}
-            {line}
-          </span>
-        ))}
-      </Heading>
-    </div>
-  );
-};
 
 // ---- 1. Quiet page ----
 
@@ -467,4 +355,12 @@ const SameRoom = ({ lines, lead, reply, answers }: WelcomeWords) => (
 export const welcomeLayouts: Record<
   WelcomeDirection,
   (words: WelcomeWords) => ReactNode
-> = { 1: QuietPage, 2: FoldedLetter, 3: SameRoom };
+> = {
+  1: QuietPage,
+  2: FoldedLetter,
+  3: SameRoom,
+  4: PineRoom,
+  5: QuietStrip,
+  6: StudioPoster,
+  7: SoftBlock,
+};

@@ -18,7 +18,13 @@ import {
 } from "@grasp-os/ui/components/item";
 import { Link } from "@grasp-os/ui/components/link";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
-import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -29,6 +35,7 @@ import { Actions, Page, Quiet, Words } from "./calm.tsx";
 import { DitherOver } from "./frame.tsx";
 import { budgetMinutes } from "./progress.ts";
 import { useWelcomeDirection } from "./welcome-direction.ts";
+import type { WelcomeDirection } from "./welcome-direction.ts";
 import { welcomeLayouts } from "./welcome-layouts.tsx";
 
 // The start of the interview, once their language is picked
@@ -70,6 +77,24 @@ const styles = stylex.create({
     width: "100%",
   },
   replyCentred: { justifyContent: "center" },
+  // Both presses in one pill, as the controls of a call stand; on a phone one over the other, with no pill.
+  replyBar: {
+    width: { default: "100%", [media.sm]: "auto" },
+    columnGap: space["1"],
+    padding: { default: "0", [media.sm]: space["1"] },
+    borderRadius: radius.full,
+    backgroundColor: {
+      default: null,
+      [media.sm]: `light-dark(color-mix(in oklab, ${colors.card} 78%, transparent), ${colors.control})`,
+    },
+    boxShadow: { default: null, [media.sm]: size.borderStrong },
+  },
+  // At the end of its room, the yes last, as a dialog's footer has it.
+  replyEnd: {
+    flexDirection: { default: "column", [media.sm]: "row-reverse" },
+    width: { default: "100%", [media.sm]: "auto" },
+    flexShrink: 0,
+  },
   button: { width: { default: "100%", [media.sm]: "auto" } },
   // On the centred axis it is the words that count, not the unseen room round them.
   quietCentred: {
@@ -79,6 +104,13 @@ const styles = stylex.create({
   // box the Item's stretched press measures from, so the whole row still takes the press.
   suggested: { zIndex: 0 },
 });
+
+/** How the yes and "Not right now" stand in each direction; left out, side by side from the start. */
+const replies: Partial<Record<WelcomeDirection, stylex.StyleXStyles>> = {
+  1: styles.replyCentred,
+  5: styles.replyBar,
+  7: styles.replyEnd,
+};
 
 /** One promise about their answers: a lead to scan by, and what it means. */
 interface Pledge {
@@ -198,6 +230,11 @@ to talk about your work?`.split("\n");
             <Answers promises={promises}>what happens to them</Answers>.
           </Trans>
         }
+        // The leads of the promises alone, without the colon that leads on to what each means.
+        facts={[promises[2], promises[3], promises[4]].flatMap((promise) =>
+          promise === undefined ? [] : [promise.lead.replace(/\s*:$/u, "")]
+        )}
+        kicker={t`A spoken interview about your work`}
         lead={
           <Trans>
             {company} asks everyone for a conversation with {who}, our AI
@@ -206,12 +243,7 @@ to talk about your work?`.split("\n");
         }
         lines={lines}
         reply={
-          <div
-            {...stylex.props(
-              styles.reply,
-              direction === 1 && styles.replyCentred
-            )}
-          >
+          <div {...stylex.props(styles.reply, replies[direction])}>
             <Button onClick={onAgree} size="lg" style={styles.button}>
               {t`Let’s start`}
             </Button>
