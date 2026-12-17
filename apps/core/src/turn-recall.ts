@@ -417,11 +417,16 @@ const recalled = async (
 ): Promise<{ pack: RecalledPack; fromOwn: boolean }> => {
   const { env, turn } = recalling;
   const recall = async (query: string, tokens: number) =>
-    await recallOwnedAs(env, turn.scope.personId, {
-      question: query,
-      budget: { tokens },
-      ...reads,
-    });
+    await recallOwnedAs(
+      env,
+      turn.scope.personId,
+      {
+        question: query,
+        budget: { tokens },
+        ...reads,
+      },
+      "automatic"
+    );
   const first = await withinTime(
     async () => await recall(question, turnRecallBudget.tokens),
     leftOf(started, turnRecallDeadlineMs)

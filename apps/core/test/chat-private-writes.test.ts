@@ -573,7 +573,7 @@ describe("what a chat writes for others once it used something only its person m
         text: `${later} belongs to ${marker}.`,
         readers: { kind: "team", teamId: await newTeam(admin, [person]) },
       });
-      await ask(`Who owns ${later}?`);
+      await ask(`Who owns "${later}"?`);
       expect(JSON.stringify(chats.provider.requests.at(-1)?.body)).toContain(
         marker
       );

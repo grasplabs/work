@@ -92,7 +92,7 @@ describe("web search in a personal chat", () => {
     await addSource(env, {
       source: { producer: "upload", id: crypto.randomUUID() },
       change: crypto.randomUUID(),
-      text: "The Highland depot contact is Celeste.",
+      text: "The Highland depot contact is Celeste. She keeps a weather log.",
       readers: { kind: "team", teamId: await newTeam(userId) },
     });
     const chat = await chatOf(
@@ -105,7 +105,8 @@ describe("web search in a personal chat", () => {
     const object = chatObjectOf(chat.stub, chat.chat.id);
     const restore = await enableWebSearch(object);
     try {
-      await chat.ask("Amsterdam weather");
+      await chat.ask('Amsterdam "the weather"');
+      expect(JSON.stringify(chat.provider.requests)).not.toContain("Celeste");
       await chat.ask("Who is the Highland depot contact?");
       expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(
         "Celeste"

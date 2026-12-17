@@ -235,7 +235,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       says("Please confirm.")
     );
     const { chat, ask } = await chats.newChat();
-    await ask(`Who leads ${topic}?`);
+    await ask(`Who leads "${topic}"?`);
     expect(JSON.stringify(chats.provider.requests[0]?.body)).toContain(marker);
     const [request] = await connectionRequestsOf(person.api.chats, chat.id);
     expect(request?.binding).toBe(marker);
