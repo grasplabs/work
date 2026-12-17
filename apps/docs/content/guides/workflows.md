@@ -1,36 +1,44 @@
 ---
 title: Workflows
-description: Work that runs on its own, for minutes or for weeks, which an App starts and follows.
+description: Build durable workflows from JSON definitions, start and follow runs from Apps, and handle events, files, Brain reads and failures.
 sidebar:
   order: 5
 ---
 
-Anything that runs on its own is a workflow: steps that call models and connected apps, wait for an hour or for someone's decision, and pick up where they left off after any failure. A workflow is built in Grasp, by asking for it in a chat or on its canvas, and runs in Grasp's workflow engine; an admin decides which models and connections it may use.
+Anything that runs on its own is a workflow. Steps call models, connected apps, App functions, run files and the Brain, wait for time, events or human decisions, and resume where they left off after a failure.
 
-Each published workflow version needs its own approval for each connector binding. While those approvals are pending, new starts are refused and schedules skip occurrences before approval. A run can use only an approval for its own version. Publishing a new version leaves matching approvals for older runs in place. Under **What it may use**, an admin can revoke each version's approval separately. Runs using that approval will fail when they next call the connector.
+Builders and agents author workflows as `workflow/1` JSON definitions in chat or on the canvas. Grasp validates the definition, generates TypeScript against `@grasp-os/sdk/workflow` and seals the run plan for the workflow engine. An App never contains workflows. It declares bindings to workflows, starts runs and follows them. See the [Workflow API reference](/reference/workflow), [App API reference](/reference/app) and [React API reference](/reference/react) for full type definitions.
 
-When upgrading to version-specific approvals, check the version listed for each connector. If a workflow previously reused an older version's approval, approve the published version before starting it again. Existing runs that relied on another version's approval fail at the next connector call. Approving the current version lets new runs start.
+## Connector approvals per version
 
-An App doesn't contain workflows. It starts them, and follows their runs. This guide shows how.
+Each published workflow version requires its own admin approval for every connector binding. While approvals are pending, new starts are refused and scheduled triggers skip occurrences before approval.
+
+A run uses only an approval granted for its own version. Publishing a new version keeps matching approvals for older active runs in place. Under **What it may use**, an admin can revoke each version's approval separately, and runs using that approval fail at their next connector call.
+
+When upgrading an existing workflow to version-specific approvals, check the version listed for each connector binding. If the workflow previously reused an older version's approval, approve the published version before starting new runs. Existing runs relying on another version's approval fail at their next connector call, while approving the current version lets new runs start.
 
 ## Who can read a workflow's data
 
-Grasp checks the sources a workflow may have read, including through its triggers, other workflows and answers from App functions. A grant still counts after revocation because earlier runs and saved state can retain that data. A personal connection belongs to its owner. A shared connection needs a current audience and an active connection.
+Grasp tracks every source a workflow may have read, including triggers, other workflows and answers from App functions. A grant still counts after revocation because earlier runs and saved state can retain that data. A personal connection belongs to its owner, and a shared connection requires both a current audience and an active connection.
 
-Sharing checks each recipient, including every current member of a team. Starting a run checks the person it runs for. Grasp checks the viewer again before showing results, error details, saved state, files, traces or decision prompts. This includes builders and admins. Someone who loses access can still see the status of runs their role allows. An App hides waits, history and pending decisions from anyone who no longer has access to the sources. Completed and failed runs stay in the list with `canWatch` set to `false`. A reviewer can decline a withheld decision but cannot approve it.
+- **Sharing and starting.** Sharing checks each recipient, including every current member of a team. Starting a run checks the person the run acts for.
+- **Viewing run details.** Grasp re-checks the viewer before showing results, error details, saved state, files, traces or decision prompts, including for builders and admins. Anyone who loses access can still see run status if their role allows it.
+- **Behavior inside Apps.** An App hides waits, history and pending decisions from anyone who lost source access. Completed and failed runs stay in the list with `canWatch` set to `false`. A reviewer can decline a withheld decision, never approve it.
+- **Resuming runs.** Grasp re-checks the runner's source access whenever a run resumes, including before calls to Apps, connectors and models.
+- **Brain memory boundary.** For workflows that can read a connection or a team's Brain data, the Brain records only how the run ended so results and error details stay out of personal memory if access changes later.
 
-Grasp checks the runner's source access again when resuming work, including before calls to Apps, connectors and models. For workflows that can read a connection or a team's Brain data, the Brain records only how the run ended. This keeps results and error details out of personal memory if access changes later.
-
-If a source is unavailable, check your team membership and the connection's audience. Reconnect a shared account that needs a new sign-in. If the original source is permanently gone, create a new workflow without the old data. Clearing state alone cannot remove restrictions on past runs.
+If a source becomes unavailable, check team membership and the connection's audience, and reconnect a shared account that needs a new sign-in. If the original source is permanently gone, create a new workflow without the old data. Clearing state alone cannot remove restrictions carried from past runs.
 
 ## Declaring the workflows an App starts
 
-An App declares each workflow it starts as a binding in its definition, with `addBinding`: an alias, the `args` a run starts with and what it `returns`, in `v`'s words, as a function declares them. Like every binding, it grants nothing yet. The App's builders bind the alias to a workflow, and an admin grants the App permission to start it. Until both, every start fails. A start always runs the workflow's live version, the one its builders last published, and a run keeps the version it started on. To go back to an earlier version, restore it from the workflow's History as its draft and publish it again: it goes live as a new version.
+Declare each workflow an App starts as a binding in the App's definition with `addBinding`. Specify an alias plus the `args` and `returns` shapes using `v`. Like every binding, declaring it grants nothing by itself. The App's builders bind the alias to a workflow, and an admin grants the App permission to start it. Until both are in place, every start fails.
 
-Grasp generates the binding into `grasp.config.ts`, which exports it as `bindings.<alias>`:
+Every start runs the workflow's live (most recently published) version, and each run stays on the version it started with. To revert to an earlier version, restore it from the workflow's History into the draft and publish it again so it goes live as a new version.
+
+Grasp generates the binding into `grasp.config.ts` and exports it under `bindings.<alias>`.
 
 ```ts grasp.config.ts
-import { binding, defineApp, v } from "@grasp-os/sdk";
+import { binding, defineApp, v } from "@grasp-os/sdk/app";
 
 export const bindings = {
   review: binding.workflow("review", {
@@ -57,19 +65,22 @@ export default defineApp({
 });
 ```
 
-A workflow that waits for events from the App, or asks people to decide, declares them too: the `events` its Pages and mutations send (each event's `type` and `data`), the `listens` tasks waiting on them, and the `decisions` people answer (each one's `value` and the `context` they review). They are the contract the App relies on, and what `workflows.<alias>` in `@server/_generated/api` names and types. Binding the workflow in the draft writes them in from its live version, with the `bindWorkflow` definition tool, as `review` above declares them.
+When a workflow waits for events from the App or asks people for decisions, the binding also declares `events` (each event's `type` and `data`), `listens` (the tasks waiting on those events) and `decisions` (each decision's `value` and review `context`). These form the contract that types `workflows.<alias>` in `@server/_generated/api`. Binding the workflow in the App draft with `bindWorkflow` populates them from the workflow's live version.
 
-An App binds a workflow only through its draft: the workflow is bound as the App version you publish becomes current, and an older App version's workflows are bound again if you restore it from History and publish it. Publishing checks that the workflow's live version still has everything the App declares, with the same shapes; what else it has is no concern of the App's.
+An App binds workflows only through its draft. Publishing binds the workflow as the new App version goes live, and restoring an older App version from History and republishing binds that version's workflows again. Publishing verifies that the workflow's live version still exposes every declared event, listen task and decision with matching shapes. Extra items on the workflow do not affect the App.
 
-So a workflow and the Apps bound to it change without downtime:
+Follow this order to evolve a workflow and its bound Apps without downtime.
 
-- **Adding** an event, decision or listen task: publish the workflow; the Apps bound to it keep working. Then bind the workflow again in an App's draft, which declares the addition, and publish the App to use it.
-- **Removing** one: first bind the workflow again in each App's draft, leaving it out (`bindWorkflow` takes the `events`, `listens` and `decisions` to declare by name), and publish those Apps. Then publish the workflow without it. Until then, publishing the workflow is refused, naming each App and what it still uses.
+- **Adding an event, decision or listen task.** Publish the workflow first so bound Apps keep running. Then run `bindWorkflow` in each App draft to pick up the addition, and publish the App to use it.
+- **Removing an event, decision or listen task.** First run `bindWorkflow` in every bound App draft with the removed item omitted (`bindWorkflow` accepts the `events`, `listens` and `decisions` names to keep) and publish those Apps. Then publish the workflow without it. Publishing the workflow earlier is refused and names each App and item still in use.
 
-Then any of the App's actions and mutations can start it:
+## Starting a run
+
+App mutations and actions start a bound workflow by its alias with `ctx.workflows.<alias>.start(args)`. Grasp validates `args` against the workflow's schema immediately and rejects invalid arguments before starting a run.
 
 ```ts server/reviews.ts
-import { v } from "@grasp-os/sdk";
+import { v } from "@grasp-os/sdk/app";
+import { workflows } from "@server/_generated/api";
 import { action, mutation } from "@server/_generated/server";
 
 export const finish = mutation({
@@ -78,6 +89,18 @@ export const finish = mutation({
   handler: async (ctx, args) => {
     await ctx.db.patch("tasks", args.id, { done: true });
     await ctx.workflows.review.start({ task: args.id });
+    return null;
+  },
+});
+
+export const notifyEdited = mutation({
+  args: { id: v.id("tasks"), runId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await ctx.sendEvent(workflows.review.events.edited, {
+      runId: args.runId,
+      data: { task: args.id },
+    });
     return null;
   },
 });
@@ -92,25 +115,21 @@ export const reviewNow = action({
 });
 ```
 
-## Starting a run
+Starts behave differently in mutations and actions.
 
-A function starts one of the App's workflows by its alias:
+- **In a mutation.** `ctx.workflows.<alias>.start(args)` stages the start with the mutation's writes and executes it only after the transaction commits. If the mutation throws, nothing starts. In `finish` above, marking the task done and starting its review happen together.
+- **In an action.** `ctx.workflows.<alias>.start(args)` starts immediately and resolves once Grasp has durably accepted the start, returning `{ startId, runId, version }`. The run continues after the action returns, and a Page can follow it with `runId`.
 
-A mutation and an action both start it with `ctx.workflows.<alias>.start(args)`:
-
-- In a mutation, the start happens only once the mutation's writes commit. If the mutation fails, nothing starts. `finish` above saves the task and starts its review as one change.
-- In an action, the start happens right away. It resolves once Grasp has accepted the start, durably: with its `startId`, the workflow `version` it started and the `runId` of its run. The run goes on after the action returns; a Page follows it by that ID.
-
-Grasp checks every start's args against the workflow's, so a start the workflow can't take fails at once.
+Mutations also send events to an active run with `await ctx.sendEvent(workflows.<alias>.events.<name>, { runId, data })`. Like starts, events are staged until commit and refusals can be caught inside the handler. See [Server functions](/guides/server-functions) for staging limits and delivery checks.
 
 ## Following a run from a Page
 
-`useWorkflow` starts and follows a run from a Page. It shows the run of its latest start, or the run you give it by ID, and updates as the run goes on:
+Use `useWorkflow` from `@grasp-os/sdk/app/react` to start a run from a Page or track an existing run by ID. Without `{ runId }`, the hook follows the latest run started through that hook instance. With `{ runId }`, it follows that specific run and updates live.
 
 ```tsx src/routes/index.tsx
 import { Button } from "@grasp-os/app-kit/components/button";
 import { Spinner } from "@grasp-os/app-kit/components/spinner";
-import { useQuery, useWorkflow } from "@grasp-os/sdk/react";
+import { useQuery, useWorkflow } from "@grasp-os/sdk/app/react";
 import { api, workflows } from "@server/_generated/api";
 import { createFileRoute } from "@tanstack/react-router";
 
@@ -142,29 +161,57 @@ const Tasks = () => {
 export const Route = createFileRoute("/")({ component: Tasks });
 ```
 
-Before its first start, `useWorkflow` is `idle`, and `loading` while the run you gave it by ID loads. A run is `queued`, `running`, `waiting` (for time, an event or a decision) or `paused`, and it ends `completed` with its `result`, `failed` with its error, or `cancelled`. A run the person may no longer see, such as one whose decision someone else answered, is `unavailable`.
+The `status` field narrows the run state on the object returned by `useWorkflow`.
 
-`pause`, `resume` and `cancel` control the run, for whoever may. `send` sends it an event its workflow declares, typed by that event: `review.send(workflows.review.events.<name>, data)`. A mutation sends one the same way, with `await ctx.sendEvent(workflows.review.events.<name>, { runId, data })`: it's sent once the mutation commits, and a refusal can be caught like a start's. To answer a decision the run waits for, make its form with `useForm(workflows.review.decisions.<name>, { defaultValues: { approved: false, value }, onSubmit })` and pass what it submits to `review.respond(wait, answer)`.
+| Status | Meaning |
+| --- | --- |
+| `idle` | No run has been started yet and no `runId` was passed |
+| `loading` | Fetching the run passed via `{ runId }` |
+| `queued`, `running`, `waiting`, `paused` | Run is active or waiting on time, an event or a decision |
+| `completed` | Run finished with typed `result` |
+| `failed` | Run failed with sanitized `error` |
+| `cancelled` | Run was cancelled |
+| `unavailable` | Run is no longer visible to this person (for example, someone else answered its decision) |
 
-`useWorkflow` is built on the workflow reference's own queries and mutations, which a Page can also use directly: `useQuery(workflows.review.queries.run, { runId })` follows one run (`null` for a run the person may not see), `useQuery(workflows.review.queries.canStart)` says whether they may start one, and `useMutation(workflows.review.mutations.start)` starts one with `{ args }`. `mutations.pause`, `.resume` and `.cancel` take `{ runId }`, and `mutations.send` takes `{ runId, event, data }`, the event by its name. `queries.runs` lists the person's runs, and `queries.history` one run's history.
+Use the commands returned by `useWorkflow` to control and interact with the selected run.
+
+- `pause()`, `resume()` and `cancel()` control the run when `canPause`, `canResume` or `canCancel` is `true`.
+- `send(workflows.review.events.<name>, data)` sends a declared event to the run, typed by that event's schema.
+- `respond(wait, answer)` submits a decision response for a wait in `review.waits`. Build the decision form with `useForm(workflows.review.decisions.<name>, { defaultValues: { approved: false, value }, onSubmit })` and pass the submitted answer to `respond`.
+
+`useWorkflow` is built on ordinary queries and mutations exposed on `workflows.<alias>`, which Pages can also call directly with `useQuery`, `usePaginatedQuery` and `useMutation`.
+
+- `workflows.<alias>.queries.run` takes `{ runId }` and returns the run snapshot or `null` if the person may not see it.
+- `workflows.<alias>.queries.canStart` returns whether the person can start a run.
+- `workflows.<alias>.queries.runs` lists the person's runs, and `queries.history` lists one run's history.
+- `workflows.<alias>.queries.decisions` and `queries.decision` are generated when the binding declares decisions.
+- `workflows.<alias>.mutations.start` takes `{ args }`. `mutations.pause`, `mutations.resume` and `mutations.cancel` take `{ runId }`. `mutations.send` (generated when the binding declares events) takes `{ runId, event, data }`, naming the event by its alias.
+
+See [Testing](/guides/testing) and the [Testing API reference](/reference/testing) for testing Apps that start and follow workflows.
 
 ## Events from outside
 
-An outside system, such as a payment provider or a shop, sends events into Grasp through a webhook source. An admin creates one per sender in Workflows › Webhooks, and gives the sender its URL and secret. The sender POSTs each event as JSON, with its type and its data, signed with the secret as [Standard Webhooks](https://www.standardwebhooks.com) describes:
+External systems such as payment providers or stores send events into Grasp through a webhook source. An admin creates one source per sender under **Workflows › Webhooks** and configures the sender with the source's URL and secret. The sender POSTs each event as JSON signed according to [Standard Webhooks](https://www.standardwebhooks.com).
 
 ```json
 { "type": "payment.paid", "data": { "invoice": "INV-42", "amount": 120 } }
 ```
 
-Grasp checks the signature, refuses a delivery more than five minutes old or larger than 64 KiB, and takes a retry with the same `webhook-id` as the same event. A provider that signs its webhooks its own way comes in through its connector instead.
+Grasp verifies the signature, rejects deliveries older than five minutes or larger than 64 KiB, and deduplicates retries carrying the same `webhook-id`. Providers that sign webhooks with a custom scheme integrate through a connector instead.
 
-Workflows › Webhooks shows an admin what each source received: when its last event came, how many it accepted and refused in the last 24 hours, and its recent events with their type and how many workflows each started. Grasp keeps an accepted event's data for 24 hours, where an admin can open it (each opening is recorded in the audit trail), and its time and type for seven days; a source lists its newest 1,000. A sender's retry of an event already listed (the same `webhook-id`) isn't listed again; if it started a workflow whose trigger was added since, the event's count rises. A retry that arrives after its event left the list (past seven days, or past the newest 1,000) is listed again. A `webhook-id` reused for a different event (another type, or other data) is refused, and starts no workflow, while Grasp keeps the first event for workflows that wait on the source: for 24 hours from when it came, if an approved `events` permission named the source then and both events' data hold a value to match on. Otherwise the reused ID is accepted as a new event of its type and starts that type's workflows, and the list keeps showing the first event, with the most workflows any one delivery of it started. A delivery Grasp doesn't accept is only counted, by the reason, and nothing of it is kept: its secret was revoked or changed as it arrived, its signing headers were missing or more than five minutes old, its signature was wrong, it was larger than 64 KiB, it was signed but its body wasn't an event, its `webhook-id` came before with another event that Grasp still keeps for waiting workflows, or it was told to try again later. A request to a URL that is no source's is counted nowhere. An admin can also send a source a test event, with a type and data: it shows which triggers start on that type, and starts no workflow.
+Under **Workflows › Webhooks**, admins inspect when each source last received an event, 24-hour accepted and refused counts, and recent deliveries with event type and started workflow counts.
 
-A workflow starts on a source's events from its Settings, under When it runs: a webhook trigger names the source and the event type, and each such event's `data` is the run's `args`, checked against the workflow's. It starts nothing until an admin allows it. App code never handles the request itself: a workflow started this way calls the App's mutations through its permission.
+- **Retention.** Accepted event payloads are kept for 24 hours (opening a payload is written to the audit log). Event timestamps and types are kept for seven days, and each source lists its newest 1,000 deliveries.
+- **Retries.** Resending a `webhook-id` already in the list does not add a duplicate row. If a new trigger was added since the first delivery and starts on the retry, the listed count increases. Retries arriving after seven days or after leaving the newest 1,000 are listed again.
+- **Reused `webhook-id` with a different event.** If the first event is still kept for waiting workflows (within 24 hours, an approved `events` permission named the source when it arrived, and both payloads contain matchable values), Grasp refuses the conflicting delivery and starts no workflow. Otherwise Grasp accepts it as a new event, starts triggers for its type and keeps the first row showing the highest started count from any delivery of that ID.
+- **Refused deliveries.** Unaccepted deliveries are only counted by reason with nothing stored. Reasons cover revoked or rotating secrets, missing or stale signing headers (over five minutes old), bad signatures, bodies over 64 KiB, signed bodies that are not valid events, conflicting reused `webhook-id` values, and temporary backpressure asking the sender to retry later. Requests to unknown URLs are never counted.
+- **Test events.** Admins can send a test event with a type and data to preview matching triggers without starting any workflow.
+
+To start a workflow from a webhook, add a webhook trigger under the workflow's **Settings › When it runs**, naming the source and event type. Each event's `data` becomes the run's `args` (validated against the workflow schema), and nothing starts until an admin approves the trigger. App code never handles raw webhook requests directly. Instead, a triggered workflow calls App mutations through an approved App binding.
 
 ### Waiting for a webhook event
 
-A workflow can also wait for an event about its own run, such as the payment for the invoice it just sent. Its `events` binding's contract takes the event's type from a webhook source (`ingress: "webhook"`), and an admin names the source as they approve the binding. The wait says which event is the run's own with `match`: a field of the event's data, as a JSON Pointer, and the value it must have.
+A running workflow can wait for an event correlated to its own run, such as payment for an invoice it sent. Its `events` binding contract takes the event type from a webhook source (`ingress: "webhook"`), and an admin picks the source when approving the binding. The `waitForEvent` step defines `match` with a JSON Pointer `field` into the event's `data` and the `equals` value it must match.
 
 ```json
 {
@@ -180,11 +227,11 @@ A workflow can also wait for an event about its own run, such as the payment for
 }
 ```
 
-Grasp works the value out as the wait is reached, and hands the run only the event whose data has it. A source's events are kept for a day, so a run that starts waiting after its event came still gets it; each run whose wait matches an event gets it once. A wait on a source's type always names its `match`, so no run takes another's event. Approving the permission lets the workflow receive any event the source sends of the types its contract takes.
+Grasp evaluates `equals` when the step is reached and delivers only events matching that value. Webhook events are retained for 24 hours, so a run that starts waiting shortly after an event arrived still receives it. Each run whose wait matches an event gets it once. Every webhook wait requires `match` so runs cannot intercept each other's events. Approving the binding lets the workflow receive any event of the contract's types from that source.
 
 ### Waiting for a connection's event
 
-A run can wait the same way for an event a connection reports, such as the reply to the mail it sent. Its `events` binding's contract takes the connection's own event type, as the connection names it (`m365.mail.received`), from a connection (`ingress: "connector"`), and the event's data is the event's payload. The workflow needs its own permission to read the connection, on the part of it whose events it waits for (a mailbox, or the whole account), allowing the read the event comes from; an admin names that permission as they approve the `events` binding. The wait names its `match` as for a webhook event:
+A run can also wait for an event reported by a connection, such as a reply to an email it sent. The `events` binding contract takes the connection's event type (for example `m365.mail.received`) with `ingress: "connector"`, and the event payload becomes the event's `data`. The workflow needs its own read permission on the target scope of the connection (such as a mailbox or the full account), and an admin names that permission when approving the `events` binding.
 
 ```json
 {
@@ -200,21 +247,31 @@ A run can wait the same way for an event a connection reports, such as the reply
 }
 ```
 
-A connection's events are kept for a day too, and each run whose wait matches one gets it once, while the workflow's permission to read the connection holds: once it is revoked, no run takes the connection's events, kept ones included. A personal connection's events reach only the runs of its owner, and wake a wait only where its owner approved the binding themself. From that approval on, Grasp reads the connection every minute, whether or not a run is going, and keeps its events for a day in the owner's own store, so a reply that comes between a run's send and its wait still reaches it. A run's event is part of the run: the workflow's builders and admins, who see its runs, see the fields of the owner's mail that a run received. The owner's approval covers the version of the workflow they reviewed, and no later one: a later version may do something else with the mail. Once a later version is published, its runs can't wait for the connection's events: a run that reaches such a wait fails, and its run page says "This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it." The owner approves again, reviewing the version that is live, and its runs wait from then on. Runs of the version they reviewed that are still going keep getting their events until the owner approves a later version: that approval replaces the earlier one, so those runs get no more events, and a run still waiting waits until its timeout. The owner alone starts this, by approving; it ends when the approval is revoked or replaced, when a later version is published and no run of the reviewed version is still going, when the workflow's permission to read the connection is revoked, when the connection is disconnected, or when the owner's data is erased, and what was kept goes at that moment, or, when much was kept, the rest within a quarter of an hour, with no run taking it meanwhile. An approval by another admin reads nothing of a person's connection and keeps nothing: a run that reaches a wait through it fails, and its run page says "This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it." Grasp listens at a limited number of places at once: a run that reaches a wait Grasp can't listen for fails, and its run page says "This run can't wait for that event: Grasp already listens for as many events as it can. Ask an admin to remove triggers or approvals nobody uses, then run it again." A run that was already waiting when its listening was cut waits until its wait's timeout. A run never gets the mail it sent itself as the event it waits for. Grasp starts the triggers of a connection's events within the minute it reads them; when many events have waiting runs at once, handing them to those runs can take some minutes longer, the oldest of each connection first. An event many runs wait for reaches a few of them each minute, as Grasp delivers it again. Grasp stops delivering an event a day after it read it, or after its delivery failed 48 times: a run that was waiting for it and hasn't got it by then never gets it and waits until its timeout, and the activity log records the event as dropped. A contract takes outside events from a webhook source or from a connection, not both.
+A contract accepts external events from either a webhook source or a connection, never both. Connection events follow these retention, ownership and delivery rules.
+
+- **Retention and revocation.** Connection events are kept for one day, and each matching wait receives an event once while the workflow's connection read permission remains active. Once that permission is revoked, no run receives events from the connection, including already-stored ones.
+- **Personal connections.** Events from a personal connection reach only its owner's runs and wake waits only when the owner personally approved the binding. Approval starts 1-minute polling whether or not a run is active, storing events for one day in the owner's own store so replies arriving between a send and a wait are not missed. Any event delivered to a run becomes part of that run, so workflow builders and admins who can view the run see the fields delivered to it.
+- **Personal approval per version.** The owner's approval covers only the workflow version they reviewed. Once a newer version is published, runs of the newer version fail at the wait with `"This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it."` Approval by a different admin reads nothing and fails with the same message. Active runs of the reviewed version keep receiving events until the owner approves the newer version, which replaces the earlier approval and causes older waiting runs to time out. Polling stops and stored events are removed immediately (or within 15 minutes for large backlogs, with delivery halted immediately) when the approval is revoked or replaced, when a newer version is published with no older runs left, when read permission is revoked, when the connection disconnects, or when the owner's data is erased.
+- **Listener capacity and delivery.** Grasp listens at a bounded number of sources at once. A run reaching a wait beyond capacity fails with `"This run can't wait for that event: Grasp already listens for as many events as it can. Ask an admin to remove triggers or approvals nobody uses, then run it again."` A run already waiting whose listener is removed waits until timeout. A run never receives mail it sent itself as a matching event. Triggers start within the minute an event is read, while high wait backlogs deliver oldest-first per connection across subsequent minutes. Delivery stops after one day or 48 failed attempts, recording the event as dropped in the activity log and leaving remaining waits to time out.
 
 ## What a workflow is made of
 
-A workflow is saved as JSON in the `workflow/1` format, which the canvas draws and the chat edits. It uses the same words as an App: the run's `args` and what it `returns` (with its `result`), its `params`, and the `bindings` it needs, by kind (`model`, `apps`, `connectors`, `decisions`, `events`, `files`, `brain`), each of which an admin approves. Its `$schema` is `https://joingrasp.app/schemas/workflow.v1.json`, the JSON Schema an editor checks its shape with; Grasp's own check stays the authority. Its steps are `call` (a connection's action, an App's function, the run's own files, or the Brain's recall, skills and entities), `generate` (an answer from the workflow's model), `decide` (a person's decision), `waitForEvent`, `wait`, `forEach`, `if`, `try` and `raise`.
+Workflows are definition-driven. You author and edit a workflow as a `workflow/1` JSON document, and Grasp compiles it into sealed TypeScript that runs on `@grasp-os/sdk/workflow`.
 
-Grasp checks a literal `result` against `returns` before publication. When any part of the result is an expression, Grasp checks the computed value when the run finishes. No field in a workflow definition may be named `__proto__`.
+### Definition format vs generated SDK code
 
-Each `forEach` list can hold up to 1,000 items. A run can visit up to 10,000 items across all loops, including nested loops. Testing an item's `while` condition counts as a visit, even if the loop stops there. Skipping every step in the body also counts. A retry of a step adds no visit, and replay counts the same visits once. Going over the limit stops the run with `workflow.loop_limit`, even inside a `try`. Split larger workloads across runs. The separate limit of 1,000 steps still applies.
+A `workflow/1` document declares `$schema` as `https://joingrasp.app/schemas/workflow.v1.json` so editors validate its shape, while Grasp's own validator stays the authority. No field anywhere in a workflow definition may be named `__proto__`.
 
-A value a step passes may be an expression in JavaScript, `{ "$expr": "invoice.total > params.limit" }`. It reads the run's `args`, `params`, `state` and `run` (`run.id`, and `run.startedAt`, when the run started in milliseconds since the epoch, so a scheduled run finds its week without a clock), and each earlier step's result by the step's ID. Expressions only read: they can't reach an object's prototype (`constructor`, `prototype`, `__proto__`), use a computed name such as `lines[index]`, or call anything but the methods of strings, numbers and lists, and `JSON.stringify(value)` and `JSON.parse(text)` to write and read JSON text, such as an HTTP request's body.
+- **Top-level fields.** `args` and `returns` (plus `result`) use the same compact JSON value descriptors as App definitions (see [An App's project](/guides/project)). `params` holds tunable values, `state` declares keys persisted across runs (up to 64 KB total), and `bindings` declares resources by kind (`model`, `apps`, `connectors`, `decisions`, `events`, `files`, `brain`), each approved by an admin.
+- **Steps.** Supported step types are `call` (connection action, App function, run file operation or Brain read), `generate` (model call), `decide` (human decision), `waitForEvent`, `wait`, `forEach`, `if`, `try` and `raise`.
+- **Result validation.** Grasp checks a literal `result` against `returns` before publication. When any part of `result` uses an expression, Grasp checks the computed value when the run finishes.
+- **Workflow state.** Only `call` and `generate` steps write `state`, using `output` for the step's result. Expressions read `state.<key>` from the snapshot taken at run start, returning `undefined` for unwritten keys or keys whose stored value no longer matches the current schema. Exceeding 64 KB fails the step with `workflow.state_too_large` and ends the run with `workflow.failed_after_effect`.
 
-From the JSON, Grasp generates the TypeScript that runs, which reads like an App's code:
+From the validated JSON document, Grasp generates two outputs at build time. One is a sealed execution table that the host enforces on every step, and the other is readable TypeScript targeting `@grasp-os/sdk/workflow` (what runs and what exports produce). You inspect the generated TypeScript rather than editing it by hand.
 
-```text
+```ts invoice-workflow.ts
+import { AppError, defineWorkflow, v } from "@grasp-os/sdk/workflow";
+
 export default defineWorkflow({
   args: v.object({ mailbox: v.string(), email: v.string(), total: v.number() }),
   returns: v.object({ sent: v.boolean() }),
@@ -239,7 +296,17 @@ export default defineWorkflow({
 });
 ```
 
-For a company-wide Brain search, use the default `brain` alias. The request and result match an [App action](/guides/server-functions). A workflow also records the step ID so that it can resume. Recall and entity lookups exclude files synced from selected places on shared connections. Workflows cannot use the App-only `remember` and `forget` operations.
+### Expressions and execution limits
+
+Any value passed by a step can be a JavaScript expression wrapped as `{ "$expr": "invoice.total > params.limit" }`.
+
+- **Readable roots.** Expressions read `args`, `params`, `state`, `run` (`run.id` and `run.startedAt` in epoch milliseconds so scheduled runs compute dates deterministically without a clock), `inbox.<events>` (reply-to address for an inbound email event binding), earlier step results by step ID, `item` inside `forEach`, `error` inside `catch`, and `output` inside a step's `state` write.
+- **Allowed operations.** Expressions are strictly read-only. They cannot access prototypes (`constructor`, `prototype`, `__proto__`), use computed bracket keys like `lines[index]`, or call functions outside the allowed string, number and array methods plus `JSON.stringify(value)` and `JSON.parse(text)`.
+- **Loop and step limits.** Each `forEach` list holds up to 1,000 items. A run can visit up to 10,000 items across all loops, including nested loops. Checking a `while` condition counts as a visit even if the loop stops there, and skipping every step in the body also counts. Step retries add no visits, and replay counts each visit once. Exceeding the loop budget stops the run with `workflow.loop_limit` even inside a `try`. A separate 1,000-step limit per run stops execution with `workflow.too_many_steps`. Split larger workloads across multiple runs.
+
+### Reading the Brain from a workflow
+
+A `call` step reads the Brain using the default `brain` alias (`"brain": "brain"`, compiled to `ctx.brain.brain.<action>`) without declaring a binding, or through an explicit admin-approved `brain` binding under another alias. If a binding is declared under the name `brain`, that declared binding takes precedence.
 
 ```json
 {
@@ -254,7 +321,25 @@ For a company-wide Brain search, use the default `brain` alias. The request and 
 }
 ```
 
-A `call` step reaches the run's own files through a `files` binding: `read` (a text, CSV, Markdown or JSON file of up to 512 KB, whole), `write` (a text file, from its name, type and text), `list` and `delete`, as `ctx.files.<alias>.read(…)`. A run's files are its own: a file is named by its ID, and that ID finds nothing in any other run. A `call` step recalls from the Brain with no binding declared, by the Brain's own alias (`"brain": "brain"`, as `ctx.brain.brain.recall(…)`), or through a `brain` binding the workflow declares under another alias, which an admin approves; a binding declared under `brain` itself is the one used. Either way: `recall`, with a `question`, a `budget` of `tokens` and, to read the past, `asOf`, as `ctx.brain.<alias>.recall(…)`. A workflow that reads the Brain closes every App it reaches to guests, as an App that reads it does. It takes the same request and answers the same pack as an App's `ctx.brain.recall` (see [Server functions](/guides/server-functions)), with only what everyone in the company may read, whoever the run acts for (who started it, or whoever created the trigger or schedule that started it): never what only some teams may read, so what a run passes on, to an App, a decision or its result, holds nothing a member of the company couldn't read where it comes from. A run's recall finds what everyone in the company may read: uploads shared with everyone, the company's vision once Grasp's first conversation with the company is in, and its teams once the admin confirmed them. A company new to Grasp may have none of that yet, so a run's recall can return an empty pack (no `items`): a workflow must handle one. What a run recalled is checked again before anything leaves it and before its result is shown: once a source it recalled is erased or no longer readable by the whole company, or the run's grant to read the Brain is revoked (a read by the Brain's own alias has none to revoke), or the person it ran for has left, its result is withheld from everyone, admins included, as `brain.revoked`, while its status and times stay. A run that recalled is never copied into its person's Brain beyond how it ended. Nor is a run that took in anything from outside the company: any call through a connection, an event (unless an App that holds nothing from outside sent it), a start by a trigger other than a schedule, or an answer or start from an App that may hold data from outside the company, such as one an email address's trigger feeds or one ever shared with a guest. A run that starts from what such a run kept in the workflow's `state` counts too, and so does every later run that starts from what it kept in turn, until the workflow's builders or an admin reset its state. The same alias, declared or the Brain's own, selects and reads the Brain's skills: `skills.select` (with a `task`) and `skills.read` (with a `skill` at the version a selection gave), as `ctx.brain.<alias>.skills.select(…)` and `.read(…)`, the same skills and answers as an App's `ctx.brain.skills`. A run keeps a record of every skill it was shown by `select` and read by `read`: once one of them is erased, or the run's grant to read the Brain is revoked, its result is withheld as `brain.revoked`, the same as for what it recalled. The same alias reads entities: `entities.find` and `entities.get`, as `ctx.brain.<alias>.entities.find(…)` and `.entities.get(…)`, with the same requests and answers as an App's (see [Server functions](/guides/server-functions)), as everyone in the company may read them. Everything either hands a run is kept with the run like what it recalled, by every source version it rests on. For a card that is its memories, what makes its entity there at all, its name and each related entity's, what makes a memory contested or a confirmation count, and the memory past the page that `next` says follows. For a page of entities it is each one's name, what makes it there, what made it match the name or identifier asked, and the entity past the page. So the run's result is withheld as `brain.revoked` once any of them is erased or no longer readable by the whole company. A connection's action that answers a file, such as an email's attachment, can keep it in the run's files with `into`, and one that sends files can attach the run's files with `from`, each naming a files binding:
+Workflows support `recall` (with `question`, `budget.tokens` and optional `asOf`), `skills.select` (with `task`), `skills.read` (with `skill` at the selected version), `entities.find` and `entities.get`. Request and response shapes match an App action's `ctx.brain` calls (see [Server functions](/guides/server-functions)), with the step ID recorded for replay. Workflows cannot call the App-only `remember` or `forget` operations.
+
+Brain reads in workflows enforce strict visibility and provenance rules.
+
+- **Company-wide data only.** Regardless of who started the run or created its trigger or schedule, workflow Brain reads return only what everyone in the company may read (company-wide uploads, company vision after onboarding, confirmed teams). Never team-only memories, and never files synced from selected places on shared connections. New deployments may return an empty pack with no `items`, so workflows must handle empty results.
+- **Guest restriction.** A workflow that reads the Brain closes every App it reaches to guests, matching the restriction on Apps that read the Brain directly.
+- **Evidence pinning and `brain.revoked`.** Grasp pins every source version and memory a run receives across `recall`, `skills.select`, `skills.read`, `entities.get` and `entities.find`. For an entity card, pinning covers its memories, entity existence, entity and related names, contestation and confirmation counts, and the lookahead memory behind `next`. For an entity page, it covers each entity's name, existence, match evidence and lookahead entity. Grasp re-checks pinned evidence before data leaves the run and before showing results. If any pinned source is erased or stops being company-readable, if the Brain grant is revoked (the default `brain` alias has no grant to revoke), or if the runner leaves the company, results are withheld from everyone including admins as `brain.revoked` while run status and timestamps stay visible.
+- **Personal Brain exclusion.** Runs that read the Brain or take in outside data record only how the run ended in the runner's personal Brain. Outside data includes any connection call, non-schedule triggers, external events (unless sent by an App holding no outside data), calls or starts from Apps that may hold outside data (such as Apps fed by an email trigger or ever shared with a guest), and any run reading workflow `state` written by such a run (transitively across later runs until builders or an admin reset the workflow's state).
+
+### Run files and draft test fixtures
+
+A `call` step accesses a run's isolated files through a `files` binding (`ctx.files.<alias>.<action>`).
+
+- `read` reads a text, CSV, Markdown or JSON file of up to 512 KB whole.
+- `write` creates a text file from `name`, `type` and `text`.
+- `list` returns the run's finished file references, oldest first.
+- `delete` removes a finished file.
+
+Files belong strictly to the run that created them. A file ID finds nothing in any other run. Connection actions that return a file (such as an email attachment) save directly into a `files` binding with `into`, and actions that send files attach run files with `from`.
 
 ```json
 {
@@ -271,23 +356,27 @@ A `call` step reaches the run's own files through a `files` binding: `read` (a t
 }
 ```
 
-Its result names the kept file (`invoice.file`) in place of its content, which a later step reads (`{ "files": "runFiles", "action": "read", "args": { "file": { "$expr": "invoice.file.file" } } }`) or attaches.
+When `into` is set, the step returns a file reference (`invoice.file`) instead of raw content. Later steps pass `{ "$expr": "invoice.file.file" }` to a `files` `read` step or attach it via `from`.
 
-In a draft test run, give each files action its own answer under `fixtures[alias].result`. For example, `{ "runFiles": { "result": { "list": [], "delete": null } } }` answers both actions on `runFiles`. Grasp checks all supplied file answers before starting, once for the whole test when testing recent items. Calling an action without an answer fails the run. Use `"write": null` and `"delete": null` to allow those actions in the test.
+When running a draft test, supply answers for every file action under `fixtures[alias].result` (for example `{ "runFiles": { "result": { "list": [], "delete": null } } }`). Grasp validates all file fixtures before starting, once for the whole run when testing recent items. Calling an unfixtured action fails the test run. Pass `"write": null` or `"delete": null` to allow those actions.
 
-A file reference contains `file` (a UUID), `name`, `type` (the media type), `size` in bytes and `sha256` (64 lowercase hexadecimal digits). Word files need a `.docx` extension and Excel files need `.xlsx`. Text files need no particular extension.
+- **File reference shape.** Every file reference has `file` (UUID), `name`, `type` (media type), `size` in bytes and `sha256` (64 lowercase hex digits). Word files require `.docx` and Excel files require `.xlsx`, while text files need no specific extension.
+- **Text validation.** Read fixtures and writes must be valid UTF-8 with no NUL character and no binary signature such as `%PDF-`.
+- **Per-action fixture rules.** For `read`, supply `{ file, text }` where `size` and `sha256` match the UTF-8 bytes of `text` (a leading BOM counts toward size and hash and is stripped from returned text, and omitting `file`'s UUID is allowed because the result always uses the requested ID, though an included UUID is validated). For `write`, Grasp generates a deterministic test UUID per call (stable across retries) using the call's name and type and computing `size` and `sha256` from the written text. For `list`, provide full references including UUIDs. Test runs persist no files, so `write` and `delete` do not alter `list` or `read` fixtures.
 
-Use well-formed UTF-8 text for read answers and writes. Grasp rejects text that contains a NUL character or starts with a binary file signature such as `%PDF-`.
+### Durability, retries and errors
 
-- For `read`, supply `{ file, text }` with a reference whose size and SHA-256 match the UTF-8 bytes of the text. A leading byte order mark counts toward the size and hash and is removed from the returned text. You can omit the UUID from a read reference. If you include one, Grasp validates it. The result always uses the requested ID.
-- For `write`, Grasp generates a file reference with a distinct test UUID for each call, stable across retries. The result takes the name and type from the call and computes the size and SHA-256 from the written text.
-- For `list`, supply an array of full references, including their UUIDs. Test calls store no files, so writes and deletes leave the list and read answers unchanged.
+Every `ctx` call is a durable step identified by `{ step: "<id>" }`. Once a step's result is recorded, replays return the stored value instead of calling again.
 
-Each `ctx` call is a durable step: its result is recorded, and a run that picks up again after a failure gets it back rather than calling again. Until its result is recorded, a step may run more than once: Grasp tries it again after a failure that trying again may fix (a timeout, a busy service), and when Grasp itself restarted while it ran, which counts as no failure (a step restarted 10 times fails). For [SDK connectors](/guides/connectors), Grasp passes the same key on every attempt. The connector handler reads it from its own `ctx.call.key`. A connector can use that key to deduplicate a write or find its previous result. Other servers receive no key, so Grasp never retries a write with an unknown outcome. `{ step: "send" }` names the canvas step it belongs to. A step fails with an error that has a `code`, such as `connect.rate_limited`, a `message` and sometimes `details`; a `try` step's `catch` takes errors by `code`, and a `raise` step fails the run with an error of the workflow's own, in its own namespace (`billing.too_large`), never the platform's.
+Until a result is recorded, a step can execute more than once. Grasp retries automatically after transient failures (such as timeouts or busy services) and after platform restarts while the step was running. Restarts do not count against failure attempts, though a step restarted 10 times fails.
+
+For [SDK connectors](/guides/connectors), Grasp passes the same idempotency key on every attempt, which the connector handler reads from `ctx.call.key` to deduplicate writes or look up prior effects with `find`. Other servers receive no key, so Grasp never retries a write whose outcome is unknown.
+
+Step failures carry a `code` (such as `connect.rate_limited`), a `message` and optional `details`. A `try` step's `catch` branches on `code`. A `raise` step fails the run with a workflow-owned `AppError` code in the workflow's own namespace (such as `billing.too_large`), never a platform namespace.
 
 ### Calling an App's functions
 
-A workflow can call an App's queries and mutations, never its actions. Its `apps` binding names the App by its ID, and each function by the ID the App's definition gives it, with the function's path as a readable hint:
+A workflow can call an App's queries and mutations, never its actions. Declare the App by its ID under `bindings.apps`, mapping each function's stable definition ID to its current path hint.
 
 ```json
 {
@@ -311,4 +400,9 @@ A workflow can call an App's queries and mutations, never its actions. Its `apps
 }
 ```
 
-The generated code calls it as `ctx.apps.notes.notes.create({ title: args.title }, { step: "made" })`, named by the path in its `functions` hint, which Grasp updates to the function's current path each time the draft is saved. The call itself goes by the function's ID, so renaming the function in the App never breaks the workflow, and a run already under way keeps calling the same function. A run calls a function only once an admin has granted the workflow `call` on exactly that function, and it acts as the run's person, within the App's roles and row rules. Publishing refuses a function the App no longer offers, and a run calling one that was removed since, or whose grant was revoked, fails that step (`workflow.app_function_unavailable`, `workflow.call_denied`). An App whose permission to read the Brain names teams answers no workflow: the grant to call it is refused, and so is a call (`permission.team_brain_workflow`). A test run answers an App call from its fixtures, under `<alias>/<function ID>`, and never reaches the App.
+Grasp generates `ctx.apps.notes.notes.create({ title: args.title }, { step: "made" })` from the path hint and refreshes the hint whenever the draft is saved. At runtime, calls resolve by the function's stable ID, so renaming the function in the App never breaks the workflow or its active runs.
+
+- **Permissions and runtime behavior.** An admin must grant the workflow `call` on the exact function. The call executes as the run's person under the App's roles and row rules.
+- **Missing or denied functions.** Publishing refuses any function the App no longer offers. If a function is removed or its grant is revoked while runs exist, calling it fails that step with `workflow.app_function_unavailable` or `workflow.call_denied`.
+- **Team-scoped Brain restriction.** An App whose Brain read permission names specific teams cannot answer workflows. Both granting the workflow permission and calling the App fail with `permission.team_brain_workflow`.
+- **Draft test fixtures.** Test runs answer App calls from fixtures keyed by `<alias>/<function ID>` and never reach the live App.
