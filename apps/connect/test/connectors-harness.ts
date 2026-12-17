@@ -22,7 +22,7 @@ import type { Call } from "./connect.ts";
 import { sampleHost } from "./fixtures/sample-connector.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 import type { ProviderName } from "./oauth-provider.ts";
-import { fakeSampleApi, sampleHostHost } from "./sample-api.ts";
+import { fakeSampleApi, sampleHostHost, sampleShopHost } from "./sample-api.ts";
 import {
   connectTenantApp,
   fakeTenantApp,
@@ -167,6 +167,24 @@ export const connectionOf = async (
         provider === "sample-login"
           ? { userName: user, password: "a-password" }
           : { user, secret: "a-password" },
+    });
+    // Its login isn't what the test reads back.
+    api.sent.length = 0;
+    return { id: connectionId, person };
+  }
+  // Shopify signs in with a call too, at the shop an admin gives.
+  if (provider === "shopify") {
+    const person = someone("admin");
+    const { connectionId } = await exports.default.connectWithKey({
+      classes: classesNow.classes,
+      person,
+      provider,
+      scope: "shared",
+      fields: {
+        clientId: `client-${crypto.randomUUID()}`,
+        clientSecret: "a-secret",
+      },
+      hosts: { "{shop}.myshopify.com": sampleShopHost },
     });
     // Its login isn't what the test reads back.
     api.sent.length = 0;
