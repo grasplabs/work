@@ -38,9 +38,8 @@ import { useRouteErrorReason } from "../route-error-reason.ts";
 // - TitleLine: an Item's title with a quieter detail beside it.
 // - OwnWords: a part's own words in one place, over the catalogue's
 //   (frame/ui-words.tsx), as the reference's parts took them.
-// - LoadingLines and SettingsError: a section that is loading, or failed
-//   as it rendered. One that didn't load is NotLoadedState
-//   (frame/page-states.tsx), as everywhere.
+// - SettingsError: a section that failed as it rendered. One that didn't load
+//   is NotLoadedState (frame/page-states.tsx), as everywhere.
 
 const styles = stylex.create({
   // The title a small step over its card, its words where the rows' start.

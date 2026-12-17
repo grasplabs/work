@@ -248,7 +248,7 @@ export const PageSkeletonSettings = ({
   /** Each part, top to bottom: how many settings it holds, or the part in full. */
   sections: readonly (number | SkeletonSection)[];
 }) => {
-  const reveal = useSkeletonReveal();
+  const reveal = useSkeletonReveal("settings");
   return (
     <div aria-busy="true" {...stylex.props(styles.page)}>
       {sections.map((section, index) => (

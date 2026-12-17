@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { StrictMode, act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
@@ -15,24 +15,33 @@ import { skeletonGraceMs, useDelayedShow } from "./delayed-skeleton.ts";
 
 // A skeleton that waits before it shows. What could go wrong: a page that
 // comes soon flashes it all the same, one that comes late never shows it,
-// the wait outlives the page it was for, or a wait handed from one skeleton
-// to the next (the layout's to its page's) blinks in between.
+// the wait outlives the page it was for, a wait handed from one skeleton
+// to the next in the same region (the layout's to its page's) blinks in
+// between, or an unrelated region skips its own grace because another is
+// already visible.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 /** A skeleton that says whether it shows yet. */
-const Waiting = ({ of }: { of: string }) => (
+const Waiting = ({ of, scope }: { of: string; scope?: string }) => (
   <p>
-    {of} {useDelayedShow() ? "shown" : "unseen"}
+    {of} {useDelayedShow(scope) ? "shown" : "unseen"}
   </p>
 );
 
 let root: Root;
 
 /** Puts up the skeletons of `pages` in place of the ones there. */
-const draw = (...pages: string[]) => {
+const draw = (...pages: (string | { of: string; scope?: string })[]) => {
   act(() => {
-    root.render(pages.map((of) => <Waiting key={of} of={of} />));
+    root.render(
+      <StrictMode>
+        {pages.map((entry) => {
+          const item = typeof entry === "string" ? { of: entry } : entry;
+          return <Waiting key={item.of} of={item.of} scope={item.scope} />;
+        })}
+      </StrictMode>
+    );
   });
 };
 
@@ -76,18 +85,39 @@ describe("a skeleton's grace", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("shows at once where it takes over from one on show", () => {
-    draw("layout");
+  it("shows at once where it takes over from one on show in the same scope", () => {
+    draw({ of: "layout", scope: "brain" });
     wait(skeletonGraceMs);
-    draw("page");
+    draw({ of: "page", scope: "brain" });
     expect(said()).toStrictEqual(["page shown"]);
   });
 
-  it("waits again for the next page once none is on show", () => {
-    draw("first");
+  it("keeps its own grace when an unrelated skeleton is already on show", () => {
+    draw({ of: "sidebar", scope: "brain" });
+    wait(skeletonGraceMs);
+    draw(
+      { of: "sidebar", scope: "brain" },
+      { of: "other-scope", scope: "settings" },
+      "independent"
+    );
+    expect(said()).toStrictEqual([
+      "sidebar shown",
+      "other-scope unseen",
+      "independent unseen",
+    ]);
+    wait(skeletonGraceMs);
+    expect(said()).toStrictEqual([
+      "sidebar shown",
+      "other-scope shown",
+      "independent shown",
+    ]);
+  });
+
+  it("waits again for the next page once none in that scope is on show", () => {
+    draw({ of: "first", scope: "brain" });
     wait(skeletonGraceMs);
     draw();
-    draw("second");
+    draw({ of: "second", scope: "brain" });
     expect(said()).toStrictEqual(["second unseen"]);
   });
 });

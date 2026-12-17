@@ -118,7 +118,7 @@ const NotePending = () => (
   <div {...stylex.props(brainStyles.pane)}>
     <div
       aria-busy="true"
-      {...stylex.props(styles.notePage, useSkeletonReveal())}
+      {...stylex.props(styles.notePage, useSkeletonReveal("brain"))}
     >
       <PageHeader loading title="" />
       <div aria-hidden="true" {...stylex.props(styles.paragraphs)}>
@@ -147,7 +147,7 @@ const HEADS = {
 /** A shelf before its cards: its real head, its search's room, and its cards' own boxes. */
 const ShelfPending = ({ page }: { page: keyof typeof HEADS }) => {
   const Head = HEADS[page];
-  const reveal = useSkeletonReveal();
+  const reveal = useSkeletonReveal("brain");
   return (
     <div {...stylex.props(brainStyles.pane)}>
       <div {...stylex.props(brainStyles.wideColumn, styles.shelf)}>

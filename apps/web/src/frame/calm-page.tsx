@@ -6,7 +6,6 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 import { calmPageStyles } from "./calm-page-styles.ts";
-import { useSkeletonReveal } from "./delayed-skeleton.ts";
 
 /**
  * A page without a top bar, clear of the floating sidebar trigger.
@@ -17,14 +16,14 @@ export const CalmPage = ({ children }: { children: ReactNode }) => (
   <AppShellPage style={calmPageStyles.clearance}>{children}</AppShellPage>
 );
 
-/** The same inset while a page nothing is known of loads, unseen until the wait is long enough to notice. */
+/**
+ * The same inset while a page nothing is known of loads. The router already
+ * keeps the previous page up for its pending wait; without a real heading to
+ * anchor the view, adding another grace delay would leave a blank pane.
+ */
 export const CalmSkeleton = () => (
   <div
-    {...stylex.props(
-      calmPageStyles.skeletonOffset,
-      calmPageStyles.clearance,
-      useSkeletonReveal()
-    )}
+    {...stylex.props(calmPageStyles.skeletonOffset, calmPageStyles.clearance)}
   >
     <AppShellPageSkeleton />
   </div>

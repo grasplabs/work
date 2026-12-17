@@ -11,30 +11,44 @@ import { useEffect, useState } from "react";
 /** How long a skeleton holds its room unseen, in ms. */
 export const skeletonGraceMs = 150;
 
-/** How many skeletons are on show now. */
-let onShow = 0;
+/** How many skeletons are on show now, per handoff scope. */
+const onShow = new Map<string, number>();
 
 /**
  * Whether the skeleton shows yet: after `ms`, or at once where it takes over
- * from one on show (a layout's skeleton giving way to its page's), so one
- * wait never blinks.
+ * from one on show in the same `scope` (a layout's skeleton giving way to its
+ * page's), so one wait never blinks while unrelated regions keep their own
+ * grace period.
  */
-export const useDelayedShow = (ms: number = skeletonGraceMs): boolean => {
-  const [shown, setShown] = useState(() => onShow > 0);
+export const useDelayedShow = (
+  scope?: string,
+  ms: number = skeletonGraceMs
+): boolean => {
+  const [shown, setShown] = useState(
+    () => scope !== undefined && (onShow.get(scope) ?? 0) > 0
+  );
   useEffect(() => {
-    if (shown) {
-      onShow += 1;
-      return () => {
-        onShow -= 1;
+    let cleanup: (() => void) | undefined;
+    if (!shown) {
+      const timer = setTimeout(() => {
+        setShown(true);
+      }, ms);
+      cleanup = () => {
+        clearTimeout(timer);
+      };
+    } else if (scope !== undefined) {
+      onShow.set(scope, (onShow.get(scope) ?? 0) + 1);
+      cleanup = () => {
+        const next = (onShow.get(scope) ?? 1) - 1;
+        if (next <= 0) {
+          onShow.delete(scope);
+        } else {
+          onShow.set(scope, next);
+        }
       };
     }
-    const timer = setTimeout(() => {
-      setShown(true);
-    }, ms);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [ms, shown]);
+    return cleanup;
+  }, [ms, scope, shown]);
   return shown;
 };
 
@@ -54,9 +68,11 @@ const styles = stylex.create({
 
 /**
  * The style that holds a page's placeholders unseen for the grace, then
- * fades them in: for the box that holds them, last of its styles.
+ * fades them in: for the box that holds them, last of its styles. Pass a
+ * shared `scope` only where one skeleton hands off to another in the same
+ * region (such as a layout and its child route).
  */
-export const useSkeletonReveal = () => {
-  const shown = useDelayedShow();
+export const useSkeletonReveal = (scope?: string) => {
+  const shown = useDelayedShow(scope);
   return [styles.waiting, shown && styles.shown];
 };

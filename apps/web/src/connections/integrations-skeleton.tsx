@@ -167,7 +167,7 @@ export const IntegrationsSkeleton = () => {
           title={kind === undefined ? t`Connectors` : i18n._(groupLabel[kind])}
         />
         {kind === undefined ? (
-          <div>
+          <div inert>
             <PillTabs
               label={t`Which connectors`}
               onChange={noop}
@@ -188,7 +188,8 @@ export const IntegrationsSkeleton = () => {
 
 /**
  * An app's own page, waiting: its mark, name and line with its action at the
- * end, then what to ask of it and what it is for.
+ * end, then what to ask of it and what it is for. Shown at once when the
+ * router switches to pending, since no heading is known before the read.
  */
 export const IntegrationSkeleton = () => {
   const { t } = useLingui();
@@ -197,7 +198,7 @@ export const IntegrationSkeleton = () => {
       <output
         aria-busy="true"
         aria-label={t`Loading the app`}
-        {...stylex.props(styles.app, useSkeletonReveal())}
+        {...stylex.props(styles.app)}
       >
         <div {...stylex.props(styles.appHead)}>
           <Skeleton style={styles.appMark} variant="rectangular" />

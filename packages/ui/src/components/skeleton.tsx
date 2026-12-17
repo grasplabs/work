@@ -240,7 +240,7 @@ const breathe = stylex.keyframes({
 // The fill and the light: the foreground's own lightness with its hue taken out, thin enough that the
 // ground shows through, so both are a plain grey in every theme, light and dark.
 const FILL = `oklch(from ${colors.foreground} l 0 h / 0.07)`;
-const LIGHT = "light-dark(oklch(1 0 0 / 0.5), oklch(1 0 0 / 0.045))";
+const LIGHT = `light-dark(oklch(from ${colors.background} l 0 h / 0.5), oklch(from ${colors.foreground} l 0 h / 0.045))`;
 
 const styles = stylex.create({
   skeleton: {
@@ -251,7 +251,11 @@ const styles = stylex.create({
     cursor: "progress",
   },
   pulse: {
-    animationName: { default: breathe, [media.reducedMotion]: "none" },
+    animationName: {
+      default: breathe,
+      [media.forcedColors]: "none",
+      [media.reducedMotion]: "none",
+    },
     animationDuration: size.skeletonPulse,
     animationTimingFunction: duration.skeletonEase,
     animationIterationCount: "infinite",

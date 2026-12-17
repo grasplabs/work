@@ -84,7 +84,9 @@ export const AgentTabsWaiting = ({
   tab: AgentsTab;
   children: ReactNode;
 }) => (
-  <AgentsPillTabs onChange={noop} value={tab}>
-    {children}
-  </AgentsPillTabs>
+  <div inert>
+    <AgentsPillTabs onChange={noop} value={tab}>
+      {children}
+    </AgentsPillTabs>
+  </div>
 );

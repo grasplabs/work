@@ -125,7 +125,7 @@ export const PageSkeletonList = ({
   <div
     aria-busy="true"
     data-slot="page-skeleton-list"
-    {...stylex.props(styles.page, useSkeletonReveal())}
+    {...stylex.props(styles.page, useSkeletonReveal("brain"))}
   >
     {header ? <PageHeader loading title="" /> : null}
     {toolbar}
@@ -165,7 +165,7 @@ export const PageSkeletonCards = () => (
   <div
     aria-busy="true"
     data-slot="page-skeleton-cards"
-    {...stylex.props(cards.room, useSkeletonReveal())}
+    {...stylex.props(cards.room, useSkeletonReveal("brain"))}
   >
     <div aria-hidden="true" {...stylex.props(cards.grid)}>
       {Array.from({ length: 8 }, (_, index) => (
