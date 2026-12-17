@@ -471,7 +471,7 @@ const modelGrantContext = "grasp-os model grant v1\n";
 export const modelGrantMaxStreamMs = 61 * 60_000;
 
 /** What a model grant says. Unknown fields make it invalid. */
-export const modelGrantClaimsSchema = z.strictObject({
+const providerGrant = z.strictObject({
   v: z.literal(1),
   aud: z.literal("connect.model"),
   jti: z.uuid(),
@@ -507,6 +507,15 @@ export const modelGrantClaimsSchema = z.strictObject({
    */
   method: z.literal("GET").optional(),
 });
+export const modelGrantClaimsSchema = z.union([
+  providerGrant,
+  providerGrant.extend({
+    provider: z.literal("vertex-decisions"),
+    credential: z.literal("platform"),
+    project: z.string().min(1),
+    method: z.literal("POST"),
+  }),
+]);
 export type ModelGrantClaims = z.infer<typeof modelGrantClaimsSchema>;
 
 /** What core signs a model grant for. */
@@ -519,7 +528,7 @@ export type ModelGrantScope = Pick<
   | "notAfter"
   | "body"
   | "method"
->;
+> & { project?: string };
 
 /** Makes the grant for one provider request, valid to start for {@link capabilityTtlMs}. */
 export const signModelGrant = async (
@@ -537,6 +546,7 @@ export const signModelGrant = async (
     credential: scope.credential,
     provider: scope.provider,
     host: scope.host.toLowerCase(),
+    ...(scope.project === undefined ? {} : { project: scope.project }),
     request: scope.request,
     body: scope.body,
     ...(scope.method === undefined ? {} : { method: scope.method }),

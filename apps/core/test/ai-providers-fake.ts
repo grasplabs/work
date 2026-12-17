@@ -147,6 +147,7 @@ export interface ProviderRequest {
 
 export const aiProvidersFake = () => {
   const hosts = new Set([
+    "aiplatform.us.rep.googleapis.com",
     "api.anthropic.com",
     "api.openai.com",
     "eu.api.openai.com",

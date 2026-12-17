@@ -38,7 +38,6 @@ import {
   auditActorSchema,
   auditEventSchema,
   auditIdentifierMaxLength,
-  auditProvenanceMaxItems,
   createAuditEvent,
 } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
@@ -83,6 +82,7 @@ import { keepAuditEvent } from "./audit-outbox.ts";
 import { allInOrder } from "./in-order.ts";
 import { catalogWindowOf, parseModelRef } from "./model-catalog.ts";
 import type { ModelRef } from "./model-catalog.ts";
+import { decideInbox } from "./model-decisions.ts";
 import { usageCost } from "./model-prices.ts";
 import { judgeCall } from "./model-rules.ts";
 import type { Refusal } from "./model-rules.ts";
@@ -99,7 +99,7 @@ import type {
   TransportFailure,
   TransportRoute,
 } from "./model-transport.ts";
-import { recordResponse } from "./model-usage.ts";
+import { keepingProvenance, recordResponse } from "./model-usage.ts";
 import type { ProviderNote, UsageRecord } from "./model-usage.ts";
 import { platformAi } from "./platform-ai.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
@@ -1490,38 +1490,6 @@ const platformOf = ({ work }: Session): { platform: string } | object =>
   work !== undefined && "platform" in work
     ? { platform: work.platform, ...("app" in work ? { app: work.app } : {}) }
     : {};
-
-/** Whether `entry` makes an event the audit log takes. */
-const fitsAuditLog = (entry: AuditEntry): boolean => {
-  try {
-    createAuditEvent(entry, "core");
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-/**
- * A call's audit entry with as much of its provenance as the audit log
- * holds, each ID once: at most {@link auditProvenanceMaxItems}, halved
- * until the event fits (the rest of it is identifiers and small values,
- * well within the limit), and how many it left out. The rules judged the
- * call by all of it; the log names what fits, so a call that read a lot is
- * still recorded, never refused for it.
- */
-const keepingProvenance = (
-  provenance: readonly string[],
-  entryWith: (kept: string[], dropped: number) => AuditEntry
-): AuditEntry => {
-  const unique = [...new Set(provenance)];
-  const entryKeeping = (kept: number): AuditEntry =>
-    entryWith(unique.slice(0, kept), unique.length - kept);
-  let kept = Math.min(unique.length, auditProvenanceMaxItems);
-  while (kept > 0 && !fitsAuditLog(entryKeeping(kept))) {
-    kept = Math.floor(kept / 2);
-  }
-  return entryKeeping(kept);
-};
 
 /**
  * The App's model binding a call is made through, for its audit events:
@@ -4218,6 +4186,8 @@ const agentModel = async (
  * heard and audits it once it ended.
  */
 export const models = (env: Env) => ({
+  decide: async (call: Parameters<typeof decideInbox>[1]) =>
+    await decideInbox(env, call),
   call: async <Output = undefined>(
     call: ModelCall<Output>
   ): Promise<ModelAnswer<Output>> => await callModel(env, call),

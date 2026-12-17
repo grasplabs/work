@@ -24,6 +24,7 @@
     "@grasp-os/workerflow": "workspace:*",
     "drizzle-orm": "catalog:",
     "entities": "catalog:",
+    "jose": "catalog:",
     "tldts": "catalog:",
     "zod": "catalog:"
   },
