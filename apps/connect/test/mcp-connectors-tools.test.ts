@@ -1547,6 +1547,26 @@ describe("a connector's tools", () => {
       // No verb that reads: a dispatcher, or nothing said.
       "manage_invoices",
       "invoices",
+      // A vendor's nouns run together with a verb, at either end, beside
+      // the record or in it, or with one that qualifies nothing.
+      "payinvoices.list",
+      "sendinvoices.list",
+      "approveinvoices.list",
+      "approvepayment.list",
+      "get_sendpayouts",
+      "createpayment",
+      "matchinvoices.list",
+      "invoicesend.get",
+      "purchaseordersubmit.list",
+      "purchaseinvoiceapprove.list",
+      "purchaseinvoicematch.list",
+      "salesinvoices.approvelines.list",
+      "get_salesinvoices_markpaid",
+      "get_invoice_approveall",
+      "get_invoice_match",
+      "purchaselines.list",
+      "salesinvoices.send",
+      "salesinvoices",
       // A payment record read, and something else Grasp never does.
       "list_deleted_invoices",
       "get_invoice_share",
@@ -1595,6 +1615,18 @@ describe("a connector's tools", () => {
       "list_payouts",
       "list_receipts",
       "list_approvals",
+      "purchase_invoice_approvals.list",
+      // A vendor's nouns run together.
+      "salesinvoices.list",
+      "salesinvoices.id.get",
+      "purchaseorders.list",
+      "purchaseorderlines.list",
+      "purchaseorderreceiptlines.list",
+      "purchaseorderinvoicematching.list",
+      "purchaseinvoices.list",
+      "purchaseinvoices.id.get",
+      "purchaseinvoicelines.list",
+      "purchaseinvoiceapprovals.list",
       "leave.list",
       "leave_requests.list",
       "hr_list_leave",
@@ -1664,7 +1696,16 @@ describe("a connector's tools", () => {
           input: { action },
         })
       );
-    const acts = ["pay", "approve", "create", "void", "sendReminder", "settle"];
+    const acts = [
+      "pay",
+      "approve",
+      "create",
+      "void",
+      "sendReminder",
+      "settle",
+      "approveall",
+      "approvelines",
+    ];
     const reads = ["list", "get", "overdue"];
     const [refusals, answers] = await Promise.all([
       Promise.all(acts.map(called)),

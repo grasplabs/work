@@ -601,6 +601,26 @@ const qualifiedWords: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Nouns that say which payment record or which part of one is meant where
+ * a vendor runs its words together (`purchaseorderreceiptlines`), beside
+ * those in `recordWords`, `qualifyingWords` and `qualifiedWords`.
+ */
+const recordPartWords: ReadonlySet<string> = new Set([
+  "approval",
+  "approvals",
+  "line",
+  "lines",
+  "matching",
+  "sales",
+]);
+
+/**
+ * Words a verb is run together with beside a record's (`approveall`,
+ * `sendnow`), which say how it is done.
+ */
+const joinedTails: ReadonlySet<string> = new Set(["all", "now"]);
+
+/**
  * Verbs for acting on a payment record that `changeWords` leaves out, as
  * elsewhere they are nouns (`get_issue`, `list_run`) or make a tool one
  * the rules can't place, which is stricter than a change. Beside a payment
@@ -612,6 +632,7 @@ const recordVerbs: ReadonlySet<string> = new Set([
   "finalize",
   "generate",
   "issue",
+  "match",
   "process",
   "reconcile",
   "reimburse",
@@ -703,38 +724,6 @@ const isOneOf = (words: ReadonlySet<string>, word: string): boolean =>
 /** `text`'s letters and digits, lowercase, its words run together. */
 const joinedOf = (text: string): string =>
   text.toLowerCase().replaceAll(/[^a-z0-9]/gu, "");
-
-/**
- * Whether `name` holds a word for what Grasp never does, a read of it
- * included. A name outside plain ASCII can't be read (`dеlete` with a
- * Cyrillic е), so it does.
- */
-const namesNever = (name: string): boolean => {
-  const joined = joinedOf(name);
-  return (
-    !plainName.test(name) ||
-    neverParts.some((part) => joined.includes(part)) ||
-    readingsOf(name).some(
-      (words) =>
-        words.some(
-          (word) =>
-            neverWords.has(word) ||
-            neverStarts.some(
-              (start) =>
-                word.startsWith(start) &&
-                !otherWordStarts.some((other) =>
-                  word.slice(start.length).startsWith(other)
-                )
-            ) ||
-            neverEnds.some(
-              (end) => word.endsWith(end) || word.endsWith(`${end}s`)
-            )
-        ) ||
-        (words.some((word) => grantingWords.has(word)) &&
-          words.slice(0, 2).some((word) => isOneOf(changeWords, word)))
-    )
-  );
-};
 
 /**
  * A route path's literal text, piece by piece: each segment, and the text
@@ -903,27 +892,159 @@ const readsByName = (words: readonly string[]): boolean =>
   readVerbs.has(words[0] ?? "") ||
   (readVerbs.has(words[1] ?? "") && !sendsTo(words));
 
+/** More letters than any word the rules know, after a prefix too. */
+const longestWord = 20;
+
+/**
+ * The words `word` is wholly made of, run together, each one `isKnown`
+ * (`purchaseorderlines` is `purchase`, `order`, `lines`), or undefined
+ * where it isn't. Each place in it is read once, so a name's length bounds
+ * the work, however many ways it splits.
+ */
+const splitInto = (
+  word: string,
+  isKnown: (part: string) => boolean
+): readonly string[] | undefined => {
+  // Where the last word of a split that ends at each place starts.
+  const starts = new Map<number, number>();
+  for (let end = 1; end <= word.length; end += 1) {
+    for (
+      let start = Math.max(0, end - longestWord);
+      start < end && !starts.has(end);
+      start += 1
+    ) {
+      if (
+        (start === 0 || starts.has(start)) &&
+        isKnown(word.slice(start, end))
+      ) {
+        starts.set(end, start);
+      }
+    }
+  }
+  const parts: string[] = [];
+  let end = word.length;
+  for (
+    let start = starts.get(end);
+    start !== undefined;
+    start = starts.get(end)
+  ) {
+    parts.push(word.slice(start, end));
+    end = start;
+  }
+  return end === 0 && parts.length > 0 ? parts.toReversed() : undefined;
+};
+
+/** Whether `word` is a noun a payment record's name is made of. */
+const isRecordNoun = (word: string): boolean =>
+  [recordWords, qualifyingWords, qualifiedWords, recordPartWords].some(
+    (nouns) => nouns.has(word)
+  );
+
+/**
+ * Whether `word` acts on a payment record: it changes something or
+ * delivers, is a verb for what is done with one (`recordVerbs`), or a word
+ * for saying, which may be its verb (`get_invoice_email`).
+ */
+const isActingWord = (word: string): boolean =>
+  isOneOf(changeWords, word) ||
+  delivers(word) ||
+  isOneOf(recordVerbs, word) ||
+  sayingWords.has(word);
+
+/**
+ * The words of `word` where it runs a verb that acts together with others
+ * the rules know (`approvelines`, `markpaid`, `sendnow`), or none.
+ */
+const actingRun = (word: string): readonly string[] => {
+  const parts =
+    splitInto(word, isRecordNoun) === undefined
+      ? splitInto(
+          word,
+          (part) =>
+            isRecordNoun(part) ||
+            isActingWord(part) ||
+            readVerbs.has(part) ||
+            joinedTails.has(part)
+        )
+      : undefined;
+  return parts?.some(isActingWord) === true ? parts : [];
+};
+
+/** Whether `word` runs a verb together with a payment record. */
+const runsActOnRecord = (word: string): boolean =>
+  actingRun(word).some((part) => recordWords.has(part));
+
 /**
  * Whether one of `text`'s words acts on a payment record, in either
- * reading: it changes something or delivers, is a verb for what is done
- * with one (`recordVerbs`), or a word for saying, which may be its verb
- * (`get_invoice_email`).
+ * reading: by itself (`isActingWord`), or run together with others
+ * (`actingRun`).
  */
 const actsOnRecord = (text: string): boolean =>
   allWordsOf(text).some(
-    (word) =>
-      isOneOf(changeWords, word) ||
-      delivers(word) ||
-      isOneOf(recordVerbs, word) ||
-      sayingWords.has(word)
+    (word) => isActingWord(word) || actingRun(word).length > 0
   );
 
-/** Whether the word at `index` of `words` names a payment record. */
-const isRecordAt = (words: readonly string[], index: number): boolean => {
+/**
+ * Whether `name` holds a word for what Grasp never does, a read of it
+ * included, or a verb run together with a payment record
+ * (`approvepayment`). A name outside plain ASCII can't be read (`dеlete` with a
+ * Cyrillic е), so it does.
+ */
+const namesNever = (name: string): boolean => {
+  const joined = joinedOf(name);
+  return (
+    !plainName.test(name) ||
+    neverParts.some((part) => joined.includes(part)) ||
+    readingsOf(name).some(
+      (words) =>
+        words.some(
+          (word) =>
+            neverWords.has(word) ||
+            neverStarts.some(
+              (start) =>
+                word.startsWith(start) &&
+                !otherWordStarts.some((other) =>
+                  word.slice(start.length).startsWith(other)
+                )
+            ) ||
+            neverEnds.some(
+              (end) => word.endsWith(end) || word.endsWith(`${end}s`)
+            ) ||
+            runsActOnRecord(word)
+        ) ||
+        (words.some((word) => grantingWords.has(word)) &&
+          words.slice(0, 2).some((word) => isOneOf(changeWords, word)))
+    )
+  );
+};
+
+/**
+ * Whether the word at `index` of `words` names a payment record by itself:
+ * one of `recordWords`, or of `qualifyingWords` before what it qualifies.
+ */
+const isPlainRecordAt = (words: readonly string[], index: number): boolean => {
   const word = words[index] ?? "";
   return (
     recordWords.has(word) ||
     (qualifyingWords.has(word) && qualifiedWords.has(words[index + 1] ?? ""))
+  );
+};
+
+/**
+ * Whether the word at `index` of `words` names a payment record, by itself
+ * or run together of nouns alone (`salesinvoices`, `purchaseorderlines`),
+ * as it would with a separator between them. One that holds anything else
+ * (`payinvoices`, `invoicesend`) names none, and nor does one whose
+ * `purchase` or `paid` qualifies nothing (`purchaselines`).
+ */
+const isRecordAt = (words: readonly string[], index: number): boolean => {
+  const parts = splitInto(words[index] ?? "", isRecordNoun) ?? [];
+  return (
+    isPlainRecordAt(words, index) ||
+    (parts.some((_, at) => isPlainRecordAt(parts, at)) &&
+      parts.every(
+        (part, at) => !qualifyingWords.has(part) || isPlainRecordAt(parts, at)
+      ))
   );
 };
 
@@ -989,10 +1110,12 @@ const nameReads = (name: string): boolean => {
  * its class, its declaration or its route's method does.
  */
 export const isNeverTool = (name: string, readOnly = true): boolean =>
-  namesNever(
-    readOnly && nameReads(name) && !actsOnRecord(name)
-      ? withoutRecords(name)
-      : name
+  namesNever(name) &&
+  !(
+    readOnly &&
+    nameReads(name) &&
+    !actsOnRecord(name) &&
+    !namesNever(withoutRecords(name))
   );
 
 /**
@@ -1004,9 +1127,14 @@ export const isNeverTool = (name: string, readOnly = true): boolean =>
  */
 export const isNeverPath = (path: string, readOnly: boolean): boolean => {
   const pieces = literalPieces(path);
-  const reads = readOnly && !pieces.some(actsOnRecord);
-  return pieces.some((piece) =>
-    namesNever(reads ? withoutRecords(piece) : piece)
+  const never = pieces.filter(namesNever);
+  return (
+    never.length > 0 &&
+    !(
+      readOnly &&
+      !pieces.some(actsOnRecord) &&
+      !never.some((piece) => namesNever(withoutRecords(piece)))
+    )
   );
 };
 
