@@ -77,11 +77,12 @@ export const appStartFiles = (
       // refused as any file that isn't theirs, never as the App.
       let roles: Awaited<ReturnType<typeof functionRoles>>;
       try {
+        // A temporary outage is not evidence that the file is missing.
         roles = await functionRoles(
           env,
           { userId: principal, role },
           app,
-          via.kind === "commit" ? "retry" : "deny"
+          "retry"
         );
       } catch (error) {
         if (

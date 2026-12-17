@@ -796,7 +796,7 @@ describe("a page's start handing its run a file", { timeout: 120_000 }, () => {
     });
   });
 
-  it("retries a committed start when Connect cannot recheck access after copying the file", async () => {
+  it("reports a temporary outage to the caller and retries a committed file transfer", async () => {
     const fixture = await reviewsApp();
     await grantSharedMail(fixture.app);
     const page = await pageOf(fixture.builder, fixture.app);
@@ -808,9 +808,7 @@ describe("a page's start handing its run a file", { timeout: 120_000 }, () => {
       fixture.release,
       { kind: "action", agent: null }
     );
-    await expect(immediate.read(file)).rejects.toMatchObject({
-      code: "file.not_found",
-    });
+    await expect(immediate.read(file)).rejects.toThrow("Connect unavailable");
     await calledAs(fixture.builder, fixture, "review.stageReview", { file });
     const receipt = env.DB.prepare(
       "SELECT id FROM workflow_start_receipts WHERE invoker_id = ?"
