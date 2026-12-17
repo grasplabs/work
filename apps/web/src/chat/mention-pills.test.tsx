@@ -131,13 +131,7 @@ describe("mention pills", () => {
       <MentionText
         text={text}
         mentions={[
-          {
-            kind: "connector",
-            id: "connector:gmail",
-            label: "Gmail",
-            // Core serves a logo of it too: the product's own mark wins.
-            hasLogo: true,
-          },
+          { kind: "connector", id: "connector:gmail", label: "Gmail" },
           { kind: "app", id: "sales", label: "Sales CRM" },
           { kind: "workflow", id: "close", label: "Weekly Close" },
         ]}
@@ -213,5 +207,17 @@ describe("mention pills", () => {
     });
     expect(host.querySelector("svg text")?.textContent).toBe("E");
     expect(host.querySelector("img")).toBeNull();
+  });
+
+  it("shows the logo the web app ships for a built-in that core has none for", () => {
+    const host = render(
+      <MentionText
+        text="@Miro"
+        mentions={[{ kind: "connector", id: "connector:miro", label: "Miro" }]}
+      />
+    );
+    expect(host.querySelector("img")?.getAttribute("src")).toMatch(
+      /\/built-in-logos\/miro\.png/u
+    );
   });
 });

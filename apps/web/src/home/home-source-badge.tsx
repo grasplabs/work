@@ -4,13 +4,14 @@ import { colors, font, size } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { brands, isBrand, servedLogo } from "../connections/brands.ts";
+import { brands, isBrand } from "../connections/brands.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
+import { logoOf } from "../connections/saved-logos.ts";
 import { GraspMark } from "../frame/grasp-mark.ts";
 
 // Where an item on Home comes from: the connection it is about, by its
 // catalog entry's mark (the product's own for a connector Grasp knows by its
-// exact id, else the logo core serves, else the first letter), whatever the
+// exact id, else its logo, else the first letter), whatever the
 // vendor, or Grasp's own mark for what Grasp itself asks. On a tile in the
 // list (`HomeSourceBadge`), beside the row's title; bare beside a card's
 // title (`HomeSourceMark`), in the control that names it
@@ -54,8 +55,8 @@ export const HomeSourceBadge = ({
 
 /**
  * The item's source mark alone, without a tile, beside a card's title or
- * an app's name (16px), whatever it is drawn from: the
- * product's own mark, a served logo, or, with neither, its first letter.
+ * an app's name (16px), whatever it is drawn from: the product's
+ * own mark, its logo, or, with neither, its first letter.
  */
 export const HomeSourceMark = ({
   source,
@@ -75,7 +76,7 @@ export const HomeSourceMark = ({
     );
   }
   const { id, name } = source;
-  const logo = servedLogo(id, source.logo);
+  const logo = logoOf(id, source.logo);
   if (logo !== null && logo !== missing) {
     return (
       <img

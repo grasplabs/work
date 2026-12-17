@@ -28,8 +28,8 @@ interface __BaseEnv_Env {
   APP_OAUTH_CLIENTS?: string;
   /**
    * Grasp's logo.dev secret key (`sk_…`, src/logo-dev.ts): the logos of
-   * the built-ins and of connectors made from a URL. Without it, they have
-   * the icon their server's domain serves, if any.
+   * connectors made from a URL. Without it, they have the icon their
+   * server's domain serves, if any.
    */
   LOGO_DEV_SECRET_KEY?: string;
   /**

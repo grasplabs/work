@@ -26,9 +26,10 @@ import type { ReactNode } from "react";
 
 import { miniOrbIcon, orbIcon } from "../agents/orb/orb-icon.ts";
 import { paletteFrom, stephensPalette } from "../agents/orb/palette.ts";
-import { brands, isBrand, servedLogo } from "../connections/brands.ts";
+import { brands, isBrand } from "../connections/brands.ts";
 import { parseIntegrationKey } from "../connections/integrations.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
+import { logoOf } from "../connections/saved-logos.ts";
 import { linkedText } from "./link-mark.tsx";
 
 export const marks: Record<ChatMentionKind, IconData> = {
@@ -159,15 +160,18 @@ const initial = (name: string): IconData =>
     ],
   ]);
 
-/** Only ever load a catalog logo through core, including for a restored draft. */
+/** Only ever load a logo from the deployment itself, including for a restored draft. */
 const providerOf = ({ kind, id, provider, hasLogo }: ShownMention) => {
   const entry = kind === "connector" ? parseIntegrationKey(id) : undefined;
   return {
     id: entry?.id ?? provider,
     logo:
-      entry !== undefined && hasLogo === true
-        ? servedLogo(entry.id, catalogLogoUrl(entry.source, entry.id))
-        : null,
+      entry === undefined
+        ? null
+        : logoOf(
+            entry.id,
+            hasLogo === true ? catalogLogoUrl(entry.source, entry.id) : null
+          ),
   };
 };
 

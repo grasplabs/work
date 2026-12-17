@@ -6,8 +6,8 @@ import { useState } from "react";
 
 // An app's tile, as the prototype draws it (`components/app-logo.tsx`): its
 // own logo on a light tile, or its first letter when it has none. Damsko's
-// BrandIcon draws a brand's vector mark; a logo here is a picture core
-// serves, so the tile is the product's, on BrandIcon's ground, edge and
+// BrandIcon draws a brand's vector mark; a logo here is a picture the
+// deployment serves, so the tile is the product's, on BrandIcon's ground, edge and
 // corners.
 
 const styles = stylex.create({
@@ -68,8 +68,8 @@ type TileSize = "xs" | "sm" | "default" | "lg";
 
 /**
  * A brand's own logo on a light tile, or its first letter when it has no
- * logo. `logo` is where core serves it, on the deployment's own origin
- * (`CatalogEntry.logo`), never its provider's address. A logo that does
+ * logo. `logo` is where it is served, on the deployment's own origin
+ * (`Integration.logo`), never its provider's address. A logo that does
  * not load makes way for the letter, and one further down a long list is
  * fetched only as it comes near.
  */

@@ -773,8 +773,7 @@ interface DeclarationBase {
 /**
  * How the catalog shows a connector: its `group` among
  * Grasp's kinds of app, its `categories`, and the `products` it reaches,
- * by their own names, which a routine naming one of them is in; and its
- * brand's `website`, a domain, where its MCP server's own domain has no logo.
+ * by their own names, which a routine naming one of them is in.
  */
 export type CatalogDeclaration = ConnectorCatalogInput;
 

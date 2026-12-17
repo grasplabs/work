@@ -21,11 +21,11 @@ import {
   SentryLogo,
 } from "./brand-logos.ts";
 
-// The marks the product draws itself, which win over the logo core serves
-// for the same connector (`servedLogo`). Keyed by the connector's id, the
-// one thing that picks one (provider-mark.tsx); Recommended draws a suite's
-// beside its reason. The suites' marks are the ones sign-in draws
-// (brand-logos.ts).
+// The marks the product draws itself, for Grasp's own connectors: core
+// serves no logo for them (their `CatalogEntry.logo` is null). Keyed by
+// the connector's id, the one thing that
+// picks one (provider-mark.tsx); Recommended draws a suite's beside its
+// reason. The suites' marks are the ones sign-in draws (brand-logos.ts).
 
 /** The mark of each of Grasp's own connectors, by its id, and the name its company goes by. */
 const suites = {
@@ -69,10 +69,3 @@ export const aiProviderLogos: Partial<
 
 /** Whether the product has its own mark for the connector `id`, by that id exactly. */
 export const isBrand = (id: string): id is Brand => Object.hasOwn(brands, id);
-
-/**
- * The logo to load for the connector `id`, of the one core serves for it
- * (`CatalogEntry.logo`): none where the product draws its own mark.
- */
-export const servedLogo = (id: string, logo: string | null): string | null =>
-  isBrand(id) ? null : logo;

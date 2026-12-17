@@ -16,7 +16,7 @@ import { useState } from "react";
 
 import { useAskInChat } from "../chat/global-chat.tsx";
 import { useMarkTint } from "./app/mark-tint.ts";
-import { brands, isBrand, servedLogo } from "./brands.ts";
+import { brands, isBrand } from "./brands.ts";
 import { promptsOf } from "./connector-prompts.ts";
 import type { Integration } from "./integrations.ts";
 
@@ -210,7 +210,7 @@ const MiniMark = ({
   // The address that didn't load, not that one didn't: a question of the
   // same words stays mounted from one connector's page to the next.
   const [missing, setMissing] = useState<string>();
-  const logo = servedLogo(integration.id, integration.logo);
+  const { logo } = integration;
   if (logo !== null && logo !== missing) {
     return (
       <span aria-hidden="true" {...stylex.props(styles.mini)}>
@@ -328,9 +328,10 @@ const useTintOf = (integration: Pick<Integration, "id" | "logo">): string => {
   const brand = Object.hasOwn(brandTints, integration.id)
     ? brandTints[integration.id]
     : undefined;
-  const logo = servedLogo(integration.id, integration.logo);
   const read = useMarkTint(
-    brand === undefined && logo !== null ? logo : undefined
+    brand === undefined && integration.logo !== null
+      ? integration.logo
+      : undefined
   );
   if (brand !== undefined) {
     return brand;

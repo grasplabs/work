@@ -3,12 +3,13 @@ import { colors, radius, size as sizes } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { brands, isBrand, servedLogo } from "./brands.ts";
+import { brands, isBrand } from "./brands.ts";
+import { logoOf } from "./saved-logos.ts";
 
 // A provider's mark wherever a connector is named (Integrations, App
 // settings, and binding reviews), on Damsko's BrandIcon tile: the product's
 // own mark for a connector whose id is exactly one it has (brands.ts); else
-// the logo core serves for it (`CatalogEntry.logo`); else BrandIcon's
+// its logo, shipped or served by core (saved-logos.ts); else BrandIcon's
 // neutral first letter, as for a logo that doesn't load. Never by its name:
 // a name that starts like a brand's is not that brand. BrandIcon's sizes:
 // `xs` 24px in compact rows and pickers, `sm` 32px on a tile, `default` 40px
@@ -18,7 +19,8 @@ import { brands, isBrand, servedLogo } from "./brands.ts";
 export type MarkSize = "xs" | "sm" | "default" | "lg";
 
 const styles = stylex.create({
-  // A served logo on BrandIcon's tile: its ground, its edge and its corner.
+  // A logo on BrandIcon's tile: its ground, its edge and its corner. Drawn
+  // for a light ground, as app-logo.tsx's: the tile stays light in dark too.
   tile: {
     display: "inline-grid",
     placeItems: "center",
@@ -28,6 +30,7 @@ const styles = stylex.create({
     borderRadius: radius.base,
     cornerShape: radius.shape,
     boxShadow: sizes.borderStrong,
+    colorScheme: "light",
     backgroundColor: colors.card,
   },
   xs: {
@@ -60,7 +63,7 @@ export const ProviderMark = ({
   decorative?: boolean;
 }) => {
   const [missing, setMissing] = useState<string>();
-  const logo = servedLogo(id, served);
+  const logo = logoOf(id, served);
   const image = logo === null || logo === missing ? undefined : logo;
   if (image === undefined) {
     return (

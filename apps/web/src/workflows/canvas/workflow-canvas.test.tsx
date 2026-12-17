@@ -707,11 +707,17 @@ describe("a workflow's canvas", () => {
     });
   });
 
-  it("shows the app a step acts in by its logo and in its line, the product's own mark, else the logo core serves once it has loaded, else the step's kind, as for a step whose app isn't known", async () => {
+  it("shows the app a step acts in by its logo and in its line, the product's own mark, else the logo the web app ships or core serves once it has loaded, else the step's kind, as for a step whose app isn't known", async () => {
+    const madeFromUrl = `mcp_${"0".repeat(32)}`;
     await drawn(
       {
         tasks: [
           calling("served", {
+            kind: "connection",
+            source: "connector",
+            id: madeFromUrl,
+          }),
+          calling("saved", {
             kind: "connection",
             source: "connector",
             id: "miro",
@@ -731,11 +737,6 @@ describe("a workflow's canvas", () => {
             source: "native",
             id: "microsoft",
           }),
-          calling("drawn", {
-            kind: "connection",
-            source: "connector",
-            id: "notion",
-          }),
           calling("unlisted", {
             kind: "connection",
             source: "connector",
@@ -746,19 +747,19 @@ describe("a workflow's canvas", () => {
         ],
       },
       [
-        entry("connector", "miro", "Miro", catalogLogoUrl("connector", "miro")),
+        entry(
+          "connector",
+          madeFromUrl,
+          "Ledger",
+          catalogLogoUrl("connector", madeFromUrl)
+        ),
+        // A built-in: the web app ships its logo, core serves none.
+        entry("connector", "miro", "Miro", null),
         entry(
           "connector",
           "trello",
           "Trello",
           catalogLogoUrl("connector", "trello")
-        ),
-        // One the product draws a mark for: never the logo core serves.
-        entry(
-          "connector",
-          "notion",
-          "Notion",
-          catalogLogoUrl("connector", "notion")
         ),
         // A logo from anywhere but core's own route is never shown.
         entry("connector", "asana", "Asana", "https://logos.example/asana.png"),
@@ -766,12 +767,14 @@ describe("a workflow's canvas", () => {
       ]
     );
     const loading = markOf("served");
+    const saved = card("saved").querySelector("img")?.getAttribute("src");
     await act(async () => {
       card("served").querySelector("img")?.dispatchEvent(new Event("load"));
       card("broken").querySelector("img")?.dispatchEvent(new Event("error"));
       await Promise.resolve();
     });
 
+    expect(saved).toMatch(/\/built-in-logos\/miro\.png/u);
     expect({
       // What a screen reader hears of each card: its name, then its line.
       names: ["served", "own", "unlisted", "unknown", "notes"].map((id) =>
@@ -782,12 +785,11 @@ describe("a workflow's canvas", () => {
       broken: markOf("broken"),
       outside: markOf("outside"),
       own: markOf("own"),
-      drawn: markOf("drawn"),
       unlisted: markOf("unlisted"),
       notes: markOf("notes"),
     }).toStrictEqual({
       names: [
-        "servedDo · Miro",
+        "servedDo · Ledger",
         "ownDo · Microsoft 365",
         "unlistedDo · unlisted · send",
         "unknownDo · unknown · send",
@@ -795,13 +797,13 @@ describe("a workflow's canvas", () => {
       ],
       // Until it has loaded: out of sight, the kind's icon in its place.
       loading: {
-        image: "/api/catalog/logos/connector/miro",
+        image: `/api/catalog/logos/connector/${madeFromUrl}`,
         imageShown: false,
         brandMark: false,
         kindIcon: true,
       },
       served: {
-        image: "/api/catalog/logos/connector/miro",
+        image: `/api/catalog/logos/connector/${madeFromUrl}`,
         imageShown: true,
         brandMark: false,
         kindIcon: false,
@@ -820,12 +822,6 @@ describe("a workflow's canvas", () => {
         kindIcon: true,
       },
       own: { image: null, imageShown: false, brandMark: true, kindIcon: false },
-      drawn: {
-        image: null,
-        imageShown: false,
-        brandMark: true,
-        kindIcon: false,
-      },
       unlisted: {
         image: null,
         imageShown: false,

@@ -1,6 +1,5 @@
 import { mcpServerKey } from "@grasp-os/runtime/connector";
 import {
-  catalogLogoUrl,
   connectErrors,
   connectionCallbackPath,
 } from "@grasp-os/shared/connect";
@@ -192,7 +191,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         categories: catalog.categories ?? [],
         products: catalog.products ?? [],
         toolCount: null,
-        logo: catalogLogoUrl("connector", name),
+        logo: null,
         auth: typeof mcp.registration === "object" ? "key" : "managed",
         // Registered by each company at its vendor: none yet.
         ...(mcp.registration === "client" && { companyClient: "needed" }),

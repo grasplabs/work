@@ -7,14 +7,14 @@ import {
 } from "@grasp-os/shared/private-hosts";
 import { parse } from "tldts";
 
-// The logos of connectors served through an MCP server, the release's
-// built-ins and those an admin made from a URL, from logo.dev by the company
-// domain of the server's host, else the icon that domain's own website
-// serves. The page draws a few brands' marks itself and asks for none of
-// theirs (the web's brands.ts). Connect alone asks logo.dev, with Grasp's
-// secret key, and core serves the picture from the deployment's own origin
-// (`ConnectApi.catalogLogo`, src/logos.ts), so no browser calls logo.dev or
-// the website, and the page's policy stays shut to both.
+// The logos of connectors an admin made from an MCP server's URL, from
+// logo.dev by the company domain of the server's host, else the icon that
+// domain's own website serves. Grasp draws its own connectors' marks
+// itself; a connector made from a URL had only its first letter. Connect alone asks
+// logo.dev, with Grasp's secret key, and core serves the picture from the
+// deployment's own origin (`ConnectApi.catalogLogo`, src/logos.ts), so no
+// browser calls logo.dev or the website, and the page's policy stays shut
+// to both.
 //
 // logo.dev's own rules decide the path (logo.dev/docs, December 2026):
 // a server that hands logos on to its users gets each through logo.dev's
@@ -31,23 +31,17 @@ import { parse } from "tldts";
 // What can go wrong, and what stops it:
 // - A caller makes connect fetch an address of its choosing. Nothing a
 //   caller sends names an address: core asks for a catalog entry by its
-//   source and ID, and connect reads the connector's server URL from the
-//   release's manifest, for a built-in, or from its own database. A built-in
-//   whose server is on a domain that isn't its brand's names the brand's
-//   (`catalog.website`), which the release alone can: a connector made from
-//   a URL has no `catalog`. It is held to the same rules. Only a domain
-//   derived from that URL goes to logo.dev, as a query parameter of its
-//   fixed endpoint; the picture is downloaded only from logo.dev's image
-//   host over https, under its `/assets/` path, and no redirect is followed
-//   (src/logos.ts).
+//   source and ID, and connect reads the connector's server URL from its
+//   own database. Only a domain derived from that URL goes to logo.dev, as
+//   a query parameter of its fixed endpoint; the picture is downloaded only
+//   from logo.dev's image host over https, under its `/assets/` path, and
+//   no redirect is followed (src/logos.ts).
 // - A subdomain says more than whose server it is: `acme-mna.mcp.vendor.com`
 //   names a tenant, a deal or an internal project, and logo.dev keeps what
 //   it is asked. Only the registrable domain leaves (`vendor.com`), by the
 //   Public Suffix List's ICANN section: never the host itself, its path or
-//   its query (`logoDomainOf`). That domain is all of the deployment that
-//   reaches logo.dev. A built-in's is public in the release: it names the
-//   vendor alone, never a tenant, and nothing sent says whether the company
-//   uses it.
+//   its query (`logoDomainOf`). That domain, of each URL-made connector's
+//   server, is all of the deployment that reaches logo.dev.
 // - The website's icon leads connect somewhere else (SSRF). Connect asks
 //   only `https://<domain>`, the domain derived as for logo.dev and held to
 //   the metadata rule itself too (`mcp.metadata.goog` is under a metadata
@@ -80,16 +74,14 @@ import { parse } from "tldts";
 //   `catalogLogoResponse`): anyone else gets 404, and no lookup is made.
 // - Someone runs up Grasp's logo.dev bill or its rate limit, which every
 //   deployment shares: one key, one pool. Only those people may ask, and
-//   only for the release's built-ins, a fixed list, and the connectors the
-//   deployment holds, which only its admins add. Each domain is looked up at
-//   most once a day per isolate, and logo.dev bills it once a day across
-//   them all; one lookup of it at a time, the others meanwhile answered with
-//   no logo rather than a lookup of their own; and after a lookup that
-//   didn't come (no answer in time, 202, 429, 5xx, or the key refused or out
-//   of credits: 401, 402, 403) none for that domain until a cool-down
-//   passes, as long as logo.dev's `retry-after` asks within bounds
-//   (src/logos.ts). A 402 or a refused key is logged as a warning for Grasp
-//   to act on.
+//   only for connectors the deployment holds, which only its admins add.
+//   Each domain is looked up at most once a day per isolate, as logo.dev
+//   bills; one lookup at a time, the others meanwhile answered with no logo
+//   rather than a lookup of their own; and after a lookup that didn't come
+//   (no answer in time, 202, 429, 5xx, or the key refused or out of
+//   credits: 401, 402, 403) none for that domain until a cool-down passes,
+//   as long as logo.dev's `retry-after` asks within bounds (src/logos.ts).
+//   A 402 or a refused key is logged as a warning for Grasp to act on.
 // - What comes back is untrusted. The lookup's answer is read to a small
 //   cap and checked for its shape. The picture is read to the logo cap and
 //   served only as the type its own bytes say, and only as a raster image:
@@ -148,32 +140,19 @@ export const publicDomainOf = (url: URL): string | undefined => {
     : undefined;
 };
 
-/** What a connector's manifest says that its logo's domain comes from. */
-interface LogoSource {
-  mcp?: Pick<McpManifest, "url" | "network"> | undefined;
-  catalog?: { website?: string | undefined } | undefined;
-}
-
 /**
- * The domain logo.dev is asked for the logo of the connector a manifest
- * describes, and whose website is asked for its icon: the website its
- * catalog entry names, which only a built-in's does, else the
- * registrable domain of its server's host by the Public Suffix List's ICANN
+ * The domain logo.dev is asked for the logo of the server `mcp` names, and
+ * whose website is asked for its icon: the
+ * registrable domain of its URL's host by the Public Suffix List's ICANN
  * section (`acme-mna.mcp.vendor.com` is `vendor.com`), so no subdomain,
  * which may name a tenant or an internal project, leaves the deployment.
- * None for a connector without a server, one whose server is inside the
- * company's network, or a host without a public domain
- * ({@link publicDomainOf}).
+ * None for a server inside the company's network, or at a host without a
+ * public domain ({@link publicDomainOf}).
  */
-export const logoDomainOf = ({
-  mcp,
-  catalog,
-}: LogoSource): string | undefined => {
-  if (mcp === undefined || mcp.network === "company") {
+export const logoDomainOf = (mcp: McpManifest): string | undefined => {
+  if (mcp.network === "company") {
     return undefined;
   }
-  const url = URL.parse(
-    catalog?.website === undefined ? mcp.url : `https://${catalog.website}`
-  );
+  const url = URL.parse(mcp.url);
   return url === null ? undefined : publicDomainOf(url);
 };

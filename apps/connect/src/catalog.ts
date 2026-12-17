@@ -183,9 +183,9 @@ const nativeEntries = async (env: Env): Promise<CatalogEntry[]> => {
  * `prepareBuiltIn`); one that signs in with Grasp's app needs none while
  * the deployment has that app, unless its row keeps the company's. Its
  * tools are listed only to a connection, so none are counted here. The web
- * words the built-ins in each of its languages, by their ids. Each has its
- * domain's logo, where that is a public one (src/logo-dev.ts); the web
- * draws its own mark instead for the few brands it has one for.
+ * words the built-ins in each of its languages, by their ids. A built-in has
+ * no logo, as the web draws its mark; one made from a URL has its server's
+ * domain's, where that is a public one (src/logo-dev.ts).
  */
 const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
   // A built-in's row is its state, with no version: listed as the built-in.
@@ -242,9 +242,9 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       ...shownAs(shown),
       toolCount: null,
       logo:
-        logoDomainOf({ mcp, catalog: shown }) === undefined
-          ? null
-          : catalogLogoUrl("connector", name),
+        !isBuiltIn && logoDomainOf(mcp) !== undefined
+          ? catalogLogoUrl("connector", name)
+          : null,
       auth: auth === "header" ? "key" : "managed",
       ...(network !== undefined && { companyNetwork: network }),
       // A built-in's alone: one made from a URL keeps the client it was

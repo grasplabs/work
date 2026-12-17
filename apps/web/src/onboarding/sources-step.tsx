@@ -67,7 +67,7 @@ export const Logo = ({ src }: { src: string }) => (
 );
 
 /**
- * An app's logo as core serves it (`Integration.logo`), on the middle of
+ * An app's logo as it is served (`Integration.logo`), on the middle of
  * its tile: one it has none for, or that doesn't load, makes way for the
  * file icon.
  */
