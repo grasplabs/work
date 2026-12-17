@@ -99,16 +99,21 @@ export const answerParts = (
     const narrates =
       reply.code.length > 0 ||
       reply.tools.some(({ tool }) => tool !== "remember");
-    if (live ? steps.length > 0 || at < last : at < last && narrates && !card) {
+    if (
+      !card &&
+      narrates &&
+      (live ? steps.length > 0 || at < last : at < last)
+    ) {
       notes.add(at);
     } else {
       body.push(reply.text);
     }
   }
+  const joined = body.join("\n\n");
   return {
     notes,
-    body: body.join("\n\n"),
-    copyText: replies[last]?.text.trim() ?? "",
+    body: joined,
+    copyText: joined.trim(),
   };
 };
 
@@ -129,6 +134,9 @@ export const visibleTool = (call: ChatToolCall, result?: Result): boolean => {
     const run: unknown = JSON.parse(result.text);
     if (run === null || typeof run !== "object" || !("returned" in run)) {
       return false;
+    }
+    if ("cut" in run && run.cut === true) {
+      return true;
     }
     const pack = run.returned;
     return (
@@ -155,7 +163,7 @@ export const actionName = (action: unknown): string | undefined => {
     /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu,
     ""
   );
-  if (!/^[\p{L}\p{N}_.:/ -]+$/u.test(clean)) {
+  if (clean.length > 200 || !/^[\p{L}\p{N}_.:/ -]+$/u.test(clean)) {
     return undefined;
   }
   const words = clean
@@ -169,13 +177,24 @@ export const actionName = (action: unknown): string | undefined => {
   );
 };
 
+const statusRank: Record<StepStatus, number> = {
+  done: 0,
+  retried: 1,
+  stopped: 2,
+  failed: 3,
+  refused: 4,
+  writing: 5,
+  running: 6,
+  waiting: 7,
+};
+
+const isWorking = (status: StepStatus): boolean =>
+  status === "writing" || status === "running";
+
 /** Aggregate only the displayed action and its outcome. */
 const countAction = (group: AnswerStep, call: AnswerStep): void => {
   group.count = (group.count ?? 0) + 1;
-  if (
-    call.status === "waiting" ||
-    (group.status === "done" && call.status !== "done")
-  ) {
+  if (statusRank[call.status] > statusRank[group.status]) {
     group.status = call.status;
   }
   const label = call.action ?? call.label;
@@ -213,10 +232,14 @@ export const groupActivity = (work: readonly AnswerWork[]): AnswerWork[] => {
     }
     const { step } = item;
     const other = step.calls.filter((call) => call.connection === undefined);
+    const hasActiveConnection = step.calls.some(
+      (call) => call.connection !== undefined && isWorking(call.status)
+    );
     if (
       other.length > 0 ||
       step.status === "failed" ||
-      step.status === "retried"
+      step.status === "retried" ||
+      (isWorking(step.status) && !hasActiveConnection)
     ) {
       lines.push({ kind: "step", step: { ...step, calls: other } });
     }

@@ -96,7 +96,6 @@ const styles = stylex.create({
     paddingInlineStart: space["3"],
     paddingBlock: space["1"],
   },
-  count: { whiteSpace: "nowrap", color: colors.subtleForeground },
   note: {
     minWidth: 0,
     color: colors.foreground,
@@ -516,9 +515,10 @@ const StepWords = ({ step }: { step: AnswerStep }) => {
         )}
       </span>
       {count > 1 || (step.count !== undefined && step.calls.length > 0) ? (
-        <span aria-live="off" {...stylex.props(styles.count)}>
-          {" · "}
-          {t`${plural(count, { one: "# call", other: "# calls" })}`}
+        <span aria-live="off">
+          <Aside>
+            {t`${plural(count, { one: "# call", other: "# calls" })}`}
+          </Aside>
         </span>
       ) : null}
       {/* Quiet words after the title, read out with it as ", Didn't work". */}
@@ -575,6 +575,7 @@ const StepLine = ({
     <Line
       icon={step.status === "waiting" ? HourglassIcon : kindIcons[step.kind]}
       mark={
+        step.status === "waiting" ||
         step.connection === undefined ? undefined : (
           <ConnectionMark source={sourceNames.get(step.connection)} />
         )
@@ -732,11 +733,15 @@ export const AnswerSteps = ({
   const { t } = useLingui();
   const id = useId();
   const [open, setOpen] = useState(false);
+  const [wasLive, setWasLive] = useState(live);
   const { end } = useMessageScrollerScrollable();
-  if (live && end && !open) {
-    setOpen(true);
+  if (wasLive !== live) {
+    setWasLive(live);
+    if (wasLive && !live && showSummary && end && !open) {
+      setOpen(true);
+    }
   }
-  if (!showSummary && !open) {
+  if (!showSummary) {
     return null;
   }
   if (work.length === 0) {

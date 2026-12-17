@@ -1488,9 +1488,7 @@ const workTime = (durationMs: number) => {
     seconds % 60,
   ]
     .filter((amount) => amount > 0)
-    .map((amount) =>
-      formatDuration(amount * 1000, "narrow").replace(/(?<=\d)(?=\p{L})/u, " ")
-    )
+    .map((amount) => formatDuration(amount * 1000, "narrow"))
     .join(" ");
 };
 

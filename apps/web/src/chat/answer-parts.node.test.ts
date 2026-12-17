@@ -95,7 +95,19 @@ describe("a turn's narration", () => {
     ).toStrictEqual({
       notes: new Set(),
       body: "Checking.\n\nFound it.",
-      copyText: "Found it.",
+      copyText: "Checking.\n\nFound it.",
+    });
+    expect(
+      answerParts(
+        [note, final],
+        true,
+        [{ callId: "run", outcome: "pending" }],
+        results
+      )
+    ).toStrictEqual({
+      notes: new Set(),
+      body: "Checking.\n\nFound it.",
+      copyText: "Checking.\n\nFound it.",
     });
   });
 
@@ -133,11 +145,14 @@ describe("a turn's narration", () => {
       results
     );
     expect(parts.body).toBe("First.\n\nSecond.\n\nThird.");
-    expect(parts.copyText).toBe("Second.\n\nThird.");
+    expect(parts.copyText).toBe("First.\n\nSecond.\n\nThird.");
   });
 
   it("keeps the latest live words before their step and promotes them if the turn ends there", () => {
-    expect(answerParts([note], true, [], results).notes.has(0)).toBeTruthy();
+    const live = answerParts([note], true, [], results);
+    expect(live.notes.has(0)).toBeTruthy();
+    expect(live.body).toBe("");
+    expect(live.copyText).toBe("");
     expect(answerParts([note], false, [], results).body).toBe("Checking.");
   });
 });
@@ -163,10 +178,16 @@ describe("pre-turn recall", () => {
     ).toBeTruthy();
   });
 
-  it("shows a recalled memory even with no passages", () => {
+  it("shows a recalled memory even with no passages and keeps truncated recall visible", () => {
     const empty = result({ evidence: [], memories: [] });
     expect(visibleTool(recall, result({ memories: [{}] }))).toBeTruthy();
     expect(visibleTool(tool("searchBrain"), empty)).toBeTruthy();
+    expect(
+      visibleTool(recall, {
+        ...empty,
+        text: JSON.stringify({ returned: '{"evidence":[...]}', cut: true }),
+      })
+    ).toBeTruthy();
   });
 });
 
@@ -243,12 +264,41 @@ describe("connector activity", () => {
     ]);
   });
 
-  it("formats vendor actions as words and rejects arguments and markup", () => {
+  it("formats vendor actions as words and rejects arguments, markup, and overlong names", () => {
     expect(actionName("getInboxConversation")).toBe("Get Inbox Conversation");
     expect(actionName("SEARCH_LEM\u200BLIST_\u202ECONTACTS")).toBe(
       "Search Lemlist Contacts"
     );
     expect(actionName('search({"query":"secret"})')).toBeUndefined();
     expect(actionName("<script>")).toBeUndefined();
+    expect(actionName("a".repeat(201))).toBeUndefined();
+  });
+
+  it("surfaces failures and active calls over stopped calls and keeps a running code step after its first call finishes", () => {
+    const stoppedCall: AnswerStep = {
+      ...call("1", "crm", "Read"),
+      status: "stopped",
+    };
+    const failedCall: AnswerStep = {
+      ...call("2", "crm", "Write"),
+      status: "failed",
+    };
+    const runningScript: AnswerWork = {
+      kind: "step",
+      step: {
+        id: "run-live",
+        label: "Ran",
+        active: "Running",
+        from: "code",
+        status: "running",
+        kind: "code",
+        calls: [stoppedCall, failedCall],
+        result: undefined,
+      },
+    };
+    expect(groupActivity([runningScript])).toMatchObject([
+      { step: { id: "run-live", status: "running", calls: [] } },
+      { step: { connection: "crm", status: "failed", count: 2 } },
+    ]);
   });
 });

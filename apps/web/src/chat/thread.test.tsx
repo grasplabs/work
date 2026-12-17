@@ -700,7 +700,7 @@ describe(ChatThread, () => {
       ),
       focusInAnswer: document.activeElement === answer(),
     }).toStrictEqual({
-      summary: "Worked for 5 s",
+      summary: "Worked for 5s",
       line: ["Saved to memory"],
       notice: true,
       forgotten: [memory],
@@ -874,7 +874,7 @@ describe(ChatThread, () => {
       },
     ]);
 
-    expect(firstStep().line).toBe("Worked for 3 s");
+    expect(firstStep().line).toBe("Worked for 3s");
     await openSteps();
     expect(stepLines()).toStrictEqual(["Ran a code step", "Reasoning"]);
     await act(async () => {
@@ -1075,9 +1075,9 @@ describe(ChatThread, () => {
     );
 
     expect({ parked, answering, answered }).toStrictEqual({
-      parked: "Worked for 9 s",
+      parked: "Worked for 9s",
       answering: "Reasoning",
-      answered: "Worked for 13 s",
+      answered: "Worked for 13s",
     });
   });
 
@@ -1629,7 +1629,7 @@ describe(ChatThread, () => {
       "li button[aria-expanded]"
     );
     expect([...(triggers ?? [])].map((button) => spoken(button))).toStrictEqual(
-      ["Ran a code step", "Used a connection · 2 calls, Refused"]
+      ["Ran a code step", "Used a connection, 2 calls, Refused"]
     );
     await act(async () => {
       for (const button of triggers ?? []) {
@@ -1718,14 +1718,14 @@ describe(ChatThread, () => {
       group?.getAttribute("aria-expanded"),
     ]).toStrictEqual([
       ["Checking the inbox.", "Used Lemlist", "Checking a connected app"],
-      "Used Lemlist · 46 calls",
+      "Used Lemlist, 46 calls",
       "false",
     ]);
     await openSteps();
     const rows = [...document.querySelectorAll('li [data-slot="work-line"]')];
     expect(rows.map((row) => spoken(row))).toStrictEqual([
-      "Used Lemlist · 46 calls",
-      "Get Inbox Conversation · 46 calls",
+      "Used Lemlist, 46 calls",
+      "Get Inbox Conversation, 46 calls",
       "Checking a connected app",
     ]);
     const marks = rows.map(
