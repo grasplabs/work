@@ -1,10 +1,11 @@
 import { errorFields, log } from "@grasp-os/shared/log";
-import { ClockObject } from "@grasp-os/workerflow/clock";
+import { ClockObject, clockPeriods } from "@grasp-os/workerflow/clock";
 import type {
   ClockRegistration,
   ClockTask,
   ClockTaskState,
 } from "@grasp-os/workerflow/clock";
+import { sql } from "drizzle-orm";
 
 import { retryAccessRevocations } from "./access-revocations.ts";
 import { cancelArchivedRuns } from "./app-status.ts";
@@ -22,6 +23,8 @@ import { sweepChannelSignals } from "./channels/signals.ts";
 import { sweepStephenRequests } from "./channels/stephen-requests.ts";
 import { cleanup } from "./cleanup.ts";
 import { report } from "./clock-start.ts";
+import { workflowResources } from "./db/core/schema.ts";
+import { holds } from "./db/d1.ts";
 import { readDirectories } from "./directory-people.ts";
 import { readReaderGroups } from "./directory-reader-groups.ts";
 import { pausedUserIds } from "./directory-suspensions.ts";
@@ -45,7 +48,7 @@ import {
   readerGroupRequestsPerTick,
 } from "./source-readers.ts";
 import { sweepSpokenLines } from "./speech-cache.ts";
-import { workflowClocks } from "./workflow-clock.ts";
+import { workflowClocks, workflowTasks } from "./workflow-clock.ts";
 import { sweepCandidateRuns } from "./workflows/candidate-runs.ts";
 import { sweepConnectorTriggerHolds } from "./workflows/connector-triggers.ts";
 import { sweepEventWaits } from "./workflows/event-waits.ts";
@@ -281,6 +284,12 @@ const warmed = async (env: Env): Promise<void> => {
   }
 };
 
+// Every queue arms its own next alarm. Before the first workflow exists,
+// repair all five together every five minutes and on a change of queues.
+// Keep that check across evictions, which can happen between minute alarms.
+const queueCheckMinutes = 5;
+const queueNames = workflowTasks.map(({ name }) => name).join(",");
+
 /** The maintenance clock and its independently armed workflow clocks. */
 export class Clock extends ClockObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -300,7 +309,34 @@ export class Clock extends ClockObject<Env> {
 
   async #repairQueues(): Promise<void> {
     try {
-      await this.#ensureQueues();
+      const minute = Math.floor(Date.now() / clockPeriods.minute);
+      const { kv } = this.ctx.storage;
+      const last = kv.get<"active" | { minute: number; names: string }>(
+        "queueCheck"
+      );
+      const recent =
+        last !== "active" &&
+        last?.names === queueNames &&
+        last.minute <= minute &&
+        minute - last.minute < queueCheckMinutes;
+      if (recent) {
+        // Even deleted workflows keep their row. A positive result is
+        // permanent. On a failed read keep repairing and check again later.
+        const active = await holds(
+          this.env,
+          sql`EXISTS (SELECT 1 FROM ${workflowResources})`
+        ).catch(() => null);
+        if (active === false) {
+          return;
+        }
+        if (active === true) {
+          kv.put("queueCheck", "active");
+        }
+      }
+      const queues = await this.#ensureQueues();
+      if (last !== "active" && !recent && queues.every(({ armed }) => armed)) {
+        kv.put("queueCheck", { minute, names: queueNames });
+      }
     } catch (error) {
       log.error("clock.ensure_failed", errorFields(error));
     }
