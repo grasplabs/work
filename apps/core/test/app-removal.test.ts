@@ -747,6 +747,26 @@ describe("removing an App", slow, () => {
     }).toStrictEqual({ removed: 0, recorded: 0, again: "app.stops_pending" });
   });
 
+  it("records the name an admin can confirm when a rename lands just before removal", async () => {
+    const admin = await personApi("admin");
+    const app = await archivedApp(admin);
+    const by = acting(admin, "admin");
+    const name = "Renamed before removal";
+    const db = interleaved(
+      env.DB,
+      (query) => query.includes("stop_requested_at"),
+      async () => {
+        await updateApp(env, by, app, { name });
+      }
+    );
+    const events = await auditedDuring(async () => {
+      await removeApp({ ...env, DB: db }, by, app);
+    });
+    const removed = events.find(({ action }) => action === "app.removed");
+    expect(removed?.detail.name).toBe(name);
+    await admin.api.apps.eraseRemovedData(app, name);
+  });
+
   it("takes no change that read the App before it was removed: no new name, no integration", async () => {
     const owner = await personApi("builder");
     const [renamed, integrated] = await Promise.all([

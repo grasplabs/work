@@ -1,4 +1,5 @@
 import { fileLimits } from "@grasp-os/shared/app-file-limits";
+import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
 import {
   actionMaxRunning,
@@ -9,6 +10,7 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import { liveReadLimitsOf, pageLimits } from "@grasp-os/shared/pages";
 import type { AppErrorLog } from "@grasp-os/shared/pages";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { TokenBuckets } from "@grasp-os/shared/token-bucket";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -18,6 +20,7 @@ import { acceptAppFollower, tellAppFollowers } from "./app-followers.ts";
 import { eraseStorelessAppMemories } from "./app-memory-erasure.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import { CoreObject } from "./durable-objects.ts";
+import { stillAdmin } from "./organization-admin.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
 
 // An App's host object: one per App, which every connection of every
@@ -105,18 +108,27 @@ export class App extends CoreObject {
    * admins retrying must never submit different actors for one event ID.
    * After that even a retry past audit retention has nothing left to do.
    */
-  async eraseRemovedMemories(actor: AuditActor): Promise<void> {
+  async eraseRemovedMemories(
+    by: Pick<Identity, "userId" | "staff">
+  ): Promise<boolean> {
+    // Check the caller before reading the saved actor. Another admin can
+    // claim the erasure while the membership check is in flight.
+    if (!(await stillAdmin(this.env, by.userId))) {
+      return false;
+    }
     const key = "removed-app-erasure";
     const { kv } = this.ctx.storage;
     const pending = kv.get<AuditActor | "done">(key);
     if (pending === "done") {
-      return;
+      return true;
     }
+    const actor = pending ?? actorOf(by);
     if (pending === undefined) {
       kv.put(key, actor);
     }
-    await eraseStorelessAppMemories(this.env, this.#app, pending ?? actor);
+    await eraseStorelessAppMemories(this.env, this.#app, actor);
     kv.put(key, "done");
+    return true;
   }
 
   /**

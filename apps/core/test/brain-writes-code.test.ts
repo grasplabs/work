@@ -1177,6 +1177,12 @@ const failing = <T extends Rpc.DurableObjectBranded | undefined>(
   return namespaceOf(namespace);
 };
 
+const demote = async (member: Member) => {
+  await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
+    .bind(member.userId)
+    .run();
+};
+
 describe("an App's memories go with its data", setUpTime, () => {
   it("refuses a storeless action that started before the reset, even before its first write", async () => {
     const admin = await person("admin");
@@ -1584,6 +1590,24 @@ describe("an App's memories go with its data", setUpTime, () => {
       events: [{ cause: "data_reset", memories: 1 }],
     });
 
+    // Demoted after core read the tombstone, before the host accepts
+    // erasure: neither erase a memory nor keep this person as its actor.
+    const former = await person("admin");
+    const db = steppedDb([
+      [
+        /join "app_default_stores"/iu,
+        async (run) => {
+          const result = await run();
+          await demote(former);
+          return result;
+        },
+      ],
+    ]);
+    await expect(
+      eraseRemovedAppData({ ...env, DB: db }, former, app.app, "Accounts")
+    ).rejects.toMatchObject({ code: "role.forbidden" });
+    await expect(heldBy(`app:${app.app}`)).resolves.toBe(1);
+
     // A cut before the Brain answers, then another admin resumes it.
     const host = appHost(env, app.app);
     const restore = await setObjectEnv(host, {
@@ -1597,9 +1621,10 @@ describe("an App's memories go with its data", setUpTime, () => {
       await restore();
     }
     await evictDurableObject(host);
+    await demote(admin);
     const other = await person("admin");
     await eraseRemovedAppData(env, other, app.app, "Accounts");
-    await eraseRemovedAppData(env, admin, app.app, "Accounts");
+    await eraseRemovedAppData(env, other, app.app, "Accounts");
     await tick(shared());
     await expect(heldBy(`app:${app.app}`)).resolves.toBe(0);
     await expect(erasuresOf(app.app)).resolves.toMatchObject([
