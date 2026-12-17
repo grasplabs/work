@@ -58,6 +58,7 @@ import {
 import { configuredLimits } from "./quota-limits.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
+import { mailContract } from "./workflow-calls.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Connector triggers (workflows/connector-triggers.ts), from their threat
@@ -92,29 +93,30 @@ const person = async (role: Role): Promise<Identity> => {
   };
 };
 
-const objectSchema = (fields: Record<string, unknown>) => ({
+const filingSchema = {
   kind: "object",
-  fields,
-});
+  fields: { subject: { kind: "string" }, folder: { kind: "string" } },
+};
+
+const filingDefinition = {
+  $schema: workflowSchemaUrl,
+  args: filingSchema,
+  returns: filingSchema,
+  result: {
+    subject: { $expr: "args.subject" },
+    folder: { $expr: "args.folder" },
+  },
+  steps: [idleStep],
+};
 
 /** A workflow of `admin`'s taking `{ subject, folder }` and handing it back. */
 const filing = async (admin: Identity) => {
   const workflow = await createWorkflowResource(env, admin, `file-${unique()}`);
-  const fields = { subject: { kind: "string" }, folder: { kind: "string" } };
   await publishDefinition(
     env,
     admin,
     workflow.id,
-    JSON.stringify({
-      $schema: workflowSchemaUrl,
-      args: objectSchema(fields),
-      returns: objectSchema(fields),
-      result: {
-        subject: { $expr: "args.subject" },
-        folder: { $expr: "args.folder" },
-      },
-      steps: [idleStep],
-    })
+    JSON.stringify(filingDefinition)
   );
   return workflow;
 };
@@ -1230,7 +1232,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     });
   });
 
-  it("drop an event held back at the hourly limit for over a day, audited", async () => {
+  it("keep a held event until its audited drop while a new version awaits connector review", async () => {
     const admin = await person("admin");
     const workflow = await filing(admin);
     const shared = await connection();
@@ -1241,6 +1243,35 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const logged = vi.spyOn(console, "warn").mockReturnValue();
 
     const firstTry = await delivered(held);
+    const contract = await mailContract(admin);
+    await publishDefinition(
+      env,
+      admin,
+      workflow.id,
+      JSON.stringify({
+        ...filingDefinition,
+        bindings: { connectors: { mail: { contract } } },
+        steps: [
+          {
+            id: "send",
+            type: "call",
+            connection: "mail",
+            action: "mail.send",
+            args: { to: "Ada", subject: { $expr: "args.subject" } },
+          },
+        ],
+      })
+    );
+    const listeners = await listenersOf(env);
+    const listening = listeners.some(
+      (listener) => listener.connection === shared
+    );
+    const fresh = await delivered(mailEvent(shared));
+    // The hour has room again, but the new version is still unapproved.
+    await env.DB.prepare("DELETE FROM trigger_hour_slots WHERE trigger_id = ?")
+      .bind(trigger.id)
+      .run();
+    const pending = await deliveredAgain();
     // A day and more on.
     await env.DB.prepare(
       "UPDATE connector_trigger_holds SET held_since = ? WHERE trigger_id = ?"
@@ -1258,11 +1289,17 @@ describe("connector triggers", { timeout: 120_000 }, () => {
 
     expect({
       firstTry,
+      listening,
+      fresh,
+      pending,
       dayOn,
       runs: runsAfter.length,
       dropped: dropped.map(({ detail }) => detail.reason),
     }).toStrictEqual({
       firstTry: "failed",
+      listening: false,
+      fresh: "done",
+      pending: ["failed"],
       dayOn: ["done"],
       runs: 1,
       dropped: ["hourly_limit"],

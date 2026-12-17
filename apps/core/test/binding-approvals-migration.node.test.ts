@@ -431,10 +431,11 @@ describe("migration 0357", () => {
           version
         );
     db.exec(
-      "INSERT INTO sdk_release_manifests (app_id, version, manifest_hash, manifest, sealed_at) VALUES ('subject', 1, 'hash', '{}', 1)"
+      "INSERT INTO sdk_release_manifests (app_id, version, manifest_hash, manifest, sealed_at) VALUES ('subject', 1, 'hash', '{}', 10), ('resealed', 1, 'replacement', '{}', 11)"
     );
     approve("app", "connector", 1);
     approve("app", "connector", 1, "swept");
+    approve("app", "connector", 1, "resealed");
     approve("workflow", "connector", 1);
     approve("workflow", "model", 1);
     apply(db, migration.tag);
@@ -444,12 +445,14 @@ describe("migration 0357", () => {
     ).toMatchObject({
       actor: { type: "system" },
       action: "app.resource_binding.revoked",
-      detail: { count: 1, reason: "reviewed_seal_missing" },
+      detail: { count: 2, reason: "reviewed_seal_missing" },
     });
     expect(
-      db.prepare("SELECT status FROM binding_approvals WHERE id='swept'").get()
-        ?.status
-    ).toBe("revoked");
+      rowsOf(
+        db,
+        "SELECT id FROM binding_approvals WHERE status='revoked' ORDER BY id"
+      )
+    ).toStrictEqual([{ id: "resealed" }, { id: "swept" }]);
     approve("workflow", "connector", 2);
     expect(() => approve("app", "connector", 2)).toThrow(/UNIQUE/u);
     expect(() => approve("workflow", "model", 2)).toThrow(/UNIQUE/u);

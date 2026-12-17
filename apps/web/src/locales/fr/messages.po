@@ -6781,6 +6781,10 @@ msgctxt "an app's settings section"
 msgid "Connections"
 msgstr "Connexions"
 
+#: src/workflows/files-and-apps.tsx
+msgid "Connections for other versions"
+msgstr "Connexions des autres versions"
+
 #: src/activity/audit-event.tsx
 msgid "Connections service"
 msgstr "Service des connexions"
@@ -12381,10 +12385,6 @@ msgstr "Il ne répond plus à personne, et son horaire et ses réglages sont sup
 #: src/workflows/delete-workflow.tsx
 msgid "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
 msgstr "Il peut être supprimé dès que rien ne l’utilise : aucun autre workflow ne l’appelle, aucun déclencheur ni aucune app ne le démarre, et aucune de ses exécutions n’est en cours."
-
-#: src/workflows/files-and-apps.tsx
-msgid "It can't start until an admin approves {alias} again. Runs already going fail when they next use it."
-msgstr "Il ne peut pas démarrer tant qu’un administrateur n’a pas de nouveau approuvé {alias}. Les exécutions en cours échoueront la prochaine fois qu’elles l’utiliseront."
 
 #: src/workflows/files-and-apps.tsx
 msgid "It can't start until you approve what each binding reaches, for the version it runs."
@@ -19419,6 +19419,14 @@ msgid "Revoke {alias}"
 msgstr "Révoquer {alias}"
 
 #: src/workflows/files-and-apps.tsx
+msgid "Revoke {alias} for version {otherVersion}"
+msgstr "Révoquer l’accès à {alias} pour la version {otherVersion}"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Revoke {alias} for version {otherVersion}?"
+msgstr "Révoquer l’accès à {alias} pour la version {otherVersion} ?"
+
+#: src/workflows/files-and-apps.tsx
 msgid "Revoke {alias}?"
 msgstr "Révoquer {alias} ?"
 
@@ -19457,6 +19465,10 @@ msgstr "Révoquer la version {label} ?"
 #: src/apps/release-controls.tsx
 msgid "Revoked"
 msgstr "Révoquée"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Revoked {alias} for version {otherVersion}."
+msgstr "L’accès à {alias} a été révoqué pour la version {otherVersion}."
 
 #: src/activity/audit-words.ts
 msgid "Revoked a disconnected account's access at its provider"
@@ -19744,6 +19756,10 @@ msgstr "Exécutions et tests"
 #: src/chat/plan-card.tsx
 msgid "Runs on its own"
 msgstr "Tourne tout seul"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Runs on version {otherVersion} will fail the next time they use {alias}. Other versions keep their access."
+msgstr "Les exécutions de la version {otherVersion} échoueront la prochaine fois qu’elles utiliseront {alias}. Les autres versions conserveront leur accès."
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Runs steps, with a way for when they fail."
@@ -24016,6 +24032,10 @@ msgstr "Le travail d’une équipe que je dirige"
 msgid "The work of the team they lead"
 msgstr "Le travail de l’équipe sous sa responsabilité"
 
+#: src/workflows/files-and-apps.tsx
+msgid "The workflow can't start until {alias} is approved again. Runs that rely on this approval will fail the next time they use it."
+msgstr "Le workflow ne peut pas démarrer tant que {alias} n’a pas été approuvé de nouveau. Les exécutions qui nécessitent cette autorisation échoueront à la prochaine utilisation."
+
 #: src/error-words.ts
 msgid "The workflow can't start with this input. Check what you entered and try again."
 msgstr "Le workflow ne peut pas démarrer avec ces données. Vérifiez ce que vous avez saisi et réessayez."
@@ -26807,6 +26827,10 @@ msgstr "La version {named} ne déclare aucune liaison à approuver."
 #: src/workflows/files-and-apps.tsx
 msgid "Version {named}, which runs now"
 msgstr "Version {named}, celle qui s'exécute maintenant"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Version {otherVersion}"
+msgstr "Version {otherVersion}"
 
 #: src/drafts/draft-history.tsx
 msgid "version {version}"

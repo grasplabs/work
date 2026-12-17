@@ -253,6 +253,38 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
     });
   });
 
+  it("require fresh approval for a replacement seal and identical later releases", async () => {
+    const mailer = await mailerApp();
+    const { admin, builder, subject, approval, by } = mailer;
+    // Model an approval that predates the surviving seal of version 1.
+    await drizzle(env.DB)
+      .update(bindingApprovals)
+      .set({ approvedAt: new Date(0) })
+      .where(eq(bindingApprovals.id, mailer.binding?.id ?? ""));
+    const sameVersion = outcomeOf(await call(mailer, "mail.inbox", {}));
+    await commitApp(builder.api, subject.id, { "README.md": "Mailer." });
+    await makeLive(env, by, subject.id, 2);
+    const next = {
+      by,
+      release: await loadRelease(env, appIdSchema.parse(subject.id), 2),
+    };
+    const pending = await offersOf(mailer);
+    expect({
+      sameVersion,
+      laterVersion: outcomeOf(await call(next, "mail.inbox", {})),
+      pending: pending.map(({ alias }) => alias),
+    }).toStrictEqual({
+      sameVersion: { failed: "permission.unavailable" },
+      laterVersion: { failed: "permission.unavailable" },
+      pending: ["mail"],
+    });
+    await admin.api.bindingApprovals.approve(subject, {
+      ...approval,
+      reviewed: { version: 2 },
+    });
+    expect(outcomeOf(await call(next, "mail.inbox", {}))).toBe(0);
+  });
+
   it("require review after a change of recipient even when the mail binding stays the same", async () => {
     const mailer = await mailerApp();
     const { admin, builder, subject, approval, by } = mailer;

@@ -419,11 +419,13 @@ export interface HeardEvent {
 
 /**
  * For each of `heard`, the live, enabled connector triggers that take it
- * and may hear it, but for those it started already or was settled for:
- * in one statement however many events and triggers, each trigger's grant
- * to hear read in it by the rule `hearsSql` follows (active, the trigger's
- * own, held everywhere rather than in a chat, on its connection and part,
- * listing the event's read action). A filter only: each start reads its receipt
+ * and may hear it, except those it started already or was settled for.
+ * While a new version awaits connector review, skip fresh arrivals but
+ * keep existing holds so `startOnce` can retry or audit their expiry.
+ * One statement reads every trigger's grant to hear by the rule
+ * `hearsSql` follows (active, the trigger's own, held everywhere rather
+ * than in a chat, on its connection and part, listing the event's read
+ * action). A filter only: each start reads its receipt
  * and tombstone again in the statement that takes its place (`turnOf`),
  * and is admitted only while it still hears (`also`). Leaving out the
  * started is what lets an event left over part-way (connector-events.ts,
@@ -462,14 +464,19 @@ export const connectorTakers = async (
       FROM json_each(${asked}) AS asked
       JOIN ${triggerResources}
         ON ${triggerResources.kind} = 'connector'
-          AND ${triggerResources.enabled} = 1 AND ${connectorApprovalsReady()}
+          AND ${triggerResources.enabled} = 1
           AND ${triggerResources.deletedAt} IS NULL
           AND ${triggerResources.connectionId} = ${part("$[0]")}
           AND ${triggerResources.eventType} = ${part("$[1]")}
           AND ${triggerResources.connectionResource} IS ${part("$[2]")}
           AND (${part("$[3]")} IS NULL
             OR ${triggerResources.principalBinding} = ${part("$[3]")})
-      WHERE EXISTS (SELECT 1 FROM ${permissions}
+      LEFT JOIN ${connectorTriggerHolds}
+        ON ${connectorTriggerHolds.triggerId} = ${triggerResources.id}
+          AND ${connectorTriggerHolds.eventKey} = ${part("$[4]")}
+      WHERE ${connectorTriggerHolds.settled} IS NULL
+        AND (${connectorTriggerHolds.triggerId} IS NOT NULL OR ${connectorApprovalsReady()})
+        AND EXISTS (SELECT 1 FROM ${permissions}
           WHERE ${permissions.subjectType} = 'trigger'
             AND ${permissions.subjectId} = ${triggerResources.id}
             AND ${permissions.status} = 'active'
@@ -485,10 +492,6 @@ export const connectorTakers = async (
             AND ${workflowStartReceipts.principalId} = ${triggerResources.principalBinding}
             AND ${workflowStartReceipts.idempotencyKey} =
               ${connectorKeyPrefix} || ${triggerResources.id} || ':' || ${part("$[4]")})
-        AND NOT EXISTS (SELECT 1 FROM ${connectorTriggerHolds}
-          WHERE ${connectorTriggerHolds.triggerId} = ${triggerResources.id}
-            AND ${connectorTriggerHolds.eventKey} = ${part("$[4]")}
-            AND ${connectorTriggerHolds.settled} IS NOT NULL)
       ORDER BY asked.key, ${triggerResources.id}`
   );
   const takers: Taker[][] = heard.map(() => []);

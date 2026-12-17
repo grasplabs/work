@@ -93,6 +93,8 @@ import {
 //   declaration's hash, `servesBinding`). Keeping an alias and contract
 //   while changing the code could send data elsewhere. Connector approvals
 //   require the reviewed workflow version or an identical executable App.
+//   A swept App version can be sealed again. Even for the same version,
+//   the seal must have existed when the admin approved it.
 //   Approving another workflow version leaves earlier runs alone.
 // - A binding to a resource its subject can't use, now or later: one
 //   check per kind (binding-targets.ts), at approval and again each time
@@ -205,21 +207,21 @@ export const servesVersion = (
   type: BindingSubject["type"],
   version: number | SQLWrapper
 ): SQL => {
-  const exact = eq(bindingApprovals.reviewedVersion, version);
   const matches =
     type === "workflow"
-      ? exact
-      : sql`(${exact}
-    OR EXISTS (
+      ? eq(bindingApprovals.reviewedVersion, version)
+      : sql`EXISTS (
       SELECT 1 FROM ${sdkReleaseManifests} AS reviewed
       JOIN ${sdkReleaseManifests} AS requested ON requested.app_id = reviewed.app_id
       WHERE reviewed.app_id = ${bindingApprovals.subjectId}
         AND reviewed.version = ${bindingApprovals.reviewedVersion}
+        AND reviewed.sealed_at <= ${bindingApprovals.approvedAt}
         AND reviewed.revoked_at IS NULL
         AND requested.revoked_at IS NULL
         AND requested.version = ${version}
-        AND ${executableOf(sql`reviewed.manifest`)} = ${executableOf(sql`requested.manifest`)}
-    ))`;
+        AND (requested.version = reviewed.version
+          OR ${executableOf(sql`reviewed.manifest`)} = ${executableOf(sql`requested.manifest`)})
+    )`;
   return sql`(${bindingApprovals.kind} <> 'connector' OR ${matches})`;
 };
 

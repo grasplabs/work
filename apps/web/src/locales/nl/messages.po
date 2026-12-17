@@ -6781,6 +6781,10 @@ msgctxt "an app's settings section"
 msgid "Connections"
 msgstr "Verbindingen"
 
+#: src/workflows/files-and-apps.tsx
+msgid "Connections for other versions"
+msgstr "Verbindingen voor andere versies"
+
 #: src/activity/audit-event.tsx
 msgid "Connections service"
 msgstr "Verbindingsdienst"
@@ -12381,10 +12385,6 @@ msgstr "Hij antwoordt niemand meer, en zijn schema en instellingen worden verwij
 #: src/workflows/delete-workflow.tsx
 msgid "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
 msgstr "Hij kan worden verwijderd zodra niets hem gebruikt: geen andere workflow roept hem aan, geen trigger of app start hem, en geen van zijn runs loopt nog."
-
-#: src/workflows/files-and-apps.tsx
-msgid "It can't start until an admin approves {alias} again. Runs already going fail when they next use it."
-msgstr "Hij kan pas starten als een beheerder {alias} opnieuw goedkeurt. Runs die al lopen, mislukken zodra ze het weer gebruiken."
 
 #: src/workflows/files-and-apps.tsx
 msgid "It can't start until you approve what each binding reaches, for the version it runs."
@@ -19419,6 +19419,14 @@ msgid "Revoke {alias}"
 msgstr "{alias} intrekken"
 
 #: src/workflows/files-and-apps.tsx
+msgid "Revoke {alias} for version {otherVersion}"
+msgstr "Toegang tot {alias} intrekken voor versie {otherVersion}"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Revoke {alias} for version {otherVersion}?"
+msgstr "Toegang tot {alias} intrekken voor versie {otherVersion}?"
+
+#: src/workflows/files-and-apps.tsx
 msgid "Revoke {alias}?"
 msgstr "{alias} intrekken?"
 
@@ -19457,6 +19465,10 @@ msgstr "Versie {label} intrekken?"
 #: src/apps/release-controls.tsx
 msgid "Revoked"
 msgstr "Ingetrokken"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Revoked {alias} for version {otherVersion}."
+msgstr "De toegang tot {alias} is ingetrokken voor versie {otherVersion}."
 
 #: src/activity/audit-words.ts
 msgid "Revoked a disconnected account's access at its provider"
@@ -19744,6 +19756,10 @@ msgstr "Runs en tests"
 #: src/chat/plan-card.tsx
 msgid "Runs on its own"
 msgstr "Draait vanzelf"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Runs on version {otherVersion} will fail the next time they use {alias}. Other versions keep their access."
+msgstr "Uitvoeringen van versie {otherVersion} mislukken zodra ze {alias} weer gebruiken. Andere versies behouden hun toegang."
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Runs steps, with a way for when they fail."
@@ -24016,6 +24032,10 @@ msgstr "Het werk van een team dat ik leid"
 msgid "The work of the team they lead"
 msgstr "Het werk van het team dat die persoon leidt"
 
+#: src/workflows/files-and-apps.tsx
+msgid "The workflow can't start until {alias} is approved again. Runs that rely on this approval will fail the next time they use it."
+msgstr "De workflow kan pas starten als {alias} opnieuw is goedgekeurd. Uitvoeringen die deze goedkeuring nodig hebben, mislukken bij het volgende gebruik."
+
 #: src/error-words.ts
 msgid "The workflow can't start with this input. Check what you entered and try again."
 msgstr "De workflow kan niet starten met deze invoer. Controleer wat je hebt ingevuld en probeer het opnieuw."
@@ -26807,6 +26827,10 @@ msgstr "Versie {named} declareert geen koppeling om goed te keuren."
 #: src/workflows/files-and-apps.tsx
 msgid "Version {named}, which runs now"
 msgstr "Versie {named}, die nu draait"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Version {otherVersion}"
+msgstr "Versie {otherVersion}"
 
 #: src/drafts/draft-history.tsx
 msgid "version {version}"
