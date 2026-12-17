@@ -163,7 +163,10 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
           apps: apps.status === "fulfilled" ? apps.value : undefined,
           offered:
             catalog.status === "fulfilled"
-              ? catalog.value.entries.filter(({ offered }) => offered)
+              ? catalog.value.entries.filter(
+                  ({ offered, supersededBy }) =>
+                    offered && supersededBy === undefined
+                )
               : [],
           connected:
             linked.status === "fulfilled"

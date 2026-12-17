@@ -6,6 +6,7 @@ import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { madeBeforeRelease } from "../../connect/test/connector-before-release.ts";
 import {
   linearCopyOrigin,
   linearMcpUrl,
@@ -161,6 +162,29 @@ const connect = async (
     );
   }
   return connectionId;
+};
+
+/** The sign-in prompts Home shows once Linear refuses a refresh. */
+const lapse = async (person: Person, connectionId: string) => {
+  // As connect leaves one once Linear refuses its refresh: its tokens gone.
+  const db = connectDb();
+  await db.batch([
+    db
+      .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
+      .bind(connectionId),
+    db
+      .prepare("DELETE FROM connection_tokens WHERE connection_id = ?")
+      .bind(connectionId),
+  ]);
+
+  const { items } = await person.api.waiting.list();
+  const waiting = items.filter(
+    (
+      item
+    ): item is Extract<WaitingFeed["items"][number], { kind: "signInAgain" }> =>
+      item.kind === "signInAgain" && item.connection.id === connectionId
+  );
+  return waiting.map(({ integration }) => integration);
 };
 
 /**
@@ -442,35 +466,46 @@ describe("a connector made from a URL", slow, () => {
     const id = await linear();
     const person = await signedInApi(idp, "user");
     const connectionId = await connect(person, id);
-    // As connect leaves one once Linear refuses its refresh: its tokens gone.
-    const db = connectDb();
-    await db.batch([
-      db
-        .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
-        .bind(connectionId),
-      db
-        .prepare("DELETE FROM connection_tokens WHERE connection_id = ?")
-        .bind(connectionId),
-    ]);
-
-    const { items } = await person.api.waiting.list();
-    const waiting = items.filter(
-      (
-        item
-      ): item is Extract<
-        WaitingFeed["items"][number],
-        { kind: "signInAgain" }
-      > => item.kind === "signInAgain" && item.connection.id === connectionId
-    );
-    expect(waiting.map(({ integration }) => integration)).toStrictEqual([
+    await expect(lapse(person, connectionId)).resolves.toStrictEqual([
       { source: "connector", id, name: "Linear" },
     ]);
-
     await expect(connect(person, id)).resolves.toBe(connectionId);
     const listed = await person.api.connections.list();
     expect(
       listed.find((connection) => connection.id === connectionId)?.status
     ).toBe("active");
+  });
+
+  it("keeps a superseded account named in the Brain and renewable from Home until an admin removes it", async () => {
+    const person = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const connectionId = await connect(person, "linear");
+    const name = "Linear by address";
+    const id = await madeBeforeRelease(
+      connectDb(),
+      "linear",
+      connectionId,
+      linearMcpUrl,
+      "dcr",
+      name
+    );
+    const { connections } = await person.api.brain.read();
+    const mentions = await person.api.chats.connectors();
+    expect({
+      status: connections.find((each) => each.name === name)?.status,
+      mentioned: mentions
+        .filter((each) => each.provider === id || each.provider === "linear")
+        .map((each) => each.provider),
+    }).toStrictEqual({ status: "connected", mentioned: ["linear"] });
+    await expect(lapse(person, connectionId)).resolves.toStrictEqual([
+      { source: "connector", id, name },
+    ]);
+    const lapsed = await person.api.brain.read();
+    expect(lapsed.connections.some((each) => each.name === name)).toBeFalsy();
+    await expect(connect(person, id)).resolves.toBe(connectionId);
+    await admin.api.connections.removeConnector(id);
+    const after = await person.api.connections.list();
+    expect(after.some((each) => each.id === connectionId)).toBeFalsy();
   });
 
   it("is asked about before it is added by an admin, never a member, and through core's and connect's own checks of its address", async () => {
