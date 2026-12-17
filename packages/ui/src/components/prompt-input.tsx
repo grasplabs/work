@@ -1407,8 +1407,10 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  // A token in the text: a soft tinted pill with optional leading mark and a quiet cross on hover.
+  // The token and the wash behind its cross share one ground, even while selected.
   token: {
+    position: "relative",
+    overflow: "hidden",
     display: "inline-flex",
     alignItems: "center",
     gap: space["1"],
@@ -1416,13 +1418,40 @@ const styles = stylex.create({
     paddingBlock: "1px",
     paddingInline: space["2"],
     borderRadius: radius.full,
-    backgroundColor: `color-mix(in oklch, ${colors.pine} 8%, ${colors.card})`,
+    "--token-ground": `color-mix(in oklch, ${colors.pine} 8%, ${colors.card})`,
+    backgroundColor: "var(--token-ground)",
     boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.pine} 20%, ${colors.border})`,
     color: colors.pine,
     fontWeight: font.weightMedium,
     whiteSpace: "nowrap",
     verticalAlign: "baseline",
     outline: { default: "none", [FORCED]: `${size.hairline} solid` },
+  },
+  tokenPlain: {
+    "--token-ground": colors.card,
+    backgroundColor: "transparent",
+    boxShadow: "none",
+    borderRadius: 0,
+    paddingInline: 0,
+    fontWeight: font.weightSemibold,
+  },
+  tokenNeutral: {
+    "--token-ground": colors.card,
+    boxShadow: `inset 0 0 0 ${size.hairline} ${colors.border}`,
+    color: colors.foreground,
+  },
+  tokenSquared: { borderRadius: radius.sm, cornerShape: radius.shape },
+  tokenInfo: {
+    "--token-ground": colors.infoSubtle,
+    boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.info} 24%, transparent)`,
+  },
+  tokenWarning: {
+    "--token-ground": colors.warningSubtle,
+    boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.warning} 28%, transparent)`,
+  },
+  tokenSuccess: {
+    "--token-ground": colors.successSubtle,
+    boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.mint} 36%, transparent)`,
   },
   fileToken: {
     boxSizing: "border-box",
@@ -1458,22 +1487,51 @@ const styles = stylex.create({
     flexShrink: 0,
   },
   tokenSelected: {
+    "--token-ground": colors.inputSelection,
     backgroundColor: colors.inputSelection,
   },
   tokenPending: {
     opacity: size.opacityDisabled,
   },
+  // On touch it stands in the pill's row. With a pointer it lies over the pill's end, inside its
+  // hairline, on a wash of the pill's own colour the label fades into; a press there is the
+  // label's, so only the cross itself takes the token out.
   tokenRemove: {
     display: "inline-flex",
+    alignItems: "center",
     alignSelf: "center",
     color: colors.mutedForeground,
     cursor: "pointer",
+    position: { default: "static", [media.hover]: "absolute" },
+    // The wash stands behind the cross and over the label.
+    isolation: "isolate",
+    insetBlock: { default: null, [media.hover]: size.hairline },
+    insetInlineEnd: { default: null, [media.hover]: size.hairline },
+    paddingInlineEnd: { default: 0, [media.hover]: space["1"] },
+    borderStartEndRadius: "inherit",
+    borderEndEndRadius: "inherit",
     opacity: {
       default: 1,
       [media.hover]: {
         default: 0,
         [stylex.when.ancestor(":hover")]: 1,
+        [stylex.when.ancestor(":focus-within")]: 1,
       },
+    },
+    transitionProperty: { default: "opacity", [media.reducedMotion]: "none" },
+    transitionDuration: duration.hover,
+    transitionTimingFunction: duration.ease,
+    "::before": {
+      content: { default: "none", [media.hover]: "''" },
+      position: "absolute",
+      zIndex: -1,
+      insetBlock: 0,
+      insetInlineEnd: 0,
+      insetInlineStart: `calc(-1 * ${space["4"]})`,
+      borderStartEndRadius: "inherit",
+      borderEndEndRadius: "inherit",
+      backgroundImage: `linear-gradient(to right, transparent, var(--token-ground) 38%)`,
+      pointerEvents: "none",
     },
   },
   // The footer stands 24px under the text, its buttons 8px from the card's sides and foot.
@@ -2370,6 +2428,15 @@ const FileToken = ({ token, disabled, readOnly }: TokenInputTokenState) => {
   );
 };
 
+const tokenStyles = new Map([
+  ["plain", [styles.tokenPlain]],
+  ["pill", [styles.tokenNeutral]],
+  ["neutral", [styles.tokenNeutral, styles.tokenSquared]],
+  ["info", [styles.tokenNeutral, styles.tokenSquared, styles.tokenInfo]],
+  ["warning", [styles.tokenNeutral, styles.tokenSquared, styles.tokenWarning]],
+  ["success", [styles.tokenNeutral, styles.tokenSquared, styles.tokenSuccess]],
+]);
+
 const Chip = () => (
   <TokenInputToken
     render={(props: Record<string, unknown>, state: TokenInputTokenState) => (
@@ -2378,6 +2445,8 @@ const Chip = () => (
         {...stylex.props(
           stylex.defaultMarker(),
           styles.token,
+          typeof state.token.data?.tone === "string" &&
+            tokenStyles.get(state.token.data.tone),
           state.token.type === "attachment" && styles.fileToken,
           state.selected && styles.tokenSelected,
           state.pending && styles.tokenPending

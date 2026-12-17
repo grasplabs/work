@@ -376,6 +376,10 @@ msgstr "{connection}, {resource} ({tool})"
 msgid "{count, plural, =0 {No sources} one {# source} other {# sources}}"
 msgstr "{count, plural, =0 {Aucune source} one {# source} other {# sources}}"
 
+#: src/connections/remove-connector.tsx
+msgid "{count, plural, =0 {The connector is removed for everyone at your company. No account is connected to it.} one {The connector is removed for everyone at your company, and the # account connected to it is disconnected.} other {The connector is removed for everyone at your company, and the # accounts connected to it are disconnected.}}"
+msgstr "{count, plural, =0 {Le connecteur est supprimé pour toute votre entreprise. Aucun compte n’y est connecté.} one {Le connecteur est supprimé pour toute votre entreprise, et le # compte connecté est déconnecté.} other {Le connecteur est supprimé pour toute votre entreprise, et les # comptes connectés sont déconnectés.}}"
+
 #: src/workflows/step-inspector.tsx
 msgid "{count, plural, one {{readers} reads what it gives: deleting it leaves that step broken until it's changed.} other {{readers} read what it gives: deleting it leaves them broken until they're changed.}}"
 msgstr "{count, plural, one {{readers} lit ce qu’elle renvoie : la supprimer laisse cette étape cassée jusqu’à ce qu’elle soit modifiée.} other {{readers} lisent ce qu’elle renvoie : la supprimer les laisse cassées jusqu’à ce qu’elles soient modifiées.}}"
@@ -562,6 +566,7 @@ msgstr "{count, plural, one {# remarque sur les outils} other {# remarques sur l
 msgid "{count, plural, one {# requested app} other {# requested apps}}"
 msgstr "{count, plural, one {# app demandée} other {# apps demandées}}"
 
+#: src/chat/mention-panel.tsx
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# result} other {# results}}"
 msgstr "{count, plural, one {# résultat} other {# résultats}}"
@@ -2448,6 +2453,10 @@ msgstr "À propos de {aboutShown}"
 msgid "About {ending} by the end of the month"
 msgstr "Environ {ending} à la fin du mois"
 
+#: src/chat/mention-panel.tsx
+msgid "About {label}"
+msgstr "À propos de {label}"
+
 #: src/brain/brain-lists.tsx
 msgctxt "what a question is about"
 msgid "About {subjects}"
@@ -3294,6 +3303,11 @@ msgstr "Tout"
 msgctxt "skills"
 msgid "All"
 msgstr "Toutes"
+
+#: src/chat/mention-panel.tsx
+msgctxt "what to mention"
+msgid "All"
+msgstr "Tout"
 
 #: src/apps/apps-overview.tsx
 msgid "All apps"
@@ -4953,6 +4967,10 @@ msgstr "A rétabli une discussion archivée"
 msgid "Brought changes from a connected system into the Brain"
 msgstr "A apporté au Brain les changements d’un système connecté"
 
+#: src/chat/mention-panel.tsx
+msgid "Browse all"
+msgstr "Tout voir"
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Brussels"
@@ -6197,9 +6215,11 @@ msgstr "Pointer, demander des congés et trouver des collègues"
 #: src/agents/new-agent-stage.tsx
 #: src/brain/forget.tsx
 #: src/brain/skill-doc-dialog.tsx
+#: src/chat/mention-panel.tsx
 #: src/connections/app/skills.tsx
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
+#: src/connections/remove-connector.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/connections/requested-apps.tsx
 #: src/drafts/share-dialog.tsx
@@ -6337,6 +6357,7 @@ msgid "Company"
 msgstr "Entreprise"
 
 #: src/brain/skill-doc-dialog.tsx
+#: src/chat/mentions.tsx
 msgctxt "a skill's audience"
 msgid "Company"
 msgstr "Entreprise"
@@ -7187,6 +7208,7 @@ msgid "Couldn't refresh. This may be out of date."
 msgstr "Impossible d’actualiser. Ces informations ne sont peut-être plus à jour."
 
 #: src/agents/agent-documents.tsx
+#: src/connections/remove-connector.tsx
 msgid "Couldn't remove"
 msgstr "Impossible de retirer"
 
@@ -9232,6 +9254,10 @@ msgstr "Tout événement {action}"
 msgid "Every App opens at an address below this one"
 msgstr "Chaque application s’ouvre à une adresse sous celle-ci"
 
+#: src/connections/remove-connector.tsx
+msgid "Every App, agent and workflow loses it, and actions waiting on it are dropped. To use it again, add it by its address again."
+msgstr "Aucune App, aucun agent ni workflow ne pourra plus l’utiliser, et les actions en attente sont abandonnées. Pour vous en servir à nouveau, ajoutez-le une nouvelle fois avec son adresse."
+
 #: src/settings/ai-providers.tsx
 msgid "Every chat, app, and workflow in your company runs on Grasp’s AI right away, using {model}, up to {limit} a month."
 msgstr "Chaque chat, app et workflow de votre entreprise passe immédiatement à l’IA de Grasp, avec {model}, jusqu’à {limit} par mois."
@@ -9497,6 +9523,7 @@ msgid "Everything the Brain kept from it is erased for good, and nobody may use 
 msgstr "Tout ce que le Brain en avait conservé est effacé définitivement, et plus personne ne peut l’utiliser désormais. C’est irréversible. Pour l’ouvrir à nouveau, choisissez qui peut l’utiliser une fois l’effacement terminé."
 
 #: src/connections/connection-list.tsx
+#: src/connections/remove-connector.tsx
 msgid "Everything the Brain kept from it is erased for good."
 msgstr "Tout ce que le Brain en avait conservé est effacé définitivement."
 
@@ -13551,7 +13578,12 @@ msgstr "Chargement de la valeur"
 msgid "Loading your results…"
 msgstr "Chargement de vos résultats…"
 
+#: src/chat/mention-panel.tsx
+msgid "Loading your skills…"
+msgstr "Chargement de vos skills…"
+
 #: src/activity/audit-log.tsx
+#: src/chat/mention-panel.tsx
 #: src/frame/page-states.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/erasures.tsx
@@ -14103,9 +14135,13 @@ msgctxt "one thing the Brain remembers"
 msgid "Memory"
 msgstr "Souvenir"
 
-#: src/chat/mentions.tsx
+#: src/chat/mention-panel.tsx
 msgid "mention"
 msgstr "mention"
+
+#: src/chat/mention-panel.tsx
+msgid "Mention"
+msgstr "Mentionner"
 
 #: src/brain/brain.ts
 msgctxt "folder of the tools named in interviews"
@@ -14690,6 +14726,7 @@ msgstr "Nouvelle option"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
+#: src/chat/mention-panel.tsx
 msgid "New skill"
 msgstr "Nouveau skill"
 
@@ -15190,7 +15227,12 @@ msgstr "Aucun serveur trouvé sur {domain}"
 msgid "No skill is called or described as “{searched}”."
 msgstr "Aucun skill ne s'appelle ni ne se décrit comme « {searched} »."
 
+#: src/chat/mention-panel.tsx
+msgid "No skills match “{query}”"
+msgstr "Aucun skill ne correspond à « {query} »"
+
 #: src/brain/skills-page.tsx
+#: src/chat/mention-panel.tsx
 msgid "No skills yet"
 msgstr "Pas encore de skills"
 
@@ -15897,6 +15939,10 @@ msgstr "Rien n’est encore partagé avec vous"
 msgid "Nothing is shared with you yet."
 msgstr "Rien n’est encore partagé avec vous."
 
+#: src/chat/mention-panel.tsx
+msgid "Nothing matches “{query}”"
+msgstr "Rien ne correspond à « {query} »"
+
 #: src/settings/add-connection/words.ts
 msgid "Nothing matches “{query}”."
 msgstr "Rien ne correspond à « {query} »."
@@ -15976,6 +16022,10 @@ msgstr "Rien à copier dans le Brain pour l’instant"
 #: src/workflows/insert-data.tsx
 msgid "Nothing to insert matches."
 msgstr "Aucune donnée ne correspond."
+
+#: src/chat/mention-panel.tsx
+msgid "Nothing to mention here yet"
+msgstr "Rien à mentionner ici pour le moment"
 
 #: src/error-words.ts
 msgid "Nothing to pick documents from is connected yet."
@@ -16333,6 +16383,10 @@ msgstr "Uniquement {accounts}"
 #: src/home/home-outcome-body.tsx
 msgid "Only {person} can say whether it happened."
 msgstr "Seul·e {person} peut dire si cela a eu lieu."
+
+#: src/error-words.ts
+msgid "Only a connector your company added by its address can be removed. This one wasn't, so it's still here."
+msgstr "Seul un connecteur que votre entreprise a ajouté avec son adresse peut être supprimé. Ce n’est pas le cas de celui-ci, il est donc toujours là."
 
 #: src/error-words.ts
 msgid "Only a deleted workflow's name can be freed up."
@@ -18769,6 +18823,11 @@ msgstr "Retirer {words}"
 msgid "Remove a topic to add one."
 msgstr "Retirez un sujet d’abord."
 
+#: src/connections/app/words.ts
+#: src/connections/remove-connector.tsx
+msgid "Remove connector"
+msgstr "Supprimer le connecteur"
+
 #: src/brain/brain-article/kern.tsx
 #: src/brain/note-actions.tsx
 msgid "Remove from the brain"
@@ -18781,6 +18840,10 @@ msgstr "Retirez Grasp sur {link}, connecté en tant que {account}."
 #: src/connections/revocations-by-hand.tsx
 msgid "Remove Grasp's access in {app}'s settings for connected apps, signed in as {account}."
 msgstr "Retirez l’accès de Grasp dans les réglages des applications connectées de {app}, connecté en tant que {account}."
+
+#: src/connections/revocations-by-hand.tsx
+msgid "Remove Grasp's access in {app}'s settings for connected apps."
+msgstr "Retirez l’accès de Grasp dans les paramètres de {app}, parmi les applications connectées."
 
 #: src/brain/forget.tsx
 msgid "Remove it"
@@ -18805,6 +18868,10 @@ msgstr "Supprimer les espaces au début et à la fin"
 #: src/apps/app-data-model.tsx
 msgid "Remove table"
 msgstr "Supprimer la table"
+
+#: src/connections/remove-connector.tsx
+msgid "Remove the {name} connector?"
+msgstr "Supprimer le connecteur {name} ?"
 
 #: src/apps/indexes-view.tsx
 msgid "Remove the index {indexName}"
@@ -18863,6 +18930,10 @@ msgstr "Retiré le {date}"
 #: src/apps/app-integrations.tsx
 msgid "Removed {integrationName} from the list"
 msgstr "{integrationName} retiré de la liste"
+
+#: src/activity/audit-words.ts
+msgid "Removed a connector, with every account connected to it"
+msgstr "A supprimé un connecteur et déconnecté tous ses comptes"
 
 #: src/activity/audit-words.ts
 msgid "Removed a document from an agent"
@@ -21452,6 +21523,10 @@ msgstr "Certains éléments peuvent manquer."
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Certaines de ses connexions sont encore en cours de déconnexion. Grasp termine l’effacement de ses données de lui-même une fois que c’est fait."
 
+#: src/chat/mention-panel.tsx
+msgid "Some of this couldn't be loaded."
+msgstr "Une partie n’a pas pu être chargée."
+
 #: src/connections/connection-tools.tsx
 msgid "Some tools aren't available yet: your company hasn't turned on the kind of access they need."
 msgstr "Certains outils ne sont pas encore disponibles : votre entreprise n’a pas activé le type d’accès dont ils ont besoin."
@@ -21476,6 +21551,10 @@ msgstr "Quelqu’un l’a modifié entre-temps. Regardez à nouveau son historiq
 #: src/error-words.ts
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Quelqu’un a modifié ces données en même temps. Réessayez."
+
+#: src/error-words.ts
+msgid "Someone connected an account while this connector was being removed, so it's still here. Try removing it again."
+msgstr "Quelqu’un a connecté un compte pendant la suppression de ce connecteur, il est donc toujours là. Réessayez de le supprimer."
 
 #: src/workflows/activity-words.ts
 #: src/workflows/workflow-settings.tsx
@@ -22571,6 +22650,7 @@ msgstr "Tâches"
 #: src/brain/interview-links.tsx
 #: src/brain/interview-teams.tsx
 #: src/brain/upload-files-dialog.tsx
+#: src/chat/mentions.tsx
 #: src/interview/role.tsx
 #: src/onboarding/people-add.tsx
 msgid "Team"
@@ -23366,6 +23446,10 @@ msgstr "La connexion à Grasp a été coupée avant la confirmation. L'action a 
 msgid "The connection trigger needs approval."
 msgstr "Le déclencheur de connexion doit être approuvé."
 
+#: src/connections/remove-connector.tsx
+msgid "The connector is removed for everyone at your company, and every account connected to it is disconnected."
+msgstr "Le connecteur est supprimé pour toute votre entreprise, et tous les comptes connectés sont déconnectés."
+
 #: src/settings/event-source-activity.tsx
 msgid "The contents of this delivery are no longer kept."
 msgstr "Le contenu de cette livraison n’est plus conservé."
@@ -23498,6 +23582,10 @@ msgstr "Le texte du fichier n’a pas pu être lu. Vérifiez qu’il s’ouvre, 
 #: src/apps/apps-overview.tsx
 msgid "The filter hides apps named “{asked}”: choose Any status."
 msgstr "Le filtre masque les apps nommées « {asked} » : choisissez Tous les statuts."
+
+#: src/chat/skill-preview-dialog.tsx
+msgid "The full instructions can't be opened here. Grasp follows them when you use the skill."
+msgstr "Les instructions complètes ne peuvent pas être ouvertes ici. Grasp les suit lorsque vous utilisez le skill."
 
 #: src/connections/connector-form.tsx
 msgid "The header is a name of letters, digits and dashes, and not one Grasp sets itself."
@@ -26038,6 +26126,7 @@ msgstr "Try / En cas d’échec"
 #: src/chat/builds.tsx
 #: src/chat/chat-body.tsx
 #: src/chat/connect-ai-provider.tsx
+#: src/chat/mention-panel.tsx
 #: src/chat/models-unavailable.tsx
 #: src/chat/thread.tsx
 #: src/connections/connection-tools.tsx
@@ -26517,6 +26606,10 @@ msgstr "Utiliser notre système"
 msgid "Use our built-in system, or your own API key."
 msgstr "Utilisez notre système intégré, ou votre propre clé API."
 
+#: src/chat/skill-preview-dialog.tsx
+msgid "Use skill"
+msgstr "Utiliser le skill"
+
 #: src/connections/app/skills.tsx
 msgid "Use the {command} skill."
 msgstr "Utilise le skill {command}."
@@ -26726,6 +26819,7 @@ msgstr "version {version}"
 #: src/brain/brain.ts
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/sources-page.tsx
+#: src/chat/skill-preview-dialog.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
 #: src/workflows/resource-runs.tsx
@@ -27706,6 +27800,10 @@ msgstr "Ce que ceci enverrait a changé depuis que vous l’avez vu. Regardez-le
 #: src/agents/agent-wakes.tsx
 msgid "What to ask it each time"
 msgstr "Ce qu’on lui demande à chaque fois"
+
+#: src/chat/mention-panel.tsx
+msgid "What to mention"
+msgstr "Que mentionner"
 
 #: src/workflows/traces.tsx
 msgid "What to show of the traces"
@@ -29450,6 +29548,10 @@ msgstr "Votre identifiant, que votre admin modifie"
 msgid "Your sign-up didn’t reach Grasp Research. Check your connection and try again."
 msgstr "Votre inscription n’est pas parvenue à Grasp Research. Vérifiez votre connexion et réessayez."
 
+#: src/chat/mention-panel.tsx
+msgid "Your skills couldn't be loaded."
+msgstr "Vos skills n’ont pas pu être chargés."
+
 #: src/onboarding/company-step.tsx
 msgid "Your staff list is in"
 msgstr "Votre liste du personnel est là"
@@ -29533,6 +29635,7 @@ msgstr "Votre carte du travail"
 
 #: src/agents/agents-overview.tsx
 #: src/brain/skill-doc-dialog.tsx
+#: src/chat/mentions.tsx
 msgid "Yours"
 msgstr "Les vôtres"
 

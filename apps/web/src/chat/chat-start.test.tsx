@@ -13,6 +13,7 @@ import type {
 } from "@grasp-os/shared/chat";
 import type { ModelEfforts } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
+import type { ChatSkill } from "@grasp-os/shared/skills";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -24,6 +25,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
+import { bindLayer } from "@ui-sdk/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -94,6 +96,7 @@ const shown = async ({
   taking = Promise.resolve(true),
   otherBuildLive = false,
   backdrop = defaultBackdrop,
+  skillFailures = [],
 }: {
   initial?: string;
   personal?: boolean;
@@ -119,6 +122,8 @@ const shown = async ({
   otherBuildLive?: boolean;
   /** The background the person's account holds. */
   backdrop?: BackdropKind;
+  /** Which reads of the skills fail, in turn, before they all go through. */
+  skillFailures?: boolean[];
 } = {}) => {
   const asked: string[] = [];
   const questions: { id: string; question: ChatQuestion }[] = [];
@@ -128,6 +133,35 @@ const shown = async ({
   /** Each file attached, by name, and the files each question named. */
   const attached: string[] = [];
   const named: string[][] = [];
+  /** The skills this chat can use, what was asked to be saved, and which reads of them fail. */
+  const skills: ChatSkill[] = [
+    {
+      id: "grasp:notion-knowledge-capture",
+      name: "notion-knowledge-capture",
+      version: 1,
+      scope: "grasp",
+      provider: "notion",
+      description: "Save a decision.",
+    },
+    {
+      id: "company:book-a-trip",
+      name: "book-a-trip",
+      version: 2,
+      scope: "company",
+      provider: "miro",
+      description: "Plan a trip.",
+    },
+    {
+      id: "team:sales:follow-up",
+      name: "follow-up",
+      version: 3,
+      scope: "team",
+      team: "sales",
+      teamName: "Sales",
+      description: "Write after a call.",
+    },
+  ];
+  const savedSkills: string[] = [];
   /** Whether the tab has lost its connection: every call fails before it goes. */
   let offline = false;
   /** The page names each new chat: by the order they were named here. */
@@ -239,20 +273,49 @@ const shown = async ({
             await Promise.resolve({ statements: ["A note"], teams: [] }),
         },
         skills: {
-          forChat: async () =>
-            await Promise.resolve([
-              {
-                id: "grasp:notion-knowledge-capture",
+          forChat: async () => {
+            if (skillFailures.shift() === true) {
+              throw new Error("Skills can't be read");
+            }
+            return await Promise.resolve([...skills]);
+          },
+          read: async (scope: string, name: string) =>
+            await Promise.resolve({
+              name,
+              version: 2,
+              text: `---\nname: ${name}\n---\nInstructions of ${scope} ${name}.`,
+            }),
+          // Another team's skill of the same name comes first.
+          forConnector: async () =>
+            await Promise.resolve(
+              ["sales", undefined].map((team) => ({
                 name: "notion-knowledge-capture",
-                provider: "notion",
+                version: 1,
                 description: "Save a decision.",
-              },
-              {
-                id: "company:book-a-trip",
-                name: "book-a-trip",
-                description: "Plan a trip.",
-              },
-            ]),
+                source: team === undefined ? "grasp" : "team",
+                ...(team === undefined
+                  ? {}
+                  : { team: { id: team, name: team } }),
+                text: `---\nname: notion-knowledge-capture\n---\nInstructions of ${team ?? "Grasp"}.`,
+              }))
+            ),
+          save: async (text: string) => {
+            savedSkills.push(text);
+            if (savedSkills.length === 1) {
+              throw new Error("Not saved");
+            }
+            const made = {
+              name: "quote-a-tender",
+              version: 1,
+              description: "Quote it.",
+            };
+            skills.push({
+              ...made,
+              id: "person:quote-a-tender",
+              scope: "person",
+            });
+            return await Promise.resolve(made);
+          },
         },
         connections: {
           ownAgents: async () =>
@@ -331,6 +394,11 @@ const shown = async ({
     path: "/apps/new",
     component: () => null,
   });
+  const library = createRoute({
+    getParentRoute: () => shell,
+    path: "/brain/skills",
+    component: () => null,
+  });
   // The chat a question here starts opens on its own page at once.
   const chatPage = createRoute({
     getParentRoute: () => shell,
@@ -341,7 +409,7 @@ const shown = async ({
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([
-      shell.addChildren([page, chatPage, newApp]),
+      shell.addChildren([page, chatPage, newApp, library]),
     ]),
     history: createMemoryHistory({ initialEntries: [initial] }),
     context: { core },
@@ -588,7 +656,7 @@ const write = async (words: string) => {
   });
 };
 
-// Advance the trigger menu's debounced search before choosing a result.
+// The panel's lists come from core, its dialogs' code from the page's own files.
 const showResults = async () => {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(200);
@@ -616,6 +684,89 @@ const mentionRows = () => [
 
 const colour = (node: Element | null | undefined) =>
   node?.querySelector("svg circle")?.getAttribute("fill");
+
+/** The open panel over the box; null once it is closed. */
+const panel = () => document.querySelector<HTMLElement>("[data-mention-panel]");
+
+/** What a row says in words, without a person's drawn initial. */
+const wordsOf = (row: Element) => {
+  const words = document.createElement("div");
+  words.innerHTML = row.innerHTML;
+  for (const mark of words.querySelectorAll("svg")) {
+    mark.remove();
+  }
+  return words.textContent;
+};
+
+/** What is typed, as the draft keeps it. */
+const draftText = () => draftFor(identity.userId, undefined, "chat").text;
+
+/** The panel's sections, each by its name and the first line of its rows. */
+const sections = () =>
+  [...(panel()?.querySelectorAll('[role="group"]') ?? [])].map((group) => [
+    group.querySelector('[data-slot="trigger-menu-group-label"]')?.textContent,
+    ...[...group.querySelectorAll('[role="option"]')].map((row) =>
+      row.getAttribute("aria-selected") === "true"
+        ? `> ${wordsOf(row)}`
+        : wordsOf(row)
+    ),
+  ]);
+
+const tabNamed = (name: string) =>
+  [...(panel()?.querySelectorAll('[role="tab"]') ?? [])].find(
+    (tab) => tab.textContent === name
+  );
+
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+
+/** Presses `key` where the focus is. */
+const pressKey = async (key: string, init: KeyboardEventInit = {}) => {
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      })
+    );
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Picks `files` with the box's own file input, as a person picks them. */
+const pickFiles = async (...files: File[]) => {
+  const picker = document.querySelector<HTMLInputElement>('input[type="file"]');
+  await act(async () => {
+    if (picker !== null) {
+      Object.defineProperty(picker, "files", {
+        configurable: true,
+        value: files,
+      });
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    await Promise.resolve();
+  });
+};
+
+/** Types over a field of a dialog. */
+const fill = async (field: Element | null | undefined, words: string) => {
+  await act(async () => {
+    if (
+      field instanceof HTMLInputElement ||
+      field instanceof HTMLTextAreaElement
+    ) {
+      field.focus();
+      Object.getOwnPropertyDescriptor(
+        Object.getPrototypeOf(field),
+        "value"
+      )?.set?.call(field, words);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    await Promise.resolve();
+  });
+};
 
 describe("Chat's start", () => {
   afterEach(() => {
@@ -666,9 +817,10 @@ describe("Chat's start", () => {
     vi.useFakeTimers();
     await write("/notion");
     await showResults();
-    const menu = document.querySelector('[data-slot="trigger-menu-list"]');
-    expect(menu?.textContent).toBe("SkillsKnowledge captureSave a decision.");
-    await press(menu?.querySelector('[data-slot="trigger-menu-item"]'));
+    expect(sections()).toStrictEqual([
+      ["Grasp", "> Knowledge captureSave a decision."],
+    ]);
+    await press(mentionRows()[0]);
     await showResults();
     expect(box().textContent).toContain("/Knowledge capture");
 
@@ -805,30 +957,447 @@ describe("Chat's start", () => {
     expect(bubble?.textContent).toMatch(/^Compare .*Ruben please$/u);
   });
 
-  it("offers five context groups and sends a connector by catalog key", async () => {
-    const { questions } = await shown();
-    vi.useFakeTimers();
-    await write("@");
-    await showResults();
-    expect(mentionRows().map((row) => row.textContent)).toStrictEqual([
-      "Connectors",
-      "Apps",
-      "Workflows",
-      "Agents",
-      "People",
+  it("lists every skill this chat can use by whose it is, and finds one by any of its words", async () => {
+    const { asked } = await shown();
+    await write("/");
+    await settled();
+    expect(sections()).toStrictEqual([
+      ["Grasp", "> Knowledge captureSave a decision."],
+      ["Company", "Book a tripPlan a trip."],
+      ["Sales", "Follow upWrite after a call."],
     ]);
+    const foundBy: Record<string, string[]> = {};
+    for (const query of ["Notion", "trip", "book-a", "call", "nothing"]) {
+      // oxlint-disable-next-line no-await-in-loop -- typed one after another
+      await write(`/${query}`);
+      foundBy[query] = mentionRows().map(wordsOf);
+    }
+    expect(foundBy).toStrictEqual({
+      Notion: ["Knowledge captureSave a decision."],
+      trip: ["Book a tripPlan a trip."],
+      "book-a": ["Book a tripPlan a trip."],
+      call: ["Follow upWrite after a call."],
+      nothing: [],
+    });
+    expect(panel()?.textContent).toContain("No skills match “nothing”");
+    await write("/trip");
+    await pressKey("Enter");
+    expect({ typed: draftText(), panel: panel(), asked }).toStrictEqual({
+      typed: "/Book a trip ",
+      panel: null,
+      asked: [],
+    });
+  });
+
+  it("shows a skill's own instructions over the panel, which is as it was once they close, and uses it in place of the query alone", async () => {
+    const { asked } = await shown();
+    await write("Please /o");
+    await settled();
+    await pressKey("ArrowDown");
+    const before = sections();
+    await press(buttonNamed("About Knowledge capture"));
+    await vi.waitFor(() => {
+      expect(dialog()?.textContent).toContain("Instructions of Grasp.");
+    });
+    expect(dialog()?.textContent).toContain(
+      "notion-knowledge-capture · Grasp · Version 1 · Notion"
+    );
+    expect(box().textContent).toBe("Please /o");
+
+    // One Escape closes the dialog alone.
+    await pressKey("Escape");
+    await vi.waitFor(() => {
+      expect(dialog()).toBeNull();
+    });
+    expect({
+      before,
+      after: sections(),
+      box: box().textContent,
+      focus: document.activeElement === box(),
+    }).toStrictEqual({
+      before: [
+        ["Grasp", "Knowledge captureSave a decision."],
+        ["Company", "> Book a tripPlan a trip."],
+        ["Sales", "Follow upWrite after a call."],
+      ],
+      after: before,
+      box: "Please /o",
+      focus: true,
+    });
+
+    // A team's skill of no connector has no instructions to open here.
+    await press(buttonNamed("About Follow up"));
+    await vi.waitFor(() => {
+      expect(dialog()?.textContent).toContain(
+        "The full instructions can't be opened here."
+      );
+    });
+    await pressKey("Escape");
+    await press(buttonNamed("About Book a trip"));
+    await vi.waitFor(() => {
+      expect(dialog()?.textContent).toContain(
+        "Instructions of company book-a-trip."
+      );
+    });
+    // The logo the web app ships for the built-in the skill needs.
+    expect(dialog()?.querySelector("img")?.getAttribute("src")).toMatch(
+      /\/built-in-logos\/miro\.png/u
+    );
+    await press(buttonNamed("Use skill"));
+    await vi.waitFor(() => {
+      expect(draftText()).toBe("Please /Book a trip ");
+    });
+    await settled();
+    expect({
+      panel: panel(),
+      dialog: dialog(),
+      focus: document.activeElement === box(),
+      asked,
+      draft: draftFor(identity.userId, undefined, "chat").mentions.map(
+        ({ id }) => id
+      ),
+    }).toStrictEqual({
+      panel: null,
+      dialog: null,
+      focus: true,
+      asked: [],
+      draft: ["company:book-a-trip"],
+    });
+  });
+
+  it("writes a new skill over the panel: a failed save keeps what was typed, a saved one is there to use", async () => {
+    const { asked } = await shown();
+    await write("Draft /");
+    await settled();
+    await press(buttonNamed("New skill"));
+    await vi.waitFor(() => {
+      expect(dialog()?.querySelectorAll("input")).toHaveLength(2);
+    });
+    const fields = () => [...(dialog()?.querySelectorAll("input") ?? [])];
+    await fill(fields()[0], "quote-a-tender");
+    await fill(fields()[1], "Quote it.");
+    await press(buttonNamed("Save"));
+    await settled();
+    expect({
+      open: dialog() !== null,
+      fields: fields().map(({ value }) => value),
+      box: box().textContent,
+    }).toStrictEqual({
+      open: true,
+      fields: ["quote-a-tender", "Quote it."],
+      box: "Draft /",
+    });
+    await press(buttonNamed("Save"));
+    await vi.waitFor(() => {
+      expect(dialog()).toBeNull();
+    });
+    await settled();
+    expect({
+      last: sections().at(-1),
+      box: box().textContent,
+      focus: document.activeElement === box(),
+      asked,
+    }).toStrictEqual({
+      last: ["Yours", "Quote a tenderQuote it."],
+      box: "Draft /",
+      focus: true,
+      asked: [],
+    });
+  });
+
+  it("goes to the skills library with the question kept as its draft", async () => {
+    const { path } = await shown();
+    await write("Please /");
+    await settled();
+    await press(
+      [...(panel()?.querySelectorAll("a") ?? [])].find(
+        ({ textContent }) => textContent === "Browse all"
+      )
+    );
+    await settled();
+    expect({
+      path: path(),
+      draft: draftText(),
+    }).toStrictEqual({ path: "/brain/skills", draft: "Please /" });
+  });
+
+  it("says when the skills can't be read, apart from having none, and reads them again", async () => {
+    await shown({ skillFailures: [true] });
+    await write("/");
+    await settled();
+    expect(panel()?.textContent).toContain("Your skills couldn't be loaded.");
+    expect(panel()?.textContent).not.toContain("No skills yet");
+    await press(buttonNamed("Try again"));
+    await settled();
+    expect(mentionRows()).toHaveLength(3);
+  });
+
+  it("offers everything to mention under All, and narrows it by tab with the query kept", async () => {
+    await shown();
+    await write("@");
+    await settled();
+    expect(
+      [...(panel()?.querySelectorAll('[role="tab"]') ?? [])].map((tab) => [
+        tab.textContent,
+        tab.getAttribute("aria-selected"),
+      ])
+    ).toStrictEqual([
+      ["All", "true"],
+      ["Apps", "false"],
+      ["Workflows", "false"],
+      ["People", "false"],
+      ["Connectors", "false"],
+      ["Agents", "false"],
+    ]);
+    expect(sections()).toStrictEqual([
+      ["Apps", "> Invoices"],
+      ["Workflows", "Close month"],
+      ["People", "Ruben"],
+      ["Connectors", "Google Workspace"],
+      ["Agents", "Scribe"],
+    ]);
+    await write("@o");
+    await press(tabNamed("Connectors"));
+    await settled();
+    expect({ rows: sections(), box: box().textContent }).toStrictEqual({
+      rows: [[undefined, "> Google Workspace"]],
+      box: "@o",
+    });
+    await press(tabNamed("People"));
+    await settled();
+    expect(panel()?.textContent).toContain("Nothing matches “o”");
+    await press(tabNamed("All"));
+    await settled();
+    expect(mentionRows().map((row) => row.textContent)).toStrictEqual([
+      "Invoices",
+      "Close month",
+      "Google Workspace",
+    ]);
+  });
+
+  it("sends a connector picked under its tab by its catalog key", async () => {
+    const { questions } = await shown();
+    await write("@");
+    await settled();
+    await press(tabNamed("Connectors"));
     await press(mentionRows()[0]);
-    await showResults();
-    expect(mentionRows()[0]?.textContent).toBe("Google Workspace");
-    await press(mentionRows()[0]);
-    await showResults();
-    vi.useRealTimers();
+    await settled();
+    expect(document.activeElement).toBe(box());
     await press(submit());
     await settled();
     expect(questions[0]?.question).toMatchObject({
       text: "@Google Workspace ",
       mentions: [{ kind: "connector", id: "native:google" }],
     });
+  });
+
+  it("closes the panel alone on Escape or its button, and keeps it closed as the word goes on", async () => {
+    await shown();
+    // What holds the box, as the chat docked beside a page does: a layer of
+    // its own, which Escape closes once nothing is open in it.
+    const heard: string[] = [];
+    onTestFinished(
+      bindLayer(document.body, {
+        onDismiss: (reason) => {
+          heard.push(reason);
+        },
+      })
+    );
+    await write("Ask @");
+    await settled();
+    await pressKey("Escape");
+    expect({
+      panel: panel(),
+      box: box().textContent,
+      heard,
+    }).toStrictEqual({ panel: null, box: "Ask @", heard: [] });
+    await pressKey("Escape");
+    expect(heard).toStrictEqual(["escape-key"]);
+
+    await write("Ask");
+    await write("Ask @");
+    await settled();
+    // Shift+Tab goes into the panel, whose × gives the focus back.
+    await pressKey("Tab", { shiftKey: true });
+    expect(document.activeElement).toBe(tabNamed("All"));
+    await press(panel()?.querySelector('[aria-label="Close"]'));
+    await settled();
+    expect({
+      panel: panel(),
+      focus: document.activeElement === box(),
+    }).toStrictEqual({ panel: null, focus: true });
+    await write("Ask @o");
+    await settled();
+    expect(panel()).toBeNull();
+  });
+
+  it("opens from the + menu, a space after the words", async () => {
+    await shown();
+    await write("Ask");
+    await press(buttonNamed("Add"));
+    await settled();
+    await press(
+      [...document.querySelectorAll('[role="menuitem"]')].find(
+        ({ textContent }) => textContent === "Add a mention"
+      )
+    );
+    await settled();
+    expect({
+      box: box().textContent,
+      rows: mentionRows().length,
+    }).toStrictEqual({ box: "Ask @", rows: 5 });
+  });
+
+  it("opens from the + menu after a pasted file, and sends what is picked after the file's reference", async () => {
+    const { attached, questions } = await shown();
+    await write("See ");
+    await pasteImage("screen.png");
+    // The space after the file goes, so the mention brings its own.
+    await act(async () => {
+      box().dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          inputType: "deleteContentBackward",
+        })
+      );
+      await Promise.resolve();
+    });
+    await press(buttonNamed("Add"));
+    await settled();
+    await press(
+      [...document.querySelectorAll('[role="menuitem"]')].find(
+        ({ textContent }) => textContent === "Add a mention"
+      )
+    );
+    await settled();
+    await press(tabNamed("People"));
+    await press(mentionRows()[0]);
+    await settled();
+    await press(submit());
+    await settled();
+    expect({
+      attached,
+      text: questions[0]?.question.text.trim(),
+      mentions: questions[0]?.question.mentions,
+    }).toStrictEqual({
+      attached: ["screen.png"],
+      text: "See [Attachment 1] @Ruben",
+      mentions: [{ kind: "person", id: "ruben" }],
+    });
+  });
+
+  it("puts the caret back in the query once a dialog closes, where the browser moved the selection before the focus went", async () => {
+    await shown();
+    await write("Please /trip");
+    await settled();
+    const caret = () => {
+      const selection = document.getSelection();
+      return {
+        in: box().contains(selection?.anchorNode ?? null),
+        at: selection?.anchorOffset,
+      };
+    };
+    const words = box().ownerDocument.createTreeWalker(
+      box(),
+      NodeFilter.SHOW_TEXT
+    );
+    let text = words.nextNode();
+    while (text !== null && text.textContent?.includes("/trip") !== true) {
+      text = words.nextNode();
+    }
+    const at = (text?.textContent?.indexOf("/trip") ?? 0) + 3;
+    await act(async () => {
+      document.getSelection()?.collapse(text, at);
+      document.dispatchEvent(new Event("selectionchange"));
+      await Promise.resolve();
+    });
+    // As Safari does: the selection is elsewhere before the box says it lost the focus.
+    document.getSelection()?.collapse(document.body, 0);
+    await press(buttonNamed("About Book a trip"));
+    await vi.waitFor(() => {
+      expect(dialog()).not.toBeNull();
+    });
+    await settled();
+    await pressKey("Escape");
+    await settled();
+    expect({
+      caret: caret(),
+      focus: document.activeElement === box(),
+      rows: mentionRows().length,
+    }).toStrictEqual({ caret: { in: true, at }, focus: true, rows: 1 });
+  });
+
+  it.each(["ArrowDown", "Enter", "Tab"])(
+    "goes back from a tab to the words with %s, the panel open on that tab",
+    async (key) => {
+      await shown();
+      await write("@");
+      await settled();
+      await pressKey("Tab", { shiftKey: true });
+      await pressKey("ArrowRight");
+      const onTab = document.activeElement === tabNamed("Apps");
+      await pressKey(key);
+      expect({
+        onTab,
+        focus: document.activeElement === box(),
+        selected: tabNamed("Apps")?.getAttribute("aria-selected"),
+        rows: sections(),
+        typed: draftText(),
+      }).toStrictEqual({
+        onTab: true,
+        focus: true,
+        selected: "true",
+        rows: [[undefined, "> Invoices"]],
+        typed: "@",
+      });
+    }
+  );
+
+  it.each(["Enter", "Use skill"])(
+    "puts a skill beside a file already in the box with %s, and sends both",
+    async (way) => {
+      const { attached, questions } = await shown();
+      await pickFiles(
+        new File(["# Plan"], "plan.md", { type: "text/markdown" })
+      );
+      await act(async () => {
+        typeInPrompt(box(), "/trip");
+        await Promise.resolve();
+      });
+      await settled();
+      if (way === "Enter") {
+        await pressKey("Enter");
+      } else {
+        await press(buttonNamed("About Book a trip"));
+        await vi.waitUntil(() => buttonNamed(way) !== undefined);
+        await press(buttonNamed(way));
+        await settled();
+      }
+      const inBox = cards();
+      await press(submit());
+      await settled();
+      expect({ inBox, attached }).toStrictEqual({
+        inBox: ["Remove plan.md"],
+        attached: ["plan.md"],
+      });
+      expect(questions[0]?.question).toMatchObject({
+        text: "[Attachment 1] /Book a trip ",
+        files: ["file-1"],
+        mentions: [{ kind: "skill", id: "company:book-a-trip" }],
+      });
+    }
+  );
+
+  it("leaves email addresses and links alone", async () => {
+    await shown();
+    for (const text of ["Mail ruben@", "See https://", "Try and/or"]) {
+      // oxlint-disable-next-line no-await-in-loop -- typed one after another
+      await write(text);
+      // oxlint-disable-next-line no-await-in-loop -- typed one after another
+      await settled();
+      expect(panel()).toBeNull();
+    }
   });
 
   it.each([
@@ -867,7 +1436,11 @@ describe("Chat's start", () => {
     await showResults();
     const [row] = mentionRows();
     const menu = colour(row);
-    await press(row);
+    await press(tabNamed("Agents"));
+    await showResults();
+    const [agent] = mentionRows();
+    expect(colour(agent)).toBe(orbColours.ember);
+    await press(agent);
     await showResults();
     const token = colour(box().querySelector('[data-token-type="mention"]'));
     vi.useRealTimers();
@@ -2037,24 +2610,11 @@ describe("Chat's start", () => {
       add?.focus();
       await Promise.resolve();
     });
-    const picker =
-      document.querySelector<HTMLInputElement>('input[type="file"]');
     // Picked with the box's own file input, as a person picks them.
-    await act(async () => {
-      if (picker !== null) {
-        Object.defineProperty(picker, "files", {
-          configurable: true,
-          value: [
-            new File(["# Plan\n\nShip it."], "plan.md", {
-              type: "text/markdown",
-            }),
-            new File(["Notes"], "notes.txt", { type: "text/plain" }),
-          ],
-        });
-        picker.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-      await Promise.resolve();
-    });
+    await pickFiles(
+      new File(["# Plan\n\nShip it."], "plan.md", { type: "text/markdown" }),
+      new File(["Notes"], "notes.txt", { type: "text/plain" })
+    );
     const picked = cards();
     const inline = [...box().querySelectorAll("button")].map((button) =>
       button.getAttribute("aria-label")

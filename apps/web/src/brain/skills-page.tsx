@@ -39,18 +39,17 @@ import type { ReactElement, ReactNode } from "react";
 
 import { useAskInChat } from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
-import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
+import { callSkills, composedText, emptyComposer } from "./compose-skill.ts";
+import type { Skills } from "./compose-skill.ts";
 import { skillOf, useStartFrom } from "./opportunity-drafts.ts";
 import {
   miniatureOf,
   parseSkillDoc,
-  serializeSkillDoc,
   skillTitleOf,
 } from "./skill-card/parse-skill-doc.ts";
 import { SkillCard, SkillCardGrid } from "./skill-card/skill-card.tsx";
@@ -85,26 +84,6 @@ import type {
 // composer with fields and an option to edit SKILL.md directly. From an opportunity an admin drafts as a
 // skill (`opportunity`, GRA-1751), the composer opens with a skill for it.
 // Core holds every rule (skill-shares.ts): the page only asks.
-
-type Skills = Session["skills"];
-
-/**
- * What `call` answers on the person's session, or why not. Outside the
- * components, as the React Compiler can't compile `try`.
- */
-const callCore = async <T,>(
-  core: CoreConnection,
-  call: (skills: Skills) => Promise<T>
-): Promise<Read<T>> => {
-  try {
-    const data = await core.withSession(
-      async (session) => await call(session.skills)
-    );
-    return { state: "ready", data };
-  } catch (error) {
-    return { state: "refused", message: changeFailureText(error) };
-  }
-};
 
 /**
  * What `read` answers on the person's session, or why not, as every read
@@ -154,16 +133,6 @@ const styles = stylex.create({
     gap: space["2"],
   },
 });
-
-/** A skill a composer starts with nothing of. */
-const emptyComposer: Composer = {
-  editing: null,
-  base: undefined,
-  reading: false,
-  name: "",
-  description: "",
-  body: "",
-};
 
 /** The composer's fields from the `SKILL.md` `text`, for the own skill `editing` or a new one. */
 const composerOf = (text: string, editing: string | null): Composer => {
@@ -834,7 +803,7 @@ export const SkillsPage = ({
     setBusy(true);
     setFailed(undefined);
     void (async () => {
-      const answer = await callCore(core, call);
+      const answer = await callSkills(core, call);
       if (answer.state === "refused") {
         setFailed(answer.message);
       } else if (answer.state === "ready") {
@@ -969,7 +938,7 @@ export const SkillsPage = ({
       setOpened({ kind: "compose", composer });
     },
     onSave: (composer) => {
-      const text = composer.raw ?? serializeSkillDoc(composer, composer.base);
+      const text = composedText(composer);
       act(
         async (skills) => await skills.save(text),
         (saved: ListedSkill) => {

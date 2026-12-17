@@ -16,17 +16,20 @@ import {
   stoppedConnectionOf,
 } from "./capture-erasures.ts";
 import { noticeSources } from "./connector-source-notices.ts";
+import { forgetRemovedConnectors } from "./removed-connectors.ts";
 import { deleteKeptOfConnections } from "./workflows/event-waits.ts";
 
 // The drains that reach connect's outbox (audit-outbox.ts), each with
 // what must be done with connect's events before they leave it: the
 // captures of every connection a disconnect stopped erased
 // (capture-erasures.ts, GRA-1827), the events it reported that waits
-// may take deleted (workflows/event-waits.ts), and whoever a source it
-// stopped reading concerns told (connector-source-notices.ts). It is done
-// by every drain of connect's outbox, as connect says each once: a drain
-// without it would lose what it passed over. Apart from audit-outbox.ts, which
-// core's Brain module depends on through its own imports, so that module
+// may take deleted (workflows/event-waits.ts), what core keeps of a
+// connector an admin removed deleted (removed-connectors.ts), and whoever
+// a source it stopped reading concerns told
+// (connector-source-notices.ts). It is done by every drain of connect's
+// outbox, as connect says each once: a drain without it would lose what it
+// passed over. Apart from audit-outbox.ts, which core's Brain module
+// depends on through its own imports, so that module
 // never imports the Brain's.
 
 /**
@@ -71,6 +74,7 @@ const connectOf = (env: Env): Outbox =>
       const held = await Promise.all([
         eraseCapturesOfDisconnects(env, events),
         keptOfDisconnectsDeleted(env, events),
+        forgetRemovedConnectors(env, events),
         noticeSources(env, events),
       ]);
       return {

@@ -136,6 +136,12 @@ let root: Root | undefined;
 let offers: unknown[][] = [];
 /** Each connection ID disconnected from the page, as sent to core. */
 let disconnected: string[] = [];
+/** Each connector removed from the page, as sent to core. */
+let removed: string[] = [];
+/** How many accounts a connector has, one answer each time the page asks. */
+let accountCounts: number[] = [];
+/** How many times the page asked. */
+let counted = 0;
 let history: ReturnType<typeof createMemoryHistory> | undefined;
 
 /** Lets every pending promise and render settle. */
@@ -193,6 +199,14 @@ const shown = async (
     },
     disconnect: async (id: string): Promise<void> => {
       disconnected.push(id);
+      await answered;
+    },
+    connectorAccounts: async (): Promise<number> => {
+      counted += 1;
+      return await Promise.resolve(accountCounts.shift() ?? 0);
+    },
+    removeConnector: async (id: string): Promise<void> => {
+      removed.push(id);
       await answered;
     },
   };
@@ -350,6 +364,47 @@ const rowOf = () =>
     .querySelector<HTMLElement>('[data-slot="app-account"]')
     ?.querySelectorAll("button").length;
 
+/** Opens the question the page's Manage menu asks before it removes a connector. */
+const askedToRemove = async (): Promise<Element | null> => {
+  await press(document.querySelector('[data-slot="dropdown-menu-trigger"]'));
+  await press(
+    [...document.querySelectorAll('[role="menuitem"]')].find(
+      (item) => wordsOf(item) === "Remove connector"
+    )
+  );
+  return document.querySelector('[role="alertdialog"]');
+};
+
+const buttonIn = (dialog: Element | null, label: string) =>
+  [...(dialog?.querySelectorAll("button") ?? [])].find(
+    (button) => wordsOf(button) === label
+  );
+
+/** Whether the Manage menu of `app`'s page offers to remove it. */
+const offersRemoval = async (
+  listed: ListedConnection | undefined,
+  app: OfferedCatalog["entries"][number],
+  identity?: Identity
+): Promise<boolean> => {
+  await shown(listed, {
+    app,
+    view: "overview",
+    ...(identity === undefined ? {} : { identity }),
+  });
+  const trigger = document.querySelector('[data-slot="dropdown-menu-trigger"]');
+  if (trigger !== null) {
+    await press(trigger);
+  }
+  const items = [...document.querySelectorAll('[role="menuitem"]')].map(
+    wordsOf
+  );
+  act(() => {
+    root?.unmount();
+  });
+  document.body.innerHTML = "";
+  return items.includes("Remove connector");
+};
+
 describe("a connected app's page", () => {
   afterEach(() => {
     act(() => {
@@ -361,6 +416,9 @@ describe("a connected app's page", () => {
     history = undefined;
     offers = [];
     disconnected = [];
+    removed = [];
+    accountCounts = [];
+    counted = 0;
     document.body.innerHTML = "";
     i18n.loadAndActivate({ locale: "en", messages: {} });
   });
@@ -1048,6 +1106,100 @@ describe("a connected app's page", () => {
     }).toStrictEqual({
       offered: ["Connect another account", "Enter the client again"],
       hidden: [],
+    });
+  });
+
+  it("offers an admin alone to remove a connector made from a URL, connected or not, never a built-in", async () => {
+    const byUrl: OfferedCatalog["entries"][number] = {
+      ...entry,
+      id: "mcp_0123456789abcdef0123456789abcdef",
+      name: "Planner",
+    };
+    const member = person({ role: "user" });
+    const ours = { ...connection, provider: byUrl.id, name: byUrl.name };
+    expect({
+      connected: await offersRemoval(ours, byUrl),
+      unconnected: await offersRemoval(undefined, byUrl),
+      hidden: await offersRemoval(undefined, { ...byUrl, offered: false }),
+      member: await offersRemoval(
+        { ...ours, scope: "personal", ownerUserId: "u1" },
+        byUrl,
+        member
+      ),
+      builtIn: await offersRemoval(connection, entry),
+    }).toStrictEqual({
+      connected: true,
+      unconnected: true,
+      hidden: true,
+      member: false,
+      builtIn: false,
+    });
+  });
+
+  it("asks how many accounts go with a connector each time its removal is asked about, and goes back to the list once it is removed", async () => {
+    const id = "mcp_0123456789abcdef0123456789abcdef";
+    accountCounts = [3, 4];
+    await shown(undefined, {
+      app: { ...entry, id, name: "Planner" },
+      view: "overview",
+    });
+    const before = counted;
+    const first = await askedToRemove();
+    await press(buttonIn(first, "Close"));
+    const second = await askedToRemove();
+    const asked = {
+      before,
+      title: second?.querySelector("h2")?.textContent,
+      count: second?.textContent.includes(
+        "the 4 accounts connected to it are disconnected"
+      ),
+      removed: [...removed],
+    };
+    await press(buttonIn(second, "Remove connector"));
+
+    expect({
+      asked,
+      removed,
+      at: history?.location.pathname,
+    }).toStrictEqual({
+      asked: {
+        before: 0,
+        title: "Remove the Planner connector?",
+        count: true,
+        removed: [],
+      },
+      removed: [id],
+      at: "/connectors",
+    });
+  });
+
+  it("stays with the reason when a connector couldn't be removed, to try again, and forgets it once closed", async () => {
+    const id = "mcp_0123456789abcdef0123456789abcdef";
+    const { promise, reject } = Promise.withResolvers<boolean>();
+    await shown(undefined, {
+      app: { ...entry, id, name: "Planner" },
+      view: "overview",
+      answered: promise,
+    });
+    const at = history?.location.pathname;
+    const first = await askedToRemove();
+    await press(buttonIn(first, "Remove connector"));
+    reject(new Error("Core went away"));
+    await settled();
+    const failed = {
+      open: first?.isConnected,
+      said: first?.querySelector('[role="alert"]') !== null,
+      stayed: history?.location.pathname === at,
+    };
+    await press(buttonIn(first, "Close"));
+    const second = await askedToRemove();
+
+    expect({
+      failed,
+      saidAnew: second?.querySelector('[role="alert"]') !== null,
+    }).toStrictEqual({
+      failed: { open: true, said: true, stayed: true },
+      saidAnew: false,
     });
   });
 

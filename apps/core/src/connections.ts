@@ -32,6 +32,7 @@ import {
   connectorIdSchema,
   blockSuiteToolsSchema,
   connectionToolChoicesRequestSchema,
+  connectorRequestSchema,
   connectorToolsRequestSchema,
   publicServerUrlSchema,
   suiteToolsRequestSchema,
@@ -413,6 +414,14 @@ export const onOrigin = (origin: string, path: string): URL | undefined => {
 // hiding is about what people connect, not what is connected. But one that
 // needs reconnecting (`needs_reauth`) can't be until the entry is offered
 // again, as reconnecting starts a flow.
+
+/** The connector a page names by its ID, as it came over the wire. */
+const connectorNamed = (connector: unknown): string =>
+  connectionErrors.parse(
+    "connection.invalid",
+    connectorRequestSchema.shape.connector,
+    connector
+  );
 
 /** One catalog entry an admin offers or hides, as it came over the wire. */
 const offerSchema = z.discriminatedUnion("source", [
@@ -924,6 +933,45 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
         ? { client: auth.client }
         : {}),
     });
+  }
+
+  /**
+   * How many accounts are connected through a connector, anyone's, as the
+   * signed-in person: connect checks the role.
+   */
+  async connectorAccounts(connector: unknown): Promise<number> {
+    const person = await this.#person();
+    return await this.#env.CONNECT.connectorAccounts({
+      person,
+      connector: connectorNamed(connector),
+    });
+  }
+
+  /**
+   * Removes a connector made from a URL, with every account connected
+   * through it, as the signed-in person: connect checks the role and the
+   * kind, disconnects each account and audits it
+   * (connect's src/connector-removal.ts). What core keeps by the connector
+   * or its connections follows from connect's record of it
+   * (audit-drains.ts), but that its shared connections' records in the
+   * Brain are closed before this answers, as at a disconnect
+   * (`closeOnDisconnect`): every one connect names, also for a connector it
+   * removed already, so asking again closes what failed to close here.
+   */
+  async removeConnector(connector: unknown): Promise<void> {
+    const person = await this.#person();
+    const { shared } = await this.#env.CONNECT.removeConnector({
+      person,
+      connector: connectorNamed(connector),
+    });
+    await Promise.all(
+      shared.map(async (connectionId) => {
+        await closeOnDisconnect(this.#env, connectionId, {
+          type: "person",
+          userId: person.userId,
+        });
+      })
+    );
   }
 
   /**

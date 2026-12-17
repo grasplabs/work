@@ -8,10 +8,12 @@ import type { ReactNode } from "react";
 import type { AppActions } from "./app/parts.tsx";
 import { ConnectDialog, signInAgainTarget } from "./connect-dialog.tsx";
 import type { Integration } from "./integrations.ts";
+import { mayRemove, RemoveConnectorDialog } from "./remove-connector.tsx";
 
 // What can be done to an app from its page, as its app parts offer it
 // (`AppActions`, app/parts.tsx): connect it, sign in again, connect
-// another account, or enter the company's client again. Each account's row
+// another account, enter the company's client again, or remove one an
+// admin added by its address (remove-connector.tsx). Each account's row
 // in the settings offers signing in again to it too, and disconnecting.
 // Core and connect check every one; this offers only what the person's
 // role can do.
@@ -28,7 +30,7 @@ import type { Integration } from "./integrations.ts";
 type Open = { again?: ListedConnection; newClient?: true } | undefined;
 
 /**
- * The actions an app's page offers this person, and the dialog they open,
+ * The actions an app's page offers this person, and the dialogs they open,
  * to draw beside the part.
  */
 export const useAppActions = ({
@@ -39,6 +41,8 @@ export const useAppActions = ({
   identity: Identity;
 }): { actions: AppActions; dialogs: ReactNode } => {
   const [native, setNative] = useState<Open>();
+  const [removing, setRemoving] = useState(false);
+  const removable = mayRemove(integration, identity);
   const connectable = canConnect(integration, identity);
   const none = integration.connections.length === 0;
   const again = signInAgainTarget(integration, identity);
@@ -75,19 +79,33 @@ export const useAppActions = ({
       setNative({});
     };
   }
+  if (removable) {
+    actions.onRemove = () => {
+      setRemoving(true);
+    };
+  }
   const dialogs = (
-    <ConnectDialog
-      {...(native?.again === undefined ? {} : { again: native.again })}
-      identity={identity}
-      integration={integration}
-      onOpenChange={(open) => {
-        if (!open) {
-          setNative(undefined);
-        }
-      }}
-      newClient={native?.newClient === true}
-      open={native !== undefined}
-    />
+    <>
+      <ConnectDialog
+        {...(native?.again === undefined ? {} : { again: native.again })}
+        identity={identity}
+        integration={integration}
+        onOpenChange={(open) => {
+          if (!open) {
+            setNative(undefined);
+          }
+        }}
+        newClient={native?.newClient === true}
+        open={native !== undefined}
+      />
+      {removable ? (
+        <RemoveConnectorDialog
+          integration={integration}
+          onOpenChange={setRemoving}
+          open={removing}
+        />
+      ) : null}
+    </>
   );
   return { actions, dialogs };
 };
