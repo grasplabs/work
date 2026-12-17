@@ -878,7 +878,7 @@ export const AppManagement = ({
         <Alert variant="warning">
           <AlertTitle>{app.name}</AlertTitle>
           <AlertDescription>
-            {t`You can manage this App, but you can’t open it. Check your team membership and access to the connected accounts it uses.`}
+            {t`You can manage this App, but Grasp can’t confirm access to all its data sources. Try again, then check your teams and connected accounts.`}
           </AlertDescription>
         </Alert>
         <AppSharing app={app} identity={identity} />

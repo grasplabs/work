@@ -10928,6 +10928,10 @@ msgstr "Grasp no puede usar esta cuenta."
 msgid "Grasp can't use this server's sign-in"
 msgstr "Grasp no puede usar el inicio de sesión de este servidor"
 
+#: src/error-words.ts
+msgid "Grasp can’t verify access to this App’s data. Try again or ask the owner for help. Owners and admins can open Settings from the Apps list."
+msgstr "Grasp no puede verificar tu acceso a los datos de esta aplicación. Vuelve a intentarlo o pide ayuda al propietario. Los propietarios y administradores pueden abrir Ajustes desde la lista de aplicaciones."
+
 #: src/connections/requested-apps.tsx
 msgid "Grasp checks what it takes to connect each app."
 msgstr "Grasp comprueba qué hace falta para conectar cada app."
@@ -28863,8 +28867,8 @@ msgid "You can have up to {teamGroupsMax} spaces. Remove one to add another."
 msgstr "Puedes tener hasta {teamGroupsMax} espacios. Quita uno para añadir otro."
 
 #: src/apps/app-settings.tsx
-msgid "You can manage this App, but you can’t open it. Check your team membership and access to the connected accounts it uses."
-msgstr "Puedes gestionar esta aplicación, pero no abrirla. Comprueba a qué equipos perteneces y si tienes acceso a las cuentas conectadas que usa la aplicación."
+msgid "You can manage this App, but Grasp can’t confirm access to all its data sources. Try again, then check your teams and connected accounts."
+msgstr "Puedes gestionar esta aplicación, pero Grasp no puede confirmar tu acceso a todas sus fuentes de datos. Vuelve a intentarlo y luego revisa tus equipos y cuentas conectadas."
 
 #: src/brain/memory-document.tsx
 msgid "You can no longer add to this. Look at it again first."
@@ -28917,10 +28921,6 @@ msgstr "Ahora no puedes confirmar una respuesta. Vuelve a cargar la página para
 #: src/pages/frame-failure.tsx
 msgid "You can't open this App"
 msgstr "No puedes abrir esta App"
-
-#: src/error-words.ts
-msgid "You can’t open this App because you don’t have access to all its data sources. Ask the owner for help. Owners and admins can still open Settings from the Apps list."
-msgstr "No puedes abrir esta aplicación porque no tienes acceso a todas sus fuentes de datos. Pide ayuda al propietario. Los propietarios y administradores pueden seguir abriendo Ajustes desde la lista de aplicaciones."
 
 #: src/pages/frame-failure.tsx
 msgid "You can't open this App: your role doesn't allow it, or it uses data you aren't allowed to see."

@@ -504,7 +504,9 @@ describe(AppSettings, () => {
     const fake = fakeCore("builder");
     fake.state.unreadable = true;
     await opened(fake, "page", "sharing", "builder");
-    expect(document.body.textContent).toContain("Ask the owner for help.");
+    expect(document.body.textContent).toContain(
+      "Try again or ask the owner for help."
+    );
   });
 
   it("archives the App for a builder only once they confirm", async () => {
