@@ -5,27 +5,28 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { canBuild, isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
-import { and, eq, exists, isNull, or, sql } from "drizzle-orm";
+import { and, eq, exists, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import {
-  brainTeamsOfApps,
   guestRefusalOf,
   heldBy,
-  mayReadBrainTeamsOf,
   readerOf,
   sourcesOf,
   sourcesOfApps,
-  teamGrantRead,
   unreadableBy,
-  unreadableTeamsBy,
 } from "./app-provenance.ts";
-import type { AppSources } from "./app-provenance.ts";
+import type { AppSources, OnSourceFailure } from "./app-provenance.ts";
 import { memberFrom, memberReads } from "./auth/identity.ts";
 import { guestNow } from "./auth/membership-sql.ts";
-import { apps, appMembers, teamMembers } from "./db/core/schema.ts";
+import {
+  apps,
+  appMembers,
+  permissions,
+  teamMembers,
+} from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import {
   ceilingOf,
@@ -47,15 +48,9 @@ import type { SharedRole } from "./sharing.ts";
 // in an App's pages at most, even their own App's or one shared with
 // them as a builder. Everyone else has no role in the App, and it doesn't
 // exist for them (`app.not_found`), just as an App that isn't there.
-// Someone an App is shared with is refused too, with `app.unreadable`,
-// while it has read data they can't read where it comes from
-// (app-provenance.ts). Its owner and the admins aren't held to that,
-// they manage it whatever it read, but for a team's content in the Brain
-// (GRA-1842): an App that may hold what a Brain grant recalled of a team
-// is refused, `app.unreadable`, to anyone not in that team now, its owner
-// and admins too. Managing it without reading its data (archiving,
-// restoring, removing it, resetting its data) stays theirs
-// (`{ managing: true }`); an admin revokes its grants as for any App.
+// Opening App data requires access to every source (app-provenance.ts),
+// including for owners and admins. They can still manage the App without
+// opening its data, for example to remove a share or archive it.
 //
 // Whether it is live narrows that (app-status.ts): until its first publish
 // and while archived, it is open to its builders and the admins alone.
@@ -220,15 +215,29 @@ const theirShares = (
     );
   });
 
-/**
- * What `requireAppRole` decides from besides the App and who asks, read
- * already in the same round trip as the rest of its check (`appSharesRead`,
- * `teamGrantRead`): the App's shares that may be theirs, and whether any
- * grant to read the Brain names teams.
- */
+/** No grant in either direction means no source to follow. Check both
+ * indexed ends, including revoked grants, in the admission batch. */
+const appGrantRead = (db: DrizzleD1Database, app: string) =>
+  db
+    .select({ id: permissions.id })
+    .from(permissions)
+    .where(
+      and(
+        isNotNull(permissions.grantedAt),
+        or(
+          and(
+            eq(permissions.subjectType, "app"),
+            eq(permissions.subjectId, app)
+          ),
+          and(eq(permissions.objectType, "app"), eq(permissions.objectId, app))
+        )
+      )
+    )
+    .limit(1);
+
 export interface AppRoleRead {
   shares: readonly ShareRow[];
-  teamGrant: boolean;
+  hasGrants: boolean;
 }
 
 /** The reads `AppRoleRead` holds, as statements for one batch. */
@@ -236,13 +245,13 @@ export const appRoleReads = (
   db: DrizzleD1Database,
   userId: string,
   app: string
-) => [appSharesRead(db, userId, app), teamGrantRead(db)] as const;
+) => [appSharesRead(db, userId, app), appGrantRead(db, app)] as const;
 
 /** What `appRoleReads` read, as `requireAppRole` takes it. */
 export const appRoleRead = (
   shares: readonly ShareRow[],
   grants: readonly unknown[]
-): AppRoleRead => ({ shares, teamGrant: grants.length > 0 });
+): AppRoleRead => ({ shares, hasGrants: grants.length > 0 });
 
 /**
  * `by`'s role in `app`, and whether it comes from whom the App is shared
@@ -295,7 +304,7 @@ const appRole = async (
 /**
  * Refuses `by` unless they have `needed` or more in `app`: an App they
  * have no role in with `app.not_found`, as one that isn't there, and too
- * low a role with `role.forbidden`. Someone it is shared with is also
+ * low a role with `role.forbidden`. Anyone reading its data is also
  * refused, with `app.unreadable`, while the App has read data they can't
  * read where it comes from (app-provenance.ts). Returns their role.
  */
@@ -306,24 +315,24 @@ export const requireAppRole = async (
   needed: MemberRole,
   {
     managing = false,
+    onSourceFailure = "deny",
     sources,
     read,
   }: {
     /**
      * For what manages the App without reading its data (archive, restore,
-     * removal, a reset): its owner and admins outside a team its Brain
-     * grants name aren't refused it.
+     * removal, a reset): its owner and admins need no source access.
      */
     managing?: boolean;
+    onSourceFailure?: OnSourceFailure;
     /**
      * What the App may have read, when the caller read it already for
      * this same check (app-provenance.ts `holdingsOf`): not read again.
      */
     sources?: AppSources;
     /**
-     * The App's shares and the team grants, when the caller read them in
-     * the same round trip as the rest of this check (`appRoleReads`): not
-     * read again.
+     * Shares and whether the App ever held or received a grant, when
+     * the caller already read both in this batch (`appRoleReads`).
      */
     read?: AppRoleRead;
   } = {}
@@ -344,40 +353,27 @@ export const requireAppRole = async (
     if (guestRefusalOf(await heldBy(env, app.id)) !== undefined) {
       throw appErrors.create("app.unreadable");
     }
-  } else if (shared) {
+  } else if (
+    (shared || !managing) &&
+    (sources !== undefined || read?.hasGrants !== false)
+  ) {
     const unreadable = unreadableBy(
-      sources ?? (await sourcesOf(env, app.id)),
+      sources ?? (await sourcesOf(env, app.id, onSourceFailure)),
       readerOf(
         by.userId,
-        by.teams.map(({ id }) => id),
-        by.role
+        by.teams.map(({ id }) => id)
       )
     );
     if (unreadable.length > 0) {
       throw appErrors.create("app.unreadable");
     }
-  } else if (
-    !managing &&
-    !(await mayReadBrainTeamsOf(
-      env,
-      app.id,
-      by.teams.map(({ id }) => id),
-      read?.teamGrant
-    ))
-  ) {
-    throw appErrors.create("app.unreadable");
   }
   return role;
 };
 
 /**
- * Of the Apps `ids`, those `by` may open now as far as what each App read
- * goes (app-provenance.ts): for an admin, and of their own, every one but
- * those holding a Brain team's content they aren't in; any other only
- * while they can read everything it read. That they have a
- * role in each is for the caller to have checked (`appsFoundBy`). For
- * listing what belongs to many Apps at once, as `requireAppRole` decides
- * for one: a few queries and connect calls, whatever the number of Apps.
+ * Check sources for a listing in one walk, as `requireAppRole` does for
+ * one App. The caller has already checked each role (`appsFoundBy`).
  */
 export const appsReadableBy = async (
   env: Env,
@@ -385,7 +381,7 @@ export const appsReadableBy = async (
   ids: readonly string[],
   /**
    * For what manages them without reading their data (their permissions):
-   * an admin's and one's own aren't held to the Brain's teams.
+   * owners and admins need no source access.
    */
   { managing = false }: { managing?: boolean } = {}
 ): Promise<Set<string>> => {
@@ -398,28 +394,24 @@ export const appsReadableBy = async (
     .where(inList(apps.id, ids));
   const reader = readerOf(
     by.userId,
-    by.teams.map(({ id }) => id),
-    by.role
+    by.teams.map(({ id }) => id)
   );
-  // An admin's every App, and anyone's own, are held to the Brain's teams
-  // alone; any other to everything it read.
-  const managed = rows
-    .filter(({ owner }) => isAdmin(by.role) || owner === by.userId)
+  // Managing a permission doesn't reveal data. Every data reader,
+  // including an owner or admin, must still be able to read each source.
+  const managed = new Set(
+    rows
+      .filter(
+        ({ owner }) => managing && (isAdmin(by.role) || owner === by.userId)
+      )
+      .map(({ id }) => id)
+  );
+  const toCheck = rows
+    .filter(({ id }) => !managed.has(id))
     .map(({ id }) => appIdSchema.parse(id));
-  const managedIds = new Set<string>(managed);
-  const shared = rows
-    .filter(({ id }) => !managedIds.has(id))
-    .map(({ id }) => appIdSchema.parse(id));
-  // All the Apps' sources at once, each decided in memory.
-  const [teams, sources] = await Promise.all([
-    managing ? new Map<AppId, string[]>() : brainTeamsOfApps(env, managed),
-    sourcesOfApps(env, shared),
-  ]);
+  const sources = await sourcesOfApps(env, toCheck);
   return new Set([
-    ...managed.filter(
-      (id) => unreadableTeamsBy(teams.get(id) ?? [], reader).length === 0
-    ),
-    ...shared.filter((id) => {
+    ...managed,
+    ...toCheck.filter((id) => {
       const of = sources.get(id);
       return of !== undefined && unreadableBy(of, reader).length === 0;
     }),
@@ -590,10 +582,8 @@ const functionAppRead = (db: DrizzleD1Database, app: AppId) =>
     .where(and(eq(apps.id, app), isNull(apps.removedAt)));
 
 /**
- * Everything `functionRoles` decides from, for `userId` in `app`, as
- * statements for one batch, so it is of one snapshot and one round trip:
- * the App's row, the teams they are in now, its shares that may be theirs
- * and whether any grant to read the Brain names teams.
+ * Read the App, current teams, shares and the first grant in one batch.
+ * A grant in either direction requires the full source check.
  */
 export const functionRoleReads = (
   env: Pick<Env, "SIGN_IN">,
@@ -623,7 +613,8 @@ export const decidedFunctionRoles = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "guest">,
   app: AppId,
-  [rows, teams, shares, grants]: FunctionRoleRows
+  [rows, teams, shares, grants]: FunctionRoleRows,
+  onSourceFailure: OnSourceFailure = "deny"
 ): Promise<FunctionRoles> => {
   const [row] = rows;
   if (row === undefined) {
@@ -639,7 +630,7 @@ export const decidedFunctionRoles = async (
       archived: row.archivedAt !== null,
     },
     "user",
-    { read: appRoleRead(shares, grants) }
+    { read: appRoleRead(shares, grants), onSourceFailure }
   );
   // Nobody calls an archived App's functions, its builders included.
   if (row.archivedAt !== null) {
@@ -653,8 +644,8 @@ export const decidedFunctionRoles = async (
 };
 
 /**
- * What `by` may do through the functions of App `app`, read now, as
- * `requireStillOpen` reads it: a member of the App with any role in it, a
+ * What `by` may do through the functions of App `app`, read now:
+ * a member of the App with any role in it, a
  * builder with that role (what `appMembers` and `appBuilders` tables
  * require), and the IDs of the teams they are in now (what a table's
  * `team` row rules match, store-rules.ts: read here on every call, never
@@ -666,14 +657,16 @@ export const decidedFunctionRoles = async (
 export const functionRoles = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "guest">,
-  app: AppId
+  app: AppId,
+  onSourceFailure: OnSourceFailure = "deny"
 ): Promise<FunctionRoles> => {
   const db = drizzle(env.DB);
   return await decidedFunctionRoles(
     env,
     by,
     app,
-    await db.batch(functionRoleReads(env, db, by.userId, app))
+    await db.batch(functionRoleReads(env, db, by.userId, app)),
+    onSourceFailure
   );
 };
 
@@ -686,7 +679,8 @@ export const functionRoles = async (
 export const memberFunctionRoles = async (
   env: Env,
   userId: string,
-  app: AppId
+  app: AppId,
+  onSourceFailure: OnSourceFailure = "deny"
 ): Promise<FunctionRoles | undefined> => {
   const db = drizzle(env.DB);
   const [membership, ...read] = await db.batch([
@@ -697,26 +691,28 @@ export const memberFunctionRoles = async (
   const member = memberFrom(userId, membership, teams);
   return member === undefined
     ? undefined
-    : await decidedFunctionRoles(env, member, app, read);
+    : await decidedFunctionRoles(env, member, app, read, onSourceFailure);
 };
 
 /**
- * Refuses `by` unless they still have a role in the App `app` names, as
- * `requireAppRole` decides it: for checking again, on each step of
- * something already under way, that someone let in on their role still
- * has it. Whom the App is shared with, its owner and the teams `by` is in
- * are read now; their role in the organization is the session's that let
- * them in (Grasp staff are admins only by their session), which the
- * session's own checks follow within seconds. Not `appFor` (apps.ts):
- * apps.ts imports this file, and the workflow runs that call this
- * (workflows/runs.ts) are reached from apps.ts through its workflow
- * imports, so it would close a cycle. The check is `functionRoles`': the
- * same `requireAppRole`, on what one round trip reads.
+ * A queued workflow start or event may act for this person only while
+ * they can still use the App. Lost access is final. A failed source
+ * lookup must reach the queue so it can try again without delivering.
  */
-export const requireStillOpen = async (
+export const mayDispatchForMember = async (
   env: Env,
-  by: Person,
+  userId: string,
   app: AppId
-): Promise<void> => {
-  await functionRoles(env, by, app);
+): Promise<boolean> => {
+  try {
+    return (await memberFunctionRoles(env, userId, app, "retry")) !== undefined;
+  } catch (error) {
+    if (
+      appErrors.codeOf(error) !== undefined ||
+      roleErrors.codeOf(error) !== undefined
+    ) {
+      return false;
+    }
+    throw error;
+  }
 };

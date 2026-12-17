@@ -18,7 +18,12 @@ import type {
   BreakableEmbedder,
   Breakage,
 } from "../../../packages/embed/test/test-models.ts";
-import { addSource, brainStaffReport, recallAs } from "../src/brain-next.ts";
+import {
+  addSource,
+  brainStaffReport,
+  recallAs,
+  rememberAs,
+} from "../src/brain-next.ts";
 import type {
   RecalledPack,
   SourceReaders,
@@ -140,7 +145,7 @@ describe("recall by meaning, through core", () => {
       memories: pack.memories.map((memory) => ({
         ...memory,
         store: "shared" as const,
-        // This file adds no memory: a type's adapter, never compared.
+        // The shared store holds no memories: a type's adapter, never compared.
         said: "system" as const,
         source:
           memory.source === null
@@ -173,10 +178,16 @@ describe("recall by meaning, through core", () => {
   const recalled = async (
     asked: string,
     {
+      asker = personId,
       waitsOut = false,
       runsOut,
       asOf,
-    }: { waitsOut?: boolean; runsOut?: Promise<unknown>; asOf?: Date } = {}
+    }: {
+      asker?: string;
+      waitsOut?: boolean;
+      runsOut?: Promise<unknown>;
+      asOf?: Date;
+    } = {}
   ) => {
     if (!waitsOut) {
       vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
@@ -184,7 +195,7 @@ describe("recall by meaning, through core", () => {
     try {
       const recall = warnedOf(
         async () =>
-          await recallAs(env, personId, {
+          await recallAs(env, asker, {
             personal: true,
             question: asked,
             budget: { tokens: recallBudgetMax },
@@ -500,6 +511,51 @@ describe("recall by meaning, through core", () => {
       }
     }
   );
+
+  it("looks up names without embedding common words alone, but embeds a quoted phrase of them", async () => {
+    const statement = "Will runs the depot";
+    const { userId: asker } = await signedInWithRole(idp, "user");
+    await rememberAs(env, asker, {
+      change: crypto.randomUUID(),
+      about: { kind: "person", names: ["Will"] },
+      type: "fact",
+      statement,
+      quote: statement,
+    });
+    const before = calls.length;
+    const counts = await recallCounts();
+    const name = await recalled("Who is Will?", { asker });
+    const followUp = await recalled("And him?");
+    const symbol = await recalled("👍");
+    const phrase = await recalled('"on the"');
+    const after = await recallCounts();
+    const questionId = questions().id.toString();
+
+    expect({
+      asked: calls
+        .slice(before)
+        .filter(({ object }) => object === questionId)
+        .flatMap(({ texts }) => texts),
+      memories: name.value.memories.map((memory) => [
+        memory.statement,
+        memory.found,
+        memory.store,
+      ]),
+      passages: [name, followUp, symbol].flatMap(({ value }) => value.items),
+      exact: phrase.value.items
+        .filter(({ found }) => found === "exact")
+        .map(({ text }) => text),
+      meaning: after.meaning - counts.meaning,
+      without: after.without - counts.without,
+    }).toStrictEqual({
+      asked: ['"on the"'],
+      memories: [[statement, "entities", "own"]],
+      passages: [],
+      exact: [english],
+      meaning: 1,
+      without: 0,
+    });
+  });
 
   it("asks the question embedder nothing as of a moment, and logs nothing", async () => {
     // A working embedder, on the clock that stands still: a call would show in

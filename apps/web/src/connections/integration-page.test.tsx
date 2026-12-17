@@ -1728,7 +1728,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     const asked = {
       title: question?.querySelector("h2")?.textContent,
       says: question?.textContent.includes(
-        "Its tokens are deleted, every App and agent loses it, and actions waiting on it are dropped."
+        "Everyone at your company who can use this connection loses access to it, and so do the Apps, agents and workflows that use it."
       ),
       before: [...disconnected],
     };

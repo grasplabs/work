@@ -810,6 +810,34 @@ export const ownDescriptions: Readonly<
       msg`Plan, add, and complete tasks`,
       "Plan, add, and complete tasks"
     ),
+    bigcommerce: tagline(
+      msg`Manage products, stock, and promotions`,
+      "Manage products, stock, and promotions"
+    ),
+    deepl: tagline(
+      msg`Translate text and documents`,
+      "Translate text and documents"
+    ),
+    pipe17: tagline(
+      msg`Follow orders, stock, and fulfillment across channels`,
+      "Follow orders, stock, and fulfillment across channels"
+    ),
+    samsara: tagline(
+      msg`Look up vehicles, drivers, and safety events`,
+      "Look up vehicles, drivers, and safety events"
+    ),
+    shipbob: tagline(
+      msg`Follow orders, inventory, and warehouse shipments`,
+      "Follow orders, inventory, and warehouse shipments"
+    ),
+    tavily: tagline(
+      msg`Search the web and read pages`,
+      "Search the web and read pages"
+    ),
+    weglot: tagline(
+      msg`Review and correct website translations`,
+      "Review and correct website translations"
+    ),
     "twenty-first-dev": tagline(
       msg`Find and generate interface components`,
       "Find and generate interface components"
@@ -881,6 +909,82 @@ export const ownDescriptions: Readonly<
     "you-com": tagline(
       msg`Search and research the web, billed per request`,
       "Search and research the web, billed per request"
+    ),
+    "cb-insights": tagline(
+      msg`Research private companies, funding, and markets`,
+      "Research private companies, funding, and markets"
+    ),
+    coindesk: tagline(
+      msg`Look up crypto prices, derivatives, and news`,
+      "Look up crypto prices, derivatives, and news"
+    ),
+    comscore: tagline(
+      msg`Compare audiences across web, TV, and social media`,
+      "Compare audiences across web, TV, and social media"
+    ),
+    factset: tagline(
+      msg`Look up company financials, estimates, and ownership`,
+      "Look up company financials, estimates, and ownership"
+    ),
+    "financial-datasets": tagline(
+      msg`Look up stock prices, filings, and insider trades`,
+      "Look up stock prices, filings, and insider trades"
+    ),
+    flourish: tagline(
+      msg`Turn data into interactive charts and maps`,
+      "Turn data into interactive charts and maps"
+    ),
+    ibisworld: tagline(
+      msg`Research industries, their outlook, and benchmarks`,
+      "Research industries, their outlook, and benchmarks"
+    ),
+    iubenda: tagline(
+      msg`Scan sites and manage privacy and cookie policies`,
+      "Scan sites and manage privacy and cookie policies"
+    ),
+    "kling-ai": tagline(
+      msg`Generate videos and images from prompts`,
+      "Generate videos and images from prompts"
+    ),
+    "lara-translate": tagline(
+      msg`Translate text with the company's own glossaries`,
+      "Translate text with the company's own glossaries"
+    ),
+    moodys: tagline(
+      msg`Look up credit ratings, outlooks, and research`,
+      "Look up credit ratings, outlooks, and research"
+    ),
+    morningstar: tagline(
+      msg`Research funds, stocks, and analyst views`,
+      "Research funds, stocks, and analyst views"
+    ),
+    "moz-data": tagline(
+      msg`Check keywords, backlinks, and site authority`,
+      "Check keywords, backlinks, and site authority"
+    ),
+    picsart: tagline(
+      msg`Create and edit images, videos, and audio`,
+      "Create and edit images, videos, and audio"
+    ),
+    poptin: tagline(
+      msg`Compare popup results and prepare email campaigns`,
+      "Compare popup results and prepare email campaigns"
+    ),
+    sendpulse: tagline(
+      msg`Run email campaigns, chatbots, and a sales pipeline`,
+      "Run email campaigns, chatbots, and a sales pipeline"
+    ),
+    "sociality-io": tagline(
+      msg`Analyze your social media accounts and competitors`,
+      "Analyze your social media accounts and competitors"
+    ),
+    "sp-global": tagline(
+      msg`Look up company financials, earnings calls, and deals`,
+      "Look up company financials, earnings calls, and deals"
+    ),
+    "twelve-data": tagline(
+      msg`Look up market prices, indicators, and fundamentals`,
+      "Look up market prices, indicators, and fundamentals"
     ),
   },
 };

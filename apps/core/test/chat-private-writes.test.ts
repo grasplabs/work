@@ -67,6 +67,7 @@ import {
 import { keptOnceHandedOver } from "./run-hand-overs.ts";
 import { leave } from "./runs.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { storedGrant } from "./stored-grants.ts";
 import { conversationTurn } from "./teams-door.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -1107,72 +1108,52 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "is marked by an App's answer when what the App may read can't be placed (a connection connect doesn't know), and an already marked chat still holds its write after reading an App",
+    "refuses a chat grant when the App's source cannot be verified",
     slow,
     async () => {
       const builder = await signedInApi(idp, "builder");
-      const unplaced = await liveNotes(builder);
-      // A grant on a connection connect doesn't know: unresolved.
-      await env.DB.prepare(
-        `INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id,
-          actions, binding, status, requested_by, requested_at, granted_by, granted_at)
-         VALUES (?, 'app', ?, 'connection', ?, '["read"]', ?, 'active', 'test', 0, 'test', 0)`
-      )
-        .bind(
-          crypto.randomUUID(),
-          unplaced.app,
-          crypto.randomUUID(),
-          `OLD_${unique().toUpperCase().replaceAll("-", "_")}`
-        )
-        .run();
-      /** Reads `unplaced`'s notes, then writes `title` to the chat's own App. */
-      const readsThenWrites =
-        (title: string) => (app: string, release: Release) => [
-          codeStep(
-            `await tools.appsCall({ app: ${JSON.stringify(unplaced.app)}, request: JSON.parse(${JSON.stringify(
-              callOf(unplaced.release, "notes.titles", {})
-            )}) });
-              return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
-                callOf(release, "notes.create", { title })
-              )}) });`
-          ),
-          says("Done."),
-        ];
-      const fresh = await notesChat(readsThenWrites(`unplaced-${unique()}`), {
-        builder,
-      });
-      await requestGranted(idp, builder, {
-        subject: fresh.chats.agent,
-        object: { type: "app", appId: unplaced.app },
-        actions: ["read"],
-        binding: "OLD",
-      });
-      await fresh.ask(`Copy the ${word()} note.`);
-      // Marked already (a recalled own source), then the same read and write.
-      const depot = word();
-      const marked = await notesChat(readsThenWrites(`marked-${unique()}`), {
-        builder,
-      });
+      const { app } = await liveNotes(builder);
+      await storedGrant(
+        { type: "app", id: app },
+        { type: "connection", id: crypto.randomUUID() },
+        ["mail.search"],
+        "MAIL"
+      );
+      const { agent } = await personalChatsOf(builder.userId);
+      await expect(
+        builder.api.permissions.request({
+          subject: agent,
+          object: { type: "app", appId: app },
+          actions: ["read"],
+          binding: "NOTES",
+        })
+      ).rejects.toMatchObject({ code: "app.unreadable" });
+    }
+  );
+
+  it(
+    "still holds a write after a private recall followed by a readable App query",
+    slow,
+    async () => {
+      const builder = await signedInApi(idp, "builder");
+      const source = await liveNotes(builder);
+      const marked = await notesChat(
+        copiesNotes(source, `marked-${unique()}`),
+        { builder }
+      );
       await requestGranted(idp, builder, {
         subject: marked.chats.agent,
-        object: { type: "app", appId: unplaced.app },
+        object: { type: "app", appId: source.app },
         actions: ["read"],
-        binding: "OLD",
+        binding: "SOURCE",
       });
+      const depot = word();
       await ownSource(builder.userId, `Depot ${depot} opens at seven.`);
       await marked.ask(`When does depot ${depot} open? Copy the note.`);
-
-      expect({
-        fresh: await answers(fresh.chats.stub, fresh.chat.id),
-        freshTitles: await fresh.titles(),
-        marked: await answers(marked.chats.stub, marked.chat.id),
-        markedTitles: await marked.titles(),
-      }).toStrictEqual({
-        fresh: ["held"],
-        freshTitles: [],
-        marked: ["held"],
-        markedTitles: [],
-      });
+      await expect(
+        answers(marked.chats.stub, marked.chat.id)
+      ).resolves.toStrictEqual(["held"]);
+      await expect(marked.titles()).resolves.toStrictEqual([]);
     }
   );
 

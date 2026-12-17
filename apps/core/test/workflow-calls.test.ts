@@ -3,19 +3,30 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
+import { pendingBindingsOf } from "../src/binding-requests.ts";
 import { personOf } from "../src/connections.ts";
-import { revokePermission } from "../src/permissions.ts";
+import {
+  listPermissions,
+  grantPermission,
+  revokePermission,
+} from "../src/permissions.ts";
+import { createTriggerResource } from "../src/trigger-resources.ts";
 import { resolveUnknownOutcome } from "../src/unknown-outcomes.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
 } from "../src/workflow-members.ts";
+import { workflowDefinition } from "../src/workflow-resources.ts";
+import { startWorkflow } from "../src/workflow-starts.ts";
+import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
+import { sleeping, woken } from "./runs.ts";
 import { outcome as resultOf, unique } from "./sign-in.ts";
 import { goneFromConnect } from "./test-env.ts";
 import {
+  adaStart,
   allowedModel,
   callEventsOf,
   chooseModel,
@@ -30,6 +41,7 @@ import {
   receiptsOf,
   started,
 } from "./workflow-calls.ts";
+import { publishDefinition } from "./workflow-publishing.ts";
 
 // The calls of workflow/1 workflows on the run host (sealed-run.ts,
 // resource-calls.ts and resource-authority.ts), from their threat model:
@@ -109,6 +121,136 @@ describe("connector calls", () => {
       inOutput: false,
       inAudit: false,
     });
+  });
+
+  it("keeps a sleeping run on its approved version while the new recipient waits for review", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const {
+      workflow: { id },
+      serving,
+      approval,
+      mail,
+    } = await mailingWorkflow(ada, admin, {
+      before: [{ ...hold, for: "1 day" }],
+    });
+    const subject = { type: "workflow", id } as const;
+    const original = await started(ada, id, serving);
+    await sleeping(original, "hold:task");
+    const definition = await workflowDefinition(env, ada, id, 1);
+    await publishDefinition(
+      env,
+      ada,
+      id,
+      definition.replace('"args.who"', JSON.stringify('"Other"'))
+    );
+    const review = async (version: number) =>
+      await approveBinding(serving, admin, subject, {
+        alias: "mail",
+        target: approval.target,
+        reviewed: { version },
+      });
+    const pending = await pendingBindingsOf(serving, admin, subject);
+    const stale = await resultOf(review(1));
+    const refused = await resultOf(
+      startWorkflow(serving, { type: "person", person: ada }, id, adaStart(2))
+    );
+    await review(2);
+    await woken(original, "hold:task");
+    const run = await ended(ada, id, original);
+    const { sent } = await mail.did();
+    expect({
+      pending: pending.map(({ version }) => version),
+      stale,
+      refused,
+      approved: await pendingBindingsOf(serving, admin, subject),
+      status: run.status,
+      sent,
+    }).toStrictEqual({
+      pending: [2],
+      stale: "binding.conflict",
+      refused: "workflow.binding_unapproved",
+      approved: [],
+      status: "completed",
+      sent: [{ to: "Ada", subject: "none" }],
+    });
+  });
+
+  it("refuses a legacy run that froze a connector approval from another version", async () => {
+    const admin = await person("admin");
+    const {
+      workflow: { id },
+      serving,
+      approval,
+      mail,
+    } = await mailingWorkflow(admin, admin, {
+      before: [{ ...hold, for: "1 day" }],
+    });
+    const runId = await started(admin, id, serving);
+    await sleeping(runId, "hold:task");
+    // Before version binding a receipt could reference an active approval
+    // of another version. Only the execution check can stop this call.
+    await env.DB.prepare(
+      "UPDATE binding_approvals SET reviewed_version = 2 WHERE id = ?"
+    )
+      .bind(approval.id)
+      .run();
+    await woken(runId, "hold:task");
+    const run = await ended(admin, id, runId);
+    const { calls } = await mail.did();
+    expect({ end: endOf(run), calls }).toStrictEqual({
+      end: { status: "failed", code: "workflow.call_denied" },
+      calls: 0,
+    });
+  });
+
+  it("coalesces a late schedule from the first occurrence its connector approval covered", async () => {
+    const admin = await person("admin");
+    const {
+      workflow: { id },
+      serving,
+      approval,
+      mail,
+    } = await mailingWorkflow(admin, admin);
+    const trigger = await createTriggerResource(env, admin, {
+      kind: "schedule",
+      workflowId: id,
+      config: {
+        schedule: { cron: "* * * * *", timeZone: "UTC" },
+        input: { who: "Ada" },
+        missedOccurrences: "coalesce",
+      },
+    });
+    const [request] = await listPermissions(env, admin, {
+      type: "trigger",
+      triggerId: trigger.id,
+    });
+    if (request === undefined) {
+      throw new Error("Expected a schedule start request");
+    }
+    await grantPermission(env, admin, request.id, { version: null });
+    const minute = 60_000;
+    const first =
+      (Math.floor(Date.parse(approval.approvedAt) / minute) + 1) * minute;
+    const late = new Date(first + 2 * minute);
+    await env.DB.prepare(
+      "UPDATE trigger_schedules SET next_at=? WHERE trigger_id=?"
+    )
+      .bind(first - 2 * minute, trigger.id)
+      .run();
+    await startDueScheduleTriggers(serving, late);
+    await startDueScheduleTriggers(serving, late);
+    const runs = await env.DB.prepare(
+      "SELECT id, idempotency_key AS occurrence FROM workflow_start_receipts WHERE invoker_type='trigger' AND invoker_id=?"
+    )
+      .bind(trigger.id)
+      .all<{ id: string; occurrence: string }>();
+    expect(runs.results.map(({ occurrence }) => occurrence)).toStrictEqual([
+      `grasp:schedule:${trigger.id}:${new Date(first).toISOString()}`,
+    ]);
+    await ended(admin, id, runs.results[0]?.id ?? "");
+    const { calls } = await mail.did();
+    expect(calls).toBe(1);
   });
 
   it("refuses files named to attach to an operation whose contract takes none, sending nothing", async () => {

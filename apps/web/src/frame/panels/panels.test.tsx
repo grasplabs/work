@@ -5,6 +5,15 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import {
+  chatWidth,
+  closeChat,
+  expandChat,
+  leaveExpandedChat,
+  openChat,
+  resetChatLayout,
+  resizeChat,
+} from "../../chat/chat-layout.ts";
 import { Panels } from "./panels.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -156,5 +165,41 @@ describe(Panels, () => {
     expect(dismiss).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
     expect(resize).not.toHaveBeenCalled();
+  });
+
+  it("resets chat width back to default after expanding to full screen and closing", () => {
+    resetChatLayout();
+    openChat("docked");
+    resizeChat(chatWidth.max);
+    expandChat(true, { resetWidth: true });
+    closeChat();
+    openChat("docked");
+    expect(
+      JSON.parse(localStorage.getItem("grasp.chat.layout") ?? "{}")
+    ).toMatchObject({ width: chatWidth.initial, expanded: false });
+
+    // Closing from normal full screen also resets width so reopening isn't stuck wide.
+    resizeChat(chatWidth.max);
+    expandChat(true);
+    closeChat();
+    expect(
+      JSON.parse(localStorage.getItem("grasp.chat.layout") ?? "{}")
+    ).toMatchObject({ width: chatWidth.initial, expanded: false });
+
+    // Navigating while chat is full screen closes the overlay and resets width;
+    // docked (non-expanded) chat stays open across page navigation.
+    openChat("docked");
+    resizeChat(520);
+    leaveExpandedChat();
+    expect(
+      JSON.parse(localStorage.getItem("grasp.chat.layout") ?? "{}")
+    ).toMatchObject({ open: true, width: 520, expanded: false });
+
+    expandChat(true);
+    leaveExpandedChat();
+    expect(
+      JSON.parse(localStorage.getItem("grasp.chat.layout") ?? "{}")
+    ).toMatchObject({ open: false, width: chatWidth.initial, expanded: false });
+    resetChatLayout();
   });
 });

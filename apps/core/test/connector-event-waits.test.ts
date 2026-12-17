@@ -71,12 +71,12 @@ import {
 import { keptPerStatement } from "../src/workflows/kept-events.ts";
 import { stampedEventRun, stampedMail } from "../src/workflows/mail-stamps.ts";
 import { callingRunOf } from "../src/workflows/resource-authority.ts";
-import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import { refusingCallsOf } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { consentCode, graphControlUrl } from "./connect-providers.ts";
 import {
+  atHourlyLimit,
   delivered,
   deliveredAgain,
   minute,
@@ -2856,17 +2856,6 @@ const triggersOn = async (
 };
 
 const hourMs = 60 * 60 * 1000;
-
-/** Trigger `id` at its hourly limit: as many places taken in the last hour as it may. */
-const atHourlyLimit = async (id: string): Promise<void> => {
-  await env.DB.prepare(
-    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
-      INSERT INTO trigger_hour_slots (trigger_id, event_key, taken_at)
-      SELECT ?, 'filler-' || i, ? FROM n`
-  )
-    .bind(triggeredRunsPerHour, id, Date.now())
-    .run();
-};
 
 /** How many runs trigger `id` started. */
 const startedBy = async (id: string): Promise<number> => {

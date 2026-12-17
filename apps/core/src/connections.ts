@@ -123,6 +123,7 @@ import { eraseCaptures } from "./brain-next-origins.ts";
 import { listAppRequests, requestApp } from "./catalog-requests.ts";
 import {
   readConnectionAudiences,
+  recheckConnectionSources,
   setConnectionAudience,
 } from "./connection-audiences.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
@@ -321,6 +322,18 @@ export const connectionOwnersOf = async (
     pages.map(async (page) => await env.CONNECT.connectionOwners(page))
   );
   return owners.flat();
+};
+
+/** Rechecks open pages in the background, retried by Connect's outbox. */
+const recheckPersonalDisconnect = async (
+  env: Env,
+  connectionId: string
+): Promise<void> => {
+  try {
+    await recheckConnectionSources(env, [connectionId]);
+  } catch (error) {
+    log.warn("app.access_revocation_failed", errorFields(error));
+  }
 };
 
 /**
@@ -1200,6 +1213,10 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
         type: "person",
         userId: person.userId,
       });
+    } else if (owner?.id === connectionId && owner.status !== "disconnected") {
+      // Clear idle pages now. Connect's outbox covers an interrupted
+      // request, a failed write and disconnects made elsewhere.
+      waitUntil(recheckPersonalDisconnect(this.#env, connectionId));
     }
     return disconnected;
   }

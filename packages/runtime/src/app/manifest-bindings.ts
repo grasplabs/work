@@ -1,3 +1,4 @@
+import { brainReads } from "../common/brain-operations.ts";
 import type { AppManifest } from "./app-types.ts";
 import { bindingAliases } from "./binding-types.ts";
 import type { AnyBinding, AppBinding, BrainBinding } from "./binding-types.ts";
@@ -73,20 +74,6 @@ export const actionBinding = (
     ? declared
     : undefined;
 };
-
-/**
- * The Brain's reads: what an App that declares no `brain` binding
- * reads by default (GRA-2218), of only what everyone in the company may
- * read. Remembering, forgetting and a team's content need the
- * declaration, and an admin's approval of it.
- */
-export const brainReads = [
-  "recall",
-  "skills.select",
-  "skills.read",
-  "entities.get",
-  "entities.find",
-] as const;
 
 /** The Brain an App reaches when it declares none: its reads. */
 export const brainByDefault: BrainBinding<typeof brainReads> = Object.freeze({

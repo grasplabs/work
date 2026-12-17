@@ -75,10 +75,9 @@ import type { WorkflowApps } from "./workflow-apps.ts";
 // A workflow's What it may use, a dialog of its Settings (prototype `inside-files.tsx`,
 // `inside-connectors.tsx`): for the organization's admins, what it reaches
 // that waits for their approval, approved here, as a start refused for it
-// says; each catalog binding of the version a start runs now, with what an
-// admin approved it to reach, who and when, which the organization's
-// admins revoke here (the binding then waits again, its starts are refused
-// and runs already started fail at their next call through it); the apps
+// says; the live version's bindings and the connector approvals that still
+// serve runs on other versions, with who approved what and when. Admins
+// can revoke each approval independently. The tab also lists the apps
 // it works in, each with whether it is connected; and the files its runs
 // wrote, what they are and never what they hold.
 // Each part is read on its own, each time the tab opens, and says on its
@@ -289,10 +288,12 @@ const Waiting = ({
 /** Revoke, asked again first: the dialog stays open while it works, and says why it failed. */
 const RevokeBinding = ({
   alias,
+  otherVersion,
   busy,
   revoke,
 }: {
   alias: string;
+  otherVersion: number | undefined;
   busy: boolean;
   revoke: () => Promise<void>;
 }) => {
@@ -302,7 +303,11 @@ const RevokeBinding = ({
     <AlertDialog onOpenChange={dialog.handleOpenChange} open={dialog.open}>
       <AlertDialogTrigger asChild>
         <Button
-          aria-label={t`Revoke ${alias}`}
+          aria-label={
+            otherVersion === undefined
+              ? t`Revoke ${alias}`
+              : t`Revoke ${alias} for version ${otherVersion}`
+          }
           disabled={busy}
           size="sm"
           variant="outline"
@@ -312,9 +317,15 @@ const RevokeBinding = ({
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{t`Revoke ${alias}?`}</AlertDialogTitle>
+          <AlertDialogTitle>
+            {otherVersion === undefined
+              ? t`Revoke ${alias}?`
+              : t`Revoke ${alias} for version ${otherVersion}?`}
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            {t`It can't start until an admin approves ${alias} again. Runs already going fail when they next use it.`}
+            {otherVersion === undefined
+              ? t`The workflow can't start until ${alias} is approved again. Runs that rely on this approval will fail the next time they use it.`
+              : t`Runs on version ${otherVersion} will fail the next time they use ${alias}. Other versions keep their access.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -334,18 +345,12 @@ const RevokeBinding = ({
   );
 };
 
-/**
- * Each catalog binding of version `version` (named by its `label`),
- * `declared`, with the approval of `approvals` that serves it, if any:
- * what it reaches (a decision's deciders by `names` and `teams`), who
- * approved it and when, and, when `revokes`, Revoke; `onChanged` once one
- * is revoked.
- */
+/** What serves the live version, then any connector approvals that still
+ * serve runs started on another version. Each revoke names one approval. */
 const Approved = ({
   workflow,
-  version,
-  label,
-  declared,
+  current,
+  currentVersion,
   approvals,
   names,
   teams,
@@ -354,9 +359,8 @@ const Approved = ({
   onChanged,
 }: {
   workflow: string;
-  version: number;
-  label: string | null;
-  declared: WorkflowResourceVersion["bindings"];
+  current: WorkflowResourceVersion | undefined;
+  currentVersion: number | null;
   approvals: readonly ListedBindingApproval[];
   names: Names;
   teams: ReadonlyMap<string, string>;
@@ -367,22 +371,23 @@ const Approved = ({
 }) => {
   const { t } = useLingui();
   const { busy, failure, run } = useCoreAction();
-  const named = label ?? t`v${version}`;
-  if (declared.length === 0) {
-    return (
-      <Empty size="sm">
-        <EmptyHeader>
-          <EmptyDescription>{t`Version ${named} declares no binding to approve.`}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
-  const revoke = async (alias: string, approval: string): Promise<void> => {
+  const others = revokes
+    ? approvals.filter(
+        (approval) =>
+          approval.kind === "connector" &&
+          approval.status === "active" &&
+          approval.reviewedVersion !== currentVersion
+      )
+    : [];
+  const revoke = async (
+    { alias, id }: ListedBindingApproval,
+    otherVersion: number | undefined
+  ): Promise<void> => {
     onSaid();
     const revoked = await run(async (session) => {
       await session.bindingApprovals.revoke(
         { type: "workflow", id: workflow },
-        approval
+        id
       );
       return true;
     });
@@ -390,80 +395,132 @@ const Approved = ({
       // The dialog stays open; why is said under the bindings.
       throw new Error("It wasn't revoked.");
     }
-    onSaid(t`Revoked: ${alias}.`);
+    onSaid(
+      otherVersion === undefined
+        ? t`Revoked: ${alias}.`
+        : t`Revoked ${alias} for version ${otherVersion}.`
+    );
     onChanged();
   };
-  return (
-    <div {...stylex.props(styles.version)}>
-      <Text as="p" size="sm" weight="medium">
-        {t`Version ${named}, which runs now`}
-      </Text>
-      <ItemGroup aria-label={t`Bindings of version ${named}`}>
-        {declared.map(({ alias, kind, contractId, fingerprint }) => {
-          // Served as a start serves it: approved for this version's own
-          // declaration of the alias (its contract's fingerprint, as the
-          // key itself is shown to its builders alone).
-          const approval = approvals.find(
-            (each) =>
-              each.reviewedVersion === version &&
-              each.alias === alias &&
-              each.kind === kind &&
-              each.declarationHash === fingerprint
-          );
-          if (approval === undefined) {
-            return (
+  const row = (approval: ListedBindingApproval) => {
+    const { alias, kind, reviewedVersion } = approval;
+    const otherVersion =
+      kind === "connector" && reviewedVersion !== currentVersion
+        ? reviewedVersion
+        : undefined;
+    const approver =
+      names.people.get(approval.approvedBy) ?? approval.approvedBy;
+    const at = formatDateTime(approval.approvedAt);
+    return (
+      <BindingFrame
+        alias={alias}
+        contractId={approval.contractId}
+        key={approval.id}
+        kind={kind}
+      >
+        <div {...stylex.props(styles.approved)}>
+          <span {...stylex.props(styles.approvedWords)}>
+            {otherVersion === undefined ? null : (
+              <Text
+                as="span"
+                size="sm"
+                weight="medium"
+              >{t`Version ${otherVersion}`}</Text>
+            )}
+            <span>
+              {targetWords(approval.target, approval.label, {
+                people: names.people,
+                teams,
+              })}
+            </span>
+            <Text
+              as="span"
+              color="muted"
+              size="sm"
+            >{t`Approved by ${approver} on ${at}`}</Text>
+          </span>
+          {revokes ? (
+            <RevokeBinding
+              alias={alias}
+              otherVersion={otherVersion}
+              busy={busy}
+              revoke={async () => {
+                await revoke(approval, otherVersion);
+              }}
+            />
+          ) : null}
+        </div>
+      </BindingFrame>
+    );
+  };
+  const currentBindings = ({
+    version,
+    label,
+    bindings,
+  }: WorkflowResourceVersion) => {
+    const named = label ?? t`v${version}`;
+    if (bindings.length === 0) {
+      return (
+        <Empty size="sm">
+          <EmptyHeader>
+            <EmptyDescription>{t`Version ${named} declares no binding to approve.`}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      );
+    }
+    return (
+      <div {...stylex.props(styles.version)}>
+        <Text
+          as="p"
+          size="sm"
+          weight="medium"
+        >{t`Version ${named}, which runs now`}</Text>
+        <ItemGroup aria-label={t`Bindings of version ${named}`}>
+          {bindings.map((binding) => {
+            const approval = approvals.find(
+              (each) =>
+                each.status === "active" &&
+                (each.kind !== "connector" ||
+                  each.reviewedVersion === version) &&
+                each.alias === binding.alias &&
+                each.kind === binding.kind &&
+                each.contractId === binding.contractId &&
+                each.declarationHash === binding.fingerprint
+            );
+            return approval === undefined ? (
               <BindingFrame
-                alias={alias}
-                contractId={contractId}
-                key={alias}
-                kind={kind}
+                alias={binding.alias}
+                contractId={binding.contractId}
+                key={binding.alias}
+                kind={binding.kind}
               >
                 <span>
-                  <Badge size="sm" variant="warning">
-                    {t`Waiting for an admin's approval`}
-                  </Badge>
+                  <Badge
+                    size="sm"
+                    variant="warning"
+                  >{t`Waiting for an admin's approval`}</Badge>
                 </span>
               </BindingFrame>
+            ) : (
+              row(approval)
             );
-          }
-          const approver =
-            names.people.get(approval.approvedBy) ?? approval.approvedBy;
-          const at = formatDateTime(approval.approvedAt);
-          return (
-            <BindingFrame
-              alias={alias}
-              contractId={approval.contractId}
-              key={alias}
-              kind={kind}
-            >
-              <div {...stylex.props(styles.approved)}>
-                <span {...stylex.props(styles.approvedWords)}>
-                  <span>
-                    {targetWords(approval.target, approval.label, {
-                      people: names.people,
-                      teams,
-                    })}
-                  </span>
-                  <Text as="span" color="muted" size="sm">
-                    {t`Approved by ${approver} on ${at}`}
-                  </Text>
-                </span>
-                {revokes ? (
-                  <RevokeBinding
-                    alias={alias}
-                    busy={busy}
-                    revoke={async () => {
-                      await revoke(alias, approval.id);
-                    }}
-                  />
-                ) : null}
-              </div>
-            </BindingFrame>
-          );
-        })}
-      </ItemGroup>
+          })}
+        </ItemGroup>
+      </div>
+    );
+  };
+  return (
+    <>
+      {current === undefined ? null : (
+        <Section title={t`Its bindings`}>{currentBindings(current)}</Section>
+      )}
+      {others.length === 0 ? null : (
+        <Section title={t`Connections for other versions`}>
+          <ItemGroup>{others.map(row)}</ItemGroup>
+        </Section>
+      )}
       <ErrorText>{failure}</ErrorText>
-    </div>
+    </>
   );
 };
 
@@ -521,45 +578,6 @@ const readApps = async (
   });
 };
 
-/** The catalog bindings of the version a start runs now, and its approvals. */
-interface RunningBindings {
-  version: number;
-  label: string | null;
-  declared: WorkflowResourceVersion["bindings"];
-  approvals: ListedBindingApproval[];
-}
-
-/**
- * What `RunningBindings` the reads give, once all are read: of the version
- * a start runs now, the live one (`version`); null before any was
- * published.
- */
-const runningBindingsOf = (
-  versions: Loaded<WorkflowResourceVersion[]>,
-  version: number | null,
-  approvals: Loaded<ListedBindingApproval[]> | undefined
-): Loaded<RunningBindings | null> | undefined => {
-  if (versions.state !== "ready") {
-    return versions;
-  }
-  if (approvals?.state !== "ready") {
-    return approvals;
-  }
-  const running = versions.data.find((each) => each.version === version);
-  return {
-    state: "ready",
-    data:
-      version === null || running === undefined
-        ? null
-        : {
-            version,
-            label: running.label,
-            declared: running.bindings,
-            approvals: approvals.data,
-          },
-  };
-};
-
 /**
  * What workflow `workflow` may use, read each time it is shown;
  * `versions` and `currentVersion` as the page read them, and
@@ -597,11 +615,6 @@ export const FilesAndApps = ({
   const appsOf: Loaded<WorkflowApps> | undefined = versionsRead
     ? apps
     : versions;
-  const runningBindings = runningBindingsOf(
-    versions,
-    currentVersion,
-    approvals
-  );
 
   // The apps of the version as the page has it now, without reading again
   // for a page refresh that left the version where it was.
@@ -759,34 +772,26 @@ export const FilesAndApps = ({
         </Section>
       )}
       {said === undefined ? null : <output>{said}</output>}
-      {runningBindings?.state === "ready" &&
-      runningBindings.data === null ? null : (
-        <Section title={t`Its bindings`}>
-          <Part
-            reread={versionsRead ? again : undefined}
-            loaded={runningBindings}
-          >
-            {(data) =>
-              data === null ? null : (
-                <Approved
-                  approvals={data.approvals}
-                  declared={data.declared}
-                  label={data.label}
-                  names={names}
-                  teams={teams}
-                  onChanged={() => {
-                    void changed();
-                  }}
-                  onSaid={setSaid}
-                  revokes={approves}
-                  version={data.version}
-                  workflow={workflow}
-                />
-              )
-            }
-          </Part>
-        </Section>
-      )}
+      <Part
+        reread={versionsRead ? again : undefined}
+        loaded={versionsRead ? approvals : versions}
+      >
+        {(data) => (
+          <Approved
+            approvals={data}
+            current={current}
+            currentVersion={currentVersion}
+            names={names}
+            teams={teams}
+            onChanged={() => {
+              void changed();
+            }}
+            onSaid={setSaid}
+            revokes={approves}
+            workflow={workflow}
+          />
+        )}
+      </Part>
       <Section flush title={t`Apps it works in`}>
         {/* Without the versions, the page's own read failed: its loaders. */}
         <Part reread={versionsRead ? again : undefined} loaded={appsOf}>

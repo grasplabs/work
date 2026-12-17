@@ -22,6 +22,8 @@
     }
   },
   "exports": {
+    "./brain-operations": "./src/common/brain-operations.ts",
+    "./brain": "./src/common/brain-catalog.ts",
     "./app": "./src/app/index.ts",
     "./server": "./src/app/server.ts",
     "./react": "./src/app/react.ts",

@@ -26,6 +26,7 @@ import { grantReviewed, outlook, reviewedOf } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { actingFor, connectionIn, envOf, reached } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
+import { appConnection } from "./mail-connection.ts";
 import {
   runMinuteTasks,
   waitingInOutbox,
@@ -66,18 +67,49 @@ const newApp = async (api: Api) => {
 
 /**
  * What App code gets when it calls the connection stub `binding` from its
- * env. These tests register no connection in connect, so
- * "connect.connection_not_found" is a call that passed every check, core's
- * and connect's capability check.
+ * env. For a connection that isn't registered, "connect.connection_not_found"
+ * means the call passed both core's and connect's capability checks.
  */
 const callStub = async (
   bindings: Awaited<ReturnType<typeof envOf>>,
   binding = "OUTLOOK",
-  action = "mail.list"
+  action = "mail.list",
+  args: Record<string, string> = {}
 ): Promise<string> => {
   const stub = connectionIn(bindings, binding);
-  return stub ? await outcome(stub.call(action, {})) : "no binding";
+  return stub ? await outcome(stub.call(action, args)) : "no binding";
 };
+
+/** A second request requires an App whose existing sources its owner may read. */
+const sharedMailbox = async (api: Api) => {
+  const { id } = await appConnection(
+    [],
+    [{ name: "mail.search", read: true }],
+    {
+      audience: "everyone",
+    }
+  );
+  const request = async (
+    subject: PermissionSubjectInput,
+    binding = "OUTLOOK"
+  ) =>
+    await api.permissions.request({
+      subject,
+      object: { type: "connection", connectionId: id },
+      actions: ["mail.search"],
+      binding,
+    });
+  const grant = async (subject: PermissionSubjectInput, binding?: string) => {
+    const permission = await request(subject, binding);
+    return await grantReviewed(api, permission.id);
+  };
+  return { request, grant };
+};
+
+const searchMail = async (
+  bindings: Awaited<ReturnType<typeof envOf>>,
+  binding = "OUTLOOK"
+) => await callStub(bindings, binding, "mail.search", { query: "invoice" });
 
 /** Builds the env as a workflow start or resume does, and calls `binding`. */
 const callThrough = async (
@@ -331,21 +363,16 @@ describe("permissions", () => {
     const admin = await permissionApi("admin");
     const app = await newApp(admin.api);
     const authority = actingFor(app, admin.userId);
-    const grant = async (binding: string) => {
-      const { id } = await admin.api.permissions.request({
-        ...outlook(app.appId),
-        binding,
-      });
-      return await grantReviewed(admin.api, id);
-    };
-    const first = await grant("OUTLOOK");
-    await grant("OUTLOOK_TOO");
+    const { grant } = await sharedMailbox(admin.api);
+    const first = await grant(app);
+    await grant(app, "OUTLOOK_TOO");
     const held = await envOf(authority);
 
     await admin.api.permissions.revoke(first.id);
+    const current = await envOf(authority);
     await expect(
-      Promise.all([callStub(held), callThrough(authority, "OUTLOOK_TOO")])
-    ).resolves.toStrictEqual(["permission.denied", reached]);
+      Promise.all([searchMail(held), searchMail(current, "OUTLOOK_TOO")])
+    ).resolves.toStrictEqual(["permission.denied", "ok"]);
   });
 
   it("take an App's authority only with the version of its code it runs", async () => {
@@ -484,16 +511,13 @@ describe("permissions", () => {
   it("build an env with a stub for each active grant, and nothing else", async () => {
     const admin = await permissionApi("admin");
     const app = await newApp(admin.api);
-    const grant = async (request: PermissionRequest) => {
-      const { id } = await admin.api.permissions.request(request);
-      return await grantReviewed(admin.api, id);
-    };
-    await grant(outlook(app.appId));
-    await admin.api.permissions.request(outlook(app.appId, "ASKED"));
-    const gone = await grant(outlook(app.appId, "GONE"));
+    const { request, grant } = await sharedMailbox(admin.api);
+    await grant(app);
+    await request(app, "ASKED");
+    const gone = await grant(app, "GONE");
     await admin.api.permissions.revoke(gone.id);
     const other = await newApp(admin.api);
-    await grant(outlook(other.appId, "SOMEONE_ELSES"));
+    await grant(other, "SOMEONE_ELSES");
 
     const bindings = await envOf(actingFor(app, admin.userId));
     expect(Object.keys(bindings)).toStrictEqual(["OUTLOOK"]);
@@ -502,12 +526,9 @@ describe("permissions", () => {
   it("leave a name out of the env once the platform takes it, and keep the rest", async () => {
     const admin = await permissionApi("admin");
     const app = await newApp(admin.api);
-    const grant = async (request: PermissionRequest) => {
-      const { id } = await admin.api.permissions.request(request);
-      return await grantReviewed(admin.api, id);
-    };
-    await grant(outlook(app.appId));
-    const taken = await grant(outlook(app.appId, "LATER_TAKEN"));
+    const { grant } = await sharedMailbox(admin.api);
+    await grant(app);
+    const taken = await grant(app, "LATER_TAKEN");
     // A release that makes the name one of core's own, after it was granted.
     await env.DB.prepare("UPDATE permissions SET binding = 'DB' WHERE id = ?")
       .bind(taken.id)
@@ -516,8 +537,8 @@ describe("permissions", () => {
     const bindings = await envOf(actingFor(app, admin.userId));
     expect({
       names: Object.keys(bindings),
-      outlook: await callStub(bindings),
-    }).toStrictEqual({ names: ["OUTLOOK"], outlook: reached });
+      outlook: await searchMail(bindings),
+    }).toStrictEqual({ names: ["OUTLOOK"], outlook: "ok" });
   });
 
   it("are refused when they would reach past a stub's names", async () => {

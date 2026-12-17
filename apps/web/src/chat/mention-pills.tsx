@@ -52,12 +52,12 @@ const styles = stylex.create({
     verticalAlign: "baseline",
     gap: `calc(${space["1"]} - ${size.hairline})`,
     color: colors.pine,
-    fontWeight: font.weightSemibold,
+    fontWeight: font.weightNormal,
   },
   slash: {
     flexShrink: 0,
     color: `color-mix(in oklch, ${colors.pine} 52%, transparent)`,
-    fontWeight: font.weightMedium,
+    fontWeight: font.weightNormal,
   },
   skillLogo: { flexShrink: 0, [iconVars.size]: font.textXs, opacity: 0.82 },
   chip: {

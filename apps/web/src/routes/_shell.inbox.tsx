@@ -1,14 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
-import { offeredSuites, personalSuite } from "../connections/personal-suite.ts";
 import { keepRead } from "../frame/frame-read.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { HomePage } from "../home/home-page.tsx";
 import { HomePending } from "../home/home-pending.tsx";
 import { readWaiting } from "../inbox/read-waiting.ts";
 import { waitingFor } from "../inbox/sidebar-inbox.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
 
 // Home at its address, the same for every person: what waits on them,
 // each with its card to act on in place (home/home-page.tsx). The
@@ -17,20 +15,13 @@ import { loadFromCore } from "../load-from-core.tsx";
 
 const Home = () => {
   const { t } = useLingui();
-  const { waiting, suites } = Route.useLoaderData();
+  const { waiting } = Route.useLoaderData();
   const { identity } = Route.useRouteContext();
   const { item } = Route.useSearch();
   if (waiting.state !== "ready") {
     return <PageNotLoaded crumbs={[{ label: t`Home` }]} page={waiting} />;
   }
-  return (
-    <HomePage
-      chosen={item}
-      identity={identity}
-      suites={suites}
-      read={waiting.data}
-    />
-  );
+  return <HomePage chosen={item} identity={identity} read={waiting.data} />;
 };
 
 export const Route = createFileRoute("/_shell/inbox")({
@@ -45,32 +36,13 @@ export const Route = createFileRoute("/_shell/inbox")({
   // Read only once opened, never as its link is pointed at
   // (navigation.ts): its read marks what it shows read.
   preload: false,
-  loader: async ({ abortController, context: { core, identity } }) => {
-    // Overlap the account read with Home. A populated feed never waits
-    // for it and only a person without a suite needs the catalog.
-    const account = identity.staff
-      ? undefined
-      : loadFromCore(core, personalSuite, abortController.signal);
+  loader: async ({ context: { core, identity } }) => {
     const waiting = await readWaiting(core, identity);
     // The sidebar's Home row counts this very read, so the two agree.
     if (waiting.state === "ready") {
       keepRead(core, waitingFor(identity.role), waiting.data.feed);
     }
-    // Never displace a reminder or a failed read.
-    const suite =
-      waiting.state === "ready" &&
-      waiting.data.notRead.length === 0 &&
-      waiting.data.feed.items.length === 0
-        ? await account
-        : undefined;
-    const setup =
-      suite?.state === "ready" && suite.data === "none"
-        ? await loadFromCore(core, offeredSuites, abortController.signal)
-        : undefined;
-    return {
-      waiting,
-      suites: setup?.state === "ready" ? setup.data : [],
-    };
+    return { waiting };
   },
   component: Home,
 });

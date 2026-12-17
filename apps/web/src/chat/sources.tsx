@@ -1,16 +1,12 @@
 import { Badge } from "@grasp-os/ui/components/badge";
 import { MessageAfter } from "@grasp-os/ui/components/message";
-import { Icon, LinkIcon } from "@grasp-os/ui/lib/icons";
-import type { IconData } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { BareLogo } from "../connections/bare-logo.tsx";
-import { brands, isBrand } from "../connections/brands.ts";
-import { logoOf } from "../connections/saved-logos.ts";
 import { formatList } from "../format.ts";
+import { ConnectionMark } from "./connection-mark.tsx";
 
 // Core reports what the whole chat read, so the sources stand under its
 // last answer. A connection the page cannot name stays anonymous.
@@ -80,28 +76,19 @@ export const useSourceList = (
 };
 
 const SourceChip = ({
-  icon,
-  logo = null,
+  source,
   name,
 }: {
-  icon: IconData;
-  /** Its logo (`logoOf`), drawn in the icon's place. */
-  logo?: string | null;
+  source?: SourceName;
   name: string;
 }) => (
   <li {...stylex.props(styles.listItem)}>
-    {logo === null ? (
-      <Badge size="sm" variant="outline" icon={icon}>
+    <Badge size="sm" variant="outline">
+      <span {...stylex.props(styles.marked)}>
+        <ConnectionMark source={source} />
         {name}
-      </Badge>
-    ) : (
-      <Badge size="sm" variant="outline">
-        <span {...stylex.props(styles.marked)}>
-          <BareLogo fallback={<Icon icon={icon} />} src={logo} />
-          {name}
-        </span>
-      </Badge>
-    )}
+      </span>
+    </Badge>
   </li>
 );
 
@@ -123,17 +110,11 @@ export const ChatSources = ({
         role="list"
         {...stylex.props(styles.chips)}
       >
-        {known.map(({ id, source: { name, provider, logo } }) => (
-          <SourceChip
-            key={id}
-            icon={isBrand(provider) ? brands[provider].logo : LinkIcon}
-            logo={logoOf(provider, logo)}
-            name={name}
-          />
+        {known.map(({ id, source }) => (
+          <SourceChip key={id} source={source} name={source.name} />
         ))}
         {unknown === 0 ? null : (
           <SourceChip
-            icon={LinkIcon}
             name={t({
               message: plural(unknown, {
                 one: "a connection",

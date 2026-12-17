@@ -405,7 +405,6 @@ msgstr "{count, plural, one {# blocker} other {# blockers}}"
 msgid "{count, plural, one {# branch} other {# branches}}"
 msgstr "{count, plural, one {# branch} other {# branches}}"
 
-#. Read aloud after a code step's label. The number of tool calls made by that step.
 #: src/chat/answer-steps.tsx
 msgid "{count, plural, one {# call} other {# calls}}"
 msgstr "{count, plural, one {# call} other {# calls}}"
@@ -2046,10 +2045,6 @@ msgstr "1 Vision"
 msgid "2 Inventory"
 msgstr "2 Inventory"
 
-#: src/home/first-account.tsx
-msgid "30-second briefs before every meeting"
-msgstr "30-second briefs before every meeting"
-
 #: src/brain/brain-overview.tsx
 #: src/routes/_shell.brain.index.tsx
 msgid "3D Map"
@@ -2058,10 +2053,6 @@ msgstr "3D Map"
 #: src/interview/countdown.tsx
 msgid "5 minutes left"
 msgstr "5 minutes left"
-
-#: src/home/first-account.tsx
-msgid "80% of your day, already done"
-msgstr "80% of your day, already done"
 
 #: src/error-words.ts
 msgid "A change is waiting for your OK. Decide on it first, then send your message again."
@@ -2632,10 +2623,6 @@ msgstr "Actions for {who}"
 #: src/drafts/draft-history.tsx
 msgid "Actions for the version not shared yet"
 msgstr "Actions for the version not shared yet"
-
-#: src/home/first-account.tsx
-msgid "Actions held for your approval"
-msgstr "Actions held for your approval"
 
 #: src/settings/ai-providers.tsx
 msgctxt "Grasp's AI is in use"
@@ -3681,6 +3668,10 @@ msgstr "Analyze spending, suppliers, and card transactions"
 #: src/connections/descriptions.ts
 msgid "Analyze visitor behavior, journeys, and page performance with plan calls"
 msgstr "Analyze visitor behavior, journeys, and page performance with plan calls"
+
+#: src/connections/descriptions.ts
+msgid "Analyze your social media accounts and competitors"
+msgstr "Analyze your social media accounts and competitors"
 
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
@@ -5828,6 +5819,10 @@ msgstr "Check builds, logs, and test failures"
 msgid "Check data alerts, tables, and lineage"
 msgstr "Check data alerts, tables, and lineage"
 
+#: src/connections/descriptions.ts
+msgid "Check keywords, backlinks, and site authority"
+msgstr "Check keywords, backlinks, and site authority"
+
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Check now"
@@ -5923,6 +5918,11 @@ msgstr "Checking"
 #: src/chat/thread.tsx
 msgid "Checking {app} in the catalog"
 msgstr "Checking {app} in the catalog"
+
+#. Shown while Grasp looks for something. {topic} is a few words of the question itself, such as 'Kenneth's email'.
+#: src/chat/working-words.tsx
+msgid "Checking {topic}"
+msgstr "Checking {topic}"
 
 #: src/chat/thread.tsx
 msgid "Checking a connected app"
@@ -6117,14 +6117,15 @@ msgstr "Choose who can use the agent."
 msgid "Choose who to interview"
 msgstr ""
 
-#: src/home/home-setup.tsx
-msgid "Choose your work account"
-msgstr "Choose your work account"
-
 #: src/workflows/start-run.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Choose…"
 msgstr "Choose…"
+
+#. Shown while Grasp writes a message for the person.
+#: src/chat/working-words.tsx
+msgid "Choosing the right wording"
+msgstr "Choosing the right wording"
 
 #: src/activity/audit-words.ts
 msgid "Chose a skill for a task"
@@ -6416,8 +6417,21 @@ msgid "Company-wide, connected by an admin"
 msgstr "Company-wide, connected by an admin"
 
 #: src/connections/descriptions.ts
+msgid "Compare audiences across web, TV, and social media"
+msgstr "Compare audiences across web, TV, and social media"
+
+#: src/connections/descriptions.ts
+msgid "Compare popup results and prepare email campaigns"
+msgstr "Compare popup results and prepare email campaigns"
+
+#: src/connections/descriptions.ts
 msgid "Compare website traffic and market trends"
 msgstr "Compare website traffic and market trends"
+
+#. Shown while Grasp compares things. {topic} is those things in the person's own words, such as 'Notion and Confluence'.
+#: src/chat/working-words.tsx
+msgid "Comparing {topic}"
+msgstr "Comparing {topic}"
 
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
@@ -6654,15 +6668,10 @@ msgstr "Connect your apps anytime in Connectors."
 msgid "Connect your mail"
 msgstr "Connect your mail"
 
-#: src/home/home-setup.tsx
-msgid "Connect your work account"
-msgstr "Connect your work account"
-
 #: src/onboarding/company-step.tsx
 msgid "Connect your work account, or upload a staff list."
 msgstr ""
 
-#: src/home/home-setup.tsx
 #: src/onboarding/sources-step.tsx
 msgctxt "setup"
 msgid "connected"
@@ -6670,7 +6679,6 @@ msgstr "connected"
 
 #: src/agents/new-agent-steps.tsx
 #: src/brain/brain.ts
-#: src/home/home-setup.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
 msgid "Connected"
@@ -6759,7 +6767,6 @@ msgid "Connecting…"
 msgstr "Connecting…"
 
 #: src/apps/app-access-requests.tsx
-#: src/connections/app/words.ts
 #: src/home/home-item-text.ts
 #: src/settings/ai-providers.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -6796,6 +6803,10 @@ msgctxt "an app's settings section"
 msgid "Connections"
 msgstr "Connections"
 
+#: src/workflows/files-and-apps.tsx
+msgid "Connections for other versions"
+msgstr "Connections for other versions"
+
 #: src/activity/audit-event.tsx
 msgid "Connections service"
 msgstr "Connections service"
@@ -6811,11 +6822,6 @@ msgstr "Connector"
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.connectors.$integration.tsx
 #: src/routes/_shell.connectors.index.tsx
-msgid "Connectors"
-msgstr "Connectors"
-
-#: src/routes/_shell.connectors.index.tsx
-msgctxt "every other connector"
 msgid "Connectors"
 msgstr "Connectors"
 
@@ -7254,6 +7260,10 @@ msgstr "Couldn't upload"
 #: src/connections/descriptions.ts
 msgid "Create and edit forms and analyze responses"
 msgstr "Create and edit forms and analyze responses"
+
+#: src/connections/descriptions.ts
+msgid "Create and edit images, videos, and audio"
+msgstr "Create and edit images, videos, and audio"
 
 #: src/connections/descriptions.ts
 msgid "Create and manage business proposals"
@@ -8580,6 +8590,11 @@ msgctxt "drafts a skill from an opportunity, named for it"
 msgid "Draft: “{title}”"
 msgstr "Draft: “{title}”"
 
+#. Shown while Grasp writes a message. {topic} is who it is for, such as Sophie or 'the team'.
+#: src/chat/working-words.tsx
+msgid "Drafting for {topic}"
+msgstr "Drafting for {topic}"
+
 #: src/agents/new-agent-steps.tsx
 msgid "Drafts and events, once confirmed"
 msgstr "Drafts and events, once confirmed"
@@ -9418,6 +9433,10 @@ msgstr "Everyone"
 msgid "Everyone at {company}"
 msgstr "Everyone at {company}"
 
+#: src/connections/connection-list.tsx
+msgid "Everyone at your company who can use this connection loses access to it, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
+msgstr "Everyone at your company who can use this connection loses access to it, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
+
 #: src/brain/sources-page.tsx
 msgid "Everyone can read this upload."
 msgstr "Everyone can read this upload."
@@ -9550,10 +9569,6 @@ msgstr "Everything the Brain kept from it is erased for good, and nobody may use
 #: src/connections/remove-connector.tsx
 msgid "Everything the Brain kept from it is erased for good."
 msgstr "Everything the Brain kept from it is erased for good."
-
-#: src/home/first-account.tsx
-msgid "Everything waiting on you, ready in one click."
-msgstr "Everything waiting on you, ready in one click."
 
 #: src/interview/guide.tsx
 msgid "Everything we say, right here to read back."
@@ -10192,6 +10207,14 @@ msgstr "Float over the page"
 msgid "Follow"
 msgstr "Follow"
 
+#: src/connections/descriptions.ts
+msgid "Follow orders, inventory, and warehouse shipments"
+msgstr "Follow orders, inventory, and warehouse shipments"
+
+#: src/connections/descriptions.ts
+msgid "Follow orders, stock, and fulfillment across channels"
+msgstr "Follow orders, stock, and fulfillment across channels"
+
 #: src/agents/agent-templates.ts
 msgid "Follow up on leads"
 msgstr "Follow up on leads"
@@ -10504,6 +10527,10 @@ msgstr "General"
 msgid "Generate images, video, and audio"
 msgstr "Generate images, video, and audio"
 
+#: src/connections/descriptions.ts
+msgid "Generate videos and images from prompts"
+msgstr "Generate videos and images from prompts"
+
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
 msgstr "Get a key from {name}"
@@ -10599,10 +10626,6 @@ msgstr "Gives up after"
 #: src/workflows/step-inspector.tsx
 msgid "Gives up after {time}"
 msgstr "Gives up after {time}"
-
-#: src/home/home-setup.tsx
-msgid "Gmail & calendar"
-msgstr "Gmail & calendar"
 
 #: src/connections/descriptions.ts
 msgid "Gmail, Google Calendar, and Drive files"
@@ -12424,10 +12447,6 @@ msgid "It can be deleted once nothing uses it: no other workflow calls it, no tr
 msgstr "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
 
 #: src/workflows/files-and-apps.tsx
-msgid "It can't start until an admin approves {alias} again. Runs already going fail when they next use it."
-msgstr "It can't start until an admin approves {alias} again. Runs already going fail when they next use it."
-
-#: src/workflows/files-and-apps.tsx
 msgid "It can't start until you approve what each binding reaches, for the version it runs."
 msgstr "It can't start until you approve what each binding reaches, for the version it runs."
 
@@ -12823,10 +12842,6 @@ msgstr "Its schedule is paused"
 #: src/apps/draft-changes.tsx
 msgid "Its tables may say who sees and changes which rows."
 msgstr "Its tables may say who sees and changes which rows."
-
-#: src/connections/connection-list.tsx
-msgid "Its tokens are deleted, every App and agent loses it, and actions waiting on it are dropped. Connect it again to use it again."
-msgstr "Its tokens are deleted, every App and agent loses it, and actions waiting on it are dropped. Connect it again to use it again."
 
 #: src/connections/connection-tools.tsx
 msgid "Its tools show here once Grasp has loaded them."
@@ -13712,8 +13727,24 @@ msgid "Look up companies and contacts, billed per record"
 msgstr "Look up companies and contacts, billed per record"
 
 #: src/connections/descriptions.ts
+msgid "Look up company financials, earnings calls, and deals"
+msgstr "Look up company financials, earnings calls, and deals"
+
+#: src/connections/descriptions.ts
+msgid "Look up company financials, estimates, and ownership"
+msgstr "Look up company financials, estimates, and ownership"
+
+#: src/connections/descriptions.ts
 msgid "Look up contracts, bills, and journal entries"
 msgstr "Look up contracts, bills, and journal entries"
+
+#: src/connections/descriptions.ts
+msgid "Look up credit ratings, outlooks, and research"
+msgstr "Look up credit ratings, outlooks, and research"
+
+#: src/connections/descriptions.ts
+msgid "Look up crypto prices, derivatives, and news"
+msgstr "Look up crypto prices, derivatives, and news"
 
 #: src/connections/descriptions.ts
 msgid "Look up current docs for code libraries"
@@ -13722,6 +13753,10 @@ msgstr "Look up current docs for code libraries"
 #: src/connections/descriptions.ts
 msgid "Look up goals, reviews, feedback, and absences"
 msgstr "Look up goals, reviews, feedback, and absences"
+
+#: src/connections/descriptions.ts
+msgid "Look up market prices, indicators, and fundamentals"
+msgstr "Look up market prices, indicators, and fundamentals"
 
 #: src/connections/descriptions.ts
 msgid "Look up meeting notes, action items, and agendas"
@@ -13740,6 +13775,10 @@ msgid "Look up research studies, results, and transcripts"
 msgstr "Look up research studies, results, and transcripts"
 
 #: src/connections/descriptions.ts
+msgid "Look up stock prices, filings, and insider trades"
+msgstr "Look up stock prices, filings, and insider trades"
+
+#: src/connections/descriptions.ts
 msgid "Look up text and email campaign results"
 msgstr "Look up text and email campaign results"
 
@@ -13750,6 +13789,10 @@ msgstr "Look up the books and record expenses"
 #: src/connections/descriptions.ts
 msgid "Look up training, processes, and who completed them"
 msgstr "Look up training, processes, and who completed them"
+
+#: src/connections/descriptions.ts
+msgid "Look up vehicles, drivers, and safety events"
+msgstr "Look up vehicles, drivers, and safety events"
 
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"
@@ -13783,6 +13826,16 @@ msgstr "Looking"
 #: src/home/home-greeting.tsx
 msgid "Looking for new items."
 msgstr "Looking for new items."
+
+#. Shown while Grasp thinks about a question. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.
+#: src/chat/working-words.tsx
+msgid "Looking into {topic}"
+msgstr "Looking into {topic}"
+
+#. Shown while Grasp looks for something. {topic} is a few words of the question itself, such as 'Kenneth's email'.
+#: src/chat/working-words.tsx
+msgid "Looking up {topic}"
+msgstr "Looking up {topic}"
 
 #: src/home/home-filtered.tsx
 msgid "Looks routine, with no action needed."
@@ -14001,6 +14054,10 @@ msgstr "Manage jobs, applications, and candidates"
 #: src/connections/descriptions.ts
 msgid "Manage jobs, candidates, and employee records"
 msgstr "Manage jobs, candidates, and employee records"
+
+#: src/connections/descriptions.ts
+msgid "Manage products, stock, and promotions"
+msgstr "Manage products, stock, and promotions"
 
 #: src/connections/descriptions.ts
 msgid "Manage projects, tasks, and timesheets"
@@ -17011,10 +17068,6 @@ msgstr "Outcome"
 msgid "Outcome unknown"
 msgstr "Outcome unknown"
 
-#: src/home/home-setup.tsx
-msgid "Outlook & calendar"
-msgstr "Outlook & calendar"
-
 #: src/connections/descriptions.ts
 msgid "Outlook email and calendar, OneDrive and SharePoint files"
 msgstr "Outlook email and calendar, OneDrive and SharePoint files"
@@ -18020,6 +18073,11 @@ msgctxt "a group of an app's tools"
 msgid "Pull requests"
 msgstr "Pull requests"
 
+#. Shown while Grasp summarizes something.
+#: src/chat/working-words.tsx
+msgid "Pulling out the key points"
+msgstr "Pulling out the key points"
+
 #. Product name: keep it as it is
 #: src/brain/brain.ts
 msgid "Pulse"
@@ -18054,6 +18112,21 @@ msgstr "Put my changes aside"
 #: src/home/home-card.tsx
 msgid "Put off until later: {title}"
 msgstr "Put off until later: {title}"
+
+#. Shown while Grasp thinks about a question. A short, calm phrase.
+#: src/chat/working-words.tsx
+msgid "Putting the answer together"
+msgstr "Putting the answer together"
+
+#. Shown while Grasp summarizes something.
+#: src/chat/working-words.tsx
+msgid "Putting the summary together"
+msgstr "Putting the summary together"
+
+#. Shown while Grasp explains something. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.
+#: src/chat/working-words.tsx
+msgid "Putting together an overview of {topic}"
+msgstr "Putting together an overview of {topic}"
 
 #. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
 #: src/chat/working-words.tsx
@@ -18529,6 +18602,10 @@ msgstr "Real run"
 #: src/workflows/step-inspector.tsx
 msgid "Reason"
 msgstr "Reason"
+
+#: src/chat/answer-steps.tsx
+msgid "Reasoning"
+msgstr "Reasoning"
 
 #: src/frame/ui-words.tsx
 msgctxt "a model's tokens"
@@ -19119,10 +19196,6 @@ msgstr "Replaced a request for packages"
 msgid "Replaced an AI provider's key"
 msgstr "Replaced an AI provider's key"
 
-#: src/home/first-account.tsx
-msgid "Replies drafted in your voice"
-msgstr "Replies drafted in your voice"
-
 #: src/home/home-mail-body.tsx
 msgid "Reply"
 msgstr "Reply"
@@ -19200,8 +19273,20 @@ msgid "Research companies, contacts, and buyer intent"
 msgstr "Research companies, contacts, and buyer intent"
 
 #: src/connections/descriptions.ts
+msgid "Research funds, stocks, and analyst views"
+msgstr "Research funds, stocks, and analyst views"
+
+#: src/connections/descriptions.ts
+msgid "Research industries, their outlook, and benchmarks"
+msgstr "Research industries, their outlook, and benchmarks"
+
+#: src/connections/descriptions.ts
 msgid "Research keywords, backlinks, and competitors"
 msgstr "Research keywords, backlinks, and competitors"
+
+#: src/connections/descriptions.ts
+msgid "Research private companies, funding, and markets"
+msgstr "Research private companies, funding, and markets"
 
 #: src/connections/descriptions.ts
 msgid "Research startups and the people behind them"
@@ -19447,6 +19532,10 @@ msgid "Review and add"
 msgstr "Review and add"
 
 #: src/connections/descriptions.ts
+msgid "Review and correct website translations"
+msgstr "Review and correct website translations"
+
+#: src/connections/descriptions.ts
 msgid "Review and search meeting notes"
 msgstr "Review and search meeting notes"
 
@@ -19475,6 +19564,16 @@ msgstr "Review the plan in chat."
 msgid "Review the plan: {title}"
 msgstr "Review the plan: {title}"
 
+#. Shown while Grasp summarizes something. {topic} is a few words of the question itself, such as 'Q3 financials'.
+#: src/chat/working-words.tsx
+msgid "Reviewing {topic}"
+msgstr "Reviewing {topic}"
+
+#. Shown while Grasp thinks about a question. A short, calm phrase.
+#: src/chat/working-words.tsx
+msgid "Reviewing the details"
+msgstr "Reviewing the details"
+
 #: src/workflows/item-test.tsx
 msgid "Revision {draftRevision} on it"
 msgstr "Revision {draftRevision} on it"
@@ -19490,6 +19589,14 @@ msgstr "Revoke"
 #: src/workflows/files-and-apps.tsx
 msgid "Revoke {alias}"
 msgstr "Revoke {alias}"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Revoke {alias} for version {otherVersion}"
+msgstr "Revoke {alias} for version {otherVersion}"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Revoke {alias} for version {otherVersion}?"
+msgstr "Revoke {alias} for version {otherVersion}?"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Revoke {alias}?"
@@ -19530,6 +19637,10 @@ msgstr "Revoke version {label}?"
 #: src/apps/release-controls.tsx
 msgid "Revoked"
 msgstr "Revoked"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Revoked {alias} for version {otherVersion}."
+msgstr "Revoked {alias} for version {otherVersion}."
 
 #: src/activity/audit-words.ts
 msgid "Revoked a disconnected account's access at its provider"
@@ -19706,6 +19817,10 @@ msgstr "Run an action in {name}"
 msgid "Run cold email campaigns and handle replies"
 msgstr "Run cold email campaigns and handle replies"
 
+#: src/connections/descriptions.ts
+msgid "Run email campaigns, chatbots, and a sales pipeline"
+msgstr "Run email campaigns, chatbots, and a sales pipeline"
+
 #: src/agents/agent-status.tsx
 msgid "Run history"
 msgstr "Run history"
@@ -19817,6 +19932,10 @@ msgstr "Runs and tests"
 #: src/chat/plan-card.tsx
 msgid "Runs on its own"
 msgstr "Runs on its own"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Runs on version {otherVersion} will fail the next time they use {alias}. Other versions keep their access."
+msgstr "Runs on version {otherVersion} will fail the next time they use {alias}. Other versions keep their access."
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Runs steps, with a way for when they fail."
@@ -20114,6 +20233,10 @@ msgstr "Say what should change"
 msgid "Say why the run stops."
 msgstr "Say why the run stops."
 
+#: src/connections/descriptions.ts
+msgid "Scan sites and manage privacy and cookie policies"
+msgstr "Scan sites and manage privacy and cookie policies"
+
 #: src/agents/agent-page.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Schedule"
@@ -20387,6 +20510,10 @@ msgstr "Search the Brain"
 #: src/connections/descriptions.ts
 msgid "Search the web and collect page data, billed by use"
 msgstr "Search the web and collect page data, billed by use"
+
+#: src/connections/descriptions.ts
+msgid "Search the web and read pages"
+msgstr "Search the web and read pages"
 
 #: src/brain/brain-list.tsx
 msgid "Search this list"
@@ -20871,10 +20998,6 @@ msgstr "Set up a schedule for an agent"
 msgid "Set up A/B tests and read their results"
 msgstr "Set up A/B tests and read their results"
 
-#: src/home/first-account.tsx
-msgid "Set up Home"
-msgstr "Set up Home"
-
 #: src/agents/agent-empty.tsx
 msgid "Set up your first agent"
 msgstr "Set up your first agent"
@@ -21279,7 +21402,6 @@ msgstr "Sign in"
 #: src/connections/connection-list.tsx
 #: src/connections/integration-item.tsx
 #: src/home/home-decision-body.tsx
-#: src/home/home-setup.tsx
 msgid "Sign in again"
 msgstr "Sign in again"
 
@@ -21554,10 +21676,6 @@ msgstr "Small-task model"
 #: src/settings/ai-providers.tsx
 msgid "Small-task model unavailable"
 msgstr "Small-task model unavailable"
-
-#: src/home/first-account.tsx
-msgid "Snooze anything until the moment it matters"
-msgstr "Snooze anything until the moment it matters"
 
 #: src/error-words.ts
 msgid "Snooze time must be between one minute and thirty days from now."
@@ -24084,6 +24202,10 @@ msgstr "The work of a team I lead"
 msgid "The work of the team they lead"
 msgstr "The work of the team they lead"
 
+#: src/workflows/files-and-apps.tsx
+msgid "The workflow can't start until {alias} is approved again. Runs that rely on this approval will fail the next time they use it."
+msgstr "The workflow can't start until {alias} is approved again. Runs that rely on this approval will fail the next time they use it."
+
 #: src/error-words.ts
 msgid "The workflow can't start with this input. Check what you entered and try again."
 msgstr "The workflow can't start with this input. Check what you entered and try again."
@@ -24318,6 +24440,16 @@ msgstr "Thinking"
 msgctxt "how hard a model thinks"
 msgid "Thinking"
 msgstr "Thinking"
+
+#. Shown while Grasp thinks about a question. {topic} is the one name the question holds, such as HubSpot.
+#: src/chat/working-words.tsx
+msgid "Thinking about {topic}"
+msgstr "Thinking about {topic}"
+
+#. Shown while Grasp thinks about a question. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.
+#: src/chat/working-words.tsx
+msgid "Thinking through {topic}"
+msgstr "Thinking through {topic}"
 
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
@@ -25720,7 +25852,6 @@ msgctxt "the model thought first"
 msgid "Thought"
 msgstr "Thought"
 
-#. The one small line over an answer, which opens to what Grasp thought and did: how long it worked on the question, written short (4s, 2m).
 #: src/chat/thread.tsx
 msgid "Thought for {time}"
 msgstr "Thought for {time}"
@@ -26108,6 +26239,11 @@ msgstr "Track support tickets from Slack and Teams"
 msgid "Track time, tasks, and timesheets"
 msgstr "Track time, tasks, and timesheets"
 
+#. Shown while Grasp looks for something the person asked for.
+#: src/chat/working-words.tsx
+msgid "Tracking down the details"
+msgstr "Tracking down the details"
+
 #: src/interview/page.tsx
 #: src/interview/transcript.tsx
 msgid "Transcript"
@@ -26117,6 +26253,14 @@ msgstr "Transcript"
 msgctxt "a source of the Brain"
 msgid "Transcript"
 msgstr "Transcript"
+
+#: src/connections/descriptions.ts
+msgid "Translate text and documents"
+msgstr "Translate text and documents"
+
+#: src/connections/descriptions.ts
+msgid "Translate text with the company's own glossaries"
+msgstr "Translate text with the company's own glossaries"
 
 #: src/workflows/run-panel.tsx
 msgid "Tries a step"
@@ -26248,6 +26392,10 @@ msgstr "Trying again…"
 msgctxt "opens Home's preferences"
 msgid "Tune Home"
 msgstr "Tune Home"
+
+#: src/connections/descriptions.ts
+msgid "Turn data into interactive charts and maps"
+msgstr "Turn data into interactive charts and maps"
 
 #: src/connections/descriptions.ts
 msgid "Turn files into structured text, billed per page"
@@ -26877,6 +27025,10 @@ msgstr "Version {named} declares no binding to approve."
 msgid "Version {named}, which runs now"
 msgstr "Version {named}, which runs now"
 
+#: src/workflows/files-and-apps.tsx
+msgid "Version {otherVersion}"
+msgstr "Version {otherVersion}"
+
 #: src/drafts/draft-history.tsx
 msgid "version {version}"
 msgstr "version {version}"
@@ -27433,6 +27585,11 @@ msgstr "week {week}"
 #: src/workflows/step-inspector.tsx
 msgid "Weeks"
 msgstr "Weeks"
+
+#. Shown while Grasp compares things the person named.
+#: src/chat/working-words.tsx
+msgid "Weighing the differences"
+msgstr "Weighing the differences"
 
 #: ../research/client/results.tsx
 msgid "Weighted score"
@@ -28510,6 +28667,14 @@ msgstr "Work with issues, merge requests, and pipelines"
 msgid "Work with records, tables, and automations"
 msgstr "Work with records, tables, and automations"
 
+#: src/chat/thread.tsx
+msgid "Worked"
+msgstr "Worked"
+
+#: src/chat/thread.tsx
+msgid "Worked for {time}"
+msgstr "Worked for {time}"
+
 #: src/workflows/step-inspector.tsx
 msgid "Worked out from the run"
 msgstr "Worked out from the run"
@@ -28648,6 +28813,16 @@ msgstr "Working light"
 #: src/chat/thread.tsx
 msgid "Working on it"
 msgstr "Working on it"
+
+#. Shown while Grasp writes a message for the person.
+#: src/chat/working-words.tsx
+msgid "Working on your draft"
+msgstr "Working on your draft"
+
+#. Shown while Grasp thinks about a question. {topic} is the one name the question holds, such as HubSpot.
+#: src/chat/working-words.tsx
+msgid "Working through {topic}"
+msgstr "Working through {topic}"
 
 #: src/interview/role.tsx
 msgid "Working with others"
@@ -29076,6 +29251,10 @@ msgstr "You haven’t chosen a main model, so AI stops for every chat, app, and 
 #: src/workflows/runs-panel.tsx
 msgid "You haven't run it yet. Only your own runs show here."
 msgstr "You haven't run it yet. Only your own runs show here."
+
+#: src/connections/connection-list.tsx
+msgid "You lose access to this connection, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
+msgstr "You lose access to this connection, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
 
 #: src/error-words.ts
 msgid "You no longer have access to Grasp."

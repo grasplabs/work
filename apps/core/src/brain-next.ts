@@ -1,11 +1,15 @@
-import { packAcross, sourcesAcross } from "@grasp-os/brain-next/across";
+import {
+  canUseMeaning,
+  foundNothing,
+  packAcross,
+  sourcesAcross,
+} from "@grasp-os/brain-next/across";
 import {
   brainOf,
   contestedCursorSchema,
   currentReadMax,
   changeTaken,
   entitiesCursorSchema,
-  entityAttributes,
   entityIdSchema,
   entityKinds,
   speakerSchema,
@@ -21,7 +25,6 @@ import {
   exportFileNameSchema,
   exportIdSchema,
   handOversMax,
-  identifierSchema,
   instructionsTextSchema,
   memoriesCursorSchema,
   memoriesPerAddMax,
@@ -29,13 +32,10 @@ import {
   versionChangeCursorSchema,
   writtenCursorSchema,
   memoryTypes,
-  namesPerEntityMax,
   isStillDeleting,
   principalMaxLength,
   quoteMaxLength,
-  questionMaxLength,
   readableCheckMax,
-  recallRequestSchema,
   sourceIdMaxLength,
   staleVersion,
   statementMaxLength,
@@ -61,9 +61,9 @@ import type {
   NewEvent,
   PersonEvents,
   ObservedRoutine,
-  AttributeRule,
   Brain,
   ContestedCursor,
+  entityAttributes,
   Entity,
   EntitiesCursor,
   ErasedMemory,
@@ -108,6 +108,15 @@ import type {
 } from "@grasp-os/brain-next/contract";
 import { skillCardOf, skillNameSchema } from "@grasp-os/brain-next/skills";
 import { shippedModel } from "@grasp-os/embed/model-files";
+import {
+  brainCatalog,
+  isBrainRead,
+  isBrainWrite,
+  memoryAboutSchema as codeMemoryAboutSchema,
+  memoryText,
+  valueRules,
+} from "@grasp-os/runtime/brain";
+import type { BrainRead, BrainWrite } from "@grasp-os/runtime/brain";
 import { brainExportErrors } from "@grasp-os/shared/brain-exports";
 import {
   brainMemoryErrors,
@@ -576,7 +585,7 @@ export {
 export { speakerSchema } from "@grasp-os/brain-next/contract";
 
 /** A question as the Brain takes one (`recallRequestSchema`). */
-const questionSchema = wellFormedString().max(questionMaxLength);
+const questionSchema = brainCatalog.recall.input.shape.question;
 
 /** A version of a source, as its producer names the source. */
 export const versionRefSchema = z.strictObject({
@@ -638,24 +647,11 @@ export interface Recall {
   asOf?: Date;
 }
 
-/**
- * A recall as code asks for one (an App's action, a workflow's step, a
- * chat's code: brain-recall.ts): the question and the budget, held to the
- * Brain's own limits, and the moment as an ISO 8601 date-time with its
- * offset, which crosses JSON where a `Date` can't. Nothing else, so code
- * never names a reader, groups or a vector.
- */
-const codeRecallSchema = z.strictObject({
-  question: recallRequestSchema.shape.question,
-  budget: recallRequestSchema.shape.budget,
-  asOf: z.iso.datetime({ offset: true }).optional(),
-});
-
-/** `input` as a recall code asks for (`codeRecallSchema`), or undefined. */
+/** The SDK request with its ISO date-time converted to a Date. */
 export const codeRecallOf = (
   input: unknown
 ): Omit<Recall, "personal"> | undefined => {
-  const parsed = codeRecallSchema.safeParse(input);
+  const parsed = brainCatalog.recall.input.safeParse(input);
   if (!parsed.success) {
     return undefined;
   }
@@ -1007,7 +1003,7 @@ const withPlaces = async (
 const memberGroupsOf = async (
   env: ReaderEnv,
   personId: string,
-  asThemselves = false
+  reader: Reach | "sdk"
 ): Promise<{
   person: string;
   groups: string[];
@@ -1016,34 +1012,51 @@ const memberGroupsOf = async (
   sourceGroups: string[];
 }> => {
   const id = checked(idSchema, personId);
-  // One snapshot: their teams, the audiences, the places picked on the
-  // connections, their sign-in accounts and the groups the directory
-  // lists them in, as one batch reads them.
+  // One snapshot of the reader's current membership and audiences. SDK
+  // packs cannot cite sync items, so their reader never asks for the
+  // places or accounts that would let those items compete for its budget.
   const db = drizzle(env.DB);
-  const [
-    [membership, memberTeams, audiences, places, signIns, directory],
-    connected,
-  ] = await Promise.all([
-    db.batch([
-      ...memberReads(env, db, id),
-      audiencesRead(db),
-      sharedPlacesRead(db),
+  const shared = [...memberReads(env, db, id), audiencesRead(db)] as const;
+  const readGroups = async () => {
+    if (reader === "sdk") {
+      return await db.batch([...shared]);
+    }
+    const withPlacesRead = [...shared, sharedPlacesRead(db)] as const;
+    if (reader !== "person") {
+      return await db.batch([...withPlacesRead]);
+    }
+    return await db.batch([
+      ...withPlacesRead,
       signInAccountsRead(db, id),
       directoryGroupsRead(db, id),
-    ]),
-    asThemselves ? env.CONNECT.personalAccounts(id) : [],
+    ]);
+  };
+  const [
+    [
+      membership,
+      memberTeams,
+      audiences,
+      places = [],
+      signIns = [],
+      directory = [],
+    ],
+    connected,
+  ] = await Promise.all([
+    readGroups(),
+    reader === "person" ? env.CONNECT.personalAccounts(id) : [],
   ]);
   const member = memberFrom(id, membership, memberTeams);
   if (member === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
-  const held = asThemselves
-    ? await heldPrincipalsOf(env, member.userId, {
-        signIns,
-        connected,
-        directory,
-      })
-    : { accounts: [], groups: [] };
+  const held =
+    reader === "person"
+      ? await heldPrincipalsOf(env, member.userId, {
+          signIns,
+          connected,
+          directory,
+        })
+      : { accounts: [], groups: [] };
   return {
     person: member.userId,
     groups: [
@@ -1150,7 +1163,7 @@ const personReaderOf = async (
   personId: string
 ): Promise<PersonReader> => {
   const { person, groups, audiences, accountGroups, sourceGroups } =
-    await memberGroupsOf(env, personId, true);
+    await memberGroupsOf(env, personId, "person");
   return {
     person,
     groups: readerGroupsOf(groups, audiences, accountGroups, sourceGroups),
@@ -1183,10 +1196,11 @@ const readerOf = async (
   env: ReaderEnv,
   personId: string,
   reach: Reach,
-  teams: readonly string[] = []
+  teams: readonly string[] = [],
+  sources: "all" | "sdk" = "all"
 ): Promise<Reader> => {
   const { person, groups, audiences, accountGroups, sourceGroups } =
-    await memberGroupsOf(env, personId, reach === "person");
+    await memberGroupsOf(env, personId, sources === "sdk" ? "sdk" : reach);
   switch (reach) {
     case "person": {
       return {
@@ -1509,18 +1523,17 @@ const isUsableVector = (vector: readonly number[]): boolean =>
 
 /**
  * `question`'s vector by core's question embedder, for the Brain to
- * search by meaning too; none for a question of whitespace (which words
- * a question holds is the Brain's to say, so a question of punctuation
- * alone is still embedded, and the Brain finds nothing for it), or when
- * the embedder gave no vector the Brain can use in time: then why, logged
- * with nothing of the question or the person, and handed to the Brain,
- * which counts it for staff; recall goes ahead by words and exact parts.
+ * search by meaning too. Without a telling word or an exact part the
+ * Brain ignores a vector (`findOf`), though it still looks up entities
+ * such as Will in "Who is Will?". If the embedder fails to give a usable
+ * vector in time, the Brain counts the reason for staff and recall goes
+ * ahead by words and exact parts. No log names the question or the person.
  */
 const meaningOf = async (
   env: Pick<Env, "EMBEDDER" | "MODEL_FILES" | "DURABLE_OBJECT_JURISDICTION">,
   question: string
 ): Promise<Pick<RecallRequest, "meaning" | "withoutMeaning">> => {
-  if (question.trim() === "") {
+  if (!canUseMeaning(question)) {
     return {};
   }
   const embedded = await questionVectorOf(env, question);
@@ -1570,13 +1583,14 @@ const reachOf = ({ personal, company = false }: Recall): Reach => {
 const recallRequestAs = async (
   env: BrainEnv & ReaderEnv & Pick<Env, "EMBEDDER" | "MODEL_FILES">,
   personId: string,
-  recall: Recall
+  recall: Recall,
+  sources: "all" | "sdk"
 ): Promise<RecallRequest> => {
   const { question: asked, budget, asOf, teams } = recall;
   const question = checked(questionSchema, asked);
   const reach = reachOf(recall);
   const [reader, meaning] = await Promise.all([
-    readerOf(env, personId, reach, teams),
+    readerOf(env, personId, reach, teams, sources),
     // As of a moment the Brain never searches by meaning: nothing to embed.
     asOf === undefined ? meaningOf(env, question) : {},
   ]);
@@ -1694,6 +1708,7 @@ const differsByOwn = (
   pack: Pack
 ): boolean =>
   own !== undefined &&
+  !foundNothing(own) &&
   handedOver(pack) !==
     handedOver(packAcross(question, budget.tokens, [shared]));
 
@@ -1758,7 +1773,7 @@ const packedAs = async (
   // they didn't start, code) is ordered as for anyone, and
   // their Workspace isn't asked.
   const [request, used] = await Promise.all([
-    recallRequestAs(env, personId, recall),
+    recallRequestAs(env, personId, recall, "all"),
     reachOf(recall) === "person"
       ? usedOf(env, personId, recall.asOf ?? new Date())
       : undefined,
@@ -1861,7 +1876,14 @@ export const recallPassagesAs = async (
   personId: string,
   recall: Recall
 ): Promise<RecalledPassages> => {
-  const request = await recallRequestAs(env, personId, recall);
+  // Code can never name a personal reader. Only sources the SDK can
+  // cite may compete for a place in its pack.
+  const request = await recallRequestAs(
+    env,
+    personId,
+    { ...recall, personal: false },
+    "sdk"
+  );
   const { items, notFound, truncated } = packAcross(
     request.question,
     request.budget.tokens,
@@ -5313,17 +5335,6 @@ export const brainErasureForStaff = async (
 // read only what they may. An instruction is the Brain's to keep its
 // writer's own (`owner` of that writer), which this is.
 
-/**
- * The attributes a memory a person says can hold, as the Brain lists them:
- * those whose value is a text, never a relation to another entity (which
- * a memory names by the related entity, not a value). No attribute is a
- * relation for one kind and a value for another.
- */
-const valueRules = Object.values(entityAttributes).flatMap((rules) =>
-  Object.entries(rules).flatMap(([name, rule]: [string, AttributeRule]) =>
-    rule.relation === undefined ? [{ name, many: rule.values === "many" }] : []
-  )
-);
 const attributeNames = [...new Set(valueRules.map(({ name }) => name))];
 
 /** Of those, the ones that hold many values side by side. */
@@ -5347,20 +5358,13 @@ export const memoryChoices = {
   replacesMax: memoriesPerAddMax,
 } as const;
 
-/** A text of a memory: some text, at most `max` characters (the Brain's bounds). */
-const memoryText = (max: number) => wellFormedString().regex(/\S/u).max(max);
-
 /**
  * What a memory is about: the person themselves (`own`, their own entity:
  * `ownEntityIdAs`), an entity by its id in the person's own store, or by
  * its kind and the names and exact identifiers given, linked to one the
  * store holds on an identifier alone.
  */
-const memoryAboutSchema = z.strictObject({
-  id: entityIdSchema.optional(),
-  kind: z.enum(entityKinds),
-  names: z.array(memoryText(valueMaxLength)).max(namesPerEntityMax).default([]),
-  identifiers: z.array(identifierSchema).max(namesPerEntityMax).default([]),
+const memoryAboutSchema = codeMemoryAboutSchema.extend({
   own: z.literal(true).optional(),
 });
 
@@ -7001,23 +7005,13 @@ const codeReaderOf = async (
   reach: CodeReach,
   appUsers: AppId | undefined
 ): Promise<Reader> => {
-  const reader = await readerOf(env, personId, reach);
+  // A card or name can rest on a synced file. Exclude the same place
+  // groups as SDK recall, before the store finds or matches an entity.
+  const reader = await readerOf(env, personId, reach, [], "sdk");
   return appUsers === undefined
     ? reader
     : { ...reader, groups: [...reader.groups, appUsersGroup(appUsers)] };
 };
-
-/** A moment code reads as of: ISO 8601, with its offset. */
-const codeMomentSchema = z.iso
-  .datetime({ offset: true })
-  .transform((at) => new Date(at));
-
-/** A card code asks for (`codeCardAs`). */
-const codeCardSchema = z.strictObject({
-  entity: entityIdSchema,
-  asOf: codeMomentSchema.optional(),
-  after: z.string().optional(),
-});
 
 /**
  * Whom code reads entities as, from the shared store alone, never anyone's
@@ -7127,14 +7121,17 @@ export const codeCardAs = async (
   request: unknown,
   appUsers?: AppId
 ): Promise<CodeCard | null> => {
-  const { entity, asOf, after } = checked(codeCardSchema, request);
+  const { entity, asOf, after } = checked(
+    brainCatalog["entities.get"].input,
+    request
+  );
   const reader = await codeReaderOf(env, personId, reach, appUsers);
   let card: Awaited<ReturnType<Brain["readCard"]>>;
   try {
     card = await brain(env).readCard({
       entity,
       reader,
-      ...(asOf === undefined ? {} : { asOf }),
+      ...(asOf === undefined ? {} : { asOf: new Date(asOf) }),
       ...(after === undefined
         ? {}
         : { after: cursorOfText(memoriesCursorSchema, after) }),
@@ -7165,19 +7162,6 @@ export const codeCardAs = async (
   };
 };
 
-/** Entities code asks to find (`codeEntitiesAs`): a kind, a name or an identifier, at least one. */
-const codeFindSchema = z
-  .strictObject({
-    kind: z.enum(entityKinds).optional(),
-    name: memoryText(valueMaxLength).optional(),
-    identifier: identifierSchema.optional(),
-    after: z.string().optional(),
-  })
-  .refine(
-    ({ kind, name, identifier }) =>
-      kind !== undefined || name !== undefined || identifier !== undefined
-  );
-
 /** A page of entities as code reads it, with everything it rests on (`restsOn`, core's alone). */
 interface CodeEntities {
   entities: CodeEntity[];
@@ -7201,7 +7185,10 @@ export const codeEntitiesAs = async (
   request: unknown,
   appUsers?: AppId
 ): Promise<CodeEntities> => {
-  const { after, ...asked } = checked(codeFindSchema, request);
+  const { after, ...asked } = checked(
+    brainCatalog["entities.find"].input,
+    request
+  );
   const reader = await codeReaderOf(env, personId, reach, appUsers);
   let page: Awaited<ReturnType<Brain["findEntities"]>>;
   try {
@@ -7222,14 +7209,8 @@ export const codeEntitiesAs = async (
   };
 };
 
-/** What code asks of the Brain's entities, beside recall, by operation. */
-const codeEntitiesRequests = {
-  "entities.get": codeCardSchema,
-  "entities.find": codeFindSchema,
-} as const;
-
 /** What code asks of the Brain's entities: `ctx.brain.entities.<name>`. */
-export type CodeEntitiesOperation = keyof typeof codeEntitiesRequests;
+export type CodeEntitiesOperation = Extract<BrainRead, `entities.${string}`>;
 
 /**
  * Whether `input` is a request code may make of `operation`, as the
@@ -7240,8 +7221,9 @@ export const isCodeEntitiesRequest = (
   operation: CodeEntitiesOperation,
   input: unknown
 ): boolean =>
-  Object.hasOwn(codeEntitiesRequests, operation) &&
-  codeEntitiesRequests[operation].safeParse(input).success;
+  isBrainRead(operation) &&
+  operation.startsWith("entities.") &&
+  brainCatalog[operation].input.safeParse(input).success;
 
 // What an App's code remembers and forgets (GRA-1883, threat model on the
 // issue): in the shared store, in the App's own word (`app:<id>`), read
@@ -7253,23 +7235,6 @@ export const isCodeEntitiesRequest = (
 
 /** Who writes for App `app`'s code, as the Brain names a writer. */
 const appWriterOf = (app: AppId): string => `app:${checked(appIdSchema, app)}`;
-
-/**
- * The attributes App code may file a memory under: all but a person's
- * preference and instruction, which are only ever that person's own word.
- */
-const codeAttributes = attributeNames.filter(
-  (name) => name !== "preference" && name !== "instruction"
-);
-
-/** A fact App code remembers (`rememberForAppAs`). */
-const codeRememberSchema = z.strictObject({
-  // Never a person's own entity: App code writes to the shared store.
-  about: memoryAboutSchema.omit({ own: true }),
-  attribute: z.enum(codeAttributes).optional(),
-  value: memoryText(valueMaxLength).optional(),
-  statement: memoryText(statementMaxLength),
-});
 
 /**
  * Whether identifier `value` is a credential by its own shape: a known
@@ -7289,7 +7254,7 @@ const credentialShaped = ({ type, value }: Identifier): boolean => {
 };
 
 /**
- * Why code may not remember `request` (a valid `codeRememberSchema`
+ * Why code may not remember `request` (a valid `remember`
  * request) as it is, as `details.issues` say it (GRA-2003), each by its
  * path, never its value; none when it may:
  * - each identifier that is a credential by its own shape
@@ -7303,7 +7268,7 @@ const credentialShaped = ({ type, value }: Identifier): boolean => {
  *   given an `id` or an identifier, the name is kept redacted.
  */
 export const credentialIssues = (request: unknown): string[] => {
-  const parsed = codeRememberSchema.safeParse(request);
+  const parsed = brainCatalog.remember.input.safeParse(request);
   if (!parsed.success) {
     return [];
   }
@@ -7329,17 +7294,8 @@ export const credentialIssues = (request: unknown): string[] => {
   ];
 };
 
-/** One of its own memories App code forgets (`forgetForAppAs`). */
-const codeForgetSchema = z.strictObject({ memory: memoryIdSchema });
-
-/** What App code writes to the Brain, by operation. */
-const codeWriteRequests = {
-  remember: codeRememberSchema,
-  forget: codeForgetSchema,
-} as const;
-
 /** What App code writes to the Brain: `ctx.brain.<operation>`. */
-export type CodeWriteOperation = keyof typeof codeWriteRequests;
+export type CodeWriteOperation = BrainWrite;
 
 /**
  * Whether `input` is a write App code may ask for as `operation`: for
@@ -7349,8 +7305,8 @@ export const isCodeWriteRequest = (
   operation: CodeWriteOperation,
   input: unknown
 ): boolean =>
-  Object.hasOwn(codeWriteRequests, operation) &&
-  codeWriteRequests[operation].safeParse(input).success;
+  isBrainWrite(operation) &&
+  brainCatalog[operation].input.safeParse(input).success;
 
 /**
  * Remembers a fact App `app`'s code says, in the App's word, its
@@ -7373,7 +7329,7 @@ export const rememberForAppAs = async (
   request: unknown
 ): Promise<{ memory: MemoryId; entity: EntityId; learnedAt: Date }> => {
   const { about, statement, value, attribute } = checked(
-    codeRememberSchema,
+    brainCatalog.remember.input,
     request
   );
   const issues = credentialIssues(request);
@@ -7444,7 +7400,7 @@ export const forgetForAppAs = async (
   { app, change }: { app: AppId; change: string },
   request: unknown
 ): Promise<RetiredMemory | null> => {
-  const { memory } = checked(codeForgetSchema, request);
+  const { memory } = checked(brainCatalog.forget.input, request);
   const reader = await codeReaderOf(env, personId, "company", app);
   try {
     return await brain(env).retireMemory({

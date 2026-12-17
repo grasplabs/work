@@ -23,8 +23,9 @@ import { defaultMaxAttempts } from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
 import {
   audited,
-  requireAgentAllowed,
+  auditIntentOnce,
   requireLive,
+  requireWorkflowIntentAccess,
 } from "./workflow-start-intents.ts";
 import type { CallingAgent } from "./workflow-start-intents.ts";
 import { appSendHoldsSql } from "./workflow-starts.ts";
@@ -49,7 +50,9 @@ import type { RunEventDelivery } from "./workflows/run-events.ts";
 //   event's delivery key, so a dispatch that died after the inbox took the
 //   event, or two at once, deliver one event, its ID the same. One the run
 //   took before it ended or before the grant went is delivered, not
-//   refused (`unlessAccepted`).
+//   refused (`unlessAccepted`). Once access is lost, record the refusal
+//   under the lease before checking the inbox. A failed check or audit
+//   can then be retried without sending, even if access returns.
 // - An event the App doesn't send, or to a run that isn't one of the
 //   App's. The App must declare the workflow in its sealed permissions,
 //   and the event the function's generated reference names, by its alias,
@@ -260,7 +263,7 @@ export const appWorkflowEventSends = (
 });
 
 /** Refusals no later attempt would turn into a delivery. */
-const settledRefusals: ReadonlySet<string> = new Set([
+const settledRefusal = z.enum([
   "workflow.run_ended",
   "workflow.run_unavailable",
   "workflow.event_denied",
@@ -277,7 +280,7 @@ const settledRefusals: ReadonlySet<string> = new Set([
  */
 export const dispatchSendEventIntent = async (
   env: Env,
-  entry: Pick<OutboxEntry, "id" | "intent" | "attempts" | "signal">
+  entry: OutboxEntry
 ): Promise<"delivered" | { undeliverable: string }> => {
   const read =
     entry.intent.kind === "workflow.send_event"
@@ -326,11 +329,22 @@ export const dispatchSendEventIntent = async (
     source: sourceOf(intent),
     sender: senderOf(intent),
   };
+  let pending = entry.pendingRefusal;
+  const remember = (code: string) => {
+    requireLive(entry.signal);
+    if (pending === undefined) {
+      entry.rememberRefusal?.(code);
+      pending = code;
+    }
+  };
   try {
     requireLive(entry.signal);
     let admitted;
     try {
-      await requireAgentAllowed(
+      if (pending !== undefined) {
+        throw workflowResourceErrors.create(settledRefusal.parse(pending));
+      }
+      await requireWorkflowIntentAccess(
         env,
         intent.app,
         intent.principal,
@@ -345,11 +359,14 @@ export const dispatchSendEventIntent = async (
         throw workflowResourceErrors.create("workflow.event_denied");
       }
     } catch (error) {
-      // An agent's permission gone reads as the start's refusal does.
+      // Losing the App, a source or the agent's permission refuses the event.
       const refusal =
         workflowResourceErrors.codeOf(error) === "workflow.start_denied"
           ? workflowResourceErrors.create("workflow.event_denied")
           : error;
+      if (workflowResourceErrors.codeOf(refusal) === "workflow.event_denied") {
+        remember("workflow.event_denied");
+      }
       admitted = await unlessAccepted(env, delivery, refusal);
     }
     requireLive(entry.signal);
@@ -364,11 +381,13 @@ export const dispatchSendEventIntent = async (
     return "delivered";
   } catch (error) {
     const code = isExpectedError(error) ? error.code : undefined;
-    if (code !== undefined && settledRefusals.has(code)) {
-      requireLive(entry.signal);
-      await audited(env, actor, "workflow.send_event.refused", target, {
-        ...detail,
-        reason: code,
+    if (code !== undefined && settledRefusal.safeParse(code).success) {
+      remember(code);
+      await auditIntentOnce(env, entry, {
+        actor,
+        action: "workflow.send_event.refused",
+        target,
+        detail: { ...detail, reason: code },
       });
       return { undeliverable: code };
     }
@@ -379,7 +398,10 @@ export const dispatchSendEventIntent = async (
       });
     }
     // Its last attempt: recorded before the outbox gives it up.
-    if (entry.attempts + 1 >= defaultMaxAttempts) {
+    if (
+      pending === undefined &&
+      entry.attempts + 1 >= (entry.maxAttempts ?? defaultMaxAttempts)
+    ) {
       requireLive(entry.signal);
       await audited(env, actor, "workflow.send_event.abandoned", target, {
         ...detail,

@@ -20,6 +20,7 @@ import { published, settlingStop } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
+import { storedGrant } from "./stored-grants.ts";
 
 // Removing an App (app-removal.ts), from its threat model: someone without
 // the right removes it; its work outlives it; it is reached afterwards;
@@ -542,6 +543,16 @@ describe("removing an App", slow, () => {
     ]);
     const app = await archivedApp(owner);
     const store = await ownedStore(app);
+    // Deleting a retained store must still work when its connection is gone.
+    await storedGrant(
+      { type: "app", id: app },
+      { type: "connection", id: crypto.randomUUID() },
+      ["mail.search"],
+      "MAIL"
+    );
+    await expect(outcome(admin.api.apps.get(app))).resolves.toBe(
+      "app.unreadable"
+    );
     await owner.api.apps.remove(app);
     // Its owner still builds in the organization, yet manages it no more.
     expect({

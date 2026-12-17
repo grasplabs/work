@@ -30,7 +30,6 @@ export interface AppIntegrationWords {
    */
   accountSignedOut: (account: string) => string;
   accountStopped: (account: string) => string;
-  connection: string;
   forYou: string;
   /**
    * A company connection, beside "Only you": whose it is, never who may
@@ -222,7 +221,6 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
         comment:
           "{account} is one account of an app (an email address) that has to be connected anew. “Stopped working” is the word its row in the app's settings shows.",
       }),
-    connection: t`Connection`,
     forYou: t`Only you`,
     forCompany: t`For the company`,
     works: t({ message: "Connected", context: "state of one app" }),

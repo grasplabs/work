@@ -43,7 +43,10 @@ import {
   storedEvent,
 } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
+import { servesRecordedBinding } from "./binding-approvals.ts";
 import {
+  bindingApprovals,
+  sdkResourceBindings,
   eventSources,
   permissions,
   triggerResources,
@@ -1041,6 +1044,16 @@ const heldStatusSql = (
   ORDER BY CASE ${permissions.status}
     WHEN 'active' THEN 0 WHEN 'requested' THEN 1 ELSE 2 END
   LIMIT 1)`;
+
+// A publish can change where data goes. Keep a schedule due and stop
+// listening for events while a fixed connector awaits its version review.
+export const connectorApprovalsReady = (): SQL => sql`NOT EXISTS (
+  SELECT 1 FROM workflow_resources AS wf JOIN ${sdkResourceBindings}
+    ON ${sdkResourceBindings.resourceId} = wf.id AND ${sdkResourceBindings.resourceVersion} = wf.current_version
+  LEFT JOIN ${bindingApprovals} ON ${servesRecordedBinding("workflow")}
+  WHERE wf.id = ${triggerResources.workflowResourceId}
+    AND ${sdkResourceBindings.kind} = 'connector' AND ${bindingApprovals.id} IS NULL
+)`;
 
 /** Where a trigger's `start` on the workflow it starts stands (`heldStatusSql`). */
 export const startStatusSql = heldStatusSql(

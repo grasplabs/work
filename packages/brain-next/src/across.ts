@@ -14,7 +14,7 @@ import { byBytes, byFreshness, byNearness, byWordsFound } from "./order.ts";
 import type { MemoryOrder } from "./order.ts";
 import { fuse, packOf } from "./pack.ts";
 import type { Entry } from "./pack.ts";
-import { holdsTerm, termsOf, wordsOf } from "./words.ts";
+import { hasTellingWord, holdsTerm, termsOf, wordsOf } from "./words.ts";
 import type { WordMemo } from "./words.ts";
 
 // A recall's pack from what one store or several found (`Finding`, each a
@@ -54,6 +54,20 @@ import type { WordMemo } from "./words.ts";
 // Ties between stores go to the store given first (`findings`' order), so
 // the order is total even for a source held twice. A chunk's row is its
 // store's; here it is made unique over all stores.
+
+/** Whether the store can use a query vector. Test before embedding,
+ * without stemming or extracting exact parts when a telling word suffices. */
+export const canUseMeaning = (question: string): boolean =>
+  hasTellingWord(question) || exactsOf(question).length > 0;
+
+/**
+ * Even a term or a capped exact part can change what a pack says was
+ * not found. Only when every list is empty can we skip repacking the
+ * shared store for the private-read check.
+ */
+export const foundNothing = ({ memories, ...passages }: Finding): boolean =>
+  Object.values(passages).every((list) => list.length === 0) &&
+  Object.values(memories).every((list) => list.length === 0);
 
 /** A passage of the store `store` (its index in `findings`). */
 type Of<T extends FoundPassage> = T & { store: number };

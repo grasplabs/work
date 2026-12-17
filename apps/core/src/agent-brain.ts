@@ -9,6 +9,10 @@ import {
   str,
 } from "@earendil-works/pi-schema";
 import type { BrainPack } from "@grasp-os/runtime/app";
+import {
+  brainFoundValues,
+  brainProducers,
+} from "@grasp-os/runtime/brain-operations";
 import { delegateActorOf } from "@grasp-os/shared/audit";
 import { brainEntityKinds } from "@grasp-os/shared/brain-memories";
 import { brainQuestionMaxLength } from "@grasp-os/shared/brain-sources";
@@ -210,8 +214,7 @@ export class BrainAgentApi extends RunApi {
   /**
    * What the chat's person may read that answers `input`'s question,
    * within its budget: the same request and pack as an App's action and a
-   * workflow's step (`recallFor`), as the chat's agent, under its
-   * permission to read the Brain, after the run's check.
+   * workflow's step (`recallFor`), at the chat's reach after the run's check.
    */
   async recall(input: unknown): Promise<BrainPack> {
     const { scope } = this;
@@ -234,12 +237,8 @@ export class BrainAgentApi extends RunApi {
   }
 
   /**
-   * The recall, under the agent's permission to read the Brain
-   * (`brainCallerOf`), and each version the pack hands over recorded after
-   * (`brainTeamVersionRead`, or `brainCompanyVersionRead` as the company)
-   * before the code gets it, so what the run holds is withheld once its
-   * reach may no longer read one of them (history-access.ts). Without the
-   * grant `recallFor` refuses it, and audits that.
+   * Record each version before handing it to the code, so history-access.ts
+   * can withhold the run if the chat's audience loses access to a source.
    */
   async #recalled(scope: AgentScope, input: unknown): Promise<BrainPack> {
     const { caller, ownChat } = brainCallerOf(scope);
@@ -269,8 +268,7 @@ export class BrainAgentApi extends RunApi {
   /**
    * Who uploaded the documents a recall for `input`'s question finds for
    * the chat's person at its reach (`whoKnowsFor`), each with the passage
-   * that matched, for the model to judge by, as the chat's agent, under its permission to read the Brain, after the
-   * run's check. Every version it cites, and every person it names, is
+   * that matched. Every version it cites, and every person it names, is
    * recorded with the run first, so a later turn withholds it once its
    * reach may no longer read one of them, or a person is no longer a
    * member (history-access.ts).
@@ -347,22 +345,14 @@ export class BrainAgentApi extends RunApi {
 const packItem = obj(
   {
     source: obj({
-      producer: oneOf([
-        "upload",
-        "chat",
-        "channel",
-        "run",
-        "kickoff",
-        "roster",
-        "connected",
-      ]),
+      producer: oneOf(brainProducers),
       id: str(),
     }),
     version: int(),
     position: int(),
     text: str(),
     whole: bool(),
-    found: oneOf(["exact", "words", "stop words", "meaning"], {
+    found: oneOf(brainFoundValues, {
       description:
         "How it was found: an ID or quoted phrase the question wrote (`exact`), its telling words (`words`), its commonest words alone (`stop words`: no answer by itself), or by meaning.",
     }),

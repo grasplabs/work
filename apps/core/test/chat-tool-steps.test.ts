@@ -41,6 +41,21 @@ const code = (source: string) => ({
 });
 
 describe("a response's tool calls", () => {
+  it("separate paragraphs across calls while streaming and once kept", () => {
+    const reply = response(code("return 1;"), code("return 2;"));
+    reply.content.unshift({ type: "text", text: "First." });
+    reply.content.splice(2, 0, { type: "text", text: "Next. " });
+    reply.content.push(
+      { type: "text", text: "Fi" },
+      { type: "text", text: "nal." }
+    );
+    const kept = chatMessageOf(1, reply, new Date(0));
+    expect(partialOf(reply).text).toBe("First.\n\nNext. Final.");
+    expect(kept?.role === "assistant" && kept.text).toBe(
+      "First.\n\nNext. Final."
+    );
+  });
+
   it("stand where the response made them among its code steps", () => {
     const shown = chatMessageOf(
       1,

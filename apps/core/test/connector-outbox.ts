@@ -3,7 +3,19 @@ import { env } from "cloudflare:workers";
 import { beforeEach } from "vite-plus/test";
 
 import { pumpConnectorEvents } from "../src/workflows/connector-events.ts";
+import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
 import { connectDb } from "./test-env.ts";
+
+/** Trigger `id` at its hourly limit: as many places taken in the last hour as it may. */
+export const atHourlyLimit = async (id: string): Promise<void> => {
+  await env.DB.prepare(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+      INSERT INTO trigger_hour_slots (trigger_id, event_key, taken_at)
+      SELECT ?, 'filler-' || i, ? FROM n`
+  )
+    .bind(triggeredRunsPerHour, id, Date.now())
+    .run();
+};
 
 /**
  * How core's minute settled an event it took, as its ack to connect says

@@ -405,7 +405,6 @@ msgstr "{count, plural, one {# blokkade} other {# blokkades}}"
 msgid "{count, plural, one {# branch} other {# branches}}"
 msgstr "{count, plural, one {# tak} other {# takken}}"
 
-#. Read aloud after a code step's label. The number of tool calls made by that step.
 #: src/chat/answer-steps.tsx
 msgid "{count, plural, one {# call} other {# calls}}"
 msgstr "{count, plural, one {# aanroep} other {# aanroepen}}"
@@ -2046,10 +2045,6 @@ msgstr "1 Visie"
 msgid "2 Inventory"
 msgstr "2 Inventarisatie"
 
-#: src/home/first-account.tsx
-msgid "30-second briefs before every meeting"
-msgstr "Briefings van 30 seconden voor elke vergadering"
-
 #: src/brain/brain-overview.tsx
 #: src/routes/_shell.brain.index.tsx
 msgid "3D Map"
@@ -2058,10 +2053,6 @@ msgstr "3D-kaart"
 #: src/interview/countdown.tsx
 msgid "5 minutes left"
 msgstr "Nog 5 minuten"
-
-#: src/home/first-account.tsx
-msgid "80% of your day, already done"
-msgstr "80% van je dag, al gedaan"
 
 #: src/error-words.ts
 msgid "A change is waiting for your OK. Decide on it first, then send your message again."
@@ -2632,10 +2623,6 @@ msgstr "Acties voor {who}"
 #: src/drafts/draft-history.tsx
 msgid "Actions for the version not shared yet"
 msgstr "Acties voor de versie die nog niet gedeeld is"
-
-#: src/home/first-account.tsx
-msgid "Actions held for your approval"
-msgstr "Acties die wachten op jouw goedkeuring"
 
 #: src/settings/ai-providers.tsx
 msgctxt "Grasp's AI is in use"
@@ -3681,6 +3668,10 @@ msgstr "Uitgaven, leveranciers en kaarttransacties analyseren"
 #: src/connections/descriptions.ts
 msgid "Analyze visitor behavior, journeys, and page performance with plan calls"
 msgstr "Bezoekersgedrag, klantreizen en paginaprestaties analyseren, met aanroepen van je abonnement"
+
+#: src/connections/descriptions.ts
+msgid "Analyze your social media accounts and competitors"
+msgstr "Je socialmedia-accounts en concurrenten analyseren"
 
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
@@ -4915,7 +4906,7 @@ msgstr "Toegang tot Brain wacht al op goedkeuring."
 
 #: src/connections/connector-information.tsx
 msgid "Brain sync"
-msgstr "Brein-sync"
+msgstr "Brain-sync"
 
 #: src/workflows/step-inspector.tsx
 msgctxt "a workflow step that goes one way or another"
@@ -5828,6 +5819,10 @@ msgstr "Builds, logs en mislukte tests bekijken"
 msgid "Check data alerts, tables, and lineage"
 msgstr "Datameldingen, tabellen en dataherkomst bekijken"
 
+#: src/connections/descriptions.ts
+msgid "Check keywords, backlinks, and site authority"
+msgstr "Zoekwoorden, backlinks en de autoriteit van websites bekijken"
+
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Nu controleren"
@@ -5923,6 +5918,11 @@ msgstr "Bezig met controleren"
 #: src/chat/thread.tsx
 msgid "Checking {app} in the catalog"
 msgstr "{app} opzoeken in de catalogus"
+
+#. Shown while Grasp looks for something. {topic} is a few words of the question itself, such as 'Kenneth's email'.
+#: src/chat/working-words.tsx
+msgid "Checking {topic}"
+msgstr "Bekijkt {topic}"
 
 #: src/chat/thread.tsx
 msgid "Checking a connected app"
@@ -6117,14 +6117,15 @@ msgstr "Kies wie de agent mag gebruiken."
 msgid "Choose who to interview"
 msgstr "Kies wie je wilt laten interviewen"
 
-#: src/home/home-setup.tsx
-msgid "Choose your work account"
-msgstr "Kies je werkaccount"
-
 #: src/workflows/start-run.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Choose…"
 msgstr "Kies …"
+
+#. Shown while Grasp writes a message for the person.
+#: src/chat/working-words.tsx
+msgid "Choosing the right wording"
+msgstr "Kiest de juiste woorden"
 
 #: src/activity/audit-words.ts
 msgid "Chose a skill for a task"
@@ -6416,8 +6417,21 @@ msgid "Company-wide, connected by an admin"
 msgstr "Voor het hele bedrijf, gekoppeld door een beheerder"
 
 #: src/connections/descriptions.ts
+msgid "Compare audiences across web, TV, and social media"
+msgstr "Publieksbereik op web, tv en social media vergelijken"
+
+#: src/connections/descriptions.ts
+msgid "Compare popup results and prepare email campaigns"
+msgstr "Resultaten van pop-ups vergelijken en e-mailcampagnes voorbereiden"
+
+#: src/connections/descriptions.ts
 msgid "Compare website traffic and market trends"
 msgstr "Websiteverkeer en markttrends vergelijken"
+
+#. Shown while Grasp compares things. {topic} is those things in the person's own words, such as 'Notion and Confluence'.
+#: src/chat/working-words.tsx
+msgid "Comparing {topic}"
+msgstr "Vergelijkt {topic}"
 
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
@@ -6654,15 +6668,10 @@ msgstr "Koppel je apps wanneer je wilt bij Connectoren."
 msgid "Connect your mail"
 msgstr "Koppel je mail"
 
-#: src/home/home-setup.tsx
-msgid "Connect your work account"
-msgstr "Koppel je werkaccount"
-
 #: src/onboarding/company-step.tsx
 msgid "Connect your work account, or upload a staff list."
 msgstr "Koppel je werkaccount, of upload een personeelslijst."
 
-#: src/home/home-setup.tsx
 #: src/onboarding/sources-step.tsx
 msgctxt "setup"
 msgid "connected"
@@ -6670,7 +6679,6 @@ msgstr "gekoppeld"
 
 #: src/agents/new-agent-steps.tsx
 #: src/brain/brain.ts
-#: src/home/home-setup.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
 msgid "Connected"
@@ -6759,7 +6767,6 @@ msgid "Connecting…"
 msgstr "Bezig met koppelen…"
 
 #: src/apps/app-access-requests.tsx
-#: src/connections/app/words.ts
 #: src/home/home-item-text.ts
 #: src/settings/ai-providers.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -6796,6 +6803,10 @@ msgctxt "an app's settings section"
 msgid "Connections"
 msgstr "Verbindingen"
 
+#: src/workflows/files-and-apps.tsx
+msgid "Connections for other versions"
+msgstr "Verbindingen voor andere versies"
+
 #: src/activity/audit-event.tsx
 msgid "Connections service"
 msgstr "Verbindingsdienst"
@@ -6811,11 +6822,6 @@ msgstr "Connector"
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.connectors.$integration.tsx
 #: src/routes/_shell.connectors.index.tsx
-msgid "Connectors"
-msgstr "Connectoren"
-
-#: src/routes/_shell.connectors.index.tsx
-msgctxt "every other connector"
 msgid "Connectors"
 msgstr "Connectoren"
 
@@ -7192,7 +7198,7 @@ msgstr "Verwijderen mislukt"
 
 #: src/connections/connection-list.tsx
 msgid "Couldn't disconnect"
-msgstr "Loskoppelen mislukt"
+msgstr "Ontkoppelen mislukt"
 
 #: src/onboarding/ai-choice.tsx
 msgid "Couldn’t disconnect"
@@ -7254,6 +7260,10 @@ msgstr "Uploaden mislukt"
 #: src/connections/descriptions.ts
 msgid "Create and edit forms and analyze responses"
 msgstr "Formulieren maken en bewerken en reacties analyseren"
+
+#: src/connections/descriptions.ts
+msgid "Create and edit images, videos, and audio"
+msgstr "Afbeeldingen, video's en audio maken en bewerken"
 
 #: src/connections/descriptions.ts
 msgid "Create and manage business proposals"
@@ -8580,6 +8590,11 @@ msgctxt "drafts a skill from an opportunity, named for it"
 msgid "Draft: “{title}”"
 msgstr "Opstellen: “{title}”"
 
+#. Shown while Grasp writes a message. {topic} is who it is for, such as Sophie or 'the team'.
+#: src/chat/working-words.tsx
+msgid "Drafting for {topic}"
+msgstr "Schrijft een concept voor {topic}"
+
 #: src/agents/new-agent-steps.tsx
 msgid "Drafts and events, once confirmed"
 msgstr "Concepten en afspraken, na bevestiging"
@@ -9418,6 +9433,10 @@ msgstr "Iedereen"
 msgid "Everyone at {company}"
 msgstr "Iedereen bij {company}"
 
+#: src/connections/connection-list.tsx
+msgid "Everyone at your company who can use this connection loses access to it, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
+msgstr "Iedereen in je bedrijf die deze koppeling kan gebruiken, heeft er geen toegang meer toe. Dat geldt ook voor de Apps, agents en workflows die de koppeling gebruiken. Acties die erop wachten, vervallen, en Grasp verwijdert de toegang die het had bewaard. Koppel opnieuw om de koppeling weer te gebruiken."
+
 #: src/brain/sources-page.tsx
 msgid "Everyone can read this upload."
 msgstr "Iedereen kan deze upload lezen."
@@ -9550,10 +9569,6 @@ msgstr "Alles wat het Brain ervan heeft bewaard, wordt voorgoed gewist, en vanaf
 #: src/connections/remove-connector.tsx
 msgid "Everything the Brain kept from it is erased for good."
 msgstr "Alles wat het Brain ervan heeft bewaard, wordt voorgoed gewist."
-
-#: src/home/first-account.tsx
-msgid "Everything waiting on you, ready in one click."
-msgstr "Alles wat op je wacht, met één klik klaar."
 
 #: src/interview/guide.tsx
 msgid "Everything we say, right here to read back."
@@ -10192,6 +10207,14 @@ msgstr "Boven de pagina laten zweven"
 msgid "Follow"
 msgstr "Volgen"
 
+#: src/connections/descriptions.ts
+msgid "Follow orders, inventory, and warehouse shipments"
+msgstr "Bestellingen, voorraad en verzendingen vanuit het magazijn volgen"
+
+#: src/connections/descriptions.ts
+msgid "Follow orders, stock, and fulfillment across channels"
+msgstr "Bestellingen, voorraad en afhandeling via alle kanalen volgen"
+
 #: src/agents/agent-templates.ts
 msgid "Follow up on leads"
 msgstr "Leads opvolgen"
@@ -10504,6 +10527,10 @@ msgstr "Algemeen"
 msgid "Generate images, video, and audio"
 msgstr "Afbeeldingen, video en audio genereren"
 
+#: src/connections/descriptions.ts
+msgid "Generate videos and images from prompts"
+msgstr "Video's en afbeeldingen maken op basis van een beschrijving"
+
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
 msgstr "Haal een sleutel bij {name}"
@@ -10599,10 +10626,6 @@ msgstr "Geeft op na"
 #: src/workflows/step-inspector.tsx
 msgid "Gives up after {time}"
 msgstr "Geeft op na {time}"
-
-#: src/home/home-setup.tsx
-msgid "Gmail & calendar"
-msgstr "Gmail en agenda"
 
 #: src/connections/descriptions.ts
 msgid "Gmail, Google Calendar, and Drive files"
@@ -11096,7 +11119,7 @@ msgstr "Grasp heeft nog niet voorgesteld hoe je dit kunt bouwen."
 
 #: src/connections/connector-form.tsx
 msgid "Grasp hasn't tested this server and can't vouch for what its tools do or answer. Every tool starts off: you choose what Grasp may use once it is connected."
-msgstr "Grasp heeft deze server niet getest en kan niet instaan voor wat de tools doen of antwoorden. Elke tool staat eerst uit: na het verbinden kies je wat Grasp mag gebruiken."
+msgstr "Grasp heeft deze server niet getest en kan niet instaan voor wat de tools doen of antwoorden. Elke tool staat eerst uit: na het koppelen kies je wat Grasp mag gebruiken."
 
 #: src/apps/app-workspace.tsx
 msgid "Grasp is building"
@@ -12424,10 +12447,6 @@ msgid "It can be deleted once nothing uses it: no other workflow calls it, no tr
 msgstr "Hij kan worden verwijderd zodra niets hem gebruikt: geen andere workflow roept hem aan, geen trigger of app start hem, en geen van zijn runs loopt nog."
 
 #: src/workflows/files-and-apps.tsx
-msgid "It can't start until an admin approves {alias} again. Runs already going fail when they next use it."
-msgstr "Hij kan pas starten als een beheerder {alias} opnieuw goedkeurt. Runs die al lopen, mislukken zodra ze het weer gebruiken."
-
-#: src/workflows/files-and-apps.tsx
 msgid "It can't start until you approve what each binding reaches, for the version it runs."
 msgstr "Hij kan pas starten als je goedkeurt wat elke koppeling bereikt, voor de versie die hij draait."
 
@@ -12823,10 +12842,6 @@ msgstr "Zijn schema is gepauzeerd"
 #: src/apps/draft-changes.tsx
 msgid "Its tables may say who sees and changes which rows."
 msgstr "De tabellen kunnen bepalen wie welke rijen ziet en wijzigt."
-
-#: src/connections/connection-list.tsx
-msgid "Its tokens are deleted, every App and agent loses it, and actions waiting on it are dropped. Connect it again to use it again."
-msgstr "De tokens worden verwijderd, elke app en elke agent verliest hem en acties die erop wachten, vervallen. Koppel hem opnieuw om hem weer te gebruiken."
 
 #: src/connections/connection-tools.tsx
 msgid "Its tools show here once Grasp has loaded them."
@@ -13712,8 +13727,24 @@ msgid "Look up companies and contacts, billed per record"
 msgstr "Bedrijven en contacten opzoeken, betaald per record"
 
 #: src/connections/descriptions.ts
+msgid "Look up company financials, earnings calls, and deals"
+msgstr "Bedrijfscijfers, earnings calls en overnames opzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Look up company financials, estimates, and ownership"
+msgstr "Bedrijfscijfers, prognoses en eigendomsgegevens opzoeken"
+
+#: src/connections/descriptions.ts
 msgid "Look up contracts, bills, and journal entries"
 msgstr "Contracten, inkoopfacturen en journaalposten opzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Look up credit ratings, outlooks, and research"
+msgstr "Kredietbeoordelingen, vooruitzichten en analyses opzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Look up crypto prices, derivatives, and news"
+msgstr "Cryptokoersen, derivaten en nieuws opzoeken"
 
 #: src/connections/descriptions.ts
 msgid "Look up current docs for code libraries"
@@ -13722,6 +13753,10 @@ msgstr "Actuele documentatie van codebibliotheken opzoeken"
 #: src/connections/descriptions.ts
 msgid "Look up goals, reviews, feedback, and absences"
 msgstr "Doelen, beoordelingen, feedback en afwezigheid opzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Look up market prices, indicators, and fundamentals"
+msgstr "Marktprijzen, indicatoren en fundamentele cijfers opzoeken"
 
 #: src/connections/descriptions.ts
 msgid "Look up meeting notes, action items, and agendas"
@@ -13740,6 +13775,10 @@ msgid "Look up research studies, results, and transcripts"
 msgstr "Onderzoeken, resultaten en transcripties opzoeken"
 
 #: src/connections/descriptions.ts
+msgid "Look up stock prices, filings, and insider trades"
+msgstr "Aandelenkoersen, beursdocumenten en transacties van insiders opzoeken"
+
+#: src/connections/descriptions.ts
 msgid "Look up text and email campaign results"
 msgstr "Resultaten van sms- en e-mailcampagnes opzoeken"
 
@@ -13750,6 +13789,10 @@ msgstr "De boekhouding raadplegen en uitgaven boeken"
 #: src/connections/descriptions.ts
 msgid "Look up training, processes, and who completed them"
 msgstr "Trainingen en processen opzoeken, en wie ze heeft afgerond"
+
+#: src/connections/descriptions.ts
+msgid "Look up vehicles, drivers, and safety events"
+msgstr "Voertuigen, chauffeurs en veiligheidsincidenten opzoeken"
 
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"
@@ -13783,6 +13826,16 @@ msgstr "Zoekt"
 #: src/home/home-greeting.tsx
 msgid "Looking for new items."
 msgstr "Ik kijk of er iets nieuws is."
+
+#. Shown while Grasp thinks about a question. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.
+#: src/chat/working-words.tsx
+msgid "Looking into {topic}"
+msgstr "Verdiept zich in {topic}"
+
+#. Shown while Grasp looks for something. {topic} is a few words of the question itself, such as 'Kenneth's email'.
+#: src/chat/working-words.tsx
+msgid "Looking up {topic}"
+msgstr "Zoekt {topic} op"
 
 #: src/home/home-filtered.tsx
 msgid "Looks routine, with no action needed."
@@ -14001,6 +14054,10 @@ msgstr "Vacatures, sollicitaties en kandidaten beheren"
 #: src/connections/descriptions.ts
 msgid "Manage jobs, candidates, and employee records"
 msgstr "Vacatures, kandidaten en personeelsgegevens beheren"
+
+#: src/connections/descriptions.ts
+msgid "Manage products, stock, and promotions"
+msgstr "Producten, voorraad en acties beheren"
 
 #: src/connections/descriptions.ts
 msgid "Manage projects, tasks, and timesheets"
@@ -17011,10 +17068,6 @@ msgstr "Uitkomst"
 msgid "Outcome unknown"
 msgstr "Uitkomst onbekend"
 
-#: src/home/home-setup.tsx
-msgid "Outlook & calendar"
-msgstr "Outlook en agenda"
-
 #: src/connections/descriptions.ts
 msgid "Outlook email and calendar, OneDrive and SharePoint files"
 msgstr "Outlook-mail en -agenda, OneDrive- en SharePoint-bestanden"
@@ -18020,6 +18073,11 @@ msgctxt "a group of an app's tools"
 msgid "Pull requests"
 msgstr "Pull requests"
 
+#. Shown while Grasp summarizes something.
+#: src/chat/working-words.tsx
+msgid "Pulling out the key points"
+msgstr "Haalt de kernpunten eruit"
+
 #. Product name: keep it as it is
 #: src/brain/brain.ts
 msgid "Pulse"
@@ -18054,6 +18112,21 @@ msgstr "Mijn wijzigingen opzijzetten"
 #: src/home/home-card.tsx
 msgid "Put off until later: {title}"
 msgstr "Uitgesteld tot later: {title}"
+
+#. Shown while Grasp thinks about a question. A short, calm phrase.
+#: src/chat/working-words.tsx
+msgid "Putting the answer together"
+msgstr "Stelt het antwoord samen"
+
+#. Shown while Grasp summarizes something.
+#: src/chat/working-words.tsx
+msgid "Putting the summary together"
+msgstr "Stelt de samenvatting op"
+
+#. Shown while Grasp explains something. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.
+#: src/chat/working-words.tsx
+msgid "Putting together an overview of {topic}"
+msgstr "Maakt een overzicht van {topic}"
 
 #. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
 #: src/chat/working-words.tsx
@@ -18529,6 +18602,10 @@ msgstr "Echte run"
 #: src/workflows/step-inspector.tsx
 msgid "Reason"
 msgstr "Reden"
+
+#: src/chat/answer-steps.tsx
+msgid "Reasoning"
+msgstr "Redenering"
 
 #: src/frame/ui-words.tsx
 msgctxt "a model's tokens"
@@ -19119,10 +19196,6 @@ msgstr "Een pakketaanvraag vervangen"
 msgid "Replaced an AI provider's key"
 msgstr "De sleutel van een AI-aanbieder vervangen"
 
-#: src/home/first-account.tsx
-msgid "Replies drafted in your voice"
-msgstr "Antwoorden opgesteld in jouw stijl"
-
 #: src/home/home-mail-body.tsx
 msgid "Reply"
 msgstr "Antwoorden"
@@ -19200,8 +19273,20 @@ msgid "Research companies, contacts, and buyer intent"
 msgstr "Bedrijven, contacten en koopintentie onderzoeken"
 
 #: src/connections/descriptions.ts
+msgid "Research funds, stocks, and analyst views"
+msgstr "Fondsen, aandelen en analistenrapporten onderzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Research industries, their outlook, and benchmarks"
+msgstr "Branches, hun vooruitzichten en benchmarks onderzoeken"
+
+#: src/connections/descriptions.ts
 msgid "Research keywords, backlinks, and competitors"
 msgstr "Zoekwoorden, backlinks en concurrenten onderzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Research private companies, funding, and markets"
+msgstr "Niet-beursgenoteerde bedrijven, financiering en markten onderzoeken"
 
 #: src/connections/descriptions.ts
 msgid "Research startups and the people behind them"
@@ -19447,6 +19532,10 @@ msgid "Review and add"
 msgstr "Controleren en toevoegen"
 
 #: src/connections/descriptions.ts
+msgid "Review and correct website translations"
+msgstr "Websitevertalingen nakijken en verbeteren"
+
+#: src/connections/descriptions.ts
 msgid "Review and search meeting notes"
 msgstr "Vergadernotities bekijken en doorzoeken"
 
@@ -19475,6 +19564,16 @@ msgstr "Bekijk het plan in de chat."
 msgid "Review the plan: {title}"
 msgstr "Plan beoordelen: {title}"
 
+#. Shown while Grasp summarizes something. {topic} is a few words of the question itself, such as 'Q3 financials'.
+#: src/chat/working-words.tsx
+msgid "Reviewing {topic}"
+msgstr "Neemt {topic} door"
+
+#. Shown while Grasp thinks about a question. A short, calm phrase.
+#: src/chat/working-words.tsx
+msgid "Reviewing the details"
+msgstr "Neemt de details door"
+
 #: src/workflows/item-test.tsx
 msgid "Revision {draftRevision} on it"
 msgstr "Revisie {draftRevision} erop"
@@ -19490,6 +19589,14 @@ msgstr "Intrekken"
 #: src/workflows/files-and-apps.tsx
 msgid "Revoke {alias}"
 msgstr "{alias} intrekken"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Revoke {alias} for version {otherVersion}"
+msgstr "Toegang tot {alias} intrekken voor versie {otherVersion}"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Revoke {alias} for version {otherVersion}?"
+msgstr "Toegang tot {alias} intrekken voor versie {otherVersion}?"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Revoke {alias}?"
@@ -19530,6 +19637,10 @@ msgstr "Versie {label} intrekken?"
 #: src/apps/release-controls.tsx
 msgid "Revoked"
 msgstr "Ingetrokken"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Revoked {alias} for version {otherVersion}."
+msgstr "De toegang tot {alias} is ingetrokken voor versie {otherVersion}."
 
 #: src/activity/audit-words.ts
 msgid "Revoked a disconnected account's access at its provider"
@@ -19706,6 +19817,10 @@ msgstr "Een actie uitvoeren in {name}"
 msgid "Run cold email campaigns and handle replies"
 msgstr "Koude e-mailcampagnes uitvoeren en reacties afhandelen"
 
+#: src/connections/descriptions.ts
+msgid "Run email campaigns, chatbots, and a sales pipeline"
+msgstr "E-mailcampagnes, chatbots en de salespipeline beheren"
+
 #: src/agents/agent-status.tsx
 msgid "Run history"
 msgstr "Geschiedenis"
@@ -19817,6 +19932,10 @@ msgstr "Runs en tests"
 #: src/chat/plan-card.tsx
 msgid "Runs on its own"
 msgstr "Draait vanzelf"
+
+#: src/workflows/files-and-apps.tsx
+msgid "Runs on version {otherVersion} will fail the next time they use {alias}. Other versions keep their access."
+msgstr "Uitvoeringen van versie {otherVersion} mislukken zodra ze {alias} weer gebruiken. Andere versies behouden hun toegang."
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Runs steps, with a way for when they fail."
@@ -20114,6 +20233,10 @@ msgstr "Zeg wat er moet veranderen"
 msgid "Say why the run stops."
 msgstr "Zeg waarom de run stopt."
 
+#: src/connections/descriptions.ts
+msgid "Scan sites and manage privacy and cookie policies"
+msgstr "Websites scannen en privacy- en cookieverklaringen beheren"
+
 #: src/agents/agent-page.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Schedule"
@@ -20387,6 +20510,10 @@ msgstr "Het brein doorzoeken"
 #: src/connections/descriptions.ts
 msgid "Search the web and collect page data, billed by use"
 msgstr "Op het web zoeken en paginagegevens verzamelen, betaald naar gebruik"
+
+#: src/connections/descriptions.ts
+msgid "Search the web and read pages"
+msgstr "Op het web zoeken en pagina's lezen"
 
 #: src/brain/brain-list.tsx
 msgid "Search this list"
@@ -20871,10 +20998,6 @@ msgstr "Een schema voor een agent ingesteld"
 msgid "Set up A/B tests and read their results"
 msgstr "A/B-tests opzetten en de resultaten bekijken"
 
-#: src/home/first-account.tsx
-msgid "Set up Home"
-msgstr "Home instellen"
-
 #: src/agents/agent-empty.tsx
 msgid "Set up your first agent"
 msgstr "Stel je eerste agent in"
@@ -21279,7 +21402,6 @@ msgstr "Aanmelden"
 #: src/connections/connection-list.tsx
 #: src/connections/integration-item.tsx
 #: src/home/home-decision-body.tsx
-#: src/home/home-setup.tsx
 msgid "Sign in again"
 msgstr "Opnieuw inloggen"
 
@@ -21554,10 +21676,6 @@ msgstr "Model voor kleine taken"
 #: src/settings/ai-providers.tsx
 msgid "Small-task model unavailable"
 msgstr "Model voor kleine taken niet beschikbaar"
-
-#: src/home/first-account.tsx
-msgid "Snooze anything until the moment it matters"
-msgstr "Stel alles uit tot het moment dat het ertoe doet"
 
 #: src/error-words.ts
 msgid "Snooze time must be between one minute and thirty days from now."
@@ -24084,6 +24202,10 @@ msgstr "Het werk van een team dat ik leid"
 msgid "The work of the team they lead"
 msgstr "Het werk van het team dat die persoon leidt"
 
+#: src/workflows/files-and-apps.tsx
+msgid "The workflow can't start until {alias} is approved again. Runs that rely on this approval will fail the next time they use it."
+msgstr "De workflow kan pas starten als {alias} opnieuw is goedgekeurd. Uitvoeringen die deze goedkeuring nodig hebben, mislukken bij het volgende gebruik."
+
 #: src/error-words.ts
 msgid "The workflow can't start with this input. Check what you entered and try again."
 msgstr "De workflow kan niet starten met deze invoer. Controleer wat je hebt ingevuld en probeer het opnieuw."
@@ -24318,6 +24440,16 @@ msgstr "Denkt na"
 msgctxt "how hard a model thinks"
 msgid "Thinking"
 msgstr "Denken"
+
+#. Shown while Grasp thinks about a question. {topic} is the one name the question holds, such as HubSpot.
+#: src/chat/working-words.tsx
+msgid "Thinking about {topic}"
+msgstr "Denkt na over {topic}"
+
+#. Shown while Grasp thinks about a question. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.
+#: src/chat/working-words.tsx
+msgid "Thinking through {topic}"
+msgstr "Denkt {topic} door"
 
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
@@ -25550,7 +25682,7 @@ msgstr "Deze tool brengt nu wijzigingen aan. Zet de tool aan om wijzigingen na b
 
 #: src/error-words.ts
 msgid "This tool only reads, so on your own connection it can be set to Read or Never."
-msgstr "Deze tool leest alleen, dus op je eigen verbinding kan hij op Lezen of Nooit staan."
+msgstr "Deze tool leest alleen, dus op je eigen koppeling kan hij op Lezen of Nooit staan."
 
 #: src/error-words.ts
 msgid "This trigger no longer exists or is turned off."
@@ -25720,7 +25852,6 @@ msgctxt "the model thought first"
 msgid "Thought"
 msgstr "Nagedacht"
 
-#. The one small line over an answer, which opens to what Grasp thought and did: how long it worked on the question, written short (4s, 2m).
 #: src/chat/thread.tsx
 msgid "Thought for {time}"
 msgstr "{time} nagedacht"
@@ -26108,6 +26239,11 @@ msgstr "Supporttickets uit Slack en Teams volgen"
 msgid "Track time, tasks, and timesheets"
 msgstr "Tijd, taken en urenstaten bijhouden"
 
+#. Shown while Grasp looks for something the person asked for.
+#: src/chat/working-words.tsx
+msgid "Tracking down the details"
+msgstr "Spoort de details op"
+
 #: src/interview/page.tsx
 #: src/interview/transcript.tsx
 msgid "Transcript"
@@ -26117,6 +26253,14 @@ msgstr "Transcript"
 msgctxt "a source of the Brain"
 msgid "Transcript"
 msgstr "Transcript"
+
+#: src/connections/descriptions.ts
+msgid "Translate text and documents"
+msgstr "Teksten en documenten vertalen"
+
+#: src/connections/descriptions.ts
+msgid "Translate text with the company's own glossaries"
+msgstr "Teksten vertalen met de woordenlijsten van het bedrijf"
 
 #: src/workflows/run-panel.tsx
 msgid "Tries a step"
@@ -26248,6 +26392,10 @@ msgstr "Opnieuw proberen…"
 msgctxt "opens Home's preferences"
 msgid "Tune Home"
 msgstr "Home afstemmen"
+
+#: src/connections/descriptions.ts
+msgid "Turn data into interactive charts and maps"
+msgstr "Data omzetten in interactieve grafieken en kaarten"
 
 #: src/connections/descriptions.ts
 msgid "Turn files into structured text, billed per page"
@@ -26877,6 +27025,10 @@ msgstr "Versie {named} declareert geen koppeling om goed te keuren."
 msgid "Version {named}, which runs now"
 msgstr "Versie {named}, die nu draait"
 
+#: src/workflows/files-and-apps.tsx
+msgid "Version {otherVersion}"
+msgstr "Versie {otherVersion}"
+
 #: src/drafts/draft-history.tsx
 msgid "version {version}"
 msgstr "versie {version}"
@@ -27433,6 +27585,11 @@ msgstr "week {week}"
 #: src/workflows/step-inspector.tsx
 msgid "Weeks"
 msgstr "Weken"
+
+#. Shown while Grasp compares things the person named.
+#: src/chat/working-words.tsx
+msgid "Weighing the differences"
+msgstr "Weegt de verschillen af"
 
 #: ../research/client/results.tsx
 msgid "Weighted score"
@@ -28510,6 +28667,14 @@ msgstr "Issues, merge requests en pipelines bekijken en bijwerken"
 msgid "Work with records, tables, and automations"
 msgstr "Werken met records, tabellen en automatiseringen"
 
+#: src/chat/thread.tsx
+msgid "Worked"
+msgstr "Gewerkt"
+
+#: src/chat/thread.tsx
+msgid "Worked for {time}"
+msgstr "{time} gewerkt"
+
 #: src/workflows/step-inspector.tsx
 msgid "Worked out from the run"
 msgstr "Bepaald tijdens de run"
@@ -28648,6 +28813,16 @@ msgstr "Werklicht"
 #: src/chat/thread.tsx
 msgid "Working on it"
 msgstr "Mee bezig"
+
+#. Shown while Grasp writes a message for the person.
+#: src/chat/working-words.tsx
+msgid "Working on your draft"
+msgstr "Werkt aan je concept"
+
+#. Shown while Grasp thinks about a question. {topic} is the one name the question holds, such as HubSpot.
+#: src/chat/working-words.tsx
+msgid "Working through {topic}"
+msgstr "Werkt {topic} uit"
 
 #: src/interview/role.tsx
 msgid "Working with others"
@@ -29076,6 +29251,10 @@ msgstr "Je hebt geen hoofdmodel gekozen. Daarom stopt AI voor elke chat, app en 
 #: src/workflows/runs-panel.tsx
 msgid "You haven't run it yet. Only your own runs show here."
 msgstr "Je hebt hem nog niet gedraaid. Alleen je eigen runs staan hier."
+
+#: src/connections/connection-list.tsx
+msgid "You lose access to this connection, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
+msgstr "Je hebt geen toegang meer tot deze koppeling. Dat geldt ook voor de Apps, agents en workflows die de koppeling gebruiken. Acties die erop wachten, vervallen, en Grasp verwijdert de toegang die het had bewaard. Koppel opnieuw om de koppeling weer te gebruiken."
 
 #: src/error-words.ts
 msgid "You no longer have access to Grasp."

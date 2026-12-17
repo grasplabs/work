@@ -1,10 +1,10 @@
+import type { BrainOutput } from "@grasp-os/runtime/brain";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
 import type { AppId, PermissionId } from "@grasp-os/shared/ids";
-import type { Json } from "@grasp-os/shared/json";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 
@@ -192,20 +192,17 @@ const readersOf = ({ access, rules }: TableAccess): TableReaders => {
 
 /**
  * What of `sources` not everyone may read, as a refusal names it: the
- * first, of a kind that lasts (a connection, a team's part of the Brain),
- * or what can't be placed now.
+ * first restricted connection or Brain team. Unresolved sources
+ * already closed the App to this caller in `appRoleNow`.
  */
 const unreadableReachOf = (
   sources: AppSources
-): "connection" | "team_brain" | "unplaced" | undefined => {
-  // As someone in no team, who isn't an admin, reads: what everyone may.
-  const unreadable = unreadableBy(sources, readerOf("", [], "user"));
+): "connection" | "team_brain" | undefined => {
+  // Someone with no account or teams can read only company-wide sources.
+  const unreadable = unreadableBy(sources, readerOf("", []));
   const [first] = unreadable;
   if (first === undefined) {
     return undefined;
-  }
-  if (sources.unresolved.includes(first)) {
-    return "unplaced";
   }
   return first.startsWith("connection:") ? "connection" : "team_brain";
 };
@@ -251,9 +248,6 @@ const writeRefusal = async (
     }
   }
   const reach = unreadableReachOf(sources);
-  if (reach === "unplaced") {
-    return functionErrors.create("permission.brain_write_unplaced");
-  }
   if (reach !== undefined) {
     return functionErrors.create("permission.brain_write_reach", { reach });
   }
@@ -295,9 +289,11 @@ const askedOf = (
       }
     : {};
 
+type WriteAnswer = BrainOutput<CodeWriteOperation>;
+
 /** What a write answers App code, its outcome's details, and what this call's change did. */
 interface Written {
-  answer: Json;
+  answer: WriteAnswer;
   detail: Record<string, string | boolean | null>;
   /** Only for what this call's change did: its `done`'s change and stored time. */
   once?: { change: string; at: Date };
@@ -358,7 +354,7 @@ export const appWriteFor = async (
   caller: AppWriteCaller,
   operation: CodeWriteOperation,
   input: unknown
-): Promise<Json> => {
+): Promise<WriteAnswer> => {
   const action = actions[operation];
   const person = caller.authority.onBehalfOf;
   const audit: MemoryCaller = {

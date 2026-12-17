@@ -1029,9 +1029,7 @@ export const permissions = sqliteTable(
       table.requestedAt,
       table.id
     ),
-    // Grants to read the Brain that name teams: none in most deployments,
-    // so asking whether any was granted (`teamGrantRead`, on each App
-    // read) reads nothing rather than every grant of the platform.
+    // Grants to read the Brain that name teams, including revoked ones.
     index("permissions_team_grant_idx")
       .on(table.objectType)
       .where(sql`teams IS NOT NULL AND granted_at IS NOT NULL`),
@@ -1885,12 +1883,10 @@ export const appTestDecisions = sqliteTable(
  * `subject_id`), as a version of it records it (`sdk_resource_bindings`):
  * its alias, kind, the contract it asks for (`contract_id`) and the
  * declaration's hash (`declaration_hash`, that row's `schema_hash`), in
- * the version they reviewed it in (`reviewed_version`). It serves every
- * version of the subject that declares it exactly so. `target` is the
- * resource (JSON, `BindingTarget`). At most one active approval per
- * declaration; approving another revokes it in the same batch, and
- * revoking one holds for every version. Revoked rows stay, for the audit
- * log's references.
+ * the version they reviewed it in (`reviewed_version`). `target` is the
+ * resource (JSON, `BindingTarget`). One active approval per declaration,
+ * per version for workflow connectors so earlier runs keep their own.
+ * Revoked rows stay for the audit log's references.
  */
 export const bindingApprovals = sqliteTable(
   "binding_approvals",
@@ -1940,7 +1936,7 @@ export const bindingApprovals = sqliteTable(
     ownerConsentedAt: timestamp("owner_consented_at"),
   },
   (table) => [
-    // One active approval per declaration of a subject.
+    // A waiting run keeps the connector approval of its own version.
     uniqueIndex("binding_approvals_declaration_idx")
       .on(
         table.subjectType,
@@ -1948,7 +1944,8 @@ export const bindingApprovals = sqliteTable(
         table.alias,
         table.kind,
         table.contractId,
-        table.declarationHash
+        table.declarationHash,
+        sql`CASE WHEN subject_type = 'workflow' AND kind = 'connector' THEN reviewed_version ELSE 0 END`
       )
       .where(sql`${table.status} = 'active'`),
     // A subject's approvals, revoked ones too: its list, its activity, and

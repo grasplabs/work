@@ -243,7 +243,7 @@ const SignInAgain = ({
   );
 };
 
-/** What Disconnect asks before it goes: its tokens go, and everything that used it loses it. */
+/** What Disconnect asks before it goes: who loses access first, then what goes with it. */
 const DisconnectContent = ({
   connection,
   label,
@@ -263,7 +263,9 @@ const DisconnectContent = ({
       <AlertDialogHeader>
         <AlertDialogTitle>{t`Disconnect ${label}?`}</AlertDialogTitle>
         <AlertDialogDescription>
-          {t`Its tokens are deleted, every App and agent loses it, and actions waiting on it are dropped. Connect it again to use it again.`}
+          {connection.scope === "shared"
+            ? t`Everyone at your company who can use this connection loses access to it, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again.`
+            : t`You lose access to this connection, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again.`}
           {connection.keepsReads === true
             ? ` ${t`Everything the Brain kept from it is erased for good.`}`
             : null}

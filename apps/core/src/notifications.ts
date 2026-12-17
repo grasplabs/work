@@ -32,7 +32,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { appsFoundBy } from "./app-access.ts";
+import { appsFoundBy, appsReadableBy } from "./app-access.ts";
 import { activeMember } from "./auth/auth.ts";
 import {
   apps,
@@ -75,9 +75,10 @@ import type { SessionCheck } from "./session-check.ts";
 // while they can still open the App; a company connection's sync that
 // stopped, while they are an admin.
 //
-// A person lists only notifications of Apps they can still open
-// (`appsFoundBy`), so one of an App taken from them tells them nothing
-// more, not even its name now.
+// App messages can contain arbitrary copies of App data. Delivery checks
+// alone would leave old messages visible to someone who lost access to a
+// connection or team. Check the App's sources again for both feeds before
+// counting or paging, so even the badge reveals nothing of those messages.
 
 /** How long a person's read notifications are kept. */
 const keptReadMs = 30 * 24 * 60 * 60 * 1000;
@@ -377,14 +378,18 @@ export const withinRole = (env: Pick<Env, "SIGN_IN">): SQL =>
  * `apps`, `brain_records` and `brain_gap_states` joined on the row
  * (`appOn`, `gapOn`, `gapStateOn`).
  */
-const visibleTo = (env: Env, person: Identity): SQL | undefined =>
+const visibleTo = (
+  env: Env,
+  person: Identity,
+  readable: ReadonlySet<string>
+): SQL | undefined =>
   and(
     eq(notifications.personId, person.userId),
     withinRole(env),
     or(
       and(
         eq(notifications.type, "app_message"),
-        isNotNull(apps.id),
+        inList(apps.id, [...readable]),
         appsFoundBy(env, person)
       ),
       and(
@@ -598,8 +603,28 @@ const cursorSchema = z
   .optional();
 
 /** Both lists apply the same visibility rules, including to older urgent notices. */
-const notificationQueries = (env: Env, person: Identity) => {
+const notificationQueries = async (env: Env, person: Identity) => {
   const db = drizzle(env.DB);
+  // One source walk for the distinct Apps that have told this person
+  // something. No walk when there are none. Recheck the App role in the
+  // listing itself and never include a new sender we haven't checked.
+  const senders = await db
+    .selectDistinct({ id: apps.id })
+    .from(notifications)
+    .innerJoin(apps, appOn)
+    .where(
+      and(
+        eq(notifications.personId, person.userId),
+        eq(notifications.type, "app_message"),
+        appsFoundBy(env, person)
+      )
+    );
+  const readable = await appsReadableBy(
+    env,
+    person,
+    senders.map(({ id }) => id)
+  );
+  const visible = visibleTo(env, person, readable);
   const rows = (condition?: SQL) =>
     db
       .select({
@@ -649,7 +674,7 @@ const notificationQueries = (env: Env, person: Identity) => {
       .leftJoin(brainGapStates, gapStateOn)
       .leftJoin(triggerResources, triggerOn)
       .leftJoin(workflowResources, workflowOn)
-      .where(and(visibleTo(env, person), condition))
+      .where(and(visible, condition))
       .orderBy(desc(notifications.updatedAt), desc(notifications.id));
   const unread = db
     .select({ count: count() })
@@ -659,14 +684,14 @@ const notificationQueries = (env: Env, person: Identity) => {
     .leftJoin(brainGapStates, gapStateOn)
     .leftJoin(triggerResources, triggerOn)
     .leftJoin(workflowResources, workflowOn)
-    .where(and(visibleTo(env, person), isNull(notifications.readAt)));
+    .where(and(visible, isNull(notifications.readAt)));
   return { db, rows, unread };
 };
 
 /** One page of ordinary notices, plus every open question and urgent notice.
  * Keep these sets disjoint so neither buries the other. The feed orders them. */
 export const waitingNotifications = async (env: Env, person: Identity) => {
-  const queries = notificationQueries(env, person);
+  const queries = await notificationQueries(env, person);
   const priority = inList(notifications.type, [
     "gap_asked",
     ...sourceTypes,
@@ -702,7 +727,7 @@ export const listNotifications = async (
     cursor.data === undefined
       ? undefined
       : sql`(${notifications.updatedAt}, ${notifications.id}) < (${new Date(cursor.data.at).getTime()}, ${cursor.data.id})`;
-  const queries = notificationQueries(env, person);
+  const queries = await notificationQueries(env, person);
   const [rows, [unread]] = await queries.db.batch([
     queries.rows(after).limit(listedNotifications + 1),
     queries.unread,

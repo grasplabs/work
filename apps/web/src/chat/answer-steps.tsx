@@ -1,14 +1,14 @@
-import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@grasp-os/ui/components/collapsible";
 import { Markdown } from "@grasp-os/ui/components/markdown";
+import { useMessageScrollerScrollable } from "@grasp-os/ui/components/message-scroller";
 import {
   CableIcon,
+  BrainIcon,
   ChevronDownIcon,
-  CodeIcon,
   FileIcon,
   FilePenIcon,
   HourglassIcon,
@@ -33,63 +33,30 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { announce } from "@grasp-os/ui/lib/utils";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { createContext, use, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { formatList } from "../format.ts";
+import type { AnswerStep, AnswerWork, StepKind } from "./answer-parts.ts";
 import type { StepStatus } from "./chat-states.ts";
+import { ConnectionMark } from "./connection-mark.tsx";
 import { useSourceList } from "./sources.tsx";
 import type { SourceName } from "./sources.tsx";
 import { stepResultOf } from "./step-result.ts";
 import type { StepResult } from "./step-result.ts";
+import { thoughtsOf } from "./thoughts.ts";
 import { WorkingWords } from "./working-words.tsx";
+import type { WorkingNow } from "./working-words.tsx";
 
 // The answer opens to a single timeline of thoughts, steps and questions.
 // A step can reveal a plain reason for failure, its sources and the calls
 // it made. Code, arguments, logs and raw errors stay in the transcript.
-
-/** What kind of step it is: its mark. */
-export type StepKind =
-  | "search"
-  | "read"
-  | "write"
-  | "remember"
-  | "connect"
-  | "code"
-  | "tool";
-
-/** One step of an answer, as the line over it and its own line show it. */
-export interface AnswerStep {
-  id: string;
-  kind: StepKind;
-  /** What it did, in the past once finished; as it goes until then. */
-  label: string;
-  /** What it does while it works: the line over the steps says it. */
-  active: string;
-  status: StepStatus;
-  /** What ran: a code step, or a tool. */
-  from: "code" | "tool";
-  /** What it gave back, as core gave it to the model (step-result.ts). */
-  result: string | undefined;
-  /** The calls a code step's code made, in order, each a step of its own. */
-  calls: readonly AnswerStep[];
-}
-
-/** One line of an answer's work, in the order it happened. */
-export type AnswerWork =
-  | {
-      kind: "thought";
-      /** What the model thought, in Markdown, as far as it came. */
-      text: string;
-      /** It is still arriving. */
-      streaming: boolean;
-    }
-  | { kind: "step"; step: AnswerStep }
-  | { kind: "asked"; words: string };
 
 /** Each kind of step's mark. */
 const kindIcons: Readonly<Record<StepKind, IconData>> = {
@@ -98,7 +65,7 @@ const kindIcons: Readonly<Record<StepKind, IconData>> = {
   write: FilePenIcon,
   remember: StickyNoteIcon,
   connect: CableIcon,
-  code: CodeIcon,
+  code: WrenchIcon,
   tool: WrenchIcon,
 };
 
@@ -109,29 +76,6 @@ export const stepWorking = (status: StepStatus): boolean =>
 /** Whether a step failed, at its end or before a later step recovered: its result is why. */
 const failedOnce = (status: StepStatus): boolean =>
   status === "failed" || status === "retried";
-
-// As the words of an answer come.
-const comes = stylex.keyframes({
-  from: { opacity: 0, filter: `blur(${space["1"]})` },
-  to: { opacity: 1, filter: "none" },
-});
-
-// Over words already there, the line makes its own room, the gap under it
-// (MessageContent's) too, rather than push them down at once.
-const unfold = stylex.keyframes({
-  from: {
-    height: 0,
-    marginBlockEnd: `calc(-1 * ${space["2"]})`,
-    overflow: "clip",
-    opacity: 0,
-  },
-  to: {
-    height: size.controlDefault,
-    marginBlockEnd: 0,
-    overflow: "clip",
-    opacity: 1,
-  },
-});
 
 const styles = stylex.create({
   // The lines of an answer's work, one under another, as small as the line over them.
@@ -154,7 +98,13 @@ const styles = stylex.create({
     paddingInlineStart: space["3"],
     paddingBlock: space["1"],
   },
-  count: { marginInlineStart: space["1"] },
+  note: {
+    minWidth: 0,
+    color: colors.foreground,
+    fontSize: size.messageText,
+    lineHeight: size.messageTextLine,
+  },
+  timeline: { gridTemplateColumns: "minmax(0, 1fr)", rowGap: space["3"] },
   row: {
     display: "grid",
     gridTemplateColumns: "auto minmax(0, 1fr)",
@@ -164,7 +114,7 @@ const styles = stylex.create({
   },
   // Its mark, level with the first line of its words.
   mark: {
-    [iconVars.size]: `calc(${size.iconSm} - ${space["1"]})`,
+    [iconVars.size]: size.iconSm,
     [iconVars.stroke]: size.iconStroke,
     display: "inline-flex",
     alignItems: "center",
@@ -242,25 +192,18 @@ const styles = stylex.create({
   chevronMark: {
     display: "inline-flex",
     verticalAlign: "middle",
-    // To the words' end while closed, down once open.
     transform: {
-      default: "rotate(-0.25turn)",
-      ":is([aria-expanded=true] > * > *)": "none",
-      ":is(:dir(rtl) > * > *)": "rotate(0.25turn)",
-      ":is([aria-expanded=true]:dir(rtl) > * > *)": "none",
+      default: null,
+      ":is([aria-expanded=true] > * > *)": "rotate(0.5turn)",
     },
     transitionProperty: "transform",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
     transitionTimingFunction: duration.ease,
   },
-  workUnfolds: {
-    animationName: { default: unfold, [media.reducedMotion]: "none" },
-    animationDuration: duration.ui,
-    animationTimingFunction: duration.ease,
-  },
   summary: {
     display: "inline-flex",
     alignItems: "center",
+    maxWidth: "100%",
     minHeight: size.controlDefault,
     color: colors.mutedForeground,
     fontFamily: font.sans,
@@ -289,16 +232,13 @@ const styles = stylex.create({
     transitionDuration: duration.ui,
     transitionTimingFunction: duration.ease,
   },
+  // What Grasp does now: cut at the line's end, never wider than it.
+  working: { minWidth: 0, maxWidth: "100%" },
   // What it says once it is done, in the working words' place.
   said: {
     display: "inline-flex",
     alignItems: "center",
     gap: space["1"],
-  },
-  saidComes: {
-    animationName: { default: comes, [media.reducedMotion]: "none" },
-    animationDuration: duration.open,
-    animationTimingFunction: "ease-out",
   },
   lineChevron: {
     [iconVars.size]: `calc(${size.iconSm} - ${space["1"]} / 2)`,
@@ -335,42 +275,6 @@ const styles = stylex.create({
     fontWeight: font.weightMedium,
   },
 });
-
-/** One part of what the model thought: its own title for it, where it gave one, and its words. */
-interface Thought {
-  title: string | undefined;
-  body: string;
-}
-
-// A line that is only bold: the model's own title for the part that follows.
-const titleLine = /^\s*\*\*(?<title>[^*\n]+)\*\*\s*$/u;
-// A line that opens or closes fenced code, as Markdown reads it.
-const fenceLine = /^\s{0,3}(?:`{3,}|~{3,})/u;
-
-/** The thoughts, cut into parts at each line that is only bold, outside fenced code. */
-const thoughtsOf = (text: string): Thought[] => {
-  const parts: Thought[] = [];
-  let part: Thought = { title: undefined, body: "" };
-  let fenced = false;
-  for (const line of text.split("\n")) {
-    if (fenceLine.test(line)) {
-      fenced = !fenced;
-    }
-    const title = fenced ? undefined : titleLine.exec(line)?.groups?.title;
-    if (title === undefined) {
-      part.body += `${line}\n`;
-    } else {
-      if (part.title !== undefined || part.body.trim() !== "") {
-        parts.push(part);
-      }
-      part = { title: title.trim(), body: "" };
-    }
-  }
-  if (part.title !== undefined || part.body.trim() !== "") {
-    parts.push(part);
-  }
-  return parts;
-};
 
 /** Plain words for how a step that didn't complete ended, by how core recorded it (its `CodeRunStatus`). */
 const couldNotRun = msg({
@@ -473,54 +377,73 @@ const StepDetail = ({
   </>
 );
 
+const KeepWorkOpen = createContext<((open: boolean) => void) | undefined>(
+  undefined
+);
+
 /** One line of an answer's work: its mark, its words, and, where it has more to say, what it opens to. */
 const Line = ({
   icon,
+  mark,
   look,
   words,
   children,
 }: {
   icon: IconData;
+  mark?: ReactNode;
   look?: "waiting" | "atWork" | undefined;
   words: ReactNode;
   /** What it opens to; a line without it doesn't open. */
   children?: ReactNode;
-}) => (
-  <li {...stylex.props(styles.row)}>
-    <span
-      aria-hidden="true"
-      {...stylex.props(styles.mark, look !== undefined && styles[look])}
-    >
-      <Icon icon={icon} />
-    </span>
-    {children === undefined ? (
-      <span data-slot="work-line">{words}</span>
-    ) : (
-      <Collapsible>
-        <CollapsibleTrigger asChild>
-          <button
-            data-slot="work-line"
-            type="button"
-            {...stylex.props(styles.press, focusRingText)}
-          >
-            <span aria-hidden="true" {...stylex.props(styles.target)} />
-            {words}
-            <span aria-hidden="true" {...stylex.props(styles.chevron)}>
-              <span {...stylex.props(styles.chevronMark)}>
-                <Icon icon={ChevronDownIcon} />
+}) => {
+  const keepOpen = use(KeepWorkOpen);
+  const [opened, setOpened] = useState(false);
+  return (
+    <li {...stylex.props(styles.row)}>
+      <span
+        aria-hidden="true"
+        {...stylex.props(styles.mark, look !== undefined && styles[look])}
+      >
+        {mark ?? <Icon icon={icon} />}
+      </span>
+      {children === undefined ? (
+        <span data-slot="work-line">{words}</span>
+      ) : (
+        <Collapsible
+          onOpenChange={(next) => {
+            if (next) {
+              setOpened(true);
+              keepOpen?.(true);
+            }
+          }}
+        >
+          <CollapsibleTrigger asChild>
+            <button
+              data-slot="work-line"
+              type="button"
+              {...stylex.props(styles.press, focusRingText)}
+            >
+              <span aria-hidden="true" {...stylex.props(styles.target)} />
+              {words}
+              <span aria-hidden="true" {...stylex.props(styles.chevron)}>
+                <span {...stylex.props(styles.chevronMark)}>
+                  <Icon icon={ChevronDownIcon} />
+                </span>
               </span>
-            </span>
-          </button>
-        </CollapsibleTrigger>
-        <CollapsibleContent asChild>
-          <div>
-            <div {...stylex.props(styles.detail)}>{children}</div>
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
-    )}
-  </li>
-);
+            </button>
+          </CollapsibleTrigger>
+          <CollapsibleContent asChild>
+            <div>
+              <div {...stylex.props(styles.detail)}>
+                {opened ? children : null}
+              </div>
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+    </li>
+  );
+};
 
 /** How a step's mark stands out: while it works, and while it waits for the person. */
 const lookOf = (status: StepStatus): "waiting" | "atWork" | undefined => {
@@ -542,7 +465,7 @@ const Aside = ({ children }: { children: ReactNode }) => (
 const StepWords = ({ step }: { step: AnswerStep }) => {
   const { t } = useLingui();
   const words = stepWorking(step.status) ? step.active : step.label;
-  const count = step.calls.length;
+  const count = step.count ?? step.calls.length;
   return (
     <>
       <span
@@ -552,21 +475,20 @@ const StepWords = ({ step }: { step: AnswerStep }) => {
           step.status === "stopped" && styles.stopped
         )}
       >
-        {words}
-      </span>
-      {count > 1 ? (
-        <>
-          <Badge size="sm" style={styles.count} variant="secondary">
-            <span aria-hidden="true">{count}</span>
-          </Badge>
-          <span {...stylex.props(visuallyHidden)}>
-            {`, ${t({
-              message: plural(count, { one: "# call", other: "# calls" }),
-              comment:
-                "Read aloud after a code step's label. The number of tool calls made by that step.",
-            })}`}
+        {stepWorking(step.status) ? (
+          <span data-slot="working">
+            <WorkingWords says words={words} />
           </span>
-        </>
+        ) : (
+          words
+        )}
+      </span>
+      {count > 1 || (step.count !== undefined && step.calls.length > 0) ? (
+        <span aria-live="off">
+          <Aside>
+            {t`${plural(count, { one: "# call", other: "# calls" })}`}
+          </Aside>
+        </span>
       ) : null}
       {/* Quiet words after the title, read out with it as ", Didn't work". */}
       {step.status === "failed" ? (
@@ -621,6 +543,12 @@ const StepLine = ({
   return (
     <Line
       icon={step.status === "waiting" ? HourglassIcon : kindIcons[step.kind]}
+      mark={
+        step.status === "waiting" ||
+        step.connection === undefined ? undefined : (
+          <ConnectionMark source={sourceNames.get(step.connection)} />
+        )
+      }
       look={lookOf(step.status)}
       words={<StepWords step={step} />}
     >
@@ -648,7 +576,7 @@ const ThoughtLine = ({
   text,
   streaming,
 }: Extract<AnswerWork, { kind: "thought" }>) => (
-  <li data-slot="thoughts" {...stylex.props(styles.thoughts)}>
+  <div data-slot="thoughts" {...stylex.props(styles.thoughts)}>
     {thoughtsOf(text).map(({ title, body }, part, parts) => (
       <div key={part} {...stylex.props(styles.thought)}>
         {title === undefined ? null : (
@@ -664,37 +592,90 @@ const ThoughtLine = ({
         )}
       </div>
     ))}
-  </li>
+  </div>
 );
 
-/** What an answer thought, did, and asked, in the order each happened. */
+/** Raw provider reasoning is opt-in, even while the work itself is visible. */
 const WorkLines = ({
   work,
   sourceNames,
+  live,
 }: {
   work: readonly AnswerWork[];
   sourceNames: ReadonlyMap<string, SourceName>;
-}) => (
-  <ul {...stylex.props(styles.lines, styles.opened)}>
-    {work.map((each, at) => {
-      if (each.kind === "step") {
-        return (
-          <StepLine
-            key={each.step.id}
-            sourceNames={sourceNames}
-            step={each.step}
+  live: boolean;
+}) => {
+  const { t } = useLingui();
+  // The transcript is a quiet log. Announce new groups once by stable
+  // ID, even when several calls arrive in one update.
+  const announced = useRef(new Set<string>());
+  useEffect(() => {
+    if (!live) {
+      return;
+    }
+    const labels = new Set<string>();
+    for (const each of work) {
+      if (
+        each.kind === "step" &&
+        each.step.count !== undefined &&
+        !announced.current.has(each.step.id)
+      ) {
+        announced.current.add(each.step.id);
+        labels.add(each.step.label);
+      }
+    }
+    if (labels.size > 0) {
+      announce(formatList([...labels]));
+    }
+  }, [work, live]);
+  const thoughts = work.filter((each) => each.kind === "thought");
+  const hasOther = work.some((each) => each.kind !== "thought");
+  return (
+    <ul
+      {...stylex.props(styles.lines, styles.timeline, !live && styles.opened)}
+    >
+      {work.map((each, at) => {
+        if (each.kind === "step") {
+          return (
+            <StepLine
+              key={each.step.id}
+              sourceNames={sourceNames}
+              step={each.step}
+            />
+          );
+        }
+        if (each.kind === "note") {
+          return (
+            <li key={`note:${at}`} {...stylex.props(styles.note)}>
+              <Markdown size="message">{each.text}</Markdown>
+            </li>
+          );
+        }
+        return each.kind === "asked" ? (
+          <Line
+            key={`asked:${at}`}
+            icon={MessageCircleIcon}
+            words={each.words}
           />
-        );
-      }
-      if (each.kind === "thought") {
-        return <ThoughtLine key={`thought:${at}`} {...each} />;
-      }
-      return (
-        <Line key={`asked:${at}`} icon={MessageCircleIcon} words={each.words} />
-      );
-    })}
-  </ul>
-);
+        ) : null;
+      })}
+      {thoughts.length > 0 && hasOther ? (
+        <Line icon={BrainIcon} words={t`Reasoning`}>
+          {thoughts.map((each, at) => (
+            <ThoughtLine key={at} {...each} />
+          ))}
+        </Line>
+      ) : null}
+      {thoughts.length > 0 && !hasOther
+        ? thoughts.map((each, at) => (
+            <li key={`thought:${at}`}>
+              <ThoughtLine {...each} />
+            </li>
+          ))
+        : null}
+    </ul>
+  );
+};
 
 /** The step an answer is at: it works on it now. */
 export const stepAtWork = (work: readonly AnswerWork[]): string | undefined => {
@@ -711,86 +692,141 @@ export const workWaits = (work: readonly AnswerWork[]): boolean =>
   stepAtWork(work) === undefined &&
   work.some((each) => each.kind === "step" && each.step.status === "waiting");
 
+const LiveNotes = ({
+  notes,
+}: {
+  notes: readonly Extract<AnswerWork, { kind: "note" }>[];
+}) =>
+  notes.length === 0 ? null : (
+    <ul {...stylex.props(styles.lines, styles.timeline)}>
+      {notes.map((each, at) => (
+        <li key={`note:${at}`} {...stylex.props(styles.note)}>
+          <Markdown size="message">{each.text}</Markdown>
+        </li>
+      ))}
+    </ul>
+  );
+
+const StepsTrigger = ({
+  controls,
+  open,
+  live,
+  working,
+  said,
+  onToggle,
+}: {
+  controls: string;
+  open: boolean;
+  live: boolean;
+  working: WorkingNow | undefined;
+  said: string;
+  onToggle: () => void;
+}) => (
+  <button
+    type="button"
+    aria-expanded={open}
+    aria-controls={controls}
+    onClick={onToggle}
+    {...stylex.props(styles.summary, styles.line, focusRing)}
+  >
+    {live && working !== undefined ? (
+      <span data-slot="working" {...stylex.props(styles.working)}>
+        <WorkingWords {...working} />
+      </span>
+    ) : (
+      <span {...stylex.props(styles.said)}>
+        {said}
+        <span aria-hidden="true" {...stylex.props(styles.lineChevron)}>
+          <Icon icon={ChevronDownIcon} />
+        </span>
+      </span>
+    )}
+  </button>
+);
+
+const EmptySteps = ({
+  live,
+  line,
+  working,
+}: {
+  live: boolean;
+  line: string;
+  working: WorkingNow | undefined;
+}) => {
+  if (working !== undefined) {
+    return (
+      <span data-slot="working" {...stylex.props(styles.summary)}>
+        <WorkingWords {...working} />
+      </span>
+    );
+  }
+  return live ? null : <span {...stylex.props(styles.summary)}>{line}</span>;
+};
+
 /**
- * All of an answer's work behind one line: `line` once it is done, or
- * that it waits for the person, whose card under the answer says what for;
- * while it goes on (`working`), that it thinks.
+ * All of an answer's work behind one collapsible line (`Worked for … ⌄` once
+ * done, or the quiet active `<WorkingWords>` line while live). Only the
+ * assistant's real progress sentences (`note`) show outside the disclosure
+ * while live; raw steps and provider reasoning stay collapsed unless opened.
  */
 export const AnswerSteps = ({
   work,
   line,
   working,
+  showSummary,
+  live,
   sourceNames,
-  late,
 }: {
   work: readonly AnswerWork[];
   line: string;
-  /** What Grasp does now, while it works; `says`: more than that it works. */
-  working: { words: string; says: boolean } | undefined;
-  /** The connections' names, by ID, which name where a step read from. */
+  /** What Grasp does now, while it works. */
+  working: WorkingNow | undefined;
+  showSummary: boolean;
+  live: boolean;
   sourceNames: ReadonlyMap<string, SourceName>;
-  /** The answer had words before its first step: the line comes over them. */
-  late: boolean;
 }) => {
   const { t } = useLingui();
-  // oxlint-disable-next-line react/hook-use-state -- as the line first came, never replaced
-  const [unfolds] = useState(late);
+  const id = useId();
   const [open, setOpen] = useState(false);
-  // Opened once: the lines are drawn from then on, so they close as they opened.
-  const [opened, setOpened] = useState(false);
-  // Seen at work: what it says once it is done comes into focus in its place.
-  const [worked, setWorked] = useState(working !== undefined);
-  // Some providers time their thinking without sharing any of its words.
-  if (working === undefined && work.length === 0) {
-    return <span {...stylex.props(styles.summary)}>{line}</span>;
+  const [wasLive, setWasLive] = useState(live);
+  const { end } = useMessageScrollerScrollable();
+  const liveNotes = live ? work.filter((each) => each.kind === "note") : [];
+  if (wasLive !== live) {
+    setWasLive(live);
+    if (wasLive && showSummary && end && liveNotes.length > 0 && !open) {
+      setOpen(true);
+    }
+  }
+  if (!live && !showSummary) {
+    return null;
+  }
+  if (work.length === 0) {
+    return <EmptySteps line={line} live={live} working={working} />;
   }
   const said = workWaits(work) ? t`Waiting for you` : line;
-  if (working !== undefined && !worked) {
-    setWorked(true);
-  }
   return (
     <section
       aria-busy={working !== undefined || undefined}
       aria-label={t`What Grasp did`}
-      {...stylex.props(unfolds && styles.workUnfolds)}
     >
-      <Collapsible
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (next) {
-            setOpened(true);
-          }
+      {open ? null : <LiveNotes notes={liveNotes} />}
+      <StepsTrigger
+        controls={id}
+        live={live}
+        onToggle={() => {
+          setOpen(!open);
         }}
         open={open}
-      >
-        <CollapsibleTrigger asChild>
-          <button
-            type="button"
-            {...stylex.props(styles.summary, styles.line, focusRing)}
-          >
-            {working === undefined ? (
-              <span
-                key={said}
-                {...stylex.props(styles.said, worked && styles.saidComes)}
-              >
-                {said}
-                <span aria-hidden="true" {...stylex.props(styles.lineChevron)}>
-                  <Icon icon={ChevronDownIcon} />
-                </span>
-              </span>
-            ) : (
-              <WorkingWords says={working.says} words={working.words} />
-            )}
-          </button>
-        </CollapsibleTrigger>
-        <CollapsibleContent asChild>
-          <div>
-            {opened || open ? (
-              <WorkLines sourceNames={sourceNames} work={work} />
-            ) : null}
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
+        said={said}
+        working={working}
+      />
+      <div id={id}>
+        <KeepWorkOpen value={live ? setOpen : undefined}>
+          {open ? (
+            <WorkLines work={work} sourceNames={sourceNames} live={live} />
+          ) : null}
+        </KeepWorkOpen>
+      </div>
     </section>
   );
 };

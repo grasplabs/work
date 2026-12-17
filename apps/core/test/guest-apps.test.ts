@@ -764,10 +764,19 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
       again: "app.guest_sources",
     };
 
+    // If even the admin can't read the source, the refusal discloses
+    // nothing about the App or whether the guest would be eligible.
+    const unreadable = { ...expected, again: "app.unreadable" };
     expect({ answers, home: await listed(guest) }).toStrictEqual({
-      answers: Object.fromEntries(
-        Object.keys(kinds).map((kind) => [kind, expected])
-      ),
+      answers: {
+        personalConnection: unreadable,
+        sharedConnection: unreadable,
+        throughAnUnknownApp: unreadable,
+        brainGrant: expected,
+        brainByDefault: expected,
+        throughAWorkflow: expected,
+        throughAnotherApp: expected,
+      },
       home: [],
     });
   });

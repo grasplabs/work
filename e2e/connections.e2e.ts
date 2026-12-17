@@ -18,7 +18,7 @@ import { toastSaying } from "./said.ts";
 /** The row for `connection` among the accounts on its integration's page. */
 const rowOf = (page: Page, { account }: SeededConnection): Locator =>
   page
-    .getByRole("list", { name: "Connection", exact: true })
+    .getByRole("list", { name: /^Connected accounts?$/u })
     .getByRole("listitem")
     .filter({ hasText: account });
 
@@ -262,6 +262,14 @@ test("an admin sees which Apps can use a shared connection and revokes a permiss
   const { core, api } = apiOf(admin);
   let appId: string;
   try {
+    // The admin needs access to the shared mailbox to open the App.
+    const audience = { kind: "everyone" } as const;
+    await api.connections.setAudience(
+      mailbox.id,
+      audience,
+      { kind: "nobody" },
+      audience
+    );
     ({ id: appId } = await api.apps.create({
       name: appName,
       description: "Sorts the shared mailbox",

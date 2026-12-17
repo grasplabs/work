@@ -21,6 +21,7 @@ import { useEffect } from "react";
 
 import { orbIcon } from "../agents/orb/orb-icon.ts";
 import { useBrainSection } from "../brain/brain-section.tsx";
+import { leaveExpandedChat } from "../chat/chat-layout.ts";
 import { useChatsSearch } from "../chat/chat-switcher.tsx";
 import { useRecentChats } from "../chat/sidebar-chats.tsx";
 import { useIntegrationsSection } from "../connections/integrations-sidebar.tsx";
@@ -250,12 +251,14 @@ export const AppSidebar = ({
   const workflowSection = useWorkflowSection();
   const section =
     settingsSection ?? brainSection ?? workflowSection ?? integrationsSection;
-  // On a phone the sidebar is a sheet over the page: going anywhere from it
-  // closes it, so the page it went to is in view.
+  // On a phone the sidebar is a sheet over the page, and a full-screen chat
+  // covers the page too: going anywhere from it closes both so the destination
+  // page is in view.
   useEffect(
     () =>
       router.subscribe("onBeforeNavigate", () => {
         setOpenMobile(false);
+        leaveExpandedChat();
       }),
     [router, setOpenMobile]
   );

@@ -22,6 +22,7 @@ import { allEvents } from "./audit-events.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
 import { revisionOf } from "./live-version.ts";
+import { appConnection } from "./mail-connection.ts";
 import { categorized, launchFixture, narrowed } from "./migrated-apps.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
@@ -1278,9 +1279,10 @@ describe(
         id: admin.userId,
         role: "builder",
       });
+      const mail = await appConnection([], undefined, { audience: "everyone" });
       await storedGrant(
         { type: "app", id: app },
-        { type: "connection", id: crypto.randomUUID() },
+        { type: "connection", id: mail.id },
         ["send"],
         "MAIL"
       );

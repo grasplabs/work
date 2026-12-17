@@ -1,5 +1,5 @@
 import { selectSkills } from "@grasp-os/brain-next/skills";
-import { brainQuestionMaxLength } from "@grasp-os/shared/brain-sources";
+import { brainCatalog } from "@grasp-os/runtime/brain";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -7,7 +7,7 @@ import {
   permissionErrors,
 } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
-import { skillErrors } from "@grasp-os/shared/skills";
+import { skillErrors, skillNameSchema } from "@grasp-os/shared/skills";
 import type { ChatSkill, ConnectorSkill } from "@grasp-os/shared/skills";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -422,11 +422,6 @@ export const homeSkillsFor = async (
   return usable.map((skill) => ({ card: cardOf(skill), home: skill.home }));
 };
 
-/** A task, in the asker's words, as a question to the Brain is. */
-const taskSchema = z.strictObject({
-  task: z.string().trim().min(1).max(brainQuestionMaxLength),
-});
-
 /**
  * The skills of `skillsFor` that apply to `input.task`, best first, a few
  * at most, each at its current version: keep it for the task, and read
@@ -440,7 +435,11 @@ export const selectSkillsFor = async (
   held: HeldNow,
   input: unknown
 ): Promise<SkillCard[]> => {
-  const { task } = skillErrors.parse("skills.invalid", taskSchema, input);
+  const { task } = skillErrors.parse(
+    "skills.invalid",
+    brainCatalog["skills.select"].input,
+    input
+  );
   return selectSkills(task, await skillsFor(env, by, reach, held));
 };
 
@@ -454,7 +453,7 @@ const skillAtSchema = z.strictObject({
     z
       .looseObject({
         scope: z.enum(["grasp", "company", "person"]),
-        name: z.string(),
+        name: skillNameSchema,
         version: versionSchema,
       })
       .transform(({ scope, name, version }) => ({ scope, name, version })),
@@ -462,7 +461,7 @@ const skillAtSchema = z.strictObject({
       .looseObject({
         scope: z.literal("team"),
         team: z.string(),
-        name: z.string(),
+        name: skillNameSchema,
         version: versionSchema,
       })
       .transform(({ scope, team, name, version }) => ({

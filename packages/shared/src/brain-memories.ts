@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { EntityKind as BrainEntityKind } from "./brain-code.ts";
 import type { BrainSourceProducer } from "./brain-sources.ts";
 import { defineErrorFamily } from "./errors.ts";
 
@@ -49,22 +50,8 @@ export type BrainMemoryOutcome = "done" | "nothing";
 // shared one; their ids are the store's own, so each is named with its
 // store.
 
-/** The kinds of entity the Brain knows, as its contract lists them. */
-export const brainEntityKinds = [
-  "person",
-  "team",
-  "customer",
-  "supplier",
-  "project",
-  "product",
-  "tool",
-  "routine",
-  "app",
-  "workflow",
-  "connection",
-  "term",
-] as const;
-export type BrainEntityKind = (typeof brainEntityKinds)[number];
+export { entityKinds as brainEntityKinds } from "./brain-code.ts";
+export type { EntityKind as BrainEntityKind } from "./brain-code.ts";
 
 /** Every attribute a memory can be filed under, of any kind, as the Brain's contract lists them. */
 export const brainMemoryAttributes = [

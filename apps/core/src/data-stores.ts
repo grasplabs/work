@@ -30,7 +30,6 @@ import { z } from "zod";
 
 import { requireAppRole, requireNotArchived } from "./app-access.ts";
 import { eraseAppMemories } from "./app-memory-erasure.ts";
-import { mayReadBrainTeamsOf } from "./app-provenance.ts";
 import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { appDefaultStores, apps, businessStores } from "./db/core/schema.ts";
@@ -83,8 +82,8 @@ import type {
 //   membership. Anyone else gets `data.store_unavailable`, as for a store
 //   that doesn't exist.
 // - A removed App's store stuck: a removed App has no builders, so the
-//   organization's admins read, change and delete it (`managedBy`), so
-//   its records are never stuck (erasure, GRA-335).
+//   organization's admins can delete it without reading its records
+//   (`managedBy`, GRA-335).
 // - A store is deleted while something still relies on it: the store's
 //   own object refuses (`data.store_in_use`) while any receipt not yet
 //   expired refers to it, which a retry to come, a live workflow run or an
@@ -460,20 +459,14 @@ const managedBy = async (
   if (app === undefined) {
     throw dataErrors.create("data.store_unavailable");
   }
-  if (app.removed) {
-    // Its admins', and only those in every team whose Brain content it
-    // may hold (GRA-1842), as for a live App.
-    if (
-      !isAdmin(by.role) ||
-      !(await mayReadBrainTeamsOf(
-        env,
-        app.id,
-        by.teams.map((team) => team.id)
-      ))
-    ) {
-      throw dataErrors.create("data.store_unavailable");
-    }
-  } else {
+  // Deleting a live store requires normal builder access. An admin
+  // without source access can still reset records by confirming the App
+  // name (resetAppData). That keeps the store and its grant history.
+  // After removal only an admin can erase the store, even if its team is gone.
+  if (app.removed && !isAdmin(by.role)) {
+    throw dataErrors.create("data.store_unavailable");
+  }
+  if (!app.removed) {
     try {
       await requireAppRole(env, by, app, "builder");
     } catch (error) {

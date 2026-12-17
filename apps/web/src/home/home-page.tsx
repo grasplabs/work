@@ -12,7 +12,6 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import type { Integration } from "../connections/integrations.ts";
 import { keepRead } from "../frame/frame-read.ts";
 import { markListedRead, readWaitingFeed } from "../inbox/read-waiting.ts";
 import type { WaitingRead } from "../inbox/read-waiting.ts";
@@ -22,7 +21,6 @@ import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { useTabShown } from "../use-tab-shown.ts";
 import { CollapsibleSection } from "./collapsible-section.tsx";
-import { FirstAccount } from "./first-account.tsx";
 import type { CardOutcome, MailAction } from "./home-card.tsx";
 import { HomeCard } from "./home-card.tsx";
 import { HomeConnectMore } from "./home-connect-more.tsx";
@@ -56,8 +54,8 @@ import { TuneButton } from "./home-tune.tsx";
 // once; the row of the card looked at stands out
 // (home-looked-at.ts). Tune Home stands at the card's end, beside the
 // chat's button, and opens Home's preferences (home-preferences-dialog.tsx).
-// Once the person's work account is connected, a card under the list
-// offers a few more apps until they dismiss it (home-connect-more.tsx).
+// A card under the list offers apps the person can connect — work suites
+// first when none is connected yet — until they dismiss it (home-connect-more.tsx).
 // The count here and the sidebar's are the same read (`countOpenHomeItems`).
 
 // The shared clock ticks each minute and when the tab becomes visible.
@@ -154,12 +152,10 @@ const draftTrigger = (stream: HTMLElement | null) => {
 
 export const HomePage = ({
   read: loaded,
-  suites,
   identity,
   chosen,
 }: {
   read: WaitingRead;
-  suites: readonly Integration[];
   identity: Identity;
   /** The card a row picked (`?item=`). */
   chosen: string | undefined;
@@ -298,9 +294,7 @@ export const HomePage = ({
   const notLoaded = read.notRead
     .map((part) => notLoadedText(part, i18n))
     .filter((text) => text !== undefined);
-  const firstRun =
-    cards.length === 0 && suites.length > 0 && read.feed.items.length === 0;
-  const empty = !firstRun && cards.length === 0 && notLoaded.length === 0;
+  const empty = cards.length === 0 && notLoaded.length === 0;
   const [wasEmpty, setWasEmpty] = useState(empty);
   const [shutter, setShutter] = useState<ShutterMode | null>(() =>
     empty ? "closing" : null
@@ -341,22 +335,6 @@ export const HomePage = ({
       setMobileShift(shift);
     }
   }, [shutter]);
-  if (firstRun) {
-    return (
-      <div {...stylex.props(homeStyles.screen)}>
-        <div {...stylex.props(homeStyles.pane)}>
-          <div {...stylex.props(homeStyles.frame)}>
-            {/* One person's setup: another's starts afresh, with nothing read for the first. */}
-            <FirstAccount
-              key={identity.userId}
-              identity={identity}
-              suites={suites}
-            />
-          </div>
-        </div>
-      </div>
-    );
-  }
   return (
     <div {...stylex.props(homeStyles.screen)}>
       <div {...stylex.props(homeStyles.pane)}>

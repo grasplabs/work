@@ -754,7 +754,7 @@ export default defineConfig({
           include: [
             "scripts/**/*.test.ts",
             "e2e/**/*.test.ts",
-            "{apps/{core,admin,research,deployer,router,gateway},packages/{brain-next,chat,embed,runtime,workerflow,workflow-schema}}/**/*.node.test.ts",
+            "{apps/{core,admin,research,deployer,router,gateway,web},packages/{brain-next,chat,embed,runtime,workerflow,workflow-schema}}/**/*.node.test.ts",
             "apps/connect/build.test.ts",
           ],
           environment: "node",

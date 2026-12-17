@@ -9,6 +9,7 @@ import type { Json } from "@grasp-os/shared/json";
 import { stableIdPattern } from "@grasp-os/shared/store-limits";
 import { z } from "zod";
 
+import { appBrainOperations } from "../common/brain-operations.ts";
 import { isOverBytes, refuser } from "../common/declaration.ts";
 import { schemaLimits } from "../common/schema-limits.ts";
 import { ValueDefinitionError } from "../common/value-descriptor.ts";
@@ -18,7 +19,7 @@ import type {
 } from "../common/value-descriptor.ts";
 import { AppDefinitionError } from "./app-definition-error.ts";
 import { canRegisterAt } from "./app-functions.ts";
-import { brainOperations, filesOperations } from "./binding-checks.ts";
+import { filesOperations } from "./binding-checks.ts";
 import type { AppDefinition, DefinedWorkflow } from "./definition-types.ts";
 import {
   compactDescriptor,
@@ -117,7 +118,7 @@ const bindingsSchema = z.strictObject({
     z.strictObject({ contract: z.string(), actions: z.array(z.string()) })
   ),
   brain: z
-    .strictObject({ operations: z.array(z.enum(brainOperations)) })
+    .strictObject({ operations: z.array(z.enum(appBrainOperations)) })
     .optional(),
   workflows: byAlias(workflowSchema),
   people: z.strictObject({}).optional(),
