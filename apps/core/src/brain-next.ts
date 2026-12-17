@@ -106,7 +106,9 @@ import type {
   VersionChangeCursor,
   VersionChangePart,
 } from "@grasp-os/brain-next/contract";
+import { exactsOf } from "@grasp-os/brain-next/exact";
 import { skillCardOf, skillNameSchema } from "@grasp-os/brain-next/skills";
+import { hasTellingWord } from "@grasp-os/brain-next/words";
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { brainExportErrors } from "@grasp-os/shared/brain-exports";
 import {
@@ -1509,18 +1511,17 @@ const isUsableVector = (vector: readonly number[]): boolean =>
 
 /**
  * `question`'s vector by core's question embedder, for the Brain to
- * search by meaning too; none for a question of whitespace (which words
- * a question holds is the Brain's to say, so a question of punctuation
- * alone is still embedded, and the Brain finds nothing for it), or when
- * the embedder gave no vector the Brain can use in time: then why, logged
- * with nothing of the question or the person, and handed to the Brain,
- * which counts it for staff; recall goes ahead by words and exact parts.
+ * search by meaning too. Without a telling word or an exact part the
+ * Brain ignores a vector (`findOf`), though it still looks up entities
+ * such as Will in "Who is Will?". If the embedder fails to give a usable
+ * vector in time, the Brain counts the reason for staff and recall goes
+ * ahead by words and exact parts. No log names the question or the person.
  */
 const meaningOf = async (
   env: Pick<Env, "EMBEDDER" | "MODEL_FILES" | "DURABLE_OBJECT_JURISDICTION">,
   question: string
 ): Promise<Pick<RecallRequest, "meaning" | "withoutMeaning">> => {
-  if (question.trim() === "") {
+  if (!hasTellingWord(question) && exactsOf(question).length === 0) {
     return {};
   }
   const embedded = await questionVectorOf(env, question);
@@ -1679,6 +1680,15 @@ const handedOver = ({
   ]);
 
 /**
+ * Even a term or a capped exact part can change what a pack says was
+ * not found. Only when every list is empty can we skip repacking the
+ * shared store for the private-read check.
+ */
+const foundNothing = ({ memories, ...passages }: Finding): boolean =>
+  Object.values(passages).every((list) => list.length === 0) &&
+  Object.values(memories).every((list) => list.length === 0);
+
+/**
  * Whether `pack`, packed from `findings`, hands over anything else than
  * the pack of the shared store's finding alone would: an item or memory
  * of the reader's own store, the same items in another order (an own
@@ -1694,6 +1704,7 @@ const differsByOwn = (
   pack: Pack
 ): boolean =>
   own !== undefined &&
+  !foundNothing(own) &&
   handedOver(pack) !==
     handedOver(packAcross(question, budget.tokens, [shared]));
 

@@ -18,7 +18,12 @@ import type {
   BreakableEmbedder,
   Breakage,
 } from "../../../packages/embed/test/test-models.ts";
-import { addSource, brainStaffReport, recallAs } from "../src/brain-next.ts";
+import {
+  addSource,
+  brainStaffReport,
+  recallAs,
+  rememberAs,
+} from "../src/brain-next.ts";
 import type {
   RecalledPack,
   SourceReaders,
@@ -500,6 +505,50 @@ describe("recall by meaning, through core", () => {
       }
     }
   );
+
+  it("looks up names without embedding common words alone, but embeds a quoted phrase of them", async () => {
+    const statement = "Will runs the depot";
+    await rememberAs(env, personId, {
+      change: crypto.randomUUID(),
+      about: { kind: "person", names: ["Will"] },
+      type: "fact",
+      statement,
+      quote: statement,
+    });
+    const before = calls.length;
+    const counts = await recallCounts();
+    const name = await recalled("Who is Will?");
+    const followUp = await recalled("And him?");
+    const symbol = await recalled("👍");
+    const phrase = await recalled('"on the"');
+    const after = await recallCounts();
+    const questionId = questions().id.toString();
+
+    expect({
+      asked: calls
+        .slice(before)
+        .filter(({ object }) => object === questionId)
+        .flatMap(({ texts }) => texts),
+      memories: name.value.memories.map((memory) => [
+        memory.statement,
+        memory.found,
+        memory.store,
+      ]),
+      passages: [name, followUp, symbol].flatMap(({ value }) => value.items),
+      exact: phrase.value.items
+        .filter(({ found }) => found === "exact")
+        .map(({ text }) => text),
+      meaning: after.meaning - counts.meaning,
+      without: after.without - counts.without,
+    }).toStrictEqual({
+      asked: ['"on the"'],
+      memories: [[statement, "entities", "own"]],
+      passages: [],
+      exact: [english],
+      meaning: 1,
+      without: 0,
+    });
+  });
 
   it("asks the question embedder nothing as of a moment, and logs nothing", async () => {
     // A working embedder, on the clock that stands still: a call would show in
