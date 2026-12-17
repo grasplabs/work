@@ -231,7 +231,7 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
             (env.LOGO_DEV_SECRET_KEY ?? "") === "" ||
             logoDomainOf(mcp) === undefined
               ? null
-              : catalogLogoUrl("connector", id),
+              : catalogLogoUrl(id),
           ...(replacement && { supersededBy: replacement.name }),
         },
       },

@@ -44,7 +44,6 @@ const Why = ({ reason, name }: { reason: Reason; name: string }) => {
   let mark = <Icon icon={FileDocIcon} />;
   let words: string;
   if (reason.kind === "suite") {
-    // A suite override takes precedence over its drawn mark.
     const brand = isBrand(reason.suite) ? brands[reason.suite] : undefined;
     mark = (
       <BrandIcon

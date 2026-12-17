@@ -492,7 +492,7 @@ describe("an App's declared resources", () => {
 
     expect(
       document.querySelector(
-        '[aria-label="Resources"] [data-slot="brand-icon"] svg'
+        '[aria-label="Resources"] img[src*="/connectors/google-workspace/logo.png"]'
       )
     ).not.toBeNull();
     expect(said()).toContain("Google Workspace");

@@ -886,7 +886,10 @@ describe("a workflow's Flow", () => {
 
     expect({
       kind: head?.firstElementChild?.textContent,
-      mark: head?.querySelector("[data-slot='brand-icon']") !== null,
+      mark:
+        head?.querySelector(
+          'img[src*="/connectors/microsoft-365/logo.png"]'
+        ) !== null,
       does: panel()?.includes("What it doesmail · send"),
     }).toStrictEqual({ kind: "Microsoft 365", mark: true, does: true });
   });

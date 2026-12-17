@@ -77,7 +77,7 @@ Every built-in connector requires a `catalog` entry. It controls how people find
 - `tags` optionally lists search terms, such as `["Issue tracking", "Engineering"]`.
 - `products` optionally lists products people can search for by name. For example, searching for Outlook finds Microsoft 365.
 
-Grasp ships built-in logos with the web app. A `logo.png` in the connector's directory overrides the automatic logo. For a vendor MCP server the default lookup uses the public registrable domain of `mcp.url`. If the brand uses a different domain, set the optional top-level `domain` to that bare domain, such as `"linear.app"`. Grasp uses it only to prepare the logo through Logo.dev. It grants no network access and has no effect on sign-in.
+Each built-in connector has a `logo.png` (up to 40 KiB) in its own directory. Grasp ships it with the web app. For a vendor MCP server the default lookup uses the public registrable domain of `mcp.url`. If the brand uses a different domain, set the optional top-level `domain` to that bare domain, such as `"linear.app"`. Grasp uses it only to prepare the logo through Logo.dev. It grants no network access and has no effect on sign-in.
 
 For an MCP server added by URL, Connect looks up the logo through Logo.dev on the server side when a key is configured. It sends only the public registrable domain, excluding tenant subdomains, paths and queries. Company-network servers and private domains are never sent to Logo.dev. If no logo is available, Integrations shows the first letter of the name.
 

@@ -1806,10 +1806,8 @@ export interface CatalogEntry {
    */
   toolCount: number | null;
   /**
-   * Where its logo is, on the deployment's own origin
-   * ({@link catalogLogoUrl}), or `null` when it has none: the page draws its
-   * first letter. Never its provider's address: a browser loading that
-   * would call outside connect, and tell the provider who looks.
+   * A same-origin image for a connector added by URL, or null. Built-in
+   * logos ship with the web app. Never send a provider URL to the browser.
    */
   logo: string | null;
   /**
@@ -1903,9 +1901,11 @@ export type CatalogAuth = "managed" | "key";
  */
 export const catalogLogoPath = "/api/catalog/logos";
 
-/** Where one catalog entry's logo is served. */
-export const catalogLogoUrl = (source: CatalogSource, id: string): string =>
-  `${catalogLogoPath}/${source}/${encodeURIComponent(id)}`;
+/** Only connectors added by URL have a served logo. */
+export const catalogLogoUrl = (id: string): string | null =>
+  urlConnectorIdSchema.safeParse(id).success
+    ? `${catalogLogoPath}/connector/${id}`
+    : null;
 
 /**
  * A catalog entry's logo, as connect hands it to core: an image, of
@@ -2262,8 +2262,10 @@ export const catalogToolsRequestSchema = z.strictObject({
 });
 export type CatalogToolsRequest = z.input<typeof catalogToolsRequestSchema>;
 
-export const catalogLogoRequestSchema = catalogToolsRequestSchema;
-export type CatalogLogoRequest = CatalogToolsRequest;
+export const catalogLogoRequestSchema = z.strictObject({
+  id: urlConnectorIdSchema,
+});
+export type CatalogLogoRequest = z.input<typeof catalogLogoRequestSchema>;
 
 // Side effects held for their person (threat model R7). Connect holds a
 // side effect from chat, from a person using an App, or from a turn nobody

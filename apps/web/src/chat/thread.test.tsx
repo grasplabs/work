@@ -1906,10 +1906,10 @@ describe(ChatThread, () => {
       "Get Inbox Conversation, 46 calls",
       "Checking a connected app",
     ]);
-    const marks = rows.map(
-      (row) => row.closest("li")?.querySelector("svg")?.innerHTML
+    const marks = rows.map((row) =>
+      row.closest("li")?.querySelector("img")?.getAttribute("src")
     );
-    expect(marks[0]).toBeTruthy();
+    expect(marks[0]).toBe(logoOf("lemlist", null));
     expect(new Set(marks).size).toBe(1);
     expect(answer()?.textContent).not.toContain("private");
   });

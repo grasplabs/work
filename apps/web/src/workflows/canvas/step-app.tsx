@@ -1,4 +1,4 @@
-import { catalogLogoPath } from "@grasp-os/shared/connect";
+import { catalogLogoUrl } from "@grasp-os/shared/connect";
 import type { CatalogEntry } from "@grasp-os/shared/connect";
 import type {
   DiagramApp,
@@ -59,7 +59,7 @@ const noCatalog: StepCatalog = new Map();
 const markOf = ({ id, logo }: CatalogEntry): Logo | undefined => {
   const src = logoOf(
     id,
-    logo?.startsWith(`${catalogLogoPath}/`) === true ? logo : null
+    logo !== null && logo === catalogLogoUrl(id) ? logo : null
   );
   if (src !== null) {
     return { src };

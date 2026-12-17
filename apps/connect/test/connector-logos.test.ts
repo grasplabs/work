@@ -109,8 +109,7 @@ const added = async (): Promise<string> => {
 };
 
 /** The logo of the connector `id`, as connect with logo.dev's key has it. */
-const logoOf = async (id: string) =>
-  await withKey().catalogLogo({ source: "connector", id });
+const logoOf = async (id: string) => await withKey().catalogLogo({ id });
 
 /** Each connector entry's logo, by its ID. */
 const logosOf = ({ entries }: Catalog) =>
@@ -159,7 +158,7 @@ describe("a connector's logo from logo.dev", () => {
         "sample-lookup": null,
         "sample-outreach": null,
         "sample-wiki": null,
-        [id]: catalogLogoUrl("connector", id),
+        [id]: catalogLogoUrl(id),
       };
       expect(logosOf(await withKey().catalog())).toStrictEqual(logos);
       const withoutKey = connectWith({ LOGO_DEV_SECRET_KEY: "" });
@@ -167,9 +166,7 @@ describe("a connector's logo from logo.dev", () => {
         ...logos,
         [id]: null,
       });
-      await expect(
-        withoutKey.catalogLogo({ source: "connector", id })
-      ).resolves.toBeNull();
+      await expect(withoutKey.catalogLogo({ id })).resolves.toBeNull();
       // Naming it asks nobody for it.
       expect(sentElsewhere()).toStrictEqual([]);
     });
@@ -445,9 +442,12 @@ describe("a connector's logo from logo.dev", () => {
     it("for a request connect can't read", async () => {
       const id = await added();
       const requests = [
-        { source: "elsewhere", id },
-        { source: "connector", id: 7 },
-        { source: "connector", id, url: "https://attacker.example" },
+        { source: "connector", id },
+        { id: 7 },
+        { id, url: "https://attacker.example" },
+        { id: "linear" },
+        { id: "sample-tracker" },
+        { id: "microsoft" },
       ];
       const ends = await Promise.all(
         requests.map(
@@ -475,15 +475,9 @@ describe("a connector's logo from logo.dev", () => {
       expect(sentElsewhere()).toStrictEqual([]);
     });
 
-    it("for a connector the deployment doesn't hold, or one of the release's own", async () => {
+    it("for a connector the deployment doesn't hold", async () => {
       await added();
-      for (const id of [`mcp_${"0".repeat(32)}`, "linear", "sample-tracker"]) {
-        // oxlint-disable-next-line no-await-in-loop -- each ID in turn
-        await expect(logoOf(id)).resolves.toBeNull();
-      }
-      await expect(
-        withKey().catalogLogo({ source: "native", id: "microsoft" })
-      ).resolves.toBeNull();
+      await expect(logoOf(`mcp_${"0".repeat(32)}`)).resolves.toBeNull();
       expect(sentElsewhere()).toStrictEqual([]);
     });
   });

@@ -21,6 +21,7 @@ import {
   builtInClientSchema,
   blockConnectorToolsSchema,
   catalogLogoPath,
+  catalogLogoRequestSchema,
   catalogSourceSchema,
   appProviderSchema,
   connectErrors,
@@ -1827,7 +1828,7 @@ export const handleConnectionCallback = async (
 
 /** A logo's address: `catalogLogoUrl`'s path, with the entry it names. */
 const catalogLogoPattern = new RegExp(
-  `^${catalogLogoPath}/(?<source>[a-z]+)/(?<id>[a-z0-9_-]+)$`,
+  `^${catalogLogoPath}/connector/(?<id>[^/]+)$`,
   "u"
 );
 
@@ -1855,8 +1856,8 @@ export const catalogLogoResponse = async (
   const notFound = () =>
     errorResponse(404, requestErrors.create("request.not_found"), requestId);
   const named = catalogLogoPattern.exec(pathname)?.groups;
-  const source = catalogSourceSchema.safeParse(named?.source);
-  if (request.method !== "GET" || !source.success || named?.id === undefined) {
+  const logoRequest = catalogLogoRequestSchema.safeParse(named);
+  if (request.method !== "GET" || !logoRequest.success) {
     return notFound();
   }
   // A staff member's ask is in the client's audit log, refused or
@@ -1874,13 +1875,10 @@ export const catalogLogoResponse = async (
     );
   }
   const { listedTo } = await catalogListing(env, person.role);
-  if (!listedTo(source.data, named.id)) {
+  if (!listedTo("connector", logoRequest.data.id)) {
     return notFound();
   }
-  const logo = await env.CONNECT.catalogLogo({
-    source: source.data,
-    id: named.id,
-  });
+  const logo = await env.CONNECT.catalogLogo(logoRequest.data);
   if (logo === null) {
     return notFound();
   }

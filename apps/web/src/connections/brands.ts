@@ -21,12 +21,6 @@ import {
   SentryLogo,
 } from "./brand-logos.ts";
 
-// The marks the product draws itself, for Grasp's own connectors: core
-// serves no logo for them (their `CatalogEntry.logo` is null). Keyed by
-// the connector's id, the one thing that
-// picks one (provider-mark.tsx); Recommended draws a suite's beside its
-// reason. The suites' marks are the ones sign-in draws (brand-logos.ts).
-
 /** Suites whose catalog provider ID differs from the connector's directory and contract ID. */
 export const suiteByServer: ReadonlyMap<
   string,
@@ -42,12 +36,7 @@ const suites = {
   google: { logo: GoogleLogo, name: "Google" },
 } as const satisfies Record<string, { logo: IconData; name: string }>;
 
-/**
- * Each mark the product draws, by the connector's id exactly:
- * the suites', the built-ins' that serve their vendor's MCP server, and
- * HubSpot's for a HubSpot connection the catalog doesn't list (core serves
- * its logo only with the catalog), as #2503 draws it.
- */
+/** Product and sign-in marks, also used as fallbacks when a connector image fails. */
 export const brands = {
   ...suites,
   gmail: { logo: GmailLogo, name: "Gmail" },
