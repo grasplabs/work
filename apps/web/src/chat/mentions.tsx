@@ -209,6 +209,15 @@ export const useMentionLists = (chatId: string | undefined) => {
   return { lists: current ? held.lists : fresh.lists, load };
 };
 
+const tokenTone = {
+  skill: "plain",
+  person: "pill",
+  connector: "neutral",
+  app: "info",
+  workflow: "warning",
+  agent: "success",
+} as const;
+
 /** Drafts and picked items use the same token format. Damsko draws the label verbatim. */
 export const tokenOf = (mention: ShownMention): BoxToken => ({
   type: mention.kind === "skill" ? "skill" : "mention",
@@ -216,6 +225,7 @@ export const tokenOf = (mention: ShownMention): BoxToken => ({
   label: mention.kind === "skill" ? `/${mention.label}` : mention.label,
   data: {
     ...tokenMark(mention),
+    tone: tokenTone[mention.kind],
     trigger: triggerOf(mention.kind),
     ...(mention.provider === undefined ? {} : { provider: mention.provider }),
     ...(mention.face === undefined ? {} : { face: mention.face }),
