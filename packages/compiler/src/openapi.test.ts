@@ -1043,14 +1043,41 @@ describe("a spec as tools", () => {
             }),
           },
         },
+        // A path's `.json` is no part of a name: these two share theirs.
+        "/orders/{id}": {
+          parameters: [idParameter],
+          get: {
+            operationId: "getOrder",
+            responses: ok({ type: "object", properties: {} }),
+          },
+        },
+        "/orders/{id}.json": {
+          parameters: [idParameter],
+          get: { responses: ok({ type: "object", properties: {} }) },
+        },
+        "/stages/{id}.json": {
+          parameters: [idParameter],
+          get: { responses: ok({ type: "object", properties: {} }) },
+        },
       }),
       url
     );
-    expect(spec.operations.map((tool) => tool.name)).toStrictEqual([
-      "deals.replaceDeal",
-      "deals.updateDeal",
+    expect(spec.operations.map(({ name, path }) => [name, path])).toStrictEqual(
+      [
+        ["deals.replaceDeal", "/deals/{id}"],
+        ["deals.updateDeal", "/deals/{id}"],
+        ["orders.getOrder", "/orders/{id}"],
+        ["stages.get", "/stages/{id}.json"],
+      ]
+    );
+    expect(spec.skipped).toStrictEqual([
+      {
+        method: "GET",
+        path: "/orders/{id}.json",
+        reason:
+          "It needs a plain operation name for its tool's name, and has none.",
+      },
     ]);
-    expect(spec.skipped).toStrictEqual([]);
   });
 
   it("generates lazy GET declarations only for direct reads", async () => {

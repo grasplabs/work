@@ -484,6 +484,37 @@ describe("registered GETs", () => {
     });
   });
 
+  it("names a tool by its resource, and keeps its route, where the vendor's paths end in a format", () => {
+    const listed = tool({
+      ...options,
+      handler: { ...request, path: `${request.path}.json` },
+    });
+    const item = tool({
+      description: "Gets a product",
+      readOnly: true,
+      reach: "company",
+      args: { sku: v.string().segment() },
+      returns: Stock,
+      handler: http.get("/v2/products/{sku}.json"),
+    });
+    const { actions } = defineConnector({
+      ...base,
+      tools: [listed, item],
+    }).manifest;
+    expect(
+      Object.entries(actions).map(([each, { routes }]) => [
+        each,
+        routes[0]?.path,
+      ])
+    ).toStrictEqual([
+      [name, `${request.path}.json`],
+      ["products.get", "/v2/products/{sku}.json"],
+    ]);
+    expect(() => defineConnector({ ...base, tools: [list, listed] })).toThrow(
+      `Duplicate tool: ${name}`
+    );
+  });
+
   it("keeps the public contract and route when replacing an explicit handler", () => {
     const manual = tool({
       ...options,

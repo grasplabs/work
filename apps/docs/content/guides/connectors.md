@@ -346,7 +346,7 @@ A paid tool keeps its class and `readOnly` flag, with these guardrails:
 Connect's build enforces vendor mirroring on every release connector with tools of its own (hand-written or OpenAPI-generated). MCP server connectors keep their server's tool names and are exempt.
 
 - **One tool per operation:** Each tool has one primary route — its single write route if it has one, otherwise its first declared read route. Any additional routes must be `GET`s (for pre-write checks or `find`).
-- **Canonical naming from the route:** The family is the route's literal path segments joined by dots (excluding `base` and version segments such as `v1`). The action follows from method and shape:
+- **Canonical naming from the route:** The family is the route's literal path segments joined by dots (excluding `base` and version segments such as `v1`). A `.json` at the end of the path is ignored in the name and kept in the route, so `GET /customers/{customer}.json` is `customers.get`. The action follows from method and shape:
   - `GET` on a collection returning `page(...)` or `countedPage(...)` -> `list`
   - `GET` on an item (ending in a path parameter) -> `get`
   - `POST` on a collection -> `create`

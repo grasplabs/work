@@ -594,6 +594,8 @@ describe("a tool with no spec to hold it to", () => {
             "PUT /deals/{id}/products"
           ),
           tool("deals.search.searchDeals", "GET /deals/search"),
+          tool("orders.list", "GET /orders.json", listed),
+          tool("orders.get", "GET /orders/{id}.json"),
         ],
         false
       )
@@ -611,6 +613,8 @@ describe("a tool with no spec to hold it to", () => {
           tool("deals.products.update", "PUT /deals/{id}/products"),
           tool("deals.change", "PATCH /deals/{id}"),
           tool("deals.get", "GET /v1users/deals/{id}"),
+          tool("orders.json.get", "GET /orders/{id}.json"),
+          tool("orders.get", "GET /orders.json/{id}"),
           {
             name: "deals.get",
             routes: [],
@@ -632,6 +636,8 @@ describe("a tool with no spec to hold it to", () => {
       "deals.products.update: PUT /deals/{id}/products is named deals.products.<the vendor's operation name>.",
       "deals.change: PATCH /deals/{id} is named deals.update.",
       "deals.get: GET /v1users/deals/{id} is named v1users.deals.get.",
+      "orders.json.get: GET /orders/{id}.json is named orders.get.",
+      "orders.get: The segment \"orders.json\" of /orders.json/{id} can't be part of a tool's name.",
       "deals.get: It declares no route it is named from.",
     ]);
   });
