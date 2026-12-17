@@ -274,9 +274,9 @@ const unchanged = (row: TokenRow): SQL =>
 
 /**
  * `row` unchanged, and the lease on it still the one it was read with. A
- * lease that lapsed may be another renewal's by now, with the same refresh
- * token in flight: letting it go, or ending the connection, is then that
- * one's to do.
+ * lease that lapsed may be another renewal's by now, its own request in
+ * flight: letting it go, or ending or pausing the connection for a renewal
+ * that failed, is then that one's to do.
  */
 const stillLeased = (row: TokenRow): SQL =>
   sql`${unchanged(row)} AND ${connectionTokens.refreshUntil} IS ${row.refreshUntil?.getTime() ?? null}`;
@@ -349,17 +349,20 @@ const grantStillValid = (reason: DeadReason): boolean =>
 
 /**
  * The connection's tokens are no use any more (the grant is gone, or they
- * don't open): it needs the person to connect again, and they go. Only if
- * `row` is still what is stored, its lease too (`stillLeased`): a refresh
- * whose lease lapsed may hear `invalid_grant` for a refresh token another
- * refresh already replaced, or is replacing, and that connection is fine.
- * Recorded only when it changed something. Whether it did.
+ * don't open): it needs the person to connect again, and they go. Only
+ * while `guard` holds of `row`. For a renewal that failed, that is
+ * `stillLeased`: one whose lease lapsed may hear `invalid_grant` for a
+ * refresh token another already replaced, or is replacing, and that
+ * connection is fine. For what is true of the tokens whoever holds the
+ * lease, it is `unchanged`. Recorded only when it changed something.
+ * Whether it did.
  */
 const markDead = async (
   env: Env,
   provider: string,
   row: TokenRow,
-  reason: DeadReason
+  reason: DeadReason,
+  guard: SQL
 ): Promise<boolean> => {
   const db = drizzle(env.DB);
   const owesRevoke =
@@ -377,7 +380,7 @@ const markDead = async (
     // the disconnect's to end.
     {
       from: connectionTokens,
-      where: sql`${stillLeased(row)} AND ${notDisconnected(row)}`,
+      where: sql`${guard} AND ${notDisconnected(row)}`,
     },
     [
       // A grant still valid that loses its tokens here is revoked as owed
@@ -391,7 +394,7 @@ const markDead = async (
               db,
               row.connectionId,
               "needs_reauth",
-              sql`${stillLeased(row)} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${row.connectionId} AND ${connections.status} = 'active')`
+              sql`${guard} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${row.connectionId} AND ${connections.status} = 'active')`
             ),
           ]
         : []),
@@ -402,12 +405,10 @@ const markDead = async (
           and(
             eq(connections.id, row.connectionId),
             eq(connections.status, "active"),
-            exists(db.select().from(connectionTokens).where(stillLeased(row)))
+            exists(db.select().from(connectionTokens).where(guard))
           )
         ),
-      db
-        .delete(connectionTokens)
-        .where(and(stillLeased(row), notDisconnected(row))),
+      db.delete(connectionTokens).where(and(guard, notDisconnected(row))),
     ]
   );
 };
@@ -478,7 +479,10 @@ export const markIfGrantLacks = async (
       ? !readOnly && scopesLacking(provider, row.grantedScopes).length > 0
       : classesOn.includes(toolClass) &&
         !holdsClassRights(provider.id, row.grantedScopes, [toolClass]);
-  return lacks && (await markDead(env, provider.id, row, "scopes_missing"));
+  return (
+    lacks &&
+    (await markDead(env, provider.id, row, "scopes_missing", unchanged(row)))
+  );
 };
 
 interface RefreshContext {
@@ -563,6 +567,11 @@ const discardIfUnheld = async (
  * A renewal refused for rights it `lost` logs them, by name (no secret),
  * only once it marked the connection, so a mark can be told from a
  * provider that only named them otherwise.
+ *
+ * It marks though its lease lapsed and another renewal is under way: the
+ * vendor answered, and may have retired the refresh token they both sent.
+ * Left to the other, which may then hear only `invalid_grant`, what was
+ * minted here would stay good at the vendor with nobody to revoke it.
  */
 const refuseRenewal = async (
   context: RefreshContext,
@@ -571,7 +580,13 @@ const refuseRenewal = async (
   reason: DeadReason,
   lost: readonly string[] = []
 ): Promise<void> => {
-  const marked = await markDead(context.env, context.provider.id, row, reason);
+  const marked = await markDead(
+    context.env,
+    context.provider.id,
+    row,
+    reason,
+    unchanged(row)
+  );
   await discardIfUnheld(context, row, minted);
   if (marked) {
     if (lost.length > 0) {
@@ -714,7 +729,14 @@ const refreshUnderLease = async (
         });
         throw connectionErrors.create("connection.refresh_failed");
       }
-      if (!(await markDead(env, provider.id, row, "invalid_grant"))) {
+      const marked = await markDead(
+        env,
+        provider.id,
+        row,
+        "invalid_grant",
+        stillLeased(row)
+      );
+      if (!marked) {
         return undefined;
       }
       throw connectErrors.create("connect.connection_inactive");
@@ -1133,8 +1155,10 @@ const workedUntil = (row: TokenRow, now: number): number => {
  * it judged the fields and gave no session, as long as it has been since
  * the session was last known to work (`workedUntil`), a minute to an hour;
  * as long as the vendor asked, either way, if that is longer. Each of
- * those only while `row` is still stored: fields given anew meanwhile are
- * never marked or paused for a login made with the old. `undefined` when
+ * those only while `row` is still stored, with this login's lease
+ * (`stillLeased`): fields given anew meanwhile are never marked or paused
+ * for a login made with the old, nor is a connection another login took
+ * over, which may yet get a session. `undefined` when
  * it lost to a change meanwhile. The lease is let go whatever goes wrong.
  */
 const logInUnderLease = async (
@@ -1161,7 +1185,14 @@ const logInUnderLease = async (
     );
     if ("refused" in answer) {
       if (answer.refused) {
-        if (!(await markDead(env, provider.id, row, "login_refused"))) {
+        const marked = await markDead(
+          env,
+          provider.id,
+          row,
+          "login_refused",
+          stillLeased(row)
+        );
+        if (!marked) {
           return undefined;
         }
         throw connectErrors.create("connect.connection_inactive");
@@ -1186,7 +1217,7 @@ const logInUnderLease = async (
       const paused = await pauseWhere(
         env.DB,
         row.connectionId,
-        unchanged(row),
+        stillLeased(row),
         Math.max(answer.retryAfterSeconds ?? 0, backoff)
       );
       if (paused.lost) {
@@ -1612,7 +1643,7 @@ export const resealTokens = async (env: Env): Promise<void> => {
     } catch (error) {
       log.error("vault.open_failed", errorFields(error));
       // oxlint-disable-next-line no-await-in-loop -- a small batch, in turn
-      await markDead(env, provider, row, "unreadable");
+      await markDead(env, provider, row, "unreadable", unchanged(row));
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- a small batch, in turn

@@ -4,7 +4,14 @@ import { toBase64Url } from "@grasp-os/shared/encoding";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 import { z } from "zod";
 
 import { endRun, openRun } from "../src/call-writes.ts";
@@ -51,7 +58,9 @@ import { callTool } from "./tool-calls.ts";
 //      or after the vendor refused it.
 // SL6  Logins without end: a vendor refusing every session, many calls
 //      at once with a password changed at the vendor (a lockout), a
-//      vendor that can't answer, a write sent twice.
+//      vendor that can't answer, a write sent twice. Or none at all: a
+//      login that stalled past its lease and failed pauses a connection
+//      whose newer login worked.
 // SL7  An expiry that keeps a session too long, or has every call log in.
 // SL8  The fields or the session in the audit log or the logs.
 
@@ -1030,6 +1039,66 @@ describe("a connector's sign-in with a call", () => {
       logins: 2,
       status: "active",
       paused: true,
+    });
+  });
+
+  it("SL6: pauses nothing for a login that fails once its lapsed lease was taken over, and goes with the newer login's session", async () => {
+    const id = await connect(someone("admin"));
+    await expire(id);
+    const held = Array.from({ length: 2 }, () => ({
+      sent: Promise.withResolvers<true>(),
+      answer: Promise.withResolvers<Response>(),
+    }));
+    const [one, two] = held;
+    if (one === undefined || two === undefined) {
+      throw new Error("Two logins are held");
+    }
+    let count = 0;
+    vendor.login = async () => {
+      const login = held[count];
+      count += 1;
+      login?.sent.resolve(true);
+      return (await login?.answer.promise) ?? unavailable()();
+    };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const first = outcome(connectorCredentialFor(env, id));
+    await one.sent.promise;
+    const leasedRow = await tokenRow(id);
+    if (!leasedRow?.refreshUntil) {
+      throw new Error("The first login holds no lease");
+    }
+    vi.setSystemTime(leasedRow.refreshUntil);
+    const second = connectorCredentialFor(env, id);
+    await two.sent.promise;
+
+    // The first fails while the second is out: it ends, or waits for it.
+    const waits = Promise.withResolvers<true>();
+    const wait = scheduler.wait.bind(scheduler);
+    vi.spyOn(scheduler, "wait").mockImplementation(async (...args) => {
+      waits.resolve(true);
+      await wait(...args);
+    });
+    one.answer.resolve(unavailable("120")());
+    await Promise.race([first, waits.promise]);
+    two.answer.resolve(json({ token: "newer-session", expires_in: 3600 }));
+    const { credential } = await second;
+    const row = await tokenRow(id);
+
+    expect({
+      first: await first,
+      credential,
+      next: await outcome(connectorCredentialFor(env, id)),
+      logins: count,
+      pausedUntil: row?.pausedUntil,
+    }).toStrictEqual({
+      first: "ok",
+      credential: bearer("newer-session"),
+      next: "ok",
+      logins: 2,
+      pausedUntil: null,
     });
   });
 
