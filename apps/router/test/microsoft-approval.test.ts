@@ -1,0 +1,361 @@
+import { authRelayHost } from "@grasp-os/shared/names";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vite-plus/test";
+
+import worker from "../src/index.ts";
+
+// The Microsoft approval link (src/microsoft-approval.ts) on the relay
+// host, with a browser that keeps its cookies and Microsoft's answers as
+// its documentation gives them. How it could fail, and the tests that
+// hold it:
+// - Sent anywhere but Microsoft's consent endpoint for Grasp's own apps,
+//   or back to anywhere but the router: the full pass checks every
+//   address.
+// - A callback without a pass, with another browser's, or with a changed
+//   state: goes nowhere.
+// - A refusal taken for an approval, or the admin stuck on it: the page
+//   says which app, and goes on from there.
+// - Microsoft's own words, which anyone can write into the address, shown.
+// - A tenant that isn't one, in the address or the page.
+// - A stage whose apps aren't all configured.
+
+const relay = `https://${authRelayHost("production")}`;
+const link = `${relay}/microsoft/approve`;
+const callback = `${link}/callback`;
+
+const suiteId = "aaaaaaaa-0000-4000-8000-000000000001";
+const directoryId = "aaaaaaaa-0000-4000-8000-000000000002";
+const documentsId = "aaaaaaaa-0000-4000-8000-000000000003";
+const inOrder = [env.ENTRA_CLIENT_ID, suiteId, directoryId, documentsId];
+
+const limiter = (success: boolean): RateLimit => ({
+  limit: async () => await Promise.resolve({ success }),
+});
+
+/** The router's config with the apps' ids, which the repository's leaves empty. */
+const configured = (overrides: Record<string, unknown> = {}): Env => {
+  const vars = { ...env, AUTH_RATE_LIMIT: limiter(true) };
+  for (const [name, value] of Object.entries({
+    MICROSOFT_365_CLIENT_ID: suiteId,
+    MICROSOFT_DIRECTORY_CLIENT_ID: directoryId,
+    MICROSOFT_DOCUMENTS_CLIENT_ID: documentsId,
+    ...overrides,
+  })) {
+    Reflect.set(vars, name, value);
+  }
+  return vars;
+};
+
+/** A browser of its own: it keeps the cookie it was last given. */
+const browser = (language = "en-GB,en;q=0.9", vars: Env = configured()) => {
+  let cookie: string | undefined;
+  return async (url: string, method = "GET"): Promise<Response> => {
+    const response = await worker.fetch(
+      new Request(url, {
+        method,
+        redirect: "manual",
+        headers: {
+          "accept-language": language,
+          ...(cookie === undefined ? {} : { cookie }),
+        },
+      }),
+      vars
+    );
+    const [set] = response.headers.getSetCookie();
+    cookie = set === undefined ? cookie : set.split(";")[0];
+    return response;
+  };
+};
+
+const locationOf = (response: Response): URL => {
+  const location = response.headers.get("location");
+  if (location === null) {
+    throw new Error(`Not sent on: ${response.status}`);
+  }
+  return new URL(location);
+};
+
+/** Microsoft's return from `consent` after an approval. */
+const approved = (consent: URL): string => {
+  const url = new URL(consent.searchParams.get("redirect_uri") ?? "");
+  url.searchParams.set("admin_consent", "True");
+  url.searchParams.set("tenant", "bbbbbbbb-0000-4000-8000-000000000001");
+  url.searchParams.set("state", consent.searchParams.get("state") ?? "");
+  return url.href;
+};
+
+/** Microsoft's return after a refusal, which says `admin_consent=True` too. */
+const refused = (consent: URL): string => {
+  const url = new URL(approved(consent));
+  url.searchParams.set("error", "access_denied");
+  url.searchParams.set("error_description", "<b>Call 555-0100</b>");
+  return url.href;
+};
+
+/** A page that runs nothing, loads nothing but its own style, and is never framed. */
+const pagePolicy =
+  /^default-src 'none'; style-src 'nonce-[0-9a-f-]{36}'; frame-ancestors 'none'$/u;
+
+/** What a page says and where its links lead. */
+const pageOf = async (response: Response) => {
+  const html = await response.text();
+  return {
+    status: response.status,
+    html,
+    title: /<h1>(?<title>.*?)<\/h1>/u.exec(html)?.groups?.title,
+    /** What stands under each app. */
+    apps: [...html.matchAll(/<span>(?<text>.*?)<\/span>/gu)].map(
+      ({ groups }) => groups?.text
+    ),
+    links: [...html.matchAll(/href="(?<href>.*?)"/gu)].map(
+      ({ groups }) =>
+        new URL((groups?.href ?? "").replaceAll("&amp;", "&"), link)
+    ),
+  };
+};
+
+const appAt = (consent: URL | undefined): string | null | undefined =>
+  consent?.searchParams.get("client_id");
+
+describe("the Microsoft approval link", () => {
+  it("leads an admin through the four apps in their tenant, and ends on the last page", async () => {
+    const go = browser();
+    const opened = await go(`${link}?tenant=Contoso.com`);
+    const first = await pageOf(opened);
+    const [startAt] = first.links;
+
+    const signIn = locationOf(await go(startAt?.href ?? ""));
+    const suite = locationOf(await go(approved(signIn)));
+    const directory = locationOf(await go(approved(suite)));
+    const documents = locationOf(await go(approved(directory)));
+    const last = await pageOf(await go(approved(documents)));
+
+    expect({
+      opened: first.status,
+      links: first.links.length,
+      framing: pagePolicy.test(
+        opened.headers.get("content-security-policy") ?? ""
+      ),
+      cached: opened.headers.get("cache-control"),
+      indexed: opened.headers.get("x-robots-tag"),
+      asked: [signIn, suite, directory, documents].map((consent) => [
+        `${consent.origin}${consent.pathname}`,
+        appAt(consent),
+        consent.searchParams.get("redirect_uri"),
+        [...consent.searchParams.keys()],
+      ]),
+      last: [last.status, last.title, last.apps, last.links],
+    }).toStrictEqual({
+      opened: 200,
+      links: 1,
+      framing: true,
+      cached: "no-store",
+      indexed: "noindex",
+      asked: inOrder.map((id) => [
+        "https://login.microsoftonline.com/contoso.com/adminconsent",
+        id,
+        callback,
+        ["client_id", "redirect_uri", "state"],
+      ]),
+      last: [
+        200,
+        "You went through all four apps",
+        ["Approved", "Approved", "Approved", "Approved"],
+        [],
+      ],
+    });
+  });
+
+  it("says which app was refused, goes on with the rest, and comes back to it", async () => {
+    const go = browser();
+    const signIn = locationOf(await go(`${link}/start`));
+    const suite = locationOf(await go(approved(signIn)));
+    const refusal = await pageOf(await go(refused(suite)));
+    const [again, next] = refusal.links;
+
+    const documents = locationOf(await go(approved(next ?? signIn)));
+    const left = await pageOf(await go(approved(documents)));
+    const [leftAgain] = left.links;
+    const done = await pageOf(await go(approved(leftAgain ?? signIn)));
+
+    expect({
+      tenant: signIn.pathname,
+      title: refusal.title,
+      apps: refusal.apps,
+      offered: [appAt(again), appAt(next)],
+      microsoftsWords: /555-0100|access_denied/u.test(refusal.html),
+      afterNext: appAt(documents),
+      left: [left.title, left.apps, left.links.map(appAt)],
+      done: done.title,
+    }).toStrictEqual({
+      tenant: "/organizations/adminconsent",
+      title: "The app “Microsoft 365” isn&#39;t approved yet",
+      apps: ["Approved", "Not approved", "Still to do", "Still to do"],
+      offered: [suiteId, directoryId],
+      microsoftsWords: false,
+      afterNext: documentsId,
+      left: [
+        "The app “Microsoft 365” isn&#39;t approved yet",
+        ["Approved", "Not approved", "Approved", "Approved"],
+        [suiteId],
+      ],
+      done: "You went through all four apps",
+    });
+  });
+
+  it("offers every app still refused after the last one", async () => {
+    const go = browser();
+    const signIn = locationOf(await go(`${link}/start`));
+    const first = await pageOf(await go(refused(signIn)));
+    const [, suite] = first.links;
+    const directory = locationOf(await go(approved(suite ?? signIn)));
+    const documents = locationOf(await go(approved(directory)));
+    // An answer that says neither is no approval.
+    const unsaid = new URL(approved(documents));
+    unsaid.searchParams.delete("admin_consent");
+
+    const last = await pageOf(await go(unsaid.href));
+
+    expect([last.title, last.links.map(appAt)]).toStrictEqual([
+      "The app “Documents” isn&#39;t approved yet",
+      [documentsId, env.ENTRA_CLIENT_ID],
+    ]);
+  });
+
+  it("goes nowhere for a callback that isn't of this browser's pass", async () => {
+    const go = browser();
+    const consent = locationOf(await go(`${link}/start?tenant=contoso.com`));
+    const other = browser();
+    await other(`${link}/start`);
+    const state = consent.searchParams.get("state") ?? "";
+    const [header, payload = "", signature] = state.split(".");
+    const changed = btoa(
+      atob(payload).replace("contoso.com", "fabrikam.com")
+    ).replace(/[=]+$/u, "");
+    const withState = (value: string): string => {
+      const url = new URL(approved(consent));
+      url.searchParams.set("state", value);
+      return url.href;
+    };
+    const unsigned = btoa(JSON.stringify({ alg: "none" })).replace(
+      /[=]+$/u,
+      ""
+    );
+
+    const responses = [
+      await browser()(approved(consent)),
+      await other(approved(consent)),
+      await go(withState([header, changed, signature].join("."))),
+      await go(withState(`${unsigned}.${payload}.`)),
+      await go(`${approved(consent)}&state=${state}`),
+      await go(`${callback}?admin_consent=True`),
+    ];
+
+    const pages = await Promise.all(responses.map(pageOf));
+    expect({
+      refused: pages.map(({ status, title, links }) => [status, title, links]),
+      // The pass itself is still there for its own return.
+      own: appAt(locationOf(await go(approved(consent)))),
+    }).toStrictEqual({
+      refused: responses.map(() => [400, "This approval can&#39;t go on", []]),
+      own: suiteId,
+    });
+  });
+
+  it("takes a domain or a tenant ID, and nothing else", async () => {
+    const go = browser();
+    const id = "cccccccc-0000-4000-8000-000000000001";
+    const refusedTenants = [
+      "",
+      "common",
+      "contoso",
+      "contoso.com/oauth2",
+      "contoso.com?client_id=x",
+      "..",
+      "//evil.example",
+      '"><script>alert(1)</script>',
+      `${id}0`,
+    ].map((tenant) => `tenant=${encodeURIComponent(tenant)}`);
+    const queries = [...refusedTenants, "tenant=a.example&tenant=b.example"];
+
+    const pages = await Promise.all(
+      queries.flatMap((query) =>
+        [link, `${link}/start`].map(
+          async (path) => await pageOf(await go(`${path}?${query}`))
+        )
+      )
+    );
+    const byId = locationOf(await go(`${link}/start?tenant=${id}`));
+
+    expect({
+      statuses: new Set(pages.map(({ status }) => status)),
+      titles: new Set(pages.map(({ title }) => title)),
+      script: pages.some(({ html }) => html.includes("<script")),
+      byId: byId.pathname,
+    }).toStrictEqual({
+      statuses: new Set([400]),
+      titles: new Set(["This link isn&#39;t right"]),
+      script: false,
+      byId: `/${id}/adminconsent`,
+    });
+  });
+
+  it("starts nothing while an app's ID is missing", async () => {
+    const pages = await Promise.all(
+      ["", "not-an-id"].flatMap((id) =>
+        ["", "/start", "/callback"].map(async (path) => {
+          const go = browser(
+            "en",
+            configured({ MICROSOFT_DOCUMENTS_CLIENT_ID: id })
+          );
+          const { status, title } = await pageOf(await go(`${link}${path}`));
+          return [status, title];
+        })
+      )
+    );
+
+    expect(pages).toStrictEqual(
+      pages.map(() => [503, "This page isn&#39;t set up yet"])
+    );
+  });
+
+  it("speaks Dutch to a browser that prefers it, and English to any other", async () => {
+    const titles = await Promise.all(
+      [
+        "nl-NL,nl;q=0.9,en;q=0.8",
+        "de, en;q=0.5, NL;q=0.7",
+        "en-US,en;q=0.9,nl;q=0.8",
+        "nl;q=0, en;q=0.1",
+        "fr",
+        "",
+      ].map(async (language) => {
+        const { html, title } = await pageOf(await browser(language)(link));
+        return [/lang="(?<lang>\w+)"/u.exec(html)?.groups?.lang, title];
+      })
+    );
+    const go = browser("nl");
+    const signIn = locationOf(await go(`${link}/start`));
+    const refusal = await pageOf(await go(refused(signIn)));
+
+    const dutch = ["nl", "Keur Grasp goed voor je bedrijf"];
+    const english = ["en", "Approve Grasp for your company"];
+    expect({ titles, refusal: refusal.title }).toStrictEqual({
+      titles: [dutch, dutch, english, english, english, english],
+      refusal: "De app ‘Inloggen’ is nog niet goedgekeurd",
+    });
+  });
+
+  it("only answers a GET, within the sign-in limit", async () => {
+    const flooded = browser(
+      "en",
+      configured({ AUTH_RATE_LIMIT: limiter(false) })
+    );
+
+    const responses = [
+      await browser()(`${link}/start`, "POST"),
+      await flooded(`${link}/start`),
+    ];
+
+    expect(responses.map(({ status }) => status)).toStrictEqual([405, 429]);
+  });
+});
