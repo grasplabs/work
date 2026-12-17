@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { loadRelease } from "../src/app-releases.ts";
 import { testApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import { mockIdpWith } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import {
@@ -89,6 +90,7 @@ const boardsApp = async () => {
   });
   const connectionId =
     new URL(connected.url).searchParams.get("connection") ?? "";
+  await chooseAudience(admin.api, connectionId, { kind: "everyone" });
   const requested = await builder.api.permissions.request({
     subject: { type: "app", appId: created.id },
     object: { type: "connection", connectionId },

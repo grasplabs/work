@@ -16,7 +16,7 @@ import { allEvents } from "./audit-events.ts";
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdpWith } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
-import { planOf, recordedQueries } from "./query-plans.ts";
+import { fullScan, planOf, recordedQueries } from "./query-plans.ts";
 import {
   call,
   confirmAll,
@@ -94,21 +94,18 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
         .map(async (recorded) => await planOf(recorded))
     );
 
-    expect({
-      looked: plans.length > 0,
-      plans: new Set(plans.flat()),
-    }).toStrictEqual({
-      looked: true,
-      plans: new Set([
+    const steps = plans.flat();
+    // Admission checks event sources by subject. The call looks up its
+    // declaration and compares the requested and reviewed releases.
+    expect(steps.filter((step) => fullScan.test(step))).toStrictEqual([]);
+    expect(steps).toStrictEqual(
+      expect.arrayContaining([
+        "SEARCH binding_approvals USING INDEX binding_approvals_subject_idx (subject_type=? AND subject_id=?)",
         "SEARCH binding_approvals USING INDEX binding_approvals_declaration_idx (subject_type=? AND subject_id=? AND alias=? AND kind=? AND contract_id=? AND declaration_hash=?)",
-        "CORRELATED SCALAR SUBQUERY 3",
         "SEARCH requested USING INDEX sqlite_autoindex_sdk_release_manifests_1 (app_id=? AND version=?)",
         "SEARCH reviewed USING INDEX sqlite_autoindex_sdk_release_manifests_1 (app_id=? AND version=?)",
-        "CORRELATED SCALAR SUBQUERY 1",
-        "SCAN json_each VIRTUAL TABLE INDEX 3:",
-        "CORRELATED SCALAR SUBQUERY 2",
-      ]),
-    });
+      ])
+    );
   });
 
   it("hold a side effect for the person, then answer it once, under the call's key", async () => {
@@ -167,8 +164,8 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       deleted: outcomeOf(deleted),
     }).toStrictEqual({
       reshaped: { failed: "permission.unavailable" },
-      disconnected: { failed: "permission.unavailable" },
-      deleted: { failed: "permission.unavailable" },
+      disconnected: { failed: "app.unreadable" },
+      deleted: { failed: "app.unreadable" },
     });
   });
 

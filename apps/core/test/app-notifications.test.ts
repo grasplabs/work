@@ -39,16 +39,24 @@ import {
   dispatchAppNotifyIntent,
 } from "../src/app-notifications.ts";
 import type { Release } from "../src/app-releases.ts";
+import { setConnectionAudience } from "../src/connection-audiences.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Invocation } from "../src/function-host.ts";
-import { listNotifications } from "../src/notifications.ts";
+import {
+  listNotifications,
+  waitingNotifications,
+} from "../src/notifications.ts";
+import { StoreHost } from "../src/store-host.ts";
+import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";
 import { admittedCallOf } from "./admitted-call.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { racingDb, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { grantSharedMail } from "./mail-connection.ts";
 import { applied } from "./store-schemas.ts";
+import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 
 // Apps telling people (app-notifications.ts): an action's
 // `ctx.notifyPeople` and a mutation's, staged with its commit, through the real function host,
@@ -299,6 +307,19 @@ const toldTo = async (by: Identity) => {
   );
 };
 
+const messageFeeds = async (recipient: Identity, runEnv: Env = env) => {
+  const both = await Promise.all([
+    listNotifications(runEnv, recipient),
+    waitingNotifications(runEnv, recipient),
+  ]);
+  return both.map(({ notifications, unread }) => ({
+    titles: notifications.map((item) =>
+      item.type === "app_message" ? item.title : item.type
+    ),
+    unread,
+  }));
+};
+
 /** Hands the store's outbox over, as its alarm does. */
 const drain = async (fx: Fixture): Promise<void> => {
   await runDurableObjectAlarm(env.DATA_STORES.getByName(fx.store.id));
@@ -430,6 +451,98 @@ describe("an action's ctx.notifyPeople", () => {
           },
         },
       ],
+    });
+  });
+
+  it("withholds stored messages and unread counts in both feeds after the App's connection audience narrows", async () => {
+    const fx = await fixture();
+    const admin = await person("admin");
+    const shared = await grantSharedMail(fx.app);
+    const recipients = await teamOf([fx.ada, admin, fx.bob]);
+    const tellTeam = async () =>
+      answerOf(
+        await call(fx, fx.bob, "orders.tell", {
+          to: recipients,
+          title: "Approve order 42",
+        })
+      );
+    const sent = await tellTeam();
+    const before = await messageFeeds(admin);
+    const team = { kind: "team", teamId: await teamOf([fx.bob]) };
+    await setConnectionAudience(
+      env,
+      admin,
+      shared.id,
+      team,
+      { kind: "everyone" },
+      team
+    );
+    const shown = { titles: ["Approve order 42"], unread: 1 };
+    const hidden = { titles: [], unread: 0 };
+    expect({
+      sent,
+      before,
+      admin: await messageFeeds(admin),
+      owner: await messageFeeds(fx.ada),
+      sentAfter: await tellTeam(),
+    }).toStrictEqual({
+      sent: { delivered: 3 },
+      before: [shown, shown],
+      admin: [hidden, hidden],
+      owner: [hidden, hidden],
+      sentAfter: { delivered: 1 },
+    });
+  });
+
+  it("keeps other notices and their unread count in both feeds while Connect cannot verify App sources", async () => {
+    const fx = await fixture();
+    await grantSharedMail(fx.app);
+    await call(fx, fx.bob, "orders.tell", {
+      to: fx.bob.userId,
+      title: "Approve order 42",
+    });
+    await env.DB.prepare(
+      "INSERT INTO notifications (id, person_id, type, connection_id, event_type, created_at, updated_at) VALUES (?, ?, 'events_dropped', ?, 'new_mail', 1, 1)"
+    )
+      .bind(crypto.randomUUID(), fx.bob.userId, crypto.randomUUID())
+      .run();
+    const down = connectionOwnerOutage();
+    const other = { titles: ["events_dropped"], unread: 1 };
+    await expect(messageFeeds(fx.bob, down)).resolves.toStrictEqual([
+      other,
+      other,
+    ]);
+    await expect(messageFeeds(fx.bob)).resolves.toStrictEqual([
+      { titles: ["Approve order 42", "events_dropped"], unread: 2 },
+      { titles: ["events_dropped", "Approve order 42"], unread: 2 },
+    ]);
+  });
+
+  it("fails the send when Connect cannot verify the recipient's sources, allowing a later retry", async () => {
+    const fx = await fixture();
+    await grantSharedMail(fx.app);
+    const key = crypto.randomUUID();
+    const args = { to: fx.ada.userId, title: "Approve order 42" };
+    // Admit the caller at the start of the action and again at the send.
+    const failed = await call(fx, fx.bob, "orders.tell", args, {
+      key,
+      runEnv: connectionOwnerOutage(2),
+    });
+    expect({
+      answer: answerOf(failed),
+      told: await titlesTo(fx.ada),
+      sent: await countOf("app.notification.sent", fx.app),
+    }).toStrictEqual({ answer: "internal.unexpected", told: [], sent: 0 });
+
+    const retried = await call(fx, fx.bob, "orders.tell", args, { key });
+    expect({
+      answer: answerOf(retried),
+      told: await titlesTo(fx.ada),
+      sent: await countOf("app.notification.sent", fx.app),
+    }).toStrictEqual({
+      answer: { delivered: 1 },
+      told: ["Approve order 42"],
+      sent: 1,
     });
   });
 
@@ -671,6 +784,64 @@ describe("a mutation's ctx.notifyPeople", () => {
           skipped: 0,
         },
       ],
+    });
+  });
+
+  it.each([
+    ["caller", 0],
+    ["recipient", 1],
+  ] as const)(
+    "retries after Connect cannot verify the %s's sources",
+    async (_, allowed) => {
+      const fx = await fixture();
+      await grantSharedMail(fx.app);
+      await call(fx, fx.bob, "orders.place", { to: fx.ada.userId });
+      const dispatch = async (runEnv: Env, now: Date) => {
+        await runInDurableObject(
+          env.DATA_STORES.getByName(fx.store.id),
+          async (_instance, state) => {
+            await new StoreHost(state, env).drainOutbox(
+              storeOutboxConsumers(runEnv),
+              { now }
+            );
+          }
+        );
+      };
+      await dispatch(connectionOwnerOutage(allowed), new Date());
+      expect({
+        queued: await settledOf(fx.store),
+        notified: await titlesTo(fx.ada),
+        refused: await countOf("app.notification.refused", fx.app),
+      }).toStrictEqual({
+        queued: [{ settled: false, undeliverable: null }],
+        notified: [],
+        refused: 0,
+      });
+      await dispatch(env, new Date(Date.now() + 60_000));
+      expect({
+        outbox: await settledOf(fx.store),
+        notified: await titlesTo(fx.ada),
+        sent: await countOf("app.notification.sent", fx.app),
+      }).toStrictEqual({
+        outbox: [{ settled: true, undeliverable: null }],
+        notified: ["An order was placed"],
+        sent: 1,
+      });
+    }
+  );
+
+  it("settles a refusal once Connect confirms the App's source is gone", async () => {
+    const fx = await fixture();
+    const shared = await grantSharedMail(fx.app);
+    await call(fx, fx.bob, "orders.place", { to: fx.ada.userId });
+    await goneFromConnect(shared.id);
+    await drain(fx);
+    expect({
+      outbox: await settledOf(fx.store),
+      refused: await countOf("app.notification.refused", fx.app),
+    }).toStrictEqual({
+      outbox: [{ settled: true, undeliverable: "app.unreadable" }],
+      refused: 1,
     });
   });
 

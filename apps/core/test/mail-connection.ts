@@ -22,6 +22,7 @@ import {
   mailTools,
 } from "./mail-server.ts";
 import type { MailAnswer, ToolServer } from "./mail-server.ts";
+import { storedGrant } from "./stored-grants.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
 const isFetcher = (value: unknown): value is Fetcher =>
@@ -502,4 +503,18 @@ export const appConnection = async (
       },
     }),
   };
+};
+
+/** Gives the App a source everyone in the organization can read. */
+export const grantSharedMail = async (app: string) => {
+  const shared = await appConnection([], ["mail.send"], {
+    audience: "everyone",
+  });
+  await storedGrant(
+    { type: "app", id: app },
+    { type: "connection", id: shared.id },
+    ["mail.send"],
+    "MAIL"
+  );
+  return shared;
 };

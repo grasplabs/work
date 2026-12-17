@@ -26,7 +26,7 @@ import { z } from "zod";
 import { appsReadableBy } from "../src/app-access.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import { addMember, listMembers, removeMember } from "../src/app-members.ts";
-import { anyTeamGrant, mayReadBrainTeamsOf } from "../src/app-provenance.ts";
+import { sourcesOf, unreadableTeamsBy } from "../src/app-provenance.ts";
 import type { Release } from "../src/app-releases.ts";
 import { removeApp } from "../src/app-removal.ts";
 import { resetAppData } from "../src/app-schema.ts";
@@ -2487,7 +2487,9 @@ describe("an App whose grant names teams", setUpTime, () => {
     const outcomes: Record<string, unknown> = {};
     for (const { name, listedGrant, appId, grant } of rows) {
       // oxlint-disable-next-line no-await-in-loop -- one shape at a time
-      const opens = await mayReadBrainTeamsOf(env, appId, adaTeams);
+      const { brainTeams } = await sourcesOf(env, appId);
+      const opens =
+        unreadableTeamsBy(brainTeams, { teamIds: adaTeams }).length === 0;
       // oxlint-disable-next-line no-await-in-loop -- one shape at a time
       const recalled = await outcomeOf(
         async () =>
@@ -2521,10 +2523,9 @@ describe("an App whose grant names teams", setUpTime, () => {
         details: { action: "brain" },
       },
     };
-    expect({ outcomes, counted: await anyTeamGrant(env) }).toStrictEqual({
-      outcomes: Object.fromEntries(rows.map(({ name }) => [name, unreadable])),
-      counted: true,
-    });
+    expect(outcomes).toStrictEqual(
+      Object.fromEntries(rows.map(({ name }) => [name, unreadable]))
+    );
   });
 
   it("closes only the App whose stored teams don't read as teams, never another's listing", async () => {

@@ -15,13 +15,15 @@ import {
   eraseCapturesOfDisconnects,
   stoppedConnectionOf,
 } from "./capture-erasures.ts";
+import { recheckConnectionSources } from "./connection-audiences.ts";
 import { noticeSources } from "./connector-source-notices.ts";
 import { forgetRemovedConnectors } from "./removed-connectors.ts";
 import { deleteKeptOfConnections } from "./workflows/event-waits.ts";
 
 // The drains that reach connect's outbox (audit-outbox.ts), each with
-// what must be done with connect's events before they leave it: the
-// captures of every connection a disconnect stopped erased
+// what must be done with connect's events before they leave it: open
+// Apps told to recheck access after a connection change, the captures
+// of every connection a disconnect stopped erased
 // (capture-erasures.ts, GRA-1827), the events it reported that waits
 // may take deleted (workflows/event-waits.ts), what core keeps of a
 // connector an admin removed deleted (removed-connectors.ts), and whoever
@@ -63,6 +65,51 @@ const keptOfDisconnectsDeleted = async (
 };
 
 /**
+ * Shared disconnects already recheck open Apps when the audience goes
+ * (shared-reads.ts). A personal disconnect or a shared sign-in expiring
+ * changes no audience. A connector move can expire many sign-ins in one
+ * event (connect's connector-providers.ts).
+ */
+const recheckApps = async (
+  env: Env,
+  events: readonly AuditEvent[]
+): Promise<Held> => {
+  const disconnected: string[] = [];
+  const reauth: string[] = [];
+  const ids: string[] = [];
+  let moved = false;
+  for (const event of events) {
+    const stopped = stoppedConnectionOf(event);
+    if (stopped !== undefined && event.detail.scope === "personal") {
+      disconnected.push(stopped);
+    } else if (
+      event.action === "connection.needs_reauth" &&
+      event.target?.type === "connection"
+    ) {
+      reauth.push(event.target.id);
+    } else if (
+      (event.action === "connector.moved" ||
+        event.action === "connector.client_entered") &&
+      typeof event.detail.needsReauth === "number" &&
+      event.detail.needsReauth > 0
+    ) {
+      moved = true;
+    } else {
+      continue;
+    }
+    ids.push(event.id);
+  }
+  try {
+    if (ids.length > 0) {
+      await recheckConnectionSources(env, disconnected, moved ? null : reauth);
+    }
+    return { ids: [], errors: [] };
+  } catch (error) {
+    return { ids, errors: [errorName(error)] };
+  }
+};
+
+/**
  * Connect's outbox, with what must be done before its events leave it,
  * and besides: its calls kept as the Brain's events (brain-events.ts),
  * which never fails.
@@ -72,6 +119,7 @@ const connectOf = (env: Env): Outbox =>
     env,
     async (events) => {
       const held = await Promise.all([
+        recheckApps(env, events),
         eraseCapturesOfDisconnects(env, events),
         keptOfDisconnectsDeleted(env, events),
         forgetRemovedConnectors(env, events),

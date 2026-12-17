@@ -13,6 +13,7 @@ import { loadRelease } from "../src/app-releases.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import {
   consentCode,
   graphSentUrl,
@@ -214,6 +215,7 @@ export const connectShared = async (admin: Person): Promise<string> => {
   if (shared === undefined) {
     throw new Error("Expected the shared connection");
   }
+  await chooseAudience(admin.api, shared.id, { kind: "everyone" });
   return shared.id;
 };
 

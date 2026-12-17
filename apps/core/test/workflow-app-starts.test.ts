@@ -79,7 +79,12 @@ import {
   dispatchStartIntent,
 } from "../src/workflow-start-intents.ts";
 import type { CallingAgent } from "../src/workflow-start-intents.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import {
+  admitWorkflowStart,
+  coreStartKey,
+  decideWorkflowStart,
+  startWorkflow,
+} from "../src/workflow-starts.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import {
   repairResourceStarts,
@@ -98,10 +103,12 @@ import {
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
+import { grantSharedMail } from "./mail-connection.ts";
 import { losingDb, steppedDb } from "./racing-db.ts";
 import { runObject, sleeping, woken } from "./runs.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { applied } from "./store-schemas.ts";
+import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Starting independent workflows from an App's server functions
@@ -860,6 +867,29 @@ const settledAfterEach = (): void => {
   }, settleHookMs);
 };
 
+/** The fixture's App acting for `by`, at its version 1. */
+const appAuthority = (fx: Fixture, by: Identity): Authority => ({
+  subject: { type: "app", appId: fx.app },
+  onBehalfOf: by.userId,
+  mode: "interactive",
+  appVersion: 1,
+});
+
+/** A stop between admitting a start and sending it to the engine. */
+const unsentStart = async (fx: Fixture): Promise<string> => {
+  const decision = await decideWorkflowStart(
+    env,
+    { type: "app", authority: appAuthority(fx, fx.bob) },
+    fx.workflowId,
+    { args: { who: "Bob" }, key: coreStartKey("action", unique()) }
+  );
+  if (!("authorization" in decision)) {
+    throw new Error("Expected a new workflow start");
+  }
+  const admitted = await admitWorkflowStart(env, decision.authorization);
+  return admitted.id;
+};
+
 describe("an action starting a workflow", () => {
   settledAfterEach();
 
@@ -1082,43 +1112,44 @@ describe("an action starting a workflow", () => {
   });
 
   it("abandons a start the App made that core never sent, once the App is archived", async () => {
-    const fx = await fixture(true);
-    const started = await call(fx, fx.bob, "requests.kickOff", { who: "Bob" });
-    expect(started.ok).toBeTruthy();
-    const [receipt] = await receiptsOf(fx.app);
-    // A start of the App's whose row was written but never sent, as core
-    // stopping between the two leaves it: its receipt and its run.
-    const orphan = crypto.randomUUID();
-    const copied = await env.DB.prepare(
-      "SELECT * FROM workflow_start_receipts WHERE id = ?"
-    )
-      .bind(receipt?.id ?? "")
-      .first();
-    const columns = Object.keys(copied ?? {});
-    const values = columns.map((column) =>
-      column === "id" || column === "idempotency_key"
-        ? orphan
-        : (copied?.[column] ?? null)
-    );
-    await env.DB.batch([
-      env.DB.prepare(
-        `INSERT INTO workflow_start_receipts (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`
-      ).bind(...values),
-      env.DB.prepare(
-        "INSERT INTO workflow_resource_runs (id, workflow_resource_id, version, manifest_hash, build_hash, principal_id, status, created_at) SELECT ?, workflow_resource_id, version, manifest_hash, build_hash, principal_id, 'starting', ? FROM workflow_resource_runs WHERE id = ?"
-      ).bind(orphan, Date.now() - hour, receipt?.id ?? ""),
-      env.DB.prepare(archiveApp).bind(Date.now(), archivedBy(fx), fx.app),
-    ]);
-
-    await repairResourceStarts(env);
-    const status = await env.DB.prepare(
-      "SELECT status FROM workflow_resource_runs WHERE id = ?"
-    )
-      .bind(orphan)
-      .first("status");
-
-    expect(status).toBe("failed");
+    const fx = await fixture();
+    const id = await unsentStart(fx);
+    await env.DB.prepare(archiveApp)
+      .bind(Date.now(), archivedBy(fx), fx.app)
+      .run();
+    await repairResourceStarts(env, new Date(Date.now() + hour));
+    await expect(runOf(fx, id)).resolves.toMatchObject({ status: "failed" });
   });
+
+  it.each(["available", "gone"])(
+    "defers repair during a Connect outage and rechecks a source that is %s",
+    async (source) => {
+      const fx = await fixture();
+      const shared = await grantSharedMail(fx.app);
+      const id = await unsentStart(fx);
+      const now = Date.now() + hour;
+      await repairResourceStarts(connectionOwnerOutage(), new Date(now));
+      await expect(
+        env.DB.prepare(
+          "SELECT status, start_attempts, next_start_at FROM workflow_resource_runs WHERE id = ?"
+        )
+          .bind(id)
+          .first()
+      ).resolves.toStrictEqual({
+        status: "starting",
+        start_attempts: 0,
+        next_start_at: now + 60_000,
+      });
+      await expect(runEngine(env).status(id)).resolves.toBeUndefined();
+      if (source === "gone") {
+        await goneFromConnect(shared.id);
+      }
+      await repairResourceStarts(env, new Date(now + 60_000));
+      await expect(ended(fx, id)).resolves.toMatchObject({
+        status: source === "gone" ? "failed" : "completed",
+      });
+    }
+  );
 
   it("starts nothing without the App's own grant, its binding, or the caller's use of the App, and says only that it can't", async () => {
     const fx = await fixture();
@@ -1472,14 +1503,6 @@ describe("a mutation starting a workflow after it commits", () => {
       ),
     });
   });
-});
-
-/** The fixture's App acting for `by`, at its version 1. */
-const appAuthority = (fx: Fixture, by: Identity): Authority => ({
-  subject: { type: "app", appId: fx.app },
-  onBehalfOf: by.userId,
-  mode: "interactive",
-  appVersion: 1,
 });
 
 /** An outbox entry of a start `by`'s call staged, as its dispatch takes it. */
@@ -2413,19 +2436,14 @@ describe("what a start rechecks, and records", () => {
     const fx = await fixture();
     const entry = entryOf(fx, fx.bob, { attempts: defaultMaxAttempts - 1 });
     await revokePermission(env, fx.admin, fx.permissionId);
-    const db = new Proxy(env.DB, {
-      get: (target, property): unknown => {
-        if (property === "prepare") {
-          return (statement: string) => {
-            if (/from "workflow_start_receipts"/iu.test(statement)) {
-              throw new Error("Receipt unavailable");
-            }
-            return target.prepare(statement);
-          };
-        }
-        return Reflect.get(target, property);
-      },
-    });
+    const db = steppedDb([
+      [
+        /from "workflow_start_receipts"/iu,
+        () => {
+          throw new Error("Receipt unavailable");
+        },
+      ],
+    ]);
     const failure: unknown = await dispatchStartIntent(
       { ...env, DB: db },
       entry

@@ -39,6 +39,7 @@ import { invocationFor } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor } from "../src/apps.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
+import { setConnectionAudience } from "../src/connection-audiences.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
@@ -51,6 +52,7 @@ import {
   revokePermission,
 } from "../src/permissions.ts";
 import { StoreHost } from "../src/store-host.ts";
+import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { dispatchSendEventIntent } from "../src/workflow-event-sends.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
@@ -65,9 +67,12 @@ import { storeOfNewApp } from "./app-stores.ts";
 import { standInBinding, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
+import { grantSharedMail } from "./mail-connection.ts";
+import { losingDb } from "./racing-db.ts";
 import { liveStatus } from "./runs.ts";
 import { unique } from "./sign-in.ts";
 import { applied } from "./store-schemas.ts";
+import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // The events a mutation sends workflow runs (spec 10.7.4; function-host.ts stages
@@ -856,6 +861,102 @@ describe(
         committed: null,
         kinds: ["workflow.send_event", "workflow.start"],
       });
+    });
+
+    it("keeps a mutation's event and start queued until Connect confirms the App source is gone", async () => {
+      const fx = await fixture();
+      const shared = await grantSharedMail(fx.app);
+      const runId = await startedRun(fx, fx.ada);
+      const committed = await call(fx, fx.bob, "jobs.sendThenStart", { runId });
+      expect(committed.ok).toBeTruthy();
+      const drain = async (runEnv: Env, now: Date) => {
+        await runInDurableObject(
+          objectOf(fx.store),
+          async (_instance, state) => {
+            await new StoreHost(state, env).drainOutbox(
+              storeOutboxConsumers(runEnv),
+              { now }
+            );
+          }
+        );
+      };
+      await drain(connectionOwnerOutage(), new Date());
+      await expect(outboxOf(fx.store)).resolves.toStrictEqual([
+        { kind: "workflow.send_event", settled: false, undeliverable: null },
+        { kind: "workflow.start", settled: false, undeliverable: null },
+      ]);
+      await goneFromConnect(shared.id);
+      await drain(env, new Date(Date.now() + hour));
+      await expect(outboxOf(fx.store)).resolves.toStrictEqual([
+        {
+          kind: "workflow.send_event",
+          settled: true,
+          undeliverable: "workflow.event_denied",
+        },
+        {
+          kind: "workflow.start",
+          settled: true,
+          undeliverable: "workflow.start_denied",
+        },
+      ]);
+      await expect(liveStatus(runId)).resolves.toBe("waiting");
+      await terminateResourceRun(env, fx.ada, fx.workflowId, runId);
+      await ended(fx, runId);
+    });
+
+    it("keeps a refusal after losing the audit reply even when access returns", async () => {
+      const fx = await fixture();
+      const shared = await grantSharedMail(fx.app);
+      const runId = await startedRun(fx, fx.ada);
+      const committed = await call(fx, fx.bob, "jobs.markDone", {
+        runId,
+        jobId: "job-1",
+      });
+      const everyone = { kind: "everyone" };
+      const nobody = { kind: "nobody" };
+      await setConnectionAudience(env, fx.admin, shared.id, nobody, everyone);
+      const { db, lost } = losingDb(/insert into "audit_outbox"/iu);
+      const now = Date.now();
+      await drainWith(
+        fx.store,
+        async (entry) =>
+          await dispatchSendEventIntent({ ...env, DB: db }, entry),
+        now
+      );
+      const refused = {
+        kind: "workflow.send_event",
+        undeliverable: "workflow.event_denied",
+      };
+      expect({
+        committed: committed.ok,
+        lost: lost(),
+        queued: await outboxOf(fx.store),
+      }).toStrictEqual({
+        committed: true,
+        lost: 1,
+        queued: [{ ...refused, settled: false }],
+      });
+      await expect(
+        auditedFor("workflow.send_event.refused", runId)
+      ).resolves.toHaveLength(1);
+      await setConnectionAudience(
+        env,
+        fx.admin,
+        shared.id,
+        everyone,
+        nobody,
+        everyone
+      );
+      await drainWith(fx.store, dispatch, now + hour);
+      await expect(outboxOf(fx.store)).resolves.toStrictEqual([
+        { ...refused, settled: true },
+      ]);
+      await expect(
+        auditedFor("workflow.send_event.refused", runId)
+      ).resolves.toHaveLength(1);
+      await expect(liveStatus(runId)).resolves.toBe("waiting");
+      await terminateResourceRun(env, fx.ada, fx.workflowId, runId);
+      await ended(fx, runId);
     });
 
     it("sends only the events its sealed version names, whichever version of the workflow is live, and keeps a refused one as evidence", async () => {

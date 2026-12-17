@@ -745,7 +745,7 @@ export const appErrors = defineErrorFamily({
   "app.guest_outside":
     "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company.",
   "app.unreadable":
-    "This App uses data you aren't allowed to see, so you can't open it. Ask the person who shared it.",
+    "Grasp can't verify access to this App's data. Try again or ask the owner for help. Owners and admins can open Settings from the Apps list.",
   "app.blueprint_not_found": "This blueprint no longer exists.",
   "app.version_not_found": "This version of the App no longer exists.",
   "app.too_large":

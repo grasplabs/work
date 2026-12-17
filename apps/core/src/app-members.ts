@@ -32,9 +32,8 @@ import {
   readerOf,
   sourcesOf,
   unreadableBy,
-  unreadableTeamsBy,
 } from "./app-provenance.ts";
-import type { AppSources, Reader } from "./app-provenance.ts";
+import type { Reader } from "./app-provenance.ts";
 import { appFor, editableApp } from "./apps.ts";
 import {
   auditedBatch,
@@ -210,22 +209,16 @@ const peopleReachedBy = async (
 };
 
 /**
- * Whom sharing `app` with `member` reaches now, as far as provenance goes:
- * the person, or each of the team's people, with their teams.
- * The App's owner isn't checked, nor anyone no longer in the organization,
- * who reaches nothing. Admins are, for the Brain's teams alone
- * (`unreadableFor`). A few queries, whatever the team's
- * size.
+ * Check everyone the share reaches now, including owners and admins.
+ * Former members no longer have access.
  */
 const checkedPeople = async (
   env: Env,
-  app: App,
   member: SubjectMemberRef
 ): Promise<Reader[]> => {
   const db = drizzle(env.DB);
   const people = await peopleReachedBy(env, member);
-  const others = people.filter((userId) => userId !== app.owner);
-  if (others.length === 0) {
+  if (people.length === 0) {
     return [];
   }
   const [roles, memberships] = await db.batch([
@@ -235,7 +228,7 @@ const checkedPeople = async (
       .where(
         and(
           eq(members.organizationId, organizationId),
-          inList(members.userId, others),
+          inList(members.userId, people),
           mayAct(members.userId)
         )
       ),
@@ -245,7 +238,7 @@ const checkedPeople = async (
       .innerJoin(teams, eq(teams.id, teamMembers.teamId))
       .where(
         and(
-          inList(teamMembers.userId, others),
+          inList(teamMembers.userId, people),
           eq(teams.organizationId, organizationId)
         )
       ),
@@ -262,19 +255,9 @@ const checkedPeople = async (
     if (!known.success) {
       return [];
     }
-    return [readerOf(userId, teamsByPerson.get(userId) ?? [], known.data)];
+    return [readerOf(userId, teamsByPerson.get(userId) ?? [])];
   });
 };
-
-/**
- * What of `sources` `person` can't read, as sharing decides it: an admin
- * manages every App whatever it read, but for a team's content in the
- * Brain, which is that team's members' alone, admins' too (GRA-1842).
- */
-const unreadableFor = (sources: AppSources, person: Reader): string[] =>
-  person.admin
-    ? unreadableTeamsBy(sources.brainTeams, person)
-    : unreadableBy(sources, person);
 
 /**
  * Refuses sharing `app` with `member` when anyone it would reach now can't
@@ -293,11 +276,20 @@ const requireReadable = async (
   if (!hasSources(sources)) {
     return;
   }
-  const people = await checkedPeople(env, app, member);
+  // Use the same sources for the builder and recipients. A source
+  // added since admission must not be disclosed in a refusal.
+  const builder = readerOf(
+    by.userId,
+    by.teams.map(({ id }) => id)
+  );
+  if (unreadableBy(sources, builder).length > 0) {
+    throw appErrors.create("app.unreadable");
+  }
+  const people = await checkedPeople(env, member);
   const refused = people
     .map((person) => ({
       userId: person.userId,
-      sources: unreadableFor(sources, person),
+      sources: unreadableBy(sources, person),
     }))
     .filter(({ sources: ids }) => ids.length > 0);
   if (refused.length === 0) {

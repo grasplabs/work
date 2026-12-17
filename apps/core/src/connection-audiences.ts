@@ -28,8 +28,10 @@ import {
   brainSyncSources,
   connectionAudiences,
   connectionBrainErasures,
+  permissions,
   teams,
 } from "./db/core/schema.ts";
+import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 
 // A shared connection's one audience (GRA-1831, GRA-2322; the threat
@@ -389,6 +391,31 @@ const requireOpenable = async (
  */
 export const audienceRevocations = (db: DrizzleD1Database, landed: SQL) =>
   revocationsOf(db, undefined, null, landed);
+
+/**
+ * Connect stopped personal accounts or needs a new sign-in on shared
+ * ones (all candidates when a connector move names no accounts). Only a
+ * shared account has an audience, so a personal sign-in leaves its owner
+ * reading. A grant ever made, even one revoked since, can reach other
+ * Apps through workflows. Keep one recheck for the batch, naming neither
+ * the accounts nor their owners, before Connect's events can settle.
+ */
+export const recheckConnectionSources = async (
+  env: Env,
+  disconnected: readonly string[],
+  reauth: readonly string[] | null = []
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  const shared =
+    reauth === null ? sql`1` : inList(connectionAudiences.connectionId, reauth);
+  const granted = sql`EXISTS (SELECT 1 FROM ${permissions}
+    WHERE ${permissions.objectType} = 'connection' AND ${permissions.grantedAt} IS NOT NULL
+      AND ${permissions.objectId} IN (
+        SELECT value FROM json_each(${JSON.stringify(disconnected)})
+        UNION ALL SELECT ${connectionAudiences.connectionId} FROM ${connectionAudiences} WHERE ${shared}
+      ))`;
+  await tellKept(env, await audienceRevocations(db, granted));
+};
 
 /**
  * That a change of audience from `held` to `wanted` took the connection

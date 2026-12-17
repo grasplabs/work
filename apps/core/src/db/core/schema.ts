@@ -1029,9 +1029,7 @@ export const permissions = sqliteTable(
       table.requestedAt,
       table.id
     ),
-    // Grants to read the Brain that name teams: none in most deployments,
-    // so asking whether any was granted (`teamGrantRead`, on each App
-    // read) reads nothing rather than every grant of the platform.
+    // Grants to read the Brain that name teams, including revoked ones.
     index("permissions_team_grant_idx")
       .on(table.objectType)
       .where(sql`teams IS NOT NULL AND granted_at IS NOT NULL`),

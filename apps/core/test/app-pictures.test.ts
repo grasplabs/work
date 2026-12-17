@@ -22,12 +22,13 @@ import { fakeProvider } from "./model-provider.ts";
 import { notesApp } from "./preview-drafts.ts";
 import {
   auditedDuring,
+  openRpc,
   outcome,
   routed,
   signedInApi,
   unique,
 } from "./sign-in.ts";
-import { connectDb } from "./test-env.ts";
+import { connectDb, connectionOwnerOutage } from "./test-env.ts";
 
 // A picture of each App's published version, for the Apps overview's
 // cards, taken once (app-pictures.ts): a builder's browser draws the
@@ -149,10 +150,11 @@ const animatedWebp = new Uint8Array([
 const gif = new Uint8Array([...utf8("GIF89a"), 2, 0, 1, 0, 0, 0, 0, 0x3b]);
 
 /** What `cookie` reads at `path`: its status and headers, and its bytes. */
-const served = async (path: string, cookie?: string) => {
+const served = async (path: string, cookie?: string, coreEnv: Env = env) => {
   const response = await routed(
     path,
-    cookie === undefined ? {} : { headers: { cookie } }
+    cookie === undefined ? {} : { headers: { cookie } },
+    coreEnv
   );
   const { status, headers } = response;
   const bytes = new Uint8Array(await response.arrayBuffer());
@@ -230,7 +232,7 @@ const mailboxOf = async (owner: Person): Promise<string> => {
 
 /** The picture the Apps overview shows `person` for App `app`. */
 const overviewPicture = async (
-  person: Person,
+  person: Pick<Person, "api">,
   app: string
 ): Promise<string | null | undefined> => {
   const listed = await person.api.apps.overview();
@@ -583,9 +585,27 @@ describe("an App's card picture", slow, () => {
     const unreadable = {
       read: await served(path, colleague.session),
       overview: await overviewPicture(colleague, app),
+      admin: await served(path, admin.session),
+      adminOverview: await overviewPicture(admin, app),
       owners: await overviewPicture(owner, app),
     };
-    await owner.api.apps.archive(app);
+    // The owner can still manage the App while Connect is down. Neither
+    // the overview nor a direct request can reveal its picture.
+    const coreEnv = connectionOwnerOutage();
+    const { core } = await openRpc(owner.session, { coreEnv });
+    const api = core.authenticate();
+    expect({
+      details: await outcome(api.apps.get(app)),
+      contents: await outcome(api.apps.contents(app)),
+      picture: await overviewPicture({ api }, app),
+      direct: await served(path, owner.session, coreEnv),
+    }).toStrictEqual({
+      details: "app.unreadable",
+      contents: "app.unreadable",
+      picture: null,
+      direct: guardedAnswer(404),
+    });
+    await api.apps.archive(app);
     await owner.api.apps.remove(app);
     const removed = {
       owner: await served(path, owner.session),
@@ -594,7 +614,13 @@ describe("an App's card picture", slow, () => {
 
     expect({ before, unreadable, unshared, archived, removed }).toStrictEqual({
       before: shown,
-      unreadable: { read: guardedAnswer(404), overview: null, owners: path },
+      unreadable: {
+        read: guardedAnswer(404),
+        overview: null,
+        admin: guardedAnswer(404),
+        adminOverview: null,
+        owners: path,
+      },
       unshared: guardedAnswer(404),
       archived: { user: guardedAnswer(404), owner: shown },
       removed: { owner: guardedAnswer(404), admin: guardedAnswer(404) },
