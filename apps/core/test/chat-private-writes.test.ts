@@ -311,7 +311,7 @@ describe("App writes held in one chat", () => {
     slow,
     async () => {
       const notes = await notesChat(() => [
-        toolStep("webSearch", { query: "Amsterdam weather" }),
+        toolStep("webSearch", { queries: ["Amsterdam weather"] }),
         says("Sunny."),
       ]);
       const object = chatObjectOf(notes.chats.stub, notes.chat.id);

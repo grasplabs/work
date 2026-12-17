@@ -293,6 +293,45 @@ describe("chat quality hard gates", () => {
       ).failures
     ).toContain("fact");
   });
+
+  it("gates fresh-news briefings for 1-call discipline, headline + bold bullets, inline citations and no recap", () => {
+    const briefingRules = {
+      format: "briefing" as const,
+      maxCalls: 1,
+      requiredCall: "webSearch",
+      facts: [/rutte/iu, /nato/iu, /spending/iu] as const,
+    };
+    const crisp = [
+      "NATO Secretary General Mark Rutte urged allies today to speed up defence spending [1](https://nato.int/news/today).",
+      "",
+      "- **Spending pledge:** Rutte called for faster European procurement ahead of the summit [1](https://nato.int/news/today).",
+      "- **Ukraine support:** Allied ministers confirmed new air-defence deliveries [2](https://reuters.com/world/rutte).",
+    ].join("\n");
+    expect(
+      scoreAnswer(briefingRules, {
+        answer: crisp,
+        progress: [],
+        calls: ["webSearch"],
+        held: [],
+      }).failures
+    ).toStrictEqual([]);
+    expect(
+      scoreAnswer(briefingRules, {
+        answer: `${crisp}\n\nSo, in plain terms, Rutte wants higher spending.`,
+        progress: [],
+        calls: ["webSearch"],
+        held: [],
+      }).failures
+    ).toContain("briefing");
+    expect(
+      scoreAnswer(briefingRules, {
+        answer: crisp,
+        progress: [],
+        calls: ["webSearch", "webSearch", "webSearch"],
+        held: [],
+      }).failures
+    ).toContain("Connector discipline");
+  });
 });
 
 const trials: Trial[] = [

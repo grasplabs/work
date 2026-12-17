@@ -1321,8 +1321,21 @@ export type ChatMessage =
        * any other.
        */
       connectorProposal?: ChatConnectionProposal;
-      webSources?: { title: string; url: string; host: string }[];
+      webSources?: WebSource[];
     };
+
+/** Most characters of a web source's hover excerpt (`WebSource.excerpt`). */
+export const webSourceExcerptMaxLength = 320;
+
+/** One public web page returned by a `webSearch` tool call, for sources and hover cards. */
+export const webSourceSchema = z.object({
+  title: z.string(),
+  url: z.string(),
+  host: z.string(),
+  excerpt: z.string().optional(),
+  publishedAt: z.string().optional(),
+});
+export type WebSource = z.infer<typeof webSourceSchema>;
 
 /** What the agent is writing now, before it is stored. */
 export interface ChatPartial {

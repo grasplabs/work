@@ -14,7 +14,13 @@ export interface Requirements {
   routes?: number;
   requiredCall?: string;
   draft?: boolean;
-  format?: "subjects" | "fact" | "question" | "progress" | "ranking";
+  format?:
+    | "subjects"
+    | "fact"
+    | "question"
+    | "progress"
+    | "ranking"
+    | "briefing";
 }
 
 export interface Observation {
@@ -54,6 +60,11 @@ const abbreviations = /\b(?:e\.g|i\.e|vs)\.(?=\s)/giu;
 const offer =
   /\b(?:if you(?:['’]d| would) like|if you want(?=[,.!]|$)|would you like me to|let me know if|I can also)\b/iu;
 
+const boldBullets = /^\s*[-*•]\s+\*\*[^*\n]+\*\*/gmu;
+const recap =
+  /\b(?:so,?\s+in\s+plain\s+terms|in\s+summary|to\s+sum\s+up|all\s+in\s+all)\b/iu;
+const inlineCitation = /\[\d+\]\(https:\/\/[^)\s]+\)/u;
+
 const formats = {
   subjects: ({ answer }: Observation) =>
     (answer.match(items)?.length ?? 0) === 5,
@@ -68,6 +79,18 @@ const formats = {
     firstCallSilent !== true &&
     progress.length === 1 &&
     (progress[0]?.match(sentences)?.length ?? 0) <= 1,
+  briefing: ({ answer }: Observation) => {
+    const firstLine = answer.trimStart().split("\n")[0] ?? "";
+    const bullets = answer.match(boldBullets)?.length ?? 0;
+    return (
+      firstLine !== "" &&
+      !/^\s*(?:[-*•#]|\d+[.)])\s/u.test(firstLine) &&
+      bullets >= 2 &&
+      bullets <= 4 &&
+      inlineCitation.test(answer) &&
+      !recap.test(answer)
+    );
+  },
 };
 
 const wrongCalls = (rules: Requirements, calls: string[]) =>

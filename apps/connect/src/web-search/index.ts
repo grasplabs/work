@@ -11,16 +11,64 @@ import { getDomain } from "tldts";
 
 import { recordEvents } from "../audit.ts";
 import { webSearchUsage as usage } from "../db/schema.ts";
-import { linkup } from "./linkup.ts";
+import { fromDateFor, linkup } from "./linkup.ts";
 
 export interface WebSearchAdapter {
   millidollars: number;
   /** Only explicit refusals release the reservation. Throws when the charge is uncertain. */
   search: (
     query: string,
-    deadline: number
+    deadline: number,
+    fromDate?: string
   ) => Promise<WebSearchHit[] | "unbilled">;
 }
+
+/** Shared wall-clock budget for one parallel batch of up to 3 Linkup queries. */
+const batchTimeoutMs = 5000;
+
+/** Most unique pages returned across one parallel search batch. */
+const maxMergedHits = 10;
+
+const dedupeKey = (rawUrl: string): string => {
+  const parsed = URL.parse(rawUrl);
+  if (!parsed) {
+    return rawUrl;
+  }
+  parsed.hash = "";
+  return parsed.href;
+};
+
+/** Interleave hits across parallel query results, deduplicating by normalized HTTPS URL. */
+const mergeHits = (batches: readonly (readonly WebSearchHit[])[]) => {
+  const seen = new Set<string>();
+  const merged: WebSearchHit[] = [];
+  let longest = 0;
+  for (const batch of batches) {
+    longest = Math.max(longest, batch.length);
+  }
+  for (
+    let index = 0;
+    index < longest && merged.length < maxMergedHits;
+    index += 1
+  ) {
+    for (const batch of batches) {
+      const hit = batch[index];
+      if (hit === undefined) {
+        continue;
+      }
+      const key = dedupeKey(hit.url);
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      merged.push(hit);
+      if (merged.length >= maxMergedHits) {
+        break;
+      }
+    }
+  }
+  return merged;
+};
 
 const configuration = (env: Env) => {
   const amount = env.WEB_SEARCH_DAILY_MILLIDOLLARS ?? "";
@@ -96,6 +144,8 @@ export const searchWeb = async (
     mode: "interactive",
   });
   const { budget, adapter } = config;
+  const queryCount = request.queries.length;
+  const reservedMillidollars = queryCount * adapter.millidollars;
   const day = today();
   const db = drizzle(env.DB);
   // The unique request ID and the UTC day's spend are checked in the
@@ -107,27 +157,39 @@ export const searchWeb = async (
         .select({
           requestId: sql<string>`${requestId}`.as("request_id"),
           day: sql<number>`${day}`.as("day"),
-          millidollars: sql<number>`${-adapter.millidollars}`.as(
+          millidollars: sql<number>`${-reservedMillidollars}`.as(
             "millidollars"
           ),
         })
         .from(sql`(SELECT 1)`)
-        .where(sql`${spent(day)} <= ${budget - adapter.millidollars}`)
+        .where(sql`${spent(day)} <= ${budget - reservedMillidollars}`)
     )
     .onConflictDoNothing()
     .returning();
   if (!reserved.length) {
     throw unavailable();
   }
-  const outcome = await adapter
-    .search(request.query, deadline)
-    .catch(() => null);
-  const millidollars = outcome === "unbilled" ? 0 : adapter.millidollars;
-  const hits = outcome === "unbilled" ? null : outcome;
+  const batchDeadline = Math.min(deadline, Date.now() + batchTimeoutMs);
+  const fromDate =
+    request.freshness === undefined
+      ? undefined
+      : fromDateFor(request.freshness);
+  const outcomes = await Promise.all(
+    request.queries.map(
+      async (query) =>
+        await adapter.search(query, batchDeadline, fromDate).catch(() => null)
+    )
+  );
+  const billed = outcomes.filter((outcome) => outcome !== "unbilled").length;
+  const millidollars = billed * adapter.millidollars;
+  const succeeded = outcomes.filter((outcome): outcome is WebSearchHit[] =>
+    Array.isArray(outcome)
+  );
+  const hits = succeeded.length > 0 ? mergeHits(succeeded) : null;
   const domains = new Set(hits?.flatMap(({ host }) => getDomain(host) ?? []));
   const detail = Object.fromEntries(
     [...domains]
-      .slice(0, auditDetailMaxKeys - 2)
+      .slice(0, auditDetailMaxKeys - 3)
       .map((domain, i) => [`domain${i + 1}`, domain])
   );
   await recordEvents(
@@ -136,7 +198,12 @@ export const searchWeb = async (
       {
         actor: delegateActorOf(authority),
         action: hits ? "web.search" : "web.search_failed",
-        detail: { chat, count: hits?.length ?? 0, ...detail },
+        detail: {
+          chat,
+          count: hits?.length ?? 0,
+          queries: queryCount,
+          ...detail,
+        },
         cost: {
           amount: millidollars / 1000,
           currency: "USD",

@@ -1,4 +1,4 @@
-import { webQueryMaxLength } from "@grasp-os/shared/capability";
+import { webQueriesMax, webQueryMaxLength } from "@grasp-os/shared/capability";
 
 /** A direct message on a chat platform can be personal too. */
 export const offersWebSearch = ({
@@ -275,4 +275,48 @@ export const queryGuard = (query: string, said: string) => {
     text
       .split("\n")
       .some((line) => matchesLine(line, unseen, options?.wholeFieldIsName));
+};
+
+export type QueryMatcher = (
+  text: string,
+  options?: { wholeFieldIsName?: boolean }
+) => boolean;
+
+/**
+ * Guards every query in a parallel batch before trimming, deduplicating
+ * case-insensitively and dispatching. Refuses the whole batch if any query
+ * would be refused, and merges unseen-term matchers into a single scan pass.
+ */
+export const batchQueryGuard = (
+  queries: readonly string[],
+  said: string
+): "refuse" | { queries: string[]; matches: "allow" | QueryMatcher } => {
+  if (queries.length === 0 || queries.length > webQueriesMax) {
+    return "refuse";
+  }
+  const matchers: QueryMatcher[] = [];
+  const normalized: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of queries) {
+    const query = raw.trim();
+    const checked = queryGuard(query, said);
+    if (checked === "refuse") {
+      return "refuse";
+    }
+    if (checked !== "allow") {
+      matchers.push(checked);
+    }
+    const key = query.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      normalized.push(query);
+    }
+  }
+  return {
+    queries: normalized,
+    matches:
+      matchers.length === 0
+        ? "allow"
+        : (text, options) => matchers.some((match) => match(text, options)),
+  };
 };
