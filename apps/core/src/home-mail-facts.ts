@@ -40,6 +40,65 @@ export const timingOf = (text: string): string[] => {
     .toSorted();
 };
 
+const normalizedDayWords = (): Set<string> =>
+  new Set([...dayWords()].map((word) => word.replaceAll("’", "'")));
+
+const sentenceStart = /(?:^|[.!?\n:;]\s*)["'“‘([]*$/u;
+const morningGreetings = new Set(["guten", "gute", "schönen", "schonen"]);
+const spanishMorning = new Set(["la", "esta"]);
+
+const isDateUse = (
+  lower: string,
+  raw: string,
+  before: string,
+  prev: string | undefined,
+  next: string | undefined
+): boolean => {
+  if (lower === "may" || lower === "march") {
+    const nearNumber =
+      (prev !== undefined && /^\d/u.test(prev)) ||
+      (next !== undefined && /^\d/u.test(next));
+    const midSentenceCapital =
+      /^\p{Lu}/u.test(raw) && !sentenceStart.test(before);
+    return nearNumber || midSentenceCapital;
+  }
+  if (lower === "morgen") {
+    return prev === undefined || !morningGreetings.has(prev.toLowerCase());
+  }
+  if (lower === "mañana") {
+    return prev === undefined || !spanishMorning.has(prev.toLowerCase());
+  }
+  return true;
+};
+
+/** Date and time tokens for rewrite preservation, skipping non-date uses of ambiguous words. */
+const protectedTimingOf = (text: string): string[] => {
+  const days = normalizedDayWords();
+  const tokens = [...text.matchAll(/\p{L}+(?:['’]\p{L}+)?|\d+/gu)];
+  const kept: string[] = [];
+  for (const [index, token] of tokens.entries()) {
+    const [raw] = token;
+    if (/^\d/u.test(raw)) {
+      kept.push(raw);
+      continue;
+    }
+    const lower = raw.toLowerCase().replaceAll("’", "'");
+    if (
+      days.has(lower) &&
+      isDateUse(
+        lower,
+        raw,
+        text.slice(0, token.index),
+        tokens[index - 1]?.[0],
+        tokens[index + 1]?.[0]
+      )
+    ) {
+      kept.push(lower);
+    }
+  }
+  return kept.toSorted();
+};
+
 // Keep paths, queries and address tags intact, excluding surrounding prose
 // punctuation. Match bare domains as well as links with an explicit scheme.
 const destination =
@@ -54,7 +113,7 @@ export const protectedParts = (text: string) =>
     distinct(
       text.replaceAll(/[–—]/gu, "-").match(/\p{N}+(?:[.,:/-]\p{N}+)*/gu) ?? []
     ),
-    distinct(timingOf(text)),
+    distinct(protectedTimingOf(text)),
     distinct(
       (text.match(destination) ?? []).map((value) =>
         value.replace(/(?<![.,;:!?)])[.,;:!?)]+$/u, "")
