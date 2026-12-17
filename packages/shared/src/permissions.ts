@@ -310,6 +310,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "GOOGLE_DOCUMENTS_CLIENT_ID",
   "GOOGLE_DOCUMENTS_CLIENT_SECRET",
   "HOME_DECISION_SHADOW",
+  "HOME_DECISION_FILTER",
+  "HOME_DECISION_POLICY",
   // A lower live-read budget, which tests set (core's src/app.ts).
   "LIVE_READ_LIMITS",
   "LOADER",

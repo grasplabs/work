@@ -1758,6 +1758,10 @@ msgstr "{status, select, drawn {{workflow} (trazado)} designed {{workflow} (dise
 msgid "{status, select, drawn {Drawn as a workflow} designed {Designed as a workflow} testing {Testing as a workflow} other {Running as a workflow}}"
 msgstr "{status, select, drawn {Trazado como flujo} designed {Diseñado como flujo} testing {En pruebas como flujo} other {En marcha como flujo}}"
 
+#: src/home/home-filtered.tsx
+msgid "{subject} is back on Home."
+msgstr "{subject} vuelve a aparecer en Inicio."
+
 #: src/activity/pending.tsx
 msgid "{subject}: {actions} on {object}"
 msgstr "{subject}: {actions} sobre {object}"
@@ -7202,6 +7206,10 @@ msgstr "No se pudo borrar"
 msgid "Couldn't erase an upload from the Brain"
 msgstr "No se pudo borrar un archivo subido del Brain"
 
+#: src/home/home-filtered.tsx
+msgid "Couldn’t load filtered mail. Close this window and try again."
+msgstr "No se pudieron cargar los correos filtrados. Cierra esta ventana y vuelve a intentarlo."
+
 #: src/chat/more-chats.tsx
 msgid "Couldn't load more. Try again"
 msgstr "No se pudieron cargar más. Vuelve a intentarlo"
@@ -9948,6 +9956,11 @@ msgstr "Filtrar flujos de trabajo"
 msgid "Filter: {filtered}"
 msgstr "Filtro: {filtered}"
 
+#: src/home/home-filtered.tsx
+#: src/home/home-tune.tsx
+msgid "Filtered by Grasp"
+msgstr "Filtrado por Grasp"
+
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Finance and accounting"
@@ -11719,6 +11732,10 @@ msgstr "Inicio no pudo preparar tu resumen esta vez. Inténtalo de nuevo en un m
 #: src/error-words.ts
 msgid "Home doesn't use this app any more. Turn it on in Home preferences, or do it in the app itself."
 msgstr "Inicio ya no usa esta app. Actívala en las preferencias de Inicio o hazlo en la propia app."
+
+#: src/home/home-tune.tsx
+msgid "Home menu"
+msgstr "Menú de Inicio"
 
 #: src/home/home-preferences-dialog.tsx
 msgid "Home preferences"
@@ -13594,6 +13611,7 @@ msgstr "Cargando tus skills…"
 #: src/chat/mention-panel.tsx
 #: src/frame/page-states.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-filtered.tsx
 #: src/home/home-pending.tsx
 #: src/settings/erasures.tsx
 #: src/settings/stephen-card.tsx
@@ -13765,6 +13783,10 @@ msgstr "Buscando"
 #: src/home/home-greeting.tsx
 msgid "Looking for new items."
 msgstr "Buscando novedades."
+
+#: src/home/home-filtered.tsx
+msgid "Looks routine, with no action needed."
+msgstr "Parece un mensaje rutinario que no requiere ninguna acción."
 
 #: src/workflows/step-inspector.tsx
 msgctxt "a workflow step that repeats"
@@ -14191,6 +14213,10 @@ msgctxt "a conversation's messages"
 msgid "Messages"
 msgstr "Mensajes"
 
+#: src/home/home-filtered.tsx
+msgid "Messages from the last 14 days. Your mailbox stays unchanged."
+msgstr "Mensajes de los últimos 14 días. Tu buzón no cambia."
+
 #: ../research/client/info.tsx
 #: ../research/client/site.tsx
 msgid "Methodology"
@@ -14460,6 +14486,10 @@ msgstr "Subir el espacio {position}, {name}"
 msgid "Move the panel"
 msgstr "Mover el panel"
 
+#: src/home/home-filtered.tsx
+msgid "Move to Home"
+msgstr "Mover a Inicio"
+
 #: src/activity/audit-words.ts
 msgid "Moved a built-in connector to another server"
 msgstr "Movió un conector integrado a otro servidor"
@@ -14670,6 +14700,10 @@ msgstr "Necesita tu atención"
 msgctxt "what a tool may do"
 msgid "Never"
 msgstr "Nunca"
+
+#: src/home/home-filtered.tsx
+msgid "Never filter this sender"
+msgstr "No filtrar nunca a este remitente"
 
 #: src/workflows/item-test.tsx
 msgid "Never started: {refusal}"
@@ -15105,6 +15139,10 @@ msgstr "No hay coincidencias en las primeras {runsPageSize} ejecuciones."
 #: src/apps/app-code.tsx
 msgid "No matching files"
 msgstr "No hay archivos que coincidan"
+
+#: src/home/home-filtered.tsx
+msgid "No messages were filtered."
+msgstr "No se ha filtrado ningún mensaje."
 
 #: src/chat/dictation.ts
 msgid "No microphone was found."
@@ -16701,6 +16739,10 @@ msgstr "Abrir sus pasos"
 #: src/chat/answer-words.tsx
 msgid "Open link"
 msgstr "Abrir enlace"
+
+#: src/home/home-filtered.tsx
+msgid "Open original"
+msgstr "Abrir original"
 
 #: src/drafts/share-with-team.tsx
 msgid "Open Publish to see what’s holding it up."
@@ -25082,6 +25124,10 @@ msgstr "Este recuerdo ya se guardó de otra forma. Escríbelo de nuevo."
 #: src/error-words.ts
 msgid "This message couldn't be sent. Reload the page and send it again."
 msgstr "No se pudo enviar este mensaje. Vuelve a cargar la página y envíalo de nuevo."
+
+#: src/error-words.ts
+msgid "This message is no longer available. Check your mailbox."
+msgstr "Este mensaje ya no está disponible. Revisa tu buzón."
 
 #: src/frame/ui-words.tsx
 msgid "This month"

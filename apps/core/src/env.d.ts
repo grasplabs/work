@@ -9,6 +9,9 @@ interface __BaseEnv_Env {
   VERTEX_DECISION_APPROVED?: string;
   VERTEX_DECISION_PROJECT?: string;
   HOME_DECISION_SHADOW?: string;
+  HOME_DECISION_FILTER?: string;
+  /** Independent release approval of the frozen policy, after holdout review. */
+  HOME_DECISION_POLICY?: string;
   /** Sign-in (src/auth/config.ts): JSON, parsed with `deploymentConfig`. */
   SIGN_IN?: unknown;
   /**

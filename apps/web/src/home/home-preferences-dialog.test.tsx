@@ -5,7 +5,14 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { untilGone, untilShown } from "../test-dom.ts";
 import { appMessage } from "./home-fixtures.ts";
-import { buttonIn, closeHome, openHome, press, said } from "./home-harness.tsx";
+import {
+  buttonIn,
+  closeHome,
+  homeMenu,
+  openHome,
+  press,
+  said,
+} from "./home-harness.tsx";
 
 // Home's preferences, from Tune Home, against core's `home` faked at its
 // RPC session (home-harness.tsx): the topics to show first and to leave
@@ -171,6 +178,110 @@ const escape = async () => {
 describe("Home preferences", () => {
   afterEach(() => {
     closeHome();
+  });
+
+  it("names the empty recovery dialog and returns focus to the Home menu in dark mode", async () => {
+    document.documentElement.dataset.mode = "dark";
+    try {
+      await openHome({
+        items: [],
+        accounts: mailboxes,
+        brief: { canReviewFiltered: true },
+      });
+      await homeMenu("Filtered by Grasp");
+      await untilShown('[role="dialog"] [aria-busy="false"]');
+      const label = dialog().getAttribute("aria-labelledby") ?? "";
+      expect([
+        document.querySelector(`#${label}`)?.textContent,
+        dialog().querySelector('[aria-busy="false"]')?.textContent,
+      ]).toStrictEqual(["Filtered by Grasp", "No messages were filtered."]);
+      await escape();
+      expect(document.activeElement).toBe(buttonIn(document, "Home menu"));
+    } finally {
+      delete document.documentElement.dataset.mode;
+    }
+  });
+
+  it("keeps the keyboard on a busy sender choice and the row available after a failed restore", async () => {
+    const { letSavesThrough } = await openHome({
+      items: [],
+      accounts: mailboxes,
+      brief: { canReviewFiltered: true },
+      holdSaves: true,
+      refuse: "restoreFiltered",
+      filtered: [
+        {
+          sender: "news@example.test",
+          reason: "routine",
+          at: "2026-12-17T09:00:00Z",
+          subject: "Weekly update",
+          id: "a",
+        },
+      ],
+    });
+    await homeMenu("Filtered by Grasp");
+    await untilShown("[data-restore]");
+    const sender = buttonIn(dialog(), "Never filter this sender");
+    sender?.focus();
+    await press(sender);
+    const heldFocus =
+      document.activeElement === sender &&
+      sender?.getAttribute("aria-disabled") === "true";
+    await letSavesThrough();
+    const restore = buttonIn(dialog(), "Move to Home");
+    restore?.focus();
+    await press(restore);
+    await untilShown('article [role="alert"]');
+    expect([
+      heldFocus,
+      document.activeElement === restore,
+      dialog().querySelector('[role="alert"]')?.textContent,
+    ]).toStrictEqual([
+      true,
+      true,
+      "This message is no longer available. Check your mailbox.",
+    ]);
+    await press(restore);
+    expect(dialog().textContent).toContain("No messages were filtered.");
+  });
+
+  it("shows filtered messages, reverses a sender choice and moves focus after each restore", async () => {
+    const mail = {
+      sender: "alerts@example.test",
+      reason: "routine" as const,
+      at: "2026-12-17T09:00:00Z",
+    };
+    const { asked } = await openHome({
+      items: [],
+      accounts: mailboxes,
+      brief: { canReviewFiltered: true },
+      filtered: [
+        { ...mail, subject: "Weekly update", id: "a" },
+        { ...mail, subject: "News", id: "b" },
+      ],
+    });
+    await homeMenu("Filtered by Grasp");
+    await untilShown("[data-restore]");
+    expect(dialog().textContent).toContain(mail.sender);
+    const toggle = () => buttonIn(dialog(), "Never filter this sender");
+    await press(toggle());
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("true");
+    await press(toggle());
+    expect(
+      asked.saves.map((save) => save.preferences.focusRules)
+    ).toStrictEqual([[mail.sender], []]);
+    await press(buttonIn(dialog(), "Move to Home"));
+    expect(document.activeElement).toBe(buttonIn(dialog(), "Move to Home"));
+    await press(buttonIn(dialog(), "Move to Home"));
+    expect({
+      restored: asked.restores,
+      focus: document.activeElement?.textContent,
+      spoken: dialog().querySelector("output")?.textContent,
+    }).toStrictEqual({
+      restored: ["a", "b"],
+      focus: "No messages were filtered.",
+      spoken: "News is back on Home.",
+    });
   });
 
   it("opens from Tune Home on what core keeps: the topics to show and leave out, and each source as chosen", async () => {

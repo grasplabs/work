@@ -66,6 +66,8 @@ export const homePreferencesErrors = defineErrorFamily({
   "home.attachment_limit": `Attach up to ${attachmentLimits.files} files totalling ${attachmentLimits.totalBytes / 1024 / 1024} MiB or less.`,
   "home.invalid_attachment": "Check the file name and format, then try again.",
   "home.invalid_reply": "Write your reply first, then send it.",
+  "home.filtered_unavailable":
+    "This message is no longer available. Check your mailbox.",
   // What the person saw on the card is no longer so: a newer message came,
   // it was answered elsewhere, or a reply would go to other people.
   "home.thread_moved":
@@ -588,8 +590,20 @@ export interface HomeMutedSimilar {
   updatedAt: string;
 }
 
+/** Read on demand. The opaque receipt names just one filtered source version. */
+export interface FilteredMail {
+  id: string;
+  sender: string;
+  subject: string;
+  at: string;
+  reason: "routine";
+}
+
 /** The signed-in person's Home. */
 export interface HomeApi {
+  filtered: () => Promise<FilteredMail[]>;
+  openFiltered: (id: string) => Promise<string>;
+  restoreFiltered: (id: string) => Promise<void>;
   uploadAttachment: (
     input: z.input<typeof uploadAttachmentSchema>
   ) => Promise<{ attachmentId: string; name: string }>;

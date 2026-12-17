@@ -343,6 +343,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "home.attachment_limit": msg`Attach up to ${filesPerReply} files totalling ${replyMiB} MiB or less.`,
   "home.invalid_attachment": msg`Check the file name and format, then try again.`,
   "home.invalid_reply": msg`Write your reply first, then send it.`,
+  "home.filtered_unavailable": msg`This message is no longer available. Check your mailbox.`,
   "home.thread_moved": msg`This conversation changed since the reply was written. Look again before you answer.`,
   "home.slot_taken": msg`A time in your reply is no longer free in your calendar. Change it, or send it anyway.`,
   "home.calendar_unread": msg`Your calendar couldn't be checked for the times in your reply. Try again, or send it anyway.`,

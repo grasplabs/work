@@ -1758,6 +1758,10 @@ msgstr "{status, select, drawn {{workflow} (drawn)} designed {{workflow} (design
 msgid "{status, select, drawn {Drawn as a workflow} designed {Designed as a workflow} testing {Testing as a workflow} other {Running as a workflow}}"
 msgstr "{status, select, drawn {Drawn as a workflow} designed {Designed as a workflow} testing {Testing as a workflow} other {Running as a workflow}}"
 
+#: src/home/home-filtered.tsx
+msgid "{subject} is back on Home."
+msgstr "{subject} is back on Home."
+
 #: src/activity/pending.tsx
 msgid "{subject}: {actions} on {object}"
 msgstr "{subject}: {actions} on {object}"
@@ -7202,6 +7206,10 @@ msgstr "Couldn't erase"
 msgid "Couldn't erase an upload from the Brain"
 msgstr "Couldn't erase an upload from the Brain"
 
+#: src/home/home-filtered.tsx
+msgid "Couldn’t load filtered mail. Close this window and try again."
+msgstr "Couldn’t load filtered mail. Close this window and try again."
+
 #: src/chat/more-chats.tsx
 msgid "Couldn't load more. Try again"
 msgstr "Couldn't load more. Try again"
@@ -9948,6 +9956,11 @@ msgstr "Filter workflows"
 msgid "Filter: {filtered}"
 msgstr "Filter: {filtered}"
 
+#: src/home/home-filtered.tsx
+#: src/home/home-tune.tsx
+msgid "Filtered by Grasp"
+msgstr "Filtered by Grasp"
+
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Finance and accounting"
@@ -11719,6 +11732,10 @@ msgstr "Home couldn't make your brief this time. Try again in a minute."
 #: src/error-words.ts
 msgid "Home doesn't use this app any more. Turn it on in Home preferences, or do it in the app itself."
 msgstr "Home doesn't use this app any more. Turn it on in Home preferences, or do it in the app itself."
+
+#: src/home/home-tune.tsx
+msgid "Home menu"
+msgstr "Home menu"
 
 #: src/home/home-preferences-dialog.tsx
 msgid "Home preferences"
@@ -13594,6 +13611,7 @@ msgstr "Loading your skills…"
 #: src/chat/mention-panel.tsx
 #: src/frame/page-states.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-filtered.tsx
 #: src/home/home-pending.tsx
 #: src/settings/erasures.tsx
 #: src/settings/stephen-card.tsx
@@ -13765,6 +13783,10 @@ msgstr "Looking"
 #: src/home/home-greeting.tsx
 msgid "Looking for new items."
 msgstr "Looking for new items."
+
+#: src/home/home-filtered.tsx
+msgid "Looks routine, with no action needed."
+msgstr "Looks routine, with no action needed."
 
 #: src/workflows/step-inspector.tsx
 msgctxt "a workflow step that repeats"
@@ -14191,6 +14213,10 @@ msgctxt "a conversation's messages"
 msgid "Messages"
 msgstr "Messages"
 
+#: src/home/home-filtered.tsx
+msgid "Messages from the last 14 days. Your mailbox stays unchanged."
+msgstr "Messages from the last 14 days. Your mailbox stays unchanged."
+
 #: ../research/client/info.tsx
 #: ../research/client/site.tsx
 msgid "Methodology"
@@ -14460,6 +14486,10 @@ msgstr "Move space {position}, {name}, up"
 msgid "Move the panel"
 msgstr "Move the panel"
 
+#: src/home/home-filtered.tsx
+msgid "Move to Home"
+msgstr "Move to Home"
+
 #: src/activity/audit-words.ts
 msgid "Moved a built-in connector to another server"
 msgstr "Moved a built-in connector to another server"
@@ -14670,6 +14700,10 @@ msgstr "Needs your attention"
 msgctxt "what a tool may do"
 msgid "Never"
 msgstr "Never"
+
+#: src/home/home-filtered.tsx
+msgid "Never filter this sender"
+msgstr "Never filter this sender"
 
 #: src/workflows/item-test.tsx
 msgid "Never started: {refusal}"
@@ -15105,6 +15139,10 @@ msgstr "No matches in the first {runsPageSize} runs."
 #: src/apps/app-code.tsx
 msgid "No matching files"
 msgstr "No matching files"
+
+#: src/home/home-filtered.tsx
+msgid "No messages were filtered."
+msgstr "No messages were filtered."
 
 #: src/chat/dictation.ts
 msgid "No microphone was found."
@@ -16701,6 +16739,10 @@ msgstr "Open its steps"
 #: src/chat/answer-words.tsx
 msgid "Open link"
 msgstr "Open link"
+
+#: src/home/home-filtered.tsx
+msgid "Open original"
+msgstr "Open original"
 
 #: src/drafts/share-with-team.tsx
 msgid "Open Publish to see what’s holding it up."
@@ -25082,6 +25124,10 @@ msgstr "This memory was already saved in a different form. Write it again."
 #: src/error-words.ts
 msgid "This message couldn't be sent. Reload the page and send it again."
 msgstr "This message couldn't be sent. Reload the page and send it again."
+
+#: src/error-words.ts
+msgid "This message is no longer available. Check your mailbox."
+msgstr "This message is no longer available. Check your mailbox."
 
 #: src/frame/ui-words.tsx
 msgid "This month"

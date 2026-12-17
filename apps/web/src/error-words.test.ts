@@ -522,6 +522,7 @@ const settingsCodes: [string, string][] = [
     "home.attachment_limit": true,
     "home.invalid_attachment": true,
     "home.invalid_reply": true,
+    "home.filtered_unavailable": true,
     "home.thread_moved": true,
     "home.slot_taken": true,
     "home.calendar_unread": true,

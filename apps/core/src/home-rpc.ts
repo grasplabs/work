@@ -48,6 +48,9 @@ import { workspace } from "./durable-objects.ts";
 import {
   erasedSql,
   makeHomeBrief,
+  missingRestores,
+  recoverMail,
+  recoveredEntry,
   pruneBriefStates,
   standing,
 } from "./home-brief.ts";
@@ -171,6 +174,57 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
     return ownOf(this.#env, person);
   }
 
+  async filtered() {
+    return await withPerson(this.#check, async (person) => {
+      const receipts = await this.#own(person).filteredHomeMail(person.userId);
+      const items = await recoverMail(this.#env, person, receipts, new Date());
+      return items.map(({ receipt: { filter }, sender, subject }) => ({
+        id: filter.id,
+        sender,
+        subject,
+        at: filter.at,
+        reason: filter.reason,
+      }));
+    });
+  }
+
+  async #recover(person: Identity, id: string) {
+    const own = this.#own(person);
+    const [cached, choices] = await Promise.all([
+      own.filteredHomeMail(person.userId),
+      own.homePreferences(person.userId),
+    ]);
+    const receipt = cached.find((item) => item.filter.id === id);
+    const entry = receipt && (await recoveredEntry(this.#env, person, receipt));
+    if (
+      entry?.mailUrl === undefined ||
+      entry.mailUrl === null ||
+      !(await standing(this.#env, person.userId))
+    ) {
+      throw homePreferencesErrors.create("home.filtered_unavailable");
+    }
+    return { entry, url: entry.mailUrl, version: choices.version };
+  }
+
+  async openFiltered(id: string) {
+    return await withPerson(this.#check, async (person) => {
+      const { url } = await this.#recover(person, id);
+      return url;
+    });
+  }
+
+  async restoreFiltered(id: string) {
+    await withPerson(this.#check, async (person) => {
+      const { entry, version } = await this.#recover(person, id);
+      await this.#own(person).restoreHomeMail(
+        person.userId,
+        id,
+        entry,
+        version
+      );
+    });
+  }
+
   async preferences(): Promise<HomePreferencesView> {
     return await withPerson(this.#check, async (person) => {
       const [kept, usable] = await Promise.all([
@@ -282,10 +336,26 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
     });
   }
 
+  async #visibleBrief(person: Identity) {
+    const { brief, making, restored } = await this.#own(person).homeBrief(
+      person.userId
+    );
+    if (brief && restored) {
+      const missing = await missingRestores(
+        this.#env,
+        person,
+        brief.entries,
+        restored
+      );
+      brief.entries = brief.entries.filter((entry) => !missing.has(entry.key));
+    }
+    return { brief, making };
+  }
+
   async brief(): Promise<HomeBriefView> {
     return await withPerson(this.#check, async (person) => {
       const [kept, settings] = await Promise.all([
-        this.#own(person).homeBrief(person.userId),
+        this.#visibleBrief(person),
         modelSettings(this.#env),
       ]);
       return { ...kept, canMake: settings.models.length > 0 };
@@ -300,10 +370,8 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         throw authErrors.create("auth.unauthenticated");
       }
       const own = this.#own(person);
-      const [kept, priorBrief, cached, usable] = await Promise.all([
+      const [kept, usable] = await Promise.all([
         own.homePreferences(person.userId),
-        own.homeBrief(person.userId),
-        own.homeBriefThreads(person.userId),
         usableBy(this.#env, person),
       ]);
       const claim = crypto.randomUUID();
@@ -314,13 +382,18 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       const enabledIds = choices.enabledConnectionIds.filter((id) =>
         usable.has(id)
       );
-      const cachedMap = new Map(
-        cached.map((decision) => [decision.threadKey, decision] as const)
-      );
       let published:
         | { status: "kept"; itemIds: string[] }
         | { status: "lapsed" | "changed" };
       try {
+        // Read after claiming so a restore before the claim cannot be lost.
+        const [priorBrief, cached] = await Promise.all([
+          own.homeBrief(person.userId),
+          own.homeBriefThreads(person.userId),
+        ]);
+        const cachedMap = new Map(
+          cached.map((decision) => [decision.threadKey, decision])
+        );
         // Pull any freshly arrived mail or calendar items right away before
         // building the brief; strictly non-fatal if connect is slow or
         // limited: the brief then says which couldn't be.
@@ -395,7 +468,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       // Workspace now holds the new brief; prune aged D1 state rows for brief
       // items no longer in it, keeping recent dismissals and active entries.
       await pruneBriefStates(this.#env, person.userId, published.itemIds);
-      return { ...(await own.homeBrief(person.userId)), canMake: true };
+      return { ...(await this.#visibleBrief(person)), canMake: true };
     });
   }
 

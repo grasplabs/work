@@ -30,6 +30,8 @@ const optionalDevVars = [
   "VERTEX_DECISION_PROJECT",
   "VERTEX_DECISION_APPROVED",
   "HOME_DECISION_SHADOW",
+  "HOME_DECISION_FILTER",
+  "HOME_DECISION_POLICY",
 ] as const;
 
 /** The `--var`s that give core what `devVars` sets and wrangler doesn't load. */
