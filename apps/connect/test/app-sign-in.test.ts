@@ -314,6 +314,46 @@ describe("an app that takes an API key", () => {
       },
     ]);
   });
+
+  it("is refused as unavailable, not as a wrong key, when the app couldn't judge the key", async () => {
+    const { person, account } = personWithAccount("sample-key");
+    const key = apps.keyFor(account);
+    const ends: string[] = [];
+    for (const answer of [
+      () => json({ message: "Down" }, 503),
+      () => json({ message: "Slow down" }, 429),
+      () => {
+        throw new TypeError("Network connection lost.");
+      },
+      () => json({ message: "Forbidden" }, 403),
+    ]) {
+      apps.options.lookup = answer;
+      ends.push(
+        // oxlint-disable-next-line no-await-in-loop -- one answer after another
+        await outcome(
+          exports.default.connectWithKey({
+            classes: classesNow.classes,
+            person,
+            provider: "sample-key",
+            scope: "personal",
+            key,
+          })
+        )
+      );
+    }
+    expect({
+      ends,
+      kept: await exports.default.listConnections(person),
+    }).toStrictEqual({
+      ends: [
+        "connection.provider_unavailable",
+        "connection.provider_unavailable",
+        "connection.provider_unavailable",
+        "connection.provider_refused",
+      ],
+      kept: [],
+    });
+  });
 });
 
 describe("threat model", () => {

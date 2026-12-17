@@ -892,6 +892,11 @@ const NativeConnect = ({
     (fields === undefined
       ? (withKey && key === "") || entered.missing
       : !filledIn(fields, values));
+  /** Why what was typed didn't connect, where the app turned it away. */
+  const notAccepted = (error: unknown): string | undefined =>
+    connectionErrors.codeOf(error) === "connection.provider_refused"
+      ? t`${app} didn't accept these sign-in details. Check them and try again.`
+      : undefined;
   const start = async (): Promise<void> => {
     if (login !== undefined) {
       await begin(
@@ -916,9 +921,7 @@ const NativeConnect = ({
           ) {
             setValues({});
           }
-          return code === "connection.provider_refused"
-            ? t`${app} didn't accept these sign-in details. Check them and try again.`
-            : hostRefusal(error);
+          return notAccepted(error) ?? hostRefusal(error);
         }
       );
       return;
@@ -940,7 +943,10 @@ const NativeConnect = ({
               returnTo,
               ...entered.sent,
             }),
-      (error) => clientWords.failed(error) ?? hostRefusal(error)
+      (error) =>
+        (withKey ? notAccepted(error) : undefined) ??
+        clientWords.failed(error) ??
+        hostRefusal(error)
     );
   };
   // Why it is connected as it is: through the company's network, once for

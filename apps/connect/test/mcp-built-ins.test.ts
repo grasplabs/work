@@ -1083,6 +1083,13 @@ describe("a built-in serving its vendor's MCP server with a person's key", () =>
         key,
       });
     const refused = await outcome(connectWith("another-key"));
+    // Its server down: no key is judged, so none is said to be wrong.
+    const serve = servers.get(sampleTrackerOrigin);
+    servers.set(sampleTrackerOrigin, () => new Response(null, { status: 503 }));
+    const down = await outcome(connectWith("tracker-key"));
+    if (serve !== undefined) {
+      servers.set(sampleTrackerOrigin, serve);
+    }
     const { connectionId } = await connectWith("tracker-key");
     const listed = await exports.default.listConnections(anna);
     expect(listed.find(({ id }) => id === connectionId)).toMatchObject({
@@ -1099,12 +1106,14 @@ describe("a built-in serving its vendor's MCP server with a person's key", () =>
     expect({
       auth: entries.find(({ id }) => id === "sample-tracker")?.auth,
       refused,
+      down,
       classes,
       started,
       rows: results,
     }).toStrictEqual({
       auth: "key",
       refused: "connection.provider_refused",
+      down: "connection.provider_unavailable",
       classes: { list_notes: "read-own" },
       started: "connection.provider_unavailable",
       rows: [

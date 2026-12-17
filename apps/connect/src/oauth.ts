@@ -1878,6 +1878,36 @@ const givesWhatItAsks = (
       (fields[typed.account] ?? "").length <= maxAccountField;
 
 /**
+ * `send`, and whether the app judged nothing of what was typed when it was
+ * last asked (`unjudged`): it gave no answer, failed (a 5xx), gave up
+ * waiting (a 408) or turned the request away for its number (a 429). Any
+ * other answer may be how this app turns a wrong key away. Ending an MCP
+ * session, sent once the key was judged, says nothing of it.
+ */
+const judging = (
+  send: Outbound
+): { send: Outbound; last: { unjudged: boolean } } => {
+  const last = { unjudged: false };
+  return {
+    last,
+    send: async (request) => {
+      if (request.method === "DELETE") {
+        return await send(request);
+      }
+      try {
+        const response = await send(request);
+        const { status } = response;
+        last.unjudged = status >= 500 || status === 408 || status === 429;
+        return response;
+      } catch (error) {
+        last.unjudged = true;
+        throw error;
+      }
+    },
+  };
+};
+
+/**
  * Signs in with what the person typed: a key, or a sign-in's fields,
  * checked by the app's own lookup; or a login's fields, logged in with, the
  * account the one its record names, at the connection's hosts. What
@@ -1899,13 +1929,20 @@ const typedSignIn = async (
         | "connect.server_unsupported";
     }
 > => {
+  const asked = judging(send);
+  // At a host typed with it, no answer may be a wrong address: the
+  // person's to check, as what they typed is.
+  const refusal = () =>
+    asked.last.unjudged && Object.keys(hosts).length === 0
+      ? ({ refused: "connection.provider_unavailable" } as const)
+      : ({ refused: "connection.provider_refused" } as const);
   if (provider.kind === "api_key") {
     let account: ProviderAccount | null = null;
     try {
       account =
         key === undefined
           ? null
-          : await provider.account(key, owner, send, hosts);
+          : await provider.account(key, owner, asked.send, hosts);
     } catch (error) {
       if (connectErrors.codeOf(error) === "connect.server_unsupported") {
         return { refused: "connect.server_unsupported" };
@@ -1913,14 +1950,14 @@ const typedSignIn = async (
       throw error;
     }
     return account === null || key === undefined
-      ? { refused: "connection.provider_refused" }
+      ? refusal()
       : { account, kept: { apiKey: key, expiresAt: apiKeyExpiresAt } };
   }
   const given = fields ?? {};
   if (provider.kind === "fields") {
-    const account = await provider.account(given, send, hosts);
+    const account = await provider.account(given, asked.send, hosts);
     return account === null
-      ? { refused: "connection.provider_refused" }
+      ? refusal()
       : { account, kept: { fields: given, expiresAt: apiKeyExpiresAt } };
   }
   const answer = await provider.logIn(given, send, hosts);
@@ -2051,7 +2088,8 @@ const credentialsFor = async (env: Env, request: unknown) => {
  * fields, once the app answers its login with a session (`typedSignIn`).
  * Kept sealed as a connection's tokens are, under the same rules
  * (`keepAccount`), and never logged, audited or answered; what the app
- * refuses is `connection.provider_refused`, and nothing is kept.
+ * refuses is `connection.provider_refused`, what it couldn't judge now
+ * `connection.provider_unavailable`, and nothing is kept.
  */
 export const connectWithKey = async (
   env: Env,

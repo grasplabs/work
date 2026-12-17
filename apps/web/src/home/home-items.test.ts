@@ -116,6 +116,28 @@ describe("Home's items", () => {
     ]);
   });
 
+  it("names a held write by its tool's title, or by its name's words where it gives none, as the chat's card does", () => {
+    const { openItems } = homeItemsOf({
+      feed: feedOf([
+        heldWrite(heldAction({ id: "titled" })),
+        heldWrite(
+          heldAction({
+            id: "untitled",
+            action: "create_customer",
+            description: undefined,
+          })
+        ),
+      ]),
+      directory,
+    });
+    expect(
+      Object.fromEntries(openItems.map(({ id, title }) => [id, title]))
+    ).toStrictEqual({
+      "heldWrite:titled": "Create an invoice",
+      "heldWrite:untitled": "Create customer",
+    });
+  });
+
   it("puts the urgent first, then the newest, apart from what was put off or dismissed, and counts only what waits now", () => {
     const feed = feedOf(
       [

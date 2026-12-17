@@ -5664,6 +5664,10 @@ msgid "Changed whether members may make their own agents"
 msgstr "Gewijzigd of leden hun eigen agents mogen maken"
 
 #: src/activity/audit-words.ts
+msgid "Changed which connections Home may read"
+msgstr "Gewijzigd welke koppelingen Home mag lezen"
+
+#: src/activity/audit-words.ts
 msgid "Changed which connectors are offered"
 msgstr "Gewijzigd welke connectoren worden aangeboden"
 
@@ -16475,8 +16479,8 @@ msgid "One of these code packages is known to be harmful, so Grasp blocks it. As
 msgstr "Een van deze codepakketten staat bekend als schadelijk, dus Grasp blokkeert het. Vraag Grasp in de chat om dit zonder dat pakket te bouwen."
 
 #: src/connections/app/words.ts
-msgid "One rule for {app}, applied across every connection in your company."
-msgstr "Eén regel voor {app}, die geldt voor elke koppeling in je bedrijf."
+msgid "One rule for {app}, applied across every connection in your company. Blocking a tool also clears what was chosen for it on each connection: after you unblock it, it stays off there until someone turns it on again."
+msgstr "Eén regel voor {app}, die geldt voor elke koppeling in je bedrijf. Een tool blokkeren wist ook wat er op elke koppeling voor die tool was gekozen: hef je de blokkering op, dan blijft de tool daar uit tot iemand die weer aanzet."
 
 #: src/chat/connection-requests.tsx
 msgid "Only"
@@ -26269,6 +26273,10 @@ msgstr "Teksten en documenten vertalen"
 #: src/connections/descriptions.ts
 msgid "Translate text with the company's own glossaries"
 msgstr "Teksten vertalen met de woordenlijsten van het bedrijf"
+
+#: src/activity/audit-words.ts
+msgid "Tried to connect an account, but it wasn't connected"
+msgstr "Geprobeerd een account te koppelen, maar het is niet gekoppeld"
 
 #: src/workflows/run-panel.tsx
 msgid "Tries a step"
