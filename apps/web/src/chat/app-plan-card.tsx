@@ -107,8 +107,8 @@ export interface ThreadAppPlan {
   onReview: () => void;
   /** Where the chat's plan stands, as core keeps it; null for none. */
   standing: ChatPlanStanding | null;
-  /** Approves the chat's plan: the agent builds it. */
-  onApprove: () => Promise<unknown>;
+  /** Approves the chat's plan, which the agent then builds: whether it went through. */
+  onApprove: () => Promise<boolean>;
   /** Whether a question can be asked now: not while Grasp works. */
   ready: boolean;
 }
@@ -189,7 +189,8 @@ export const ApprovePlan = ({
 }: {
   standing: ChatPlanStanding;
   ready: boolean;
-  onApprove: () => Promise<unknown>;
+  /** Approves it: whether it went through. */
+  onApprove: () => Promise<boolean>;
 }) => {
   if (standing.state === "cancelled") {
     return null;
@@ -200,7 +201,16 @@ export const ApprovePlan = ({
       <Trans>Approved</Trans>
     </Button>
   ) : (
-    <Button disabled={!ready} onClick={async () => await onApprove()} size="sm">
+    <Button
+      disabled={!ready}
+      onClick={async () => {
+        if (!(await onApprove())) {
+          // The button says it failed, never a tick. Why is said beside it.
+          throw new Error("The plan wasn't approved.");
+        }
+      }}
+      size="sm"
+    >
       <Trans>Approve</Trans>
     </Button>
   );

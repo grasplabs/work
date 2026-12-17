@@ -16756,6 +16756,10 @@ msgstr "Open a web page"
 msgid "Open and connect"
 msgstr "Open and connect"
 
+#: src/chat/plan-card.tsx
+msgid "Open app"
+msgstr "Open app"
+
 #: src/brain/opportunities-page.tsx
 msgid "Open App"
 msgstr "Open App"
@@ -16896,6 +16900,7 @@ msgstr "Open version {version}"
 msgid "Open What it may use"
 msgstr "Open What it may use"
 
+#: src/chat/plan-card.tsx
 #: src/workflows/run-panel.tsx
 msgid "Open workflow"
 msgstr "Open workflow"

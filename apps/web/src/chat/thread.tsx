@@ -1,6 +1,7 @@
 import { definitionToolNames } from "@grasp-os/shared/chat";
 import type {
   ChatAsked,
+  ChatBuilt,
   ChatCode,
   ChatMessage,
   ChatPartial,
@@ -1303,6 +1304,8 @@ interface AnswerContext extends StepContext {
   build: ThreadBuild | undefined;
   /** The plan waiting for the person, by its call. */
   waiting: string | undefined;
+  /** What Build it made of each plan, by the call that proposed it. */
+  built: ReadonlyMap<string, ChatBuilt>;
   /** What an App's plan cards do, in its chat; none elsewhere. */
   appPlan: ThreadAppPlan | undefined;
   /** What the chat read, under its words: the last answer's alone, once it is done. */
@@ -1348,6 +1351,7 @@ const AnswerAfter = ({
       {reply.planned === undefined ? null : (
         <ThreadPlan
           build={context.build}
+          built={context.built.get(reply.planned.callId)}
           chatId={context.chatId}
           plan={reply.planned}
           waiting={context.waiting === reply.planned.callId}
@@ -2375,6 +2379,13 @@ export const ChatThread = ({
   const recovered = recoveredSteps(messages);
   // The plan that waits for the person, if one does.
   const waiting = pendingCard(messages, running)?.callId;
+  const built = new Map(
+    messages.flatMap((message) =>
+      message.role === "user" && message.built !== undefined
+        ? [[message.built.plan, message.built] as const]
+        : []
+    )
+  );
   const cardOf = (turn: AnswerTurn): ReactNode => {
     const id = turn.replies[0]?.id;
     const thinking =
@@ -2432,6 +2443,7 @@ export const ChatThread = ({
       card: cardOf(turn),
       again: inBrain && !turn.live ? thinking : undefined,
       build,
+      built,
       waiting,
       appPlan,
       sources:

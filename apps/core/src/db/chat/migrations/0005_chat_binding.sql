@@ -8,6 +8,7 @@ CREATE TABLE `app_plan` (
 	`approved_revision` integer,
 	`build_turn_id` text,
 	`question` text,
+	`continued_turns` text NOT NULL,
 	`next_revision` integer,
 	CONSTRAINT "app_plan_one" CHECK("app_plan"."slot" = 1)
 );

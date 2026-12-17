@@ -31,12 +31,13 @@ import type { AppIdea } from "../apps/app-ideas.ts";
 import { failureText } from "../error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
+import { setActiveChat } from "./active-chat.ts";
 import type { ThreadAppPlan } from "./app-plan-card.tsx";
 import { openPlan, usePlanOpen } from "./app-plan.ts";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
-import { newAppSlot } from "./chat-subject.ts";
+import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { useOlder } from "./chat-watch.ts";
 import { boxOff, showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
@@ -366,12 +367,17 @@ const quotesInto = (
 /**
  * What the thread's plan cards do in an App's chat (`ChatPlan`), with
  * whether its plan is open over the App's preview; nothing elsewhere.
+ * Reviewed from another page, as the chat's own, the App's opens with it,
+ * this chat beside it.
  */
 const useThreadPlan = ({
+  chatId,
   plan,
+  slot,
   view,
   composer,
 }: GlobalChat): { appPlan?: ThreadAppPlan } => {
+  const navigate = useNavigate();
   const open = usePlanOpen(plan?.appId);
   return plan === undefined
     ? {}
@@ -379,9 +385,15 @@ const useThreadPlan = ({
         appPlan: {
           open,
           onReview: () => {
-            openPlan(plan.appId);
+            const { appId } = plan;
+            const ofApp = slotOf({ kind: "app", id: appId });
+            openPlan(appId);
+            if (slot !== ofApp) {
+              setActiveChat(chatId, ofApp);
+              void navigate({ to: "/apps/$app", params: { app: appId } });
+            }
           },
-          onApprove: plan.approve,
+          onApprove: async () => await plan.approve(),
           standing: plan.standing,
           ready: !view.running && !composer.busy,
         },

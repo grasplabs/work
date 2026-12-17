@@ -114,7 +114,7 @@ const askedSchema = lazy(() =>
   })
 );
 
-/** The model a continue goes on with, as the page sends it (`ChatsApi.continueTurn`). */
+/** The model a continue goes on with, or a question is asked again with, as the page sends it (`ChatsApi.continueTurn`, `askAgain`). */
 const continuedSchema = lazy(() =>
   questionSchema.pick({ model: true, effort: true })
 );
@@ -852,8 +852,9 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    * they are: nothing is promised and then left out. What the first make
    * refuses (the person's role) leaves the plan as it was. A later failure
    * (the next make, or the turn not starting) leaves what was made, as any
-   * App or workflow stays until a person removes it: the chat keeps Build
-   * it with what was made, and why it stopped (`ChatSession.keepBuilt`), and
+   * App or workflow stays until a person removes it: while another turn
+   * runs, which never takes it, it is refused (`agent.busy`) and the plan
+   * stays to build; else the chat keeps Build it with what was made, and why it stopped (`ChatSession.keepBuilt`), and
    * what was made is answered. The same Build it again then goes on with
    * what it made, until the agent has it (`planBuilt`).
    */
@@ -1180,6 +1181,23 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         throw agentErrors.create("agent.invalid_request");
       }
       await this.#chatsOf(person.userId).continueTurn(
+        await this.#idOf(chatId),
+        person.userId,
+        parsed.data
+      );
+    });
+  }
+
+  async askAgain(
+    chatId: string,
+    model: Pick<ChatQuestion, "model" | "effort">
+  ): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      const parsed = continuedSchema().safeParse(model);
+      if (!parsed.success) {
+        throw agentErrors.create("agent.invalid_request");
+      }
+      await this.#chatsOf(person.userId).askAgain(
         await this.#idOf(chatId),
         person.userId,
         parsed.data

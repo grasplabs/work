@@ -4031,7 +4031,7 @@ msgstr "Den Code einer Seite genehmigt"
 
 #: src/activity/audit-words.ts
 msgid "Approved a plan to change an app"
-msgstr "Hat einen Plan zum Ändern einer App genehmigt"
+msgstr "Einen Plan zum Ändern einer App genehmigt"
 
 #: src/activity/audit-words.ts
 msgid "Approved a version of the company's own connector"
@@ -16756,6 +16756,10 @@ msgstr "Eine Webseite öffnen"
 msgid "Open and connect"
 msgstr "Öffnen und verbinden"
 
+#: src/chat/plan-card.tsx
+msgid "Open app"
+msgstr "App öffnen"
+
 #: src/brain/opportunities-page.tsx
 msgid "Open App"
 msgstr "App öffnen"
@@ -16896,6 +16900,7 @@ msgstr "Version {version} öffnen"
 msgid "Open What it may use"
 msgstr "„Was er nutzen darf“ öffnen"
 
+#: src/chat/plan-card.tsx
 #: src/workflows/run-panel.tsx
 msgid "Open workflow"
 msgstr "Workflow öffnen"

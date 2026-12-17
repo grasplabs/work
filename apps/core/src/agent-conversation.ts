@@ -19,6 +19,7 @@ import type {
   ChatWork,
 } from "@grasp-os/shared/chat";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { internalErrors } from "@grasp-os/shared/errors";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
@@ -96,6 +97,7 @@ import {
   questionSchema,
   turnContext,
   turnQuestion,
+  bothTargets,
   turnScopeOf,
   turnStopError,
 } from "./chat-turn.ts";
@@ -337,6 +339,15 @@ export type TurnEnded = (
   turnId: string,
   end: TurnOver | { stopped: unknown }
 ) => void;
+
+/**
+ * How a turn goes on from the chat's last: it picks it up where it was cut
+ * off (`continueTurn`), or asks its question again (`askAgain`).
+ */
+type GoesOn = "continue" | "again";
+
+/** What a turn may change, and by which approval, as it was admitted. */
+type TurnScope = Pick<AgentScope, "targets" | "approved">;
 
 /** What the conversation said after a message of its transcript (`said`), up to message `through`. */
 export type Said = Awaited<ReturnType<ChatTranscript["answersAfter"]>>;
@@ -1257,15 +1268,22 @@ export class AgentConversation {
 
   /**
    * Whether a code run of the chat may have a write admitted now, without
-   * counting a call: `open` with when it opened, or why not. The check a
-   * write makes as it commits, after its call was let in.
+   * counting a call: `open` with when it opened, or why not; `paused` for
+   * one that builds by `approval`, once that covers nothing more. The check
+   * a write makes as it commits, after its call was let in.
    */
   async admitFromCodeRun(
     personId: string,
-    runId: string
-  ): Promise<CodeRunAdmission> {
+    runId: string,
+    approval?: string
+  ): Promise<CodeRunAdmission | { call: "paused" }> {
     await this.ownedBy(personId);
-    return this.runs.admit(runId);
+    const admission = this.runs.admit(runId);
+    return admission.call === "open" &&
+      approval !== undefined &&
+      this.binding.approval(approval) === undefined
+      ? { call: "paused" }
+      : admission;
   }
 
   /**
@@ -1471,41 +1489,47 @@ export class AgentConversation {
     return this.binding.madeByAgent(subject);
   }
 
-  /** Whether the approved plan's build may change anything still (`ChatBindingRecord.building`). */
-  async approvedGoesOn(personId: string): Promise<boolean> {
+  /** Whether approval `approval` still covers what its build changes (`ChatBindingRecord.approval`). */
+  async approvalStands(personId: string, approval: string): Promise<boolean> {
     await this.ownedBy(personId);
-    return this.binding.building();
+    return this.binding.approval(approval) !== undefined;
   }
 
   /**
-   * The revision of App `appId`'s draft the approved build's next write
-   * goes over (`ChatBindingRecord.nextRevision`); null once it may write
-   * no more.
+   * The revision of App `appId`'s draft the next write of the build of
+   * `approval` goes over, with the turns whose writes are its own
+   * (`ChatBindingRecord.nextWrite`); none once it may write no more.
    */
-  async approvedNext(personId: string, appId: string): Promise<number | null> {
+  async approvedNext(
+    personId: string,
+    approval: string,
+    appId: string
+  ): Promise<{ over: number; turns: string[] } | undefined> {
     await this.ownedBy(personId);
-    return this.binding.nextRevision(appId);
+    return this.binding.nextWrite(approval, appId);
   }
 
-  /** The approved build left App `appId`'s draft at `revision`. */
+  /** The build of `approval` took App `appId`'s draft from `over` to `revision`. */
   async approvedWrote(
     personId: string,
+    approval: string,
     appId: string,
-    revision: number
+    written: { over: number; revision: number }
   ): Promise<void> {
     await this.ownedBy(personId);
-    this.binding.buildWrote(appId, revision);
+    this.binding.buildWrote(approval, appId, written);
   }
 
-  /** Someone else changed App `appId`'s draft under the approved build (`ChatBindingRecord.pause`). */
+  /** Someone else changed App `appId`'s draft under the build of `approval` (`ChatBindingRecord.pause`). */
   async pauseApproved(
     personId: string,
+    approval: string,
     appId: string,
     now: number,
     changed: readonly string[]
   ): Promise<void> {
     await this.ownedBy(personId);
-    this.binding.pause(appId, now, changed);
+    this.binding.pause(approval, appId, now, changed);
     this.#surface.changed();
     void this.#surface.tellList?.();
   }
@@ -2897,7 +2921,10 @@ export class AgentConversation {
    * Asks `question` of `chat`'s agent, as `as`: queued into the turn under
    * way (`takeQuestion`), or a turn of its own, whose question pi has kept
    * before this resolves; refused (thrown) when it can't start, or fails
-   * before then, a restart included. That turn goes on with nobody
+   * before then, a restart included. Build it (`Question.built`) is always
+   * a turn of its own (`askOnce`), the same one however often it is asked:
+   * a turn under way may change other things than what it made, so it is
+   * never queued into one (`agent.busy`). That turn goes on with nobody
    * waiting: `ended` hears how it ended, or what stopped it after pi had
    * its question. How a chat
    * and a chat app conversation both take a question (chat-session.ts
@@ -2925,12 +2952,28 @@ export class AgentConversation {
       );
       return;
     }
+    if (question.built !== undefined) {
+      await this.askOnce(
+        chat,
+        listed,
+        question,
+        {
+          turnId: await this.#buildTurnOf(question.built.plan),
+          ...(as.key === undefined ? {} : { key: as.key }),
+        },
+        ended
+      );
+      return;
+    }
     const queued = await this.takeQuestion(chat, as, question, () => {
       this.#begin(
         chat,
         listed,
         question,
-        as.key === undefined ? {} : { key: as.key },
+        {
+          ...(as.key === undefined ? {} : { key: as.key }),
+          ...(as.planMode === true ? { planMode: true } : {}),
+        },
         started,
         ended
       );
@@ -2938,6 +2981,13 @@ export class AgentConversation {
     if (!queued) {
       await started.promise;
     }
+  }
+
+  /** The turn Build it of the plan in call `callId` asks: this chat's, always the same. */
+  async #buildTurnOf(callId: string): Promise<string> {
+    const { workspaceId, chatId } = this.ref();
+    const hash = await sha256Hex(`build:${workspaceId}:${chatId}:${callId}`);
+    return `build-${hash}`;
   }
 
   /**
@@ -2971,7 +3021,8 @@ export class AgentConversation {
    * Picks up `chat`'s last turn where it was cut off (chat-harness.ts
    * `cutOffIn`), with `model` at its effort: a turn of its own, as `ask`
    * starts one, that asks nothing new, its person's last question the one
-   * it goes on from. Never queued, as pi never queues a continue: refused
+   * it goes on from, and it may change only what that turn might
+   * (`#turnScope`). Never queued, as pi never queues a continue: refused
    * while a turn is under way, or when the last wasn't cut off.
    */
   async continueTurn(
@@ -2980,16 +3031,45 @@ export class AgentConversation {
     model: Pick<Question, "model" | "effort">,
     ended: TurnEnded
   ): Promise<void> {
-    const text = await this.transcript.lastQuestion();
-    if (text === undefined) {
+    const last = await this.transcript.lastQuestion();
+    if (last === undefined) {
       throw agentErrors.create("agent.nothing_to_continue");
     }
     const started = Promise.withResolvers<boolean>();
     this.#begin(
       chat,
       listed,
-      { ...model, text },
-      { continues: true },
+      { ...model, text: last.text },
+      { goesOn: "continue" },
+      started,
+      ended
+    );
+    await started.promise;
+  }
+
+  /**
+   * Asks `chat`'s last question again, with `model` at its effort, in a
+   * turn of its own that may change only what the first might
+   * (`#turnScope`): what Build it made and nothing else, or what the
+   * approval it builds by covers, refused once that covers nothing more
+   * (`agent.plan_outdated`), as its person approves anew first.
+   */
+  async askAgain(
+    chat: TurnChat,
+    listed: TurnListed,
+    model: Pick<Question, "model" | "effort">,
+    ended: TurnEnded
+  ): Promise<void> {
+    const last = await this.transcript.lastQuestion();
+    if (last === undefined) {
+      throw agentErrors.create("agent.nothing_to_continue");
+    }
+    const started = Promise.withResolvers<boolean>();
+    this.#begin(
+      chat,
+      listed,
+      { ...model, ...last },
+      { goesOn: "again" },
       started,
       ended
     );
@@ -3009,7 +3089,12 @@ export class AgentConversation {
     {
       turnId = crypto.randomUUID(),
       ...options
-    }: { turnId?: string; key?: string; continues?: true },
+    }: {
+      turnId?: string;
+      key?: string;
+      goesOn?: GoesOn;
+      planMode?: true;
+    },
     started: PromiseWithResolvers<boolean>,
     ended: TurnEnded
   ): void {
@@ -3108,14 +3193,14 @@ export class AgentConversation {
   async #queueInto(
     chat: TurnChat,
     live: Pick<LiveTurn, "id"> & { underWay: Promise<boolean> },
-    { id, key }: QueuedAs,
+    { id, key, planMode }: QueuedAs,
     question: Question
   ): Promise<boolean> {
     const parsed = questionSchema.safeParse(question);
     if (!parsed.success) {
       throw agentErrors.create("agent.invalid_question");
     }
-    const { text, files = [], viewing, mentions, built } = parsed.data;
+    const { text, files = [], viewing, mentions } = parsed.data;
     if (!(await live.underWay)) {
       return false;
     }
@@ -3128,18 +3213,33 @@ export class AgentConversation {
     const subject = await this.#aboutFor(member);
     // As the chat's next turn would be asked, and only into one asked so
     // (`ChatHarness.queueQuestion`).
-    const plan = this.binding.mode() === "plan";
-    return await this.queueQuestion(live.id, {
+    const plan = planMode === true || this.binding.mode() === "plan";
+    const queued = await this.queueQuestion(live.id, {
       id,
       ...(key === undefined ? {} : { key }),
       text,
       files: carried,
       ...(subject === undefined ? {} : { subject }),
       ...(mentions === undefined ? {} : { mentions }),
-      ...(built === undefined ? {} : { built }),
       ...(plan ? { plan: true as const } : {}),
       ...this.#besides(viewing),
     });
+    if (queued && planMode === true) {
+      this.#entersPlanMode();
+    }
+    return queued;
+  }
+
+  /**
+   * pi has the question that puts the chat in Plan mode
+   * (`ChatQuestion.planMode`): it is from now on, never for one refused
+   * before.
+   */
+  #entersPlanMode(): void {
+    if (this.binding.setMode("plan")) {
+      this.#surface.changed();
+      void this.#surface.tellList?.();
+    }
   }
 
   /**
@@ -3157,19 +3257,34 @@ export class AgentConversation {
   /**
    * What turn `turnId` of `chat`, as `member`, its person, is about, and
    * its scope: what it may change, settled here, as the turn is admitted,
-   * whatever mode the chat is put in after. In Plan mode nothing
-   * (`AgentScope.plan`), its plan over the draft as it is now; else what
-   * the chat's binding allows, with what Build it made (`built`), and, in
-   * the build of an approved plan, only as that allows.
+   * whatever mode the chat is put in after. In Plan mode, the chat's or
+   * the question's own (`planMode`), nothing (`AgentScope.plan`), its plan
+   * over the draft as it is now; else what the chat's binding allows, with
+   * what Build it made (`built`), and, in the build of an approved plan
+   * (`approval`), only as that allows: the approved build itself is never
+   * asked in Plan mode, which its approval left. A continue may change no
+   * more than the turn it goes on with (`before`) might, however the chat
+   * is bound.
    */
   async #turnScope(
     chat: TurnChat,
     member: Member,
     built: Question["built"],
-    { turnId, continues }: { turnId: string; continues: boolean }
+    {
+      turnId,
+      approval,
+      before,
+      planMode,
+    }: {
+      turnId: string;
+      approval: string | undefined;
+      before: TurnScope | undefined;
+      planMode: boolean;
+    }
   ) {
     const about = await this.#aboutFor(member);
-    const plan = this.binding.mode() === "plan";
+    const plan =
+      approval !== turnId && (planMode || this.binding.mode() === "plan");
     const over =
       plan && about?.kind === "app"
         ? await draftRevisionOf(this.#env, about.id)
@@ -3190,12 +3305,38 @@ export class AgentConversation {
         // (`AgentScope.ownChat`): never a thread others share.
         ...turnScopeOf(chat, {
           plan,
-          targets: this.binding.targets(made),
-          approved: this.binding.builds(turnId, continues),
+          targets: bothTargets(before?.targets, this.binding.targets(made)),
+          approved: approval,
         }),
         ...(over === undefined ? {} : { planOver: over }),
       },
     };
+  }
+
+  /**
+   * The approval turn `turnId` builds by, if any: its own, as an approved
+   * build's first turn; as one that continues the last (`before`, its
+   * scope), that turn's, which refuses its changes once it covers nothing
+   * more; and as one that asks the last question again, the one that
+   * stands, else refused where it was that question's
+   * (`agent.plan_outdated`).
+   */
+  #approvalOf(
+    turnId: string,
+    goesOn: GoesOn | undefined,
+    before: TurnScope | undefined
+  ): string | undefined {
+    if (goesOn === undefined) {
+      return this.binding.approval(turnId);
+    }
+    if (goesOn === "continue") {
+      return before?.approved;
+    }
+    const stands = this.binding.approval();
+    if (before?.approved !== undefined && before.approved !== stands) {
+      throw agentErrors.create("agent.plan_outdated");
+    }
+    return stands;
   }
 
   /** What its person has open, as a turn keeps it: but for what the chat is about, which that is told already. */
@@ -3443,8 +3584,9 @@ export class AgentConversation {
 
   /**
    * One turn of `chat`'s agent (`ask`), asked by its person there and
-   * then, or one that picks the last up where it was cut off
-   * (`continues`, `continueTurn`). `started` is called once pi has its
+   * then, or one that goes on from the last (`goesOn`): picks it up where
+   * it was cut off (`continueTurn`), or asks its question again
+   * (`askAgain`). `started` is called once pi has its
    * question, kept: a failure before that is its asker's to hear (`ask`).
    * `calls` gets each call its code makes, as it ends; `remembered` each
    * memory its agent saved, as it is kept.
@@ -3457,17 +3599,21 @@ export class AgentConversation {
       turnId = crypto.randomUUID(),
       started,
       key,
-      continues = false,
+      goesOn,
+      planMode = false,
     }: {
       /** Its ID: the request ID of its question, so a retry finds it. */
       turnId?: string;
       started?: () => void;
       /** The page's key for the question, kept with it in its turn. */
       key?: string;
-      /** It continues the last turn (`TurnRequest.continues`). */
-      continues?: boolean;
+      /** It goes on from the last turn (`TurnRequest.continues`). */
+      goesOn?: GoesOn;
+      /** It is asked in Plan mode, and leaves the chat there (`ChatQuestion.planMode`). */
+      planMode?: boolean;
     } = {}
   ): Promise<TurnOver> {
+    const continues = goesOn === "continue";
     // What the turn's record times from (turn-records.ts).
     const sentAt = Date.now();
     const parsed = questionSchema.safeParse(question);
@@ -3477,59 +3623,25 @@ export class AgentConversation {
     // The agent acts for the chat's own person, as its facts hold it,
     // never for whoever asks, and only while they are still a member.
     const { personId, via } = chat;
-    // One asker at a time, whose question this object prepares and whose
-    // turn's messages it gathers (`LiveTurn`). Whether the chat may take a
-    // turn at all is pi's to say too (`ChatHarness.run`).
-    if (this.live !== undefined) {
-      throw agentErrors.create("agent.busy");
-    }
     // Taken before the first await, so a second question waits its turn.
-    const live = liveTurnOf(turnId);
-    this.live = live;
-    this.lastTurn = turnId;
+    const live = this.#claimTurn(turnId);
     try {
       // The checks before anything is prepared, each only a read, at once
       // and refused in this order, as one after another would be.
-      const [, member] = await allInOrder([
-        // Refused while pi has a turn under way: one a restart left there,
-        // which pi refuses again as it claims the turn. A continue only of
-        // a turn cut off, which pi checks again as it claims it.
-        (async () => {
-          if ((await this.activeTurn()) !== undefined) {
-            throw agentErrors.create("agent.busy");
-          }
-          // A change a turn that ended held is declined first (the one
-          // check, `heldChecked`), or heard of once decided: refused while
-          // it can't be.
-          const held = this.write.get();
-          if (!continues && held !== undefined) {
-            try {
-              await this.heldChecked(personId, held.id);
-            } catch {
-              // Declined, or left for the next check, as said below.
-            }
-            if (this.write.get() !== undefined) {
-              throw agentErrors.create("agent.change_waiting");
-            }
-          }
-          if (
-            continues &&
-            !(await this.work(async (harness) => await harness.cutOff()))
-          ) {
-            throw agentErrors.create("agent.nothing_to_continue");
-          }
-        })(),
+      const [before, member] = await allInOrder([
+        this.#goesOnFrom(personId, goesOn),
         memberTakingTurn(this.#env, personId),
       ]);
       // Before anything is kept: a chat that holds all it may, or a file
       // the question names that the chat hasn't or another question
       // carried, refuses it.
       const files = await this.#admitted(personId, parsed.data.files ?? []);
+      const approval = this.#approvalOf(turnId, goesOn, before);
       const { about, plan, scope } = await this.#turnScope(
         chat,
         member,
         parsed.data.built,
-        { turnId, continues }
+        { turnId, approval, before, planMode }
       );
       const make = this.#stillMakes(listed.make);
       // The platform's assistant, acting for the chat's person, in this
@@ -3599,8 +3711,8 @@ export class AgentConversation {
       // recall, far longer than one call to the list.
       live.started = true;
       live.underWay.resolve(true);
-      // What its person approved covers nothing more, unless this builds it.
-      this.binding.startedTurn(turnId, continues);
+      // Kept before any of it runs: what it writes is its approval's.
+      this.binding.continued(approval, turnId);
       void this.#surface.tellList?.();
       await this.#surface.turnStarted?.(parsed.data.text, listed, scope);
       const end = await this.run(
@@ -3631,7 +3743,15 @@ export class AgentConversation {
           // What its prompt holds of the docs goes by it (chat-guides.ts).
           context: { ...context, worked: this.#worked.list().length > 0 },
         },
-        started,
+        () => {
+          // What its person approved covers nothing more, unless this
+          // builds it; and the chat is in Plan mode if this put it there.
+          this.binding.turnTaken(turnId, approval);
+          if (planMode) {
+            this.#entersPlanMode();
+          }
+          started?.();
+        },
         asked
       );
       if (end.stopped !== undefined) {
@@ -3641,6 +3761,71 @@ export class AgentConversation {
     } finally {
       await this.endLive(live);
     }
+  }
+
+  /**
+   * Claims the chat for turn `turnId`: one asker at a time, whose question
+   * this object prepares and whose turn's messages it gathers (`LiveTurn`).
+   * Whether the chat may take a turn at all is pi's to say too
+   * (`ChatHarness.run`). An approved build yet to start goes first: no
+   * other turn slips in between, under an approval or a mode that isn't its
+   * own.
+   */
+  #claimTurn(turnId: string): LiveTurn {
+    const owed = this.binding.owedBuild();
+    if (
+      this.live !== undefined ||
+      (owed !== undefined && owed.turnId !== turnId)
+    ) {
+      throw agentErrors.create("agent.busy");
+    }
+    const live = liveTurnOf(turnId);
+    this.live = live;
+    this.lastTurn = turnId;
+    return live;
+  }
+
+  /**
+   * Checks the chat may take a turn now, one that goes on from its last
+   * (`goesOn`) or not, as pi has it: refused while pi has a turn under way,
+   * one a restart left there, which pi refuses again as it claims the turn;
+   * and a continue only of a turn cut off, which pi checks again as it
+   * claims it. What the turn it goes on from might change, however the chat
+   * is bound since; none for one that asks anew.
+   */
+  async #goesOnFrom(
+    personId: string,
+    goesOn: GoesOn | undefined
+  ): Promise<TurnScope | undefined> {
+    if ((await this.activeTurn()) !== undefined) {
+      throw agentErrors.create("agent.busy");
+    }
+    // A change a turn that ended held is declined first (the one
+    // check, `heldChecked`), or heard of once decided: refused while
+    // it can't be.
+    const held = this.write.get();
+    const continues = goesOn === "continue";
+    if (!continues && held !== undefined) {
+      try {
+        await this.heldChecked(personId, held.id);
+      } catch {
+        // Declined, or left for the next check, as said below.
+      }
+      if (this.write.get() !== undefined) {
+        throw agentErrors.create("agent.change_waiting");
+      }
+    }
+    if (
+      continues &&
+      !(await this.work(async (harness) => await harness.cutOff()))
+    ) {
+      throw agentErrors.create("agent.nothing_to_continue");
+    }
+    // The turn it goes on from, by its own record: what that might
+    // change, however the chat is bound.
+    return goesOn === undefined
+      ? undefined
+      : await this.work(async (harness) => await harness.lastScope());
   }
 
   /**
@@ -3865,13 +4050,12 @@ export class AgentConversation {
     personId: string,
     runId: string,
     subject: ChatSubject,
-    /** What the write left the draft at, for an App's. */
-    revision?: number
+    /** The build of an approved plan's: its next write goes over this one (agent-targets.ts). */
+    built?: { approval: string; over: number; revision: number }
   ): Promise<void> {
     await this.ownedBy(personId);
-    // An approved plan's next write goes over this one (agent-targets.ts).
-    if (subject.kind === "app" && revision !== undefined) {
-      this.binding.buildWrote(subject.id, revision);
+    if (subject.kind === "app" && built !== undefined) {
+      this.binding.buildWrote(built.approval, subject.id, built);
     }
     if (this.runs.admit(runId).call === "open") {
       this.#worked.keep(subject, this.runs.codeRunOf(runId));

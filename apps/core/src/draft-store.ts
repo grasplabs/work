@@ -408,6 +408,7 @@ const describedOf = async (
   contentHash: await contentHashOf(row.base, row.files, row.definition),
   personId: row.personId,
   chatId: row.chatId,
+  turnId: row.turnId,
   callId: row.callId,
   restoredFrom: row.restoredFrom,
   discarded: row.discard,

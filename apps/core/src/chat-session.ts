@@ -56,7 +56,6 @@ import {
   endChatWatches,
   pushChatUpdates,
 } from "./chat-sockets.ts";
-import { draftRevisionOf } from "./chat-subjects.ts";
 import { ChatTakenCalls, takenSchemas } from "./chat-taken-calls.ts";
 import { frameBytes, shownBytes, turnToldSchema } from "./chat-transcript.ts";
 import type {
@@ -306,26 +305,8 @@ export class ChatSession extends ConversationObject {
     },
     chores: async () => {
       const { marks } = this.conversation;
-      const build = marks.dueNow(buildDestination);
-      if (build !== undefined) {
-        try {
-          await this.#startBuild();
-        } catch (error) {
-          // The plan waits to be approved again, as the chat shows; one
-          // still owed, as pi couldn't be asked, is tried again.
-          log.warn("chat.approved_build_refused", {
-            chatSession: this.ctx.id.name,
-            ...errorFields(error),
-          });
-        }
-        if (this.conversation.binding.owedBuild() === undefined) {
-          marks.done(buildDestination, build);
-        } else {
-          marks.failed(buildDestination, ({ tries }) =>
-            doublingMs(listRetryMs, tries, listRetryMostMs)
-          );
-          await this.conversation.armChores();
-        }
+      if (marks.dueNow(buildDestination) !== undefined) {
+        await this.#goOnWithBuild();
       }
       if (this.conversation.marks.dueNow(waitsDestination) !== undefined) {
         this.#waitsDue();
@@ -403,6 +384,15 @@ export class ChatSession extends ConversationObject {
 
   /** The calls a press took: Build it, Make it, Change it (chat-taken-calls.ts). */
   readonly #taken = new ChatTakenCalls(this.ctx.storage.kv);
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // An approved build a restart kept from starting goes on as the object
+    // wakes, whatever woke it.
+    queueMicrotask(() => {
+      this.#resumeBuild();
+    });
+  }
 
   /**
    * Begins attaching a file to `personId`'s own chat: a pending record of
@@ -895,9 +885,14 @@ export class ChatSession extends ConversationObject {
     }
   }
 
-  /** Puts `personId`'s own chat in `mode` (`ChatBindingRecord.setMode`), as its list and followers are told. */
+  /**
+   * Puts `personId`'s own chat in `mode` (`ChatBindingRecord.setMode`), as
+   * its list and followers are told: once an approved build has started,
+   * which the mode set after it says nothing of.
+   */
   async setMode(personId: string, mode: ChatMode): Promise<void> {
     await this.conversation.ownChat(personId);
+    await this.#startBuildFirst();
     this.conversation.stillHere();
     if (this.conversation.binding.setMode(mode)) {
       this.#tellList();
@@ -910,8 +905,9 @@ export class ChatSession extends ConversationObject {
    * `by`: their rights on the App and its draft's revision read now, then
    * in one step, with nothing awaited, the chat idle, the plan its latest
    * and waiting, and the draft where they saw it (`ChatBindingRecord.approve`),
-   * with its audit event. The build it starts is kept with it, so a restart
-   * before pi has it starts it again, by the same ID, once. The same
+   * with its audit event. The build it starts is kept with it, and when the
+   * alarm starts it, so a restart before pi has it starts it again, by the
+   * same ID, once. The same
    * approval again only makes sure of that.
    */
   async approvePlan(
@@ -927,12 +923,10 @@ export class ChatSession extends ConversationObject {
       const active = await this.conversation.activeTurn();
       const person = await memberTakingTurn(this.ownEnv, personId);
       const app = await editableApp(this.ownEnv, person, planned.appId);
-      const now = await draftRevisionOf(this.ownEnv, app.id);
-      const { paths: changed } = await changedSince(
+      const { revision: now, paths: changed } = await changedSince(
         this.ownEnv,
         app.id,
-        planned.revision,
-        { chatId: this.conversation.ref().chatId, personId }
+        planned.revision
       );
       // No await from here until it is kept. Pressed twice: the first stands.
       if (repeated()) {
@@ -950,11 +944,11 @@ export class ChatSession extends ConversationObject {
             plan: callId,
             revision,
           });
+          this.conversation.marks.due(
+            buildDestination,
+            Date.now() + buildStartMs
+          );
         });
-        this.conversation.marks.due(
-          buildDestination,
-          Date.now() + buildStartMs
-        );
       } finally {
         // Approved, or shown what changed, to approve again.
         this.#tellList();
@@ -984,6 +978,62 @@ export class ChatSession extends ConversationObject {
       }
     })();
     await this.#building;
+  }
+
+  /**
+   * Starts an approved build that has yet to, before anything else of the
+   * chat: one that can't start leaves its plan to approve again, as the
+   * chat shows, and what came goes on.
+   */
+  async #startBuildFirst(): Promise<void> {
+    try {
+      await this.#startBuild();
+    } catch {
+      // Its plan waits to be approved again.
+    }
+  }
+
+  /**
+   * Goes on with an approved build a restart kept from starting: as the
+   * object wakes, whatever woke it, as a page follows the chat, or by its
+   * alarm. One that can't start leaves its plan to approve again; one pi
+   * couldn't be asked of is tried again, later each time.
+   */
+  async #goOnWithBuild(): Promise<void> {
+    const { binding, marks } = this.conversation;
+    const due = marks.of(buildDestination);
+    try {
+      await this.#startBuild();
+    } catch (error) {
+      log.warn("chat.approved_build_refused", {
+        chatSession: this.ctx.id.name,
+        ...errorFields(error),
+      });
+    }
+    if (binding.owedBuild() === undefined) {
+      marks.done(buildDestination, due);
+      return;
+    }
+    marks.failed(buildDestination, ({ tries }) =>
+      doublingMs(listRetryMs, tries, listRetryMostMs)
+    );
+    await this.conversation.armChores();
+  }
+
+  /**
+   * Goes on with an approved build yet to start, in the background
+   * (`#goOnWithBuild`); one that failed before is left to its alarm.
+   */
+  #resumeBuild(): void {
+    const { binding, marks, transcript } = this.conversation;
+    if (
+      transcript.facts !== undefined &&
+      !this.conversation.erased() &&
+      binding.owedBuild() !== undefined &&
+      marks.of(buildDestination)?.failing === undefined
+    ) {
+      this.ctx.waitUntil(this.#goOnWithBuild());
+    }
   }
 
   async #startOwedBuild(): Promise<void> {
@@ -1377,7 +1427,9 @@ export class ChatSession extends ConversationObject {
    * Keeps Build it on `personId`'s own chat when what it made can't go on
    * in a turn (chats-rpc.ts): their `text` with what was made (`built`),
    * shown as a question is, so the plan waits no more; the chat stopped
-   * for `stopped`, to try again; and its agent told what was made.
+   * for `stopped`, to try again; and its agent told what was made. Refused
+   * while the agent works (`agent.busy`): the plan stays to build, with
+   * what was made of it.
    */
   async keepBuilt(
     personId: string,
@@ -1388,6 +1440,11 @@ export class ChatSession extends ConversationObject {
     }: { text: string; built: QuestionBuilt; stopped: ChatStop }
   ): Promise<void> {
     await this.conversation.ownChat(personId);
+    // Never told to a turn under way, which may change other things.
+    const active = await this.conversation.activeTurn();
+    if (this.conversation.live !== undefined || active !== undefined) {
+      throw agentErrors.create("agent.busy");
+    }
     const { plan, app, workflow } = built;
     await this.conversation.work(async (harness) => {
       await harness.keepBuilt(text, {
@@ -1417,7 +1474,8 @@ export class ChatSession extends ConversationObject {
    * short of an answer (`ChatUpdate.stopped`). With the page's `key`,
    * the question's ID in its turn (workspace.ts `send` keeps the key). Its
    * first question settles what the chat is about (`#bind`); one that puts
-   * the chat in Plan mode leaves it there.
+   * the chat in Plan mode leaves it there once pi has it, and never
+   * otherwise.
    */
   async send(
     personId: string,
@@ -1427,12 +1485,7 @@ export class ChatSession extends ConversationObject {
   ): Promise<void> {
     await this.conversation.ownChat(personId);
     const chat = await this.conversation.turnChat(personId);
-    try {
-      // One approved just before a restart goes first.
-      await this.#startBuild();
-    } catch {
-      // Its plan waits to be approved again, and this question goes on.
-    }
+    await this.#startBuildFirst();
     if (
       planMode === true &&
       (this.conversation.binding.about() ?? about)?.kind !== "app"
@@ -1441,12 +1494,13 @@ export class ChatSession extends ConversationObject {
       throw agentErrors.create("agent.invalid_question");
     }
     await this.#bind(about, listed);
-    if (planMode === true) {
-      await this.setMode(personId, "plan");
-    }
     // Its own ID in its turn: the same however often it is sent there, as
     // the page's key is.
-    const as = { id: key ?? crypto.randomUUID(), key };
+    const as = {
+      id: key ?? crypto.randomUUID(),
+      key,
+      ...(planMode === true ? { planMode } : {}),
+    };
     await this.conversation.ask(
       chat,
       listed,
@@ -1468,7 +1522,29 @@ export class ChatSession extends ConversationObject {
   ): Promise<void> {
     await this.conversation.ownChat(personId);
     const chat = await this.conversation.turnChat(personId);
+    await this.#startBuildFirst();
     await this.conversation.continueTurn(
+      chat,
+      listed,
+      model,
+      this.#turnEnded(chat.ref.chatId)
+    );
+  }
+
+  /**
+   * Asks `personId`'s own chat's last question again, with `model` at its
+   * effort, in a turn that may change only what the first might
+   * (`AgentConversation.askAgain`): resolves once pi has it, as `send` does.
+   */
+  async askAgain(
+    personId: string,
+    listed: TurnListed,
+    model: Pick<Question, "model" | "effort">
+  ): Promise<void> {
+    await this.conversation.ownChat(personId);
+    const chat = await this.conversation.turnChat(personId);
+    await this.#startBuildFirst();
+    await this.conversation.askAgain(
       chat,
       listed,
       model,
@@ -1632,8 +1708,10 @@ export class ChatSession extends ConversationObject {
     }
     // Its list shows its turn as it is now: one a restart ended too.
     this.#tellList();
-    // A turn under way goes on as its chat opens, beside the reads below.
+    // A turn under way goes on as its chat opens, beside the reads below,
+    // and so does an approved build yet to start.
     this.conversation.resumeUnderWay();
+    this.#resumeBuild();
     // Read from pi's log, with awaits: whatever the chat shows meanwhile
     // goes in a flush after the accept below (`#changes`).
     const changes = this.#changes;

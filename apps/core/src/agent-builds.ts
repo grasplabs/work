@@ -1469,14 +1469,19 @@ export class BuildApi extends RunApi {
           changes
         );
         refuseGeneratedFiles(Object.keys(written));
-        return await asApproved(this.env, this.scope, found.id, async () => {
-          const draft = await draftOf(this.env, found.id);
-          if (expected.revision !== draft.revision) {
-            throw draftErrors.create("draft.conflict");
+        return await asApproved(
+          this.env,
+          this.scope,
+          { id: found.id, over: expected.revision },
+          async () => {
+            const draft = await draftOf(this.env, found.id);
+            if (expected.revision !== draft.revision) {
+              throw draftErrors.create("draft.conflict");
+            }
+            const files = await filesOf(this.env, appKind, found.id, draft);
+            return await this.#save(by, found, draft, files, written);
           }
-          const files = await filesOf(this.env, appKind, found.id, draft);
-          return await this.#save(by, found, draft, files, written);
-        });
+        );
       },
       (written) => ({
         app: typeof app === "string" ? app : null,
@@ -1508,7 +1513,7 @@ export class BuildApi extends RunApi {
         const defined = await asApproved(
           this.env,
           this.scope,
-          found.id,
+          { id: found.id, over: revision },
           async () =>
             await defineInDraft(
               this.env,
@@ -1557,7 +1562,7 @@ export class BuildApi extends RunApi {
     definition?: AppDefinition
   ): Promise<DraftWrite> {
     const { env } = this;
-    const { workspaceId, chatId, personId, runId } = this.scope;
+    const { workspaceId, chatId, personId, runId, approved } = this.scope;
     const chat = conversation(env, { workspaceId, chatId });
     // The turn and code step that write it, from the run's own record:
     // never what the run's code says. The chat keeps the App as its work
@@ -1582,7 +1587,14 @@ export class BuildApi extends RunApi {
     // an approved plan's next write goes over it: the write landed whether
     // or not that tells.
     await chat
-      .draftWritten(personId, runId, { kind: "app", id: found.id }, revision)
+      .draftWritten(
+        personId,
+        runId,
+        { kind: "app", id: found.id },
+        approved === undefined
+          ? undefined
+          : { approval: approved, over: draft.revision, revision }
+      )
       .catch((error: unknown) => {
         log.warn("agent.draft_written_untold", errorFields(error));
       });

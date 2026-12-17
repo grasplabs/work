@@ -12,8 +12,10 @@ import {
   model,
   personalChatsOf,
   refusingCallsOf,
+  returnedText,
   says,
   setObjectEnv,
+  toolStep,
 } from "./agent-chat.ts";
 import { followedChat, workedOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
@@ -45,6 +47,26 @@ const app = (id: string): ChatSubject => ({ kind: "app", id });
 /** Code of the agent's that writes `text` to App `id`'s notes, over its draft as it is. */
 const writes = (id: string, text: string): string =>
   `await tools.buildWrite({ app: ${JSON.stringify(id)}, changes: { "notes.md": ${JSON.stringify(text)} }, revision: (await tools.buildFiles({ app: ${JSON.stringify(id)} })).revision }); return "wrote";`;
+
+/** What came of each call: `did` it, refused as another's than the chat's, or why else not. */
+const tries = (...calls: string[]) =>
+  codeStep(`const what = [];
+  for (const call of [${calls.map((call) => `async () => { ${call} }`).join(", ")}]) {
+    try { await call(); what.push("did"); }
+    catch (error) { what.push(String(error).includes("changes only what it is about") ? "refused" : String(error)); }
+  }
+  return what;`);
+
+/** Code that adds a step to workflow `workflow`, over its draft as it is. */
+const edits = (workflow: string) =>
+  `const { revision } = await tools.workflowBuildDraft({ workflow: ${JSON.stringify(workflow)} });
+   await tools.workflowBuildEditStep({ workflow: ${JSON.stringify(workflow)}, operation: { kind: "insert", list: "/steps", index: 0, id: "settle", step: { type: "wait", for: "1 second" } }, revision });`;
+
+/** Code that writes to the connector whose ID `connector` evaluates to. */
+const connects = (of: string) =>
+  `const connector = ${of};
+   const { revision } = await tools.connectorBuildFiles({ connector });
+   await tools.connectorBuildWrite({ connector, changes: { "notes.md": "from the chat" }, revision });`;
 
 /** App `id`'s notes in its draft now, as `person` reads it. */
 const notesOf = async (person: Person, id: string): Promise<unknown> => {
@@ -414,6 +436,77 @@ describe("what a chat is about", { timeout: 120_000 }, () => {
       after: "from any chat",
       worked: [app(another)],
       about: [],
+    });
+  });
+
+  it("is all its agent may change of any kind: no workflow or connector it didn't make there, and no App in a workflow's chat", async () => {
+    const { builder, id } = await anApp();
+    const { api } = builder;
+    const theirs = await api.workflowResources.create(`intake-${unique()}`);
+    const connector = await api.clientConnectors.create(`Stock ${unique()}`);
+    const { stub } = await personalChatsOf(builder.userId);
+    const made = { workflow: "" };
+    const steps = [
+      () =>
+        tries(
+          edits(theirs.id),
+          connects(JSON.stringify(connector.id)),
+          connects('(await tools.connectorBuildCreate({ title: "Orders" })).id')
+        ),
+      () =>
+        toolStep("proposePlan", {
+          parts: [
+            { kind: "workflow", name: "Late reminder", does: "It reminds." },
+          ],
+          who: "Just me",
+        }),
+      async () => {
+        const workflows = await api.workflowResources.list();
+        made.workflow =
+          workflows.find((each) => each.id !== theirs.id)?.id ?? "";
+        return tries(edits(made.workflow), edits(theirs.id));
+      },
+      () => says("Built."),
+      // In the workflow's own chat.
+      () => tries(writes(id, "from the workflow's chat"), edits(theirs.id)),
+      () => says("Done."),
+    ];
+    await answeringProvider(
+      async (requests) => await steps[requests.length - 1]?.()
+    );
+    const chat = await started(builder, { about: app(id) });
+    const { frames } = await followedChat(
+      chatObjectOf(stub, chat),
+      builder.userId
+    );
+    await expect.poll(() => frames.length).toBeGreaterThan(0);
+    const planned = frames
+      .flatMap(({ messages }) => messages)
+      .findLast((message) => message.role === "assistant");
+    await api.chats.build(chat, {
+      plan: planned?.planned?.callId ?? "",
+      text: "Build it",
+      model,
+    });
+    await idle(builder, chat);
+    const about = { kind: "workflow", id: theirs.id } as const;
+    const workflowChat = await started(builder, { about });
+    const textsOf = async (of: string) => {
+      const results = await codeResults(stub, of);
+      return results.map(({ text }) => text);
+    };
+
+    expect({
+      app: await textsOf(chat),
+      workflow: await textsOf(workflowChat),
+      notes: await notesOf(builder, id),
+    }).toStrictEqual({
+      app: [
+        returnedText(["refused", "refused", "did"]),
+        returnedText(["did", "refused"]),
+      ],
+      workflow: [returnedText(["refused", "did"])],
+      notes: undefined,
     });
   });
 

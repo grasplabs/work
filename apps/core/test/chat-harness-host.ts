@@ -305,7 +305,7 @@ export const withHostedHarness = async <T>(
       scope: turnScopeOf(await conversation.turnChat(personId), {
         plan: false,
         targets: undefined,
-        approved: false,
+        approved: undefined,
       }),
       question: { text, model, files: [] },
       shared: false,

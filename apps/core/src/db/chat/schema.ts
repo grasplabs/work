@@ -274,8 +274,10 @@ export const binding = sqliteTable(
  * approval until a turn that isn't its build's comes after it; then `built`;
  * `cancelled` once Plan mode was left without one. An approved one has the revision approved, its
  * build's turn (`build_turn_id`, its request ID in pi, so it starts once),
- * what that turn asks (`question`, until pi has it), and the revision its
- * next write must be over (`next_revision`).
+ * what that turn asks (`question`, until pi has it), the turns that went on
+ * with it since (`continued_turns`), and the revision its next write must be
+ * over (`next_revision`). That first turn's ID names the approval: another
+ * approval of the same plan has another.
  */
 export const appPlan = sqliteTable(
   "app_plan",
@@ -291,6 +293,9 @@ export const appPlan = sqliteTable(
     approvedRevision: integer("approved_revision"),
     buildTurnId: text("build_turn_id"),
     question: text({ mode: "json" }).$type<PlanQuestion>(),
+    continuedTurns: text("continued_turns", { mode: "json" })
+      .$type<string[]>()
+      .notNull(),
     nextRevision: integer("next_revision"),
   },
   (table) => [check("app_plan_one", sql`${table.slot} = 1`)]

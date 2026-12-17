@@ -3201,6 +3201,12 @@ export class ChatHarness {
     return cutOffIn(turn, stopped, live, last);
   }
 
+  /** What the chat's last turn might change, as it was admitted: its record's own scope. */
+  async lastScope(): Promise<TurnRequest["scope"] | undefined> {
+    const last = await this.#requestNow();
+    return last?.scope;
+  }
+
   /** The chat's last turn, as its record names it, and its last input (`LastInput`). */
   async #lastTurnInput(): Promise<LastInput | undefined> {
     const turn = await this.#harness.snapshot(TurnDoc, context);

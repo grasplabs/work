@@ -4,12 +4,16 @@ import type {
   ChatPlanStanding,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
-import { appIdSchema } from "@grasp-os/shared/ids";
+import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { BuildApi } from "../src/agent-builds.ts";
+import { ConnectorBuildApi } from "../src/agent-connector-build.ts";
+import type { AgentScope } from "../src/agent-scope.ts";
+import { WorkflowBuildApi } from "../src/agent-workflow-build.ts";
 import { appDraftedAt } from "../src/app-drafted.ts";
 import { writeToObject } from "../src/object-drafts.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
@@ -19,10 +23,12 @@ import {
   codeStep,
   conversationIn,
   model,
+  openTestRun,
   pausedReply,
   personalChatsOf,
   restartObject,
   says,
+  steeredObjects,
   toolStep,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
@@ -42,9 +48,15 @@ import { outcome, signedInApi, unique } from "./sign-in.ts";
 // - A plan is approved that its person no longer sees: an earlier one, one
 //   they left Plan mode on, one over a draft that changed since, or by
 //   someone who lost the App.
-// - An approval counts twice, or is lost with a restart.
+// - A question that asks for Plan mode and is refused, or fails, leaves
+//   the chat in it.
+// - An approval counts twice, or is lost with a restart: before its build
+//   starts, or after, as its person continues it.
+// - An approved build only reads, as its person chose Plan mode before it
+//   started.
 // - The build of an approved plan writes over what someone else changed,
-//   with its first write or a later one, or goes on after it was told.
+//   with its first write or a later one, however late the change comes, or
+//   goes on after it was told, elsewhere, or with what was on its way.
 // - An ordinary change made from a draft that moved is written over it.
 // - A turn goes on reading or writing an App its person lost, or that was
 //   removed, as it ran, a restart between included; or the chat with it
@@ -131,6 +143,14 @@ const plansIn = (messages: readonly ChatMessage[]): ChatAppPlanned[] =>
       : []
   );
 
+/** The plan a chat's binding shows: refused for none. */
+const planOf = ({ plan }: { plan: ChatPlanStanding | null }) => {
+  if (plan === null) {
+    throw new Error("The chat has no plan.");
+  }
+  return plan;
+};
+
 /** A builder's App, and their chats answered by `replies`. */
 const aBuilder = async (...replies: ProviderReply[]) => {
   const builder = await signedInApi(idp, "builder");
@@ -174,16 +194,84 @@ const aBuilder = async (...replies: ProviderReply[]) => {
       model,
     });
   };
-  return { ...chats, builder, id, shown, start, ask, approve };
+  /**
+   * A chat whose plan is approved, its build's first turn over, with the
+   * scope of a code run of that build still open, as its turn's is.
+   */
+  const approved = async () => {
+    await personalChatsOf(userId, plans("A board"), says("Built."));
+    const chat = await start({ planMode: true });
+    await approve(chat, planOf(await shown(chat)));
+    await idle(builder, chat);
+    const approval = await runInDurableObject(
+      chatObjectOf(chats.stub, chat),
+      (instance) => conversationIn(instance).binding.approval()
+    );
+    if (approval === undefined) {
+      throw new Error("The chat's plan isn't approved.");
+    }
+    /** A code run of the chat's turn `turnId`, still open. */
+    const runOf = async (turnId: string): Promise<AgentScope> => {
+      const chatId = chatIdSchema.parse(chat);
+      return {
+        workspaceId: chats.id,
+        agentId: chats.agent.agentId,
+        chatId,
+        personId: userId,
+        runId: await openTestRun(chats.stub, chatId, userId, turnId),
+      };
+    };
+    const scope = await runOf(approval);
+    return {
+      chat,
+      scope: { ...scope, approved: approval, targets: [app(id)] },
+      runOf,
+      /** Someone else's change, found: the build is paused. */
+      pause: async () => {
+        await chatObjectOf(chats.stub, chat).pauseApproved(
+          userId,
+          approval,
+          id,
+          1,
+          ["theirs.md"]
+        );
+      },
+    };
+  };
+  return { ...chats, builder, id, shown, start, ask, approve, approved };
 };
 
-/** The plan a chat's binding shows: refused for none. */
-const planOf = ({ plan }: { plan: ChatPlanStanding | null }) => {
-  if (plan === null) {
-    throw new Error("The chat has no plan.");
-  }
-  return plan;
+/** The model refuses the request: the turn ends failed, cut off. */
+const refused: ProviderReply = {
+  status: 400,
+  errorType: "invalid_request_error",
 };
+
+/** What came of each code step of the chat: `wrote`, or that it was told its plan is paused. */
+const stepsOf = async (stub: WorkspaceStub, chatId: string) => {
+  const results = await codeResults(stub, chatId);
+  return results.map(({ isError, text }) => {
+    if (!isError) {
+      return "wrote";
+    }
+    return text.includes("approve the plan again to go on") ? "paused" : text;
+  });
+};
+
+/** `env`, each call of `method` on a chat's object with `before` done first. */
+const withBefore = (method: string, before: () => Promise<void>): Env => ({
+  ...env,
+  // SAFETY: a namespace steered keeps its namespace's shape.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  CHAT_SESSIONS: steeredObjects(env.CHAT_SESSIONS, {
+    [method]:
+      (own) =>
+      async (...args) => {
+        await before();
+        return await own(...args);
+      },
+  }) as Env["CHAT_SESSIONS"],
+});
 
 describe("a chat's mode", slow, () => {
   it("stays Plan mode for a question that says nothing of it, through a restart, until its person leaves it, in that chat alone", async () => {
@@ -256,6 +344,29 @@ describe("a chat's mode", slow, () => {
       stranger: "agent.chat_not_found",
       notBound: "agent.invalid_request",
     });
+  });
+
+  it("stays as it was when the question that asks for Plan mode is refused, as a turn that may change things runs", async () => {
+    const thinking = pausedReply(says("Let me think it over."), 5);
+    const { builder, shown, start } = await aBuilder(
+      says("Sure."),
+      thinking.reply
+    );
+    const chat = await start();
+    await builder.api.chats.send(chat, { text: "Why?", model });
+    await thinking.reached;
+    const planning = await outcome(
+      builder.api.chats.send(chat, { text: "Plan it.", model, planMode: true })
+    );
+    const during = await shown(chat);
+    thinking.release();
+    await idle(builder, chat);
+    const after = await shown(chat);
+
+    expect({
+      planning,
+      modes: [during.mode, after.mode],
+    }).toStrictEqual({ planning: "agent.busy", modes: ["default", "default"] });
   });
 });
 
@@ -432,7 +543,7 @@ describe("approving a chat's plan", slow, () => {
     });
   });
 
-  it("starts its build, once, after a restart that came before it did", async () => {
+  it("starts its build, once, after a restart that came before it did and before its alarm was set, as its page opens", async () => {
     const { builder, id, stub, shown, start } = await aBuilder();
     await personalChatsOf(
       builder.userId,
@@ -456,13 +567,12 @@ describe("approving a chat's plan", slow, () => {
         },
         () => {}
       );
-      conversation.marks.due("approvedBuild", Date.now());
-      await conversation.armChores();
+      await Promise.resolve();
     });
     await restartObject(object());
+    await shown(chat);
     await vi.waitFor(
       async () => {
-        await runDurableObjectAlarm(object());
         await expect(draftOf(builder, id, "one.md")).resolves.toStrictEqual([
           "one",
         ]);
@@ -477,6 +587,252 @@ describe("approving a chat's plan", slow, () => {
         message.role === "user" ? [message.text] : []
       )
     ).toStrictEqual(["Add a board.", "Approved. Build it."]);
+  });
+
+  it("starts its build before the chat takes the mode its person chose meanwhile, which stands from then on", async () => {
+    const { builder, id, stub, shown, start } = await aBuilder();
+    await personalChatsOf(
+      builder.userId,
+      plans("A board"),
+      writes(id, "one.md", "one"),
+      says("It's ready to try.")
+    );
+    const chat = await start({ planMode: true });
+    const plan = planOf(await shown(chat));
+    // Approved, its build yet to start.
+    await runInDurableObject(chatObjectOf(stub, chat), async (instance) => {
+      conversationIn(instance).binding.approve(
+        {
+          callId: plan.callId,
+          revision: plan.revision,
+          now: plan.revision,
+          changed: [],
+          question: { text: "Approved. Build it.", model },
+        },
+        () => {}
+      );
+      await Promise.resolve();
+    });
+    await builder.api.chats.setMode(chat, "plan");
+    await idle(builder, chat);
+    const { mode } = await shown(chat);
+
+    expect({
+      steps: await stepsOf(stub, chat),
+      file: await draftOf(builder, id, "one.md"),
+      mode,
+    }).toStrictEqual({ steps: ["wrote"], file: ["one"], mode: "plan" });
+  });
+
+  it("holds its build to the approval as its person continues it or asks it again, also after a restart that came as pi took it", async () => {
+    const { builder, id, stub, shown, start, approve } = await aBuilder();
+    let reached = 0;
+    const steps = [
+      plans("A board"),
+      writes(id, "one.md", "one"),
+      refused,
+      // Continued, over its own write.
+      writes(id, "two.md", "two"),
+      refused,
+      // Asked again, after someone else changed the draft.
+      writes(id, "three.md", "three"),
+      says("Paused: approve it again."),
+    ];
+    await answeringProvider(async () => {
+      reached += 1;
+      if (reached === 6) {
+        await changes(builder, id, "theirs.md");
+      }
+      return steps[reached - 1];
+    });
+    const chat = await start({ planMode: true });
+    await approve(chat, planOf(await shown(chat)));
+    await idle(builder, chat);
+    // What the object held had it stopped before it noted that pi has the
+    // build: the question still owed.
+    await runInDurableObject(chatObjectOf(stub, chat), (_object, state) => {
+      state.storage.sql.exec(
+        "UPDATE app_plan SET question = ?",
+        JSON.stringify({ text: "Approved. Build it.", model })
+      );
+    });
+    await restartObject(chatObjectOf(stub, chat));
+    await builder.api.chats.continueTurn(chat, { model });
+    await idle(builder, chat);
+    await builder.api.chats.askAgain(chat, { model });
+    await idle(builder, chat);
+    const { plan, mode } = await shown(chat);
+    const { messages } = await opened(stub, chat, builder.userId);
+
+    expect({
+      steps: await stepsOf(stub, chat),
+      files: await draftOf(builder, id, "one.md", "two.md", "three.md"),
+      paused: { mode, state: plan?.state, changed: plan?.changed },
+      asked: messages.flatMap((message) =>
+        message.role === "user" ? [message.text] : []
+      ),
+      // Its approval covers nothing more: asked again only once approved.
+      again: await outcome(builder.api.chats.askAgain(chat, { model })),
+    }).toStrictEqual({
+      steps: ["wrote", "wrote", "paused"],
+      files: ["one", "two", undefined],
+      paused: { mode: "plan", state: "pending", changed: ["theirs.md"] },
+      asked: ["Add a board.", "Approved. Build it.", "Approved. Build it."],
+      again: "agent.plan_outdated",
+    });
+  });
+
+  it("goes on over a write of its own whose end it wasn't told, and over no other of its chat's", async () => {
+    const { id, shown, approved } = await aBuilder();
+    const { chat, scope, runOf } = await approved();
+    const untold = new BuildApi(
+      {
+        ...env,
+        // SAFETY: a namespace steered keeps its namespace's shape.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        CHAT_SESSIONS: steeredObjects(env.CHAT_SESSIONS, {
+          draftWritten: () => async () => {
+            await Promise.reject(new Error("The chat's object is away."));
+          },
+        }) as Env["CHAT_SESSIONS"],
+      },
+      scope
+    );
+    const own = new BuildApi(env, scope);
+    const write = async (by: BuildApi, path: string, revision: number) =>
+      await outcome(by.write(id, { [path]: "text" }, { revision }));
+    const wrote = [
+      await write(untold, "one.md", 0),
+      await write(own, "two.md", 1),
+    ];
+    // A turn from before the approval, its write late.
+    const late = await runOf(crypto.randomUUID());
+    const others = await write(new BuildApi(env, late), "late.md", 2);
+    const after = await write(own, "three.md", 3);
+    const { plan } = await shown(chat);
+
+    expect({ wrote, others, after, changed: plan?.changed }).toStrictEqual({
+      wrote: ["ok", "ok"],
+      others: "ok",
+      after: "agent.plan_paused",
+      changed: ["late.md"],
+    });
+  });
+
+  it("writes nothing over a change that lands as its own write is on its way, nor over a revision it read before its last", async () => {
+    const { builder, id, shown, approved } = await aBuilder();
+    const { chat, scope } = await approved();
+    let changed = false;
+    // Between what lets the write in and the write itself.
+    const racing = new BuildApi(
+      withBefore("codeRunOf", async () => {
+        if (!changed) {
+          changed = true;
+          await changes(builder, id, "theirs.md");
+        }
+      }),
+      scope
+    );
+    const first = await outcome(
+      new BuildApi(env, scope).write(id, { "one.md": "one" }, { revision: 0 })
+    );
+    const stale = await outcome(
+      new BuildApi(env, scope).write(id, { "one.md": "again" }, { revision: 0 })
+    );
+    const raced = await outcome(
+      racing.write(id, { "two.md": "two" }, { revision: 1 })
+    );
+    const { mode, plan } = await shown(chat);
+
+    expect({
+      first,
+      stale,
+      raced,
+      files: await draftOf(builder, id, "one.md", "two.md", "theirs.md"),
+      paused: { mode, state: plan?.state, changed: plan?.changed },
+    }).toStrictEqual({
+      first: "ok",
+      stale: "draft.conflict",
+      raced: "agent.plan_paused",
+      files: ["one", undefined, "theirs"],
+      paused: { mode: "plan", state: "pending", changed: ["theirs.md"] },
+    });
+  });
+
+  it("changes nothing more anywhere once its build is paused, what was on its way included, also once the plan is approved anew", async () => {
+    const { builder, shown, approve, approved } = await aBuilder();
+    const { chat, scope, pause } = await approved();
+    const workflow = await builder.api.workflowResources.create(
+      `intake-${unique()}`
+    );
+    const subject = { kind: "workflow", id: workflow.id } as const;
+    const steered = { ...scope, targets: [...scope.targets, subject] };
+    const before = await builder.api.drafts.get(subject);
+    const title = `Stock ${unique()}`;
+    const spec = JSON.stringify({
+      openapi: "3.1.0",
+      info: { title: "Deals", version: "1" },
+      servers: [{ url: "https://api.example.test/v1" }],
+      paths: {
+        "/deals": {
+          get: {
+            operationId: "listDeals",
+            responses: { "200": { description: "The deals." } },
+          },
+        },
+      },
+    });
+    // Paused once each was let in: as its turn and step are read, after
+    // its checks and, from a spec, the tools it generates.
+    const pausing = withBefore("codeRunOf", pause);
+    const edited = await outcome(
+      new WorkflowBuildApi(pausing, steered).write(
+        workflow.id,
+        JSON.stringify({ steps: [] }),
+        { revision: before.revision }
+      )
+    );
+    const connectors = {
+      created: await outcome(new ConnectorBuildApi(env, steered).create(title)),
+      fromSpec: await outcome(
+        new ConnectorBuildApi(env, steered).fromSpec({
+          title,
+          spec,
+          url: "https://api.example.test/openapi.json",
+        })
+      ),
+    };
+    await personalChatsOf(builder.userId, says("Built."));
+    // Back to the draft as it is, which nobody changed after all.
+    const waiting = await outcome(approve(chat, planOf(await shown(chat))));
+    const anew = await outcome(approve(chat, planOf(await shown(chat))));
+    await idle(builder, chat);
+    const { state } = planOf(await shown(chat));
+    const listed = await builder.api.clientConnectors.list();
+    const after = await builder.api.drafts.get(subject);
+
+    expect({
+      edited,
+      connectors,
+      approved: { waiting, anew, state },
+      late: await outcome(new ConnectorBuildApi(env, steered).create(title)),
+      made: listed.filter((each) => each.title === title),
+      revision: after.revision,
+    }).toStrictEqual({
+      edited: "agent.plan_paused",
+      connectors: {
+        created: "agent.plan_paused",
+        fromSpec: "agent.plan_paused",
+      },
+      approved: {
+        waiting: "agent.plan_draft_moved",
+        anew: "ok",
+        state: "approved",
+      },
+      late: "agent.plan_paused",
+      made: [],
+      revision: before.revision,
+    });
   });
 
   it("pauses its build once someone else changes the draft under it, writing nothing more over them, until it is approved again", async () => {

@@ -295,14 +295,13 @@ const saveText = async (
     workflowDraftEditSchema,
     { revision, source: canonicalDraft(named.source) }
   );
-  // The chat's agent's turn and code step, before `admit`, which stays
-  // the last check before the write.
+  // The chat's agent's turn and code step, before `admit`.
   const { id } = drafted.subject;
   const writer = await chat?.({ kind: "workflow", id });
-  await admit?.();
-  // Checked again last, right before the write: one who no longer builds
-  // it, or a workflow deleted meanwhile, writes nothing.
+  // Checked again right before the write: one who no longer builds it, or
+  // a workflow deleted meanwhile, writes nothing.
   const writable = await workflowDrafted(env, by, id);
+  await admit?.();
   const draft = await writeToObject(writable, by, {
     revision,
     changes: {},

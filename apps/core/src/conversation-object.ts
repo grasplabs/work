@@ -99,10 +99,10 @@ export abstract class ConversationObject extends CoreObject {
     return await this.conversation.madeByAgent(...args);
   }
 
-  async approvedGoesOn(
-    ...args: Parameters<AgentConversation["approvedGoesOn"]>
+  async approvalStands(
+    ...args: Parameters<AgentConversation["approvalStands"]>
   ) {
-    return await this.conversation.approvedGoesOn(...args);
+    return await this.conversation.approvalStands(...args);
   }
 
   async approvedNext(...args: Parameters<AgentConversation["approvedNext"]>) {

@@ -84,10 +84,13 @@ export interface AgentScope extends ChatRef {
    */
   targets?: readonly ChatSubject[];
   /**
-   * The turn builds the plan its person approved: it changes its App's
-   * draft only as it left it itself (agent-targets.ts `requireApproved`).
+   * The approval the turn builds by, where its person approved a plan
+   * (chat-binding.ts, its build's first turn): it changes the plan's App's
+   * draft only as that build left it (agent-targets.ts `requireApproved`),
+   * and nothing at all once the approval was paused or is over, whatever
+   * was approved after it (`admitEffect`).
    */
-  approved?: true;
+  approved?: string;
   /**
    * A turn in Plan mode (`ChatMode`): it only reads. Its
    * turn is offered only the capabilities that read (`Capability.reads`,
@@ -220,6 +223,7 @@ const refusalCodes = {
   waits: "agent.run_waits",
   ended: "agent.run_ended",
   revoked: "agent.run_revoked",
+  paused: "agent.plan_paused",
 } as const;
 
 /** The refusal of a call or write from a run that isn't open. */
@@ -587,14 +591,17 @@ export const endedBy = (
  * Admits a write or side effect of a code run as it commits, after its
  * call was let in (`requireOpenRun`): refused once the run has closed,
  * whether it ended, was cancelled, ran out of time or lost a permission
- * meanwhile. Counts no call. The slow read of revocations comes first and
- * the lease's own check last, right before the effect. A write into the
- * chat's object checks the lease once more in its own transaction.
+ * meanwhile; and, in the build of an approved plan, once that approval was
+ * paused or is over. Counts no call. The slow read of revocations comes
+ * first and the chat's own check last, of the lease and the approval at
+ * once, right before the effect. A write into the chat's object checks the
+ * lease once more in its own transaction.
  *
  * With `method`, a refusal is recorded here (for a call that nothing else
  * records): the one that found a revocation, or one from a run that had
- * ended; without, its caller records it (`auditedCall`). So a revoked
- * run's refusals are recorded per refused call, not once per run.
+ * ended or a build that was paused; without, its caller records it
+ * (`auditedCall`). So a revoked run's refusals are recorded per refused
+ * call, not once per run.
  */
 export const admitEffect = async (
   env: Env,
@@ -621,8 +628,10 @@ export const admitEffect = async (
     throw refusal;
   }
   const chat = conversation(env, scope);
-  const opened = await chat.admitFromCodeRun(scope.personId, scope.runId);
-  let refused: "waits" | "ended" | "revoked" | undefined;
+  const admitted = async () =>
+    await chat.admitFromCodeRun(scope.personId, scope.runId, scope.approved);
+  const opened = await admitted();
+  let refused: "waits" | "ended" | "revoked" | "paused" | undefined;
   let record = false;
   let sources: string[] = [];
   if (opened.call === "open") {
@@ -640,7 +649,7 @@ export const admitEffect = async (
           throw error;
         }
       }
-      const now = await chat.admitFromCodeRun(scope.personId, scope.runId);
+      const now = await admitted();
       refused = now.call === "open" ? undefined : now.call;
     } else {
       refused = "revoked";
@@ -653,7 +662,10 @@ export const admitEffect = async (
     return sources;
   }
   const refusal = runRefusal(refused);
-  if (method !== undefined && (record || refused === "ended")) {
+  if (
+    method !== undefined &&
+    (record || refused === "ended" || refused === "paused")
+  ) {
     await auditToolCall(
       env,
       scope,

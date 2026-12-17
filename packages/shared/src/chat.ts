@@ -2075,6 +2075,18 @@ export interface ChatsApi {
     model: Pick<ChatQuestion, "model" | "effort">
   ) => Promise<void>;
   /**
+   * Asks the chat's last question again, with `model` at `effort`, where a
+   * new question would change what it may: the new turn may change only
+   * what the first might, what Build it made or what the plan its person
+   * approved covers. Resolves once the agent has taken it. Refused while it
+   * works (`agent.busy`), and once that approval covers nothing more
+   * (`agent.plan_outdated`): its person approves the plan again.
+   */
+  askAgain: (
+    chatId: string,
+    model: Pick<ChatQuestion, "model" | "effort">
+  ) => Promise<void>;
+  /**
    * Stops the answer being written and has the agent take the questions
    * queued meanwhile at once (`ChatUpdate.queued`); nothing when none is.
    */

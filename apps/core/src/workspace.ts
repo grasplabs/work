@@ -1102,6 +1102,22 @@ export class Workspace extends CoreObject {
   }
 
   /**
+   * Asks `personId`'s own chat's last question again
+   * (`ChatSession.askAgain`), with `model` at its effort, and resolves once
+   * pi has it, as `send` does; refused as it refuses.
+   */
+  async askAgain(
+    chatId: unknown,
+    personId: string,
+    model: Pick<Question, "model" | "effort">
+  ): Promise<void> {
+    const chat = this.#graspChat(chatId, personId);
+    await this.#whileTaken(chat.id, async () => {
+      await this.#session(chat.id).askAgain(personId, listedOf(chat), model);
+    });
+  }
+
+  /**
    * Moves chat `chatId` up its person's list as a question is sent in it
    * (`send`), keeping where it stood before the first of those still
    * being taken: what a refused one puts it back to. Answers when.

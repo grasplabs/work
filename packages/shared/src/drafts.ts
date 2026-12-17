@@ -101,6 +101,8 @@ export interface DraftCheckpoint {
   personId: string | null;
   /** The chat whose agent wrote it; null for a person's own edit or restore. */
   chatId: string | null;
+  /** That chat's turn that wrote it, when a chat's agent did. */
+  turnId: string | null;
   /**
    * The code step or tool call (`ChatCode.callId`, `ChatToolCall.callId`)
    * that wrote it last, when a chat's agent did.

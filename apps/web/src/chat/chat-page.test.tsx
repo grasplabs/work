@@ -2,11 +2,13 @@
 
 import { agentErrors } from "@grasp-os/shared/agent";
 import type {
+  ChatBuild,
   ChatHeldStep,
   ChatQuestion,
   ChatSummary,
   ChatListUpdate,
   ChatMessage,
+  ChatPlanApproval,
   ChatStop,
   ChatUpdate,
   ChatWaits,
@@ -39,6 +41,7 @@ import { closeChat, openChat } from "./chat-layout.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
 import { ChatPanel } from "./chat-panel.tsx";
 import { openedStarting, starting } from "./chat-starts.ts";
+import { slotOf } from "./chat-subject.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
 import {
   askOfferOf,
@@ -217,6 +220,30 @@ const opened = async (
       asked.push(`continueTurn ${chatId} ${model.model}`);
       await Promise.resolve();
     },
+    setMode: async (chatId: string, mode: string) => {
+      asked.push(`setMode ${chatId} ${mode}`);
+      await Promise.resolve();
+    },
+    approvePlan: async (
+      chatId: string,
+      { plan, revision }: ChatPlanApproval
+    ) => {
+      asked.push(`approvePlan ${chatId} ${plan} ${revision}`);
+      await Promise.resolve();
+    },
+    // The agent has every plan here already.
+    build: async (chatId: string, { plan }: ChatBuild) => {
+      asked.push(`build ${chatId} ${plan}`);
+      await Promise.resolve();
+      throw agentErrors.create("agent.plan_not_found");
+    },
+    askAgain: async (
+      chatId: string,
+      { model }: Pick<ChatQuestion, "model" | "effort">
+    ) => {
+      asked.push(`askAgain ${chatId} ${model}`);
+      await Promise.resolve();
+    },
     watch,
     summary,
   };
@@ -255,8 +282,13 @@ const opened = async (
     path: "/apps",
     component: ChatPanel,
   });
+  const app = createRoute({
+    getParentRoute: () => shell,
+    path: "/apps/$app",
+    component: () => null,
+  });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([shell.addChildren([page, apps])]),
+    routeTree: rootRoute.addChildren([shell.addChildren([page, apps, app])]),
     history: createMemoryHistory({ initialEntries: [`/chats/${first}`] }),
     context: { core },
   });
@@ -475,6 +507,14 @@ const offered = () => ({
   send: buttonLabelled("Send") !== undefined,
   working: document.querySelector('form[data-status="streaming"]') !== null,
 });
+
+/** The thread's Try again, under why its turn stopped: not another failure's on the page. */
+const againUnderStop = (): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll('[data-slot="chat-note"]')]
+    .flatMap((note) => [
+      ...(note.parentElement?.querySelectorAll("button") ?? []),
+    ])
+    .find((each) => wordsOf(each) === "Try again");
 
 /** A question or an answer of a chat, by its ID. */
 const message = (id: number, role: "user" | "assistant"): ChatMessage =>
@@ -1520,6 +1560,133 @@ describe("a chat's own page", () => {
       )
     ).toStrictEqual(["Add", "GPT-5", "Dictate", "Send"]);
   });
+
+  it("shows an App's chat its mode and its plan to approve on the chat's own page too, and reviews the plan on the App's, beside the same chat", async () => {
+    const about = { kind: "app", id: "desk" } as const;
+    const { asked, router } = await opened(
+      "chat-a",
+      undefined,
+      async (_chatId, _after, onUpdate) => {
+        onUpdate({
+          messages: [
+            message(1, "user"),
+            {
+              id: 2,
+              role: "assistant",
+              text: "",
+              code: [],
+              tools: [],
+              end: "done",
+              at: "2026-11-01T08:01:00.000Z",
+              appPlan: {
+                callId: "call-plan",
+                title: "Late board",
+                markdown: "A board of late tasks.",
+              },
+            },
+          ],
+          partial: null,
+          running: false,
+          stopped: null,
+          cutOff: false,
+          worked: [],
+          binding: {
+            about,
+            mode: "plan",
+            plan: {
+              callId: "call-plan",
+              state: "pending",
+              revision: 4,
+              changed: [],
+            },
+          },
+        });
+        return await Promise.withResolvers<never>().promise;
+      }
+    );
+    await vi.waitFor(async () => {
+      await settled();
+      expect(buttonNamed("Approve")).toBeDefined();
+    });
+    const mode = buttonNamed("Plan");
+    const on = mode?.getAttribute("aria-pressed");
+    await press(mode);
+    await press(
+      [
+        ...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+      ].find((each) => each.getAttribute("aria-checked") === "false")
+    );
+    await settled();
+    await press(buttonNamed("Approve"));
+    await settled();
+    await press(buttonNamed("Review"));
+    await settled();
+
+    expect({
+      on,
+      asked,
+      at: router.state.location.pathname,
+      beside: activeChat(slotOf(about)),
+    }).toStrictEqual({
+      on: "true",
+      asked: ["setMode chat-a default", "approvePlan chat-a call-plan 4"],
+      at: "/apps/desk",
+      beside: "chat-a",
+    });
+  });
+
+  it.each([
+    [
+      "Build it, once the agent has it",
+      { built: { plan: "call-plan" } },
+      null,
+      ["build chat-a call-plan", "askAgain chat-a openai/gpt-5"],
+    ],
+    [
+      "a question in a chat about an App",
+      {},
+      { kind: "app", id: "desk" } as const,
+      ["askAgain chat-a openai/gpt-5"],
+    ],
+  ])(
+    "leaves asking again to core, which holds it to what it might change: %s",
+    async (_what, more, about, expected) => {
+      const { asked } = await opened(
+        "chat-a",
+        undefined,
+        async (_chatId, _after, onUpdate) => {
+          onUpdate({
+            messages: [
+              {
+                id: 1,
+                role: "user",
+                text: "Build it",
+                at: "2026-11-01T09:00:00.000Z",
+                ...more,
+              },
+            ],
+            partial: null,
+            running: false,
+            stopped: { code: "agent.failed", message: "Core's English." },
+            cutOff: false,
+            worked: [],
+            binding: { about, mode: "default", plan: null },
+            // What waits, read: nothing.
+            waits: { at: 1, waiting: [], more: {}, refused: [] },
+          });
+          return await Promise.withResolvers<never>().promise;
+        }
+      );
+      await vi.waitFor(async () => {
+        await settled();
+        expect(againUnderStop()).toBeDefined();
+      });
+      await press(againUnderStop());
+      await settled();
+
+      expect(asked).toStrictEqual(expected);
+    }
+  );
 
   it("takes a question while the answer is written, in one button: Stop in an empty box, Send in its place once something is typed", async () => {
     const { asked } = await opened("chat-a", undefined, answeringWithQueued);

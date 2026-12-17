@@ -108,6 +108,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "continued_turns": {
+          "name": "continued_turns",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "next_revision": {
           "name": "next_revision",
           "type": "integer",

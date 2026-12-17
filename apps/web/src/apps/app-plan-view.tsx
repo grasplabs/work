@@ -1,3 +1,4 @@
+import type { ChatPlanStanding } from "@grasp-os/shared/chat";
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Markdown } from "@grasp-os/ui/components/markdown";
@@ -17,7 +18,9 @@ import { useEffect, useRef, useState } from "react";
 import { AnswerLinks } from "../chat/answer-words.tsx";
 import { ApprovePlan, PlanChanged } from "../chat/app-plan-card.tsx";
 import { latestPlanIn } from "../chat/app-plan.ts";
+import { FailureLine } from "../chat/failure-line.tsx";
 import { useGlobalChat } from "../chat/global-chat.tsx";
+import type { ChatPlan } from "../chat/global-chat.tsx";
 
 // An App's plan, full size over its preview (chat/app-plan.ts), while the
 // person reviews it: Back to the preview, the plan's title, and Approve,
@@ -63,6 +66,7 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
+  failure: { paddingBlockStart: space["3"], paddingInline: space["4"] },
   scroll: {
     flexGrow: 1,
     minHeight: 0,
@@ -193,6 +197,31 @@ const PlanComment = ({
 };
 
 /**
+ * Approving `plan` where it stands (`standing`), and why that didn't go
+ * through, until it is tried again or the plan is another: said over the
+ * plan, as the chat may be out of sight.
+ */
+const useApproval = (
+  plan: ChatPlan | undefined,
+  standing: ChatPlanStanding | undefined
+) => {
+  const [refused, setRefused] = useState<{ callId: string; reason: string }>();
+  return {
+    failure: refused?.callId === standing?.callId ? refused?.reason : undefined,
+    approve: async (): Promise<boolean> => {
+      setRefused(undefined);
+      return (
+        (await plan?.approve((reason) => {
+          if (standing !== undefined) {
+            setRefused({ callId: standing.callId, reason });
+          }
+        })) ?? false
+      );
+    },
+  };
+};
+
+/**
  * App `appId`'s plan, full size over its preview: the newest its chat's
  * agent wrote, with Back (`onBack`) and Approve.
  */
@@ -215,6 +244,7 @@ export const AppPlanView = ({
   const ready = !running && !chat.composer.busy;
   const column = useRef<HTMLElement>(null);
   const [picked, setPicked] = useState<Picked>();
+  const approval = useApproval(plan, standing);
   // A pick of words, with the pointer or the keys, opens a comment on them.
   useEffect(() => {
     const element = column.current;
@@ -263,13 +293,18 @@ export const AppPlanView = ({
         <span {...stylex.props(styles.end)}>
           {plan === undefined || standing === undefined ? null : (
             <ApprovePlan
-              onApprove={async () => await plan.approve()}
+              onApprove={async () => await approval.approve()}
               ready={ready}
               standing={standing}
             />
           )}
         </span>
       </header>
+      {approval.failure === undefined ? null : (
+        <div {...stylex.props(styles.failure)}>
+          <FailureLine>{approval.failure}</FailureLine>
+        </div>
+      )}
       <div {...stylex.props(styles.scroll)}>
         <article ref={column} {...stylex.props(styles.column)}>
           {latest === undefined ? (

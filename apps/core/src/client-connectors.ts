@@ -399,10 +399,10 @@ export const createClientConnectorFromSpec = async (
   // The chat's agent's turn and code step, before `admit`, which stays
   // the last check of the run before the write.
   const writer = await chat?.();
-  await admit?.();
   // Read again after the generation, which may take a minute: one who no
   // longer builds, or left, creates nothing.
   requireBuilder((await memberOf(env, by.userId)) ?? { role: "" });
+  await admit?.();
   // Its draft first, in an object no row names yet and nobody reaches but
   // through one, then its row: a write that fails leaves nothing anyone
   // sees, and one past it leaves the connector whole. Its draft is at the

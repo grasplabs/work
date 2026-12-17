@@ -131,7 +131,9 @@ export class ChatBindingRecord {
   /**
    * Puts the chat in `mode`, only one about an App (else refused,
    * `agent.invalid_request`). Leaving Plan mode cancels a plan that waits
-   * for approval: no later approval of it counts. Whether it changed.
+   * for approval: no later approval of it counts. Refused while the build
+   * of an approved plan is yet to start (`agent.busy`), which leaves the
+   * mode to it. Whether it changed.
    */
   setMode(mode: ChatMode): boolean {
     if (this.about()?.kind !== "app") {
@@ -139,6 +141,9 @@ export class ChatBindingRecord {
     }
     if (this.mode() === mode) {
       return false;
+    }
+    if (this.owedBuild() !== undefined) {
+      throw agentErrors.create("agent.busy");
     }
     this.#storage.transactionSync(() => {
       this.#db.update(binding).set({ mode }).run();
@@ -178,6 +183,7 @@ export class ChatBindingRecord {
       approvedRevision: null,
       buildTurnId: null,
       question: null,
+      continuedTurns: [],
       nextRevision: null,
     };
     this.#db
@@ -212,14 +218,13 @@ export class ChatBindingRecord {
 
   /**
    * Approves the chat's plan and leaves Plan mode, in one step with
-   * `audit`: only the latest plan, waiting, in Plan mode, about the chat's
+   * `besides` (its audit event, and the alarm that starts its build): only the latest plan, waiting, in Plan mode, about the chat's
    * own App (`agent.plan_outdated` otherwise), and only at the revision the
    * draft is at now. One whose draft moved is refused
    * (`agent.plan_draft_moved`), and waits from then on to be approved at
    * the draft's revision now, with what changed for its person to see.
-   * The turn that builds it, by its ID.
    */
-  approve(approving: Approving, audit: () => void): string {
+  approve(approving: Approving, besides: () => void): void {
     const { callId, revision, now, changed, question } = approving;
     const plan = this.#plan();
     const about = this.about();
@@ -241,7 +246,6 @@ export class ChatBindingRecord {
       // Approved from a page that hasn't heard what changed.
       throw agentErrors.create("agent.plan_draft_moved");
     }
-    const buildTurnId = crypto.randomUUID();
     this.#storage.transactionSync(() => {
       this.#db
         .update(appPlan)
@@ -249,15 +253,15 @@ export class ChatBindingRecord {
           state: "approved",
           changed: [],
           approvedRevision: revision,
-          buildTurnId,
+          buildTurnId: crypto.randomUUID(),
           question,
+          continuedTurns: [],
           nextRevision: revision,
         })
         .run();
       this.#db.update(binding).set({ mode: "default" }).run();
-      audit();
+      besides();
     });
-    return buildTurnId;
   }
 
   /** The plan waits to be approved at revision `now`, `changed` changed under it. */
@@ -307,6 +311,7 @@ export class ChatBindingRecord {
           approvedRevision: null,
           buildTurnId: null,
           question: null,
+          continuedTurns: [],
           nextRevision: null,
         })
         .run();
@@ -315,20 +320,47 @@ export class ChatBindingRecord {
   }
 
   /**
-   * Whether turn `turnId`, about to start, builds the approved plan: the
-   * turn its approval started, or one that continues it (`continues`).
+   * The approval that stands, by its ID (the turn its build started with),
+   * or that of `turnId` alone; none once its build was paused (`pause`) or
+   * another turn ended it (`turnTaken`).
    */
-  builds(turnId: string, continues: boolean): boolean {
+  approval(turnId?: string): string | undefined {
     const plan = this.#plan();
-    return (
-      plan?.state === "approved" &&
-      (plan.buildTurnId === turnId || (continues && plan.question === null))
-    );
+    return plan?.state === "approved" &&
+      plan.buildTurnId !== null &&
+      (turnId === undefined || turnId === plan.buildTurnId)
+      ? plan.buildTurnId
+      : undefined;
   }
 
-  /** Turn `turnId` started: an approved build it isn't of is over, its approval covers nothing more. */
-  startedTurn(turnId: string, continues: boolean): void {
-    if (this.builds(turnId, continues)) {
+  /** The approved plan, while `approval` is the one that stands for it. */
+  #approvedBy(approval: string): PlanRow | undefined {
+    return this.approval(approval) === undefined ? undefined : this.#plan();
+  }
+
+  /** Turn `turnId` is about to go on with the build of `approval`, if any: what it writes is that build's. */
+  continued(approval: string | undefined, turnId: string): void {
+    const plan =
+      approval === undefined ? undefined : this.#approvedBy(approval);
+    if (
+      plan !== undefined &&
+      turnId !== approval &&
+      !plan.continuedTurns.includes(turnId)
+    ) {
+      this.#db
+        .update(appPlan)
+        .set({ continuedTurns: [...plan.continuedTurns, turnId] })
+        .run();
+    }
+  }
+
+  /**
+   * pi has turn `turnId`, which builds by `approval` (none for any other):
+   * an approved build it isn't of is over, its approval covers nothing more.
+   */
+  turnTaken(turnId: string, approval: string | undefined): void {
+    this.buildTaken(turnId);
+    if (approval !== undefined && this.approval(approval) !== undefined) {
       return;
     }
     this.#db
@@ -339,41 +371,51 @@ export class ChatBindingRecord {
   }
 
   /**
-   * Whether the approved plan's build goes on: not once it was paused
-   * (`pause`), or another turn ended it (`startedTurn`).
+   * The revision the next write of App `appId`'s draft by the build of
+   * `approval` must be over, and the turns whose writes are that build's;
+   * none once it may write no more (`pause`, or its end).
    */
-  building(): boolean {
-    return this.#plan()?.state === "approved";
+  nextWrite(
+    approval: string,
+    appId: string
+  ): { over: number; turns: string[] } | undefined {
+    const plan = this.#approvedBy(approval);
+    return plan === undefined ||
+      plan.appId !== appId ||
+      plan.nextRevision === null
+      ? undefined
+      : { over: plan.nextRevision, turns: [approval, ...plan.continuedTurns] };
   }
 
   /**
-   * The revision the approved build's next write of App `appId`'s draft
-   * must be over: null once it may write no more (`pause`, or its end).
+   * A write of the build of `approval` took App `appId`'s draft from
+   * revision `over` to `revision`: its next goes over that. Nothing for a
+   * write that wasn't over the one its next had to be.
    */
-  nextRevision(appId: string): number | null {
-    const plan = this.#plan();
-    return plan?.state === "approved" && plan.appId === appId
-      ? plan.nextRevision
-      : null;
-  }
-
-  /** The approved build's write left the draft at `revision`: its next goes over that. */
-  buildWrote(appId: string, revision: number): void {
-    const next = this.nextRevision(appId);
-    if (next !== null && revision > next) {
+  buildWrote(
+    approval: string,
+    appId: string,
+    { over, revision }: { over: number; revision: number }
+  ): void {
+    if (this.nextWrite(approval, appId)?.over === over) {
       this.#db.update(appPlan).set({ nextRevision: revision }).run();
     }
   }
 
   /**
    * Someone else changed App `appId`'s draft, now at `now`, under the
-   * approved build: it writes no more. The chat is back in Plan mode, its
-   * plan waiting to be approved again at the draft as it is now, with what
-   * `changed`.
+   * build of `approval`: it writes no more. The chat is back in Plan mode,
+   * its plan waiting to be approved again at the draft as it is now, with
+   * what `changed`.
    */
-  pause(appId: string, now: number, changed: readonly string[]): void {
-    const plan = this.#plan();
-    if (plan?.state !== "approved" || plan.appId !== appId) {
+  pause(
+    approval: string,
+    appId: string,
+    now: number,
+    changed: readonly string[]
+  ): void {
+    const plan = this.#approvedBy(approval);
+    if (plan === undefined || plan.appId !== appId) {
       return;
     }
     this.#storage.transactionSync(() => {

@@ -828,60 +828,90 @@ export const useAsk = (
   /**
    * Approves chat `id`'s plan (`ChatsApi.approvePlan`), which its agent then
    * builds, with the model and effort chosen now, in the person's words
-   * (`text`): whether core took it, however often it is pressed.
+   * (`text`): whether core took it, however often it is pressed. Why not
+   * goes to `report`, if given, but for an App that changed since, which
+   * its plan says itself (`ChatPlanStanding.changed`).
    */
   const approve = async (
     id: string,
     { callId, revision }: Pick<ChatPlanStanding, "callId" | "revision">,
-    said: string
-  ): Promise<boolean> =>
-    model !== undefined &&
-    (await run(
+    said: string,
+    report?: (reason: string) => void
+  ): Promise<boolean> => {
+    if (model === undefined) {
+      return false;
+    }
+    let moved = false;
+    const took = await run(
       async (session) => {
-        await session.chats.approvePlan(id, {
-          plan: callId,
-          revision,
-          text: said,
-          model,
-          ...(asksEffort === undefined ? {} : { effort: asksEffort }),
-        });
+        try {
+          await session.chats.approvePlan(id, {
+            plan: callId,
+            revision,
+            text: said,
+            model,
+            ...(asksEffort === undefined ? {} : { effort: asksEffort }),
+          });
+        } catch (error) {
+          moved = agentErrors.codeOf(error) === "agent.plan_draft_moved";
+          throw error;
+        }
         return true;
       },
-      undefined,
+      report === undefined
+        ? undefined
+        : (reason) => {
+            if (!moved) {
+              report(reason);
+            }
+          },
       { repeatable: true }
-    )) === true;
+    );
+    return took === true;
+  };
   /**
    * Asks chat `id`'s last question again, `asked`. Build it goes on with
-   * what it made (`ChatsApi.build`) until the agent has it; from then on, it
-   * is asked again as any other.
+   * what it made (`ChatsApi.build`) until the agent has it. From then on,
+   * and in a chat about an App or a workflow, core asks it again itself
+   * (`ChatsApi.askAgain`), held to what it might change: what was made, or
+   * what an approval covers.
    */
   const askAgain = async (
     id: string,
     asked: Extract<ChatMessage, { role: "user" }>
   ): Promise<void> => {
     const { text: said, built } = asked;
-    if (built !== undefined && model !== undefined) {
-      const went = await run(async (session) => {
+    if (built === undefined && (view.binding?.about ?? null) === null) {
+      await ask(said);
+      return;
+    }
+    if (model === undefined || sending.current) {
+      return;
+    }
+    sending.current = true;
+    const by = {
+      model,
+      ...(asksEffort === undefined ? {} : { effort: asksEffort }),
+    };
+    await run(async (session) => {
+      if (built !== undefined) {
         try {
           await session.chats.build(id, {
             plan: built.plan,
             text: said,
-            model,
-            ...(asksEffort === undefined ? {} : { effort: asksEffort }),
+            ...by,
           });
-          return true;
+          return;
         } catch (error) {
-          if (agentErrors.codeOf(error) === "agent.plan_not_found") {
-            return false;
+          // The agent has it: asked again, held to what was made.
+          if (agentErrors.codeOf(error) !== "agent.plan_not_found") {
+            throw error;
           }
-          throw error;
         }
-      });
-      if (went !== false) {
-        return;
       }
-    }
-    await ask(said);
+      await session.chats.askAgain(id, by);
+    });
+    sending.current = false;
   };
   return {
     composer: {

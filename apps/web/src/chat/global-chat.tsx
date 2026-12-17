@@ -1,5 +1,4 @@
 import type {
-  ChatBinding,
   ChatMake,
   ChatPlanStanding,
   ChatWaits,
@@ -53,6 +52,7 @@ import {
 } from "./chat-presence.ts";
 import type { ChatPresence } from "./chat-presence.ts";
 import { stageOf } from "./chat-stage.ts";
+import { useStarting } from "./chat-starts.ts";
 import {
   newAgentSlot,
   newAppSlot,
@@ -64,7 +64,9 @@ import {
 import { useFollowedChat } from "./chat-watch.ts";
 import { boxOff } from "./composer.tsx";
 import type { BoxPlan } from "./composer.tsx";
+import type { ChatView } from "./follow-chat.ts";
 import type { BoxMention } from "./mentions.tsx";
+import { usePending } from "./pending-question.ts";
 import type { SourceName } from "./sources.tsx";
 import { useAsk } from "./use-ask.ts";
 import type { AskOptions } from "./use-ask.ts";
@@ -201,12 +203,14 @@ const useQuestionSubject = (
 const askOptions = (
   make: ChatMake | undefined,
   subject: ChatSubject | undefined,
-  { on, kept }: PlanNow
+  { on, kept, settling }: PlanNow
 ): AskOptions | undefined => {
   if (make !== undefined) {
     return { make };
   }
-  return subject === undefined ? undefined : { subject, planMode: on && !kept };
+  return subject === undefined
+    ? undefined
+    : { subject, planMode: on && !kept && !settling };
 };
 
 /** An App's chat's plan, as the chat's box, thread and the App's page act on it. */
@@ -217,8 +221,11 @@ export interface ChatPlan {
   on: boolean;
   /** Where its latest plan stands, as core keeps it; null for none. */
   standing: ChatPlanStanding | null;
-  /** Approves the plan: out of Plan mode, the agent builds it. */
-  approve: () => Promise<boolean>;
+  /**
+   * Approves the plan: out of Plan mode, the agent builds it. Why not goes
+   * to `report`, or to the chat's box without one.
+   */
+  approve: (report?: (reason: string) => void) => Promise<boolean>;
   /** Asks the agent to change the plan where it says `quote`, as `comment` says. */
   comment: (quote: string, comment: string) => Promise<boolean>;
 }
@@ -248,31 +255,51 @@ interface PlanNow {
   standing: ChatPlanStanding | null;
   /** Whether core has the chat, and so its mode. */
   kept: boolean;
+  /**
+   * Whether core has a chat it hasn't told of yet: its mode isn't known, so
+   * nothing turns it on or off, and its questions say nothing of it.
+   */
+  settling: boolean;
 }
 
 /**
- * The plan of the chat in `slot`, on the page of `about`: by what core says
- * of the chat (`binding`) once it has it, the person's choice for its first
- * question before. None in a chat about something else, or nothing, which
- * has no mode.
+ * The plan of chat `chatId`, in `slot`, on the page of `about`: in a chat
+ * about an App, wherever it shows, what core says of it (`view.binding`);
+ * before anything is asked in one, the person's choice for its first
+ * question, on the App's page. None in a chat about something else, or
+ * nothing, which has no mode.
  */
 const usePlanNow = (
   slot: ChatSlot,
   about: ChatSubject | undefined,
-  binding: ChatBinding | undefined,
-  asked: boolean
+  chatId: string | undefined,
+  { binding, loaded, messages }: ChatView
 ): PlanNow => {
   const chosen = usePlanChoice(slot);
-  const appId = about?.kind === "app" ? about.id : undefined;
-  if (binding?.about?.kind === "app" && binding.about.id === appId) {
-    const { mode, plan } = binding;
-    return { appId, on: mode === "plan", standing: plan, kept: true };
+  const starting = useStarting(chatId);
+  const asking = usePending(chatId) !== undefined;
+  if (binding?.about?.kind === "app") {
+    return {
+      appId: binding.about.id,
+      on: binding.mode === "plan",
+      standing: binding.plan,
+      kept: true,
+      settling: false,
+    };
   }
+  const told = loaded && binding !== undefined;
+  const settling = chatId !== undefined && !starting && !told;
+  // Asked already, and about nothing, or a workflow.
+  const asked =
+    told && ((binding.about ?? null) !== null || messages.length > 0);
+  const appId = about?.kind === "app" && !asked ? about.id : undefined;
   return {
-    appId: asked ? undefined : appId,
-    on: !asked && appId !== undefined && chosen === true,
+    appId,
+    // Until core tells of the chat this tab just started, as it was asked.
+    on: appId !== undefined && chosen === true && (!settling || asking),
     standing: null,
     kept: false,
+    settling,
   };
 };
 
@@ -281,11 +308,12 @@ type Asking = ReturnType<typeof useAsk>;
 /**
  * App `appId`'s plan in its chat `chatId` (`ChatPlan`): approved with
  * `approval`'s words, the plan closed over the preview; commented on in
- * Plan mode, with the words quoted. None outside an App's chat.
+ * Plan mode, with the words quoted. None outside an App's chat, nor before
+ * its mode is known.
  */
 const chatPlanOf = ({
   chatId,
-  now: { appId, on, standing },
+  now: { appId, on, standing, settling },
   asking: { ask, approve },
   approval,
 }: {
@@ -294,17 +322,17 @@ const chatPlanOf = ({
   asking: Asking;
   approval: string;
 }): ChatPlan | undefined =>
-  appId === undefined
+  appId === undefined || settling
     ? undefined
     : {
         appId,
         on,
         standing,
-        approve: async () => {
+        approve: async (report) => {
           if (chatId === undefined || standing === null) {
             return false;
           }
-          const approved = await approve(chatId, standing, approval);
+          const approved = await approve(chatId, standing, approval, report);
           if (approved) {
             closePlan(appId);
           }
@@ -317,11 +345,11 @@ const chatPlanOf = ({
 /**
  * The box, with Plan in its row in an App's chat (`plan`) to turn Plan mode
  * on and off: in the chat itself once core has it (`kept`), else for the
- * question that starts it.
+ * question that starts it; neither while its mode isn't known (`settling`).
  */
 const withPlanToggle = <C extends object>(
   composer: C,
-  { appId, on, kept }: PlanNow,
+  { appId, on, kept, settling }: PlanNow,
   slot: ChatSlot,
   chatId: string | undefined,
   setMode: Asking["setMode"]
@@ -332,10 +360,12 @@ const withPlanToggle = <C extends object>(
         ...composer,
         plan: {
           on,
+          disabled: settling,
           onToggle: () => {
-            choosePlanMode(slot, !on);
             if (kept && chatId !== undefined) {
               void setMode(chatId, on ? "default" : "plan");
+            } else if (!settling) {
+              choosePlanMode(slot, !on);
             }
           },
         },
@@ -361,12 +391,7 @@ const useGlobalChatValue = () => {
   const make = useShownMake();
   const { view, failure, gone } = useFollowedChat(chatId);
   // Plan mode, in an App's chat alone (app-plan.ts).
-  const planNow = usePlanNow(
-    slot,
-    subject.about,
-    view.binding,
-    view.messages.length > 0
-  );
+  const planNow = usePlanNow(slot, subject.about, chatId, view);
   const asking = useAsk(
     chatId,
     offered?.models,

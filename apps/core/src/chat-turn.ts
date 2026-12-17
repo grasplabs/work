@@ -30,6 +30,7 @@ import type { Member } from "./auth/identity.ts";
 import type { HeldNow } from "./brain-skills.ts";
 import { skillsFor, skillsReachOf } from "./brain-skills.ts";
 import { channelText } from "./channels/stephen-rules.ts";
+import { sameSubject } from "./chat-binding.ts";
 import type { TurnRequest, TurnStop } from "./chat-harness.ts";
 import { generatedTitle } from "./chat-titles.ts";
 import { companyDayZone } from "./company-day.ts";
@@ -200,11 +201,13 @@ export type AskedQuestion = Question & {
 /**
  * How a question sent while its chat's turn runs goes into that turn
  * (`ChatHarness.queueQuestion`): its own ID there, and the page's key for
- * it (`send`), which its entry keeps with it.
+ * it (`send`), which its entry keeps with it; and whether it puts the chat
+ * in Plan mode (`ChatQuestion.planMode`), once pi has it.
  */
 export interface QueuedAs {
   id: string;
   key: string | undefined;
+  planMode?: true;
 }
 
 /**
@@ -249,6 +252,18 @@ export const turnQuestion = (
   ...(built === undefined ? {} : { built }),
   ...(plan ? { plan: true as const } : {}),
 });
+
+/**
+ * What a turn may change that is held to both `a` and `b`
+ * (`AgentScope.targets`), each none for whatever its person may.
+ */
+export const bothTargets = (
+  a: readonly ChatSubject[] | undefined,
+  b: readonly ChatSubject[] | undefined
+): readonly ChatSubject[] | undefined =>
+  a === undefined || b === undefined
+    ? (a ?? b)
+    : a.filter((one) => b.some((other) => sameSubject(one, other)));
 
 /** What a turn its guard stopped ends with, as its person reads it. */
 export const turnStopError = (stop: TurnStop): Error => {
@@ -415,7 +430,7 @@ export const turnScopeOf = (
   }: {
     plan: boolean;
     targets: readonly ChatSubject[] | undefined;
-    approved: boolean;
+    approved: string | undefined;
   }
 ): Omit<AgentScope, "runId"> => {
   const { personId, via, ref } = chat;
@@ -434,7 +449,7 @@ export const turnScopeOf = (
     // Plan mode: the turn only reads (`AgentScope.plan`).
     ...(plan ? { plan: true as const } : {}),
     ...(targets === undefined ? {} : { targets }),
-    ...(approved ? { approved: true as const } : {}),
+    ...(approved === undefined ? {} : { approved }),
   };
 };
 

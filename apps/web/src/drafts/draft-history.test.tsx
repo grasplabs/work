@@ -58,6 +58,7 @@ const point = (
   personId: "person-ann",
   chatId: null,
   callId: null,
+  turnId: null,
   restoredFrom: null,
   discarded: false,
   published: false,

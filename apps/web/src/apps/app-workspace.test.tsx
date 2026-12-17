@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import type { PageBridge } from "@grasp-os/runtime/page";
+import { agentErrors } from "@grasp-os/shared/agent";
 import type { AppReview } from "@grasp-os/shared/app-review";
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type {
@@ -403,6 +404,18 @@ const opened = async (
   const sent: { chatId: string; question: ChatQuestion }[] = [];
   const modes: ChatMode[] = [];
   const approvals: ChatPlanApproval[] = [];
+  /** Why core refuses the next change of the chat's mode, or approval, once. */
+  const refusals: Record<"setMode" | "approvePlan", Error | undefined> = {
+    setMode: undefined,
+    approvePlan: undefined,
+  };
+  const refusing = (method: keyof typeof refusals): void => {
+    const refusal = refusals[method];
+    refusals[method] = undefined;
+    if (refusal !== undefined) {
+      throw refusal;
+    }
+  };
   const chats = {
     listForSubject: async ({ id }: { kind: string; id: string }) => {
       askedForApp.push(id);
@@ -416,12 +429,14 @@ const opened = async (
       await Promise.resolve();
     },
     setMode: async (_chatId: string, mode: ChatMode) => {
-      modes.push(mode);
       await Promise.resolve();
+      refusing("setMode");
+      modes.push(mode);
     },
     approvePlan: async (_chatId: string, approval: ChatPlanApproval) => {
       approvals.push(approval);
       await Promise.resolve();
+      refusing("approvePlan");
     },
     summary: async () => await Promise.withResolvers<never>().promise,
     history: async () => await Promise.withResolvers<never>().promise,
@@ -586,7 +601,7 @@ const opened = async (
     );
     await router.load();
   });
-  return { approvals, askedForApp, modes, router, sent };
+  return { approvals, askedForApp, modes, refusals, router, sent };
 };
 
 /** Lets every pending promise and render settle, the page's reload too. */
@@ -919,6 +934,10 @@ const plannedUpdate = (
   binding,
 });
 
+/** What the page says while the chat's agent works. */
+const busyWords =
+  "Grasp is still answering in this chat. Wait for it to finish, or stop it.";
+
 /** The plan, full size over the preview, while open. */
 const planView = (): HTMLElement | null =>
   document.querySelector('section[aria-label="Plan"]');
@@ -1026,7 +1045,7 @@ const typeAndSend = async (text: string): Promise<void> => {
 /** Core returns the question with its key on the watch before the next send. */
 const askingInApp = async (chat: string) => {
   let update: ((value: ChatUpdate) => void) | undefined;
-  const { sent, modes } = await opened(
+  const { sent, modes, refusals } = await opened(
     fakeApps().apps,
     builder,
     chat,
@@ -1078,7 +1097,7 @@ const askingInApp = async (chat: string) => {
       });
     });
   };
-  return { ask, sent, modes, told };
+  return { ask, sent, modes, told, refusals };
 };
 
 /**
@@ -2942,6 +2961,73 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("says nothing of Plan mode in a chat core hasn't told of yet, whatever the person chose for the App's next one, and turns nothing on or off there", async () => {
+    await askingInApp("chat-not-asked");
+    await changeMode("Build");
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    let update: ((value: ChatUpdate) => void) | undefined;
+    const { sent, modes } = await opened(
+      fakeApps().apps,
+      builder,
+      "chat-of-before",
+      async (_chat, _after, received) => {
+        update = received;
+        return await Promise.resolve(watching());
+      }
+    );
+    await settled();
+    const untold = {
+      on: button("Build").getAttribute("aria-pressed"),
+      off: off(button("Build")),
+      shortcut: modeShortcut(document.body),
+    };
+    await typeAndSend("Sort it by customer.");
+    await act(async () => {
+      update?.(onlyBinding(boundTo("default")));
+      await Promise.resolve();
+    });
+
+    expect({
+      untold,
+      asked: sent.map(({ question }) => question.planMode),
+      modes,
+      told: button("Build").getAttribute("aria-pressed"),
+    }).toStrictEqual({
+      untold: { on: "false", off: true, shortcut: false },
+      asked: [undefined],
+      modes: [],
+      told: "false",
+    });
+  });
+
+  it("stays in the mode core keeps when it can't be changed, says why, and changes it the next time", async () => {
+    const { ask, modes, told, refusals } = await askingInApp("chat-mode-fails");
+    await ask("Add a board.");
+    refusals.setMode = agentErrors.create("agent.busy");
+    await changeMode("Build");
+    const refused = {
+      on: button("Build").getAttribute("aria-pressed"),
+      why: says(busyWords),
+    };
+    await changeMode("Build");
+    await told("plan");
+
+    expect({
+      refused,
+      why: says(busyWords),
+      modes,
+      on: button("Plan").getAttribute("aria-pressed"),
+    }).toStrictEqual({
+      refused: { on: "false", why: true },
+      why: false,
+      modes: ["plan"],
+      on: "true",
+    });
+  });
+
   it("keeps Option+P for text entry outside the App's chat", async () => {
     await askingInApp("chat-mode-fields");
     for (const tag of ["input", "textarea"]) {
@@ -3158,6 +3244,75 @@ describe(AppWorkspace, () => {
       toggle: "false",
       approved: true,
       approve: undefined,
+    });
+  });
+
+  it("stays over the preview when the approval doesn't go through: what changed in the App, or why not, said there, until it does", async () => {
+    let send: ((update: ChatUpdate) => void) | undefined;
+    const { approvals, refusals } = await opened(
+      fakeApps().apps,
+      builder,
+      "chat-plan-refused",
+      async (_chat, _after, received) => {
+        send = received;
+        return await Promise.resolve(watching());
+      }
+    );
+    await settled();
+    await planShown(send);
+    await reviewed();
+    /** Approves over the preview, and what the plan says then. */
+    const approved = async () => {
+      const approve = [...(planView()?.querySelectorAll("button") ?? [])].find(
+        (each) => nameOf(each) === "Approve"
+      );
+      if (approve === undefined) {
+        throw new TypeError("No Approve over the preview");
+      }
+      // Pressed before, it says how that went for a moment first.
+      await vi.waitFor(
+        async () => {
+          await settled();
+          expect(approve.dataset.status).toBeUndefined();
+        },
+        { timeout: 10_000 }
+      );
+      await press(approve);
+      await settled();
+      const view = planView();
+      return {
+        open: view !== null,
+        changed: view?.textContent.includes(
+          "The app changed since this plan: a.tsx."
+        ),
+        why: view?.textContent.includes(busyWords),
+        button: view === null ? undefined : approve.dataset.status,
+      };
+    };
+    refusals.approvePlan = agentErrors.create("agent.busy");
+    const busy = await approved();
+    refusals.approvePlan = agentErrors.create("agent.plan_draft_moved");
+    // Core tells of the change as it refuses.
+    act(() => {
+      send?.(
+        onlyBinding(
+          boundTo("plan", { ...pendingPlan, revision: 6, changed: ["a.tsx"] })
+        )
+      );
+    });
+    const moved = await approved();
+    const went = await approved();
+
+    expect({
+      busy,
+      moved,
+      went: went.open,
+      revisions: approvals.map(({ revision }) => revision),
+    }).toStrictEqual({
+      busy: { open: true, changed: false, why: true, button: "error" },
+      moved: { open: true, changed: true, why: false, button: "error" },
+      went: false,
+      revisions: [4, 6, 6],
     });
   });
 

@@ -156,6 +156,7 @@ export const rpcParamNames: ParamNames = {
   "ChatsRpc": {
     "approvePlan": ["chatId","approval"],
     "archive": ["chatId"],
+    "askAgain": ["chatId","model"],
     "attachFile": ["chatId","file","key","start"],
     "build": ["chatId","build"],
     "cancel": ["chatId"],

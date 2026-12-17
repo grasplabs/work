@@ -275,15 +275,16 @@ export class AppsApi extends RunApi {
               "code_mode",
               deadline,
               async () => {
-                // The code run still open (not ended, cancelled or closed by a
-                // revocation), and the grant for the call's kind still held.
+                // What it may carry from the Brain still allowed, the grant
+                // for the call's kind still held, and, last, the code run
+                // still open (not ended, cancelled or closed by a
+                // revocation) and its turn's approval not paused.
                 await requireBrainAccess(
                   this.env,
                   scope.personId,
                   inputs,
                   sources.brainTeams
                 );
-                await admitEffect(this.env, scope, { destination: "internal" });
                 const now = await grantedPermissions(
                   this.env,
                   chatAuthority(scope)
@@ -291,6 +292,7 @@ export class AppsApi extends RunApi {
                 if (!grantsAppAction(appId, action)(now)) {
                   throw readDenied(action);
                 }
+                await admitEffect(this.env, scope, { destination: "internal" });
               },
               // On-prem, a child of the calling run's sandbox session: never
               // waiting for a process the run holds while it waits for it.
