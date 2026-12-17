@@ -826,7 +826,7 @@ const callDetail = z
   .loose();
 
 /** The connector calls of chat `chatId` among `events`, as connect audited them. */
-const callsOf = (
+export const callsOf = (
   events: readonly AuditEvent[],
   chatId: string
 ): StephenObservation["calls"] =>
@@ -916,7 +916,7 @@ const recalledIn = async (
  * left waiting, and its turn ends while the run's provider still answers
  * for it.
  */
-const settled = async (
+export const settled = async (
   stub: ReturnType<typeof workspace>,
   chatId: string,
   personId: string

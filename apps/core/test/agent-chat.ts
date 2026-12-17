@@ -353,7 +353,8 @@ export const askIn = async (
   stub: WorkspaceStub,
   chatId: string,
   question: Question,
-  page?: { frames: readonly Frame[] }
+  page?: { frames: readonly Frame[] },
+  timeout = 30_000
 ): Promise<Asked> => {
   const workspaceId = stub.id.name ?? "";
   const personId = personOfWorkspace(workspaceId) ?? "";
@@ -389,7 +390,7 @@ export const askIn = async (
       }
       throw new Error("The turn is still under way");
     },
-    { timeout: 30_000, interval: 20 }
+    { timeout, interval: 20 }
   );
   const said = lastAnswerIn(await transcript(stub, chatId));
   const provenance = {

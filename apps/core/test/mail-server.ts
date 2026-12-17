@@ -167,7 +167,9 @@ const mailServer = async (request, url) => {
       }
       server.holding = false;
     }
-    return rpcResult(id, server.answers[params.name]);
+    // A sequence can model a transient failure followed by recovery.
+    const result = server.answers[params.name];
+    return rpcResult(id, Array.isArray(result) ? (result.length > 1 ? result.shift() : result[0]) : result);
   }
   if (params.name === "mail.search" || params.name === "MAIL_SEARCH") {
     server.searched.push(params.arguments.query);

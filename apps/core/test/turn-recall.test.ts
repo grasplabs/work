@@ -47,6 +47,7 @@ import {
   turnRecallDeadlineMs,
 } from "../src/turn-recall.ts";
 import {
+  askDeclining,
   askIn,
   chatObjectOf,
   chatOf,
@@ -71,6 +72,7 @@ import { brainWorkedNow } from "./brain-worked.ts";
 import { answering, withListing, withEnv } from "./chat-env-faults.ts";
 import type { Call } from "./chat-env-faults.ts";
 import { heldCallsOf } from "./chat-follow.ts";
+import { heldMail, sendMailCode } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
@@ -621,6 +623,57 @@ describe("the recall before a chat's question", setUpTime, () => {
       ],
       saysWhat: false,
     });
+  });
+
+  it("resolves a reply from the original question and both ends of a long answer after five reads", async () => {
+    const chat = await recallingChat(
+      ...Array.from({ length: 5 }, (_, i) => ({
+        ...codeStep("return await tools.connectionsList();"),
+        text: `Checking route ${i}.`,
+      })),
+      says(
+        `Lisa handles renewals. ${"Details ".repeat(280)}Middle marker. ${"Details ".repeat(280)}Shall I find her reply?`
+      ),
+      says("Yesterday. Zal ik de datum voor je opzoeken?"),
+      says("Dinsdag.")
+    );
+    await chat.ask("Who owns the Noordkade renewal?");
+    chat.provider.analysisReplies.push(analysed(null));
+    await chat.ask("Yes please");
+    const read = stringsIn(chat.provider.analyses.at(-1)?.body).join("\n");
+    expect(read).toContain("Who owns the Noordkade renewal?");
+    expect(read).toContain("Lisa handles renewals.");
+    expect(read).toContain("Shall I find her reply?");
+    expect(read).not.toMatch(/Middle marker|Checking route/u);
+    await chat.ask("ja graag");
+    const dutch = stringsIn(chat.provider.analyses.at(-1)?.body).join("\n");
+    expect({
+      accepted: dutch.includes("ja graag"),
+      offer: dutch.includes("Zal ik de datum voor je opzoeken?"),
+    }).toStrictEqual({ accepted: true, offer: true });
+  });
+
+  it("keeps a held change and its decision in one exchange for the next search", async () => {
+    const person = await signedInApi(idp, "user");
+    const binding = bindingOf("MAIL");
+    await heldMail(idp, binding);
+    const chat = await chatOf(
+      person.userId,
+      {
+        ...codeStep(sendMailCode(binding)),
+        text: "The invoice awaits your approval.",
+      },
+      says("The invoice was declined."),
+      says("Ben.")
+    );
+    await askDeclining(person, chat, "Send Ben the invoice.");
+    chat.provider.analysisReplies.push(analysed(null));
+    await chat.ask("Who was it for?");
+    const read = stringsIn(chat.provider.analyses.at(-1)?.body).join("\n");
+    expect(read).toContain("Send Ben the invoice.");
+    expect(read).toContain("The invoice was declined.");
+    expect(read).not.toContain("awaits your approval");
+    expect(read).not.toContain("<decided");
   });
 
   it("finds what a follow-up with a pronoun means through the second pass, the analysis reading every character the person's words hide shown", async () => {
