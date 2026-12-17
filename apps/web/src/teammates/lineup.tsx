@@ -14,12 +14,10 @@ export const Lineup = ({
   roster,
   selected,
   page,
-  admin,
 }: {
   roster: Roster;
   selected: string;
   page: TeammatePage;
-  admin: boolean;
 }) => {
   const [over, setOver] = useState<string>();
   const [glance, setGlance] = useState<{ x: number; y: number }>();
@@ -55,12 +53,8 @@ export const Lineup = ({
         return (
           <Link
             key={id}
-            {...(id === "nova" && !hired && admin
-              ? {
-                  to: "/teammates/hire/$role" as const,
-                  params: { role: "sdr" },
-                }
-              : { to: "/teammates" as const, search: { who: id } })}
+            to="/teammates"
+            search={{ who: id }}
             activeOptions={{ exact: true }}
             aria-current={picked ? "page" : undefined}
             onFocus={(event) => {

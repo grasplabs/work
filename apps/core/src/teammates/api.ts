@@ -133,7 +133,10 @@ const changeAuthority = async (
     person.userId,
     next?.id
   );
-  return changed ? new Response(null, { status: 204 }) : conflict();
+  if (changed === false) {
+    return conflict();
+  }
+  return new Response(null, { status: changed === "pending" ? 202 : 204 });
 };
 const saveBrief = async (
   db: Awaited<ReturnType<typeof directory>>["db"],
@@ -159,7 +162,7 @@ const saveBrief = async (
       actor: { type: "person", userId: person.userId },
       target: { type: "agent", id: action.principal },
       action: "teammate.brief",
-      detail: {},
+      detail: action.brief,
     }),
   ]);
   if (!updated.meta.changes) {
@@ -191,6 +194,16 @@ const simulate = async (
   }
   return denied();
 };
+const addressUsed = async (
+  db: Awaited<ReturnType<typeof directory>>["db"],
+  address: string
+) =>
+  await db
+    .select({ address: teammateMailboxes.address })
+    .from(teammateMailboxes)
+    .where(eq(teammateMailboxes.address, address))
+    .get();
+
 const change = async (
   env: Env,
   person: Identity,
@@ -199,12 +212,12 @@ const change = async (
   suffix: string,
   { db, current, sponsor, mailbox }: Awaited<ReturnType<typeof directory>>
 ) => {
-  const audit = (id: string) =>
+  const audit = (id: string, detail: Record<string, string>) =>
     outboxedIfChanged(db, {
       actor: { type: "person", userId: person.userId },
       target: { type: "agent", id },
       action: `teammate.${action.type}`,
-      detail: {},
+      detail,
     });
   try {
     if (action.type === "hire") {
@@ -248,7 +261,7 @@ const change = async (
               .where(eq(teammatePrincipals.id, id))
           )
         ),
-        audit(id),
+        audit(id, { sponsor: action.sponsor, ...action.brief }),
       ]);
       if (!created.meta.changes) {
         return conflict();
@@ -282,12 +295,30 @@ const change = async (
     }
   } catch (error) {
     if (isUniqueViolation(error)) {
+      if (
+        action.type === "hire" &&
+        (await addressUsed(db, action.handle + suffix))
+      ) {
+        return Response.json(
+          { code: "teammate.address_used" },
+          { status: 409 }
+        );
+      }
       return conflict();
     }
     throw error;
   }
   return new Response(null, { status: 204 });
 };
+
+const suggestedHandle = async (
+  db: Awaited<ReturnType<typeof directory>>["db"],
+  suffix: string,
+  person: Identity
+) =>
+  isAdmin(person.role) && !(await addressUsed(db, `nova${suffix}`))
+    ? "nova"
+    : "";
 
 const pageOf = async (
   env: Env,
@@ -331,6 +362,7 @@ const pageOf = async (
       status: current?.status ?? null,
       sponsor,
       suffix,
+      suggestedHandle: current ? "" : await suggestedHandle(db, suffix, person),
       mailbox: mailbox ?? null,
       items,
       local,

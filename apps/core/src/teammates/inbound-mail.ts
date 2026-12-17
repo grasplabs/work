@@ -3,7 +3,6 @@ import {
   teammateRecipientOf,
   teammateSuffix,
 } from "@grasp-os/shared/inbound-mail";
-import type { ThreadBadge } from "@grasp-os/shared/teammates";
 import { and, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -14,6 +13,7 @@ import {
   teammatePrincipals,
   users,
 } from "../db/core/schema.ts";
+import { inList } from "../db/d1.ts";
 import { agentOffice } from "../durable-objects.ts";
 import { mailInbox } from "../mail.ts";
 import {
@@ -24,25 +24,21 @@ import { readMessage } from "../workflows/inbound-email.ts";
 import type { InboundMessage } from "../workflows/inbound-email.ts";
 import type { ReadMail } from "../workflows/mail-reading.ts";
 
-const badgeOf = async (
-  env: Env,
-  read: ReadMail,
-  sender: string
-): Promise<ThreadBadge> => {
+const senderOf = async (env: Env, read: ReadMail, sender: string) => {
   const { headers } = read.parsed;
   // Trusted DMARC already checks SPF or DKIM alignment. The return
   // path may be a mailing service's SRS or VERP address.
   const { dmarc } = authenticationOf(headers, sender);
   const domain = domainOf(sender);
   if (domain === null || dmarc?.result !== "pass" || dmarc.domain !== domain) {
-    return "unverified";
+    return null;
   }
   const member = await drizzle(env.DB)
     .select({ id: users.id })
     .from(users)
     .where(and(eq(users.email, sender), memberMayAct(users.id)))
     .get();
-  return member ? "verified" : "outside";
+  return { memberId: member?.id };
 };
 
 const messageIdPattern = /^<[!-;=?-~]+@[a-z0-9.-]+>$/iu;
@@ -68,7 +64,6 @@ const contentOf = (read: ReadMail) => {
     !z.email().safeParse(contact).success ||
     original === undefined ||
     original.length === 0 ||
-    original.length > 20_000 ||
     (thread !== undefined && !validId(thread)) ||
     !validId(messageId) ||
     new TextEncoder().encode(subject).length > 950 ||
@@ -81,6 +76,34 @@ const contentOf = (read: ReadMail) => {
   }
   return { contact, original, subject, thread, messageId };
 };
+const participants = async (
+  env: Env,
+  read: ReadMail,
+  mailbox: string,
+  sender: string
+) => {
+  if (!read.cc.some((a) => a.address.toLowerCase() === mailbox)) {
+    return [];
+  }
+  const addresses = [...read.to, ...read.cc]
+    .map(({ address }) => address.toLowerCase())
+    .filter(
+      (address) =>
+        address !== sender &&
+        address !== mailbox &&
+        z.email().safeParse(address).success
+    );
+  const colleagues = await drizzle(env.DB)
+    .select({ email: users.email })
+    .from(users)
+    .where(and(inList(users.email, addresses), memberMayAct(users.id)));
+  const internal = new Set(colleagues.map(({ email }) => email));
+  return addresses.filter((address) => !internal.has(address));
+};
+
+const tooLong = ({ parsed }: ReadMail) =>
+  (parsed.text?.trim().length ?? 0) > 20_000;
+
 // Only colleagues can introduce a conversation. Outside mail must match both sender and parent.
 export const receiveTeammateMail = async (
   message: InboundMessage,
@@ -111,8 +134,7 @@ export const receiveTeammateMail = async (
         eq(teammateMailboxes.address, recipient.address),
         eq(teammateMailboxes.retired, false),
         ne(teammatePrincipals.status, "revoked"),
-        eq(teammatePrincipals.suffix, recipient.number ?? ""),
-        memberMayAct(teammatePrincipals.sponsor)
+        eq(teammatePrincipals.suffix, recipient.number ?? "")
       )
     )
     .get();
@@ -125,39 +147,54 @@ export const receiveTeammateMail = async (
     return;
   }
   const { read } = result;
+  if (tooLong(read)) {
+    message.setReject(
+      "This email is too long. Shorten it to 20,000 characters or fewer and try again."
+    );
+    return;
+  }
   const parsedReply = contentOf(read);
   if (!parsedReply) {
     message.setReject("Only replies to an existing conversation are accepted.");
     return;
   }
   const { contact, original, subject, thread, messageId } = parsedReply;
-  const badge = await badgeOf(env, read, contact);
-  if (badge === "unverified" || (badge === "outside" && thread === undefined)) {
+  const sender = await senderOf(env, read, contact);
+  if (!sender || (sender.memberId === undefined && thread === undefined)) {
     message.setReject("Could not verify the sender.");
     return;
   }
   const id = await sha256Hex(
     JSON.stringify([recipient.address, contact, messageId])
   );
-  const accepted = await agentOffice(env, mailbox.principal).receive({
-    id,
-    contact,
-    original,
-    subject,
-    thread: thread ?? messageId,
-    ...(badge === "verified" &&
-    read.cc.some((a) => a.address.toLowerCase() === recipient.address) &&
-    read.to.length === 1 &&
-    read.to[0] &&
-    z.email().safeParse(read.to[0].address).success
-      ? { introduced: read.to[0].address.toLowerCase() }
-      : {}),
-    messageId,
-    badge,
-    address: recipient.address,
-    principal: mailbox.principal,
-    generation: mailbox.generation,
-  });
+  const introduction =
+    sender.memberId === undefined
+      ? undefined
+      : {
+          memberId: sender.memberId,
+          contacts: await participants(env, read, recipient.address, contact),
+        };
+  if (introduction && !introduction.contacts.length) {
+    message.setReject(
+      "Copy this address on an email to the people you want to introduce."
+    );
+    return;
+  }
+  const accepted = await agentOffice(env, mailbox.principal).receive(
+    {
+      id,
+      contact,
+      original,
+      subject,
+      thread: thread ?? messageId,
+      messageId,
+      badge: introduction ? "verified" : "outside",
+      address: recipient.address,
+      principal: mailbox.principal,
+      generation: mailbox.generation,
+    },
+    introduction
+  );
   if (!accepted) {
     message.setReject("No matching conversation.");
   }

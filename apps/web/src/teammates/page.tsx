@@ -83,7 +83,7 @@ export const Desk = ({ who }: { who: string | undefined }) => {
         </Button>
       </div>
       <Text color="muted">{t`Greppy works for you. Teammates work for your company.`}</Text>
-      <Lineup roster={roster} selected={id} page={page} admin={admin} />
+      <Lineup roster={roster} selected={id} page={page} />
       <div {...stylex.props(surface.tray)}>
         {id === "nova" && page.mailbox ? (
           <Office {...desk} mailbox={page.mailbox} />

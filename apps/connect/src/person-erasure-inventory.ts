@@ -34,6 +34,7 @@ const syncIndexErased = { erased: "connect" } as const;
 
 /** Every table of connect's database, and of its objects' schemas. */
 export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
+  web_search_usage: noPerson,
   autonomous_fences: {
     company: "Company principal generations, independent of the sponsor",
   },

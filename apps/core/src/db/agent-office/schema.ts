@@ -1,4 +1,9 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+} from "drizzle-orm/sqlite-core";
 
 export { auditOutbox } from "../object-outbox.ts";
 
@@ -36,10 +41,15 @@ export const receipts = sqliteTable("receipts", {
   status: text().notNull(),
   delivery: text(),
 });
-export const threads = sqliteTable("mail_threads", {
-  id: text().primaryKey(),
-  contact: text().notNull(),
-});
+export const threads = sqliteTable(
+  "mail_threads",
+  {
+    id: text().notNull(),
+    contact: text().notNull(),
+    shared: integer({ mode: "boolean" }).notNull().default(false),
+  },
+  (table) => [primaryKey({ columns: [table.id, table.contact] })]
+);
 export const messages = sqliteTable("mail_messages", {
   id: text().primaryKey(),
   thread: text().notNull(),

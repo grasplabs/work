@@ -11,15 +11,16 @@ import type { Teammates } from "./use-teammates.ts";
 export const DevMail = ({ team }: { team: Teammates }) => {
   const { t } = useLingui();
   const [blocked, setBlocked] = useState(false);
+  const name = team.page?.mailbox?.display ?? "Nova";
   const labels = {
     reply: t`Femke replies`,
     hostile: t`Hostile outside email`,
-    forward: t`Colleague forwards thread`,
+    cc: t`CC ${name} on a thread`,
   };
   return (
     <>
       <div {...stylex.props(styles.row)}>
-        {(["reply", "hostile", "forward"] as const).map((kind) => (
+        {(["cc", "reply", "hostile"] as const).map((kind) => (
           <Button
             key={kind}
             size="sm"
@@ -28,7 +29,7 @@ export const DevMail = ({ team }: { team: Teammates }) => {
             onClick={async () => {
               setBlocked(false);
               const ok = await team.act({ type: "simulate", kind });
-              setBlocked(ok && kind === "hostile");
+              setBlocked(ok === true && kind === "hostile");
             }}
           >
             {labels[kind]}

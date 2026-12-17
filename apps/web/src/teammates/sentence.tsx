@@ -24,6 +24,7 @@ const Sentence = <T extends string>({
   choices: { id: T; text: string }[];
   pick?: ((id: T) => void) | undefined;
 }) => {
+  const { t } = useLingui();
   const text = choices.find((item) => item.id === value)?.text;
   return (
     <div {...stylex.props(styles.row)}>
@@ -34,7 +35,7 @@ const Sentence = <T extends string>({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="sm">
-              {text}
+              {text ?? t`Choose a sponsor`}
               <Icon icon={ChevronDownIcon} />
             </Button>
           </DropdownMenuTrigger>

@@ -34,7 +34,7 @@ const idp = mockIdp();
 
 // Spoofed instructions must stop before a write. Neither another person
 // nor a superseded draft may authorize delivery. The key survives replay.
-const setup = async (sponsor?: { userId: string }) => {
+const setup = async (sponsor?: { userId: string }, introduce = true) => {
   const { userId } = sponsor ?? (await admin());
   const principal = `tm_${crypto.randomUUID()}`;
   const address = `nova-${crypto.randomUUID()}@acme-4821.staging.graspmail.com`;
@@ -50,23 +50,55 @@ const setup = async (sponsor?: { userId: string }) => {
     .insert(teammateMailboxes)
     .values({ address, principal, display: "Nova" });
   const office = agentOffice(env, principal);
+  if (introduce) {
+    const sender = await admin();
+    await simulateTeammateReply(env, address, "cc", undefined, sender.email);
+  }
   return { db, principal, address, office, userId };
 };
 
+const postAs =
+  (session: string) =>
+  async (action: unknown, cookie = session) =>
+    await routed("/api/teammates", {
+      method: "POST",
+      headers: {
+        cookie,
+        origin: clientOrigin,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(action),
+    });
+
 describe("company mail authority", () => {
+  it("allows exactly one concurrent hire for the SDR role across different addresses", async () => {
+    const actor = await signedInApi(idp, "admin");
+    const post = postAs(actor.session);
+    const hire = async (handle: string) =>
+      await post({
+        type: "hire",
+        handle,
+        display: "Nova",
+        palette: "dusk",
+        sponsor: actor.userId,
+        brief: { focus: "reply", tone: "warm" },
+      });
+    const results = await Promise.all([hire("east"), hire("west")]);
+    const rows = await drizzle(env.DB)
+      .select({ id: teammatePrincipals.id, status: teammatePrincipals.status })
+      .from(teammatePrincipals)
+      .where(eq(teammatePrincipals.role, "sdr"));
+    expect(
+      results.map((response) => response.status).toSorted((a, b) => a - b)
+    ).toStrictEqual([204, 409]);
+    expect(rows.map((row) => row.status)).toStrictEqual(["active"]);
+    await post({ type: "revoke", principal: rows[0]?.id, generation: 1 });
+  });
+
   it("reserves one domain, holds mail and requires fresh approval from the new sponsor", async () => {
     const first = await signedInApi(idp, "admin");
     const second = await signedInApi(idp, "user");
-    const post = async (action: unknown, cookie = first.session) =>
-      await routed("/api/teammates", {
-        method: "POST",
-        headers: {
-          cookie,
-          origin: clientOrigin,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify(action),
-      });
+    const post = postAs(first.session);
     const read = async () => {
       const response = await post({ type: "read" });
       return teammatePageSchema.parse(await response.json());
@@ -104,6 +136,7 @@ describe("company mail authority", () => {
       address: `nova${suffix}`,
     });
     const office = agentOffice(env, principal);
+    await simulateTeammateReply(env, address, "cc", undefined, colleague.email);
     await simulateTeammateReply(env, address, "reply");
     const [received] = await office.list(second.userId);
     if (!received) {
@@ -115,13 +148,7 @@ describe("company mail authority", () => {
       throw new Error("Missing draft");
     }
     const pause = await status({ type: "pause", principal, generation: 1 });
-    const refused = await simulateTeammateReply(
-      env,
-      address,
-      "forward",
-      undefined,
-      colleague.email
-    );
+    const refused = await simulateTeammateReply(env, address, "reply");
     const [held] = await office.list(second.userId);
     if (!held) {
       throw new Error("Missing held mail");
@@ -146,7 +173,7 @@ describe("company mail authority", () => {
       pause: 204,
       refused: false,
       status: "held",
-      badge: "verified",
+      badge: "shared",
       change: 204,
       former: [],
       resume: 204,
@@ -198,7 +225,9 @@ describe("company mail authority", () => {
       edited: false,
     });
     const revoke = await status({ type: "revoke", principal, generation: 4 });
-    const retired = await status(hire);
+    const ended = await statusOnce(held.id, "terminated");
+    const retired = await post(hire);
+    const { suggestedHandle } = await read();
     const rehire = await status({ ...hire, handle: "nova2" });
     const replacement = await read();
     const stale = await status({ type: "pause", principal, generation: 1 });
@@ -209,13 +238,19 @@ describe("company mail authority", () => {
     });
     expect({
       revoke,
-      retired,
+      ended,
+      suggestedHandle,
+      error: await retired.json(),
+      retired: retired.status,
       rehire,
       stale,
       release,
       address: replacement.mailbox?.address,
     }).toStrictEqual({
       revoke: 204,
+      ended: "terminated",
+      suggestedHandle: "",
+      error: { code: "teammate.address_used" },
       retired: 409,
       rehire: 204,
       stale: 409,
@@ -227,7 +262,7 @@ describe("company mail authority", () => {
   it("presents a pending reply only to its sponsor and settles it through Home", async () => {
     const sponsor = await signedInApi(idp, "user");
     const other = await signedInApi(idp, "admin");
-    const { address, office } = await setup(sponsor);
+    const { address, office, principal } = await setup(sponsor);
     await simulateTeammateReply(env, address, "reply");
     const [received] = await office.list(sponsor.userId);
     if (!received) {
@@ -261,10 +296,11 @@ describe("company mail authority", () => {
     await statusOnce(received.id, "complete");
     const settled = await sponsor.api.waiting.list();
     expect(settled.teammate).toBeUndefined();
+    await postAs(other.session)({ type: "revoke", principal, generation: 1 });
   });
 
-  it("follows a colleague’s CC only for the introduced participant", async () => {
-    const { userId, address, office } = await setup();
+  it("waits for replies from each introduced To and Cc participant", async () => {
+    const { userId, address, office } = await setup(undefined, false);
     const colleague = await signedInApi(idp, "user");
     const sender = String(colleague.person.email);
     const parent = "<sales-introduction@acme.test>";
@@ -275,24 +311,42 @@ describe("company mail authority", () => {
       parent,
       sender
     );
+    await expect(office.list(userId)).resolves.toStrictEqual([]);
     const stranger = await simulateTeammateReply(
       env,
       address,
       "hostile",
       parent
     );
-    const reply = await simulateTeammateReply(env, address, "reply", parent);
+    const people = [
+      "femke@hofstra.test",
+      "jan@hofstra.test",
+      "max@hofstra.test",
+    ];
+    const replies = await Promise.all(
+      people.map(
+        async (email) =>
+          await simulateTeammateReply(
+            env,
+            address,
+            "reply",
+            parent,
+            undefined,
+            email
+          )
+      )
+    );
     const items = await office.list(userId);
     expect({
       copied,
       stranger,
-      reply,
+      replies,
       people: items.map((item) => item.contact).toSorted(),
     }).toStrictEqual({
       copied: false,
       stranger: true,
-      reply: false,
-      people: [sender, "femke@hofstra.test"].toSorted(),
+      replies: [false, false, false],
+      people,
     });
     await Promise.all(
       items.map(async (item) => await statusOnce(item.id, "waiting"))
@@ -310,8 +364,36 @@ describe("company mail authority", () => {
     );
   });
 
+  it("accepts a pause while the fence is unavailable and converges on the next wake", async () => {
+    const sponsor = await signedInApi(idp, "admin");
+    const { principal, office } = await setup(sponsor);
+    const post = postAs(sponsor.session);
+    // A newer fence forces Connect to reject the attempted write.
+    await connectDb()
+      .prepare("INSERT INTO autonomous_fences VALUES(?,'reply',3)")
+      .bind(principal)
+      .run();
+    const response = await post({ type: "pause", principal, generation: 1 });
+    const read = await post({ type: "read" });
+    expect({ status: response.status, page: await read.json() }).toMatchObject({
+      status: 202,
+      page: { status: "paused", generation: 2 },
+    });
+    await connectDb()
+      .prepare("DELETE FROM autonomous_fences WHERE principal=?")
+      .bind(principal)
+      .run();
+    await runInDurableObject(office, async (instance, state) => {
+      state.storage.sql.exec("UPDATE wakeups SET next_at=1");
+      await instance.alarm();
+    });
+    const resume = await post({ type: "resume", principal, generation: 2 });
+    expect(resume.status).toBe(204);
+    await post({ type: "revoke", principal, generation: 3 });
+  });
+
   it("keeps an authority wake scheduled beyond the usual retry budget", async () => {
-    const { office, principal, userId } = await setup();
+    const { office, principal, userId } = await setup(undefined, false);
     const scheduled = await runInDurableObject(
       office,
       async (instance, state) => {
@@ -413,6 +495,7 @@ describe("company mail authority", () => {
       dated: true,
       sent: {
         edited: true,
+        approvedByYou: true,
         trust: "asks_first",
       },
     });
@@ -502,8 +585,11 @@ describe("company mail authority", () => {
         office.changeAuthority(current, action, userId),
         office.deliver(id, 1, 0),
       ]);
-      await runInstance(id).resume();
-      await statusOnce(id, "complete");
+      if (action === "pause") {
+        await runInstance(id).resume();
+      }
+      const finalStatus = action === "pause" ? "complete" : "terminated";
+      await expect(statusOnce(id, finalStatus)).resolves.toBe(finalStatus);
       const fence = await connectDb()
         .prepare("SELECT generation FROM autonomous_fences WHERE principal=?")
         .bind(principal)
@@ -519,6 +605,59 @@ describe("company mail authority", () => {
       });
     }
   );
+
+  it("holds mail for an inactive sponsor until a new sponsor takes over", async () => {
+    const { db, principal, address, office, userId } = await setup();
+    const next = await admin();
+    await db.update(users).set({ banned: true }).where(eq(users.id, userId));
+    await expect(
+      simulateTeammateReply(env, address, "reply")
+    ).resolves.toBeFalsy();
+    await db
+      .update(users)
+      .set({ banReason: "removed" })
+      .where(eq(users.id, userId));
+    await expect(
+      simulateTeammateReply(env, address, "reply")
+    ).resolves.toBeFalsy();
+    const held = await office.list(userId);
+    expect(held.map((item) => item.status)).toStrictEqual(["held", "held"]);
+    const current = await db
+      .select()
+      .from(teammatePrincipals)
+      .where(eq(teammatePrincipals.id, principal))
+      .get();
+    if (!current) {
+      throw new Error("Missing teammate");
+    }
+    await office.changeAuthority(
+      current,
+      "reassignSponsor",
+      next.userId,
+      next.userId
+    );
+    await runInDurableObject(office, async (instance) => {
+      await instance.alarm();
+    });
+    await Promise.all(
+      held.map(async (item) => await statusOnce(item.id, "waiting"))
+    );
+    const drafts = await office.list(next.userId);
+    expect(drafts.map((item) => item.status)).toStrictEqual([
+      "pending",
+      "pending",
+    ]);
+    await Promise.all(
+      drafts.map(async (item) => {
+        await office.decide(next.userId, {
+          type: "skip",
+          id: item.id,
+          digest: item.digest,
+        });
+        await statusOnce(item.id, "complete");
+      })
+    );
+  });
 
   it("refuses a running teammate after suspension or removal for erasure", async () => {
     const { db, principal, userId } = await setup();

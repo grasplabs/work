@@ -58,7 +58,8 @@ export const Approval = ({
     setBusy(false);
   };
   const badges = {
-    verified: t`Verified`,
+    verified: t`Shared by a colleague`,
+    shared: t`Shared by a colleague`,
     outside: t`Outside read-only`,
     unverified: t`Couldn't verify`,
   };

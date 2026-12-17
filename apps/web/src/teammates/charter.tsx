@@ -27,7 +27,7 @@ export const Charter = ({ team, admin, page }: DeskProps) => {
     ],
     [
       t`Never uses a person’s own connection.`,
-      t`Connect accepts only shared connections.`,
+      t`Only shared connections are available.`,
     ],
     [
       t`Never mails someone outside a known conversation.`,
@@ -56,10 +56,12 @@ export const Charter = ({ team, admin, page }: DeskProps) => {
       </section>
       <section {...stylex.props(surface.block, surface.raised, styles.pad)}>
         {[
-          [t`Watches`, t`Replies to ${address}`],
+          [
+            t`Watches`,
+            t`Replies to ${address} in threads shared by colleagues.`,
+          ],
           [t`Does alone`, t`Reads replies and writes drafts.`],
           [t`Asks you first`, t`Every email that goes out.`],
-          [t`With Greppy`, t`Coming soon`],
         ].map(([title, line]) => (
           <div key={title}>
             <Heading level={3} size="2xs">

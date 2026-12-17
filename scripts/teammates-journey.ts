@@ -32,6 +32,7 @@ try {
     timeout: 60_000,
   });
   await page.getByRole("link", { name: "Nova", exact: true }).press("Enter");
+  await page.getByRole("link", { name: "Hire Nova" }).press("Enter");
   await button("Continue").press("Enter");
   await expect(page.getByLabel("Handle")).toHaveValue("nova");
   await page.setViewportSize({ width: 390, height: 844 });
@@ -45,20 +46,27 @@ try {
   await expect(
     page.getByText("Nothing goes out without your yes.")
   ).toBeVisible();
-  await button("Hold to hire Nova").press("Enter");
+  await button("Press and hold: Hire Nova").press("Enter");
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Hold to hire Nova" })
+    .getByRole("button", { name: "Hire Nova" })
     .click();
+  await button("Charter").press("Tab");
+  await expect(button("Shadow")).toBeFocused();
+  await expect(page.getByRole("tooltip")).toContainText(
+    "Nova practices without sending anything."
+  );
+  await page.keyboard.press("Escape");
   await button("Hostile outside email").click();
   await expect(page.getByText("Blocked before any action.")).toBeVisible();
+  await button("CC Nova on a thread").click();
   await button("Femke replies").click();
   await expect(button("Approve")).toBeEnabled({ timeout: 30_000 });
   await page.goto(`${origin}/inbox`);
   await button("Approve").click();
   await expect(button("Approve")).toHaveCount(0);
   await page.goto(`${origin}/teammates`);
-  await expect(page.getByText("Sent", { exact: true })).toBeVisible({
+  await expect(page.getByText("You approved it")).toBeVisible({
     timeout: 30_000,
   });
   await page.getByText("Local outbox").click();

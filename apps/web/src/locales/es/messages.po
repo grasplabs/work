@@ -1339,6 +1339,10 @@ msgstr "{name} no puede usar ninguna app: se quitaron todas. Devuelve una o aña
 msgid "{name} offers no tools."
 msgstr "{name} no ofrece herramientas."
 
+#: src/teammates/office.tsx
+msgid "{name} practices without sending anything."
+msgstr "{name} practica sin enviar nada."
+
 #: src/teammates/crossing.tsx
 msgid "{name} read it and did nothing."
 msgstr "{name} lo leyó y no hizo nada."
@@ -5417,6 +5421,14 @@ msgctxt "an email's field"
 msgid "Cc"
 msgstr "CC"
 
+#: src/teammates/dev.tsx
+msgid "CC {name} on a thread"
+msgstr "Pon a {name} en copia"
+
+#: src/teammates/office.tsx
+msgid "CC {name} on a thread. Drafting starts when a prospect replies."
+msgstr "Pon a {name} en copia. Cuando responda un cliente potencial, se preparará un borrador."
+
 #: src/apps/app-workflows.tsx
 #: src/settings/ai-providers.tsx
 msgid "Change"
@@ -6103,6 +6115,10 @@ msgstr "Elige una imagen PNG, JPEG o WebP."
 msgid "Choose a provider."
 msgstr "Elige un proveedor."
 
+#: src/teammates/sentence.tsx
+msgid "Choose a sponsor"
+msgstr "Elige un responsable"
+
 #: src/agents/agent-empty.tsx
 msgid "Choose a task or start from scratch."
 msgstr "Elige una tarea o empieza de cero."
@@ -6407,10 +6423,6 @@ msgstr "Código de {file}"
 msgid "Collapse all"
 msgstr "Contraer todo"
 
-#: src/teammates/dev.tsx
-msgid "Colleague forwards thread"
-msgstr "Un colega reenvía un hilo"
-
 #: src/brain/interviews-loading.tsx
 msgid "Colleagues talked"
 msgstr "Compañeros que hablaron"
@@ -6435,7 +6447,6 @@ msgstr "Columnas"
 msgid "Coming next"
 msgstr "Próximamente"
 
-#: src/teammates/charter.tsx
 #: src/teammates/page.tsx
 msgid "Coming soon"
 msgstr "Disponible pronto"
@@ -6686,10 +6697,6 @@ msgstr "Conectar un proveedor"
 #: src/onboarding/ai-choice.tsx
 msgid "Connect a provider your company already uses. You pay them directly."
 msgstr "Conecta un proveedor que tu empresa ya utilice. Les pagas directamente."
-
-#: src/teammates/charter.tsx
-msgid "Connect accepts only shared connections."
-msgstr "Connect solo acepta conexiones compartidas."
 
 #: src/connections/app/words.ts
 #: src/onboarding/place-picker.tsx
@@ -8336,7 +8343,6 @@ msgstr "Desconectando… El micrófono podría seguir encendido. Espera antes de
 #: src/home/home-card-tools.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx
-#: src/teammates/crossing.tsx
 #: src/teammates/office.tsx
 msgid "Dismiss"
 msgstr "Cerrar"
@@ -8967,8 +8973,8 @@ msgid "Edited a workflow"
 msgstr "Se editó un flujo de trabajo"
 
 #: src/teammates/office.tsx
-msgid "Edited and sent"
-msgstr "Editado y enviado"
+msgid "Edited before sending"
+msgstr "Editado antes del envío"
 
 #: src/chat/thread.tsx
 msgid "Editing {path}"
@@ -10545,10 +10551,6 @@ msgstr "Formularios y encuestas"
 msgid "Forward 10 seconds"
 msgstr "Avanzar 10 segundos"
 
-#: src/teammates/office.tsx
-msgid "Forward a thread or copy {name} on an email."
-msgstr "Reenvía un hilo o pon a {name} en copia."
-
 #: src/connections/request-app-dialog.tsx
 msgid "Forwarded to our team"
 msgstr "Enviada a nuestro equipo"
@@ -11915,6 +11917,10 @@ msgstr "Alto"
 msgid "Highest"
 msgstr "Máximo"
 
+#: src/teammates/hire-page.tsx
+msgid "Hire {name}"
+msgstr "Contratar a {name}"
+
 #: src/teammates/page.tsx
 msgid "Hire Nova"
 msgstr "Contratar a Nova"
@@ -11942,10 +11948,6 @@ msgstr "Historial"
 #: src/settings/ai-providers.tsx
 msgid "Hold to delete the key"
 msgstr "Mantén pulsado para eliminar la clave"
-
-#: src/teammates/hire-page.tsx
-msgid "Hold to hire {name}"
-msgstr "Mantén pulsado para contratar a {name}"
 
 #: src/activity/audit-log.tsx
 msgid "Holds up to {most} events. Grasp records each export in the audit trail."
@@ -14156,6 +14158,14 @@ msgstr "Correos y mensajes a otras personas, después de pulsar una tarjeta con 
 #: src/agents/new-agent-steps.tsx
 msgid "Mail and messages, once confirmed"
 msgstr "Correos y mensajes, tras confirmación"
+
+#: src/teammates/office.tsx
+msgid "Mail is on hold until a new sponsor is assigned."
+msgstr "Los correos quedan en espera hasta que se asigne un nuevo responsable."
+
+#: src/teammates/office.tsx
+msgid "Mail is on hold. Choose a new sponsor in the charter."
+msgstr "Los correos están en espera. Elige un nuevo responsable en Funciones."
 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Mail sent to the workflow's own address starts it."
@@ -16821,6 +16831,10 @@ msgstr "Por ahora solo se puede responder."
 msgid "Only run when…"
 msgstr "Ejecutar solo si…"
 
+#: src/teammates/charter.tsx
+msgid "Only shared connections are available."
+msgstr "Solo hay conexiones compartidas disponibles."
+
 #: src/error-words.ts
 msgid "Only someone who builds this App can decide on this."
 msgstr "Solo un creador de esta aplicación puede decidir sobre esto."
@@ -19459,8 +19473,8 @@ msgid "Replaced an AI provider's key"
 msgstr "Sustituyó la clave de un proveedor de IA"
 
 #: src/teammates/charter.tsx
-msgid "Replies to {address}"
-msgstr "Respuestas a {address}"
+msgid "Replies to {address} in threads shared by colleagues."
+msgstr "Respuestas a {address} en conversaciones compartidas por compañeros."
 
 #: src/home/home-mail-body.tsx
 msgid "Reply"
@@ -21415,6 +21429,11 @@ msgstr "Compartió un documento para el onboarding"
 msgid "Shared apps"
 msgstr "Apps compartidas"
 
+#: src/teammates/approval.tsx
+#: src/teammates/crossing.tsx
+msgid "Shared by a colleague"
+msgstr "Compartido por un compañero"
+
 #: src/teammates/hire-page.tsx
 msgid "Shared connections"
 msgstr "Conexiones compartidas"
@@ -21915,6 +21934,7 @@ msgstr "Skills"
 
 #: src/onboarding/plan-story.tsx
 #: src/teammates/approval.tsx
+#: src/teammates/crossing.tsx
 msgid "Skip"
 msgstr "Saltar"
 
@@ -24828,6 +24848,10 @@ msgstr "Esta dirección pertenece a alguien de tu empresa o de Grasp, así que n
 msgid "This address can't be used. Use a public address that starts with https://."
 msgstr "Esta dirección no se puede usar. Usa una dirección pública que empiece por https://."
 
+#: src/teammates/hire-page.tsx
+msgid "This address has already been used. Choose another handle."
+msgstr "Esta dirección ya se ha usado. Elige otro identificador."
+
 #: src/home/home-card-tools.tsx
 msgid "This afternoon"
 msgstr "Esta tarde"
@@ -27305,8 +27329,6 @@ msgid "Vault root"
 msgstr "Raíz del almacén"
 
 #: src/activity/audit-event.tsx
-#: src/teammates/approval.tsx
-#: src/teammates/crossing.tsx
 msgid "Verified"
 msgstr "Verificado"
 
@@ -28910,10 +28932,6 @@ msgstr "con un registro al que hacía referencia"
 msgid "With everything you share, we’ll make a clear overview of where AI can really help us, so we can then make the best improvements together."
 msgstr "Con todo lo que compartáis, haremos un resumen claro de dónde nos puede ayudar de verdad la IA, para después hacer juntos las mejores mejoras."
 
-#: src/teammates/charter.tsx
-msgid "With Greppy"
-msgstr "Con Greppy"
-
 #. Folder of the conversations with the board: the vision conversation and its check-ins
 #: src/brain/brain.ts
 msgid "With the board"
@@ -29378,6 +29396,10 @@ msgstr "Ya tienes 20 temas en No mostrarme. Quita uno primero en Preferencias de
 #: src/error-words.ts
 msgid "You already have a skill with this name. Choose another name."
 msgstr "Ya tienes una skill con este nombre. Elige otro nombre."
+
+#: src/teammates/office.tsx
+msgid "You approved it"
+msgstr "Lo aprobaste"
 
 #: src/error-words.ts
 msgid "You aren't allowed to change this data."

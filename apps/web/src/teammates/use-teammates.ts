@@ -13,6 +13,17 @@ const request = async (action: TeammateAction, signal?: AbortSignal) => {
     signal: signal ?? null,
   });
   if (!response.ok) {
+    if (action.type === "hire" && response.status === 409) {
+      const problem: unknown = await response.json().catch(() => null);
+      if (
+        problem !== null &&
+        typeof problem === "object" &&
+        "code" in problem &&
+        problem.code === "teammate.address_used"
+      ) {
+        throw new Error(problem.code);
+      }
+    }
     throw new Error("teammate.conflict");
   }
   return response;
@@ -20,6 +31,7 @@ const request = async (action: TeammateAction, signal?: AbortSignal) => {
 
 export const useTeammates = () => {
   const [page, setPage] = useState<TeammatePage>();
+  const [readFailed, setReadFailed] = useState(false);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [round, setRound] = useState(0);
@@ -35,11 +47,11 @@ export const useTeammates = () => {
         const result = teammatePageSchema.parse(await response.json());
         if (!controller.signal.aborted) {
           setPage(result);
-          setFailed(false);
+          setReadFailed(false);
         }
       } catch {
         if (!controller.signal.aborted) {
-          setFailed(true);
+          setReadFailed(true);
         }
       }
     };
@@ -61,23 +73,26 @@ export const useTeammates = () => {
   const act = async (action: TeammateAction) => {
     setBusy(true);
     setFailed(false);
-    let success = true;
+
+    let result: boolean | "address_used" = true;
     try {
       await request(action);
       if (action.type === "hire") {
         const response = await request({ type: "read" });
         setPage(teammatePageSchema.parse(await response.json()));
       }
-    } catch {
-      success = false;
-      setFailed(true);
+      setRound((value) => value + 1);
+    } catch (error) {
+      if (error instanceof Error && error.message === "teammate.address_used") {
+        result = "address_used";
+      } else {
+        setFailed(true);
+        result = false;
+      }
     }
     setBusy(false);
-    if (success) {
-      setRound((value) => value + 1);
-    }
-    return success;
+    return result;
   };
-  return { page, failed, busy, act };
+  return { page, failed: failed || readFailed, busy, act };
 };
 export type Teammates = ReturnType<typeof useTeammates>;

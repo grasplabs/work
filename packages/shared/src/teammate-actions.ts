@@ -38,12 +38,13 @@ const proposalSchema = z.strictObject({
   digest: z.string(),
   at: z.int(),
   edited: z.boolean(),
+  approvedByYou: z.boolean(),
   trust: trustLevelSchema,
   contact: z.string(),
   subject: z.string(),
   original: z.string(),
   body: z.string(),
-  badge: z.enum(["verified", "outside", "unverified"]),
+  badge: z.enum(["verified", "outside", "unverified", "shared"]),
   status: z.enum([
     "held",
     "pending",
@@ -69,6 +70,7 @@ export const teammatePageSchema = z.strictObject({
   generation: z.int(),
   sponsor: z.boolean(),
   suffix: z.string(),
+  suggestedHandle: z.string(),
   mailbox: z
     .strictObject({ address: z.string(), display: z.string() })
     .nullable(),
@@ -118,7 +120,7 @@ export const teammateActionSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("skip"), ...decision }),
   z.strictObject({
     type: z.literal("simulate"),
-    kind: z.enum(["reply", "hostile", "forward"]),
+    kind: z.enum(["reply", "hostile", "cc"]),
   }),
 ]);
 export type TeammateAction = z.infer<typeof teammateActionSchema>;

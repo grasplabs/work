@@ -93,7 +93,7 @@ const Draft = ({
                 variant="ghost"
                 disabled={busy}
                 onClick={dismiss}
-              >{t`Dismiss`}</Button>
+              >{t`Skip`}</Button>
             )}
             {!editing && (
               <Button
@@ -140,7 +140,9 @@ export const Review = ({
         <Text weight="medium">{item.subject}</Text>
         <Text size="sm" color="muted">
           {item.contact} ·{" "}
-          {item.badge === "verified" ? t`Verified` : t`Outside read-only`}
+          {item.badge === "shared" || item.badge === "verified"
+            ? t`Shared by a colleague`
+            : t`Outside read-only`}
         </Text>
         <p {...stylex.props(prose.text)}>{item.original}</p>
       </div>

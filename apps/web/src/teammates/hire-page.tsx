@@ -5,6 +5,7 @@ import { Button } from "@grasp-os/ui/components/button";
 import {
   Field,
   FieldLabel,
+  FieldError,
   FieldDescription,
 } from "@grasp-os/ui/components/field";
 import { Heading } from "@grasp-os/ui/components/heading";
@@ -133,6 +134,45 @@ const Promises = ({ focus }: { focus: Brief["focus"] }) => {
     </div>
   );
 };
+const HandleField = ({
+  handle,
+  suffix,
+  taken,
+  setHandle,
+}: {
+  handle: string;
+  suffix: string;
+  taken: string | undefined;
+  setHandle: (value: string) => void;
+}) => {
+  const { t } = useLingui();
+  return (
+    <Field>
+      <FieldLabel>{t`Handle`}</FieldLabel>
+      <InputGroup>
+        <InputGroupInput
+          value={handle}
+          onValueChange={setHandle}
+          maxLength={64}
+        />
+        <InputGroupAddon align="inline-end" style={styles.suffix}>
+          <span {...stylex.props(styles.address)}>{suffix}</span>
+        </InputGroupAddon>
+      </InputGroup>
+      {handle === taken && (
+        <FieldError
+          match
+        >{t`This address has already been used. Choose another handle.`}</FieldError>
+      )}
+      <FieldDescription>
+        {suffix
+          ? t`You can't change this address later. Only your team can give it instructions.`
+          : t`Email is unavailable.`}
+      </FieldDescription>
+    </Field>
+  );
+};
+
 const invalidAddress = (handle: string, suffix: string, display: string) =>
   !validTeammateHandle(handle) || !suffix || !display.trim();
 const cannotHire = (busy: boolean, hired: boolean, missing: boolean) =>
@@ -145,7 +185,8 @@ export const HirePage = () => {
   >("role", true);
   const [brief, setBrief] = useState(page.brief);
   const [display, setDisplay] = useState("Nova");
-  const [handle, setHandle] = useState("nova");
+  const [handle, setHandle] = useState(page.suggestedHandle);
+  const [taken, setTaken] = useState<string>();
   const [palette, setPalette] = useState(page.palette);
   const [sponsor, setSponsor] = useState(identity.userId);
   const [gaze, setGaze] = useState<{ x: number; y: number }>();
@@ -161,9 +202,20 @@ export const HirePage = () => {
   const address = handle + suffix;
   const person = page.members.find((member) => member.id === sponsor);
   const hire = async () => {
-    if (
-      await team.act({ type: "hire", display, handle, palette, sponsor, brief })
-    ) {
+    const result = await team.act({
+      type: "hire",
+      display,
+      handle,
+      palette,
+      sponsor,
+      brief,
+    });
+    if (result === "address_used") {
+      setTaken(handle);
+      goTo("address");
+      return;
+    }
+    if (result) {
       setAppointment("signed");
       await navigate({
         to: "/teammates",
@@ -179,7 +231,7 @@ export const HirePage = () => {
     return <Navigate to="/teammates" replace />;
   }
   const pose = holding || team.busy ? "listen" : "idle";
-  const invalid = invalidAddress(handle, suffix, display);
+  const invalid = handle === taken || invalidAddress(handle, suffix, display);
   const titles = {
     role: t`What will Nova do?`,
     address: t`Give Nova an address`,
@@ -247,24 +299,12 @@ export const HirePage = () => {
               }
             }}
           >
-            <Field>
-              <FieldLabel>{t`Handle`}</FieldLabel>
-              <InputGroup>
-                <InputGroupInput
-                  value={handle}
-                  onValueChange={setHandle}
-                  maxLength={64}
-                />
-                <InputGroupAddon align="inline-end" style={styles.suffix}>
-                  <span {...stylex.props(styles.address)}>{suffix}</span>
-                </InputGroupAddon>
-              </InputGroup>
-              <FieldDescription>
-                {suffix
-                  ? t`You can't change this address later. Only your team can give it instructions.`
-                  : t`Email is unavailable.`}
-              </FieldDescription>
-            </Field>
+            <HandleField
+              handle={handle}
+              suffix={suffix}
+              taken={taken}
+              setHandle={setHandle}
+            />
             <Field>
               <FieldLabel>{t`Send as`}</FieldLabel>
               <Input
@@ -326,14 +366,6 @@ export const HirePage = () => {
           {step === "line" ? (
             <HoldButton
               style={styles.end}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  setHolding(true);
-                }
-              }}
-              onKeyUp={() => {
-                setHolding(false);
-              }}
               onBlur={() => {
                 setHolding(false);
               }}
@@ -351,8 +383,7 @@ export const HirePage = () => {
               }}
               disabled={cannotHire(team.busy, hired, !person)}
               onConfirm={hire}
-              labels={{ holdTo: (words) => words }}
-            >{t`Hold to hire ${name}`}</HoldButton>
+            >{t`Hire ${name}`}</HoldButton>
           ) : (
             <Button
               style={styles.end}

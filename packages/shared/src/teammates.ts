@@ -35,4 +35,4 @@ export interface TeammateMailbox {
   address: string;
   display: string;
 }
-export type ThreadBadge = "verified" | "outside" | "unverified";
+export type ThreadBadge = "verified" | "outside" | "unverified" | "shared";

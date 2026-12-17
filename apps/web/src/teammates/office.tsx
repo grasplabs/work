@@ -7,7 +7,13 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@grasp-os/ui/components/toggle-group";
+import {
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+} from "@grasp-os/ui/components/tooltip";
 import { Icon, LockIcon } from "@grasp-os/ui/lib/icons";
+import { focusRing } from "@grasp-os/ui/lib/styles";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -37,22 +43,32 @@ const Trust = ({ page, name }: { page: TeammatePage; name: string }) => {
   return (
     <div {...stylex.props(surface.block, surface.raised, styles.pad)}>
       <div {...stylex.props(styles.rail)}>
-        {Object.entries(stops).map(([id, label]) => (
-          <span
-            key={id}
-            title={
-              id === page.trust
-                ? undefined
-                : t`${name} earns this with approved work.`
-            }
-            {...stylex.props(id === page.trust ? styles.picked : styles.muted)}
-          >
-            {(id === "tells_you" || id === "in_limits") && (
-              <Icon icon={LockIcon} />
-            )}
-            {label}
-          </span>
-        ))}
+        {Object.entries(stops).map(([id, label]) =>
+          id === page.trust ? (
+            <span key={id} {...stylex.props(styles.picked)}>
+              {label}
+            </span>
+          ) : (
+            <Tooltip key={id} toggleable>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  {...stylex.props(styles.muted, focusRing)}
+                >
+                  {(id === "tells_you" || id === "in_limits") && (
+                    <Icon icon={LockIcon} />
+                  )}
+                  {label}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {id === "shadow"
+                  ? t`${name} practices without sending anything.`
+                  : t`${name} earns this with approved work.`}
+              </TooltipContent>
+            </Tooltip>
+          )
+        )}
       </div>
       <div {...stylex.props(styles.rail)}>
         {Object.keys(stops).map((id) =>
@@ -88,51 +104,75 @@ const Activity = ({ page, team }: DeskProps) => {
   };
   return items
     .filter((item) => paused || item.status !== "pending")
-    .map(({ id, digest, contact, status, edited, at, subject }) => (
-      <div
-        key={id}
-        {...stylex.props(surface.block, surface.raised, styles.pad)}
-      >
-        <div {...stylex.props(styles.row)}>
-          <Text weight="medium">{contact}</Text>
+    .map(
+      ({ id, digest, contact, status, edited, approvedByYou, at, subject }) => (
+        <div
+          key={id}
+          {...stylex.props(surface.block, surface.raised, styles.pad)}
+        >
+          <div {...stylex.props(styles.row)}>
+            <Text weight="medium">{contact}</Text>
+            <Text size="sm" color="muted">
+              {receipts[status]}
+              {status === "sent" && approvedByYou && (
+                <> · {t`You approved it`}</>
+              )}
+              {status === "sent" && edited && (
+                <> · {t`Edited before sending`}</>
+              )}
+            </Text>
+            {at > 0 && (
+              <time
+                dateTime={new Date(at).toISOString()}
+                {...stylex.props(styles.end, styles.muted)}
+              >
+                {new Intl.DateTimeFormat(i18n.locale, {
+                  dateStyle: "short",
+                  timeStyle: "short",
+                }).format(at)}
+              </time>
+            )}
+            {!paused &&
+              (status === "failed" || status === "unknown_outcome") && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={team.busy}
+                  onClick={() => {
+                    void team.act({
+                      type: status === "failed" ? "retry" : "dismiss",
+                      id,
+                      digest,
+                    });
+                  }}
+                >
+                  {status === "failed" ? t`Try again` : t`Dismiss`}
+                </Button>
+              )}
+          </div>
           <Text size="sm" color="muted">
-            {status === "sent" && edited
-              ? t`Edited and sent`
-              : receipts[status]}
+            {subject}
           </Text>
-          {at > 0 && (
-            <time
-              dateTime={new Date(at).toISOString()}
-              {...stylex.props(styles.end, styles.muted)}
-            >
-              {new Intl.DateTimeFormat(i18n.locale, {
-                dateStyle: "short",
-                timeStyle: "short",
-              }).format(at)}
-            </time>
-          )}
-          {!paused && (status === "failed" || status === "unknown_outcome") && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={team.busy}
-              onClick={() => {
-                void team.act({
-                  type: status === "failed" ? "retry" : "dismiss",
-                  id,
-                  digest,
-                });
-              }}
-            >
-              {status === "failed" ? t`Try again` : t`Dismiss`}
-            </Button>
-          )}
         </div>
-        <Text size="sm" color="muted">
-          {subject}
-        </Text>
-      </div>
-    ));
+      )
+    );
+};
+const Status = ({ page }: { page: TeammatePage }) => {
+  const { t } = useLingui();
+  const paused = page.status === "paused";
+  const { items } = page;
+  const { word } = orbState(paused, items);
+  const labels = {
+    paused: t`Paused`,
+    check: t`Needs a check`,
+    working: t`Working`,
+    waiting: t`Waiting for your OK`,
+    watching: t`Watching`,
+  };
+  if (!page.manager) {
+    return labels.check;
+  }
+  return page.sponsor || paused ? labels[word] : t`Active`;
 };
 export const Office = (
   desk: DeskProps & { mailbox: NonNullable<TeammatePage["mailbox"]> }
@@ -147,14 +187,6 @@ export const Office = (
   const [charter, setCharter] = useState(false);
   const { principal, generation, items } = page;
   const paused = page.status === "paused";
-  const { word } = orbState(paused, items);
-  const labels = {
-    paused: t`Paused`,
-    check: t`Needs a check`,
-    working: t`Working`,
-    waiting: t`Waiting for your OK`,
-    watching: t`Watching`,
-  };
   const pending = items.filter((item) => item.status === "pending" && !paused);
   const sponsor = page.manager?.name ?? name;
   return (
@@ -165,7 +197,7 @@ export const Office = (
             {name} · SDR
           </Heading>
           <Text size="sm" color="muted">
-            {page.sponsor || paused ? labels[word] : t`Active`}
+            <Status page={page} />
           </Text>
           {principal !== null && (admin || (page.sponsor && !paused)) && (
             <Button
@@ -189,6 +221,13 @@ export const Office = (
           <Text size="sm">{address}</Text>
           <CopyButton size="icon-xs" value={address} />
         </div>
+        {!page.manager && (
+          <output>
+            {admin
+              ? t`Mail is on hold. Choose a new sponsor in the charter.`
+              : t`Mail is on hold until a new sponsor is assigned.`}
+          </output>
+        )}
         <ToggleGroup
           size="sm"
           value={[charter ? "charter" : "desk"]}
@@ -206,7 +245,7 @@ export const Office = (
         <Charter key={generation} {...desk} />
       ) : (
         <>
-          {pending.length === 0 && <Line name={sponsor} />}
+          {page.manager && pending.length === 0 && <Line name={sponsor} />}
           {pending.map((item) => (
             <Review
               key={item.digest}
@@ -222,7 +261,7 @@ export const Office = (
               <Text color="muted" size="sm">
                 {paused
                   ? t`Incoming mail is held until you resume.`
-                  : t`Forward a thread or copy ${name} on an email.`}
+                  : t`CC ${name} on a thread. Drafting starts when a prospect replies.`}
               </Text>
             </div>
           )}

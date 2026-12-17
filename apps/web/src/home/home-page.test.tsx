@@ -394,6 +394,7 @@ describe("Home", () => {
     await openHome({
       items: [],
       proposals: ["one", "two"].map((id) => ({
+        approvedByYou: false,
         at: 1,
         edited: false,
         trust: "asks_first" as const,
